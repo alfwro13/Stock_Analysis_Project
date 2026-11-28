@@ -35,6 +35,19 @@
 </div>
 
 <div id="jstStatus" class="jst-status"></div>
+<div class="jst-legend">
+    <span><span class="jst-swatch jst-sw-planned"></span><abbr title="Configured start time to start plus the job's average successful run time.">Planned run</abbr></span>
+    <span><span class="jst-swatch jst-sw-whisker"></span><abbr title="Longest of the job's last 5 successful runs, drawn past the planned block when it is longer.">Recent longest run</abbr></span>
+    <span><span class="jst-swatch jst-sw-margin"></span><abbr title="Reserved safety margin after the expected end, the same margin the Workflow Monitor conflict check uses; red in this strip means the next dependent job starts before the expected end.">Safety margin</abbr></span>
+    <span><span class="jst-swatch jst-sw-actual"></span>Actual run</span>
+    <span><span class="jst-swatch jst-sw-failed"></span>Failed run</span>
+    <span><span class="jst-swatch jst-sw-band"></span><abbr title="Jobs that fire more than once a day are shown as active bands with a fire count.">High-frequency band</abbr></span>
+    <span><span class="jst-swatch jst-sw-tight"></span><abbr title="Arrow from a job to a job that uses its data; amber when the second job starts inside the first job's safety margin. Grey arrows (Day and 6 h views) are hand-offs in good order.">Data hand-off</abbr></span>
+    <span><span class="jst-swatch jst-sw-violation"></span><abbr title="The dependent job starts before its producer is expected to finish, runs before it, or its producer's recent runs overran the start.">Dependency problem</abbr></span>
+    <span><span class="jst-swatch jst-sw-overlap"></span><abbr title="The job overlaps another job in time; hover it to see which of the two should run first, or that they share no data.">Overlap</abbr></span>
+    <span><span class="jst-swatch jst-sw-nohistory"></span><abbr title="Before the oldest stored run; only the last 20 runs per job are kept.">No history</abbr></span>
+    <span class="jst-legend-note">Planned blocks in the past use the current schedule.</span>
+</div>
 <div class="jst-chart-wrap">
     <div id="jstAxis" class="jst-chart jst-axis"></div>
 </div>
@@ -49,19 +62,6 @@
     <div id="jstPanelContent"></div>
 </aside>
 
-<div class="jst-legend">
-    <span><span class="jst-swatch jst-sw-planned"></span><abbr title="Configured start time to start plus the job's average successful run time.">Planned run</abbr></span>
-    <span><span class="jst-swatch jst-sw-whisker"></span><abbr title="Longest of the job's last 5 successful runs, drawn past the planned block when it is longer.">Recent longest run</abbr></span>
-    <span><span class="jst-swatch jst-sw-margin"></span><abbr title="Reserved safety margin after the expected end, the same margin the Workflow Monitor conflict check uses; red in this strip means the next dependent job starts before the expected end.">Safety margin</abbr></span>
-    <span><span class="jst-swatch jst-sw-actual"></span>Actual run</span>
-    <span><span class="jst-swatch jst-sw-failed"></span>Failed run</span>
-    <span><span class="jst-swatch jst-sw-band"></span><abbr title="Jobs that fire more than once a day are shown as active bands with a fire count.">High-frequency band</abbr></span>
-    <span><span class="jst-swatch jst-sw-tight"></span><abbr title="Arrow from a job to a job that uses its data; amber when the second job starts inside the first job's safety margin. Grey arrows (Day and 6 h views) are hand-offs in good order.">Data hand-off</abbr></span>
-    <span><span class="jst-swatch jst-sw-violation"></span><abbr title="The dependent job starts before its producer is expected to finish, runs before it, or its producer's recent runs overran the start.">Dependency problem</abbr></span>
-    <span><span class="jst-swatch jst-sw-overlap"></span><abbr title="The job overlaps another job in time; hover it to see which of the two should run first, or that they share no data.">Overlap</abbr></span>
-    <span><span class="jst-swatch jst-sw-nohistory"></span><abbr title="Before the oldest stored run; only the last 20 runs per job are kept.">No history</abbr></span>
-    <span class="jst-legend-note">Planned blocks in the past use the current schedule.</span>
-</div>
 {% endblock %}
 
 {% block scripts %}
