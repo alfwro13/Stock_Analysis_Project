@@ -93,7 +93,7 @@ The expensive calculations — beta, annualised volatility, and the pairwise cor
 | SQLite Table | Contents |
 |---|---|
 | `xray_risk_cache` | Per-ticker beta vs SWDA.L and annualised volatility |
-| `xray_correlation_matrix` | Full N×N pairwise correlation matrix as a JSON blob |
+| `xray_correlation_matrix` | Full N×N raw pairwise correlation matrix as a JSON blob; pairs with fewer than 30 shared trading days are `null` |
 | `xray_dividend_cache` | Per-holding dividend yield and projected income |
 
 **Benchmark:** `SWDA.L` (iShares MSCI World ETF, London Stock Exchange). It is always fetched independently from Yahoo Finance regardless of whether it is a holding. The portfolio is GBP-denominated and globally diversified, making a global equity benchmark more appropriate than a US-only index.  
@@ -125,7 +125,7 @@ The job:
 1. Reads all portfolio tickers from `portfolio.json`.
 2. Fetches 1-year daily adjusted returns for every ticker **plus** the SWDA.L benchmark from Yahoo Finance.
 3. Computes beta and annualised volatility per ticker and writes to `xray_risk_cache`.
-4. Computes the full pairwise correlation matrix and writes to `xray_correlation_matrix`.
+4. Computes the raw pairwise correlation matrix (`null` for pairs with fewer than 30 shared trading days) and writes it to `xray_correlation_matrix`. Average and max pairwise correlation, scope-wide and per holding, use measured pairs only; a holding with no measured pair has a `null` max pairwise correlation, and a data warning names the unmeasured pairs. VaR and portfolio volatility need a full matrix, so unmeasured pairs count as 0 there, with that warning.
 5. Authenticates with Ghostfolio and fetches per-holding dividend yield, writing to `xray_dividend_cache`.
 
 **First-run / immediate population:** Go to **Settings → 🤖 Background Automation Schedulers → 🔮 Portfolio X-ray Risk Cache** and click **▶️ Run Now**. This queues the job immediately. The job may take 30–60 seconds depending on portfolio size and Yahoo Finance response times. Check System Notifications for the completion message.

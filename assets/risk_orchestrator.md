@@ -69,7 +69,8 @@ same three-input, same-formula tier using ticker-level inputs instead of portfol
   percentage of the sum of all holdings' marginal contributions.
 - **Max pairwise correlation** — this ticker's own highest correlation with any other current
   holding (also added to `assemble_xray_report()`'s per-holding payload alongside the scope-
-  wide max above).
+  wide max above). Only measured pairs count; a holding with no measured pair has a `NULL` max
+  pairwise correlation, so its Risk Contribution score is unavailable.
 - **Stop distance** — `(current_price - stock_signals.atr_stop_loss) / current_price`, a
   cheap calculation; a smaller (or negative) distance is riskier, so it's inverted before
   normalizing against the drawdown thresholds.

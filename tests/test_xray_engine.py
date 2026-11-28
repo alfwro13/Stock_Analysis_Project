@@ -384,7 +384,7 @@ class TestNonPSDHandling:
         # PSD fix salvages the matrix — vol must be computed, not None
         assert result["risk_metrics"]["annualized_vol"] is not None
 
-    def test_negative_variance_logs_warning(self, caplog):
+    def test_negative_variance_logs_projection(self, caplog):
         holdings, total = _make_holdings([
             {"symbol": T1, "value": 5000},
             {"symbol": T2, "value": 5000},
@@ -397,7 +397,7 @@ class TestNonPSDHandling:
         _seed_div_cache([(T1, 0.0, 0.0), (T2, 0.0, 0.0)])
 
         patches, _ = _patch_report(holdings, total)
-        with patches[0], patches[1], caplog.at_level(logging.WARNING, logger="xray_engine"):
+        with patches[0], patches[1], caplog.at_level(logging.DEBUG, logger="xray_engine"):
             assemble_xray_report("all")
 
         assert any("variance" in r.message.lower() or "non-psd" in r.message.lower()
@@ -1915,6 +1915,190 @@ class TestSimulateScopeWithHypotheticalHolding:
         with patch("xray_engine.load_config", return_value=_builtin_config()):
             with pytest.raises(RuntimeError):
                 simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO, 1000.0)
+
+    def _seed_two_holding_scope(self, name, cache):
+        _seed_stock_signal(T1, 100.0, "GBP")
+        _seed_asset_profile(T1, "Technology", "United States")
+        _seed_stock_signal(T2, 100.0, "GBP")
+        _seed_asset_profile(T2, "Technology", "United States")
+        aid = create_account(name, "GBP")
+        for t in (T1, T2):
+            add_transaction(aid, "Buy", "2026-01-05", ticker=t, currency="GBP",
+                             quantity=100, unit_price=80, exchange_rate=1.0)
+        dates = [f"2025-{(i // 21) + 1:02d}-{(i % 21) + 1:02d}" for i in range(40)]
+        _seed_returns_cache({t: r for t, r in cache.items()}, dates)
+        _seed_risk_cache([(T1, 0.9, 0.20, "2026-06-03"), (T2, 0.9, 0.20, "2026-06-03")])
+        _seed_corr_matrix([T1, T2], [[1.0, 0.1], [0.1, 1.0]])
+        return aid, dates
+
+    def test_candidate_without_measurable_pair_has_no_correlation_and_still_gets_var(self):
+        rng = np.random.default_rng(31)
+        t1 = rng.normal(0.0003, 0.01, 40).tolist()
+        t2 = rng.normal(0.0003, 0.01, 40).tolist()
+        aid, dates = self._seed_two_holding_scope(
+            "SimUnmeasuredAcc", {T1: t1, T2: t2})
+        conn = db.get_connection()
+        for held in (T1, T2):
+            conn.execute(
+                "INSERT OR REPLACE INTO xray_returns_cache (ticker, benchmark, last_updated, dates_json, returns_json)"
+                " VALUES (?, ?, '2026-06-03', ?, ?)",
+                (held, BENCHMARK_SYMBOL, json.dumps(dates[:20]), json.dumps(rng.normal(0, 0.01, 20).tolist())),
+            )
+        conn.execute(
+            "INSERT OR REPLACE INTO xray_returns_cache (ticker, benchmark, last_updated, dates_json, returns_json)"
+            " VALUES (?, ?, '2026-06-03', ?, ?)",
+            (T_HYPO, BENCHMARK_SYMBOL, json.dumps(dates), json.dumps(rng.normal(0, 0.015, 40).tolist())),
+        )
+        conn.commit()
+        conn.close()
+
+        with patch("xray_engine.load_config", return_value=_builtin_config()):
+            result = simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO, 5000.0)
+
+        assert result["max_pairwise_correlation"] is None
+        assert result["avg_pairwise_correlation"] is None
+        assert result["var_95_1d"] is not None
+        assert any("not measured" in w for w in result["data_warnings"])
+        assert any("correlation check is unavailable" in w for w in result["data_warnings"])
+
+    def test_candidate_with_one_measured_and_one_unmeasured_pair(self):
+        rng = np.random.default_rng(32)
+        t1 = rng.normal(0.0003, 0.01, 40)
+        hypo = t1 * 0.9 + rng.normal(0, 0.002, 40)
+        aid, dates = self._seed_two_holding_scope(
+            "SimPartialAcc", {T1: t1.tolist(), T_HYPO: hypo.tolist()})
+        conn = db.get_connection()
+        conn.execute(
+            "INSERT OR REPLACE INTO xray_returns_cache (ticker, benchmark, last_updated, dates_json, returns_json)"
+            " VALUES (?, ?, '2026-06-03', ?, ?)",
+            (T2, BENCHMARK_SYMBOL, json.dumps(dates[:20]), json.dumps(rng.normal(0, 0.01, 20).tolist())),
+        )
+        conn.commit()
+        conn.close()
+        expected = round(float(np.corrcoef(t1, hypo)[0, 1]), 3)
+
+        with patch("xray_engine.load_config", return_value=_builtin_config()):
+            result = simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO, 5000.0)
+
+        assert expected > 0.1
+        assert result["max_pairwise_correlation"] == pytest.approx(expected, abs=1e-3)
+        assert any(f"{T2}/{T_HYPO}" in w or f"{T_HYPO}/{T2}" in w for w in result["data_warnings"])
+        assert not any("No correlation of" in w for w in result["data_warnings"])
+        assert result["var_95_1d"] is not None
+
+    def test_uncached_candidate_from_parquet_gets_measured_correlation(self):
+        rng = np.random.default_rng(34)
+        t1 = rng.normal(0.0003, 0.01, 40)
+        hypo = t1 * 0.8 + rng.normal(0, 0.004, 40)
+        t2 = rng.normal(0.0003, 0.01, 40)
+        aid, dates = self._seed_two_holding_scope("SimParquetAcc", {T1: t1.tolist(), T2: t2.tolist()})
+        expected = round(max(float(np.corrcoef(t1, hypo)[0, 1]), float(np.corrcoef(t2, hypo)[0, 1])), 3)
+        parquet = pd.DataFrame({T_HYPO_LIVE: hypo}, index=pd.to_datetime(dates))
+
+        with patch("xray_engine.load_config", return_value=_builtin_config()), \
+             patch("xray_engine.fetch_close_returns_from_parquet", return_value=parquet):
+            result = simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO_LIVE, 5000.0)
+
+        assert result["max_pairwise_correlation"] not in (None, 0.0)
+        assert result["max_pairwise_correlation"] == pytest.approx(expected, abs=1e-3)
+        assert not any("No correlation of" in w for w in result["data_warnings"])
+
+    def test_pretrade_check_withholds_verdict_when_correlation_unmeasurable(self):
+        from risk_orchestrator_engine import evaluate_pretrade_check
+        rng = np.random.default_rng(33)
+        aid, dates = self._seed_two_holding_scope(
+            "SimPretradeAcc",
+            {T1: rng.normal(0.0003, 0.01, 40).tolist(), T2: rng.normal(0.0003, 0.01, 40).tolist()})
+        conn = db.get_connection()
+        for held in (T1, T2):
+            conn.execute(
+                "INSERT OR REPLACE INTO xray_returns_cache (ticker, benchmark, last_updated, dates_json, returns_json)"
+                " VALUES (?, ?, '2026-06-03', ?, ?)",
+                (held, BENCHMARK_SYMBOL, json.dumps(dates[:20]), json.dumps(rng.normal(0, 0.01, 20).tolist())),
+            )
+        conn.execute(
+            "INSERT OR REPLACE INTO xray_returns_cache (ticker, benchmark, last_updated, dates_json, returns_json)"
+            " VALUES (?, ?, '2026-06-03', ?, ?)",
+            (T_HYPO, BENCHMARK_SYMBOL, json.dumps(dates), json.dumps(rng.normal(0, 0.015, 40).tolist())),
+        )
+        conn.commit()
+        conn.close()
+
+        with patch("xray_engine.load_config", return_value=_builtin_config()):
+            result = evaluate_pretrade_check(f"acct:{aid}", T_HYPO, 5000.0, config=_builtin_config(), read_only=True)
+
+        assert "correlation" in result["unavailable_inputs"]
+        assert result["verdict"] is None
+
+
+
+class TestUnmeasuredPairCorrelation:
+    """A pair with fewer than 30 shared return days is stored as null (never 0.0) and left out of
+    the correlation figures; VaR/vol still use the projected matrix."""
+
+    def test_writer_stores_null_for_pair_without_overlap(self):
+        rng = np.random.default_rng(5)
+        idx = pd.bdate_range("2025-01-01", periods=60)
+        base = rng.normal(0, 0.01, 60)
+        df = pd.DataFrame({
+            T1: base,
+            T2: base * 0.5 + rng.normal(0, 0.005, 60),
+            T3: np.where(np.arange(60) >= 50, rng.normal(0, 0.01, 60), np.nan),
+            BENCHMARK_SYMBOL: rng.normal(0, 0.008, 60),
+        }, index=idx)
+        holdings = [{"symbol": s} for s in (T1, T2, T3)]
+        with patch.object(XRayRiskComputer, "_fetch_returns", return_value=df):
+            assert XRayRiskComputer().compute_and_cache(holdings) is True
+
+        conn = db.get_connection()
+        row = conn.execute(
+            "SELECT tickers_json, matrix_json FROM xray_correlation_matrix WHERE benchmark = ?",
+            (BENCHMARK_SYMBOL,),
+        ).fetchone()
+        conn.close()
+        tickers = json.loads(row["tickers_json"])
+        matrix = json.loads(row["matrix_json"])
+        pos = {t: i for i, t in enumerate(tickers)}
+        assert matrix[pos[T1]][pos[T2]] == pytest.approx(matrix[pos[T2]][pos[T1]])
+        assert isinstance(matrix[pos[T1]][pos[T2]], float)
+        assert matrix[pos[T1]][pos[T3]] is None and matrix[pos[T3]][pos[T1]] is None
+        assert matrix[pos[T2]][pos[T3]] is None
+        assert all(matrix[i][i] == 1.0 for i in range(len(tickers)))
+
+    def _report_with_null_pair(self):
+        holdings, total = _make_holdings([
+            {"symbol": T1, "value": 4000},
+            {"symbol": T2, "value": 4000},
+            {"symbol": T3, "value": 2000},
+        ])
+        _seed_risk_cache([(s, 1.0, 0.20, "2026-06-03") for s in (T1, T2, T3)])
+        _seed_corr_matrix(
+            [T1, T2, T3],
+            [[1.0, 0.5, None],
+             [0.5, 1.0, None],
+             [None, None, 1.0]],
+        )
+        _seed_div_cache([(s, 0.0, 0.0) for s in (T1, T2, T3)])
+        patches, _ = _patch_report(holdings, total)
+        with patches[0], patches[1]:
+            return assemble_xray_report("all")
+
+    def test_report_excludes_null_pairs_from_correlation_figures(self):
+        result = self._report_with_null_pair()
+        assert result["risk_metrics"]["avg_pairwise_correlation"] == pytest.approx(0.5)
+        assert result["risk_metrics"]["max_pairwise_correlation"] == pytest.approx(0.5)
+        assert result["risk_metrics"]["annualized_vol"] is not None
+
+    def test_report_holding_with_only_null_pairs_has_no_max_correlation(self):
+        result = self._report_with_null_pair()
+        by_sym = {h["symbol"]: h for h in result["holdings"]}
+        assert by_sym[T3]["max_pairwise_correlation"] is None
+        assert by_sym[T1]["max_pairwise_correlation"] == pytest.approx(0.5)
+
+    def test_report_warns_about_unmeasured_pairs(self):
+        result = self._report_with_null_pair()
+        warning = next(w for w in result["data_warnings"] if "not measured" in w)
+        assert f"{T1}/{T3}" in warning and f"{T2}/{T3}" in warning
 
 
 class TestGhostfolioXRayClientTls:

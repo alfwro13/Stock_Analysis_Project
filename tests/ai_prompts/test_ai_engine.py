@@ -725,6 +725,22 @@ class TestXRayContext:
         assert "Top Portfolio Correlations" in result
         assert "OTHER_TICKER" in result
 
+    def test_null_correlation_entries_are_skipped(self):
+        import json as _json
+        from db import database as db
+        _seed_xray_data(XRAY_TICKER)
+        conn = db.get_connection()
+        conn.execute(
+            "UPDATE xray_correlation_matrix SET tickers_json = ?, matrix_json = ? WHERE benchmark = 'SWDA.L'",
+            (_json.dumps([XRAY_TICKER, "OTHER_TICKER", "NULL_PAIR_TICKER"]),
+             _json.dumps([[1.0, 0.65, None], [0.65, 1.0, None], [None, None, 1.0]])),
+        )
+        conn.commit()
+        conn.close()
+        result = ENGINE._get_xray_context(XRAY_TICKER)
+        assert "OTHER_TICKER" in result
+        assert "NULL_PAIR_TICKER" not in result
+
     def test_dividend_yield_present(self):
         _seed_xray_data(XRAY_TICKER)
         result = ENGINE._get_xray_context(XRAY_TICKER)

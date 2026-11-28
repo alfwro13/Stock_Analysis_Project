@@ -5,6 +5,7 @@ import numpy as np
 
 from config import load_config
 from db.database import get_connection
+from xray_engine import _psd_fix_corr
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ def _load_corr_and_vols(benchmark: str = "SPY") -> tuple:
         if not row:
             return {}, {}
         tickers = json.loads(row["tickers_json"])
-        matrix = np.array(json.loads(row["matrix_json"]))
+        matrix = np.array(_psd_fix_corr(json.loads(row["matrix_json"])))
         vol_rows = conn.execute(
             "SELECT ticker, annualized_vol FROM xray_risk_cache WHERE benchmark = ?",
             (benchmark,),

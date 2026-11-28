@@ -281,7 +281,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Key Columns:** `ticker`, `benchmark` (composite PK), `last_updated`, `beta`, `annualized_vol`.
 
 #### `xray_correlation_matrix`
-* **Purpose:** Full pairwise correlation matrix stored as JSON blobs (one row per benchmark — cheapest way to reconstruct the N×N matrix).
+* **Purpose:** Full pairwise correlation matrix stored as JSON blobs (one row per benchmark — cheapest way to reconstruct the N×N matrix). `matrix_json` holds the raw pairwise matrix: a pair with fewer than 30 shared trading days is `null`, and the matrix is not projected to a valid correlation matrix when stored. Readers (X-ray report, pre-trade simulation, Monte Carlo, AI prompt) project it to the nearest valid (positive semi-definite) correlation matrix on read.
 * **Key Columns:** `benchmark` (PK), `last_updated`, `tickers_json`, `matrix_json`.
 
 #### `xray_dividend_cache`
