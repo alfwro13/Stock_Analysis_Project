@@ -38,9 +38,11 @@
     const STRIP = { offset: 0.66, width: 0.08, line: 0.7 };
     const RUN = { offset: 0.78, width: 0.16 };
     const ARROW_DEBOUNCE_MS = 150;
+    const WEEK_VIEW_MS = 7 * 86400000;
+    const FOCUS_SPAN_MS = 6 * 3600000;
     const CACHE_TTL_MS = 5 * 60 * 1000;
 
-    const state = { start: null, view: "day", data: null, rows: [], fig: null, selected: null, hideFrequent: false, firstFrequentTop: 0 };
+    const state = { start: null, view: "day", data: null, rows: [], fig: null, selected: null, focus: null, hideFrequent: false, firstFrequentTop: 0 };
     const cache = new Map();
     const chartEl = document.getElementById("jstChart");
     const axisEl = document.getElementById("jstAxis");
@@ -351,11 +353,14 @@
             const cls = problemOf(dep);
             const selected = state.selected && (dep.from === state.selected || dep.to === state.selected);
             if (cls === "ok" && !selected && !showAll) return;
-            if (!dep.producer_start) return;
-            const cMs = toMs(dep.consumer_start), pMs = toMs(dep.producer_end || dep.producer_start);
+            const fromNext = dep.backwards && dep.producer_next_start;
+            const pStart = fromNext ? dep.producer_next_start : dep.producer_start;
+            if (!pStart) return;
+            const pEnd = fromNext ? dep.producer_next_end : dep.producer_end;
+            const cMs = toMs(dep.consumer_start), pMs = toMs(pEnd || pStart);
             if (Math.max(cMs, pMs) < lo || Math.min(cMs, pMs) > hi) return;
             const pRow = rowIndex[`job:${dep.from}`], cRow = rowIndex[`job:${dep.to}`];
-            const pBlock = (blocksByJob[dep.from] || []).find((b) => b.start === dep.producer_start);
+            const pBlock = (blocksByJob[dep.from] || []).find((b) => b.start === pStart);
             const cBlock = (blocksByJob[dep.to] || []).find((b) => b.start === dep.consumer_start);
             if (!pRow || !cRow || !pBlock || !cBlock) return;
             const below = cRow.top >= pRow.top;
@@ -398,7 +403,7 @@
         const d = state.data;
         const startMs = toMs(d.window.start), endMs = toMs(d.window.end), nowMs = toMs(d.window.now);
         const anchor = nowMs >= startMs && nowMs <= endMs ? nowMs : startMs;
-        if (state.view === "week") return [d.window.start, d.window.end];
+        if (state.view === "week") return [d.window.start, fromMs(startMs + WEEK_VIEW_MS)];
         if (state.view === "6h") return [fromMs(anchor - 3 * 3600000), fromMs(anchor + 3 * 3600000)];
         const dayStart = startMs + Math.floor((anchor - startMs) / 86400000) * 86400000;
         return [fromMs(dayStart), fromMs(dayStart + 86400000)];
@@ -433,6 +438,7 @@
         chartEl.on("plotly_relayout", (ev) => {
             if (syncRange(chartEl, axisEl, ev)) scheduleArrows();
         });
+        chartEl.on("plotly_afterplot", bindLabelClicks);
         axisEl.on("plotly_relayout", (ev) => {
             if (syncRange(axisEl, chartEl, ev)) scheduleArrows();
         });
@@ -442,6 +448,11 @@
             if (!custom) return;
             if (custom.kind === "block") {
                 const block = state.data.blocks[custom.idx];
+                const list = occurrences(block.job_id);
+                const t = toMs(block.start);
+                let nearest = 0;
+                list.forEach((o, i) => { if (Math.abs(toMs(o.start) - t) < Math.abs(toMs(list[nearest].start) - t)) nearest = i; });
+                state.focus = { jobId: block.job_id, idx: nearest };
                 showPanel(block.job_id, block);
             } else if (custom.kind === "job") {
                 showPanel(custom.job, null);
@@ -507,6 +518,84 @@
         };
     }
 
+    function bindLabelClicks() {
+        const byMid = new Map(state.rows.map((r) => [blockMid(r), r]));
+        chartEl.querySelectorAll(".ytick").forEach((tick) => {
+            const row = tick.__data__ && byMid.get(tick.__data__.x);
+            const text = tick.querySelector("text");
+            if (!row || !text) return;
+            text.classList.add("jst-row-label");
+            text.onclick = () => focusJob(row.job);
+        });
+    }
+
+    function occurrences(jobId) {
+        const nowMs = toMs(state.data.window.now);
+        const actual = state.data.runs.filter((r) => r.job_id === jobId)
+            .map((r) => ({ start: r.start, end: r.end, kind: `actual, ${r.status}` }));
+        const planned = state.data.blocks.filter((b) => b.job_id === jobId && toMs(b.start) > nowMs)
+            .map((b) => ({ start: b.start, end: b.end, kind: "planned" }));
+        return actual.concat(planned).sort((a, b) => toMs(a.start) - toMs(b.start));
+    }
+
+    function focusRun(jobId, idx) {
+        const list = occurrences(jobId);
+        if (!list.length) return;
+        const i = Math.max(0, Math.min(idx, list.length - 1));
+        state.focus = { jobId, idx: i };
+        const occ = list[i];
+        const [lo, hi] = visibleRange();
+        const span = hi - lo > 86400000 ? FOCUS_SPAN_MS : hi - lo;
+        const mid = (toMs(occ.start) + toMs(occ.end)) / 2;
+        Plotly.relayout(chartEl, { "xaxis.range": [fromMs(mid - span / 2), fromMs(mid + span / 2)] });
+    }
+
+    function focusJob(jobId) {
+        const list = occurrences(jobId);
+        const nowMs = toMs(state.data.window.now);
+        let last = -1;
+        list.forEach((o, i) => { if (o.kind !== "planned" && toMs(o.start) <= nowMs) last = i; });
+        if (last < 0) last = list.findIndex((o) => o.kind === "planned");
+        state.focus = { jobId, idx: Math.max(last, 0) };
+        showPanel(jobId, null);
+        if (list.length) focusRun(jobId, state.focus.idx);
+    }
+
+    function addRunNav(content, jobId) {
+        const list = occurrences(jobId);
+        const nav = document.createElement("div");
+        nav.className = "jst-run-nav";
+        if (!list.length) {
+            nav.textContent = "No runs in the loaded weeks.";
+            content.appendChild(nav);
+            return;
+        }
+        if (!state.focus || state.focus.jobId !== jobId) state.focus = { jobId, idx: list.length - 1 };
+        const i = Math.min(state.focus.idx, list.length - 1);
+        const occ = list[i];
+        const step = (delta) => {
+            focusRun(jobId, i + delta);
+            showPanel(jobId, null);
+        };
+        const prev = document.createElement("button");
+        prev.type = "button";
+        prev.className = "btn btn-sm btn-outline-secondary";
+        prev.textContent = "◀ Previous run";
+        prev.disabled = i === 0;
+        prev.addEventListener("click", () => step(-1));
+        const next = document.createElement("button");
+        next.type = "button";
+        next.className = "btn btn-sm btn-outline-secondary";
+        next.textContent = "Next run ▶";
+        next.disabled = i === list.length - 1;
+        next.addEventListener("click", () => step(1));
+        const label = document.createElement("span");
+        label.className = "jst-run-nav-label";
+        label.textContent = `Run ${i + 1} of ${list.length} (${occ.kind}): ${hm(occ.start)} → ${hm(occ.end)}`;
+        nav.append(prev, label, next);
+        content.appendChild(nav);
+    }
+
     function setStickyHeight() {
         document.documentElement.style.setProperty("--jst-sticky-h", `${stickyEl.offsetHeight}px`);
     }
@@ -550,6 +639,7 @@
         title.className = "jst-pnl-title";
         title.textContent = job.label;
         content.appendChild(title);
+        addRunNav(content, jobId);
         addRow(content, "Status", `${job.running ? "running" : job.status_reason}`);
         addRow(content, "Row", job.row === "scheduled" ? "Scheduled jobs" : `High-frequency (up to ${job.max_fires_per_day} runs a day)`);
         if (block) {
