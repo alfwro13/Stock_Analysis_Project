@@ -480,6 +480,7 @@ def test_workflow_tab_panel_escapes_node_text_and_has_no_inline_handler():
 
 _S5_9_SCHEDULING_TIMELINE_SCRIPT = _S5_2_DOM_PRELUDE + r"""
 const figures = [];
+const reactTargets = [];
 const created = [];
 const mkNode = () => {
     const node = {
@@ -490,7 +491,9 @@ const mkNode = () => {
     created.push(node);
     return node;
 };
-Object.assign(el('jstChart'), {on() {}, querySelector: () => null});
+Object.assign(el('jstChart'), {on() {}, querySelector: () => null, clientWidth: 1200});
+Object.assign(el('jstAxis'), {on() {}, querySelector: () => null});
+el('jstSticky');
 const jobs = ['a', 'b'].map((id, i) => ({
     id, label: payload + id, category: payload, row: 'scheduled', max_fires_per_day: 1, avg_duration_sec: 600,
     recent_max_sec: 1200, status: 'green', status_reason: payload, running: false, settings_anchor: null,
@@ -501,7 +504,8 @@ jobs.push({...jobs[0], id: 'f', row: 'frequent', max_fires_per_day: 30});
 const data = {
     status: 'success', timezone: payload, jobs,
     window: {start: '2026-11-23 00:00:00', end: '2026-11-30 00:00:00', now: '2026-11-25 12:00:00'},
-    blocks: [{job_id: 'a', start: '2026-11-25 22:00:00', end: '2026-11-25 22:10:00', whisker_end: '2026-11-25 22:20:00', overlap_with: ['b']}],
+    blocks: [{job_id: 'a', start: '2026-11-25 22:00:00', end: '2026-11-25 22:10:00', whisker_end: '2026-11-25 22:20:00', overlap_with: ['b']},
+        {job_id: 'b', start: '2026-11-25 22:05:00', end: '2026-11-25 22:15:00', whisker_end: '2026-11-25 22:15:00', overlap_with: ['a']}],
     bands: [{job_id: 'f', start: '2026-11-25 07:00:00', end: '2026-11-25 21:00:00', fires: 3}],
     runs: [{job_id: 'a', start: '2026-11-25 22:00:00', end: '2026-11-25 22:09:00', duration_sec: 540, status: payload, trigger: payload}],
     dependencies: [{from: 'a', to: 'b', via: [payload], producer_start: '2026-11-25 22:00:00', producer_end: '2026-11-25 22:10:00',
@@ -512,18 +516,22 @@ const context = {
     window: {innerWidth: 1400, addEventListener() {}}, console, URLSearchParams, Promise,
     fetch: async () => ({json: async () => data}),
     DOMParser: function () { this.parseFromString = () => ({documentElement: {textContent: ''}}); },
-    Plotly: {react: (_el, traces, layout) => { figures.push(JSON.stringify([traces, layout])); return Promise.resolve(); }, relayout() {}, restyle() {}},
-    document: {getElementById: el, querySelectorAll: () => [], createElement: mkNode},
+    Plotly: {react: (target, traces, layout) => { reactTargets.push(target); figures.push(JSON.stringify([traces, layout])); return Promise.resolve(); }, relayout() {}, restyle() {}},
+    document: {getElementById: el, querySelectorAll: () => [], createElement: mkNode, documentElement: {style: {setProperty() {}}}},
 };
 context.window.Plotly = context.Plotly;
 load(context, process.argv.slice(1));
 (async () => {
     await settle();
-    assert.ok(figures.length > 0, 'chart was not drawn');
+    assert.ok(figures.length >= 2, 'chart and axis were not both drawn');
+    assert.ok(reactTargets.includes(els['jstChart']) && reactTargets.includes(els['jstAxis']), 'chart and axis targets');
+    const arrowHeads = JSON.parse(figures[0])[0].filter(t => t.mode === 'markers' && /hand-off end/.test(t.name));
+    const headText = arrowHeads.flatMap(t => t.hovertext || []).join('');
+    assert.ok(headText.includes('&lt;img') && !headText.includes('<img'), 'arrow head hover text not escaped');
     for (const fig of figures) {
         assert.ok(!fig.includes('<img'), 'unescaped label reached a Plotly text field');
-        assert.ok(fig.includes('&lt;img'), 'label missing from the figure');
     }
+    assert.ok(figures[0].includes('&lt;img'), 'label missing from the figure');
     assert.equal(els['jstTz'].textContent, payload);
     assert.ok(!els['jstStatus'].innerHTML.includes('<img'));
 })().catch(error => {console.error(error); process.exitCode = 1;});

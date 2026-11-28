@@ -404,23 +404,29 @@ def _on_cycle(remaining: set[str], successors: dict[str, set[str]]) -> list[str]
     return on_cycle
 
 
-def _data_flow_sequence(job_ids: list[str], edges: list[tuple[str, str]], minute_of_day: dict[str, int]) -> dict[str, int]:
-    """Producers before consumers; a dependency cycle is broken at the job that runs earliest in the day, ties go by time of day."""
-    indegree = {j: 0 for j in job_ids}
+def _data_flow_sequence(job_ids: list[str], edge_gaps: dict[tuple[str, str], float], minute_of_day: dict[str, int]) -> dict[str, int]:
+    """Depth-first along the data flow so linked jobs sit together: a job follows the last of its producers, a producer's consumers go in order of how soon they start after it, unlinked chains go by time of day, and a cycle is broken only at a job on it."""
+    ids = set(job_ids)
+    producers: dict[str, set[str]] = defaultdict(set)
     successors: dict[str, set[str]] = defaultdict(set)
-    for producer, consumer in edges:
-        if producer in indegree and consumer in indegree and consumer not in successors[producer]:
+    for producer, consumer in edge_gaps:
+        if producer in ids and consumer in ids and producer != consumer:
             successors[producer].add(consumer)
-            indegree[consumer] += 1
-    remaining, order = set(job_ids), []
-    while remaining:
-        ready = [j for j in remaining if indegree[j] == 0] or _on_cycle(remaining, successors)
-        pick = min(ready, key=lambda j: (minute_of_day[j], j))
-        order.append(pick)
-        remaining.discard(pick)
-        for consumer in successors[pick]:
-            if consumer in remaining:
-                indegree[consumer] -= 1
+            producers[consumer].add(producer)
+    placed: set[str] = set()
+    order: list[str] = []
+
+    def visit(job_id: str) -> None:
+        order.append(job_id)
+        placed.add(job_id)
+        for consumer in sorted(successors[job_id], key=lambda c: (edge_gaps[(job_id, c)], minute_of_day[c], c)):
+            if consumer not in placed and producers[consumer] <= placed:
+                visit(consumer)
+
+    while len(placed) < len(ids):
+        remaining = ids - placed
+        ready = [j for j in remaining if producers[j] <= placed] or _on_cycle(remaining, successors)
+        visit(min(ready, key=lambda j: (minute_of_day[j], j)))
     return {j: i for i, j in enumerate(order)}
 
 
@@ -540,6 +546,7 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
         b["overlap_with"] = sorted(set(b["overlap_with"]))
 
     dependencies = []
+    edge_gaps: dict[tuple[str, str], float] = {}
     lookback_min = _TIMELINE_LOOKBACK.total_seconds() / 60.0
     for (producer_id, consumer_id), vias in dep_vias.items():
         p_fires = fires[producer_id]
@@ -553,6 +560,7 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
             back_gap = (c - p_prev).total_seconds() / 60.0 if p_prev else lookback_min
             fwd_gap = (p_next - c).total_seconds() / 60.0 if p_next else float("inf")
             overlap, backwards = classify_dependency_gap(back_gap, fwd_gap, p_avg)
+            edge_gaps[(producer_id, consumer_id)] = min(back_gap, edge_gaps.get((producer_id, consumer_id), back_gap))
             dependencies.append({
                 "from": producer_id,
                 "to": consumer_id,
@@ -583,7 +591,9 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
     for job_id in scheduled_ids:
         in_window = [f.astimezone(user_tz) for f in fires[job_id] if f >= start_utc]
         minute_of_day[job_id] = min((f.hour * 60 + f.minute for f in in_window), default=24 * 60)
-    sequence = _data_flow_sequence(scheduled_ids, list(dep_vias), minute_of_day)
+    for edge in dep_vias:
+        edge_gaps.setdefault(edge, lookback_min)
+    sequence = _data_flow_sequence(scheduled_ids, edge_gaps, minute_of_day)
     for job in jobs:
         job["sequence"] = sequence.get(job["id"])
     jobs.sort(key=lambda j: (j["row"] != "scheduled", j["sequence"] if j["sequence"] is not None else 0, j["category"], j["label"]))

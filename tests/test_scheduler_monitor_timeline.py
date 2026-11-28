@@ -229,27 +229,50 @@ def test_sequential_jobs_have_no_overlap(monkeypatch):
     assert all(blk["overlap_with"] == [] for blk in tl["blocks"])
 
 
+def _order(seq):
+    return [j for j, _ in sorted(seq.items(), key=lambda kv: kv[1])]
+
+
 class TestDataFlowSequence:
     def test_producer_before_consumer_even_when_consumer_runs_earlier(self):
-        seq = scheduler_monitor._data_flow_sequence(["c", "p"], [("p", "c")], {"c": 6 * 60, "p": 22 * 60})
+        seq = scheduler_monitor._data_flow_sequence(["c", "p"], {("p", "c"): 480}, {"c": 6 * 60, "p": 22 * 60})
         assert seq["p"] < seq["c"]
 
     def test_unrelated_jobs_ordered_by_time_of_day_then_id(self):
-        seq = scheduler_monitor._data_flow_sequence(["x", "y", "z"], [], {"x": 600, "y": 300, "z": 300})
-        assert [j for j, _ in sorted(seq.items(), key=lambda kv: kv[1])] == ["y", "z", "x"]
+        seq = scheduler_monitor._data_flow_sequence(["x", "y", "z"], {}, {"x": 600, "y": 300, "z": 300})
+        assert _order(seq) == ["y", "z", "x"]
 
     def test_cycle_is_broken_at_the_earlier_running_job(self):
-        seq = scheduler_monitor._data_flow_sequence(["a", "b"], [("a", "b"), ("b", "a")], {"a": 22 * 60, "b": 6 * 60})
+        seq = scheduler_monitor._data_flow_sequence(["a", "b"], {("a", "b"): 480, ("b", "a"): 960}, {"a": 22 * 60, "b": 6 * 60})
         assert seq == {"b": 0, "a": 1}
 
     def test_job_downstream_of_a_cycle_is_not_used_to_break_it(self):
         seq = scheduler_monitor._data_flow_sequence(
-            ["a", "b", "c"], [("a", "b"), ("b", "a"), ("b", "c")], {"a": 22 * 60, "b": 6 * 60, "c": 60},
+            ["a", "b", "c"], {("a", "b"): 480, ("b", "a"): 960, ("b", "c"): 60}, {"a": 22 * 60, "b": 6 * 60, "c": 60},
         )
         assert seq["b"] == 0 and seq["c"] > seq["b"]
 
     def test_edges_to_unknown_jobs_are_ignored(self):
-        assert scheduler_monitor._data_flow_sequence(["a"], [("a", "gone"), ("gone", "a")], {"a": 0}) == {"a": 0}
+        gaps = {("a", "gone"): 5, ("gone", "a"): 5}
+        assert scheduler_monitor._data_flow_sequence(["a"], gaps, {"a": 0}) == {"a": 0}
+
+    def test_chain_stays_together_around_an_unrelated_job(self):
+        gaps = {("p", "a"): 5, ("p", "b"): 70, ("a", "b"): 65}
+        mod = {"p": 22 * 60, "a": 22 * 60 + 5, "b": 23 * 60 + 10, "u": 22 * 60 + 30}
+        seq = scheduler_monitor._data_flow_sequence(["u", "b", "a", "p"], gaps, mod)
+        assert _order(seq) == ["p", "a", "b", "u"]
+
+    def test_hub_consumers_ordered_by_gap_not_id(self):
+        gaps = {("hub", "a"): 1440, ("hub", "b"): 5, ("hub", "c"): 60}
+        mod = {"hub": 600, "a": 600, "b": 605, "c": 660}
+        seq = scheduler_monitor._data_flow_sequence(["a", "b", "c", "hub"], gaps, mod)
+        assert _order(seq) == ["hub", "b", "c", "a"]
+
+    def test_consumer_with_two_producers_sits_after_the_later_placed_one(self):
+        gaps = {("p1", "c"): 30, ("p2", "c"): 10}
+        mod = {"p1": 60, "p2": 120, "c": 130, "u": 125}
+        seq = scheduler_monitor._data_flow_sequence(["c", "p1", "p2", "u"], gaps, mod)
+        assert _order(seq) == ["p1", "p2", "c", "u"]
 
     def test_timeline_places_producer_first_with_real_graph_edges(self, monkeypatch):
         _set_jobs(monkeypatch, _daily(XRAY, 6), _daily(QUANT, 22))
@@ -259,6 +282,15 @@ class TestDataFlowSequence:
         assert [j["sequence"] for j in tl["jobs"]] == [0, 1]
         edge = next(o for o in tl["ordering"] if (o["before"], o["after"]) == (QUANT, XRAY))
         assert edge["cycle"] is False and edge["via"]
+
+    def test_timeline_keeps_real_chain_consecutive_around_an_unrelated_job(self, monkeypatch):
+        other = "mcp_pairing_window_check_job"
+        _set_jobs(monkeypatch, _daily(QUANT, 22), _daily(other, 22, 30), _daily(XRAY, 23), _daily(ORCH, 23, 10), _daily(DIGEST, 23, 20))
+        tl = _timeline()
+        seq = {j["id"]: j["sequence"] for j in tl["jobs"]}
+        chain = [seq[QUANT], seq[XRAY], seq[ORCH], seq[DIGEST]]
+        assert chain == list(range(chain[0], chain[0] + 4))
+        assert seq[other] not in range(chain[0], chain[0] + 4)
 
     def test_timeline_flags_edge_placed_against_data_flow(self, monkeypatch):
         _set_jobs(monkeypatch, _daily(QUANT, 22), _daily(XRAY, 23))

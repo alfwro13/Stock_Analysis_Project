@@ -25,7 +25,14 @@
     const ROW_PX = 56;
     const FREQUENT_H = 0.7;
     const ALL_ARROWS_MAX_MS = 2 * 86400000;
-    const MARGIN_T = 110;
+    const MARGIN_T = 6;
+    const AXIS_H = 100;
+    const LABEL_PX = 300;
+    const LABEL_PX_MOBILE = 160;
+    const RIGHT_PX = 20;
+    const CORNER_PX = 10;
+    const ARROW_CLASSES = ["ok", "tight", "violation"];
+    const ARROW_WIDTH = { ok: 1.3, tight: 2, violation: 2.5 };
     const MARGIN_B = 30;
     const BLOCK = { offset: 0.06, width: 0.56 };
     const STRIP = { offset: 0.66, width: 0.08, line: 0.7 };
@@ -36,6 +43,8 @@
     const state = { start: null, view: "day", data: null, rows: [], fig: null, selected: null, hideFrequent: false, firstFrequentTop: 0 };
     const cache = new Map();
     const chartEl = document.getElementById("jstChart");
+    const axisEl = document.getElementById("jstAxis");
+    const stickyEl = document.getElementById("jstSticky");
     const statusEl = document.getElementById("jstStatus");
 
     function toMs(stamp) {
@@ -63,6 +72,15 @@
 
     function totalUnits() {
         return state.rows.reduce((sum, r) => sum + r.h, 0) || 1;
+    }
+
+    function labelPx() {
+        return window.innerWidth < MOBILE_BP ? LABEL_PX_MOBILE : LABEL_PX;
+    }
+
+    function shortLabel(text) {
+        const fit = Math.floor((labelPx() - 16) / 7.5);
+        return text.length <= fit ? text : `${text.slice(0, fit - 1)}…`;
     }
 
     function chartHeight() {
@@ -273,8 +291,22 @@
             hovertemplate: "%{hovertext}<extra></extra>", showlegend: false,
         });
 
-        state.fig = { rowIndex, blocksByJob, jobs };
-        return { traces, annotations: buildArrows(), shapes: buildShapes(rowIndex) };
+        state.fig = { rowIndex, blocksByJob, jobs, arrowIndex: traces.length };
+        const arrows = buildArrows();
+        ARROW_CLASSES.forEach((cls) => {
+            traces.push({
+                type: "scatter", mode: "lines", name: `Data hand-off (${cls})`, x: arrows[cls].x, y: arrows[cls].y,
+                line: { color: COLORS[cls], width: ARROW_WIDTH[cls] }, hoverinfo: "skip", showlegend: false,
+            });
+        });
+        ARROW_CLASSES.forEach((cls) => {
+            traces.push({
+                type: "scatter", mode: "markers", name: `Data hand-off end (${cls})`, x: arrows[cls].hx, y: arrows[cls].hy,
+                marker: { color: COLORS[cls], size: 11, symbol: arrows[cls].hs }, hovertext: arrows[cls].ht,
+                hovertemplate: "%{hovertext}<extra></extra>", showlegend: false,
+            });
+        });
+        return { traces, shapes: buildShapes(rowIndex) };
     }
 
     function visibleRange() {
@@ -283,31 +315,55 @@
         return viewRange().map(toMs);
     }
 
+    function pxPerMs(lo, hi) {
+        const xa = chartEl._fullLayout && chartEl._fullLayout.xaxis;
+        const width = xa ? xa._length : Math.max(chartEl.clientWidth - labelPx() - RIGHT_PX, 200);
+        return width / Math.max(hi - lo, 1);
+    }
+
+    function routeArrow(out, px, py, cx, cy, scaleX) {
+        const v = cy >= py ? 1 : -1;
+        const sx = cx >= px ? 1 : -1;
+        const rx = Math.min(CORNER_PX / scaleX, Math.abs(cx - px) / 2);
+        const ry = Math.min(CORNER_PX / ROW_PX, Math.abs(cy - py) / 2);
+        out.x.push(fromMs(px));
+        out.y.push(py);
+        for (let i = 0; i <= 6; i++) {
+            const phi = (Math.PI / 2) * (i / 6);
+            out.x.push(fromMs(px + sx * rx * (1 - Math.cos(phi))));
+            out.y.push(cy - v * ry + v * ry * Math.sin(phi));
+        }
+        out.x.push(fromMs(cx), null);
+        out.y.push(cy, null);
+        out.hx.push(fromMs(cx));
+        out.hy.push(cy);
+        out.hs.push(sx > 0 ? "triangle-right" : "triangle-left");
+    }
+
     function buildArrows() {
         const { rowIndex, blocksByJob, jobs } = state.fig;
         const [lo, hi] = visibleRange();
+        const scaleX = pxPerMs(lo, hi);
         const showAll = hi - lo <= ALL_ARROWS_MAX_MS;
-        const notes = [];
+        const out = {};
+        ARROW_CLASSES.forEach((cls) => { out[cls] = { x: [], y: [], hx: [], hy: [], hs: [], ht: [] }; });
         state.data.dependencies.forEach((dep) => {
             const cls = problemOf(dep);
             const selected = state.selected && (dep.from === state.selected || dep.to === state.selected);
             if (cls === "ok" && !selected && !showAll) return;
             if (!dep.producer_start) return;
-            const cMs = toMs(dep.consumer_start), pMs = toMs(dep.producer_start);
+            const cMs = toMs(dep.consumer_start), pMs = toMs(dep.producer_end || dep.producer_start);
             if (Math.max(cMs, pMs) < lo || Math.min(cMs, pMs) > hi) return;
+            const pRow = rowIndex[`job:${dep.from}`], cRow = rowIndex[`job:${dep.to}`];
             const pBlock = (blocksByJob[dep.from] || []).find((b) => b.start === dep.producer_start);
             const cBlock = (blocksByJob[dep.to] || []).find((b) => b.start === dep.consumer_start);
-            if (!pBlock || !cBlock) return;
-            notes.push({
-                x: dep.consumer_start, y: blockMid(rowIndex[`job:${cBlock.job_id}`]),
-                ax: dep.producer_end || dep.producer_start, ay: blockMid(rowIndex[`job:${pBlock.job_id}`]),
-                xref: "x", yref: "y", axref: "x", ayref: "y",
-                showarrow: true, arrowhead: 2, arrowsize: 1.2, arrowwidth: cls === "ok" ? 1.5 : 2.5,
-                arrowcolor: COLORS[cls], text: "", hovertext: escapeHtml(depMessage(dep, jobs)),
-                captureevents: true,
-            });
+            if (!pRow || !cRow || !pBlock || !cBlock) return;
+            const below = cRow.top >= pRow.top;
+            const py = pRow.top + (below ? BLOCK.offset + BLOCK.width : BLOCK.offset) * pRow.h;
+            routeArrow(out[cls], pMs, py, cMs, blockMid(cRow), scaleX);
+            out[cls].ht.push(escapeHtml(depMessage(dep, jobs)));
         });
-        return notes;
+        return out;
     }
 
     function buildShapes(rowIndex) {
@@ -361,11 +417,24 @@
     }
 
     let eventsBound = false;
+    let syncing = false;
+    function syncRange(fromEl, toEl, ev) {
+        if (syncing || !ev || !Object.keys(ev).some((k) => k.startsWith("xaxis"))) return false;
+        const range = fromEl.layout.xaxis.range;
+        if (!range || !toEl.layout) return true;
+        syncing = true;
+        Plotly.relayout(toEl, { "xaxis.range": range.slice() }).finally(() => { syncing = false; });
+        return true;
+    }
+
     function bindEvents() {
         if (eventsBound) return;
         eventsBound = true;
         chartEl.on("plotly_relayout", (ev) => {
-            if (ev && Object.keys(ev).some((k) => k.startsWith("xaxis"))) scheduleArrows();
+            if (syncRange(chartEl, axisEl, ev)) scheduleArrows();
+        });
+        axisEl.on("plotly_relayout", (ev) => {
+            if (syncRange(axisEl, chartEl, ev)) scheduleArrows();
         });
         chartEl.on("plotly_click", (ev) => {
             const pt = ev.points && ev.points[0];
@@ -378,10 +447,6 @@
                 showPanel(custom.job, null);
             }
         });
-        chartEl.on("plotly_clickannotation", (ev) => {
-            const text = ev.annotation && ev.annotation.hovertext;
-            if (text) setStatus(new DOMParser().parseFromString(text, "text/html").documentElement.textContent);
-        });
     }
 
     function render() {
@@ -389,7 +454,6 @@
         const height = chartHeight();
         const units = totalUnits();
         const layout = {
-            title: { text: "Jobs in data-flow order: each job sits below the jobs it takes data from", x: 0.5, xanchor: "center", y: 0.995, yref: "container", yanchor: "top", font: { size: 16 } },
             height,
             barmode: "overlay",
             dragmode: "pan",
@@ -397,32 +461,66 @@
             paper_bgcolor: "rgba(0,0,0,0)",
             plot_bgcolor: "rgba(0,0,0,0)",
             font: { color: "#ccc", size: 13 },
-            margin: { l: 10, r: 20, t: MARGIN_T, b: MARGIN_B },
+            margin: { l: labelPx(), r: RIGHT_PX, t: MARGIN_T, b: MARGIN_B },
+            xaxis: { type: "date", range: viewRange(), showgrid: true, gridcolor: COLORS.grid, showticklabels: false },
+            yaxis: {
+                automargin: false, showgrid: false, zeroline: false, fixedrange: true, tickfont: { size: 13 },
+                tickvals: state.rows.map((r) => blockMid(r)), ticktext: state.rows.map((r) => escapeHtml(shortLabel(r.text))),
+                range: [units, 0],
+            },
+            shapes: fig.shapes,
+            showlegend: false,
+            uirevision: `${state.start}|${state.view}`,
+        };
+        const config = { responsive: true, scrollZoom: true, displaylogo: false };
+        Promise.all([
+            Plotly.react(chartEl, fig.traces, layout, config),
+            Plotly.react(axisEl, [], axisLayout(), Object.assign({}, config, { displayModeBar: false })),
+        ]).then(() => {
+            applyHeight(height);
+            bindEvents();
+            setStickyHeight();
+            refreshArrows();
+        });
+    }
+
+    function axisLayout() {
+        return {
+            title: { text: "Jobs in data-flow order: each job sits below the jobs it takes data from", x: 0.5, xanchor: "center", y: 0.97, yref: "container", yanchor: "top", font: { size: 16 } },
+            height: AXIS_H,
+            dragmode: "pan",
+            paper_bgcolor: "rgba(0,0,0,0)",
+            plot_bgcolor: "rgba(0,0,0,0)",
+            font: { color: "#ccc", size: 13 },
+            margin: { l: labelPx(), r: RIGHT_PX, t: 36, b: 44 },
             xaxis: {
-                type: "date", range: viewRange(), showgrid: true, gridcolor: COLORS.grid, side: "top", tickfont: { size: 13 },
+                type: "date", range: viewRange(), showgrid: true, gridcolor: COLORS.grid, tickfont: { size: 13 },
                 tickformatstops: [
                     { dtickrange: [null, 86400000], value: "%H:%M\n%a %d %b" },
                     { dtickrange: [86400000, null], value: "%a %d %b" },
                 ],
             },
-            yaxis: {
-                automargin: true, showgrid: false, zeroline: false, fixedrange: true, tickfont: { size: 13 },
-                tickvals: state.rows.map((r) => blockMid(r)), ticktext: state.rows.map((r) => escapeHtml(r.text)),
-                range: [units, 0],
-            },
-            shapes: fig.shapes,
-            annotations: fig.annotations,
+            yaxis: { visible: false, fixedrange: true, range: [0, 1] },
             showlegend: false,
             uirevision: `${state.start}|${state.view}`,
         };
-        Plotly.react(chartEl, fig.traces, layout, { responsive: true, scrollZoom: true, displaylogo: false }).then(() => {
-            applyHeight(height);
-            bindEvents();
-        });
+    }
+
+    function setStickyHeight() {
+        document.documentElement.style.setProperty("--jst-sticky-h", `${stickyEl.offsetHeight}px`);
     }
 
     function refreshArrows() {
-        if (state.fig) Plotly.relayout(chartEl, { annotations: buildArrows() });
+        if (!state.fig || !chartEl.data) return;
+        const arrows = buildArrows();
+        const first = state.fig.arrowIndex;
+        const lineIdx = ARROW_CLASSES.map((_, i) => first + i);
+        const headIdx = ARROW_CLASSES.map((_, i) => first + ARROW_CLASSES.length + i);
+        Plotly.restyle(chartEl, { x: ARROW_CLASSES.map((c) => arrows[c].x), y: ARROW_CLASSES.map((c) => arrows[c].y) }, lineIdx);
+        Plotly.restyle(chartEl, {
+            x: ARROW_CLASSES.map((c) => arrows[c].hx), y: ARROW_CLASSES.map((c) => arrows[c].hy),
+            hovertext: ARROW_CLASSES.map((c) => arrows[c].ht), "marker.symbol": ARROW_CLASSES.map((c) => arrows[c].hs),
+        }, headIdx);
     }
 
     function addRow(container, key, value) {
@@ -561,10 +659,10 @@
         state.hideFrequent = e.target.checked;
         if (state.data) render();
     });
+    let resizeTimer = null;
     window.addEventListener("resize", () => {
-        if (!state.data) return;
-        const height = chartHeight();
-        Plotly.relayout(chartEl, { height }).then(() => applyHeight(height));
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => { if (state.data) render(); }, ARROW_DEBOUNCE_MS);
     });
 
     load(false);

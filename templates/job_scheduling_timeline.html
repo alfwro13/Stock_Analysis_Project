@@ -9,10 +9,11 @@
 {% block container_class %}jst-page{% endblock %}
 
 {% block content %}
+<div id="jstSticky" class="jst-sticky">
 <div class="jst-header d-flex flex-wrap align-items-center justify-content-between gap-2">
     <div>
         <h1 class="jst-title mb-0">Job Scheduling Timeline</h1>
-        <p class="jst-subtitle mb-0">Configured schedule in data-flow order: each job sits below the jobs it takes data from, so a red arrow pointing left means a job starts before its data is ready (read-only). Times in <span id="jstTz"></span>. Click a block for details and to show all of its data hand-offs.</p>
+        <p class="jst-subtitle mb-0">Configured schedule in data-flow order: each job sits below the jobs it takes data from, and each arrow runs down from a job to the job that uses its data, then across to where that job starts; a red arrow pointing left means a job starts before its data is ready (read-only). Times in <span id="jstTz"></span>. Click a block for details and to show all of its data hand-offs.</p>
     </div>
     <div class="jst-toolbar d-flex flex-wrap align-items-center gap-2">
         <div class="btn-group btn-group-sm" role="group" aria-label="Zoom">
@@ -34,16 +35,19 @@
 </div>
 
 <div id="jstStatus" class="jst-status"></div>
-
-<div class="jst-main">
-    <div class="jst-chart-wrap">
-        <div id="jstChart" class="jst-chart"></div>
-    </div>
-    <aside id="jstPanel" class="jst-panel d-none">
-        <button type="button" class="btn-close btn-close-white jst-panel-close" id="jstPanelClose" aria-label="Close"></button>
-        <div id="jstPanelContent"></div>
-    </aside>
+<div class="jst-chart-wrap">
+    <div id="jstAxis" class="jst-chart jst-axis"></div>
 </div>
+</div>
+
+<div class="jst-chart-wrap">
+    <div id="jstChart" class="jst-chart"></div>
+</div>
+
+<aside id="jstPanel" class="jst-panel d-none">
+    <button type="button" class="btn-close btn-close-white jst-panel-close" id="jstPanelClose" aria-label="Close"></button>
+    <div id="jstPanelContent"></div>
+</aside>
 
 <div class="jst-legend">
     <span><span class="jst-swatch jst-sw-planned"></span><abbr title="Configured start time to start plus the job's average successful run time.">Planned run</abbr></span>
