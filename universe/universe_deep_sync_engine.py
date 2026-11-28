@@ -41,7 +41,7 @@ def _mark_stage_done(scan_date: str, scan_type: str) -> None:
 
 
 def _get_universe_target_tickers(freetrade_firewall: bool) -> List[str]:
-    # Different from universe_fundamentals_engine._get_pending_tickers: includes HARDCODED rows so portfolio/watchlist technicals stay fresh.
+    # Different from universe.universe_fundamentals_engine._get_pending_tickers: includes HARDCODED rows so portfolio/watchlist technicals stay fresh.
     conn = None
     try:
         conn = get_connection()
@@ -102,7 +102,7 @@ def run_universe_deep_sync() -> None:
         logger.info("[Stage 1/4] Fundamentals sync skipped (already completed today).")
     else:
         try:
-            from universe_fundamentals_engine import run_universe_fundamentals_sync
+            from universe.universe_fundamentals_engine import run_universe_fundamentals_sync
             # batch_size=2000 effectively means "process all pending" — queue bounded by universe size (~600 tickers).
             run_universe_fundamentals_sync(
                 batch_size=2000,

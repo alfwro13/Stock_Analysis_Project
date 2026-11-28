@@ -112,7 +112,7 @@ def test_run_all_skips_leftover_files_outside_every_ticker_scope_and_names_them_
     engine = QuantEngine()
     with patch("quant_signals.HISTORICAL_DIR", tmp_path), \
          patch("quant_signals.get_universe_tickers", return_value=["aapl"]) as universe, \
-         patch("profile_engine.protected_tickers", return_value={"HELD"}), \
+         patch("universe.profile_engine.protected_tickers", return_value={"HELD"}), \
          patch("data_engine.DataEngine") as data_engine, \
          patch.object(engine, "analyze_ticker") as mock_analyze, \
          caplog.at_level("INFO", logger="quant_signals"):
@@ -159,7 +159,7 @@ _SAVE_TO_DB_DEFAULTS = dict(
 
 class TestSaveToDbDoesNotWipeOtherEnginesColumns:
     """INSERT OR REPLACE used to reset every column not in this statement to its schema default,
-    silently wiping top_holdings/sector_weightings/holdings_updated_at (universe_fundamentals_engine's
+    silently wiping top_holdings/sector_weightings/holdings_updated_at (universe.universe_fundamentals_engine's
     sync_etf_holdings_cache) and piotroski_f_score/altman_z_score/beneish_m_score/forensic_last_updated
     (scheduler_jobs.py's monthly Forensic job) on every Mon-Fri quant scan run. Fixed via ON CONFLICT
     DO UPDATE with an explicit column list (found/fixed 2026-07-13)."""

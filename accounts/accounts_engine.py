@@ -66,7 +66,7 @@ def queue_ticker_data(ticker: str, enqueue: Callable[..., None]) -> None:
     if is_excluded_from_yahoo_fetch(ticker):
         return
     from data_engine import fetch_and_save_single_ticker
-    from profile_engine import update_single_profile
+    from universe.profile_engine import update_single_profile
     from quant_signals import QuantEngine
 
     if not _ticker_known(ticker):

@@ -10,7 +10,7 @@ from utils import is_valid_ticker
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Legacy File Sideloading & Nasdaq Sync". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "Legacy File Sideloading & Nasdaq Sync". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 
 # Warrants, units and rights descriptions still say "Common Stock" ("Warrants to purchase one share of Common Stock").
 _NON_COMMON_SECURITY = re.compile(r"\b(warrants?|units?|rights?)\b", re.IGNORECASE)

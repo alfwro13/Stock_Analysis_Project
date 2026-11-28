@@ -1,3 +1,4 @@
+# GUI name: "Fundamentals Data Profiler". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 import logging
 import json
 import math

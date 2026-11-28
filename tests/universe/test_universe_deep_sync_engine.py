@@ -3,7 +3,7 @@ import pytest
 from unittest.mock import patch, MagicMock
 
 from db import database as _db_module
-from universe_deep_sync_engine import _get_universe_target_tickers, run_universe_deep_sync
+from universe.universe_deep_sync_engine import _get_universe_target_tickers, run_universe_deep_sync
 
 pytestmark = pytest.mark.restore_tables("market_universe", "quant_scan_states", "system_notifications")
 
@@ -109,7 +109,7 @@ def _run_with_mocked_stages(tickers, stage_exceptions=None):
             raise exc
 
     with (
-        patch("universe_fundamentals_engine.run_universe_fundamentals_sync",
+        patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync",
               side_effect=lambda *a, **kw: _maybe_raise(fund_exc)),
         patch("quant_engine.run_daily_quant_scan",
               side_effect=lambda *a, **kw: _maybe_raise(tech_exc)),
@@ -236,7 +236,7 @@ class TestDeepSyncStageCheckpointing:
         _seed_stage_completed('deep_sync_s1')
 
         with (
-            patch("universe_fundamentals_engine.run_universe_fundamentals_sync") as mock_s1,
+            patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync") as mock_s1,
             patch("quant_engine.run_daily_quant_scan"),
             patch("ml_backfill_engine.run_historical_backfill"),
             patch("ml_inference_engine.update_daily_ml_predictions"),
@@ -250,7 +250,7 @@ class TestDeepSyncStageCheckpointing:
         _seed_stage_completed('universe_deep_sync')
 
         with (
-            patch("universe_fundamentals_engine.run_universe_fundamentals_sync"),
+            patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync"),
             patch("quant_engine.run_daily_quant_scan") as mock_s3,
             patch("ml_backfill_engine.run_historical_backfill"),
             patch("ml_inference_engine.update_daily_ml_predictions"),
@@ -264,7 +264,7 @@ class TestDeepSyncStageCheckpointing:
         _seed_stage_completed('deep_sync_s4')
 
         with (
-            patch("universe_fundamentals_engine.run_universe_fundamentals_sync"),
+            patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync"),
             patch("quant_engine.run_daily_quant_scan"),
             patch("ml_backfill_engine.run_historical_backfill") as mock_s4,
             patch("ml_inference_engine.update_daily_ml_predictions"),
@@ -278,7 +278,7 @@ class TestDeepSyncStageCheckpointing:
         _seed_stage_completed('deep_sync_s5')
 
         with (
-            patch("universe_fundamentals_engine.run_universe_fundamentals_sync"),
+            patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync"),
             patch("quant_engine.run_daily_quant_scan"),
             patch("ml_backfill_engine.run_historical_backfill"),
             patch("ml_inference_engine.update_daily_ml_predictions") as mock_s5,
@@ -291,7 +291,7 @@ class TestDeepSyncStageCheckpointing:
         _insert_tickers(["AAPL"])
 
         with (
-            patch("universe_fundamentals_engine.run_universe_fundamentals_sync"),
+            patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync"),
             patch("quant_engine.run_daily_quant_scan"),
             patch("ml_backfill_engine.run_historical_backfill"),
             patch("ml_inference_engine.update_daily_ml_predictions"),
@@ -325,7 +325,7 @@ class TestDeepSyncStageCheckpointing:
         _seed_stage_completed('universe_deep_sync')
 
         with (
-            patch("universe_fundamentals_engine.run_universe_fundamentals_sync") as mock_s1,
+            patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync") as mock_s1,
             patch("quant_engine.run_daily_quant_scan") as mock_s2,
             patch("ml_backfill_engine.run_historical_backfill") as mock_s3,
             patch("ml_inference_engine.update_daily_ml_predictions") as mock_s4,

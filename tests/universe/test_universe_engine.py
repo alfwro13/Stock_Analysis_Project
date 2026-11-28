@@ -3,8 +3,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from db import database as _db_module
-import universe_engine
-from universe_engine import update_market_universe
+from universe import universe_engine
+from universe.universe_engine import update_market_universe
 
 pytestmark = pytest.mark.restore_tables("market_universe", "system_notifications")
 
@@ -54,7 +54,7 @@ def _patch_ftp_with_content(nasdaq_content, other_content):
     instead of making a real network connection.
     """
     return patch(
-        "universe_engine._download_listings",
+        "universe.universe_engine._download_listings",
         return_value={"nasdaqlisted": nasdaq_content, "otherlisted": other_content},
     )
 
@@ -225,7 +225,7 @@ class TestExchangeLabel:
 
 class TestDownloadFailure:
     def test_download_failure_posts_error_notification(self):
-        with patch("universe_engine._download_listings", return_value=None):
+        with patch("universe.universe_engine._download_listings", return_value=None):
             update_market_universe()
         conn = _db_module.get_connection()
         rows = conn.execute(
@@ -235,7 +235,7 @@ class TestDownloadFailure:
         assert any("download" in r["message_text"] for r in rows)
 
     def test_download_failure_inserts_nothing(self):
-        with patch("universe_engine._download_listings", return_value=None):
+        with patch("universe.universe_engine._download_listings", return_value=None):
             update_market_universe()
         conn = _db_module.get_connection()
         count = conn.execute("SELECT COUNT(*) FROM market_universe WHERE country='US'").fetchone()[0]
@@ -246,14 +246,14 @@ class TestDownloadFailure:
 class TestDownloadSource:
     def test_https_is_tried_first_and_ftp_is_not_touched(self):
         listings = {"nasdaqlisted": "n", "otherlisted": "o"}
-        with patch("universe_engine._download_https", return_value=listings) as https, \
-             patch("universe_engine._download_ftp") as ftp:
+        with patch("universe.universe_engine._download_https", return_value=listings) as https, \
+             patch("universe.universe_engine._download_ftp") as ftp:
             assert universe_engine._download_listings() == listings
         https.assert_called_once()
         ftp.assert_not_called()
 
     def test_https_requests_the_nasdaqtrader_files_without_redirects(self):
-        with patch("universe_engine.fetch_body", return_value="x") as fetch:
+        with patch("universe.universe_engine.fetch_body", return_value="x") as fetch:
             universe_engine._download_https()
         urls = [c.args[0] for c in fetch.call_args_list]
         assert urls == [
@@ -264,21 +264,21 @@ class TestDownloadSource:
 
     def test_ftp_is_the_fallback_when_https_fails(self):
         listings = {"nasdaqlisted": "n", "otherlisted": "o"}
-        with patch("universe_engine._download_https", side_effect=RuntimeError("blocked")), \
-             patch("universe_engine._download_ftp", return_value=listings) as ftp:
+        with patch("universe.universe_engine._download_https", side_effect=RuntimeError("blocked")), \
+             patch("universe.universe_engine._download_ftp", return_value=listings) as ftp:
             assert universe_engine._download_listings() == listings
         ftp.assert_called_once()
 
     def test_both_sources_failing_returns_none(self):
-        with patch("universe_engine._download_https", side_effect=RuntimeError("blocked")), \
-             patch("universe_engine._download_ftp", side_effect=OSError("timed out")):
+        with patch("universe.universe_engine._download_https", side_effect=RuntimeError("blocked")), \
+             patch("universe.universe_engine._download_ftp", side_effect=OSError("timed out")):
             assert universe_engine._download_listings() is None
 
     def test_ftp_connection_has_a_timeout_and_returns_decoded_text(self):
         ftp = MagicMock()
         ftp.__enter__.return_value = ftp
         ftp.retrbinary.side_effect = lambda cmd, cb: cb(b"Symbol|Security Name\n")
-        with patch("universe_engine.FTP", return_value=ftp) as ftp_cls:
+        with patch("universe.universe_engine.FTP", return_value=ftp) as ftp_cls:
             listings = universe_engine._download_ftp()
         assert ftp_cls.call_args.kwargs["timeout"] == universe_engine._FTP_TIMEOUT_SECONDS
         assert listings == {"nasdaqlisted": "Symbol|Security Name\n", "otherlisted": "Symbol|Security Name\n"}

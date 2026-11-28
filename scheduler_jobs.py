@@ -38,8 +38,8 @@ from sentiment_engine import run_nextcloud_alert
 from system_check_engine import run_system_checks
 from macro.treasury_auction_engine import check_auction_results
 from accounts.treasury_bill_engine import sweep_matured_bills
-from universe_deep_sync_engine import run_universe_deep_sync
-from universe_engine import update_market_universe
+from universe.universe_deep_sync_engine import run_universe_deep_sync
+from universe.universe_engine import update_market_universe
 from xray_engine import run_xray_precompute
 from scheduler_manifest import job_label
 from utils import safe_ticker_filename
@@ -243,7 +243,7 @@ def run_update_pipeline():
         calculate_systemic_macro_threat()
         regime_result = calculate_market_regime()
         QuantEngine().run_all(exclude=frozenset(data_engine.get_universe_history_pool()))
-        from universe_fundamentals_engine import sync_etf_holdings_cache
+        from universe.universe_fundamentals_engine import sync_etf_holdings_cache
         sync_etf_holdings_cache(data_engine.get_all_tickers())
         logger.info("Background update complete.")
         log_sched_notification("Success", "Update Pipeline completed successfully.")
@@ -300,7 +300,7 @@ def run_update_pipeline():
 
         universe_pool = data_engine.get_universe_history_pool()
         data_engine.bulk_download_historical([], universe=universe_pool)
-        from universe_fundamentals_engine import refresh_due_fundamentals
+        from universe.universe_fundamentals_engine import refresh_due_fundamentals
         refresh_due_fundamentals()
         QuantEngine().run_all(only=set(universe_pool))
 
@@ -506,7 +506,7 @@ def run_fundamentals_profiler():
     try:
         log_sched_notification("Scheduler", "Started Fundamentals Profiler...")
         logger.info("Fundamentals profiler initiated.")
-        from profile_engine import run_profile_audit, profiler_schedule
+        from universe.profile_engine import run_profile_audit, profiler_schedule
         run_profile_audit(limit=profiler_schedule()["batch_size"])
         logger.info("Fundamentals profiler complete.")
         log_sched_notification("Success", "Fundamentals Profiler completed successfully.")
@@ -518,7 +518,7 @@ def run_fundamentals_profiler():
         record_job_run('fundamentals_profiler_job')
 
 def run_universe_deep_sync_job():
-    """Scheduler envelope for universe_deep_sync_engine; that engine emits its own per-stage notifications."""
+    """Scheduler envelope for universe.universe_deep_sync_engine; that engine emits its own per-stage notifications."""
     _mark_job_started(job_label("universe_deep_sync_job"))
     try:
         log_sched_notification("Scheduler", "Started Universe Deep Sync Pipeline...")
@@ -1764,7 +1764,7 @@ def run_forensic_scores_job():
     from fundamentals_helpers import (
         ALTMAN_Z_DISTRESS, calculate_piotroski_f_score, calculate_altman_z_score, calculate_beneish_m_score,
     )
-    from universe_fundamentals_engine import _fetch_info
+    from universe.universe_fundamentals_engine import _fetch_info
     _mark_job_started(job_label("forensic_scores_job"))
     try:
         log_sched_notification("Scheduler", "Forensic Accounting Scores started...")

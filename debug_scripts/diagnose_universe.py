@@ -142,7 +142,7 @@ def section_ticker_format_probe() -> None:
 
 def section_pending_profiles_simulation() -> None:
     """Replicate the exact query used by count_pending_profiles()."""
-    hr("5. PENDING PROFILES QUERY (replicates profile_engine logic)")
+    hr("5. PENDING PROFILES QUERY (replicates universe.profile_engine logic)")
     cfg = load_config()
     ft_only = cfg.get("UI_PREFERENCES", {}).get("FREETRADE_ONLY_MODE", False)
     print(f"  FREETRADE_ONLY_MODE active : {ft_only}\n")

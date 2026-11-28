@@ -14,7 +14,7 @@ from constants import (
     FUNDAMENTALS_REFRESH_SETTLE_SECONDS,
 )
 from db import database as _db
-from universe_fundamentals_engine import (
+from universe.universe_fundamentals_engine import (
     _compute_fundamental_score, _clean, _needs_holdings_refresh, sync_etf_holdings_cache,
     _upsert_fundamentals,
 )
@@ -228,8 +228,8 @@ class TestSyncEtfHoldingsCache:
             {"Name": ["Toyota"], "Holding Percent": [0.12]},
             index=pd.Index(["7203.T"], name="Symbol"),
         )
-        with patch("universe_fundamentals_engine.yahoo_engine.get_fund_holdings", return_value=df), \
-             patch("universe_fundamentals_engine.yahoo_engine.get_fund_sector_weightings", return_value=None):
+        with patch("universe.universe_fundamentals_engine.yahoo_engine.get_fund_holdings", return_value=df), \
+             patch("universe.universe_fundamentals_engine.yahoo_engine.get_fund_sector_weightings", return_value=None):
             sync_etf_holdings_cache(["TST_ETF"])
 
         conn = _db.get_connection()
@@ -246,8 +246,8 @@ class TestSyncEtfHoldingsCache:
     def test_fetches_and_caches_sector_weightings_for_etf(self):
         _upsert_stock_signal("TST_ETF", "ETF")
         raw_weights = {"technology": 0.386, "financial_services": 0.115, "energy": 0.0}
-        with patch("universe_fundamentals_engine.yahoo_engine.get_fund_holdings", return_value=None), \
-             patch("universe_fundamentals_engine.yahoo_engine.get_fund_sector_weightings", return_value=raw_weights):
+        with patch("universe.universe_fundamentals_engine.yahoo_engine.get_fund_holdings", return_value=None), \
+             patch("universe.universe_fundamentals_engine.yahoo_engine.get_fund_sector_weightings", return_value=raw_weights):
             sync_etf_holdings_cache(["TST_ETF"])
 
         conn = _db.get_connection()
@@ -270,8 +270,8 @@ class TestSyncEtfHoldingsCache:
             {"Name": ["NVIDIA"], "Holding Percent": [0.04]},
             index=pd.Index(["NVDA"], name="Symbol"),
         )
-        with patch("universe_fundamentals_engine.yahoo_engine.get_fund_holdings", return_value=df), \
-             patch("universe_fundamentals_engine.yahoo_engine.get_fund_sector_weightings", return_value=None):
+        with patch("universe.universe_fundamentals_engine.yahoo_engine.get_fund_holdings", return_value=df), \
+             patch("universe.universe_fundamentals_engine.yahoo_engine.get_fund_sector_weightings", return_value=None):
             sync_etf_holdings_cache(["TST_MUTUALFUND"])
 
         conn = _db.get_connection()
@@ -285,19 +285,19 @@ class TestSyncEtfHoldingsCache:
 
     def test_skips_non_etf_ticker(self):
         _upsert_stock_signal("TST_EQUITY", "EQUITY")
-        with patch("universe_fundamentals_engine.yahoo_engine.get_fund_holdings") as mock_fetch:
+        with patch("universe.universe_fundamentals_engine.yahoo_engine.get_fund_holdings") as mock_fetch:
             sync_etf_holdings_cache(["TST_EQUITY"])
         mock_fetch.assert_not_called()
 
     def test_skips_etf_with_fresh_cached_holdings(self):
         recent = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         _upsert_stock_signal("TST_ETF", "ETF", top_holdings="[]", holdings_updated_at=recent)
-        with patch("universe_fundamentals_engine.yahoo_engine.get_fund_holdings") as mock_fetch:
+        with patch("universe.universe_fundamentals_engine.yahoo_engine.get_fund_holdings") as mock_fetch:
             sync_etf_holdings_cache(["TST_ETF"])
         mock_fetch.assert_not_called()
 
     def test_empty_ticker_list_is_noop(self):
-        with patch("universe_fundamentals_engine.yahoo_engine.get_fund_holdings") as mock_fetch:
+        with patch("universe.universe_fundamentals_engine.yahoo_engine.get_fund_holdings") as mock_fetch:
             sync_etf_holdings_cache([])
         mock_fetch.assert_not_called()
 
@@ -470,7 +470,7 @@ class TestFetchInfoRefreshesAnAgedDump:
         return _write_aged_dump(directory, self.TICKER, payload, days_old)
 
     def test_a_young_dump_is_used_without_a_lookup(self, tmp_path):
-        import universe_fundamentals_engine as engine
+        import universe.universe_fundamentals_engine as engine
 
         self._write_dump(tmp_path, {"quoteType": "EQUITY", "regularMarketPrice": 8890.0}, days_old=1)
         with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), \
@@ -479,7 +479,7 @@ class TestFetchInfoRefreshesAnAgedDump:
         lookup.assert_not_called()
 
     def test_an_aged_dump_is_fetched_again_and_replaced(self, tmp_path):
-        import universe_fundamentals_engine as engine
+        import universe.universe_fundamentals_engine as engine
 
         path = self._write_dump(tmp_path, {"quoteType": "EQUITY", "regularMarketPrice": 6925.0}, days_old=FUNDAMENTALS_REFRESH_DAYS + 1)
         fresh = {"quoteType": "EQUITY", "regularMarketPrice": 8890.0}
@@ -490,7 +490,7 @@ class TestFetchInfoRefreshesAnAgedDump:
 
     @pytest.mark.parametrize("days_old", [FUNDAMENTALS_REFRESH_DAYS + 1, FUNDAMENTALS_MAX_AGE_DAYS - 1])
     def test_a_failed_fetch_keeps_the_aged_dump(self, tmp_path, days_old):
-        import universe_fundamentals_engine as engine
+        import universe.universe_fundamentals_engine as engine
 
         old = {"quoteType": "EQUITY", "regularMarketPrice": 6925.0}
         path = self._write_dump(tmp_path, old, days_old=days_old)
@@ -502,7 +502,7 @@ class TestFetchInfoRefreshesAnAgedDump:
 
     @pytest.mark.parametrize("failure", [{"return_value": None}, {"side_effect": RuntimeError("boom")}])
     def test_a_failed_fetch_does_not_serve_an_over_age_dump_but_keeps_the_file(self, tmp_path, failure):
-        import universe_fundamentals_engine as engine
+        import universe.universe_fundamentals_engine as engine
 
         old = {"quoteType": "EQUITY", "regularMarketPrice": 6925.0}
         path = self._write_dump(tmp_path, old, days_old=FUNDAMENTALS_MAX_AGE_DAYS + 1)
@@ -514,7 +514,7 @@ class TestFetchInfoRefreshesAnAgedDump:
 
 class TestDueFundamentalsTickers:
     def test_missing_index_dumps_come_first_then_the_oldest_in_scope_dumps(self, tmp_path):
-        import universe_fundamentals_engine as engine
+        import universe.universe_fundamentals_engine as engine
 
         aged, old = FUNDAMENTALS_REFRESH_DAYS + 1, FUNDAMENTALS_MAX_AGE_DAYS + 30
         for ticker, days_old in (
@@ -535,7 +535,7 @@ class TestDueFundamentalsTickers:
         targets.assert_called_once_with(freetrade_firewall=False)
 
     def test_portfolio_and_watchlist_tickers_without_a_dump_are_due_but_other_tickers_are_not(self, tmp_path):
-        import universe_fundamentals_engine as engine
+        import universe.universe_fundamentals_engine as engine
 
         with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), \
              patch.object(engine, "_get_universe_target_tickers", return_value=["INDEXED"]), \
@@ -560,7 +560,7 @@ class TestFreshnessBucket:
         (None, "no_dump"),
     ])
     def test_boundaries(self, days, bucket):
-        from universe_fundamentals_engine import _freshness_bucket
+        from universe.universe_fundamentals_engine import _freshness_bucket
 
         assert _freshness_bucket(None if days is None else timedelta(days=days)) == bucket
 
@@ -569,7 +569,7 @@ class TestFundamentalsFreshness:
     @pytest.fixture
     def freshness(self, tmp_path):
         """fundamentals_freshness with its group sources patched; the dumps live in tmp_path."""
-        import universe_fundamentals_engine as engine
+        import universe.universe_fundamentals_engine as engine
 
         sources = SimpleNamespace(
             pw=[], index=[], scope={"X"}, blacklist=set(), ignored=set(), engine=engine, dir=tmp_path,
@@ -699,7 +699,7 @@ class TestFundamentalsFreshness:
 
 class TestFetchInfoKeepsTheDumpOnAnIncompleteAnswer:
     def test_an_answer_without_quote_type_leaves_the_young_enough_aged_dump_and_its_age(self, tmp_path):
-        import universe_fundamentals_engine as engine
+        import universe.universe_fundamentals_engine as engine
 
         old = {"quoteType": "EQUITY", "regularMarketPrice": 6925.0}
         path = _write_aged_dump(tmp_path, "ZZKEEP", old, FUNDAMENTALS_REFRESH_DAYS + 1)
@@ -715,7 +715,7 @@ class TestCheckFundamentalsRefreshDegraded:
     @pytest.fixture
     def check(self, tmp_path):
         """check_fundamentals_refresh_degraded with its group sources patched; the dumps live in tmp_path and notify is captured."""
-        import universe_fundamentals_engine as engine
+        import universe.universe_fundamentals_engine as engine
 
         sources = SimpleNamespace(pw=[], index=[], scope=set(), dir=tmp_path, engine=engine)
 
@@ -839,7 +839,7 @@ class TestRefreshDueFundamentals:
     @pytest.fixture
     def run(self):
         """The refresh with its scope, due list, fetch, rate-limit breaker and clock patched; `parent` records their call order."""
-        import universe_fundamentals_engine as engine
+        import universe.universe_fundamentals_engine as engine
 
         parent = MagicMock()
         state = {"trips": 7}
@@ -855,7 +855,7 @@ class TestRefreshDueFundamentals:
             yield SimpleNamespace(engine=engine, scope=scope, due=due, fetch=fetch, wait=wait, sleep=clock.sleep, calls=parent, state=state)
 
     def test_refetches_the_aged_and_missing_dumps_only(self, tmp_path, caplog):
-        import universe_fundamentals_engine as engine
+        import universe.universe_fundamentals_engine as engine
 
         _write_aged_dump(tmp_path, "AGED", {"quoteType": "EQUITY", "beta": 1.0}, FUNDAMENTALS_MAX_AGE_DAYS + 1)
         young = _write_aged_dump(tmp_path, "YOUNG", {"quoteType": "EQUITY", "beta": 1.0}, 1)
@@ -867,7 +867,7 @@ class TestRefreshDueFundamentals:
              patch.object(engine, "ignored_tickers_set", return_value=set()), \
              patch.object(engine.yahoo_engine, "get_ticker_info", return_value=fresh) as lookup, \
              patch.object(engine, "time"), \
-             caplog.at_level("INFO", logger="universe_fundamentals_engine"):
+             caplog.at_level("INFO", logger="universe.universe_fundamentals_engine"):
             engine.refresh_due_fundamentals()
 
         assert lookup.call_args_list == [call("NODUMP"), call("AGED")]
@@ -905,7 +905,7 @@ class TestRefreshDueFundamentals:
             run.state["trips"] += 1
 
         run.fetch.side_effect = fetch
-        with caplog.at_level("WARNING", logger="universe_fundamentals_engine"):
+        with caplog.at_level("WARNING", logger="universe.universe_fundamentals_engine"):
             run.engine.refresh_due_fundamentals()
 
         assert run.fetch.call_count == FUNDAMENTALS_REFRESH_MAX_RATE_LIMITS
@@ -925,7 +925,7 @@ class TestRefreshDueFundamentals:
     @pytest.mark.parametrize("failing", ["scope", "due"])
     def test_a_failed_listing_is_logged_and_never_raises(self, run, caplog, failing):
         getattr(run, failing).side_effect = OSError("unreadable")
-        with caplog.at_level("ERROR", logger="universe_fundamentals_engine"):
+        with caplog.at_level("ERROR", logger="universe.universe_fundamentals_engine"):
             run.engine.refresh_due_fundamentals()
 
         run.fetch.assert_not_called()
@@ -994,7 +994,7 @@ class TestRefreshDueFundamentals:
 
     def test_a_failure_to_record_the_run_never_raises(self, run, caplog):
         with patch.object(run.engine, "record_fundamentals_refresh_run", side_effect=OSError("locked")), \
-             caplog.at_level("ERROR", logger="universe_fundamentals_engine"):
+             caplog.at_level("ERROR", logger="universe.universe_fundamentals_engine"):
             run.engine.refresh_due_fundamentals()
 
         assert "could not record the run" in caplog.text

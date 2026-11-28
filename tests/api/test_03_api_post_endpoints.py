@@ -616,7 +616,7 @@ def test_post_watchlist_add_with_mock(client):
     fake_meta = {"company_name": "Apple Inc.", "currency": "USD", "quote_type": "EQUITY", "exchange": "NYSE"}
     with (
         patch("accounts.accounts_engine.resolve_watchlist_metadata", return_value=fake_meta),
-        patch("profile_engine.update_single_profile"),
+        patch("universe.profile_engine.update_single_profile"),
         patch("data_engine.fetch_and_save_single_ticker"),
         patch("quant_signals.QuantEngine"),
     ):
@@ -636,7 +636,7 @@ def test_post_watchlist_add_unknown_ticker_triggers_yahoo_fetch(client):
     fake_meta = {"company_name": "Zzz Corp.", "currency": "USD", "quote_type": "EQUITY", "exchange": "NYSE"}
     with (
         patch("accounts.accounts_engine.resolve_watchlist_metadata", return_value=fake_meta),
-        patch("profile_engine.update_single_profile") as mock_profile,
+        patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
         patch("quant_signals.QuantEngine"),
     ):
@@ -667,7 +667,7 @@ def test_post_watchlist_add_known_ticker_skips_yahoo_fetch(client):
     with (
         patch("accounts.accounts_engine.resolve_watchlist_metadata", return_value=fake_meta),
         patch("accounts.accounts_engine.has_cached_fundamentals", return_value=True),
-        patch("profile_engine.update_single_profile") as mock_profile,
+        patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
         patch("quant_signals.QuantEngine"),
     ):
@@ -695,7 +695,7 @@ def test_post_watchlist_add_known_ticker_without_fundamentals_dump_fetches_it(cl
     with (
         patch("accounts.accounts_engine.resolve_watchlist_metadata", return_value=fake_meta),
         patch("accounts.accounts_engine.has_cached_fundamentals", return_value=False),
-        patch("profile_engine.update_single_profile") as mock_profile,
+        patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
         patch("quant_signals.QuantEngine"),
     ):
@@ -719,7 +719,7 @@ def test_post_watchlist_add_ticker_excluded_from_yahoo_is_added_without_a_fetch(
     with (
         patch("accounts.accounts_engine.resolve_watchlist_metadata", return_value=fake_meta),
         patch("accounts.accounts_engine.is_excluded_from_yahoo_fetch", return_value=True),
-        patch("profile_engine.update_single_profile") as mock_profile,
+        patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
         patch("quant_signals.QuantEngine") as mock_engine,
     ):
@@ -755,7 +755,7 @@ def test_post_watchlist_add_missing_stock_signals_row_triggers_analyze(client):
     with (
         patch("accounts.accounts_engine.resolve_watchlist_metadata", return_value=fake_meta),
         patch("accounts.accounts_engine.has_cached_fundamentals", return_value=True),
-        patch("profile_engine.update_single_profile") as mock_profile,
+        patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
         patch("quant_signals.QuantEngine", return_value=mock_engine),
     ):
@@ -794,7 +794,7 @@ def test_post_watchlist_add_existing_stock_signals_row_skips_analyze(client):
     mock_engine = MagicMock()
     with (
         patch("accounts.accounts_engine.resolve_watchlist_metadata", return_value=fake_meta),
-        patch("profile_engine.update_single_profile"),
+        patch("universe.profile_engine.update_single_profile"),
         patch("data_engine.fetch_and_save_single_ticker"),
         patch("quant_signals.QuantEngine", return_value=mock_engine),
     ):

@@ -808,7 +808,7 @@ class QuantEngine:
                 
                 # ON CONFLICT DO UPDATE (not INSERT OR REPLACE) — the latter resets every column
                 # NOT in this statement to its schema default, silently wiping out top_holdings/
-                # sector_weightings/holdings_updated_at (universe_fundamentals_engine.py) and
+                # sector_weightings/holdings_updated_at (universe/universe_fundamentals_engine.py) and
                 # piotroski_f_score/altman_z_score/beneish_m_score/forensic_last_updated
                 # (scheduler_jobs.py's monthly Forensic job) on every single quant scan run.
                 query = '''
@@ -921,7 +921,7 @@ class QuantEngine:
     def _scan_scope() -> Optional[set]:
         """Every ticker a feature reads a score for; a stored file outside it is a leftover that must not seed stock_signals again. None (nothing is skipped) when the Market Universe is unreadable or empty."""
         from data_engine import DataEngine  # data_engine -> daily_history_writer -> price_repair_engine imports this module
-        from profile_engine import protected_tickers
+        from universe.profile_engine import protected_tickers
 
         universe = {normalize_ticker(t) for t in get_universe_tickers(include_non_freetrade=True)}
         if not universe:

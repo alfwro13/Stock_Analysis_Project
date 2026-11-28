@@ -16,10 +16,10 @@ from db.database import get_connection, log_notification
 from db.helpers import get_latest_fundamentals_refresh_run, get_portfolio_watchlist_tickers, record_fundamentals_refresh_run
 from fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction
 from notification_engine import notify
-from profile_engine import load_blacklist
+from universe.profile_engine import load_blacklist
 from time_engine import fmt_stored_utc, parse_stored_utc
 from tools.network_engine import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
-from universe_deep_sync_engine import _get_universe_target_tickers
+from universe.universe_deep_sync_engine import _get_universe_target_tickers
 from utils import (
     contained_ticker_path, epoch_to_iso_date, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch,
     next_earnings_iso_date, normalize_ticker, save_fundamentals_dump,

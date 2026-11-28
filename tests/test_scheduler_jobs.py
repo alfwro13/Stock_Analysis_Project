@@ -231,9 +231,9 @@ class TestRunUpdatePipelineRefreshesUniverseHistoryLast:
              patch("scheduler_jobs.QuantEngine", return_value=quant), \
              patch("macro.regime_engine.calculate_systemic_macro_threat"), \
              patch("macro.regime_engine.calculate_market_regime", return_value={}), \
-             patch("universe_fundamentals_engine.sync_etf_holdings_cache",
+             patch("universe.universe_fundamentals_engine.sync_etf_holdings_cache",
                    side_effect=lambda t: order.append("etf_holdings")), \
-             patch("universe_fundamentals_engine.refresh_due_fundamentals",
+             patch("universe.universe_fundamentals_engine.refresh_due_fundamentals",
                    side_effect=lambda: order.append("fundamentals")) as refresh, \
              patch("scheduler_jobs.record_job_run") as record, \
              patch("scheduler_jobs.log_sched_notification"):
@@ -261,7 +261,7 @@ class TestRunForensicScoresJobAltmanThreshold:
         try:
             with patch("scheduler_jobs.DataEngine", return_value=engine), \
                  patch("config.FORENSIC_DIR", tmp_path), \
-                 patch("universe_fundamentals_engine._fetch_info", side_effect=lambda t: {"ticker": t}), \
+                 patch("universe.universe_fundamentals_engine._fetch_info", side_effect=lambda t: {"ticker": t}), \
                  patch("fundamentals_helpers.calculate_piotroski_f_score", return_value=6), \
                  patch("fundamentals_helpers.calculate_beneish_m_score", return_value=-2.5), \
                  patch("fundamentals_helpers.calculate_altman_z_score",

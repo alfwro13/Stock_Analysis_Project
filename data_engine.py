@@ -16,7 +16,7 @@ from daily_history_writer import fetch_daily_history, history_exchange, persist_
 from gilt_engine import GiltDataService
 from yahoo_engine import yahoo_engine
 from market_session_helpers import reported_session
-import profile_engine
+from universe import profile_engine
 from notification_engine import notify
 from quant_signals import QuantEngine
 from tools.network_engine import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips

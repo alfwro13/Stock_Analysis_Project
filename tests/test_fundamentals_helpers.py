@@ -433,7 +433,7 @@ class TestGetEarningsDays:
 class TestComputeQualityGrade:
     """roe is a Yahoo-style fraction (0.20 = 20%); debt_to_equity is Yahoo's own percentage-like
     scale (debtToEquity≈30 means 30% D/E) — matches the units actually stored in stock_signals
-    by universe_fundamentals_engine.py/quant_signals.py, not an arbitrary ratio."""
+    by universe/universe_fundamentals_engine.py/quant_signals.py, not an arbitrary ratio."""
 
     def _row(self, roe=None, debt=None, pe=None, peg=None):
         return {'roe': roe, 'debt_to_equity': debt, 'trailing_pe': pe, 'peg_ratio': peg}
