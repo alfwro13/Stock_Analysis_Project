@@ -13,7 +13,7 @@ All "trigger" POST endpoints are tested separately in test_03_*.
 """
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -79,12 +79,16 @@ def test_get_workflow_monitor_timeline_returns_expected_shape(client):
 
 
 @pytest.mark.api
-def test_get_workflow_monitor_timeline_defaults_to_a_seven_day_window(client):
+def test_get_workflow_monitor_timeline_defaults_to_a_monday_window_reaching_a_week_past_now(client):
     data = _json(client.get("/api/workflow-monitor/timeline"))
     assert data["status"] == "success"
-    start = datetime.strptime(data["window"]["start"], "%Y-%m-%d %H:%M:%S")
-    end = datetime.strptime(data["window"]["end"], "%Y-%m-%d %H:%M:%S")
-    assert start.weekday() == 0 and (end - start).days == 7
+    fmt = "%Y-%m-%d %H:%M:%S"
+    start = datetime.strptime(data["window"]["start"], fmt)
+    end = datetime.strptime(data["window"]["end"], fmt)
+    now = datetime.strptime(data["window"]["now"], fmt)
+    assert start.weekday() == 0
+    assert 7 <= (end - start).days <= 14
+    assert end - now >= timedelta(days=7)
 
 
 @pytest.mark.api

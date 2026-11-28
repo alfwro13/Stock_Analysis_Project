@@ -1,3 +1,4 @@
+import math
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
@@ -17,6 +18,8 @@ _WEEK_MIN = 7 * 24 * 60
 _BACKWARDS_FOLLOW_MIN = 240
 _BACKWARDS_STALE_MIN = 24 * 60
 _TIMELINE_LOOKBACK = timedelta(days=8)
+_TIMELINE_FUTURE = timedelta(days=7)
+_TIMELINE_MAX_DAYS = 14
 _TIMELINE_MAX_FIRES = 20000
 _BAND_MERGE_GAP = timedelta(hours=2)
 _RECENT_MAX_RUNS = 5
@@ -327,6 +330,15 @@ def timeline_window_start(day: date | None) -> datetime:
     return datetime.combine(day, time(0), tzinfo=get_user_tz()).astimezone(timezone.utc)
 
 
+def timeline_days(start_utc: datetime, days: int) -> int:
+    """Stretch a window that contains now so planned runs reach at least a week past now, capped at the 14-day maximum."""
+    now = datetime.now(timezone.utc)
+    if not start_utc <= now < start_utc + timedelta(days=days):
+        return days
+    needed = (now + _TIMELINE_FUTURE - start_utc).total_seconds() / 86400.0
+    return min(_TIMELINE_MAX_DAYS, max(days, math.ceil(needed)))
+
+
 def _expand_fires(trigger, start: datetime, end: datetime) -> list[datetime]:
     """Cached per trigger and window: walking a 2-minute cron across a week costs far more than the rest of the timeline."""
     key = (repr(trigger), start, end)
@@ -568,6 +580,8 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
                 "producer_start": _local(p_prev, user_tz),
                 "producer_end": _local(p_prev + timedelta(seconds=p_avg), user_tz) if p_prev and p_avg is not None else None,
                 "consumer_start": _local(c, user_tz),
+                "producer_next_start": _local(p_next, user_tz),
+                "producer_next_end": _local(p_next + timedelta(seconds=p_avg), user_tz) if p_next and p_avg is not None else None,
                 "gap_min": round(back_gap, 1) if p_prev else None,
                 "overlap": overlap,
                 "backwards": backwards,

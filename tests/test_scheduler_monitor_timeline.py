@@ -10,7 +10,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 import scheduler_engine
 import scheduler_monitor
 from db.database import get_connection
-from scheduler_monitor import build_schedule_timeline, classify_dependency_gap, timeline_window_start
+from scheduler_monitor import build_schedule_timeline, classify_dependency_gap, timeline_days, timeline_window_start
 
 pytestmark = pytest.mark.restore_tables("scheduler_run_log", "scheduler_run_history")
 
@@ -365,3 +365,53 @@ def test_reschedule_not_editable_for_weekday_restricted_or_frequent(monkeypatch)
 def test_jobs_not_live_are_excluded(monkeypatch):
     _set_jobs(monkeypatch, _daily(QUANT, 22))
     assert [j["id"] for j in _timeline()["jobs"]] == [QUANT]
+
+
+class TestTimelineDays:
+    def _freeze(self, monkeypatch, now):
+        class _Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now
+
+        monkeypatch.setattr(scheduler_monitor, "datetime", _Clock)
+
+    def test_monday_window_containing_now_covers_a_week_past_now(self, monkeypatch):
+        self._freeze(monkeypatch, datetime(2026, 11, 23, 12, tzinfo=timezone.utc))
+        assert timeline_days(MON, 7) == 8
+
+    def test_window_near_its_end_is_capped_at_fourteen(self, monkeypatch):
+        self._freeze(monkeypatch, datetime(2026, 11, 28, 12, tzinfo=timezone.utc))
+        assert timeline_days(MON, 7) == 13
+        self._freeze(monkeypatch, datetime(2026, 11, 29, 23, tzinfo=timezone.utc))
+        assert timeline_days(MON, 7) == 14
+
+    def test_window_in_the_past_is_unchanged(self, monkeypatch):
+        self._freeze(monkeypatch, datetime(2026, 12, 20, tzinfo=timezone.utc))
+        assert timeline_days(MON, 7) == 7
+
+    def test_window_in_the_future_is_unchanged(self, monkeypatch):
+        self._freeze(monkeypatch, datetime(2026, 11, 1, tzinfo=timezone.utc))
+        assert timeline_days(MON, 7) == 7
+
+    def test_longer_requested_window_is_never_shortened(self, monkeypatch):
+        self._freeze(monkeypatch, datetime(2026, 11, 23, 1, tzinfo=timezone.utc))
+        assert timeline_days(MON, 10) == 10
+
+
+def test_backwards_dependency_reports_the_producers_next_run(monkeypatch):
+    _set_jobs(monkeypatch, _daily(XRAY, 6), _daily(QUANT, 7, dow="mon"))
+    _log_avg(QUANT, 1800)
+    tl = _timeline()
+    dep = next(d for d in tl["dependencies"] if (d["from"], d["to"], d["consumer_start"]) == (QUANT, XRAY, "2026-11-23 06:00:00"))
+    assert dep["backwards"] is True
+    assert dep["producer_next_start"] == "2026-11-23 07:00:00"
+    assert dep["producer_next_end"] == "2026-11-23 07:30:00"
+
+
+def test_producer_next_end_is_null_without_a_known_duration(monkeypatch):
+    _set_jobs(monkeypatch, _daily(XRAY, 6), _daily(QUANT, 7, dow="mon"))
+    tl = _timeline()
+    dep = next(d for d in tl["dependencies"] if (d["from"], d["to"], d["consumer_start"]) == (QUANT, XRAY, "2026-11-23 06:00:00"))
+    assert dep["producer_next_start"] == "2026-11-23 07:00:00"
+    assert dep["producer_next_end"] is None

@@ -2070,7 +2070,7 @@ Returns the data behind the Job Scheduling Timeline page (`GET /workflow-monitor
 | Param | Default | Description |
 |---|---|---|
 | `start` | Monday of the current local week | Window start, `YYYY-MM-DD`, in `USER_TIMEZONE` |
-| `days` | `7` | Window length, `1`-`14` |
+| `days` | `7` | Window length, `1`-`14`. When the window contains the current time, the response `days` is stretched so planned runs reach at least 7 days past now, up to 14 |
 
 An invalid `start` or an out-of-range `days` returns `422`.
 
@@ -2112,6 +2112,7 @@ An invalid `start` or an out-of-range `days` returns `422`.
     { "from": "overnight_quant_scan_job", "to": "ml_inference_job", "via": ["quant_signals"],
       "producer_start": "2026-06-10 01:00:00", "producer_end": "2026-06-10 02:00:00",
       "consumer_start": "2026-06-10 02:30:00", "gap_min": 90.0,
+      "producer_next_start": "2026-06-10 01:00:00", "producer_next_end": "2026-06-10 02:00:00",
       "overlap": "ok", "backwards": false, "recent_overrun": false, "margin_min": 2 }
   ]
 }
@@ -2122,7 +2123,7 @@ An invalid `start` or an out-of-range `days` returns `422`.
 * `jobs[].sequence` is the job's row position among once-a-day and weekly jobs (integer, 0 first), depth-first along the `JOB_GRAPH` produces/consumes data flow: a job sits directly under the last of the jobs it takes data from, the jobs that use its data follow it in order of how soon they start after it, unlinked chains go by time of day, and a dependency cycle is broken only at a job on the cycle, the one that runs earliest in the day. `sequence` is `null` for `frequent` jobs. The page draws rows in this order.
 * `ordering` lists the producer-before-consumer pairs between once-a-day and weekly jobs: `before` must run before `after`, `via` names the artifacts handed over, and `cycle` is true where the pair sits against data flow because of a dependency cycle. A reschedule must keep every non-cycle pair in order so a job is never moved before a job it takes data from.
 * `runs` come from `scheduler_run_history` (last 20 runs per job). `jobs[].history_from` is the start of the oldest kept run when a job has the full 20 runs (earlier time has no history), otherwise `null`. Planned blocks in the past use the current schedule.
-* `dependencies[].overlap` is one of `ok` / `tight` / `violation` / `unknown`, decided by `scheduler_monitor.classify_dependency_gap`, the same classifier the Workflow Monitor conflict check uses. `margin_min` is the safety margin (2 min). `recent_overrun` is true when the producer's longest recent run would still be running when the consumer starts. `gap_min` and `producer_start` are `null` when no producer run falls in the 8 days before the consumer.
+* `dependencies[].overlap` is one of `ok` / `tight` / `violation` / `unknown`, decided by `scheduler_monitor.classify_dependency_gap`, the same classifier the Workflow Monitor conflict check uses. `margin_min` is the safety margin (2 min). `recent_overrun` is true when the producer's longest recent run would still be running when the consumer starts. `gap_min` and `producer_start` are `null` when no producer run falls in the 8 days before the consumer. `producer_next_start` is the producer's first run at or after `consumer_start` (`null` when none is planned in the window) and `producer_next_end` is its expected end (`null` when the run time is unknown); the page draws a `backwards` arrow from that run, down from the end of its block and then left into the job that runs too early.
 * `jobs[].reschedule` is `null` for jobs without a Settings schedule key; otherwise it names the `config.json` `SCHEDULING` key and the `TIME` field, and `editable` is true only for single-time daily or weekly jobs. The page does not change schedules.
 
 ---

@@ -1685,6 +1685,9 @@ div.DTCR_pointer {
 .jst-axis.js-plotly-plot, .jst-axis .plotly, .jst-axis .plotly div { min-height: 0; }
 .jst-panel { position: fixed; top: calc(var(--jst-sticky-h, 160px) + 8px); right: 12px; bottom: 12px; z-index: 30; width: 340px; background: #111; border: 1px solid #333; border-radius: 6px; padding: 14px; font-size: var(--font-size-form); overflow-y: auto; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
 .jst-panel-close { position: absolute; top: 12px; right: 12px; }
+.jst-chart .jst-row-label { pointer-events: all; cursor: pointer; }
+.jst-run-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.jst-run-nav-label { color: #ccc; }
 .jst-pnl-title { font-weight: 600; color: #e0e0e0; margin-bottom: 10px; padding-right: 24px; }
 .jst-pnl-row { display: flex; gap: 8px; margin-bottom: 6px; line-height: 1.4; }
 .jst-pnl-key { color: #888; min-width: 120px; flex-shrink: 0; }

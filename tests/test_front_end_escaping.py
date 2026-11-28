@@ -507,11 +507,16 @@ const data = {
     status: 'success', timezone: payload, jobs,
     window: {start: '2026-11-23 00:00:00', end: '2026-11-30 00:00:00', now: '2026-11-25 12:00:00'},
     blocks: [{job_id: 'a', start: '2026-11-25 22:00:00', end: '2026-11-25 22:10:00', whisker_end: '2026-11-25 22:20:00', overlap_with: ['b']},
-        {job_id: 'b', start: '2026-11-25 22:05:00', end: '2026-11-25 22:15:00', whisker_end: '2026-11-25 22:15:00', overlap_with: ['a']}],
+        {job_id: 'b', start: '2026-11-25 22:05:00', end: '2026-11-25 22:15:00', whisker_end: '2026-11-25 22:15:00', overlap_with: ['a']},
+        {job_id: 'b', start: '2026-11-24 22:05:00', end: '2026-11-24 22:15:00', whisker_end: '2026-11-24 22:15:00', overlap_with: []},
+        {job_id: 'b', start: '2026-11-26 22:05:00', end: '2026-11-26 22:15:00', whisker_end: '2026-11-26 22:15:00', overlap_with: []}],
     bands: [{job_id: 'f', start: '2026-11-25 07:00:00', end: '2026-11-25 21:00:00', fires: 3}],
     runs: [{job_id: 'a', start: '2026-11-25 22:00:00', end: '2026-11-25 22:09:00', duration_sec: 540, status: payload, trigger: payload}],
     dependencies: [{from: 'a', to: 'b', via: [payload], producer_start: '2026-11-25 22:00:00', producer_end: '2026-11-25 22:10:00',
-        consumer_start: '2026-11-25 22:05:00', gap_min: 5, overlap: 'violation', backwards: false, recent_overrun: true, margin_min: 2}],
+        consumer_start: '2026-11-25 22:05:00', gap_min: 5, overlap: 'violation', backwards: false, recent_overrun: true, margin_min: 2},
+        {from: 'b', to: 'a', via: [payload], producer_start: '2026-11-24 22:05:00', producer_end: '2026-11-24 22:15:00',
+            producer_next_start: '2026-11-26 22:05:00', producer_next_end: '2026-11-26 22:15:00',
+            consumer_start: '2026-11-25 22:00:00', gap_min: 1555, overlap: 'ok', backwards: true, recent_overrun: false, margin_min: 2}],
     ordering: [{before: 'a', after: 'b', via: [payload], cycle: false}],
 };
 const context = {
@@ -530,6 +535,10 @@ load(context, process.argv.slice(1));
     const arrowHeads = JSON.parse(figures[0])[0].filter(t => t.mode === 'markers' && /hand-off end/.test(t.name));
     const headText = arrowHeads.flatMap(t => t.hovertext || []).join('');
     assert.ok(headText.includes('&lt;img') && !headText.includes('<img'), 'arrow head hover text not escaped');
+    const violationLines = JSON.parse(figures[0])[0].filter(t => t.mode === 'lines' && /hand-off \(violation\)/.test(t.name));
+    const violationX = violationLines.flatMap(t => t.x);
+    assert.ok(violationX.includes('2026-11-26 22:15:00'), 'backwards arrow did not start from the producer next run end');
+    assert.ok(!violationX.includes('2026-11-24 22:15:00'), 'backwards arrow started from the previous run');
     for (const fig of figures) {
         assert.ok(!fig.includes('<img'), 'unescaped label reached a Plotly text field');
     }

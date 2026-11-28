@@ -42,7 +42,7 @@ import memory_helpers
 from notification_engine import notify, validate_routing_map
 from scheduler_engine import (
     build_schedule_timeline, build_workflow_graph, detect_workflow_conflicts, get_all_job_last_runs,
-    get_job_run_history, timeline_window_start, job_label, reload_scheduler, run_xray_risk_cache_job,
+    get_job_run_history, timeline_days, timeline_window_start, job_label, reload_scheduler, run_xray_risk_cache_job,
     CONFIG_KEY_TO_JOB, _resolve_manifest,
 )
 from sentiment_engine import run_nextcloud_alert
@@ -1436,7 +1436,8 @@ def get_workflow_monitor_status():
 @system_router.get("/workflow-monitor/timeline")
 def get_job_scheduling_timeline(start: date | None = None, days: int = Query(7, ge=1, le=14)):
     try:
-        timeline = build_schedule_timeline(timeline_window_start(start), days)
+        start_utc = timeline_window_start(start)
+        timeline = build_schedule_timeline(start_utc, timeline_days(start_utc, days))
         return JSONResponse(content={"status": "success", **timeline})
     except Exception as e:
         return _error_500(e)
