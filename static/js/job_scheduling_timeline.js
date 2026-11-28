@@ -473,6 +473,7 @@
             uirevision: `${state.start}|${state.view}`,
         };
         const config = { responsive: true, scrollZoom: true, displaylogo: false };
+        Object.assign(state.fig, { traces: fig.traces, layout, config });
         Promise.all([
             Plotly.react(chartEl, fig.traces, layout, config),
             Plotly.react(axisEl, [], axisLayout(), Object.assign({}, config, { displayModeBar: false })),
@@ -511,16 +512,17 @@
     }
 
     function refreshArrows() {
-        if (!state.fig || !chartEl.data) return;
+        if (!state.fig || !state.fig.traces || !chartEl.data) return;
         const arrows = buildArrows();
-        const first = state.fig.arrowIndex;
-        const lineIdx = ARROW_CLASSES.map((_, i) => first + i);
-        const headIdx = ARROW_CLASSES.map((_, i) => first + ARROW_CLASSES.length + i);
-        Plotly.restyle(chartEl, { x: ARROW_CLASSES.map((c) => arrows[c].x), y: ARROW_CLASSES.map((c) => arrows[c].y) }, lineIdx);
-        Plotly.restyle(chartEl, {
-            x: ARROW_CLASSES.map((c) => arrows[c].hx), y: ARROW_CLASSES.map((c) => arrows[c].hy),
-            hovertext: ARROW_CLASSES.map((c) => arrows[c].ht), "marker.symbol": ARROW_CLASSES.map((c) => arrows[c].hs),
-        }, headIdx);
+        const { traces, layout, config, arrowIndex } = state.fig;
+        ARROW_CLASSES.forEach((cls, i) => {
+            Object.assign(traces[arrowIndex + i], { x: arrows[cls].x, y: arrows[cls].y });
+            const head = traces[arrowIndex + ARROW_CLASSES.length + i];
+            Object.assign(head, { x: arrows[cls].hx, y: arrows[cls].hy, hovertext: arrows[cls].ht });
+            head.marker = Object.assign({}, head.marker, { symbol: arrows[cls].hs });
+        });
+        layout.datarevision = (layout.datarevision || 0) + 1;
+        Plotly.react(chartEl, traces, layout, config);
     }
 
     function addRow(container, key, value) {

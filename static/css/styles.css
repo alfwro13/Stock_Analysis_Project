@@ -1692,7 +1692,7 @@ div.DTCR_pointer {
 .jst-pnl-issue { margin: 8px 0 0; padding: 6px 8px; border-radius: 4px; background: #1a1a1a; }
 .jst-pnl-violation { border-left: 3px solid #ef5350; }
 .jst-pnl-tight { border-left: 3px solid #ffb300; }
-.jst-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--font-size-form); color: #aaa; padding: 8px 0; }
+.jst-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--font-size-form); color: #aaa; padding: 2px 0 4px; }
 .jst-legend > span { display: inline-flex; align-items: center; gap: 5px; }
 .jst-legend-note { color: #777; }
 .jst-swatch { width: 18px; height: 10px; border-radius: 3px; display: inline-block; }

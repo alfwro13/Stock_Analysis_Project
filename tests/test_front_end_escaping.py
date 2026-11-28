@@ -491,9 +491,11 @@ const mkNode = () => {
     created.push(node);
     return node;
 };
-Object.assign(el('jstChart'), {on() {}, querySelector: () => null, clientWidth: 1200});
+Object.assign(el('jstChart'), {on() {}, querySelector: () => null, clientWidth: 1200, data: []});
 Object.assign(el('jstAxis'), {on() {}, querySelector: () => null});
 el('jstSticky');
+const forbiddenCalls = [];
+const chartLayouts = [];
 const jobs = ['a', 'b'].map((id, i) => ({
     id, label: payload + id, category: payload, row: 'scheduled', max_fires_per_day: 1, avg_duration_sec: 600,
     recent_max_sec: 1200, status: 'green', status_reason: payload, running: false, settings_anchor: null,
@@ -516,7 +518,7 @@ const context = {
     window: {innerWidth: 1400, addEventListener() {}}, console, URLSearchParams, Promise,
     fetch: async () => ({json: async () => data}),
     DOMParser: function () { this.parseFromString = () => ({documentElement: {textContent: ''}}); },
-    Plotly: {react: (target, traces, layout) => { reactTargets.push(target); figures.push(JSON.stringify([traces, layout])); return Promise.resolve(); }, relayout() {}, restyle() {}},
+    Plotly: {react: (target, traces, layout) => { reactTargets.push(target); if (target === els['jstChart']) chartLayouts.push(JSON.stringify(layout)); figures.push(JSON.stringify([traces, layout])); return Promise.resolve(); }, relayout() { return Promise.resolve(); }, restyle() { forbiddenCalls.push('restyle'); }, update() { forbiddenCalls.push('update'); }},
     document: {getElementById: el, querySelectorAll: () => [], createElement: mkNode, documentElement: {style: {setProperty() {}}}},
 };
 context.window.Plotly = context.Plotly;
@@ -534,6 +536,11 @@ load(context, process.argv.slice(1));
     assert.ok(figures[0].includes('&lt;img'), 'label missing from the figure');
     assert.equal(els['jstTz'].textContent, payload);
     assert.ok(!els['jstStatus'].innerHTML.includes('<img'));
+    assert.ok(chartLayouts.length >= 2, 'arrow refresh did not go through Plotly.react');
+    for (const layoutJson of chartLayouts) {
+        assert.equal(JSON.parse(layoutJson).xaxis.type, 'date', 'chart x-axis lost its date type');
+    }
+    assert.deepEqual(forbiddenCalls, [], 'timeline must not use Plotly.restyle/update (they clear the axis type)');
 })().catch(error => {console.error(error); process.exitCode = 1;});
 """
 
