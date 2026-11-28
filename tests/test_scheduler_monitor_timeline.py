@@ -450,3 +450,53 @@ def test_producer_next_end_is_null_without_a_known_duration(monkeypatch):
     dep = next(d for d in tl["dependencies"] if (d["from"], d["to"], d["consumer_start"]) == (QUANT, XRAY, "2026-11-23 06:00:00"))
     assert dep["producer_next_start"] == "2026-11-23 07:00:00"
     assert dep["producer_next_end"] is None
+
+
+@pytest.mark.parametrize("trigger, expected", [
+    (IntervalTrigger(minutes=15), "Every 15 min"),
+    (IntervalTrigger(hours=6), "Every 6 hours"),
+    (IntervalTrigger(hours=1), "Every 1 hour"),
+    (IntervalTrigger(days=1), "Every 1 day"),
+    (CronTrigger(hour=22, minute=0), "Daily at 22:00"),
+    (CronTrigger(hour="8,13,18", minute=0), "Daily at 08:00, 13:00, 18:00"),
+    (CronTrigger(day_of_week="mon-fri", hour=23, minute=5), "Weekdays (Mon–Fri) at 23:05"),
+    (CronTrigger(day_of_week="sun", hour=3, minute=0), "Weekly on Sunday at 03:00"),
+    (CronTrigger(day_of_week="mon,wed,fri", hour=6, minute=30), "Mon, Wed, Fri at 06:30"),
+    (CronTrigger(day=1, hour=4, minute=0), "Monthly on day 1 at 04:00"),
+    (CronTrigger(day_of_week="mon-fri", hour="7-21", minute="*/2"), "Every 2 min, 07:00–21:59, weekdays (Mon–Fri)"),
+    (CronTrigger(hour="7-21", minute="5,35"), "Several times a day (7-21 h, minute 5,35), every day"),
+])
+def test_describe_frequency_in_plain_words(trigger, expected):
+    assert scheduler_monitor.describe_frequency(trigger) == expected
+
+
+def test_describe_frequency_is_none_for_an_unreadable_trigger():
+    assert scheduler_monitor.describe_frequency(SimpleNamespace()) is None
+
+
+def test_timeline_job_reports_frequency_and_next_run_window(monkeypatch):
+    job = _daily(QUANT, 22)
+    job.next_run_time = datetime(2026, 11, 24, 22, 0, tzinfo=timezone.utc)
+    _set_jobs(monkeypatch, job)
+    _log_avg(QUANT, 1800)
+    row = _job(_timeline(), QUANT)
+    assert row["frequency"] == "Daily at 22:00"
+    assert row["next_run"] == "2026-11-24 22:00:00"
+    assert row["next_run_end"] == "2026-11-24 22:30:00"
+
+
+def test_timeline_next_run_end_is_null_without_an_average(monkeypatch):
+    job = _daily(QUANT, 22)
+    job.next_run_time = datetime(2026, 11, 24, 22, 0, tzinfo=timezone.utc)
+    _set_jobs(monkeypatch, job)
+    row = _job(_timeline(), QUANT)
+    assert row["next_run"] == "2026-11-24 22:00:00"
+    assert row["next_run_end"] is None
+
+
+def test_timeline_next_run_is_null_when_not_scheduled(monkeypatch):
+    _set_jobs(monkeypatch, _daily(QUANT, 22))
+    _log_avg(QUANT, 1800)
+    row = _job(_timeline(), QUANT)
+    assert row["next_run"] is None
+    assert row["next_run_end"] is None

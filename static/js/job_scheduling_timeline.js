@@ -644,6 +644,7 @@
         content.appendChild(title);
         addRunNav(content, jobId);
         addRow(content, "Status", `${job.running ? "running" : job.status_reason}`);
+        addRow(content, "Frequency", job.frequency || "unknown");
         addRow(content, "Row", job.row === "scheduled" ? "Scheduled jobs" : `High-frequency (up to ${job.max_fires_per_day} runs a day)`);
         if (block) {
             addRow(content, "Scheduled start", block.start);
@@ -656,6 +657,7 @@
             const last = runs[0];
             addRow(content, "Latest run in view", `${last.start} → ${last.end} (${last.status})`);
         }
+        addRow(content, "Next run", job.next_run ? `${job.next_run} → ${job.next_run_end || "end unknown"} (planned)` : "not scheduled");
         if (job.history_from) addRow(content, "History from", job.history_from);
         addRow(content, "Upstream", job.upstream.length ? job.upstream.join(", ") : "none");
         addRow(content, "Downstream", job.downstream.length ? job.downstream.join(", ") : "none");

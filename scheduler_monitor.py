@@ -322,6 +322,64 @@ def detect_workflow_conflicts(graph: dict) -> list[dict]:
     return conflicts
 
 
+_DAY_NAMES = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}
+_DAY_ORDER = list(_DAY_NAMES)
+
+
+def _describe_days(expr: str) -> tuple[str, int]:
+    days = sorted(_weekdays_from_expr(expr))
+    if len(days) == 7:
+        return "every day", 7
+    if days == [0, 1, 2, 3, 4]:
+        return "weekdays (Mon–Fri)", 5
+    if days == [5, 6]:
+        return "weekends", 2
+    names = [_DAY_NAMES[_DAY_ORDER[d]] for d in days]
+    return (names[0] if len(names) == 1 else ", ".join(n[:3] for n in names)), len(days)
+
+
+def _plural(n: int, unit: str) -> str:
+    return f"{n} {unit}" if n == 1 else f"{n} {unit}s"
+
+
+def describe_frequency(trigger) -> str | None:
+    """Plain-words schedule of a trigger, e.g. "Daily at 22:00" or "Every 2 min, 07:00–21:58, weekdays (Mon–Fri)"."""
+    interval = getattr(trigger, "interval", None)
+    if interval is not None:
+        minutes = int(interval.total_seconds() // 60)
+        if minutes and minutes % 1440 == 0:
+            return f"Every {_plural(minutes // 1440, 'day')}"
+        if minutes and minutes % 60 == 0:
+            return f"Every {_plural(minutes // 60, 'hour')}"
+        return f"Every {minutes} min"
+    try:
+        fields = {f.name: str(f) for f in trigger.fields}
+    except AttributeError:
+        return None
+    hour, minute = fields.get("hour", "*"), fields.get("minute", "*")
+    day = fields.get("day", "*")
+    days_text, n_days = _describe_days(fields.get("day_of_week", "*"))
+    hours = hour.split(",")
+    if all(h.isdigit() for h in hours) and minute.isdigit():
+        at = ", ".join(f"{int(h):02d}:{int(minute):02d}" for h in hours)
+        if day not in ("*", "?"):
+            return f"Monthly on day {day} at {at}"
+        if n_days == 7:
+            return f"Daily at {at}"
+        if n_days == 1:
+            return f"Weekly on {days_text} at {at}"
+        return f"{days_text[0].upper()}{days_text[1:]} at {at}"
+    step = minute.split("/")[1] if "/" in minute else None
+    if step and step.isdigit():
+        window = ""
+        if "-" in hour:
+            first, last = hour.split("-", 1)
+            if first.isdigit() and last.isdigit():
+                window = f", {int(first):02d}:00–{int(last):02d}:59"
+        return f"Every {step} min{window}, {days_text}"
+    return f"Several times a day ({hour} h, minute {minute}), {days_text}"
+
+
 def timeline_window_start(day: date | None) -> datetime:
     """UTC instant of local midnight on *day*, defaulting to Monday of the current local week."""
     if day is None:
@@ -553,6 +611,9 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
             "downstream": sorted(labels.get(j, j) for j in downstream[job_id]),
             "upstream_ids": sorted(upstream[job_id]),
             "downstream_ids": sorted(downstream[job_id]),
+            "frequency": describe_frequency(trigger),
+            "next_run": _local(parse_stored_utc(node.get("next_run")), user_tz),
+            "next_run_end": _local(parse_stored_utc(node.get("next_run")) + timedelta(seconds=avg[job_id]), user_tz) if node.get("next_run") and avg[job_id] is not None else None,
             "history_from": _local(parse_stored_utc(runs[-1]["started_at"]), user_tz) if len(runs) >= SCHEDULER_RUN_HISTORY_LIMIT else None,
             "reschedule": None if config_key is None else {
                 "config_key": config_key,

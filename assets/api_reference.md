@@ -2094,6 +2094,8 @@ An invalid `start` or an out-of-range `days` returns `422`.
       "upstream": ["Daily Quant Screener (Portfolio & Watchlist)"], "downstream": [],
       "upstream_ids": ["overnight_quant_scan_job"], "downstream_ids": [],
       "history_from": "2026-05-12 02:30:00",
+      "frequency": "Daily at 02:30",
+      "next_run": "2026-06-11 02:30:00", "next_run_end": "2026-06-11 02:31:32",
       "reschedule": { "config_key": "ML_INFERENCE", "field": "TIME", "editable": true }
     }
   ],
@@ -2125,6 +2127,7 @@ An invalid `start` or an out-of-range `days` returns `422`.
 * `ordering` lists the producer-before-consumer pairs between once-a-day and weekly jobs: `before` must run before `after`, `via` names the artifacts handed over, and `against_flow` is true where the producer's row sits below its consumer's row, which is expected for the main engine's feeders and where a dependency cycle is broken. A reschedule must keep every pair in time order so a job is never moved before a job it takes data from.
 * `runs` come from `scheduler_run_history` (last 20 runs per job). `jobs[].history_from` is the start of the oldest kept run when a job has the full 20 runs (earlier time has no history), otherwise `null`. Planned blocks in the past use the current schedule.
 * `dependencies[].overlap` is one of `ok` / `tight` / `violation` / `unknown`, decided by `scheduler_monitor.classify_dependency_gap`, the same classifier the Workflow Monitor conflict check uses. `margin_min` is the safety margin (2 min). `recent_overrun` is true when the producer's longest recent run would still be running when the consumer starts. `gap_min` and `producer_start` are `null` when no producer run falls in the 8 days before the consumer. `producer_next_start` is the producer's first run at or after `consumer_start` (`null` when none is planned in the window) and `producer_next_end` is its expected end (`null` when the run time is unknown); the page draws a `backwards` arrow from that run, down from the end of its block and then left into the job that runs too early.
+* `jobs[].frequency` is the schedule in plain words, from the job's trigger: `Every 15 min`, `Every 6 hours`, `Every 1 day`, `Daily at 22:00`, `Daily at 08:00, 13:00, 18:00`, `Weekdays (Mon–Fri) at 23:05`, `Weekly on Sunday at 03:00`, `Mon, Wed, Fri at 06:30`, `Monthly on day 1 at 04:00`, `Every 2 min, 07:00–21:59, weekdays (Mon–Fri)` or `Several times a day (<hour> h, minute <minute>), <days>`; `null` when the trigger cannot be read. `jobs[].next_run` is the scheduler's next run time and `jobs[].next_run_end` is that time plus the average successful run time; `next_run` is `null` when the job is not scheduled and `next_run_end` is `null` when `next_run` is `null` or the run time is unknown.
 * `jobs[].reschedule` is `null` for jobs without a Settings schedule key; otherwise it names the `config.json` `SCHEDULING` key and the `TIME` field, and `editable` is true only for single-time daily or weekly jobs. The page does not change schedules.
 
 ---
