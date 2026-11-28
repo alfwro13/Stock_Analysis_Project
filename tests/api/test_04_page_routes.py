@@ -749,6 +749,7 @@ def test_job_scheduling_timeline_page_renders_without_navbar(client):
     assert "Job Scheduling Timeline" in resp.text
     assert "/static/js/job_scheduling_timeline.js" in resp.text
     assert 'id="jstChart"' in resp.text
+    assert 'id="jstAxis"' in resp.text
     assert "app-navbar" not in resp.text
 
 

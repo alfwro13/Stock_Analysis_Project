@@ -1678,10 +1678,12 @@ div.DTCR_pointer {
 .jst-subtitle { font-size: var(--font-size-form); color: #888; }
 .jst-toolbar .btn, .jst-toolbar-label { font-size: var(--font-size-btn); }
 .jst-status { font-size: var(--font-size-form); color: #aaa; min-height: 1.4em; margin-bottom: 4px; }
-.jst-main { display: flex; gap: 10px; align-items: flex-start; }
+.jst-sticky { position: sticky; top: 0; z-index: 20; background-color: #121212; border-bottom: 1px solid #222; }
 .jst-chart-wrap { flex: 1; min-width: 0; overflow-x: auto; }
 .jst-chart { min-width: 720px; }
-.jst-panel { position: relative; width: 320px; flex-shrink: 0; background: #111; border: 1px solid #222; border-radius: 6px; padding: 14px; font-size: var(--font-size-form); max-height: 80vh; overflow-y: auto; }
+.jst-axis { overflow: hidden; }
+.jst-axis.js-plotly-plot, .jst-axis .plotly, .jst-axis .plotly div { min-height: 0; }
+.jst-panel { position: fixed; top: calc(var(--jst-sticky-h, 160px) + 8px); right: 12px; bottom: 12px; z-index: 30; width: 340px; background: #111; border: 1px solid #333; border-radius: 6px; padding: 14px; font-size: var(--font-size-form); overflow-y: auto; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
 .jst-panel-close { position: absolute; top: 12px; right: 12px; }
 .jst-pnl-title { font-weight: 600; color: #e0e0e0; margin-bottom: 10px; padding-right: 24px; }
 .jst-pnl-row { display: flex; gap: 8px; margin-bottom: 6px; line-height: 1.4; }
@@ -1705,6 +1707,5 @@ div.DTCR_pointer {
 .jst-sw-overlap { background: #3d8bfd; outline: 2px solid #ff8a65; }
 .jst-sw-nohistory { background: rgba(120, 120, 120, 0.25); }
 @media (max-width: 768px) {
-  .jst-main { flex-direction: column; }
-  .jst-panel { width: 100%; max-height: none; }
+  .jst-panel { left: 8px; right: 8px; top: auto; width: auto; height: 50vh; }
 }
