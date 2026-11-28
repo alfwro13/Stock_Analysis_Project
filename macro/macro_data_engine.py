@@ -4,10 +4,10 @@ import requests
 import io
 import sqlite3
 import pandas as pd
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
-from typing import Dict, Optional
+from typing import Dict, List, Optional, Tuple
 
 from db.database import get_connection, init_db
 import time_engine
@@ -26,6 +26,11 @@ HEADERS = {
 ONS_TAXONOMY: Dict[str, str] = {
     "D7G7": "/economy/inflationandpriceindices/timeseries/d7g7/mm23/data",
     "BCJD": "/employmentandlabourmarket/peoplenotinwork/outofworkbenefits/timeseries/bcjd/unem/data"
+}
+
+# Read only for released-event actuals; a series in ONS_TAXONOMY is also ingested into macro_indicators.
+ONS_RELEASE_TAXONOMY: Dict[str, str] = {
+    "ECYX": "/economy/grossdomesticproductgdp/timeseries/ecyx/mgdp/data"
 }
 
 # PN2 is the GDP first-estimate dataset: it publishes ~6 weeks after quarter end, unlike QNA/UKEA (~13 weeks).
@@ -173,6 +178,31 @@ def fetch_fred_api(session: requests.Session, series_id: str, start_date: dateti
         logger.error("Failed to fetch FRED %s: %s", series_id, redact_secrets(str(e)))
         return pd.DataFrame()
 
+def fetch_fred_vintages(session: requests.Session, series_id: str, freq: str, observation_start: date, realtime_start: date, api_key: str) -> List[Tuple[pd.Period, date, date, float]]:
+    """Every vintage of a monthly ('M') or quarterly ('Q') FRED series in force since `realtime_start`, as (observation period, vintage first day, vintage last day, value); empty on a failed fetch."""
+    params = {
+        "series_id": series_id,
+        "api_key": api_key,
+        "file_type": "json",
+        "observation_start": observation_start.isoformat(),
+        "realtime_start": realtime_start.isoformat(),
+        "realtime_end": "9999-12-31",
+    }
+    try:
+        response = session.get("https://api.stlouisfed.org/fred/series/observations", params=params, timeout=30)
+        response.raise_for_status()
+        observations = response.json().get("observations") or []
+    except Exception as e:
+        logger.error("Failed to fetch FRED %s vintages: %s", series_id, redact_secrets(str(e)))
+        return []
+    rows = []
+    for obs in observations:
+        try:
+            rows.append((pd.Period(obs["date"], freq=freq), date.fromisoformat(obs["realtime_start"]), date.fromisoformat(obs["realtime_end"]), float(obs["value"])))
+        except (KeyError, ValueError):
+            continue
+    return rows
+
 def fetch_boe_data(session: requests.Session, series_code: str, start_date: datetime, end_date: datetime, lag_days: int = 30) -> pd.DataFrame:
     fmt_start = start_date.strftime("%d/%b/%Y")
     fmt_end = end_date.strftime("%d/%b/%Y")
@@ -218,7 +248,7 @@ def fetch_boe_data(session: requests.Session, series_code: str, start_date: date
 def fetch_ons_observations(session: requests.Session, series_id: str) -> Dict[pd.Period, float]:
     """An ONS taxonomy series' observations keyed by the month or quarter they measure, with no publication lag; empty for an unknown series or a failed fetch."""
     quarterly = series_id in ONS_QUARTERLY_TAXONOMY
-    taxonomy_path = ONS_QUARTERLY_TAXONOMY[series_id] if quarterly else ONS_TAXONOMY.get(series_id)
+    taxonomy_path = ONS_QUARTERLY_TAXONOMY[series_id] if quarterly else ONS_TAXONOMY.get(series_id) or ONS_RELEASE_TAXONOMY.get(series_id)
     if not taxonomy_path:
         return {}
     try:

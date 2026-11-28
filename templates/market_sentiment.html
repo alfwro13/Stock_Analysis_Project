@@ -59,7 +59,7 @@
                 {% endif %}
             </span>
             <span class="ue-insight">
-                <span>Est: <span class="text-white">{{ evt.forecast_display }}</span> | Prev: <span class="text-white">{{ evt.previous_display }}</span></span>
+                <span>Est: <span class="text-white">{% if evt.forecast_display is not none %}{{ evt.forecast_display }}{% endif %}</span> | Prev: <span class="text-white">{% if evt.previous_display is not none %}{{ evt.previous_display }}{% endif %}</span>{% if evt.actual_display is not none %} | Actual: <span class="text-white font-bold">{{ evt.actual_display }}</span>{% endif %}</span>
                 {% if evt.insight %}
                 <span class="text-accent-cyan">{{ evt.insight }}</span>
                 {% endif %}
@@ -286,6 +286,7 @@
                         <th>Event</th>
                         <th>Forecast</th>
                         <th>Previous</th>
+                        <th>Actual</th>
                         <th>Market Insight</th>
                     </tr>
                 </thead>
@@ -301,9 +302,10 @@
                             {% endif %}
                         </td>
                         <td class="{% if row.forecast_val and row.previous_val and row.forecast_val > row.previous_val %}warning-text{% endif %}">
-                            {{ row.forecast_display }}
+                            {% if row.forecast_display is not none %}{{ row.forecast_display }}{% endif %}
                         </td>
-                        <td>{{ row.previous_display }}</td>
+                        <td>{% if row.previous_display is not none %}{{ row.previous_display }}{% endif %}</td>
+                        <td class="font-bold">{% if row.actual_display is not none %}{{ row.actual_display }}{% endif %}</td>
                         <td class="text-sm text-accent-cyan">
                             {{ row.insight }}
                             {% if row.ai_consensus_miss_prob is not none %}
@@ -429,6 +431,7 @@
                         <th>Event</th>
                         <th>Forecast</th>
                         <th>Previous</th>
+                        <th>Actual</th>
                         <th>Market Insight</th>
                     </tr>
                 </thead>
@@ -444,9 +447,10 @@
                             {% endif %}
                         </td>
                         <td class="{% if row.forecast_val and row.previous_val and row.forecast_val > row.previous_val %}warning-text{% endif %}">
-                            {{ row.forecast_display }}
+                            {% if row.forecast_display is not none %}{{ row.forecast_display }}{% endif %}
                         </td>
-                        <td>{{ row.previous_display }}</td>
+                        <td>{% if row.previous_display is not none %}{{ row.previous_display }}{% endif %}</td>
+                        <td class="font-bold">{% if row.actual_display is not none %}{{ row.actual_display }}{% endif %}</td>
                         <td class="text-sm text-accent-cyan">
                             {{ row.insight }}
                             {% if row.ai_consensus_miss_prob is not none %}

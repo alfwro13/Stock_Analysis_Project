@@ -13,7 +13,7 @@ Covers:
 """
 
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -25,9 +25,12 @@ from db import database as _db_module
 from macro.macro_data_engine import (
     fetch_fred_api,
     fetch_boe_data,
+    fetch_fred_vintages,
     fetch_ons_observations,
     fetch_ons_taxonomy_data,
     update_macro_indicators,
+    ONS_RELEASE_TAXONOMY,
+    ONS_TAXONOMY,
     get_uk_cpi_yoy_series,
     get_nominal_gdp_yoy_series,
     nominal_gdp_yoy_by_release,
@@ -159,6 +162,56 @@ class TestFetchFredApi:
         assert "SECRETKEY" not in caplog.text
 
 
+class TestFetchFredVintages:
+    def _obs(self, obs_date, start, end, value):
+        return {"date": obs_date, "realtime_start": start, "realtime_end": end, "value": value}
+
+    def test_monthly_rows_become_period_vintage_window_and_value(self):
+        body = {"observations": [self._obs("2026-10-01", "2026-11-18", "9999-12-31", "321.5")]}
+        session = _mock_session(json_body=body)
+        rows = fetch_fred_vintages(session, "CPIAUCSL", "M", date(2025, 6, 1), date(2025, 12, 1), "K")
+        assert rows == [(pd.Period("2026-10", "M"), date(2026, 11, 18), date(9999, 12, 31), 321.5)]
+
+    def test_quarterly_rows_use_quarter_periods(self):
+        body = {"observations": [self._obs("2026-07-01", "2026-10-29", "2026-11-25", "2.1"), self._obs("2026-07-01", "2026-11-26", "9999-12-31", "2.3")]}
+        session = _mock_session(json_body=body)
+        rows = fetch_fred_vintages(session, "A191RL1Q225SBEA", "Q", date(2025, 6, 1), date(2025, 12, 1), "K")
+        assert [(r[0], r[1], r[3]) for r in rows] == [(pd.Period("2026Q3", "Q"), date(2026, 10, 29), 2.1), (pd.Period("2026Q3", "Q"), date(2026, 11, 26), 2.3)]
+
+    def test_request_asks_for_every_vintage_from_the_realtime_start(self):
+        session = _mock_session(json_body={"observations": []})
+        fetch_fred_vintages(session, "UNRATE", "M", date(2025, 6, 1), date(2025, 12, 1), "K")
+        params = session.get.call_args.kwargs["params"]
+        assert (params["series_id"], params["observation_start"], params["realtime_start"], params["realtime_end"]) == ("UNRATE", "2025-06-01", "2025-12-01", "9999-12-31")
+
+    def test_missing_values_and_malformed_rows_are_skipped(self):
+        body = {"observations": [
+            self._obs("2026-09-01", "2026-10-10", "9999-12-31", "."),
+            self._obs("2026-10-01", "2026-11-06", "9999-12-31", "n/a"),
+            self._obs("garbage", "2026-11-06", "9999-12-31", "1.0"),
+            {"date": "2026-10-01", "value": "1.0"},
+            self._obs("2026-10-01", "2026-11-06", "9999-12-31", "4.2"),
+        ]}
+        session = _mock_session(json_body=body)
+        rows = fetch_fred_vintages(session, "UNRATE", "M", date(2025, 6, 1), date(2025, 12, 1), "K")
+        assert [(r[0], r[3]) for r in rows] == [(pd.Period("2026-10", "M"), 4.2)]
+
+    def test_a_failed_fetch_is_empty(self):
+        session = MagicMock()
+        session.get.side_effect = requests.exceptions.ConnectionError("refused")
+        assert fetch_fred_vintages(session, "UNRATE", "M", date(2025, 6, 1), date(2025, 12, 1), "K") == []
+        assert fetch_fred_vintages(_mock_session(status=500), "UNRATE", "M", date(2025, 6, 1), date(2025, 12, 1), "K") == []
+
+    def test_error_log_never_contains_the_api_key(self, caplog):
+        url = "https://api.stlouisfed.org/fred/series/observations?series_id=UNRATE&api_key=SECRETKEY&file_type=json"
+        session = MagicMock()
+        session.get.side_effect = requests.exceptions.HTTPError("401 Client Error: Unauthorized for url: " + url)
+        with caplog.at_level("ERROR"):
+            assert fetch_fred_vintages(session, "UNRATE", "M", date(2025, 6, 1), date(2025, 12, 1), "SECRETKEY") == []
+        assert "Failed to fetch FRED UNRATE vintages" in caplog.text
+        assert "SECRETKEY" not in caplog.text
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # 2. fetch_boe_data
 # ──────────────────────────────────────────────────────────────────────────────
@@ -249,6 +302,12 @@ class TestFetchOnsObservations:
     def test_quarterly_series_is_keyed_by_quarter_period(self):
         session = _mock_session(json_body=_ONS_GDP_PAYLOAD)
         assert fetch_ons_observations(session, "YBHA") == {pd.Period("2024Q1", "Q"): 700000.0, pd.Period("2024Q2", "Q"): 710000.0}
+
+    def test_release_only_series_resolves_but_is_not_ingested_into_macro_indicators(self):
+        payload = {"months": [{"date": "2026 SEP", "value": "0.1"}]}
+        session = _mock_session(json_body=payload)
+        assert fetch_ons_observations(session, "ECYX") == {pd.Period("2026-09", "M"): 0.1}
+        assert "ECYX" in ONS_RELEASE_TAXONOMY and "ECYX" not in ONS_TAXONOMY
 
     def test_unknown_series_is_empty_without_a_network_call(self):
         session = MagicMock()
@@ -361,6 +420,16 @@ class TestUpdateMacroIndicators:
              patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
              patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
             update_macro_indicators()
+
+    def test_release_only_ons_series_is_not_ingested(self):
+        with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
+             patch("macro.macro_data_engine.get_retry_session"), \
+             patch("macro.macro_data_engine.fetch_fred_api", return_value=pd.DataFrame()), \
+             patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
+             patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()) as ons:
+            update_macro_indicators()
+        requested = {call.args[1] for call in ons.call_args_list}
+        assert "ECYX" not in requested and set(ONS_TAXONOMY) <= requested
 
     def test_all_sources_empty_returns_early_without_db_write(self):
         """When every source returns an empty DataFrame, the DB must not be touched."""
