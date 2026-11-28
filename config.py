@@ -129,7 +129,11 @@ DEFAULT_CONFIG = {
         "FONT_SIZE_BODY": 12,
         "FONT_SIZE_H1": 17,
         "FONT_SIZE_H2": 14,
-        "FONT_SIZE_H3": 12
+        "FONT_SIZE_H3": 12,
+        "FONT_SIZE_BADGE": 11,
+        "FONT_SIZE_SECONDARY": 13,
+        "FONT_SIZE_METRIC": 22,
+        "FONT_SIZE_HERO": 40
     },
     "POSITION_SIZING": {
         "ACCOUNT_VALUE": 500,

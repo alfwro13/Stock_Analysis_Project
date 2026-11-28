@@ -184,7 +184,11 @@ async function saveSettings(silent = false) {
             "FONT_SIZE_BODY": parseInt(document.getElementById('FONT_SIZE_BODY').value) || 12,
             "FONT_SIZE_H1": parseInt(document.getElementById('FONT_SIZE_H1').value) || 17,
             "FONT_SIZE_H2": parseInt(document.getElementById('FONT_SIZE_H2').value) || 14,
-            "FONT_SIZE_H3": parseInt(document.getElementById('FONT_SIZE_H3').value) || 12
+            "FONT_SIZE_H3": parseInt(document.getElementById('FONT_SIZE_H3').value) || 12,
+            "FONT_SIZE_BADGE": parseInt(document.getElementById('FONT_SIZE_BADGE').value) || 11,
+            "FONT_SIZE_SECONDARY": parseInt(document.getElementById('FONT_SIZE_SECONDARY').value) || 13,
+            "FONT_SIZE_METRIC": parseInt(document.getElementById('FONT_SIZE_METRIC').value) || 22,
+            "FONT_SIZE_HERO": parseInt(document.getElementById('FONT_SIZE_HERO').value) || 40
         },
         "POSITION_SIZING": {
             "ACCOUNT_VALUE":   parseFloat(document.getElementById('POSITION_SIZING_ACCOUNT_VALUE').value) || 10000,

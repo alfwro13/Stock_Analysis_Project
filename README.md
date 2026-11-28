@@ -118,7 +118,7 @@ The Quantamental system features an automated configuration engine. You do not n
 
 **Note:** Ensure your `BASE_CURRENCY` (e.g., GBP, USD, EUR) is set correctly in the Settings. This ensures that foreign assets are mathematically converted to your local currency using live FX rates for accurate P&L calculations.
 
-**Font Sizes:** Adjust font sizes for major UI elements in Settings → Core System & Currencies → Font Sizes. Five elements are individually configurable — navigation menu items, data table cells, form controls, action buttons, and section/panel headers — each via a pixel-size dropdown. Changes persist across restarts via `config.json` and take effect on the next page load (no server restart required).
+**Font Sizes:** Adjust every UI font size in Settings → Core System & Currencies → Font Sizes. Fourteen elements are individually configurable — navigation menu items, screener tables, Portfolio/Watchlist tables, form controls, action buttons, section headers, body text, H1–H3 headings, badges and tags, secondary text, metric values, and hero numbers — each via a pixel-size dropdown. Changes persist across restarts via `config.json` and take effect on the next page load (no server restart required).
 
 **Yahoo Finance Dual-Stack Routing:** The Advanced Network & Socket Binding panel in Settings exposes three routing modes for Yahoo Finance traffic:
 - **IPv4 only** (`YAHOO_USE_IPV4: true`, `YAHOO_USE_IPV6: false`): standard OS routing — the default.
