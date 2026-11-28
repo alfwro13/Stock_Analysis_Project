@@ -15,7 +15,7 @@ from yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Macroeconomic Automation Schedulers (Calendar)". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "Macroeconomic Automation Schedulers (Calendar)". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 
 FEED_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.xml"
 STAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
