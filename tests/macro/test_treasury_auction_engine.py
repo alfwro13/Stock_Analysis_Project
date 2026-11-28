@@ -15,18 +15,15 @@ Covers:
   • migrate_db — empty placeholder rows trigger a rebuild of the table
 """
 
-import sys
 from datetime import date, timedelta
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from db import database as db
 from db import schema as db_schema
-from treasury_auction_engine import (
+from macro.treasury_auction_engine import (
     _safe_float,
     _pct,
     _tail_bp,
@@ -358,7 +355,7 @@ class TestFetchAuctions:
     def test_sends_singular_filter_with_date_range_and_ascending_sort(self):
         response = MagicMock()
         response.json.return_value = {"data": [_api_row()]}
-        with patch("treasury_auction_engine.requests.get", return_value=response) as mock_get:
+        with patch("macro.treasury_auction_engine.requests.get", return_value=response) as mock_get:
             rows = fetch_auctions("2026-06-18", "2026-06-21")
 
         params = mock_get.call_args.kwargs["params"]
@@ -369,7 +366,7 @@ class TestFetchAuctions:
 
     def test_request_failure_returns_empty_list(self):
         import requests as _requests
-        with patch("treasury_auction_engine.requests.get", side_effect=_requests.ConnectionError("down")):
+        with patch("macro.treasury_auction_engine.requests.get", side_effect=_requests.ConnectionError("down")):
             assert fetch_auctions("2026-06-18", "2026-06-21") == []
 
 
@@ -418,9 +415,9 @@ class TestCheckAuctionResults:
 
     def _run(self, rows, today=None):
         with (
-            patch("treasury_auction_engine.fetch_auctions", return_value=rows) as mock_fetch,
-            patch("treasury_auction_engine.time_engine.exchange_local_date", return_value=today or self._TODAY),
-            patch("treasury_auction_engine.notify") as mock_notify,
+            patch("macro.treasury_auction_engine.fetch_auctions", return_value=rows) as mock_fetch,
+            patch("macro.treasury_auction_engine.time_engine.exchange_local_date", return_value=today or self._TODAY),
+            patch("macro.treasury_auction_engine.notify") as mock_notify,
         ):
             result = check_auction_results()
         return result, mock_notify, mock_fetch

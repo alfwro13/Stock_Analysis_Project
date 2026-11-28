@@ -14,19 +14,15 @@ do not require a trained ML model:
   _load_persisted_models()    — joblib load-on-init round trip
 """
 
-import sys
 import sqlite3
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import joblib
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import macro_ai_engine
-from macro_ai_engine import MacroAIEngine
+from macro import macro_ai_engine
+from macro.macro_ai_engine import MacroAIEngine
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -71,7 +67,7 @@ def engine(tmp_path):
     conn.commit()
 
     # Isolate from any real trained models on disk so fixture state is deterministic.
-    with patch("macro_ai_engine.get_connection", return_value=conn), \
+    with patch("macro.macro_ai_engine.get_connection", return_value=conn), \
          patch.object(macro_ai_engine, "MACRO_HMM_PATH", tmp_path / "no_hmm.joblib"), \
          patch.object(macro_ai_engine, "MACRO_RF_PATH", tmp_path / "no_rf.joblib"), \
          patch.object(macro_ai_engine, "MACRO_XGB_PATH", tmp_path / "no_xgb.joblib"):
@@ -341,7 +337,7 @@ class TestVolatilityTraining:
         engine.rf_model = MagicMock()
         engine.rf_model.predict_proba.side_effect = lambda X: np.column_stack([1 - X[:, 0] ** 2, X[:, 0] ** 2])
         xgb_path = tmp_path / "macro_xgb.joblib"
-        with patch.object(macro_ai_engine, "MACRO_XGB_PATH", xgb_path), caplog.at_level("INFO", logger="macro_ai_engine"):
+        with patch.object(macro_ai_engine, "MACRO_XGB_PATH", xgb_path), caplog.at_level("INFO", logger="macro.macro_ai_engine"):
             engine.train_volatility_magnitude()
         assert xgb_path.exists() and engine.xgb_model is not None
         assert engine.rf_model.predict_proba.call_args.args[0].shape == (14, 1)
@@ -426,7 +422,7 @@ class TestHmmStatePersistence:
             INSERT INTO macro_indicators VALUES ('2026-06-05', 21000.0, 210000.0, 3.1, 0.4);
         """)
         conn.commit()
-        with patch("macro_ai_engine.get_connection", return_value=conn), \
+        with patch("macro.macro_ai_engine.get_connection", return_value=conn), \
              patch.object(macro_ai_engine, "MACRO_HMM_PATH", tmp_path / "no_hmm.joblib"), \
              patch.object(macro_ai_engine, "MACRO_RF_PATH", tmp_path / "no_rf.joblib"), \
              patch.object(macro_ai_engine, "MACRO_XGB_PATH", tmp_path / "no_xgb.joblib"):

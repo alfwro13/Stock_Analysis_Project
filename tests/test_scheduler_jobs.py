@@ -157,7 +157,7 @@ class TestRunMacroCalendarUpdate:
     def test_scores_the_new_calendar_with_todays_local_date_and_closes_the_engine(self):
         engine = MagicMock()
         with patch("scheduler_jobs.update_macro_calendar") as mock_update, \
-             patch("macro_ai_engine.MacroAIEngine", return_value=engine), \
+             patch("macro.macro_ai_engine.MacroAIEngine", return_value=engine), \
              patch("scheduler_jobs.time_engine.now_local") as mock_now, \
              patch("scheduler_jobs.log_sched_notification"):
             mock_now.return_value.strftime.return_value = "2026-11-28"
@@ -171,7 +171,7 @@ class TestRunMacroCalendarUpdate:
         engine = MagicMock()
         engine.run_macro_inference.side_effect = ValueError("boom")
         with patch("scheduler_jobs.update_macro_calendar"), \
-             patch("macro_ai_engine.MacroAIEngine", return_value=engine), \
+             patch("macro.macro_ai_engine.MacroAIEngine", return_value=engine), \
              patch("scheduler_jobs.log_sched_notification") as mock_notify:
             scheduler_jobs.run_macro_calendar_update()
 
@@ -180,7 +180,7 @@ class TestRunMacroCalendarUpdate:
 
     def test_calendar_failure_skips_inference(self):
         with patch("scheduler_jobs.update_macro_calendar", side_effect=ValueError("feed down")), \
-             patch("macro_ai_engine.MacroAIEngine") as mock_cls, \
+             patch("macro.macro_ai_engine.MacroAIEngine") as mock_cls, \
              patch("scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_macro_calendar_update()
 
@@ -190,7 +190,7 @@ class TestRunMacroCalendarUpdate:
 class TestRunMacroModelTrainingJob:
     def test_trains_all_three_models_and_closes_the_engine(self):
         engine = MagicMock()
-        with patch("macro_ai_engine.MacroAIEngine", return_value=engine), \
+        with patch("macro.macro_ai_engine.MacroAIEngine", return_value=engine), \
              patch("scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_macro_model_training_job()
 
@@ -229,8 +229,8 @@ class TestRunUpdatePipelineRefreshesUniverseHistoryLast:
         quant.run_all.side_effect = lambda **k: order.append(("quant", k))
         with patch("scheduler_jobs.DataEngine", return_value=engine), \
              patch("scheduler_jobs.QuantEngine", return_value=quant), \
-             patch("regime_engine.calculate_systemic_macro_threat"), \
-             patch("regime_engine.calculate_market_regime", return_value={}), \
+             patch("macro.regime_engine.calculate_systemic_macro_threat"), \
+             patch("macro.regime_engine.calculate_market_regime", return_value={}), \
              patch("universe_fundamentals_engine.sync_etf_holdings_cache",
                    side_effect=lambda t: order.append("etf_holdings")), \
              patch("universe_fundamentals_engine.refresh_due_fundamentals",

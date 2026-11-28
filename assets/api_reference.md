@@ -3113,7 +3113,7 @@ Price-action Hidden Markov Model (3 states: Bull / Chop / High Volatility, ranke
 
 Returns the latest HMM regime state and the most recent regime transition, found in the full daily `price_hmm_states` history (`last_change` is null only when the label never changed in it). Lightweight; used by the Trap Monitor panel. `current.us_regime_label`/`uk_regime_label` are a *different* taxonomy from
 `current.label` — the EWMA-turbulence classifier's per-country `Normal`/`Volatile`/`Crash` label
-(`regime_engine.calculate_market_regime()`), not the HMM's own `Bull`/`Chop`/`High Volatility` state — both
+(`macro.regime_engine.calculate_market_regime()`), not the HMM's own `Bull`/`Chop`/`High Volatility` state — both
 happen to live on the same `market_regimes` row/date.
 
 **Response:**
@@ -3758,7 +3758,7 @@ Triggers an immediate background run of the **Forensic Accounting Scores** job, 
 
 ### `POST /api/trigger-treasury-auction-check`
 
-Triggers an immediate background run of the **Sovereign Debt Auction Monitor** (`treasury_auction_engine.check_auction_results()`), upserting every US Treasury auction result published since the newest stored one (a missed run self-heals) and firing a weakness alert if today's auction is weak. Used by the "Run Now" button on the `/treasury-auctions` tools page; shares the same job id (`macro_auction_job_am`) as the scheduled AM check, so it updates the same Master APScheduler Matrix row.
+Triggers an immediate background run of the **Sovereign Debt Auction Monitor** (`macro.treasury_auction_engine.check_auction_results()`), upserting every US Treasury auction result published since the newest stored one (a missed run self-heals) and firing a weakness alert if today's auction is weak. Used by the "Run Now" button on the `/treasury-auctions` tools page; shares the same job id (`macro_auction_job_am`) as the scheduled AM check, so it updates the same Master APScheduler Matrix row.
 
 **Auth:** Required (session cookie + CSRF token).
 

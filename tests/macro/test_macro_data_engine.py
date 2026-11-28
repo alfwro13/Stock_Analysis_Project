@@ -14,20 +14,17 @@ Covers:
 import io
 import json
 import os
-import sys
 import sqlite3
 from datetime import datetime, timedelta
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
 import requests
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from db import database as _db_module
-from macro_data_engine import (
+from macro.macro_data_engine import (
     fetch_fred_api,
     fetch_boe_data,
     fetch_ons_taxonomy_data,
@@ -329,19 +326,19 @@ class TestUpdateMacroIndicators:
     def test_missing_fred_key_logs_error_but_does_not_raise(self):
         """When FRED_API_KEY is absent the pipeline must not raise."""
         with patch.dict(os.environ, {"FRED_API_KEY": ""}), \
-             patch("macro_data_engine.get_retry_session") as mock_sess, \
-             patch("macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
-             patch("macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
+             patch("macro.macro_data_engine.get_retry_session") as mock_sess, \
+             patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
+             patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
             update_macro_indicators()
 
     def test_all_sources_empty_returns_early_without_db_write(self):
         """When every source returns an empty DataFrame, the DB must not be touched."""
         with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
-             patch("macro_data_engine.get_retry_session"), \
-             patch("macro_data_engine.fetch_fred_api", return_value=pd.DataFrame()), \
-             patch("macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
-             patch("macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()), \
-             patch("macro_data_engine.get_connection") as mock_conn:
+             patch("macro.macro_data_engine.get_retry_session"), \
+             patch("macro.macro_data_engine.fetch_fred_api", return_value=pd.DataFrame()), \
+             patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
+             patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()), \
+             patch("macro.macro_data_engine.get_connection") as mock_conn:
             update_macro_indicators()
             mock_conn.assert_not_called()
 
@@ -362,11 +359,11 @@ class TestUpdateMacroIndicators:
 
         try:
             with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
-                 patch("macro_data_engine.get_retry_session"), \
-                 patch("macro_data_engine.fetch_fred_api", side_effect=fred_side_effect), \
-                 patch("macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
-                 patch("macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()), \
-                 patch("macro_data_engine.time_engine") as mock_te:
+                 patch("macro.macro_data_engine.get_retry_session"), \
+                 patch("macro.macro_data_engine.fetch_fred_api", side_effect=fred_side_effect), \
+                 patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
+                 patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()), \
+                 patch("macro.macro_data_engine.time_engine") as mock_te:
                 mock_te.now_local.return_value = datetime(2023, 12, 31)
                 update_macro_indicators()
 
@@ -406,11 +403,11 @@ class TestUpdateMacroIndicators:
 
         try:
             with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
-                 patch("macro_data_engine.get_retry_session"), \
-                 patch("macro_data_engine.fetch_fred_api", side_effect=fred_side_effect), \
-                 patch("macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
-                 patch("macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()), \
-                 patch("macro_data_engine.time_engine") as mock_te:
+                 patch("macro.macro_data_engine.get_retry_session"), \
+                 patch("macro.macro_data_engine.fetch_fred_api", side_effect=fred_side_effect), \
+                 patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
+                 patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()), \
+                 patch("macro.macro_data_engine.time_engine") as mock_te:
                 mock_te.now_local.return_value = datetime(2023, 6, 1)
                 update_macro_indicators()
 
@@ -457,10 +454,10 @@ class TestUpdateMacroIndicators:
 
         try:
             with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
-                 patch("macro_data_engine.get_retry_session"), \
-                 patch("macro_data_engine.fetch_fred_api", side_effect=fred_side_effect), \
-                 patch("macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
-                 patch("macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
+                 patch("macro.macro_data_engine.get_retry_session"), \
+                 patch("macro.macro_data_engine.fetch_fred_api", side_effect=fred_side_effect), \
+                 patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
+                 patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
                 update_macro_indicators()
 
             verify_conn = _db_module.get_connection()
@@ -481,12 +478,12 @@ class TestUpdateMacroIndicators:
         def fred_side_effect(sess, series_id, *args, **kwargs):
             return (fred_frames or {}).get(series_id, pd.DataFrame())
 
-        fetch = patch("macro_data_engine.fetch_fred_api", side_effect=fred_side_effect) if session is None else patch("macro_data_engine.get_retry_session", return_value=session)
+        fetch = patch("macro.macro_data_engine.fetch_fred_api", side_effect=fred_side_effect) if session is None else patch("macro.macro_data_engine.get_retry_session", return_value=session)
         with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
-             patch("macro_data_engine.get_retry_session"), \
+             patch("macro.macro_data_engine.get_retry_session"), \
              fetch, \
-             patch("macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
-             patch("macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
+             patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
+             patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
             update_macro_indicators()
 
     @staticmethod
@@ -563,10 +560,10 @@ class TestUpdateMacroIndicators:
 
         try:
             with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
-                 patch("macro_data_engine.get_retry_session"), \
-                 patch("macro_data_engine.fetch_fred_api", return_value=pd.DataFrame()), \
-                 patch("macro_data_engine.fetch_boe_data", side_effect=boe_side_effect), \
-                 patch("macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
+                 patch("macro.macro_data_engine.get_retry_session"), \
+                 patch("macro.macro_data_engine.fetch_fred_api", return_value=pd.DataFrame()), \
+                 patch("macro.macro_data_engine.fetch_boe_data", side_effect=boe_side_effect), \
+                 patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
                 update_macro_indicators()
 
             verify_conn = _db_module.get_connection()
@@ -601,10 +598,10 @@ class TestUpdateMacroIndicators:
 
         try:
             with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
-                 patch("macro_data_engine.get_retry_session"), \
-                 patch("macro_data_engine.fetch_fred_api", return_value=pd.DataFrame()), \
-                 patch("macro_data_engine.fetch_boe_data", side_effect=boe_side_effect), \
-                 patch("macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
+                 patch("macro.macro_data_engine.get_retry_session"), \
+                 patch("macro.macro_data_engine.fetch_fred_api", return_value=pd.DataFrame()), \
+                 patch("macro.macro_data_engine.fetch_boe_data", side_effect=boe_side_effect), \
+                 patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
                 update_macro_indicators()
 
             verify_conn = _db_module.get_connection()
@@ -641,10 +638,10 @@ class TestUpdateMacroIndicators:
 
         try:
             with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
-                 patch("macro_data_engine.get_retry_session"), \
-                 patch("macro_data_engine.fetch_fred_api", side_effect=fred_side_effect), \
-                 patch("macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
-                 patch("macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
+                 patch("macro.macro_data_engine.get_retry_session"), \
+                 patch("macro.macro_data_engine.fetch_fred_api", side_effect=fred_side_effect), \
+                 patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
+                 patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
                 update_macro_indicators()
 
             verify_conn = _db_module.get_connection()
@@ -699,11 +696,11 @@ class TestUpdateMacroIndicators:
 
         try:
             with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
-                 patch("macro_data_engine.get_retry_session"), \
-                 patch("macro_data_engine.fetch_fred_api", side_effect=fred_side_effect), \
-                 patch("macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
-                 patch("macro_data_engine.fetch_ons_taxonomy_data", side_effect=ons_side_effect), \
-                 patch("macro_data_engine.time_engine") as mock_te:
+                 patch("macro.macro_data_engine.get_retry_session"), \
+                 patch("macro.macro_data_engine.fetch_fred_api", side_effect=fred_side_effect), \
+                 patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
+                 patch("macro.macro_data_engine.fetch_ons_taxonomy_data", side_effect=ons_side_effect), \
+                 patch("macro.macro_data_engine.time_engine") as mock_te:
                 mock_te.now_local.return_value = datetime(2025, 12, 31)
                 update_macro_indicators()
 
@@ -732,10 +729,10 @@ class TestUpdateMacroIndicators:
 
         try:
             with patch.dict(os.environ, {"FRED_API_KEY": ""}), \
-                 patch("macro_data_engine.get_retry_session"), \
-                 patch("macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
-                 patch("macro_data_engine.fetch_ons_taxonomy_data", side_effect=ons_side_effect), \
-                 patch("macro_data_engine.time_engine") as mock_te:
+                 patch("macro.macro_data_engine.get_retry_session"), \
+                 patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
+                 patch("macro.macro_data_engine.fetch_ons_taxonomy_data", side_effect=ons_side_effect), \
+                 patch("macro.macro_data_engine.time_engine") as mock_te:
                 mock_te.now_local.return_value = datetime(2025, 12, 31)
                 update_macro_indicators()
 
@@ -771,10 +768,10 @@ class TestUpdateMacroIndicatorsDuplicateIndex:
             return base_rate if series_code == "IUDBEDR" else pd.DataFrame()
 
         with patch.dict(os.environ, {"FRED_API_KEY": ""}), \
-             patch("macro_data_engine.get_retry_session"), \
-             patch("macro_data_engine.fetch_boe_data", side_effect=boe_side_effect), \
-             patch("macro_data_engine.fetch_ons_taxonomy_data", side_effect=ons_side_effect), \
-             patch("macro_data_engine.time_engine") as mock_te:
+             patch("macro.macro_data_engine.get_retry_session"), \
+             patch("macro.macro_data_engine.fetch_boe_data", side_effect=boe_side_effect), \
+             patch("macro.macro_data_engine.fetch_ons_taxonomy_data", side_effect=ons_side_effect), \
+             patch("macro.macro_data_engine.time_engine") as mock_te:
             mock_te.now_local.return_value = datetime(2026, 11, 14, 5, 0)
             update_macro_indicators()
 
@@ -795,10 +792,10 @@ class TestUpdateMacroIndicatorsDuplicateIndex:
 
         with caplog.at_level("WARNING"), \
              patch.dict(os.environ, {"FRED_API_KEY": ""}), \
-             patch("macro_data_engine.get_retry_session"), \
-             patch("macro_data_engine.fetch_boe_data", side_effect=boe_side_effect), \
-             patch("macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()), \
-             patch("macro_data_engine.time_engine") as mock_te:
+             patch("macro.macro_data_engine.get_retry_session"), \
+             patch("macro.macro_data_engine.fetch_boe_data", side_effect=boe_side_effect), \
+             patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()), \
+             patch("macro.macro_data_engine.time_engine") as mock_te:
             mock_te.now_local.return_value = datetime(2026, 11, 14, 5, 0)
             update_macro_indicators()
 

@@ -11,7 +11,7 @@ Covers:
 
 import pytest
 from db import database as _db_module
-from macro_allocator_engine import (
+from macro.macro_allocator_engine import (
     get_ideal_allocation,
     score_portfolio_alignment,
     get_rebalance_deltas,
@@ -216,9 +216,9 @@ class TestGetMacroAllocationData:
         and alignment_score must be None (the genuine "nothing to compute" case)."""
         from unittest.mock import patch
         _seed_regime_label("Late Cycle", "2025-06-10")
-        with patch("macro_allocator_engine.GHOSTFOLIO_URL", ""), \
-             patch("macro_allocator_engine.GHOSTFOLIO_TOKEN", ""), \
-             patch("macro_allocator_engine._builtin_account_holdings", return_value=[]):
+        with patch("macro.macro_allocator_engine.GHOSTFOLIO_URL", ""), \
+             patch("macro.macro_allocator_engine.GHOSTFOLIO_TOKEN", ""), \
+             patch("macro.macro_allocator_engine._builtin_account_holdings", return_value=[]):
             result = get_macro_allocation_data()
         assert result["current_allocation"] is None
         assert result["alignment_score"] is None
@@ -261,8 +261,8 @@ class TestGetPortfolioAssetClassWeightsBuiltinFallback:
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
         _seed_regime_label("Risk-On", "2025-06-10")
-        with patch("macro_allocator_engine.GHOSTFOLIO_URL", ""), \
-             patch("macro_allocator_engine.GHOSTFOLIO_TOKEN", ""):
+        with patch("macro.macro_allocator_engine.GHOSTFOLIO_URL", ""), \
+             patch("macro.macro_allocator_engine.GHOSTFOLIO_TOKEN", ""):
             result = get_macro_allocation_data()
 
         assert result["current_allocation"] is not None
@@ -279,9 +279,9 @@ class TestGetPortfolioAssetClassWeightsBuiltinFallback:
         cash_holding = [{
             "symbol": "TBILL-999", "asset_class": "CASH", "asset_sub_class": "", "value": 1000.0,
         }]
-        with patch("macro_allocator_engine.GHOSTFOLIO_URL", ""), \
-             patch("macro_allocator_engine.GHOSTFOLIO_TOKEN", ""), \
-             patch("macro_allocator_engine._builtin_account_holdings", return_value=cash_holding):
+        with patch("macro.macro_allocator_engine.GHOSTFOLIO_URL", ""), \
+             patch("macro.macro_allocator_engine.GHOSTFOLIO_TOKEN", ""), \
+             patch("macro.macro_allocator_engine._builtin_account_holdings", return_value=cash_holding):
             weights, error = _get_portfolio_asset_class_weights()
 
         assert error is None
@@ -322,6 +322,6 @@ const known = render('RED', 'YELLOW');
 assert.ok(usPart(known).includes('color:#ff4444'));
 assert.ok(ukPart(known).includes('color:#ffcc00'));
 """
-    js = Path(__file__).resolve().parents[1] / "static/js/portfolio.js"
+    js = Path(__file__).resolve().parents[2] / "static/js/portfolio.js"
     result = subprocess.run([node, "-e", script, str(js)], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr

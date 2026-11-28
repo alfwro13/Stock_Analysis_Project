@@ -1277,13 +1277,13 @@ class TestFormerlyUntrackedManualTriggers:
 
     def test_market_regime_runner_records_success(self):
         result = {"label": "Bull", "date": "2026-10-14", "state": 0, "probability": 0.9}
-        with patch("regime_engine.run_price_regime_hmm", return_value=result):
+        with patch("macro.regime_engine.run_price_regime_hmm", return_value=result):
             run_manual_job("market_regime_hmm_source", _sched_module.run_market_regime_hmm_job)
         row = get_job_run_history("market_regime_hmm_source")[0]
         assert (row["trigger_source"], row["status"]) == ("manual", "success")
 
     def test_market_regime_runner_records_an_empty_result_as_error(self):
-        with patch("regime_engine.run_price_regime_hmm", return_value={}):
+        with patch("macro.regime_engine.run_price_regime_hmm", return_value={}):
             run_manual_job("market_regime_hmm_source", _sched_module.run_market_regime_hmm_job)
         row = get_job_run_history("market_regime_hmm_source")[0]
         assert row["status"] == "error"

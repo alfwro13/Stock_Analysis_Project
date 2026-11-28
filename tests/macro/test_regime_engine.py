@@ -7,9 +7,9 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import config
-import regime_engine
+from macro import regime_engine
 from db import database, schema as db_schema
-from regime_engine import (
+from macro.regime_engine import (
     calculate_market_regime,
     get_latest_regime,
     calculate_systemic_macro_threat,
@@ -50,7 +50,7 @@ def _make_tnx_df(curr_tnx, past_tnx, n=10):
 
 def _ft_gilt(value):
     """Patch the FT gilt scrape so no test reaches the network; value is the live yield or None."""
-    return patch("regime_engine.GiltDataService", return_value=MagicMock(fetch_live_ft_yield=MagicMock(return_value=value)))
+    return patch("macro.regime_engine.GiltDataService", return_value=MagicMock(fetch_live_ft_yield=MagicMock(return_value=value)))
 
 
 def _run_macro(curr_tnx, past_tnx):
@@ -62,8 +62,8 @@ def _run_macro(curr_tnx, past_tnx):
     mock_dfs = {"^TYX": flat, "^TNX": tnx_df, "DX-Y.NYB": flat, "GBPUSD=X": flat}
 
     with (
-        patch("regime_engine.yahoo_engine.get_price_history", return_value=mock_dfs),
-        patch("regime_engine.HISTORICAL_DIR", new=Path(tempfile.mkdtemp())),
+        patch("macro.regime_engine.yahoo_engine.get_price_history", return_value=mock_dfs),
+        patch("macro.regime_engine.HISTORICAL_DIR", new=Path(tempfile.mkdtemp())),
         _ft_gilt(None),
     ):
         calculate_systemic_macro_threat()
@@ -90,10 +90,10 @@ class TestCalculateMarketRegime:
 
     def test_high_vol_produces_crash_regime(self):
         spy_df, vix_df, ftse_df = _make_spy_vix_ftse(spy_daily_std=0.03)
-        with patch("regime_engine.yahoo_engine.get_price_history",
+        with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df, "^VIX": vix_df, "^FTSE": ftse_df}), \
-             patch("regime_engine.run_price_regime_hmm", return_value={}), \
-             patch("regime_engine.run_market_stress_if", return_value={}):
+             patch("macro.regime_engine.run_price_regime_hmm", return_value={}), \
+             patch("macro.regime_engine.run_market_stress_if", return_value={}):
             calculate_market_regime()
         row = get_latest_regime()
         assert row is not None
@@ -102,10 +102,10 @@ class TestCalculateMarketRegime:
 
     def test_low_vol_produces_normal_regime(self):
         spy_df, vix_df, ftse_df = _make_spy_vix_ftse(spy_daily_std=0.004)
-        with patch("regime_engine.yahoo_engine.get_price_history",
+        with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df, "^VIX": vix_df, "^FTSE": ftse_df}), \
-             patch("regime_engine.run_price_regime_hmm", return_value={}), \
-             patch("regime_engine.run_market_stress_if", return_value={}):
+             patch("macro.regime_engine.run_price_regime_hmm", return_value={}), \
+             patch("macro.regime_engine.run_market_stress_if", return_value={}):
             calculate_market_regime()
         row = get_latest_regime()
         assert row is not None
@@ -114,9 +114,9 @@ class TestCalculateMarketRegime:
 
     def test_row_has_all_expected_keys(self):
         spy_df, vix_df, ftse_df = _make_spy_vix_ftse(spy_daily_std=0.01)
-        with patch("regime_engine.yahoo_engine.get_price_history",
+        with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df, "^VIX": vix_df, "^FTSE": ftse_df}), \
-             patch("regime_engine.run_market_stress_if", return_value={}):
+             patch("macro.regime_engine.run_market_stress_if", return_value={}):
             calculate_market_regime()
         row = get_latest_regime()
         assert row is not None
@@ -125,12 +125,12 @@ class TestCalculateMarketRegime:
             assert key in row
 
     def test_missing_tickers_does_not_raise(self):
-        with patch("regime_engine.yahoo_engine.get_price_history", return_value={}):
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value={}):
             calculate_market_regime()  # must not raise
 
     def test_empty_dataframes_returns_early(self):
         empty = pd.DataFrame()
-        with patch("regime_engine.yahoo_engine.get_price_history",
+        with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": empty, "^VIX": empty, "^FTSE": empty}):
             calculate_market_regime()  # must not raise
 
@@ -151,9 +151,9 @@ class TestCalculateMarketRegimeRerun:
             conn.commit()
         finally:
             conn.close()
-        with patch("regime_engine.yahoo_engine.get_price_history", return_value=dfs), \
-             patch("regime_engine.run_price_regime_hmm", return_value={}), \
-             patch("regime_engine.run_market_stress_if", return_value={}):
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value=dfs), \
+             patch("macro.regime_engine.run_price_regime_hmm", return_value={}), \
+             patch("macro.regime_engine.run_market_stress_if", return_value={}):
             calculate_market_regime()
         conn = database.get_connection()
         try:
@@ -257,8 +257,8 @@ class TestMacroThreatFailedFetches:
         finally:
             conn.close()
         with (
-            patch("regime_engine.yahoo_engine.get_price_history", return_value=dfs),
-            patch("regime_engine.HISTORICAL_DIR", new=history_dir),
+            patch("macro.regime_engine.yahoo_engine.get_price_history", return_value=dfs),
+            patch("macro.regime_engine.HISTORICAL_DIR", new=history_dir),
             _ft_gilt(live_gilt),
         ):
             calculate_systemic_macro_threat()
@@ -288,8 +288,8 @@ class TestMacroThreatFailedFetches:
         flat.iloc[-1] = float("nan")
         dfs = {"^TYX": flat, "^TNX": padded, "DX-Y.NYB": flat, "GBPUSD=X": flat}
         with (
-            patch("regime_engine.yahoo_engine.get_price_history", return_value=dfs),
-            patch("regime_engine.HISTORICAL_DIR", new=Path(tempfile.mkdtemp())),
+            patch("macro.regime_engine.yahoo_engine.get_price_history", return_value=dfs),
+            patch("macro.regime_engine.HISTORICAL_DIR", new=Path(tempfile.mkdtemp())),
             _ft_gilt(None),
         ):
             calculate_systemic_macro_threat()
@@ -610,17 +610,17 @@ class TestBuildIfFeatures:
 class TestRunPriceRegimeHmm:
 
     def test_failed_fetch_returns_empty_dict(self):
-        with patch("regime_engine.yahoo_engine.get_price_history", return_value={}), \
-             patch("regime_engine._HMM_CACHE_PATH", new=Path(tempfile.mkdtemp()) / "spy_hmm.parquet"):
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value={}), \
+             patch("macro.regime_engine._HMM_CACHE_PATH", new=Path(tempfile.mkdtemp()) / "spy_hmm.parquet"):
             result = run_price_regime_hmm()
         assert result == {}
 
     def test_insufficient_data_returns_empty_dict(self):
         # Only 30 rows — below the 60-row minimum
         spy_df = _make_spy_df(n=30)
-        with patch("regime_engine.yahoo_engine.get_price_history",
+        with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df}), \
-             patch("regime_engine._HMM_CACHE_PATH",
+             patch("macro.regime_engine._HMM_CACHE_PATH",
                    new=Path(tempfile.mkdtemp()) / "spy_hmm.parquet"):
             result = run_price_regime_hmm()
         assert result == {}
@@ -628,18 +628,18 @@ class TestRunPriceRegimeHmm:
     def test_success_returns_expected_keys(self):
         spy_df = _make_spy_df(n=300)
         tmp = Path(tempfile.mkdtemp()) / "spy_hmm.parquet"
-        with patch("regime_engine.yahoo_engine.get_price_history",
+        with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df}), \
-             patch("regime_engine._HMM_CACHE_PATH", new=tmp):
+             patch("macro.regime_engine._HMM_CACHE_PATH", new=tmp):
             result = run_price_regime_hmm()
         assert set(result.keys()) == {"state", "label", "probability", "previous_state", "previous_label", "date", "mean_return"}
 
     def test_state_is_valid(self):
         spy_df = _make_spy_df(n=300)
         tmp = Path(tempfile.mkdtemp()) / "spy_hmm.parquet"
-        with patch("regime_engine.yahoo_engine.get_price_history",
+        with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df}), \
-             patch("regime_engine._HMM_CACHE_PATH", new=tmp):
+             patch("macro.regime_engine._HMM_CACHE_PATH", new=tmp):
             result = run_price_regime_hmm()
         assert result["state"] in (0, 1, 2)
         assert result["label"] in ("Bull", "Chop", "High Volatility")
@@ -647,9 +647,9 @@ class TestRunPriceRegimeHmm:
     def test_probability_in_unit_interval(self):
         spy_df = _make_spy_df(n=300)
         tmp = Path(tempfile.mkdtemp()) / "spy_hmm.parquet"
-        with patch("regime_engine.yahoo_engine.get_price_history",
+        with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df}), \
-             patch("regime_engine._HMM_CACHE_PATH", new=tmp):
+             patch("macro.regime_engine._HMM_CACHE_PATH", new=tmp):
             result = run_price_regime_hmm()
         assert 0.0 <= result["probability"] <= 1.0
 
@@ -662,9 +662,9 @@ class TestRunPriceRegimeHmm:
             conn.commit()
         finally:
             conn.close()
-        with patch("regime_engine.yahoo_engine.get_price_history",
+        with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df}), \
-             patch("regime_engine._HMM_CACHE_PATH", new=tmp):
+             patch("macro.regime_engine._HMM_CACHE_PATH", new=tmp):
             run_price_regime_hmm()
         conn = database.get_connection()
         try:
@@ -696,8 +696,8 @@ class TestHmmMeanReturnStored:
     def test_today_row_and_state_history_store_the_fitted_mean_return(self):
         spy_df = _make_spy_df(n=300)
         tmp = Path(tempfile.mkdtemp()) / "spy_hmm.parquet"
-        with patch("regime_engine.yahoo_engine.get_price_history", return_value={"SPY": spy_df}), \
-             patch("regime_engine._HMM_CACHE_PATH", new=tmp):
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value={"SPY": spy_df}), \
+             patch("macro.regime_engine._HMM_CACHE_PATH", new=tmp):
             result = run_price_regime_hmm()
         assert result["mean_return"] is not None
         conn = database.get_connection()
@@ -768,7 +768,7 @@ class TestHmmCacheValidation:
         tail = full.iloc[-20:]
         _polluted_spy_cache().to_parquet(regime_engine._HMM_CACHE_PATH, engine="pyarrow")
         fake, calls = _history_by_period(full, tail)
-        with patch("regime_engine.yahoo_engine.get_price_history", side_effect=fake):
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", side_effect=fake):
             result = run_price_regime_hmm()
         assert [c[0] for c in calls] == ["1mo", "5y"]
         assert result["date"] == full.index[-1].strftime("%Y-%m-%d")
@@ -780,7 +780,7 @@ class TestHmmCacheValidation:
         full = _make_spy_df(n=400)
         full.iloc[:380].to_parquet(regime_engine._HMM_CACHE_PATH, engine="pyarrow")
         fake, calls = _history_by_period(full, full.iloc[-25:])
-        with patch("regime_engine.yahoo_engine.get_price_history", side_effect=fake):
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", side_effect=fake):
             result = run_price_regime_hmm()
         assert [c[0] for c in calls] == ["1mo"]
         assert result["date"] == full.index[-1].strftime("%Y-%m-%d")
@@ -790,7 +790,7 @@ class TestHmmCacheValidation:
         full = _make_spy_df(n=300)
         full.to_parquet(regime_engine._HMM_CACHE_PATH, engine="pyarrow")
         fake, calls = _history_by_period(None, None)
-        with patch("regime_engine.yahoo_engine.get_price_history", side_effect=fake):
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", side_effect=fake):
             result = run_price_regime_hmm()
         assert [c[0] for c in calls] == ["1mo"]
         assert result["date"] == full.index[-1].strftime("%Y-%m-%d")
@@ -799,7 +799,7 @@ class TestHmmCacheValidation:
         regime_engine._HMM_CACHE_PATH.write_bytes(b"not a parquet file")
         full = _make_spy_df(n=300)
         fake, calls = _history_by_period(full, None)
-        with patch("regime_engine.yahoo_engine.get_price_history", side_effect=fake):
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", side_effect=fake):
             result = run_price_regime_hmm()
         assert [c[0] for c in calls] == ["5y"]
         assert result["date"] == full.index[-1].strftime("%Y-%m-%d")
@@ -809,7 +809,7 @@ class TestHmmCacheValidation:
         full = _make_spy_df(n=400)
         _polluted_spy_cache().to_parquet(regime_engine._HMM_CACHE_PATH, engine="pyarrow")
         fake, calls = _history_by_period(full, full.iloc[-20:])
-        with patch("regime_engine.yahoo_engine.get_price_history", side_effect=fake):
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", side_effect=fake):
             run_price_regime_hmm()
         assert calls == [("1mo", True), ("5y", True)]
 
@@ -817,7 +817,7 @@ class TestHmmCacheValidation:
         full = _make_spy_df(n=300)
         full.iloc[150:, 0] *= 1.6
         fake, _ = _history_by_period(full, None)
-        with patch("regime_engine.yahoo_engine.get_price_history", side_effect=fake):
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", side_effect=fake):
             result = run_price_regime_hmm()
         assert result == {}
         assert not regime_engine._HMM_CACHE_PATH.exists()
@@ -836,7 +836,7 @@ class TestHmmCacheValidation:
             conn.commit()
         finally:
             conn.close()
-        with patch("regime_engine.yahoo_engine.get_price_history", side_effect=fake), \
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", side_effect=fake), \
              patch("hmmlearn.hmm.GaussianHMM", return_value=model):
             result = run_price_regime_hmm()
         assert result == {}
@@ -890,7 +890,7 @@ class TestRunMarketStressIf:
 
     @pytest.fixture(autouse=True)
     def _model_path(self, tmp_path):
-        with patch("regime_engine._IF_MODEL_PATH", new=tmp_path / "if.joblib"):
+        with patch("macro.regime_engine._IF_MODEL_PATH", new=tmp_path / "if.joblib"):
             yield
 
     def test_missing_history_returns_empty_dict(self):
@@ -960,7 +960,7 @@ class TestRunMarketStressIf:
 
     def _run_stress(self, tmp_dir):
         with _if_history(_make_if_ticker_dfs(n=300)), \
-             patch("regime_engine._IF_MODEL_PATH", new=tmp_dir / "if.joblib"):
+             patch("macro.regime_engine._IF_MODEL_PATH", new=tmp_dir / "if.joblib"):
             return run_market_stress_if()
 
     def test_writes_the_whole_score_series_to_market_stress_states(self):
@@ -1054,11 +1054,11 @@ def _seed_hmm_states(*rows):
 
 class TestCurrentHmmRegime:
     def test_empty_table(self, isolated_regime_tables):
-        from regime_engine import current_hmm_regime
+        from macro.regime_engine import current_hmm_regime
         assert current_hmm_regime() == {"current": None, "last_change": None}
 
     def test_skips_a_newer_row_that_has_no_hmm_state(self, isolated_regime_tables):
-        from regime_engine import current_hmm_regime
+        from macro.regime_engine import current_hmm_regime
         _insert_regime_row("2026-05-01", price_hmm_state=1, price_hmm_label="Chop", price_hmm_prob=0.7, us_regime_label="Normal", uk_regime_label="Volatile")
         _insert_regime_row("2026-05-02", market_stress_score=0.3)
         result = current_hmm_regime()
@@ -1069,20 +1069,20 @@ class TestCurrentHmmRegime:
         assert result["last_change"] is None
 
     def test_last_change_names_the_first_day_of_the_current_label(self, isolated_regime_tables):
-        from regime_engine import current_hmm_regime
+        from macro.regime_engine import current_hmm_regime
         _insert_regime_row("2026-05-04", price_hmm_state=2, price_hmm_label="High Volatility", price_hmm_prob=0.9)
         _seed_hmm_states(("2026-05-01", 0, "Bull"), ("2026-05-02", 0, "Bull"), ("2026-05-03", 2, "High Volatility"), ("2026-05-04", 2, "High Volatility"))
         assert current_hmm_regime()["last_change"] == {"date": "2026-05-03", "from_label": "Bull", "to_label": "High Volatility"}
 
     def test_last_change_found_when_market_regimes_holds_only_the_current_night(self, isolated_regime_tables):
-        from regime_engine import current_hmm_regime
+        from macro.regime_engine import current_hmm_regime
         _insert_regime_row("2026-05-10", price_hmm_state=0, price_hmm_label="Bull", price_hmm_prob=0.9)
         _seed_hmm_states(("2026-05-07", 1, "Chop"), ("2026-05-08", 1, "Chop"), ("2026-05-09", 0, "Bull"), ("2026-05-10", 0, "Bull"))
         assert current_hmm_regime()["last_change"] == {"date": "2026-05-09", "from_label": "Chop", "to_label": "Bull"}
 
     def test_a_change_more_than_sixty_rows_back_is_still_found(self, isolated_regime_tables):
         from datetime import date, timedelta
-        from regime_engine import current_hmm_regime
+        from macro.regime_engine import current_hmm_regime
         start = date(2026, 1, 1)
         rows = [((start + timedelta(days=i)).isoformat(), 1, "Chop") for i in range(5)]
         rows += [((start + timedelta(days=i)).isoformat(), 0, "Bull") for i in range(5, 105)]
@@ -1091,7 +1091,7 @@ class TestCurrentHmmRegime:
         assert current_hmm_regime()["last_change"] == {"date": rows[5][0], "from_label": "Chop", "to_label": "Bull"}
 
     def test_no_change_when_history_holds_one_label(self, isolated_regime_tables):
-        from regime_engine import current_hmm_regime
+        from macro.regime_engine import current_hmm_regime
         _insert_regime_row("2026-05-02", price_hmm_state=0, price_hmm_label="Bull", price_hmm_prob=0.9)
         _seed_hmm_states(("2026-05-01", 0, "Bull"), ("2026-05-02", 0, "Bull"))
         assert current_hmm_regime()["last_change"] is None
@@ -1099,11 +1099,11 @@ class TestCurrentHmmRegime:
 
 class TestMarketStressSnapshot:
     def test_empty_table(self, isolated_regime_tables):
-        from regime_engine import market_stress_snapshot
+        from macro.regime_engine import market_stress_snapshot
         assert market_stress_snapshot() == {"current": None, "history": []}
 
     def test_current_and_history_oldest_first(self, isolated_regime_tables):
-        from regime_engine import market_stress_snapshot
+        from macro.regime_engine import market_stress_snapshot
         _insert_regime_row("2026-05-01", market_stress_score=0.11112, market_stress_features='{"vix_level": 14.0}')
         _insert_regime_row("2026-05-02", market_stress_score=0.55556, market_stress_features='{"vix_level": 21.0}')
         result = market_stress_snapshot()
@@ -1111,7 +1111,7 @@ class TestMarketStressSnapshot:
         assert result["history"] == [{"date": "2026-05-01", "score": 0.1111}, {"date": "2026-05-02", "score": 0.5556}]
 
     def test_unreadable_features_become_empty(self, isolated_regime_tables):
-        from regime_engine import market_stress_snapshot
+        from macro.regime_engine import market_stress_snapshot
         _insert_regime_row("2026-05-01", market_stress_score=0.2, market_stress_features="not json")
         assert market_stress_snapshot()["current"]["features"] == {}
 
@@ -1123,29 +1123,29 @@ class TestMacroConditionsSnapshot:
     }
 
     def test_keys_are_the_ones_the_route_and_home_assistant_read(self, isolated_regime_tables):
-        from regime_engine import macro_conditions_snapshot
-        with patch("regime_engine.get_latest_fear_greed", return_value={"value": 50.0, "label": "Neutral", "as_of": "2026-05-01"}):
+        from macro.regime_engine import macro_conditions_snapshot
+        with patch("macro.regime_engine.get_latest_fear_greed", return_value={"value": 50.0, "label": "Neutral", "as_of": "2026-05-01"}):
             result = macro_conditions_snapshot()
         assert set(result) == self.HA_FIELDS
         assert result["as_of"] is None and result["treasury_auction"] == {"healthy": None, "recent": []}
         assert result["fear_greed"]["label"] == "Neutral"
 
     def test_unavailable_closes_come_through_as_null(self, isolated_regime_tables):
-        from regime_engine import macro_conditions_snapshot
+        from macro.regime_engine import macro_conditions_snapshot
         conn = database.get_connection()
         try:
             conn.execute("INSERT INTO macro_regimes (date, tnx_close, us_threat_level, us_yield_velocity) VALUES ('2026-05-01', 4.3, 'YELLOW', 18.5)")
             conn.commit()
         finally:
             conn.close()
-        with patch("regime_engine.get_latest_fear_greed", return_value={"value": None, "label": None, "as_of": None}):
+        with patch("macro.regime_engine.get_latest_fear_greed", return_value={"value": None, "label": None, "as_of": None}):
             result = macro_conditions_snapshot()
         assert result["tnx_close"] == 4.3 and result["us_threat_level"] == "YELLOW"
         for key in ("tyx_close", "dxy_close", "gbpusd_close", "uk_gilt_close", "uk_yield_velocity", "uk_threat_level"):
             assert result[key] is None
 
     def test_route_wraps_the_snapshot_with_status_only(self, client, isolated_regime_tables):
-        with patch("regime_engine.get_latest_fear_greed", return_value={"value": None, "label": None, "as_of": None}):
+        with patch("macro.regime_engine.get_latest_fear_greed", return_value={"value": None, "label": None, "as_of": None}):
             body = client.get("/api/macro-conditions").json()
         assert set(body) == self.HA_FIELDS | {"status"} and body["status"] == "success"
 
@@ -1167,7 +1167,7 @@ class TestRegimeRoutesWrapTheSnapshots:
 
 class TestCrashVetoMeanReturnFloor:
     def test_default_and_configured(self):
-        from regime_engine import crash_veto_mean_return_floor
+        from macro.regime_engine import crash_veto_mean_return_floor
         with patch("config.load_config", return_value={}):
             assert crash_veto_mean_return_floor() == 0.0
         with patch("config.load_config", return_value={"META_SCORING": {"CRASH_VETO": {"HMM_MEAN_RETURN_FLOOR": -0.1}}}):
@@ -1176,7 +1176,7 @@ class TestCrashVetoMeanReturnFloor:
 
 class TestCrashVetoStressThreshold:
     def test_default_and_configured(self):
-        from regime_engine import crash_veto_stress_threshold
+        from macro.regime_engine import crash_veto_stress_threshold
         with patch("config.load_config", return_value={}):
             assert crash_veto_stress_threshold() == 0.75
         with patch("config.load_config", return_value={"META_SCORING": {"CRASH_VETO": {"MARKET_STRESS_THRESHOLD": 0.6}}}):

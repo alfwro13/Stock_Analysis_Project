@@ -35,9 +35,9 @@ from ml_backfill_engine import run_historical_backfill
 from ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
 from job_process import ChildJobFailed, run_child_job
 from profile_engine import get_profiler_queue_breakdown, load_blacklist, remove_from_blacklist
-from macro_calendar_engine import update_macro_calendar
-from macro_data_engine import update_macro_indicators
-from macro_ai_engine import MacroAIEngine
+from macro.macro_calendar_engine import update_macro_calendar
+from macro.macro_data_engine import update_macro_indicators
+from macro.macro_ai_engine import MacroAIEngine
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +108,7 @@ def bg_init_macro_pipeline():
         update_macro_calendar()
         update_macro_indicators()
 
-        from regime_engine import calculate_systemic_macro_threat, calculate_market_regime
+        from macro.regime_engine import calculate_systemic_macro_threat, calculate_market_regime
         calculate_systemic_macro_threat()
         calculate_market_regime()
 
@@ -136,7 +136,7 @@ def bg_run_macro_pipeline():
         update_macro_calendar()
         update_macro_indicators()
 
-        from regime_engine import calculate_systemic_macro_threat, calculate_market_regime
+        from macro.regime_engine import calculate_systemic_macro_threat, calculate_market_regime
         calculate_systemic_macro_threat()
         calculate_market_regime()
 
@@ -198,7 +198,7 @@ def trigger_treasury_auction_check_endpoint(request: Request, background_tasks: 
 @limiter.limit("30/minute")
 def get_macro_regime_allocation(request: Request):
     """Returns regime label, ideal allocation, portfolio alignment score (0–100), and 90-day history."""
-    from macro_allocator_engine import get_macro_allocation_data
+    from macro.macro_allocator_engine import get_macro_allocation_data
     try:
         data = get_macro_allocation_data()
         return JSONResponse(content=data)

@@ -379,4 +379,4 @@ Tickers with fewer than 50 trading days of OHLCV data in `data/historical/` are 
 `contamination=0.05` is fixed. For tickers that have been through extraordinary regimes (e.g. a meme-stock episode during the training window), 5% may under- or over-represent the true anomaly rate. Retraining after a regime normalises the model.
 
 **5. No cross-asset correlation signal**  
-The six features are all single-ticker. Correlated anomalies across a sector (e.g. all semiconductor stocks becoming anomalous simultaneously) are not aggregated into a systemic signal. The `regime_engine.py` and `macro_data_engine.py` handle sector/macro-level signals separately.
+The six features are all single-ticker. Correlated anomalies across a sector (e.g. all semiconductor stocks becoming anomalous simultaneously) are not aggregated into a systemic signal. The `macro/regime_engine.py` and `macro/macro_data_engine.py` handle sector/macro-level signals separately.

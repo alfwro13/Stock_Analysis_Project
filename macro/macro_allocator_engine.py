@@ -1,3 +1,4 @@
+# GUI name: "Macro Regime & Yield Curve Allocator". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 import logging
 import math
 from typing import Dict, List, Optional, Any

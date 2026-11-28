@@ -21,7 +21,7 @@ from ai_prompts.ai_regime_engine import AIRegimePromptEngine
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine
 from data_engine import DataEngine
 from fundamentals_helpers import ALTMAN_Z_DISTRESS
-from regime_engine import current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot
+from macro.regime_engine import current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot
 from scheduler_engine import run_manual_job
 from utils import INVALID_TICKER_MESSAGE, contained_ticker_path, is_valid_ticker, normalize_ticker
 from yahoo_engine import yahoo_engine

@@ -1,4 +1,4 @@
-# GUI name: "Sovereign Debt Auction Monitor". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "Sovereign Debt Auction Monitor". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 import logging
 import requests
 from datetime import date, timedelta

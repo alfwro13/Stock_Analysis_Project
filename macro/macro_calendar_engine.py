@@ -9,13 +9,13 @@ from typing import Dict, Optional, List, Tuple
 from datetime import date, datetime, timedelta, timezone
 from constants import MACRO_ACTUALS_BACKFILL_DAYS
 from db.database import get_connection, write_or_defer
-from macro_data_engine import ONS_TAXONOMY, fetch_boe_data, fetch_fred_api, get_retry_session
+from macro.macro_data_engine import ONS_TAXONOMY, fetch_boe_data, fetch_fred_api, get_retry_session
 from time_engine import parse_stored_utc, utc_to_exchange_local
 from yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Macroeconomic Automation Schedulers (Calendar)". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "Macroeconomic Automation Schedulers (Calendar)". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 
 FEED_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.xml"
 STAMP_FORMAT = "%Y-%m-%d %H:%M:%S"

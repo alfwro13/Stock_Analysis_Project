@@ -24,8 +24,8 @@ from accounts.ghostfolio_sync import GhostfolioSyncEngine
 from huggingface_engine import update_all_sentiment, run_central_bank_nlp_alert
 from intraday_bottom_engine import IntradayBottomEngine
 from intraday_orchestrator import IntradayOrchestrator
-from macro_calendar_engine import update_macro_calendar
-from macro_data_engine import update_macro_indicators
+from macro.macro_calendar_engine import update_macro_calendar
+from macro.macro_data_engine import update_macro_indicators
 from maintenance_engine import MaintenanceEngine
 from notification_engine import notify
 from accounts.portfolio_metrics_engine import queue_portfolio_totals_refresh
@@ -36,7 +36,7 @@ from quant_engine import run_daily_quant_scan
 from quant_signals import QuantEngine
 from sentiment_engine import run_nextcloud_alert
 from system_check_engine import run_system_checks
-from treasury_auction_engine import check_auction_results
+from macro.treasury_auction_engine import check_auction_results
 from accounts.treasury_bill_engine import sweep_matured_bills
 from universe_deep_sync_engine import run_universe_deep_sync
 from universe_engine import update_market_universe
@@ -239,7 +239,7 @@ def run_update_pipeline():
         logger.info("Background update initiated.")
         data_engine = DataEngine()
         data_engine.update_all_data()
-        from regime_engine import calculate_systemic_macro_threat, calculate_market_regime
+        from macro.regime_engine import calculate_systemic_macro_threat, calculate_market_regime
         calculate_systemic_macro_threat()
         regime_result = calculate_market_regime()
         QuantEngine().run_all(exclude=frozenset(data_engine.get_universe_history_pool()))
@@ -594,7 +594,7 @@ def run_macro_model_training_job():
     engine = None
     try:
         log_sched_notification("Scheduler", "Started Macroeconomic Automation Schedulers (Model Training)...")
-        from macro_ai_engine import MacroAIEngine
+        from macro.macro_ai_engine import MacroAIEngine
 
         engine = MacroAIEngine()
         engine.train_regime_clustering()
@@ -618,7 +618,7 @@ def run_macro_calendar_update():
         logger.info("Macro calendar update initiated.")
         update_macro_calendar()
         logger.info("Macro calendar update complete.")
-        from macro_ai_engine import MacroAIEngine
+        from macro.macro_ai_engine import MacroAIEngine
 
         ai_engine = MacroAIEngine()
         try:
@@ -1369,7 +1369,7 @@ def run_pattern_detection_backfill_job():
 
 
 def run_market_regime_hmm_job():
-    from regime_engine import run_price_regime_hmm
+    from macro.regime_engine import run_price_regime_hmm
     _mark_job_started(job_label("market_regime_hmm_source"))
     try:
         result = run_price_regime_hmm()
