@@ -496,13 +496,14 @@ const chartHandlers = {};
 Object.assign(el('jstChart'), {on(name, fn) { chartHandlers[name] = fn; }, querySelector: () => null, clientWidth: 1200, data: []});
 Object.assign(el('jstAxis'), {on() {}, querySelector: () => null});
 el('jstSticky');
-Object.assign(el('jstPanelContent'), {children: [], replaceChildren() {}, appendChild() {}, append() {}});
+const panelContent = Object.assign(el('jstPanelContent'), {children: [], replaceChildren() { panelContent.children = []; }, appendChild(child) { panelContent.children.push(child); }, append() {}});
 const forbiddenCalls = [];
 const chartLayouts = [];
 const jobs = ['a', 'b'].map((id, i) => ({
     id, label: payload + id, category: payload, row: 'scheduled', max_fires_per_day: 1, avg_duration_sec: 600,
     recent_max_sec: 1200, status: 'green', status_reason: payload, running: false, settings_anchor: null,
     upstream: i ? [payload] : [], downstream: i ? [] : [payload], history_from: null, reschedule: null,
+    frequency: i ? payload : 'Daily at 22:00', next_run: '2026-11-26 22:00:00', next_run_end: i ? null : '2026-11-26 22:10:00',
     upstream_ids: i ? ['a'] : [], downstream_ids: i ? [] : ['b'], sequence: i, group: 'main',
 }));
 jobs.push({...jobs[0], id: 'f', row: 'frequent', max_fires_per_day: 30, sequence: null, group: 'frequent'});
@@ -565,6 +566,17 @@ load(context, process.argv.slice(1));
     assert.ok(handoff(selected, 'parent').x.filter(v => v !== null).length > 0, 'incoming hand-off not drawn as parent');
     assert.ok(handoff(selected, 'child').x.filter(v => v !== null).length > 0, 'outgoing hand-off not drawn as child');
     assert.equal(handoff(selected, 'violation').x.length, 0, 'other classes must be dimmed while a job is selected');
+    const panelRows = () => Object.fromEntries(panelContent.children
+        .filter(row => row.className === 'jst-pnl-row')
+        .map(row => [row.children[0].textContent, row.children[1]]));
+    const hostile = panelRows();
+    assert.equal(hostile['Frequency'].textContent, payload, 'frequency not set through textContent');
+    assert.equal(hostile['Frequency'].innerHTML, '', 'frequency was parsed as HTML');
+    assert.equal(hostile['Next run'].textContent, '2026-11-26 22:00:00 → end unknown (planned)');
+    chartHandlers.plotly_click({points: [{customdata: {kind: 'job', job: 'a'}}]});
+    const plain = panelRows();
+    assert.equal(plain['Frequency'].textContent, 'Daily at 22:00');
+    assert.equal(plain['Next run'].textContent, '2026-11-26 22:00:00 → 2026-11-26 22:10:00 (planned)');
     assert.deepEqual(forbiddenCalls, [], 'timeline must not use Plotly.restyle/update (they clear the axis type)');
 })().catch(error => {console.error(error); process.exitCode = 1;});
 """

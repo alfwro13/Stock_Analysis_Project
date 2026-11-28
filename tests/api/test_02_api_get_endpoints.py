@@ -77,6 +77,7 @@ def test_get_workflow_monitor_timeline_returns_expected_shape(client):
     for job in data["jobs"]:
         assert job["row"] in ("scheduled", "frequent")
         assert job["group"] in ("main", "linked", "lone", "frequent")
+        assert {"frequency", "next_run", "next_run_end"} <= job.keys()
     for edge in data["ordering"]:
         assert isinstance(edge["against_flow"], bool) and "cycle" not in edge
 
