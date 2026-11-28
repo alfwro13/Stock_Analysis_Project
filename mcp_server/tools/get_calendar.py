@@ -6,7 +6,7 @@ from pydantic import Field
 
 from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MCP_CALENDAR_MAX_DAYS, MCP_CALENDAR_MAX_ROWS
 from db.helpers import get_ex_dividend_dates, get_next_earnings_dates, get_upcoming_macro_events, parse_utc_epoch
-from macro.macro_calendar_engine import has_actual_source
+from macro.macro_actuals_engine import has_actual_source
 from scheduler_engine import get_all_job_last_runs
 from time_engine import parse_stored_utc
 from utils import is_iso_date

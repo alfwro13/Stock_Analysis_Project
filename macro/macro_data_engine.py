@@ -215,52 +215,48 @@ def fetch_boe_data(session: requests.Session, series_code: str, start_date: date
         logger.error("Failed to fetch BoE %s: %s", series_code, e)
         return pd.DataFrame()
 
-def fetch_ons_taxonomy_data(session: requests.Session, series_id: str, start_date: datetime) -> pd.DataFrame:
+def fetch_ons_observations(session: requests.Session, series_id: str) -> Dict[pd.Period, float]:
+    """An ONS taxonomy series' observations keyed by the month or quarter they measure, with no publication lag; empty for an unknown series or a failed fetch."""
     quarterly = series_id in ONS_QUARTERLY_TAXONOMY
     taxonomy_path = ONS_QUARTERLY_TAXONOMY[series_id] if quarterly else ONS_TAXONOMY.get(series_id)
     if not taxonomy_path:
-        return pd.DataFrame()
-
-    url = f"https://www.ons.gov.uk{taxonomy_path}"
-    period_key = 'quarters' if quarterly else 'months'
-
+        return {}
     try:
-        response = session.get(url, timeout=15)
+        response = session.get(f"https://www.ons.gov.uk{taxonomy_path}", timeout=15)
         response.raise_for_status()
-        data = response.json()
-
-        if period_key not in data or not data[period_key]:
-            return pd.DataFrame()
-
-        observations = data[period_key]
-        records = []
-
-        for obs in observations:
-            raw_date = obs.get('date')
-            val = obs.get('value')
-            if raw_date and val:
-                try:
-                    if quarterly:
-                        dt = pd.Period(raw_date.replace(' ', ''), freq='Q').end_time.normalize() + pd.DateOffset(days=UK_GDP_RELEASE_LAG_DAYS)
-                    else:
-                        # End-of-month + 30-day publication lag avoids using data before it was publicly available.
-                        dt = pd.to_datetime(raw_date, format='%Y %b') + pd.offsets.MonthEnd(1) + pd.DateOffset(days=30)
-                    if dt >= start_date:
-                        records.append({'DATE': dt, series_id: float(val)})
-                except ValueError:
-                    continue
-                    
-        df = pd.DataFrame(records)
-        if df.empty:
-            return pd.DataFrame()
-            
-        df.set_index('DATE', inplace=True)
-        df.sort_index(inplace=True)
-        return df[[series_id]]
-        
+        observations = response.json().get('quarters' if quarterly else 'months') or []
     except Exception as e:
         logger.error("Failed to fetch ONS %s: %s", series_id, e)
+        return {}
+    values: Dict[pd.Period, float] = {}
+    for obs in observations:
+        raw_date, val = obs.get('date'), obs.get('value')
+        if not (raw_date and val):
+            continue
+        try:
+            if quarterly:
+                period = pd.Period(raw_date.replace(' ', ''), freq='Q')
+            else:
+                period = pd.Period(datetime.strptime(raw_date, '%Y %b'), freq='M')
+            values[period] = float(val)
+        except ValueError:
+            continue
+    return values
+
+def fetch_ons_taxonomy_data(session: requests.Session, series_id: str, start_date: datetime) -> pd.DataFrame:
+    quarterly = series_id in ONS_QUARTERLY_TAXONOMY
+    records = []
+    for period, value in fetch_ons_observations(session, series_id).items():
+        if quarterly:
+            dt = period.end_time.normalize() + pd.DateOffset(days=UK_GDP_RELEASE_LAG_DAYS)
+        else:
+            # End-of-month + 30-day publication lag avoids using data before it was publicly available.
+            dt = period.to_timestamp() + pd.offsets.MonthEnd(1) + pd.DateOffset(days=30)
+        if dt >= start_date:
+            records.append({'DATE': dt, series_id: value})
+    if not records:
         return pd.DataFrame()
+    return pd.DataFrame(records).set_index('DATE').sort_index()[[series_id]]
 
 def update_macro_indicators() -> None:
     fred_api_key = os.environ.get("FRED_API_KEY", "")
