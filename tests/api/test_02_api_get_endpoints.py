@@ -65,14 +65,14 @@ def test_get_workflow_monitor_status_returns_200(client):
 
 @pytest.mark.api
 def test_get_workflow_monitor_timeline_returns_expected_shape(client):
-    """GET /api/workflow-monitor/timeline must return the window, lanes and the five timeline collections."""
+    """GET /api/workflow-monitor/timeline must return the window, ordering and the five timeline collections."""
     resp = client.get("/api/workflow-monitor/timeline?start=2026-11-23&days=3")
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
     data = _json(resp)
     assert data["status"] == "success"
     assert data["window"]["start"] == "2026-11-23 00:00:00" and data["window"]["end"] == "2026-11-26 00:00:00"
-    assert data["timezone"] and isinstance(data["lanes"], int)
-    for key in ("jobs", "blocks", "bands", "runs", "dependencies"):
+    assert data["timezone"] and "lanes" not in data
+    for key in ("jobs", "blocks", "bands", "runs", "dependencies", "ordering"):
         assert isinstance(data[key], list), f"'{key}' must be a list"
     for job in data["jobs"]:
         assert job["row"] in ("scheduled", "frequent")

@@ -2081,22 +2081,25 @@ An invalid `start` or an out-of-range `days` returns `422`.
   "status": "success",
   "timezone": "Europe/London",
   "window": { "start": "2026-06-08 00:00:00", "end": "2026-06-15 00:00:00", "now": "2026-06-10 09:12:00" },
-  "lanes": 2,
+  "ordering": [
+    { "before": "overnight_quant_scan_job", "after": "ml_inference_job", "via": ["quant_signals"], "cycle": false }
+  ],
   "jobs": [
     {
       "id": "ml_inference_job", "label": "Daily ML Inference", "category": "ml",
-      "row": "scheduled", "max_fires_per_day": 1,
+      "row": "scheduled", "max_fires_per_day": 1, "sequence": 1,
       "avg_duration_sec": 92.4, "recent_max_sec": 130.0,
       "status": "green", "status_reason": "ok", "running": false,
       "settings_anchor": "ml-ai-card",
       "upstream": ["Daily Quant Screener (Portfolio & Watchlist)"], "downstream": [],
+      "upstream_ids": ["overnight_quant_scan_job"], "downstream_ids": [],
       "history_from": "2026-05-12 02:30:00",
       "reschedule": { "config_key": "ML_INFERENCE", "field": "TIME", "editable": true }
     }
   ],
   "blocks": [
     { "job_id": "ml_inference_job", "start": "2026-06-10 02:30:00", "end": "2026-06-10 02:31:32",
-      "whisker_end": "2026-06-10 02:32:10", "lane": 0, "overlap_with": [] }
+      "whisker_end": "2026-06-10 02:32:10", "overlap_with": [] }
   ],
   "bands": [
     { "job_id": "intraday_dip_scan_job", "start": "2026-06-10 07:00:00", "end": "2026-06-10 21:59:00", "fires": 450 }
@@ -2115,7 +2118,9 @@ An invalid `start` or an out-of-range `days` returns `422`.
 ```
 
 * All times are `USER_TIMEZONE` wall-clock strings (`YYYY-MM-DD HH:MM:SS`).
-* `jobs[].row` is `scheduled` for jobs that run at most once a day (the shared `Scheduled jobs` row, packed into `lanes`) and `frequent` for jobs that run more than once a day (drawn as `bands`). `blocks[].end` is the start plus the average successful run time (at least 60 s); `whisker_end` is the start plus the longest of the last 5 successful runs (`recent_max_sec`) when that is longer, otherwise `null`. `upstream`/`downstream` list job labels.
+* `jobs[].row` is `scheduled` for jobs that run at most once a day (one chart row each) and `frequent` for jobs that run more than once a day (drawn as `bands` below a separator). `blocks[].end` is the start plus the average successful run time (at least 60 s); `whisker_end` is the start plus the longest of the last 5 successful runs (`recent_max_sec`) when that is longer, otherwise `null`. `upstream`/`downstream` list job labels; `upstream_ids`/`downstream_ids` list the same jobs as job ids.
+* `jobs[].sequence` is the job's data-flow position among once-a-day and weekly jobs (integer, 0 first; topological order of the `JOB_GRAPH` produces/consumes dependencies, a dependency cycle is broken at the job that runs earliest in the day, ties by time of day) and `null` for `frequent` jobs. The page draws rows in this order.
+* `ordering` lists the producer-before-consumer pairs between once-a-day and weekly jobs: `before` must run before `after`, `via` names the artifacts handed over, and `cycle` is true where the pair sits against data flow because of a dependency cycle. A reschedule must keep every non-cycle pair in order so a job is never moved before a job it takes data from.
 * `runs` come from `scheduler_run_history` (last 20 runs per job). `jobs[].history_from` is the start of the oldest kept run when a job has the full 20 runs (earlier time has no history), otherwise `null`. Planned blocks in the past use the current schedule.
 * `dependencies[].overlap` is one of `ok` / `tight` / `violation` / `unknown`, decided by `scheduler_monitor.classify_dependency_gap`, the same classifier the Workflow Monitor conflict check uses. `margin_min` is the safety margin (2 min). `recent_overrun` is true when the producer's longest recent run would still be running when the consumer starts. `gap_min` and `producer_start` are `null` when no producer run falls in the 8 days before the consumer.
 * `jobs[].reschedule` is `null` for jobs without a Settings schedule key; otherwise it names the `config.json` `SCHEDULING` key and the `TIME` field, and `editable` is true only for single-time daily or weekly jobs. The page does not change schedules.

@@ -2,29 +2,39 @@
     "use strict";
 
     const COLORS = {
-        planned: "#3d8bfd",
+        planned: "#2f6fd6",
         plannedProblem: "#ef5350",
-        overlap: "#ff8a65",
+        overlap: "#ff9800",
         whisker: "#ff7043",
         margin: "#ffb300",
-        idle: "rgba(255, 224, 130, 0.45)",
-        overrun: "rgba(239, 83, 80, 0.55)",
+        overrun: "rgba(239, 83, 80, 0.75)",
         actual: "#43a047",
         failed: "#ef5350",
-        band: "rgba(108, 117, 125, 0.75)",
+        band: "rgba(120, 130, 140, 0.8)",
         tight: "#ffb300",
         violation: "#ef5350",
         ok: "rgba(170, 170, 170, 0.6)",
         grid: "#2a2a2a",
-        day: "#555",
+        rowLine: "#262626",
+        day: "#666",
         now: "#ef5350",
         past: "rgba(255, 255, 255, 0.035)",
         noHistory: "rgba(120, 120, 120, 0.12)",
     };
     const MOBILE_BP = 768;
-    const ROW_PX = 30;
+    const ROW_PX = 56;
+    const FREQUENT_H = 0.7;
+    const ALL_ARROWS_MAX_MS = 2 * 86400000;
+    const MARGIN_T = 110;
+    const MARGIN_B = 30;
+    const BLOCK = { offset: 0.06, width: 0.56 };
+    const STRIP = { offset: 0.66, width: 0.08, line: 0.7 };
+    const RUN = { offset: 0.78, width: 0.16 };
+    const ARROW_DEBOUNCE_MS = 150;
+    const CACHE_TTL_MS = 5 * 60 * 1000;
 
-    const state = { start: null, view: "day", data: null, rows: [], selected: null, hideFrequent: false };
+    const state = { start: null, view: "day", data: null, rows: [], fig: null, selected: null, hideFrequent: false, firstFrequentTop: 0 };
+    const cache = new Map();
     const chartEl = document.getElementById("jstChart");
     const statusEl = document.getElementById("jstStatus");
 
@@ -51,10 +61,13 @@
         return stamp ? stamp.slice(5, 16) : "—";
     }
 
+    function totalUnits() {
+        return state.rows.reduce((sum, r) => sum + r.h, 0) || 1;
+    }
+
     function chartHeight() {
-        const rows = Math.max(state.rows.length, 1);
-        const h = rows * ROW_PX + 140;
-        return window.innerWidth < MOBILE_BP ? Math.max(400, h) : Math.max(320, h);
+        const h = totalUnits() * ROW_PX + MARGIN_T + MARGIN_B;
+        return window.innerWidth < MOBILE_BP ? Math.max(400, h) : h;
     }
 
     function setStatus(text) {
@@ -86,43 +99,52 @@
         return parts.join(" ");
     }
 
+    function orderingPair(a, b) {
+        return (state.data.ordering || []).find((o) => o.before === a && o.after === b);
+    }
+
+    function overlapMessage(jobId, otherId, jobs) {
+        const me = (jobs[jobId] || {}).label || jobId;
+        const other = (jobs[otherId] || {}).label || otherId;
+        if (orderingPair(otherId, jobId)) return `Overlaps ${other}: ${me} uses its data, so ${me} should start after ${other} finishes.`;
+        if (orderingPair(jobId, otherId)) return `Overlaps ${other}: ${other} uses this job's data, so ${other} should start after ${me} finishes.`;
+        return `Overlaps ${other}: no data link between them, so their order does not matter.`;
+    }
+
     function buildRows() {
         const d = state.data;
         const rows = [];
-        for (let lane = 0; lane < Math.max(d.lanes, 1); lane++) {
-            rows.push({ key: `lane:${lane}`, text: lane === 0 ? "Scheduled jobs" : `Scheduled jobs (${lane + 1})` });
-        }
+        let top = 0;
+        const add = (row) => { row.top = top; top += row.h; rows.push(row); };
+        d.jobs.filter((j) => j.row === "scheduled").forEach((j) => {
+            add({ key: `job:${j.id}`, text: j.label, job: j.id, h: 1 });
+        });
+        state.firstFrequentTop = top;
         if (!state.hideFrequent) {
             d.jobs.filter((j) => j.row === "frequent").forEach((j) => {
-                rows.push({ key: `job:${j.id}`, text: j.label, job: j.id });
+                add({ key: `job:${j.id}`, text: j.label, job: j.id, h: FREQUENT_H });
             });
         }
         state.rows = rows;
         const index = {};
-        rows.forEach((r, i) => { index[r.key] = i; });
+        rows.forEach((r) => { index[r.key] = r; });
         return index;
     }
 
-    function laneForRun(run, blocksByJob) {
-        const list = blocksByJob[run.job_id] || [];
-        if (!list.length) return null;
-        const t = toMs(run.start);
-        let best = list[0], bestGap = Infinity;
-        list.forEach((b) => {
-            const gap = Math.abs(toMs(b.start) - t);
-            if (gap < bestGap) { best = b; bestGap = gap; }
-        });
-        return best.lane;
+    function blockMid(row) {
+        return row.top + (BLOCK.offset + BLOCK.width / 2) * row.h;
     }
 
-    function barTrace(name, items, opts) {
+    function barTrace(name, items, band, opts) {
         return Object.assign({
             type: "bar",
             orientation: "h",
             name,
-            y: items.map((i) => i.y),
+            y: items.map((i) => i.row.top),
             base: items.map((i) => i.start),
             x: items.map((i) => Math.max(toMs(i.end) - toMs(i.start), 1000)),
+            offset: items.map((i) => band.offset * i.row.h),
+            width: items.map((i) => band.width * i.row.h),
             hovertext: items.map((i) => i.hover),
             hovertemplate: "%{hovertext}<extra></extra>",
             customdata: items.map((i) => i.custom || null),
@@ -154,34 +176,31 @@
                 `Expected end: ${escapeHtml(b.end)} (${escapeHtml(fmtDur(job.avg_duration_sec))})`,
             ];
             if (job.recent_max_sec) lines.push(`Recent longest run: ${escapeHtml(fmtDur(job.recent_max_sec))}`);
-            if (b.overlap_with.length) lines.push(`Overlaps: ${escapeHtml(b.overlap_with.map((id) => (jobs[id] || {}).label || id).join(", "))}`);
+            b.overlap_with.forEach((id) => lines.push(escapeHtml(overlapMessage(b.job_id, id, jobs))));
             deps.forEach((dep) => lines.push(`&#9888; ${escapeHtml(depMessage(dep, jobs))}`));
             return {
-                y: rowIndex[`lane:${b.lane}`], start: b.start, end: b.end, hover: lines.join("<br>"),
+                row: rowIndex[`job:${b.job_id}`], start: b.start, end: b.end, hover: lines.join("<br>"),
                 custom: { kind: "block", idx }, problem: deps.length > 0, overlap: b.overlap_with.length > 0,
             };
         });
 
         const traces = [];
-        traces.push(barTrace("Planned run", planned, {
-            width: 0.55,
-            offset: -0.4,
+        traces.push(barTrace("Planned run", planned, BLOCK, {
             marker: {
-                color: planned.map((p) => (p.problem ? COLORS.plannedProblem : COLORS.planned)),
-                line: { color: planned.map((p) => (p.overlap ? COLORS.overlap : "rgba(0,0,0,0)")), width: 2 },
+                color: COLORS.planned,
+                line: {
+                    color: planned.map((p) => (p.problem ? COLORS.plannedProblem : (p.overlap ? COLORS.overlap : "rgba(0,0,0,0)"))),
+                    width: 3,
+                },
             },
-            textposition: "inside",
-            insidetextanchor: "start",
-            constraintext: "none",
-            textfont: { color: "#fff" },
-            text: planned.map(() => ""),
         }));
 
         const wx = [], wy = [], wt = [];
         d.blocks.forEach((b) => {
             if (!b.whisker_end) return;
             const job = jobs[b.job_id] || {};
-            const y = rowIndex[`lane:${b.lane}`] - 0.125;
+            const row = rowIndex[`job:${b.job_id}`];
+            const y = row.top + STRIP.line * row.h;
             const text = escapeHtml(`${job.label || b.job_id}: recent longest run ${fmtDur(job.recent_max_sec)}, would end ${b.whisker_end}`);
             wx.push(b.end, b.whisker_end, null);
             wy.push(y, y, null);
@@ -189,64 +208,53 @@
         });
         traces.push({
             type: "scatter", mode: "lines", name: "Recent longest run", x: wx, y: wy, hovertext: wt,
-            hovertemplate: "%{hovertext}<extra></extra>", line: { color: COLORS.whisker, width: 3 }, showlegend: false,
+            hovertemplate: "%{hovertext}<extra></extra>", line: { color: COLORS.whisker, width: 4 }, showlegend: false,
         });
 
         const buffers = {};
         d.dependencies.forEach((dep) => {
-            if (!dep.producer_end || dep.overlap === "violation" || dep.backwards) return;
+            if (!dep.producer_end || dep.backwards) return;
             const key = `${dep.from}|${dep.producer_start}`;
             if (!buffers[key] || toMs(dep.consumer_start) < toMs(buffers[key].consumer_start)) buffers[key] = dep;
         });
-        const margins = [], idles = [], overruns = [];
+        const margins = [], overruns = [];
         Object.values(buffers).forEach((dep) => {
             const block = (blocksByJob[dep.from] || []).find((b) => b.start === dep.producer_start);
             if (!block) return;
-            const y = rowIndex[`lane:${block.lane}`];
+            const row = rowIndex[`job:${block.job_id}`];
             const pEnd = toMs(dep.producer_end), cStart = toMs(dep.consumer_start);
-            const marginEnd = Math.min(pEnd + dep.margin_min * 60000, cStart);
             const label = escapeHtml(`${(jobs[dep.from] || {}).label} → ${(jobs[dep.to] || {}).label}`);
             if (cStart <= pEnd) {
-                overruns.push({ y, start: dep.consumer_start, end: dep.producer_end, hover: `${label}<br>No buffer: next job starts before expected end` });
+                overruns.push({ row, start: dep.consumer_start, end: dep.producer_end, hover: `${label}<br>No buffer: the next job starts before the expected end` });
                 return;
             }
-            margins.push({ y, start: dep.producer_end, end: fromMs(marginEnd), hover: `${label}<br>Safety margin: ${escapeHtml(fmtDur((marginEnd - pEnd) / 1000))}` });
-            if (cStart > marginEnd) {
-                idles.push({ y, start: fromMs(marginEnd), end: dep.consumer_start, hover: `${label}<br>Idle buffer: ${escapeHtml(fmtDur((cStart - marginEnd) / 1000))} (total gap ${escapeHtml(fmtDur((cStart - pEnd) / 1000))})` });
-            }
+            const marginEnd = Math.min(pEnd + dep.margin_min * 60000, cStart);
+            margins.push({ row, start: dep.producer_end, end: fromMs(marginEnd), hover: `${label}<br>Safety margin: ${escapeHtml(fmtDur((marginEnd - pEnd) / 1000))}; gap to next job ${escapeHtml(fmtDur((cStart - pEnd) / 1000))}` });
         });
-        traces.push(barTrace("Safety margin", margins, { width: 0.2, offset: -0.225, marker: { color: COLORS.margin } }));
-        traces.push(barTrace("Idle buffer", idles, { width: 0.2, offset: -0.225, marker: { color: COLORS.idle } }));
-        traces.push(barTrace("No buffer", overruns, { width: 0.2, offset: -0.225, marker: { color: COLORS.overrun } }));
+        traces.push(barTrace("Safety margin", margins, STRIP, { marker: { color: COLORS.margin } }));
+        traces.push(barTrace("No buffer", overruns, STRIP, { marker: { color: COLORS.overrun } }));
 
         if (!state.hideFrequent) {
-            const bands = d.bands.filter((b) => rowIndex[`job:${b.job_id}`] !== undefined).map((b) => ({
-                y: rowIndex[`job:${b.job_id}`], start: b.start, end: b.end,
+            const bands = d.bands.filter((b) => rowIndex[`job:${b.job_id}`]).map((b) => ({
+                row: rowIndex[`job:${b.job_id}`], start: b.start, end: b.end,
                 hover: `<b>${escapeHtml((jobs[b.job_id] || {}).label || b.job_id)}</b><br>${escapeHtml(String(b.fires))} runs, ${escapeHtml(hm(b.start))} – ${escapeHtml(hm(b.end))}<br>Typical run: ${escapeHtml(fmtDur((jobs[b.job_id] || {}).avg_duration_sec))}`,
                 custom: { kind: "job", job: b.job_id },
             }));
-            traces.push(barTrace("High-frequency band", bands, { width: 0.55, offset: -0.4, marker: { color: COLORS.band } }));
+            traces.push(barTrace("High-frequency band", bands, BLOCK, { marker: { color: COLORS.band } }));
         }
 
         const runs = [];
         d.runs.forEach((r) => {
             const job = jobs[r.job_id] || {};
-            let y;
-            if (job.row === "scheduled") {
-                const lane = laneForRun(r, blocksByJob);
-                y = lane === null ? undefined : rowIndex[`lane:${lane}`];
-            } else {
-                y = rowIndex[`job:${r.job_id}`];
-            }
-            if (y === undefined) return;
+            const row = rowIndex[`job:${r.job_id}`];
+            if (!row) return;
             runs.push({
-                y, start: r.start, end: r.end, status: r.status,
+                row, start: r.start, end: r.end, status: r.status,
                 hover: `<b>${escapeHtml(job.label || r.job_id)}</b> (actual, ${escapeHtml(r.trigger)})<br>${escapeHtml(r.start)} → ${escapeHtml(r.end)}<br>Duration: ${escapeHtml(fmtDur(r.duration_sec))} · ${escapeHtml(r.status)}`,
                 custom: { kind: "job", job: r.job_id },
             });
         });
-        traces.push(barTrace("Actual run", runs, {
-            width: 0.22, offset: 0.17,
+        traces.push(barTrace("Actual run", runs, RUN, {
             marker: { color: runs.map((r) => (r.status === "error" ? COLORS.failed : COLORS.actual)) },
         }));
 
@@ -256,33 +264,45 @@
             const block = (blocksByJob[jobId] || []).find((b) => b.start === start);
             if (!block) return;
             warnX.push(start);
-            warnY.push(rowIndex[`lane:${block.lane}`] - 0.125);
+            warnY.push(blockMid(rowIndex[`job:${block.job_id}`]));
             warnT.push(deps.map((dep) => escapeHtml(depMessage(dep, jobs))).join("<br>"));
         });
         traces.push({
             type: "scatter", mode: "text", name: "Dependency warning", x: warnX, y: warnY, text: warnX.map(() => "⚠"),
-            textposition: "middle left", textfont: { color: COLORS.violation, size: 14 }, hovertext: warnT,
+            textposition: "middle left", textfont: { color: COLORS.violation, size: 18 }, hovertext: warnT,
             hovertemplate: "%{hovertext}<extra></extra>", showlegend: false,
         });
 
-        return { traces, annotations: buildArrows(rowIndex, blocksByJob, jobs), shapes: buildShapes(rowIndex, jobs) };
+        state.fig = { rowIndex, blocksByJob, jobs };
+        return { traces, annotations: buildArrows(), shapes: buildShapes(rowIndex) };
     }
 
-    function buildArrows(rowIndex, blocksByJob, jobs) {
+    function visibleRange() {
+        const xa = chartEl._fullLayout && chartEl._fullLayout.xaxis;
+        if (xa && xa.range) return [xa.r2l(xa.range[0]), xa.r2l(xa.range[1])];
+        return viewRange().map(toMs);
+    }
+
+    function buildArrows() {
+        const { rowIndex, blocksByJob, jobs } = state.fig;
+        const [lo, hi] = visibleRange();
+        const showAll = hi - lo <= ALL_ARROWS_MAX_MS;
         const notes = [];
         state.data.dependencies.forEach((dep) => {
             const cls = problemOf(dep);
             const selected = state.selected && (dep.from === state.selected || dep.to === state.selected);
-            if (cls === "ok" && !selected) return;
+            if (cls === "ok" && !selected && !showAll) return;
             if (!dep.producer_start) return;
+            const cMs = toMs(dep.consumer_start), pMs = toMs(dep.producer_start);
+            if (Math.max(cMs, pMs) < lo || Math.min(cMs, pMs) > hi) return;
             const pBlock = (blocksByJob[dep.from] || []).find((b) => b.start === dep.producer_start);
             const cBlock = (blocksByJob[dep.to] || []).find((b) => b.start === dep.consumer_start);
             if (!pBlock || !cBlock) return;
             notes.push({
-                x: dep.consumer_start, y: rowIndex[`lane:${cBlock.lane}`] - 0.125,
-                ax: dep.producer_end || dep.producer_start, ay: rowIndex[`lane:${pBlock.lane}`] - 0.125,
+                x: dep.consumer_start, y: blockMid(rowIndex[`job:${cBlock.job_id}`]),
+                ax: dep.producer_end || dep.producer_start, ay: blockMid(rowIndex[`job:${pBlock.job_id}`]),
                 xref: "x", yref: "y", axref: "x", ayref: "y",
-                showarrow: true, arrowhead: 2, arrowsize: 1, arrowwidth: cls === "ok" ? 1 : 2,
+                showarrow: true, arrowhead: 2, arrowsize: 1.2, arrowwidth: cls === "ok" ? 1.5 : 2.5,
                 arrowcolor: COLORS[cls], text: "", hovertext: escapeHtml(depMessage(dep, jobs)),
                 captureevents: true,
             });
@@ -290,12 +310,19 @@
         return notes;
     }
 
-    function buildShapes(rowIndex, jobs) {
+    function buildShapes(rowIndex) {
         const d = state.data;
         const shapes = [];
         const startMs = toMs(d.window.start), endMs = toMs(d.window.end), nowMs = toMs(d.window.now);
+        state.rows.forEach((r) => {
+            if (r.top > 0) shapes.push({ type: "line", xref: "paper", yref: "y", x0: 0, x1: 1, y0: r.top, y1: r.top, line: { color: COLORS.rowLine, width: 1 }, layer: "below" });
+        });
+        if (state.firstFrequentTop > 0 && state.firstFrequentTop < totalUnits()) {
+            const y = state.firstFrequentTop;
+            shapes.push({ type: "line", xref: "paper", yref: "y", x0: 0, x1: 1, y0: y, y1: y, line: { color: COLORS.day, width: 2 } });
+        }
         for (let t = startMs; t <= endMs; t += 86400000) {
-            shapes.push({ type: "line", xref: "x", yref: "paper", x0: fromMs(t), x1: fromMs(t), y0: 0, y1: 1, line: { color: COLORS.day, width: 1 } });
+            shapes.push({ type: "line", xref: "x", yref: "paper", x0: fromMs(t), x1: fromMs(t), y0: 0, y1: 1, line: { color: COLORS.day, width: 1.5 } });
         }
         if (nowMs > startMs) {
             shapes.push({ type: "rect", xref: "x", yref: "paper", x0: d.window.start, x1: fromMs(Math.min(nowMs, endMs)), y0: 0, y1: 1, fillcolor: COLORS.past, line: { width: 0 }, layer: "below" });
@@ -304,9 +331,9 @@
             shapes.push({ type: "line", xref: "x", yref: "paper", x0: d.window.now, x1: d.window.now, y0: 0, y1: 1, line: { color: COLORS.now, width: 2, dash: "dot" } });
         }
         d.jobs.forEach((j) => {
-            const y = rowIndex[`job:${j.id}`];
-            if (!j.history_from || y === undefined || toMs(j.history_from) <= startMs) return;
-            shapes.push({ type: "rect", xref: "x", yref: "y", x0: d.window.start, x1: j.history_from, y0: y - 0.5, y1: y + 0.5, fillcolor: COLORS.noHistory, line: { width: 0 }, layer: "below" });
+            const row = rowIndex[`job:${j.id}`];
+            if (!j.history_from || !row || toMs(j.history_from) <= startMs) return;
+            shapes.push({ type: "rect", xref: "x", yref: "y", x0: d.window.start, x1: j.history_from, y0: row.top, y1: row.top + row.h, fillcolor: COLORS.noHistory, line: { width: 0 }, layer: "below" });
         });
         return shapes;
     }
@@ -321,20 +348,10 @@
         return [fromMs(dayStart), fromMs(dayStart + 86400000)];
     }
 
-    function updateLabels() {
-        if (!chartEl._fullLayout || !state.data) return;
-        const xa = chartEl._fullLayout.xaxis;
-        const span = xa.r2l(xa.range[1]) - xa.r2l(xa.range[0]);
-        const pxPerMs = xa._length / Math.max(span, 1);
-        const jobs = jobsById();
-        const text = state.data.blocks.map((b) => {
-            const label = (jobs[b.job_id] || {}).label || b.job_id;
-            const px = (toMs(b.end) - toMs(b.start)) * pxPerMs;
-            if (px < 40) return "";
-            const fit = Math.floor(px / 7);
-            return escapeHtml(label.length <= fit ? label : `${label.slice(0, Math.max(fit - 1, 1))}…`);
-        });
-        Plotly.restyle(chartEl, { text: [text] }, [0]);
+    let arrowTimer = null;
+    function scheduleArrows() {
+        clearTimeout(arrowTimer);
+        arrowTimer = setTimeout(refreshArrows, ARROW_DEBOUNCE_MS);
     }
 
     function applyHeight(height) {
@@ -347,7 +364,9 @@
     function bindEvents() {
         if (eventsBound) return;
         eventsBound = true;
-        chartEl.on("plotly_relayout", updateLabels);
+        chartEl.on("plotly_relayout", (ev) => {
+            if (ev && Object.keys(ev).some((k) => k.startsWith("xaxis"))) scheduleArrows();
+        });
         chartEl.on("plotly_click", (ev) => {
             const pt = ev.points && ev.points[0];
             const custom = pt && pt.customdata;
@@ -368,27 +387,28 @@
     function render() {
         const fig = buildFigure();
         const height = chartHeight();
+        const units = totalUnits();
         const layout = {
-            title: { text: "Scheduled jobs and expected run windows", x: 0.5, xanchor: "center" },
+            title: { text: "Jobs in data-flow order: each job sits below the jobs it takes data from", x: 0.5, xanchor: "center", y: 0.995, yref: "container", yanchor: "top", font: { size: 16 } },
             height,
             barmode: "overlay",
             dragmode: "pan",
             hovermode: "closest",
             paper_bgcolor: "rgba(0,0,0,0)",
             plot_bgcolor: "rgba(0,0,0,0)",
-            font: { color: "#ccc" },
-            margin: { l: 10, r: 20, t: 50, b: 60 },
+            font: { color: "#ccc", size: 13 },
+            margin: { l: 10, r: 20, t: MARGIN_T, b: MARGIN_B },
             xaxis: {
-                type: "date", range: viewRange(), showgrid: true, gridcolor: COLORS.grid, side: "top",
+                type: "date", range: viewRange(), showgrid: true, gridcolor: COLORS.grid, side: "top", tickfont: { size: 13 },
                 tickformatstops: [
                     { dtickrange: [null, 86400000], value: "%H:%M\n%a %d %b" },
                     { dtickrange: [86400000, null], value: "%a %d %b" },
                 ],
             },
             yaxis: {
-                automargin: true, showgrid: false, zeroline: false, fixedrange: true,
-                tickvals: state.rows.map((_, i) => i), ticktext: state.rows.map((r) => escapeHtml(r.text)),
-                range: [state.rows.length - 0.5, -0.5],
+                automargin: true, showgrid: false, zeroline: false, fixedrange: true, tickfont: { size: 13 },
+                tickvals: state.rows.map((r) => blockMid(r)), ticktext: state.rows.map((r) => escapeHtml(r.text)),
+                range: [units, 0],
             },
             shapes: fig.shapes,
             annotations: fig.annotations,
@@ -398,8 +418,11 @@
         Plotly.react(chartEl, fig.traces, layout, { responsive: true, scrollZoom: true, displaylogo: false }).then(() => {
             applyHeight(height);
             bindEvents();
-            updateLabels();
         });
+    }
+
+    function refreshArrows() {
+        if (state.fig) Plotly.relayout(chartEl, { annotations: buildArrows() });
     }
 
     function addRow(container, key, value) {
@@ -464,38 +487,63 @@
             content.appendChild(a);
         }
         panel.classList.remove("d-none");
-        render();
+        refreshArrows();
     }
 
     function closePanel() {
         state.selected = null;
         document.getElementById("jstPanel").classList.add("d-none");
-        render();
+        refreshArrows();
     }
 
-    async function load() {
-        setStatus("Loading…");
+    function weekKey(start) {
+        return start || "";
+    }
+
+    async function fetchWeek(start) {
         const params = new URLSearchParams({ days: "7" });
-        if (state.start) params.set("start", state.start);
+        if (start) params.set("start", start);
+        const resp = await fetch(`/api/workflow-monitor/timeline?${params}`);
+        const data = await resp.json();
+        if (data.status !== "success") throw new Error("Request failed.");
+        return data;
+    }
+
+    function getWeek(start, force) {
+        const key = weekKey(start);
+        const hit = cache.get(key);
+        if (force || !hit || Date.now() - hit.at > CACHE_TTL_MS) {
+            const entry = { at: Date.now(), pending: fetchWeek(start) };
+            cache.set(key, entry);
+            entry.pending.then((data) => cache.set(data.window.start.slice(0, 10), entry)).catch(() => cache.delete(key));
+            return entry.pending;
+        }
+        return hit.pending;
+    }
+
+    function shiftDate(date, days) {
+        return fromMs(toMs(`${date} 00:00:00`) + days * 86400000).slice(0, 10);
+    }
+
+    async function load(force) {
+        setStatus("Loading…");
         try {
-            const resp = await fetch(`/api/workflow-monitor/timeline?${params}`);
-            const data = await resp.json();
-            if (data.status !== "success") throw new Error(data.message || "Request failed.");
+            const data = await getWeek(state.start, force);
             state.data = data;
             state.start = data.window.start.slice(0, 10);
             document.getElementById("jstTz").textContent = data.timezone;
             const problems = data.dependencies.filter((dep) => problemOf(dep) === "violation").length;
             setStatus(`Week of ${state.start}: ${data.jobs.length} jobs, ${problems} dependency problem(s) in view.`);
             render();
+            [-7, 7].forEach((days) => getWeek(shiftDate(state.start, days), false).catch(() => {}));
         } catch (e) {
             setStatus("Failed to load the Job Scheduling Timeline.");
         }
     }
 
     function shiftWeek(days) {
-        const ms = toMs(`${state.start} 00:00:00`) + days * 86400000;
-        state.start = fromMs(ms).slice(0, 10);
-        load();
+        state.start = shiftDate(state.start, days);
+        load(false);
     }
 
     document.querySelectorAll("[data-jst-view]").forEach((btn) => {
@@ -506,8 +554,8 @@
     });
     document.getElementById("jstPrev").addEventListener("click", () => shiftWeek(-7));
     document.getElementById("jstNext").addEventListener("click", () => shiftWeek(7));
-    document.getElementById("jstNow").addEventListener("click", () => { state.start = null; load(); });
-    document.getElementById("jstRefresh").addEventListener("click", load);
+    document.getElementById("jstNow").addEventListener("click", () => { state.start = null; load(false); });
+    document.getElementById("jstRefresh").addEventListener("click", () => load(true));
     document.getElementById("jstPanelClose").addEventListener("click", closePanel);
     document.getElementById("jstHideFrequent").addEventListener("change", (e) => {
         state.hideFrequent = e.target.checked;
@@ -519,5 +567,5 @@
         Plotly.relayout(chartEl, { height }).then(() => applyHeight(height));
     });
 
-    load();
+    load(false);
 })();
