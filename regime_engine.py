@@ -584,7 +584,7 @@ def get_latest_regime() -> Optional[Dict[str, Any]]:
 
 
 def current_hmm_regime() -> Dict[str, Any]:
-    """Latest HMM regime row that has a state (the newest market_regimes row may hold only a stress score) plus the most recent label change within 60 rows."""
+    """Latest HMM regime row that has a state (the newest market_regimes row may hold only a stress score) plus the most recent label change from price_hmm_states, since market_regimes holds only the nights each job ran."""
     conn = None
     try:
         conn = get_connection()
@@ -611,20 +611,21 @@ def current_hmm_regime() -> Dict[str, Any]:
         }
 
         cursor.execute(
-            "SELECT date, price_hmm_label FROM market_regimes "
-            "WHERE price_hmm_label IS NOT NULL ORDER BY date DESC LIMIT 60"
+            "SELECT date, label FROM price_hmm_states WHERE date <= ? AND label != ? ORDER BY date DESC LIMIT 1",
+            (current["as_of"], current["label"]),
         )
-        history = cursor.fetchall()
+        prev = cursor.fetchone()
         last_change = None
-        current_label = current["label"]
-        for i, h in enumerate(history[1:], 1):
-            if h["price_hmm_label"] != current_label:
-                last_change = {
-                    "date": history[i - 1]["date"],
-                    "from_label": h["price_hmm_label"],
-                    "to_label": current_label,
-                }
-                break
+        if prev:
+            cursor.execute(
+                "SELECT MIN(date) AS date FROM price_hmm_states WHERE date > ? AND date <= ?",
+                (prev["date"], current["as_of"]),
+            )
+            last_change = {
+                "date": cursor.fetchone()["date"],
+                "from_label": prev["label"],
+                "to_label": current["label"],
+            }
 
         return {"current": current, "last_change": last_change}
     finally:

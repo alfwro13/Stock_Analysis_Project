@@ -11,7 +11,7 @@ from mcp_server.tools import get_market_regime as tool
 
 from .helpers import call, table_counts, tool_data
 
-_TABLES = ("market_regimes", "macro_regimes", "treasury_auction_results")
+_TABLES = ("market_regimes", "macro_regimes", "treasury_auction_results", "price_hmm_states")
 _PULSE = {"ZZMRA": "Test Index A", "ZZMRB": "Test Index B"}
 _NO_FEAR_GREED = {"value": None, "label": None, "as_of": None}
 
@@ -195,9 +195,16 @@ class TestGetMarketRegime:
         assert data["market_stress"]["as_of"] == _day(0) and data["market_stress"]["score"] == 0.9
 
     def test_last_change_is_reported(self, mcp_client):
-        _hmm(_day(2), label="Bull", state=0)
-        _hmm(_day(1), label="Chop", state=1)
         _hmm(_day(0), label="Chop", state=1)
+        conn = get_connection()
+        try:
+            conn.executemany(
+                "INSERT INTO price_hmm_states (date, state, label, probability) VALUES (?, ?, ?, 0.87)",
+                [(_day(2), 0, "Bull"), (_day(1), 1, "Chop"), (_day(0), 1, "Chop")],
+            )
+            conn.commit()
+        finally:
+            conn.close()
         change = self._regime(mcp_client)["data"]["market_regime"]["last_change"]
         assert change == {"date": _day(1), "from_label": "Bull", "to_label": "Chop"}
 

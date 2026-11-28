@@ -85,8 +85,8 @@ class AIRegimePromptEngine:
 
             try:
                 cur.execute(
-                    "SELECT date, price_hmm_state, price_hmm_label, price_hmm_prob "
-                    "FROM market_regimes WHERE price_hmm_state IS NOT NULL ORDER BY date DESC LIMIT 1825"
+                    "SELECT date, state AS price_hmm_state, label AS price_hmm_label, probability AS price_hmm_prob "
+                    "FROM price_hmm_states ORDER BY date DESC LIMIT 1825"
                 )
                 rows = [dict(r) for r in cur.fetchall()]
                 data["regime_daily"] = list(reversed(rows))
