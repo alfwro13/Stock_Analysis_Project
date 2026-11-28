@@ -3131,7 +3131,7 @@ Triggers `run_price_regime_hmm()` as a background task (job id `market_regime_hm
 
 ### `GET /api/market-stress`
 
-Returns the latest market-wide Isolation Forest stress score and the last 30 daily values. Used by the Market Stress panel on `/trap-monitor`.
+Returns the latest market-wide Isolation Forest stress score and the last 30 daily values. The score is fitted on the canonical daily histories of `^VIX`, `HYG`, `^TNX` and `SPY` (a stale file is refetched through the single-ticker daily-history writer) over the sessions on which all four have a bar. Used by the Market Stress panel on `/trap-monitor`.
 
 **Response:**
 ```json

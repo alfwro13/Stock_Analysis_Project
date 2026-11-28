@@ -334,6 +334,27 @@ def fetch_and_save_single_ticker(ticker: str) -> bool:
     return DataEngine.__new__(DataEngine).fetch_and_save_data(ticker)
 
 
+def _written_before_settled_close(ticker: str, state: Optional[os.stat_result]) -> bool:
+    session = reported_session(ticker)
+    settled_close = (
+        time_engine.last_reported_session_end_utc(*session) if session is not None
+        else time_engine.last_settled_session_close_utc(history_exchange(ticker))
+    )
+    return state is None or state.st_mtime < settled_close.timestamp()
+
+
+def daily_history_is_stale(ticker: str) -> bool:
+    """A missing parquet or one written before the ticker's last settled (or Yahoo-reported) session close."""
+    safe_ticker = safe_ticker_filename(ticker)
+    if not safe_ticker:
+        return False
+    try:
+        state = os.stat(os.path.join(HISTORICAL_DIR, f"{safe_ticker}.parquet"))
+    except FileNotFoundError:
+        state = None
+    return _written_before_settled_close(ticker, state)
+
+
 def daily_history_cache_revision(ticker: str, *, refresh_stale: bool = False):
     from cache_refresh_helpers import request_cache_refresh
 
@@ -348,14 +369,8 @@ def daily_history_cache_revision(ticker: str, *, refresh_stale: bool = False):
         state = os.stat(path)
     except FileNotFoundError:
         state = None
-    if refresh_stale and not is_excluded_from_yahoo_fetch(ticker):
-        session = reported_session(ticker)
-        settled_close = (
-            time_engine.last_reported_session_end_utc(*session) if session is not None
-            else time_engine.last_settled_session_close_utc(history_exchange(ticker))
-        )
-        if state is None or state.st_mtime < settled_close.timestamp():
-            request_cache_refresh("daily:" + ticker, lambda: fetch_daily_history(ticker, force_refresh=True))
+    if refresh_stale and not is_excluded_from_yahoo_fetch(ticker) and _written_before_settled_close(ticker, state):
+        request_cache_refresh("daily:" + ticker, lambda: fetch_daily_history(ticker, force_refresh=True))
     if state is None:
         return None
     return (path, state.st_dev, state.st_ino, state.st_size, state.st_mtime_ns, state.st_ctime_ns)

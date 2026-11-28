@@ -27,7 +27,6 @@ _HMM_CACHE_PATH = HISTORICAL_DIR / "SPY_hmm.parquet"
 _HMM_LABEL_MAP = {0: "Bull", 1: "Chop", 2: "High Volatility"}
 _HMM_EWMA_LAMBDA = 0.94
 
-_IF_CACHE_PATH = HISTORICAL_DIR / "market_stress_if.parquet"
 _IF_MODEL_PATH = HISTORICAL_DIR / "market_stress_if.joblib"
 _IF_TICKERS = ["^VIX", "HYG", "^TNX", "SPY"]
 _IF_FEATURE_COLS = ["vix_level", "vix_ma_ratio", "hyg_return", "tnx_change", "spy_vol_zscore", "spy_return"]
@@ -235,52 +234,35 @@ def _build_if_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def run_market_stress_if() -> dict:
-    # IsolationForest on 2y daily macro features (VIX, HYG, TNX, SPY vol/return); returns {score [0–1], features, alert, date} or {} on failure
-    try:
-        if _IF_CACHE_PATH.exists():
-            df_cached = pd.read_parquet(_IF_CACHE_PATH)
-            tail_dfs = yahoo_engine.get_price_history(_IF_TICKERS, period="1mo", interval="1d")
-            if tail_dfs and all(t in tail_dfs for t in _IF_TICKERS):
-                pieces = []
-                for t in _IF_TICKERS:
-                    s = tail_dfs[t][["Close"]].rename(columns={"Close": t})
-                    if "Volume" in tail_dfs[t].columns and t == "SPY":
-                        s["SPY_Vol"] = tail_dfs[t]["Volume"]
-                    pieces.append(s)
-                df_tail = pieces[0].join(pieces[1:], how="outer")
-                df_raw = pd.concat([df_cached, df_tail])
-                df_raw = df_raw[~df_raw.index.duplicated(keep="last")].sort_index()
-            else:
-                df_raw = df_cached.copy()
-            logger.info("Market stress IF: merged cache (%d rows) with 1-month tail", len(df_cached))
-        else:
-            full_dfs = yahoo_engine.get_price_history(_IF_TICKERS, period="2y", interval="1d")
-            if not full_dfs or not all(t in full_dfs for t in _IF_TICKERS):
-                logger.error("Market stress IF: 2y bootstrap fetch failed — missing tickers.")
-                return {}
-            pieces = []
-            for t in _IF_TICKERS:
-                s = full_dfs[t][["Close"]].rename(columns={"Close": t})
-                if "Volume" in full_dfs[t].columns and t == "SPY":
-                    s["SPY_Vol"] = full_dfs[t]["Volume"]
-                pieces.append(s)
-            df_raw = pieces[0].join(pieces[1:], how="outer")
-            df_raw = df_raw.sort_index()
-            logger.info("Market stress IF: bootstrapped 2y cache (%d rows)", len(df_raw))
+    # IsolationForest on the 2y canonical daily history of ^VIX/HYG/^TNX/SPY; returns {score [0–1], features, alert, date} or {} on failure
+    from daily_history_writer import fetch_daily_history
+    from data_engine import daily_history_is_stale, load_or_fetch_daily_history
 
-        df_raw.to_parquet(_IF_CACHE_PATH, engine="pyarrow")
-    except Exception as e:
-        logger.error("Market stress IF: cache update failed: %s", e)
+    frames = {}
+    for ticker in _IF_TICKERS:
+        # SPY and HYG are outside the nightly fetch set (the universe step writes SPY only after this run), so a stale file is refetched here.
+        if daily_history_is_stale(ticker):
+            try:
+                fetch_daily_history(ticker, force_refresh=True)
+            except Exception as e:
+                logger.warning("Market stress IF: %s daily history refresh failed, using the stored bars: %s", ticker, e)
+        df = load_or_fetch_daily_history(ticker, read_only=True)
+        if df is None or "Close" not in df.columns:
+            logger.error("Market stress IF: no daily history for %s.", ticker)
+            return {}
+        frames[ticker] = df
+    if "Volume" not in frames["SPY"].columns:
+        logger.error("Market stress IF: SPY daily history has no Volume column.")
         return {}
 
-    rename = {"^VIX": "vix_close", "HYG": "hyg_close", "^TNX": "tnx_close",
-              "SPY": "spy_close", "SPY_Vol": "spy_volume"}
-    df_raw = df_raw.rename(columns=rename)
-    required = list(rename.values())
-    if not all(c in df_raw.columns for c in required):
-        missing = [c for c in required if c not in df_raw.columns]
-        logger.error("Market stress IF: missing raw columns after rename: %s", missing)
-        return {}
+    # Sessions where every input has a bar: Yahoo sends ^VIX bars on US holidays, and one row with a gap would blank the next session's returns.
+    df_raw = pd.DataFrame({
+        "vix_close": frames["^VIX"]["Close"],
+        "hyg_close": frames["HYG"]["Close"],
+        "tnx_close": frames["^TNX"]["Close"],
+        "spy_close": frames["SPY"]["Close"],
+        "spy_volume": frames["SPY"]["Volume"],
+    }).dropna().sort_index()
 
     feature_df = _build_if_features(df_raw).dropna()
     if len(feature_df) < IF_STRESS_MIN_ROWS:
