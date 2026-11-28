@@ -14,17 +14,14 @@ Tests for deterministic pure functions:
 import hashlib
 import logging
 import sqlite3
-import sys
 import tempfile
 import os
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -32,8 +29,8 @@ from datetime import date, datetime, timedelta, timezone
 from constants import MACRO_ACTUALS_BACKFILL_DAYS
 from db import schema as db_schema
 from db.database import get_connection
-import macro_calendar_engine
-from macro_calendar_engine import (
+from macro import macro_calendar_engine
+from macro.macro_calendar_engine import (
     ACTUAL_SOURCES, _fetch_bls_series, _fetch_ons_cpi_rate, _fetch_rate_series, _load_actual_series, _shift_month,
     clean_value, clear_unmeasured_spy_gaps, correct_eastern_event_times, fetch_and_process_calendar, fill_released_actuals, generate_event_id,
     has_actual_source, remove_synthetic_seed_rows, resolve_actual, update_macro_calendar, upsert_calendar_events, vote_split_text,
@@ -70,12 +67,12 @@ class TestCleanValue:
 
     @pytest.mark.parametrize("val", ["7-0-2", "3-0-6", "9-0", " 7-0-2 "])
     def test_vote_split_is_none_without_a_warning(self, val, caplog):
-        with caplog.at_level(logging.WARNING, logger="macro_calendar_engine"):
+        with caplog.at_level(logging.WARNING, logger="macro.macro_calendar_engine"):
             assert clean_value(val, "BoE Monetary Policy Summary") is None
         assert caplog.records == []
 
     def test_unparseable_value_warning_names_the_event(self, caplog):
-        with caplog.at_level(logging.WARNING, logger="macro_calendar_engine"):
+        with caplog.at_level(logging.WARNING, logger="macro.macro_calendar_engine"):
             assert clean_value("abc", "German Ifo") is None
         assert "'abc'" in caplog.text and "'German Ifo'" in caplog.text
 
@@ -118,7 +115,7 @@ class TestFetchAndProcessCalendar:
 
     def _events(self):
         response = type("R", (), {"content": _FEED_XML.encode(), "raise_for_status": lambda self: None})()
-        with patch("macro_calendar_engine.requests.get", return_value=response):
+        with patch("macro.macro_calendar_engine.requests.get", return_value=response):
             return {row[4]: row for row in fetch_and_process_calendar()}
 
     def test_vote_split_goes_to_the_text_columns_and_leaves_the_numbers_null(self):
@@ -242,7 +239,7 @@ class TestUpsertCalendarEvents:
     def test_empty_list_does_nothing(self, cal_db_path):
         def _conn():
             return sqlite3.connect(cal_db_path)
-        with patch("macro_calendar_engine.get_connection", side_effect=_conn):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
             upsert_calendar_events([])
         conn = sqlite3.connect(cal_db_path)
         count = conn.execute("SELECT COUNT(*) FROM macro_calendar").fetchone()[0]
@@ -252,7 +249,7 @@ class TestUpsertCalendarEvents:
     def test_inserts_new_row(self, cal_db_path):
         def _conn():
             return sqlite3.connect(cal_db_path)
-        with patch("macro_calendar_engine.get_connection", side_effect=_conn):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
             upsert_calendar_events([_make_row()])
         row = _query(cal_db_path, "SELECT * FROM macro_calendar WHERE event_id='abc'")
         assert row is not None
@@ -262,7 +259,7 @@ class TestUpsertCalendarEvents:
     def test_upsert_updates_forecast_and_is_passed(self, cal_db_path):
         def _conn():
             return sqlite3.connect(cal_db_path)
-        with patch("macro_calendar_engine.get_connection", side_effect=_conn):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
             upsert_calendar_events([_make_row(forecast=3.1, is_passed=0)])
             upsert_calendar_events([_make_row(forecast=3.2, is_passed=1)])
         row = _query(cal_db_path, "SELECT * FROM macro_calendar WHERE event_id='abc'")
@@ -272,7 +269,7 @@ class TestUpsertCalendarEvents:
     def test_coalesce_preserves_existing_actual_when_new_actual_is_none(self, cal_db_path):
         def _conn():
             return sqlite3.connect(cal_db_path)
-        with patch("macro_calendar_engine.get_connection", side_effect=_conn):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
             upsert_calendar_events([_make_row(actual=3.5)])
             upsert_calendar_events([_make_row(actual=None)])
         row = _query(cal_db_path, "SELECT actual_val FROM macro_calendar WHERE event_id='abc'")
@@ -281,7 +278,7 @@ class TestUpsertCalendarEvents:
     def test_new_actual_overwrites_none(self, cal_db_path):
         def _conn():
             return sqlite3.connect(cal_db_path)
-        with patch("macro_calendar_engine.get_connection", side_effect=_conn):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
             upsert_calendar_events([_make_row(actual=None)])
             upsert_calendar_events([_make_row(actual=3.8)])
         row = _query(cal_db_path, "SELECT actual_val FROM macro_calendar WHERE event_id='abc'")
@@ -290,7 +287,7 @@ class TestUpsertCalendarEvents:
     def test_vote_split_text_is_stored_and_refreshed(self, cal_db_path):
         def _conn():
             return sqlite3.connect(cal_db_path)
-        with patch("macro_calendar_engine.get_connection", side_effect=_conn):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
             upsert_calendar_events([_make_row(forecast=None, previous=None, forecast_text="7-0-2", previous_text="3-0-6")])
             upsert_calendar_events([_make_row(forecast=None, previous=None, forecast_text="8-0-1", previous_text="3-0-6")])
         row = _query(cal_db_path, "SELECT * FROM macro_calendar WHERE event_id='abc'")
@@ -300,7 +297,7 @@ class TestUpsertCalendarEvents:
     def test_coalesce_preserves_existing_actual_text(self, cal_db_path):
         def _conn():
             return sqlite3.connect(cal_db_path)
-        with patch("macro_calendar_engine.get_connection", side_effect=_conn):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
             upsert_calendar_events([_make_row(actual=None, actual_text="6-0-3")])
             upsert_calendar_events([_make_row(actual=None, actual_text=None)])
         row = _query(cal_db_path, "SELECT actual_text FROM macro_calendar WHERE event_id='abc'")
@@ -327,7 +324,7 @@ class TestUpsertCalendarEventsUnderLock:
                 raise sqlite3.OperationalError("database is locked")
             return sqlite3.connect(cal_db_path)
 
-        with patch("macro_calendar_engine.get_connection", side_effect=_conn):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
             upsert_calendar_events([_make_row(forecast=3.1)])
             assert len(deferred_queue) == 1
             assert _query(cal_db_path, "SELECT * FROM macro_calendar WHERE event_id='abc'") is None
@@ -338,7 +335,7 @@ class TestUpsertCalendarEventsUnderLock:
         assert row["forecast_val"] == pytest.approx(3.1)
 
     def test_non_lock_error_propagates_and_is_not_queued(self, cal_db_path, deferred_queue):
-        with patch("macro_calendar_engine.get_connection", side_effect=sqlite3.OperationalError("no such table: macro_calendar")):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=sqlite3.OperationalError("no such table: macro_calendar")):
             with pytest.raises(sqlite3.OperationalError, match="no such table"):
                 upsert_calendar_events([_make_row()])
         assert deferred_queue == []
@@ -359,7 +356,7 @@ class TestCorrectEasternEventTimes:
         conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         conn.commit()
         conn.close()
-        with patch("macro_calendar_engine.get_connection", side_effect=_conn):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
             return correct_eastern_event_times()
 
     def _ids(self, cal_db_path):
@@ -411,7 +408,7 @@ class TestRemoveSyntheticSeedRows:
             conn = sqlite3.connect(cal_db_path)
             conn.row_factory = sqlite3.Row
             return conn
-        with patch("macro_calendar_engine.get_connection", side_effect=_conn):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
             assert remove_synthetic_seed_rows() == 2
             assert remove_synthetic_seed_rows() == 0
         assert [r[0] for r in sqlite3.connect(cal_db_path).execute("SELECT event_id FROM macro_calendar")] == [feed_id]
@@ -441,7 +438,7 @@ class TestReconcilePastEvents:
         conn.close()
         fake_yahoo = MagicMock()
         fake_yahoo.get_intraday.return_value = {"SPY": spy_df}
-        with patch("macro_calendar_engine.get_connection", side_effect=self._conn(db_path)), patch("macro_calendar_engine.yahoo_engine", fake_yahoo):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=self._conn(db_path)), patch("macro.macro_calendar_engine.yahoo_engine", fake_yahoo):
             macro_calendar_engine.reconcile_past_events()
         conn = sqlite3.connect(db_path)
         gaps = dict(conn.execute("SELECT event_id, post_event_spy_gap FROM macro_calendar").fetchall())
@@ -489,7 +486,7 @@ class TestClearUnmeasuredSpyGaps:
             conn = sqlite3.connect(cal_db_path)
             conn.row_factory = sqlite3.Row
             return conn
-        with patch("macro_calendar_engine.get_connection", side_effect=_conn):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
             assert clear_unmeasured_spy_gaps() == 1
             assert clear_unmeasured_spy_gaps() == 0
         gaps = dict(sqlite3.connect(cal_db_path).execute("SELECT event_id, post_event_spy_gap FROM macro_calendar").fetchall())
@@ -629,8 +626,8 @@ class TestActualReaders:
         response = MagicMock()
         response.json.return_value = body
         if error:
-            return patch("macro_calendar_engine.requests.post", side_effect=error)
-        return patch("macro_calendar_engine.requests.post", return_value=response)
+            return patch("macro.macro_calendar_engine.requests.post", side_effect=error)
+        return patch("macro.macro_calendar_engine.requests.post", return_value=response)
 
     def test_bls_series_are_keyed_by_year_and_month_and_annual_rows_are_skipped(self):
         body = {"status": "REQUEST_SUCCEEDED", "Results": {"series": [{"seriesID": "LNS14000000", "data": [
@@ -653,13 +650,13 @@ class TestActualReaders:
     def test_ons_cpi_rate_is_keyed_by_year_and_month(self):
         session = MagicMock()
         session.get.return_value.json.return_value = {"months": [{"date": "2026 OCT", "value": "3.6"}, {"date": "bad", "value": "1"}]}
-        with patch("macro_calendar_engine.get_retry_session", return_value=session):
+        with patch("macro.macro_calendar_engine.get_retry_session", return_value=session):
             assert _fetch_ons_cpi_rate() == {"D7G7": {(2026, 10): 3.6}}
 
     def test_the_fed_rate_is_skipped_without_a_fred_key_and_the_bank_rate_is_still_read(self):
         boe = pd.DataFrame({"IUDBEDR": [4.0]}, index=pd.to_datetime(["2026-11-05"]))
-        with patch.dict(os.environ, {"FRED_API_KEY": ""}), patch("macro_calendar_engine.get_retry_session"), \
-                patch("macro_calendar_engine.fetch_fred_api") as fred, patch("macro_calendar_engine.fetch_boe_data", return_value=boe) as boe_read:
+        with patch.dict(os.environ, {"FRED_API_KEY": ""}), patch("macro.macro_calendar_engine.get_retry_session"), \
+                patch("macro.macro_calendar_engine.fetch_fred_api") as fred, patch("macro.macro_calendar_engine.fetch_boe_data", return_value=boe) as boe_read:
             out = _fetch_rate_series({"fred", "boe"}, _utc(2026, 11, 1), _utc(2026, 11, 6))
         fred.assert_not_called()
         assert out == {"IUDBEDR": {date(2026, 11, 5): 4.0}}
@@ -668,21 +665,21 @@ class TestActualReaders:
 
     def test_the_fed_rate_is_keyed_by_observation_date(self):
         fed = pd.DataFrame({"DFEDTARU": [3.75, 4.0]}, index=pd.to_datetime(["2026-09-16", "2026-09-17"]))
-        with patch.dict(os.environ, {"FRED_API_KEY": "key"}), patch("macro_calendar_engine.get_retry_session"), \
-                patch("macro_calendar_engine.fetch_fred_api", return_value=fed):
+        with patch.dict(os.environ, {"FRED_API_KEY": "key"}), patch("macro.macro_calendar_engine.get_retry_session"), \
+                patch("macro.macro_calendar_engine.fetch_fred_api", return_value=fed):
             out = _fetch_rate_series({"fred"}, _utc(2026, 9, 10), _utc(2026, 9, 20))
         assert out == {"DFEDTARU": {date(2026, 9, 16): 3.75, date(2026, 9, 17): 4.0}}
 
     def test_only_the_sources_an_event_needs_are_read(self):
-        with patch("macro_calendar_engine._fetch_bls_series", return_value={}) as bls, patch("macro_calendar_engine._fetch_ons_cpi_rate", return_value={}) as ons, \
-                patch("macro_calendar_engine._fetch_rate_series", return_value={}) as rates:
+        with patch("macro.macro_calendar_engine._fetch_bls_series", return_value={}) as bls, patch("macro.macro_calendar_engine._fetch_ons_cpi_rate", return_value={}) as ons, \
+                patch("macro.macro_calendar_engine._fetch_rate_series", return_value={}) as rates:
             _load_actual_series({ACTUAL_SOURCES[("GBP", "CPI y/y")]}, _utc(2026, 11, 1), _utc(2026, 11, 19))
         bls.assert_not_called()
         ons.assert_called_once()
         assert rates.call_args.args == ({"ons"}, _utc(2026, 11, 1), _utc(2026, 11, 19))
 
     def test_bls_is_read_from_two_years_before_the_earliest_event(self):
-        with patch("macro_calendar_engine._fetch_bls_series", return_value={}) as bls, patch("macro_calendar_engine._fetch_rate_series", return_value={}):
+        with patch("macro.macro_calendar_engine._fetch_bls_series", return_value={}) as bls, patch("macro.macro_calendar_engine._fetch_rate_series", return_value={}):
             _load_actual_series({ACTUAL_SOURCES[("USD", "CPI y/y")]}, _utc(2026, 1, 13), _utc(2026, 11, 19))
         assert bls.call_args.args == (["CUUR0000SA0"], 2026, 2026)
 
@@ -725,8 +722,8 @@ class TestFillReleasedActuals:
             ("future", self._stamp(-1), "USD", "Unemployment Rate", None, None),
             ("split", self._stamp(1), "GBP", "Official Bank Rate", None, "6-0-3"),
         ])
-        with patch("macro_calendar_engine.get_connection", side_effect=self._conn(cal_db_path)), \
-                patch("macro_calendar_engine._load_actual_series", return_value={"LNS14000000": {ref: 4.2, earlier_ref: 4.4}}) as load:
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=self._conn(cal_db_path)), \
+                patch("macro.macro_calendar_engine._load_actual_series", return_value={"LNS14000000": {ref: 4.2, earlier_ref: 4.4}}) as load:
             assert fill_released_actuals() == 2
         assert self._actuals(cal_db_path) == {"rate": 4.2, "backfill": 4.4, "speech": None, "known": 3.3, "beyond": None, "future": None, "split": None}
         assert load.call_args.args[0] == {ACTUAL_SOURCES[("USD", "Unemployment Rate")]}
@@ -734,15 +731,15 @@ class TestFillReleasedActuals:
 
     def test_a_source_without_the_value_leaves_the_actual_null_for_the_next_run(self, cal_db_path):
         self._seed(cal_db_path, [("rate", self._stamp(1), "USD", "Unemployment Rate", None, None)])
-        with patch("macro_calendar_engine.get_connection", side_effect=self._conn(cal_db_path)), \
-                patch("macro_calendar_engine._load_actual_series", return_value={}):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=self._conn(cal_db_path)), \
+                patch("macro.macro_calendar_engine._load_actual_series", return_value={}):
             assert fill_released_actuals() == 0
         assert self._actuals(cal_db_path) == {"rate": None}
 
     def test_no_pending_event_reads_no_source(self, cal_db_path):
         self._seed(cal_db_path, [("speech", self._stamp(1), "USD", "Fed Chairman Warsh Speaks", None, None)])
-        with patch("macro_calendar_engine.get_connection", side_effect=self._conn(cal_db_path)), \
-                patch("macro_calendar_engine._load_actual_series") as load:
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=self._conn(cal_db_path)), \
+                patch("macro.macro_calendar_engine._load_actual_series") as load:
             assert fill_released_actuals() == 0
         load.assert_not_called()
 
@@ -750,8 +747,8 @@ class TestFillReleasedActuals:
         recent = datetime.now(timezone.utc) - timedelta(days=1)
         ref = _shift_month((recent.year, recent.month), 1)
         self._seed(cal_db_path, [("rate", self._stamp(1), "USD", "Unemployment Rate", None, None)])
-        with patch("macro_calendar_engine.get_connection", side_effect=self._conn(cal_db_path)), \
-                patch("macro_calendar_engine._load_actual_series", return_value={"LNS14000000": {ref: 4.2}}):
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=self._conn(cal_db_path)), \
+                patch("macro.macro_calendar_engine._load_actual_series", return_value={"LNS14000000": {ref: 4.2}}):
             fill_released_actuals()
             upsert_calendar_events([_make_row(event_id="rate", actual=None)])
         assert self._actuals(cal_db_path)["rate"] == 4.2

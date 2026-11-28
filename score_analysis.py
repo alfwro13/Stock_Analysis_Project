@@ -474,7 +474,7 @@ def compute_regime_weighted_score_batch(tickers: list[str], as_of: Optional[str]
     quant_signals' own per-date history rather than the latest-only regime_engine/stock_signals
     lookups. Used by the Cross-Engine Alert Referee's historical backfill."""
     from config import load_config
-    from regime_engine import crash_veto_mean_return_floor, crash_veto_stress_threshold, get_latest_regime
+    from macro.regime_engine import crash_veto_mean_return_floor, crash_veto_stress_threshold, get_latest_regime
 
     tickers = list(dict.fromkeys(tickers))
     results: dict[str, Optional[dict]] = {t: None for t in tickers}

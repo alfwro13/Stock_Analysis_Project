@@ -494,7 +494,7 @@ def _patched_regime(regime, market_stress_score=0.1, meta_scoring=None, mean_ret
     )
     cfg = {"META_SCORING": meta_scoring or _DEFAULT_META_SCORING}
     return (
-        patch("regime_engine.get_latest_regime", return_value=regime_row),
+        patch("macro.regime_engine.get_latest_regime", return_value=regime_row),
         patch("config.load_config", return_value=cfg),
     )
 
@@ -744,7 +744,7 @@ class TestComputeRegimeWeightedScoreAsOf:
         assert result is None
 
     def test_stress_score_at_crash_veto_threshold_returns_none(self):
-        from regime_engine import crash_veto_stress_threshold
+        from macro.regime_engine import crash_veto_stress_threshold
         _seed_market_regime_as_of(_AS_OF_DATE, "Bull", market_stress_score=crash_veto_stress_threshold())
         _seed_quant_signal_as_of("ASOF9", _AS_OF_DATE, composite_score=80, ml_confidence_score=60)
         with patch("config.load_config", return_value={"META_SCORING": _DEFAULT_META_SCORING}):

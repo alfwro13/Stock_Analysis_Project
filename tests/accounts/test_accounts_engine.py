@@ -2285,7 +2285,7 @@ def test_pension_benchmark_overlay_cpi_line_anchored_to_start_value():
     )
     cpi_series = pd.Series([3.0], index=pd.to_datetime(["2026-01-01"]))
 
-    with patch("macro_data_engine.get_uk_cpi_yoy_series", return_value=cpi_series), \
+    with patch("macro.macro_data_engine.get_uk_cpi_yoy_series", return_value=cpi_series), \
          patch("data_engine.load_or_fetch_daily_history", return_value=pd.DataFrame()):
         result = accounts_engine.pension_benchmark_overlay(aid, value_df)
 
@@ -2312,7 +2312,7 @@ def test_pension_benchmark_overlay_ticker_line_rebased_to_start_value():
         index=pd.to_datetime(["2026-01-01", "2026-01-02"]),
     )
 
-    with patch("macro_data_engine.get_uk_cpi_yoy_series", return_value=pd.Series(dtype=float)), \
+    with patch("macro.macro_data_engine.get_uk_cpi_yoy_series", return_value=pd.Series(dtype=float)), \
          patch("data_engine.load_or_fetch_daily_history", return_value=price_hist):
         result = accounts_engine.pension_benchmark_overlay(aid, value_df)
 

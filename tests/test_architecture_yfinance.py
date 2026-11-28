@@ -41,7 +41,7 @@ def _collect_py_files() -> list[Path]:
     if tests_dir.is_dir():
         for p in tests_dir.rglob("*.py"):
             files.append(p)
-    for package in ("tools", "api", "db", "accounts", "patterns", "visuals", "pages", "backtesting", "ai_prompts"):
+    for package in ("tools", "api", "db", "accounts", "patterns", "visuals", "pages", "backtesting", "ai_prompts", "macro"):
         package_dir = PROJECT_ROOT / package
         if package_dir.is_dir():
             files.extend(package_dir.glob("*.py"))

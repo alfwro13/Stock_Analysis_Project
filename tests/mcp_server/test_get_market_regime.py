@@ -49,7 +49,7 @@ def regime_tables():
 
 @pytest.fixture(autouse=True)
 def _fixed_sources(regime_tables):
-    with patch("regime_engine.get_latest_fear_greed", return_value=_NO_FEAR_GREED), \
+    with patch("macro.regime_engine.get_latest_fear_greed", return_value=_NO_FEAR_GREED), \
          patch("mcp_server.tools.get_market_regime.get_pulse_index_tickers", return_value=_PULSE):
         yield
 
@@ -135,7 +135,7 @@ class TestGetMarketRegime:
 
     def test_every_part_is_present_with_its_own_as_of(self, mcp_client):
         _seed_everything()
-        with patch("regime_engine.get_latest_fear_greed", return_value={"value": 61.0, "label": "Greed", "as_of": _day()}):
+        with patch("macro.regime_engine.get_latest_fear_greed", return_value={"value": 61.0, "label": "Greed", "as_of": _day()}):
             body = self._regime(mcp_client)
         data = body["data"]
         assert set(data) == {"market_regime", "market_stress", "macro_threat", "treasury_auctions", "fear_greed", "market_pulse"}

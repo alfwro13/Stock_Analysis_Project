@@ -78,9 +78,9 @@ from yahoo_engine import yahoo_engine
 from price_repair_engine import PriceRepairError, check_daily_bar, repair_daily_bar, remove_daily_bar, yahoo_bar_status, BAR_FIELDS
 # Import curl_cffi for resilient IPv6 socket testing
 from curl_cffi import requests as cffi_requests
-from macro_calendar_engine import update_macro_calendar
-from macro_data_engine import update_macro_indicators
-from macro_ai_engine import MacroAIEngine
+from macro.macro_calendar_engine import update_macro_calendar
+from macro.macro_data_engine import update_macro_indicators
+from macro.macro_ai_engine import MacroAIEngine
 from visuals.ticker_charts import create_intraday_chart, intraday_market_tz, EXCHANGE_DELAYS
 from quant_signals import get_candlestick_patterns
 from monte_carlo_engine import run_simulation as _run_mc_simulation

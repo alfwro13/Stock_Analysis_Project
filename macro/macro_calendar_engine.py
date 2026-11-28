@@ -9,7 +9,7 @@ from typing import Dict, Optional, List, Tuple
 from datetime import date, datetime, timedelta, timezone
 from constants import MACRO_ACTUALS_BACKFILL_DAYS
 from db.database import get_connection, write_or_defer
-from macro_data_engine import ONS_TAXONOMY, fetch_boe_data, fetch_fred_api, get_retry_session
+from macro.macro_data_engine import ONS_TAXONOMY, fetch_boe_data, fetch_fred_api, get_retry_session
 from time_engine import parse_stored_utc, utc_to_exchange_local
 from yahoo_engine import yahoo_engine
 

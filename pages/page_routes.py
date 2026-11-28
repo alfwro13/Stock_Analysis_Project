@@ -653,7 +653,7 @@ def treasury_auctions_page(request: Request):
         if conn:
             conn.close()
 
-    from treasury_auction_engine import is_weak, format_weakness_message
+    from macro.treasury_auction_engine import is_weak, format_weakness_message
     for r in rows:
         _, r["weak_btc"], r["weak_tail"] = is_weak(
             r["bid_to_cover"], r["baseline_btc"], r["tail_bp"], r["baseline_tail"], r["maturity_label"],

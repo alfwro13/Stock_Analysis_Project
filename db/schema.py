@@ -3129,7 +3129,7 @@ def migrate_db(conn, cursor) -> None:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'macro_calendar_utc_event_times'")
         if cursor.fetchone() is None:
             conn.commit()
-            from macro_calendar_engine import correct_eastern_event_times
+            from macro.macro_calendar_engine import correct_eastern_event_times
             corrected = correct_eastern_event_times()
             cursor.execute("INSERT INTO data_migrations (name) VALUES ('macro_calendar_utc_event_times')")
             conn.commit()
@@ -3142,8 +3142,8 @@ def migrate_db(conn, cursor) -> None:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'macro_calendar_synthetic_rows_removed'")
         if cursor.fetchone() is None:
             conn.commit()
-            from macro_calendar_engine import remove_synthetic_seed_rows
-            from macro_ai_engine import discard_persisted_models
+            from macro.macro_calendar_engine import remove_synthetic_seed_rows
+            from macro.macro_ai_engine import discard_persisted_models
             removed = remove_synthetic_seed_rows()
             discard_persisted_models(MODELS_DIR)
             cursor.execute("INSERT INTO data_migrations (name) VALUES ('macro_calendar_synthetic_rows_removed')")
@@ -3156,8 +3156,8 @@ def migrate_db(conn, cursor) -> None:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'macro_calendar_unmeasured_spy_gaps_cleared'")
         if cursor.fetchone() is None:
             conn.commit()
-            from macro_calendar_engine import clear_unmeasured_spy_gaps
-            from macro_ai_engine import MACRO_XGB_FILE, discard_persisted_models
+            from macro.macro_calendar_engine import clear_unmeasured_spy_gaps
+            from macro.macro_ai_engine import MACRO_XGB_FILE, discard_persisted_models
             cleared = clear_unmeasured_spy_gaps()
             discard_persisted_models(MODELS_DIR, (MACRO_XGB_FILE,))
             cursor.execute("INSERT INTO data_migrations (name) VALUES ('macro_calendar_unmeasured_spy_gaps_cleared')")

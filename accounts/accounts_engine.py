@@ -1638,7 +1638,7 @@ def pension_benchmark_overlay(account_id: int, value_df: pd.DataFrame) -> Dict[s
     directly comparable on the same value chart, rather than plotted as a separate % return axis."""
     from db.account_store import get_benchmark_tickers
     from data_engine import load_or_fetch_daily_history
-    from macro_data_engine import get_uk_cpi_yoy_series
+    from macro.macro_data_engine import get_uk_cpi_yoy_series
 
     if value_df.empty or "total_value" not in value_df.columns:
         return {}

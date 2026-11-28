@@ -14,8 +14,8 @@ def _run(body, init_calls):
         patch.object(routes_triggers, "update_macro_indicators", side_effect=lambda: init_calls.append("indicators")),
         patch.object(routes_triggers, "update_config_atomic"),
         patch.object(routes_triggers, "log_notification"),
-        patch("regime_engine.calculate_systemic_macro_threat"),
-        patch("regime_engine.calculate_market_regime"),
+        patch("macro.regime_engine.calculate_systemic_macro_threat"),
+        patch("macro.regime_engine.calculate_market_regime"),
     ]
     for p in patches:
         p.start()

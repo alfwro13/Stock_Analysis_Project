@@ -18,13 +18,13 @@ For highly leveraged companies, a high interest rate environment represents an i
 
 The terminal implements **three** distinct, independently-scoped engines around sovereign yields — a daily per-country threat classifier, an intraday shock alert, and a per-asset rolling correlation. They read different tickers and run on different schedules; do not assume they share thresholds or a single "systemic threat level."
 
-### **A. Daily Systemic Threat Classification — `regime_engine.py:calculate_systemic_macro_threat()`**
+### **A. Daily Systemic Threat Classification — `macro/regime_engine.py:calculate_systemic_macro_threat()`**
 
 Runs once per day (as part of the `market_regime_job`, alongside `calculate_market_regime()`). Unlike the old unified model, the **US and UK sides are scored and stored completely independently** — there is no single blended `systemic_threat_level`; there are `us_threat_level` and `uk_threat_level` columns, each with its own thresholds.
 
 **US side** is derived from **`^TNX` (the 10-Year US Treasury Note), not `^TYX` (the 30-Year Bond)**. `^TYX` is still fetched and stored (`tyx_close`) for display/reference, but it does not feed the threat classification.
 
-**UK side** is derived from one series, FT.com's live 10-year gilt yield (`gilt_engine.GiltDataService.fetch_live_ft_yield()`, fetched once per run by `regime_engine._gilt_readings()`). The reference for the velocity is the FT yield an earlier run stored in `macro_regimes.uk_gilt_close`: the newest row dated 4 to 10 days before the run's date (the 10-day bound matches the `^TNX` window, so a long FT outage cannot stretch the velocity over weeks). The Bank of England series in `UK_GILT_BASELINE.parquet` sits a few basis points from FT's, so it is never mixed into the velocity or the level. There is no fallback: when FT's yield cannot be read, `uk_gilt_close`, `uk_yield_velocity` and `uk_threat_level` are stored as `NULL` (the UK threat level is never derived from `^TNX` or from a Bank of England print).
+**UK side** is derived from one series, FT.com's live 10-year gilt yield (`gilt_engine.GiltDataService.fetch_live_ft_yield()`, fetched once per run by `macro.regime_engine._gilt_readings()`). The reference for the velocity is the FT yield an earlier run stored in `macro_regimes.uk_gilt_close`: the newest row dated 4 to 10 days before the run's date (the 10-day bound matches the `^TNX` window, so a long FT outage cannot stretch the velocity over weeks). The Bank of England series in `UK_GILT_BASELINE.parquet` sits a few basis points from FT's, so it is never mixed into the velocity or the level. There is no fallback: when FT's yield cannot be read, `uk_gilt_close`, `uk_yield_velocity` and `uk_threat_level` are stored as `NULL` (the UK threat level is never derived from `^TNX` or from a Bank of England print).
 
 **UK side without a prior reading:** when `macro_regimes` holds no FT yield dated 4 to 10 days back, the velocity cannot be measured, so `uk_yield_velocity` and `uk_threat_level` are stored as `NULL` while `uk_gilt_close` is still written (it is the reference for later runs). FT's yield has two decimals, so the velocity moves in steps of about 1 bp.
 
@@ -39,7 +39,7 @@ us_velocity_bps  = (curr_tnx  - tnx_4_days_ago)  * 100.0
 gilt_velocity_bps = (curr_gilt - gilt_4_days_ago) * 100.0   # both from FT.com
 ```
 
-**Thresholds** (`regime_engine.py`, calibrated to the post-2022 rate environment — see Section 4 for the full table):
+**Thresholds** (`macro/regime_engine.py`, calibrated to the post-2022 rate environment — see Section 4 for the full table):
 
 ```
 # US (^TNX-based)
@@ -126,7 +126,7 @@ Threat levels are stored per region in `us_threat_level` and `uk_threat_level`; 
 
 ## 4\. Threat Level Thresholds & Classifications
 
-The `regime_engine.py:calculate_systemic_macro_threat()` function maps each country's yield level and 3-day velocity into three independent danger zones. **US and UK have separate thresholds — they are not symmetric.**
+The `macro/regime_engine.py:calculate_systemic_macro_threat()` function maps each country's yield level and 3-day velocity into three independent danger zones. **US and UK have separate thresholds — they are not symmetric.**
 
 | Level | US (`^TNX`) | UK (Gilt) |
 |---|---|---|
@@ -146,7 +146,7 @@ The `regime_engine.py:calculate_systemic_macro_threat()` function maps each coun
 
 - **Meaning:** Sovereign bond markets are calm, creating a supportive background for equities.
 
-These thresholds are calibrated to the post-2022 rate environment and are intentionally hardcoded in `regime_engine.py` rather than user-configurable.
+These thresholds are calibrated to the post-2022 rate environment and are intentionally hardcoded in `macro/regime_engine.py` rather than user-configurable.
 
 ## 5\. Downstream Code Workflows: How Your App Protects You
 
@@ -172,13 +172,13 @@ This warning keeps you informed of underlying macro vulnerabilities whenever you
 
 `templates/partials/risk_summary.html` renders two independent floating widget cards — "🇺🇸 US 10Y Treasury" and "🇬🇧 UK 10Y Gilt" — each colored per its own `us_threat_level`/`uk_threat_level` and showing its own 3-day velocity in bps, sourced directly from `macro_regimes`. See AGENTS.md rule 18 for the shared floating-widgets card convention this partial follows.
 
-Each card also carries a **Yield vs Nominal GDP** line under the velocity line — the 10Y yield from `macro_regimes` (`tnx_close` / `uk_gilt_close`) against the latest nominal GDP YoY% (`macro_indicators.us_nominal_gdp_yoy` / `uk_nominal_gdp_yoy`), e.g. `10Y 4.30% vs nominal GDP growth 5.10% → yield is 0.8 pp below growth which is accommodative: a tailwind for growth and equity valuations.` (above growth reads `which is restrictive: a headwind for growth and equity valuations.`). Both the Portfolio and Market Sentiment routes call the one `macro_data_engine.yield_gdp_link(macro_regime)`, which returns `{yield_pct, gdp_yoy, gap_pp, status}` per region (`BELOW`/`ABOVE`), or `None` — so the line is simply omitted — when either number is missing. It is display-only context for a rule of thumb (rising yields matter less while the 10Y yield stays below nominal GDP growth): it never feeds `us_threat_level`/`uk_threat_level` or any alert.
+Each card also carries a **Yield vs Nominal GDP** line under the velocity line — the 10Y yield from `macro_regimes` (`tnx_close` / `uk_gilt_close`) against the latest nominal GDP YoY% (`macro_indicators.us_nominal_gdp_yoy` / `uk_nominal_gdp_yoy`), e.g. `10Y 4.30% vs nominal GDP growth 5.10% → yield is 0.8 pp below growth which is accommodative: a tailwind for growth and equity valuations.` (above growth reads `which is restrictive: a headwind for growth and equity valuations.`). Both the Portfolio and Market Sentiment routes call the one `macro.macro_data_engine.yield_gdp_link(macro_regime)`, which returns `{yield_pct, gdp_yoy, gap_pp, status}` per region (`BELOW`/`ABOVE`), or `None` — so the line is simply omitted — when either number is missing. It is display-only context for a rule of thumb (rising yields matter less while the 10Y yield stays below nominal GDP growth): it never feeds `us_threat_level`/`uk_threat_level` or any alert.
 
 ### D. Yield vs Nominal GDP chart (Market Sentiment page)
 
-The US and UK sections of `/market-sentiment` each carry a "Yield vs Nominal GDP" chart (`visuals.macro.create_yield_vs_gdp_chart(df_yield, df_gdp, region)`): the 10Y yield (`TNX_BASELINE.parquet` for the US, `UK_GILT_BASELINE.parquet` for the UK, read through `sentiment_engine.fetch_parquet_data()`) and nominal GDP YoY% (`macro_data_engine.get_nominal_gdp_yoy_series(region)`) on one % axis, with the gap shaded green while the yield is below growth and red once it is above; hovering the yield line shows the gap in percentage points. The GDP line joins the quarterly release points with straight lines (the days the stored value changes), so it declines or rises gradually between releases rather than stepping; after the latest release it is held flat. The history is the `macro_indicators` window (about 2 years, so roughly 8 quarterly GDP points). No correlation statistic is shown — the rule of thumb compares levels, and ~8 quarterly points cannot support a meaningful correlation.
+The US and UK sections of `/market-sentiment` each carry a "Yield vs Nominal GDP" chart (`visuals.macro.create_yield_vs_gdp_chart(df_yield, df_gdp, region)`): the 10Y yield (`TNX_BASELINE.parquet` for the US, `UK_GILT_BASELINE.parquet` for the UK, read through `sentiment_engine.fetch_parquet_data()`) and nominal GDP YoY% (`macro.macro_data_engine.get_nominal_gdp_yoy_series(region)`) on one % axis, with the gap shaded green while the yield is below growth and red once it is above; hovering the yield line shows the gap in percentage points. The GDP line joins the quarterly release points with straight lines (the days the stored value changes), so it declines or rises gradually between releases rather than stepping; after the latest release it is held flat. The history is the `macro_indicators` window (about 2 years, so roughly 8 quarterly GDP points). No correlation statistic is shown — the rule of thumb compares levels, and ~8 quarterly points cannot support a meaningful correlation.
 
-**GDP data.** Fetched by the existing Macroeconomic Data job (`macro_data_engine.update_macro_indicators()`):
+**GDP data.** Fetched by the existing Macroeconomic Data job (`macro.macro_data_engine.update_macro_indicators()`):
 
 | Region | Source | Release-lag assumption |
 |---|---|---|

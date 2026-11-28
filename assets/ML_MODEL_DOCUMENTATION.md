@@ -274,7 +274,7 @@ Standard k-fold cross-validation is explicitly avoided because it allows future 
 
 The following safeguards keep the training, backfill and inference paths consistent. All results in §7 are measured with them in place.
 
-### Database error handling — `macro_data_engine.py`
+### Database error handling — `macro/macro_data_engine.py`
 The except block catches `sqlite3.Error` and the module imports `sqlite3`, so a database failure is reported as itself rather than masked by a secondary `NameError` inside the handler.
 
 ### Consistent `auto_adjust` — `ml_backfill_engine.py`

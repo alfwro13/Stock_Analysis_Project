@@ -131,7 +131,7 @@ Score" card, `id="meta-scoring-card"`):
 | Chop | 25% | 25% | 35% | 15% |
 | High Volatility | 20% | 20% | 30% | 30% |
 
-Regime is read from `regime_engine.get_latest_regime()`'s `price_hmm_label`
+Regime is read from `macro.regime_engine.get_latest_regime()`'s `price_hmm_label`
 (Bull/Chop/High Volatility — the same 3-state Gaussian HMM classification the Market Regime page shows).
 
 **Crash veto.** Suppressed entirely — `None`, never a reweighted number — whenever:
@@ -204,7 +204,7 @@ A/B's own batch functions (an optional `as_of` cutoff threaded through `_trading
 `_pattern_signals_batch()`/`_trap_signals_batch()`/`_statistical_signals_batch()`/
 `_ml_signals_batch()`, plus a read of the HMM label from `price_hmm_states` and of the market stress score from
 `market_stress_states` (each the newest row on or before the date) and of the `quant_signals`
-history in place of `regime_engine.get_latest_regime()`/`stock_signals` for the regime score) — so an already-resolved
+history in place of `macro.regime_engine.get_latest_regime()`/`stock_signals` for the regime score) — so an already-resolved
 historical trap/pattern row gets scored with the pillar votes/regime that genuinely existed on
 its own `scan_date`, not today's. Unlike `backfill_historical_features()` (Trap Monitor's own
 RSI/EMA backfill, which re-runs `TrapEngine._analyse_ticker()` against parquet), this needs no
