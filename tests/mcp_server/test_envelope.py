@@ -75,7 +75,8 @@ class TestSessionContext:
             session = envelope({}, as_of=None, units={}, missing=[])["session"]
         assert session["markets"]["LSE"] == {"trading_day": False, "last_session": "2026-11-20", "next_session": "2026-11-23"}
         assert "(Sunday 2026-11-22) is not a trading day on LSE or NYSE" in session["note"]
-        assert "LSE: last session 2026-11-20, next session 2026-11-23" in session["note"]
+        assert "LSE prices and market figures are from its last session (2026-11-20), not today; LSE nightly figures change only after its next session (2026-11-23) closes." in session["note"]
+        assert "NYSE prices and market figures are from its last session (2026-11-20)" in session["note"]
 
     def test_a_trading_day_has_no_note(self):
         near = self._near(True, "2026-11-19", "2026-11-21", today="2026-11-20")
@@ -88,7 +89,8 @@ class TestSessionContext:
             return self._near(exchange == "LSE", "2026-11-25", "2026-11-27", today="2026-11-26")
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"), patch("mcp_server.envelope.session_neighbours", side_effect=near):
             session = envelope({}, as_of=None, units={}, missing=[])["session"]
-        assert "not a trading day on NYSE." in session["note"] and "LSE:" not in session["note"]
+        assert "not a trading day on NYSE." in session["note"] and "LSE" not in session["note"]
+        assert "NYSE prices and market figures are from its last session (2026-11-25), not today; NYSE nightly figures change only after its next session (2026-11-27) closes." in session["note"]
 
 
 class TestDateEpoch:

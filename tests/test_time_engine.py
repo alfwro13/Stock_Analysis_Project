@@ -352,22 +352,37 @@ class TestExchangeHadSession:
 
 
 class TestSessionNeighbours:
+    @staticmethod
+    def _at(utc, exchange):
+        with patch("time_engine.datetime", _fake_datetime(utc)):
+            return time_engine.session_neighbours(exchange)
+
     def test_a_sunday_has_no_session_and_points_at_friday_and_monday(self):
-        with patch.object(time_engine, "exchange_local_date", return_value=datetime(2026, 11, 22).date()):
-            near = time_engine.session_neighbours("LSE")
+        near = self._at(datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc), "LSE")
         assert near["trading_day"] is False
         assert (near["last_session"], near["next_session"]) == (datetime(2026, 11, 20).date(), datetime(2026, 11, 23).date())
 
-    def test_a_trading_day_is_flagged_and_neighbours_skip_the_weekend(self):
-        with patch.object(time_engine, "exchange_local_date", return_value=datetime(2026, 11, 20).date()):
-            near = time_engine.session_neighbours("NYSE")
+    def test_during_a_session_the_last_session_is_the_one_before_today(self):
+        near = self._at(datetime(2026, 11, 20, 15, 0, tzinfo=timezone.utc), "NYSE")
         assert near["trading_day"] is True
         assert (near["last_session"], near["next_session"]) == (datetime(2026, 11, 19).date(), datetime(2026, 11, 23).date())
 
-    def test_a_holiday_is_not_a_trading_day(self):
-        with patch.object(time_engine, "exchange_local_date", return_value=datetime(2026, 11, 26).date()):
-            near = time_engine.session_neighbours("NYSE")
-        assert near["trading_day"] is False and near["next_session"] == datetime(2026, 11, 27).date()
+    def test_after_the_close_today_is_the_last_session(self):
+        near = self._at(datetime(2026, 11, 20, 21, 30, tzinfo=timezone.utc), "NYSE")
+        assert (near["last_session"], near["next_session"]) == (datetime(2026, 11, 20).date(), datetime(2026, 11, 23).date())
+
+    def test_an_early_close_counts_today_once_it_has_passed(self):
+        near = self._at(datetime(2026, 11, 27, 18, 30, tzinfo=timezone.utc), "NYSE")
+        assert near["last_session"] == datetime(2026, 11, 27).date()
+
+    def test_a_holiday_is_not_a_trading_day_even_after_the_usual_close(self):
+        near = self._at(datetime(2026, 11, 26, 21, 30, tzinfo=timezone.utc), "NYSE")
+        assert near["trading_day"] is False
+        assert (near["last_session"], near["next_session"]) == (datetime(2026, 11, 25).date(), datetime(2026, 11, 27).date())
+
+    def test_the_open_market_counts_today_after_its_close_on_the_other_markets_holiday(self):
+        near = self._at(datetime(2026, 11, 26, 17, 0, tzinfo=timezone.utc), "LSE")
+        assert near["trading_day"] is True and near["last_session"] == datetime(2026, 11, 26).date()
 
 
 class TestTradingDaysSince:
