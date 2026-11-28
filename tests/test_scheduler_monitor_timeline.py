@@ -49,6 +49,9 @@ def _london(monkeypatch):
     conn.execute("DELETE FROM scheduler_run_history")
     conn.commit()
     conn.close()
+    scheduler_monitor._fire_cache.clear()
+    yield
+    scheduler_monitor._fire_cache.clear()
 
 
 def _daily(job_id, hour, minute=0, dow=None):
@@ -206,26 +209,111 @@ def _unrelated_pair():
     pytest.fail("no unrelated pair of jobs in JOB_GRAPH")
 
 
-def test_independent_overlapping_jobs_get_separate_lanes(monkeypatch):
+def test_independent_overlapping_jobs_report_overlap_without_lanes(monkeypatch):
     a, b = _unrelated_pair()
     _set_jobs(monkeypatch, _daily(a, 22), _daily(b, 22, 5))
     _log_avg(a, 1800)
     _log_avg(b, 1800)
     tl = _timeline(days=1)
-    assert tl["lanes"] == 2
-    assert {blk["lane"] for blk in tl["blocks"]} == {0, 1}
+    assert "lanes" not in tl and all("lane" not in blk for blk in tl["blocks"])
     by_job = {blk["job_id"]: blk for blk in tl["blocks"] if blk["start"].startswith("2026-11-23")}
     assert by_job[a]["overlap_with"] == [b] and by_job[b]["overlap_with"] == [a]
-    assert tl["dependencies"] == []
+    assert tl["dependencies"] == [] and tl["ordering"] == []
 
 
-def test_sequential_jobs_share_a_lane_without_overlap(monkeypatch):
+def test_sequential_jobs_have_no_overlap(monkeypatch):
     a, b = _unrelated_pair()
     _set_jobs(monkeypatch, _daily(a, 22), _daily(b, 23))
     _log_avg(a, 600)
     tl = _timeline(days=1)
-    assert tl["lanes"] == 1
     assert all(blk["overlap_with"] == [] for blk in tl["blocks"])
+
+
+class TestDataFlowSequence:
+    def test_producer_before_consumer_even_when_consumer_runs_earlier(self):
+        seq = scheduler_monitor._data_flow_sequence(["c", "p"], [("p", "c")], {"c": 6 * 60, "p": 22 * 60})
+        assert seq["p"] < seq["c"]
+
+    def test_unrelated_jobs_ordered_by_time_of_day_then_id(self):
+        seq = scheduler_monitor._data_flow_sequence(["x", "y", "z"], [], {"x": 600, "y": 300, "z": 300})
+        assert [j for j, _ in sorted(seq.items(), key=lambda kv: kv[1])] == ["y", "z", "x"]
+
+    def test_cycle_is_broken_at_the_earlier_running_job(self):
+        seq = scheduler_monitor._data_flow_sequence(["a", "b"], [("a", "b"), ("b", "a")], {"a": 22 * 60, "b": 6 * 60})
+        assert seq == {"b": 0, "a": 1}
+
+    def test_job_downstream_of_a_cycle_is_not_used_to_break_it(self):
+        seq = scheduler_monitor._data_flow_sequence(
+            ["a", "b", "c"], [("a", "b"), ("b", "a"), ("b", "c")], {"a": 22 * 60, "b": 6 * 60, "c": 60},
+        )
+        assert seq["b"] == 0 and seq["c"] > seq["b"]
+
+    def test_edges_to_unknown_jobs_are_ignored(self):
+        assert scheduler_monitor._data_flow_sequence(["a"], [("a", "gone"), ("gone", "a")], {"a": 0}) == {"a": 0}
+
+    def test_timeline_places_producer_first_with_real_graph_edges(self, monkeypatch):
+        _set_jobs(monkeypatch, _daily(XRAY, 6), _daily(QUANT, 22))
+        tl = _timeline()
+        scheduled = [j["id"] for j in tl["jobs"] if j["row"] == "scheduled"]
+        assert scheduled == [QUANT, XRAY]
+        assert [j["sequence"] for j in tl["jobs"]] == [0, 1]
+        edge = next(o for o in tl["ordering"] if (o["before"], o["after"]) == (QUANT, XRAY))
+        assert edge["cycle"] is False and edge["via"]
+
+    def test_timeline_flags_edge_placed_against_data_flow(self, monkeypatch):
+        _set_jobs(monkeypatch, _daily(QUANT, 22), _daily(XRAY, 23))
+        monkeypatch.setattr(scheduler_monitor, "_data_flow_sequence", lambda ids, edges, mod: {XRAY: 0, QUANT: 1})
+        tl = _timeline()
+        edge = next(o for o in tl["ordering"] if (o["before"], o["after"]) == (QUANT, XRAY))
+        assert edge["cycle"] is True
+
+    def test_frequent_jobs_have_no_sequence_and_sort_last(self, monkeypatch):
+        frequent = SimpleNamespace(id=XRAY, next_run_time=None, trigger=CronTrigger(hour="7-21", minute="*/2", timezone=LONDON))
+        _set_jobs(monkeypatch, frequent, _daily(QUANT, 22))
+        tl = _timeline()
+        assert [(j["id"], j["sequence"]) for j in tl["jobs"]] == [(QUANT, 0), (XRAY, None)]
+        assert all(XRAY not in (o["before"], o["after"]) for o in tl["ordering"])
+
+
+def test_upstream_and_downstream_ids_are_sorted_job_ids(monkeypatch):
+    _set_jobs(monkeypatch, _daily(QUANT, 22), _daily(XRAY, 23))
+    tl = _timeline()
+    assert XRAY in _job(tl, QUANT)["downstream_ids"] and QUANT in _job(tl, XRAY)["upstream_ids"]
+    for job in tl["jobs"]:
+        assert job["upstream_ids"] == sorted(job["upstream_ids"]) and job["downstream_ids"] == sorted(job["downstream_ids"])
+        assert len(job["upstream_ids"]) == len(job["upstream"]) and len(job["downstream_ids"]) == len(job["downstream"])
+
+
+class TestFireCache:
+    def _trigger(self, hour=22):
+        return CronTrigger(hour=hour, minute=0, timezone=LONDON)
+
+    def test_second_call_returns_equal_result_from_cache(self, monkeypatch):
+        end = MON + timedelta(days=3)
+        first = scheduler_monitor._expand_fires(self._trigger(), MON, end)
+        monkeypatch.setattr(scheduler_monitor, "_walk_fires", lambda *a: pytest.fail("cache missed"))
+        assert scheduler_monitor._expand_fires(self._trigger(), MON, end) == first and len(first) == 3
+
+    def test_mutating_returned_list_does_not_affect_cache(self):
+        end = MON + timedelta(days=3)
+        first = scheduler_monitor._expand_fires(self._trigger(), MON, end)
+        first.clear()
+        assert len(scheduler_monitor._expand_fires(self._trigger(), MON, end)) == 3
+
+    def test_different_trigger_or_window_misses_cache(self):
+        end = MON + timedelta(days=3)
+        scheduler_monitor._expand_fires(self._trigger(22), MON, end)
+        other_trigger = scheduler_monitor._expand_fires(self._trigger(23), MON, end)
+        other_window = scheduler_monitor._expand_fires(self._trigger(22), MON, end + timedelta(days=1))
+        assert len(scheduler_monitor._fire_cache) == 3
+        assert other_trigger[0].astimezone(LONDON).hour == 23 and len(other_window) == 4
+
+    def test_cache_is_cleared_when_full(self, monkeypatch):
+        monkeypatch.setattr(scheduler_monitor, "_FIRE_CACHE_MAX", 2)
+        end = MON + timedelta(days=1)
+        for hour in (1, 2, 3):
+            scheduler_monitor._expand_fires(self._trigger(hour), MON, end)
+        assert len(scheduler_monitor._fire_cache) == 1
 
 
 def test_reschedule_meta_and_job_fields(monkeypatch):

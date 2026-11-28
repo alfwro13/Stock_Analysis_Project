@@ -495,16 +495,18 @@ const jobs = ['a', 'b'].map((id, i) => ({
     id, label: payload + id, category: payload, row: 'scheduled', max_fires_per_day: 1, avg_duration_sec: 600,
     recent_max_sec: 1200, status: 'green', status_reason: payload, running: false, settings_anchor: null,
     upstream: i ? [payload] : [], downstream: i ? [] : [payload], history_from: null, reschedule: null,
+    upstream_ids: i ? ['a'] : [], downstream_ids: i ? [] : ['b'], sequence: i,
 }));
 jobs.push({...jobs[0], id: 'f', row: 'frequent', max_fires_per_day: 30});
 const data = {
-    status: 'success', timezone: payload, lanes: 1, jobs,
+    status: 'success', timezone: payload, jobs,
     window: {start: '2026-11-23 00:00:00', end: '2026-11-30 00:00:00', now: '2026-11-25 12:00:00'},
-    blocks: [{job_id: 'a', start: '2026-11-25 22:00:00', end: '2026-11-25 22:10:00', whisker_end: '2026-11-25 22:20:00', overlap_with: ['b'], lane: 0}],
+    blocks: [{job_id: 'a', start: '2026-11-25 22:00:00', end: '2026-11-25 22:10:00', whisker_end: '2026-11-25 22:20:00', overlap_with: ['b']}],
     bands: [{job_id: 'f', start: '2026-11-25 07:00:00', end: '2026-11-25 21:00:00', fires: 3}],
     runs: [{job_id: 'a', start: '2026-11-25 22:00:00', end: '2026-11-25 22:09:00', duration_sec: 540, status: payload, trigger: payload}],
     dependencies: [{from: 'a', to: 'b', via: [payload], producer_start: '2026-11-25 22:00:00', producer_end: '2026-11-25 22:10:00',
         consumer_start: '2026-11-25 22:05:00', gap_min: 5, overlap: 'violation', backwards: false, recent_overrun: true, margin_min: 2}],
+    ordering: [{before: 'a', after: 'b', via: [payload], cycle: false}],
 };
 const context = {
     window: {innerWidth: 1400, addEventListener() {}}, console, URLSearchParams, Promise,

@@ -1697,7 +1697,6 @@ div.DTCR_pointer {
 .jst-sw-planned { background: #3d8bfd; }
 .jst-sw-whisker { background: #ff7043; height: 3px; }
 .jst-sw-margin { background: #ffb300; }
-.jst-sw-idle { background: rgba(255, 224, 130, 0.45); }
 .jst-sw-actual { background: #43a047; }
 .jst-sw-failed { background: #ef5350; }
 .jst-sw-band { background: rgba(108, 117, 125, 0.75); }

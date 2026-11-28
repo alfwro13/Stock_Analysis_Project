@@ -1,12 +1,13 @@
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
+from threading import Lock
 
 from accounts.account_reminders_engine import reminder_job_display_name
 from db.account_store import get_account
 from scheduler_manifest import JOB_GRAPH, _DYNAMIC_ETF_RE, _DYNAMIC_ACCOUNT_SCRAPER_RE, _DYNAMIC_ACCOUNT_TOPUP_RE, _DYNAMIC_ACCOUNT_REMINDER_RE, _resolve_manifest, job_label
 from constants import SCHEDULER_RUN_HISTORY_LIMIT
-from time_engine import get_user_tz, now_local, parse_stored_utc, to_local
+from time_engine import get_user_tz, now_local, parse_stored_utc
 
 _ACCOUNT_TYPE_ARTIFACT = {"Pension": "pension_account_data", "House": "house_account_data"}
 
@@ -21,6 +22,9 @@ _BAND_MERGE_GAP = timedelta(hours=2)
 _RECENT_MAX_RUNS = 5
 _MIN_BLOCK_SEC = 60
 _LOCAL_STAMP = "%Y-%m-%d %H:%M:%S"
+_FIRE_CACHE_MAX = 1024
+_fire_cache: dict[tuple, list[datetime]] = {}
+_fire_cache_lock = Lock()
 _WEEKDAY_TO_INT = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 
 
@@ -324,6 +328,21 @@ def timeline_window_start(day: date | None) -> datetime:
 
 
 def _expand_fires(trigger, start: datetime, end: datetime) -> list[datetime]:
+    """Cached per trigger and window: walking a 2-minute cron across a week costs far more than the rest of the timeline."""
+    key = (repr(trigger), start, end)
+    with _fire_cache_lock:
+        cached = _fire_cache.get(key)
+    if cached is not None:
+        return list(cached)
+    fires = _walk_fires(trigger, start, end)
+    with _fire_cache_lock:
+        if len(_fire_cache) >= _FIRE_CACHE_MAX:
+            _fire_cache.clear()
+        _fire_cache[key] = fires
+    return list(fires)
+
+
+def _walk_fires(trigger, start: datetime, end: datetime) -> list[datetime]:
     fires, prev, now = [], None, start
     while len(fires) < _TIMELINE_MAX_FIRES:
         nxt = trigger.get_next_fire_time(prev, now)
@@ -348,27 +367,18 @@ def _single_daily_time(trigger) -> bool:
     return fields.get("day", "*") in ("*", "?") and fields.get("hour", "").isdigit() and fields.get("minute", "").isdigit()
 
 
-def _local(dt: datetime | None) -> str | None:
-    return None if dt is None else to_local(dt).strftime(_LOCAL_STAMP)
+def _local(dt: datetime | None, tz) -> str | None:
+    return None if dt is None else dt.astimezone(tz).strftime(_LOCAL_STAMP)
 
 
-def _max_fires_per_day(fires: list[datetime]) -> int:
+def _max_fires_per_day(fires: list[datetime], tz) -> int:
     per_day = defaultdict(int)
     for f in fires:
-        per_day[to_local(f).date()] += 1
+        per_day[f.astimezone(tz).date()] += 1
     return max(per_day.values(), default=0)
 
 
-def _pack_lanes(blocks: list[dict]) -> int:
-    lane_ends: list[datetime] = []
-    for b in sorted(blocks, key=lambda b: b["_start"]):
-        for i, lane_end in enumerate(lane_ends):
-            if lane_end <= b["_start"]:
-                b["lane"], lane_ends[i] = i, b["_end"]
-                break
-        else:
-            b["lane"] = len(lane_ends)
-            lane_ends.append(b["_end"])
+def _mark_overlaps(blocks: list[dict]) -> None:
     ordered = sorted(blocks, key=lambda b: b["_start"])
     for i, b in enumerate(ordered):
         for other in ordered[i + 1:]:
@@ -377,10 +387,44 @@ def _pack_lanes(blocks: list[dict]) -> int:
             if other["job_id"] != b["job_id"]:
                 b["overlap_with"].append(other["job_id"])
                 other["overlap_with"].append(b["job_id"])
-    return len(lane_ends)
 
 
-def _merge_bands(job_id: str, fires: list[datetime], duration_sec: float) -> list[dict]:
+def _on_cycle(remaining: set[str], successors: dict[str, set[str]]) -> list[str]:
+    on_cycle = []
+    for start in remaining:
+        stack, seen = [c for c in successors[start] if c in remaining], set()
+        while stack:
+            node = stack.pop()
+            if node == start:
+                on_cycle.append(start)
+                break
+            if node not in seen:
+                seen.add(node)
+                stack.extend(c for c in successors[node] if c in remaining)
+    return on_cycle
+
+
+def _data_flow_sequence(job_ids: list[str], edges: list[tuple[str, str]], minute_of_day: dict[str, int]) -> dict[str, int]:
+    """Producers before consumers; a dependency cycle is broken at the job that runs earliest in the day, ties go by time of day."""
+    indegree = {j: 0 for j in job_ids}
+    successors: dict[str, set[str]] = defaultdict(set)
+    for producer, consumer in edges:
+        if producer in indegree and consumer in indegree and consumer not in successors[producer]:
+            successors[producer].add(consumer)
+            indegree[consumer] += 1
+    remaining, order = set(job_ids), []
+    while remaining:
+        ready = [j for j in remaining if indegree[j] == 0] or _on_cycle(remaining, successors)
+        pick = min(ready, key=lambda j: (minute_of_day[j], j))
+        order.append(pick)
+        remaining.discard(pick)
+        for consumer in successors[pick]:
+            if consumer in remaining:
+                indegree[consumer] -= 1
+    return {j: i for i, j in enumerate(order)}
+
+
+def _merge_bands(job_id: str, fires: list[datetime], duration_sec: float, tz) -> list[dict]:
     bands, dur = [], timedelta(seconds=duration_sec)
     if not fires:
         return bands
@@ -390,10 +434,10 @@ def _merge_bands(job_id: str, fires: list[datetime], duration_sec: float) -> lis
         if f - prev <= _BAND_MERGE_GAP:
             prev, count = f, count + 1
             continue
-        bands.append({"job_id": job_id, "start": _local(band_start), "end": _local(prev + dur), "fires": count})
+        bands.append({"job_id": job_id, "start": _local(band_start, tz), "end": _local(prev + dur, tz), "fires": count})
         band_start = prev = f
         count = 1
-    bands.append({"job_id": job_id, "start": _local(band_start), "end": _local(prev + dur), "fires": count})
+    bands.append({"job_id": job_id, "start": _local(band_start, tz), "end": _local(prev + dur, tz), "fires": count})
     return bands
 
 
@@ -420,7 +464,7 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
     for job_id in nodes:
         trigger = live[job_id].trigger
         window_fires = _expand_fires(trigger, start_utc, end_utc)
-        per_day[job_id] = _max_fires_per_day(window_fires)
+        per_day[job_id] = _max_fires_per_day(window_fires, user_tz)
         rows[job_id] = "scheduled" if per_day[job_id] <= 1 else "frequent"
         if rows[job_id] == "scheduled":
             window_fires = _expand_fires(trigger, start_utc - _TIMELINE_LOOKBACK, start_utc) + window_fires
@@ -460,7 +504,9 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
             "settings_anchor": node.get("settings_anchor"),
             "upstream": sorted(labels.get(j, j) for j in upstream[job_id]),
             "downstream": sorted(labels.get(j, j) for j in downstream[job_id]),
-            "history_from": _local(parse_stored_utc(runs[-1]["started_at"])) if len(runs) >= SCHEDULER_RUN_HISTORY_LIMIT else None,
+            "upstream_ids": sorted(upstream[job_id]),
+            "downstream_ids": sorted(downstream[job_id]),
+            "history_from": _local(parse_stored_utc(runs[-1]["started_at"]), user_tz) if len(runs) >= SCHEDULER_RUN_HISTORY_LIMIT else None,
             "reschedule": None if config_key is None else {
                 "config_key": config_key,
                 "field": "TIME",
@@ -473,7 +519,7 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
     for job_id in nodes:
         dur = max(avg[job_id] or 0, _MIN_BLOCK_SEC)
         if rows[job_id] == "frequent":
-            bands.extend(_merge_bands(job_id, fires[job_id], dur))
+            bands.extend(_merge_bands(job_id, fires[job_id], dur, user_tz))
             continue
         for f in fires[job_id]:
             if f < draw_from:
@@ -483,12 +529,12 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
                 "job_id": job_id,
                 "_start": f,
                 "_end": f + timedelta(seconds=dur),
-                "start": _local(f),
-                "end": _local(f + timedelta(seconds=dur)),
-                "whisker_end": _local(f + timedelta(seconds=whisker)) if whisker else None,
+                "start": _local(f, user_tz),
+                "end": _local(f + timedelta(seconds=dur), user_tz),
+                "whisker_end": _local(f + timedelta(seconds=whisker), user_tz) if whisker else None,
                 "overlap_with": [],
             })
-    lanes = _pack_lanes(blocks)
+    _mark_overlaps(blocks)
     for b in blocks:
         del b["_start"], b["_end"]
         b["overlap_with"] = sorted(set(b["overlap_with"]))
@@ -511,9 +557,9 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
                 "from": producer_id,
                 "to": consumer_id,
                 "via": sorted(vias),
-                "producer_start": _local(p_prev),
-                "producer_end": _local(p_prev + timedelta(seconds=p_avg)) if p_prev and p_avg is not None else None,
-                "consumer_start": _local(c),
+                "producer_start": _local(p_prev, user_tz),
+                "producer_end": _local(p_prev + timedelta(seconds=p_avg), user_tz) if p_prev and p_avg is not None else None,
+                "consumer_start": _local(c, user_tz),
                 "gap_min": round(back_gap, 1) if p_prev else None,
                 "overlap": overlap,
                 "backwards": backwards,
@@ -528,18 +574,29 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
             if started is None or finished is None or finished < draw_from or started >= end_utc:
                 continue
             runs_out.append({
-                "job_id": job_id, "start": _local(started), "end": _local(finished),
+                "job_id": job_id, "start": _local(started, user_tz), "end": _local(finished, user_tz),
                 "duration_sec": round(r["duration_sec"], 1), "status": r["status"], "trigger": r["trigger_source"],
             })
 
-    jobs.sort(key=lambda j: (j["row"] != "scheduled", j["category"], j["label"]))
+    scheduled_ids = [j for j in nodes if rows[j] == "scheduled"]
+    minute_of_day = {}
+    for job_id in scheduled_ids:
+        in_window = [f.astimezone(user_tz) for f in fires[job_id] if f >= start_utc]
+        minute_of_day[job_id] = min((f.hour * 60 + f.minute for f in in_window), default=24 * 60)
+    sequence = _data_flow_sequence(scheduled_ids, list(dep_vias), minute_of_day)
+    for job in jobs:
+        job["sequence"] = sequence.get(job["id"])
+    jobs.sort(key=lambda j: (j["row"] != "scheduled", j["sequence"] if j["sequence"] is not None else 0, j["category"], j["label"]))
     return {
         "timezone": str(user_tz),
-        "window": {"start": _local(start_utc), "end": _local(end_utc), "now": _local(datetime.now(timezone.utc))},
-        "lanes": lanes,
+        "window": {"start": _local(start_utc, user_tz), "end": _local(end_utc, user_tz), "now": _local(datetime.now(timezone.utc), user_tz)},
         "jobs": jobs,
         "blocks": blocks,
         "bands": bands,
         "runs": runs_out,
         "dependencies": dependencies,
+        "ordering": [
+            {"before": p, "after": c, "via": sorted(v), "cycle": sequence[p] > sequence[c]}
+            for (p, c), v in sorted(dep_vias.items())
+        ],
     }
