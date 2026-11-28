@@ -75,6 +75,12 @@ def test_settings_page_loads(client):
 
 
 @pytest.mark.pages
+def test_settings_workflow_monitor_card_links_to_the_job_scheduling_timeline(client):
+    html = client.get("/settings").text
+    assert 'href="/workflow-monitor/timeline"' in html and "Open Job Scheduling Timeline" in html
+
+
+@pytest.mark.pages
 def test_settings_page_never_renders_stored_secrets(client):
     import os
     stored = {

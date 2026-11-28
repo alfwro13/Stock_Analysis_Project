@@ -233,46 +233,68 @@ def _order(seq):
     return [j for j, _ in sorted(seq.items(), key=lambda kv: kv[1])]
 
 
-class TestDataFlowSequence:
+class TestDataFlowLayout:
     def test_producer_before_consumer_even_when_consumer_runs_earlier(self):
-        seq = scheduler_monitor._data_flow_sequence(["c", "p"], {("p", "c"): 480}, {"c": 6 * 60, "p": 22 * 60})
+        seq, _ = scheduler_monitor._data_flow_layout(["c", "p"], {("p", "c"): 480}, {"c": 6 * 60, "p": 22 * 60})
         assert seq["p"] < seq["c"]
 
     def test_unrelated_jobs_ordered_by_time_of_day_then_id(self):
-        seq = scheduler_monitor._data_flow_sequence(["x", "y", "z"], {}, {"x": 600, "y": 300, "z": 300})
+        seq, group = scheduler_monitor._data_flow_layout(["x", "y", "z"], {}, {"x": 600, "y": 300, "z": 300})
         assert _order(seq) == ["y", "z", "x"]
+        assert set(group.values()) == {"lone"}
 
-    def test_cycle_is_broken_at_the_earlier_running_job(self):
-        seq = scheduler_monitor._data_flow_sequence(["a", "b"], {("a", "b"): 480, ("b", "a"): 960}, {"a": 22 * 60, "b": 6 * 60})
+    def test_cycle_is_broken_at_a_job_on_the_cycle(self):
+        seq, _ = scheduler_monitor._data_flow_layout(["a", "b"], {("a", "b"): 480, ("b", "a"): 960}, {"a": 22 * 60, "b": 6 * 60})
         assert seq == {"b": 0, "a": 1}
 
     def test_job_downstream_of_a_cycle_is_not_used_to_break_it(self):
-        seq = scheduler_monitor._data_flow_sequence(
+        seq, _ = scheduler_monitor._data_flow_layout(
             ["a", "b", "c"], {("a", "b"): 480, ("b", "a"): 960, ("b", "c"): 60}, {"a": 22 * 60, "b": 6 * 60, "c": 60},
         )
         assert seq["b"] == 0 and seq["c"] > seq["b"]
 
     def test_edges_to_unknown_jobs_are_ignored(self):
         gaps = {("a", "gone"): 5, ("gone", "a"): 5}
-        assert scheduler_monitor._data_flow_sequence(["a"], gaps, {"a": 0}) == {"a": 0}
+        assert scheduler_monitor._data_flow_layout(["a"], gaps, {"a": 0}) == ({"a": 0}, {"a": "lone"})
 
     def test_chain_stays_together_around_an_unrelated_job(self):
         gaps = {("p", "a"): 5, ("p", "b"): 70, ("a", "b"): 65}
         mod = {"p": 22 * 60, "a": 22 * 60 + 5, "b": 23 * 60 + 10, "u": 22 * 60 + 30}
-        seq = scheduler_monitor._data_flow_sequence(["u", "b", "a", "p"], gaps, mod)
+        seq, _ = scheduler_monitor._data_flow_layout(["u", "b", "a", "p"], gaps, mod)
         assert _order(seq) == ["p", "a", "b", "u"]
 
     def test_hub_consumers_ordered_by_gap_not_id(self):
         gaps = {("hub", "a"): 1440, ("hub", "b"): 5, ("hub", "c"): 60}
         mod = {"hub": 600, "a": 600, "b": 605, "c": 660}
-        seq = scheduler_monitor._data_flow_sequence(["a", "b", "c", "hub"], gaps, mod)
+        seq, _ = scheduler_monitor._data_flow_layout(["a", "b", "c", "hub"], gaps, mod)
         assert _order(seq) == ["hub", "b", "c", "a"]
 
     def test_consumer_with_two_producers_sits_after_the_later_placed_one(self):
-        gaps = {("p1", "c"): 30, ("p2", "c"): 10}
-        mod = {"p1": 60, "p2": 120, "c": 130, "u": 125}
-        seq = scheduler_monitor._data_flow_sequence(["c", "p1", "p2", "u"], gaps, mod)
-        assert _order(seq) == ["p1", "p2", "c", "u"]
+        gaps = {("h", "p1"): 5, ("h", "p2"): 10, ("p1", "c"): 30, ("p2", "c"): 10}
+        mod = {"h": 0, "p1": 5, "p2": 10, "c": 40, "u": 20}
+        seq, _ = scheduler_monitor._data_flow_layout(["c", "h", "p1", "p2", "u"], gaps, mod)
+        assert _order(seq) == ["h", "p1", "p2", "c", "u"]
+
+    def test_hub_leads_even_with_a_feeder_and_the_feeder_follows_the_downstream_chain(self):
+        gaps = {("f", "h"): 60, ("h", "a"): 5, ("h", "b"): 70}
+        mod = {"f": 60, "h": 22 * 60, "a": 22 * 60 + 5, "b": 23 * 60 + 10}
+        seq, group = scheduler_monitor._data_flow_layout(["f", "a", "b", "h"], gaps, mod)
+        assert _order(seq) == ["h", "a", "b", "f"]
+        assert set(group.values()) == {"main"}
+
+    def test_second_linked_component_follows_main_group_as_linked(self):
+        gaps = {("h", "a"): 5, ("h", "b"): 70, ("x", "y"): 10}
+        mod = {"h": 22 * 60, "a": 22 * 60 + 5, "b": 23 * 60 + 10, "x": 60, "y": 70}
+        seq, group = scheduler_monitor._data_flow_layout(["y", "x", "b", "a", "h"], gaps, mod)
+        assert _order(seq) == ["h", "a", "b", "x", "y"]
+        assert [group[j] for j in ("h", "a", "b", "x", "y")] == ["main", "main", "main", "linked", "linked"]
+
+    def test_lone_jobs_come_last_by_time_of_day(self):
+        gaps = {("h", "a"): 5, ("x", "y"): 10}
+        mod = {"h": 600, "a": 605, "x": 700, "y": 710, "u2": 30, "u1": 20}
+        seq, group = scheduler_monitor._data_flow_layout(["u2", "y", "u1", "x", "a", "h"], gaps, mod)
+        assert _order(seq) == ["h", "a", "x", "y", "u1", "u2"]
+        assert group["u1"] == group["u2"] == "lone" and group["x"] == "linked"
 
     def test_timeline_places_producer_first_with_real_graph_edges(self, monkeypatch):
         _set_jobs(monkeypatch, _daily(XRAY, 6), _daily(QUANT, 22))
@@ -281,7 +303,7 @@ class TestDataFlowSequence:
         assert scheduled == [QUANT, XRAY]
         assert [j["sequence"] for j in tl["jobs"]] == [0, 1]
         edge = next(o for o in tl["ordering"] if (o["before"], o["after"]) == (QUANT, XRAY))
-        assert edge["cycle"] is False and edge["via"]
+        assert edge["against_flow"] is False and edge["via"]
 
     def test_timeline_keeps_real_chain_consecutive_around_an_unrelated_job(self, monkeypatch):
         other = "mcp_pairing_window_check_job"
@@ -294,17 +316,30 @@ class TestDataFlowSequence:
 
     def test_timeline_flags_edge_placed_against_data_flow(self, monkeypatch):
         _set_jobs(monkeypatch, _daily(QUANT, 22), _daily(XRAY, 23))
-        monkeypatch.setattr(scheduler_monitor, "_data_flow_sequence", lambda ids, edges, mod: {XRAY: 0, QUANT: 1})
+        monkeypatch.setattr(scheduler_monitor, "_data_flow_layout", lambda ids, edges, mod: ({XRAY: 0, QUANT: 1}, {XRAY: "main", QUANT: "main"}))
         tl = _timeline()
         edge = next(o for o in tl["ordering"] if (o["before"], o["after"]) == (QUANT, XRAY))
-        assert edge["cycle"] is True
+        assert edge["against_flow"] is True
 
-    def test_frequent_jobs_have_no_sequence_and_sort_last(self, monkeypatch):
+    def test_frequent_jobs_have_no_sequence_get_group_frequent_and_come_first(self, monkeypatch):
         frequent = SimpleNamespace(id=XRAY, next_run_time=None, trigger=CronTrigger(hour="7-21", minute="*/2", timezone=LONDON))
         _set_jobs(monkeypatch, frequent, _daily(QUANT, 22))
         tl = _timeline()
-        assert [(j["id"], j["sequence"]) for j in tl["jobs"]] == [(QUANT, 0), (XRAY, None)]
+        assert [(j["id"], j["sequence"], j["group"]) for j in tl["jobs"]] == [(XRAY, None, "frequent"), (QUANT, 0, "lone")]
         assert all(XRAY not in (o["before"], o["after"]) for o in tl["ordering"])
+
+    def test_timeline_puts_hub_first_feeder_after_its_consumers_and_unlinked_job_last(self, monkeypatch):
+        feeder, lone = "macro_data_job", "mcp_pairing_window_check_job"
+        _set_jobs(monkeypatch, _daily(feeder, 6), _daily(lone, 5), _daily(QUANT, 22), _daily(XRAY, 23), _daily(ORCH, 23, 10))
+        tl = _timeline()
+        seq = {j["id"]: j["sequence"] for j in tl["jobs"]}
+        group = {j["id"]: j["group"] for j in tl["jobs"]}
+        assert seq[QUANT] == 0
+        assert seq[feeder] > seq[XRAY] and seq[feeder] > seq[ORCH]
+        assert seq[lone] == max(seq.values()) and group[lone] == "lone"
+        assert group[QUANT] == group[feeder] == "main"
+        edge = next(o for o in tl["ordering"] if (o["before"], o["after"]) == (feeder, QUANT))
+        assert edge["against_flow"] is True
 
 
 def test_upstream_and_downstream_ids_are_sorted_job_ids(monkeypatch):

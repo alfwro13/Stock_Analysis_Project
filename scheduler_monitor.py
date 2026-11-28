@@ -416,8 +416,8 @@ def _on_cycle(remaining: set[str], successors: dict[str, set[str]]) -> list[str]
     return on_cycle
 
 
-def _data_flow_sequence(job_ids: list[str], edge_gaps: dict[tuple[str, str], float], minute_of_day: dict[str, int]) -> dict[str, int]:
-    """Depth-first along the data flow so linked jobs sit together: a job follows the last of its producers, a producer's consumers go in order of how soon they start after it, unlinked chains go by time of day, and a cycle is broken only at a job on it."""
+def _data_flow_layout(job_ids: list[str], edge_gaps: dict[tuple[str, str], float], minute_of_day: dict[str, int]) -> tuple[dict[str, int], dict[str, str]]:
+    """Row order and group per job: the job feeding the most others leads ("main") with everything downstream of it, then the rest of its linked group; other linked groups follow by time of day ("linked"); jobs with no links go last ("lone"). Within a group a job follows the last of its producers, a producer's consumers go by how soon they start after it, and a cycle is broken only at a job on it."""
     ids = set(job_ids)
     producers: dict[str, set[str]] = defaultdict(set)
     successors: dict[str, set[str]] = defaultdict(set)
@@ -425,21 +425,50 @@ def _data_flow_sequence(job_ids: list[str], edge_gaps: dict[tuple[str, str], flo
         if producer in ids and consumer in ids and producer != consumer:
             successors[producer].add(consumer)
             producers[consumer].add(producer)
+    linked = {j for j in ids if producers[j] or successors[j]}
     placed: set[str] = set()
     order: list[str] = []
+    group: dict[str, str] = {}
 
-    def visit(job_id: str) -> None:
+    def visit(job_id: str, scope: set[str], label: str) -> None:
         order.append(job_id)
         placed.add(job_id)
+        group[job_id] = label
         for consumer in sorted(successors[job_id], key=lambda c: (edge_gaps[(job_id, c)], minute_of_day[c], c)):
-            if consumer not in placed and producers[consumer] <= placed:
-                visit(consumer)
+            if consumer in scope and consumer not in placed and (producers[consumer] & scope) <= placed:
+                visit(consumer, scope, label)
 
-    while len(placed) < len(ids):
-        remaining = ids - placed
-        ready = [j for j in remaining if producers[j] <= placed] or _on_cycle(remaining, successors)
-        visit(min(ready, key=lambda j: (minute_of_day[j], j)))
-    return {j: i for i, j in enumerate(order)}
+    def place(scope: set[str], label: str) -> None:
+        while scope - placed:
+            remaining = scope - placed
+            ready = [j for j in remaining if (producers[j] & scope) <= placed] or _on_cycle(remaining, successors) or sorted(remaining)
+            visit(min(ready, key=lambda j: (minute_of_day[j], j)), scope, label)
+
+    def reach(start: str, edges: dict[str, set[str]], within: set[str]) -> set[str]:
+        seen, stack = {start}, [start]
+        while stack:
+            for nxt in edges[stack.pop()]:
+                if nxt in within and nxt not in seen:
+                    seen.add(nxt)
+                    stack.append(nxt)
+        return seen
+
+    neighbours = {j: successors[j] | producers[j] for j in linked}
+    components, unassigned = [], set(linked)
+    while unassigned:
+        component = reach(min(unassigned), neighbours, linked)
+        components.append(component)
+        unassigned -= component
+    if components:
+        hub = min(linked, key=lambda j: (-len(successors[j]), minute_of_day[j], j))
+        main = next(c for c in components if hub in c)
+        visit(hub, reach(hub, successors, main), "main")
+        place(reach(hub, successors, main), "main")
+        place(main, "main")
+        for component in sorted((c for c in components if c is not main), key=lambda c: (min(minute_of_day[j] for j in c), min(c))):
+            place(component, "linked")
+    place(ids - linked, "lone")
+    return {j: i for i, j in enumerate(order)}, group
 
 
 def _merge_bands(job_id: str, fires: list[datetime], duration_sec: float, tz) -> list[dict]:
@@ -607,10 +636,11 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
         minute_of_day[job_id] = min((f.hour * 60 + f.minute for f in in_window), default=24 * 60)
     for edge in dep_vias:
         edge_gaps.setdefault(edge, lookback_min)
-    sequence = _data_flow_sequence(scheduled_ids, edge_gaps, minute_of_day)
+    sequence, group = _data_flow_layout(scheduled_ids, edge_gaps, minute_of_day)
     for job in jobs:
         job["sequence"] = sequence.get(job["id"])
-    jobs.sort(key=lambda j: (j["row"] != "scheduled", j["sequence"] if j["sequence"] is not None else 0, j["category"], j["label"]))
+        job["group"] = group.get(job["id"], "frequent")
+    jobs.sort(key=lambda j: (j["row"] == "scheduled", j["sequence"] if j["sequence"] is not None else 0, j["category"], j["label"]))
     return {
         "timezone": str(user_tz),
         "window": {"start": _local(start_utc, user_tz), "end": _local(end_utc, user_tz), "now": _local(datetime.now(timezone.utc), user_tz)},
@@ -620,7 +650,7 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
         "runs": runs_out,
         "dependencies": dependencies,
         "ordering": [
-            {"before": p, "after": c, "via": sorted(v), "cycle": sequence[p] > sequence[c]}
+            {"before": p, "after": c, "via": sorted(v), "against_flow": sequence[p] > sequence[c]}
             for (p, c), v in sorted(dep_vias.items())
         ],
     }
