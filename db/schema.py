@@ -3277,6 +3277,23 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to queue the Regime-Weighted Conviction Score history recompute: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'market_stress_history_from_daily_history'")
+        if cursor.fetchone() is None:
+            conn.commit()
+            # Clearing the history makes the Cross-Engine Alert Referee backfill defer every row until the next Market Stress run rewrites it.
+            cursor.execute("DELETE FROM market_stress_states")
+            reset = 0
+            for table, training_scope in (("trap_phase_history", "phase != 'NEUTRAL'"), ("pattern_detection_history", "phase = 'CONFIRMED'")):
+                cursor.execute(f"UPDATE {table} SET confluence_features_ts = NULL WHERE confluence_features_ts IS NOT NULL AND {training_scope}")
+                reset += cursor.rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('market_stress_history_from_daily_history')")
+            conn.commit()
+            logger.info("[MIGRATION] Cleared the market stress history fitted on gapped inputs and queued %d trap/pattern history row(s) for a Regime-Weighted Conviction Score recompute once the next Market Stress run rewrites it.", reset)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to clear the market stress history: %s", e)
+
+    try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'ml_confidence_relative_label'")
         if cursor.fetchone() is None:
             conn.commit()

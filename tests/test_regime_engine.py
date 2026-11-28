@@ -1,4 +1,5 @@
 import tempfile
+from contextlib import contextmanager
 import numpy as np
 import pandas as pd
 import pytest
@@ -22,7 +23,7 @@ from regime_engine import (
 )
 from constants import REGIME_CRASH_VOL, REGIME_VOLATILE_VOL, IF_STRESS_MIN_ROWS
 
-pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("macro_indicators", "macro_regimes", "market_regimes", "price_hmm_states", "market_stress_states", "system_notifications", "data_migrations")]
+pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("macro_indicators", "macro_regimes", "market_regimes", "price_hmm_states", "market_stress_states", "trap_phase_history", "pattern_detection_history", "system_notifications", "data_migrations")]
 
 
 def _make_spy_vix_ftse(spy_daily_std, ftse_daily_std=None, n=252):
@@ -114,7 +115,8 @@ class TestCalculateMarketRegime:
     def test_row_has_all_expected_keys(self):
         spy_df, vix_df, ftse_df = _make_spy_vix_ftse(spy_daily_std=0.01)
         with patch("regime_engine.yahoo_engine.get_price_history",
-                   return_value={"SPY": spy_df, "^VIX": vix_df, "^FTSE": ftse_df}):
+                   return_value={"SPY": spy_df, "^VIX": vix_df, "^FTSE": ftse_df}), \
+             patch("regime_engine.run_market_stress_if", return_value={}):
             calculate_market_regime()
         row = get_latest_regime()
         assert row is not None
@@ -744,7 +746,6 @@ class TestHmmCacheValidation:
 
     def test_regime_caches_are_not_the_real_historical_files(self):
         assert regime_engine._HMM_CACHE_PATH.parent != config.HISTORICAL_DIR
-        assert regime_engine._IF_CACHE_PATH.parent != config.HISTORICAL_DIR
         assert regime_engine._IF_MODEL_PATH.parent != config.HISTORICAL_DIR
 
     @pytest.mark.parametrize("frame, expected", [
@@ -875,63 +876,90 @@ class TestHmmHistoryMigration:
             conn.close()
 
 
+@contextmanager
+def _if_history(frames, stale=(), fetch=None):
+    """Serve the four stress inputs from `frames` as the canonical daily history; `stale` names the tickers reported stale."""
+    fetch = fetch if fetch is not None else MagicMock()
+    with patch("data_engine.daily_history_is_stale", side_effect=lambda t: t in stale), \
+         patch("data_engine.load_or_fetch_daily_history", side_effect=lambda t, **kw: frames.get(t)), \
+         patch("daily_history_writer.fetch_daily_history", fetch):
+        yield fetch
+
+
 class TestRunMarketStressIf:
 
-    def test_failed_fetch_missing_tickers_returns_empty_dict(self):
-        with patch("regime_engine.yahoo_engine.get_price_history", return_value={}), \
-             patch("regime_engine._IF_CACHE_PATH", new=Path(tempfile.mkdtemp()) / "if.parquet"):
-            result = run_market_stress_if()
-        assert result == {}
+    @pytest.fixture(autouse=True)
+    def _model_path(self, tmp_path):
+        with patch("regime_engine._IF_MODEL_PATH", new=tmp_path / "if.joblib"):
+            yield
+
+    def test_missing_history_returns_empty_dict(self):
+        frames = _make_if_ticker_dfs(n=300)
+        del frames["HYG"]
+        with _if_history(frames):
+            assert run_market_stress_if() == {}
+
+    def test_missing_spy_volume_returns_empty_dict(self):
+        frames = _make_if_ticker_dfs(n=300)
+        frames["SPY"] = frames["SPY"][["Close"]]
+        with _if_history(frames):
+            assert run_market_stress_if() == {}
 
     def test_insufficient_rows_returns_empty_dict(self):
-        # Only 5 rows of data — well below IF_STRESS_MIN_ROWS
-        ticker_dfs = _make_if_ticker_dfs(n=5)
-        tmp = Path(tempfile.mkdtemp()) / "if.parquet"
-        with patch("regime_engine.yahoo_engine.get_price_history", return_value=ticker_dfs), \
-             patch("regime_engine._IF_CACHE_PATH", new=tmp), \
-             patch("regime_engine._IF_MODEL_PATH", new=tmp.with_suffix(".joblib")):
-            result = run_market_stress_if()
-        assert result == {}
+        with _if_history(_make_if_ticker_dfs(n=5)):
+            assert run_market_stress_if() == {}
 
     def test_success_returns_expected_keys(self):
-        ticker_dfs = _make_if_ticker_dfs(n=300)
-        tmp_dir = Path(tempfile.mkdtemp())
-        with patch("regime_engine.yahoo_engine.get_price_history", return_value=ticker_dfs), \
-             patch("regime_engine._IF_CACHE_PATH", new=tmp_dir / "if.parquet"), \
-             patch("regime_engine._IF_MODEL_PATH", new=tmp_dir / "if.joblib"):
+        with _if_history(_make_if_ticker_dfs(n=300)):
             result = run_market_stress_if()
         assert set(result.keys()) == {"score", "features", "alert", "date"}
 
     def test_score_in_unit_interval(self):
-        ticker_dfs = _make_if_ticker_dfs(n=300)
-        tmp_dir = Path(tempfile.mkdtemp())
-        with patch("regime_engine.yahoo_engine.get_price_history", return_value=ticker_dfs), \
-             patch("regime_engine._IF_CACHE_PATH", new=tmp_dir / "if.parquet"), \
-             patch("regime_engine._IF_MODEL_PATH", new=tmp_dir / "if.joblib"):
+        with _if_history(_make_if_ticker_dfs(n=300)):
             result = run_market_stress_if()
         assert 0.0 <= result["score"] <= 1.0
 
     def test_features_has_all_if_feature_cols(self):
-        ticker_dfs = _make_if_ticker_dfs(n=300)
-        tmp_dir = Path(tempfile.mkdtemp())
-        with patch("regime_engine.yahoo_engine.get_price_history", return_value=ticker_dfs), \
-             patch("regime_engine._IF_CACHE_PATH", new=tmp_dir / "if.parquet"), \
-             patch("regime_engine._IF_MODEL_PATH", new=tmp_dir / "if.joblib"):
+        with _if_history(_make_if_ticker_dfs(n=300)):
             result = run_market_stress_if()
         assert set(result["features"].keys()) == set(_IF_FEATURE_COLS)
 
     def test_alert_is_bool(self):
-        ticker_dfs = _make_if_ticker_dfs(n=300)
-        tmp_dir = Path(tempfile.mkdtemp())
-        with patch("regime_engine.yahoo_engine.get_price_history", return_value=ticker_dfs), \
-             patch("regime_engine._IF_CACHE_PATH", new=tmp_dir / "if.parquet"), \
-             patch("regime_engine._IF_MODEL_PATH", new=tmp_dir / "if.joblib"):
+        with _if_history(_make_if_ticker_dfs(n=300)):
             result = run_market_stress_if()
         assert isinstance(result["alert"], bool)
 
+    def test_vix_only_holiday_bar_does_not_stop_the_score_dating_the_next_session(self):
+        frames = _make_if_ticker_dfs(n=300)
+        last = frames["SPY"].index[-1]
+        holiday = last - pd.Timedelta(days=3)
+        for t in ("SPY", "HYG", "^TNX"):
+            frames[t] = frames[t].drop(holiday)
+        extra = frames["^VIX"].loc[[holiday]].rename(index={holiday: holiday + pd.Timedelta(days=1)})
+        frames["^VIX"] = pd.concat([frames["^VIX"], extra]).sort_index()
+        with _if_history(frames):
+            result = run_market_stress_if()
+        assert result["date"] == last.strftime("%Y-%m-%d")
+
+    def test_only_stale_tickers_are_refetched(self):
+        with _if_history(_make_if_ticker_dfs(n=300), stale=("HYG", "SPY")) as fetch:
+            run_market_stress_if()
+        assert sorted(c.args[0] for c in fetch.call_args_list) == ["HYG", "SPY"]
+        assert all(c.kwargs == {"force_refresh": True} for c in fetch.call_args_list)
+
+    def test_fresh_history_is_not_refetched(self):
+        with _if_history(_make_if_ticker_dfs(n=300)) as fetch:
+            run_market_stress_if()
+        fetch.assert_not_called()
+
+    def test_failed_refetch_scores_from_the_stored_bars(self):
+        with _if_history(_make_if_ticker_dfs(n=300), stale=("^VIX",), fetch=MagicMock(side_effect=RuntimeError("down"))) as fetch:
+            result = run_market_stress_if()
+        fetch.assert_called_once()
+        assert set(result.keys()) == {"score", "features", "alert", "date"}
+
     def _run_stress(self, tmp_dir):
-        with patch("regime_engine.yahoo_engine.get_price_history", return_value=_make_if_ticker_dfs(n=300)), \
-             patch("regime_engine._IF_CACHE_PATH", new=tmp_dir / "if.parquet"), \
+        with _if_history(_make_if_ticker_dfs(n=300)), \
              patch("regime_engine._IF_MODEL_PATH", new=tmp_dir / "if.joblib"):
             return run_market_stress_if()
 
@@ -1153,3 +1181,43 @@ class TestCrashVetoStressThreshold:
             assert crash_veto_stress_threshold() == 0.75
         with patch("config.load_config", return_value={"META_SCORING": {"CRASH_VETO": {"MARKET_STRESS_THRESHOLD": 0.6}}}):
             assert crash_veto_stress_threshold() == 0.6
+
+
+class TestMarketStressHistoryMigration:
+    _NAME = "market_stress_history_from_daily_history"
+    _TS = "2031-01-02 00:00:00"
+
+    def _ts(self, conn, table, ticker):
+        return conn.execute(f"SELECT confluence_features_ts FROM {table} WHERE ticker = ?", (ticker,)).fetchone()[0]
+
+    def test_clears_the_history_and_requeues_in_scope_rows_once(self):
+        conn = database.get_connection()
+        try:
+            conn.execute("DELETE FROM data_migrations WHERE name = ?", (self._NAME,))
+            conn.execute("INSERT INTO market_stress_states (date, score) VALUES ('2031-01-02', 0.4)")
+            for ticker, phase in (("MSA", "BULL_TRAP"), ("MSB", "NEUTRAL")):
+                conn.execute(
+                    "INSERT INTO trap_phase_history (ticker, phase, scan_date, scan_ts, confluence_features_ts) VALUES (?, ?, '2031-01-02', ?, ?)",
+                    (ticker, phase, self._TS, self._TS),
+                )
+            for ticker, phase in (("MSC", "CONFIRMED"), ("MSD", "FORMING")):
+                conn.execute(
+                    "INSERT INTO pattern_detection_history (ticker, pattern_family, pattern_type, phase, scan_date, scan_ts, confluence_features_ts) "
+                    "VALUES (?, 'flag', 'bull_flag', ?, '2031-01-02', ?, ?)",
+                    (ticker, phase, self._TS, self._TS),
+                )
+            conn.commit()
+            db_schema.migrate_db(conn, conn.cursor())
+            assert conn.execute("SELECT COUNT(*) FROM market_stress_states").fetchone()[0] == 0
+            assert self._ts(conn, "trap_phase_history", "MSA") is None
+            assert self._ts(conn, "trap_phase_history", "MSB") == self._TS
+            assert self._ts(conn, "pattern_detection_history", "MSC") is None
+            assert self._ts(conn, "pattern_detection_history", "MSD") == self._TS
+            assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = ?", (self._NAME,)).fetchone()[0] == 1
+
+            conn.execute("INSERT INTO market_stress_states (date, score) VALUES ('2031-01-03', 0.5)")
+            conn.commit()
+            db_schema.migrate_db(conn, conn.cursor())
+            assert conn.execute("SELECT COUNT(*) FROM market_stress_states").fetchone()[0] == 1
+        finally:
+            conn.close()

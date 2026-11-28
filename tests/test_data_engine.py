@@ -1620,6 +1620,41 @@ def test_history_staleness_uses_the_reported_window_end(tmp_path, reported_sessi
     refresh.assert_called_once()
 
 
+def _history_file(tmp_path, age_hours, name="AAPL"):
+    import os
+    import time
+
+    import pandas as pd
+
+    path = tmp_path / f"{name}.parquet"
+    pd.DataFrame({"Close": [1.0]}, index=pd.to_datetime(["2026-10-08"])).to_parquet(path)
+    os.utime(path, (time.time() - age_hours * 3600, time.time() - age_hours * 3600))
+
+
+@pytest.mark.parametrize("age_hours, expected", [(None, True), (0.5, False), (2, True)])
+def test_daily_history_is_stale_compares_the_file_to_the_settled_close(tmp_path, reported_sessions, age_hours, expected):
+    from data_engine import daily_history_is_stale
+
+    if age_hours is not None:
+        _history_file(tmp_path, age_hours)
+    with patch("data_engine.HISTORICAL_DIR", tmp_path), \
+         patch("time_engine.last_settled_session_close_utc", return_value=_settled_close_hours_ago(1)):
+        assert daily_history_is_stale("AAPL") is expected
+
+
+def test_daily_history_is_stale_uses_the_reported_window_end(tmp_path, reported_sessions):
+    from data_engine import daily_history_is_stale
+
+    reported_sessions["GBPUSD=X"] = _stored_session("Europe/London", "23:59")
+    _history_file(tmp_path, 2, "GBPUSD=X")
+    with patch("data_engine.HISTORICAL_DIR", tmp_path), \
+         patch("time_engine.last_reported_session_end_utc", return_value=_settled_close_hours_ago(3)) as window, \
+         patch("time_engine.last_settled_session_close_utc") as exchange_close:
+        assert daily_history_is_stale("GBPUSD=X") is False
+    window.assert_called_once_with("Europe/London", "23:59")
+    exchange_close.assert_not_called()
+
+
 def test_session_is_learned_once_from_yahoo_and_persisted(reported_sessions):
     import daily_history_writer
     import market_session_helpers
