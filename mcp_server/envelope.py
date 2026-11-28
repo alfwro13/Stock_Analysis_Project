@@ -56,12 +56,12 @@ def _session_context() -> dict:
     note = None
     if shut:
         today = session_neighbours(shut[0])["today"]
-        detail = "; ".join(f"{e}: last session {markets[e]['last_session']}, next session {markets[e]['next_session']}" for e in shut)
-        note = (
-            f"Today ({today.strftime('%A')} {today.isoformat()}) is not a trading day on {' or '.join(shut)}. "
-            f"Prices and market figures are from the last session, not today ({detail}). "
-            "Nightly figures change only after the next session closes."
+        scoped = " ".join(
+            f"{e} prices and market figures are from its last session ({markets[e]['last_session']}), not today; "
+            f"{e} nightly figures change only after its next session ({markets[e]['next_session']}) closes."
+            for e in shut
         )
+        note = f"Today ({today.strftime('%A')} {today.isoformat()}) is not a trading day on {' or '.join(shut)}. {scoped}"
     return {"markets": markets, "note": note}
 
 

@@ -354,11 +354,15 @@ def exchange_had_session(exchange: str, session_date) -> bool:
 
 
 def session_neighbours(exchange: str) -> dict:
-    """Today's local date on *exchange*, whether it holds a session today, and the nearest session dates before and after today (None when none lies within 14 days)."""
+    """Today's local date on *exchange*, whether it holds a session today, the latest closed session (today once its close has passed) and the next session after today (None when none lies within 14 days)."""
     today = exchange_local_date(exchange)
-    previous = next((d for d in (today - timedelta(days=n) for n in range(1, 15)) if exchange_had_session(exchange, d)), None)
+    trading_day = exchange_had_session(exchange, today)
+    if trading_day and datetime.now(timezone.utc) >= session_close_utc(exchange, today):
+        previous = today
+    else:
+        previous = next((d for d in (today - timedelta(days=n) for n in range(1, 15)) if exchange_had_session(exchange, d)), None)
     following = next((d for d in (today + timedelta(days=n) for n in range(1, 15)) if exchange_had_session(exchange, d)), None)
-    return {"today": today, "trading_day": exchange_had_session(exchange, today), "last_session": previous, "next_session": following}
+    return {"today": today, "trading_day": trading_day, "last_session": previous, "next_session": following}
 
 
 def trading_days_since(after_date, through_date, exchanges: Optional[tuple[str, ...]] = None) -> int:
