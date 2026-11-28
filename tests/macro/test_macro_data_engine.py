@@ -4,6 +4,7 @@ tests/test_macro_data_engine.py  ── MACRO DATA ENGINE
 Covers:
  - fetch_fred_api    : response parsing, publication-lag selection, missing data
  - fetch_boe_data    : HTML detection, CSV parsing, column renaming edge-case
+ - fetch_ons_observations : raw month/quarter Period keys, no lag, empty on unknown series or error
  - fetch_ons_taxonomy : unknown series_id guard, lookahead-bias date shifting
  - update_macro_indicators : missing FRED key path, all-empty early exit,
                              INSERT OR IGNORE DB write
@@ -11,10 +12,7 @@ Covers:
                              seeding, the two macro_indicators GDP columns, yield_gdp_link()
 """
 
-import io
-import json
 import os
-import sqlite3
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -27,13 +25,13 @@ from db import database as _db_module
 from macro.macro_data_engine import (
     fetch_fred_api,
     fetch_boe_data,
+    fetch_ons_observations,
     fetch_ons_taxonomy_data,
     update_macro_indicators,
     get_uk_cpi_yoy_series,
     get_nominal_gdp_yoy_series,
     nominal_gdp_yoy_by_release,
     yield_gdp_link,
-    ONS_TAXONOMY,
 )
 
 pytestmark = pytest.mark.restore_tables("macro_indicators")
@@ -223,7 +221,7 @@ class TestFetchBoeData:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# 3. fetch_ons_taxonomy_data
+# 3. fetch_ons_observations / fetch_ons_taxonomy_data
 # ──────────────────────────────────────────────────────────────────────────────
 
 _ONS_PAYLOAD = {
@@ -239,6 +237,39 @@ _ONS_GDP_PAYLOAD = {
         {"date": "2024 Q2", "value": "710000"},
     ]
 }
+
+
+class TestFetchOnsObservations:
+
+    def test_monthly_series_is_keyed_by_month_period_with_no_lag(self):
+        payload = {"months": [{"date": "2024 Jan", "value": "2.5"}, {"date": "2026 OCT", "value": "3.6"}]}
+        session = _mock_session(json_body=payload)
+        assert fetch_ons_observations(session, "D7G7") == {pd.Period("2024-01", "M"): 2.5, pd.Period("2026-10", "M"): 3.6}
+
+    def test_quarterly_series_is_keyed_by_quarter_period(self):
+        session = _mock_session(json_body=_ONS_GDP_PAYLOAD)
+        assert fetch_ons_observations(session, "YBHA") == {pd.Period("2024Q1", "Q"): 700000.0, pd.Period("2024Q2", "Q"): 710000.0}
+
+    def test_unknown_series_is_empty_without_a_network_call(self):
+        session = MagicMock()
+        assert fetch_ons_observations(session, "UNKNOWN_SERIES") == {}
+        session.get.assert_not_called()
+
+    def test_network_error_is_empty(self):
+        session = MagicMock()
+        session.get.side_effect = requests.exceptions.ConnectionError()
+        assert fetch_ons_observations(session, "D7G7") == {}
+
+    def test_empty_values_and_unparseable_labels_are_skipped(self):
+        payload = {"months": [
+            {"date": "2024 Jan", "value": ""},
+            {"date": "", "value": "1.0"},
+            {"date": "garbage", "value": "1.0"},
+            {"date": "2024 Feb", "value": "n/a"},
+            {"date": "2024 Mar", "value": "2.7"},
+        ]}
+        session = _mock_session(json_body=payload)
+        assert fetch_ons_observations(session, "D7G7") == {pd.Period("2024-03", "M"): 2.7}
 
 
 class TestFetchOnsTaxonomyData:
@@ -326,7 +357,7 @@ class TestUpdateMacroIndicators:
     def test_missing_fred_key_logs_error_but_does_not_raise(self):
         """When FRED_API_KEY is absent the pipeline must not raise."""
         with patch.dict(os.environ, {"FRED_API_KEY": ""}), \
-             patch("macro.macro_data_engine.get_retry_session") as mock_sess, \
+             patch("macro.macro_data_engine.get_retry_session"), \
              patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
              patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
             update_macro_indicators()
