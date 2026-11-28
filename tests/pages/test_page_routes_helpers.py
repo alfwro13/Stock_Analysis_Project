@@ -43,6 +43,15 @@ class TestEnrichMacroEvents:
         assert (result["forecast_display"], result["previous_display"]) == ("7-0-2", 3.0)
         assert result["insight"] == ""
 
+    def test_actual_display_prefers_the_number_then_the_text_and_is_none_when_missing(self):
+        released = _make_event("US CPI Report", forecast=3.2, previous=3.0)
+        released["actual_val"] = 0.0
+        assert enrich_macro_events([released])[0]["actual_display"] == 0.0
+        vote = _make_event("BoE Vote")
+        vote["actual_text"] = "6-0-3"
+        assert enrich_macro_events([vote])[0]["actual_display"] == "6-0-3"
+        assert enrich_macro_events([_make_event("US CPI Report")])[0]["actual_display"] is None
+
     def test_display_date_always_set(self):
         events = enrich_macro_events([_make_event("Unknown Event X")])
         assert "display_date" in events[0]

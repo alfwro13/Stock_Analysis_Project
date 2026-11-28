@@ -1,3 +1,11 @@
+// Date, Event, Forecast, Previous, Actual, Market Insight
+const CALENDAR_COLUMN_PRIORITIES = [
+    { responsivePriority: 1, targets: [1, 4] },
+    { responsivePriority: 2, targets: [0, 2] },
+    { responsivePriority: 3, targets: 3 },
+    { responsivePriority: 4, targets: 5 }
+];
+
 $(document).ready(function() {
     $('#usCalendarTable').DataTable({
         deferRender: true,
@@ -6,7 +14,8 @@ $(document).ready(function() {
         pageLength: 10,
         lengthChange: false,
         searching: false,
-        info: false
+        info: false,
+        columnDefs: CALENDAR_COLUMN_PRIORITIES
     });
 
     $('#ukCalendarTable').DataTable({
@@ -16,7 +25,8 @@ $(document).ready(function() {
         pageLength: 10,
         lengthChange: false,
         searching: false,
-        info: false
+        info: false,
+        columnDefs: CALENDAR_COLUMN_PRIORITIES
     });
 });
 

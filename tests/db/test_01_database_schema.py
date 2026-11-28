@@ -1054,6 +1054,37 @@ def test_migrate_db_nulls_zero_volatility_warnings_once():
 
 
 @pytest.mark.db
+def test_migrate_db_clears_usd_first_print_actuals_once_and_leaves_other_rows():
+    rows = [
+        ("ZZMIGACT1", "USD", "CPI m/m", 0.3), ("ZZMIGACT2", "USD", "Core CPI y/y", 3.1),
+        ("ZZMIGACT3", "USD", "Non-Farm Employment Change", 65000.0), ("ZZMIGACT4", "USD", "Average Hourly Earnings m/m", 0.4),
+        ("ZZMIGACT5", "USD", "Unemployment Rate", 4.2), ("ZZMIGACT6", "USD", "Federal Funds Rate", 4.0),
+        ("ZZMIGACT7", "GBP", "CPI y/y", 3.6), ("ZZMIGACT8", "USD", "PPI m/m", 0.2),
+    ]
+    conn = _conn()
+    try:
+        conn.execute("DELETE FROM data_migrations WHERE name = 'macro_calendar_usd_actuals_first_print'")
+        conn.executemany(
+            "INSERT OR REPLACE INTO macro_calendar (event_id, event_date, currency, event_name, actual_val) VALUES (?, '2099-01-01 12:00:00', ?, ?, ?)",
+            rows,
+        )
+        conn.commit()
+        cursor = conn.cursor()
+        db_schema.migrate_db(conn, cursor)
+        stored = {r["event_id"]: r["actual_val"] for r in conn.execute("SELECT event_id, actual_val FROM macro_calendar WHERE event_id LIKE 'ZZMIGACT%'")}
+        assert stored == {"ZZMIGACT1": None, "ZZMIGACT2": None, "ZZMIGACT3": None, "ZZMIGACT4": None, "ZZMIGACT5": None,
+                          "ZZMIGACT6": 4.0, "ZZMIGACT7": 3.6, "ZZMIGACT8": 0.2}
+        conn.execute("UPDATE macro_calendar SET actual_val = 0.9 WHERE event_id = 'ZZMIGACT1'")
+        conn.commit()
+        db_schema.migrate_db(conn, cursor)
+        assert conn.execute("SELECT actual_val FROM macro_calendar WHERE event_id = 'ZZMIGACT1'").fetchone()[0] == 0.9
+    finally:
+        conn.execute("DELETE FROM macro_calendar WHERE event_id LIKE 'ZZMIGACT%'")
+        conn.commit()
+        conn.close()
+
+
+@pytest.mark.db
 def test_migrate_db_removes_future_macro_indicator_rows_and_keeps_today():
     today = time_engine.now_local().date()
     dates = {"past": today - timedelta(days=3), "today": today, "future": today + timedelta(days=4)}

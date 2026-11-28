@@ -3181,6 +3181,26 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to null the unscored macro calendar volatility warnings: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'macro_calendar_usd_actuals_first_print'")
+        if cursor.fetchone() is None:
+            conn.commit()
+            # The BLS reader stored the latest revision for releases filled after release day; the daily run refills
+            # these from the FRED vintage published on the release day (the first print).
+            cursor.execute(
+                "UPDATE macro_calendar SET actual_val = NULL WHERE currency = 'USD' AND event_name IN "
+                "('CPI m/m', 'Core CPI m/m', 'CPI y/y', 'Core CPI y/y', 'Unemployment Rate', "
+                "'Non-Farm Employment Change', 'Average Hourly Earnings m/m')"
+            )
+            cleared = cursor.rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('macro_calendar_usd_actuals_first_print')")
+            conn.commit()
+            if cleared:
+                logger.info("[MIGRATION] Cleared %d USD macro calendar actual(s) for a first-print refill.", cleared)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to clear the USD macro calendar actuals: %s", e)
+
+    try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'macro_indicators_future_rows_removed'")
         if cursor.fetchone() is None:
             conn.commit()

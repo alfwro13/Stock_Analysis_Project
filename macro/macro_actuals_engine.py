@@ -1,118 +1,121 @@
 import logging
 import os
-import re
-import requests
 import pandas as pd
 from typing import Dict, Optional, List, Tuple
 from datetime import date, datetime, timedelta, timezone
 from constants import MACRO_ACTUALS_BACKFILL_DAYS
 from db.database import get_connection, write_or_defer
-from macro.macro_data_engine import fetch_boe_data, fetch_fred_api, fetch_ons_observations, get_retry_session
-from time_engine import parse_stored_utc
+from macro.macro_data_engine import fetch_boe_data, fetch_fred_api, fetch_fred_vintages, fetch_ons_observations, get_retry_session
+from time_engine import parse_stored_utc, utc_to_exchange_local
 
 logger = logging.getLogger(__name__)
 
 # GUI name: "Macroeconomic Automation Schedulers (Calendar)". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 
 STAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
-BLS_URL = "https://api.bls.gov/publicAPI/v1/timeseries/data/"
 FED_TARGET_SERIES = "DFEDTARU"
 BOE_RATE_SERIES = "IUDBEDR"
-ONS_CPI_SERIES = "D7G7"
+US_GDP_SERIES = "A191RL1Q225SBEA"
+CORE_RETAIL_SERIES = "RSAFS-RSMVPD"
+DERIVED_SERIES = {CORE_RETAIL_SERIES: ("RSAFS", "RSMVPD")}
+# (source, series, how, reference period). "alfred" reads the FRED vintage published on the release day, so a late fill
+# still stores the first print the forecast refers to; ONS has no vintage query, so its latest values are read.
 ACTUAL_SOURCES = {
-    ("USD", "CPI m/m"): ("bls", "CUSR0000SA0", "mom"),
-    ("USD", "Core CPI m/m"): ("bls", "CUSR0000SA0L1E", "mom"),
-    ("USD", "CPI y/y"): ("bls", "CUUR0000SA0", "yoy"),
-    ("USD", "Core CPI y/y"): ("bls", "CUUR0000SA0L1E", "yoy"),
-    ("USD", "Unemployment Rate"): ("bls", "LNS14000000", "level"),
-    ("USD", "Non-Farm Employment Change"): ("bls", "CES0000000001", "change"),
-    ("USD", "Average Hourly Earnings m/m"): ("bls", "CES0500000003", "mom"),
-    ("GBP", "CPI y/y"): ("ons", ONS_CPI_SERIES, "level"),
-    ("USD", "Federal Funds Rate"): ("fred", FED_TARGET_SERIES, "day_after"),
-    ("GBP", "Official Bank Rate"): ("boe", BOE_RATE_SERIES, "same_day"),
+    ("USD", "CPI m/m"): ("alfred", "CPIAUCSL", "mom", "M-1"),
+    ("USD", "Core CPI m/m"): ("alfred", "CPILFESL", "mom", "M-1"),
+    ("USD", "CPI y/y"): ("alfred", "CPIAUCNS", "yoy", "M-1"),
+    ("USD", "Core CPI y/y"): ("alfred", "CPILFENS", "yoy", "M-1"),
+    ("USD", "Unemployment Rate"): ("alfred", "UNRATE", "level", "M-1"),
+    ("USD", "Non-Farm Employment Change"): ("alfred", "PAYEMS", "change", "M-1"),
+    ("USD", "Average Hourly Earnings m/m"): ("alfred", "CES0500000003", "mom", "M-1"),
+    ("USD", "PPI m/m"): ("alfred", "PPIFIS", "mom", "M-1"),
+    ("USD", "Core PPI m/m"): ("alfred", "PPIFES", "mom", "M-1"),
+    ("USD", "Core PCE Price Index m/m"): ("alfred", "PCEPILFE", "mom", "M-1"),
+    ("USD", "Retail Sales m/m"): ("alfred", "RSAFS", "mom", "M-1"),
+    ("USD", "Core Retail Sales m/m"): ("alfred", CORE_RETAIL_SERIES, "mom", "M-1"),
+    ("USD", "Advance GDP q/q"): ("alfred", US_GDP_SERIES, "level", "Q-1"),
+    ("USD", "Prelim GDP q/q"): ("alfred", US_GDP_SERIES, "level", "Q-1"),
+    ("USD", "Final GDP q/q"): ("alfred", US_GDP_SERIES, "level", "Q-1"),
+    ("USD", "Federal Funds Rate"): ("fred", FED_TARGET_SERIES, "level", "D+1"),
+    ("GBP", "CPI y/y"): ("ons", "D7G7", "level", "M-1"),
+    ("GBP", "GDP m/m"): ("ons", "ECYX", "level", "M-2"),
+    ("GBP", "Claimant Count Change"): ("ons", "BCJD", "change", "M-1"),
+    ("GBP", "Official Bank Rate"): ("boe", BOE_RATE_SERIES, "level", "D+0"),
 }
 
 def has_actual_source(currency: str, event_name: str) -> bool:
     return (currency, event_name) in ACTUAL_SOURCES
-
-def _shift_month(period: Tuple[int, int], months_back: int) -> Tuple[int, int]:
-    index = period[0] * 12 + period[1] - 1 - months_back
-    return index // 12, index % 12 + 1
-
-def _fetch_bls_series(series_ids: List[str], first_event_year: int, year: int) -> Dict[str, dict]:
-    payload = {"seriesid": sorted(series_ids), "startyear": str(first_event_year - 2), "endyear": str(year)}
-    try:
-        response = requests.post(BLS_URL, json=payload, timeout=20)
-        response.raise_for_status()
-        body = response.json()
-    except (requests.RequestException, ValueError) as e:
-        logger.error("Failed to fetch BLS series: %s", e)
-        return {}
-    if body.get("status") != "REQUEST_SUCCEEDED":
-        logger.error("BLS refused the request: %s", body.get("message"))
-        return {}
-    out: Dict[str, dict] = {}
-    for series in body.get("Results", {}).get("series", []):
-        values = out.setdefault(series["seriesID"], {})
-        for row in series.get("data", []):
-            period = row.get("period", "")
-            if not re.fullmatch(r"M(0[1-9]|1[0-2])", period):
-                continue
-            try:
-                values[(int(row["year"]), int(period[1:]))] = float(row["value"])
-            except ValueError:
-                continue
-    return out
-
-def _fetch_ons_series(series_ids: List[str]) -> Dict[str, dict]:
-    session = get_retry_session()
-    return {series: {(period.year, period.month): value for period, value in fetch_ons_observations(session, series).items()} for series in series_ids}
 
 def _daily_values(frame: pd.DataFrame, column: str) -> Dict[date, float]:
     if frame.empty or column not in frame.columns:
         return {}
     return {stamp.date(): float(value) for stamp, value in frame[column].items() if pd.notna(value)}
 
-def _fetch_rate_series(sources: set, since: datetime, now: datetime) -> Dict[str, dict]:
-    start = since - timedelta(days=7)
+def _load_actual_series(specs: set, since: datetime, now: datetime) -> Dict[str, object]:
+    """Per series: the FRED vintage rows of an "alfred" series, else {period or day: value}."""
     session = get_retry_session()
-    out: Dict[str, dict] = {}
-    if "fred" in sources:
+    data: Dict[str, object] = {}
+    alfred_freq: Dict[str, str] = {}
+    for source, series, _, reference in specs:
+        if source == "alfred":
+            for part in DERIVED_SERIES.get(series, (series,)):
+                alfred_freq[part] = reference[0]
+    sources = {source for source, _, _, _ in specs}
+    if sources & {"alfred", "fred"}:
         api_key = os.environ.get("FRED_API_KEY", "")
-        if api_key:
-            out[FED_TARGET_SERIES] = _daily_values(fetch_fred_api(session, FED_TARGET_SERIES, start, now, api_key), FED_TARGET_SERIES)
+        if not api_key:
+            logger.warning("FRED_API_KEY is not configured: the USD actuals cannot be read.")
         else:
-            logger.warning("FRED_API_KEY is not configured: the Federal Funds Rate actual cannot be read.")
+            # Vintages already in force before the first release are clipped to realtime_start, so start a week earlier.
+            realtime_start = (since - timedelta(days=7)).date()
+            observation_start = (since - timedelta(days=500)).date()
+            for series, freq in sorted(alfred_freq.items()):
+                data[series] = fetch_fred_vintages(session, series, freq, observation_start, realtime_start, api_key)
+            if "fred" in sources:
+                data[FED_TARGET_SERIES] = _daily_values(fetch_fred_api(session, FED_TARGET_SERIES, since - timedelta(days=7), now, api_key), FED_TARGET_SERIES)
+    for source, series, _, _ in specs:
+        if source == "ons" and series not in data:
+            data[series] = fetch_ons_observations(session, series)
     if "boe" in sources:
-        out[BOE_RATE_SERIES] = _daily_values(fetch_boe_data(session, BOE_RATE_SERIES, start, now, lag_days=0), BOE_RATE_SERIES)
-    return out
-
-def _load_actual_series(specs: set, since: datetime, now: datetime) -> Dict[str, dict]:
-    sources = {source for source, _, _ in specs}
-    data: Dict[str, dict] = {}
-    if "bls" in sources:
-        data.update(_fetch_bls_series([series for source, series, _ in specs if source == "bls"], since.year, now.year))
-    if "ons" in sources:
-        data.update(_fetch_ons_series([series for source, series, _ in specs if source == "ons"]))
-    data.update(_fetch_rate_series(sources, since, now))
+        data[BOE_RATE_SERIES] = _daily_values(fetch_boe_data(session, BOE_RATE_SERIES, since - timedelta(days=7), now, lag_days=0), BOE_RATE_SERIES)
     return data
 
-def resolve_actual(spec: Tuple[str, str, str], event_dt: datetime, data: Dict[str, dict]) -> Optional[float]:
-    """A release's result from its source: the monthly series for the month before the release month, or the policy rate on the decision's effective day; None until the source holds it."""
-    _, series, how = spec
-    values = data.get(series) or {}
-    if how in ("day_after", "same_day"):
-        return values.get(event_dt.date() + timedelta(days=1 if how == "day_after" else 0))
-    reference = _shift_month((event_dt.year, event_dt.month), 1)
-    current = values.get(reference)
+def _series_as_of(data: Dict[str, object], series: str, release_day: date) -> dict:
+    """{period: value} of `series`; for FRED vintage rows, the first vintage published on or after `release_day` (the release's own print)."""
+    if series in DERIVED_SERIES:
+        minuend, subtrahend = (_series_as_of(data, part, release_day) for part in DERIVED_SERIES[series])
+        return {period: value - subtrahend[period] for period, value in minuend.items() if period in subtrahend}
+    rows = data.get(series)
+    if not isinstance(rows, list):
+        return rows or {}
+    starts = [start for _, start, _, _ in rows if start >= release_day]
+    if not starts:
+        return {}
+    vintage = min(starts)
+    return {period: value for period, start, end, value in rows if start <= vintage <= end}
+
+def _reference_period(event_dt: datetime, reference: str) -> pd.Period:
+    freq, back = reference.split("-")
+    return pd.Period(event_dt.strftime("%Y-%m"), freq="M").asfreq(freq) - int(back)
+
+def resolve_actual(spec: Tuple[str, str, str, str], event_dt: datetime, data: Dict[str, object]) -> Optional[float]:
+    """A release's result from its source: the month or quarter its reference names, or a policy rate on the decision day plus the offset; None until the source holds it."""
+    source, series, how, reference = spec
+    release_day = utc_to_exchange_local(event_dt, "NYSE").date() if source == "alfred" else event_dt.date()
+    values = _series_as_of(data, series, release_day)
+    if reference.startswith("D"):
+        return values.get(event_dt.date() + timedelta(days=int(reference[1:])))
+    period = _reference_period(event_dt, reference)
+    current = values.get(period)
     if current is None or how == "level":
         return current
-    prior = values.get(_shift_month(reference, 12 if how == "yoy" else 1))
+    prior = values.get(period - (12 if how == "yoy" else 1))
     if prior is None:
         return None
     if how == "change":
         return float(round((current - prior) * 1000))
-    return round((current / prior - 1) * 100, 1)
+    # + 0.0 turns a rounded -0.0 into 0.0, the way the feed prints it.
+    return round((current / prior - 1) * 100, 1) + 0.0
 
 def _write_actuals(updates: List[Tuple[float, str]]) -> None:
     conn = None
@@ -125,7 +128,7 @@ def _write_actuals(updates: List[Tuple[float, str]]) -> None:
             conn.close()
 
 def fill_released_actuals() -> int:
-    """The feed carries no actual, so every released event of the last MACRO_ACTUALS_BACKFILL_DAYS days that still has none gets it from BLS, ONS, FRED and the Bank of England; returns the number filled."""
+    """The feed carries no actual, so every released event of the last MACRO_ACTUALS_BACKFILL_DAYS days that still has none gets it from FRED (the first print), ONS and the Bank of England; returns the number filled."""
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=MACRO_ACTUALS_BACKFILL_DAYS)).replace(hour=0, minute=0, second=0, microsecond=0)
     conn = None

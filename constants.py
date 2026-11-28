@@ -137,7 +137,7 @@ MCP_PRETRADE_AMOUNT_MAX     = 1_000_000_000_000  # `amount` of pretrade_check, i
 MCP_CALENDAR_MAX_DAYS       = 30               # `days` of get_calendar: earnings and ex-dividend dates a month ahead; the macro feed itself only lists the current week
 MCP_CALENDAR_MAX_ROWS       = 50               # rows returned per list by get_calendar
 MACRO_ACTUALS_LOOKBACK_DAYS = 2                # get_calendar lists macro events this many days back so a release and its actual stay visible
-MACRO_ACTUALS_BACKFILL_DAYS = 365              # the daily Macro Calendar run fills every released event of this many days back that still has no actual; the BLS, ONS, FRED and Bank of England series cover the span
+MACRO_ACTUALS_BACKFILL_DAYS = 365              # the daily Macro Calendar run fills every released event of this many days back that still has no actual; the FRED (with vintages), ONS and Bank of England series cover the span
 MCP_WATCHLIST_DEFAULT_ROWS  = 25               # tickers get_watchlist returns when `limit` is left out (a row is about 1.3k characters, and a client cuts a reply off near 100k)
 MCP_WATCHLIST_MAX_ROWS      = 50               # `limit` of get_watchlist; a larger value is refused, not clamped
 MCP_WATCHLIST_MAX_OFFSET    = 10_000           # `offset` of get_watchlist; a larger value is refused
@@ -237,7 +237,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.233" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.234" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

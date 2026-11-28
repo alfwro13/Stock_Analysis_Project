@@ -16,7 +16,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-pytestmark = [pytest.mark.restore_tables("account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "earnings_volatility", "etf_predictor_configs", "stock_signals", "system_notifications", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "earnings_volatility", "etf_predictor_configs", "macro_calendar", "stock_signals", "system_notifications", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 
 
@@ -321,6 +321,52 @@ def test_market_sentiment_shows_yield_vs_nominal_gdp_line_and_charts(client, see
     for wrapper in ("us-yield-gdp-wrapper", "uk-yield-gdp-wrapper"):
         block = resp.text.split(f'id="{wrapper}"')[1].split("sentiment-footer")[0]
         assert "Yield below growth" in block and "Yield above growth" in block
+
+
+def _seed_calendar_events(rows):
+    from datetime import datetime, timedelta, timezone
+    from db import database as _db
+    stamp = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = _db.get_connection()
+    try:
+        conn.executemany(
+            "INSERT OR REPLACE INTO macro_calendar (event_id, event_date, currency, impact, event_name, forecast_val, previous_val, actual_val) VALUES (?, ?, ?, 'High', ?, ?, ?, ?)",
+            [(event_id, stamp, currency, name, forecast, previous, actual) for event_id, currency, name, forecast, previous, actual in rows],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _calendar_table(html, table_id):
+    return html.split(f'id="{table_id}"')[1].split("</table>")[0]
+
+
+@pytest.mark.pages
+def test_market_sentiment_calendar_tables_have_an_actual_column_after_previous(client, seeded_macro_regime):
+    _seed_calendar_events([("ZZPAGEACT1", "USD", "ZZ Released Report", 3.1, 3.0, 3.3), ("ZZPAGEACT2", "GBP", "ZZ Released UK Report", 1.0, 0.9, 1.2)])
+    resp = client.get("/market-sentiment")
+    assert resp.status_code == 200
+    for table_id in ("usCalendarTable", "ukCalendarTable"):
+        head = _calendar_table(resp.text, table_id).split("</thead>")[0]
+        headers = [h.strip() for h in head.split("<th>")[1:]]
+        assert [h.split("</th>")[0] for h in headers] == ["Date (GMT)", "Event", "Forecast", "Previous", "Actual", "Market Insight"]
+    assert "Actual: " in resp.text.split("URGENT TIER-1")[1].split("sentiment-footer")[0]
+    assert '<td class="font-bold">3.3</td>' in _calendar_table(resp.text, "usCalendarTable")
+    assert '<td class="font-bold">1.2</td>' in _calendar_table(resp.text, "ukCalendarTable")
+
+
+@pytest.mark.pages
+def test_market_sentiment_missing_calendar_values_render_blank_not_none(client, seeded_macro_regime):
+    _seed_calendar_events([("ZZPAGEACT3", "USD", "ZZ Unreleased Report", None, None, None), ("ZZPAGEACT4", "GBP", "ZZ Unreleased UK Report", None, None, None)])
+    resp = client.get("/market-sentiment")
+    assert resp.status_code == 200
+    for table_id, name in (("usCalendarTable", "ZZ Unreleased Report"), ("ukCalendarTable", "ZZ Unreleased UK Report")):
+        row = _calendar_table(resp.text, table_id).split(name)[1].split("</tr>")[0]
+        assert "None" not in row
+        assert '<td class="font-bold"></td>' in row
+    banner = resp.text.split("URGENT TIER-1")[1].split("sentiment-footer")[0]
+    assert "None" not in banner and "Actual:" not in banner
 
 
 @pytest.mark.pages

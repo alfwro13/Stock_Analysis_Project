@@ -100,6 +100,7 @@ def enrich_macro_events(events_list: List[Dict[str, Any]]) -> List[Dict[str, Any
                 break
         evt['forecast_display'] = macro_event_value(evt, 'forecast')
         evt['previous_display'] = macro_event_value(evt, 'previous')
+        evt['actual_display'] = macro_event_value(evt, 'actual')
         f_val = evt.get('forecast_val')
         p_val = evt.get('previous_val')
 
