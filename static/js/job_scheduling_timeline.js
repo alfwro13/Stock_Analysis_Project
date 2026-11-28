@@ -14,6 +14,8 @@
         tight: "#ffb300",
         violation: "#ef5350",
         ok: "rgba(170, 170, 170, 0.6)",
+        parent: "#4dd0e1",
+        child: "#ba68c8",
         grid: "#2a2a2a",
         rowLine: "#262626",
         day: "#666",
@@ -31,8 +33,8 @@
     const LABEL_PX_MOBILE = 160;
     const RIGHT_PX = 20;
     const CORNER_PX = 10;
-    const ARROW_CLASSES = ["ok", "tight", "violation"];
-    const ARROW_WIDTH = { ok: 1.3, tight: 2, violation: 2.5 };
+    const ARROW_CLASSES = ["ok", "tight", "violation", "parent", "child"];
+    const ARROW_WIDTH = { ok: 1.3, tight: 2, violation: 2.5, parent: 2.5, child: 2.5 };
     const MARGIN_B = 30;
     const BLOCK = { offset: 0.06, width: 0.56 };
     const STRIP = { offset: 0.66, width: 0.08, line: 0.7 };
@@ -42,7 +44,7 @@
     const FOCUS_SPAN_MS = 6 * 3600000;
     const CACHE_TTL_MS = 5 * 60 * 1000;
 
-    const state = { start: null, view: "day", data: null, rows: [], fig: null, selected: null, focus: null, hideFrequent: false, firstFrequentTop: 0 };
+    const state = { start: null, view: "day", data: null, rows: [], fig: null, selected: null, focus: null, hideFrequent: false, separators: [] };
     const cache = new Map();
     const chartEl = document.getElementById("jstChart");
     const axisEl = document.getElementById("jstAxis");
@@ -136,15 +138,15 @@
         const rows = [];
         let top = 0;
         const add = (row) => { row.top = top; top += row.h; rows.push(row); };
-        d.jobs.filter((j) => j.row === "scheduled").forEach((j) => {
-            add({ key: `job:${j.id}`, text: j.label, job: j.id, h: 1 });
+        const separators = [];
+        let lastGroup = null;
+        d.jobs.forEach((j) => {
+            if (j.row === "frequent" && state.hideFrequent) return;
+            if (lastGroup !== null && j.group !== lastGroup) separators.push(top);
+            lastGroup = j.group;
+            add({ key: `job:${j.id}`, text: j.label, job: j.id, h: j.row === "frequent" ? FREQUENT_H : 1 });
         });
-        state.firstFrequentTop = top;
-        if (!state.hideFrequent) {
-            d.jobs.filter((j) => j.row === "frequent").forEach((j) => {
-                add({ key: `job:${j.id}`, text: j.label, job: j.id, h: FREQUENT_H });
-            });
-        }
+        state.separators = separators;
         state.rows = rows;
         const index = {};
         rows.forEach((r) => { index[r.key] = r; });
@@ -350,9 +352,11 @@
         const out = {};
         ARROW_CLASSES.forEach((cls) => { out[cls] = { x: [], y: [], hx: [], hy: [], hs: [], ht: [] }; });
         state.data.dependencies.forEach((dep) => {
-            const cls = problemOf(dep);
+            const problem = problemOf(dep);
             const selected = state.selected && (dep.from === state.selected || dep.to === state.selected);
-            if (cls === "ok" && !selected && !showAll) return;
+            if (problem === "ok" && !selected && !showAll) return;
+            let cls = problem;
+            if (state.selected) cls = dep.to === state.selected ? "parent" : (dep.from === state.selected ? "child" : "ok");
             const fromNext = dep.backwards && dep.producer_next_start;
             const pStart = fromNext ? dep.producer_next_start : dep.producer_start;
             if (!pStart) return;
@@ -378,10 +382,9 @@
         state.rows.forEach((r) => {
             if (r.top > 0) shapes.push({ type: "line", xref: "paper", yref: "y", x0: 0, x1: 1, y0: r.top, y1: r.top, line: { color: COLORS.rowLine, width: 1 }, layer: "below" });
         });
-        if (state.firstFrequentTop > 0 && state.firstFrequentTop < totalUnits()) {
-            const y = state.firstFrequentTop;
+        state.separators.forEach((y) => {
             shapes.push({ type: "line", xref: "paper", yref: "y", x0: 0, x1: 1, y0: y, y1: y, line: { color: COLORS.day, width: 2 } });
-        }
+        });
         for (let t = startMs; t <= endMs; t += 86400000) {
             shapes.push({ type: "line", xref: "x", yref: "paper", x0: fromMs(t), x1: fromMs(t), y0: 0, y1: 1, line: { color: COLORS.day, width: 1.5 } });
         }

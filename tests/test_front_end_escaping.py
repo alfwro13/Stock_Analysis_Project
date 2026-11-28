@@ -487,22 +487,25 @@ const mkNode = () => {
         innerHTML: '', textContent: '', className: '', dataset: {}, children: [],
         classList: {add() {}, remove() {}, toggle() {}},
         appendChild(child) { node.children.push(child); }, replaceChildren() { node.children = []; },
+        append(...kids) { node.children.push(...kids); }, addEventListener() {}, style: {}, setAttribute() {},
     };
     created.push(node);
     return node;
 };
-Object.assign(el('jstChart'), {on() {}, querySelector: () => null, clientWidth: 1200, data: []});
+const chartHandlers = {};
+Object.assign(el('jstChart'), {on(name, fn) { chartHandlers[name] = fn; }, querySelector: () => null, clientWidth: 1200, data: []});
 Object.assign(el('jstAxis'), {on() {}, querySelector: () => null});
 el('jstSticky');
+Object.assign(el('jstPanelContent'), {children: [], replaceChildren() {}, appendChild() {}, append() {}});
 const forbiddenCalls = [];
 const chartLayouts = [];
 const jobs = ['a', 'b'].map((id, i) => ({
     id, label: payload + id, category: payload, row: 'scheduled', max_fires_per_day: 1, avg_duration_sec: 600,
     recent_max_sec: 1200, status: 'green', status_reason: payload, running: false, settings_anchor: null,
     upstream: i ? [payload] : [], downstream: i ? [] : [payload], history_from: null, reschedule: null,
-    upstream_ids: i ? ['a'] : [], downstream_ids: i ? [] : ['b'], sequence: i,
+    upstream_ids: i ? ['a'] : [], downstream_ids: i ? [] : ['b'], sequence: i, group: 'main',
 }));
-jobs.push({...jobs[0], id: 'f', row: 'frequent', max_fires_per_day: 30});
+jobs.push({...jobs[0], id: 'f', row: 'frequent', max_fires_per_day: 30, sequence: null, group: 'frequent'});
 const data = {
     status: 'success', timezone: payload, jobs,
     window: {start: '2026-11-23 00:00:00', end: '2026-11-30 00:00:00', now: '2026-11-25 12:00:00'},
@@ -517,7 +520,7 @@ const data = {
         {from: 'b', to: 'a', via: [payload], producer_start: '2026-11-24 22:05:00', producer_end: '2026-11-24 22:15:00',
             producer_next_start: '2026-11-26 22:05:00', producer_next_end: '2026-11-26 22:15:00',
             consumer_start: '2026-11-25 22:00:00', gap_min: 1555, overlap: 'ok', backwards: true, recent_overrun: false, margin_min: 2}],
-    ordering: [{before: 'a', after: 'b', via: [payload], cycle: false}],
+    ordering: [{before: 'a', after: 'b', via: [payload], against_flow: false}],
 };
 const context = {
     window: {innerWidth: 1400, addEventListener() {}}, console, URLSearchParams, Promise,
@@ -549,6 +552,19 @@ load(context, process.argv.slice(1));
     for (const layoutJson of chartLayouts) {
         assert.equal(JSON.parse(layoutJson).xaxis.type, 'date', 'chart x-axis lost its date type');
     }
+    const handoff = (fig, cls) => fig[0].find(t => t.mode === 'lines' && t.name === `Data hand-off (${cls})`);
+    const none = JSON.parse(figures[0]);
+    assert.equal(handoff(none, 'parent').x.length, 0, 'parent arrows drawn with nothing selected');
+    assert.equal(handoff(none, 'child').x.length, 0, 'child arrows drawn with nothing selected');
+    assert.ok(handoff(none, 'violation').x.length > 0);
+    const before = figures.length;
+    chartHandlers.plotly_click({points: [{customdata: {kind: 'job', job: 'b'}}]});
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.ok(figures.length > before, 'selecting a job did not redraw the arrows');
+    const selected = JSON.parse(figures[figures.length - 1]);
+    assert.ok(handoff(selected, 'parent').x.filter(v => v !== null).length > 0, 'incoming hand-off not drawn as parent');
+    assert.ok(handoff(selected, 'child').x.filter(v => v !== null).length > 0, 'outgoing hand-off not drawn as child');
+    assert.equal(handoff(selected, 'violation').x.length, 0, 'other classes must be dimmed while a job is selected');
     assert.deepEqual(forbiddenCalls, [], 'timeline must not use Plotly.restyle/update (they clear the axis type)');
 })().catch(error => {console.error(error); process.exitCode = 1;});
 """

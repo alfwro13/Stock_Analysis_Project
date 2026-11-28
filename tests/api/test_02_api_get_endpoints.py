@@ -76,6 +76,9 @@ def test_get_workflow_monitor_timeline_returns_expected_shape(client):
         assert isinstance(data[key], list), f"'{key}' must be a list"
     for job in data["jobs"]:
         assert job["row"] in ("scheduled", "frequent")
+        assert job["group"] in ("main", "linked", "lone", "frequent")
+    for edge in data["ordering"]:
+        assert isinstance(edge["against_flow"], bool) and "cycle" not in edge
 
 
 @pytest.mark.api

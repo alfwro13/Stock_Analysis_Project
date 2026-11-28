@@ -1707,6 +1707,8 @@ div.DTCR_pointer {
 .jst-sw-band { background: rgba(108, 117, 125, 0.75); }
 .jst-sw-tight { background: transparent; border-top: 2px solid #ffb300; height: 2px; }
 .jst-sw-violation { background: transparent; border-top: 2px solid #ef5350; height: 2px; }
+.jst-sw-parent { background: transparent; border-top: 2px solid #4dd0e1; height: 2px; }
+.jst-sw-child { background: transparent; border-top: 2px solid #ba68c8; height: 2px; }
 .jst-sw-overlap { background: #3d8bfd; outline: 2px solid #ff8a65; }
 .jst-sw-nohistory { background: rgba(120, 120, 120, 0.25); }
 @media (max-width: 768px) {
