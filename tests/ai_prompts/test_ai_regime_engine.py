@@ -212,3 +212,31 @@ class TestGeneratePrompt:
             self.engine.generate_prompt(mode)
 
         assert len(self.engine._cache) == cache_size_day1
+
+
+@pytest.mark.restore_tables("market_regimes", "macro_regimes", "price_hmm_states")
+class TestGatherDataRegimeDaily:
+    def test_regime_daily_comes_from_price_hmm_states_oldest_first(self):
+        conn = _db_module.get_connection()
+        try:
+            conn.execute("DELETE FROM market_regimes")
+            conn.execute("DELETE FROM price_hmm_states")
+            _seed_regime(conn, "2026-06-22", state=0, label="Bull", prob=0.8)
+            for date, state, label, prob in (
+                ("2026-06-20", 1, "Chop", 0.6),
+                ("2026-06-21", 2, "High Volatility", 0.7),
+                ("2026-06-22", 0, "Bull", 0.8),
+            ):
+                conn.execute(
+                    "INSERT INTO price_hmm_states (date, state, label, probability) VALUES (?, ?, ?, ?)",
+                    (date, state, label, prob),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+        daily = AIRegimePromptEngine()._gather_data()["regime_daily"]
+        assert daily == [
+            {"date": "2026-06-20", "price_hmm_state": 1, "price_hmm_label": "Chop", "price_hmm_prob": 0.6},
+            {"date": "2026-06-21", "price_hmm_state": 2, "price_hmm_label": "High Volatility", "price_hmm_prob": 0.7},
+            {"date": "2026-06-22", "price_hmm_state": 0, "price_hmm_label": "Bull", "price_hmm_prob": 0.8},
+        ]

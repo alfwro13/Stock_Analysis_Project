@@ -1178,7 +1178,7 @@ Designed to be pasted directly into an LLM (e.g. Claude) for AI-assisted investm
 
 ### `GET /api/ai-prompt/market-regime`
 
-Compiles an AI-consumable prompt using live Market Regime HMM data: current HMM state, confidence, days in state, VIX, SPY volatility, empirical 3×3 transition matrix, and macro threat context.
+Compiles an AI-consumable prompt using live Market Regime HMM data: current HMM state, confidence, days in state, VIX, SPY volatility, empirical 3×3 transition matrix and days since the last transition (both from the `price_hmm_states` daily history), and macro threat context.
 
 **Query parameters**
 
@@ -3098,7 +3098,7 @@ Price-action Hidden Markov Model (3 states: Bull / Chop / High Volatility, ranke
 
 ### `GET /api/market-regime/current`
 
-Returns the latest HMM regime state and the most recent regime transition. Lightweight; used by the Trap Monitor panel. `current.us_regime_label`/`uk_regime_label` are a *different* taxonomy from
+Returns the latest HMM regime state and the most recent regime transition, found in the full daily `price_hmm_states` history (`last_change` is null only when the label never changed in it). Lightweight; used by the Trap Monitor panel. `current.us_regime_label`/`uk_regime_label` are a *different* taxonomy from
 `current.label` — the EWMA-turbulence classifier's per-country `Normal`/`Volatile`/`Crash` label
 (`regime_engine.calculate_market_regime()`), not the HMM's own `Bull`/`Chop`/`High Volatility` state — both
 happen to live on the same `market_regimes` row/date.

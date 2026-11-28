@@ -977,7 +977,7 @@ class TestRunMarketStressIf:
 
 @pytest.fixture
 def isolated_regime_tables():
-    tables = ("market_regimes", "macro_regimes", "treasury_auction_results")
+    tables = ("market_regimes", "macro_regimes", "treasury_auction_results", "price_hmm_states")
     conn = database.get_connection()
     try:
         saved = {t: [dict(r) for r in conn.execute(f"SELECT * FROM {t}")] for t in tables}
@@ -1013,6 +1013,17 @@ def _insert_regime_row(date, **columns):
         conn.close()
 
 
+def _seed_hmm_states(*rows):
+    conn = database.get_connection()
+    try:
+        conn.executemany(
+            "INSERT OR REPLACE INTO price_hmm_states (date, state, label, probability) VALUES (?, ?, ?, 0.9)", rows
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 class TestCurrentHmmRegime:
     def test_empty_table(self, isolated_regime_tables):
         from regime_engine import current_hmm_regime
@@ -1031,9 +1042,31 @@ class TestCurrentHmmRegime:
 
     def test_last_change_names_the_first_day_of_the_current_label(self, isolated_regime_tables):
         from regime_engine import current_hmm_regime
-        for date, state, label in (("2026-05-01", 0, "Bull"), ("2026-05-02", 0, "Bull"), ("2026-05-03", 2, "High Volatility"), ("2026-05-04", 2, "High Volatility")):
-            _insert_regime_row(date, price_hmm_state=state, price_hmm_label=label, price_hmm_prob=0.9)
+        _insert_regime_row("2026-05-04", price_hmm_state=2, price_hmm_label="High Volatility", price_hmm_prob=0.9)
+        _seed_hmm_states(("2026-05-01", 0, "Bull"), ("2026-05-02", 0, "Bull"), ("2026-05-03", 2, "High Volatility"), ("2026-05-04", 2, "High Volatility"))
         assert current_hmm_regime()["last_change"] == {"date": "2026-05-03", "from_label": "Bull", "to_label": "High Volatility"}
+
+    def test_last_change_found_when_market_regimes_holds_only_the_current_night(self, isolated_regime_tables):
+        from regime_engine import current_hmm_regime
+        _insert_regime_row("2026-05-10", price_hmm_state=0, price_hmm_label="Bull", price_hmm_prob=0.9)
+        _seed_hmm_states(("2026-05-07", 1, "Chop"), ("2026-05-08", 1, "Chop"), ("2026-05-09", 0, "Bull"), ("2026-05-10", 0, "Bull"))
+        assert current_hmm_regime()["last_change"] == {"date": "2026-05-09", "from_label": "Chop", "to_label": "Bull"}
+
+    def test_a_change_more_than_sixty_rows_back_is_still_found(self, isolated_regime_tables):
+        from datetime import date, timedelta
+        from regime_engine import current_hmm_regime
+        start = date(2026, 1, 1)
+        rows = [((start + timedelta(days=i)).isoformat(), 1, "Chop") for i in range(5)]
+        rows += [((start + timedelta(days=i)).isoformat(), 0, "Bull") for i in range(5, 105)]
+        _seed_hmm_states(*rows)
+        _insert_regime_row(rows[-1][0], price_hmm_state=0, price_hmm_label="Bull", price_hmm_prob=0.9)
+        assert current_hmm_regime()["last_change"] == {"date": rows[5][0], "from_label": "Chop", "to_label": "Bull"}
+
+    def test_no_change_when_history_holds_one_label(self, isolated_regime_tables):
+        from regime_engine import current_hmm_regime
+        _insert_regime_row("2026-05-02", price_hmm_state=0, price_hmm_label="Bull", price_hmm_prob=0.9)
+        _seed_hmm_states(("2026-05-01", 0, "Bull"), ("2026-05-02", 0, "Bull"))
+        assert current_hmm_regime()["last_change"] is None
 
 
 class TestMarketStressSnapshot:

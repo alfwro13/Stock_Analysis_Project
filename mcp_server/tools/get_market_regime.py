@@ -10,7 +10,7 @@ from ..server import READ_ONLY, server
 _REGIME_UNITS = {
     "market_regime.label": "Market Regime (HMM): Bull, Chop or High Volatility, fitted on the S&P 500 (SPY)",
     "market_regime.probability": "fraction 0-1: model confidence in the label",
-    "market_regime.last_change": "the most recent label change within the last 60 stored days; null when the label has not changed in that window",
+    "market_regime.last_change": "the most recent label change in the stored daily HMM history (price_hmm_states); null when the label never changed in it",
     "market_regime.turbulence_class": "Normal, Volatile or Crash from the EWMA realized-volatility Turbulence Index of the S&P 500 (us) and FTSE 100 (uk); a different classifier from the HMM label",
     "market_stress.score": "0-1 Isolation Forest anomaly score across VIX, high-yield credit, 10Y yield and S&P 500 (higher is more abnormal)",
     "market_stress.crash_veto_threshold": "score at or above which the Meta Score vetoes every signal (Settings, default 0.75)",
