@@ -34,7 +34,7 @@ def test_no_file_path_is_built_from_a_raw_ticker_variable():
 
 @pytest.mark.config
 def test_universe_fundamentals_fetch_info_refuses_an_unsafe_ticker_without_a_lookup():
-    import universe_fundamentals_engine as engine
+    import universe.universe_fundamentals_engine as engine
 
     with patch.object(engine.yahoo_engine, "get_ticker_info") as lookup:
         assert engine._fetch_info("../X") == {}

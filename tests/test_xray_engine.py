@@ -1428,7 +1428,7 @@ def _seed_fund_signal(ticker, price, currency, quote_type, top_holdings=None, se
 
 class TestFundSectorGeoLookThrough:
     """ETFs/mutual funds have no single sector/country from Yahoo — xray_engine must blend in
-    the cached fund look-through data (universe_fundamentals_engine.sync_etf_holdings_cache())
+    the cached fund look-through data (universe.universe_fundamentals_engine.sync_etf_holdings_cache())
     instead of bucketing the whole holding as Unclassified/Other."""
 
     def test_etf_sector_weightings_blend_into_sector_allocation(self):

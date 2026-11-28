@@ -66,13 +66,13 @@ from cache_refresh_helpers import await_cache_refresh
 from quant_signals import QuantEngine
 from quant_engine import run_daily_quant_scan
 from earnings_vol_engine import run_earnings_vol_scan
-from universe_engine import update_market_universe
+from universe.universe_engine import update_market_universe
 from reports_engine import get_screener_rows, get_sector_trends, get_mean_reversion_setups, get_leaders_laggards, get_dividend_harvest_setups, get_quality_compounders, get_garp_tenbaggers, get_quality_on_sale
 from options_engine import fetch_options_chain, calculate_payoff_matrix
 from ml_backfill_engine import run_historical_backfill
 from ml_inference_engine import update_daily_ml_predictions
 from risk_engine import update_all_tail_risks
-from profile_engine import get_profiler_queue_breakdown, update_single_profile
+from universe.profile_engine import get_profiler_queue_breakdown, update_single_profile
 from tools.network_engine import GLOBAL_IPV6_STATUS
 from yahoo_engine import yahoo_engine
 from price_repair_engine import PriceRepairError, check_daily_bar, repair_daily_bar, remove_daily_bar, yahoo_bar_status, BAR_FIELDS

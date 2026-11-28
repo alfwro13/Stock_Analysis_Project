@@ -28,15 +28,11 @@ Covers:
 
 import inspect
 import json
-import sys
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
 
 pytestmark = pytest.mark.restore_tables("asset_profiles", "scheduler_run_log", "system_notifications", "profile_empty_strikes")
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
 # ── Regression: module must import without NameError ─────────────────────────
@@ -45,26 +41,26 @@ class TestModuleImports:
 
     def test_time_module_is_imported(self):
         """profile_engine source must contain `import time` — regression for the NameError bug."""
-        import profile_engine
+        from universe import profile_engine
         src = inspect.getsource(profile_engine)
         assert "import time" in src, "profile_engine is missing `import time`"
 
     def test_random_module_is_imported(self):
         """profile_engine source must contain `import random`."""
-        import profile_engine
+        from universe import profile_engine
         src = inspect.getsource(profile_engine)
         assert "import random" in src, "profile_engine is missing `import random`"
 
     def test_time_sleep_is_callable_from_module(self):
         """time.sleep must be reachable from profile_engine's namespace at runtime."""
-        import profile_engine
+        from universe import profile_engine
         import time as _time
         assert profile_engine.time is _time
         assert callable(profile_engine.time.sleep)
 
     def test_random_uniform_is_callable_from_module(self):
         """random.uniform must be reachable from profile_engine's namespace at runtime."""
-        import profile_engine
+        from universe import profile_engine
         import random as _random
         assert profile_engine.random is _random
         assert callable(profile_engine.random.uniform)
@@ -76,17 +72,17 @@ class TestRunProfileAudit:
 
     def test_empty_db_returns_cleanly(self):
         """With no tickers in the DB the audit logs 'up-to-date' and returns without error."""
-        from profile_engine import run_profile_audit
+        from universe.profile_engine import run_profile_audit
         run_profile_audit(limit=10)
 
     def test_empty_queue_does_not_call_sleep(self):
         """When the DB query returns no tickers to update, time.sleep must never be invoked."""
         from unittest.mock import MagicMock
-        from profile_engine import run_profile_audit
+        from universe.profile_engine import run_profile_audit
         mock_conn = MagicMock()
         mock_conn.cursor.return_value.fetchall.return_value = []
-        with patch("profile_engine.get_connection", return_value=mock_conn), \
-             patch("profile_engine.time") as mock_time:
+        with patch("universe.profile_engine.get_connection", return_value=mock_conn), \
+             patch("universe.profile_engine.time") as mock_time:
             run_profile_audit(limit=10)
             mock_time.sleep.assert_not_called()
 
@@ -98,11 +94,11 @@ class TestRunProfileAudit:
         stock_signals/market_universe/quant_signals without cleaning up, so this test was flaky
         depending on run order (found 2026-07-15)."""
         from unittest.mock import MagicMock
-        from profile_engine import run_profile_audit
+        from universe.profile_engine import run_profile_audit
         mock_conn = MagicMock()
         mock_conn.cursor.return_value.fetchall.return_value = []
-        with patch("profile_engine.get_connection", return_value=mock_conn), \
-             patch("profile_engine.yahoo_engine") as mock_ye:
+        with patch("universe.profile_engine.get_connection", return_value=mock_conn), \
+             patch("universe.profile_engine.yahoo_engine") as mock_ye:
             run_profile_audit(limit=10)
             mock_ye.get_ticker_info.assert_not_called()
 
@@ -112,13 +108,13 @@ class TestRunProfileAudit:
 class TestProfilingQueueCounts:
 
     def test_pending_profiles_returns_non_negative_int(self):
-        from profile_engine import count_pending_profiles
+        from universe.profile_engine import count_pending_profiles
         result = count_pending_profiles()
         assert isinstance(result, int)
         assert result >= 0
 
     def test_queue_breakdown_has_correct_keys(self):
-        from profile_engine import get_profiler_queue_breakdown
+        from universe.profile_engine import get_profiler_queue_breakdown
         result = get_profiler_queue_breakdown()
         assert set(result.keys()) == {
             "eligible_count", "pending_count", "profiled_count",
@@ -128,7 +124,7 @@ class TestProfilingQueueCounts:
         }
 
     def test_queue_breakdown_all_values_non_negative(self):
-        from profile_engine import get_profiler_queue_breakdown
+        from universe.profile_engine import get_profiler_queue_breakdown
         result = get_profiler_queue_breakdown()
         for key, val in result.items():
             if key == "days_to_clear" and val is None:
@@ -136,7 +132,7 @@ class TestProfilingQueueCounts:
             assert isinstance(val, int) and val >= 0, f"{key}={val} is not a non-negative int"
 
     def test_queue_breakdown_firewall_active_is_bool_like(self):
-        from profile_engine import get_profiler_queue_breakdown
+        from universe.profile_engine import get_profiler_queue_breakdown
         result = get_profiler_queue_breakdown()
         assert result["firewall_active"] in (0, 1)
 
@@ -182,22 +178,22 @@ class TestUpdateSingleProfile:
         """A ticker already in the blacklist is skipped without touching Yahoo or the DB."""
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text(json.dumps(["SKIP_ME"]))
-        with patch("profile_engine.BLACKLIST_PATH", bl), \
-             patch("profile_engine.yahoo_engine") as mock_ye:
-            from profile_engine import update_single_profile
+        with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+             patch("universe.profile_engine.yahoo_engine") as mock_ye:
+            from universe.profile_engine import update_single_profile
             result = update_single_profile("SKIP_ME")
         assert result is False
         mock_ye.get_ticker_info.assert_not_called()
 
     def test_empty_answers_below_threshold_strike_without_blacklisting(self, tmp_path):
         """Each empty answer is a logged strike; the ticker stays out of the blacklist and keeps its rows."""
-        import profile_engine
+        from universe import profile_engine
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text("[]")
         ticker = "STRIKE_BELOW_XYZ"
         try:
-            with patch("profile_engine.BLACKLIST_PATH", bl), \
-                 patch("profile_engine.yahoo_engine") as mock_ye:
+            with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+                 patch("universe.profile_engine.yahoo_engine") as mock_ye:
                 mock_ye.get_ticker_info.return_value = {}
                 for expected in range(1, profile_engine.EMPTY_ANSWERS_TO_BLACKLIST):
                     assert profile_engine.update_single_profile(ticker) is False
@@ -207,14 +203,14 @@ class TestUpdateSingleProfile:
             _clear_strikes(ticker)
 
     def test_strike_message_names_the_count(self, tmp_path, caplog):
-        import profile_engine
+        from universe import profile_engine
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text("[]")
         ticker = "STRIKE_LOG_XYZ"
         try:
-            with patch("profile_engine.BLACKLIST_PATH", bl), \
-                 patch("profile_engine.yahoo_engine") as mock_ye, \
-                 caplog.at_level("WARNING", logger="profile_engine"):
+            with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+                 patch("universe.profile_engine.yahoo_engine") as mock_ye, \
+                 caplog.at_level("WARNING", logger="universe.profile_engine"):
                 mock_ye.get_ticker_info.return_value = None
                 profile_engine.update_single_profile(ticker)
             assert f"Empty call strike 1/{profile_engine.EMPTY_ANSWERS_TO_BLACKLIST} for {ticker}" in caplog.text
@@ -222,13 +218,13 @@ class TestUpdateSingleProfile:
             _clear_strikes(ticker)
 
     def test_fifth_consecutive_empty_answer_blacklists_and_clears_strikes(self, tmp_path):
-        import profile_engine
+        from universe import profile_engine
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text("[]")
         ticker = "STRIKE_FIFTH_XYZ"
         try:
-            with patch("profile_engine.BLACKLIST_PATH", bl), \
-                 patch("profile_engine.yahoo_engine") as mock_ye:
+            with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+                 patch("universe.profile_engine.yahoo_engine") as mock_ye:
                 mock_ye.get_ticker_info.return_value = {}
                 for _ in range(profile_engine.EMPTY_ANSWERS_TO_BLACKLIST):
                     assert profile_engine.update_single_profile(ticker) is False
@@ -239,13 +235,13 @@ class TestUpdateSingleProfile:
 
     def test_none_and_identityless_payloads_count_as_empty_answers(self, tmp_path):
         """None (Yahoo's 404) and a payload with no identity field (`{'trailingPegRatio': None}`) strike the same way."""
-        import profile_engine
+        from universe import profile_engine
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text("[]")
         ticker = "STRIKE_KINDS_XYZ"
         try:
-            with patch("profile_engine.BLACKLIST_PATH", bl), \
-                 patch("profile_engine.yahoo_engine") as mock_ye:
+            with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+                 patch("universe.profile_engine.yahoo_engine") as mock_ye:
                 mock_ye.get_ticker_info.return_value = None
                 profile_engine.update_single_profile(ticker)
                 mock_ye.get_ticker_info.return_value = {"trailingPegRatio": None}
@@ -256,14 +252,14 @@ class TestUpdateSingleProfile:
 
     def test_failed_yahoo_call_never_blacklists_or_strikes(self, tmp_path):
         """A swallowed 429/timeout used to look like a delisting; now it is retried next run with strikes untouched."""
-        import profile_engine
+        from universe import profile_engine
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text("[]")
         ticker = "STRIKE_EXC_XYZ"
         _set_strikes(ticker, profile_engine.EMPTY_ANSWERS_TO_BLACKLIST - 1)
         try:
-            with patch("profile_engine.BLACKLIST_PATH", bl), \
-                 patch("profile_engine.yahoo_engine") as mock_ye:
+            with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+                 patch("universe.profile_engine.yahoo_engine") as mock_ye:
                 mock_ye.get_ticker_info.side_effect = RuntimeError("HTTP 429")
                 assert profile_engine.update_single_profile(ticker) is False
                 mock_ye.get_ticker_info.assert_called_once_with(ticker, raise_errors=True)
@@ -274,14 +270,14 @@ class TestUpdateSingleProfile:
 
     def test_valid_payload_resets_strikes(self, tmp_path):
         """Strikes are consecutive: one good answer between two empty ones starts the count over."""
-        import profile_engine
+        from universe import profile_engine
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text("[]")
         ticker = "STRIKE_RESET_XYZ"
         _set_strikes(ticker, profile_engine.EMPTY_ANSWERS_TO_BLACKLIST - 1)
         try:
-            with patch("profile_engine.BLACKLIST_PATH", bl), \
-                 patch("profile_engine.yahoo_engine") as mock_ye:
+            with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+                 patch("universe.profile_engine.yahoo_engine") as mock_ye:
                 mock_ye.get_ticker_info.return_value = {"shortName": "Reset Corp"}
                 assert profile_engine.update_single_profile(ticker) is True
                 assert _get_strikes(ticker) is None
@@ -307,10 +303,10 @@ class TestUpdateSingleProfile:
             "quoteType": "EQUITY",
             "longBusinessSummary": "A synthetic test company.",
         }
-        with patch("profile_engine.BLACKLIST_PATH", bl), \
-             patch("profile_engine.yahoo_engine") as mock_ye:
+        with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+             patch("universe.profile_engine.yahoo_engine") as mock_ye:
             mock_ye.get_ticker_info.return_value = mock_info
-            from profile_engine import update_single_profile
+            from universe.profile_engine import update_single_profile
             result = update_single_profile("TEST_CORP_XYZ")
         assert result is True
 
@@ -329,10 +325,10 @@ class TestUpdateSingleProfile:
             "quoteType": "EQUITY",
             "longBusinessSummary": "A persistent test company.",
         }
-        with patch("profile_engine.BLACKLIST_PATH", bl), \
-             patch("profile_engine.yahoo_engine") as mock_ye:
+        with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+             patch("universe.profile_engine.yahoo_engine") as mock_ye:
             mock_ye.get_ticker_info.return_value = mock_info
-            from profile_engine import update_single_profile
+            from universe.profile_engine import update_single_profile
             update_single_profile("PERSIST_XYZ")
 
         conn = database.get_connection()
@@ -385,7 +381,7 @@ def _clear_queue(tickers):
 def empty_blacklist(tmp_path):
     bl = tmp_path / "freetrade_blacklist.json"
     bl.write_text("[]")
-    with patch("profile_engine.BLACKLIST_PATH", bl):
+    with patch("universe.profile_engine.BLACKLIST_PATH", bl):
         yield bl
 
 
@@ -393,7 +389,7 @@ class TestProfilerQueueDefinition:
 
     def test_blacklisted_synthetic_and_ignored_tickers_are_not_pending(self, empty_blacklist):
         """The worker never fetches these, so counting them as pending leaves the tile stuck above zero forever."""
-        import profile_engine
+        from universe import profile_engine
         tickers = {
             f"{_QUEUE_PREFIX}OK": None,
             f"{_QUEUE_PREFIX}BLACKLISTED": None,
@@ -405,7 +401,7 @@ class TestProfilerQueueDefinition:
         config = {**real_config, "IGNORED_TICKERS": [f"{_QUEUE_PREFIX}IGNORED"]}
         _seed_queue(tickers)
         try:
-            with patch("profile_engine.load_config", return_value=config):
+            with patch("universe.profile_engine.load_config", return_value=config):
                 rows, excluded, _ = profile_engine._profile_queue()
                 breakdown = profile_engine.get_profiler_queue_breakdown()
         finally:
@@ -418,7 +414,7 @@ class TestProfilerQueueDefinition:
         assert breakdown["excluded_count"] >= 3
 
     def test_pending_is_missing_plus_stale(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         before = profile_engine.get_profiler_queue_breakdown()
         tickers = {
             f"{_QUEUE_PREFIX}NEVER": None,
@@ -440,7 +436,7 @@ class TestProfilerQueueDefinition:
 class TestProfilerBatchOrder:
 
     def test_priority_then_never_profiled_then_oldest(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         held_old = f"{_QUEUE_PREFIX}ZHELD_OLD"
         held_never = f"{_QUEUE_PREFIX}ZHELD_NEVER"
         other_never = f"{_QUEUE_PREFIX}AOTHER_NEVER"
@@ -456,9 +452,9 @@ class TestProfilerBatchOrder:
         _seed_queue(tickers)
         fetched = []
         try:
-            with patch("profile_engine.get_portfolio_watchlist_tickers", return_value=[held_old, held_never]), \
-                 patch("profile_engine.update_single_profile", side_effect=lambda t: fetched.append(t) or True), \
-                 patch("profile_engine.time.sleep"):
+            with patch("universe.profile_engine.get_portfolio_watchlist_tickers", return_value=[held_old, held_never]), \
+                 patch("universe.profile_engine.update_single_profile", side_effect=lambda t: fetched.append(t) or True), \
+                 patch("universe.profile_engine.time.sleep"):
                 profile_engine.run_profile_audit(limit=1_000_000)
         finally:
             _clear_queue(tickers)
@@ -467,24 +463,24 @@ class TestProfilerBatchOrder:
         assert ours == [held_never, held_old, other_never, other_oldest, other_older]
 
     def test_limit_caps_the_batch(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         fetched = []
-        with patch("profile_engine.get_portfolio_watchlist_tickers", return_value=[]), \
-             patch("profile_engine.update_single_profile", side_effect=lambda t: fetched.append(t) or True), \
-             patch("profile_engine.time.sleep"):
+        with patch("universe.profile_engine.get_portfolio_watchlist_tickers", return_value=[]), \
+             patch("universe.profile_engine.update_single_profile", side_effect=lambda t: fetched.append(t) or True), \
+             patch("universe.profile_engine.time.sleep"):
             profile_engine.run_profile_audit(limit=2)
         assert len(fetched) <= 2
 
     def test_blacklisted_ticker_does_not_use_a_batch_slot(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         tickers = {f"{_QUEUE_PREFIX}BL": None}
         empty_blacklist.write_text(json.dumps([f"{_QUEUE_PREFIX}BL"]))
         _seed_queue(tickers)
         fetched = []
         try:
-            with patch("profile_engine.get_portfolio_watchlist_tickers", return_value=[]), \
-                 patch("profile_engine.update_single_profile", side_effect=lambda t: fetched.append(t) or True), \
-                 patch("profile_engine.time.sleep"):
+            with patch("universe.profile_engine.get_portfolio_watchlist_tickers", return_value=[]), \
+                 patch("universe.profile_engine.update_single_profile", side_effect=lambda t: fetched.append(t) or True), \
+                 patch("universe.profile_engine.time.sleep"):
                 profile_engine.run_profile_audit(limit=1_000_000)
         finally:
             _clear_queue(tickers)
@@ -494,9 +490,9 @@ class TestProfilerBatchOrder:
 class TestProfilerEta:
 
     def test_runs_and_days_to_clear_follow_batch_and_schedule(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         schedule = {"enabled": True, "days": ["mon", "wed"], "batch_size": 1}
-        with patch("profile_engine.profiler_schedule", return_value=schedule):
+        with patch("universe.profile_engine.profiler_schedule", return_value=schedule):
             result = profile_engine.get_profiler_queue_breakdown()
         pending = result["pending_count"]
         assert result["batch_size"] == 1
@@ -504,9 +500,9 @@ class TestProfilerEta:
         assert result["days_to_clear"] == -(-pending * 7 // 2)
 
     def test_days_to_clear_is_none_when_schedule_disabled(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         schedule = {"enabled": False, "days": ["mon"], "batch_size": 250}
-        with patch("profile_engine.profiler_schedule", return_value=schedule):
+        with patch("universe.profile_engine.profiler_schedule", return_value=schedule):
             result = profile_engine.get_profiler_queue_breakdown()
         assert result["days_to_clear"] is None
 
@@ -516,8 +512,8 @@ class TestFundamentalsProfilerRunner:
     def test_runner_passes_configured_batch_size_to_audit(self):
         import scheduler_jobs
         schedule = {"enabled": True, "days": ["mon"], "batch_size": 37}
-        with patch("profile_engine.profiler_schedule", return_value=schedule), \
-             patch("profile_engine.run_profile_audit") as audit:
+        with patch("universe.profile_engine.profiler_schedule", return_value=schedule), \
+             patch("universe.profile_engine.run_profile_audit") as audit:
             scheduler_jobs.run_fundamentals_profiler()
         audit.assert_called_once_with(limit=37)
 
@@ -538,7 +534,7 @@ def ticker_dirs(tmp_path):
     fundamentals = tmp_path / "fundamentals"
     history.mkdir()
     fundamentals.mkdir()
-    with patch("profile_engine.HISTORICAL_DIR", history), patch("profile_engine.FUNDAMENTALS_DIR", fundamentals):
+    with patch("universe.profile_engine.HISTORICAL_DIR", history), patch("universe.profile_engine.FUNDAMENTALS_DIR", fundamentals):
         yield history, fundamentals
 
 
@@ -550,37 +546,37 @@ def _touch_ticker_files(ticker, history, fundamentals):
 class TestBlacklistPurgeFiles:
 
     def test_blacklisting_removes_history_and_fundamentals_files(self, tmp_path, ticker_dirs):
-        import profile_engine
+        from universe import profile_engine
         history, fundamentals = ticker_dirs
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text("[]")
         _touch_ticker_files("PQPURGE", history, fundamentals)
         _set_strikes("PQPURGE", profile_engine.EMPTY_ANSWERS_TO_BLACKLIST - 1)
-        with patch("profile_engine.BLACKLIST_PATH", bl), \
-             patch("profile_engine.yahoo_engine") as mock_ye, \
-             patch("profile_engine.protected_tickers", return_value=set()):
+        with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+             patch("universe.profile_engine.yahoo_engine") as mock_ye, \
+             patch("universe.profile_engine.protected_tickers", return_value=set()):
             mock_ye.get_ticker_info.return_value = {}
             assert profile_engine.update_single_profile("PQPURGE") is False
         assert not (history / "PQPURGE.parquet").exists()
         assert not (fundamentals / "PQPURGE.json").exists()
 
     def test_protected_ticker_keeps_its_files_when_blacklisted(self, tmp_path, ticker_dirs):
-        import profile_engine
+        from universe import profile_engine
         history, fundamentals = ticker_dirs
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text("[]")
         _touch_ticker_files("PQHELD", history, fundamentals)
         _set_strikes("PQHELD", profile_engine.EMPTY_ANSWERS_TO_BLACKLIST - 1)
-        with patch("profile_engine.BLACKLIST_PATH", bl), \
-             patch("profile_engine.yahoo_engine") as mock_ye, \
-             patch("profile_engine.protected_tickers", return_value={"PQHELD"}):
+        with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+             patch("universe.profile_engine.yahoo_engine") as mock_ye, \
+             patch("universe.profile_engine.protected_tickers", return_value={"PQHELD"}):
             mock_ye.get_ticker_info.return_value = {}
             profile_engine.update_single_profile("PQHELD")
         assert (history / "PQHELD.parquet").exists()
         assert (fundamentals / "PQHELD.json").exists()
 
     def test_unsafe_ticker_name_never_touches_files_outside_the_directories(self, ticker_dirs, tmp_path):
-        import profile_engine
+        from universe import profile_engine
         history, _ = ticker_dirs
         outside = tmp_path / "escape.parquet"
         outside.write_bytes(b"x")
@@ -589,7 +585,7 @@ class TestBlacklistPurgeFiles:
 
     def test_sweep_removes_recreated_rows_and_files_but_not_protected_or_unlisted(self, tmp_path, ticker_dirs):
         from db import database
-        import profile_engine
+        from universe import profile_engine
         history, fundamentals = ticker_dirs
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text(json.dumps(["PQSWEEP", "PQHELD2"]))
@@ -598,8 +594,8 @@ class TestBlacklistPurgeFiles:
             _touch_ticker_files(t, history, fundamentals)
         _seed_queue({"PQSWEEP": "2026-01-01 00:00:00", "PQHELD2": None, "PQOTHER": None})
         try:
-            with patch("profile_engine.BLACKLIST_PATH", bl), \
-                 patch("profile_engine.protected_tickers", return_value={"PQHELD2"}):
+            with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+                 patch("universe.profile_engine.protected_tickers", return_value={"PQHELD2"}):
                 removed = profile_engine.purge_blacklisted_tickers()
             conn = database.get_connection()
             try:
@@ -620,19 +616,19 @@ class TestBlacklistPurgeFiles:
         assert (history / "PQOTHER.parquet").exists()
 
     def test_sweep_with_empty_blacklist_is_a_no_op(self, tmp_path, ticker_dirs):
-        import profile_engine
+        from universe import profile_engine
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text("[]")
-        with patch("profile_engine.BLACKLIST_PATH", bl):
+        with patch("universe.profile_engine.BLACKLIST_PATH", bl):
             assert profile_engine.purge_blacklisted_tickers() == 0
 
     def test_audit_runs_the_sweep_before_picking_a_batch(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         calls = []
-        with patch("profile_engine.purge_blacklisted_tickers", side_effect=lambda: calls.append("sweep") or 0), \
-             patch("profile_engine.get_portfolio_watchlist_tickers", return_value=[]), \
-             patch("profile_engine.update_single_profile", side_effect=lambda t: calls.append("fetch") or True), \
-             patch("profile_engine.time.sleep"):
+        with patch("universe.profile_engine.purge_blacklisted_tickers", side_effect=lambda: calls.append("sweep") or 0), \
+             patch("universe.profile_engine.get_portfolio_watchlist_tickers", return_value=[]), \
+             patch("universe.profile_engine.update_single_profile", side_effect=lambda t: calls.append("fetch") or True), \
+             patch("universe.profile_engine.time.sleep"):
             profile_engine.run_profile_audit(limit=1)
         assert calls and calls[0] == "sweep"
 
@@ -642,7 +638,7 @@ class TestBlacklistPurgeFiles:
 class TestRemoveFromBlacklist:
 
     def test_matches_case_insensitively_and_reports_unknown_tickers(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         empty_blacklist.write_text(json.dumps(["BK", "bf1c65a3-ffc4", "KEEP.L"]))
         removed, not_found = profile_engine.remove_from_blacklist([" bk ", "BF1C65A3-FFC4", "NOPE"])
         assert removed == ["BK", "bf1c65a3-ffc4"]
@@ -650,7 +646,7 @@ class TestRemoveFromBlacklist:
         assert json.loads(empty_blacklist.read_text()) == ["KEEP.L"]
 
     def test_nothing_matched_leaves_the_file_untouched(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         empty_blacklist.write_text(json.dumps(["BK"]))
         before = empty_blacklist.read_text()
         removed, not_found = profile_engine.remove_from_blacklist(["ZZ"])
@@ -658,15 +654,15 @@ class TestRemoveFromBlacklist:
         assert empty_blacklist.read_text() == before
 
     def test_unwritable_file_raises_instead_of_reporting_success(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         empty_blacklist.write_text(json.dumps(["BK"]))
-        with patch("profile_engine.save_blacklist", return_value=False):
+        with patch("universe.profile_engine.save_blacklist", return_value=False):
             with pytest.raises(OSError):
                 profile_engine.remove_from_blacklist(["BK"])
 
     def test_removal_made_during_a_yahoo_call_is_not_overwritten_by_a_new_blacklisting(self, empty_blacklist):
         """update_single_profile loads the list before its Yahoo call; the blacklisting must re-read it."""
-        import profile_engine
+        from universe import profile_engine
         empty_blacklist.write_text(json.dumps(["BK"]))
         ticker = "STRIKE_RACE_XYZ"
         _set_strikes(ticker, profile_engine.EMPTY_ANSWERS_TO_BLACKLIST - 1)
@@ -676,7 +672,7 @@ class TestRemoveFromBlacklist:
             return {}
 
         try:
-            with patch("profile_engine.yahoo_engine") as mock_ye:
+            with patch("universe.profile_engine.yahoo_engine") as mock_ye:
                 mock_ye.get_ticker_info.side_effect = slow_yahoo_call
                 profile_engine.update_single_profile(ticker)
             assert json.loads(empty_blacklist.read_text()) == [ticker]
@@ -715,7 +711,7 @@ class TestBlacklistEndpoints:
 
     def test_post_write_failure_is_a_500(self, client, empty_blacklist):
         empty_blacklist.write_text(json.dumps(["BK"]))
-        with patch("profile_engine.save_blacklist", return_value=False):
+        with patch("universe.profile_engine.save_blacklist", return_value=False):
             response = client.post("/api/universe/blacklist/remove", json={"tickers": ["BK"]})
         assert response.status_code == 500
         assert response.json()["status"] == "error"
@@ -752,51 +748,51 @@ def _set_history_strikes(ticker, history_strikes, profile_strikes=0, last="2026-
 class TestUniverseHistoryStrikes:
 
     def test_unwritten_ticker_gets_one_strike_per_utc_day(self, empty_blacklist):
-        import profile_engine
-        with patch("profile_engine.protected_tickers", return_value=set()):
+        from universe import profile_engine
+        with patch("universe.profile_engine.protected_tickers", return_value=set()):
             profile_engine.record_universe_history_night(["UHS_ONE"])
             profile_engine.record_universe_history_night(["UHS_ONE"])
         row = _history_row("UHS_ONE")
         assert row["history_strikes"] == 1 and row["strikes"] == 0
 
     def test_a_strike_from_an_earlier_day_is_added_to(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         _set_history_strikes("UHS_TWO", 2)
-        with patch("profile_engine.protected_tickers", return_value=set()):
+        with patch("universe.profile_engine.protected_tickers", return_value=set()):
             assert profile_engine.record_universe_history_night(["UHS_TWO"]) == []
         assert _history_row("UHS_TWO")["history_strikes"] == 3
 
     def test_ticker_missing_from_a_counted_night_loses_its_strikes(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         _set_history_strikes("UHS_GONE", 4)
-        with patch("profile_engine.protected_tickers", return_value=set()):
+        with patch("universe.profile_engine.protected_tickers", return_value=set()):
             profile_engine.record_universe_history_night(["UHS_OTHER"])
         assert _history_row("UHS_GONE") is None
         assert _history_row("UHS_OTHER")["history_strikes"] == 1
 
     def test_written_ticker_loses_its_strikes_and_its_row(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         _set_history_strikes("UHS_BACK", 4)
-        with patch("profile_engine.protected_tickers", return_value=set()):
+        with patch("universe.profile_engine.protected_tickers", return_value=set()):
             profile_engine.record_universe_history_night([])
         assert _history_row("UHS_BACK") is None
 
     def test_written_ticker_keeps_the_profilers_own_strikes(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         _set_history_strikes("UHS_KEEP", 4, profile_strikes=2)
-        with patch("profile_engine.protected_tickers", return_value=set()):
+        with patch("universe.profile_engine.protected_tickers", return_value=set()):
             profile_engine.record_universe_history_night([])
         row = _history_row("UHS_KEEP")
         assert row["strikes"] == 2 and row["history_strikes"] == 0 and row["last_history_empty_at"] is None
 
     def test_fifth_counted_night_blacklists_and_purges_rows_and_files(self, empty_blacklist, ticker_dirs, caplog):
-        import profile_engine
+        from universe import profile_engine
         history, fundamentals = ticker_dirs
         _touch_ticker_files("UHS_DEAD", history, fundamentals)
         _seed_queue({"UHS_DEAD": "2026-01-01 00:00:00"})
         _set_history_strikes("UHS_DEAD", profile_engine.UNIVERSE_HISTORY_EMPTY_NIGHTS_TO_BLACKLIST - 1)
         try:
-            with patch("profile_engine.protected_tickers", return_value=set()), caplog.at_level("WARNING", logger="profile_engine"):
+            with patch("universe.profile_engine.protected_tickers", return_value=set()), caplog.at_level("WARNING", logger="universe.profile_engine"):
                 assert profile_engine.record_universe_history_night(["UHS_DEAD"]) == ["UHS_DEAD"]
             assert "UHS_DEAD" in json.loads(empty_blacklist.read_text())
             assert _history_row("UHS_DEAD") is None
@@ -812,25 +808,25 @@ class TestUniverseHistoryStrikes:
             _clear_queue(["UHS_DEAD"])
 
     def test_fourth_counted_night_does_not_blacklist(self, empty_blacklist, ticker_dirs):
-        import profile_engine
+        from universe import profile_engine
         history, fundamentals = ticker_dirs
         _touch_ticker_files("UHS_FOURTH", history, fundamentals)
         _set_history_strikes("UHS_FOURTH", profile_engine.UNIVERSE_HISTORY_EMPTY_NIGHTS_TO_BLACKLIST - 2)
-        with patch("profile_engine.protected_tickers", return_value=set()):
+        with patch("universe.profile_engine.protected_tickers", return_value=set()):
             assert profile_engine.record_universe_history_night(["UHS_FOURTH"]) == []
         assert json.loads(empty_blacklist.read_text()) == []
         assert (history / "UHS_FOURTH.parquet").exists()
 
     def test_protected_ticker_is_never_struck(self, empty_blacklist):
-        import profile_engine
-        with patch("profile_engine.protected_tickers", return_value={"UHS_HELD"}):
+        from universe import profile_engine
+        with patch("universe.profile_engine.protected_tickers", return_value={"UHS_HELD"}):
             assert profile_engine.record_universe_history_night(["UHS_HELD"]) == []
         assert _history_row("UHS_HELD") is None
 
     def test_a_valid_profile_clears_only_the_profiler_strikes(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         _set_history_strikes("UHS_PROF", 3, profile_strikes=2)
-        with patch("profile_engine.yahoo_engine") as mock_ye:
+        with patch("universe.profile_engine.yahoo_engine") as mock_ye:
             mock_ye.get_ticker_info.return_value = {"shortName": "Profile Corp"}
             assert profile_engine.update_single_profile("UHS_PROF") is True
         try:
@@ -840,9 +836,9 @@ class TestUniverseHistoryStrikes:
             _clear_queue(["UHS_PROF"])
 
     def test_a_valid_profile_removes_a_row_with_no_history_strikes(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         _set_strikes("UHS_ROW", 2)
-        with patch("profile_engine.yahoo_engine") as mock_ye:
+        with patch("universe.profile_engine.yahoo_engine") as mock_ye:
             mock_ye.get_ticker_info.return_value = {"shortName": "Row Corp"}
             profile_engine.update_single_profile("UHS_ROW")
         try:
@@ -851,9 +847,9 @@ class TestUniverseHistoryStrikes:
             _clear_queue(["UHS_ROW"])
 
     def test_profiler_empty_answers_do_not_add_to_history_strikes(self, empty_blacklist):
-        import profile_engine
+        from universe import profile_engine
         _set_history_strikes("UHS_SEP", 3)
-        with patch("profile_engine.yahoo_engine") as mock_ye:
+        with patch("universe.profile_engine.yahoo_engine") as mock_ye:
             mock_ye.get_ticker_info.return_value = {}
             profile_engine.update_single_profile("UHS_SEP")
         row = _history_row("UHS_SEP")

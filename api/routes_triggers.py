@@ -29,12 +29,12 @@ from accounts.ghostfolio_sync import GhostfolioSyncEngine
 from data_engine import DataEngine
 from quant_engine import run_daily_quant_scan
 from earnings_vol_engine import run_earnings_vol_scan
-from universe_engine import update_market_universe
+from universe.universe_engine import update_market_universe
 from utils import INVALID_TICKER_MESSAGE, is_valid_ticker
 from ml_backfill_engine import run_historical_backfill
 from ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
 from job_process import ChildJobFailed, run_child_job
-from profile_engine import get_profiler_queue_breakdown, load_blacklist, remove_from_blacklist
+from universe.profile_engine import get_profiler_queue_breakdown, load_blacklist, remove_from_blacklist
 from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
 from macro.macro_ai_engine import MacroAIEngine

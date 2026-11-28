@@ -1,4 +1,4 @@
-"""Pure fundamental-metric helpers; no I/O, no DB — imported by both quant_signals.py and universe_fundamentals_engine.py."""
+"""Pure fundamental-metric helpers; no I/O, no DB — imported by both quant_signals.py and universe/universe_fundamentals_engine.py."""
 import logging
 import math
 from datetime import datetime
@@ -309,7 +309,7 @@ def compute_quality_grade(row: dict) -> str:
     """A/B/C/D grade from ROE, debt/equity, PE/PEG: D=loss-making or over-leveraged, A=high-quality compounder.
 
     roe is a Yahoo-style fraction (0.15 = 15%); debt_to_equity is Yahoo's own percentage-like
-    scale (debtToEquity≈30 means 30% D/E, per universe_fundamentals_engine.py) — these must match
+    scale (debtToEquity≈30 means 30% D/E, per universe/universe_fundamentals_engine.py) — these must match
     the units actually stored in stock_signals, not an arbitrary ratio/percentage of the caller's choosing.
     """
     roe  = row.get('roe')

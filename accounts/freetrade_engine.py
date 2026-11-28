@@ -11,7 +11,7 @@ from db.database import get_connection
 from config import load_config
 from constants import FREETRADE_IGNORED_MICS
 from yahoo_engine import yahoo_engine
-from profile_engine import load_blacklist
+from universe.profile_engine import load_blacklist
 
 logger = logging.getLogger(__name__)
 
