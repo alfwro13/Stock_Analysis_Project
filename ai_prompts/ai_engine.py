@@ -483,7 +483,7 @@ class AIPromptEngine:
                         row_corrs = [
                             (tickers[j], matrix[idx][j])
                             for j in range(len(tickers))
-                            if j != idx and tickers[j] != ticker
+                            if j != idx and tickers[j] != ticker and matrix[idx][j] is not None
                         ]
                         row_corrs.sort(key=lambda x: abs(x[1]), reverse=True)
                         top_corrs = row_corrs[:3]

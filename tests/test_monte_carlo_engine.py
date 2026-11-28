@@ -162,3 +162,26 @@ class TestMultiAssetPath:
                     seed=7,
                 )
         assert result["status"] == "success"
+
+
+@pytest.mark.restore_tables("xray_correlation_matrix", "xray_risk_cache")
+class TestLoadCorrAndVolsNullPairs:
+    def test_null_pair_loads_as_finite_float_matrix(self):
+        import json
+        from db.database import get_connection
+        conn = get_connection()
+        conn.execute(
+            """INSERT OR REPLACE INTO xray_correlation_matrix
+               (benchmark, last_updated, tickers_json, matrix_json) VALUES ('SPY', '2026-06-03', ?, ?)""",
+            (json.dumps(["AAA", "BBB", "CCC"]),
+             json.dumps([[1.0, 0.4, None], [0.4, 1.0, None], [None, None, 1.0]])),
+        )
+        conn.commit()
+        conn.close()
+
+        corr, _ = _load_corr_and_vols("SPY")
+
+        matrix = corr["matrix"]
+        assert matrix.dtype == float and np.isfinite(matrix).all()
+        assert matrix[0][2] == pytest.approx(0.0, abs=1e-6)
+        assert np.allclose(np.diag(matrix), 1.0)

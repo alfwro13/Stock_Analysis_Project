@@ -465,22 +465,11 @@ class XRayRiskComputer:
 
             available = [s for s in portfolio_symbols if s in returns_df.columns]
             if len(available) >= 2:
-                # Pairwise correlation — each pair uses its own overlapping window
-                # (min_periods=30 per pair; NaN means insufficient overlap for that pair).
-                corr_raw = returns_df[available].corr(min_periods=30).values
-                # Replace NaN pairs (insufficient overlap) with 0.0 (uncorrelated assumption).
-                corr_raw = np.where(np.isnan(corr_raw), 0.0, corr_raw)
+                corr_raw = returns_df[available].corr(min_periods=MIN_CORRELATION_OVERLAP_DAYS).to_numpy(copy=True)
                 np.fill_diagonal(corr_raw, 1.0)
-                # Project to nearest PSD by clipping negative eigenvalues so portfolio
-                # variance is always well-defined, regardless of how unequal the
-                # overlapping periods are across holdings.
-                eigvals, eigvecs = np.linalg.eigh(corr_raw)
-                eigvals = np.maximum(eigvals, 1e-8)
-                psd = eigvecs @ np.diag(eigvals) @ eigvecs.T
-                diag_sqrt = np.sqrt(np.diag(psd))
-                diag_sqrt[diag_sqrt == 0] = 1.0
-                psd = psd / np.outer(diag_sqrt, diag_sqrt)
-                np.fill_diagonal(psd, 1.0)
+                # Stored unprojected with null for pairs lacking overlap, so readers can tell an
+                # unmeasured pair from a measured 0; risk maths projects to PSD on read (_psd_fix_corr).
+                matrix = [[None if np.isnan(v) else float(v) for v in row] for row in corr_raw]
                 conn.execute(
                     """INSERT OR REPLACE INTO xray_correlation_matrix
                        (benchmark, last_updated, tickers_json, matrix_json)
@@ -488,7 +477,7 @@ class XRayRiskComputer:
                     (
                         BENCHMARK_SYMBOL, today,
                         json.dumps(available),
-                        json.dumps(psd.tolist()),
+                        json.dumps(matrix),
                     ),
                 )
 
@@ -680,7 +669,10 @@ def simulate_scope_with_hypothetical_holding(
     Pillar A plan). Raises RuntimeError if the scope itself has no holdings (mirrors
     resolve_scope_holdings()); returns var_95_1d/max_pairwise_correlation as None (with a
     data_warnings entry) if `ticker`'s own return series can't be resolved or the scope's
-    correlation cache is empty — the caller decides how to treat an inconclusive simulation.
+    correlation cache is empty, and avg/max_pairwise_correlation as None when no pair with
+    `ticker` has MIN_CORRELATION_OVERLAP_DAYS of overlap — the caller decides how to treat an
+    inconclusive simulation. Unmeasured pairs are left out of the correlation figures and count
+    as 0.0 in VaR, with a data_warnings entry.
     read_only: a ticker with no parquet on disk is not fetched (it gets the no-usable-history warning).
     """
     ticker = normalize_ticker(ticker)
@@ -745,22 +737,20 @@ def simulate_scope_with_hypothetical_holding(
         active_tickers.append(ticker)
     corr_matrix_fixed = _psd_fix_corr(_raw_matrix)
     corr_by_pair: Dict[Tuple[str, str], float] = {}
+    measured_by_pair: Dict[Tuple[str, str], Optional[float]] = {}
     for i, ti in enumerate(corr_tickers):
         for j, tj in enumerate(corr_tickers):
             corr_by_pair[(ti, tj)] = corr_matrix_fixed[i][j]
+            measured_by_pair[(ti, tj)] = _measured_corr(_raw_matrix[i][j])
 
     if ticker not in corr_tickers:
-        existing_active = [t for t in active_tickers if t != ticker]
-        existing_series, _ = get_scope_returns_matrix(existing_active + [ticker], include_benchmark=False) \
-            if existing_active else (None, [])
-        for t in existing_active:
-            rho = 0.0
-            if existing_series is not None and t in existing_series.columns and ticker in existing_series.columns:
-                aligned = existing_series[[t, ticker]].dropna()
-                if len(aligned) >= 30:
-                    rho = float(aligned.corr().iloc[0, 1])
-            corr_by_pair[(ticker, t)] = rho
-            corr_by_pair[(t, ticker)] = rho
+        # Per-pair reads: a candidate not held has no xray_returns_cache row, and joint
+        # alignment would let one short-history holding blank every pair.
+        for t in [t for t in active_tickers if t != ticker]:
+            held_series, _ = get_scope_returns_matrix([t], include_benchmark=False)
+            rho = _overlap_correlation(held_series[t], hypo_series) if held_series is not None else None
+            measured_by_pair[(ticker, t)] = measured_by_pair[(t, ticker)] = rho
+            corr_by_pair[(ticker, t)] = corr_by_pair[(t, ticker)] = rho if rho is not None else 0.0
         corr_by_pair[(ticker, ticker)] = 1.0
 
     weight_map: Dict[str, float] = {h["symbol"]: h["value"] / new_total for h in holdings if new_total > 0}
@@ -792,10 +782,23 @@ def simulate_scope_with_hypothetical_holding(
             portfolio_vol = round(float(port_daily_vol * np.sqrt(252)), 4)
             var_95_1d = round(float(port_daily_vol * 1.6449 * new_total), 2)
 
-        off_diag = [corr_arr[i][j] for i in range(len(syms)) for j in range(len(syms)) if i != j]
-        if off_diag:
+        pairs = [(a, b) for i, a in enumerate(syms) for b in syms[i + 1:]]
+        measured = [measured_by_pair.get(p) for p in pairs]
+        unmeasured = [p for p, rho in zip(pairs, measured) if rho is None]
+        if unmeasured:
+            data_warnings.append(_unmeasured_pairs_warning(unmeasured))
+        candidate_measured = ticker not in syms or any(
+            rho is not None for p, rho in zip(pairs, measured) if ticker in p
+        )
+        off_diag = [rho for rho in measured if rho is not None]
+        if off_diag and candidate_measured:
             avg_pairwise_corr = round(float(np.mean(off_diag)), 3)
             max_pairwise_corr = round(float(np.max(off_diag)), 3)
+        elif not candidate_measured:
+            data_warnings.append(
+                f"No correlation of {ticker} with any current holding could be measured, so the "
+                "correlation check is unavailable."
+            )
     else:
         data_warnings.append("Not enough correlated, priced holdings to simulate portfolio VaR.")
 
@@ -814,6 +817,20 @@ def simulate_scope_with_hypothetical_holding(
 
 
 MIN_CORRELATION_OVERLAP_DAYS = 30
+
+
+def _measured_corr(value) -> Optional[float]:
+    return None if value is None or not np.isfinite(value) else float(value)
+
+
+def _unmeasured_pairs_warning(pairs: List[Tuple[str, str]]) -> str:
+    listed = ", ".join(f"{a}/{b}" for a, b in pairs[:5])
+    if len(pairs) > 5:
+        listed += f" and {len(pairs) - 5} more"
+    return (
+        f"Correlation not measured for {listed} (fewer than {MIN_CORRELATION_OVERLAP_DAYS} shared "
+        "trading days): left out of the correlation figures and treated as 0 in VaR."
+    )
 
 
 def _overlap_correlation(a: pd.Series, b: pd.Series) -> Optional[float]:
@@ -1066,7 +1083,7 @@ def _psd_fix_corr(raw: List) -> List[List[float]]:
         return np.eye(n).tolist()
 
     if float(eigvals.min()) < 0:
-        logger.warning(
+        logger.debug(
             "Stored correlation matrix is non-PSD (min eigenvalue %.4f). "
             "Projecting to nearest valid matrix.",
             float(eigvals.min()),
@@ -1482,14 +1499,19 @@ def assemble_xray_report(account_id: str) -> Dict:
             i for i, t in enumerate(corr_tickers) if t in current_syms
         ]
         if len(active_indices) >= 2:
-            off_diag = [
-                corr_matrix[i][j]
-                for i in active_indices for j in active_indices
-                if i != j and corr_matrix[i][j] is not None
-            ]
+            measured = {
+                (i, j): _measured_corr(_raw_matrix[i][j])
+                for i in active_indices for j in active_indices if i != j
+            }
+            off_diag = [rho for rho in measured.values() if rho is not None]
             if off_diag:
                 avg_pairwise_corr = round(float(np.mean(off_diag)), 3)
                 max_pairwise_corr = round(float(np.max(off_diag)), 3)
+            unmeasured = [
+                (corr_tickers[i], corr_tickers[j]) for (i, j), rho in measured.items() if rho is None and i < j
+            ]
+            if unmeasured:
+                data_warnings.append(_unmeasured_pairs_warning(unmeasured))
 
             for i in active_indices:
                 sym = corr_tickers[i]
@@ -1497,8 +1519,8 @@ def assemble_xray_report(account_id: str) -> Dict:
                 if h_match is None:
                     continue
                 own_pairs = [
-                    corr_matrix[i][j] for j in active_indices
-                    if j != i and corr_matrix[i][j] is not None
+                    measured[(i, j)] for j in active_indices
+                    if j != i and measured[(i, j)] is not None
                 ]
                 h_match["max_pairwise_correlation"] = round(float(np.max(own_pairs)), 3) if own_pairs else None
         for h in holdings_sorted:

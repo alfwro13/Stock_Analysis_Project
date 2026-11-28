@@ -3788,7 +3788,7 @@ Returns per-account portfolio values for every active Ghostfolio account (if Gho
 
 ### `POST /api/monte-carlo/run`
 
-Runs a forward-looking Monte Carlo Wealth Simulation and returns percentile fan data. Computes 1,000 correlated GBM paths using per-asset volatility from `xray_risk_cache`, pairwise correlations from `xray_correlation_matrix` (Cholesky decomposition), and per-asset drift derived from the asset class of each holding. Results are not persisted — computed fresh on every call.
+Runs a forward-looking Monte Carlo Wealth Simulation and returns percentile fan data. Computes 1,000 correlated GBM paths using per-asset volatility from `xray_risk_cache`, pairwise correlations from `xray_correlation_matrix` (projected to the nearest valid correlation matrix, then Cholesky decomposition), and per-asset drift derived from the asset class of each holding. Results are not persisted — computed fresh on every call.
 
 **Auth:** Required (session cookie).
 
@@ -5511,7 +5511,7 @@ app has no trade execution, the verdict can never actually block a purchase — 
 When the VaR, correlation or drawdown input could not be computed (a missing input would score as zero
 risk), `verdict`, `tier`, `phi_score`, `breached_constraint` and `suggested_reduced_value` are `null`,
 the tier of each missing input is `null`, `unavailable_inputs` lists the missing inputs
-(`"VaR"`, `"correlation"`, `"drawdown"`) and `data_warnings` says why; the call is logged with verdict `unavailable`.
+(`"VaR"`, `"correlation"`, `"drawdown"`) and `data_warnings` says why (`"correlation"` is also listed, with `null` `max_correlation`, when the candidate has no measured correlation with any current holding); the call is logged with verdict `unavailable`.
 `breached_constraint` names the worst RED sub-metric (`VaR`, `Correlation`, or `Drawdown`), falling
 back to the worst YELLOW one when nothing is RED, or `null` on approve. `suggested_reduced_value`
 is a binary-searched smaller `value` that resolves to a better tier, or `null` when the verdict is
