@@ -1315,7 +1315,16 @@ Invalid values are rejected with 422.
     "FONT_SIZE_TABLE": 14,
     "FONT_SIZE_FORM": 14,
     "FONT_SIZE_BTN": 14,
-    "FONT_SIZE_SECTION": 20
+    "FONT_SIZE_SECTION": 20,
+    "FONT_SIZE_DT_TABLE": 12,
+    "FONT_SIZE_BODY": 12,
+    "FONT_SIZE_H1": 17,
+    "FONT_SIZE_H2": 14,
+    "FONT_SIZE_H3": 12,
+    "FONT_SIZE_BADGE": 11,
+    "FONT_SIZE_SECONDARY": 13,
+    "FONT_SIZE_METRIC": 22,
+    "FONT_SIZE_HERO": 40
   },
   "POSITION_SIZING": {
     "ACCOUNT_VALUE": 50000.0,
@@ -1383,12 +1392,12 @@ Tests whether a given IPv6 address can successfully reach Yahoo Finance edge nod
 
 ### `GET /api/ui-theme.css`
 
-Returns a CSS stylesheet fragment that sets the five user-configurable font-size custom properties at `:root` level, driven by the values stored in `UI_PREFERENCES` in `config.json`. Loaded automatically via `<link>` in `base.html` on every page; no auth required.
+Returns a CSS stylesheet fragment that sets the fourteen user-configurable font-size custom properties at `:root` level, driven by the values stored in `UI_PREFERENCES` in `config.json`. Loaded automatically via `<link>` in `base.html` on every page; no auth required.
 
 **Response** — `Content-Type: text/css`
 
 ```css
-:root {--font-size-nav: 16px; --font-size-table: 14px; --font-size-form: 14px; --font-size-btn: 14px; --font-size-section: 20px;}
+:root {--font-size-nav: 12px; --font-size-table: 12px; --font-size-dt-table: 12px; --font-size-form: 12px; --font-size-btn: 12px; --font-size-section: 13px; --font-size-body: 12px; --font-size-h1: 17px; --font-size-h2: 14px; --font-size-h3: 12px; --font-size-badge: 11px; --font-size-secondary: 13px; --font-size-metric: 22px; --font-size-hero: 40px;}
 ```
 
 ---

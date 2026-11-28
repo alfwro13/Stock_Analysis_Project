@@ -383,9 +383,11 @@
 
             <div class="settings-panel border-left-cyan">
                 <strong>🔤 Font Sizes</strong>
-                <p class="settings-desc">Adjust font sizes for major UI elements. Changes take effect after saving — no restart needed.</p>
+                <p class="settings-desc">Adjust font sizes for all UI text, from badges to headline metric values. Changes take effect after saving — no restart needed.</p>
                 {% set _px_opts = [10, 11, 12, 13, 14, 15, 16, 17, 18] %}
                 {% set _px_opts_lg = [10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32] %}
+                {% set _px_opts_metric = [14, 16, 18, 20, 22, 24, 26, 28, 32] %}
+                {% set _px_opts_hero = [24, 28, 32, 36, 40, 44, 48, 56, 64] %}
 
                 <div class="d-flex flex-wrap gap-3 align-items-end mb-3">
                     <div>
@@ -442,7 +444,7 @@
                     </div>
                 </div>
 
-                <div class="d-flex flex-wrap gap-3 align-items-end mb-1">
+                <div class="d-flex flex-wrap gap-3 align-items-end mb-3">
                     <div>
                         <label class="form-label form-label-sm d-block mb-1"><abbr title="Font size for page-level h1 headings (e.g. company name on the detail page).">H1 (page title)</abbr></label>
                         <select id="FONT_SIZE_H1" class="form-select form-select-sm font-size-select">
@@ -464,6 +466,37 @@
                             {% for px in _px_opts_lg %}<option value="{{ px }}" {% if v == px %}selected{% endif %}>{{ px }} px</option>{% endfor %}
                         </select>
                     </div>
+
+                <div class="d-flex flex-wrap gap-3 align-items-end mb-1">
+                    <div>
+                        <label class="form-label form-label-sm d-block mb-1"><abbr title="Font size for small badges, pills, tags and micro labels across all pages.">Badges &amp; tags</abbr></label>
+                        <select id="FONT_SIZE_BADGE" class="form-select form-select-sm font-size-select">
+                            {% set v = config.UI_PREFERENCES.FONT_SIZE_BADGE | default(11) %}
+                            {% for px in _px_opts %}<option value="{{ px }}" {% if v == px %}selected{% endif %}>{{ px }} px</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label form-label-sm d-block mb-1"><abbr title="Font size for captions, hints, sub-labels, compact tables and other supporting text across all pages.">Secondary text</abbr></label>
+                        <select id="FONT_SIZE_SECONDARY" class="form-select form-select-sm font-size-select">
+                            {% set v = config.UI_PREFERENCES.FONT_SIZE_SECONDARY | default(13) %}
+                            {% for px in _px_opts %}<option value="{{ px }}" {% if v == px %}selected{% endif %}>{{ px }} px</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label form-label-sm d-block mb-1"><abbr title="Font size for headline numbers on KPI tiles and summary cards (e.g. X-ray metrics, prices, scores).">Metric values</abbr></label>
+                        <select id="FONT_SIZE_METRIC" class="form-select form-select-sm font-size-select">
+                            {% set v = config.UI_PREFERENCES.FONT_SIZE_METRIC | default(22) %}
+                            {% for px in _px_opts_metric %}<option value="{{ px }}" {% if v == px %}selected{% endif %}>{{ px }} px</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label form-label-sm d-block mb-1"><abbr title="Font size for the largest single-figure displays (e.g. ETF prediction, stress-test result, Market Analysis score).">Hero numbers</abbr></label>
+                        <select id="FONT_SIZE_HERO" class="form-select form-select-sm font-size-select">
+                            {% set v = config.UI_PREFERENCES.FONT_SIZE_HERO | default(40) %}
+                            {% for px in _px_opts_hero %}<option value="{{ px }}" {% if v == px %}selected{% endif %}>{{ px }} px</option>{% endfor %}
+                        </select>
+                    </div>
+                </div>
                 </div>
             </div>
 

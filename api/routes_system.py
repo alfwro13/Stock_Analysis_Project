@@ -113,6 +113,10 @@ class UIPreferencesConfig(FiniteModel):
     FONT_SIZE_H1: Optional[int] = None
     FONT_SIZE_H2: Optional[int] = None
     FONT_SIZE_H3: Optional[int] = None
+    FONT_SIZE_BADGE: Optional[int] = None
+    FONT_SIZE_SECONDARY: Optional[int] = None
+    FONT_SIZE_METRIC: Optional[int] = None
+    FONT_SIZE_HERO: Optional[int] = None
 
     _finite_views = field_validator("PORTFOLIO_VIEWS", "WATCHLIST_VIEWS")(reject_non_finite)
 
@@ -875,6 +879,10 @@ def ui_theme_css():
         f"--font-size-h1: {ui.get('FONT_SIZE_H1', 17)}px;",
         f"--font-size-h2: {ui.get('FONT_SIZE_H2', 14)}px;",
         f"--font-size-h3: {ui.get('FONT_SIZE_H3', 12)}px;",
+        f"--font-size-badge: {ui.get('FONT_SIZE_BADGE', 11)}px;",
+        f"--font-size-secondary: {ui.get('FONT_SIZE_SECONDARY', 13)}px;",
+        f"--font-size-metric: {ui.get('FONT_SIZE_METRIC', 22)}px;",
+        f"--font-size-hero: {ui.get('FONT_SIZE_HERO', 40)}px;",
     ])
     return PlainTextResponse(f":root {{{props}}}", media_type="text/css")
 
