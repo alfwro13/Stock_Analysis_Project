@@ -62,6 +62,9 @@
     <a href="#price-action" class="btn btn-outline-secondary btn-sm">Price Action</a>
     <a href="#entry-exit-zones" class="btn btn-outline-secondary btn-sm">Entry &amp; Exit</a>
     <a href="#fundamentals" class="btn btn-outline-secondary btn-sm">Fundamentals</a>
+    {% if stock.quote_type not in ['ETF', 'MUTUALFUND'] %}
+    <a href="#reverse-dcf" class="btn btn-outline-secondary btn-sm">Expectations</a>
+    {% endif %}
     {% if stock.pattern_tags %}
     <a href="/pattern-detection/{{ stock.ticker }}" class="btn btn-outline-secondary btn-sm">&#128200; Detected Patterns</a>
     {% endif %}
@@ -726,6 +729,13 @@
             {% include "partials/stock_fundamentals.html" %}
             {% endif %}
         </div>
+
+        {% if stock.quote_type not in ['ETF', 'MUTUALFUND'] %}
+        <div id="reverse-dcf">
+            <h2>Expectations &amp; Reverse DCF</h2>
+            {% include "partials/stock_reverse_dcf.html" %}
+        </div>
+        {% endif %}
 
     </div>{# end col-12 col-lg-8 #}
 

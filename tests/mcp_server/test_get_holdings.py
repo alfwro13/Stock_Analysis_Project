@@ -8,6 +8,9 @@ from db.database import get_connection
 from .helpers import call, table_counts, tool_data
 
 
+pytestmark = pytest.mark.restore_tables("reverse_dcf")
+
+
 class TestGetHoldings:
     def _rows(self, mcp_client, account="all"):
         data = tool_data(call(mcp_client, "get_holdings", {"account": account}))
@@ -30,6 +33,24 @@ class TestGetHoldings:
         assert (row["day_change"], row["day_change_pct"]) == (1.5, 1.27)
         assert row["priced_at_cost"] is False
         assert rows[(holdings_book["first"], "ZZMCPB")]["allocation_pct"] == pytest.approx(250 / 1450 * 100, abs=0.01)
+
+    def test_reverse_dcf_fields_come_from_the_stored_row_and_are_null_without_one(self, mcp_client, holdings_book):
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO reverse_dcf (ticker, computed_at, status, implied_fcf_cagr, expectation_gap, verdict) "
+                "VALUES ('ZZMCPA', datetime('now'), 'ok', 0.09, -0.01, 'Low Hurdle')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        data, rows = self._rows(mcp_client)
+        row = rows[(holdings_book["first"], "ZZMCPA")]
+        assert (row["implied_fcf_cagr"], row["expectation_gap"], row["dcf_verdict"]) == (0.09, -0.01, "Low Hurdle")
+        other = rows[(holdings_book["first"], "ZZMCPB")]
+        assert (other["implied_fcf_cagr"], other["expectation_gap"], other["dcf_verdict"]) == (None, None, None)
+        units = data["units"]["implied_fcf_cagr/expectation_gap/dcf_verdict"]
+        assert "0.07 = 7%" in units and "fraction points" in units and "equity-based" in units and "Priced for Perfection" in units
 
     def test_week_change_is_the_five_session_move_to_the_last_stored_close(self, mcp_client, holdings_book):
         def change(ticker, price, sessions):

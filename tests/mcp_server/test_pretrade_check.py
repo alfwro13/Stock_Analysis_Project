@@ -9,6 +9,8 @@ from xray_engine import XRayScopeUnavailable
 
 from .helpers import call, error_text, table_counts, tool_data
 
+pytestmark = pytest.mark.restore_tables("reverse_dcf")
+
 _CHECK = {
     "scope": "all", "ticker": "ZZPT", "proposed_value": 1000.0, "verdict": "warn", "breached_constraint": "Correlation",
     "phi_score": 52.5, "tier": "YELLOW", "var_pct_of_equity": 1.8, "var_tier": "GREEN", "max_correlation": 0.82,
@@ -120,6 +122,50 @@ class TestBuy:
         with patch.object(pretrade_tool, "evaluate_pretrade_check", side_effect=ValueError("secret detail /etc/passwd")):
             response = _check(mcp_client)
         assert "secret detail" not in response.text and "/etc/passwd" not in response.text
+
+
+class TestReverseDcf:
+    @staticmethod
+    def _store(verdict, status="ok", implied=0.2, gap=0.08):
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO reverse_dcf (ticker, computed_at, status, implied_fcf_cagr, expectation_gap, verdict) "
+                "VALUES ('ZZPT', datetime('now'), ?, ?, ?, ?)", (status, implied, gap, verdict),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _buy(self, client):
+        with patch.object(pretrade_tool, "evaluate_pretrade_check", return_value=dict(_CHECK)):
+            return tool_data(_check(client))
+
+    @pytest.mark.parametrize("verdict, phrase", [
+        ("Stretched", "already assumes high"), ("Priced for Perfection", "already assumes very high"), ("Low Hurdle", "assumes only modest"),
+    ])
+    def test_the_context_and_a_note_for_a_demanding_or_a_modest_price(self, mcp_client, verdict, phrase):
+        self._store(verdict)
+        data = self._buy(mcp_client)
+        body = data["data"]
+        assert body["reverse_dcf"] == {"implied_fcf_cagr": 0.2, "expectation_gap": 0.08, "verdict": verdict, "status": "ok"}
+        assert phrase in body["reverse_dcf_note"]
+        assert body["verdict"] == "warn" and data["missing"] == []
+        assert "equity-based" in data["units"]["reverse_dcf"] and "fraction points" in data["units"]["reverse_dcf"]
+
+    @pytest.mark.parametrize("verdict", ["Reasonable", "Priced for Decline", None])
+    def test_other_verdicts_carry_no_note(self, mcp_client, verdict):
+        self._store(verdict, status="ok" if verdict else "negative_fcf", implied=None if verdict is None else 0.1, gap=None)
+        body = self._buy(mcp_client)["data"]
+        assert body["reverse_dcf"]["verdict"] == verdict and body["reverse_dcf_note"] is None
+
+    def test_no_stored_row_gives_null_context_and_the_verdict_is_unchanged(self, mcp_client):
+        body = self._buy(mcp_client)["data"]
+        assert body["reverse_dcf"] is None and body["reverse_dcf_note"] is None and body["verdict"] == "warn"
+
+    def test_a_sell_has_no_reverse_dcf_field(self, mcp_client, heat_row):
+        self._store("Stretched")
+        assert "reverse_dcf" not in tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZPT", "side": "sell"}))["data"]
 
 
 class TestArguments:

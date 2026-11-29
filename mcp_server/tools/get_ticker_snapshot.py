@@ -10,10 +10,12 @@ from constants import MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, QUO
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
 from db.helpers import get_next_earnings_dates, parse_utc_epoch
+from fundamentals_helpers import REVERSE_DCF_VERDICTS
 from market_pulse import QuoteSessionJudge, get_all_cached_pulse, is_price_fresh
 from market_session_helpers import extended_quote_from_snapshot, regular_change_from_snapshot
 from pages.page_data_stock import QUANT_ONLY_SIGNAL, UNKNOWN_SIGNAL, load_stock_row
 from price_history_helpers import last_session_change
+from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import cached_fundamentals_extra, is_excluded_from_yahoo_fetch, is_iso_date, is_missing_sector, upcoming_iso_date
 from yahoo_engine import yahoo_engine
 
@@ -41,6 +43,7 @@ _UNITS = {
     "valuation": "trailing_pe, forward_pe, peg_ratio, peter_lynch_peg, price_to_book, price_to_sales, beta are ratios; dividend_yield, short_interest and institutional_ownership are fractions (0.03 = 3%); target_price is the analyst mean target in price.currency; ex_dividend_date is YYYY-MM-DD",
     "fundamentals": "roe, profit_margin and revenue_growth are fractions (0.15 = 15%); debt_to_equity is on Yahoo's own scale where 30 means 30% (not 0.30); current_ratio is a ratio; free_cash_flow and operating_cash_flow are amounts in the company's financial currency (extra.financial_currency)",
     "fundamentals.extra": "from the cached Yahoo company dump: market_cap in the major unit of the quote currency (GBP for a GBp quote); eps, free_cash_flow, total_debt, total_cash and net_cash in financial_currency; roa, earnings_growth, insider_ownership and payout_ratio are fractions; quick_ratio a ratio; average_volume in shares; null when the dump is not cached",
+    "reverse_dcf": "an equity-based reverse DCF: the free-cash-flow growth rate the current market cap implies over 10 years, discounted at the CAPM cost of equity (assumptions.discount_rate), not an enterprise-value/WACC model. implied_fcf_cagr, historical_cagr, implied_revenue_cagr, discount_rate, terminal_growth and risk_free are fractions (0.07 = 7%) and beta a ratio; expectation_gap is implied minus historical growth in fraction points (anchor_type says whether the history is fcf_cagr or revenue_cagr). verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + ", null when status is not ok. status: ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable or out_of_range, with na_reason saying why when it is not ok. fcf_base (ttm or normalised_3y per fcf_base_type), market_cap and enterprise_value are in assumptions.currency, the financial reporting currency's major unit",
     "forensic_scores": "piotroski_f_score 0-9 (higher is stronger); altman_z_score is the non-manufacturer Z' (above 2.6 safe, 1.1 to 2.6 grey, below 1.1 distress); beneish_m_score above -1.78 signals possible manipulation; each is null when too few inputs could be computed; as_of is the time of the last forensic run",
     "ml": (
         f"confidence is {ML_CONFIDENCE_UNITS}; as_of is the UTC time it was scored. price_q10/price_q90 are the ML Quantile "
@@ -209,9 +212,25 @@ def _fundamentals(row: dict) -> dict:
     }
 
 
+def _reverse_dcf(row: dict) -> dict:
+    return {
+        key: row[key] for key in (
+            "implied_fcf_cagr", "historical_cagr", "anchor_type", "expectation_gap", "verdict", "implied_revenue_cagr",
+            "revenue_status", "status", "na_reason",
+        )
+    } | {
+        "assumptions": {
+            key: row[key] for key in (
+                "discount_rate", "terminal_growth", "risk_free", "risk_free_source", "beta", "fcf_base", "fcf_base_type",
+                "market_cap", "enterprise_value", "currency",
+            )
+        }
+    }
+
+
 @server.tool(name="get_ticker_snapshot", annotations=READ_ONLY)
 def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
-    """One-stop view of a ticker the dashboard already tracks (held, watched or in its universe scan): regular-session price with extended hours kept apart, trend, technicals, valuation, fundamentals, forensic scores, ML confidence, Position Targets per account and next earnings. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing. When no cached price exists the tool makes one live Yahoo quote request and stores nothing."""
+    """One-stop view of a ticker the dashboard already tracks (held, watched or in its universe scan): regular-session price with extended hours kept apart, trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML confidence, Position Targets per account and next earnings. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing. When no cached price exists the tool makes one live Yahoo quote request and stores nothing."""
     ticker, row, asset, watched = _resolve(ticker)
     missing: list[str] = []
     epochs: list = []
@@ -228,7 +247,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
 
     signals_epoch = parse_utc_epoch(row["last_updated"]) or None
     quant_epoch = date_epoch(row["quant_date"])
-    trend = technicals = ml = valuation = fundamentals = forensic = None
+    trend = technicals = ml = valuation = fundamentals = forensic = reverse_dcf = None
     if in_universe:
         technical_epoch = _oldest(signals_epoch if covered else None, quant_epoch)
         trend = dated_part(technical_epoch, _trend(row))
@@ -246,7 +265,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             if row["price_q10"] is None or row["price_q90"] is None:
                 missing.append(_MISSING_ML_BAND)
     else:
-        missing.append("No stock_signals or quant_signals data yet: trend, technicals, valuation, fundamentals, forensic scores, ML values and earnings are null")
+        missing.append("No stock_signals or quant_signals data yet: trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML values and earnings are null")
     if covered:
         valuation = dated_part(signals_epoch, _valuation(row))
         fundamentals = dated_part(signals_epoch, _fundamentals(row))
@@ -257,10 +276,17 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             "beneish_m_score": row["beneish_m_score"],
         }
         epochs.append(signals_epoch)
+        dcf_row = get_reverse_dcf_values([ticker]).get(ticker)
+        if dcf_row is None:
+            missing.append("No Reverse DCF has been computed for this ticker yet: reverse_dcf is null")
+        else:
+            dcf_epoch = parse_utc_epoch(dcf_row["computed_at"]) or None
+            reverse_dcf = dated_part(dcf_epoch, _reverse_dcf(dcf_row))
+            epochs.append(dcf_epoch)
         if row["quote_type"] == "EQUITY" and forensic_epoch is None:
             missing.append("Forensic scores have not been computed for this ticker yet")
     elif in_universe:
-        missing.append("Universe scan only (no stock_signals row): valuation, fundamentals, forensic scores and earnings are null")
+        missing.append("Universe scan only (no stock_signals row): valuation, fundamentals, reverse DCF, forensic scores and earnings are null")
 
     stored_earnings = (get_next_earnings_dates([ticker]).get(ticker) or {}).get("next_earnings_date")
     earnings_date = upcoming_iso_date(stored_earnings)
@@ -278,7 +304,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             "sector": sector if in_universe else None, "industry": row["industry"] if in_universe else None,
             "country": row["country"] if covered else None, "quote_type": row["quote_type"] if covered else None,
             "price": price, "extended_hours": extended, "trend": trend, "technicals": technicals,
-            "valuation": valuation, "fundamentals": fundamentals, "forensic_scores": forensic, "ml": ml,
+            "valuation": valuation, "fundamentals": fundamentals, "reverse_dcf": reverse_dcf, "forensic_scores": forensic, "ml": ml,
             "position": {"held": bool(asset), "in_watchlist": watched, "total_shares": asset["global_shares"] if asset else None},
             "position_targets": _position_targets(ticker, asset, watched),
             "next_earnings": next_earnings,

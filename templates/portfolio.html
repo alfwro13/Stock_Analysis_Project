@@ -419,7 +419,7 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
                 <td class="ps-cell-risk num-cell" data-col-key="risk_amount" data-sort="">—</td>
                 {% endif %}
                 {% else %}
-                <td data-col-key="{{ col.key }}" data-sort="{{ col.sort }}" class="num-cell">{{ col.display }}</td>
+                <td data-col-key="{{ col.key }}" data-sort="{{ col.sort }}" class="num-cell{% if col.css %} {{ col.css }}{% endif %}">{% if col.na_reason %}<abbr title="{{ col.na_reason }}">—</abbr>{% else %}{{ col.display }}{% endif %}</td>
                 {% endif %}
             {% endfor %}
         </tr>

@@ -1051,6 +1051,54 @@ CARDS = [
 <p>The <strong>Dividend Discount Model (DDM)</strong> values a stock purely as the present value of its expected future dividends — in its simplest form (the Gordon Growth Model), <code>Value = Next Year's Dividend ÷ (Discount Rate − Growth Rate)</code>. It only really works for mature, stable dividend payers (utilities, established banks); it has nothing useful to say about a non-dividend-paying growth company.</p>""",
     },
     {
+        "term_key": "reverse-dcf-implied-fcf-growth",
+        "section_id": "fundamentals",
+        "term_title": "Reverse DCF (Implied FCF Growth)",
+        "question": "What does the Reverse DCF's Implied FCF Growth tell you?",
+        "answer": "The yearly free cash flow growth the current market cap needs over the next 10 years to be fair value at the stock's cost of equity",
+        "distractors": [
+            "The growth rate the company's management has guided for next year",
+            "The price the stock should trade at once its free cash flow doubles",
+            "The average free cash flow growth the company achieved over the last three years",
+        ],
+        "explanation": """<p>An ordinary DCF starts from assumed growth and outputs a value. A <strong>Reverse DCF</strong> runs it backwards: it takes today's market cap as given and solves for the one number the market must be assuming, the <strong>Implied FCF Growth</strong> — the yearly free cash flow growth over the next 10 years that makes the discounted cash flows equal the market cap. After year 10 the cash flow grows at a terminal rate of 2.5% a year.</p>
+<p>The formula is <code>Market cap = Σ FCF₀ × (1+g)ᵗ ÷ (1+ke)^(t−0.5)</code> for t = 1 to 10, <code>+ FCF₀ × (1+g)¹⁰ × (1+gₜ) ÷ ((ke − gₜ) × (1+ke)¹⁰)</code>, solved for g. Cash flows are discounted at mid-year, because they arrive through the year rather than on 31 December. The discount rate <code>ke</code> is the cost of equity: the risk-free rate (UK 10-year gilt for sterling reporters, US 10-year Treasury for dollar reporters, or the configured risk-free rate when the stored yield is more than 10 days old) plus beta (limited to 0.6–2.0) × a 5% equity risk premium, limited to 6.5%–15%.</p>
+<p>It is <strong>equity-based</strong> on purpose. Yahoo's trailing free cash flow is <em>levered</em> — it is what is left after interest is paid — so it belongs to shareholders and is matched with the market cap and the cost of equity. Mixing it with enterprise value and a WACC would count the debt twice. When the market cap and the financial statements are in different currencies, the market cap is converted to the reporting currency first; with no exchange rate the ticker is left uncomputed.</p>
+<p>The starting cash flow is the trailing-twelve-month figure. When that is zero or negative, or more than 50% away from the company's 3-year median free cash flow margin applied to trailing revenue, the <strong>normalised</strong> figure (median margin × trailing revenue) is used instead, and the panel says so. Normalising needs annual statements, so a ticker without them keeps the trailing figure.</p>
+<p><strong>Verdict tiers</strong>, checked in this order: <strong>Priced for Decline</strong> (implied growth below 0: the market expects the cash flow to shrink); <strong>Priced for Perfection</strong> (implied growth above 25%, or more than 10 points above the historical anchor); <strong>Stretched</strong> (above 18%, or more than 5 points above the anchor); <strong>Low Hurdle</strong> (at or below the 2.5% terminal growth, or at least 3 points below the anchor); otherwise <strong>Reasonable</strong>.</p>
+<p><strong>Not computed</strong>, with the reason shown: funds and ETFs, the Financial Services sector (banks and insurers, whose debt is an operating input, not financing) and Real Estate (REITs), a negative free cash flow (see Implied Revenue Growth below), a missing market cap or beta, no exchange rate, or an implied growth outside −50% to +150%. A ticker whose fundamentals data is older than the maximum age keeps its last stored result. The Reverse DCF is calculated each night as the last step of the Update Pipeline, from stored data only, and appears on Stock Detail, as optional Portfolio and Watchlist columns, in the Market Screener and in the MCP tools.</p>""",
+    },
+    {
+        "term_key": "expectation-gap",
+        "section_id": "fundamentals",
+        "term_title": "Expectation Gap",
+        "question": "A stock has an Expectation Gap of +8 points. What does that mean?",
+        "answer": "The market price assumes free cash flow will grow 8 percentage points a year faster than the company managed over its recent history",
+        "distractors": [
+            "The stock is trading 8% above its 52-week average price",
+            "The company's free cash flow grew 8% faster than its sector this year",
+            "Analysts expect the share price to rise 8 points over the next year",
+        ],
+        "explanation": """<p>The <strong>Expectation Gap</strong> is the Implied FCF Growth minus a <strong>historical anchor</strong>, in percentage points. The anchor is the company's free cash flow compound annual growth rate over its annual statements (at least 3 years, with positive first and last values); when that cannot be calculated it falls back to the revenue growth rate, and with neither there is no anchor and no gap. The panel states which anchor was used.</p>
+<p>A <strong>positive gap</strong> means the market is paying for faster growth than the company has delivered, so the price needs an acceleration to pay off: a gap above +5 points reads as Stretched and above +10 points as Priced for Perfection. A <strong>negative gap</strong> means the price needs less than the record shows; at −3 points or lower the verdict is Low Hurdle. A gap near zero means the price roughly assumes the past continues.</p>
+<p>Read it with the anchor's quality in mind. A history that began from a low base, a one-off boom or a recent acquisition makes the anchor misleading, and revenue growth says less about cash than free cash flow growth. A mature business with a negative gap may simply be a business whose past growth was never going to repeat.</p>""",
+    },
+    {
+        "term_key": "implied-revenue-growth-fallback",
+        "section_id": "fundamentals",
+        "term_title": "Implied Revenue Growth (Fallback)",
+        "question": "When is Implied Revenue Growth shown instead of Implied FCF Growth?",
+        "answer": "When free cash flow is negative, so there is no positive cash flow to grow; it solves for the revenue growth the price needs if the free cash flow margin ramps up to a target margin",
+        "distractors": [
+            "When the company pays no dividend and has no earnings forecast",
+            "When the stock trades in pence rather than pounds",
+            "When the market cap is too small for the free cash flow model to run",
+        ],
+        "explanation": """<p>A company burning cash has no positive free cash flow for the Reverse DCF to grow, so the Implied FCF Growth is not computed. The <strong>Implied Revenue Growth</strong> fallback asks a different question: what yearly revenue growth over 10 years justifies the market cap if the free cash flow margin (free cash flow ÷ revenue) rises in a straight line from today's level to a <strong>target margin</strong> by year 10, then holds?</p>
+<p>The target margin is the company's own best positive free cash flow margin over its last 3 annual statements; when it has none, it is the median positive margin of at least 5 peers in the same sector. The panel names which source was used. The valuation and discount rate are the same as for the Reverse DCF.</p>
+<p>Read it as a hurdle: a result of 30% a year means the business must triple its revenue roughly every four years while reaching the target margin. The answer is very sensitive to the target margin, and a company that never reaches that margin leaves the price unsupported. It does not produce a verdict.</p>""",
+    },
+    {
         "term_key": "economic-moats",
         "section_id": "fundamentals",
         "term_title": "Economic Moats — Sustainable Competitive Advantage",

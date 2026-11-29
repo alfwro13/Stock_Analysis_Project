@@ -1,0 +1,8 @@
+<div class="data-row">
+    <span class="data-label"><abbr title="Yearly revenue growth that would justify the market cap if the free cash flow margin moves linearly to the target margin by year 10.">Implied Revenue Growth (fallback):</abbr></span>
+    <span class="data-value">{{ dcf.implied_revenue }}</span>
+</div>
+<div class="data-row">
+    <span class="data-label"><abbr title="The free cash flow margin the revenue fallback assumes the company reaches by year 10, compared with today's margin.">Target Margin:</abbr></span>
+    <span class="data-value">{{ dcf.target_margin }}{% if dcf.target_margin_label %} ({{ dcf.target_margin_label }}){% endif %}; current {{ dcf.current_margin }}</span>
+</div>

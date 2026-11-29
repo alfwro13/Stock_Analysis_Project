@@ -501,7 +501,7 @@
     // These three charts are server-rendered (visuals/ticker_charts.py's fig.to_html()), so
     // config.responsive never actually reacts to container size changes (rotation,
     // fullscreen) — width/height must be relayout'd explicitly, per AGENTS.md rule 18.
-    var _STOCK_CHART_IDS = ['intraday-wrapper', 'macro-wrapper', 'anomaly-wrapper'];
+    var _STOCK_CHART_IDS = ['intraday-wrapper', 'macro-wrapper', 'anomaly-wrapper', 'reverse-dcf-wrapper'];
     var _chartDefaultHeights = {};
 
     function _captureChartDefaultHeights() {

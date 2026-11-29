@@ -11,6 +11,7 @@ from pages.page_helpers import _load_fundamentals_extra, get_unread_count, get_a
 from pages.page_data_stock import data_freshness, load_stock_row, parse_json_field
 from pages.page_data_stock_panels import (
     anomaly_panel,
+    reverse_dcf_panel,
     bubble_detail,
     earnings_timing,
     fx_breakdown_for,
@@ -66,6 +67,7 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
     position_sizing_context = position_sizing_for(config_data, stock_data, user_asset)
     anomaly_chart_html, anomaly_percentile, anomaly_radar_html = anomaly_panel(ticker, stock_data, config_data)
     pillar_confluence, regime_weighted, buy_recommendation = score_panels(ticker)
+    reverse_dcf = reverse_dcf_panel(ticker)
 
     return time_request_call("template", templates.TemplateResponse,
         request=request, name="stock_detail.html",
@@ -107,5 +109,6 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
             "buy_recommendation": buy_recommendation,
             "risk_paused": get_all_scope_heat_tier() == "RED",
             "etf_predictor_config": etf_predictor_config,
+            "reverse_dcf": reverse_dcf,
         }
     )

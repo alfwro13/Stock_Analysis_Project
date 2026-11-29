@@ -53,6 +53,7 @@ def _scan_tail_risk(tickers: list, scan_type: str | None) -> bool:
 def _update_universe() -> bool:
     from data_engine import DataEngine
     from quant_signals import QuantEngine
+    from universe.reverse_dcf_engine import run_reverse_dcf
     from universe.universe_fundamentals_engine import refresh_due_fundamentals
 
     data_engine = DataEngine()
@@ -60,6 +61,7 @@ def _update_universe() -> bool:
     data_engine.bulk_download_historical([], universe=universe_pool)
     refresh_due_fundamentals()
     QuantEngine().run_all(only=set(universe_pool))
+    run_reverse_dcf()
     return True
 
 

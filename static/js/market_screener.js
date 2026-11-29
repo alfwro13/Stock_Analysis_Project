@@ -64,9 +64,45 @@ $(document).ready(function() {
                 if (macdOp === 'lt' && macdData >= macdVal) return false;
             }
 
+            const dcfFilters = [['fcfOp', 'fcfVal', 'implied_fcf_cagr', 100], ['gapOp', 'gapVal', 'expectation_gap', 100]];
+            for (const [opId, valId, field, scale] of dcfFilters) {
+                const op = $('#' + opId).val();
+                const val = parseFloat($('#' + valId).val());
+                if (op === 'any' || isNaN(val)) continue;
+                const data = rowData[field];
+                if (data === null || data === undefined || isNaN(parseFloat(data))) return false;
+                const scaled = parseFloat(data) * scale;
+                if (op === 'gt' && scaled <= val) return false;
+                if (op === 'lt' && scaled >= val) return false;
+            }
+
             return true;
         }
     );
+
+    var DCF_VERDICT_CLASSES = {
+        'Priced for Decline': 'dcf-verdict-decline',
+        'Low Hurdle': 'dcf-verdict-low',
+        'Reasonable': 'dcf-verdict-reasonable',
+        'Stretched': 'dcf-verdict-stretched',
+        'Priced for Perfection': 'dcf-verdict-perfection'
+    };
+
+    function dcfMissing(type, row) {
+        if (type !== 'display') return null;
+        return row.dcf_na_reason ? '<abbr title="' + escapeHtml(row.dcf_na_reason) + '">—</abbr>' : '—';
+    }
+
+    function dcfNumberRender(scale, decimals, suffix, signed, colourByVerdict) {
+        return function(data, type, row) {
+            if (data === null || data === undefined) return dcfMissing(type, row);
+            const value = data * scale;
+            if (type !== 'display') return value;
+            const text = (signed && value > 0 ? '+' : '') + value.toFixed(decimals) + suffix;
+            const cssClass = colourByVerdict ? (DCF_VERDICT_CLASSES[row.dcf_verdict] || '') : '';
+            return '<span class="' + cssClass + '">' + escapeHtml(text) + '</span>';
+        };
+    }
 
     var table = $('#screenerTable').DataTable({
         ajax: '/api/screener-data',
@@ -83,7 +119,7 @@ $(document).ready(function() {
             { responsivePriority: 3, targets: [13, 14] },
             { responsivePriority: 4, targets: [12, 16] },
             { responsivePriority: 5, targets: [1, 7, 15] },
-            { responsivePriority: 6, targets: [2, 3, 4, 10, 11, 17, 18] }
+            { responsivePriority: 6, targets: [2, 3, 4, 10, 11, 17, 18, 19, 20, 21, 22] }
         ],
 
         initComplete: function () {
@@ -107,8 +143,8 @@ $(document).ready(function() {
 
             // Set Asset Type to Equity and hide fund columns
             $('#typeFilter').val('EQUITY');
-            table.column(17).visible(false); // Expense Ratio
-            table.column(18).visible(false); // FT Link
+            table.column(21).visible(false); // Expense Ratio
+            table.column(22).visible(false); // FT Link
 
             // Set Exchange (from URL or fallback to ALL)
             const defaultExchange = urlParams.get('exchange') || 'ALL';
@@ -229,30 +265,42 @@ $(document).ready(function() {
                     return data;
                 }
             },
+            { data: 'implied_fcf_cagr', defaultContent: '—', render: dcfNumberRender(100, 1, '%', false, false) },
+            { data: 'expectation_gap', defaultContent: '—', render: dcfNumberRender(100, 1, ' pp', true, true) },
+            {
+                data: 'dcf_verdict',
+                defaultContent: '—',
+                render: function(data, type, row) {
+                    if (data === null || data === undefined) return dcfMissing(type, row);
+                    if (type !== 'display') return data;
+                    return '<span class="' + (DCF_VERDICT_CLASSES[data] || '') + '">' + escapeHtml(data) + '</span>';
+                }
+            },
+            { data: 'implied_revenue_cagr', defaultContent: '—', render: dcfNumberRender(100, 1, '%', false, false) },
             { data: 'expense_ratio', render: function(data, type) { return data ? (type === 'display' ? escapeHtml(data) : data) + '%' : 'N/A'; } },
             { data: 'freetrade_url', render: function(data) { const href = safeHttpUrl(data); return href ? '<a href="' + escapeHtml(href) + '" target="_blank" class="text-accent-purple">KIID Document</a>' : 'N/A'; } }
         ]
     });
 
     // Live event listeners to trigger instant filtering
-    $('#typeFilter, #exchangeFilter, #sectorFilter, #rsiOp, #macdOp').on('change', function() {
+    $('#typeFilter, #exchangeFilter, #sectorFilter, #rsiOp, #macdOp, #fcfOp, #gapOp').on('change', function() {
         if (this.id === 'typeFilter') {
             var val = $(this).val();
             if (val === 'EQUITY') {
-                table.column(17).visible(false);
-                table.column(18).visible(false);
+                table.column(21).visible(false);
+                table.column(22).visible(false);
             } else if (val === 'ETF' || val === 'MUTUALFUND') {
-                table.column(17).visible(true);
-                table.column(18).visible(true);
+                table.column(21).visible(true);
+                table.column(22).visible(true);
             } else {
-                table.column(17).visible(true);
-                table.column(18).visible(true);
+                table.column(21).visible(true);
+                table.column(22).visible(true);
             }
         }
         table.draw();
     });
 
-    $('#rsiVal, #macdVal').on('keyup change', function() {
+    $('#rsiVal, #macdVal, #fcfVal, #gapVal').on('keyup change', function() {
         table.draw();
     });
 
@@ -265,9 +313,11 @@ $(document).ready(function() {
         $('#rsiVal').val('');
         $('#macdOp').val('any');
         $('#macdVal').val('');
+        $('#fcfOp, #gapOp').val('any');
+        $('#fcfVal, #gapVal').val('');
 
-        table.column(17).visible(false);
-        table.column(18).visible(false);
+        table.column(21).visible(false);
+        table.column(22).visible(false);
 
         table.search('').draw();
     });

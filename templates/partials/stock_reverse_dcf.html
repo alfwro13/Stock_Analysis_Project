@@ -1,0 +1,121 @@
+{% set dcf = reverse_dcf %}
+{% if not dcf.row %}
+<div class="data-card">
+    <p class="mb-0">No Expectations &amp; Reverse DCF has been computed for this ticker yet. It is calculated by the nightly Update Pipeline.</p>
+</div>
+{% elif dcf.row.status != 'ok' %}
+<div class="data-card">
+    <p class="mb-2">{{ dcf.row.na_reason or 'The reverse DCF is not available for this ticker.' }}</p>
+    {% if dcf.row.implied_revenue_cagr is not none %}
+    {% include "partials/stock_reverse_dcf_revenue.html" %}
+    {% endif %}
+    <p class="dcf-computed mb-0">Computed {{ dcf.computed_at or 'N/A' }}</p>
+</div>
+{% else %}
+<div class="fundamentals-grid">
+    <div class="data-card">
+        <h3>What the Market Expects</h3>
+        <div class="data-row">
+            <span class="data-label"><abbr title="The yearly free cash flow growth over the next 10 years that makes a discounted cash flow equal today's market cap.">Implied 10Y FCF Growth:</abbr></span>
+            <span class="data-value">{{ dcf.implied }}</span>
+        </div>
+        <div class="data-row">
+            <span class="data-label"><abbr title="The company's own historical annual growth, used as the yardstick for what the market expects.">Historical CAGR Anchor:</abbr></span>
+            <span class="data-value">{{ dcf.historical }}{% if dcf.anchor_label %} ({{ dcf.anchor_label }}){% endif %}</span>
+        </div>
+        <div class="data-row">
+            <span class="data-label"><abbr title="Implied growth minus the historical anchor, in percentage points. Positive means the market expects faster growth than the company has delivered.">Expectation Gap:</abbr></span>
+            <span class="data-value">{{ dcf.gap }}</span>
+        </div>
+        <div class="data-row">
+            <span class="data-label"><abbr title="Plain-language reading of the expectation gap: how demanding today's price is compared with the company's track record.">Verdict:</abbr></span>
+            <span class="data-value">{% if dcf.row.verdict %}<span class="dcf-badge {{ dcf.verdict_class }}">{{ dcf.row.verdict }}</span>{% else %}N/A{% endif %}</span>
+        </div>
+        {% if dcf.row.implied_revenue_cagr is not none %}
+        {% include "partials/stock_reverse_dcf_revenue.html" %}
+        {% endif %}
+    </div>
+    <div class="data-card">
+        <h3>Model Inputs</h3>
+        <div class="data-row">
+            <span class="data-label"><abbr title="Free cash flow the projection starts from. Normalised applies the 3-year median FCF margin to revenue when the latest year is unrepresentative.">FCF Base:</abbr></span>
+            <span class="data-value">{{ dcf.fcf_base }}{% if dcf.fcf_base_label %} ({{ dcf.fcf_base_label }}){% endif %}</span>
+        </div>
+        <div class="data-row">
+            <span class="data-label"><abbr title="Current equity value of the company; the reverse DCF solves for the growth that justifies this number.">Market Cap:</abbr></span>
+            <span class="data-value">{{ dcf.market_cap }}</span>
+        </div>
+        <div class="data-row">
+            <span class="data-label"><abbr title="Market cap plus net debt, shown for context only; it does not enter the calculation.">Enterprise Value:</abbr></span>
+            <span class="data-value">{{ dcf.enterprise_value }}</span>
+        </div>
+        <div class="data-row">
+            <span class="data-label"><abbr title="Cost of equity (CAPM): risk-free rate plus beta times a 5% equity risk premium, clamped to 6.5-15%.">Discount Rate:</abbr></span>
+            <span class="data-value">{{ dcf.discount_rate }}</span>
+        </div>
+        <div class="data-row">
+            <span class="data-label"><abbr title="Yield on the 10-year government bond for the company's financial currency, or the configured fallback rate.">Risk-Free Rate:</abbr></span>
+            <span class="data-value">{{ dcf.risk_free }}{% if dcf.risk_free_source %} ({{ dcf.risk_free_source }}){% endif %}</span>
+        </div>
+        <div class="data-row">
+            <span class="data-label"><abbr title="Sensitivity of the stock to the market, used in the cost of equity (clamped to a sensible range).">Beta:</abbr></span>
+            <span class="data-value">{{ dcf.beta }}</span>
+        </div>
+        <div class="data-row">
+            <span class="data-label"><abbr title="Perpetual growth rate applied after year 10; it must stay well below the discount rate.">Terminal Growth:</abbr></span>
+            <span class="data-value">{{ dcf.terminal_growth }}</span>
+        </div>
+        <p class="dcf-computed mb-0">Computed {{ dcf.computed_at or 'N/A' }}</p>
+    </div>
+</div>
+
+{% if dcf.chart_html %}
+<div class="chart-wrapper" id="reverse-dcf-wrapper">
+    <button class="fullscreen-btn" onclick="toggleFullscreen('reverse-dcf-wrapper')">&#9638; Fullscreen</button>
+    {{ dcf.chart_html | safe }}
+</div>
+{% endif %}
+
+{% if dcf.sensitivity %}
+<div class="data-card dcf-sensitivity">
+    <h3>Sensitivity</h3>
+    <p class="chart-explainer"><abbr title="Implied 10Y FCF growth if the discount rate or terminal growth assumption were different. The highlighted cell is the base case.">Implied growth</abbr> by discount rate (rows) and terminal growth (columns).</p>
+    <table class="table table-sm dcf-sensitivity-table">
+        <thead>
+            <tr>
+                <th scope="col">Discount rate</th>
+                {% for tg in dcf.sensitivity.terminal_growths %}<th scope="col">{{ tg }}</th>{% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for srow in dcf.sensitivity.rows %}
+            <tr>
+                <th scope="row">{{ srow.discount_rate }}</th>
+                {% for cell in srow.cells %}<td{% if cell.base %} class="dcf-base-cell"{% endif %}>{{ cell.text }}</td>{% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="data-card dcf-sandbox" id="dcf-sandbox"
+     data-market-cap="{{ dcf.row.market_cap }}" data-fcf-base="{{ dcf.row.fcf_base }}"
+     data-discount-rate="{{ dcf.row.discount_rate }}" data-terminal-growth="{{ dcf.row.terminal_growth }}">
+    <h3>Sensitivity Sandbox</h3>
+    <div class="dcf-slider-row">
+        <label for="dcf-discount-slider"><abbr title="Cost of equity used to discount future cash flows. Higher rates raise the growth the market must be expecting.">Discount rate</abbr>: <span id="dcf-discount-value"></span></label>
+        <input type="range" class="form-range" id="dcf-discount-slider" min="6" max="15" step="0.25">
+    </div>
+    <div class="dcf-slider-row">
+        <label for="dcf-terminal-slider"><abbr title="Perpetual growth after year 10. It must stay at least 1 percentage point below the discount rate.">Terminal growth</abbr>: <span id="dcf-terminal-value"></span></label>
+        <input type="range" class="form-range" id="dcf-terminal-slider" min="1" max="4" step="0.25">
+    </div>
+    <div class="data-row">
+        <span class="data-label">Implied 10Y FCF Growth:</span>
+        <span class="data-value" id="dcf-sandbox-result"></span>
+    </div>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="dcf-sandbox-reset">Reset to Default</button>
+</div>
+<script src="/static/js/reverse_dcf.js?v={{ css_version }}"></script>
+{% endif %}
+{% endif %}

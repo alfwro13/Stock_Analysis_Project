@@ -10,7 +10,7 @@ NEW_LOW, NEW_ETF = "ZZDSL", "ZZDSE"
 CAND_SECTOR = "ZZCandSector"
 TICKERS = (HELD, WATCHED, NEW_BUYABLE, NEW_NOT_BUYABLE, NEW_ODD, NEW_LOW, NEW_ETF)
 SECTOR = "ZZDiscoverySector"
-TABLES = ("market_universe", "quant_signals", "stock_signals", "asset_profiles", "sector_relative_momentum_results")
+TABLES = ("market_universe", "quant_signals", "stock_signals", "asset_profiles", "sector_relative_momentum_results", "reverse_dcf")
 
 
 def today(days_from_now=0):
@@ -64,6 +64,23 @@ def seed_universe():
         _signal(conn, NEW_BUYABLE, "New Buyable", score=85, pe=18.0, dividend=0.03, ex_dividend=today(15), price=130.0)
         _signal(conn, NEW_NOT_BUYABLE, "New Not Buyable", score=95, pe=12.0, dividend=0.06, ex_dividend=today(20), price=110.0)
         _signal(conn, NEW_ODD, "New Odd", score=None, pe=None, roe=None, debt=None, margin=None, growth=None, ratio=None, price=50.0)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def seed_reverse_dcf():
+    """HELD asks for modest growth, WATCHED for a fair rate, NEW_BUYABLE for a lot; NEW_ODD has no row."""
+    conn = get_connection()
+    try:
+        for ticker, implied, gap, verdict, revenue in (
+            (HELD, 0.05, -0.02, "Low Hurdle", 0.03), (WATCHED, 0.10, 0.02, "Reasonable", 0.06), (NEW_BUYABLE, 0.20, 0.08, "Stretched", 0.12),
+        ):
+            conn.execute(
+                "INSERT OR REPLACE INTO reverse_dcf (ticker, computed_at, status, implied_fcf_cagr, expectation_gap, verdict, implied_revenue_cagr) "
+                "VALUES (?, ?, 'ok', ?, ?, ?, ?)",
+                (ticker, stamp(), implied, gap, verdict, revenue),
+            )
         conn.commit()
     finally:
         conn.close()

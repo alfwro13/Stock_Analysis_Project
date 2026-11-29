@@ -14,6 +14,7 @@ from constants import (
 from db.database import get_watchlist_tickers
 from db.account_store import get_all_holding_price_limits, get_watchlist_account
 from db.helpers import get_next_earnings_dates, parse_utc_epoch
+from fundamentals_helpers import REVERSE_DCF_VERDICTS
 from market_pulse import get_all_cached_pulse
 from pages.page_data_signal_rows import fetch_watchlist_signal_rows
 from score_analysis import (
@@ -21,6 +22,7 @@ from score_analysis import (
     evaluate_buy_recommendation_batch,
     evaluate_pillar_confluence_batch,
 )
+from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_missing_sector, upcoming_iso_date
 from xray_engine import BENCHMARK_SYMBOL
 
@@ -48,6 +50,7 @@ _UNITS = {
     "buy_recommendation": "present only for a bullish pillar confluence with the inputs for a reward:risk estimate; recommended is true when risk_reward (a ratio) reaches the Settings minimum",
     "bullish_confluence_count/buy_recommended_count": "tickers with a bullish Signal Pillar Confluence and tickers with a Buy Recommendation marked recommended, counted over every Watchlist ticker that passes scope and min_composite_score (not only the returned page, and not narrowed by only_buy_recommended). A buy_recommendation column that is null on every row is expected when bullish_confluence_count is 0",
     "regime_weighted_score": "0-100 Regime-Weighted Conviction Score; null when the market regime vetoes it (Crash, or market stress at the threshold), no regime exists yet, or the ticker lacks a composite score or ML confidence",
+    "implied_fcf_cagr/expectation_gap/dcf_verdict": "Reverse DCF from the stored run (an equity-based reverse DCF at the cost of equity, not an enterprise-value/WACC model): implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's own historical growth, in fraction points; dcf_verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; all three are null when no Reverse DCF is stored or it could not be computed (get_ticker_snapshot gives the status)",
     "position_targets": "the Watchlist's low_limit (buy) and high_limit (sell) prices in price.currency, null when unset",
     "next_earnings_date": "YYYY-MM-DD from the nightly Quant Scan / weekly Universe Fundamentals sync; null when unknown or when Yahoo has not published a date after the last report (a past date is never returned)",
     "signals_as_of": "UTC time of the nightly stock_signals row behind the signals; signals_stale is true when it is older than 5 days (a missed nightly run)",
@@ -119,6 +122,7 @@ def get_watchlist(
     pulse = get_all_cached_pulse()
     currencies = native_currencies(page)
     earnings = get_next_earnings_dates(page)
+    reverse_dcf = get_reverse_dcf_values(page)
     account = get_watchlist_account()
     limits = get_all_holding_price_limits()
 
@@ -173,6 +177,9 @@ def get_watchlist(
             "pillar_confluence": _confluence(confluence.get(ticker)),
             "buy_recommendation": _buy_recommendation(recommendations.get(ticker)),
             "regime_weighted_score": _regime_score(regime_scores.get(ticker)),
+            "implied_fcf_cagr": (reverse_dcf.get(ticker) or {}).get("implied_fcf_cagr"),
+            "expectation_gap": (reverse_dcf.get(ticker) or {}).get("expectation_gap"),
+            "dcf_verdict": (reverse_dcf.get(ticker) or {}).get("verdict"),
             "position_targets": {"low_limit": target.get("low_limit"), "high_limit": target.get("high_limit")},
             "next_earnings_date": upcoming_iso_date(earnings_date),
             "signals_as_of": None if signals_epoch is None else iso_utc(signals_epoch),

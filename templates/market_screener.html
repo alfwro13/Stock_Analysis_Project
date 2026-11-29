@@ -61,6 +61,30 @@
                 </div>
             </div>
 
+            <div class="col-6 col-md-auto">
+                <label class="filter-label"><abbr title="Yearly free-cash-flow growth the current price implies (reverse DCF), in percent.">Implied FCF Growth %</abbr></label>
+                <div class="d-flex gap-1">
+                    <select id="fcfOp" class="form-select filter-select-sm">
+                        <option value="any">--</option>
+                        <option value="gt">&gt;</option>
+                        <option value="lt">&lt;</option>
+                    </select>
+                    <input type="number" id="fcfVal" class="form-control filter-input-sm" placeholder="Val">
+                </div>
+            </div>
+
+            <div class="col-6 col-md-auto">
+                <label class="filter-label"><abbr title="Implied FCF growth minus the company's historical FCF growth, in percentage points. Positive = the price expects more than it has delivered.">Expectation Gap (pp)</abbr></label>
+                <div class="d-flex gap-1">
+                    <select id="gapOp" class="form-select filter-select-sm">
+                        <option value="any">--</option>
+                        <option value="gt">&gt;</option>
+                        <option value="lt">&lt;</option>
+                    </select>
+                    <input type="number" id="gapVal" class="form-control filter-input-sm" placeholder="Val">
+                </div>
+            </div>
+
             <div class="col-6 col-md-auto ms-md-auto">
                 <button id="clearFiltersBtn" class="btn btn-danger w-100">✖ Clear Filters</button>
             </div>
@@ -89,6 +113,10 @@
             <th><abbr title="Machine Learning Ensemble confidence: the chance the 10-day return beats the median of the stock universe (base rate {{ ml_confidence_base_rate|int }}%). At or above {{ ml_confidence_high|int }}% is highly actionable.">ML Conf</abbr></th>
             <th><abbr title="1-day 95% Value at Risk (historical simulation). The expected maximum percentage loss in a single trading day with 95% confidence. Hover for CVaR.">VaR (95%)</abbr></th>
             <th>Sentiment</th>
+            <th><abbr title="Yearly free-cash-flow growth the current price implies (reverse DCF).">Implied FCF Growth</abbr></th>
+            <th><abbr title="Implied FCF growth minus the company's historical FCF growth, in percentage points. Positive = the price expects more than it has delivered.">Expectation Gap</abbr></th>
+            <th><abbr title="Plain-language read of the Expectation Gap, from Priced for Decline to Priced for Perfection.">DCF Verdict</abbr></th>
+            <th><abbr title="Yearly revenue growth the price implies, translated from the implied FCF growth.">Implied Revenue Growth</abbr></th>
             <th>Expense Ratio</th>
             <th>Freetrade Link</th>
         </tr>

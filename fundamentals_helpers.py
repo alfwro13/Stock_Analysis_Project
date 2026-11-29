@@ -462,3 +462,149 @@ def is_dividend_harvest_candidate(
     if yield_ is None or score is None or not ex_div or ex_div == 'Unknown':
         return False
     return yield_ >= min_yield and score >= min_score
+
+
+# Reverse DCF: equity-based, because Yahoo's TTM freeCashflow is levered (after interest), so it is
+# priced against market cap at the cost of equity rather than against EV at a WACC.
+REVERSE_DCF_YEARS = 10
+REVERSE_DCF_TERMINAL_GROWTH = 0.025
+REVERSE_DCF_EQUITY_RISK_PREMIUM = 0.05
+REVERSE_DCF_BETA_MIN, REVERSE_DCF_BETA_MAX = 0.6, 2.0
+REVERSE_DCF_DISCOUNT_MIN, REVERSE_DCF_DISCOUNT_MAX = 0.065, 0.15
+REVERSE_DCF_MIN_SPREAD = 0.01
+REVERSE_DCF_GROWTH_LOW, REVERSE_DCF_GROWTH_HIGH = -0.50, 1.50
+REVERSE_DCF_MIN_STATEMENT_PERIODS = 3
+REVERSE_DCF_NORMALISED_PERIODS = 3
+REVERSE_DCF_LUMPY_BAND = 0.5
+REVERSE_DCF_MIN_SECTOR_PEERS = 5
+REVERSE_DCF_SENSITIVITY_DISCOUNT_STEP = 0.01
+REVERSE_DCF_SENSITIVITY_TERMINAL_STEP = 0.005
+
+VERDICT_DECLINE = "Priced for Decline"
+VERDICT_LOW_HURDLE = "Low Hurdle"
+VERDICT_REASONABLE = "Reasonable"
+VERDICT_STRETCHED = "Stretched"
+VERDICT_PERFECTION = "Priced for Perfection"
+REVERSE_DCF_VERDICTS = (VERDICT_DECLINE, VERDICT_LOW_HURDLE, VERDICT_REASONABLE, VERDICT_STRETCHED, VERDICT_PERFECTION)
+VERDICT_PERFECTION_GROWTH, VERDICT_PERFECTION_GAP = 0.25, 0.10
+VERDICT_STRETCHED_GROWTH, VERDICT_STRETCHED_GAP = 0.18, 0.05
+VERDICT_LOW_HURDLE_GAP = -0.03
+
+
+def reverse_dcf_discount_rate(risk_free: Optional[float], beta: Optional[float]) -> Optional[float]:
+    """CAPM cost of equity with beta and the result clamped, so one odd Yahoo beta cannot imply an absurd hurdle."""
+    if risk_free is None or beta is None:
+        return None
+    clamped_beta = min(max(beta, REVERSE_DCF_BETA_MIN), REVERSE_DCF_BETA_MAX)
+    return min(max(risk_free + clamped_beta * REVERSE_DCF_EQUITY_RISK_PREMIUM, REVERSE_DCF_DISCOUNT_MIN), REVERSE_DCF_DISCOUNT_MAX)
+
+
+def reverse_dcf_spread_ok(discount_rate: float, terminal_growth: float) -> bool:
+    return terminal_growth < discount_rate - REVERSE_DCF_MIN_SPREAD
+
+
+def _present_value(flows: list, discount_rate: float, terminal_growth: float) -> float:
+    pv = sum(flow / (1 + discount_rate) ** (t - 0.5) for t, flow in enumerate(flows, start=1))
+    terminal = flows[-1] * (1 + terminal_growth) / (discount_rate - terminal_growth)
+    return pv + terminal / (1 + discount_rate) ** len(flows)
+
+
+def reverse_dcf_value(fcf_base: float, growth: float, discount_rate: float, terminal_growth: float,
+                      years: int = REVERSE_DCF_YEARS) -> float:
+    """Two-stage equity value: mid-year discounted FCF for `years`, then a Gordon terminal value at year end."""
+    return _present_value([fcf_base * (1 + growth) ** t for t in range(1, years + 1)], discount_rate, terminal_growth)
+
+
+def revenue_dcf_value(revenue: float, current_margin: float, target_margin: float, growth: float,
+                      discount_rate: float, terminal_growth: float, years: int = REVERSE_DCF_YEARS) -> float:
+    """Same valuation with FCF = revenue x a margin ramping linearly from today's to the target by the final year."""
+    flows = [
+        revenue * (1 + growth) ** t * (current_margin + (target_margin - current_margin) * t / years)
+        for t in range(1, years + 1)
+    ]
+    return _present_value(flows, discount_rate, terminal_growth)
+
+
+def _solve_growth(value_at, market_cap: float) -> Optional[float]:
+    from scipy.optimize import brentq
+
+    low = value_at(REVERSE_DCF_GROWTH_LOW) - market_cap
+    high = value_at(REVERSE_DCF_GROWTH_HIGH) - market_cap
+    if low * high > 0:
+        return None
+    return float(brentq(lambda g: value_at(g) - market_cap, REVERSE_DCF_GROWTH_LOW, REVERSE_DCF_GROWTH_HIGH, xtol=1e-10))
+
+
+def solve_implied_growth(market_cap: float, fcf_base: float, discount_rate: float,
+                         terminal_growth: float) -> Optional[float]:
+    """Annual FCF growth over the explicit years that makes the DCF equal today's market cap; None outside the growth bounds."""
+    if market_cap <= 0 or fcf_base <= 0 or not reverse_dcf_spread_ok(discount_rate, terminal_growth):
+        return None
+    return _solve_growth(lambda g: reverse_dcf_value(fcf_base, g, discount_rate, terminal_growth), market_cap)
+
+
+def solve_implied_revenue_growth(market_cap: float, revenue: float, current_margin: float, target_margin: float,
+                                 discount_rate: float, terminal_growth: float) -> Optional[float]:
+    """Annual revenue growth that justifies the market cap while the FCF margin ramps to `target_margin`; None outside the growth bounds."""
+    if market_cap <= 0 or revenue <= 0 or target_margin <= 0 or not reverse_dcf_spread_ok(discount_rate, terminal_growth):
+        return None
+    return _solve_growth(
+        lambda g: revenue_dcf_value(revenue, current_margin, target_margin, g, discount_rate, terminal_growth),
+        market_cap,
+    )
+
+
+def statement_cagr(values: list) -> Optional[float]:
+    """Annual CAGR across yearly statement values ordered oldest first; None with too few years or a non-positive endpoint."""
+    if len(values) < REVERSE_DCF_MIN_STATEMENT_PERIODS or values[0] is None or values[-1] is None:
+        return None
+    if values[0] <= 0 or values[-1] <= 0:
+        return None
+    return (values[-1] / values[0]) ** (1 / (len(values) - 1)) - 1
+
+
+def choose_fcf_base(ttm_fcf: Optional[float], ttm_revenue: Optional[float], margins: list) -> tuple:
+    """(base, 'ttm' | 'normalised_3y') or (None, None): the median of the last three yearly FCF margins x TTM revenue replaces a non-positive or lumpy TTM FCF."""
+    recent = margins[-REVERSE_DCF_NORMALISED_PERIODS:]
+    normalised = None
+    if ttm_revenue is not None and ttm_revenue > 0 and len(recent) == REVERSE_DCF_NORMALISED_PERIODS:
+        median_margin = sorted(recent)[1]
+        if median_margin > 0:
+            normalised = median_margin * ttm_revenue
+    if normalised is not None and (
+        ttm_fcf is None or ttm_fcf <= 0 or abs(ttm_fcf - normalised) > REVERSE_DCF_LUMPY_BAND * normalised
+    ):
+        return normalised, "normalised_3y"
+    if ttm_fcf is not None and ttm_fcf > 0:
+        return ttm_fcf, "ttm"
+    return None, None
+
+
+def expectation_verdict(growth: Optional[float], gap: Optional[float],
+                        terminal_growth: float = REVERSE_DCF_TERMINAL_GROWTH) -> Optional[str]:
+    if growth is None:
+        return None
+    if growth < 0:
+        return VERDICT_DECLINE
+    if growth > VERDICT_PERFECTION_GROWTH or (gap is not None and gap > VERDICT_PERFECTION_GAP):
+        return VERDICT_PERFECTION
+    if growth > VERDICT_STRETCHED_GROWTH or (gap is not None and gap > VERDICT_STRETCHED_GAP):
+        return VERDICT_STRETCHED
+    if growth <= terminal_growth or (gap is not None and gap <= VERDICT_LOW_HURDLE_GAP):
+        return VERDICT_LOW_HURDLE
+    return VERDICT_REASONABLE
+
+
+def reverse_dcf_sensitivity(market_cap: float, fcf_base: float, discount_rate: float, terminal_growth: float) -> list:
+    """3x3 implied growth grid: rows discount rate -1/0/+1 pp, columns terminal growth -0.5/0/+0.5 pp."""
+    return [
+        {
+            "discount_rate": discount_rate + d,
+            "cells": [
+                {"terminal_growth": terminal_growth + t,
+                 "growth": solve_implied_growth(market_cap, fcf_base, discount_rate + d, terminal_growth + t)}
+                for t in (-REVERSE_DCF_SENSITIVITY_TERMINAL_STEP, 0.0, REVERSE_DCF_SENSITIVITY_TERMINAL_STEP)
+            ],
+        }
+        for d in (-REVERSE_DCF_SENSITIVITY_DISCOUNT_STEP, 0.0, REVERSE_DCF_SENSITIVITY_DISCOUNT_STEP)
+    ]

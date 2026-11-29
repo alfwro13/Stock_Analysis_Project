@@ -18,6 +18,7 @@ pytestmark = pytest.mark.restore_tables(*seed.TABLES, "earnings_volatility")
 def universe(monkeypatch):
     monkeypatch.setattr("db.helpers.load_config", lambda: {"UI_PREFERENCES": {"FREETRADE_ONLY_MODE": True}})
     seed.seed_universe()
+    seed.seed_reverse_dcf()
     account, book_id = seed.seed_books()
     try:
         yield
@@ -124,6 +125,38 @@ def test_ml_confidence_sorts_highest_first(mcp_client):
     assert _tickers(mcp_client, sort_by="ml_confidence_score") == [seed.NEW_BUYABLE, seed.HELD, seed.WATCHED, seed.NEW_ODD]
 
 
+@pytest.mark.parametrize("arguments, expected", [
+    ({"min_implied_fcf_cagr": 0.10}, {seed.WATCHED, seed.NEW_BUYABLE}),
+    ({"max_implied_fcf_cagr": 0.10}, {seed.HELD, seed.WATCHED}),
+    ({"min_expectation_gap": 0.0}, {seed.WATCHED, seed.NEW_BUYABLE}),
+    ({"max_expectation_gap": 0.0}, {seed.HELD}),
+    ({"min_implied_fcf_cagr": 0.05, "max_expectation_gap": 0.02}, {seed.HELD, seed.WATCHED}),
+])
+def test_reverse_dcf_filters_never_match_a_row_without_a_value(mcp_client, arguments, expected):
+    assert set(_tickers(mcp_client, **arguments)) == expected
+
+
+def test_reverse_dcf_sorts_lowest_first_with_missing_last(mcp_client):
+    assert _tickers(mcp_client, sort_by="implied_fcf_cagr") == [seed.HELD, seed.WATCHED, seed.NEW_BUYABLE, seed.NEW_ODD]
+    assert _tickers(mcp_client, sort_by="expectation_gap") == [seed.HELD, seed.WATCHED, seed.NEW_BUYABLE, seed.NEW_ODD]
+
+
+def test_reverse_dcf_fields_and_units(mcp_client):
+    data = _screen(mcp_client)
+    row = {r["ticker"]: r for r in data["rows"]}
+    assert (row[seed.NEW_BUYABLE]["implied_fcf_cagr"], row[seed.NEW_BUYABLE]["expectation_gap"]) == (0.20, 0.08)
+    assert (row[seed.NEW_BUYABLE]["dcf_verdict"], row[seed.NEW_BUYABLE]["implied_revenue_cagr"]) == ("Stretched", 0.12)
+    assert all(row[seed.NEW_ODD][key] is None for key in ("implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr"))
+    units = tool_data(call(mcp_client, "screen_universe", {}))["units"]
+    assert "fraction" in units["implied_fcf_cagr"] and "equity-based" in units["implied_fcf_cagr"] and "fraction points" in units["expectation_gap"]
+    assert "Priced for Perfection" in units["dcf_verdict"] and "implied_fcf_cagr" in units["sort_by"]
+
+
+def test_an_inverted_reverse_dcf_range_is_refused(mcp_client):
+    for arguments in ({"min_implied_fcf_cagr": 0.2, "max_implied_fcf_cagr": 0.1}, {"min_expectation_gap": 0.2, "max_expectation_gap": 0.1}):
+        assert call(mcp_client, "screen_universe", arguments).json()["result"]["isError"] is True
+
+
 def test_limit_caps_the_rows_and_says_more_matched(mcp_client):
     data = _screen(mcp_client, limit=2)
     assert len(data["rows"]) == 2 and data["truncated"] is True and data["total_matches"] == 4
@@ -136,7 +169,7 @@ def test_default_limit(mcp_client):
 
 @pytest.mark.parametrize("arguments", [
     {"limit": 0}, {"limit": MCP_DISCOVERY_MAX_ROWS + 1}, {"min_rsi": 101}, {"max_trailing_pe": 0}, {"sector": ""},
-    {"sector": "x" * 61}, {"min_quality_grade": "D"}, {"sort_by": "close_price"}, {"scope": "everything"},
+    {"sector": "x" * 61}, {"min_quality_grade": "D"}, {"min_implied_fcf_cagr": 6}, {"max_expectation_gap": -6}, {"sort_by": "close_price"}, {"scope": "everything"},
 ])
 def test_arguments_outside_the_schema_are_refused(mcp_client, arguments):
     assert call(mcp_client, "screen_universe", arguments).json()["result"]["isError"] is True
