@@ -1638,3 +1638,79 @@ class TestSystemdListenFd:
             server.should_exit = True
             thread.join(10)
             sock.close()
+
+
+class TestCancelledRequestLogger:
+    @staticmethod
+    def _drive(inner, scope):
+        import asyncio
+        from main import CancelledRequestLogger
+
+        async def receive():
+            return {"type": "http.request"}
+
+        async def send(message):
+            return None
+
+        asyncio.run(CancelledRequestLogger(inner)(scope, receive, send))
+
+    def test_a_cancelled_request_is_logged_with_method_and_path_and_reraised(self, caplog):
+        import asyncio
+        import logging
+
+        async def inner(scope, receive, send):
+            raise asyncio.CancelledError
+
+        scope = {"type": "http", "method": "POST", "path": "/api/slow", "query_string": b"token=secret"}
+        with caplog.at_level(logging.WARNING, logger="main"), pytest.raises(asyncio.CancelledError):
+            self._drive(inner, scope)
+        records = [r for r in caplog.records if "Request cancelled" in r.getMessage()]
+        assert len(records) == 1
+        assert records[0].levelno == logging.WARNING
+        message = records[0].getMessage()
+        assert "POST /api/slow" in message
+        assert "secret" not in caplog.text and "token=" not in caplog.text
+
+    def test_a_request_that_finishes_logs_nothing(self, caplog):
+        import logging
+        calls = []
+
+        async def inner(scope, receive, send):
+            calls.append(scope["path"])
+
+        with caplog.at_level(logging.WARNING, logger="main"):
+            self._drive(inner, {"type": "http", "method": "GET", "path": "/ok", "query_string": b""})
+        assert calls == ["/ok"]
+        assert "Request cancelled" not in caplog.text
+
+    def test_other_errors_propagate_without_a_cancel_log(self, caplog):
+        import logging
+
+        async def inner(scope, receive, send):
+            raise RuntimeError("boom")
+
+        with caplog.at_level(logging.WARNING, logger="main"), pytest.raises(RuntimeError):
+            self._drive(inner, {"type": "http", "method": "GET", "path": "/x", "query_string": b""})
+        assert "Request cancelled" not in caplog.text
+
+    def test_non_http_scopes_pass_through_untouched(self, caplog):
+        import asyncio
+        import logging
+        seen = []
+
+        async def inner(scope, receive, send):
+            seen.append(scope["type"])
+            raise asyncio.CancelledError
+
+        with caplog.at_level(logging.WARNING, logger="main"), pytest.raises(asyncio.CancelledError):
+            self._drive(inner, {"type": "websocket", "path": "/ws"})
+        assert seen == ["websocket"]
+        assert "Request cancelled" not in caplog.text
+
+    def test_the_middleware_is_installed_and_shutdown_uses_the_constant(self):
+        import main
+        from constants import GRACEFUL_SHUTDOWN_SECONDS
+
+        assert any(m.cls is main.CancelledRequestLogger for m in main.app.user_middleware)
+        assert f"timeout_graceful_shutdown={GRACEFUL_SHUTDOWN_SECONDS}" not in Path(main.__file__).read_text()
+        assert "timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS" in Path(main.__file__).read_text()

@@ -198,7 +198,7 @@ When packages are out of date, **Restart Service** (Settings → System Updates 
 
 Persisted scikit-learn models carry a version sidecar. After a scikit-learn upgrade, startup rejects incompatible artifacts and queues only their owning training jobs through APScheduler. Affected model families run sequentially, beginning within seconds of startup, while their inference paths remain unavailable until compatible artifacts are written. Settings → System Updates & Power warns about this before restart when Pull Latest from GitHub detects a changed scikit-learn pin.
 
-Settings → System Updates & Power also shows a **Restart pending** banner whenever the code on disk is newer than the code the running service started with — after Pull Latest from GitHub or a manual `git pull` — and clears it once the service restarts.
+Settings → System Updates & Power also shows a **Restart pending** banner whenever the code on disk is newer than the code the running service started with — after Pull Latest from GitHub or a manual `git pull` — and clears it once the service restarts; until then, pages that depend on the update may fail. Pull Latest from GitHub restarts the service by itself after a pull that changed anything beyond documentation and tests (it holds off while a job, a backup restore or a dependency install is running and says so), then reloads the page when the service is back. A manual `git pull` on the host needs a manual restart.
 
 ## **💻 Usage & The Web UI**
 

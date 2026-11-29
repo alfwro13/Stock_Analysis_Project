@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette_csrf import CSRFMiddleware
 
+from constants import GRACEFUL_SHUTDOWN_SECONDS
 from config import ALLOWED_HOSTS, BASE_DIR, BIND_HOST, FRAME_ANCESTORS, MCP_PUBLIC_HOST, PORT, SERVER_URL, load_config
 from api.deps import API_KEY_ROUTES, RestoreInProgress, restore_busy_response
 from auth import COOKIE_NAME, cookie_secure, verify_session_token, verify_embed_token
@@ -322,6 +323,25 @@ async def security_headers_middleware(request: Request, call_next):
     return response
 
 
+class CancelledRequestLogger:
+    """Names each request uvicorn cancels when the graceful-shutdown timeout runs out; uvicorn itself logs only the count."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = perf_counter()
+        try:
+            await self.app(scope, receive, send)
+        except asyncio.CancelledError:
+            logger.warning("Request cancelled after %.1f s: %s %s", perf_counter() - started, scope["method"], scope["path"])
+            raise
+
+
+app.add_middleware(CancelledRequestLogger)
 # Registered after every other middleware so it is the outermost layer: no cookie, header or key is read before it.
 app.add_middleware(mcp_server.PublicHostGuard, public_host=MCP_PUBLIC_HOST)
 mcp_server.warn_if_proxy_untrusted(MCP_PUBLIC_HOST)
@@ -355,4 +375,4 @@ if __name__ == "__main__":
     else:
         logger.info("Starting Quantamental Web Server on the socket held by systemd (%s)...", SERVER_URL)
         bind = {"fd": listen_fd}
-    uvicorn.run(app, **bind, timeout_graceful_shutdown=15, log_config=uvicorn_log_config())
+    uvicorn.run(app, **bind, timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS, log_config=uvicorn_log_config())

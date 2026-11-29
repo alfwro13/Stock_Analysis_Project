@@ -2449,6 +2449,8 @@ At-a-glance market/system status for the Home Assistant integration's sensors. `
 
 Pulls the latest code from the Git remote. The raw git output is written to the server log, never returned: a failed pull answers `500` with the fixed message `Git pull failed. See the server log for details.`. The success `message` is built from the diff of the pre-pull and post-pull commits (`git diff --name-only`): it lists the changed repository paths (`Update successful. N file(s) changed:` followed by one path per line), or is `Already up to date.` when the checked-out commit did not move. Also diffs the pre-pull and post-pull commits to detect whether `requirements.lock` changed (the hashed lock generated from `requirements.txt`; a change to `requirements.txt` alone installs nothing); if so, `requirements_changed` is `true` and a pending flag is set so the next restart (see below) reinstalls dependencies automatically before shutting down. When the pinned scikit-learn version changed, `scikit_learn_changed` is `true`, `scikit_learn_change` contains the old/new versions, and the message warns that affected model retraining begins automatically within seconds of the restarted app starting.
 
+**Automatic restart.** Templates and static files are read from disk per request, so a pulled template that needs a new config key fails with a 500 against the old process until it restarts. A pull that changed any file other than `*.md` or files under `assets/`, `tests/` or `.github/` therefore restarts the service right away through the same path as `POST /api/system/restart` (dependency reinstall first when needed), and the response carries `restarting: true` (and `installing: true` while a reinstall runs first). A pull that changed only documentation or tests answers `No restart needed: only documentation or tests changed.` with `restarting: false`. No restart is started while a scheduled or manual job is running (the message names the job and says pages may fail until the service restarts, and the Settings Restart pending banner stays), during a backup restore, or while a dependency install is running (the message carries that refusal). Before pulling, the Settings button shows the same confirmation as the restart buttons, then waits and reloads the page once the service is back.
+
 **Requires:** a password step-up (see `POST /api/step-up`).
 
 **Request body:** none
@@ -2458,7 +2460,9 @@ Pulls the latest code from the Git remote. The raw git output is written to the 
 ```json
 {
   "status": "success",
-  "message": "Update successful. 2 file(s) changed:\nmain.py\nstatic/js/app.js\n\nPlease restart the service if required.",
+  "message": "Update successful. 2 file(s) changed:\nmain.py\nstatic/js/app.js\n\nRestarting the service so the pulled code takes effect.",
+  "restarting": true,
+  "installing": false,
   "requirements_changed": false,
   "scikit_learn_changed": false,
   "scikit_learn_change": null
@@ -2530,7 +2534,7 @@ Returns a snapshot of all scheduler jobs that are currently executing. The regis
 
 ### `POST /api/system/restart`
 
-Sends a `SIGTERM` to the running process after a 2-second delay, triggering a graceful shutdown. The process manager (e.g. systemd or Docker) is expected to restart it automatically.
+Sends a `SIGTERM` to the running process after a 2-second delay, triggering a graceful shutdown. The process manager (e.g. systemd or Docker) is expected to restart it automatically. Uvicorn's graceful-shutdown window is `constants.GRACEFUL_SHUTDOWN_SECONDS` (30 s). Each request still open when the window runs out is logged at WARNING as `Request cancelled after <s> s: <METHOD> <path>` (path only, no query string), in addition to uvicorn's own count line.
 
 **Dependency reinstall before the restart.** When the last git pull changed `requirements.lock`, or an installed package differs from a `requirements.lock` pin (`utils.check_requirements_drift()`, so a lost in-memory pull flag does not skip it), the background task first runs `python -m pip install --require-hashes -r requirements.lock` in the current interpreter's environment, with `--resume-retries` and a temp dir inside the venv (`<sys.prefix>/.pip_tmp`, removed afterwards; `/tmp` is RAM-backed on the host and `data/` is backed up). The limit is `constants.DEPENDENCY_INSTALL_TIMEOUT_SECONDS` (30 minutes). The response then has `installing: true` and the service restarts only after pip succeeds, with a `system_update_status` Success notification.
 
@@ -2775,7 +2779,7 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `GET` | `/api/system/fundamentals-freshness` | Age of the stored Yahoo fundamentals dumps by scope group, tickers needing attention, last refresh result |
 | `GET` | `/api/system/active-jobs` | Currently executing scheduler jobs (busy indicator) |
 | `GET` | `/api/system/scheduler-jobs/{job_id}/runs` | Latest 20 scheduled/manual executions for a scheduler job |
-| `POST` | `/api/system/git-pull` | Pull latest code from git |
+| `POST` | `/api/system/git-pull` | Pull latest code from git; restarts the service after a pull that changed code |
 | `POST` | `/api/system/restart` | Graceful application restart (409 if jobs running or a backup restore is running) |
 | `POST` | `/api/system/force-restart` | Graceful application restart, skips active-jobs check (409 during a backup restore) |
 | `POST` | `/api/test-sentiment-alert` | Test Nextcloud sentiment alert |
