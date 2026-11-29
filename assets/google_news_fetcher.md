@@ -115,7 +115,7 @@ Known limits:
 | `block_bots` | kept with the headline only, no download | benzinga.com, bloomberg.com, ft.com, investing.com, seekingalpha.com |
 | `allow` | text downloaded | zacks.com, cnbc.com, fool.com, tradingview.com |
 
-Seeded rows are `manual` and never change policy. A domain the fetcher meets for the first time is learned (`auto`): two refused downloads (HTTP 401/402 paywall, 403/429 blocked, connection reset, or a page that holds only a wall, counted as blocked) with no success block it, as `block_paywall` when paywall answers dominate, otherwise `block_bots`; one success allows it again. A learned block is retried with one download after 14 days. An article whose download answers with a paywall is not stored; a page whose `<html lang>` is not English is dropped.
+Seeded rows are `manual` and never change policy. A domain the fetcher meets for the first time is learned (`auto`): two refused downloads (HTTP 401/402 paywall, 403/429 blocked, connection reset, an empty or whitespace-only body such as a bot-block answer with HTTP 2xx, or a page that holds only a wall, counted as blocked) with no success block it, as `block_paywall` when paywall answers dominate, otherwise `block_bots`; one success allows it again. A learned block is retried with one download after 14 days. An article whose download answers with a paywall is not stored; a page whose `<html lang>` is not English is dropped.
 
 ## Symbols
 
