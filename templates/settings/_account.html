@@ -193,7 +193,7 @@
 
         </details>
 
-        <details class="settings-card" id="mcp-server-card" data-search-keywords="mcp, claude, model context protocol, bearer key, remote access, local access, lan access, local/lan, claude.ai, mobile, oauth, pairing, connect">
+        <details class="settings-card" id="mcp-server-card" data-search-keywords="mcp, claude, model context protocol, bearer key, remote access, local access, lan access, local/lan, claude.ai, mobile, oauth, pairing, connect, recent changes, undo">
             <summary>🤖 MCP Server</summary>
             <p class="settings-desc">A read-only endpoint that lets Claude query your accounts, positions, Portfolio X-ray, Market Regime and more. It has two independent ways in, each with its own switch (both off by default): <strong>Remote Access</strong> for claude.ai and the Claude mobile app, and <strong>Local/LAN Access</strong> for clients on your own network. Setup steps are in <code>assets/mcp_integration.md</code>.</p>
             <div class="settings-panel mt-20" id="mcp-remote-panel">
@@ -340,7 +340,7 @@
                 <div id="mcp-key-msg"></div>
             </div>
 
-            <div class="settings-panel mt-20" id="mcp-write-panel" data-search-keywords="mcp write access, claude changes, watchlist changes, position target changes, propose, confirm">
+            <div class="settings-panel mt-20" id="mcp-write-panel" data-search-keywords="mcp write access, claude changes, watchlist changes, position target changes, propose, confirm, recent changes, undo">
                 <h4 class="settings-panel-header text-blue">MCP Write Access</h4>
                 <p class="settings-desc">Lets Claude add a ticker to your Watchlist or remove one, or set or clear a Position Target, but only after it shows you the exact change and you approve it in the chat; nothing happens on its own and every change can be undone. A key or a connected app can make changes only when this switch and its own <strong>Changes</strong> box are both on; both are off until you turn them on. Every change is logged and sent to you as an <strong>MCP Write Access</strong> notification, and a limit on proposals and changes per day stops a runaway loop.</p>
                 <div class="checkbox-group">
@@ -365,6 +365,64 @@
                 {% endfor %}
                 <button type="button" class="btn btn-primary" onclick="saveMcpWriteLimits()">💾 Save Limits</button>
                 <div id="mcp-write-limits-msg"></div>
+
+                <h5 class="mt-20">Recent Changes</h5>
+                <p class="settings-desc">Every change Claude proposed or made through MCP Write Access, newest first, up to {{ mcp_write_changes_rows }} rows after the filters. Undo reverses a change at once, with no chat needed, and works even while MCP Write Access is off. An undo is itself listed and sends an MCP Write Access notification.</p>
+                <div class="mcp-changes-filters">
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-changes-status-pending" data-changes-status="pending">
+                        <label for="mcp-changes-status-pending">Waiting for approval</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-changes-status-executing" data-changes-status="executing">
+                        <label for="mcp-changes-status-executing">Running</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-changes-status-executed" data-changes-status="executed" checked>
+                        <label for="mcp-changes-status-executed">Done</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-changes-status-undone" data-changes-status="undone" checked>
+                        <label for="mcp-changes-status-undone">Undone</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-changes-status-expired" data-changes-status="expired">
+                        <label for="mcp-changes-status-expired">Expired</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-changes-status-refused" data-changes-status="refused">
+                        <label for="mcp-changes-status-refused">Refused</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-changes-status-failed" data-changes-status="failed">
+                        <label for="mcp-changes-status-failed">Failed</label>
+                    </div>
+                </div>
+                <div class="mcp-changes-filters">
+                    <div class="form-group">
+                        <label for="mcp-changes-kind">Type</label>
+                        <select id="mcp-changes-kind" class="form-control">
+                            <option value="">All</option>
+                            <option value="watchlist">Watchlist</option>
+                            <option value="target">Position Target</option>
+                            <option value="undo">Undo</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="mcp-changes-connection">Connection</label>
+                        <select id="mcp-changes-connection" class="form-control">
+                            <option value="">All</option>
+                        </select>
+                    </div>
+                    <button type="button" class="btn btn-primary mt-0" id="mcp-changes-refresh-btn">🔄 Refresh</button>
+                </div>
+                <div id="mcp-changes-msg"></div>
+                <div class="table-responsive mcp-activity-scroll">
+                    <table class="table table-hover w-100">
+                        <thead><tr><th>Time</th><th>Connection</th><th>Change</th><th>Status</th><th></th></tr></thead>
+                        <tbody id="mcp-changes-body"><tr><td colspan="5" class="text-muted">Loading…</td></tr></tbody>
+                    </table>
+                </div>
             </div>
         </details>
 

@@ -177,6 +177,119 @@ document.addEventListener('DOMContentLoaded', () => {
     loadMcpKeys();
 });
 
+const MCP_CHANGE_STATUS_LABELS = {
+    pending: 'Waiting for approval', executing: 'Running', executed: 'Done', undone: 'Undone',
+    expired: 'Expired', refused: 'Refused', failed: 'Failed',
+};
+let mcpChangesLoaded = false;
+
+function mcpChangesCell(text) {
+    const td = document.createElement('td');
+    td.textContent = text == null || text === '' ? '—' : String(text);
+    return td;
+}
+
+function mcpChangesMessageRow(body, text) {
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.className = 'text-muted';
+    td.textContent = text;
+    const tr = document.createElement('tr');
+    tr.append(td);
+    body.replaceChildren(tr);
+}
+
+function mcpChangesTime(iso) {
+    if (!iso) return '';
+    const d = new Date(/(Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : iso + 'Z');
+    return isNaN(d) ? iso : d.toLocaleString();
+}
+
+function renderMcpChangeConnections(connections) {
+    const select = document.getElementById('mcp-changes-connection');
+    const current = select.value;
+    select.replaceChildren(new Option('All', ''), ...connections.map(c => new Option(c.label, c.value)));
+    select.value = connections.some(c => c.value === current) ? current : '';
+}
+
+function renderMcpChanges(changes) {
+    const body = document.getElementById('mcp-changes-body');
+    if (!changes.length) {
+        mcpChangesMessageRow(body, 'No changes match these filters.');
+        return;
+    }
+    body.replaceChildren(...changes.map(c => {
+        const tr = document.createElement('tr');
+        const label = MCP_CHANGE_STATUS_LABELS[c.status] || c.status;
+        const action = document.createElement('td');
+        if (c.undoable) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-danger mt-0';
+            btn.dataset.changeId = c.id;
+            btn.dataset.changeSummary = c.summary;
+            btn.textContent = '↩️ Undo';
+            action.append(btn);
+        }
+        tr.append(mcpChangesCell(mcpChangesTime(c.created_at)), mcpChangesCell(c.connection), mcpChangesCell(c.summary),
+            mcpChangesCell(c.reason ? label + ' — ' + c.reason : label), action);
+        return tr;
+    }));
+}
+
+async function loadMcpChanges() {
+    const params = new URLSearchParams();
+    document.querySelectorAll('input[data-changes-status]:checked').forEach(box => params.append('status', box.dataset.changesStatus));
+    const kind = document.getElementById('mcp-changes-kind').value;
+    const connection = document.getElementById('mcp-changes-connection').value;
+    if (kind) params.set('kind', kind);
+    if (connection) params.set('connection', connection);
+    const body = document.getElementById('mcp-changes-body');
+    if (!params.has('status')) {
+        mcpChangesMessageRow(body, 'Tick at least one status to list changes.');
+        return;
+    }
+    const res = await fetch('/api/mcp-writes/changes?' + params.toString());
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        mcpChangesMessageRow(body, 'Could not load the changes.');
+        return;
+    }
+    renderMcpChangeConnections(data.connections || []);
+    renderMcpChanges(data.changes || []);
+    mcpChangesLoaded = true;
+}
+
+async function undoMcpChange(id, summary) {
+    if (!confirm('Undo this change? ' + summary)) return;
+    setStatus('mcp-changes-msg', 'info', 'Undoing…');
+    const res = await fetch('/api/mcp-writes/changes/' + encodeURIComponent(id) + '/undo', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+        setStatus('mcp-changes-msg', 'success', data.summary ? 'Undone: ' + data.summary : 'Change undone.');
+    } else {
+        setStatus('mcp-changes-msg', 'error', typeof data.message === 'string' ? data.message : (typeof data.detail === 'string' ? data.detail : 'Failed to undo the change.'));
+    }
+    loadMcpChanges();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const card = document.getElementById('mcp-server-card');
+    const body = document.getElementById('mcp-changes-body');
+    if (!card || !body) return;
+    const panel = document.getElementById('mcp-write-panel');
+    panel.addEventListener('change', e => {
+        if (e.target.matches('input[data-changes-status], #mcp-changes-kind, #mcp-changes-connection')) loadMcpChanges();
+    });
+    document.getElementById('mcp-changes-refresh-btn').addEventListener('click', loadMcpChanges);
+    body.addEventListener('click', e => {
+        const btn = e.target.closest('button[data-change-id]');
+        if (btn) undoMcpChange(btn.dataset.changeId, btn.dataset.changeSummary);
+    });
+    card.addEventListener('toggle', () => { if (card.open && !mcpChangesLoaded) loadMcpChanges(); });
+    if (card.open) loadMcpChanges();
+});
+
 function updatePolicyCharCount() {
     document.getElementById('policy-char-count').textContent = document.getElementById('investment_policy_text').value.length;
 }

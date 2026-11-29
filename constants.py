@@ -208,6 +208,7 @@ MCP_WRITE_LIMIT_BOUNDS      = {                # (min, max) a saved limit may ta
     "proposal_seconds": (60, 3600),
 }
 MCP_WRITE_ID_ARG_MAX_CHARS  = 32               # `proposal_id` and `change_id` arguments of the write tools
+MCP_WRITE_CHANGES_ROWS      = 50               # rows listed in the Settings MCP Write Access Recent Changes table (after its filters)
 MCP_TARGET_PRICE_MAX        = 10_000_000       # `low_limit` / `high_limit` of propose_target_change, in the quote unit (pence for GBp); a bound so a typo cannot be stored
 MCP_TARGET_BAND             = (0.1, 10.0)      # a proposed Position Target outside this multiple of the last cached price is refused (pence versus pounds)
 MCP_OAUTH_CONNECTED_APPS_MAX = 50              # grants listed in the Settings Connected Apps table
@@ -241,7 +242,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.237" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.238" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert
