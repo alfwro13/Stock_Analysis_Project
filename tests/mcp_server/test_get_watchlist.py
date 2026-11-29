@@ -272,6 +272,42 @@ class TestMissingAndStale:
         assert data["as_of"] is None and data["missing"] == []
 
 
+class TestMissingMlConfidence:
+    @staticmethod
+    def _ml_line(data):
+        return next((line for line in data["missing"] if "no ML Confidence score" in line), None)
+
+    def test_tickers_with_a_signals_row_and_no_ml_score_are_named_in_one_line(self, mcp_client, watchlist):
+        data = _watchlist(mcp_client)
+        line = self._ml_line(data)
+        named = line.split(": ", 1)[1].split(", ")
+        assert HELD not in named and NO_SIGNALS not in named
+        assert {WATCHED, STALE, BARE} <= set(named)
+        assert line.startswith(f"{len(named)} Watchlist ticker(s) have no ML Confidence score from the last ")
+        assert "ml_confidence is null and regime_weighted_score" in line
+        assert sum("no ML Confidence score" in item for item in data["missing"]) == 1
+        assert data["incomplete"] is True
+
+    def test_a_stale_ml_score_counts_as_missing(self, mcp_client, watchlist):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE quant_signals SET ml_scored_at = datetime('now', '-60 days') WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        line = self._ml_line(_watchlist(mcp_client))
+        assert HELD in line.split(": ", 1)[1].split(", ")
+
+    def test_no_line_when_every_ticker_on_the_page_has_an_ml_score(self, mcp_client, watchlist):
+        data = _watchlist(mcp_client, scope="held")
+        assert _tickers(data) == [HELD]
+        assert self._ml_line(data) is None
+
+    def test_a_ticker_without_a_signals_row_is_not_named_as_lacking_ml(self, mcp_client, watchlist):
+        line = self._ml_line(_watchlist(mcp_client))
+        assert NO_SIGNALS not in line.split(": ", 1)[1].split(", ")
+
+
 class TestEnrichments:
     def test_confluence_recommendation_and_regime_score_are_shaped_from_the_page_functions(self, mcp_client, watchlist):
         confluence = {
