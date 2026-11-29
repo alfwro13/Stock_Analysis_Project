@@ -208,7 +208,7 @@ Permanently deletes **all** notifications from the database. Cannot be undone.
 
 Runs the Update Pipeline (job "Quantamental Analysis Engine") asynchronously.
 
-Pipeline steps: market baselines, then daily and intraday prices and fundamentals dumps for the nightly set (Portfolio, Watchlist, Accounts, Markets) → macro threat and market regime → Quant Scan of the nightly set → ETF holdings cache → universe price-history download → fundamentals refresh of the due dumps → Quant Scan of the universe-history pool.
+Pipeline steps: market baselines, then daily and intraday prices and fundamentals dumps for the nightly set (Portfolio, Watchlist, Accounts, Markets) → macro threat and market regime → Quant Scan of the nightly set → ETF holdings cache → universe price-history download → fundamentals refresh of the due dumps → Quant Scan of the universe-history pool. The last three steps (universe price-history download, fundamentals refresh, universe Quant Scan) run in a child process (see "Training runs in a child process" in `ML_MODEL_DOCUMENTATION.md`); the earlier steps run in the web process.
 
 **Request body:** none  
 **Response:** standard background task response
