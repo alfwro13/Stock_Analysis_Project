@@ -3021,7 +3021,7 @@ def test_create_account_rejects_non_finite_number(client, body_extra):
 
 @pytest.mark.api
 def test_holding_price_limit_rejects_infinity_and_stores_nothing(client):
-    with patch("api.routes_accounts.set_holding_price_limit") as mock_set:
+    with patch("accounts.portfolio_metrics_engine.set_holding_price_limit") as mock_set:
         resp = client.post(
             "/api/accounts/holding-price-limit",
             content='{"account_id": 1, "ticker": "ZZINF", "low_limit": Infinity}',
@@ -3036,7 +3036,7 @@ def test_holding_price_limit_accepts_null_to_clear_a_limit(client):
     with patch("api.routes_accounts.resnapshot_account"):
         account_id = _create_account(client, name="LimitNullAcc")
     _post_txn(client, account_id, "Buy", "ZZNULL", 5)
-    with patch("api.routes_accounts.set_holding_price_limit") as mock_set:
+    with patch("accounts.portfolio_metrics_engine.set_holding_price_limit") as mock_set:
         resp = client.post("/api/accounts/holding-price-limit", json={
             "account_id": account_id, "ticker": "ZZNULL", "low_limit": None,
         })
@@ -3249,8 +3249,7 @@ def test_holding_price_limit_is_rate_limited_to_sixty_per_minute(client):
     limiter.reset()
     try:
         with (
-            patch("api.routes_accounts._require_limit_target", return_value=("ZZRATE", None)),
-            patch("api.routes_accounts.set_holding_price_limit"),
+            patch("api.routes_accounts.set_position_target", return_value="ZZRATE"),
         ):
             codes = [
                 client.post("/api/accounts/holding-price-limit", json={

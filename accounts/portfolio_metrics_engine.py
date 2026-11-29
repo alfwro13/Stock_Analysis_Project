@@ -13,13 +13,13 @@ from config import BASE_CURRENCY
 from constants import PORTFOLIO_TOTALS_CACHE_MAX_AGE_SECONDS, PORTFOLIO_TOTALS_STALE_MAX_AGE_SECONDS
 from db.database import get_connection
 from db.account_store import (
-    get_accounts, get_all_holding_price_limits, get_performance_cache, get_price_history,
-    get_value_history, get_value_history_currency, ledger_revision, snapshot_revision,
-    upsert_holding_price_limit,
+    get_account, get_accounts, get_all_holding_price_limits, get_holding_price_limits_for_ticker,
+    get_performance_cache, get_price_history, get_value_history, get_value_history_currency,
+    get_watchlist_items, ledger_revision, snapshot_revision, upsert_holding_price_limit,
 )
 from portfolio_service import get_rate_to_base, persisted_fx_reads
 from accounts.treasury_bill_engine import daily_accretion_change, get_treasury_bill_by_ticker, parse_tbill_buy_txn_id
-from utils import upcoming_iso_date
+from utils import normalize_ticker, upcoming_iso_date
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +202,43 @@ def set_holding_price_limit(account_id: int, ticker: str, **fields) -> None:
     other — see account_store.upsert_holding_price_limit()'s partial-update semantics."""
     fields["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     upsert_holding_price_limit(account_id, ticker, **fields)
+
+
+class PositionTargetError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def position_target_ticker(account_id: int, raw_ticker: str) -> str:
+    """Normalised ticker when the account may carry a Position Target for it; PositionTargetError (HTTP status, fixed text) otherwise."""
+    acc = get_account(account_id)
+    if acc is None:
+        raise PositionTargetError(404, "Account not found.")
+    if acc["account_type"] not in ("Trading", "Watchlist"):
+        raise PositionTargetError(400, "Position Targets are only available on Trading and Watchlist accounts.")
+    ticker = normalize_ticker(raw_ticker)
+    if acc["account_type"] == "Watchlist":
+        known = any(item["ticker"] == ticker for item in get_watchlist_items(acc["id"]))
+    else:
+        known = ticker in derive_account_holdings(acc["id"])
+    if not known:
+        raise PositionTargetError(404, "Ticker is not held in or watched by this account.")
+    return ticker
+
+
+def set_position_target(account_id: int, raw_ticker: str, **fields) -> str:
+    """The one Position Target write path (POST /api/accounts/holding-price-limit and the MCP Server); fields holds only the limits to change, None clears one."""
+    ticker = position_target_ticker(account_id, raw_ticker)
+    if any(v is not None and v <= 0 for v in fields.values()):
+        raise PositionTargetError(400, "A price limit must be greater than zero; send null to clear it.")
+    merged = {**get_holding_price_limits_for_ticker(ticker).get(account_id, {}), **fields}
+    low, high = merged.get("low_limit"), merged.get("high_limit")
+    if low is not None and high is not None and low >= high:
+        raise PositionTargetError(400, "The low limit must be below the high limit.")
+    set_holding_price_limit(account_id, ticker, **fields)
+    return ticker
 
 
 def _trading_accounts() -> list:

@@ -4,13 +4,14 @@ import pytest
 
 from accounts import accounts_engine
 from accounts import portfolio_metrics_engine
+from db.account_store import add_watchlist_item, get_holding_price_limits_for_ticker, get_watchlist_account
 from db.database import (
     get_connection,
     create_account,
     add_transaction,
 )
 
-pytestmark = pytest.mark.restore_tables("account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "account_value_history", "account_value_history_currency", "holding_price_limits", "market_pulse_cache", "stock_signals", "treasury_bills", "yahoo_api_call_log", "yahoo_api_stats")
+pytestmark = pytest.mark.restore_tables("accounts", "watchlist_items", "account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "account_value_history", "account_value_history_currency", "holding_price_limits", "market_pulse_cache", "stock_signals", "treasury_bills", "yahoo_api_call_log", "yahoo_api_stats")
 
 
 def _seed_stock_signal(ticker: str, price: float, currency: str, last_updated: str = None) -> None:
@@ -1118,3 +1119,92 @@ def test_account_day_pnl_of_an_account_without_positions_is_a_real_zero():
     aid = create_account("DayPnlEmptyAcc", "GBP", initial_cash=100.0)
 
     assert portfolio_metrics_engine.account_day_pnl()[aid] == {"day_pnl": 0.0, "unavailable": []}
+
+
+def _buy(account_id, ticker):
+    add_transaction(account_id, "Buy", "2026-01-05", ticker=ticker, currency="USD", quantity=5, unit_price=10, exchange_rate=1.0)
+
+
+def _stored(account_id, ticker):
+    return get_holding_price_limits_for_ticker(ticker).get(account_id)
+
+
+@pytest.mark.db
+def test_position_target_unknown_account_is_404():
+    with pytest.raises(portfolio_metrics_engine.PositionTargetError) as err:
+        portfolio_metrics_engine.set_position_target(999999, "ZZPT1", low_limit=1.0)
+    assert (err.value.status, err.value.message) == (404, "Account not found.")
+
+
+@pytest.mark.db
+def test_position_target_pension_account_is_400():
+    aid = create_account("PtPension", "GBP", account_type="Pension", pension_start_date="2026-01-01", opening_balance_units=1.0)
+    with pytest.raises(portfolio_metrics_engine.PositionTargetError) as err:
+        portfolio_metrics_engine.position_target_ticker(aid, "ZZPT1")
+    assert (err.value.status, err.value.message) == (400, "Position Targets are only available on Trading and Watchlist accounts.")
+
+
+@pytest.mark.db
+def test_position_target_ticker_not_held_is_404_and_nothing_is_stored():
+    aid = create_account("PtNotHeld", "USD")
+    with pytest.raises(portfolio_metrics_engine.PositionTargetError) as err:
+        portfolio_metrics_engine.set_position_target(aid, "ZZPT1", low_limit=1.0)
+    assert (err.value.status, err.value.message) == (404, "Ticker is not held in or watched by this account.")
+    assert _stored(aid, "ZZPT1") is None
+
+
+@pytest.mark.db
+def test_position_target_ticker_not_watched_is_404():
+    with pytest.raises(portfolio_metrics_engine.PositionTargetError) as err:
+        portfolio_metrics_engine.position_target_ticker(get_watchlist_account()["id"], "ZZPT1")
+    assert err.value.status == 404
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("fields", [{"low_limit": 0}, {"high_limit": -1.0}, {"low_limit": 0.0, "high_limit": 5.0}])
+def test_position_target_non_positive_limit_is_400(fields):
+    aid = create_account("PtNonPositive", "USD")
+    _buy(aid, "ZZPT1")
+    with pytest.raises(portfolio_metrics_engine.PositionTargetError) as err:
+        portfolio_metrics_engine.set_position_target(aid, "ZZPT1", **fields)
+    assert (err.value.status, err.value.message) == (400, "A price limit must be greater than zero; send null to clear it.")
+    assert _stored(aid, "ZZPT1") is None
+
+
+@pytest.mark.db
+def test_position_target_low_not_below_high_is_400_also_against_the_stored_limit():
+    aid = create_account("PtInverted", "USD")
+    _buy(aid, "ZZPT1")
+    with pytest.raises(portfolio_metrics_engine.PositionTargetError) as err:
+        portfolio_metrics_engine.set_position_target(aid, "ZZPT1", low_limit=9.0, high_limit=9.0)
+    assert (err.value.status, err.value.message) == (400, "The low limit must be below the high limit.")
+    portfolio_metrics_engine.set_position_target(aid, "ZZPT1", high_limit=10.0)
+    with pytest.raises(portfolio_metrics_engine.PositionTargetError) as err:
+        portfolio_metrics_engine.set_position_target(aid, "ZZPT1", low_limit=12.0)
+    assert err.value.status == 400
+    assert _stored(aid, "ZZPT1") == {"low_limit": None, "high_limit": 10.0}
+
+
+@pytest.mark.db
+def test_position_target_success_returns_the_normalised_ticker_and_stores_the_limits():
+    aid = create_account("PtOk", "USD")
+    _buy(aid, "ZZPT1")
+    assert portfolio_metrics_engine.set_position_target(aid, " zzpt1 ", low_limit=8.0, high_limit=12.0) == "ZZPT1"
+    assert _stored(aid, "ZZPT1") == {"low_limit": 8.0, "high_limit": 12.0}
+
+
+@pytest.mark.db
+def test_position_target_none_clears_one_limit_and_keeps_the_other():
+    aid = create_account("PtClear", "USD")
+    _buy(aid, "ZZPT1")
+    portfolio_metrics_engine.set_position_target(aid, "ZZPT1", low_limit=8.0, high_limit=12.0)
+    portfolio_metrics_engine.set_position_target(aid, "ZZPT1", low_limit=None)
+    assert _stored(aid, "ZZPT1") == {"low_limit": None, "high_limit": 12.0}
+
+
+@pytest.mark.db
+def test_position_target_on_a_watched_ticker():
+    wl = get_watchlist_account()["id"]
+    add_watchlist_item(wl, "ZZPT2")
+    assert portfolio_metrics_engine.set_position_target(wl, "zzpt2", low_limit=3.0) == "ZZPT2"
+    assert _stored(wl, "ZZPT2") == {"low_limit": 3.0, "high_limit": None}

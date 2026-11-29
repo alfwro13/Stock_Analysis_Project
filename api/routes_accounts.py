@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from accounts.accounts_engine import (
     account_summary, add_watchlist_ticker, confirm_autotopup, create_transfer,
-    delete_transaction_with_pair, derive_account_holdings, dismiss_autotopup, export_transactions_csv,
+    delete_transaction_with_pair, dismiss_autotopup, export_transactions_csv,
     filter_value_history_by_period, fx_rate_on_date, held_tickers_lightweight,
     queue_ticker_data, reconcile_cash, refresh_performance_cache, resnapshot_account,
     sync_house_purchase_price, sync_pension_opening_balance,
@@ -23,11 +23,10 @@ from accounts.account_scraper_engine import (
 from accounts.portfolio_metrics_engine import (
     account_metrics_list, cached_portfolio_totals, holdings_with_metrics_all_accounts,
     invalidate_portfolio_totals_cache, other_accounts_list, queue_portfolio_totals_refresh,
-    set_holding_price_limit,
+    PositionTargetError, set_position_target,
 )
 import notification_engine
 from db.account_reminders import get_reminders
-from db.account_store import get_holding_price_limits_for_ticker
 from api.deps import FiniteModel, job_busy_response, limiter, refuse_writes_during_restore, _error_500
 from config import load_config
 from constants import ACCOUNT_NAME_MAX_CHARS, CSV_IMPORT_MAX_BYTES, PRICE_CSV_MAX_CHARS
@@ -900,45 +899,14 @@ def api_other_accounts_list():
         return _error_500(e)
 
 
-def _require_limit_target(account_id: int, raw_ticker: str):
-    acc = get_account(account_id)
-    if acc is None:
-        return None, JSONResponse(status_code=404, content={"status": "error", "message": "Account not found."})
-    if acc["account_type"] not in ("Trading", "Watchlist"):
-        return None, JSONResponse(status_code=400, content={"status": "error", "message": "Position Targets are only available on Trading and Watchlist accounts."})
-    ticker = normalize_ticker(raw_ticker)
-    if acc["account_type"] == "Watchlist":
-        known = any(item["ticker"] == ticker for item in get_watchlist_items(acc["id"]))
-    else:
-        known = ticker in derive_account_holdings(acc["id"])
-    if not known:
-        return None, JSONResponse(status_code=404, content={"status": "error", "message": "Ticker is not held in or watched by this account."})
-    return ticker, None
-
-
-def _holding_price_limit_error(account_id: int, ticker: str, fields: dict) -> Optional[str]:
-    if any(v is not None and v <= 0 for v in fields.values()):
-        return "A price limit must be greater than zero; send null to clear it."
-    merged = {**get_holding_price_limits_for_ticker(ticker).get(account_id, {}), **fields}
-    low, high = merged.get("low_limit"), merged.get("high_limit")
-    if low is not None and high is not None and low >= high:
-        return "The low limit must be below the high limit."
-    return None
-
-
 @accounts_router.post("/accounts/holding-price-limit")
 @limiter.limit("60/minute")
 def api_set_holding_price_limit(request: Request, body: HoldingPriceLimitBody):
     try:
-        ticker, error = _require_limit_target(body.account_id, body.ticker)
-        if error:
-            return error
-        fields = body.model_dump(include={"low_limit", "high_limit"}, exclude_unset=True)
-        error = _holding_price_limit_error(body.account_id, ticker, fields)
-        if error:
-            return JSONResponse(status_code=400, content={"status": "error", "message": error})
-        set_holding_price_limit(body.account_id, ticker, **fields)
+        set_position_target(body.account_id, body.ticker, **body.model_dump(include={"low_limit", "high_limit"}, exclude_unset=True))
         return JSONResponse(content={"status": "success"})
+    except PositionTargetError as e:
+        return JSONResponse(status_code=e.status, content={"status": "error", "message": e.message})
     except Exception as e:
         logger.error("api_set_holding_price_limit failed: %s", e)
         return _error_500(e)
