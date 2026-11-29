@@ -23,6 +23,12 @@ from ..server import READ_ONLY, server
 
 TickerArg = Annotated[str, Field(max_length=MCP_TICKER_MAX_CHARS)]
 
+_MISSING_ML_CONFIDENCE = (
+    f"No ML Confidence score from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days "
+    "(Daily ML Inference has not scored this ticker since): ml.confidence and ml.as_of are null"
+)
+_MISSING_ML_BAND = f"No ML price band from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days: ml.price_q10 and ml.price_q90 are null"
+
 _UNITS = {
     "price.value": "latest regular-session price in price.currency, in the instrument's own quote unit; GBp means pence, not pounds. Never an extended-hours tick",
     "price.source": "shared_cache: the Market Pulse cache; nightly_price: the nightly stock_signals price, used when the cache was last refreshed before the ticker's own exchange's last close or is stuck behind the nightly price (or the cache has no price); yahoo_live: one live Yahoo quote, used only when no cached price exists, and nothing is stored",
@@ -234,6 +240,11 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         epochs.extend((technical_epoch, ml_epoch))
         if quant_epoch is None:
             missing.append("No quant_signals row: technicals and ML values are null")
+        else:
+            if row["ml_confidence_score"] is None:
+                missing.append(_MISSING_ML_CONFIDENCE)
+            if row["price_q10"] is None or row["price_q90"] is None:
+                missing.append(_MISSING_ML_BAND)
     else:
         missing.append("No stock_signals or quant_signals data yet: trend, technicals, valuation, fundamentals, forensic scores, ML values and earnings are null")
     if covered:

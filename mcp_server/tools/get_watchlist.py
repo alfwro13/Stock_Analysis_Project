@@ -8,6 +8,7 @@ from constants import (
     MCP_WATCHLIST_DEFAULT_ROWS,
     MCP_WATCHLIST_MAX_OFFSET,
     MCP_WATCHLIST_MAX_ROWS,
+    ML_FEATURE_MAX_AGE_TRADING_DAYS,
     QUOTE_CLOSE_GRACE_SECONDS,
 )
 from db.database import get_watchlist_tickers
@@ -126,6 +127,7 @@ def get_watchlist(
     no_signals = []
     no_price = []
     no_change = []
+    no_ml = []
     for ticker in page:
         row = by_ticker.get(ticker)
         currency = (row or {}).get("currency") or currencies.get(ticker)
@@ -144,6 +146,8 @@ def get_watchlist(
         else:
             signals_epoch = parse_utc_epoch(row["last_updated"]) or None
             epochs.append(signals_epoch)
+            if row["ml_confidence_score"] is None:
+                no_ml.append(ticker)
 
         earnings_date = (earnings.get(ticker) or {}).get("next_earnings_date")
         target = limits.get((account["id"], ticker), {}) if account else {}
@@ -183,6 +187,11 @@ def get_watchlist(
         missing.append(f"{len(no_price)} Watchlist ticker(s) have no cached price, so price is null: " + ", ".join(no_price))
     if no_change:
         missing.append(f"{len(no_change)} Watchlist ticker(s) have no day change, so price.day_change and day_change_pct are null: " + ", ".join(no_change))
+    if no_ml:
+        missing.append(
+            f"{len(no_ml)} Watchlist ticker(s) have no ML Confidence score from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days, "
+            "so ml_confidence is null and regime_weighted_score, which needs it, is null too: " + ", ".join(no_ml)
+        )
     known = [e for e in epochs if e is not None]
     next_offset = offset + len(entries) if offset + len(entries) < total else None
     return envelope(

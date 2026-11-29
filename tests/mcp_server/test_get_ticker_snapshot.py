@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from mcp_server.tools import get_ticker_snapshot
 from pages import page_data_stock
 from db.database import add_transaction, create_account, get_connection
 from db.account_store import add_watchlist_item, get_watchlist_account, upsert_holding_price_limit
@@ -399,6 +400,59 @@ class TestStaleAndMissingData:
             conn.close()
         trend = _snapshot(mcp_client, THIN)["data"]["trend"]
         assert (trend["trend_50d"], trend["trend_200d"], trend["sma_50"]) == (None, None, 5.0)
+
+
+def _ml_missing(data):
+    return [line for line in data["missing"] if "ML Confidence" in line or "ML price band" in line]
+
+
+def _update_quant(ticker, assignments):
+    conn = get_connection()
+    try:
+        conn.execute(f"UPDATE quant_signals SET {assignments} WHERE ticker = ?", (ticker,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestMissingMl:
+    def test_a_fresh_score_and_band_add_no_ml_line(self, mcp_client, book):
+        data = _snapshot(mcp_client)
+        assert _ml_missing(data) == []
+        assert data["missing"] == [] and data["incomplete"] is False
+
+    def test_a_null_score_is_named_and_makes_the_snapshot_incomplete(self, mcp_client, book):
+        _update_quant(HELD, "ml_confidence_score = NULL")
+        data = _snapshot(mcp_client)
+        assert data["missing"] == [get_ticker_snapshot._MISSING_ML_CONFIDENCE]
+        assert data["incomplete"] is True
+        assert data["data"]["ml"]["confidence"] is None
+
+    @pytest.mark.parametrize("column", ["price_q10", "price_q90"])
+    def test_a_null_band_edge_with_a_score_names_only_the_band(self, mcp_client, book, column):
+        _update_quant(HELD, f"{column} = NULL")
+        data = _snapshot(mcp_client)
+        assert data["missing"] == [get_ticker_snapshot._MISSING_ML_BAND]
+        assert data["incomplete"] is True
+        assert data["data"]["ml"]["confidence"] == 72.5
+
+    def test_a_score_older_than_the_freshness_window_counts_as_null(self, mcp_client, book):
+        _update_quant(HELD, "ml_scored_at = datetime('now', '-60 days')")
+        data = _snapshot(mcp_client)
+        assert get_ticker_snapshot._MISSING_ML_CONFIDENCE in data["missing"]
+        assert data["incomplete"] is True
+
+    def test_no_quant_row_gives_only_the_quant_line(self, mcp_client, book):
+        data = _snapshot(mcp_client, WATCHED)
+        assert _ml_missing(data) == []
+        assert any("No quant_signals row" in line for line in data["missing"])
+
+    def test_a_ticker_outside_the_universe_gets_no_ml_line(self, mcp_client, book, yahoo):
+        yahoo.get_quote_snapshot.side_effect = None
+        yahoo.get_quote_snapshot.return_value = _SNAPSHOT
+        data = _snapshot(mcp_client, EMPTY_HELD)
+        assert _ml_missing(data) == []
+        assert any("No stock_signals or quant_signals data yet" in line for line in data["missing"])
 
 
 class TestArguments:
