@@ -1,5 +1,6 @@
 import logging
 import contextlib as _contextlib
+import copy as _copy
 import functools as _functools
 import threading as _threading
 from datetime import datetime, timedelta, timezone
@@ -386,13 +387,18 @@ def last_due_run_epoch(job_id: str, now: datetime | None = None, lookback_days: 
     job = scheduler.get_job(job_id)
     if job is None:
         return None
+    trigger = job.trigger
+    if getattr(trigger, "jitter", None):
+        # APScheduler adds a fresh random jitter on every get_next_fire_time call, which would move the due time call to call.
+        trigger = _copy.copy(trigger)
+        trigger.jitter = None
     now = now or datetime.now(timezone.utc)
     for days in sorted({1, lookback_days}):
-        fire = job.trigger.get_next_fire_time(None, now - timedelta(days=days))
+        fire = trigger.get_next_fire_time(None, now - timedelta(days=days))
         last = None
         while fire is not None and fire <= now:
             last = fire
-            fire = job.trigger.get_next_fire_time(fire, fire + timedelta(microseconds=1))
+            fire = trigger.get_next_fire_time(fire, fire + timedelta(microseconds=1))
         if last is not None:
             return last.timestamp()
     return None

@@ -1456,6 +1456,16 @@ class TestLastDueRunEpoch:
         summer = datetime(2026, 7, 1, 12, tzinfo=timezone.utc)
         assert _sched_module.last_due_run_epoch("due_job", now=summer) == self._epoch(2026, 7, 1, 7)
 
+    def test_a_jittered_trigger_gives_the_same_unjittered_slot_on_every_call(self, monkeypatch):
+        """Google News Fetcher (jitter=120, mon-fri): on a Sunday every call must name Friday's 22:41 slot exactly,
+        or a run that finished 54 s after the slot is randomly reported as behind; the live trigger keeps its jitter."""
+        from apscheduler.triggers.cron import CronTrigger
+        trigger = CronTrigger(day_of_week="mon-fri", hour="5-22", minute="11-59/30", timezone="Europe/London", jitter=120)
+        self._schedule(monkeypatch, trigger)
+        sunday = datetime(2026, 11, 29, 21, 11, tzinfo=timezone.utc)
+        assert {_sched_module.last_due_run_epoch("due_job", now=sunday) for _ in range(50)} == {self._epoch(2026, 11, 27, 22, 41)}
+        assert trigger.jitter == 120
+
     def test_not_scheduled_or_nothing_due_in_the_lookback_is_none(self, monkeypatch):
         from apscheduler.triggers.cron import CronTrigger
         now = datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
