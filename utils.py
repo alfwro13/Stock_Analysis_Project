@@ -240,6 +240,30 @@ def attachment_content_disposition(stem: str, suffix: str) -> str:
     return header
 
 
+def format_currency(price: float, currency_code: Optional[str]) -> str:
+    """Format price with currency symbol; scales GBp→GBP (/100); falls back to the 3-letter code."""
+    if price is None:
+        return "N/A"
+    if not currency_code:
+        currency_code = 'USD'
+        
+    if currency_code == 'GBp':
+        price = price / 100.0
+        currency_code = 'GBP'
+
+    symbols = {
+        'USD': '$',
+        'GBP': '£',
+        'EUR': '€'
+    }
+    
+    symbol = symbols.get(currency_code)
+    if symbol:
+        return f"{symbol}{price:,.2f}"
+    else:
+        return f"{price:,.2f} {currency_code}"
+
+
 def clean_display_text(value: Any, max_chars: int) -> Optional[str]:
     """One-line text for a third-party string: whitespace runs (incl. line breaks) become one space, control/format characters (bidi overrides, zero-width) are dropped, and it is cut to `max_chars` with an ellipsis; None when nothing is left."""
     if value is None:

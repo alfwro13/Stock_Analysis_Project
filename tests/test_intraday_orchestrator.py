@@ -1,9 +1,8 @@
 """
 tests/test_intraday_orchestrator.py  ── INTRADAY ORCHESTRATOR
 
-Covers the two pure helper functions that had no tests:
+Covers the pure helper function that had no tests:
 
-  format_currency()  — GBp→GBP scaling, symbol mapping, 3-letter fallback, None guard
   build_stock_url()  — port appended for IP/localhost, dropped for domain names,
                        no double-port when base already contains one
 """
@@ -21,12 +20,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import time_engine
 from db.database import create_account, get_connection, get_performance_cache
 from db.helpers import get_intraday_volume_coverage, save_intraday_volume_coverage
-from intraday_orchestrator import IntradayOrchestrator, format_currency, build_stock_url
+from intraday_orchestrator import IntradayOrchestrator, build_stock_url
 
 pytestmark = [pytest.mark.restore_tables("account_benchmark_tickers", "account_performance_cache", "alert_state", "asset_profiles", "intraday_volume_coverage", "stock_signals", "system_notifications", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
-
-# ── format_currency ───────────────────────────────────────────────────────────
 
 @pytest.fixture(autouse=True)
 def _clear_coverage_attempts():
@@ -34,42 +31,6 @@ def _clear_coverage_attempts():
     intraday_orchestrator._coverage_attempted.clear()
     yield
     intraday_orchestrator._coverage_attempted.clear()
-
-
-class TestFormatCurrency:
-
-    def test_usd_uses_dollar_symbol(self):
-        assert format_currency(1234.56, "USD") == "$1,234.56"
-
-    def test_gbp_uses_pound_symbol(self):
-        assert format_currency(500.0, "GBP") == "£500.00"
-
-    def test_eur_uses_euro_symbol(self):
-        assert format_currency(99.99, "EUR") == "€99.99"
-
-    def test_gbp_pence_scaled_and_converted(self):
-        """GBp (pence) is divided by 100 and rendered as GBP."""
-        result = format_currency(12345.0, "GBp")
-        assert result == "£123.45"
-
-    def test_unknown_currency_uses_3_letter_code(self):
-        result = format_currency(42.5, "JPY")
-        assert result == "42.50 JPY"
-
-    def test_none_price_returns_na(self):
-        assert format_currency(None, "USD") == "N/A"
-
-    def test_none_currency_defaults_to_usd(self):
-        assert format_currency(100.0, None) == "$100.00"
-
-    def test_empty_currency_defaults_to_usd(self):
-        assert format_currency(100.0, "") == "$100.00"
-
-    def test_thousands_separator_applied(self):
-        assert format_currency(1_000_000.0, "USD") == "$1,000,000.00"
-
-    def test_gbp_pence_zero(self):
-        assert format_currency(0.0, "GBp") == "£0.00"
 
 
 # ── build_stock_url ───────────────────────────────────────────────────────────

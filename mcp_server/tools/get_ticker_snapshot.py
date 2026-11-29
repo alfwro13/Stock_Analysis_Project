@@ -4,22 +4,20 @@ from typing import Annotated, Any, Optional
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from accounts.accounts_engine import current_price_map, get_combined_holdings, native_currencies, oldest_quote_epoch, position_target_accounts
-from config import load_config
+from accounts.accounts_engine import get_combined_holdings, native_currencies, position_target_accounts
 from constants import MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, QUOTE_CLOSE_GRACE_SECONDS
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
 from db.helpers import get_next_earnings_dates, parse_utc_epoch
 from fundamentals_helpers import REVERSE_DCF_VERDICTS
-from market_pulse import QuoteSessionJudge, get_all_cached_pulse, is_price_fresh
 from market_session_helpers import extended_quote_from_snapshot, regular_change_from_snapshot
 from pages.page_data_stock import QUANT_ONLY_SIGNAL, UNKNOWN_SIGNAL, load_stock_row
-from price_history_helpers import last_session_change
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import cached_fundamentals_extra, is_excluded_from_yahoo_fetch, is_iso_date, is_missing_sector, upcoming_iso_date
 from yahoo_engine import yahoo_engine
 
 from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_utc
+from ..prices import extended_part, cached_price
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
 
@@ -77,55 +75,9 @@ def _oldest(*epochs) -> Optional[float]:
     return min(known) if known else None
 
 
-def _extended_part(session: str, price: float, change: Optional[float], change_pct: Optional[float], epoch: Optional[float]) -> dict:
-    return {
-        "session": session, "price": price, "change": change, "change_pct": change_pct,
-        "as_of": None if epoch is None else iso_utc(epoch),
-    }
-
-
-def _pulse_extended(row: dict) -> Optional[dict]:
-    if row["extended_price"] is None:
-        return None
-    return _extended_part(
-        row["extended_session"], row["extended_price"], row["extended_change_pts"], row["extended_change_pct"],
-        row["extended_quote_time"],
-    )
-
-
 def _snapshot_extended(snapshot: dict) -> Optional[dict]:
     tick = extended_quote_from_snapshot(snapshot)
-    return None if tick is None else _extended_part(tick["session"], tick["price"], tick["change"], tick["change_pct"], tick["time"])
-
-
-def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = None) -> Optional[tuple]:
-    """(price part, extended-hours part, epoch of the quote) from the shared caches, or None when neither holds a price. pulse is a get_all_cached_pulse() result a caller already loaded."""
-    cached = (get_all_cached_pulse() if pulse is None else pulse).get(ticker)
-    if cached and cached["price"]:
-        epoch = cached["price_as_of"]
-        day_change, day_change_pct = cached["change_pts"], cached["change_pct"]
-        if cached["used_fallback"]:
-            day_change, day_change_pct = last_session_change(ticker, cached["price"]) or (None, None)
-        return {
-            "value": cached["price"], "currency": currency, "source": "nightly_price" if cached["used_fallback"] else "shared_cache",
-            "as_of": None if epoch is None else iso_utc(epoch), "stale": cached["is_stale"],
-            "day_change": day_change, "day_change_pct": day_change_pct,
-        }, _pulse_extended(cached), epoch
-
-    priced = current_price_map([ticker]).get(ticker)
-    if priced and priced[0]:
-        epoch = oldest_quote_epoch([ticker])
-        price_currency = priced[1] or currency
-        refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
-        market_open, floor = QuoteSessionJudge([ticker]).session(ticker, price_currency)
-        day_change, day_change_pct = last_session_change(ticker, priced[0]) or (None, None)
-        return {
-            "value": priced[0], "currency": price_currency, "source": "nightly_price",
-            "as_of": None if epoch is None else iso_utc(epoch),
-            "stale": epoch is not None and not is_price_fresh(epoch, priced[0], refresh_rate, market_open, floor),
-            "day_change": day_change, "day_change_pct": day_change_pct,
-        }, None, epoch
-    return None
+    return None if tick is None else extended_part(tick["session"], tick["price"], tick["change"], tick["change_pct"], tick["time"])
 
 
 def _price(ticker: str, currency: Optional[str], missing: list) -> tuple:

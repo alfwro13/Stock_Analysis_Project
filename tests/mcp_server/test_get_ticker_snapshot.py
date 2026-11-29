@@ -536,7 +536,7 @@ class TestArguments:
 
 class TestSafety:
     def test_failure_returns_fixed_text_not_the_exception(self, mcp_client, book):
-        with patch("mcp_server.tools.get_ticker_snapshot.get_all_cached_pulse", side_effect=RuntimeError("secret-path /etc/shadow")):
+        with patch("mcp_server.prices.get_all_cached_pulse", side_effect=RuntimeError("secret-path /etc/shadow")):
             response = call(mcp_client, "get_ticker_snapshot", {"ticker": HELD})
         assert response.json()["result"]["isError"] is True
         assert "secret-path" not in response.text and "/etc/shadow" not in response.text

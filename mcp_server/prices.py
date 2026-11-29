@@ -1,0 +1,54 @@
+from typing import Optional
+
+from accounts.accounts_engine import current_price_map, oldest_quote_epoch
+from config import load_config
+from market_pulse import QuoteSessionJudge, get_all_cached_pulse, is_price_fresh
+from price_history_helpers import last_session_change
+
+from .envelope import iso_utc
+
+
+def extended_part(session: str, price: float, change: Optional[float], change_pct: Optional[float], epoch: Optional[float]) -> dict:
+    return {
+        "session": session, "price": price, "change": change, "change_pct": change_pct,
+        "as_of": None if epoch is None else iso_utc(epoch),
+    }
+
+
+def _pulse_extended(row: dict) -> Optional[dict]:
+    if row["extended_price"] is None:
+        return None
+    return extended_part(
+        row["extended_session"], row["extended_price"], row["extended_change_pts"], row["extended_change_pct"],
+        row["extended_quote_time"],
+    )
+
+
+def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = None) -> Optional[tuple]:
+    """(price part, extended-hours part, epoch of the quote) from the shared caches, or None when neither holds a price. pulse is a get_all_cached_pulse() result a caller already loaded."""
+    cached = (get_all_cached_pulse() if pulse is None else pulse).get(ticker)
+    if cached and cached["price"]:
+        epoch = cached["price_as_of"]
+        day_change, day_change_pct = cached["change_pts"], cached["change_pct"]
+        if cached["used_fallback"]:
+            day_change, day_change_pct = last_session_change(ticker, cached["price"]) or (None, None)
+        return {
+            "value": cached["price"], "currency": currency, "source": "nightly_price" if cached["used_fallback"] else "shared_cache",
+            "as_of": None if epoch is None else iso_utc(epoch), "stale": cached["is_stale"],
+            "day_change": day_change, "day_change_pct": day_change_pct,
+        }, _pulse_extended(cached), epoch
+
+    priced = current_price_map([ticker]).get(ticker)
+    if priced and priced[0]:
+        epoch = oldest_quote_epoch([ticker])
+        price_currency = priced[1] or currency
+        refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
+        market_open, floor = QuoteSessionJudge([ticker]).session(ticker, price_currency)
+        day_change, day_change_pct = last_session_change(ticker, priced[0]) or (None, None)
+        return {
+            "value": priced[0], "currency": price_currency, "source": "nightly_price",
+            "as_of": None if epoch is None else iso_utc(epoch),
+            "stale": epoch is not None and not is_price_fresh(epoch, priced[0], refresh_rate, market_open, floor),
+            "day_change": day_change, "day_change_pct": day_change_pct,
+        }, None, epoch
+    return None

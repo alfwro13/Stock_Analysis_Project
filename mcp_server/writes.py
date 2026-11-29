@@ -13,10 +13,11 @@ from config import load_config
 from constants import ACCOUNT_NAME_MAX_CHARS, MCP_TARGET_BAND, MCP_WRITE_ID_LENGTH
 from db import mcp_write_log as log
 from db.account_store import get_account, get_accounts, get_holding_price_limits_for_ticker, get_watchlist_account, get_watchlist_tickers, remove_watchlist_ticker
-from utils import INVALID_TICKER_MESSAGE, clean_display_text, is_synthetic_ticker
+from utils import INVALID_TICKER_MESSAGE, clean_display_text, format_currency, is_synthetic_ticker
 
 from . import caller as caller_context, events, keys, limits, oauth
 from .envelope import iso_from_stored_utc
+from .prices import cached_price
 from .scope import valid_ticker
 
 logger = logging.getLogger(__name__)
@@ -234,8 +235,6 @@ def _target_state(account_id: int, ticker: str) -> dict:
 
 def _last_price(ticker: str) -> tuple:
     """(price, quote currency) from the shared caches, never Yahoo; price None when nothing is cached."""
-    from .tools.get_ticker_snapshot import cached_price
-
     currency = native_currencies([ticker]).get(ticker)
     cached = cached_price(ticker, currency)
     if cached is None:
@@ -244,8 +243,6 @@ def _last_price(ticker: str) -> tuple:
 
 
 def _price_text(value: Optional[float], currency: Optional[str]) -> str:
-    from intraday_orchestrator import format_currency
-
     if value is None:
         return "unset"
     if currency == "GBp":

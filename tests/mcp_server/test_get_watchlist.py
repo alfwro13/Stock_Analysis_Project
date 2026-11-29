@@ -213,7 +213,7 @@ class TestRows:
         assert (price["day_change"], price["day_change_pct"]) == (None, None)
 
     def test_nightly_price_carries_the_move_between_the_last_two_stored_closes(self, mcp_client, watchlist):
-        with patch("mcp_server.tools.get_ticker_snapshot.last_session_change", return_value=(2.0, 5.26)) as change:
+        with patch("mcp_server.prices.last_session_change", return_value=(2.0, 5.26)) as change:
             data = _watchlist(mcp_client)
         price = _row(data, WATCHED)["price"]
         change.assert_any_call(WATCHED, 40.0)
@@ -222,7 +222,7 @@ class TestRows:
 
     def test_a_cached_quote_that_gave_way_to_the_nightly_price_gets_the_stored_close_change(self, mcp_client, watchlist):
         _seed_cache(WATCHED, 36.0, 5 * 3600)
-        with _sessions(last_close_ago=7200), patch("mcp_server.tools.get_ticker_snapshot.last_session_change", return_value=(2.0, 5.26)) as change:
+        with _sessions(last_close_ago=7200), patch("mcp_server.prices.last_session_change", return_value=(2.0, 5.26)) as change:
             data = _watchlist(mcp_client)
         price = _row(data, WATCHED)["price"]
         change.assert_any_call(WATCHED, 40.0)
