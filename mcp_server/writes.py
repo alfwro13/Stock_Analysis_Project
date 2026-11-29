@@ -11,7 +11,7 @@ from accounts.accounts_engine import add_watchlist_ticker, is_unresolved_ticker,
 from accounts.portfolio_metrics_engine import PositionTargetError, position_target_ticker, set_holding_price_limit, set_position_target
 from cache_refresh_helpers import request_cache_refresh
 from config import load_config
-from constants import ACCOUNT_NAME_MAX_CHARS, MCP_KEY_NAME_MAX_CHARS, MCP_TARGET_BAND, MCP_WRITE_CHANGES_ROWS, MCP_WRITE_ID_LENGTH
+from constants import ACCOUNT_NAME_MAX_CHARS, MCP_TARGET_BAND, MCP_WRITE_CHANGES_ROWS, MCP_WRITE_ID_LENGTH
 from db import mcp_write_log as log
 from db.account_store import get_account, get_accounts, get_holding_price_limits_for_ticker, get_watchlist_account, get_watchlist_tickers, remove_watchlist_ticker
 from utils import INVALID_TICKER_MESSAGE, clean_display_text, format_currency, is_synthetic_ticker
@@ -387,17 +387,9 @@ _REASON_TEXT = {
 
 
 def _connection_labels() -> dict:
-    names = {key["id"]: clean_display_text(key["name"], MCP_KEY_NAME_MAX_CHARS) for key in keys.list_keys()}
-    labels = {}
-    for kind, credential_id in log.credentials():
-        if kind == DASHBOARD:
-            labels[(kind, credential_id)] = "Settings (you)"
-        elif kind == "key":
-            name = names.get(credential_id)
-            labels[(kind, credential_id)] = f"key #{credential_id}" + (f" ({name})" if name else " (deleted)")
-        else:
-            labels[(kind, credential_id)] = f"remote grant #{credential_id}"
-    return labels
+    credentials = log.credentials()
+    labels = keys.connection_labels([c for c in credentials if c[0] != DASHBOARD])
+    return {c: "Settings (you)" if c[0] == DASHBOARD else labels[c] for c in credentials}
 
 
 def recent_changes(statuses: list, kind_group: Optional[str], connection: Optional[str]) -> dict:

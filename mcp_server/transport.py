@@ -5,9 +5,9 @@ from collections import deque
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse, Response
 
-from constants import MCP_REQUEST_MAX_BYTES
+from constants import MCP_PROBLEM_BODY_MAX_BYTES, MCP_REQUEST_MAX_BYTES
 
-from . import audit, caller, limits
+from . import audit, caller, limits, problems
 from .server import MCP_PATH, server
 
 
@@ -62,12 +62,20 @@ class _Endpoint:
         limit_key = ("grant", grant_id) if grant_id is not None else key_id
         outcome = {"status": 500, "bytes": 0}
         method = name = None
+        answer = {"keep": False, "chunks": [], "size": 0}
 
         async def traced_send(message):
             if message["type"] == "http.response.start":
                 outcome["status"] = message["status"]
             elif message["type"] == "http.response.body":
                 outcome["bytes"] += len(message.get("body", b""))
+                if answer["keep"]:
+                    answer["size"] += len(message.get("body", b""))
+                    if answer["size"] > MCP_PROBLEM_BODY_MAX_BYTES:
+                        answer["keep"] = False
+                        answer["chunks"].clear()
+                    else:
+                        answer["chunks"].append(message.get("body", b""))
             await send(message)
 
         def log_call():
@@ -91,8 +99,11 @@ class _Endpoint:
                     await JSONResponse({"detail": "The request body is too large"}, status_code=413)(scope, receive, traced_send)
                     return
                 method, name = audit.describe_request(body)
+                answer["keep"] = method == "tools/call" and who is not None and bool(name)
             await self._respond(scope, receive, traced_send)
         finally:
+            if answer["keep"] and outcome["status"] == 200:
+                problems.capture(who.kind, who.credential_id, name, b"".join(answer["chunks"]))
             caller.current.reset(caller_token)
             limits.release(limit_key)
             log_call()

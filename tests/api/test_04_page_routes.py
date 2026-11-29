@@ -3078,3 +3078,21 @@ def test_settings_loads_vendored_mermaid_that_exists_in_the_repo(client):
         f"package.json declares mermaid {declared} but Settings loads {srcs[0]}: "
         "commit the matching dist/mermaid.min.js and update templates/settings.html"
     )
+
+
+@pytest.mark.pages
+def test_mcp_log_viewer_page_loads(client):
+    """GET /mcp-log-viewer renders the kind chips, filters and output container."""
+    resp = client.get("/mcp-log-viewer")
+    assert resp.status_code == 200
+    html = resp.text
+    for marker in ('class="lv-kind-chk" value="tool_error"', 'value="behind"', 'value="missing"',
+                   'id="lv-tool"', 'id="lv-connection"', 'id="lv-search"', 'id="lv-output"',
+                   "/static/js/mcp_log_viewer.js"):
+        assert marker in html
+
+
+@pytest.mark.pages
+def test_mcp_log_viewer_page_requires_login(raw_client):
+    resp = raw_client.get("/mcp-log-viewer")
+    assert resp.status_code in (302, 303, 307, 401)

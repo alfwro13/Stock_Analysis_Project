@@ -5,11 +5,12 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Iterable, List, Optional, Tuple
 
 from db import mcp_keys as db_mcp_keys
 import time_engine
-from constants import MCP_KEYS_MAX, MCP_KEY_LAST_USED_WRITE_SECONDS
+from constants import MCP_KEYS_MAX, MCP_KEY_LAST_USED_WRITE_SECONDS, MCP_KEY_NAME_MAX_CHARS
+from utils import clean_display_text
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,19 @@ def record_use(key_id: int) -> None:
             return
         _last_written[key_id] = now
     _executor.submit(_write_use, key_id, datetime.now(timezone.utc).strftime(_STORED_FORMAT))
+
+
+def connection_labels(credentials: Iterable[Tuple[str, int]]) -> dict:
+    """Settings-table label of each ("key" | "oauth", id) connection: key name (or deleted) or remote grant."""
+    names = {row["id"]: clean_display_text(row["name"], MCP_KEY_NAME_MAX_CHARS) for row in list_keys()}
+    labels = {}
+    for kind, credential_id in credentials:
+        if kind == "key":
+            name = names.get(credential_id)
+            labels[(kind, credential_id)] = f"key #{credential_id}" + (f" ({name})" if name else " (deleted)")
+        else:
+            labels[(kind, credential_id)] = f"remote grant #{credential_id}"
+    return labels
 
 
 def list_keys() -> List[dict]:

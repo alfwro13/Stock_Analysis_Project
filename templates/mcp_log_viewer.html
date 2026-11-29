@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}Quantamental — MCP Log Viewer{% endblock %}
+
+{% block body_class %}lv-body{% endblock %}
+
+{% block container_class %}lv-container{% endblock %}
+
+{% block content %}
+<div class="lv-header">
+    <h1 class="lv-title">&#129534; MCP Log Viewer</h1>
+    <p class="lv-subtitle">Problems the MCP Server returned to Claude &mdash; tool errors, data behind schedule and missing data. Repeats within an hour are merged; entries are kept for 90 days.</p>
+</div>
+
+<div class="lv-toolbar">
+    <div class="lv-filter-group">
+        <span class="lv-filter-label">Kind:</span>
+        <label class="lv-chip lv-chip-error">
+            <input type="checkbox" class="lv-kind-chk" value="tool_error" checked> Tool error
+        </label>
+        <label class="lv-chip lv-chip-warning">
+            <input type="checkbox" class="lv-kind-chk" value="behind" checked> Behind
+        </label>
+        <label class="lv-chip lv-chip-info">
+            <input type="checkbox" class="lv-kind-chk" value="missing" checked> Missing
+        </label>
+    </div>
+
+    <div class="lv-filter-group">
+        <label class="lv-filter-label" for="lv-tool">Tool:</label>
+        <select id="lv-tool" class="lv-select"><option value="">All</option></select>
+        <label class="lv-filter-label" for="lv-connection">Connection:</label>
+        <select id="lv-connection" class="lv-select"><option value="">All</option></select>
+    </div>
+
+    <div class="lv-search-group">
+        <input type="search" id="lv-search" class="lv-search-input" placeholder="Search tool and problem text…" autocomplete="off">
+    </div>
+
+    <div class="lv-actions">
+        <label class="lv-autoscroll-label">
+            <input type="checkbox" id="lv-autorefresh" checked> Auto-refresh (30 s)
+        </label>
+        <button class="lv-btn" id="lv-refresh-btn">Refresh</button>
+    </div>
+</div>
+
+<div class="lv-status-bar">
+    <span id="lv-status">Loading…</span>
+    <span id="lv-line-count" class="lv-line-count"></span>
+</div>
+
+<div class="lv-output" id="lv-output" role="log" aria-live="polite" aria-label="MCP problems"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+window.MCP_LV_LIMIT = {{ mcp_problem_rows }};
+</script>
+<script src="/static/js/mcp_log_viewer.js?v={{ css_version }}"></script>
+{% endblock %}

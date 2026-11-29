@@ -338,6 +338,63 @@ class TestPruneMcpWriteLog:
         assert eng.metrics["mcp_write_log_deleted"] == 0
 
 
+class TestPruneMcpProblemLog:
+    def setup_method(self):
+        self._clear()
+
+    def teardown_method(self):
+        self._clear()
+
+    @staticmethod
+    def _clear():
+        conn = None
+        try:
+            conn = _conn()
+            conn.execute("DELETE FROM mcp_problem_log")
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+
+    @staticmethod
+    def _stamp(days_ago: float) -> str:
+        return (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime("%Y-%m-%d %H:%M:%S")
+
+    def test_prunes_rows_last_seen_before_the_retention_and_keeps_the_rest(self):
+        conn = None
+        try:
+            conn = _conn()
+            for days in (91, 120, 89, 0):
+                conn.execute(
+                    "INSERT INTO mcp_problem_log (first_seen, last_seen, count, credential_kind, credential_id, tool, kind, text) "
+                    "VALUES (?, ?, 1, 'key', 1, 'get_accounts', 'missing', 'x')",
+                    (self._stamp(days + 5), self._stamp(days)),
+                )
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+
+        eng = _engine()
+        eng.prune_mcp_problem_log()
+
+        conn = None
+        try:
+            conn = _conn()
+            remaining = [r[0] for r in conn.execute("SELECT last_seen FROM mcp_problem_log")]
+        finally:
+            if conn:
+                conn.close()
+        assert len(remaining) == 2 and all(stamp >= self._stamp(90) for stamp in remaining)
+        assert eng.metrics["mcp_problem_log_deleted"] == 2
+
+    def test_a_database_error_is_logged_and_does_not_stop_maintenance(self):
+        eng = _engine()
+        with patch("maintenance_engine.db_mcp_problems.prune_older_than", side_effect=RuntimeError("locked")):
+            eng.prune_mcp_problem_log()
+        assert eng.metrics["mcp_problem_log_deleted"] == 0
+
+
 # ── prune_nextcloud_talk_stats ────────────────────────────────────────────────
 
 class TestPruneNextcloudTalkStats:

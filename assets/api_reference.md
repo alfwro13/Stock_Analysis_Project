@@ -95,6 +95,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Investment policy text | 50,000 characters (`INVESTMENT_POLICY_MAX_CHARS`, `422`); the MCP Server refuses a longer file on disk too | `PUT /api/investment-policy` |
 | MCP Position Target price | `low_limit` / `high_limit` of the MCP tool `propose_target_change`: above 0 and at most 10,000,000 (`MCP_TARGET_PRICE_MAX`), in the ticker's quote currency; refused otherwise | `/mcp` |
 | MCP Recent Changes rows | 50 rows per response (`MCP_WRITE_CHANGES_ROWS`) | `GET /api/mcp-writes/changes` |
+| MCP problem rows | 200 rows per response (`MCP_PROBLEM_ROWS`); `limit` 1 to 200 (`422`) | `GET /api/mcp-problems` |
 | MCP public host | 253 characters (`MCP_PUBLIC_HOST_MAX_CHARS`); allowed networks 16 (`MCP_REMOTE_CIDRS_MAX`) (`422`) | `POST /api/settings` |
 | Column lists | 200 keys per list (the registry holds about 100 per page), key 64 characters | `POST /api/ui-preferences/columns`, a View's `columns`/`column_order` |
 | Google News Fetcher settings (`SCHEDULING.GFETCHER`) | interval 15/20/30/60 min; scopes `portfolio`/`watchlist`/`indexes`; tickers per run 1-50 (`GFETCHER_MAX_TICKERS_PER_RUN`); daily request budget 1-1,000 (`GFETCHER_MAX_REQUESTS_PER_DAY`); minimum gap 3-60 s (`GFETCHER_MIN_DELAY_SECONDS`, `GFETCHER_MAX_DELAY_SECONDS`); articles per ticker 1-30 (`GFETCHER_MAX_PER_TICKER`); retention 1-30 days (`422`) | `POST /api/settings` |
@@ -1757,6 +1758,24 @@ Undoes one executed MCP change from Settings. The click is the confirmation: the
 { "status": "success", "change_id": "ab12cd34", "summary": "Remove ZZWRITE from the Watchlist" }
 ```
 
+
+---
+
+### `GET /api/mcp-problems`
+
+Lists the `mcp_problem_log` rows behind the **Problems** table in Settings → MCP Server and the **MCP Log Viewer** page: tool errors, answers behind schedule and missing data that the MCP Server returned to Claude, newest `last_seen` first. Session required, 60 requests a minute. Query parameters, all optional: `kind` (repeatable: `tool_error`, `behind`, `missing`; none means all), `tool` (a registered MCP tool name), `connection` (`key:<id>` or `oauth:<id>`) and `limit` (1 to `MCP_PROBLEM_ROWS`, 200, default 200). An unknown `kind` or `tool` is `400`; a malformed `connection` or an out-of-range `limit` is `422`. `first_seen` and `last_seen` are ISO 8601 UTC timestamps (`...Z`) that the browser shows in local time; `count` is the number of occurrences merged into the row (same connection, tool, kind and text within one hour); `connection` is a label such as `key #3 (laptop)`. `tools` lists every tool that has a row and `connections` every connection that has one, for the filter lists. Texts are our own fixed wording, a freshness reason or a `missing` entry, never an argument value.
+
+```json
+{
+  "status": "success",
+  "problems": [
+    { "id": 12, "first_seen": "2026-01-15T09:58:41Z", "last_seen": "2026-01-15T10:42:07Z", "count": 3, "connection": "key #3 (laptop)", "tool": "get_ticker_snapshot", "kind": "missing", "text": "reverse_dcf: not available for this ticker" }
+  ],
+  "tools": ["get_ticker_snapshot"],
+  "connections": [ { "value": "key:3", "label": "key #3 (laptop)" } ],
+  "limit": 200
+}
+```
 ---
 
 ### `POST /api/mcp-lan/enabled`

@@ -4,7 +4,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 from db import mcp_audit as db_mcp_audit
 from constants import MCP_ACTIVITY_ROWS, MCP_AUDIT_ADDRESS_MAX_CHARS, MCP_AUDIT_QUEUE_MAX, MCP_AUDIT_TEXT_MAX_CHARS, MCP_AUDIT_UNAUTH_ROWS_PER_MINUTE
@@ -43,10 +43,10 @@ def describe_request(body: bytes) -> Tuple[Optional[str], Optional[str]]:
     return method, name if isinstance(name, str) else None
 
 
-def _write(entry: dict) -> None:
+def _run(task: Callable, args: tuple) -> None:
     global _pending
     try:
-        db_mcp_audit.add_entry(entry)
+        task(*args)
     except Exception as e:
         logger.warning("Could not write an MCP audit entry: %s", e)
     finally:
@@ -54,11 +54,16 @@ def _write(entry: dict) -> None:
             _pending -= 1
 
 
+def _write(entry: dict) -> None:
+    db_mcp_audit.add_entry(entry)
+
+
 def _now() -> float:
     return time.monotonic()
 
 
-def _submit(entry: dict) -> None:
+def submit_task(task: Callable, *args) -> None:
+    """Runs task(*args) on the single audit writer thread; past MCP_AUDIT_QUEUE_MAX waiting tasks it is dropped, never the request."""
     global _pending, _dropped
     with _lock:
         if _pending >= MCP_AUDIT_QUEUE_MAX:
@@ -67,7 +72,11 @@ def _submit(entry: dict) -> None:
                 logger.warning("MCP audit queue is full: %d entries dropped so far", _dropped)
             return
         _pending += 1
-    _executor.submit(_write, entry)
+    _executor.submit(_run, task, args)
+
+
+def _submit(entry: dict) -> None:
+    submit_task(_write, entry)
 
 
 def _roll_window_locked(now: float, stamp: str) -> Optional[dict]:

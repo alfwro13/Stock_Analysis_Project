@@ -168,6 +168,10 @@ NEXTCLOUD_TALK_STATS_RETENTION_DAYS = 90       # nextcloud_talk_stats rows older
 RISK_DIGEST_TALK_TOP_MOVERS   = 10               # stops listed in the Talk copy of the Risk Orchestrator Daily Rollup (largest % rise first); the in-app row lists all of them
 MCP_AUDIT_QUEUE_MAX         = 1000             # audit rows waiting for the writer thread; past it a row is dropped, never the request
 MCP_AUDIT_UNAUTH_ROWS_PER_MINUTE = 600         # audit rows without a valid key or token (rejections, OAuth browser steps) stored per minute; the rest are counted into one summary row
+MCP_PROBLEM_BODY_MAX_BYTES  = 2 * 1024 * 1024  # a tools/call answer larger than this is not read for the MCP problem log
+MCP_PROBLEM_TEXT_MAX_CHARS  = 500              # text of one mcp_problem_log row (an error, a behind reason or a missing entry)
+MCP_PROBLEM_MERGE_SECONDS   = 3600             # the same connection, tool, kind and text inside this window is one mcp_problem_log row with a count
+MCP_PROBLEM_ROWS            = 200              # rows listed by GET /api/mcp-problems; `limit` above it is refused
 MCP_AUDIT_TEXT_MAX_CHARS    = 100            # request-derived text (JSON-RPC method, tool/prompt/resource name) stored in mcp_audit_log
 MCP_AUDIT_ADDRESS_MAX_CHARS = 64               # client address stored in mcp_audit_log
 MCP_PUBLIC_HOST_MAX_CHARS   = 253              # MCP_PUBLIC_HOST in the Settings save schema (longest DNS name)
@@ -242,7 +246,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.238" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.239" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert
