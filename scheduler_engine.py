@@ -367,6 +367,37 @@ def get_job_run_history(job_id: str, limit: int = SCHEDULER_RUN_HISTORY_LIMIT) -
             conn.close()
 
 
+def last_success_finished_at(job_id: str) -> str | None:
+    """finished_at of the job's latest successful run in the retained history; None when it has none."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute(
+            "SELECT MAX(finished_at) FROM scheduler_run_history WHERE job_id = ? AND status = 'success'", (job_id,)
+        ).fetchone()
+        return row[0] if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
+def last_due_run_epoch(job_id: str, now: datetime | None = None, lookback_days: int = 8) -> float | None:
+    """Epoch of the job's latest scheduled fire time at or before now, from its own trigger (FREQUENCY, window, timezone); None when not scheduled or nothing was due in the lookback."""
+    job = scheduler.get_job(job_id)
+    if job is None:
+        return None
+    now = now or datetime.now(timezone.utc)
+    for days in sorted({1, lookback_days}):
+        fire = job.trigger.get_next_fire_time(None, now - timedelta(days=days))
+        last = None
+        while fire is not None and fire <= now:
+            last = fire
+            fire = job.trigger.get_next_fire_time(fire, fire + timedelta(microseconds=1))
+        if last is not None:
+            return last.timestamp()
+    return None
+
+
 def get_all_job_run_history() -> list[dict]:
     """Every retained run (at most SCHEDULER_RUN_HISTORY_LIMIT per job), newest first per job."""
     conn = None

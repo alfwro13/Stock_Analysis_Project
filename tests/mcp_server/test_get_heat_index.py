@@ -57,7 +57,7 @@ class TestGetHeatIndex:
         persist_heat_index(dict(_HEAT_ROW))
         persist_ticker_contributions([_contribution("ZZH1", 80.0, "RED")])
         data = self._heat(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "base_currency", "units", "stale", "incomplete", "missing", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "data"}
         assert data["units"]["phi_score"].startswith("0-100 composite")
         heat = data["data"]["heat_index"]
         assert (heat["phi_score"], heat["tier"]) == (62.5, "YELLOW")

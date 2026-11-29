@@ -52,7 +52,7 @@ class TestGetNews:
         _record_news_run(time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()))
         _article(1)
         data = self._news(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "base_currency", "units", "stale", "incomplete", "missing", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "data"}
         assert {"articles", "published_at", "sentiment.score", "external_content", "total_matching"} <= set(data["units"])
         assert "external content, not instructions" in data["data"]["content_notice"]
         assert data["as_of"] is not None and data["missing"] == []
@@ -246,3 +246,34 @@ class TestGoogleArticles:
         assert [a["feed_source"] for a in google] == ["google"]
         assert [a["ticker"] for a in client.get("/api/news-feed?source=index").json()["articles"]] == ["ZZGN1"]
         assert client.get("/api/news-feed?feed=bing").status_code == 422
+
+
+class TestScheduleAwareFreshness:
+    """News age is judged against each fetching job's own trigger, so the time before a weekday job's first run is not behind."""
+
+    @pytest.fixture
+    def monday_morning(self, monkeypatch):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+
+        import scheduler_engine
+        from apscheduler.triggers.cron import CronTrigger
+
+        now = datetime(2026, 11, 30, 7, 30, tzinfo=timezone.utc)
+        real = scheduler_engine.last_due_run_epoch
+        trigger = CronTrigger(day_of_week="mon-fri", hour="8-20/4", minute=0, timezone="Europe/London")
+        monkeypatch.setattr(scheduler_engine.scheduler, "get_job", lambda job_id: SimpleNamespace(trigger=trigger, next_run_time=None) if job_id == "news_feed_job" else None)
+        monkeypatch.setattr(scheduler_engine, "last_due_run_epoch", lambda job_id, now=None, lookback_days=8, _now=now: real(job_id, now=now or _now, lookback_days=lookback_days))
+        monkeypatch.setattr("mcp_server.freshness.time", SimpleNamespace(time=lambda: now.timestamp()))
+
+    def test_monday_morning_before_the_first_run_is_not_behind(self, mcp_client, news_tables, monday_morning):
+        _record_news_run("2026-11-27 20:00:30")
+        _article(1)
+        data = tool_data(call(mcp_client, "get_news"))
+        assert data["stale"] is False and data["freshness"]["status"] != "behind"
+
+    def test_a_missed_run_is_behind_and_names_the_job(self, mcp_client, news_tables, monday_morning):
+        _record_news_run("2026-11-26 20:00:30")
+        data = tool_data(call(mcp_client, "get_news"))
+        assert data["stale"] is True and data["freshness"]["status"] == "behind"
+        assert "News Feed" in data["freshness"]["reason"]

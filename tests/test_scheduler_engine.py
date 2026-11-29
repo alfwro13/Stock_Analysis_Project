@@ -1403,3 +1403,62 @@ class TestExtendedHoursQuoteRefreshJob:
         assert job_label("extended_hours_quote_refresh_job") == "Extended-Hours Quote Refresh"
         node = next(n for n in build_workflow_graph()["nodes"] if n["id"] == "extended_hours_quote_refresh_job")
         assert node["label"] == "Extended-Hours Quote Refresh"
+
+
+class TestLastSuccessFinishedAt:
+    def _run(self, job_id, finished_at, status):
+        conn = _db_module.get_connection()
+        conn.execute(
+            "INSERT INTO scheduler_run_history (job_id, started_at, finished_at, duration_sec, trigger_source, status) VALUES (?, ?, ?, 1.0, 'scheduled', ?)",
+            (job_id, finished_at, finished_at, status),
+        )
+        conn.commit()
+        conn.close()
+
+    def test_the_latest_success_is_returned_and_error_rows_are_ignored(self):
+        self._run("freshness_job", "2026-11-27 10:00:00", "success")
+        self._run("freshness_job", "2026-11-28 10:00:00", "success")
+        self._run("freshness_job", "2026-11-29 10:00:00", "error")
+        self._run("other_job", "2026-11-30 10:00:00", "success")
+        assert _sched_module.last_success_finished_at("freshness_job") == "2026-11-28 10:00:00"
+
+    def test_a_job_with_only_errors_or_no_history_is_none(self):
+        self._run("freshness_job", "2026-11-29 10:00:00", "error")
+        assert _sched_module.last_success_finished_at("freshness_job") is None
+        assert _sched_module.last_success_finished_at("never_ran_job") is None
+
+
+class TestLastDueRunEpoch:
+    def _schedule(self, monkeypatch, trigger):
+        monkeypatch.setattr(_sched_module.scheduler, "get_job", lambda job_id: MagicMock(trigger=trigger) if job_id == "due_job" else None)
+
+    def _epoch(self, *moment):
+        return datetime(*moment, tzinfo=timezone.utc).timestamp()
+
+    def test_an_interval_trigger_gives_its_latest_fire_at_or_before_now(self, monkeypatch):
+        from apscheduler.triggers.interval import IntervalTrigger
+        self._schedule(monkeypatch, IntervalTrigger(hours=4, start_date=datetime(2026, 11, 1, tzinfo=timezone.utc)))
+        now = datetime(2026, 11, 29, 10, 30, tzinfo=timezone.utc)
+        assert _sched_module.last_due_run_epoch("due_job", now=now) == self._epoch(2026, 11, 29, 8)
+        assert _sched_module.last_due_run_epoch("due_job", now=datetime(2026, 11, 29, 12, tzinfo=timezone.utc)) == self._epoch(2026, 11, 29, 12)
+
+    def test_a_windowed_weekday_cron_skips_the_weekend_and_stops_at_the_window_end(self, monkeypatch):
+        from apscheduler.triggers.cron import CronTrigger
+        self._schedule(monkeypatch, CronTrigger(day_of_week="mon-fri", hour="8-20/4", minute=0, timezone="Europe/London"))
+        saturday = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
+        assert _sched_module.last_due_run_epoch("due_job", now=saturday) == self._epoch(2026, 11, 27, 20)
+        wednesday = datetime(2026, 11, 25, 13, tzinfo=timezone.utc)
+        assert _sched_module.last_due_run_epoch("due_job", now=wednesday) == self._epoch(2026, 11, 25, 12)
+
+    def test_the_trigger_timezone_decides_the_utc_time(self, monkeypatch):
+        from apscheduler.triggers.cron import CronTrigger
+        self._schedule(monkeypatch, CronTrigger(hour=8, minute=0, timezone="Europe/London"))
+        summer = datetime(2026, 7, 1, 12, tzinfo=timezone.utc)
+        assert _sched_module.last_due_run_epoch("due_job", now=summer) == self._epoch(2026, 7, 1, 7)
+
+    def test_not_scheduled_or_nothing_due_in_the_lookback_is_none(self, monkeypatch):
+        from apscheduler.triggers.cron import CronTrigger
+        now = datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
+        self._schedule(monkeypatch, CronTrigger(month=1, day=1, hour=8, timezone="UTC"))
+        assert _sched_module.last_due_run_epoch("due_job", now=now) is None
+        assert _sched_module.last_due_run_epoch("unscheduled_job", now=now) is None

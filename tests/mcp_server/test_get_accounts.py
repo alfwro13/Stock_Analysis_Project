@@ -13,7 +13,7 @@ class TestGetAccounts:
 
     def test_envelope_is_present_on_the_tool_response(self, mcp_client, seeded_accounts):
         data, _ = self._rows(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "base_currency", "units", "stale", "incomplete", "missing", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "data"}
         assert set(data["market_state"]) == {"LSE", "NYSE"}
         assert set(data["market_state"].values()) <= {"open", "pre", "post", "closed"}
         assert data["units"]["amounts"].startswith("BASE_CURRENCY")
@@ -177,3 +177,52 @@ class TestDayPnl:
         data, _ = self._accounts(mcp_client)
         assert "snapshot" in data["units"]["gain_1d/1w/1m/3m/1y"] and "day_pnl" in data["units"]["gain_1d/1w/1m/3m/1y"]
         assert "get_holdings" in data["units"]["day_pnl"] and "never a partial sum" in data["units"]["day_pnl"]
+
+
+class TestSnapshotFreshness:
+    def _call(self, mcp_client, close_offset=None, stale=()):
+        import time
+        from datetime import datetime, timezone
+        patches = [patch("mcp_server.tools.get_accounts.stale_holding_tickers", return_value=list(stale))]
+        if close_offset is not None:
+            close = datetime.fromtimestamp(time.time() + close_offset, tz=timezone.utc)
+            patches.append(patch("mcp_server.tools.get_accounts.last_settled_session_close_utc", return_value=close))
+        for p in patches:
+            p.start()
+        try:
+            return tool_data(call(mcp_client, "get_accounts"))
+        finally:
+            for p in patches:
+                p.stop()
+
+    def _only_snapshotted(self, seeded_accounts):
+        from db.database import soft_delete_account
+        soft_delete_account(seeded_accounts["no_snapshot"])
+
+    def test_a_stale_held_quote_marks_the_envelope_behind(self, mcp_client, seeded_accounts):
+        data = self._call(mcp_client, stale=["ZZMCP"])
+        assert data["freshness"]["status"] == "behind" and data["stale"] is True
+        assert "ZZMCP" in data["freshness"]["reason"]
+
+    def test_a_trading_account_without_a_snapshot_marks_the_envelope_behind_naming_it(self, mcp_client, seeded_accounts):
+        data = self._call(mcp_client)
+        assert data["freshness"]["status"] == "behind"
+        assert data["freshness"]["reason"].startswith("No snapshot yet for: ")
+        assert "McpNoSnapshotAcc" in data["freshness"]["reason"]
+
+    def test_snapshot_older_than_the_last_close_by_more_than_the_grace_is_behind(self, mcp_client, seeded_accounts):
+        self._only_snapshotted(seeded_accounts)
+        data = self._call(mcp_client, close_offset=3 * 3600)
+        assert data["freshness"]["status"] == "behind"
+        reason = data["freshness"]["reason"]
+        assert "account snapshot (" in reason and "older than the last market close (" in reason
+
+    def test_snapshot_within_the_grace_of_the_last_close_is_not_behind(self, mcp_client, seeded_accounts):
+        self._only_snapshotted(seeded_accounts)
+        data = self._call(mcp_client, close_offset=3600)
+        assert data["freshness"]["status"] != "behind" and data["stale"] is False
+
+    def test_snapshot_newer_than_the_last_close_is_not_behind(self, mcp_client, seeded_accounts):
+        self._only_snapshotted(seeded_accounts)
+        data = self._call(mcp_client, close_offset=-3600)
+        assert data["freshness"]["status"] != "behind"

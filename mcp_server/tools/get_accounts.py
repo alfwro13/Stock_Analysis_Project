@@ -4,14 +4,18 @@ from accounts import portfolio_metrics_engine
 from accounts.accounts_engine import list_scope_accounts_with_values
 from db.account_store import get_performance_cache
 from portfolio_service import persisted_fx_reads
+from time_engine import last_settled_session_close_utc
 
-from ..envelope import envelope, iso_utc
+from ..envelope import ENVELOPE_EXCHANGES, envelope, iso_utc
+from ..prices import stale_holding_tickers, stale_quotes_reason
 from ..server import READ_ONLY, server
+
+SNAPSHOT_AFTER_CLOSE_GRACE_SECONDS = 2 * 3600  # the performance refresh after each close lands within this, so an older snapshot means a missed refresh
 
 _ACCOUNT_UNITS = {
     "amounts": "BASE_CURRENCY (base_currency); not the account's own currency",
     "equity_value": "market value of holdings; cash_balance is separate, total is their sum",
-    "gain_1d/1w/1m/3m/1y": "BASE_CURRENCY gain over the window excluding deposits and withdrawals (an amount, not a percent), measured from the nightly account-value snapshot dated that many days back. gain_1d is therefore the move since yesterday's close snapshot, not the last session's move: it is 0 until quotes move past that close and it includes currency moves; day_pnl is the last session's move",
+    "gain_1d/1w/1m/3m/1y": "BASE_CURRENCY gain over the window excluding deposits and withdrawals (an amount, not a percent), measured from the nightly account-value snapshot dated that many days back. gain_1d is therefore the move since yesterday's close snapshot, not the last session's move: it is 0 until quotes move past that close (0 on a non-trading day means no move since the last close) and it includes currency moves; day_pnl is the last session's move",
     "day_pnl": "Trading only: the last regular session's move in BASE_CURRENCY, the sum over open positions of day_change x shares at the current FX rate (the figures get_holdings shows; currency movement and extended-hours moves are not included). null, with a line in missing, when any position has no day change or FX rate, never a partial sum",
     "mwrr_pct": "percent, since inception (Modified Dietz)",
     "performance_pct": "percent over 1m / ytd / 1y from the scraped price history (Pension and House only)",
@@ -36,6 +40,7 @@ def get_accounts() -> dict[str, Any]:
         trading = portfolio_metrics_engine.account_metrics_list(refresh_missing=False)["accounts"]
         other = portfolio_metrics_engine.other_accounts_list()["accounts"]
         day_pnl = portfolio_metrics_engine.account_day_pnl()
+        stale = stale_holding_tickers(portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"])
 
     scope_by_id = {a["id"]: a for a in scope_accounts}
     rows = []
@@ -82,9 +87,13 @@ def get_accounts() -> dict[str, Any]:
             "performance_pct": account["performance"], "price_as_of": price_as_of,
         })
 
-    return envelope(
-        {"accounts": rows},
-        as_of=min(snapshot_times) if snapshot_times else None,
-        units=_ACCOUNT_UNITS,
-        missing=missing,
-    )
+    as_of = min(snapshot_times) if snapshot_times else None
+    behind, reason = bool(stale), stale_quotes_reason(stale)
+    unsnapped = [row["name"] for row in rows if row["account_type"] == "Trading" and row["snapshot_at"] is None]
+    if not behind and unsnapped:
+        behind, reason = True, "No snapshot yet for: " + ", ".join(unsnapped) + "."
+    elif not behind and as_of is not None:
+        last_close = max(last_settled_session_close_utc(exchange) for exchange in ENVELOPE_EXCHANGES).timestamp()
+        if as_of < last_close - SNAPSHOT_AFTER_CLOSE_GRACE_SECONDS:
+            behind, reason = True, f"The account snapshot ({iso_utc(as_of)}) is older than the last market close ({iso_utc(last_close)})."
+    return envelope({"accounts": rows}, as_of=as_of, units=_ACCOUNT_UNITS, missing=missing, behind=behind, behind_reason=reason)

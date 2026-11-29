@@ -717,6 +717,11 @@ def oldest_quote_epoch(tickers: list, skip_daily_priced: bool = False) -> Option
     return min(epochs) if epochs else None
 
 
+def quote_epochs(tickers: list) -> dict:
+    """ticker -> unix time of the market quote behind current_price_map(); analytic prices (Treasury Bills, Pension) and unpriced tickers are absent."""
+    return {ticker: epoch for ticker, (_, _, epoch) in _price_map_with_quote_epochs(tickers).items() if epoch}
+
+
 def _price_map_with_quote_epochs(tickers: list) -> dict:
     """current_price_map()'s implementation: ticker -> (price, currency, epoch of the quote the price came from, or None)."""
     if not tickers:

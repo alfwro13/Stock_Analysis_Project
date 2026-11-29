@@ -1749,3 +1749,26 @@ def save_intraday_volume_coverage(rows: List[tuple], keep_tickers: set) -> None:
                 conn.close()
 
     write_or_defer(f"intraday volume coverage ({len(rows)} tickers)", write)
+
+
+def record_data_migration(name: str) -> None:
+    """Stores name in data_migrations once; its applied_at is the first time this runs."""
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute("INSERT OR IGNORE INTO data_migrations (name) VALUES (?)", (name,))
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def data_migration_applied_at(name: str) -> Optional[str]:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT applied_at FROM data_migrations WHERE name = ?", (name,)).fetchone()
+        return row[0] if row else None
+    finally:
+        if conn:
+            conn.close()

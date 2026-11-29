@@ -6,8 +6,10 @@ from constants import MCP_NEWS_HEADLINE_MAX_CHARS, MCP_NEWS_MAX_ROWS, MCP_NEWS_S
 from db.helpers import article_summary, get_repeated_news_summaries, parse_utc_epoch
 from news.news_feed_engine import fetch_articles, mentions_ticker
 from scheduler_engine import get_all_job_last_runs
+from scheduler_manifest import job_label
 from utils import clean_display_text
 
+from .. import freshness
 from ..envelope import envelope, iso_utc
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
@@ -68,7 +70,11 @@ def get_news(ticker: TickerArg = None, limit: LimitArg = 10) -> dict[str, Any]:
     rows, total = fetch_articles(ticker=wanted, limit=limit, include_full_text=False)
     repeated = get_repeated_news_summaries()
     runs = get_all_job_last_runs()
-    last_run_epoch = max((parse_utc_epoch((runs.get(job) or {}).get("last_run")) or 0 for job in NEWS_JOB_IDS), default=0) or None
+    job_epochs = {job: parse_utc_epoch((runs.get(job) or {}).get("last_run")) or None for job in NEWS_JOB_IDS}
+    last_run_epoch = max((epoch or 0 for epoch in job_epochs.values()), default=0) or None
+    verdicts = {job: freshness.schedule_behind(job, epoch) for job, epoch in job_epochs.items()}
+    behind_jobs = [job_label(job) for job, verdict in verdicts.items() if verdict]
+    behind = bool(behind_jobs) if any(verdict is not None for verdict in verdicts.values()) else None
     missing = []
     if last_run_epoch is None:
         missing.append("The News Feed and the Google News Fetcher have no recorded run, so the age of this news is not known")
@@ -80,4 +86,5 @@ def get_news(ticker: TickerArg = None, limit: LimitArg = 10) -> dict[str, Any]:
             "articles": [_article(row, repeated) for row in rows],
         },
         as_of=last_run_epoch, units=_UNITS, missing=missing, stale_after_seconds=NEWS_STALE_AFTER_SECONDS,
+        behind=behind, behind_reason="No run since the last scheduled time: " + ", ".join(behind_jobs) if behind_jobs else None,
     )

@@ -10,6 +10,7 @@ from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_synthetic_ticker
 
 from ..envelope import envelope, iso_utc
+from ..prices import stale_holding_tickers, stale_quotes_reason
 from ..scope import ACCOUNT_ALL, AccountArg, ghostfolio_scope_ids, resolve_scope
 from ..server import READ_ONLY, server
 
@@ -23,11 +24,11 @@ _HOLDING_UNITS = {
     "day_change": "change since the previous close, per share, in market_price_currency",
     "day_change_pct": "percent change since the previous close (regular session only)",
     "week_change_pct": f"percent change over the last {MCP_WEEK_CHANGE_SESSIONS} trading sessions, from the stored daily close that many sessions before the last stored close to that close; null (named in missing) while the stored daily history does not end at market_price, for example during a session or before the nightly history update",
-    "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended-hours only; never mixed into market_price or day_change",
+    "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended-hours only; never mixed into market_price or day_change; null outside the pre- or post-market window and always null for LSE tickers",
     "extended_hours_as_of": "UTC time of the pre- or post-market tick itself (Yahoo's preMarketTime / postMarketTime), not of the dashboard's last fetch; null when the row has no extended-hours tick or Yahoo sent no time",
     "implied_fcf_cagr/expectation_gap/dcf_verdict": "Reverse DCF from the stored run (an equity-based reverse DCF at the cost of equity, not an enterprise-value/WACC model): implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's own historical growth, in fraction points; dcf_verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; all three are null when no Reverse DCF is stored or it could not be computed (get_ticker_snapshot gives the status)",
     "priced_at_cost": "true when no usable price or FX rate exists; market_value, gain_value, gain_pct and allocation_pct are then null",
-    "as_of": "oldest market quote behind the prices; Treasury Bills are priced analytically and mutual funds are priced once a day, so neither sets it",
+    "as_of": "oldest market quote behind the prices; Treasury Bills are priced analytically and mutual funds are priced once a day, so neither sets it. stale/freshness.behind judge each held ticker's quote on its own exchange's session (open: refreshed within the dashboard's refresh floor; closed: taken at or after its last close), never the oldest quote across exchanges",
 }
 
 
@@ -83,9 +84,12 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
     if scope == ACCOUNT_ALL and ghostfolio_scope_ids():
         missing.append("Ghostfolio accounts are not covered by get_holdings; get_xray includes them")
     reverse_dcf = get_reverse_dcf_values(sorted({r["ticker"] for r in rows}))
+    stale = stale_holding_tickers(rows)
     return envelope(
         {"account": scope, "holdings": [_holding_row(r, week.get(r["ticker"]), reverse_dcf.get(r["ticker"])) for r in rows]},
         as_of=oldest_quote_epoch(sorted({r["ticker"] for r in rows}), skip_daily_priced=True),
         units=_HOLDING_UNITS,
         missing=missing,
+        behind=bool(stale), behind_reason=stale_quotes_reason(stale),
+        features=("reverse_dcf",),
     )

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from mcp_server.freshness import pending as real_pending
 from mcp_server.tools import get_ticker_snapshot
 from pages import page_data_stock
 from db.database import add_transaction, create_account, get_connection
@@ -32,6 +33,11 @@ def _stamp(moment):
 
 def _day(days_ago=0):
     return _utc(days_ago).strftime("%Y-%m-%d")
+
+
+@pytest.fixture(autouse=True)
+def _features_live(monkeypatch):
+    monkeypatch.setattr("mcp_server.freshness.pending", lambda key: None)
 
 
 @pytest.fixture(autouse=True)
@@ -133,7 +139,7 @@ def _snapshot(client, ticker=HELD):
 class TestHeldTicker:
     def test_envelope_and_coverage(self, mcp_client, book):
         data = _snapshot(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "base_currency", "units", "stale", "incomplete", "missing", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "data"}
         body = data["data"]
         assert (body["ticker"], body["name"], body["coverage"]) == (HELD, "Held Corp", "full")
         assert (body["sector"], body["country"], body["quote_type"]) == ("Technology", "United Kingdom", "EQUITY")
@@ -554,3 +560,56 @@ class TestSafety:
         assert row["overall_signal"] == page_data_stock.UNKNOWN_SIGNAL
         assert page_data_stock._quant_only_stock("X", {"date": "2026-01-01"})["overall_signal"] == page_data_stock.QUANT_ONLY_SIGNAL
         assert page_data_stock._quant_only_stock("X", {"date": "2026-01-01"})["quant_date"] == "2026-01-01"
+
+
+@pytest.mark.restore_tables("data_migrations", "scheduler_run_history")
+class TestNewFeaturePending:
+    """A feature that went live and whose job has not yet run is listed as pending, not as a gap in missing; once the job has succeeded an empty value is a real gap again."""
+
+    @pytest.fixture(autouse=True)
+    def _real_pending(self, monkeypatch, book):
+        monkeypatch.setattr("mcp_server.freshness.pending", real_pending)
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM scheduler_run_history WHERE job_id = 'quant_analysis_job'")
+            conn.execute("DELETE FROM reverse_dcf WHERE ticker = ?", (HELD,))
+            conn.execute("INSERT OR REPLACE INTO data_migrations (name, applied_at) VALUES ('feature_live:reverse_dcf', ?)", (_stamp(_utc(days_ago=1)),))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _dcf_missing(self, data):
+        return [m for m in data["missing"] if "Reverse DCF" in m]
+
+    def test_before_the_job_has_succeeded_the_feature_is_pending_and_not_missing(self, mcp_client, book):
+        data = _snapshot(mcp_client)
+        assert data["data"]["reverse_dcf"] is None
+        assert self._dcf_missing(data) == []
+        assert "Reverse DCF" in [entry["feature"] for entry in data["pending_features"]]
+        entry = next(e for e in data["pending_features"] if e["feature"] == "Reverse DCF")
+        assert "Not a fault" in entry["reason"]
+
+    def test_after_a_success_the_missing_line_returns_and_nothing_is_pending(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO scheduler_run_history (job_id, started_at, finished_at, duration_sec, trigger_source, status) VALUES ('quant_analysis_job', ?, ?, 1.0, 'scheduled', 'success')",
+                (_stamp(_utc(seconds_ago=60)), _stamp(_utc())),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        assert len(self._dcf_missing(data)) == 1 and data["incomplete"] is True
+        assert "Reverse DCF" not in [entry["feature"] for entry in data["pending_features"]]
+
+    def test_a_ticker_with_a_stored_run_still_reports_the_part(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO reverse_dcf (ticker, computed_at, status) VALUES (?, ?, 'ok')", (HELD, _stamp(_utc(seconds_ago=60))))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        assert data["data"]["reverse_dcf"] is not None
+        assert "freshness" in data["data"]["reverse_dcf"]

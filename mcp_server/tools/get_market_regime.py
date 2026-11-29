@@ -26,7 +26,7 @@ _REGIME_UNITS = {
     "market_pulse.tiles": "the Market Pulse tiles in registry order, each in its own instrument units (index points, a rate, a price, a yield in percent); change_pct is percent since the previous regular close",
     "market_pulse.tiles.change_bp": "yield tiles only (registry type Rate): change since the previous close in basis points, 1 bp = 0.01 percentage point; unlike change_pct, which is relative to the yield (0.30 on a 5.0% yield is 1.5 bp)",
     "market_pulse.tiles.extended": "pre- or post-market move, kept apart from price and change_pct; null outside extended hours. as_of is the UTC time of the tick itself (Yahoo's preMarketTime / postMarketTime), null when Yahoo sent none",
-    "<part>.as_of": "dated parts: the data date (YYYY-MM-DD); Market Pulse: UTC time of the oldest tile price. stale is true when a dated part is older than 5 days (a missed nightly run) or a Market Pulse tile is past its refresh interval; treasury_auctions never ages (auctions are irregular, as_of is the latest one)",
+    "<part>.as_of": "dated parts: the data date (YYYY-MM-DD); Market Pulse: UTC time of the oldest tile price. stale is true when a dated part is older than 5 days (a missed nightly run; market stress, macro threat levels and Fear & Greed are judged against their own job's schedule instead) or a Market Pulse tile is past its refresh interval; treasury_auctions never ages (auctions are irregular, as_of is the latest one)",
 }
 _MISSING_REGIME = "Market Regime (HMM) has not been computed yet"
 _MISSING_STRESS = "Market Stress score has not been computed yet"
@@ -63,7 +63,7 @@ def _stress_part(missing, epochs):
     epochs.append(epoch)
     return dated_part(epoch, {
         "score": current["score"], "crash_veto_threshold": crash_veto_stress_threshold(), "features": current["features"],
-    }, as_of=current["date"])
+    }, as_of=current["date"], job_id="quant_analysis_job")
 
 
 def _macro_parts(macro, missing, epochs):
@@ -84,7 +84,7 @@ def _macro_parts(macro, missing, epochs):
                    "yield_pct": {"10y": macro["tnx_close"], "30y": macro["tyx_close"]}, "dollar_index": macro["dxy_close"]},
             "uk": {"threat_level": macro["uk_threat_level"], "yield_velocity_bps": macro["uk_yield_velocity"],
                    "yield_pct": macro["uk_gilt_close"], "gbp_usd": macro["gbpusd_close"]},
-        }, as_of=macro["as_of"])
+        }, as_of=macro["as_of"], job_id="quant_analysis_job")
 
     auctions = macro["treasury_auction"]
     if auctions["healthy"] is None:
@@ -102,7 +102,7 @@ def _macro_parts(macro, missing, epochs):
     else:
         epoch = date_epoch(fear_greed["as_of"])
         epochs.append(epoch)
-        sentiment = dated_part(epoch, {"value": fear_greed["value"], "label": fear_greed["label"]}, as_of=fear_greed["as_of"])
+        sentiment = dated_part(epoch, {"value": fear_greed["value"], "label": fear_greed["label"]}, as_of=fear_greed["as_of"], job_id="market_sentiment_job")
     return threat, treasury, sentiment
 
 

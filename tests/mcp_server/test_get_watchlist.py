@@ -30,6 +30,11 @@ pytestmark = pytest.mark.restore_tables("reverse_dcf")
 
 
 @pytest.fixture(autouse=True)
+def _features_live(monkeypatch):
+    monkeypatch.setattr("mcp_server.freshness.pending", lambda key: None)
+
+
+@pytest.fixture(autouse=True)
 def no_yahoo():
     with patch.object(yahoo_engine.yahoo_engine, "get_quote_snapshot", side_effect=AssertionError("get_watchlist must never call Yahoo")):
         yield
@@ -170,7 +175,7 @@ class TestReverseDcf:
 class TestRows:
     def test_envelope_and_every_watchlist_ticker_with_held_flagged(self, mcp_client, watchlist):
         data = _watchlist(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "base_currency", "units", "stale", "incomplete", "missing", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "data"}
         assert data["data"]["count"] == len(data["data"]["tickers"])
         assert {t["ticker"] for t in data["data"]["tickers"]} >= set(_TICKERS)
         assert _row(data, HELD)["held"] is True
@@ -323,6 +328,13 @@ class TestMissingMlConfidence:
         assert "ml_confidence is null and regime_weighted_score" in line
         assert sum("no ML Confidence score" in item for item in data["missing"]) == 1
         assert data["incomplete"] is True
+
+    def test_while_ml_confidence_is_pending_the_line_is_suppressed_and_the_feature_listed(self, mcp_client, watchlist, monkeypatch):
+        entry = {"feature": "ML Confidence and ML Price Band", "reason": "new. Not a fault.", "next_update": None}
+        monkeypatch.setattr("mcp_server.freshness.pending", lambda key: entry if key == "ml_confidence" else None)
+        data = _watchlist(mcp_client)
+        assert self._ml_line(data) is None
+        assert data["pending_features"] == [entry]
 
     def test_a_stale_ml_score_counts_as_missing(self, mcp_client, watchlist):
         conn = get_connection()

@@ -140,7 +140,8 @@ class TestGetMarketRegime:
         data = body["data"]
         assert set(data) == {"market_regime", "market_stress", "macro_threat", "treasury_auctions", "fear_greed", "market_pulse"}
         assert body["missing"] == [] and body["stale"] is False
-        assert data["market_regime"] == {
+        assert data["market_regime"]["freshness"]["status"] in ("current", "market_closed")
+        assert {k: v for k, v in data["market_regime"].items() if k != "freshness"} == {
             "as_of": _day(), "stale": False, "label": "Bull", "probability": 0.87,
             "turbulence_class": {"us": "Normal", "uk": "Volatile"}, "last_change": None,
         }
@@ -149,7 +150,7 @@ class TestGetMarketRegime:
         assert data["macro_threat"]["us"] == {"threat_level": "YELLOW", "yield_velocity_bps": 18.5, "yield_pct": {"10y": 4.3, "30y": 4.9}, "dollar_index": 104.2}
         assert data["macro_threat"]["uk"] == {"threat_level": "GREEN", "yield_velocity_bps": 4.2, "yield_pct": 4.1, "gbp_usd": 1.27}
         assert data["treasury_auctions"]["healthy"] is True and data["treasury_auctions"]["as_of"] == _day()
-        assert data["fear_greed"] == {"as_of": _day(), "stale": False, "value": 61.0, "label": "Greed"}
+        assert {k: v for k, v in data["fear_greed"].items() if k != "freshness"} == {"as_of": _day(), "stale": False, "value": 61.0, "label": "Greed"}
         assert [t["ticker"] for t in data["market_pulse"]["tiles"]] == list(_PULSE)
         assert data["market_pulse"]["stale"] is False
 
@@ -157,13 +158,13 @@ class TestGetMarketRegime:
         _seed_everything()
         body = self._regime(mcp_client)
         assert "history" not in body["data"]["market_stress"]
-        assert set(body["data"]["market_stress"]) == {"as_of", "stale", "score", "crash_veto_threshold", "features"}
+        assert set(body["data"]["market_stress"]) == {"as_of", "stale", "freshness", "score", "crash_veto_threshold", "features"}
 
     def test_dollar_index_and_sterling_are_returned_next_to_the_yields(self, mcp_client):
         _seed_everything()
         body = self._regime(mcp_client)
         macro = body["data"]["macro_threat"]
-        assert set(macro) == {"as_of", "stale", "us", "uk"}
+        assert set(macro) == {"as_of", "stale", "freshness", "us", "uk"}
         assert macro["us"]["dollar_index"] == 104.2 and macro["us"]["yield_pct"] == {"10y": 4.3, "30y": 4.9}
         assert macro["uk"]["gbp_usd"] == 1.27 and macro["uk"]["yield_pct"] == 4.1
         assert not [m for m in body["missing"] if "is not available for" in m]

@@ -1,0 +1,87 @@
+import logging
+import time
+from datetime import date, datetime, timedelta, timezone
+from typing import Optional
+
+from db.helpers import data_migration_applied_at, record_data_migration
+from time_engine import exchange_had_session, get_user_tz, parse_stored_utc
+
+logger = logging.getLogger(__name__)
+
+SCHEDULE_GRACE_SECONDS = 1800  # a scheduled run counts as missed only this long after it was due, so a run in progress is not behind
+LIVE_SINCE_PREFIX = "feature_live:"
+
+# A feature whose data can be empty because it is new (or was cleared by a migration): its live-since mark in data_migrations and the job that fills it.
+FEATURES = {
+    "reverse_dcf": {"label": "Reverse DCF", "since": LIVE_SINCE_PREFIX + "reverse_dcf", "job": "quant_analysis_job"},
+    "ml_confidence": {"label": "ML Confidence and ML Price Band", "since": "ml_confidence_relative_label", "job": "ml_inference_job"},
+}
+
+
+def record_live_since() -> None:
+    """At startup: the first start with a registered feature's code stores its live-since time."""
+    for feature in FEATURES.values():
+        if feature["since"].startswith(LIVE_SINCE_PREFIX):
+            try:
+                record_data_migration(feature["since"])
+            except Exception as e:
+                logger.error("Recording live-since for %s failed: %s", feature["label"], e)
+
+
+def _epoch(stored: Optional[str]) -> Optional[float]:
+    parsed = parse_stored_utc(stored)
+    return parsed.timestamp() if parsed else None
+
+
+def _iso(epoch: Optional[float]) -> Optional[str]:
+    from .envelope import iso_utc
+
+    return None if epoch is None else iso_utc(epoch)
+
+
+def pending(key: str) -> Optional[dict]:
+    """{feature, reason, next_update} while the feature's job has not succeeded since it went live; None once it has (empty data is then a real gap) or when no live-since time is stored."""
+    from scheduler_engine import last_success_finished_at, next_run_epoch
+    from scheduler_manifest import job_label
+
+    feature = FEATURES[key]
+    since = _epoch(data_migration_applied_at(feature["since"]))
+    if since is None:
+        return None
+    succeeded = _epoch(last_success_finished_at(feature["job"]))
+    if succeeded is not None and succeeded >= since:
+        return None
+    next_update = _iso(next_run_epoch(feature["job"]))
+    when = f" at {next_update}" if next_update else ""
+    return {
+        "feature": feature["label"],
+        "reason": f"{feature['label']} is new or was reset and has no data yet: its first values come with the next {job_label(feature['job'])} run{when}. Not a fault.",
+        "next_update": next_update,
+    }
+
+
+def _last_session_on_or_before(day: date) -> date:
+    for _ in range(14):
+        if any(exchange_had_session(exchange, day) for exchange in ("LSE", "NYSE")):
+            return day
+        day -= timedelta(days=1)
+    return day
+
+
+def schedule_behind(job_id: str, as_of: Optional[float], *, date_only: bool = False) -> Optional[bool]:
+    """Whether data stamped as_of misses a run the job's own trigger made due (its FREQUENCY, window and timezone); None when the job is not scheduled.
+    date_only: as_of is a data date (00:00 UTC), so it is behind only when older than the last LSE/NYSE session on or before the due run's local date."""
+    from scheduler_engine import last_due_run_epoch
+    due = last_due_run_epoch(job_id)
+    if due is None:
+        return None
+    if time.time() - due < SCHEDULE_GRACE_SECONDS:
+        due = last_due_run_epoch(job_id, now=datetime.fromtimestamp(due - 1, timezone.utc))
+        if due is None:
+            return False
+    if as_of is None:
+        return True
+    if date_only:
+        expected = _last_session_on_or_before(datetime.fromtimestamp(due, get_user_tz()).date())
+        return datetime.fromtimestamp(as_of, timezone.utc).date() < expected
+    return as_of < due

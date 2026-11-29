@@ -720,3 +720,18 @@ def test_save_intraday_volume_coverage_upserts_and_drops_unscanned_tickers():
 
 def test_get_intraday_volume_coverage_empty_list_returns_empty_dict():
     assert db_helpers.get_intraday_volume_coverage([]) == {}
+
+
+@pytest.mark.restore_tables("data_migrations")
+def test_record_data_migration_stores_once_and_keeps_the_first_applied_at():
+    name = "feature_live:db_helper_test"
+    assert db_helpers.data_migration_applied_at(name) is None
+    db_helpers.record_data_migration(name)
+    first = db_helpers.data_migration_applied_at(name)
+    assert first is not None
+    conn = _db.get_connection()
+    conn.execute("UPDATE data_migrations SET applied_at = '2020-01-01 00:00:00' WHERE name = ?", (name,))
+    conn.commit()
+    conn.close()
+    db_helpers.record_data_migration(name)
+    assert db_helpers.data_migration_applied_at(name) == "2020-01-01 00:00:00"

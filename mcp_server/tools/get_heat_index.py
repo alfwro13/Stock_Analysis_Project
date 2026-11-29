@@ -68,5 +68,5 @@ def get_heat_index() -> dict[str, Any]:
             ],
         },
         as_of=min(epochs) if epochs else None, units=_HEAT_UNITS, missing=missing,
-        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, job_id="risk_orchestrator_job",
     )

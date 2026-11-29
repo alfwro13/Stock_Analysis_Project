@@ -9,6 +9,8 @@ from market_session_helpers import get_exchange_session_state
 from time_engine import session_neighbours
 from utils import sanitize_floats
 
+from . import freshness
+
 ENVELOPE_EXCHANGES = ("LSE", "NYSE")
 STALE_AFTER_SECONDS = 900
 NIGHTLY_STALE_AFTER_SECONDS = 5 * 86400  # Friday evening's run must still count as current on a Tuesday after a bank holiday
@@ -18,6 +20,13 @@ ML_CONFIDENCE_UNITS = (
     "sit within a few points of it. It is a relative ranking, not an expected return: the calibration is a step function, "
     "so many tickers share one value and tickers on the same value are not ranked against each other. "
     f"Null once scored more than {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days ago"
+)
+FRESHNESS_UNITS = (
+    "freshness.status (on the answer and on each dated part): current = includes the latest market data; "
+    "market_closed = also current: the named market is shut today (weekend or holiday), so nothing newer exists until its next session; "
+    "behind = older than it should be (a missed session or run): the only status to report as a problem; "
+    "not_yet_available is listed in pending_features: a new or reset feature whose first data comes with the named job's next run, not a fault. "
+    "stale is true exactly when freshness.status is behind. age_seconds alone is not a problem"
 )
 
 
@@ -36,11 +45,42 @@ def date_epoch(day: Optional[str]) -> Optional[float]:
     return datetime.strptime(day[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
 
 
-def dated_part(epoch: Optional[float], payload: dict, *, as_of: Optional[str] = None, stale_after: int = NIGHTLY_STALE_AFTER_SECONDS, ages: bool = True) -> dict:
+def dated_part(epoch: Optional[float], payload: dict, *, as_of: Optional[str] = None, stale_after: int = NIGHTLY_STALE_AFTER_SECONDS, ages: bool = True, job_id: Optional[str] = None) -> dict:
+    """A tool part with its own as_of, stale and freshness; with job_id its age is judged against that job's own schedule, else against stale_after."""
     if as_of is None and epoch is not None:
         as_of = iso_utc(epoch)
-    stale = ages and epoch is not None and time.time() - epoch > stale_after
-    return {"as_of": as_of, "stale": stale, **payload}
+    behind = None
+    if ages and epoch is not None and job_id:
+        behind = freshness.schedule_behind(job_id, epoch, date_only=as_of is not None and len(as_of) == 10)
+    if behind is None:
+        behind = ages and epoch is not None and time.time() - epoch > stale_after
+    verdict = _verdict(behind, _session_context(), None, _next_update(job_id))
+    return {"as_of": as_of, "stale": behind, "freshness": verdict, **payload}
+
+
+def _next_update(job_id: Optional[str]) -> Optional[str]:
+    if not job_id:
+        return None
+    from scheduler_engine import next_run_epoch
+
+    epoch = next_run_epoch(job_id)
+    return None if epoch is None else iso_utc(epoch)
+
+
+def _verdict(behind: bool, session: dict, behind_reason: Optional[str], next_update: Optional[str]) -> dict:
+    if behind:
+        reason = behind_reason or "Older than expected: an update that was due has not arrived."
+        return {"status": "behind", "reason": reason, "next_update": next_update}
+    shut = [exchange for exchange, part in session["markets"].items() if not part["trading_day"]]
+    if shut:
+        last = ", ".join(f"{e} {session['markets'][e]['last_session']}" for e in shut)
+        upcoming = ", ".join(f"{e} {session['markets'][e]['next_session']}" for e in shut)
+        reason = (
+            f"{' and '.join(shut)} {'is' if len(shut) == 1 else 'are'} closed today, so data from the last session ({last}) is current; "
+            f"nothing newer exists until the next session ({upcoming})."
+        )
+        return {"status": "market_closed", "reason": reason, "next_update": next_update}
+    return {"status": "current", "reason": "Includes the latest market data.", "next_update": next_update}
 
 
 def _session_context() -> dict:
@@ -65,18 +105,30 @@ def _session_context() -> dict:
     return {"markets": markets, "note": note}
 
 
-def envelope(data: Any, *, as_of: Optional[float], units: dict, missing: list, stale_after_seconds: int = STALE_AFTER_SECONDS) -> dict:
+def envelope(
+    data: Any, *, as_of: Optional[float], units: dict, missing: list, stale_after_seconds: int = STALE_AFTER_SECONDS,
+    behind: Optional[bool] = None, behind_reason: Optional[str] = None, job_id: Optional[str] = None, features: tuple = (),
+) -> dict:
+    """behind: the tool's own judgement; else with job_id the age is judged against that job's schedule; else stale_after_seconds while a market is open. features: FEATURES keys the answer carries, listed in pending_features while new."""
     market_state = {exchange: get_exchange_session_state(exchange) for exchange in ENVELOPE_EXCHANGES}
     age_seconds = None if as_of is None else max(0, int(time.time() - as_of))
-    overdue = age_seconds is not None and age_seconds > stale_after_seconds and "open" in market_state.values()
+    if behind is None and job_id:
+        behind = freshness.schedule_behind(job_id, as_of)
+    if behind is None:
+        behind = age_seconds is not None and age_seconds > stale_after_seconds and "open" in market_state.values()
+    session = _session_context()
+    verdict = _verdict(behind, session, behind_reason, _next_update(job_id))
+    pending = [entry for entry in (freshness.pending(key) for key in features) if entry]
     return sanitize_floats({
         "as_of": None if as_of is None else iso_utc(as_of),
         "age_seconds": age_seconds,
         "market_state": market_state,
-        "session": _session_context(),
+        "session": session,
+        "freshness": verdict,
+        "pending_features": pending,
         "base_currency": BASE_CURRENCY,
-        "units": units,
-        "stale": overdue,
+        "units": {**units, "freshness": FRESHNESS_UNITS},
+        "stale": verdict["status"] == "behind",
         "incomplete": bool(missing),
         "missing": missing,
         "data": data,

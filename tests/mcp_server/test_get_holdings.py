@@ -1,4 +1,5 @@
 """get_holdings tool: cost basis, P/L, allocation, day change, extended hours, pence quotes, unavailable FX."""
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -18,7 +19,7 @@ class TestGetHoldings:
 
     def test_envelope_and_units(self, mcp_client, holdings_book):
         data, _ = self._rows(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "base_currency", "units", "stale", "incomplete", "missing", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "data"}
         assert data["units"]["allocation_pct"].startswith("percent of that row's own account")
         assert data["units"]["market_price"].count("GBp means pence")
 
@@ -176,3 +177,80 @@ class TestGetHoldings:
         before = table_counts()
         tool_data(call(mcp_client, "get_holdings"))
         assert table_counts() == before
+
+
+class TestSessionAwareBehind:
+    """Holdings are behind only when a held ticker's quote is stale on its own exchange's session, never because another exchange's quotes are older."""
+
+    NOW = 1_800_000_000.0
+    FLOOR = NOW - 7200
+
+    def _judge(self, open_tickers):
+        class Judge:
+            def __init__(self, tickers):
+                pass
+
+            def session(self, ticker, currency):
+                return (True, None) if ticker in open_tickers else (False, TestSessionAwareBehind.FLOOR)
+        return Judge
+
+    def _holdings(self, mcp_client, epochs, open_tickers):
+        with patch("mcp_server.prices.quote_epochs", return_value=epochs), \
+             patch("mcp_server.prices.QuoteSessionJudge", self._judge(open_tickers)), \
+             patch("market_pulse.time", SimpleNamespace(time=lambda: self.NOW)):
+            return tool_data(call(mcp_client, "get_holdings"))
+
+    def test_mixed_sessions_after_the_lse_close_are_not_behind(self, mcp_client, holdings_book):
+        epochs = {"ZZMCPA": self.NOW - 60, "ZZMCPB": self.FLOOR + 600, "ZZMCPP": self.FLOOR + 600}
+        data = self._holdings(mcp_client, epochs, open_tickers={"ZZMCPA"})
+        assert data["stale"] is False and data["freshness"]["status"] != "behind"
+        assert data["as_of"] == "2026-10-01T09:00:00Z"
+
+    def test_an_open_session_quote_older_than_the_refresh_floor_is_behind_and_named(self, mcp_client, holdings_book):
+        epochs = {"ZZMCPA": self.NOW - 3600, "ZZMCPB": self.FLOOR + 600, "ZZMCPP": self.FLOOR + 600}
+        data = self._holdings(mcp_client, epochs, open_tickers={"ZZMCPA"})
+        assert data["stale"] is True and data["freshness"]["status"] == "behind"
+        assert "ZZMCPA" in data["freshness"]["reason"] and "ZZMCPB" not in data["freshness"]["reason"]
+
+    def test_a_closed_session_quote_older_than_its_last_close_is_behind(self, mcp_client, holdings_book):
+        epochs = {"ZZMCPA": self.NOW - 60, "ZZMCPB": self.FLOOR - 3600, "ZZMCPP": self.FLOOR + 600}
+        data = self._holdings(mcp_client, epochs, open_tickers={"ZZMCPA"})
+        assert data["stale"] is True and "ZZMCPB" in data["freshness"]["reason"]
+
+
+class TestStaleHoldingTickers:
+    def _row(self, ticker, price=10.0, at_cost=False, currency="GBP"):
+        return {"ticker": ticker, "market_price": price, "priced_at_cost": at_cost, "market_price_currency": currency}
+
+    def test_funds_synthetic_tickers_unpriced_and_at_cost_rows_are_never_judged(self):
+        from mcp_server import prices
+
+        rows = [
+            self._row("0PFUND.L"), self._row("TBILL-704"), self._row("PENSION-3"),
+            self._row("ZZNOPRICE", price=None), self._row("ZZATCOST", at_cost=True),
+        ]
+        with patch("mcp_server.prices.get_mutual_fund_tickers", return_value={"0PFUND.L"}), \
+             patch("mcp_server.prices.quote_epochs", return_value={}) as epochs:
+            assert prices.stale_holding_tickers(rows) == []
+        epochs.assert_not_called()
+
+    def test_a_ticker_without_a_stored_quote_time_is_not_judged(self):
+        from mcp_server import prices
+
+        class Judge:
+            def __init__(self, tickers):
+                pass
+
+            def session(self, ticker, currency):
+                return True, None
+
+        with patch("mcp_server.prices.get_mutual_fund_tickers", return_value=set()), \
+             patch("mcp_server.prices.quote_epochs", return_value={}), patch("mcp_server.prices.QuoteSessionJudge", Judge):
+            assert prices.stale_holding_tickers([self._row("ZZQ")]) == []
+
+    def test_the_reason_names_up_to_five_tickers_and_counts_the_rest(self):
+        from mcp_server import prices
+
+        assert prices.stale_quotes_reason([]) is None
+        reason = prices.stale_quotes_reason(["A", "B", "C", "D", "E", "F", "G"])
+        assert reason.startswith("7 held ticker(s)") and "A, B, C, D, E and 2 more" in reason
