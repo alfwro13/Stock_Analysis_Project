@@ -29,7 +29,7 @@ from xray_engine import BENCHMARK_SYMBOL
 from ..discovery import CompositeScore, list_flags
 from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, envelope, iso_utc
 from ..server import READ_ONLY, server
-from .get_ticker_snapshot import cached_price
+from ..prices import cached_price
 
 _UNITS = {
     "filters": "scope (all, held, or watchlist_only = not held), min_composite_score and only_buy_recommended all apply before paging; a ticker with no composite score never matches min_composite_score, and one with no Buy Recommendation never matches only_buy_recommended",

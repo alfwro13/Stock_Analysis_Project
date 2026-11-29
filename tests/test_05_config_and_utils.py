@@ -22,6 +22,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from utils import format_currency
+
 
 # ── Config loading ────────────────────────────────────────────────────────────
 
@@ -1714,3 +1716,39 @@ class TestCancelledRequestLogger:
         assert any(m.cls is main.CancelledRequestLogger for m in main.app.user_middleware)
         assert f"timeout_graceful_shutdown={GRACEFUL_SHUTDOWN_SECONDS}" not in Path(main.__file__).read_text()
         assert "timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS" in Path(main.__file__).read_text()
+
+
+class TestFormatCurrency:
+
+    def test_usd_uses_dollar_symbol(self):
+        assert format_currency(1234.56, "USD") == "$1,234.56"
+
+    def test_gbp_uses_pound_symbol(self):
+        assert format_currency(500.0, "GBP") == "£500.00"
+
+    def test_eur_uses_euro_symbol(self):
+        assert format_currency(99.99, "EUR") == "€99.99"
+
+    def test_gbp_pence_scaled_and_converted(self):
+        """GBp (pence) is divided by 100 and rendered as GBP."""
+        result = format_currency(12345.0, "GBp")
+        assert result == "£123.45"
+
+    def test_unknown_currency_uses_3_letter_code(self):
+        result = format_currency(42.5, "JPY")
+        assert result == "42.50 JPY"
+
+    def test_none_price_returns_na(self):
+        assert format_currency(None, "USD") == "N/A"
+
+    def test_none_currency_defaults_to_usd(self):
+        assert format_currency(100.0, None) == "$100.00"
+
+    def test_empty_currency_defaults_to_usd(self):
+        assert format_currency(100.0, "") == "$100.00"
+
+    def test_thousands_separator_applied(self):
+        assert format_currency(1_000_000.0, "USD") == "$1,000,000.00"
+
+    def test_gbp_pence_zero(self):
+        assert format_currency(0.0, "GBp") == "£0.00"

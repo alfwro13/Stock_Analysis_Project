@@ -12,7 +12,7 @@ from config import load_config, INTRADAY_DIR, HISTORICAL_DIR, PORT, SERVER_URL
 from yahoo_engine import yahoo_engine
 import time_engine
 import markets_engine
-from utils import cached_fundamentals_extra, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
+from utils import cached_fundamentals_extra, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import get_intraday_volume_coverage, ml_fresh_since, save_intraday_volume_coverage, sentiment_fresh_since
 from constants import INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
@@ -43,29 +43,6 @@ _coverage_attempted: Dict[str, datetime] = {}
 # N alerts × 1 s blocks the APScheduler thread and holds the DB connection; consider a digest for large portfolios.
 _DISPATCH_SLEEP_SECONDS = 1
 
-
-def format_currency(price: float, currency_code: Optional[str]) -> str:
-    """Format price with currency symbol; scales GBp→GBP (/100); falls back to the 3-letter code."""
-    if price is None:
-        return "N/A"
-    if not currency_code:
-        currency_code = 'USD'
-        
-    if currency_code == 'GBp':
-        price = price / 100.0
-        currency_code = 'GBP'
-
-    symbols = {
-        'USD': '$',
-        'GBP': '£',
-        'EUR': '€'
-    }
-    
-    symbol = symbols.get(currency_code)
-    if symbol:
-        return f"{symbol}{price:,.2f}"
-    else:
-        return f"{price:,.2f} {currency_code}"
 
 def build_stock_url(server_url: str, port: int, ticker: str) -> str:
     """Build stock detail URL; appends port only for IP/localhost, drops it for domain/proxy."""
