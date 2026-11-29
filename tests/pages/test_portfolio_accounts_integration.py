@@ -11,7 +11,7 @@ import pytest
 from db.account_store import add_watchlist_item, get_watchlist_account
 from db.database import get_connection, create_account, add_transaction
 
-pytestmark = pytest.mark.restore_tables("account_transactions", "market_pulse_cache", "stock_signals", "system_notifications")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "market_pulse_cache", "stock_signals", "system_notifications")
 
 
 def _seed_stock_signal(ticker: str, price: float, currency: str) -> None:

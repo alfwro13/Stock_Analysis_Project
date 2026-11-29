@@ -3,6 +3,7 @@ import logging
 import threading
 from typing import Callable, Iterable, Optional
 
+from db.change_history import record_change, validate_source
 from db.database import get_connection
 from utils import is_currency_code, is_iso_date, is_valid_ticker
 
@@ -565,10 +566,12 @@ def get_holding_price_limits_for_ticker(ticker: str) -> dict:
             conn.close()
 
 
-def upsert_holding_price_limit(account_id: int, ticker: str, **fields) -> None:
+def upsert_holding_price_limit(account_id: int, ticker: str, *, source: str = "dashboard", **fields) -> None:
     """Partial-update upsert for one (account_id, ticker)'s price limit(s) — only overwrites the
     field(s) present in fields, mirroring upsert_performance_cache()'s dynamic-column idiom so a
-    caller setting only low_limit never clobbers an already-stored high_limit."""
+    caller setting only low_limit never clobbers an already-stored high_limit. A change of the
+    stored low/high is logged to watchlist_target_changes in the same commit; an unchanged one is not."""
+    validate_source(source)
     columns = [c for c in _HOLDING_LIMIT_COLUMNS if c in fields]
     if not columns:
         return
@@ -576,6 +579,11 @@ def upsert_holding_price_limit(account_id: int, ticker: str, **fields) -> None:
     try:
         conn = get_connection()
         cursor = conn.cursor()
+        row = cursor.execute(
+            "SELECT low_limit, high_limit FROM holding_price_limits WHERE account_id = ? AND ticker = ?", (account_id, ticker)
+        ).fetchone()
+        old = (row["low_limit"], row["high_limit"]) if row else (None, None)
+        new = (fields.get("low_limit", old[0]), fields.get("high_limit", old[1]))
         col_list = ", ".join(["account_id", "ticker"] + columns)
         placeholders = ", ".join(["?"] * (len(columns) + 2))
         update_clause = ", ".join(f"{c} = excluded.{c}" for c in columns)
@@ -585,6 +593,11 @@ def upsert_holding_price_limit(account_id: int, ticker: str, **fields) -> None:
                ON CONFLICT(account_id, ticker) DO UPDATE SET {update_clause}""",
             [account_id, ticker] + [fields[c] for c in columns]
         )
+        if new != old:
+            cleared = new == (None, None)
+            record_change(
+                cursor, "target_clear" if cleared else "target_set", ticker, source, account_id=account_id, old=old, new=new,
+            )
         conn.commit()
     except Exception as e:
         logger.error("Failed to upsert holding price limit for account %s ticker %s: %s", account_id, ticker, e)
@@ -593,7 +606,7 @@ def upsert_holding_price_limit(account_id: int, ticker: str, **fields) -> None:
             conn.close()
 
 
-def _delete_holding_price_limits(cursor, account_id: int, tickers: Iterable[str], reason: str) -> None:
+def _delete_holding_price_limits(cursor, account_id: int, tickers: Iterable[str], reason: str, source: Optional[str]) -> None:
     for ticker in tickers:
         row = cursor.execute(
             "SELECT low_limit, high_limit FROM holding_price_limits WHERE account_id = ? AND ticker = ?", (account_id, ticker)
@@ -602,20 +615,28 @@ def _delete_holding_price_limits(cursor, account_id: int, tickers: Iterable[str]
             continue
         cursor.execute("DELETE FROM holding_price_limits WHERE account_id = ? AND ticker = ?", (account_id, ticker))
         if row["low_limit"] is not None or row["high_limit"] is not None:
+            if source is not None:
+                record_change(
+                    cursor, "target_clear", ticker, source, account_id=account_id,
+                    old=(row["low_limit"], row["high_limit"]), reason=reason,
+                )
             logger.info(
                 "Cleared Position Targets for %s in account %s (low %s, high %s): %s",
                 ticker, account_id, row["low_limit"], row["high_limit"], reason,
             )
 
 
-def delete_stale_holding_price_limits(account_id: int, keep_tickers: Iterable[str], reason: str) -> None:
-    """Deletes the account's Position Target rows for every ticker outside `keep_tickers`, logging each one that carried a target."""
+def delete_stale_holding_price_limits(
+    account_id: int, keep_tickers: Iterable[str], reason: str, source: str = "automatic", record_changes: bool = True,
+) -> None:
+    """Deletes the account's Position Target rows for every ticker outside `keep_tickers`, logging each one that carried a target; `record_changes=False` (the one-time migration) leaves watchlist_target_changes untouched."""
+    validate_source(source)
     keep = set(keep_tickers)
     conn = None
     try:
         conn = get_connection()
         tickers = [r["ticker"] for r in conn.execute("SELECT ticker FROM holding_price_limits WHERE account_id = ?", (account_id,)).fetchall()]
-        _delete_holding_price_limits(conn, account_id, [t for t in tickers if t not in keep], reason)
+        _delete_holding_price_limits(conn, account_id, [t for t in tickers if t not in keep], reason, source if record_changes else None)
         conn.commit()
     finally:
         if conn:
@@ -739,7 +760,10 @@ def add_watchlist_item(
     currency: Optional[str] = None,
     quote_type: Optional[str] = None,
     exchange: Optional[str] = None,
+    *,
+    source: str = "dashboard",
 ) -> Optional[int]:
+    validate_source(source)
     if not is_valid_ticker(ticker):
         logger.error("Refused watchlist item for account %s: invalid ticker %r", account_id, ticker)
         return None
@@ -753,9 +777,13 @@ def add_watchlist_item(
                VALUES (?, ?, ?, ?, ?, ?)""",
             (account_id, ticker, company_name, currency, quote_type, exchange)
         )
+        inserted = cursor.rowcount > 0
+        new_id = cursor.lastrowid
+        if inserted:
+            record_change(cursor, "watchlist_add", ticker, source)
         conn.commit()
-        if cursor.lastrowid and cursor.rowcount > 0:
-            return cursor.lastrowid
+        if new_id and inserted:
+            return new_id
         cursor.execute(
             "SELECT id FROM watchlist_items WHERE account_id = ? AND ticker = ?", (account_id, ticker)
         )
@@ -769,7 +797,8 @@ def add_watchlist_item(
             conn.close()
 
 
-def delete_watchlist_items(account_id: int, item_ids: list) -> int:
+def delete_watchlist_items(account_id: int, item_ids: list, *, source: str = "dashboard") -> int:
+    validate_source(source)
     if not item_ids:
         return 0
     conn = None
@@ -786,7 +815,9 @@ def delete_watchlist_items(account_id: int, item_ids: list) -> int:
             [account_id] + list(item_ids)
         )
         removed = cursor.rowcount
-        _delete_holding_price_limits(cursor, account_id, tickers, "the ticker left the Watchlist")
+        for ticker in tickers:
+            record_change(cursor, "watchlist_remove", ticker, source)
+        _delete_holding_price_limits(cursor, account_id, tickers, "the ticker left the Watchlist", source)
         conn.commit()
         return removed
     except Exception as e:
@@ -797,7 +828,8 @@ def delete_watchlist_items(account_id: int, item_ids: list) -> int:
             conn.close()
 
 
-def remove_watchlist_ticker(account_id: int, ticker: str) -> bool:
+def remove_watchlist_ticker(account_id: int, ticker: str, *, source: str = "dashboard") -> bool:
+    validate_source(source)
     conn = None
     try:
         conn = get_connection()
@@ -806,7 +838,9 @@ def remove_watchlist_ticker(account_id: int, ticker: str) -> bool:
             "DELETE FROM watchlist_items WHERE account_id = ? AND ticker = ?", (account_id, ticker)
         )
         removed = cursor.rowcount > 0
-        _delete_holding_price_limits(cursor, account_id, [ticker], "the ticker left the Watchlist")
+        if removed:
+            record_change(cursor, "watchlist_remove", ticker, source)
+        _delete_holding_price_limits(cursor, account_id, [ticker], "the ticker left the Watchlist", source)
         conn.commit()
         return removed
     except Exception as e:

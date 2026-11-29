@@ -596,6 +596,28 @@ def evaluate_buy_recommendation_batch(
     return results
 
 
+def snapshot_buy_recommendations() -> int:
+    """Records today's Buy Recommendation verdict for every Portfolio and Watchlist ticker; a ticker with no verdict is stored as not recommended."""
+    import time_engine
+    from db.change_history import upsert_buy_recommendation_history
+    from db.helpers import get_portfolio_watchlist_tickers
+
+    tickers = get_portfolio_watchlist_tickers()
+    confluence = evaluate_pillar_confluence_batch(tickers)
+    results = evaluate_buy_recommendation_batch(tickers, confluence_by_ticker=confluence)
+    rows = []
+    for ticker, result in results.items():
+        result = result or {}
+        rows.append({
+            "ticker": ticker,
+            "recommended": bool(result.get("recommended")),
+            "confluence_direction": (confluence.get(ticker) or {}).get("direction"),
+            "rr_ratio": (result.get("risk_reward") or {}).get("risk_reward"),
+            "regime_weighted_score": result.get("regime_weighted_score"),
+        })
+    return upsert_buy_recommendation_history(rows, time_engine.home_exchange_local_date().isoformat())
+
+
 def evaluate_buy_recommendation(ticker: str) -> Optional[dict]:
     return evaluate_buy_recommendation_batch([ticker]).get(ticker)
 

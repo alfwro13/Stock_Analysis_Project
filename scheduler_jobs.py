@@ -576,6 +576,11 @@ def run_ml_inference():
             resolved = backfill_actual_outcomes()
             logged = log_predictions()
             logger.info("Predicted Movers: logged %d new predictions, resolved %d outcomes.", logged, resolved)
+        try:
+            from score_analysis import snapshot_buy_recommendations
+            logger.info("Buy Recommendation history: recorded %d tickers.", snapshot_buy_recommendations())
+        except Exception as e:
+            logger.error("Buy Recommendation history snapshot failed: %s", type(e).__name__)
         logger.info("Daily ML Inference complete.")
         log_sched_notification("Success", "Daily ML Inference completed successfully.")
     except Exception as e:

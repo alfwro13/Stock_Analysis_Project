@@ -14,6 +14,8 @@ from db.account_store import add_watchlist_item, get_watchlist_account, upsert_h
 
 from .helpers import ACCOUNT_TABLES, EXPECTED_TOOLS, call, error_text, table_counts, tool_data
 
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes")
+
 HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN = "ZZSNAPH", "ZZSNAPW", "ZZSNAPQ", "ZZSNAPN", "ZZSNAPT"
 _TICKERS = (HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN)
 _SNAPSHOT = {
@@ -562,7 +564,7 @@ class TestSafety:
         assert page_data_stock._quant_only_stock("X", {"date": "2026-01-01"})["quant_date"] == "2026-01-01"
 
 
-@pytest.mark.restore_tables("data_migrations", "scheduler_run_history")
+@pytest.mark.restore_tables("data_migrations", "scheduler_run_history", "watchlist_target_changes")
 class TestNewFeaturePending:
     """A feature that went live and whose job has not yet run is listed as pending, not as a gap in missing; once the job has succeeded an empty value is a real gap again."""
 

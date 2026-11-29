@@ -6,8 +6,10 @@ from typing import Optional
 
 from config import load_config
 from constants import RISK_DIGEST_TALK_TOP_MOVERS
+from db.change_history import upsert_heat_index_history
 from db.database import get_connection, get_portfolio_watchlist_tickers
 from price_history_helpers import pct_from_anchor
+from time_engine import home_exchange_local_date
 from xray_engine import assemble_xray_report, simulate_scope_with_hypothetical_holding
 
 logger = logging.getLogger(__name__)
@@ -221,6 +223,7 @@ def persist_heat_index(result: dict) -> None:
                 result["breakdown_json"], datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
             ),
         )
+        upsert_heat_index_history(conn, result, home_exchange_local_date().isoformat())
         conn.commit()
     finally:
         if conn:

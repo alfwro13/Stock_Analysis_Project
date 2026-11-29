@@ -808,7 +808,7 @@ class TestBuildWorkflowGraph:
         node = next(n for n in graph["nodes"] if n["id"] == "position_targets_source")
         assert node["label"] == "Position Targets"
         assert node["status"] == "manual"
-        assert node["produces"] == ["holding_price_limits"]
+        assert node["produces"] == ["holding_price_limits", "watchlist_target_changes"]
         pairs = {(e["from"], e["to"], e["via"]) for e in graph["edges"]}
         assert ("position_targets_source", "intraday_orchestrator_job", "holding_price_limits") in pairs
         assert ("position_targets_source", "claude_mcp_server_source", "holding_price_limits") in pairs

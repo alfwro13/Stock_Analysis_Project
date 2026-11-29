@@ -426,7 +426,7 @@ def _remove_from_watchlist(ticker: str, expected: dict) -> tuple:
     state = _state(ticker)
     if watchlist is None or not _matches(expected, state):
         raise _Refused("state_changed", CHANGED)
-    if not remove_watchlist_ticker(watchlist["id"], ticker):
+    if not remove_watchlist_ticker(watchlist["id"], ticker, source="mcp"):
         raise RuntimeError("remove_watchlist_ticker failed")
     return {"watched": True, "targets": state["targets"]}, {"watched": False}
 
@@ -435,11 +435,11 @@ def _add_to_watchlist(ticker: str, expected: dict, targets: Optional[dict] = Non
     watchlist = get_watchlist_account()
     if watchlist is None or not _matches(expected, _state(ticker)):
         raise _Refused("state_changed", CHANGED)
-    if add_watchlist_ticker(watchlist["id"], ticker) is None:
+    if add_watchlist_ticker(watchlist["id"], ticker, source="mcp") is None:
         raise RuntimeError("add_watchlist_ticker failed")
     queue_ticker_data(ticker, _enqueue)
     if targets:
-        set_holding_price_limit(watchlist["id"], ticker, low_limit=targets["low_limit"], high_limit=targets["high_limit"])
+        set_holding_price_limit(watchlist["id"], ticker, low_limit=targets["low_limit"], high_limit=targets["high_limit"], source="mcp")
     return {"watched": False}, {"watched": True, "targets": targets}
 
 
@@ -448,7 +448,7 @@ def _set_target(account_id: int, ticker: str, expected: dict, proposed: dict) ->
     if not _matches(expected, state):
         raise _Refused("state_changed", CHANGED)
     try:
-        set_position_target(account_id, ticker, **proposed)
+        set_position_target(account_id, ticker, source="mcp", **proposed)
     except PositionTargetError:
         raise _Refused("state_changed", CHANGED)
     after = _target_state(account_id, ticker)

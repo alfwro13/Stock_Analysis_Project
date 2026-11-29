@@ -15,7 +15,7 @@ from mcp_server import keys, writes
 from .helpers import MCP_KEY, call, error_text, table_counts, tool_data
 
 pytestmark = pytest.mark.restore_tables(
-    "watchlist_items", "holding_price_limits", "mcp_api_keys", "accounts", "account_transactions",
+    "watchlist_items", "holding_price_limits", "watchlist_target_changes", "mcp_api_keys", "accounts", "account_transactions",
     "account_performance_cache", "account_value_history", "account_value_history_currency",
 )
 
@@ -429,3 +429,25 @@ class TestCaps:
 
 def refusal_watchlist_add(client):
     return error_text(call(client, "propose_watchlist_change", {"action": "add", "ticker": OTHER}))
+
+
+def change_log():
+    conn = get_connection()
+    try:
+        return [(r["kind"], r["account_id"], r["old_low"], r["old_high"], r["new_low"], r["new_high"], r["source"]) for r in conn.execute("SELECT * FROM watchlist_target_changes WHERE ticker = ? ORDER BY id", (TICKER,))]
+    finally:
+        conn.close()
+
+
+class TestChangeLog:
+    def test_a_confirmed_target_change_and_its_undo_are_logged_as_mcp(self, mcp_client, writes_on, watched):
+        before = len(change_log())
+        change = confirm(mcp_client, propose(mcp_client, "watchlist", low_limit=90.0, high_limit=120.0)["proposal_id"])
+        assert change_log()[before:] == [("target_set", watched, None, None, 90.0, 120.0, "mcp")]
+        confirm(mcp_client, undo(mcp_client, change["change_id"])["proposal_id"])
+        assert change_log()[before + 1:] == [("target_clear", watched, 90.0, 120.0, None, None, "mcp")]
+
+    def test_an_unconfirmed_proposal_logs_nothing(self, mcp_client, writes_on, watched):
+        before = len(change_log())
+        propose(mcp_client, "watchlist", low_limit=90.0)
+        assert len(change_log()) == before

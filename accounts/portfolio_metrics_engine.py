@@ -195,13 +195,13 @@ def holdings_with_metrics_all_accounts() -> dict:
     return {"base_currency": BASE_CURRENCY, "holdings": rows}
 
 
-def set_holding_price_limit(account_id: int, ticker: str, **fields) -> None:
+def set_holding_price_limit(account_id: int, ticker: str, *, source: str = "dashboard", **fields) -> None:
     """Thin wrapper so api/routes_accounts.py never calls account_store directly, matching the
     existing convention (list-with-metrics/portfolio-totals routes always call the engine layer).
     Only forwards the kwarg(s) the caller actually passed, so setting one limit never clears the
     other — see account_store.upsert_holding_price_limit()'s partial-update semantics."""
     fields["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    upsert_holding_price_limit(account_id, ticker, **fields)
+    upsert_holding_price_limit(account_id, ticker, source=source, **fields)
 
 
 class PositionTargetError(Exception):
@@ -228,7 +228,7 @@ def position_target_ticker(account_id: int, raw_ticker: str) -> str:
     return ticker
 
 
-def set_position_target(account_id: int, raw_ticker: str, **fields) -> str:
+def set_position_target(account_id: int, raw_ticker: str, *, source: str = "dashboard", **fields) -> str:
     """The one Position Target write path (POST /api/accounts/holding-price-limit and the MCP Server); fields holds only the limits to change, None clears one."""
     ticker = position_target_ticker(account_id, raw_ticker)
     if any(v is not None and v <= 0 for v in fields.values()):
@@ -237,7 +237,7 @@ def set_position_target(account_id: int, raw_ticker: str, **fields) -> str:
     low, high = merged.get("low_limit"), merged.get("high_limit")
     if low is not None and high is not None and low >= high:
         raise PositionTargetError(400, "The low limit must be below the high limit.")
-    set_holding_price_limit(account_id, ticker, **fields)
+    set_holding_price_limit(account_id, ticker, source=source, **fields)
     return ticker
 
 

@@ -16,7 +16,7 @@ from mcp_server import caller, keys, writes
 from .helpers import MCP_KEY, call, error_text, table_counts, tool_data
 from .test_oauth_server import remote, sql, tokens  # noqa: F401  remote is a fixture
 
-pytestmark = pytest.mark.restore_tables("watchlist_items", "holding_price_limits", "mcp_api_keys")
+pytestmark = pytest.mark.restore_tables("watchlist_items", "holding_price_limits", "watchlist_target_changes", "mcp_api_keys")
 
 PROPOSAL_SECONDS = MCP_WRITE_LIMIT_DEFAULTS["proposal_seconds"]
 
@@ -558,3 +558,29 @@ class TestRegistryAndRetention:
         })
         assert mcp_write_log.prune_older_than("2026-01-01 00:00:00") == 1
         assert len(log_rows()) == 1
+
+
+class TestChangeLog:
+    def _log(self):
+        return [(r["kind"], r["old_low"], r["old_high"], r["new_low"], r["new_high"], r["source"], r["reason"]) for r in sql_rows("SELECT * FROM watchlist_target_changes WHERE ticker = ? ORDER BY id", TICKER)]
+
+    def test_add_remove_and_their_undos_are_logged_as_mcp(self, mcp_client, writes_on):
+        wl = get_watchlist_account()["id"]
+        confirm(mcp_client, propose(mcp_client, "add")["proposal_id"])
+        assert self._log() == [("watchlist_add", None, None, None, None, "mcp", None)]
+        upsert_holding_price_limit(wl, TICKER, low_limit=9.5, high_limit=12.0)
+        removed = confirm(mcp_client, propose(mcp_client, "remove")["proposal_id"])
+        undone = tool_data(call(mcp_client, "propose_undo", {"change_id": removed["change_id"]}))["data"]
+        confirm(mcp_client, undone["proposal_id"])
+        log = self._log()
+        assert log[2:] == [
+            ("watchlist_remove", None, None, None, None, "mcp", None),
+            ("target_clear", 9.5, 12.0, None, None, "mcp", "the ticker left the Watchlist"),
+            ("watchlist_add", None, None, None, None, "mcp", None),
+            ("target_set", None, None, 9.5, 12.0, "mcp", None),
+        ]
+
+    def test_undoing_an_add_is_logged_as_an_mcp_removal(self, mcp_client, writes_on):
+        added = confirm(mcp_client, propose(mcp_client, "add")["proposal_id"])
+        confirm(mcp_client, tool_data(call(mcp_client, "propose_undo", {"change_id": added["change_id"]}))["data"]["proposal_id"])
+        assert [(k, src) for k, *_, src, _ in self._log()] == [("watchlist_add", "mcp"), ("watchlist_remove", "mcp")]

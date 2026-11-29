@@ -55,10 +55,10 @@ def resolve_watchlist_metadata(ticker: str) -> dict:
     }
 
 
-def add_watchlist_ticker(account_id: int, ticker: str) -> Optional[int]:
+def add_watchlist_ticker(account_id: int, ticker: str, *, source: str = "dashboard") -> Optional[int]:
     """The one insert of a validated ticker into the Watchlist account: metadata lookup, then the row; the item id, or None when the insert failed."""
     meta = resolve_watchlist_metadata(ticker)
-    return add_watchlist_item(account_id, ticker, meta["company_name"], meta["currency"], meta["quote_type"], meta["exchange"])
+    return add_watchlist_item(account_id, ticker, meta["company_name"], meta["currency"], meta["quote_type"], meta["exchange"], source=source)
 
 
 def queue_ticker_data(ticker: str, enqueue: Callable[..., None]) -> None:
@@ -218,23 +218,23 @@ def _ledger_for_account(account_id: int, as_of_date: Optional[str] = None, trans
     return open_holdings, closed, round(realized_total, 2), realized_by_txn_id
 
 
-def clear_targets_of_closed_positions(account_id: int) -> None:
+def clear_targets_of_closed_positions(account_id: int, record_changes: bool = True) -> None:
     """Position Targets exist only for what the account holds: a Trading account's targets for tickers its ledger no longer holds, and every target of a deleted account, are removed."""
     account = get_account(account_id)
     if account is None:
-        delete_stale_holding_price_limits(account_id, (), "the account was deleted")
+        delete_stale_holding_price_limits(account_id, (), "the account was deleted", record_changes=record_changes)
     elif account["account_type"] == "Trading":
-        delete_stale_holding_price_limits(account_id, _ledger_for_account(account_id)[0], "the position is closed")
+        delete_stale_holding_price_limits(account_id, _ledger_for_account(account_id)[0], "the position is closed", record_changes=record_changes)
 
 
 def clear_orphaned_position_targets() -> None:
     """One pass of the targets-follow-the-position rule over every account, for rows written before a ledger or Watchlist write could clear them."""
     for account in get_accounts(include_deleted=True):
         if account["deleted_at"] or account["account_type"] == "Trading":
-            clear_targets_of_closed_positions(account["id"])
+            clear_targets_of_closed_positions(account["id"], record_changes=False)
         elif account["account_type"] == "Watchlist":
             watched = [item["ticker"] for item in get_watchlist_items(account["id"])]
-            delete_stale_holding_price_limits(account["id"], watched, "the ticker left the Watchlist")
+            delete_stale_holding_price_limits(account["id"], watched, "the ticker left the Watchlist", record_changes=False)
 
 
 register_ledger_listener(clear_targets_of_closed_positions)

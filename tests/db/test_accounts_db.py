@@ -20,7 +20,7 @@ from db.database import (
     replace_benchmark_tickers,
 )
 
-pytestmark = pytest.mark.restore_tables("account_benchmark_tickers", "account_performance_cache", "account_transactions", "account_value_history")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "account_benchmark_tickers", "account_performance_cache", "account_transactions", "account_value_history")
 
 
 @pytest.mark.db
