@@ -841,12 +841,12 @@ presentation mapping is left to the caller. `treasury_auction.healthy` reuses th
 last 6 auctions in the past 30 days flagged weak?" window as the `/market-sentiment` page's own
 banner (`db.database.get_auction_summary()`) — `null` when there are no auctions in that window (not
 `true`, which would misleadingly claim "healthy" when there's simply no data to judge). `fear_greed`
-is served from an in-memory cache refreshed by the same background cycle that builds the Fear &
-Greed chart on `/market-sentiment` (`sentiment_engine.get_latest_fear_greed()`) — `null` until that
-cycle has run at least once since the last restart. The cycle runs when the cache is older than
-`constants.SENTIMENT_VISUAL_CACHE_TTL_SECONDS` (one hour) and makes one live Fear & Greed request
-per run; a run that does not obtain the value leaves the cache age untouched, so the next request
-retries.
+is the newest day stored in `fear_greed_history` (`sentiment_engine.get_latest_fear_greed()`), so it
+survives a restart; `as_of` is that CNN date. It is `null` only until the first CNN fetch has been stored.
+Every CNN fetch (the `/market-sentiment` chart refresh and the Market Sentiment (Fear & Greed) job)
+upserts the daily series. A request starts the chart refresh when its cache is older than
+`constants.SENTIMENT_VISUAL_CACHE_TTL_SECONDS` (one hour), which makes one live Fear & Greed request
+per run; a failed fetch leaves the stored rows untouched, so the next request retries.
 
 `tyx_close`, `dxy_close` and `gbpusd_close` are `null` when the nightly macro fetch returned nothing
 for them, `uk_gilt_close`, `uk_yield_velocity` and `uk_threat_level` are `null` when FT's live gilt
