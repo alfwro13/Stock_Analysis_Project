@@ -3036,13 +3036,15 @@ Searchable, filterable, paginated slice of the Alert Confidence Referee shadow-m
   "status": "success",
   "results": [
     {
+      "id": 812,
       "ticker": "AAPL",
       "phase": "BULL_TRAP_RISK",
       "direction": null,
       "fire_probability": 0.42,
       "vetoed": 0,
       "mode": "shadow",
-      "scan_ts": "2026-07-18 14:30:00"
+      "scan_ts": "2026-07-18 14:30:00",
+      "features": {"rsi": 71.3, "ema_distance": 4.1, "bull_trap_vol_ratio": null}
     }
   ],
   "has_more": true
@@ -3050,6 +3052,8 @@ Searchable, filterable, paginated slice of the Alert Confidence Referee shadow-m
 ```
 
 `has_more` indicates whether another page exists at `offset + limit`.
+
+`id` is the `alert_referee_log` row id. `features` holds the inputs the evaluation scored (the engine's feature columns, a missing input as `null`) and is `null` for an evaluation logged before the features were stored.
 
 A database error reading the log answers `500` with the fixed error message (not an empty `results`), and the Settings modal then shows "Failed to load shadow log."; `GET /api/alert-referee/status` does the same instead of returning zero counts, including when only the readiness count query fails (`readiness_status()` and `training_sample_count()` raise on a database error rather than reporting 0 resolved samples).
 

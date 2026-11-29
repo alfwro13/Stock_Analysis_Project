@@ -39,20 +39,42 @@ def ml_fresh_since() -> str:
     return ml_fresh_cutoff_date(datetime.now(timezone.utc).date()).strftime("%Y-%m-%d 00:00:00")
 
 
-def get_recent_alert_notifications(since: str, limit: int) -> list:
-    """Newest-first `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notification_engine.ALERT_MESSAGE_TYPES`, so job-status rows (raw exception text) never match; a read failure raises."""
+def get_recent_alert_notifications(since: str, limit: int, text_contains: Optional[str] = None) -> list:
+    """Newest-first `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notification_engine.ALERT_MESSAGE_TYPES`, so job-status rows (raw exception text) never match; `text_contains` is a coarse literal substring pre-filter (SQLite LIKE, ASCII case-insensitive); a read failure raises."""
     from notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
 
+    clause, params = "", []
+    if text_contains:
+        escaped = text_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        clause, params = " AND message_text LIKE ? ESCAPE '\\'", [f"%{escaped}%"]
     conn = None
     try:
         conn = get_connection()
         rows = conn.execute(
             f"""SELECT id, timestamp, message_type, message_text, status FROM system_notifications
-               WHERE timestamp >= ? AND message_type IN ({','.join('?' * len(ALERT_MESSAGE_TYPES))})
+               WHERE timestamp >= ? AND message_type IN ({','.join('?' * len(ALERT_MESSAGE_TYPES))}){clause}
                ORDER BY timestamp DESC, id DESC LIMIT ?""",
-            (since, *ALERT_MESSAGE_TYPES, limit),
+            (since, *ALERT_MESSAGE_TYPES, *params, limit),
         ).fetchall()
         return [dict(r) for r in rows]
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_alert_notification(notification_id: int) -> Optional[dict]:
+    """The `system_notifications` row with this id when its type is in `notification_engine.ALERT_MESSAGE_TYPES`, else None; a read failure raises."""
+    from notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
+
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute(
+            f"""SELECT id, timestamp, message_type, message_text, status FROM system_notifications
+               WHERE id = ? AND message_type IN ({','.join('?' * len(ALERT_MESSAGE_TYPES))})""",
+            (notification_id, *ALERT_MESSAGE_TYPES),
+        ).fetchone()
+        return dict(row) if row else None
     finally:
         if conn:
             conn.close()

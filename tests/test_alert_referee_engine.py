@@ -630,3 +630,74 @@ class TestRunAlertRefereeTrainingJob:
             conn.close()
         assert row is not None
         assert row["sample_count"] == 40
+
+
+class TestLoggedFeatures:
+    def setup_method(self):
+        if are._MODEL_PATHS[_ENGINE].exists():
+            are._MODEL_PATHS[_ENGINE].unlink()
+
+    def _log(self, ticker="AAPL", **kwargs):
+        conn = db.get_connection()
+        try:
+            are.log_veto_evaluation(_ENGINE, ticker, "BULL_TRAP_RISK", 0.4, False, "shadow", None, conn, **kwargs)
+        finally:
+            conn.close()
+
+    def _raw_features_json(self, ticker="AAPL"):
+        conn = db.get_connection()
+        try:
+            return conn.execute("SELECT features_json FROM alert_referee_log WHERE ticker = ?", (ticker,)).fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_features_json_is_null_when_not_given(self):
+        self._log()
+        assert self._raw_features_json() is None
+        assert are.get_recent_evaluations(_ENGINE)[0]["features"] is None
+
+    def test_missing_and_non_finite_inputs_stay_null_in_key_order(self):
+        self._log(features={"rsi": np.float64(38.5), "ema_distance": None, "cap_vol_zscore": float("nan"),
+                            "wyckoff_bb_width": float("inf"), "phase_X": 1.0})
+        assert self._raw_features_json() == '{"rsi": 38.5, "ema_distance": null, "cap_vol_zscore": null, "wyckoff_bb_width": null, "phase_X": 1.0}'
+        row = are.get_recent_evaluations(_ENGINE)[0]
+        assert list(row["features"]) == ["rsi", "ema_distance", "cap_vol_zscore", "wyckoff_bb_width", "phase_X"]
+        assert row["features"]["rsi"] == 38.5 and row["features"]["ema_distance"] is None
+        assert "features_json" not in row and isinstance(row["id"], int)
+
+    def test_unserialisable_features_still_write_the_log_row(self):
+        self._log(features={"rsi": "not a number"})
+        assert self._raw_features_json() is None
+        assert len(are.get_recent_evaluations(_ENGINE)) == 1
+
+    def test_unparsable_stored_features_read_as_none(self):
+        self._log()
+        conn = db.get_connection()
+        try:
+            conn.execute("UPDATE alert_referee_log SET features_json = '{broken'")
+            conn.commit()
+        finally:
+            conn.close()
+        assert are.get_recent_evaluations(_ENGINE)[0]["features"] is None
+
+    def test_exact_ticker_matches_the_whole_symbol_only(self):
+        self._log("AAPL")
+        self._log("AAPLX")
+        assert [r["ticker"] for r in are.get_recent_evaluations(_ENGINE, exact_ticker="AAPL")] == ["AAPL"]
+        assert len(are.get_recent_evaluations(_ENGINE, ticker="AAPL")) == 2
+
+    def test_evaluate_alert_logs_the_raw_features_before_the_fill(self):
+        _seed_balanced_training_set(n_per_class=20)
+        cfg = {"SCHEDULING": {"ALERT_REFEREE_TRAINING": {"ENABLED": True, "MODE": "shadow", "MIN_TRAINING_SAMPLES": 200, "VETO_THRESHOLD": 0.5}}}
+        row = {"rsi": 57.0, "ema_distance": 1.0, "bull_trap_vol_ratio": None, "cap_vol_zscore": None, "wyckoff_bb_width": None}
+        with patch("alert_referee_engine.load_config", return_value=cfg):
+            are.train_referee_model(_ENGINE)
+            conn = db.get_connection()
+            try:
+                verdict = are.evaluate_alert(_ENGINE, "AAPL", "ACTIVE_SELLOFF", row, conn)
+            finally:
+                conn.close()
+        assert verdict.model_available is True
+        features = are.get_recent_evaluations(_ENGINE)[0]["features"]
+        assert features["rsi"] == 57.0 and features["bull_trap_vol_ratio"] is None and features["wyckoff_bb_width"] is None
+        assert features["phase_ACTIVE_SELLOFF"] == 1.0 and features["phase_BULL_TRAP_RISK"] == 0.0

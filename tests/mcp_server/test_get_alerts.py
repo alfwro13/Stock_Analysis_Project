@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from alert_referee_engine import CONFLUENCE_ENGINE, TRAP_MONITOR_ENGINE, get_recent_evaluations as real_get_recent_evaluations, log_veto_evaluation
-from constants import MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_DAYS, MCP_ALERTS_MAX_ROWS
+from constants import MCP_ALERT_DETAIL_TEXT_MAX_CHARS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_DAYS, MCP_ALERTS_MAX_ROWS
 from db.database import get_connection
 from notification_engine import ALERT_MESSAGE_TYPES
 
@@ -24,11 +24,12 @@ def _ago(**delta):
 def _notify(message_type, text, timestamp, status="sent"):
     conn = get_connection()
     try:
-        conn.execute(
+        cursor = conn.execute(
             "INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, ?, ?, ?)",
             (timestamp, message_type, text, status),
         )
         conn.commit()
+        return cursor.lastrowid
     finally:
         conn.close()
 
@@ -46,10 +47,10 @@ def _trap(ticker, phase, scan_ts, ema=-4.5, rsi=31.0):
         conn.close()
 
 
-def _referee(engine, ticker, phase, probability, would_veto, mode, scan_ts, direction=None):
+def _referee(engine, ticker, phase, probability, would_veto, mode, scan_ts, direction=None, features=None):
     conn = get_connection()
     try:
-        log_veto_evaluation(engine, ticker, phase, probability, would_veto, mode, None, conn, direction=direction)
+        log_veto_evaluation(engine, ticker, phase, probability, would_veto, mode, None, conn, direction=direction, features=features)
         conn.execute("UPDATE alert_referee_log SET scan_ts = ? WHERE id = (SELECT MAX(id) FROM alert_referee_log)", (scan_ts,))
         conn.commit()
     finally:
@@ -230,6 +231,95 @@ class TestGetAlerts:
             assert conn.execute("SELECT COUNT(*) FROM system_notifications WHERE is_read = 0").fetchone()[0] == unread_before
         finally:
             conn.close()
+
+    def test_notification_and_referee_rows_carry_ids_and_features(self, mcp_client, alert_tables):
+        note_id = _notify("Crash", "ZZAL1 crashed", _ago(minutes=5))
+        _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.3, True, "shadow", _ago(minutes=1), features={"rsi": 41.0, "ema_distance": None})
+        _referee(TRAP_MONITOR_ENGINE, "ZZAL2", "BULL_TRAP_RISK", 0.3, True, "shadow", _ago(minutes=2))
+        data = self._alerts(mcp_client)["data"]
+        assert data["notifications"]["rows"][0]["id"] == note_id
+        rows = {r["ticker"]: r for r in data["referee"][TRAP_MONITOR_ENGINE]["rows"]}
+        assert isinstance(rows["ZZAL1"]["id"], int)
+        assert rows["ZZAL1"]["features"] == {"rsi": 41.0, "ema_distance": None} and rows["ZZAL2"]["features"] is None
+
+    def test_alert_id_returns_only_that_alert_with_the_long_text(self, mcp_client, alert_tables):
+        _notify("Crash", "ZZAL9 other", _ago(minutes=1))
+        note_id = _notify("Crash", "ZZAL1 " + "x" * (MCP_ALERT_DETAIL_TEXT_MAX_CHARS * 2), _ago(minutes=2))
+        _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=1))
+        data = self._alerts(mcp_client, alert_id=note_id)["data"]
+        rows = data["notifications"]["rows"]
+        assert len(rows) == 1 and rows[0]["id"] == note_id and data["notifications"]["truncated"] is False
+        assert len(rows[0]["text"]) == MCP_ALERT_DETAIL_TEXT_MAX_CHARS > MCP_ALERT_TEXT_MAX_CHARS
+        assert [r["ticker"] for r in data["trap_monitor"]["rows"]] == ["ZZAL1"]
+
+    def test_alert_id_older_than_days_is_still_found(self, mcp_client, alert_tables):
+        note_id = _notify("Crash", "ZZAL1 crashed", _ago(days=20))
+        rows = self._alerts(mcp_client, alert_id=note_id, days=1)["data"]["notifications"]["rows"]
+        assert [r["id"] for r in rows] == [note_id]
+
+    def test_unknown_alert_id_is_refused_without_echo(self, mcp_client, alert_tables):
+        response = call(mcp_client, "get_alerts", {"alert_id": 987654321})
+        text = str(response.json())
+        assert "No alert with that id in the last 30 days." in text and "987654321" not in text
+
+    def test_alert_id_of_a_non_alert_notification_is_refused(self, mcp_client, alert_tables):
+        note_id = _notify("Scheduler", "job failed: Traceback secret", _ago(minutes=1))
+        text = str(call(mcp_client, "get_alerts", {"alert_id": note_id}).json())
+        assert "No alert with that id" in text and "Traceback" not in text
+
+    def test_alert_id_below_one_is_refused(self, mcp_client, alert_tables):
+        assert "error" in str(call(mcp_client, "get_alerts", {"alert_id": 0}).json()).lower()
+
+    def test_alert_id_with_a_ticker_requires_the_alert_to_name_it(self, mcp_client, alert_tables):
+        note_id = _notify("Crash", "ZZAL1 crashed", _ago(minutes=1))
+        assert len(self._alerts(mcp_client, alert_id=note_id, ticker="ZZAL1")["data"]["notifications"]["rows"]) == 1
+        assert "No alert with that id" in str(call(mcp_client, "get_alerts", {"alert_id": note_id, "ticker": "ZZAL2"}).json())
+
+    def test_ticker_matches_whole_words_only(self, mcp_client, alert_tables):
+        _notify("Crash", "**VOD.L** fell 6%", _ago(minutes=1))
+        _notify("Crash", "VOD.LX fell", _ago(minutes=2))
+        _notify("Crash", "XVOD.L fell", _ago(minutes=3))
+        _notify("Crash", "AAPLX fell", _ago(minutes=4))
+        _notify("Crash", "AAPL fell", _ago(minutes=5))
+        _notify("Crash", "(AAPL), then more", _ago(minutes=6))
+        _notify("Crash", "aapl lowercase", _ago(minutes=7))
+        _notify("Crash", "AAPL-B and ^AAPL", _ago(minutes=8))
+        _notify("Crash", "BRK-B rose; BRK-BX no", _ago(minutes=9))
+        _notify("Crash", "Crash alert on AAPL.", _ago(minutes=10))
+        texts = lambda ticker: [r["text"] for r in self._alerts(mcp_client, ticker=ticker)["data"]["notifications"]["rows"]]
+        assert texts("VOD.L") == ["**VOD.L** fell 6%"]
+        assert texts("AAPL") == ["AAPL fell", "(AAPL), then more", "Crash alert on AAPL."]
+        assert texts("BRK-B") == ["BRK-B rose; BRK-BX no"]
+
+    def test_ticker_with_like_wildcards_matches_literally(self, mcp_client, alert_tables):
+        _notify("Crash", "ZZ_L fell", _ago(minutes=1))
+        _notify("Crash", "ZZAL fell", _ago(minutes=2))
+        rows = self._alerts(mcp_client, ticker="ZZ_L")["data"]["notifications"]["rows"]
+        assert [r["text"] for r in rows] == ["ZZ_L fell"]
+
+    def test_ticker_filter_keeps_the_row_cap(self, mcp_client, alert_tables):
+        for index in range(MCP_ALERTS_MAX_ROWS + 1):
+            _notify("Crash", "ZZAL1 crashed", _ago(minutes=index + 1))
+        part = self._alerts(mcp_client, ticker="ZZAL1")["data"]["notifications"]
+        assert len(part["rows"]) == MCP_ALERTS_MAX_ROWS and part["truncated"] is True
+
+    def test_ticker_filters_trap_monitor_and_referee_rows(self, mcp_client, alert_tables):
+        _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=1))
+        _trap("ZZAL2", "BULL_TRAP_RISK", _ago(minutes=1))
+        _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.3, True, "shadow", _ago(minutes=1))
+        _referee(TRAP_MONITOR_ENGINE, "ZZAL1X", "BULL_TRAP_RISK", 0.3, True, "shadow", _ago(minutes=1))
+        _referee(CONFLUENCE_ENGINE, "ZZAL2", "bullish", 0.5, False, "shadow", _ago(minutes=1), direction="bullish")
+        data = self._alerts(mcp_client, ticker="ZZAL1")["data"]
+        assert [r["ticker"] for r in data["trap_monitor"]["rows"]] == ["ZZAL1"]
+        assert [r["ticker"] for r in data["referee"][TRAP_MONITOR_ENGINE]["rows"]] == ["ZZAL1"]
+        assert data["referee"][CONFLUENCE_ENGINE]["rows"] == []
+
+    @pytest.mark.parametrize("ticker", ["", "bad ticker!", "A" * 200])
+    def test_invalid_ticker_is_refused_without_echo(self, mcp_client, alert_tables, ticker):
+        text = str(call(mcp_client, "get_alerts", {"ticker": ticker}).json())
+        assert "Invalid ticker" in text or "error" in text.lower()
+        if ticker.strip():
+            assert ticker not in text
 
     def test_tool_is_listed_with_a_bounded_days_argument(self, mcp_client):
         tools = {t["name"]: t for t in rpc(mcp_client, "tools/list").json()["result"]["tools"]}
