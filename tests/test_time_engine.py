@@ -838,3 +838,13 @@ class TestReportedSession:
     def test_local_hm_from_epoch_reads_the_window_end_in_the_exchange_timezone(self):
         assert local_hm_from_epoch(1791572400, "America/Chicago") == "14:00"
         assert local_hm_from_epoch(1791586740, "Europe/London") == "23:59"
+
+
+class TestHomeExchangeDayStart:
+    def test_the_start_of_a_date_on_the_home_exchange_in_utc_with_dst(self):
+        from datetime import date
+        with patch("time_engine._load_config", return_value={"HOME_EXCHANGE": "NYSE"}):
+            assert time_engine.home_exchange_day_start_utc(date(2026, 1, 15)) == datetime(2026, 1, 15, 5, 0, tzinfo=timezone.utc)
+            assert time_engine.home_exchange_day_start_utc(date(2026, 7, 15)) == datetime(2026, 7, 15, 4, 0, tzinfo=timezone.utc)
+        with patch("time_engine._load_config", return_value={"HOME_EXCHANGE": "LSE"}):
+            assert time_engine.home_exchange_day_start_utc(date(2026, 7, 15)) == datetime(2026, 7, 14, 23, 0, tzinfo=timezone.utc)

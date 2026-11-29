@@ -16,7 +16,7 @@ from sentiment_engine import (
     generate_yield_equity_figure,
     fetch_parquet_data,
     fetch_stock_data,
-    _bucket_fear_greed,
+    bucket_fear_greed,
     get_latest_fear_greed,
 )
 
@@ -104,29 +104,29 @@ class TestFetchStockData:
 
 
 # ---------------------------------------------------------------------------
-# _bucket_fear_greed — CNN's published boundaries
+# bucket_fear_greed — CNN's published boundaries
 # ---------------------------------------------------------------------------
 
 class TestBucketFearGreed:
     def test_extreme_fear_below_25(self):
-        assert _bucket_fear_greed(0) == "Extreme Fear"
-        assert _bucket_fear_greed(24.9) == "Extreme Fear"
+        assert bucket_fear_greed(0) == "Extreme Fear"
+        assert bucket_fear_greed(24.9) == "Extreme Fear"
 
     def test_fear_25_to_44(self):
-        assert _bucket_fear_greed(25) == "Fear"
-        assert _bucket_fear_greed(44.9) == "Fear"
+        assert bucket_fear_greed(25) == "Fear"
+        assert bucket_fear_greed(44.9) == "Fear"
 
     def test_neutral_45_to_55(self):
-        assert _bucket_fear_greed(45) == "Neutral"
-        assert _bucket_fear_greed(55.9) == "Neutral"
+        assert bucket_fear_greed(45) == "Neutral"
+        assert bucket_fear_greed(55.9) == "Neutral"
 
     def test_greed_56_to_75(self):
-        assert _bucket_fear_greed(56) == "Greed"
-        assert _bucket_fear_greed(75.9) == "Greed"
+        assert bucket_fear_greed(56) == "Greed"
+        assert bucket_fear_greed(75.9) == "Greed"
 
     def test_extreme_greed_76_and_above(self):
-        assert _bucket_fear_greed(76) == "Extreme Greed"
-        assert _bucket_fear_greed(100) == "Extreme Greed"
+        assert bucket_fear_greed(76) == "Extreme Greed"
+        assert bucket_fear_greed(100) == "Extreme Greed"
 
 
 # ---------------------------------------------------------------------------

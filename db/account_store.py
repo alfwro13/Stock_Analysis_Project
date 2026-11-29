@@ -238,6 +238,25 @@ def get_transactions(account_id: int) -> list:
             conn.close()
 
 
+def get_transactions_since(since_date: str, txn_types: Iterable[str], limit: int) -> list:
+    """Newest-first Buy/Sell/Dividend-style rows dated at or after `since_date` of the non-deleted Trading accounts; raises on a database error."""
+    types = list(txn_types)
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            f"""SELECT t.id, t.account_id, t.txn_type, t.ticker, t.txn_date, t.quantity, t.unit_price, t.fee, t.currency, t.price_in_pence
+                FROM account_transactions t JOIN accounts a ON a.id = t.account_id
+                WHERE a.deleted_at IS NULL AND a.account_type = 'Trading' AND t.txn_date >= ? AND t.txn_type IN ({','.join('?' * len(types))})
+                ORDER BY t.txn_date DESC, t.id DESC LIMIT ?""",
+            (since_date, *types, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        if conn:
+            conn.close()
+
+
 def get_transaction(txn_id: int) -> Optional[dict]:
     conn = None
     try:

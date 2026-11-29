@@ -102,3 +102,79 @@ def prune_older_than(cutoff: str) -> dict:
     finally:
         if conn:
             conn.close()
+
+
+_WINDOW_TABLES = {
+    "score_history": ("ticker", "date", ("score", "signal"), None),
+    "buy_recommendation_history": ("ticker", "snapshot_date", ("recommended", "confluence_direction", "rr_ratio"), None),
+    "portfolio_heat_index_history": (
+        "scope", "snapshot_date", ("phi_score", "tier", "var_tier", "correlation_tier", "drawdown_tier"), None,
+    ),
+    "account_value_history": ("account_id", "snapshot_date", ("total_value",), "total_value IS NOT NULL"),
+    "market_regimes": (None, "date", ("us_regime_label", "uk_regime_label"), "(us_regime_label IS NOT NULL OR uk_regime_label IS NOT NULL)"),
+    "price_hmm_states": (None, "date", ("label",), None),
+    "market_stress_states": (None, "date", ("score",), None),
+    "fear_greed_history": (None, "date", ("value",), None),
+}
+
+
+def history_window(table: str, since: str, keys: Optional[Iterable] = None) -> dict:
+    """Per key (None-keyed tables use ''): {first, last, anchored} where `first` is the newest row dated at or before `since` (anchored) or, when the history starts later, its earliest row after it; `last` is the newest row. A key with one row has first == last. `keys` limits the keyed tables; a read failure raises."""
+    key_column, date_column, columns, where = _WINDOW_TABLES[table]
+    extra = f" AND {where}" if where else ""
+    key_select = f"{key_column} AS k, " if key_column else "'' AS k, "
+    same_key = f"t2.{key_column} = t.{key_column} AND " if key_column else ""
+    params: list = [since, since]
+    key_filter = ""
+    if key_column and keys is not None:
+        keys = list(keys)
+        if not keys:
+            return {}
+        key_filter = f" AND t.{key_column} IN ({','.join('?' * len(keys))})"
+        params += keys
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            f"""SELECT {key_select}{date_column} AS d, {', '.join(columns)} FROM {table} t
+                WHERE {date_column} >= COALESCE(
+                    (SELECT MAX(t2.{date_column}) FROM {table} t2 WHERE {same_key}t2.{date_column} <= ?{extra}), ?){extra}{key_filter}
+                ORDER BY k, d""",
+            params,
+        ).fetchall()
+    finally:
+        if conn:
+            conn.close()
+    grouped: dict = {}
+    for row in rows:
+        series = grouped.setdefault(row["k"], [])
+        series.append({**{c: row[c] for c in columns}, "date": row["d"]})
+    return {key: {"first": series[0], "last": series[-1], "anchored": series[0]["date"] <= since} for key, series in grouped.items()}
+
+
+def get_changes_since(since: str, limit: int) -> list:
+    """Newest-first watchlist_target_changes rows stamped at or after `since` (stored UTC text); a read failure raises."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            """SELECT id, changed_at, kind, account_id, ticker, old_low, old_high, new_low, new_high, source, reason
+               FROM watchlist_target_changes WHERE changed_at >= ? ORDER BY changed_at DESC, id DESC LIMIT ?""",
+            (since, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        if conn:
+            conn.close()
+
+
+def heat_index_scopes() -> list:
+    """(scope, scope_label) of every latest-value Heat Index row, 'all' first."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute("SELECT scope, scope_label FROM portfolio_heat_index ORDER BY scope = 'all' DESC, scope").fetchall()
+        return [(r["scope"], r["scope_label"]) for r in rows]
+    finally:
+        if conn:
+            conn.close()

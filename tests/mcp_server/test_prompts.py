@@ -18,6 +18,7 @@ RENDER_ARGUMENTS = {
     "clean_up_targets": [{}, {"account": "watchlist"}],
     "protect_profits": [{}, {"account": "all"}],
     "explain_alert": [{"alert_id": "42"}, {"ticker": "AAPL"}, {"alert_id": "7", "ticker": "VOD.L"}],
+    "what_changed": [{}, {"days": "30"}],
 }
 TOOL_NAME = re.compile(r"\b(get_[a-z_]+|pretrade_check|find_candidates|screen_universe)\(")
 
@@ -41,6 +42,7 @@ class TestPromptList:
         assert titles["clean_up_targets"] == "Clean up targets"
         assert titles["protect_profits"] == "Protect profits"
         assert titles["explain_alert"] == "Explain this alert"
+        assert titles["what_changed"] == "What changed since last week?"
 
     def test_argument_requirements(self, mcp_client):
         required = {p["name"]: {a["name"]: a["required"] for a in p.get("arguments", [])} for p in _listed(mcp_client)}
@@ -54,6 +56,7 @@ class TestPromptList:
         assert required["clean_up_targets"] == {"account": False}
         assert required["protect_profits"] == {"account": False}
         assert required["explain_alert"] == {"alert_id": False, "ticker": False}
+        assert required["what_changed"] == {"days": False}
 
     def test_every_argument_is_described(self, mcp_client):
         for prompt in _listed(mcp_client):

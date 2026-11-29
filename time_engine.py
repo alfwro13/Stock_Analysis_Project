@@ -260,6 +260,11 @@ def home_exchange_local_date():
     return exchange_local_date(_load_config().get("HOME_EXCHANGE", _FALLBACK_EXCHANGE))
 
 
+def home_exchange_day_start_utc(day) -> datetime:
+    """Tz-aware UTC instant at which the calendar date *day* began on HOME_EXCHANGE, so a window of local dates can bound stored UTC timestamps."""
+    return localize_naive_to_utc(datetime.combine(day, dtime.min), _load_config().get("HOME_EXCHANGE", _FALLBACK_EXCHANGE))
+
+
 def market_window_utc(
     exchange: Optional[str] = None,
     include_premarket: bool = False,
