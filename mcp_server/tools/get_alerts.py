@@ -96,4 +96,5 @@ def get_alerts(days: DaysArg = 7) -> dict[str, Any]:
     return envelope(
         {"days": days, "since": iso_from_stored_utc(since), "notifications": _notifications(since), "trap_monitor": trap, "referee": _referee(since, missing)},
         as_of=last_scan_epoch, units=_UNITS, missing=missing, stale_after_seconds=TRAP_SCAN_STALE_AFTER_SECONDS,
+        job_id="trap_monitor_job",
     )

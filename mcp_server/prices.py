@@ -1,9 +1,11 @@
 from typing import Optional
 
-from accounts.accounts_engine import current_price_map, oldest_quote_epoch
+from accounts.accounts_engine import current_price_map, oldest_quote_epoch, quote_epochs
 from config import load_config
+from db.helpers import get_mutual_fund_tickers
 from market_pulse import QuoteSessionJudge, get_all_cached_pulse, is_price_fresh
 from price_history_helpers import last_session_change
+from utils import is_synthetic_ticker
 
 from .envelope import iso_utc
 
@@ -52,3 +54,29 @@ def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = N
             "day_change": day_change, "day_change_pct": day_change_pct,
         }, None, epoch
     return None
+
+
+def stale_holding_tickers(rows: list) -> list:
+    """Sorted tickers of priced held rows whose quote is stale on the ticker's own exchange session (same judge as cached_price); mutual funds (one NAV a day) and synthetic Treasury Bill / Pension tickers are never judged."""
+    market = sorted({r["ticker"] for r in rows if r["market_price"] and not r["priced_at_cost"] and not is_synthetic_ticker(r["ticker"])})
+    market = [t for t in market if t not in get_mutual_fund_tickers(market)]
+    if not market:
+        return []
+    currencies = {r["ticker"]: r["market_price_currency"] for r in rows}
+    prices = {r["ticker"]: r["market_price"] for r in rows if r["market_price"]}
+    epochs = quote_epochs(market)
+    refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
+    judge = QuoteSessionJudge(market)
+    stale = []
+    for ticker in market:
+        market_open, floor = judge.session(ticker, currencies[ticker])
+        if ticker in epochs and not is_price_fresh(epochs[ticker], prices[ticker], refresh_rate, market_open, floor):
+            stale.append(ticker)
+    return stale
+
+
+def stale_quotes_reason(stale: list, cap: int = 5) -> Optional[str]:
+    if not stale:
+        return None
+    named = ", ".join(stale[:cap]) + (f" and {len(stale) - cap} more" if len(stale) > cap else "")
+    return f"{len(stale)} held ticker(s) have a quote older than their own exchange's session or refresh floor: {named}"

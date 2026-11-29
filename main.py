@@ -204,6 +204,8 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing application lifecycle...")
     harden_runtime_permissions(BASE_DIR)
     init_db()
+    from mcp_server.freshness import record_live_since
+    record_live_since()
     from utils import notify_requirements_drift
     notify_requirements_drift()
     run_yfinance_smoke_test()

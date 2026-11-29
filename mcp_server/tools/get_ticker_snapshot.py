@@ -16,6 +16,7 @@ from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import cached_fundamentals_extra, is_excluded_from_yahoo_fetch, is_iso_date, is_missing_sector, upcoming_iso_date
 from yahoo_engine import yahoo_engine
 
+from .. import freshness
 from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_utc
 from ..prices import extended_part, cached_price
 from ..scope import valid_ticker
@@ -35,7 +36,7 @@ _UNITS = {
     "price.day_change/day_change_pct": "change since the previous regular close: per share in price.currency, and percent. For nightly_price it is the move between the last two stored daily closes, and null when the stored history does not end at that price",
     "price.stale": f"shared_cache and nightly_price: judged on the ticker's own exchange session, not the envelope's markets. While that exchange is open, true when the quote is older than the dashboard's refresh floor (5 minutes or twice the refresh interval); while it is closed, true when the quote was taken more than {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close, so a Watchlist quote nothing has refreshed since an earlier session is stale. A mutual fund (one NAV a day) and a Markets-registry instrument are never stale for being past the last close. yahoo_live is never stale",
     "price.market_state": "Yahoo's own session state (REGULAR, PRE, POST, CLOSED ...); only present for yahoo_live",
-    "extended_hours": "pre- or post-market price in price.currency and its change in percent versus the regular close; a separate object, never mixed into price; null outside extended hours. as_of is the UTC time of the tick itself (Yahoo's preMarketTime / postMarketTime), not of the dashboard's last fetch, and null when Yahoo sent none; a thinly traded name's last print can be old, and there is no stale flag: compare as_of with the envelope's clock",
+    "extended_hours": "pre- or post-market price in price.currency and its change in percent versus the regular close; a separate object, never mixed into price; null outside extended hours (pre-market and post-market windows) and always null for LSE tickers. as_of is the UTC time of the tick itself (Yahoo's preMarketTime / postMarketTime), not of the dashboard's last fetch, and null when Yahoo sent none; a thinly traded name's last print can be old, and there is no stale flag: compare as_of with the envelope's clock",
     "trend": "trend_50d/trend_200d: UP when the nightly stock_signals price is above the SMA, else DOWN; null when the SMA or price is missing. SMAs and 52-week range in price.currency; atr_stop_loss is a price",
     "technicals": "rsi_14 0-100; macd, macd_signal, macd_hist in price units; atr_pct, hist_vol_20, mom_* and rel_strength_* are fractions (0.05 = 5%); volume in shares; close_price is the quant scan's daily close",
     "valuation": "trailing_pe, forward_pe, peg_ratio, peter_lynch_peg, price_to_book, price_to_sales, beta are ratios; dividend_yield, short_interest and institutional_ownership are fractions (0.03 = 3%); target_price is the analyst mean target in price.currency; ex_dividend_date is YYYY-MM-DD",
@@ -50,7 +51,7 @@ _UNITS = {
     "position": "held: in any Trading or Ghostfolio account; total_shares across them",
     "position_targets": "one row per Trading account holding the ticker, plus the Watchlist when it is watched; low_limit (buy) and high_limit (sell) are prices in price.currency, null when unset; shares is null for the Watchlist",
     "next_earnings": "date is YYYY-MM-DD from the nightly Quant Scan / weekly Universe Fundamentals sync; null when unknown or when Yahoo has not published a date after the last report (a past date is never returned)",
-    "<part>.as_of": "the data date or UTC time of the oldest source behind that part; stale is true when it is older than 5 days (a missed nightly run)",
+    "<part>.as_of": "the data date or UTC time of the oldest source behind that part; stale is true when it is older than 5 days (a missed nightly run); reverse_dcf is judged against the Quantamental Analysis Engine's schedule instead",
 }
 
 
@@ -212,9 +213,10 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         if quant_epoch is None:
             missing.append("No quant_signals row: technicals and ML values are null")
         else:
-            if row["ml_confidence_score"] is None:
+            ml_pending = freshness.pending("ml_confidence")
+            if row["ml_confidence_score"] is None and not ml_pending:
                 missing.append(_MISSING_ML_CONFIDENCE)
-            if row["price_q10"] is None or row["price_q90"] is None:
+            if (row["price_q10"] is None or row["price_q90"] is None) and not ml_pending:
                 missing.append(_MISSING_ML_BAND)
     else:
         missing.append("No stock_signals or quant_signals data yet: trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML values and earnings are null")
@@ -230,10 +232,11 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         epochs.append(signals_epoch)
         dcf_row = get_reverse_dcf_values([ticker]).get(ticker)
         if dcf_row is None:
-            missing.append("No Reverse DCF has been computed for this ticker yet: reverse_dcf is null")
+            if not freshness.pending("reverse_dcf"):
+                missing.append("No Reverse DCF has been computed for this ticker yet: reverse_dcf is null")
         else:
             dcf_epoch = parse_utc_epoch(dcf_row["computed_at"]) or None
-            reverse_dcf = dated_part(dcf_epoch, _reverse_dcf(dcf_row))
+            reverse_dcf = dated_part(dcf_epoch, _reverse_dcf(dcf_row), job_id="quant_analysis_job")
             epochs.append(dcf_epoch)
         if row["quote_type"] == "EQUITY" and forensic_epoch is None:
             missing.append("Forensic scores have not been computed for this ticker yet")
@@ -262,5 +265,5 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             "next_earnings": next_earnings,
         },
         as_of=min(known) if known else None, units=_UNITS, missing=missing,
-        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"),
     )

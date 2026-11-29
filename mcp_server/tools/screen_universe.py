@@ -133,4 +133,4 @@ def screen_universe(
     shaped = [{**identity(row), **{field: row.get(field) for field in _FIELDS}} for row in matched]
     missing = [] if epoch is not None else ["The screener holds no dated rows, so its age is not known"]
     data = {"scope": scope, "sort_by": sort_by, **dated_part(epoch, {**page(shaped, limit), "excluded_by_freetrade_switch": excluded}, stale_after=NIGHTLY_STALE_AFTER_SECONDS)}
-    return envelope(data, as_of=epoch, units=_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS)
+    return envelope(data, as_of=epoch, units=_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"))

@@ -43,6 +43,11 @@ def _event(conn, event_id, when, name, currency="USD", forecast=None, previous=N
     )
 
 
+@pytest.fixture(autouse=True)
+def _weekday(monkeypatch):
+    monkeypatch.setattr("mcp_server.tools.get_calendar.now_local", lambda: datetime(2026, 11, 25, 12, 0))
+
+
 @pytest.fixture
 def calendar():
     with emptied_tables("macro_calendar", "scheduler_run_log"):
@@ -89,7 +94,7 @@ def _calendar(client, **arguments):
 class TestTickerDates:
     def test_envelope_and_window(self, mcp_client, calendar):
         data = _calendar(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "base_currency", "units", "stale", "incomplete", "missing", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "data"}
         assert (data["data"]["days"], data["data"]["from"], data["data"]["to"]) == (7, _day(0), _day(7))
 
     def test_earnings_inside_the_window_soonest_first_with_the_list(self, mcp_client, calendar):
@@ -268,7 +273,9 @@ class TestMacroEvents:
         finally:
             conn.close()
         data = _calendar(mcp_client)
-        assert data["data"]["macro_events"] == {"as_of": None, "stale": True, "covered_to": None, "rows": [], "truncated": False}
+        macro = data["data"]["macro_events"]
+        assert {k: v for k, v in macro.items() if k != "freshness"} == {"as_of": None, "stale": True, "covered_to": None, "rows": [], "truncated": False}
+        assert macro["freshness"]["status"] == "behind"
         assert any("no recorded run" in m for m in data["missing"]) and any("holds no events" in m for m in data["missing"])
 
     def test_an_old_macro_run_is_flagged_stale(self, mcp_client, calendar):
@@ -313,3 +320,29 @@ class TestEmptyAndReadOnly:
         before = table_counts()
         _calendar(mcp_client, days=30)
         assert table_counts() == before
+
+
+class TestWeekendFeedWeek:
+    """The feed-week line is the weekend's explanation on a Saturday or Sunday, so it is a note and the answer stays complete; on a weekday it is a missing line."""
+
+    def _feed_ended_week(self, mcp_client):
+        _delete_event("zz-late")
+        return _calendar(mcp_client, days=30)
+
+    @pytest.mark.parametrize("weekend", [datetime(2026, 11, 28, 12, 0), datetime(2026, 11, 29, 12, 0)])
+    def test_on_a_weekend_the_line_is_a_note_not_missing(self, mcp_client, calendar, monkeypatch, weekend):
+        monkeypatch.setattr("mcp_server.tools.get_calendar.now_local", lambda: weekend)
+        data = self._feed_ended_week(mcp_client)
+        macro = data["data"]["macro_events"]
+        assert "feed covers the week ending Saturday" in macro["note"]
+        assert not any("feed covers" in m for m in data["missing"])
+        assert data["incomplete"] is False and data["missing"] == []
+
+    def test_on_a_wednesday_the_line_stays_in_missing_without_a_note(self, mcp_client, calendar):
+        data = self._feed_ended_week(mcp_client)
+        assert any("feed covers the week ending Saturday" in m for m in data["missing"]) and data["incomplete"] is True
+        assert "note" not in data["data"]["macro_events"]
+
+    def test_a_weekend_inside_the_feed_week_has_no_note(self, mcp_client, calendar, monkeypatch):
+        monkeypatch.setattr("mcp_server.tools.get_calendar.now_local", lambda: datetime(2026, 11, 28, 12, 0))
+        assert "note" not in _calendar(mcp_client, days=7)["data"]["macro_events"]

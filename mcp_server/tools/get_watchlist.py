@@ -26,6 +26,7 @@ from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_missing_sector, upcoming_iso_date
 from xray_engine import BENCHMARK_SYMBOL
 
+from .. import freshness
 from ..discovery import CompositeScore, list_flags
 from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, envelope, iso_utc
 from ..server import READ_ONLY, server
@@ -194,7 +195,7 @@ def get_watchlist(
         missing.append(f"{len(no_price)} Watchlist ticker(s) have no cached price, so price is null: " + ", ".join(no_price))
     if no_change:
         missing.append(f"{len(no_change)} Watchlist ticker(s) have no day change, so price.day_change and day_change_pct are null: " + ", ".join(no_change))
-    if no_ml:
+    if no_ml and not freshness.pending("ml_confidence"):
         missing.append(
             f"{len(no_ml)} Watchlist ticker(s) have no ML Confidence score from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days, "
             "so ml_confidence is null and regime_weighted_score, which needs it, is null too: " + ", ".join(no_ml)
@@ -207,5 +208,5 @@ def get_watchlist(
             "bullish_confluence_count": bullish_confluences, "buy_recommended_count": buy_recommended, "tickers": entries,
         },
         as_of=min(known) if known else None, units=_UNITS, missing=missing,
-        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"),
     )

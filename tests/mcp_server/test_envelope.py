@@ -11,7 +11,7 @@ class TestEnvelope:
     def test_envelope_fields(self):
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"):
             result = envelope({"x": 1}, as_of=1_700_000_000.0, units={"u": "v"}, missing=[])
-        assert set(result) == {"as_of", "age_seconds", "market_state", "session", "base_currency", "units", "stale", "incomplete", "missing", "data"}
+        assert set(result) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "data"}
         assert result["as_of"] == "2023-11-14T22:13:20Z"
         assert result["market_state"] == {"LSE": "closed", "NYSE": "closed"}
         assert result["data"] == {"x": 1}
@@ -114,8 +114,8 @@ class TestDatedPart:
 
     def test_as_of_is_iso_of_the_epoch_and_payload_follows(self):
         result = self.part(10)
-        assert result == {"as_of": "2033-05-18T03:33:10Z", "stale": False, "x": 1}
-        assert list(result) == ["as_of", "stale", "x"]
+        assert {key: result[key] for key in ("as_of", "stale", "x")} == {"as_of": "2033-05-18T03:33:10Z", "stale": False, "x": 1}
+        assert list(result) == ["as_of", "stale", "freshness", "x"]
 
     @pytest.mark.parametrize("age, stale", [(NIGHTLY_STALE_AFTER_SECONDS - 1, False), (NIGHTLY_STALE_AFTER_SECONDS + 1, True)])
     def test_stale_after_defaults_to_the_nightly_limit(self, age, stale):
@@ -131,4 +131,6 @@ class TestDatedPart:
         assert self.part(100 * 86400, ages=False)["stale"] is False
 
     def test_no_epoch_is_null_and_not_stale_by_age(self):
-        assert dated_part(None, {"x": 1}) == {"as_of": None, "stale": False, "x": 1}
+        part = dated_part(None, {"x": 1})
+        assert {k: part[k] for k in ("as_of", "stale", "x")} == {"as_of": None, "stale": False, "x": 1}
+        assert part["freshness"]["status"] != "behind"

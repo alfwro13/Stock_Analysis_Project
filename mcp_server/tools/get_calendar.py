@@ -8,7 +8,7 @@ from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MCP_CALENDAR_MAX_DAYS, MCP_CA
 from db.helpers import get_ex_dividend_dates, get_next_earnings_dates, get_upcoming_macro_events, parse_utc_epoch
 from macro.macro_actuals_engine import has_actual_source
 from scheduler_engine import get_all_job_last_runs
-from time_engine import parse_stored_utc
+from time_engine import now_local, parse_stored_utc
 from utils import is_iso_date
 
 from ..discovery import list_flags
@@ -28,9 +28,10 @@ _UNITS = {
     "ex_dividends": "ex-dividend date of the same tickers, as Yahoo last reported it: only dates from today on are listed, and a company that has not announced its next ex-date is left out, so an empty list does not mean no dividend is coming. date is YYYY-MM-DD",
     "macro_events": f"High-impact US (USD) and UK (GBP) releases and central-bank decisions, from the Macroeconomic Automation Schedulers (Calendar) job, which reads a feed of the current week only; the list starts {MACRO_ACTUALS_LOOKBACK_DAYS} days before today so a release and its actual stay visible. at is UTC time YYYY-MM-DDTHH:MM:SSZ. forecast, previous and actual are in the release's own unit (percent, persons, an index level). The feed carries no actual: the daily run reads it, once the source holds it, from FRED as first published on the release day (US CPI, Core CPI, PPI, Core PCE, Retail Sales, Core Retail Sales, Unemployment Rate, Non-Farm Employment Change, Average Hourly Earnings, GDP; Federal Funds Rate, upper bound), ONS (UK CPI y/y, GDP m/m, Claimant Count Change) and the Bank of England (Official Bank Rate), so it is null on the day of the release and until the source publishes. Every other event, including all speeches, minutes, statements, PMI and ISM, has no source and its actual is always null; missing names a released event whose actual is still due. A central-bank vote split such as 7-0-2 is not a number: that field is null and forecast_text, previous_text or actual_text carries the split as written (the _text fields are left out when empty)",
     "macro_events.covered_to": "the last day of the feed's week (a Saturday) as of the newest stored event: the feed lists every High release of that week, so a window day up to this date with no event is a quiet day, and releases after it are not published yet",
+    "macro_events.note": "present only on a Saturday or Sunday (your timezone) when the feed's week is over or ends before the window: the weekend's explanation that the next week's releases are published on the Sunday evening or Monday run; not a fault, and not listed in missing",
     "macro_events.ai_consensus_miss_probability": "0-1: the dashboard's model of how likely the release is to miss the consensus forecast; null when the model has not scored the event (it scores the next 48 hours)",
     "macro_events.ai_volatility_forecast_pct": "the dashboard's model of the absolute S&P 500 move after the release, in percent, direction unknown; null with the probability",
-    "<part>.as_of": "the oldest source time behind that part (the last update of the stock rows, or the last Macro Calendar run); stale is true when it is older than 5 days for tickers, 2 days for macro events",
+    "<part>.as_of": "the oldest source time behind that part (the last update of the stock rows, or the last Macro Calendar run); stale is true when it is older than 5 days for tickers, and for macro events when a Macro Calendar run that was due on its schedule has not been recorded",
 }
 
 
@@ -65,6 +66,7 @@ def _feed_week_end(latest: str) -> str:
 
 
 def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
+    note = None
     result = get_upcoming_macro_events(start, end)
     last_run = (get_all_job_last_runs().get(MACRO_CALENDAR_JOB_ID) or {}).get("last_run")
     run_epoch = parse_utc_epoch(last_run) or None
@@ -80,7 +82,10 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
             line = f"The macro calendar feed covers the week ending Saturday {covered_to}; releases after that are not published yet"
             if covered_to < datetime.now(timezone.utc).strftime("%Y-%m-%d"):
                 line += ", because the feed has not switched to the new week; the Macro Calendar job stores it on its Sunday evening run or its next daily run"
-            missing.append(line)
+            if now_local().weekday() >= 5:
+                note = line
+            else:
+                missing.append(line)
     now = datetime.now(timezone.utc)
     awaiting = [
         f"{e['event_name']} ({e['event_date'][:10]})" for e in result["events"]
@@ -99,18 +104,18 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
         }
         for e in result["events"]
     ]
-    part = {
-        "as_of": None if run_epoch is None else iso_utc(run_epoch),
-        "stale": run_epoch is None or time.time() - run_epoch > MACRO_STALE_AFTER_SECONDS,
-        "covered_to": covered_to,
-        **_limited(rows),
-    }
+    part = dated_part(
+        run_epoch, {"covered_to": covered_to, **({"note": note} if note else {}), **_limited(rows)},
+        stale_after=MACRO_STALE_AFTER_SECONDS, job_id=MACRO_CALENDAR_JOB_ID,
+    )
+    if run_epoch is None:
+        part = {**part, "stale": True, "freshness": {**part["freshness"], "status": "behind", "reason": "The Macro Calendar job has no recorded run."}}
     return part, run_epoch
 
 
 @server.tool(name="get_calendar", annotations=READ_ONLY)
 def get_calendar(days: DaysArg = 7) -> dict[str, Any]:
-    """What is coming up in the next `days` days (default 7, at most 30): earnings and ex-dividend dates of the Portfolio and Watchlist tickers, and the High-impact US and UK macro releases (central-bank decisions, CPI, jobs) with forecast, previous value, the actual once a source holds it (US CPI, jobs, UK CPI, policy rates) and the dashboard's surprise model; macro events also reach back a few days so a recent release shows its result. Reading only. The macro calendar covers the current week, so later releases are reported as missing."""
+    """What is coming up in the next `days` days (default 7, at most 30): earnings and ex-dividend dates of the Portfolio and Watchlist tickers, and the High-impact US and UK macro releases (central-bank decisions, CPI, jobs) with forecast, previous value, the actual once a source holds it (US CPI, jobs, UK CPI, policy rates) and the dashboard's surprise model; macro events also reach back a few days so a recent release shows its result. Reading only. The macro calendar covers the current week, so later releases are reported as missing (on a Saturday or Sunday, as macro_events.note)."""
     now = datetime.now(timezone.utc)
     today = now.strftime("%Y-%m-%d")
     last_day = (now + timedelta(days=days)).strftime("%Y-%m-%d")
