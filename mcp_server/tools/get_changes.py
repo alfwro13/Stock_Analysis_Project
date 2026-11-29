@@ -24,6 +24,7 @@ from time_engine import home_exchange_day_start_utc, home_exchange_local_date
 from utils import clean_display_text, is_synthetic_ticker
 
 from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc
+from ..freshness import pending
 from ..server import READ_ONLY, server
 
 logger = logging.getLogger(__name__)
@@ -41,9 +42,9 @@ _UNITS = {
     "null": "unavailable or not comparable, never zero or unchanged; a null change always has a line in missing",
     "alerts": f"alerts the dashboard raised since the start of the since date, counted per type over the whole window; rows are the newest {MCP_ALERTS_MAX_ROWS} (id, UTC time, type, text cut to {MCP_ALERT_TEXT_MAX_CHARS} characters) and truncated says more matched; only registered alert families are counted (get_alerts has the detail)",
     "signal_flips": f"Portfolio and Watchlist tickers whose Buy/Hold/Sell signal differs between the start and the latest stored score (score_history, integer scores); score_moves are the {MCP_CHANGES_TOP_MOVERS} largest score changes among tickers whose signal did not change",
-    "buy_recommendation_flips": "Portfolio and Watchlist tickers whose Buy Recommendation (recommended) differs between the start and the latest daily snapshot, with the reward-to-risk ratio (rr_ratio, null when unavailable) and Pillar Confluence direction at both ends; confluence_changes lists every ticker whose confluence_direction differs (null direction means no confluence, not missing data)",
+    "buy_recommendation_flips": "Portfolio and Watchlist tickers whose Buy Recommendation (recommended) differs between the start and the latest daily snapshot, with the reward-to-risk ratio (rr_ratio, null when unavailable) and Pillar Confluence direction at both ends; confluence_changes lists every ticker whose confluence_direction differs (null direction means no confluence, not missing data). notes describes a history that is shorter than the window; this history is new, so it is listed in pending_features until Daily ML Inference first runs and is never counted as missing",
     "big_moves": f"move_pct is the percent change in the stored daily close from the last close at or before since (from_date) to the latest stored close (to_date), in the ticker's own quote currency (GBp means pence); normal_move_pct is the typical move over the sessions between the two closes: hist_vol_20 (annualised standard deviation of daily log returns over 20 sessions) divided by the square root of {_TRADING_DAYS_PER_YEAR}, times the square root of the number of sessions, in percent. sigma = move_pct / normal_move_pct (signed); a mover is big when |sigma| >= {MCP_CHANGES_BIG_MOVE_SIGMA:g}. rows holds every big mover, top_movers the {MCP_CHANGES_TOP_MOVERS} largest |move_pct| whether big or not; a ticker without hist_vol_20 has null normal_move_pct and sigma and is never big. Held and watched tickers only; Treasury Bills and Pension tickers have no price history and are skipped",
-    "heat_index": "per scope ('all' and each Trading account): phi_score is the 0-100 Portfolio Heat Index (higher is hotter) and tier GREEN, YELLOW or RED, with the VaR, correlation and drawdown component tiers, at the start and now; phi_change is latest minus start. Before any history exists the latest value comes from the current Heat Index and the change is null",
+    "heat_index": "per scope ('all' and each Trading account): phi_score is the 0-100 Portfolio Heat Index (higher is hotter) and tier GREEN, YELLOW or RED, with the VaR, correlation and drawdown component tiers, at the start and now; phi_change is latest minus start. Before any history exists the latest value comes from the current Heat Index and the change is null. notes describes a history that is shorter than the window; this history is new, so it is listed in pending_features until the Risk Orchestrator Scan first runs and is never counted as missing",
     "regime": "start and latest values of the Market Regime (HMM label Bull, Chop or High Volatility), the US and UK turbulence class (Normal, Volatile, Crash), the Market Stress score (0-1, higher is more abnormal; no label is stored) and Fear & Greed (0-100 with its bucket label); changed is true when the label differs, change is latest minus start",
     "watchlist_and_targets": f"changes to the Watchlist (watchlist_add, watchlist_remove) and Position Targets (target_set, target_clear) since the start of the since date, newest first, at most {MCP_ALERTS_MAX_ROWS} rows (truncated); old_*/new_* are the low (buy) and high (sell) Position Target prices in the ticker's quote currency (GBp means pence), null when unset; source is dashboard, mcp, automatic or maintenance; reason is set for automatic clearing; account is the account's name or Watchlist",
     "transactions": f"Buy, Sell and Dividend rows of the Trading accounts dated on or after since, newest first, at most {MCP_ALERTS_MAX_ROWS} (truncated), as stored: unit_price per share in currency (stored in pence when price_in_pence is true), fee in currency, quantity in shares; Treasury Bill tickers are real ledger rows and are included",
@@ -78,7 +79,7 @@ def _days_between(first: str, last: str) -> int:
 
 
 def _history_notes(name: str, series: dict, window: _Window, unit: str, missing: list) -> dict:
-    """Adds the missing lines for a history that starts late or has too few points, and returns the entries that can be compared."""
+    """Adds the lines for a history that starts late or has too few points to `missing` (a list the caller may pass as the part's own notes), and returns the entries that can be compared."""
     if not series:
         missing.append(f"{name} history is empty, so no change can be computed")
         return {}
@@ -130,7 +131,8 @@ def _signal_flips(window: _Window, missing: list) -> dict:
 
 def _buy_recommendation_flips(window: _Window, missing: list) -> dict:
     series = history_window("buy_recommendation_history", window.since, window.tickers)
-    comparable = _history_notes("Buy Recommendation", series, window, "tickers", missing)
+    notes: list[str] = []
+    comparable = _history_notes("Buy Recommendation", series, window, "tickers", notes) if series or not pending("buy_recommendation_history") else {}
     flips, confluence = [], []
     for ticker, entry in sorted(comparable.items()):
         first, last = entry["first"], entry["last"]
@@ -144,7 +146,7 @@ def _buy_recommendation_flips(window: _Window, missing: list) -> dict:
         if first["confluence_direction"] != last["confluence_direction"]:
             confluence.append({"ticker": ticker, "from_direction": first["confluence_direction"], "to_direction": last["confluence_direction"], **dates})
     last_date = max((v["last"]["date"] for v in series.values()), default=None)
-    payload = {"tickers_compared": len(comparable), "flips": flips, "confluence_changes": confluence}
+    payload = {"tickers_compared": len(comparable), "flips": flips, "confluence_changes": confluence, "notes": notes}
     return dated_part(None if last_date is None else date_epoch(last_date), payload, as_of=last_date, job_id="ml_inference_job")
 
 
@@ -201,13 +203,14 @@ def _big_moves(window: _Window, missing: list) -> dict:
     return dated_part(None if last_date is None else date_epoch(last_date), payload, as_of=last_date)
 
 
-def _heat_entry(label: str, scope: str, entry: Optional[dict], window: _Window, missing: list) -> dict:
+def _heat_entry(label: str, scope: str, entry: Optional[dict], window: _Window, missing: list, notes: list) -> dict:
     def point(row: dict, day: str) -> dict:
         return {key: row[key] for key in ("phi_score", "tier", "var_tier", "correlation_tier", "drawdown_tier")} | {"date": day}
 
     if entry is None:
         current = get_portfolio_heat_row(scope)
-        missing.append(f"Heat Index history is empty for {label} (recorded from the first Risk Orchestrator Scan after the history began), so its change is null")
+        if not pending("heat_index_history"):
+            notes.append(f"Heat Index history is empty for {label} (recorded from the first Risk Orchestrator Scan after the history began), so its change is null")
         latest = None if current is None else point(current, iso_from_stored_utc(current["last_updated"])[:10])
         return {"scope": scope, "label": label, "start": None, "latest": latest, "phi_change": None}
     if entry["first"]["date"] == entry["last"]["date"]:
@@ -226,11 +229,12 @@ def _heat_index(window: _Window, missing: list) -> dict:
         return dated_part(None, {"scopes": []}, as_of=None, ages=False)
     series = history_window("portfolio_heat_index_history", window.since)
     with_history = {s: series[s] for s, _ in scopes if s in series}
+    notes: list[str] = []
     if with_history:
-        _history_notes("Heat Index", with_history, window, "scopes", missing)
-    entries = [_heat_entry(label, scope, series.get(scope), window, missing) for scope, label in scopes]
+        _history_notes("Heat Index", with_history, window, "scopes", notes)
+    entries = [_heat_entry(label, scope, series.get(scope), window, missing, notes) for scope, label in scopes]
     last_date = max((e["latest"]["date"] for e in entries if e["latest"]), default=None)
-    return dated_part(None if last_date is None else date_epoch(last_date), {"scopes": entries}, as_of=last_date, job_id="risk_orchestrator_job")
+    return dated_part(None if last_date is None else date_epoch(last_date), {"scopes": entries, "notes": notes}, as_of=last_date, job_id="risk_orchestrator_job")
 
 
 def _label_change(entry: dict, column: str) -> dict:
@@ -350,7 +354,7 @@ def _as_of_epoch(as_of: Optional[str]) -> Optional[float]:
 
 @server.tool(name="get_changes", annotations=READ_ONLY)
 def get_changes(days: DaysArg = 7) -> dict[str, Any]:
-    """What changed over the last `days` days (default 7, at most 30): alerts raised, Buy/Hold/Sell signal flips and Buy Recommendation flips and big price moves (relative to each ticker's own volatility) for Portfolio and Watchlist tickers, Portfolio Heat Index, market regime, Market Stress and Fear & Greed, Watchlist and Position Target changes, Buy/Sell/Dividend transactions, account value and news counts. Each part compares the latest stored value with the value at the start of the window; a history that is shorter than the window is named in missing. Reading only, from the dashboard's stored history."""
+    """What changed over the last `days` days (default 7, at most 30): alerts raised, Buy/Hold/Sell signal flips and Buy Recommendation flips and big price moves (relative to each ticker's own volatility) for Portfolio and Watchlist tickers, Portfolio Heat Index, market regime, Market Stress and Fear & Greed, Watchlist and Position Target changes, Buy/Sell/Dividend transactions, account value and news counts. Each part compares the latest stored value with the value at the start of the window; a history that is shorter than the window is named in missing, except the Heat Index and Buy Recommendation histories, which are new: listed in pending_features until their job first runs, then described in that part's notes while they are still shorter than the window. Reading only, from the dashboard's stored history."""
     today = home_exchange_local_date()
     since_date = today - timedelta(days=days)
     start_utc = home_exchange_day_start_utc(since_date)
@@ -367,4 +371,7 @@ def get_changes(days: DaysArg = 7) -> dict[str, Any]:
             missing.append(f"{_LABELS[name]} could not be read")
             data[name] = None
     epochs = [e for e in (_as_of_epoch((data[n] or {}).get("as_of")) for n in _SNAPSHOT_PARTS) if e is not None]
-    return envelope(data, as_of=max(epochs) if epochs else None, units=_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS)
+    return envelope(
+        data, as_of=max(epochs) if epochs else None, units=_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        features=("heat_index_history", "buy_recommendation_history"),
+    )

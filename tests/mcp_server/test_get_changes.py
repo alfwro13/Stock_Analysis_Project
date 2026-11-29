@@ -17,7 +17,7 @@ from .helpers import call, emptied_tables, rpc, table_counts, tool_data
 pytestmark = pytest.mark.restore_tables(
     "score_history", "buy_recommendation_history", "portfolio_heat_index", "portfolio_heat_index_history", "market_regimes", "price_hmm_states",
     "market_stress_states", "fear_greed_history", "watchlist_target_changes", "account_value_history", "news_articles", "quant_signals",
-    "system_notifications", "stock_signals", "accounts", "account_transactions",
+    "system_notifications", "stock_signals", "accounts", "account_transactions", "data_migrations", "scheduler_run_history",
 )
 TODAY = home_exchange_local_date()
 _TABLES = (
@@ -201,13 +201,16 @@ class TestBuyRecommendationFlips:
         assert [c["ticker"] for c in part_["confluence_changes"]] == ["ZZCHA", "ZZCHB"]
         assert part_["confluence_changes"][1] == {"ticker": "ZZCHB", "from_direction": "Bullish", "to_direction": None, "from_date": day(8), "to_date": day(0)}
 
-    def test_history_that_starts_late_says_so_and_empty_history_is_named(self, mcp_client, book):
+    def test_history_that_starts_late_says_so_and_empty_history_is_named(self, mcp_client, book, monkeypatch):
+        monkeypatch.setattr("mcp_server.tools.get_changes.pending", lambda key: None)  # after the first job run: no longer a pending feature
         answer = changes(mcp_client)
-        assert any("Buy Recommendation history is empty" in line for line in answer["missing"])
+        assert any("Buy Recommendation history is empty" in line for line in answer["data"]["buy_recommendation_flips"]["notes"])
+        assert not any("Buy Recommendation" in line for line in answer["missing"])
         buy_rec("ZZCHA", 2, False)
         buy_rec("ZZCHA", 0, True)
         answer = changes(mcp_client)
-        assert any(f"Buy Recommendation history starts on {day(2)}, so its change covers 2 days" in line for line in answer["missing"])
+        assert any(f"Buy Recommendation history starts on {day(2)}, so its change covers 2 days" in line for line in answer["data"]["buy_recommendation_flips"]["notes"])
+        assert not any("Buy Recommendation" in line for line in answer["missing"])
         assert answer["data"]["buy_recommendation_flips"]["flips"][0]["to_recommended"] is True
 
 
@@ -290,19 +293,22 @@ class TestHeatIndex:
         assert scopes["all"]["start"] == {"phi_score": 40.0, "tier": "YELLOW", "var_tier": "GREEN", "correlation_tier": "GREEN", "drawdown_tier": "GREEN", "date": day(8)}
         assert scopes["all"]["latest"]["var_tier"] == "RED" and scopes["acct:1"]["phi_change"] == -1.0
 
-    def test_empty_history_falls_back_to_the_current_value_with_a_null_change(self, mcp_client, book):
+    def test_empty_history_falls_back_to_the_current_value_with_a_null_change(self, mcp_client, book, monkeypatch):
+        monkeypatch.setattr("mcp_server.tools.get_changes.pending", lambda key: None)  # after the first job run: no longer a pending feature
         heat_now("all", "All Accounts", 55.0, "YELLOW")
         answer = changes(mcp_client)
         entry = answer["data"]["heat_index"]["scopes"][0]
         assert entry["start"] is None and entry["phi_change"] is None and entry["latest"]["phi_score"] == 55.0 and entry["latest"]["date"] == day(0)
-        assert any("Heat Index history is empty for All Accounts" in line for line in answer["missing"])
+        assert any("Heat Index history is empty for All Accounts" in line for line in answer["data"]["heat_index"]["notes"])
+        assert not any("Heat Index history" in line for line in answer["missing"])
 
     def test_history_starting_inside_the_window_says_where_and_how_long(self, mcp_client, book):
         heat_now("all", "All Accounts", 62.0, "YELLOW")
         heat_history("all", 3, 50.0)
         heat_history("all", 0, 62.0)
         answer = changes(mcp_client)
-        assert any(f"Heat Index history starts on {day(3)}, so its change covers 3 days" in line for line in answer["missing"])
+        assert any(f"Heat Index history starts on {day(3)}, so its change covers 3 days" in line for line in answer["data"]["heat_index"]["notes"])
+        assert not any("Heat Index history" in line for line in answer["missing"])
         assert answer["data"]["heat_index"]["scopes"][0]["start"]["date"] == day(3)
 
     def test_a_null_score_gives_a_null_change(self, mcp_client, book):
@@ -534,3 +540,30 @@ class TestReadOnly:
         with patch("mcp_server.tools.get_changes.load_daily_close", lambda ticker, **kwargs: closes(100.0, 101.0, 130.0) if ticker == "ZZCHA" else None):
             changes(mcp_client)
         assert table_counts() == before
+
+
+class TestNewHistoriesArePendingFeatures:
+    MARKS = ("feature_live:heat_index_history", "feature_live:buy_recommendation_history")
+
+    @pytest.fixture(autouse=True)
+    def _live_since_now(self, monkeypatch):
+        import scheduler_engine
+        from types import SimpleNamespace
+        conn = get_connection()
+        try:
+            for mark in self.MARKS:
+                conn.execute("INSERT OR REPLACE INTO data_migrations (name, applied_at) VALUES (?, '2999-01-01 00:00:00')", (mark,))
+            conn.commit()
+        finally:
+            conn.close()
+        monkeypatch.setattr(scheduler_engine.scheduler, "get_job", lambda job_id: SimpleNamespace(next_run_time=None))
+
+    def test_until_their_job_runs_they_are_pending_not_missing(self, mcp_client):
+        with emptied_tables("portfolio_heat_index_history", "buy_recommendation_history"):
+            answer = changes(mcp_client)
+        pending = {entry["feature"] for entry in answer["pending_features"]}
+        assert {"Heat Index history", "Buy Recommendation history"} <= pending
+        assert not any("Heat Index history" in line or "Buy Recommendation" in line for line in answer["missing"])
+        assert answer["data"]["buy_recommendation_flips"]["notes"] == []
+        assert not any("Heat Index history is empty" in line for line in (answer["data"]["heat_index"] or {}).get("notes", []))
+
