@@ -170,7 +170,7 @@ LEFT JOIN stock_signals ss ON qs.ticker = ss.ticker
 | `ml_features.py` | — (shared) | Model/feature-stats/quantile file paths, `FEATURE_COLS`, `SECTOR_MAP`, fundamental bounds, `cross_sectional_zscore`, fundamental winsorize/impute, `build_model_features`, and the `TRAINING_HISTORY_QUERY` / `LATEST_FEATURES_QUERY` SQL |
 | `ml_backfill_engine.py` | Historical Data Backfill & Sync | SPY benchmark, target-ticker selection, `run_historical_backfill`, `rebuild_quant_history` |
 | `ml_training_engine.py` | Global Model Training (Walk-Forward) | `train_global_ml_model` (classifier), `train_quantile_models` (Q10/Q90); each returns `False` when training did not finish |
-| `job_process.py` | Global Model Training (Walk-Forward), Tail Risk (VaR) Scan | `run_child_job(job, **kwargs)` (the web process's supervisor: starts the child, relays its log, watchdog, one heavy child at a time), `CHILD_JOBS` (the registry of child entry points), `ChildJobFailed` |
+| `job_process.py` | Global Model Training (Walk-Forward), Tail Risk (VaR) Scan, Quantamental Analysis Engine (universe tail) | `run_child_job(job, **kwargs)` (the web process's supervisor: starts the child, relays its log, memory watchdog, optional hang monitor, one heavy child at a time), `CHILD_JOBS` (the registry of child entry points), `ChildJobFailed` |
 | `ml_inference_engine.py` | Daily ML Inference | `update_daily_ml_predictions`, `score_quantile_predictions` |
 
 Classifier training, quantile training, classifier inference and quantile scoring all call `ml_features.build_model_features()` (derived columns, fundamental winsorize/impute, inf-to-NaN, per-date cross-sectional z-scores) and read their rows through the two shared queries, so train and serve cannot drift apart. Training computes its feature statistics from the raw columns the builder leaves in place.
@@ -680,6 +680,9 @@ fails does not stop the other. Consequences:
   `OOMPolicy=continue` on the service (README, "Running as a Background Service")
   or a child kill that beats the watchdog still restarts the dashboard.
 * **One heavy child at a time.** A process-wide lock in `job_process` lets one child run at once (training or Tail Risk (VaR) Scan). A second one waits and logs `<label> child waits for the running <label> child to finish.`
+* **Update Pipeline universe tail.** The scheduled Update Pipeline (Quantamental Analysis Engine) runs its universe tail, the universe price-history download, the fundamentals refresh and the Quant Scan of the universe-history pool, in a child (`update_pipeline_universe`). The tail is CPU-heavy for over an hour, and in the web process it starves request threads. Portfolio/Watchlist data, macro threat and market regime, the first Quant Scan, the ETF holdings sync and the HMM / Market Stress alerts stay in the web process. The child's Yahoo 429 breaker and data-gap alert state are separate from the web process's, and the tail waits behind a running Tail Risk (VaR) Scan or training child.
+* **Hang monitor.** A `CHILD_JOBS` entry can carry a hang limit. The web process kills a child that logs no line for `constants.CHILD_JOB_SILENCE_KILL_SECONDS` (3600 s), and the run fails with `stopped by the hang monitor`. It measures progress, not runtime, so a longer run on slower hardware does not trip it. Only the Update Pipeline universe child has a limit; Global Model Training and Tail Risk (VaR) Scan have none.
+* **Job source.** A child inherits the parent's notification job source, so its status notifications and `yahoo_api_call_log.job_id` carry the job's id.
 * A child started by a service stop or restart is killed with the rest of the
   cgroup (`KillMode=control-group`); the web process also kills it if its own
   supervising thread fails.

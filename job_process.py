@@ -11,10 +11,12 @@ import memory_helpers
 from config import BASE_DIR
 from constants import (
     CHILD_JOB_OOM_SCORE_ADJ,
+    CHILD_JOB_SILENCE_KILL_SECONDS,
     CHILD_JOB_WATCHDOG_MIN_AVAILABLE_MIB,
     CHILD_JOB_WATCHDOG_POLL_SECONDS,
 )
 from log_config import SafeFormatter
+from notification_engine import current_job_source, set_job_source
 from scheduler_manifest import job_label
 
 logger = logging.getLogger(__name__)
@@ -48,15 +50,31 @@ def _scan_tail_risk(tickers: list, scan_type: str | None) -> bool:
     return True
 
 
+def _update_universe() -> bool:
+    from data_engine import DataEngine
+    from quant_signals import QuantEngine
+    from universe.universe_fundamentals_engine import refresh_due_fundamentals
+
+    data_engine = DataEngine()
+    universe_pool = data_engine.get_universe_history_pool()
+    data_engine.bulk_download_historical([], universe=universe_pool)
+    refresh_due_fundamentals()
+    QuantEngine().run_all(only=set(universe_pool))
+    return True
+
+
 # Entry points import their engines inside the child, so the web process never loads those stacks for them.
+# Third field: seconds without a log line after which the child counts as hung and is killed (None: no limit).
 CHILD_JOBS = {
-    "global_model_training": (job_label("ml_training_job"), _train_global_models),
-    "tail_risk_scan": ("Tail Risk (VaR) Scan", _scan_tail_risk),
+    "global_model_training": (job_label("ml_training_job"), _train_global_models, None),
+    "tail_risk_scan": ("Tail Risk (VaR) Scan", _scan_tail_risk, None),
+    "update_pipeline_universe": (job_label("quant_analysis_job"), _update_universe, CHILD_JOB_SILENCE_KILL_SECONDS),
 }
 
 
-def _relay_child_output(stream, label: str) -> None:
+def _relay_child_output(stream, label: str, last_output: list) -> None:
     for raw in stream:
+        last_output[0] = time.monotonic()
         line = raw.rstrip("\r\n")
         match = _CHILD_LINE.match(line)
         if match:
@@ -85,20 +103,21 @@ def _failure_reason(label: str, returncode: int, killed_by_watchdog: str | None)
 def run_child_job(job: str, **kwargs) -> None:
     """Runs a CHILD_JOBS entry in a fresh interpreter so its memory goes back to the OS and a kill cannot take the web server down."""
     global _running_label
-    label = CHILD_JOBS[job][0]
+    label, _entry, silence_limit = CHILD_JOBS[job]
     if not _child_slot.acquire(blocking=False):
         logger.info("%s child waits for the running %s child to finish.", label, _running_label)
         _child_slot.acquire()
     _running_label = label
     try:
-        _supervise(job, label, kwargs)
+        _supervise(job, label, kwargs, silence_limit)
     finally:
         _running_label = None
         _child_slot.release()
 
 
-def _supervise(job: str, label: str, kwargs: dict) -> None:
+def _supervise(job: str, label: str, kwargs: dict, silence_limit: int | None = None) -> None:
     started = time.monotonic()
+    last_output = [started]
     process = subprocess.Popen(
         _CHILD_COMMAND,
         cwd=BASE_DIR,
@@ -110,11 +129,11 @@ def _supervise(job: str, label: str, kwargs: dict) -> None:
         errors="replace",
         env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"},
     )
-    relay = threading.Thread(target=_relay_child_output, args=(process.stdout, label), name="child-job-log-relay", daemon=True)
+    relay = threading.Thread(target=_relay_child_output, args=(process.stdout, label, last_output), name="child-job-log-relay", daemon=True)
     relay.start()
     logger.info("%s child started (pid %d).", label, process.pid)
     try:
-        process.stdin.write(json.dumps({"job": job, "kwargs": kwargs}))
+        process.stdin.write(json.dumps({"job": job, "kwargs": kwargs, "job_source": current_job_source()}))
         process.stdin.close()
     except BrokenPipeError:
         pass  # the child died before reading its request; its exit code below says why
@@ -138,6 +157,11 @@ def _supervise(job: str, label: str, kwargs: dict) -> None:
                     f"(minimum {CHILD_JOB_WATCHDOG_MIN_AVAILABLE_MIB} MiB)"
                 )
                 logger.error("%s child killed: %s; its peak RSS was %s MiB.", label, killed_by_watchdog, _mib_text(peak_rss_mib))
+                process.kill()
+            silent_for = time.monotonic() - last_output[0]
+            if silence_limit is not None and silent_for > silence_limit and killed_by_watchdog is None:
+                killed_by_watchdog = f"stopped by the hang monitor: no log output for {silent_for / 60:.0f} minutes (limit {silence_limit / 60:.0f} minutes)"
+                logger.error("%s child killed: %s.", label, killed_by_watchdog)
                 process.kill()
     finally:
         if process.poll() is None:
@@ -165,5 +189,6 @@ def child_main() -> int:
         logger.warning("Could not raise this process's OOM score: %s", e)
 
     request = json.load(sys.stdin)
+    set_job_source(request.get("job_source"))
     entry = CHILD_JOBS[request["job"]][1]
     return 0 if entry(**request["kwargs"]) else EXIT_STEP_FAILED

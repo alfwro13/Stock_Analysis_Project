@@ -230,6 +230,7 @@ MEMORY_JOB_LOG_MIN_DELTA_MIB = 50              # ... or when it moved the proces
 
 CHILD_JOB_WATCHDOG_MIN_AVAILABLE_MIB = 300     # the web process kills a child job (job_process.CHILD_JOBS) below this much available RAM, ahead of the kernel OOM killer; initial value, tune from the logged peak
 CHILD_JOB_WATCHDOG_POLL_SECONDS = 2            # how often the web process samples a child job's memory
+CHILD_JOB_SILENCE_KILL_SECONDS = 3600         # a child job with a hang limit (job_process.CHILD_JOBS) is killed after this long without a log line; measures progress, not runtime, so a longer run on slower hardware does not trip it
 CHILD_JOB_OOM_SCORE_ADJ = 1000                 # a child job asks the kernel to pick it, not the web process, if memory runs out
 
 ML_TRAINING_ABORT_AVAILABLE_GB = 0.75          # Global Model Training aborts before loading the history with less available RAM than this
