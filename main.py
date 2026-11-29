@@ -337,6 +337,22 @@ app.include_router(api_router)
 app.include_router(page_router)
 
 
+_SD_LISTEN_FDS_START = 3
+
+
+def systemd_listen_fd() -> int | None:
+    """The listening socket a systemd .socket unit hands over: it stays open across restarts, so connections queue instead of being refused."""
+    if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
+        return None
+    return _SD_LISTEN_FDS_START
+
+
 if __name__ == "__main__":
-    logger.info("Starting Quantamental Web Server at %s:%s...", SERVER_URL, PORT)
-    uvicorn.run(app, host=BIND_HOST, port=PORT, timeout_graceful_shutdown=15, log_config=uvicorn_log_config())
+    listen_fd = systemd_listen_fd()
+    if listen_fd is None:
+        logger.info("Starting Quantamental Web Server at %s:%s...", SERVER_URL, PORT)
+        bind = {"host": BIND_HOST, "port": PORT}
+    else:
+        logger.info("Starting Quantamental Web Server on the socket held by systemd (%s)...", SERVER_URL)
+        bind = {"fd": listen_fd}
+    uvicorn.run(app, **bind, timeout_graceful_shutdown=15, log_config=uvicorn_log_config())
