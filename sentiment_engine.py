@@ -18,6 +18,8 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
+from db.connection import write_or_defer
+from db.database import get_connection
 from nextcloud_talk import upload_file_webdav, share_file_to_talk, send_text_message
 from constants import (
     SENTIMENT_CHART_FIGSIZE, SENTIMENT_CHART_DPI, SENTIMENT_VISUAL_CACHE_TTL_SECONDS,
@@ -42,9 +44,6 @@ _MACRO_HTML_CACHE: Dict[str, Any] = {
     "yield_equity_html": "",
     "uk_yield_equity_html": "",
     "ftse_gbp_html": "",
-    "fear_greed_value": None,
-    "fear_greed_label": None,
-    "fear_greed_as_of": None,
 }
 
 def fetch_fear_greed_data(start_date_str: str) -> pd.DataFrame:
@@ -60,10 +59,41 @@ def fetch_fear_greed_data(start_date_str: str) -> pd.DataFrame:
         fng_df = fng_df.rename(columns={'y': 'Fear_Greed_Index'})
         fng_df = fng_df[['Date', 'Fear_Greed_Index']]
         fng_df.set_index('Date', inplace=True)
-        return fng_df
     except Exception as e:
         logger.error("Fetching F&G data failed: %s", e)
         return pd.DataFrame()
+    _save_fear_greed_history(fng_df)
+    return fng_df
+
+
+def _save_fear_greed_history(fng_df: pd.DataFrame) -> None:
+    rows = [
+        (d.isoformat(), float(v))
+        for d, v in fng_df['Fear_Greed_Index'].groupby(level=0).last().dropna().items()
+    ]
+    if not rows:
+        return
+    fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    params = [(d, v, fetched_at) for d, v in rows]
+
+    def _write() -> None:
+        conn = None
+        try:
+            conn = get_connection()
+            conn.executemany(
+                """INSERT INTO fear_greed_history (date, value, fetched_at) VALUES (?, ?, ?)
+                   ON CONFLICT(date) DO UPDATE SET value = excluded.value, fetched_at = excluded.fetched_at""",
+                params,
+            )
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+
+    try:
+        write_or_defer("fear_greed_history upsert", _write)
+    except Exception as e:
+        logger.error("Saving Fear & Greed history failed: %s", e)
 
 
 def fetch_stock_data(ticker: str, start_date: str) -> pd.DataFrame:
@@ -324,15 +354,18 @@ def _bucket_fear_greed(value: float) -> str:
 
 
 def get_latest_fear_greed() -> Dict[str, Any]:
-    """Latest Fear & Greed value + label, piggybacked off the same background refresh cycle
-    that already fetches this data for the sentiment chart (see _async_chart_cruncher_worker) —
-    None values until that cycle has run at least once."""
+    """Newest stored Fear & Greed day; every CNN fetch upserts fear_greed_history, so a restart keeps the last value."""
     _check_and_trigger_async_refresh()
-    return {
-        "value": _MACRO_HTML_CACHE.get("fear_greed_value"),
-        "label": _MACRO_HTML_CACHE.get("fear_greed_label"),
-        "as_of": _MACRO_HTML_CACHE.get("fear_greed_as_of"),
-    }
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT date, value FROM fear_greed_history ORDER BY date DESC LIMIT 1").fetchone()
+    finally:
+        if conn:
+            conn.close()
+    if row is None:
+        return {"value": None, "label": None, "as_of": None}
+    return {"value": row[1], "label": _bucket_fear_greed(row[1]), "as_of": row[0]}
 
 
 def get_vix_spy_html() -> str:
@@ -368,11 +401,7 @@ def _async_chart_cruncher_worker() -> None:
             full_html=False, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False}
         ) if fig_sentiment else ""
 
-        fear_greed_value = fear_greed_label = fear_greed_as_of = None
-        if sentiment_df is not None and not sentiment_df.empty:
-            fear_greed_value = float(sentiment_df['Fear_Greed_Index'].iloc[-1])
-            fear_greed_label = _bucket_fear_greed(fear_greed_value)
-            fear_greed_as_of = sentiment_df.index[-1].strftime('%Y-%m-%d')
+        fetched = sentiment_df is not None and not sentiment_df.empty
 
         fig_vix = generate_vix_spy_figure()
         html_vix = fig_vix.to_html(
@@ -415,10 +444,7 @@ def _async_chart_cruncher_worker() -> None:
             if html_yield_equity: _MACRO_HTML_CACHE["yield_equity_html"] = html_yield_equity
             if html_uk_yield_equity: _MACRO_HTML_CACHE["uk_yield_equity_html"] = html_uk_yield_equity
             if html_ftse_gbp: _MACRO_HTML_CACHE["ftse_gbp_html"] = html_ftse_gbp
-            if fear_greed_value is not None:
-                _MACRO_HTML_CACHE["fear_greed_value"] = fear_greed_value
-                _MACRO_HTML_CACHE["fear_greed_label"] = fear_greed_label
-                _MACRO_HTML_CACHE["fear_greed_as_of"] = fear_greed_as_of
+            if fetched:
                 _LAST_CACHE_TIME = time.time()
 
         logger.info("Visual macro caches synchronized successfully.")

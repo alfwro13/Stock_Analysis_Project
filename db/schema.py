@@ -1459,6 +1459,14 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS fear_greed_history (
+                date       TEXT PRIMARY KEY,
+                value      REAL NOT NULL,
+                fetched_at TEXT NOT NULL
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS bubble_radar_metrics (
                 ticker          TEXT NOT NULL,
                 scan_date       TEXT NOT NULL,
@@ -2455,6 +2463,17 @@ def migrate_db(conn, cursor) -> None:
         ''')
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to create market_stress_states: %s", e)
+
+    try:
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS fear_greed_history (
+                date       TEXT PRIMARY KEY,
+                value      REAL NOT NULL,
+                fetched_at TEXT NOT NULL
+            )
+        ''')
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to create fear_greed_history: %s", e)
 
     # ai_contagion_snapshots (guard for pre-feature DBs)
     try:

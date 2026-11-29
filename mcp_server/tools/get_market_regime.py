@@ -32,7 +32,7 @@ _MISSING_REGIME = "Market Regime (HMM) has not been computed yet"
 _MISSING_STRESS = "Market Stress score has not been computed yet"
 _MISSING_MACRO = "Macro threat levels have not been computed yet"
 _MISSING_AUCTIONS = "Treasury auction health is unknown: no auctions in the last 30 days"
-_MISSING_FEAR_GREED = "Fear & Greed has not been fetched yet (the Market Sentiment refresh has not run since the app started)"
+_MISSING_FEAR_GREED = "Fear & Greed is unavailable: no CNN Fear & Greed value has been fetched and stored yet"
 _NO_TILES = "No Market Pulse tile has a cached quote yet"
 
 

@@ -5,6 +5,8 @@ import pytest
 from datetime import date
 from unittest.mock import patch
 
+pytestmark = pytest.mark.restore_tables("fear_greed_history")
+
 import sentiment_engine
 from sentiment_engine import (
     generate_ftse_gbp_figure,
@@ -128,33 +130,127 @@ class TestBucketFearGreed:
 
 
 # ---------------------------------------------------------------------------
-# get_latest_fear_greed — isolated cache, no coupling to the heavy chart cache
+# Fear & Greed persistence — fear_greed_history in the shared test DB
 # ---------------------------------------------------------------------------
 
-class TestGetLatestFearGreed:
-    def test_returns_none_values_before_first_refresh(self):
-        with patch.object(sentiment_engine, "_MACRO_HTML_CACHE", {
-            "fear_greed_value": None, "fear_greed_label": None, "fear_greed_as_of": None,
-        }), patch("sentiment_engine._check_and_trigger_async_refresh"):
-            result = get_latest_fear_greed()
-        assert result == {"value": None, "label": None, "as_of": None}
+def _fg_rows():
+    from db.database import get_connection
+    conn = get_connection()
+    try:
+        return [tuple(r) for r in conn.execute("SELECT date, value, fetched_at FROM fear_greed_history ORDER BY date").fetchall()]
+    finally:
+        conn.close()
 
-    def test_returns_cached_value_after_refresh(self):
-        with patch.object(sentiment_engine, "_MACRO_HTML_CACHE", {
-            "fear_greed_value": 62.0, "fear_greed_label": "Greed", "fear_greed_as_of": "2026-06-30",
-        }), patch("sentiment_engine._check_and_trigger_async_refresh"):
-            result = get_latest_fear_greed()
-        assert result == {"value": 62.0, "label": "Greed", "as_of": "2026-06-30"}
+
+def _fg_clear():
+    from db.database import get_connection
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM fear_greed_history")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _fg_insert(date_str, value):
+    from db.database import get_connection
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO fear_greed_history (date, value, fetched_at) VALUES (?, ?, ?)",
+            (date_str, value, "2026-06-30 00:00:00"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestGetLatestFearGreed:
+    @pytest.fixture(autouse=True)
+    def _empty_table(self):
+        _fg_clear()
+        with patch("sentiment_engine._check_and_trigger_async_refresh"):
+            yield
+
+    def test_empty_table_returns_all_none(self):
+        assert get_latest_fear_greed() == {"value": None, "label": None, "as_of": None}
+
+    def test_newest_row_wins_with_label(self):
+        _fg_insert("2026-06-28", 20.0)
+        _fg_insert("2026-06-30", 62.0)
+        _fg_insert("2026-06-29", 40.0)
+        assert get_latest_fear_greed() == {"value": 62.0, "label": "Greed", "as_of": "2026-06-30"}
+
+    def test_label_follows_bucket_of_newest_value(self):
+        _fg_insert("2026-06-29", 80.0)
+        _fg_insert("2026-06-30", 10.0)
+        result = get_latest_fear_greed()
+        assert result["label"] == "Extreme Fear"
+        assert result["as_of"] == "2026-06-30"
 
     def test_does_not_touch_the_heavy_chart_html_cache_keys(self):
-        cache = {
-            "sentiment_html": "<div>existing chart</div>",
-            "fear_greed_value": 40.0, "fear_greed_label": "Fear", "fear_greed_as_of": "2026-06-30",
-        }
-        with patch.object(sentiment_engine, "_MACRO_HTML_CACHE", cache), \
-             patch("sentiment_engine._check_and_trigger_async_refresh"):
+        _fg_insert("2026-06-30", 40.0)
+        cache = {"sentiment_html": "<div>existing chart</div>"}
+        with patch.object(sentiment_engine, "_MACRO_HTML_CACHE", cache):
             get_latest_fear_greed()
-        assert cache["sentiment_html"] == "<div>existing chart</div>"
+        assert cache == {"sentiment_html": "<div>existing chart</div>"}
+
+
+def _cnn_payload(points):
+    """points: list of (iso date, value); x is epoch milliseconds."""
+    return {"fear_and_greed_historical": {"data": [
+        {"x": int(pd.Timestamp(d).timestamp() * 1000), "y": v} for d, v in points
+    ]}}
+
+
+def _fake_response(payload):
+    resp = type("R", (), {})()
+    resp.raise_for_status = lambda: None
+    resp.json = lambda: payload
+    return resp
+
+
+class TestFetchFearGreedPersistence:
+    @pytest.fixture(autouse=True)
+    def _empty_table(self):
+        _fg_clear()
+
+    def test_rows_written_and_frame_returned(self):
+        payload = _cnn_payload([("2026-06-29", 41.5), ("2026-06-30", 63.0)])
+        with patch("sentiment_engine.requests.get", return_value=_fake_response(payload)):
+            df = sentiment_engine.fetch_fear_greed_data("2026-06-01")
+        assert list(df['Fear_Greed_Index']) == [41.5, 63.0]
+        assert [(d, v) for d, v, _ in _fg_rows()] == [("2026-06-29", 41.5), ("2026-06-30", 63.0)]
+
+    def test_same_date_twice_keeps_last(self):
+        payload = _cnn_payload([("2026-06-30", 50.0), ("2026-06-30", 55.0)])
+        with patch("sentiment_engine.requests.get", return_value=_fake_response(payload)):
+            sentiment_engine.fetch_fear_greed_data("2026-06-01")
+        assert [(d, v) for d, v, _ in _fg_rows()] == [("2026-06-30", 55.0)]
+
+    def test_refetch_updates_value_and_fetched_at(self):
+        _fg_insert("2026-06-30", 40.0)
+        payload = _cnn_payload([("2026-06-30", 70.0)])
+        with patch("sentiment_engine.requests.get", return_value=_fake_response(payload)):
+            sentiment_engine.fetch_fear_greed_data("2026-06-01")
+        rows = _fg_rows()
+        assert len(rows) == 1
+        assert rows[0][1] == 70.0
+        assert rows[0][2] != "2026-06-30 00:00:00"
+
+    def test_request_exception_leaves_rows_untouched(self):
+        _fg_insert("2026-06-30", 40.0)
+        with patch("sentiment_engine.requests.get", side_effect=RuntimeError("boom")):
+            df = sentiment_engine.fetch_fear_greed_data("2026-06-01")
+        assert df.empty
+        assert _fg_rows() == [("2026-06-30", 40.0, "2026-06-30 00:00:00")]
+
+    def test_bad_json_leaves_rows_untouched(self):
+        _fg_insert("2026-06-30", 40.0)
+        with patch("sentiment_engine.requests.get", return_value=_fake_response({"unexpected": 1})):
+            df = sentiment_engine.fetch_fear_greed_data("2026-06-01")
+        assert df.empty
+        assert _fg_rows() == [("2026-06-30", 40.0, "2026-06-30 00:00:00")]
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +332,7 @@ class TestAsyncChartCruncherWorker:
 
         self._run_worker(monkeypatch, _frame(SPY_Close=(500, 520), Fear_Greed_Index=(40, 60)))
         assert sentiment_engine._LAST_CACHE_TIME > 0.0
-        assert sentiment_engine._MACRO_HTML_CACHE["fear_greed_value"] == 60.0
+        assert "fear_greed_value" not in sentiment_engine._MACRO_HTML_CACHE
 
 
 class TestRefreshGate:
