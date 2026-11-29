@@ -312,7 +312,7 @@ async function setMcpRemoteGrantWrites(box) {
     const res = enabled ? await stepUpFetch(url, options) : await fetch(url, options);
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-        setStatus('mcp-remote-apps-msg', 'success', enabled ? 'This app may now propose Watchlist changes.' : 'This app can no longer make changes.');
+        setStatus('mcp-remote-apps-msg', 'success', enabled ? 'This app may now propose Watchlist and Position Target changes.' : 'This app can no longer make changes.');
     } else {
         box.checked = !enabled;
         setStatus('mcp-remote-apps-msg', 'error', mcpRemoteErrorText(data, 'Failed to save.'));

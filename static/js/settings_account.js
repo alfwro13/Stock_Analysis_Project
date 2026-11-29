@@ -75,7 +75,7 @@ async function toggleMcpWrites(box) {
     const res = enabled ? await stepUpFetch('/api/mcp-writes/enabled', options) : await fetch('/api/mcp-writes/enabled', options);
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-        setStatus('mcp-writes-enabled-msg', 'success', enabled ? 'MCP Write Access enabled. Keys and apps with their Changes box ticked can now propose Watchlist changes.' : 'MCP Write Access disabled. Pending proposals can no longer be confirmed.');
+        setStatus('mcp-writes-enabled-msg', 'success', enabled ? 'MCP Write Access enabled. Keys and apps with their Changes box ticked can now propose Watchlist and Position Target changes.' : 'MCP Write Access disabled. Pending proposals can no longer be confirmed.');
     } else {
         box.checked = !enabled;
         setStatus('mcp-writes-enabled-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save.');
@@ -106,7 +106,7 @@ async function setMcpKeyWrites(box) {
     const res = enabled ? await stepUpFetch(url, options) : await fetch(url, options);
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-        setStatus('mcp-key-msg', 'success', enabled ? 'This key may now propose Watchlist changes.' : 'This key can no longer make changes.');
+        setStatus('mcp-key-msg', 'success', enabled ? 'This key may now propose Watchlist and Position Target changes.' : 'This key can no longer make changes.');
     } else {
         box.checked = !enabled;
         setStatus('mcp-key-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save.');
