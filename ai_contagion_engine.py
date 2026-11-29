@@ -138,7 +138,9 @@ class AIContagionEngine:
 
             current_price = float(df["Close"].iloc[-1])
             # The frame is fetched with prepost=True, so the previous day's last bar is a post-market tick, not its close.
-            prev_df = df[(df["_date"] == unique_dates[-2]) & (df.index < session_close_utc("NYSE", unique_dates[-2]))]
+            # yahoo_engine returns a naive UTC index, so the aware close must be made naive UTC to compare.
+            prev_session_close = pd.Timestamp(session_close_utc("NYSE", unique_dates[-2])).tz_convert(None)
+            prev_df = df[(df["_date"] == unique_dates[-2]) & (df.index < prev_session_close)]
             if prev_df.empty:
                 return None
             prev_close = float(prev_df["Close"].iloc[-1])
