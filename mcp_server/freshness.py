@@ -15,6 +15,8 @@ LIVE_SINCE_PREFIX = "feature_live:"
 FEATURES = {
     "reverse_dcf": {"label": "Reverse DCF", "since": LIVE_SINCE_PREFIX + "reverse_dcf", "job": "quant_analysis_job"},
     "ml_confidence": {"label": "ML Confidence and ML Price Band", "since": "ml_confidence_relative_label", "job": "ml_inference_job"},
+    "heat_index_history": {"label": "Heat Index history", "since": LIVE_SINCE_PREFIX + "heat_index_history", "job": "risk_orchestrator_job"},
+    "buy_recommendation_history": {"label": "Buy Recommendation history", "since": LIVE_SINCE_PREFIX + "buy_recommendation_history", "job": "ml_inference_job"},
 }
 
 

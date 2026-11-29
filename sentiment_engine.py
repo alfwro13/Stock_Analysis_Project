@@ -340,7 +340,7 @@ def get_sentiment_html() -> str:
     return fig.to_html(full_html=False, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False})
 
 
-def _bucket_fear_greed(value: float) -> str:
+def bucket_fear_greed(value: float) -> str:
     """CNN's own published Fear & Greed bucket boundaries."""
     if value < 25:
         return "Extreme Fear"
@@ -365,7 +365,7 @@ def get_latest_fear_greed() -> Dict[str, Any]:
             conn.close()
     if row is None:
         return {"value": None, "label": None, "as_of": None}
-    return {"value": row[1], "label": _bucket_fear_greed(row[1]), "as_of": row[0]}
+    return {"value": row[1], "label": bucket_fear_greed(row[1]), "as_of": row[0]}
 
 
 def get_vix_spy_html() -> str:

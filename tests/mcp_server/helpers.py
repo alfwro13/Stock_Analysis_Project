@@ -5,7 +5,7 @@ from db.database import get_connection
 
 MCP_KEY = "test-mcp-key-do-not-use-in-production"
 RPC_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
-EXPECTED_TOOLS = {"get_accounts", "get_holdings", "get_xray", "get_heat_index", "get_market_regime", "get_ticker_snapshot", "get_alerts", "get_news", "get_article", "get_watchlist", "pretrade_check", "get_calendar", "get_market_report", "screen_universe", "find_candidates", "propose_watchlist_change", "propose_target_change", "propose_undo", "confirm_change"}
+EXPECTED_TOOLS = {"get_accounts", "get_holdings", "get_xray", "get_heat_index", "get_market_regime", "get_ticker_snapshot", "get_alerts", "get_changes", "get_news", "get_article", "get_watchlist", "pretrade_check", "get_calendar", "get_market_report", "screen_universe", "find_candidates", "propose_watchlist_change", "propose_target_change", "propose_undo", "confirm_change"}
 
 CHANGE_TOOLS = {"propose_watchlist_change", "propose_target_change", "propose_undo", "confirm_change"}
 CHANGE_TOOL_ARGUMENTS = {
@@ -85,7 +85,7 @@ def emptied_tables(*tables):
             conn.close()
 
 
-TOOL_PROMPTS = {"review_portfolio", "pre_trade_review", "whats_coming_up", "deploy_cash", "diversify_account", "suggest_watchlist_additions", "lower_heat_index", "clean_up_targets", "protect_profits", "explain_alert"}
+TOOL_PROMPTS = {"review_portfolio", "pre_trade_review", "whats_coming_up", "deploy_cash", "diversify_account", "suggest_watchlist_additions", "lower_heat_index", "clean_up_targets", "protect_profits", "explain_alert", "what_changed"}
 TARGET_CHANGE_PROMPTS = {"clean_up_targets", "protect_profits"}
 AI_ENGINE_PROMPTS = {"devils_advocate", "risk_reward_audit", "quantamental_deep_dive", "earnings_strategy"}
 REGIME_PROMPTS = {"regime_plain_english_briefing", "regime_what_happens_next", "regime_how_should_i_position", "regime_red_flags_check"}

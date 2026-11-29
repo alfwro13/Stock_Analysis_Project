@@ -62,6 +62,62 @@ def get_recent_alert_notifications(since: str, limit: int, text_contains: Option
             conn.close()
 
 
+def count_alert_notifications_by_type(since: str) -> dict:
+    """{message_type: count} of `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notification_engine.ALERT_MESSAGE_TYPES`; a read failure raises."""
+    from notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
+
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            f"""SELECT message_type, COUNT(*) AS n FROM system_notifications
+               WHERE timestamp >= ? AND message_type IN ({','.join('?' * len(ALERT_MESSAGE_TYPES))})
+               GROUP BY message_type ORDER BY n DESC, message_type""",
+            (since, *ALERT_MESSAGE_TYPES),
+        ).fetchall()
+        return {r["message_type"]: r["n"] for r in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_latest_hist_vol(tickers: list) -> dict:
+    """{ticker: (hist_vol_20, date)}: the newest `quant_signals` row per ticker with a non-null 20-day annualised log-return volatility (a fraction, 0.25 = 25%); tickers without one are absent; a read failure raises."""
+    if not tickers:
+        return {}
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            f"""SELECT qs.ticker, qs.date, qs.hist_vol_20 FROM quant_signals qs
+                WHERE qs.ticker IN ({','.join('?' * len(tickers))}) AND qs.hist_vol_20 IS NOT NULL
+                  AND qs.date = (SELECT MAX(q2.date) FROM quant_signals q2 WHERE q2.ticker = qs.ticker AND q2.hist_vol_20 IS NOT NULL)""",
+            list(tickers),
+        ).fetchall()
+        return {r["ticker"]: (r["hist_vol_20"], r["date"]) for r in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_news_counts_since(tickers: list, since_epoch: float) -> tuple:
+    """([{ticker, articles, newest_at}] busiest first, oldest published_at epoch of any stored article or None): stored articles of both feeds published at or after `since_epoch` for `tickers`; a read failure raises."""
+    conn = None
+    try:
+        conn = get_connection()
+        oldest = conn.execute("SELECT MIN(published_at) FROM news_articles").fetchone()[0]
+        rows = conn.execute(
+            f"""SELECT ticker, COUNT(*) AS articles, MAX(published_at) AS newest_at FROM news_articles
+               WHERE published_at >= ? AND ticker IN ({','.join('?' * len(tickers))})
+               GROUP BY ticker ORDER BY articles DESC, ticker""",
+            (since_epoch, *tickers),
+        ).fetchall() if tickers else []
+        return [dict(r) for r in rows], oldest
+    finally:
+        if conn:
+            conn.close()
+
+
 def get_alert_notification(notification_id: int) -> Optional[dict]:
     """The `system_notifications` row with this id when its type is in `notification_engine.ALERT_MESSAGE_TYPES`, else None; a read failure raises."""
     from notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
