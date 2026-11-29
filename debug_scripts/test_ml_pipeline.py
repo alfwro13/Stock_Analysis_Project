@@ -188,18 +188,18 @@ def _print_comparison(current: Dict[str, Any], previous: Optional[Dict]) -> None
 
 def verify_database_state() -> None:
     if not DB_PATH.exists():
-        logger.warning(f"Database not found at {DB_PATH}.")
+        logger.warning("Database not found at %s.", DB_PATH)
         return
     try:
         conn = sqlite3.connect(DB_PATH)
         sector_df = pd.read_sql_query(
             "SELECT ticker, sector FROM stock_signals WHERE sector IS NOT NULL LIMIT 5", conn
         )
-        logger.info(f"--- Sector Sample (stock_signals) ---\n{sector_df}")
+        logger.info("--- Sector Sample (stock_signals) ---\n%s", sector_df)
         cap_df = pd.read_sql_query(
             "SELECT ticker, market_cap FROM stock_signals WHERE market_cap IS NOT NULL LIMIT 5", conn
         )
-        logger.info(f"--- Market Cap Sample (stock_signals) ---\n{cap_df}")
+        logger.info("--- Market Cap Sample (stock_signals) ---\n%s", cap_df)
         inf_df = pd.read_sql_query(
             """SELECT ticker, date, close_price, ml_confidence_score
                FROM quant_signals
@@ -207,10 +207,10 @@ def verify_database_state() -> None:
                LIMIT 5""",
             conn,
         )
-        logger.info(f"--- ML Inference Sample ---\n{inf_df}")
+        logger.info("--- ML Inference Sample ---\n%s", inf_df)
         conn.close()
     except Exception as exc:
-        logger.error(f"Database verification failed: {exc}")
+        logger.error("Database verification failed: %s", exc)
 
 
 # ── Loky / multiprocessing cleanup ───────────────────────────────────────────

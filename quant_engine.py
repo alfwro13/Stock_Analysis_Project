@@ -18,7 +18,7 @@ def _latest(row, column):
     return None if pd.isna(row[column]) else float(row[column])
 
 
-# GUI name: "Daily Quant Screener (Portfolio & Watchlist)". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "Daily Quant Screener (Portfolio & Watchlist)". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 
 def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_only: bool = False) -> None:
     """Vectorised TA scan: downloads 2y OHLCV, computes indicators, upserts quant_signals; resumable via quant_scan_states. read_only uses the Parquet on disk only and skips the Yahoo throttle."""

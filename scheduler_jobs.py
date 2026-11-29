@@ -1681,7 +1681,7 @@ def unregister_account_reminder_job(reminder_id: int) -> None:
 
 
 def run_forensic_quarterly_fetch_job():
-    # GUI name: "Forensic Quarterly Data Fetch". Canonical scheduled-job name lives in scheduler_engine.JOB_GRAPH.
+    # GUI name: "Forensic Quarterly Data Fetch". Canonical scheduled-job name lives in scheduler_manifest.JOB_GRAPH.
     import json
     import time as _time
     from yahoo_engine import yahoo_engine as _yengine
@@ -1754,7 +1754,7 @@ def run_forensic_quarterly_fetch_job():
 
 
 def run_forensic_scores_job():
-    # GUI name: "Forensic Accounting Scores". Canonical scheduled-job name lives in scheduler_engine.JOB_GRAPH.
+    # GUI name: "Forensic Accounting Scores". Canonical scheduled-job name lives in scheduler_manifest.JOB_GRAPH.
     import json
     import pandas as pd
     from config import FORENSIC_DIR

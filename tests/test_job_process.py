@@ -152,6 +152,15 @@ def test_child_main_still_runs_when_the_oom_score_cannot_be_written(caplog):
     assert any("Could not raise this process's OOM score" in r.getMessage() for r in caplog.records)
 
 
+def test_train_global_models_calls_both_training_steps_from_the_ml_package():
+    with patch("ml.ml_training_engine.train_global_ml_model", return_value=True) as classifier, \
+         patch("ml.ml_training_engine.train_quantile_models", return_value=True) as quantile:
+        assert proc._train_global_models() is True
+
+    classifier.assert_called_once_with()
+    quantile.assert_called_once_with()
+
+
 @pytest.mark.parametrize("steps_ok,expected_exit", [(True, 0), (False, proc.EXIT_STEP_FAILED)])
 def test_real_child_command_imports_the_engine_and_maps_the_steps_to_its_exit_code(fast_poll, caplog, steps_ok, expected_exit):
     assert proc._CHILD_COMMAND[:2] == [sys.executable, "-c"]
