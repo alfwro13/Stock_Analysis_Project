@@ -1608,7 +1608,7 @@ def test_backup_restore_engine_error_returns_500(client, step_up_headers):
 
 
 @pytest.mark.api
-def test_git_pull_flags_requirements_lock_change(client, step_up_headers):
+def test_git_pull_flags_requirements_lock_change(client, step_up_headers, pull_restart):
     """POST /api/system/git-pull must flag requirements_changed when requirements.lock appears in the pulled diff."""
     import api.routes_system
 
@@ -1632,7 +1632,7 @@ def test_git_pull_flags_requirements_lock_change(client, step_up_headers):
 
 
 @pytest.mark.api
-def test_git_pull_warns_when_scikit_learn_pin_changes(client, step_up_headers):
+def test_git_pull_warns_when_scikit_learn_pin_changes(client, step_up_headers, pull_restart):
     import api.routes_system
 
     def fake_run(cmd, **kwargs):
@@ -1671,7 +1671,7 @@ def test_git_pull_warns_when_scikit_learn_pin_changes(client, step_up_headers):
 
 
 @pytest.mark.api
-def test_git_pull_does_not_flag_unrelated_changes(client, step_up_headers):
+def test_git_pull_does_not_flag_unrelated_changes(client, step_up_headers, pull_restart):
     """POST /api/system/git-pull must not flag requirements_changed when requirements.lock wasn't touched; the input file alone changes nothing that is installed."""
     import api.routes_system
 
@@ -1790,6 +1790,19 @@ def restart_env(tmp_path, monkeypatch):
     yield api.routes_system
     import scheduler_engine
     scheduler_engine._pending_restarts = 0
+
+
+@pytest.fixture
+def pull_restart(restart_env):
+    """Idle scheduler and a stubbed execute_restart, so a pull that needs a restart never signals the test process; yields the stub."""
+    import scheduler_engine
+
+    with patch("scheduler_engine.get_active_jobs", return_value={}), \
+         patch("api.routes_system.execute_restart", new=AsyncMock()) as restart:
+        try:
+            yield restart
+        finally:
+            scheduler_engine._pending_restarts = 0
 
 
 def _run_execute_restart(module, pip_result=None, pip_side_effect=None):
@@ -2448,7 +2461,7 @@ def test_git_pull_failure_does_not_return_git_output(client, step_up_headers):
 
 
 @pytest.mark.api
-def test_git_pull_success_lists_changed_files_without_git_output(client, step_up_headers):
+def test_git_pull_success_lists_changed_files_without_git_output(client, step_up_headers, pull_restart):
     def fake_run(cmd, **kwargs):
         if cmd[:2] == ["git", "pull"]:
             return MagicMock(returncode=0, stdout="Updating abc..def\n secret_file.py | 2 +-\n", stderr="")
@@ -2481,6 +2494,121 @@ def test_git_pull_reports_already_up_to_date_when_head_unchanged(client, step_up
     body = _json(resp)
     assert body["message"] == "Already up to date."
     assert body["requirements_changed"] is False
+
+
+def _pull_diff(files):
+    def fake_run(cmd, **kwargs):
+        if cmd[:2] == ["git", "pull"]:
+            return MagicMock(returncode=0, stdout="Updating abc..def\n", stderr="")
+        if cmd[:2] == ["git", "diff"]:
+            return MagicMock(returncode=0, stdout=files, stderr="")
+        return MagicMock(returncode=0, stdout="oldsha\n", stderr="")
+    return fake_run
+
+
+@pytest.mark.api
+def test_git_pull_with_code_change_restarts_the_idle_service(client, step_up_headers, pull_restart):
+    with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\nstatic/js/app.js\n")):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    assert resp.status_code == 200
+    body = _json(resp)
+    assert body["restarting"] is True
+    assert body["installing"] is False
+    assert "Restarting the service" in body["message"]
+    pull_restart.assert_called_once()
+
+
+@pytest.mark.api
+def test_git_pull_with_code_change_and_changed_dependencies_reports_installing(client, step_up_headers, pull_restart):
+    import api.routes_system
+
+    with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")), \
+         patch.object(api.routes_system, "_reinstall_needed", return_value=True):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    body = _json(resp)
+    assert body["restarting"] is True
+    assert body["installing"] is True
+    assert "Installing updated dependencies" in body["message"]
+    pull_restart.assert_called_once()
+
+
+@pytest.mark.api
+def test_git_pull_with_only_docs_and_tests_changed_does_not_restart(client, step_up_headers, pull_restart):
+    files = "README.md\nassets/x.md\nassets/img/y.png\ntests/test_a.py\n.github/workflows/tests.yml\n"
+    with patch("api.routes_system.subprocess.run", side_effect=_pull_diff(files)):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    assert resp.status_code == 200
+    body = _json(resp)
+    assert body["restarting"] is False
+    assert body["installing"] is False
+    assert "No restart needed" in body["message"]
+    pull_restart.assert_not_called()
+
+
+@pytest.mark.api
+def test_git_pull_with_one_code_file_among_docs_restarts(client, step_up_headers, pull_restart):
+    with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("README.md\ntemplates/index.html\n")):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    assert _json(resp)["restarting"] is True
+    pull_restart.assert_called_once()
+
+
+@pytest.mark.api
+def test_git_pull_with_code_change_while_a_job_runs_names_the_job_and_skips_restart(client, step_up_headers, pull_restart):
+    with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")), \
+         patch("scheduler_engine.get_active_jobs", return_value={"Update Pipeline": "2026-01-01T00:00:00"}):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    assert resp.status_code == 200
+    body = _json(resp)
+    assert body["restarting"] is False
+    assert "Not restarted: Update Pipeline is running." in body["message"]
+    pull_restart.assert_not_called()
+
+
+@pytest.mark.api
+def test_git_pull_with_code_change_during_a_restore_skips_restart(client, step_up_headers, pull_restart):
+    with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")), \
+         patch("scheduler_engine.restore_in_progress", return_value=True):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    assert resp.status_code == 200
+    body = _json(resp)
+    assert body["restarting"] is False
+    assert "restore is in progress" in body["message"]
+    assert "Not restarted" in body["message"]
+    pull_restart.assert_not_called()
+
+
+@pytest.mark.api
+def test_git_pull_with_code_change_during_a_dependency_install_skips_restart(client, step_up_headers, pull_restart, restart_env):
+    restart_env._dependency_install["state"] = "running"
+    with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    body = _json(resp)
+    assert body["restarting"] is False
+    assert "already being installed" in body["message"]
+    pull_restart.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "path, exempt",
+    [
+        ("README.md", True),
+        ("assets/api_reference.md", True),
+        ("assets/logo.png", True),
+        ("tests/api/test_x.py", True),
+        (".github/workflows/tests.yml", True),
+        ("main.py", False),
+        ("static/js/app.js", False),
+        ("templates/index.html", False),
+        ("requirements.lock", False),
+        ("api/assets/x.py", False),
+        ("testsuite/run.py", False),
+    ],
+)
+def test_pull_needs_restart_exempts_only_docs_and_tests(path, exempt):
+    import api.routes_system
+
+    assert api.routes_system._pull_needs_restart(path) is (not exempt)
 
 
 @pytest.mark.api

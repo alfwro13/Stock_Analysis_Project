@@ -273,6 +273,13 @@ class TestRestartButtons:
         assert "confirmRestartOutsideMcpRefresh()" in body and post in body
         assert body.index("confirmRestartOutsideMcpRefresh()") < body.index(post)
 
+    def test_pull_asks_before_posting_and_waits_for_the_restart_it_triggered(self):
+        body = self._function("gitPull")
+        assert "confirmRestartOutsideMcpRefresh()" in body and "/api/system/git-pull" in body
+        assert body.index("confirmRestartOutsideMcpRefresh()") < body.index("/api/system/git-pull")
+        assert "result.restarting" in body and "waitForServiceRestart(" in body
+        assert body.index("result.installing") < body.index("waitForServiceRestart(")
+
     def test_the_warning_reads_the_restart_risk_route_and_never_blocks_on_a_failure(self):
         body = self._function("confirmRestartOutsideMcpRefresh")
         assert "/api/mcp-remote/restart-risk" in body and body.count("return true") >= 3

@@ -72,6 +72,26 @@ async function confirmRestartOutsideMcpRefresh() {
     }
 }
 
+async function waitForServiceRestart(btn, prefix) {
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const maxWait = 90000;
+    const pollInterval = 2000;
+    const started = Date.now();
+    const poll = setInterval(async () => {
+        const elapsed = Math.round((Date.now() - started) / 1000);
+        setStatus('git-status-msg', 'success', `${prefix} (${elapsed}s)`);
+        try {
+            const check = await fetch('/', { method: 'HEAD', cache: 'no-store' });
+            if (check.status < 500) { clearInterval(poll); window.location.reload(); }
+        } catch (_) { }
+        if (Date.now() - started > maxWait) {
+            clearInterval(poll);
+            setStatus('git-status-msg', 'error', "Service is taking longer than expected. Please refresh manually.");
+            btn.disabled = false;
+        }
+    }, pollInterval);
+}
+
 async function restartSystem() {
     const btn = document.querySelector('button[onclick="restartSystem()"]');
     btn.disabled = true;
@@ -95,23 +115,7 @@ async function restartSystem() {
                 return;
             }
             setStatus('git-status-msg', 'success', "Signal sent. Waiting for service to come back up...");
-            await new Promise(resolve => setTimeout(resolve, 3000));
-            const maxWait = 60000;
-            const pollInterval = 2000;
-            const started = Date.now();
-            const poll = setInterval(async () => {
-                const elapsed = Math.round((Date.now() - started) / 1000);
-                setStatus('git-status-msg', 'success', `Waiting for service to come back up... (${elapsed}s)`);
-                try {
-                    const check = await fetch('/', { method: 'HEAD', cache: 'no-store' });
-                    if (check.status < 500) { clearInterval(poll); window.location.reload(); }
-                } catch (_) { }
-                if (Date.now() - started > maxWait) {
-                    clearInterval(poll);
-                    setStatus('git-status-msg', 'error', "Service is taking longer than expected. Please refresh manually.");
-                    btn.disabled = false;
-                }
-            }, pollInterval);
+            waitForServiceRestart(btn, 'Waiting for service to come back up...');
         } else {
             setStatus('git-status-msg', 'error', result.message);
             btn.disabled = false;
@@ -221,11 +225,27 @@ async function confirmTerminate() {
 async function gitPull() {
     const btn = document.querySelector('button[onclick="gitPull()"]');
     btn.disabled = true;
-    btn.innerText = "Pulling repository...";
     document.getElementById('git-status-msg').innerText = "";
+    if (!(await confirmRestartOutsideMcpRefresh())) {
+        btn.disabled = false;
+        setStatus('git-status-msg', 'info', 'Pull cancelled: a pull that changes code restarts the service.');
+        return;
+    }
+    btn.innerText = "Pulling repository...";
     try {
         const response = await stepUpFetch('/api/system/git-pull', { method: 'POST' });
         const result = await response.json();
+        if (response.ok && result.restarting) {
+            if (result.installing && !(await waitForDependencyInstall('git-status-msg', result.message))) {
+                btn.disabled = false;
+                btn.innerText = "⬇️ Pull Latest from GitHub";
+                return;
+            }
+            btn.innerText = "Restarting...";
+            setStatus('git-status-msg', 'success', result.message);
+            waitForServiceRestart(btn, 'Pulled. Waiting for the service to restart...');
+            return;
+        }
         if (response.ok) {
             setStatus('git-status-msg', 'success', result.message);
             refreshActiveJobs();

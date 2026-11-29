@@ -630,7 +630,8 @@ async def execute_restart():
             release_restart()
 
 
-def _queue_restart(background_tasks: BackgroundTasks, message: str) -> JSONResponse:
+def _try_queue_restart(background_tasks: BackgroundTasks) -> JSONResponse | None:
+    """Queues execute_restart, or returns the 409 that says why it cannot run now."""
     from scheduler_engine import claim_restart
     restoring = restore_busy_response()
     if restoring is not None:
@@ -640,10 +641,17 @@ def _queue_restart(background_tasks: BackgroundTasks, message: str) -> JSONRespo
             "status": "busy",
             "message": "Dependencies are already being installed. The service restarts automatically when the installation finishes.",
         })
-    installing = _reinstall_needed()
     if not claim_restart():
         return restore_busy_response(force=True)
     background_tasks.add_task(execute_restart)
+    return None
+
+
+def _queue_restart(background_tasks: BackgroundTasks, message: str) -> JSONResponse:
+    installing = _reinstall_needed()
+    refusal = _try_queue_restart(background_tasks)
+    if refusal is not None:
+        return refusal
     if installing:
         message = "Installing updated dependencies before restart. This can take several minutes; the service restarts automatically when it finishes."
     return JSONResponse(content={"status": "success", "installing": installing, "message": message})
@@ -1245,8 +1253,16 @@ def api_market_status(background_tasks: BackgroundTasks):
     })
 
 
+_NO_RESTART_PREFIXES = ("assets/", "tests/", ".github/")
+
+
+def _pull_needs_restart(path: str) -> bool:
+    """Templates and static files are read from disk per request, so pulled code goes live against the old process's config until it restarts."""
+    return not (path.endswith(".md") or path.startswith(_NO_RESTART_PREFIXES))
+
+
 @system_router.post("/system/git-pull", dependencies=[Depends(require_step_up)])
-def git_pull_update():
+def git_pull_update(background_tasks: BackgroundTasks):
     global _requirements_changed_pending, _sklearn_change_pending
     try:
         lock_path = requirements_lock_path()
@@ -1270,11 +1286,29 @@ def git_pull_update():
                 "to_version": new_sklearn or "removed",
             }
         if changed_files:
-            message = f"Update successful. {len(changed_files)} file(s) changed:\n" + "\n".join(changed_files) + "\n\nPlease restart the service if required."
+            message = f"Update successful. {len(changed_files)} file(s) changed:\n" + "\n".join(changed_files)
         elif old_head and _git_head() == old_head:
             message = "Already up to date."
         else:
             message = "Update successful. Please restart the service if required."
+        restarting = installing = False
+        if any(_pull_needs_restart(path) for path in changed_files):
+            from scheduler_engine import get_active_jobs
+            active = get_active_jobs()
+            refusal = None
+            if not active:
+                installing = _reinstall_needed()
+                refusal = _try_queue_restart(background_tasks)
+                restarting = refusal is None
+            if restarting and installing:
+                message += "\n\nInstalling updated dependencies, then restarting the service so the pulled code goes live. This can take several minutes."
+            elif restarting:
+                message += "\n\nRestarting the service so the pulled code goes live."
+            else:
+                reason = f"{', '.join(active)} is running." if active else json.loads(refusal.body)["message"]
+                message += f"\n\n⚠️ Not restarted: {reason} Pages may fail until the service restarts, so restart it as soon as possible."
+        elif changed_files:
+            message += "\n\nNo restart needed: only documentation or tests changed."
         if requirements_changed:
             message += "\n\n⚠️ requirements.lock changed — dependencies will be reinstalled automatically before the next restart."
         if sklearn_changed:
@@ -1290,6 +1324,8 @@ def git_pull_update():
             "requirements_changed": requirements_changed,
             "scikit_learn_changed": sklearn_changed,
             "scikit_learn_change": _sklearn_change_pending if sklearn_changed else None,
+            "restarting": restarting,
+            "installing": installing,
         })
     except Exception as e:
         return _error_500(e)

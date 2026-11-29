@@ -12,7 +12,7 @@ a refactor.
 """
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -2610,7 +2610,10 @@ def test_blocked_request_does_not_stall_unrelated_request(
     client, step_up_headers, method, path, patch_target, stub_result,
 ):
     from concurrent.futures import ThreadPoolExecutor
+    from contextlib import ExitStack
     from threading import Event
+
+    import scheduler_engine
 
     entered = Event()
     release = Event()
@@ -2625,7 +2628,12 @@ def test_blocked_request_does_not_stall_unrelated_request(
             return client.post(path, json={"ticker": "TSTBLOCK"}, headers=step_up_headers)
         return client.get(path)
 
-    with patch(patch_target, side_effect=stalled_call):
+    with ExitStack() as stack:
+        stack.enter_context(patch(patch_target, side_effect=stalled_call))
+        if path == "/api/system/git-pull":
+            stack.enter_context(patch("scheduler_engine.get_active_jobs", return_value={}))
+            stack.enter_context(patch("api.routes_system.execute_restart", new=AsyncMock()))
+            stack.callback(setattr, scheduler_engine, "_pending_restarts", 0)
         with ThreadPoolExecutor(max_workers=2) as pool:
             slow = pool.submit(request)
             try:
