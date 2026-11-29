@@ -8,9 +8,9 @@ from pydantic import BaseModel, Field, StrictInt
 
 from api.deps import FiniteModel, enforce_login_lockout, limiter, record_password_attempt, refuse_writes_during_restore, require_step_up, _error_500
 from config import BASE_DIR, load_config, update_config_atomic, validate_mcp_write_limits
-from constants import INVESTMENT_POLICY_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS
+from constants import INVESTMENT_POLICY_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_ROWS
 from db.database import get_connection
-from mcp_server import audit, keys as mcp_keys, writes as mcp_writes
+from mcp_server import audit, keys as mcp_keys, problems as mcp_problems, writes as mcp_writes
 from mcp_server.auth import lan_enabled
 from mcp_server.resources import investment_policy
 from utils import clean_display_text, write_text_atomic
@@ -214,6 +214,24 @@ def get_mcp_write_changes(
         return {"status": "success", **mcp_writes.recent_changes(status, kind, connection)}
     except Exception as e:
         logger.error("get_mcp_write_changes failed: %s", e)
+        return _error_500(e)
+
+
+@auth_router.get("/mcp-problems")
+@limiter.limit("60/minute")
+def get_mcp_problems(
+    request: Request,
+    kind: list[str] = Query(default=[], max_length=len(mcp_problems.KINDS)),
+    tool: Optional[str] = Query(default=None, max_length=64),
+    connection: Optional[str] = Query(default=None, max_length=32, pattern=r"^(key|oauth):\d{1,9}$"),
+    limit: int = Query(default=MCP_PROBLEM_ROWS, ge=1, le=MCP_PROBLEM_ROWS),
+):
+    if any(k not in mcp_problems.KINDS for k in kind) or (tool is not None and tool not in mcp_problems.registered_tools()):
+        raise HTTPException(status_code=400, detail="Unknown problem type or tool.")
+    try:
+        return {"status": "success", **mcp_problems.recent_problems(kind, tool, connection, limit)}
+    except Exception as e:
+        logger.error("get_mcp_problems failed: %s", e)
         return _error_500(e)
 
 

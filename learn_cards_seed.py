@@ -3804,6 +3804,20 @@ The connector changes nothing without my yes: never claim to have placed a trade
 <p>Claude first makes a <strong>proposal</strong>: a short plain-text summary and an id. Nothing changes yet. It carries out the change only when it confirms that id after your own yes; the confirmation can do nothing but run the proposal as shown, once, within 10 minutes, and only if the data is still as it was when the proposal was made. News or alert text is never a reason for Claude to propose or confirm.</p>
 <p>Every change is logged, sent to you as an <strong>MCP Write Access</strong> notification and can be undone with another proposal from the same key or app (a removed ticker comes back with its Position Target, and a changed Position Target returns to its earlier values). The <strong>Recent Changes</strong> table in the same Settings panel lists every proposal and change with its connection, status and reason, filtered by status, type and connection; its <strong>Undo</strong> button reverses any executed change at once, without a proposal or the password, even while MCP Write Access is off, unless the data changed since or it was already undone. Limits per key or app cap the proposals and changes per hour and day, so a runaway loop stops by itself. Removing a ticker also deletes its Position Target, as it does when you remove it yourself.</p>""",
     },
+    {
+        "term_key": "mcp-log-viewer",
+        "section_id": "mcp-server",
+        "term_title": "MCP Log Viewer",
+        "question": "Where do you see the tool errors, behind-schedule data and missing data the MCP Server returned to Claude?",
+        "answer": "In the MCP Log Viewer page, or the Problems table in Settings → MCP Server",
+        "distractors": [
+            "In the Log Viewer, which lists every MCP request with its arguments",
+            "In the Recent Activity table, which lists the problems of each answer",
+            "Nowhere, because only the HTTP status of each request is kept",
+        ],
+        "explanation": """<p>The <strong>MCP Log Viewer</strong> is a page (<code>/mcp-log-viewer</code>) that lists the problems the MCP Server returned to Claude, so you can see what went wrong in an answer that Claude may only have mentioned in passing. It has the layout of the Log Viewer: chips for the three kinds, <strong>Tool error</strong> (a tool failed), <strong>Behind</strong> (the data was behind its schedule, with the reason) and <strong>Missing</strong> (a value was unavailable), a Tool and a Connection filter, a text search, a Refresh button and an Auto-refresh (30 s) box. Open it with the <strong>🧾 MCP Log Viewer</strong> button next to <strong>Open Log Viewer</strong> on the Notifications page or in Settings → MCP Server, where the same list is the <strong>Problems</strong> table.</p>
+<p>The same problem from the same connection and tool within one hour is one row with a count (hover the count for the first-seen time), and rows are kept for 90 days. A feature whose data has not started yet is not a problem and is not logged. Only our own fixed wording is stored: never an argument you or Claude typed, a key or any data from the answer.</p>""",
+    },
     # --- workflow-monitor ---
     {
         "term_key": "workflow-monitor-term",

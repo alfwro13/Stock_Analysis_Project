@@ -34,7 +34,7 @@ from constants import (
     MCP_WRITE_LIMIT_BOUNDS,
     PREDICTION_HORIZON_DAYS, ML_CONFIDENCE_BASE_RATE, ML_CONFIDENCE_HIGH, ML_CONFIDENCE_LOW, CSS_VERSION, GFETCHER_MAX_DELAY_SECONDS, GFETCHER_MAX_PER_TICKER,
     GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS, INVESTMENT_POLICY_MAX_CHARS,
-    MCP_ACTIVITY_ROWS, MCP_KEY_NAME_MAX_CHARS, MCP_PUBLIC_HOST_MAX_CHARS,
+    MCP_ACTIVITY_ROWS, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_ROWS, MCP_PUBLIC_HOST_MAX_CHARS,
 )
 from pages.page_helpers import get_unread_count
 from pages.page_routes_etf import page_router_etf
@@ -855,6 +855,15 @@ def log_viewer_page(request: Request):
         request=request,
         name="log_viewer.html",
         context={"logging_enabled": logging_enabled},
+    )
+
+
+@page_router.get("/mcp-log-viewer", response_class=HTMLResponse)
+def mcp_log_viewer_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="mcp_log_viewer.html",
+        context={"mcp_problem_rows": MCP_PROBLEM_ROWS},
     )
 
 

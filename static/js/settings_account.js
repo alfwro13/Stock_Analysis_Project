@@ -290,6 +290,84 @@ document.addEventListener('DOMContentLoaded', () => {
     if (card.open) loadMcpChanges();
 });
 
+const MCP_PROBLEM_KIND_LABELS = { tool_error: 'Tool error', behind: 'Behind', missing: 'Missing' };
+let mcpProblemsLoaded = false;
+
+function renderMcpProblemSelect(id, options, current) {
+    const select = document.getElementById(id);
+    select.replaceChildren(new Option('All', ''), ...options);
+    select.value = options.some(o => o.value === current) ? current : '';
+}
+
+function renderMcpProblems(problems) {
+    const body = document.getElementById('mcp-problems-body');
+    if (!problems.length) {
+        mcpProblemsMessageRow(body, 'No MCP problems recorded.');
+        return;
+    }
+    body.replaceChildren(...problems.map(p => {
+        const tr = document.createElement('tr');
+        tr.append(mcpChangesCell(mcpChangesTime(p.last_seen)), mcpChangesCell(p.count > 1 ? '×' + p.count : '1'),
+            mcpChangesCell(MCP_PROBLEM_KIND_LABELS[p.kind] || p.kind), mcpChangesCell(p.tool),
+            mcpChangesCell(p.connection), mcpChangesCell(p.text));
+        return tr;
+    }));
+}
+
+function mcpProblemsMessageRow(body, text) {
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.className = 'text-muted';
+    td.textContent = text;
+    const tr = document.createElement('tr');
+    tr.append(td);
+    body.replaceChildren(tr);
+}
+
+async function loadMcpProblems() {
+    const params = new URLSearchParams({ limit: '50' });
+    document.querySelectorAll('input[data-problems-kind]:checked').forEach(box => params.append('kind', box.dataset.problemsKind));
+    const tool = document.getElementById('mcp-problems-tool').value;
+    const connection = document.getElementById('mcp-problems-connection').value;
+    if (tool) params.set('tool', tool);
+    if (connection) params.set('connection', connection);
+    const body = document.getElementById('mcp-problems-body');
+    if (!params.has('kind')) {
+        mcpProblemsMessageRow(body, 'Tick at least one kind to list problems.');
+        return;
+    }
+    let res;
+    let data;
+    try {
+        res = await fetch('/api/mcp-problems?' + params.toString());
+        data = await res.json().catch(() => ({}));
+    } catch (_) {
+        mcpProblemsMessageRow(body, 'Could not load the problems.');
+        return;
+    }
+    if (!res.ok) {
+        mcpProblemsMessageRow(body, 'Could not load the problems.');
+        return;
+    }
+    renderMcpProblemSelect('mcp-problems-tool', (data.tools || []).map(t => new Option(t, t)), tool);
+    renderMcpProblemSelect('mcp-problems-connection', (data.connections || []).map(c => new Option(c.label, c.value)), connection);
+    renderMcpProblems(data.problems || []);
+    mcpProblemsLoaded = true;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const card = document.getElementById('mcp-server-card');
+    const body = document.getElementById('mcp-problems-body');
+    if (!card || !body) return;
+    const panel = document.getElementById('mcp-write-panel');
+    panel.addEventListener('change', e => {
+        if (e.target.matches('input[data-problems-kind], #mcp-problems-tool, #mcp-problems-connection')) loadMcpProblems();
+    });
+    document.getElementById('mcp-problems-refresh-btn').addEventListener('click', loadMcpProblems);
+    card.addEventListener('toggle', () => { if (card.open && !mcpProblemsLoaded) loadMcpProblems(); });
+    if (card.open) loadMcpProblems();
+});
+
 function updatePolicyCharCount() {
     document.getElementById('policy-char-count').textContent = document.getElementById('investment_policy_text').value.length;
 }

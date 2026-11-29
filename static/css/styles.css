@@ -1364,6 +1364,10 @@ details[open].xray-rec-group .xray-rec-group-summary::before { transform: rotate
 .lv-row-warning  .lv-msg { color: #fdd835; }
 .lv-row-error    .lv-msg { color: #ef5350; }
 .lv-row-critical .lv-msg { color: #ff1744; }
+.lv-count { min-width: 50px; flex-shrink: 0; text-align: center; color: #aaa; }
+.lv-kind { min-width: 80px; flex-shrink: 0; font-weight: 700; text-align: center; }
+.lv-select { background: #111; border: 1px solid #333; color: #c9d1d9; padding: 4px 8px; border-radius: 4px; font-size: var(--font-size-secondary); font-family: sans-serif; }
+.lv-empty { color: #666; font-family: sans-serif; padding: 8px 0; }
 
 .search-input-wrap { position: relative; }
 .search-input-wrap .glossary-search-bar, .search-input-wrap .watchlist-search-input { padding-right: 50px; }

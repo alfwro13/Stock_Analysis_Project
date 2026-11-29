@@ -193,7 +193,7 @@
 
         </details>
 
-        <details class="settings-card" id="mcp-server-card" data-search-keywords="mcp, claude, model context protocol, bearer key, remote access, local access, lan access, local/lan, claude.ai, mobile, oauth, pairing, connect, recent changes, undo">
+        <details class="settings-card" id="mcp-server-card" data-search-keywords="mcp, claude, model context protocol, bearer key, remote access, local access, lan access, local/lan, claude.ai, mobile, oauth, pairing, connect, recent changes, undo, problems, mcp log viewer">
             <summary>🤖 MCP Server</summary>
             <p class="settings-desc">A read-only endpoint that lets Claude query your accounts, positions, Portfolio X-ray, Market Regime and more. It has two independent ways in, each with its own switch (both off by default): <strong>Remote Access</strong> for claude.ai and the Claude mobile app, and <strong>Local/LAN Access</strong> for clients on your own network. Setup steps are in <code>assets/mcp_integration.md</code>.</p>
             <div class="settings-panel mt-20" id="mcp-remote-panel">
@@ -421,6 +421,45 @@
                     <table class="table table-hover w-100">
                         <thead><tr><th>Time</th><th>Connection</th><th>Change</th><th>Status</th><th></th></tr></thead>
                         <tbody id="mcp-changes-body"><tr><td colspan="5" class="text-muted">Loading…</td></tr></tbody>
+                    </table>
+                </div>
+
+                <h5 class="mt-20">Problems</h5>
+                <p class="settings-desc">Problems the MCP Server returned to Claude: tool errors, data behind schedule and missing data. Repeats of the same problem within an hour are merged into one row with a count. Problems are kept for 90 days. Open the MCP Log Viewer for the full list.</p>
+                <div class="mcp-changes-filters">
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-problems-kind-tool-error" data-problems-kind="tool_error" checked>
+                        <label for="mcp-problems-kind-tool-error">Tool error</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-problems-kind-behind" data-problems-kind="behind" checked>
+                        <label for="mcp-problems-kind-behind">Behind</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-problems-kind-missing" data-problems-kind="missing" checked>
+                        <label for="mcp-problems-kind-missing">Missing</label>
+                    </div>
+                </div>
+                <div class="mcp-changes-filters">
+                    <div class="form-group">
+                        <label for="mcp-problems-tool">Tool</label>
+                        <select id="mcp-problems-tool" class="form-control">
+                            <option value="">All</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="mcp-problems-connection">Connection</label>
+                        <select id="mcp-problems-connection" class="form-control">
+                            <option value="">All</option>
+                        </select>
+                    </div>
+                    <button type="button" class="btn btn-primary mt-0" id="mcp-problems-refresh-btn">🔄 Refresh</button>
+                    <a href="/mcp-log-viewer" target="_blank" rel="noopener" class="btn btn-update mt-0">🧾 MCP Log Viewer</a>
+                </div>
+                <div class="table-responsive mcp-activity-scroll">
+                    <table class="table table-hover w-100">
+                        <thead><tr><th>Last seen</th><th>Count</th><th>Kind</th><th>Tool</th><th>Connection</th><th>Problem</th></tr></thead>
+                        <tbody id="mcp-problems-body"><tr><td colspan="6" class="text-muted">Loading…</td></tr></tbody>
                     </table>
                 </div>
             </div>

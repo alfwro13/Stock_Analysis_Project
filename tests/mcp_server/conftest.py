@@ -1,12 +1,16 @@
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from accounts import accounts_engine
 from db import mcp_keys as db_mcp_keys
 from db.database import add_transaction, create_account, get_connection
+from mcp_server import problems as _problems
 
 from .helpers import ACCOUNT_TABLES, MCP_KEY, emptied_tables
+
+_REAL_CAPTURE = _problems.capture
 
 
 class _InlineExecutor:
@@ -35,11 +39,32 @@ def _mcp_key(monkeypatch):
         oauth.invalidate()
         conn = get_connection()
         try:
-            for table in ("mcp_audit_log", "mcp_write_log", "mcp_oauth_client", "mcp_oauth_requests", "mcp_oauth_grants", "mcp_oauth_tokens"):
+            for table in ("mcp_audit_log", "mcp_problem_log", "mcp_write_log", "mcp_oauth_client", "mcp_oauth_requests", "mcp_oauth_grants", "mcp_oauth_tokens"):
                 conn.execute(f"DELETE FROM {table}")
             conn.commit()
         finally:
             conn.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_problem_capture(monkeypatch):
+    # The inline audit executor would run the problem log write on the event loop, which production never does;
+    # under load that write stalls the loop and leaves the shared test DB locked. Tests of the log opt in with problem_writer.
+    from mcp_server import problems
+    monkeypatch.setattr(problems, "capture", lambda *args: None)
+
+
+@pytest.fixture
+def problem_writer(monkeypatch, _no_problem_capture, _mcp_key):
+    """Real problem capture on a real single writer thread, as in production; drain() waits for its queued writes."""
+    from mcp_server import audit, problems
+    monkeypatch.setattr(problems, "capture", _REAL_CAPTURE)
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mcp-audit")
+    monkeypatch.setattr(audit, "_executor", executor)
+    try:
+        yield lambda: executor.submit(lambda: None).result()
+    finally:
+        executor.shutdown(wait=True)
 
 
 @pytest.fixture(autouse=True)
