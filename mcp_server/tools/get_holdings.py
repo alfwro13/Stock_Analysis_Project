@@ -27,6 +27,7 @@ _HOLDING_UNITS = {
     "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended-hours only; never mixed into market_price or day_change; null outside the pre- or post-market window and always null for LSE tickers",
     "extended_hours_as_of": "UTC time of the pre- or post-market tick itself (Yahoo's preMarketTime / postMarketTime), not of the dashboard's last fetch; null when the row has no extended-hours tick or Yahoo sent no time",
     "implied_fcf_cagr/expectation_gap/dcf_verdict": "Reverse DCF from the stored run (an equity-based reverse DCF at the cost of equity, not an enterprise-value/WACC model): implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's own historical growth, in fraction points; dcf_verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; all three are null when no Reverse DCF is stored or it could not be computed (get_ticker_snapshot gives the status)",
+    "position_targets": "the holding's low_limit (buy) and high_limit (sell) Position Target prices in market_price_currency (GBp means pence), null when unset; propose_target_change sets or clears them",
     "priced_at_cost": "true when no usable price or FX rate exists; market_value, gain_value, gain_pct and allocation_pct are then null",
     "as_of": "oldest market quote behind the prices; Treasury Bills are priced analytically and mutual funds are priced once a day, so neither sets it. stale/freshness.behind judge each held ticker's quote on its own exchange's session (open: refreshed within the dashboard's refresh floor; closed: taken at or after its last close), never the oldest quote across exchanges",
 }
@@ -50,6 +51,7 @@ def _holding_row(h: dict, week_change_pct: Optional[float], dcf: Optional[dict])
         "week_change_pct": week_change_pct,
         "pre_market_change_pct": h["pre_market_change_pct"], "post_market_change_pct": h["post_market_change_pct"],
         "extended_hours_as_of": None if h["extended_quote_time"] is None else iso_utc(h["extended_quote_time"]),
+        "position_targets": {"low_limit": h["low_limit"], "high_limit": h["high_limit"]},
         "priced_at_cost": unpriced,
         "implied_fcf_cagr": dcf.get("implied_fcf_cagr"), "expectation_gap": dcf.get("expectation_gap"), "dcf_verdict": dcf.get("verdict"),
     }
@@ -57,7 +59,7 @@ def _holding_row(h: dict, week_change_pct: Optional[float], dcf: Optional[dict])
 
 @server.tool(name="get_holdings", annotations=READ_ONLY)
 def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
-    """Open positions per built-in Trading account (shares, cost basis, market value, P/L, allocation within the account, day change, 5-session week change); account is "all" or a scope_id from get_accounts."""
+    """Open positions per built-in Trading account (shares, cost basis, market value, P/L, allocation within the account, day change, 5-session week change, Position Targets); account is "all" or a scope_id from get_accounts."""
     scope = resolve_scope(account, allow_ghostfolio=False)
     with persisted_fx_reads():
         rows = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
