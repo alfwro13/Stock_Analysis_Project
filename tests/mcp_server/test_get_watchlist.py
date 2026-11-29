@@ -26,7 +26,7 @@ def _day(days_from_now=0):
     return (datetime.now(timezone.utc) + timedelta(days=days_from_now)).strftime("%Y-%m-%d")
 
 
-pytestmark = pytest.mark.restore_tables("reverse_dcf")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "reverse_dcf")
 
 
 @pytest.fixture(autouse=True)

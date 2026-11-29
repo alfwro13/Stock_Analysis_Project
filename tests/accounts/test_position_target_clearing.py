@@ -11,7 +11,7 @@ from db.account_store import (
     get_watchlist_account, get_watchlist_items, remove_watchlist_ticker, soft_delete_account, update_transaction, upsert_holding_price_limit,
 )
 
-pytestmark = pytest.mark.restore_tables("accounts", "account_transactions", "holding_price_limits", "watchlist_items", "data_migrations")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "accounts", "account_transactions", "holding_price_limits", "watchlist_items", "data_migrations")
 
 TICKER, OTHER = "ZZTGT", "ZZTGO"
 

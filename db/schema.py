@@ -1690,6 +1690,53 @@ def init_db() -> None:
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcp_write_log_created_at ON mcp_write_log (created_at)")
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS portfolio_heat_index_history (
+                scope             TEXT NOT NULL,
+                snapshot_date     TEXT NOT NULL,
+                phi_score         REAL,
+                tier              TEXT,
+                var_pct_of_equity REAL,
+                var_tier          TEXT,
+                max_correlation   REAL,
+                correlation_tier  TEXT,
+                drawdown_pct      REAL,
+                drawdown_tier     TEXT,
+                recorded_at       TEXT NOT NULL,
+                PRIMARY KEY (scope, snapshot_date)
+            )
+        ''')
+
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS buy_recommendation_history (
+                ticker                TEXT NOT NULL,
+                snapshot_date         TEXT NOT NULL,
+                recommended           INTEGER NOT NULL,
+                confluence_direction  TEXT,
+                rr_ratio              REAL,
+                regime_weighted_score REAL,
+                recorded_at           TEXT NOT NULL,
+                PRIMARY KEY (ticker, snapshot_date)
+            )
+        ''')
+
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS watchlist_target_changes (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                changed_at TEXT NOT NULL,
+                kind       TEXT NOT NULL,
+                account_id INTEGER,
+                ticker     TEXT NOT NULL,
+                old_low    REAL,
+                old_high   REAL,
+                new_low    REAL,
+                new_high   REAL,
+                source     TEXT NOT NULL,
+                reason     TEXT
+            )
+        ''')
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_watchlist_target_changes_changed_at ON watchlist_target_changes (changed_at)")
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS mcp_oauth_tokens (
                 token_hash TEXT PRIMARY KEY,
                 kind       TEXT NOT NULL CHECK (kind IN ('access', 'refresh')),

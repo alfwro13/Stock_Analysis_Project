@@ -4,7 +4,7 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
-pytestmark = [pytest.mark.restore_tables("account_autotopup_pending", "account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "account_value_history", "account_value_history_currency", "asset_profiles", "atr_stop_history", "holding_price_limits", "market_pulse_cache", "scheduler_run_history", "scheduler_run_log", "score_history", "stock_signals", "system_notifications", "treasury_bills", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("account_autotopup_pending", "account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "account_value_history", "account_value_history_currency", "asset_profiles", "atr_stop_history", "holding_price_limits", "market_pulse_cache", "scheduler_run_history", "scheduler_run_log", "score_history", "stock_signals", "system_notifications", "treasury_bills", "watchlist_target_changes", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 
 def _json(resp) -> dict:
@@ -2824,6 +2824,24 @@ def test_api_other_accounts_list_status_success(client):
 
 
 @pytest.mark.api
+def test_api_holding_price_limit_and_watchlist_removal_are_logged_as_dashboard(client):
+    from db.database import get_connection
+    with patch("api.routes_accounts.resnapshot_account"):
+        account_id = _create_account(client, name="LimitLogAcc")
+    _post_txn(client, account_id, "Buy", "ZZLIMITLOG", 5)
+    assert client.post("/api/accounts/holding-price-limit", json={"account_id": account_id, "ticker": "ZZLIMITLOG", "low_limit": 10.0}).status_code == 200
+    assert client.post("/api/accounts/holding-price-limit", json={"account_id": account_id, "ticker": "ZZLIMITLOG", "low_limit": 10.0}).status_code == 200
+    assert client.post("/api/accounts/holding-price-limit", json={"account_id": account_id, "ticker": "ZZLIMITLOG", "low_limit": None}).status_code == 200
+    conn = get_connection()
+    try:
+        logged = [(r["kind"], r["old_low"], r["new_low"], r["source"]) for r in conn.execute("SELECT * FROM watchlist_target_changes WHERE ticker = 'ZZLIMITLOG' ORDER BY id")]
+    finally:
+        conn.close()
+    assert logged == [("target_set", None, 10.0, "dashboard"), ("target_clear", 10.0, None, "dashboard")]
+    _drop_limit_rows(account_id)
+
+
+@pytest.mark.api
 def test_api_set_holding_price_limit_low_only_does_not_clear_high(client):
     with patch("api.routes_accounts.resnapshot_account"):
         account_id = _create_account(client, name="LimitApiAcc")
@@ -3041,7 +3059,7 @@ def test_holding_price_limit_accepts_null_to_clear_a_limit(client):
             "account_id": account_id, "ticker": "ZZNULL", "low_limit": None,
         })
     assert resp.status_code == 200
-    mock_set.assert_called_once_with(account_id, "ZZNULL", low_limit=None)
+    mock_set.assert_called_once_with(account_id, "ZZNULL", source="dashboard", low_limit=None)
 
     from db import database as _db
     _db.soft_delete_account(account_id)

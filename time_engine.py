@@ -255,6 +255,11 @@ def exchange_local_date(exchange: str):
     return _local_today(ZoneInfo(exchange_tz(exchange)))
 
 
+def home_exchange_local_date():
+    """Today's calendar date on HOME_EXCHANGE, the trading date daily history snapshots are keyed by."""
+    return exchange_local_date(_load_config().get("HOME_EXCHANGE", _FALLBACK_EXCHANGE))
+
+
 def market_window_utc(
     exchange: Optional[str] = None,
     include_premarket: bool = False,

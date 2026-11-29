@@ -17,7 +17,7 @@ from .helpers import MCP_KEY, call, tool_data
 from .test_oauth_server import remote, sql, tokens  # noqa: F401  remote is a fixture
 from .test_remote_access import _plain
 
-pytestmark = pytest.mark.restore_tables("watchlist_items", "holding_price_limits", "mcp_api_keys")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "watchlist_items", "holding_price_limits", "mcp_api_keys")
 
 CHANGES = "/api/mcp-writes/changes"
 TICKER = "ZZRECENT"

@@ -161,6 +161,7 @@ MCP_THROTTLE_MAX_ENTRIES    = 10_000           # addresses/keys the in-memory /m
 MCP_REFUSAL_LOG_SECONDS     = 60               # a 429 is written to the audit log at most this often per address or key
 MCP_NOTIFY_COOLDOWN_SECONDS = 3600             # a lockout or off-range notification repeats for one address at most this often
 MCP_AUDIT_RETENTION_DAYS    = 90               # mcp_audit_log rows older than this are pruned by the maintenance job
+CHANGE_HISTORY_RETENTION_DAYS = 400            # get_changes reads 30 days; a year and more keeps room for charts (portfolio_heat_index_history, buy_recommendation_history, watchlist_target_changes)
 NEXTCLOUD_TALK_MAX_RETRIES  = 3                # re-sends of a Talk message that failed, after the first attempt
 NEXTCLOUD_TALK_RETRYABLE_STATUSES = (408, 429)  # the only 4xx answers worth a re-send; any other 4xx is a rejection no retry can change
 NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS = 300  # a failed message is retried no sooner than this after its last attempt, so a burst of alerts cannot use up its retries at once

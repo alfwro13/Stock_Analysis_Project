@@ -18,6 +18,9 @@ def _day(days_from_now=0):
     return (datetime.now(timezone.utc) + timedelta(days=days_from_now)).strftime("%Y-%m-%d")
 
 
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes")
+
+
 def _at(days_from_now=0, hours=14):
     base = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     return (base + timedelta(days=days_from_now, hours=hours)).strftime(_STAMP)

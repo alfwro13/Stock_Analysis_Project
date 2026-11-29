@@ -10,7 +10,7 @@ from db.database import get_connection
 from .helpers import call, table_counts, tool_data
 
 
-pytestmark = pytest.mark.restore_tables("reverse_dcf", "holding_price_limits")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "reverse_dcf", "holding_price_limits")
 
 
 class TestGetHoldings:

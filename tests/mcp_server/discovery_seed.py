@@ -10,7 +10,7 @@ NEW_LOW, NEW_ETF = "ZZDSL", "ZZDSE"
 CAND_SECTOR = "ZZCandSector"
 TICKERS = (HELD, WATCHED, NEW_BUYABLE, NEW_NOT_BUYABLE, NEW_ODD, NEW_LOW, NEW_ETF)
 SECTOR = "ZZDiscoverySector"
-TABLES = ("market_universe", "quant_signals", "stock_signals", "asset_profiles", "sector_relative_momentum_results", "reverse_dcf")
+TABLES = ("market_universe", "quant_signals", "stock_signals", "asset_profiles", "sector_relative_momentum_results", "reverse_dcf", "watchlist_target_changes")
 
 
 def today(days_from_now=0):
