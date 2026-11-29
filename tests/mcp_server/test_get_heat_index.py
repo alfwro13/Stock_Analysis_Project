@@ -140,12 +140,30 @@ class TestGetHeatIndex:
             conn.commit()
         finally:
             conn.close()
-        with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), \
+        with patch("scheduler_engine.last_due_run_epoch", return_value=None):
+            with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), \
+                    patch("mcp_server.envelope.time.time", return_value=parse_utc_epoch("2026-10-16 10:00:00")):
+                assert get_heat_index_tool.get_heat_index()["stale"] is False
+            with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), \
+                    patch("mcp_server.envelope.time.time", return_value=parse_utc_epoch("2026-10-21 10:00:00")):
+                assert get_heat_index_tool.get_heat_index()["stale"] is True
+
+    @pytest.mark.parametrize("due, behind", [("2026-10-15 01:00:00", True), ("2026-10-14 19:00:00", False)])
+    def test_a_scheduled_nightly_run_due_after_the_stamp_is_behind(self, mcp_client, heat_tables, due, behind):
+        from risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
+        persist_heat_index(dict(_HEAT_ROW))
+        persist_ticker_contributions([_contribution("ZZH1", 10.0)])
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE portfolio_heat_index SET last_updated = '2026-10-14 19:05:00'")
+            conn.commit()
+        finally:
+            conn.close()
+        with patch("scheduler_engine.last_due_run_epoch", return_value=parse_utc_epoch(due)), \
+                patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), \
+                patch("mcp_server.freshness.time.time", return_value=parse_utc_epoch("2026-10-16 10:00:00")), \
                 patch("mcp_server.envelope.time.time", return_value=parse_utc_epoch("2026-10-16 10:00:00")):
-            assert get_heat_index_tool.get_heat_index()["stale"] is False
-        with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), \
-                patch("mcp_server.envelope.time.time", return_value=parse_utc_epoch("2026-10-21 10:00:00")):
-            assert get_heat_index_tool.get_heat_index()["stale"] is True
+            assert get_heat_index_tool.get_heat_index()["stale"] is behind
 
     def test_takes_no_arguments_and_reads_the_all_scope_only(self, mcp_client, heat_tables):
         from risk_orchestrator_engine import persist_heat_index

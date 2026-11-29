@@ -1,9 +1,13 @@
 """get_accounts tool: snapshot and missing-snapshot Trading rows, Pension, soft-deleted and Ghostfolio accounts."""
 from unittest.mock import patch
 
+import pytest
+
 from db.database import get_connection, get_performance_cache
 
 from .helpers import call, tool_data
+
+pytestmark = pytest.mark.restore_tables("accounts")
 
 
 class TestGetAccounts:
@@ -85,8 +89,16 @@ class TestGetAccounts:
         assert rows[account_id]["equity_value"] is not None
 
     def test_soft_deleted_accounts_are_not_exposed(self, mcp_client, seeded_accounts):
-        from db.database import soft_delete_account
-        soft_delete_account(seeded_accounts["no_snapshot"])
+        keep = (seeded_accounts["snapshot"], seeded_accounts["pension"])
+        conn = get_connection()
+        try:
+            conn.execute(
+                f"UPDATE accounts SET deleted_at = datetime('now') WHERE deleted_at IS NULL AND id NOT IN ({','.join('?' * len(keep))})",
+                keep,
+            )
+            conn.commit()
+        finally:
+            conn.close()
         _, rows = self._rows(mcp_client)
         assert seeded_accounts["no_snapshot"] not in rows
 
@@ -196,8 +208,16 @@ class TestSnapshotFreshness:
                 p.stop()
 
     def _only_snapshotted(self, seeded_accounts):
-        from db.database import soft_delete_account
-        soft_delete_account(seeded_accounts["no_snapshot"])
+        keep = (seeded_accounts["snapshot"], seeded_accounts["pension"])
+        conn = get_connection()
+        try:
+            conn.execute(
+                f"UPDATE accounts SET deleted_at = datetime('now') WHERE deleted_at IS NULL AND id NOT IN ({','.join('?' * len(keep))})",
+                keep,
+            )
+            conn.commit()
+        finally:
+            conn.close()
 
     def test_a_stale_held_quote_marks_the_envelope_behind(self, mcp_client, seeded_accounts):
         data = self._call(mcp_client, stale=["ZZMCP"])
