@@ -1387,7 +1387,8 @@ def init_db() -> None:
                 vetoed           INTEGER NOT NULL,
                 mode             TEXT NOT NULL,
                 model_id         INTEGER,
-                scan_ts          TEXT NOT NULL
+                scan_ts          TEXT NOT NULL,
+                features_json    TEXT
             )
         ''')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_alert_referee_log_engine_ticker ON alert_referee_log(engine, ticker)')
@@ -3012,7 +3013,8 @@ def migrate_db(conn, cursor) -> None:
                 vetoed           INTEGER NOT NULL,
                 mode             TEXT NOT NULL,
                 model_id         INTEGER,
-                scan_ts          TEXT NOT NULL
+                scan_ts          TEXT NOT NULL,
+                features_json    TEXT
             )
         ''')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_alert_referee_log_engine_ticker ON alert_referee_log(engine, ticker)')
@@ -3029,8 +3031,11 @@ def migrate_db(conn, cursor) -> None:
             # per engine and a shared column blurred that in the log/shadow-log UI.
             logger.info("[MIGRATION] Adding column: direction to alert_referee_log...")
             cursor.execute("ALTER TABLE alert_referee_log ADD COLUMN direction TEXT")
+        if 'features_json' not in existing_log_columns:
+            logger.info("[MIGRATION] Adding column: features_json to alert_referee_log...")
+            cursor.execute("ALTER TABLE alert_referee_log ADD COLUMN features_json TEXT")
     except Exception as e:
-        logger.error("[MIGRATION ERROR] Failed to add direction column to alert_referee_log: %s", e)
+        logger.error("[MIGRATION ERROR] Failed to add columns to alert_referee_log: %s", e)
 
     try:
         cursor.execute("PRAGMA table_info(predicted_movers_history)")

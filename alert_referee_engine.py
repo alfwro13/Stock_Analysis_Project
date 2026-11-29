@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import logging
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -579,6 +581,20 @@ def _latest_model_id(conn, engine: str = TRAP_MONITOR_ENGINE) -> Optional[int]:
         return None
 
 
+def _features_json(features: Optional[dict]) -> Optional[str]:
+    if features is None:
+        return None
+    try:
+        cleaned = {}
+        for key, value in features.items():
+            number = None if value is None else float(value)
+            cleaned[str(key)] = number if number is not None and math.isfinite(number) else None
+        return json.dumps(cleaned)
+    except Exception as e:
+        logger.error("alert_referee_engine: could not serialise features (%s)", type(e).__name__)
+        return None
+
+
 def log_veto_evaluation(
     engine: str,
     ticker: str,
@@ -589,14 +605,16 @@ def log_veto_evaluation(
     model_id: Optional[int],
     conn,
     direction: Optional[str] = None,
+    features: Optional[dict] = None,
 ) -> None:
+    features_json = _features_json(features)
     try:
         conn.execute(
             """INSERT INTO alert_referee_log
-               (engine, ticker, phase, direction, fire_probability, vetoed, mode, model_id, scan_ts)
-               VALUES (?,?,?,?,?,?,?,?,?)""",
+               (engine, ticker, phase, direction, fire_probability, vetoed, mode, model_id, scan_ts, features_json)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (engine, ticker, phase, direction, fire_probability, int(vetoed), mode, model_id,
-             datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")),
+             datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), features_json),
         )
         conn.commit()
     except Exception as e:
@@ -646,9 +664,19 @@ def evaluate_alert(
     log_phase = None if engine == CONFLUENCE_ENGINE else phase
     log_direction = phase if engine == CONFLUENCE_ENGINE else None
     log_veto_evaluation(engine, ticker, log_phase, fire_probability, would_veto, effective_mode, model_id, conn,
-                         direction=log_direction)
+                         direction=log_direction, features=features)
 
     return RefereeVerdict(fire_probability=fire_probability, vetoed=vetoed, mode=effective_mode, model_available=True)
+
+
+def _with_parsed_features(row: dict) -> dict:
+    raw = row.pop("features_json", None)
+    try:
+        parsed = json.loads(raw) if raw else None
+    except ValueError:
+        parsed = None
+    row["features"] = parsed if isinstance(parsed, dict) else None
+    return row
 
 
 def get_recent_evaluations(
@@ -658,6 +686,7 @@ def get_recent_evaluations(
     ticker: Optional[str] = None,
     vetoed: Optional[bool] = None,
     since_ts: Optional[str] = None,
+    exact_ticker: Optional[str] = None,
 ) -> list[dict]:
     """Newest-first `alert_referee_log` rows of one engine; a read failure raises, so it never passes for 'no evaluations'."""
     conn = None
@@ -668,6 +697,9 @@ def get_recent_evaluations(
         if ticker:
             clauses.append("ticker LIKE ?")
             params.append(f"%{ticker}%")
+        if exact_ticker:
+            clauses.append("ticker = ?")
+            params.append(exact_ticker)
         if vetoed is not None:
             clauses.append("vetoed=?")
             params.append(int(vetoed))
@@ -676,12 +708,12 @@ def get_recent_evaluations(
             params.append(since_ts)
         params.extend([limit, offset])
         rows = conn.execute(
-            f"""SELECT ticker, phase, direction, fire_probability, vetoed, mode, scan_ts
+            f"""SELECT id, ticker, phase, direction, fire_probability, vetoed, mode, scan_ts, features_json
                FROM alert_referee_log WHERE {' AND '.join(clauses)}
                ORDER BY id DESC LIMIT ? OFFSET ?""",
             params,
         ).fetchall()
-        return [dict(r) for r in rows]
+        return [_with_parsed_features(dict(r)) for r in rows]
     finally:
         if conn:
             conn.close()

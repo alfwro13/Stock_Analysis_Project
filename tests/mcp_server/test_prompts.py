@@ -17,6 +17,7 @@ RENDER_ARGUMENTS = {
     "lower_heat_index": [{}, {"amount": "1000", "account": "all"}],
     "clean_up_targets": [{}, {"account": "watchlist"}],
     "protect_profits": [{}, {"account": "all"}],
+    "explain_alert": [{"alert_id": "42"}, {"ticker": "AAPL"}, {"alert_id": "7", "ticker": "VOD.L"}],
 }
 TOOL_NAME = re.compile(r"\b(get_[a-z_]+|pretrade_check|find_candidates|screen_universe)\(")
 
@@ -39,6 +40,7 @@ class TestPromptList:
         assert titles["lower_heat_index"] == "Lower my Heat Index"
         assert titles["clean_up_targets"] == "Clean up targets"
         assert titles["protect_profits"] == "Protect profits"
+        assert titles["explain_alert"] == "Explain this alert"
 
     def test_argument_requirements(self, mcp_client):
         required = {p["name"]: {a["name"]: a["required"] for a in p.get("arguments", [])} for p in _listed(mcp_client)}
@@ -51,6 +53,7 @@ class TestPromptList:
         assert required["lower_heat_index"] == {"amount": False, "account": False}
         assert required["clean_up_targets"] == {"account": False}
         assert required["protect_profits"] == {"account": False}
+        assert required["explain_alert"] == {"alert_id": False, "ticker": False}
 
     def test_every_argument_is_described(self, mcp_client):
         for prompt in _listed(mcp_client):
@@ -63,7 +66,7 @@ class TestPromptList:
         assert get_prompt(mcp_client, "review_portfolio", key=None).status_code == 401
 
     def test_an_unknown_prompt_is_refused(self, mcp_client):
-        assert "error" in get_prompt(mcp_client, "explain_alert").json()
+        assert "error" in get_prompt(mcp_client, "no_such_prompt").json()
 
 
 @pytest.mark.parametrize("name", sorted(TOOL_PROMPTS))
