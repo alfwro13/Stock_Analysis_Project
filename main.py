@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import logging
 import os
 import re
@@ -51,7 +52,26 @@ _TIMED_ROUTES = {
 }
 
 
+_IDLE_FRAME_FILES = frozenset({"threading.py", "selectors.py", "queue.py", "socket.py", "ssl.py"})
+_IDLE_FRAME_FUNCTIONS = frozenset({("thread.py", "_worker")})  # a pool worker blocked in the C SimpleQueue.get() has no deeper Python frame
+_BUSY_THREADS_LOGGED = 6
+
+
+def _frame_label(frame, project_root):
+    filename = os.path.abspath(frame.f_code.co_filename)
+    marker = os.sep + "site-packages" + os.sep
+    if marker in filename:
+        name = filename.split(marker, 1)[1]
+    elif filename.startswith(project_root):
+        name = filename[len(project_root):]
+    else:
+        name = os.path.basename(filename)
+    return f"{name}:{frame.f_code.co_name}:{frame.f_lineno}"
+
+
 class _EventLoopLagSampler:
+    """Samples the loop thread, the other threads that are not parked in a wait, and GC pause time: a thread holding the GIL or a long collection stalls the loop without leaving a project frame on its stack."""
+
     def __init__(self, loop_thread_id):
         self._loop_thread_id = loop_thread_id
         self._condition = threading.Condition()
@@ -59,10 +79,21 @@ class _EventLoopLagSampler:
         self._deadline = 0.0
         self._sample = None
         self._stopped = False
+        self._gc_started = None
+        self.gc_seconds = 0.0
+        self._project_root = os.path.dirname(os.path.abspath(__file__)) + os.sep
         self._thread = threading.Thread(target=self._run, name="event-loop-lag-sampler", daemon=True)
 
     def start(self):
+        gc.callbacks.append(self._on_gc)
         self._thread.start()
+
+    def _on_gc(self, phase, info):
+        if phase == "start":
+            self._gc_started = perf_counter()
+        elif self._gc_started is not None:
+            self.gc_seconds += perf_counter() - self._gc_started
+            self._gc_started = None
 
     def arm(self, deadline):
         with self._condition:
@@ -77,13 +108,43 @@ class _EventLoopLagSampler:
             return self._sample if generation == self._generation else None
 
     def stop(self):
+        with suppress(ValueError):
+            gc.callbacks.remove(self._on_gc)
         with self._condition:
             self._stopped = True
             self._condition.notify()
         self._thread.join(timeout=1)
 
+    def _project_frames(self, frame, limit):
+        locations = []
+        while frame is not None and len(locations) < limit:
+            filename = os.path.abspath(frame.f_code.co_filename)
+            if filename.startswith(self._project_root):
+                relative = filename[len(self._project_root):]
+                if not relative.startswith(("venv" + os.sep, ".venv" + os.sep)):
+                    locations.append(f"{relative}:{frame.f_code.co_name}:{frame.f_lineno}")
+            frame = frame.f_back
+        return locations
+
+    def _busy_threads(self, frames):
+        names = {t.ident: t.name for t in threading.enumerate()}
+        busy = []
+        for ident, frame in frames.items():
+            if ident in (self._loop_thread_id, threading.get_ident()):
+                continue
+            filename = os.path.basename(frame.f_code.co_filename)
+            if filename in _IDLE_FRAME_FILES or (filename, frame.f_code.co_name) in _IDLE_FRAME_FUNCTIONS:
+                continue
+            label = f"{names.get(ident, ident)}@{_frame_label(frame, self._project_root)}"
+            project = self._project_frames(frame, 1)
+            if project and not label.endswith("@" + project[0]):
+                label += "<" + project[0]
+            busy.append(label)
+            if len(busy) == _BUSY_THREADS_LOGGED:
+                break
+        return busy
+
     def _run(self):
-        project_root = os.path.dirname(os.path.abspath(__file__)) + os.sep
         while True:
             with self._condition:
                 while not self._stopped:
@@ -98,18 +159,16 @@ class _EventLoopLagSampler:
                     break
                 if self._stopped:
                     return
-            frame = sys._current_frames().get(self._loop_thread_id)
-            locations = []
-            while frame is not None and len(locations) < 12:
-                filename = os.path.abspath(frame.f_code.co_filename)
-                if filename.startswith(project_root):
-                    relative = filename[len(project_root):]
-                    if not relative.startswith(("venv" + os.sep, ".venv" + os.sep)):
-                        locations.append(f"{relative}:{frame.f_code.co_name}:{frame.f_lineno}")
-                frame = frame.f_back
+            frames = sys._current_frames()
+            loop_frame = frames.get(self._loop_thread_id)
+            sample = {
+                "stack": self._project_frames(loop_frame, 12),
+                "loop_frame": _frame_label(loop_frame, self._project_root) if loop_frame is not None else "unavailable",
+                "busy": self._busy_threads(frames),
+            }
             with self._condition:
                 if generation == self._generation:
-                    self._sample = locations
+                    self._sample = sample
                     self._condition.wait_for(lambda: generation != self._generation or self._stopped)
 
 
@@ -120,16 +179,21 @@ async def _watch_event_loop_lag():
     try:
         while True:
             target = loop.time() + 0.25
+            gc_before = sampler.gc_seconds
             generation = sampler.arm(perf_counter() + 0.25)
             await asyncio.sleep(0.25)
             lag_ms = max(0.0, (loop.time() - target) * 1000)
             if lag_ms >= 100:
-                locations = sampler.sample(generation) or []
+                sample = sampler.sample(generation)
+                locations = sample["stack"] if sample else []
                 logger.warning(
-                    "event_loop_lag lag_ms=%.1f suspected_blocker=%s callers=%s",
+                    "event_loop_lag lag_ms=%.1f suspected_blocker=%s callers=%s loop_frame=%s gc_ms=%.1f busy_threads=%s",
                     lag_ms,
                     locations[0] if locations else "unavailable",
                     ">".join(locations[1:]) if len(locations) > 1 else "unavailable",
+                    sample["loop_frame"] if sample else "unavailable",
+                    (sampler.gc_seconds - gc_before) * 1000,
+                    (";".join(sample["busy"]) or "none") if sample else "unavailable",
                 )
     finally:
         sampler.stop()

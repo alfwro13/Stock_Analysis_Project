@@ -2565,6 +2565,128 @@ def test_event_loop_lag_probe_reports_blocked_loop(caplog):
     assert "event_loop_lag lag_ms=" in caplog.text
     assert "suspected_blocker=db/connection.py:_retry_on_locked:" in caplog.text
     assert "callers=tests/api/test_04_page_routes.py:exercise:" in caplog.text
+    assert "loop_frame=db/connection.py:_retry_on_locked:" in caplog.text
+    assert "gc_ms=" in caplog.text
+    assert "busy_threads=" in caplog.text
+
+
+def _spin_until(stop):
+    while not stop:
+        pass
+
+
+def test_event_loop_lag_lists_busy_threads_not_waiting_ones():
+    import asyncio
+    import logging
+    import threading
+    import time
+    from main import _watch_event_loop_lag
+
+    stop = []
+    release = threading.Event()
+    spinner = threading.Thread(target=_spin_until, args=(stop,), name="spinner")
+    waiter = threading.Thread(target=release.wait, name="idle-waiter")
+    records = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record):
+            records.append(record.getMessage())
+
+    async def exercise():
+        task = asyncio.create_task(_watch_event_loop_lag())
+        await asyncio.sleep(0.01)
+        time.sleep(0.5)
+        await asyncio.sleep(0.01)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    handler = _Capture(level=logging.WARNING)
+    target = logging.getLogger("main")
+    target.addHandler(handler)
+    spinner.start()
+    waiter.start()
+    try:
+        asyncio.run(exercise())
+    finally:
+        stop.append(True)
+        release.set()
+        spinner.join()
+        waiter.join()
+        target.removeHandler(handler)
+    lines = [m for m in records if m.startswith("event_loop_lag")]
+    assert lines
+    busy = ";".join(line.split("busy_threads=")[1] for line in lines)
+    assert "spinner@tests/api/test_04_page_routes.py:_spin_until:" in busy
+    assert "idle-waiter" not in busy
+
+
+def test_event_loop_lag_sampler_accounts_gc_pause_and_unregisters_callback(monkeypatch):
+    import gc
+    import main
+
+    ticks = iter([10.0, 10.04, 20.0, 20.01])
+    monkeypatch.setattr(main, "perf_counter", lambda: next(ticks))
+    sampler = main._EventLoopLagSampler(loop_thread_id=0)
+    sampler.start()
+    try:
+        assert sampler._on_gc in gc.callbacks
+        sampler._on_gc("start", {})
+        sampler._on_gc("stop", {})
+        sampler._on_gc("start", {})
+        sampler._on_gc("stop", {})
+        assert sampler.gc_seconds == pytest.approx(0.05)
+        sampler._on_gc("stop", {})
+        assert sampler.gc_seconds == pytest.approx(0.05)
+    finally:
+        sampler.stop()
+    assert sampler._on_gc not in gc.callbacks
+
+
+def _fake_frame(filename, func="work", line=7, back=None):
+    from types import SimpleNamespace
+    return SimpleNamespace(f_code=SimpleNamespace(co_filename=filename, co_name=func), f_lineno=line, f_back=back)
+
+
+def test_frame_label_site_packages_project_and_stdlib_paths():
+    import os
+    from main import _frame_label
+
+    root = os.path.abspath("/srv/app") + os.sep
+    site = os.sep.join(["", "srv", "app", "venv", "lib", "python3.12", "site-packages", "jinja2", "environment.py"])
+    assert _frame_label(_fake_frame(site, "render", 12), root) == f"jinja2{os.sep}environment.py:render:12"
+    assert _frame_label(_fake_frame("/srv/app/db/connection.py", "run", 3), root) == f"db{os.sep}connection.py:run:3"
+    stdlib = os.path.join(os.path.dirname(os.__file__), "selectors.py")
+    assert _frame_label(_fake_frame(stdlib, "select", 468), root) == "selectors.py:select:468"
+
+
+def test_event_loop_lag_busy_threads_capped_at_six():
+    import threading
+    import main
+
+    sampler = main._EventLoopLagSampler(loop_thread_id=-1)
+    frames = {1000 + i: _fake_frame(f"/elsewhere/job{i}.py", "crunch") for i in range(10)}
+    frames[2000] = _fake_frame("/usr/lib/python3/threading.py", "wait")
+    frames[-1] = _fake_frame("/elsewhere/loop.py", "loop")
+    frames[threading.get_ident()] = _fake_frame("/elsewhere/self.py", "self")
+    busy = sampler._busy_threads(frames)
+    assert len(busy) == 6
+    assert all("crunch" in entry for entry in busy)
+
+
+def test_event_loop_lag_busy_threads_skips_idle_pool_worker_only():
+    import main
+
+    sampler = main._EventLoopLagSampler(loop_thread_id=-1)
+    frames = {
+        1: _fake_frame("/usr/lib/python3/concurrent/futures/thread.py", "_worker"),
+        2: _fake_frame("/usr/lib/python3/concurrent/futures/thread.py", "run"),
+    }
+    busy = sampler._busy_threads(frames)
+    assert len(busy) == 1
+    assert ":run:" in busy[0]
 
 
 def _stub_connection(rows=None, row=None):
