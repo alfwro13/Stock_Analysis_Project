@@ -398,14 +398,21 @@ def age_bounded_info(info: dict, path: Any) -> dict:
     return {key: value for key, value in info.items() if key in FUNDAMENTALS_IDENTITY_KEYS}
 
 
-def cached_fundamentals_extra(ticker: Optional[str]) -> Optional[dict]:
-    """Raw numbers (None past FUNDAMENTALS_MAX_AGE_DAYS) from the ticker's `.info` dump, or None when the file is missing, unsafe or unreadable. Money fields are in Yahoo's units: `market_cap` in the quote currency's major unit (GBP for a GBp quote), the rest in `financial_currency`."""
+def load_fundamentals_dump(ticker: Optional[str]) -> Optional[dict]:
+    """The ticker's age-bounded `.info` dump, or None when the file is missing or unsafe."""
     path = _fundamentals_dump_path(ticker)
     if path is None or not os.path.exists(path):
         return None
+    with open(path) as f:
+        return age_bounded_info(json.load(f), path)
+
+
+def cached_fundamentals_extra(ticker: Optional[str]) -> Optional[dict]:
+    """Raw numbers (None past FUNDAMENTALS_MAX_AGE_DAYS) from the ticker's `.info` dump, or None when the file is missing, unsafe or unreadable. Money fields are in Yahoo's units: `market_cap` in the quote currency's major unit (GBP for a GBp quote), the rest in `financial_currency`."""
     try:
-        with open(path) as f:
-            d = age_bounded_info(json.load(f), path)
+        d = load_fundamentals_dump(ticker)
+        if d is None:
+            return None
         ex_dividend_date = epoch_to_iso_date(d.get("exDividendDate"))
         total_cash = d.get("totalCash")
         total_debt = d.get("totalDebt")

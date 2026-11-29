@@ -287,7 +287,7 @@ def test_supervise_sends_the_current_job_source_in_the_request(fast_poll):
         proc._supervise(JOB, "Test", {})
 
 
-def test_update_universe_entry_runs_the_four_steps_in_order_with_the_pool():
+def test_update_universe_entry_runs_the_five_steps_in_order_with_the_pool():
     order = []
     engine = MagicMock()
     engine.get_universe_history_pool.side_effect = lambda: order.append("pool") or ["NVDA", "VOD.L"]
@@ -299,9 +299,12 @@ def test_update_universe_entry_runs_the_four_steps_in_order_with_the_pool():
             patch("data_engine.DataEngine", return_value=engine), \
             patch("quant_signals.QuantEngine", return_value=quant), \
             patch("universe.universe_fundamentals_engine.refresh_due_fundamentals",
-                  side_effect=lambda: order.append("fundamentals")):
+                  side_effect=lambda: order.append("fundamentals")), \
+            patch("universe.reverse_dcf_engine.run_reverse_dcf",
+                  side_effect=lambda *a, **k: order.append(("reverse_dcf", a, k))):
         assert proc.child_main() == 0
 
     assert order == [
         "pool", ("download", ([],), {"universe": ["NVDA", "VOD.L"]}), "fundamentals", ("quant", {"only": {"NVDA", "VOD.L"}}),
+        ("reverse_dcf", (), {}),
     ]

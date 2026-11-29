@@ -56,6 +56,7 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
             s.composite_score, s.overall_signal,
             s.roe, s.peg_ratio, s.trailing_pe, s.debt_to_equity, s.expense_ratio,
             s.next_earnings_date,
+            rd.implied_fcf_cagr, rd.expectation_gap, rd.verdict AS dcf_verdict, rd.implied_revenue_cagr, rd.na_reason AS dcf_na_reason,
             m.is_freetrade, m.freetrade_subtitle, m.freetrade_url,
             COALESCE(p.quote_type, s.quote_type, m.quote_type, 'EQUITY') as quote_type
         FROM quant_signals q
@@ -63,6 +64,7 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
         INNER JOIN market_universe m ON q.ticker = m.ticker
         LEFT JOIN asset_profiles p ON q.ticker = p.ticker
         LEFT JOIN stock_signals s ON q.ticker = s.ticker
+        LEFT JOIN reverse_dcf rd ON q.ticker = rd.ticker
         LEFT JOIN latest_sentiment ls ON q.ticker = ls.ticker
         LEFT JOIN quant_signals qs_sent
             ON qs_sent.ticker = ls.ticker

@@ -1718,3 +1718,19 @@ div.DTCR_pointer {
 @media (max-width: 768px) {
   .jst-panel { left: 8px; right: 8px; top: auto; width: auto; height: 50vh; }
 }
+
+.dcf-verdict-decline { color: #f44336; font-weight: bold; }
+.dcf-verdict-low { color: #4caf50; font-weight: bold; }
+.dcf-verdict-reasonable { color: #e0e0e0; }
+.dcf-verdict-stretched { color: #ffaa00; font-weight: bold; }
+.dcf-verdict-perfection { color: #ff1744; font-weight: 800; }
+.dcf-badge { display: inline-block; padding: 2px 10px; border: 1px solid currentColor; border-radius: 12px; font-size: var(--font-size-badge); white-space: nowrap; }
+.dcf-computed { margin-top: 10px; color: #aaa; font-size: var(--font-size-secondary); }
+.dcf-sensitivity, .dcf-sandbox { margin-bottom: 20px; }
+.dcf-sensitivity-table { font-size: var(--font-size-secondary); text-align: center; margin-bottom: 0; }
+.dcf-sensitivity-table th, .dcf-sensitivity-table td { text-align: center; }
+.dcf-sensitivity-table .dcf-base-cell { background-color: rgba(77, 166, 255, 0.25); color: #fff; font-weight: bold; }
+.dcf-slider-row { margin-bottom: 14px; font-size: var(--font-size-body); }
+.dcf-slider-row label { color: #aaa; }
+.dcf-slider-row label span { color: #fff; font-weight: bold; }
+.dcf-sandbox .data-row { margin-top: 10px; align-items: center; gap: 12px; }

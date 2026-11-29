@@ -6,9 +6,11 @@ from pydantic import Field
 from config import BASE_CURRENCY
 from constants import MCP_PRETRADE_AMOUNT_MAX
 from db.helpers import parse_utc_epoch
+from fundamentals_helpers import REVERSE_DCF_VERDICTS, VERDICT_LOW_HURDLE, VERDICT_PERFECTION, VERDICT_STRETCHED
 from pages.page_helpers import get_portfolio_heat_row
 from portfolio_service import persisted_fx_reads
 from risk_orchestrator_engine import evaluate_pretrade_check
+from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import normalize_ticker
 from xray_engine import XRayScopeUnavailable
 
@@ -30,12 +32,29 @@ _UNITS = {
     "hypothetical_weight": "fraction of the new portfolio total (0.05 = 5%)",
     "new_portfolio_total_value": "BASE_CURRENCY: the account's value plus the addition",
     "suggested_reduced_value": "BASE_CURRENCY: the largest smaller addition that resolves to a better tier; null when no smaller size helps (for example when drawdown drives the breach)",
+    "reverse_dcf": "context only, never part of the verdict: an equity-based reverse DCF at the cost of equity. implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the current market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's own historical growth, in fraction points; verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; status is ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable or out_of_range. null when no Reverse DCF is stored for the ticker (a buy only)",
+    "reverse_dcf_note": "set only for a Stretched or Priced for Perfection verdict (the price already assumes high growth) or a Low Hurdle verdict (the price assumes modest growth); null otherwise",
     "risk_cache_date": "YYYY-MM-DD of the nightly X-ray risk cache behind the figures; stale after 5 days (a missed nightly run)",
 }
 _SELL_NOTE = (
     "pretrade_check only models adding a position, so it gives no verdict for a sale. "
     "The account's current Portfolio Heat Index is returned for context."
 )
+
+
+_DCF_NOTES = {
+    VERDICT_STRETCHED: "Reverse DCF: the price already assumes high free-cash-flow growth, so there is little room for disappointment. Caution, not a verdict.",
+    VERDICT_PERFECTION: "Reverse DCF: the price already assumes very high free-cash-flow growth, so there is little room for disappointment. Caution, not a verdict.",
+    VERDICT_LOW_HURDLE: "Reverse DCF: the price assumes only modest free-cash-flow growth. Context, not a verdict.",
+}
+
+
+def _reverse_dcf_context(ticker: str) -> tuple:
+    row = get_reverse_dcf_values([ticker]).get(ticker)
+    if row is None:
+        return None, None
+    context = {key: row[key] for key in ("implied_fcf_cagr", "expectation_gap", "verdict", "status")}
+    return context, _DCF_NOTES.get(row["verdict"])
 
 
 def _sell_context(ticker: str, scope: str) -> dict[str, Any]:
@@ -64,6 +83,7 @@ def _buy_check(ticker: str, scope: str, amount: float) -> dict[str, Any]:
         missing.append(
             "No verdict: the " + ", ".join(check["unavailable_inputs"]) + " input could not be computed, and the Heat Index would count it as zero risk"
         )
+    reverse_dcf, reverse_dcf_note = _reverse_dcf_context(ticker)
     return envelope(
         {
             "side": "buy", "ticker": ticker, "account": scope, "proposed_value": check["proposed_value"],
@@ -78,6 +98,7 @@ def _buy_check(ticker: str, scope: str, amount: float) -> dict[str, Any]:
             "new_portfolio_total_value": check["new_portfolio_total_value"],
             "suggested_reduced_value": check["suggested_reduced_value"],
             "risk_cache_date": check["risk_cache_date"],
+            "reverse_dcf": reverse_dcf, "reverse_dcf_note": reverse_dcf_note,
         },
         as_of=date_epoch(check["risk_cache_date"]), units=_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,

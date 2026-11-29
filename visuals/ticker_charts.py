@@ -269,6 +269,39 @@ def create_anomaly_score_chart(df: pd.DataFrame, ticker: str, threshold: float =
     return fig.to_html(full_html=False, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False})
 
 
+def create_reverse_dcf_chart(implied: float, terminal: float, historical: Optional[float], anchor_label: Optional[str]) -> str:
+    # Inputs are fractions (0.07 = 7%); one marker per expectation on a shared growth axis.
+    points = [("Terminal growth", terminal, "#4da6ff", "diamond")]
+    if historical is not None:
+        points.append((f"Historical {anchor_label or 'anchor'}", historical, "#ffaa00", "square"))
+    points.append(("Market-implied growth", implied, "#00ffcc", "circle"))
+
+    fig = go.Figure()
+    values = [p[1] * 100 for p in points]
+    fig.add_trace(go.Scatter(
+        x=[min(values), max(values)], y=[0, 0], mode="lines",
+        line=dict(color="#555555", width=6), hoverinfo="skip", showlegend=False,
+    ))
+    for index, (name, value, color, symbol) in enumerate(points):
+        fig.add_trace(go.Scatter(
+            x=[value * 100], y=[0], mode="markers+text", name=name,
+            marker=dict(color=color, size=22, symbol=symbol, line=dict(color="white", width=1)),
+            text=[f"{value * 100:.1f}%"], textposition="top center" if index % 2 == 0 else "bottom center",
+            hovertemplate=f"{name}: %{{x:.1f}}%<extra></extra>",
+        ))
+    pad = max((max(values) - min(values)) * 0.15, 2.0)
+    fig.update_layout(
+        template="plotly_dark",
+        title=dict(text="Expectations vs Reality (annual growth)", x=0.5, xanchor="center"),
+        height=400,
+        margin=dict(l=20, r=20, t=60, b=80),
+        legend=dict(orientation="h", yanchor="top", y=-0.15, xanchor="center", x=0.5),
+    )
+    fig.update_xaxes(title_text="Annual growth (%)", range=[min(values) - pad, max(values) + pad], ticksuffix="%", zeroline=True)
+    fig.update_yaxes(visible=False, range=[-1, 1], automargin=True)
+    return fig.to_html(full_html=False, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False})
+
+
 def create_anomaly_feature_radar(features: dict, ticker: str) -> str:
     # features: {volume_ratio, rsi_14, daily_return_pct, sma50_dist_pct, hist_vol_20, beta} normalised to [0, 1] against typical market bounds.
     AXES = [

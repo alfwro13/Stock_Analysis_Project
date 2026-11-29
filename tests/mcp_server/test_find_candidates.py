@@ -32,6 +32,7 @@ def universe(monkeypatch):
     monkeypatch.setattr("db.helpers.load_config", lambda: {"UI_PREFERENCES": {"FREETRADE_ONLY_MODE": True}})
     seed.seed_universe()
     seed.seed_candidates()
+    seed.seed_reverse_dcf()
     account, book_id = seed.seed_books()
     try:
         yield
@@ -150,6 +151,15 @@ def test_row_evidence_and_units(mcp_client, engine):
     assert row["composite_score"] == 85 and row["quality_grade"] == "A" and row["quote_type"] == "EQUITY"
     assert row["ml_confidence_score"] == 80.0 and row["list"] == "new" and row["currency"] == "USD"
     assert "\n" not in row["company_name"] and "‮" not in row["company_name"]
+
+
+def test_reverse_dcf_fields_and_units_without_changing_the_ranking(mcp_client, engine):
+    data = tool_data(call(mcp_client, "find_candidates", {"goal": "lower_heat"}))
+    rows = {r["ticker"]: r for r in data["data"]["rows"]}
+    assert (rows[seed.NEW_BUYABLE]["implied_fcf_cagr"], rows[seed.NEW_BUYABLE]["expectation_gap"], rows[seed.NEW_BUYABLE]["dcf_verdict"]) == (0.20, 0.08, "Stretched")
+    assert rows[seed.NEW_LOW]["implied_fcf_cagr"] is None and rows[seed.NEW_LOW]["dcf_verdict"] is None
+    assert "equity-based" in data["units"]["implied_fcf_cagr"] and "fraction points" in data["units"]["expectation_gap"]
+    assert "Priced for Perfection" in data["units"]["dcf_verdict"]
 
 
 def test_a_sector_the_portfolio_does_not_hold_has_weight_zero_and_an_unknown_sector_is_null(mcp_client, engine):

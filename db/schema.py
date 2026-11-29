@@ -1204,6 +1204,35 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS reverse_dcf (
+                ticker               TEXT PRIMARY KEY,
+                computed_at          TEXT NOT NULL,
+                status               TEXT NOT NULL,
+                na_reason            TEXT,
+                implied_fcf_cagr     REAL,
+                historical_cagr      REAL,
+                anchor_type          TEXT,
+                expectation_gap      REAL,
+                verdict              TEXT,
+                discount_rate        REAL,
+                terminal_growth      REAL,
+                risk_free            REAL,
+                risk_free_source     TEXT,
+                beta                 REAL,
+                fcf_base             REAL,
+                fcf_base_type        TEXT,
+                market_cap           REAL,
+                enterprise_value     REAL,
+                currency             TEXT,
+                implied_revenue_cagr REAL,
+                revenue_status       TEXT,
+                target_margin        REAL,
+                target_margin_source TEXT,
+                current_margin       REAL
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS trap_phase_history (
                 id                    INTEGER PRIMARY KEY AUTOINCREMENT,
                 ticker                TEXT NOT NULL,

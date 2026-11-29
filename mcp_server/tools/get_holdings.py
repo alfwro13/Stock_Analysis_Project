@@ -3,8 +3,10 @@ from typing import Any, Optional
 from accounts import portfolio_metrics_engine
 from accounts.accounts_engine import oldest_quote_epoch
 from constants import MCP_WEEK_CHANGE_SESSIONS
+from fundamentals_helpers import REVERSE_DCF_VERDICTS
 from price_history_helpers import last_session_change
 from portfolio_service import persisted_fx_reads
+from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_synthetic_ticker
 
 from ..envelope import envelope, iso_utc
@@ -23,12 +25,14 @@ _HOLDING_UNITS = {
     "week_change_pct": f"percent change over the last {MCP_WEEK_CHANGE_SESSIONS} trading sessions, from the stored daily close that many sessions before the last stored close to that close; null (named in missing) while the stored daily history does not end at market_price, for example during a session or before the nightly history update",
     "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended-hours only; never mixed into market_price or day_change",
     "extended_hours_as_of": "UTC time of the pre- or post-market tick itself (Yahoo's preMarketTime / postMarketTime), not of the dashboard's last fetch; null when the row has no extended-hours tick or Yahoo sent no time",
+    "implied_fcf_cagr/expectation_gap/dcf_verdict": "Reverse DCF from the stored run (an equity-based reverse DCF at the cost of equity, not an enterprise-value/WACC model): implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's own historical growth, in fraction points; dcf_verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; all three are null when no Reverse DCF is stored or it could not be computed (get_ticker_snapshot gives the status)",
     "priced_at_cost": "true when no usable price or FX rate exists; market_value, gain_value, gain_pct and allocation_pct are then null",
     "as_of": "oldest market quote behind the prices; Treasury Bills are priced analytically and mutual funds are priced once a day, so neither sets it",
 }
 
 
-def _holding_row(h: dict, week_change_pct: Optional[float]) -> dict:
+def _holding_row(h: dict, week_change_pct: Optional[float], dcf: Optional[dict]) -> dict:
+    dcf = dcf or {}
     unpriced = h["priced_at_cost"]
     return {
         "account_id": h["account_id"], "account_name": h["account_name"], "scope_id": f"acct:{h['account_id']}",
@@ -46,6 +50,7 @@ def _holding_row(h: dict, week_change_pct: Optional[float]) -> dict:
         "pre_market_change_pct": h["pre_market_change_pct"], "post_market_change_pct": h["post_market_change_pct"],
         "extended_hours_as_of": None if h["extended_quote_time"] is None else iso_utc(h["extended_quote_time"]),
         "priced_at_cost": unpriced,
+        "implied_fcf_cagr": dcf.get("implied_fcf_cagr"), "expectation_gap": dcf.get("expectation_gap"), "dcf_verdict": dcf.get("verdict"),
     }
 
 
@@ -77,8 +82,9 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
         missing.append(f"{len(no_week)} ticker(s) have no week_change_pct because the stored daily history does not end at market_price or is shorter than {MCP_WEEK_CHANGE_SESSIONS + 1} sessions: " + ", ".join(no_week))
     if scope == ACCOUNT_ALL and ghostfolio_scope_ids():
         missing.append("Ghostfolio accounts are not covered by get_holdings; get_xray includes them")
+    reverse_dcf = get_reverse_dcf_values(sorted({r["ticker"] for r in rows}))
     return envelope(
-        {"account": scope, "holdings": [_holding_row(r, week.get(r["ticker"])) for r in rows]},
+        {"account": scope, "holdings": [_holding_row(r, week.get(r["ticker"]), reverse_dcf.get(r["ticker"])) for r in rows]},
         as_of=oldest_quote_epoch(sorted({r["ticker"] for r in rows}), skip_daily_priced=True),
         units=_HOLDING_UNITS,
         missing=missing,

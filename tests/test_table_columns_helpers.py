@@ -40,7 +40,7 @@ def test_core_columns_have_a_known_fmt(core_columns):
     """static/js/advanced_filter.js maps fmt -> operator family (numeric/text/date/bool);
     every core column needs one even though _format_value() never touches this list."""
     known_fmts = {
-        "pct_from_fraction", "pct_raw", "ratio2", "price", "price_raw",
+        "pct_from_fraction", "pp_from_fraction", "pct_raw", "ratio2", "price", "price_raw",
         "currency_usd", "volume", "date", "text", "bool01", "int", "client",
     }
     for col in core_columns:
@@ -327,3 +327,34 @@ def test_column_order_preferences_and_views_resolve_saved_order(page):
     assert view["column_order"] == order
     other_page = "watchlist" if page == "portfolio" else "portfolio"
     assert tch.resolve_column_prefs(config, other_page)["column_order"] == tch.normalize_column_order([], other_page)
+
+
+@pytest.mark.config
+def test_format_value_pp_from_fraction_sorts_in_pp_and_handles_none():
+    assert tch._format_value(0.032, "pp_from_fraction", None) == (pytest.approx(3.2), "+3.2 pp")
+    assert tch._format_value(-0.05, "pp_from_fraction", None) == (pytest.approx(-5.0), "-5.0 pp")
+    assert tch._format_value(None, "pp_from_fraction", None) == (tch._NUMERIC_MISSING_SORT, "N/A")
+
+
+@pytest.mark.config
+def test_reverse_dcf_columns_on_both_pages():
+    by_key = {c["key"]: c for c in tch.OPTIONAL_COLUMNS}
+    fmts = {"implied_fcf_cagr": "pct_from_fraction", "expectation_gap": "pp_from_fraction",
+            "dcf_verdict": "text", "implied_revenue_cagr": "pct_from_fraction"}
+    for key, fmt in fmts.items():
+        assert by_key[key]["pages"] == tch._BOTH
+        assert by_key[key]["fmt"] == fmt
+
+
+@pytest.mark.config
+def test_reverse_dcf_cells_carry_verdict_class_and_na_reason():
+    values = {"implied_fcf_cagr": 0.07, "expectation_gap": 0.03, "dcf_verdict": "Stretched", "implied_revenue_cagr": 0.05}
+    cells = {c["key"]: c for c in tch.build_optional_column_cells(values, "portfolio")}
+    assert cells["implied_fcf_cagr"]["display"] == "7.00%"
+    assert cells["expectation_gap"]["display"] == "+3.0 pp"
+    assert cells["expectation_gap"]["css"] == cells["dcf_verdict"]["css"] == "dcf-verdict-stretched"
+    assert cells["implied_fcf_cagr"]["css"] == "" and cells["implied_fcf_cagr"]["na_reason"] is None
+    missing = {c["key"]: c for c in tch.build_optional_column_cells({"dcf_na_reason": "Negative FCF."}, "watchlist")}
+    assert missing["dcf_verdict"]["na_reason"] == "Negative FCF."
+    assert missing["expectation_gap"]["css"] == ""
+    assert missing["trailing_pe"]["na_reason"] is None

@@ -15,6 +15,9 @@ class TestPreTradeReview:
         assert 'pretrade_check(ticker="AAPL", side="buy", account="all", amount=5000.00)' in text
         assert "No amount was given" not in text
 
+    def test_the_snapshot_step_names_the_reverse_dcf(self, mcp_client):
+        assert "valuation, reverse DCF, forensic scores" in _render(mcp_client, ticker="aapl", side="buy", amount="5000")
+
     def test_buy_without_amount_asks_for_one_before_anything_else(self, mcp_client):
         text = _render(mcp_client, ticker="AAPL", side="buy")
         assert "No amount was given for this buy. Before anything else, ask me how much (in GBP)" in text

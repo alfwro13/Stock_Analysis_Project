@@ -15,7 +15,9 @@ from visuals.ticker_charts import (
     EXCHANGE_DELAYS,
     create_anomaly_score_chart,
     create_anomaly_feature_radar,
+    create_reverse_dcf_chart,
 )
+from universe.reverse_dcf_engine import ANCHOR_FCF, VERDICT_CLASSES, get_reverse_dcf
 from portfolio_service import get_rate_from_base, get_fx_cache_status
 from fx_drag_engine import compute_fx_breakdown
 from quant_signals import get_candlestick_patterns
@@ -251,6 +253,82 @@ def anomaly_panel(ticker, stock_data, config_data):
         if conn:
             conn.close()
     return chart_html, percentile, radar_html
+
+
+_ANCHOR_LABELS = {ANCHOR_FCF: "FCF CAGR", "revenue_cagr": "Revenue CAGR"}
+_RATE_SOURCE_LABELS = {"UK_GILT_BASELINE": "UK 10Y gilt", "TNX_BASELINE": "US 10Y Treasury", "config": "Configured rate"}
+_FCF_BASE_LABELS = {"ttm": "TTM", "normalised_3y": "Normalised (3Y median margin)"}
+_TARGET_MARGIN_LABELS = {"own_best_3y": "Company's best margin in last 3 years", "sector_median": "Sector median margin"}
+
+
+def _dcf_pct(value, signed=False):
+    if value is None:
+        return "N/A"
+    return f"{value * 100:+.1f}%" if signed else f"{value * 100:.1f}%"
+
+
+def _dcf_money(value, currency):
+    if value is None:
+        return "N/A"
+    for limit, suffix in ((1e12, "T"), (1e9, "B"), (1e6, "M")):
+        if abs(value) >= limit:
+            return f"{value / limit:,.2f}{suffix} {currency or ''}".strip()
+    return f"{value:,.0f} {currency or ''}".strip()
+
+
+def reverse_dcf_panel(ticker):
+    row = get_reverse_dcf(ticker)
+    if row is None:
+        return {"row": None}
+    currency = row["currency"]
+    anchor_label = _ANCHOR_LABELS.get(row["anchor_type"])
+    gap = row["expectation_gap"]
+    panel = {
+        "row": row,
+        "chart_html": None,
+        "verdict_class": VERDICT_CLASSES.get(row["verdict"], ""),
+        "implied": _dcf_pct(row["implied_fcf_cagr"]),
+        "historical": _dcf_pct(row["historical_cagr"]),
+        "anchor_label": anchor_label,
+        "gap": "N/A" if gap is None else f"{gap * 100:+.1f} pp",
+        "fcf_base": _dcf_money(row["fcf_base"], currency),
+        "fcf_base_label": _FCF_BASE_LABELS.get(row["fcf_base_type"]),
+        "market_cap": _dcf_money(row["market_cap"], currency),
+        "enterprise_value": _dcf_money(row["enterprise_value"], currency),
+        "discount_rate": _dcf_pct(row["discount_rate"]),
+        "risk_free": _dcf_pct(row["risk_free"]),
+        "risk_free_source": _RATE_SOURCE_LABELS.get(row["risk_free_source"]),
+        "beta": "N/A" if row["beta"] is None else f"{row['beta']:.2f}",
+        "terminal_growth": _dcf_pct(row["terminal_growth"]),
+        "implied_revenue": _dcf_pct(row["implied_revenue_cagr"]),
+        "target_margin": _dcf_pct(row["target_margin"]),
+        "current_margin": _dcf_pct(row["current_margin"]),
+        "target_margin_label": _TARGET_MARGIN_LABELS.get(row["target_margin_source"]),
+        "computed_at": time_engine.fmt_stored_utc(row["computed_at"]),
+        "sensitivity": None,
+    }
+    if row["status"] != "ok":
+        return panel
+    if row["implied_fcf_cagr"] is not None and row["terminal_growth"] is not None:
+        with measure_request_stage("chart"):
+            panel["chart_html"] = create_reverse_dcf_chart(
+                row["implied_fcf_cagr"], row["terminal_growth"], row["historical_cagr"], anchor_label
+            )
+    if row["sensitivity"]:
+        panel["sensitivity"] = {
+            "terminal_growths": [_dcf_pct(cell["terminal_growth"]) for cell in row["sensitivity"][0]["cells"]],
+            "rows": [
+                {
+                    "discount_rate": _dcf_pct(sens_row["discount_rate"]),
+                    "cells": [
+                        {"text": _dcf_pct(cell["growth"]), "base": sens_row is row["sensitivity"][1] and index == 1}
+                        for index, cell in enumerate(sens_row["cells"])
+                    ],
+                }
+                for sens_row in row["sensitivity"]
+            ],
+        }
+    return panel
 
 
 def is_dip_monitored(ticker):

@@ -22,9 +22,10 @@ from reports_engine import (
     get_quality_compounders,
     get_quality_on_sale,
     get_garp_tenbaggers,
+    get_screener_rows,
 )
 
-pytestmark = [pytest.mark.reports, pytest.mark.restore_tables("market_universe", "quant_signals", "stock_signals")]
+pytestmark = [pytest.mark.reports, pytest.mark.restore_tables("market_universe", "quant_signals", "stock_signals", "reverse_dcf")]
 
 
 def _seed_universe(conn, ticker, company="Test Co", sector="Technology"):
@@ -219,3 +220,25 @@ class TestDatabaseErrorsPropagate:
         with patch("reports_engine.get_connection", side_effect=sqlite3.OperationalError("unable to open database file")):
             with pytest.raises(sqlite3.OperationalError):
                 engine()
+
+
+class TestScreenerReverseDcf:
+    """The screener LEFT JOINs reverse_dcf: stored values pass through, tickers without a row get None."""
+
+    def test_rows_carry_the_reverse_dcf_fields_or_none(self):
+        conn = database.get_connection()
+        try:
+            for t in ("TSTDCF_A", "TSTDCF_B"):
+                _seed_universe(conn, t)
+                _seed_quant_signal(conn, t)
+            conn.execute(
+                "INSERT OR REPLACE INTO reverse_dcf (ticker, computed_at, status, implied_fcf_cagr, expectation_gap, verdict, implied_revenue_cagr) "
+                "VALUES ('TSTDCF_A', '2026-11-01T00:00:00+00:00', 'ok', 0.07, 0.03, 'Stretched', 0.05)"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        rows = {r["ticker"]: r for r in get_screener_rows(False)}
+        a, b = rows["TSTDCF_A"], rows["TSTDCF_B"]
+        assert (a["implied_fcf_cagr"], a["expectation_gap"], a["dcf_verdict"], a["implied_revenue_cagr"]) == (0.07, 0.03, "Stretched", 0.05)
+        assert all(b[k] is None for k in ("implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr", "dcf_na_reason"))

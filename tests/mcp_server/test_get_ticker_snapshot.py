@@ -82,6 +82,13 @@ def book(fundamentals_dir):
                 (ticker, _day(1), close),
             )
         conn.execute(
+            "INSERT OR REPLACE INTO reverse_dcf (ticker, computed_at, status, implied_fcf_cagr, historical_cagr, anchor_type, expectation_gap, "
+            "verdict, discount_rate, terminal_growth, risk_free, risk_free_source, beta, fcf_base, fcf_base_type, market_cap, enterprise_value, "
+            "currency, implied_revenue_cagr, revenue_status) "
+            "VALUES (?, ?, 'ok', 0.12, 0.08, 'fcf_cagr', 0.04, 'Reasonable', 0.09, 0.025, 0.04, 'fred', 1.1, 5e8, 'ttm', 8e9, 8.5e9, 'GBP', 0.07, 'ok')",
+            (HELD, _stamp(_utc(seconds_ago=3600))),
+        )
+        conn.execute(
             "INSERT OR REPLACE INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated, "
             "extended_price, extended_change_pts, extended_change_pct, extended_session, extended_quote_time) VALUES (?, 'Held Corp', 121.0, 1.5, 1.25, 1, ?, 125.0, 4.0, 3.3, 'pre', ?)",
             (HELD, live_epoch, live_epoch - 300),
@@ -112,7 +119,7 @@ def book(fundamentals_dir):
                 conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
             conn.execute("DELETE FROM holding_price_limits WHERE account_id = ?", (watchlist["id"],))
             conn.execute("DELETE FROM watchlist_items WHERE account_id = ?", (watchlist["id"],))
-            for table in ("stock_signals", "quant_signals", "market_pulse_cache"):
+            for table in ("stock_signals", "quant_signals", "market_pulse_cache", "reverse_dcf"):
                 conn.executemany(f"DELETE FROM {table} WHERE ticker = ?", [(t,) for t in _TICKERS])
             conn.commit()
         finally:
@@ -333,6 +340,50 @@ class TestHeldTickerWithoutData:
             data = _snapshot(mcp_client, "TBILL-77")
         assert data["data"]["price"] is None
         yahoo.get_quote_snapshot.assert_not_called()
+
+
+class TestReverseDcf:
+    def test_block_carries_the_stored_row_with_assumptions(self, mcp_client, book):
+        data = _snapshot(mcp_client)
+        block = data["data"]["reverse_dcf"]
+        assert (block["implied_fcf_cagr"], block["historical_cagr"], block["anchor_type"], block["expectation_gap"]) == (0.12, 0.08, "fcf_cagr", 0.04)
+        assert (block["verdict"], block["implied_revenue_cagr"], block["revenue_status"], block["status"], block["na_reason"]) == ("Reasonable", 0.07, "ok", "ok", None)
+        assert block["assumptions"] == {
+            "discount_rate": 0.09, "terminal_growth": 0.025, "risk_free": 0.04, "risk_free_source": "fred", "beta": 1.1, "fcf_base": 5e8,
+            "fcf_base_type": "ttm", "market_cap": 8e9, "enterprise_value": 8.5e9, "currency": "GBP",
+        }
+        assert block["stale"] is False and block["as_of"] is not None
+        assert data["missing"] == []
+
+    def test_units_state_fractions_gap_currency_vocabulary_and_equity_basis(self, mcp_client, book):
+        units = _snapshot(mcp_client)["units"]["reverse_dcf"]
+        for text in ("fractions (0.07 = 7%)", "fraction points", "assumptions.currency", "Priced for Perfection", "equity-based"):
+            assert text in units
+
+    def test_an_old_run_is_stale(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE reverse_dcf SET computed_at = ? WHERE ticker = ?", (_stamp(_utc(days_ago=9)), HELD))
+            conn.commit()
+        finally:
+            conn.close()
+        assert _snapshot(mcp_client)["data"]["reverse_dcf"]["stale"] is True
+
+    def test_a_ticker_without_a_row_gets_null_and_a_missing_line(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM reverse_dcf WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        assert data["data"]["reverse_dcf"] is None
+        assert any("Reverse DCF" in item for item in data["missing"]) and data["incomplete"] is True
+
+    def test_a_universe_only_ticker_has_no_block(self, mcp_client, book, yahoo):
+        yahoo.get_quote_snapshot.side_effect = None
+        yahoo.get_quote_snapshot.return_value = _SNAPSHOT
+        assert _snapshot(mcp_client, UNIVERSE)["data"]["reverse_dcf"] is None
 
 
 class TestStaleAndMissingData:

@@ -40,6 +40,7 @@ def load_signal_enrichments(tickers):
     )
     from sector_relative_momentum_engine import get_column_values as get_sector_momentum_values
     from backtesting.stable_shortlist_reads import get_column_values as get_shortlist_values
+    from universe.reverse_dcf_engine import get_column_values as get_reverse_dcf_values
 
     with measure_request_stage("enrichment"):
         confluence = evaluate_pillar_confluence_batch(tickers)
@@ -53,6 +54,7 @@ def load_signal_enrichments(tickers):
             ),
             "sector_momentum": get_sector_momentum_values(sorted(tickers)),
             "shortlist": get_shortlist_values(sorted(tickers)),
+            "reverse_dcf": get_reverse_dcf_values(sorted(tickers)),
         }
 
 
@@ -77,6 +79,7 @@ def enrich_signal_row(row_dict, enrichments):
     row_dict['buy_recommendation'] = buy_recommendation_label(row_dict['buy_recommendation_result'])
     row_dict.update(enrichments["sector_momentum"].get(ticker, {}))
     row_dict.update(enrichments["shortlist"].get(ticker, {}))
+    row_dict.update(enrichments["reverse_dcf"].get(ticker, {}))
 
 
 def apply_change_period(row_dict, pulse_row, anchors, change_period):

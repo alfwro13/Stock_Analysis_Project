@@ -55,7 +55,7 @@ WATCHLIST_CORE_COLUMNS = [
 
 _BOTH = ("portfolio", "watchlist")
 
-# fmt values: pct_from_fraction, pct_raw, ratio2, price, price_raw, currency_usd,
+# fmt values: pct_from_fraction, pp_from_fraction (fraction shown as signed percentage points, sorted in pp), pct_raw, ratio2, price, price_raw, currency_usd,
 # volume, date, text, bool01, int. "client" columns have no server-computed
 # sort/display — they're rendered by renderPositionSizing() in portfolio.js/watchlist.js.
 # Core columns carry the same fmt vocabulary purely so static/js/advanced_filter.js can
@@ -119,6 +119,12 @@ OPTIONAL_COLUMNS = [
     {"key": "price_q10", "label": "ML Quantile Low (Q10)", "category": "Technicals", "pages": _BOTH, "fmt": "price"},
     {"key": "price_q90", "label": "ML Quantile High (Q90)", "category": "Technicals", "pages": _BOTH, "fmt": "price"},
     {"key": "volume", "label": "Volume", "category": "Technicals", "pages": _BOTH, "fmt": "volume"},
+
+    # Reverse DCF — from reverse_dcf; empty (with the reason as a tooltip) when the ticker is not computable
+    {"key": "implied_fcf_cagr", "label": "Implied FCF Growth", "category": "Fundamentals", "pages": _BOTH, "fmt": "pct_from_fraction"},
+    {"key": "expectation_gap", "label": "Expectation Gap", "category": "Fundamentals", "pages": _BOTH, "fmt": "pp_from_fraction"},
+    {"key": "dcf_verdict", "label": "DCF Verdict", "category": "Fundamentals", "pages": _BOTH, "fmt": "text"},
+    {"key": "implied_revenue_cagr", "label": "Implied Revenue Growth", "category": "Fundamentals", "pages": _BOTH, "fmt": "pct_from_fraction"},
 
     # Scores
     {"key": "quality_grade", "label": "Quality Grade", "category": "Scores", "pages": _BOTH, "fmt": "text"},
@@ -205,6 +211,8 @@ DEFAULT_WATCHLIST_VIEWS = [
 ]
 
 _NUMERIC_MISSING_SORT = -999999999
+_DCF_KEYS = frozenset({"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr"})
+_DCF_VERDICT_STYLED_KEYS = frozenset({"expectation_gap", "dcf_verdict"})
 
 
 def _format_value(raw, fmt: str, currency: Optional[str]):
@@ -220,6 +228,9 @@ def _format_value(raw, fmt: str, currency: Optional[str]):
 
     if fmt == "pct_from_fraction":
         return float(raw), f"{raw * 100:,.2f}%"
+    if fmt == "pp_from_fraction":
+        pp = float(raw) * 100
+        return pp, f"{pp:+,.1f} pp"
     if fmt == "pct_raw":
         return float(raw), f"{raw:,.1f}%"
     if fmt == "ratio2":
@@ -256,11 +267,20 @@ def build_optional_column_cells(row_dict: dict, page: str) -> list:
     """Returns [{key, sort, display}, ...] in columns_for_page(page) order.
     Client-rendered (Position Sizing) entries get an empty placeholder — those
     cells are filled in by renderPositionSizing() after the page loads."""
+    from universe.reverse_dcf_engine import VERDICT_CLASSES
+
     currency = row_dict.get("currency")
+    verdict_css = VERDICT_CLASSES.get(row_dict.get("dcf_verdict"), "")
     cells = []
     for col in columns_for_page(page):
-        sort, display = _format_value(row_dict.get(col["key"]), col["fmt"], currency)
-        cells.append({"key": col["key"], "sort": sort, "display": display, "client": col["fmt"] == "client"})
+        key = col["key"]
+        raw = row_dict.get(key)
+        sort, display = _format_value(raw, col["fmt"], currency)
+        cells.append({
+            "key": key, "sort": sort, "display": display, "client": col["fmt"] == "client",
+            "css": verdict_css if key in _DCF_VERDICT_STYLED_KEYS else "",
+            "na_reason": row_dict.get("dcf_na_reason") if raw is None and key in _DCF_KEYS else None,
+        })
     return cells
 
 

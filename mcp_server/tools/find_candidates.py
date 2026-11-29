@@ -4,6 +4,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from constants import MCP_CANDIDATE_DEFAULT_MIN_SCORE, MCP_CANDIDATE_POOL_ROWS, MCP_DISCOVERY_DEFAULT_ROWS
 from db.helpers import get_latest_quant_date
+from fundamentals_helpers import REVERSE_DCF_VERDICTS
 from portfolio_service import persisted_fx_reads
 from reports_engine import (
     get_dividend_harvest_setups, get_garp_tenbaggers, get_leaders_laggards, get_mean_reversion_setups,
@@ -23,8 +24,10 @@ _REPORTS = {
     "quality_compounders": get_quality_compounders, "garp_tenbaggers": get_garp_tenbaggers, "quality_on_sale": get_quality_on_sale,
     "relative_strength_leaders": get_leaders_laggards, "mean_reversion": get_mean_reversion_setups, "dividend_harvest": get_dividend_harvest_setups,
 }
-_FIELDS = ("quote_type", "composite_score", "quality_grade", "overall_signal", "close_price", "rsi_14", "ml_confidence_score", "trailing_pe", "next_earnings_date")
-
+_FIELDS = (
+    "quote_type", "composite_score", "quality_grade", "overall_signal", "close_price", "rsi_14", "ml_confidence_score", "trailing_pe", "next_earnings_date",
+    "implied_fcf_cagr", "expectation_gap", "dcf_verdict",
+)
 _UNITS = {
     "goal": "add_to_watchlist: most report matches first, then composite score. diversify: lowest correlation with the whole portfolio first, then the most under-weight sector. lower_heat: lowest correlation with any single holding first (the correlation input of the Portfolio Heat Index). Each goal has one sort and no blended score; rows without the sort's value come last",
     "scope": "new (default): tickers you neither hold nor watch; watchlist: watched tickers you do not hold; all: both. Held tickers are never candidates. Every row carries list. New rows follow the Settings Freetrade switch (excluded_by_freetrade_switch counts what it left out)",
@@ -39,6 +42,9 @@ _UNITS = {
     "composite_score": "-100 to +100 (negative is bearish)", "ml_confidence_score": ML_CONFIDENCE_UNITS,
     "quality_grade": "A (high-quality compounder) to D (loss-making or over-leveraged)",
     "next_earnings_date": "YYYY-MM-DD; null when unknown or when Yahoo has not published a date from today on",
+    "implied_fcf_cagr": "fraction (0.07 = 7%): the yearly free-cash-flow growth over 10 years that the current market cap implies at the cost of equity (an equity-based reverse DCF, not an enterprise-value/WACC model); null when not computed",
+    "expectation_gap": "fraction points: implied_fcf_cagr minus the company's own historical growth; null when there is no history to compare",
+    "dcf_verdict": "Reverse DCF verdict: " + ", ".join(REVERSE_DCF_VERDICTS) + "; null when not computed. Context only: it does not change any goal's ranking",
     "heat_index_effect": "not computed here: run pretrade_check on the two or three finalists to see the Heat Index after adding an amount",
     "as_of": "the older of the newest price/technicals date and the X-ray risk-cache date behind the correlations and sector weights",
 }

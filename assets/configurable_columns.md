@@ -5,7 +5,7 @@ Watchlist (`/watchlist`) DataTables, covering X-ray/Earnings Volatility columns,
 Views and an Advanced Filter builder:
 
 1. A **Columns** picker (toolbar dropdown) letting the user show/hide columns, from a catalog
-   of ~69 optional columns that are not shown by default on either page (see below).
+   of ~73 optional columns that are not shown by default on either page (see below).
 2. A **Views** picker (toolbar dropdown, same visual style) for saving/applying named column
    presets — a bulk "show exactly these columns" shortcut layered on top of the Columns picker's
    per-column state. Ships with 3 built-in views; the user can add, overwrite, and delete views
@@ -88,6 +88,17 @@ Five columns that need their own JOIN:
   A stored row only counts while its `next_earnings_date` equals `stock_signals.next_earnings_date`
   and is today (local date) or later (`db.helpers.CURRENT_EARNINGS_VOL_SQL`); otherwise both
   columns are NULL.
+
+### Reverse DCF columns
+
+Four columns in the `Fundamentals` category, on both pages: `implied_fcf_cagr` ("Implied FCF Growth",
+`fmt: "pct_from_fraction"`), `expectation_gap` ("Expectation Gap", signed percentage points, `fmt: "pp_from_fraction"`,
+sorted in points), `dcf_verdict` ("DCF Verdict", `fmt: "text"`) and `implied_revenue_cagr` ("Implied Revenue Growth",
+`fmt: "pct_from_fraction"`, set only when free cash flow is negative). Values come from
+`universe.reverse_dcf_engine.get_column_values()`, one batched read of the `reverse_dcf` rows for the page's tickers, merged into each
+row dict by `pages.page_data_portfolio.enrich_signal_row()` before `build_optional_column_cells()`. The gap and verdict
+cells carry the verdict's colour class. A ticker that is not computed shows `N/A` with the reason as a tooltip.
+See the Reverse DCF term in the Glossary.
 
 ### Sector-Relative Momentum columns
 

@@ -26,6 +26,9 @@ def _day(days_from_now=0):
     return (datetime.now(timezone.utc) + timedelta(days=days_from_now)).strftime("%Y-%m-%d")
 
 
+pytestmark = pytest.mark.restore_tables("reverse_dcf")
+
+
 @pytest.fixture(autouse=True)
 def no_yahoo():
     with patch.object(yahoo_engine.yahoo_engine, "get_quote_snapshot", side_effect=AssertionError("get_watchlist must never call Yahoo")):
@@ -129,6 +132,39 @@ def _tickers(data):
 
 def _row(data, ticker):
     return next(row for row in data["data"]["tickers"] if row["ticker"] == ticker)
+
+
+def _seed_dcf(*rows):
+    conn = get_connection()
+    try:
+        for ticker, implied, gap, verdict in rows:
+            conn.execute(
+                "INSERT OR REPLACE INTO reverse_dcf (ticker, computed_at, status, implied_fcf_cagr, expectation_gap, verdict) VALUES (?, ?, 'ok', ?, ?, ?)",
+                (ticker, _stamp(), implied, gap, verdict),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestReverseDcf:
+    def test_rows_carry_the_stored_values_and_null_without_a_row(self, mcp_client, watchlist):
+        _seed_dcf((HELD, 0.12, 0.04, "Reasonable"), (WATCHED, 0.30, 0.15, "Priced for Perfection"))
+        data = _watchlist(mcp_client)
+        held, watched, bare = _row(data, HELD), _row(data, WATCHED), _row(data, BARE)
+        assert (held["implied_fcf_cagr"], held["expectation_gap"], held["dcf_verdict"]) == (0.12, 0.04, "Reasonable")
+        assert (watched["implied_fcf_cagr"], watched["dcf_verdict"]) == (0.30, "Priced for Perfection")
+        assert (bare["implied_fcf_cagr"], bare["expectation_gap"], bare["dcf_verdict"]) == (None, None, None)
+
+    def test_compact_leaves_out_the_null_fields(self, mcp_client, watchlist):
+        _seed_dcf((HELD, 0.12, 0.04, "Reasonable"))
+        data = _watchlist(mcp_client, compact=True)
+        assert _row(data, HELD)["dcf_verdict"] == "Reasonable" and "dcf_verdict" not in _row(data, BARE)
+
+    def test_units_state_fractions_gap_vocabulary_and_equity_basis(self, mcp_client, watchlist):
+        units = _watchlist(mcp_client)["units"]["implied_fcf_cagr/expectation_gap/dcf_verdict"]
+        for text in ("0.07 = 7%", "fraction points", "Stretched", "equity-based"):
+            assert text in units
 
 
 class TestRows:

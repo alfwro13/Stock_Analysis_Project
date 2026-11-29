@@ -117,6 +117,11 @@ for (const name of spec.rowSector) {
     const shown = col(name).render(1.5, 'display', {sector: payload});
     assert.ok(!shown.includes('<img'), name + ': ' + shown);
 }
+for (const name of spec.naReason || []) {
+    const shown = col(name).render(null, 'display', {dcf_na_reason: payload});
+    assert.ok(!shown.includes('<img'), name + ': ' + shown);
+    assert.ok(shown.includes('&lt;img'), name + ': ' + shown);
+}
 if (spec.url) {
     const render = col('freetrade_url').render;
     const ok = render('https://example.com/kiid.pdf', 'display', {});
@@ -143,9 +148,10 @@ if (spec.options === false) {
 
 @pytest.mark.parametrize("script_name,spec", [
     ("market_screener.js", {
-        "text": ["company_name", "freetrade_subtitle", "sector", "exchange"],
+        "text": ["company_name", "freetrade_subtitle", "sector", "exchange", "dcf_verdict"],
         "links": ["ticker"], "currency": ["close_price", "sma_50", "sma_200"],
         "rowSector": [], "url": True,
+        "naReason": ["implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr"],
     }),
     ("quality_compounders.js", {
         "text": ["company_name", "sector"], "links": ["ticker"],
