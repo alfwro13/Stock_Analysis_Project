@@ -4,12 +4,13 @@ from unittest.mock import patch
 
 import pytest
 
+from accounts.portfolio_metrics_engine import set_position_target
 from db.database import get_connection
 
 from .helpers import call, table_counts, tool_data
 
 
-pytestmark = pytest.mark.restore_tables("reverse_dcf")
+pytestmark = pytest.mark.restore_tables("reverse_dcf", "holding_price_limits")
 
 
 class TestGetHoldings:
@@ -34,6 +35,13 @@ class TestGetHoldings:
         assert (row["day_change"], row["day_change_pct"]) == (1.5, 1.27)
         assert row["priced_at_cost"] is False
         assert rows[(holdings_book["first"], "ZZMCPB")]["allocation_pct"] == pytest.approx(250 / 1450 * 100, abs=0.01)
+
+    def test_position_targets_show_the_stored_limits_and_null_when_unset(self, mcp_client, holdings_book):
+        set_position_target(holdings_book["first"], "ZZMCPA", low_limit=90.0, high_limit=150.0)
+        data, rows = self._rows(mcp_client)
+        assert rows[(holdings_book["first"], "ZZMCPA")]["position_targets"] == {"low_limit": 90.0, "high_limit": 150.0}
+        assert rows[(holdings_book["first"], "ZZMCPB")]["position_targets"] == {"low_limit": None, "high_limit": None}
+        assert "Position Target" in data["units"]["position_targets"]
 
     def test_reverse_dcf_fields_come_from_the_stored_row_and_are_null_without_one(self, mcp_client, holdings_book):
         conn = get_connection()
