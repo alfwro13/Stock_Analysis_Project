@@ -94,6 +94,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Saved Views | 20 per page; name 100 characters; 50 filter conditions; filter `key`/`operator` 64 and `value`/`value2` 200 characters | `POST /api/ui-preferences/views` |
 | Investment policy text | 50,000 characters (`INVESTMENT_POLICY_MAX_CHARS`, `422`); the MCP Server refuses a longer file on disk too | `PUT /api/investment-policy` |
 | MCP Position Target price | `low_limit` / `high_limit` of the MCP tool `propose_target_change`: above 0 and at most 10,000,000 (`MCP_TARGET_PRICE_MAX`), in the ticker's quote currency; refused otherwise | `/mcp` |
+| MCP Recent Changes rows | 50 rows per response (`MCP_WRITE_CHANGES_ROWS`) | `GET /api/mcp-writes/changes` |
 | MCP public host | 253 characters (`MCP_PUBLIC_HOST_MAX_CHARS`); allowed networks 16 (`MCP_REMOTE_CIDRS_MAX`) (`422`) | `POST /api/settings` |
 | Column lists | 200 keys per list (the registry holds about 100 per page), key 64 characters | `POST /api/ui-preferences/columns`, a View's `columns`/`column_order` |
 | Google News Fetcher settings (`SCHEDULING.GFETCHER`) | interval 15/20/30/60 min; scopes `portfolio`/`watchlist`/`indexes`; tickers per run 1-50 (`GFETCHER_MAX_TICKERS_PER_RUN`); daily request budget 1-1,000 (`GFETCHER_MAX_REQUESTS_PER_DAY`); minimum gap 3-60 s (`GFETCHER_MIN_DELAY_SECONDS`, `GFETCHER_MAX_DELAY_SECONDS`); articles per ticker 1-30 (`GFETCHER_MAX_PER_TICKER`); retention 1-30 days (`422`) | `POST /api/settings` |
@@ -1727,6 +1728,33 @@ Saves `MCP_WRITE_LIMITS` to `config.json`: the per-key and per-app caps on MCP w
 
 ```json
 { "status": "success", "limits": { "proposals_per_hour": 20, "pending_max": 5, "changes_per_day": 20, "adds_per_day": 10, "proposal_seconds": 600 } }
+```
+
+---
+
+### `GET /api/mcp-writes/changes`
+
+Lists the `mcp_write_log` rows behind the **Recent Changes** table: proposals and changes of every status, newest first, at most `MCP_WRITE_CHANGES_ROWS` (50) after the filters. Query parameters, all optional: `status` (repeatable: `pending`, `executing`, `executed`, `undone`, `expired`, `refused`, `failed`), `kind` (`watchlist`, `target` or `undo`) and `connection` (`key:<id>`, `oauth:<id>` or `dashboard:0`). An unknown `status` or `kind` is `400`. `created_at` is an ISO 8601 UTC timestamp (`...Z`) that the browser shows in local time; `connection` is a label such as `key #3 (name)`, `remote grant #2` or `Settings (you)`; `reason` is a fixed text or `null`; `undoable` is true for an executed change that can be undone. `connections` lists the values and labels for the connection filter.
+
+```json
+{
+  "status": "success",
+  "changes": [
+    { "id": "ab12cd34", "created_at": "2026-01-15T10:42:07Z", "connection": "key #3 (laptop)", "summary": "Add ZZWRITE to the Watchlist", "status": "executed", "reason": null, "undoable": true }
+  ],
+  "connections": [ { "value": "key:3", "label": "key #3 (laptop)" } ],
+  "limit": 50
+}
+```
+
+---
+
+### `POST /api/mcp-writes/changes/{change_id}/undo`
+
+Undoes one executed MCP change from Settings. The click is the confirmation: the undo runs at once, with no password step-up. It works while `MCP_WRITES_ENABLED` or the connection's **Changes** flag is off and is not counted against any connection's limits. It is recorded as a `Settings (you)` row in `mcp_write_log`, marks the original change `undone`, sends one **MCP Write Access** notification and writes one `mcp_audit_log` action row. Session and CSRF required; limited to 20 requests per minute; refused while a backup restore is running. `409` with `{ "status": "error", "message": "..." }` when the change cannot be undone: the data changed since the change, it was already undone, or it is not an undoable executed change (`assets/mcp_integration.md`, **Write access**).
+
+```json
+{ "status": "success", "change_id": "ab12cd34", "summary": "Remove ZZWRITE from the Watchlist" }
 ```
 
 ---

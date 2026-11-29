@@ -2,15 +2,15 @@ import os
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 
-from api.deps import FiniteModel, enforce_login_lockout, limiter, record_password_attempt, require_step_up, _error_500
+from api.deps import FiniteModel, enforce_login_lockout, limiter, record_password_attempt, refuse_writes_during_restore, require_step_up, _error_500
 from config import BASE_DIR, load_config, update_config_atomic, validate_mcp_write_limits
 from constants import INVESTMENT_POLICY_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS
 from db.database import get_connection
-from mcp_server import audit, keys as mcp_keys
+from mcp_server import audit, keys as mcp_keys, writes as mcp_writes
 from mcp_server.auth import lan_enabled
 from mcp_server.resources import investment_policy
 from utils import clean_display_text, write_text_atomic
@@ -198,6 +198,39 @@ def set_mcp_write_limits(request: Request, body: McpWriteLimits):
     update_config_atomic({"MCP_WRITE_LIMITS": limits})
     audit.record_action("write-limits changed", request.client.host if request.client else None)
     return {"status": "success", "limits": limits}
+
+
+@auth_router.get("/mcp-writes/changes")
+@limiter.limit("60/minute")
+def get_mcp_write_changes(
+    request: Request,
+    status: list[str] = Query(default=[], max_length=len(mcp_writes.SHOWN_STATUSES)),
+    kind: Optional[str] = Query(default=None, max_length=16),
+    connection: Optional[str] = Query(default=None, max_length=32, pattern=r"^(key|oauth|dashboard):\d{1,9}$"),
+):
+    if any(s not in mcp_writes.SHOWN_STATUSES for s in status) or (kind is not None and kind not in mcp_writes.KIND_GROUPS):
+        raise HTTPException(status_code=400, detail="Unknown status or change type.")
+    try:
+        return {"status": "success", **mcp_writes.recent_changes(status, kind, connection)}
+    except Exception as e:
+        logger.error("get_mcp_write_changes failed: %s", e)
+        return _error_500(e)
+
+
+@auth_router.post("/mcp-writes/changes/{change_id}/undo", dependencies=[Depends(refuse_writes_during_restore)])
+@limiter.limit("20/minute")
+def undo_mcp_write_change(request: Request, change_id: str):
+    if len(change_id) > 32:
+        raise HTTPException(status_code=404, detail="No such change that can be undone.")
+    try:
+        result = mcp_writes.undo_from_dashboard(change_id)
+    except mcp_writes.UndoRefused as refusal:
+        return JSONResponse(status_code=409, content={"status": "error", "message": refusal.text})
+    except Exception as e:
+        logger.error("undo_mcp_write_change failed: %s", e)
+        return _error_500(e)
+    audit.record_action(f"change undone: {result['change_id']}", request.client.host if request.client else None)
+    return {"status": "success", **result}
 
 
 @auth_router.post("/mcp-keys/{key_id}/writes")

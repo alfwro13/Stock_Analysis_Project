@@ -1,4 +1,4 @@
-from typing import Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from db.database import get_connection
 
@@ -31,6 +31,59 @@ def get(proposal_id: str, credential_kind: str, credential_id: int) -> Optional[
             (proposal_id, credential_kind, credential_id),
         ).fetchone()
         return dict(row) if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_any(row_id: str) -> Optional[dict]:
+    """One row whatever credential made it: the dashboard undo and the executor's own undo_of lookup."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT * FROM mcp_write_log WHERE id = ?", (row_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
+def recent(now: str, interrupted_before: str, limit: int, statuses: Sequence[str] = (), kinds: Sequence[str] = (), credential: Optional[Tuple[str, int]] = None) -> List[dict]:
+    """Newest rows first, with shown_status: a pending row past its expiry reads expired, an executing row older than interrupted_before reads failed."""
+    shown = (
+        "CASE WHEN status = 'pending' AND expires_at <= :now THEN 'expired' "
+        "WHEN status = 'executing' AND created_at <= :interrupted THEN 'failed' ELSE status END"
+    )
+    params = {"now": now, "interrupted": interrupted_before, "limit": limit}
+    where = []
+    if statuses:
+        where.append(f"shown_status IN ({', '.join(f':s{i}' for i in range(len(statuses)))})")
+        params.update({f"s{i}": s for i, s in enumerate(statuses)})
+    if kinds:
+        where.append(f"kind IN ({', '.join(f':k{i}' for i in range(len(kinds)))})")
+        params.update({f"k{i}": k for i, k in enumerate(kinds)})
+    if credential:
+        where.append("credential_kind = :ckind AND credential_id = :cid")
+        params.update({"ckind": credential[0], "cid": credential[1]})
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            f"SELECT * FROM (SELECT *, rowid AS seq, {shown} AS shown_status FROM mcp_write_log) "
+            f"{'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY created_at DESC, seq DESC LIMIT :limit",
+            params,
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        if conn:
+            conn.close()
+
+
+def credentials() -> List[Tuple[str, int]]:
+    conn = None
+    try:
+        conn = get_connection()
+        return [(r[0], r[1]) for r in conn.execute("SELECT DISTINCT credential_kind, credential_id FROM mcp_write_log ORDER BY 1, 2").fetchall()]
     finally:
         if conn:
             conn.close()
