@@ -47,8 +47,8 @@ def _make_intraday_df(prev_close: float, curr_close: float, volume: float = 500_
     """Minimal 2-day 15-min DataFrame suitable for _evaluate_ticker. Defaults the "current" day
     to real UTC today, since _evaluate_ticker now requires the frame's last date to actually be
     today (see the stale-data-reuse fix, 2026-07-16) — pass an explicit `today` to build a
-    deliberately-stale frame for that regression test. The index is tz-aware America/New_York,
-    as yfinance returns it."""
+    deliberately-stale frame for that regression test. The index is naive UTC, as
+    yahoo_engine.get_intraday returns it."""
     today = today or datetime.now(timezone.utc)
     yesterday = today - timedelta(days=1)
     idx = pd.DatetimeIndex([
@@ -64,8 +64,8 @@ def _make_intraday_df(prev_close: float, curr_close: float, volume: float = 500_
 
 
 def _et(day: datetime, hour: int, minute: int) -> pd.Timestamp:
-    """America/New_York bar timestamp on `day`'s calendar date, like a yfinance intraday index."""
-    return pd.Timestamp(day.year, day.month, day.day, hour, minute, tz="America/New_York")
+    """America/New_York wall-clock bar on `day`'s date as naive UTC, like yahoo_engine's intraday index."""
+    return pd.Timestamp(day.year, day.month, day.day, hour, minute, tz="America/New_York").tz_convert(None)
 
 
 def _get_conn():
