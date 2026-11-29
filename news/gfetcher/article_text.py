@@ -51,6 +51,8 @@ def fetch_article(url: str) -> ArticleText:
     except (requests.RequestException, FetchRefused, OSError) as e:
         logger.debug("Google News Fetcher: article fetch refused or failed: %s", type(e).__name__)
         return ArticleText(None, "error")
+    if not html.strip():
+        return ArticleText(None, "blocked")
     lang = _LANG_RE.search(html[:5000])
     if lang and lang.group(1).lower() != "en":
         return ArticleText(None, "non_english", 200)
