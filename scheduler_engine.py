@@ -248,7 +248,7 @@ def _finish_model_retraining(job_id: str) -> None:
 
 def start_model_compatibility_guard() -> None:
     """Register automatic retraining and inspect persisted models after scheduler startup."""
-    from model_compatibility_engine import scan_model_compatibility, set_retraining_callback
+    from ml.model_compatibility_engine import scan_model_compatibility, set_retraining_callback
 
     set_retraining_callback(queue_model_retraining)
     scan_model_compatibility()

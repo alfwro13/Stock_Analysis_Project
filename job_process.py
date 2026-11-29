@@ -36,7 +36,7 @@ class ChildJobFailed(RuntimeError):
 
 
 def _train_global_models() -> bool:
-    from ml_training_engine import train_global_ml_model, train_quantile_models
+    from ml.ml_training_engine import train_global_ml_model, train_quantile_models
 
     classifier_ok = train_global_ml_model()
     quantile_ok = train_quantile_models()

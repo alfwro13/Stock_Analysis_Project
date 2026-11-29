@@ -144,7 +144,7 @@ def run_universe_deep_sync() -> None:
         logger.info("[Stage 3/4] Momentum backfill skipped (already completed today).")
     else:
         try:
-            from ml_backfill_engine import run_historical_backfill
+            from ml.ml_backfill_engine import run_historical_backfill
             # Without this stage, Stage 4 silently skips every universe ticker because the 18-feature ML input set is incomplete.
             run_historical_backfill(tickers=target_tickers)
             _mark_stage_done(today_str, 'deep_sync_s4')
@@ -164,7 +164,7 @@ def run_universe_deep_sync() -> None:
         logger.info("[Stage 4/4] ML inference skipped (already completed today).")
     else:
         try:
-            from ml_inference_engine import update_daily_ml_predictions
+            from ml.ml_inference_engine import update_daily_ml_predictions
             update_daily_ml_predictions(target_tickers)
             _mark_stage_done(today_str, 'deep_sync_s5')
             stage_status["ml_inference"] = "OK"

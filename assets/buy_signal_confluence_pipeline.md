@@ -107,7 +107,7 @@ a range-bound (Chop) market, trend-following scores matter more in a trending (B
 - `stock_signals.composite_score` (clamped to -100..+100, so rescaled with `(composite + 100) / 2`
   by `score_analysis._composite_to_100()`: -100 -> 0, 0 -> 50, +100 -> 100). The `components`
   entry carries the rescaled value, so a flat composite of 0 contributes 50 points x its weight.
-- `stock_signals.ml_confidence` — `ml_inference_engine.update_daily_ml_predictions()` mirrors
+- `stock_signals.ml_confidence` — `ml.ml_inference_engine.update_daily_ml_predictions()` mirrors
   `quant_signals.ml_confidence_score` onto it in the same `UPDATE` pass, every time the daily
   ML Inference job (`ml_inference_job`) runs — needed as a one-row-per-ticker join target this
   score can read without a second `quant_signals` subselect.

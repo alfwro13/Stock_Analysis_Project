@@ -2,7 +2,7 @@
 
 **Project:** Stock Analysis Quantitative Trading Terminal  
 **Model File:** `models/ml_ensemble.joblib`  
-**Engines:** `ml_features.py`, `ml_backfill_engine.py`, `ml_training_engine.py`, `ml_inference_engine.py`  
+**Engines:** `ml/ml_features.py`, `ml/ml_backfill_engine.py`, `ml/ml_training_engine.py`, `ml/ml_inference_engine.py`  
 **Label:** beats the daily universe median over 10 trading days (`constants.ML_LABEL`)  
 
 ---
@@ -44,7 +44,7 @@ target  = 0  otherwise
 
 **Exit:** `close[T+10]` — 10 trading days after signal generation.
 
-**Label tag:** the model artifact records its training label (`constants.ML_LABEL`). `model_compatibility_engine.load_sklearn_artifact()` rejects a model trained on another label like a version mismatch and queues Global Model Training (Walk-Forward) to retrain, so a score never mixes two label definitions.
+**Label tag:** the model artifact records its training label (`constants.ML_LABEL`). `ml.model_compatibility_engine.load_sklearn_artifact()` rejects a model trained on another label like a version mismatch and queues Global Model Training (Walk-Forward) to retrain, so a score never mixes two label definitions.
 
 **Horizon selection rationale:** technical momentum factors need time to play out before mean-reversion noise dominates at very short horizons (Jegadeesh & Titman, 1993, found optimal momentum horizons of 3–12 months; at 5-day horizons market microstructure noise dominates), so the horizon is 10 trading days (`PREDICTION_HORIZON_DAYS`).
 
@@ -167,15 +167,15 @@ LEFT JOIN stock_signals ss ON qs.ticker = ss.ticker
 
 | Module | Scheduled job | Contents |
 |---|---|---|
-| `ml_features.py` | — (shared) | Model/feature-stats/quantile file paths, `FEATURE_COLS`, `SECTOR_MAP`, fundamental bounds, `cross_sectional_zscore`, fundamental winsorize/impute, `build_model_features`, and the `TRAINING_HISTORY_QUERY` / `LATEST_FEATURES_QUERY` SQL |
-| `ml_backfill_engine.py` | Historical Data Backfill & Sync | SPY benchmark, target-ticker selection, `run_historical_backfill`, `rebuild_quant_history` |
-| `ml_training_engine.py` | Global Model Training (Walk-Forward) | `train_global_ml_model` (classifier), `train_quantile_models` (Q10/Q90); each returns `False` when training did not finish |
+| `ml/ml_features.py` | — (shared) | Model/feature-stats/quantile file paths, `FEATURE_COLS`, `SECTOR_MAP`, fundamental bounds, `cross_sectional_zscore`, fundamental winsorize/impute, `build_model_features`, and the `TRAINING_HISTORY_QUERY` / `LATEST_FEATURES_QUERY` SQL |
+| `ml/ml_backfill_engine.py` | Historical Data Backfill & Sync | SPY benchmark, target-ticker selection, `run_historical_backfill`, `rebuild_quant_history` |
+| `ml/ml_training_engine.py` | Global Model Training (Walk-Forward) | `train_global_ml_model` (classifier), `train_quantile_models` (Q10/Q90); each returns `False` when training did not finish |
 | `job_process.py` | Global Model Training (Walk-Forward), Tail Risk (VaR) Scan, Quantamental Analysis Engine (universe tail) | `run_child_job(job, **kwargs)` (the web process's supervisor: starts the child, relays its log, memory watchdog, optional hang monitor, one heavy child at a time), `CHILD_JOBS` (the registry of child entry points), `ChildJobFailed` |
-| `ml_inference_engine.py` | Daily ML Inference | `update_daily_ml_predictions`, `score_quantile_predictions` |
+| `ml/ml_inference_engine.py` | Daily ML Inference | `update_daily_ml_predictions`, `score_quantile_predictions` |
 
-Classifier training, quantile training, classifier inference and quantile scoring all call `ml_features.build_model_features()` (derived columns, fundamental winsorize/impute, inf-to-NaN, per-date cross-sectional z-scores) and read their rows through the two shared queries, so train and serve cannot drift apart. Training computes its feature statistics from the raw columns the builder leaves in place.
+Classifier training, quantile training, classifier inference and quantile scoring all call `ml.ml_features.build_model_features()` (derived columns, fundamental winsorize/impute, inf-to-NaN, per-date cross-sectional z-scores) and read their rows through the two shared queries, so train and serve cannot drift apart. Training computes its feature statistics from the raw columns the builder leaves in place.
 
-`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `train_quantile_models()` shares three of them with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_add_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]) and `_embargoed_row_indices` (date regions that drop the last `PREDICTION_HORIZON_DAYS` dates of every region but the last; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators at the same points as before, so the memory profile described under "Training memory" is preserved.
+`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `train_quantile_models()` shares three of them with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_add_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]) and `_embargoed_row_indices` (date regions that drop the last `PREDICTION_HORIZON_DAYS` dates of every region but the last; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators at the same points as before, so the memory profile described under "Training memory" is preserved.
 
 ### 5.1 Base Estimators
 
@@ -219,7 +219,7 @@ z_score(feature, date) = (feature_value - mean(feature, date)) / std(feature, da
 
 Where mean and std are computed across **all tickers on the same date** — not across time. This forces the model to evaluate each stock relative to its peers on that specific trading day, neutralising absolute size and market-level bias. A stock with RSI 65 on a day when the whole market averages RSI 65 receives a z-score near 0. The same RSI 65 on a day when the market averages RSI 40 receives a strongly positive z-score — correctly identified as a genuine outlier.
 
-**Critical implementation note:** At inference time, z-scores must be computed across the full population of all tickers on the same date — not just the requested ticker subset. Computing z-scores on a batch of 3–10 tickers collapses all scores to the base rate because every stock's z-score approaches 0 when the peer group is trivially small. `update_daily_ml_predictions()` therefore reads the newest complete row of EVERY stored ticker, regardless of the `tickers` parameter, and keeps only the rows `ml_features.inference_cross_section()` accepts:
+**Critical implementation note:** At inference time, z-scores must be computed across the full population of all tickers on the same date — not just the requested ticker subset. Computing z-scores on a batch of 3–10 tickers collapses all scores to the base rate because every stock's z-score approaches 0 when the peer group is trivially small. `update_daily_ml_predictions()` therefore reads the newest complete row of EVERY stored ticker, regardless of the `tickers` parameter, and keeps only the rows `ml.ml_features.inference_cross_section()` accepts:
 
 - **Fresh:** the row's date is within `constants.ML_FEATURE_MAX_AGE_TRADING_DAYS` trading days of today (`db.helpers.ml_fresh_cutoff_date()`, counted by `time_engine.trading_days_since()`, so a weekend or holiday does not age a row).
 - **Well covered:** the row's date holds at least `max(30, 25% of the training median tickers per date)` rows. A date below that is not z-scored at all: a handful of tickers on one date is not the market the model was trained on.
@@ -277,7 +277,7 @@ The following safeguards keep the training, backfill and inference paths consist
 ### Database error handling — `macro/macro_data_engine.py`
 The except block catches `sqlite3.Error` and the module imports `sqlite3`, so a database failure is reported as itself rather than masked by a secondary `NameError` inside the handler.
 
-### Consistent `auto_adjust` — `ml_backfill_engine.py`
+### Consistent `auto_adjust` — `ml/ml_backfill_engine.py`
 `run_historical_backfill()` and `run_daily_quant_scan()` both use `auto_adjust=True`. With `auto_adjust=False` in the backfill, ML features computed after any stock split would be on a completely different scale from adjusted inference prices. Changing the setting requires truncating `quant_signals` and retraining.
 
 **Example (NVDA 10-for-1 split, June 2024):**
@@ -301,7 +301,7 @@ count=184, mean=34.03, std=11.62, min=3.90, max=70.17
 
 `update_daily_ml_predictions()` therefore z-scores every fresh, well-covered date in full, regardless of which tickers are in the `tickers` parameter. The `tickers` parameter only governs which rows are written back to the database.
 
-### Calibration data separation — `ml_training_engine.py`
+### Calibration data separation — `ml/ml_training_engine.py`
 The headline PR-AUC is clean: its estimators never see the Calib or Test rows. The production ensemble is refitted on Train + Calib and its isotonic calibration is fitted on the Test region, rows the refit never saw, so the saved model's probabilities are calibrated out of sample.
 
 ### Class imbalance correction
@@ -382,7 +382,7 @@ Std:              11.56
 
 **Change:** Added 2 relative strength features: `rel_strength_5d`, `rel_strength_20d`  
 **Scientific basis:** Cross-sectional momentum — stocks outperforming the market index tend to continue outperforming (Jegadeesh & Titman, 1993; Carhart, 1997 *"On Persistence in Mutual Fund Performance"*, Journal of Finance 52(1), pp. 57–82). Relative strength strips out the market beta component, isolating idiosyncratic price leadership from stocks simply rising with the tide.  
-**Implementation note:** SPY downloaded once via `download_spy_benchmark()` (`ml_backfill_engine.py`, shared with `quant_engine.py`'s daily scan) before the main ticker loop. UK stock caveat documented — SPY used as universal benchmark; FTSE-relative strength would be marginally more accurate for `.L` tickers.
+**Implementation note:** SPY downloaded once via `download_spy_benchmark()` (`ml/ml_backfill_engine.py`, shared with `quant_engine.py`'s daily scan) before the main ticker loop. UK stock caveat documented — SPY used as universal benchmark; FTSE-relative strength would be marginally more accurate for `.L` tickers.
 
 **Result:**
 ```
@@ -552,17 +552,17 @@ The full pipeline runs via APScheduler:
 
 A score is written with `quant_signals.ml_scored_at` (UTC) and a quantile band with `quant_signals.quantile_scored_at`. Every reader accepts one only when its stamp is `>= db.helpers.ml_fresh_since()` (the start of the day `ML_FEATURE_MAX_AGE_TRADING_DAYS` trading days back); an older or unstamped value shows as unavailable. That covers the readers that carry the latest non-NULL value forward past a newer row that has none yet (Portfolio/Watchlist rows, Stock Detail, the live ML pillar of Signal Pillar Confluence, `db.helpers.get_latest_quantile_bands()`, which also drops a ticker that has a newer close than the band's date) and the readers of the latest row's own value (the Dividend Harvest and GARP reports, the AI prompt, the intraday alert metadata, the Market Screener, and the Portfolio/Watchlist and Stock Detail bands). Nothing is deleted or set to NULL in `quant_signals`, so a score still shows while a newer row waits for tonight's inference. A reconstruction `as_of` a past date does not apply the limit. `stock_signals.ml_confidence`, which has no history, is set to NULL for a requested ticker that was not scored and has no fresh score left.
 
-A requested ticker left unscored is returned by `update_daily_ml_predictions()`. `ml_inference_engine.alert_unscored_holdings()` sorts the Portfolio and Watchlist tickers among them in two: one that has ever had an `ml_scored_at` and has no fresh score is reported in one `ml_inference_stale_features` warning through the notification router (up to 15 names); one that has never had a score (fewer than 200 daily bars, a fund code) is only named in an INFO log line, because it cannot change until its history does; one whose newest complete-feature row is exactly one trading session behind the newest such row of any ticker is also only named in an INFO line, because that date is below the coverage threshold and the ticker is scored again once it trades (a ticker two or more sessions behind, or unscored on the latest date, is warned about). The warning is sent once per ticker: the ticker is held in `alert_state` (engine `ml_inference_stale_features`), which survives a restart, is kept alive by each run that still finds it unscored, and is cleared when the ticker is scored again or leaves the Portfolio/Watchlist. Unscored tickers outside the Portfolio and Watchlist are not counted or reported.
+A requested ticker left unscored is returned by `update_daily_ml_predictions()`. `ml.ml_inference_engine.alert_unscored_holdings()` sorts the Portfolio and Watchlist tickers among them in two: one that has ever had an `ml_scored_at` and has no fresh score is reported in one `ml_inference_stale_features` warning through the notification router (up to 15 names); one that has never had a score (fewer than 200 daily bars, a fund code) is only named in an INFO log line, because it cannot change until its history does; one whose newest complete-feature row is exactly one trading session behind the newest such row of any ticker is also only named in an INFO line, because that date is below the coverage threshold and the ticker is scored again once it trades (a ticker two or more sessions behind, or unscored on the latest date, is warned about). The warning is sent once per ticker: the ticker is held in `alert_state` (engine `ml_inference_stale_features`), which survives a restart, is kept alive by each run that still finds it unscored, and is cleared when the ticker is scored again or leaves the Portfolio/Watchlist. Unscored tickers outside the Portfolio and Watchlist are not counted or reported.
 
 ### Files Generated
 
 | File | Location | Description |
 |---|---|---|
 | `ml_ensemble.joblib` | `models/` | Serialised VotingClassifier ensemble |
-| `feature_stats.json` | `models/` | Training population means and stds per feature, plus the median training universe size (`_meta.train_universe_size`). Plain JSON, not a pickle: it is read on every Home Assistant poll through `ml_features.load_feature_stats()`, and a non-finite moment is stored as `null` and skipped by the drift check. A leftover `feature_stats.joblib` is not read and can be deleted by hand. Until the first Global Model Training run writes the JSON, the coverage thresholds use their fallbacks (30 for inference, 200 for the system check) and the drift check is skipped |
+| `feature_stats.json` | `models/` | Training population means and stds per feature, plus the median training universe size (`_meta.train_universe_size`). Plain JSON, not a pickle: it is read on every Home Assistant poll through `ml.ml_features.load_feature_stats()`, and a non-finite moment is stored as `null` and skipped by the drift check. A leftover `feature_stats.joblib` is not read and can be deleted by hand. Until the first Global Model Training run writes the JSON, the coverage thresholds use their fallbacks (30 for inference, 200 for the system check) and the drift check is skipped |
 | `*.joblib.sklearn-version` | Beside each persisted estimator | Exact scikit-learn version used to train that artifact; startup queues Global Model Training (Walk-Forward) when it differs from the installed version |
 
-The shared `model_compatibility_engine.py` loader checks the sidecar before unpickling. An artifact without a sidecar is checked by promoting scikit-learn's `InconsistentVersionWarning` to an error; a compatible one receives its sidecar on first load.
+The shared `ml/model_compatibility_engine.py` loader checks the sidecar before unpickling. An artifact without a sidecar is checked by promoting scikit-learn's `InconsistentVersionWarning` to an error; a compatible one receives its sidecar on first load.
 
 ### Database Columns Written
 
@@ -570,7 +570,7 @@ The shared `model_compatibility_engine.py` loader checks the sidecar before unpi
 |---|---|---|
 | `quant_signals` | `ml_confidence_score` | Score 0–100. Updated daily by inference |
 | `quant_signals` | `mom_1m` through `mom_12m_skip1m`, `atr_pct` | Momentum/volatility features, written by the daily quant scan (`quant_engine.py`) and re-derived over the full 2-year window by the weekly backfill |
-| `quant_signals` | `hist_vol_20`, `rel_strength_5d`, `rel_strength_20d` | Written by the daily quant scan (`quant_engine.py`) as well as the weekly backfill, so `score_quantile_predictions()`'s same-date "all features non-null" query succeeds every day (`ml_backfill_engine.download_spy_benchmark()` aligns the cached SPY history to the ticker's dates with a `method='ffill'` reindex). `rel_strength_5d`/`20d` still require SPY data (`None` on failure — `ml_backfill_engine.download_spy_benchmark()`, shared by both the daily scan and the weekly backfill); `hist_vol_20` has no SPY dependency and always populates |
+| `quant_signals` | `hist_vol_20`, `rel_strength_5d`, `rel_strength_20d` | Written by the daily quant scan (`quant_engine.py`) as well as the weekly backfill, so `score_quantile_predictions()`'s same-date "all features non-null" query succeeds every day (`ml.ml_backfill_engine.download_spy_benchmark()` aligns the cached SPY history to the ticker's dates with a `method='ffill'` reindex). `rel_strength_5d`/`20d` still require SPY data (`None` on failure — `ml.ml_backfill_engine.download_spy_benchmark()`, shared by both the daily scan and the weekly backfill); `hist_vol_20` has no SPY dependency and always populates |
 
 ### UI Colour Thresholds
 
@@ -603,9 +603,9 @@ os.remove("models/ml_ensemble.joblib")
 os.remove("models/feature_stats.json")
 
 # 3. Run full pipeline
-from ml_backfill_engine import run_historical_backfill, get_target_tickers
-from ml_training_engine import train_global_ml_model
-from ml_inference_engine import update_daily_ml_predictions
+from ml.ml_backfill_engine import run_historical_backfill, get_target_tickers
+from ml.ml_training_engine import train_global_ml_model
+from ml.ml_inference_engine import update_daily_ml_predictions
 run_historical_backfill()
 train_global_ml_model()
 update_daily_ml_predictions(get_target_tickers())
@@ -616,7 +616,7 @@ update_daily_ml_predictions(get_target_tickers())
 ### Training memory
 
 Both the classifier and Q10/Q90 training read the full eligible history through
-`ml_training_engine._load_training_history()`. SQLite results are fetched in
+`ml.ml_training_engine._load_training_history()`. SQLite results are fetched in
 10,000-row batches and concatenated before feature engineering. This bounds the
 transient Python row objects from SQL ingestion; it does **not** sample tickers,
 truncate history, normalize individual batches, or alter the temporal splits.

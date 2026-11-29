@@ -1073,7 +1073,7 @@ def get_system_metrics():
 
         feature_count = 0
         train_universe_size = 0
-        from ml_features import FEATURE_STATS_PATH, load_feature_stats
+        from ml.ml_features import FEATURE_STATS_PATH, load_feature_stats
         f_stats = load_feature_stats(FEATURE_STATS_PATH)
         if f_stats is not None:
             feature_count = len(f_stats["features"])

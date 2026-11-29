@@ -139,7 +139,7 @@ class TestTrainAndScore:
         engine.train_one("AAPL", _make_ohlcv(), beta=1.0)
         model_path = tmp_path / "AAPL.joblib"
         assert (tmp_path / "AAPL.joblib.trained-at.json").exists()
-        with patch("model_compatibility_engine.joblib.load", side_effect=AssertionError("unpickled")):
+        with patch("ml.model_compatibility_engine.joblib.load", side_effect=AssertionError("unpickled")):
             trained_at = read_trained_at(model_path)
         assert trained_at == engine._model_cache["AAPL"]["trained_at"]
 

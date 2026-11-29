@@ -29,8 +29,8 @@ from macro.macro_data_engine import update_macro_indicators
 from maintenance_engine import MaintenanceEngine
 from notification_engine import notify
 from accounts.portfolio_metrics_engine import queue_portfolio_totals_refresh
-from ml_backfill_engine import run_historical_backfill
-from ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
+from ml.ml_backfill_engine import run_historical_backfill
+from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
 from job_process import ChildJobFailed, run_child_job
 from quant_engine import run_daily_quant_scan
 from quant_signals import QuantEngine
@@ -1681,7 +1681,7 @@ def unregister_account_reminder_job(reminder_id: int) -> None:
 
 
 def run_forensic_quarterly_fetch_job():
-    # GUI name: "Forensic Quarterly Data Fetch". Canonical scheduled-job name lives in scheduler_engine.JOB_GRAPH.
+    # GUI name: "Forensic Quarterly Data Fetch". Canonical scheduled-job name lives in scheduler_manifest.JOB_GRAPH.
     import json
     import time as _time
     from yahoo_engine import yahoo_engine as _yengine
@@ -1754,7 +1754,7 @@ def run_forensic_quarterly_fetch_job():
 
 
 def run_forensic_scores_job():
-    # GUI name: "Forensic Accounting Scores". Canonical scheduled-job name lives in scheduler_engine.JOB_GRAPH.
+    # GUI name: "Forensic Accounting Scores". Canonical scheduled-job name lives in scheduler_manifest.JOB_GRAPH.
     import json
     import pandas as pd
     from config import FORENSIC_DIR

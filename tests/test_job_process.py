@@ -120,8 +120,8 @@ def test_child_main_raises_its_oom_score_and_exits_zero_when_both_steps_finish()
     opened = mock_open()
     with _stdin(), patch.object(proc, "open", opened, create=True), \
             patch.object(proc.logging, "basicConfig"), \
-            patch("ml_training_engine.train_global_ml_model", return_value=True) as classifier, \
-            patch("ml_training_engine.train_quantile_models", return_value=True) as quantile:
+            patch("ml.ml_training_engine.train_global_ml_model", return_value=True) as classifier, \
+            patch("ml.ml_training_engine.train_quantile_models", return_value=True) as quantile:
         assert proc.child_main() == 0
 
     opened.assert_called_once_with("/proc/self/oom_score_adj", "w")
@@ -134,8 +134,8 @@ def test_child_main_raises_its_oom_score_and_exits_zero_when_both_steps_finish()
 def test_child_main_exits_with_the_failure_code_but_still_runs_the_second_step(classifier_ok, quantile_ok):
     with _stdin(), patch.object(proc, "open", mock_open(), create=True), \
             patch.object(proc.logging, "basicConfig"), \
-            patch("ml_training_engine.train_global_ml_model", return_value=classifier_ok), \
-            patch("ml_training_engine.train_quantile_models", return_value=quantile_ok) as quantile:
+            patch("ml.ml_training_engine.train_global_ml_model", return_value=classifier_ok), \
+            patch("ml.ml_training_engine.train_quantile_models", return_value=quantile_ok) as quantile:
         assert proc.child_main() == proc.EXIT_STEP_FAILED
 
     quantile.assert_called_once()
@@ -144,12 +144,21 @@ def test_child_main_exits_with_the_failure_code_but_still_runs_the_second_step(c
 def test_child_main_still_runs_when_the_oom_score_cannot_be_written(caplog):
     with _stdin(), patch.object(proc, "open", side_effect=PermissionError("denied"), create=True), \
             patch.object(proc.logging, "basicConfig"), \
-            patch("ml_training_engine.train_global_ml_model", return_value=True), \
-            patch("ml_training_engine.train_quantile_models", return_value=True), \
+            patch("ml.ml_training_engine.train_global_ml_model", return_value=True), \
+            patch("ml.ml_training_engine.train_quantile_models", return_value=True), \
             caplog.at_level(logging.WARNING):
         assert proc.child_main() == 0
 
     assert any("Could not raise this process's OOM score" in r.getMessage() for r in caplog.records)
+
+
+def test_train_global_models_calls_both_training_steps_from_the_ml_package():
+    with patch("ml.ml_training_engine.train_global_ml_model", return_value=True) as classifier, \
+         patch("ml.ml_training_engine.train_quantile_models", return_value=True) as quantile:
+        assert proc._train_global_models() is True
+
+    classifier.assert_called_once_with()
+    quantile.assert_called_once_with()
 
 
 @pytest.mark.parametrize("steps_ok,expected_exit", [(True, 0), (False, proc.EXIT_STEP_FAILED)])
@@ -157,7 +166,8 @@ def test_real_child_command_imports_the_engine_and_maps_the_steps_to_its_exit_co
     assert proc._CHILD_COMMAND[:2] == [sys.executable, "-c"]
     assert "job_process.child_main()" in proc._CHILD_COMMAND[2]
     stubbed = (
-        "import sys, ml_training_engine as e, job_process as m\n"
+        "import sys, job_process as m\n"
+        "from ml import ml_training_engine as e\n"
         "def step():\n"
         "    e.logger.info('child reached the stubbed steps')\n"
         f"    return {steps_ok}\n"

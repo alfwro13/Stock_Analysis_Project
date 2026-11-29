@@ -32,7 +32,7 @@ from constants import (
     MACRO_XGB_N_ESTIMATORS,
 )
 from db.database import get_connection
-from model_compatibility_engine import dump_sklearn_artifact, load_sklearn_artifact, remove_sklearn_artifact
+from ml.model_compatibility_engine import dump_sklearn_artifact, load_sklearn_artifact, remove_sklearn_artifact
 
 logger = logging.getLogger(__name__)
 

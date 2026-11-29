@@ -12,13 +12,13 @@ from sklearn.model_selection import TimeSeriesSplit, RandomizedSearchCV
 from sklearn.calibration import CalibratedClassifierCV
 
 import memory_helpers
-from model_compatibility_engine import dump_sklearn_artifact
+from ml.model_compatibility_engine import dump_sklearn_artifact
 from db.database import get_connection, log_notification
 from constants import (
     ML_TRAINING_ABORT_AVAILABLE_GB, ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB, ML_TRAINING_SEARCH_ITERATIONS,
     ML_LABEL, PREDICTION_HORIZON_DAYS,
 )
-from ml_features import (
+from ml.ml_features import (
     MODEL_PATH, FEATURE_STATS_PATH, QUANTILE_Q10_PATH, QUANTILE_Q90_PATH, FEATURE_COLS,
     CONTINUOUS_FEATURES, FUNDAMENTAL_FEATURES, TRAINING_HISTORY_QUERY, build_model_features,
     save_feature_stats,
@@ -324,7 +324,7 @@ def _refit_production_ensemble(final_rf, final_xgb, X_prod, y_prod, X_unseen, y_
 
 
 def train_global_ml_model() -> bool:
-    """Fundamentals are joined and preprocessed for drift diagnostics only; FEATURE_COLS excludes them (see ml_features.py). False when training did not finish."""
+    """Fundamentals are joined and preprocessed for drift diagnostics only; FEATURE_COLS excludes them (see ml/ml_features.py). False when training did not finish."""
     logger.info("Initiating Global ML Model Training pipeline with Hyperparameter Optimization...")
 
     if not _enough_memory_before_load("ML Training"):

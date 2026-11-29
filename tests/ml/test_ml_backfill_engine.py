@@ -10,16 +10,12 @@ Covers:
   • rebuild_quant_history rewrites only rows from the repair date forward
 """
 
-import sys
 from datetime import datetime, timezone
-from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from db import database as _db_module
 
@@ -58,7 +54,7 @@ def clean_backfill_state():
 
 def _run_backfill_mocked(tickers):
     """Run run_historical_backfill with all external I/O mocked out. Returns list of tickers fetched."""
-    from ml_backfill_engine import run_historical_backfill
+    from ml.ml_backfill_engine import run_historical_backfill
     fetched = []
 
     def _fake_get_price(ticker):
@@ -66,9 +62,9 @@ def _run_backfill_mocked(tickers):
         return None
 
     with (
-        patch("ml_backfill_engine.download_spy_benchmark", return_value=None),
-        patch("ml_backfill_engine.load_or_fetch_daily_history") as mock_fetch,
-        patch("ml_backfill_engine.time"),
+        patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=None),
+        patch("ml.ml_backfill_engine.load_or_fetch_daily_history") as mock_fetch,
+        patch("ml.ml_backfill_engine.time"),
     ):
         mock_fetch.side_effect = _fake_get_price
         run_historical_backfill(tickers)
@@ -143,7 +139,7 @@ class TestMLBackfillResume:
         assert "MSFT" in fetched
 
     def test_empty_ticker_list_returns_without_state(self):
-        from ml_backfill_engine import run_historical_backfill
+        from ml.ml_backfill_engine import run_historical_backfill
         run_historical_backfill([])
         conn = None
         try:
@@ -178,12 +174,12 @@ class TestShortHistorySummary:
 
     def test_short_history_tickers_logged_in_one_summary_line(self, caplog):
         import logging
-        from ml_backfill_engine import run_historical_backfill
+        from ml.ml_backfill_engine import run_historical_backfill
         with (
-            patch("ml_backfill_engine.download_spy_benchmark", return_value=None),
-            patch("ml_backfill_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv(n=100)),
-            patch("ml_backfill_engine.time"),
-            caplog.at_level(logging.INFO, logger="ml_backfill_engine"),
+            patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=None),
+            patch("ml.ml_backfill_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv(n=100)),
+            patch("ml.ml_backfill_engine.time"),
+            caplog.at_level(logging.INFO, logger="ml.ml_backfill_engine"),
         ):
             run_historical_backfill(["ZZSHORTA", "ZZSHORTB"])
 
@@ -196,12 +192,12 @@ class TestShortHistorySummary:
 
     def test_no_summary_when_every_ticker_has_enough_history(self, caplog):
         import logging
-        from ml_backfill_engine import run_historical_backfill
+        from ml.ml_backfill_engine import run_historical_backfill
         with (
-            patch("ml_backfill_engine.download_spy_benchmark", return_value=_fake_ohlcv(n=260)),
-            patch("ml_backfill_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv(n=260)),
-            patch("ml_backfill_engine.time"),
-            caplog.at_level(logging.INFO, logger="ml_backfill_engine"),
+            patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=_fake_ohlcv(n=260)),
+            patch("ml.ml_backfill_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv(n=260)),
+            patch("ml.ml_backfill_engine.time"),
+            caplog.at_level(logging.INFO, logger="ml.ml_backfill_engine"),
         ):
             run_historical_backfill(["ZZBACKFILLRS"])
 
@@ -224,10 +220,10 @@ class TestRelStrengthSurvivesSpyLag:
         def _fake_fetch(ticker):
             return spy_df if ticker == "SPY" else ticker_df
 
-        from ml_backfill_engine import run_historical_backfill
+        from ml.ml_backfill_engine import run_historical_backfill
         with (
-            patch("ml_backfill_engine.load_or_fetch_daily_history", side_effect=_fake_fetch),
-            patch("ml_backfill_engine.time"),
+            patch("ml.ml_backfill_engine.load_or_fetch_daily_history", side_effect=_fake_fetch),
+            patch("ml.ml_backfill_engine.time"),
         ):
             run_historical_backfill(["ZZBACKFILLRS"])
 
@@ -273,7 +269,7 @@ class TestRebuildQuantHistory:
                 conn.close()
 
     def test_rebuilds_only_rows_from_repair_date_and_keeps_stamped_composites(self):
-        from ml_backfill_engine import rebuild_quant_history
+        from ml.ml_backfill_engine import rebuild_quant_history
 
         ticker = "ZZREBUILDQH"
         df = _fake_ohlcv(n=320)
@@ -281,7 +277,7 @@ class TestRebuildQuantHistory:
         df["High"] = df["Close"] * 1.01
         df["Low"] = df["Close"] * 0.98
         dates = [d.strftime("%Y-%m-%d") for d in df.index]
-        with patch("ml_backfill_engine.download_spy_benchmark", return_value=self._spy(df)):
+        with patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=self._spy(df)):
             assert rebuild_quant_history(ticker, df, dates[0]) == 320 - 252
             conn = _db_module.get_connection()
             try:
@@ -306,19 +302,19 @@ class TestRebuildQuantHistory:
         assert after[dates[-1]]["composite_score"] == 77
 
     def test_returns_zero_when_history_is_too_short(self):
-        from ml_backfill_engine import rebuild_quant_history
+        from ml.ml_backfill_engine import rebuild_quant_history
 
         df = _fake_ohlcv(n=100)
-        with patch("ml_backfill_engine.download_spy_benchmark", return_value=self._spy(df)):
+        with patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=self._spy(df)):
             assert rebuild_quant_history("ZZREBUILDSHORT", df, "2024-01-01") == 0
         assert self._rows("ZZREBUILDSHORT") == {}
 
     def test_does_not_mutate_the_callers_frame(self):
-        from ml_backfill_engine import rebuild_quant_history
+        from ml.ml_backfill_engine import rebuild_quant_history
 
         df = _fake_ohlcv(n=320)
         columns = list(df.columns)
-        with patch("ml_backfill_engine.download_spy_benchmark", return_value=self._spy(df)):
+        with patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=self._spy(df)):
             rebuild_quant_history("ZZREBUILDCOPY", df, "2024-01-01")
         assert list(df.columns) == columns
         assert len(df) == 320

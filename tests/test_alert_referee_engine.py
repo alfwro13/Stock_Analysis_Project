@@ -408,7 +408,7 @@ class TestLoadModelCache:
 
     @staticmethod
     def _write(path, payload):
-        from model_compatibility_engine import dump_sklearn_artifact
+        from ml.model_compatibility_engine import dump_sklearn_artifact
         dump_sklearn_artifact(payload, path)
 
     def test_repeated_loads_unpickle_once_and_share_the_bundle(self, tmp_path):
@@ -431,7 +431,7 @@ class TestLoadModelCache:
             assert are.load_model(_ENGINE)["model"] == "v2-retrained"
 
     def test_failed_load_is_not_cached(self, tmp_path):
-        from model_compatibility_engine import ModelVersionMismatch
+        from ml.model_compatibility_engine import ModelVersionMismatch
         path = tmp_path / "referee.joblib"
         self._write(path, {"model": "v1", "feature_cols": ["a"]})
         real_load = are.load_sklearn_artifact

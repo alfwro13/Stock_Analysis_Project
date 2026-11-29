@@ -13,12 +13,12 @@ from sklearn.ensemble import IsolationForest
 
 from config import ANOMALY_MODELS_DIR
 from db.database import get_connection
-from model_compatibility_engine import dump_sklearn_artifact, load_sklearn_artifact
+from ml.model_compatibility_engine import dump_sklearn_artifact, load_sklearn_artifact
 from utils import clamp_beta, safe_ticker_filename
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Isolation Forest Anomaly Detection". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "Isolation Forest Anomaly Detection". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 
 _N_ESTIMATORS = 100
 _CONTAMINATION = 0.05

@@ -13,20 +13,16 @@ Covers:
   • score_quantile_predictions stamps quantile_scored_at with every band it writes
 """
 
-import sys
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from constants import ML_LABEL
 from db import database as _db_module
 import time_engine
-from ml_features import LATEST_FEATURES_QUERY
+from ml.ml_features import LATEST_FEATURES_QUERY
 
 pytestmark = pytest.mark.restore_tables("alert_state", "quant_signals")
 
@@ -101,11 +97,11 @@ class TestUpdateDailyMlPredictionsSyncsStockSignals:
         fake_model.label_ = ML_LABEL
         fake_model.predict_proba.return_value = np.array([[0.2, 0.8]])
 
-        from ml_inference_engine import update_daily_ml_predictions
-        with patch("ml_inference_engine.MODEL_PATH") as mock_path, \
-             patch("ml_inference_engine.FEATURE_STATS_PATH", tmp_path / "absent.json"), \
-             patch("model_compatibility_engine.joblib.load", return_value=fake_model), \
-             patch("ml_inference_engine.pd.read_sql_query", return_value=fake_df):
+        from ml.ml_inference_engine import update_daily_ml_predictions
+        with patch("ml.ml_inference_engine.MODEL_PATH") as mock_path, \
+             patch("ml.ml_inference_engine.FEATURE_STATS_PATH", tmp_path / "absent.json"), \
+             patch("ml.model_compatibility_engine.joblib.load", return_value=fake_model), \
+             patch("ml.ml_inference_engine.pd.read_sql_query", return_value=fake_df):
             mock_path.exists.return_value = True
             update_daily_ml_predictions(target)
 
@@ -148,11 +144,11 @@ class TestFeatureStatsFromJson:
         fake_model = MagicMock()
         fake_model.label_ = ML_LABEL
         fake_model.predict_proba.return_value = np.array([[0.2, 0.8]])
-        from ml_inference_engine import update_daily_ml_predictions
-        with patch("ml_inference_engine.MODEL_PATH") as mock_path, \
-             patch("ml_inference_engine.load_feature_stats", return_value=stats) as load, \
-             patch("ml_inference_engine.log_notification") as notify, \
-             patch("model_compatibility_engine.joblib.load", return_value=fake_model):
+        from ml.ml_inference_engine import update_daily_ml_predictions
+        with patch("ml.ml_inference_engine.MODEL_PATH") as mock_path, \
+             patch("ml.ml_inference_engine.load_feature_stats", return_value=stats) as load, \
+             patch("ml.ml_inference_engine.log_notification") as notify, \
+             patch("ml.model_compatibility_engine.joblib.load", return_value=fake_model):
             mock_path.exists.return_value = True
             update_daily_ml_predictions(tickers[:target_count])
         return load, notify
@@ -175,11 +171,11 @@ class TestInferenceUsesOnlyFreshWellCoveredRows:
         fake_model = MagicMock()
         fake_model.label_ = ML_LABEL
         fake_model.predict_proba.return_value = np.array([[0.2, 0.8]])
-        from ml_inference_engine import update_daily_ml_predictions
-        with patch("ml_inference_engine.MODEL_PATH") as mock_path, \
-             patch("ml_inference_engine.load_feature_stats", return_value=stats), \
-             patch("ml_inference_engine.log_notification"), \
-             patch("model_compatibility_engine.joblib.load", return_value=fake_model):
+        from ml.ml_inference_engine import update_daily_ml_predictions
+        with patch("ml.ml_inference_engine.MODEL_PATH") as mock_path, \
+             patch("ml.ml_inference_engine.load_feature_stats", return_value=stats), \
+             patch("ml.ml_inference_engine.log_notification"), \
+             patch("ml.model_compatibility_engine.joblib.load", return_value=fake_model):
             mock_path.exists.return_value = True
             return update_daily_ml_predictions(target)
 
@@ -234,7 +230,7 @@ class TestInferenceUsesOnlyFreshWellCoveredRows:
         assert mirror == {"MLU30": None, "MLU31": 55.0}
 
     def test_returns_none_when_inference_does_not_run(self):
-        from ml_inference_engine import update_daily_ml_predictions
+        from ml.ml_inference_engine import update_daily_ml_predictions
         assert update_daily_ml_predictions([]) is None
 
 
@@ -288,9 +284,9 @@ class TestAlertUnscoredHoldings:
 
     @staticmethod
     def _alert(unscored, held=("MLHA", "MLHB", "MLHN")):
-        from ml_inference_engine import alert_unscored_holdings
-        with patch("ml_inference_engine.get_portfolio_watchlist_tickers", return_value=list(held)), \
-             patch("ml_inference_engine.notify") as notify:
+        from ml.ml_inference_engine import alert_unscored_holdings
+        with patch("ml.ml_inference_engine.get_portfolio_watchlist_tickers", return_value=list(held)), \
+             patch("ml.ml_inference_engine.notify") as notify:
             alert_unscored_holdings(unscored)
         return notify
 
@@ -313,7 +309,7 @@ class TestAlertUnscoredHoldings:
         assert self._warned() == {"MLHA"}
 
     def test_a_never_scored_ticker_is_only_logged_at_info(self, caplog):
-        with caplog.at_level("INFO", logger="ml_inference_engine"):
+        with caplog.at_level("INFO", logger="ml.ml_inference_engine"):
             notify = self._alert(["MLHN"])
         assert not notify.called
         assert self._warned() == set()
@@ -326,7 +322,7 @@ class TestAlertUnscoredHoldings:
         newest = _session_date(0)
         self._complete_row("MLHREF", newest)
         self._complete_row("MLHA", self._sessions_before(newest, 1))
-        with caplog.at_level("INFO", logger="ml_inference_engine"):
+        with caplog.at_level("INFO", logger="ml.ml_inference_engine"):
             notify = self._alert(["MLHA"], held=("MLHA", "MLHREF"))
         assert not notify.called
         assert self._warned() == set()
@@ -371,7 +367,7 @@ class TestAlertUnscoredHoldings:
 
     def test_the_memory_survives_a_restart(self):
         self._alert(["MLHA"])
-        import ml_inference_engine
+        from ml import ml_inference_engine
         assert not hasattr(ml_inference_engine, "_warned_unscored_holdings")
         assert self._alert(["MLHA"]).call_count == 0
 
@@ -422,12 +418,12 @@ class TestQuantileScoringStampsBands:
         q10_model.predict.return_value = np.array([-0.05])
         q90_model.predict.return_value = np.array([0.10])
 
-        from ml_inference_engine import score_quantile_predictions
-        with patch("ml_inference_engine.QUANTILE_Q10_PATH") as q10_path, \
-             patch("ml_inference_engine.QUANTILE_Q90_PATH") as q90_path, \
-             patch("ml_inference_engine.FEATURE_STATS_PATH", tmp_path / "absent.json"), \
-             patch("ml_inference_engine.load_sklearn_artifact", side_effect=[q10_model, q90_model]), \
-             patch("ml_inference_engine.pd.read_sql_query", return_value=fake_df):
+        from ml.ml_inference_engine import score_quantile_predictions
+        with patch("ml.ml_inference_engine.QUANTILE_Q10_PATH") as q10_path, \
+             patch("ml.ml_inference_engine.QUANTILE_Q90_PATH") as q90_path, \
+             patch("ml.ml_inference_engine.FEATURE_STATS_PATH", tmp_path / "absent.json"), \
+             patch("ml.ml_inference_engine.load_sklearn_artifact", side_effect=[q10_model, q90_model]), \
+             patch("ml.ml_inference_engine.pd.read_sql_query", return_value=fake_df):
             q10_path.exists.return_value = True
             q90_path.exists.return_value = True
             score_quantile_predictions(tickers[:2])
