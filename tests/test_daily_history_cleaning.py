@@ -221,7 +221,7 @@ class TestStoredBarCleanup:
         self._folder(tmp_path)
         (tmp_path / "SPY.parquet").unlink()
         _seed_quant_row("UIGB.L")
-        with patch("ml_backfill_engine.download_spy_benchmark") as download:
+        with patch("ml.ml_backfill_engine.download_spy_benchmark") as download:
             assert clean_stored_bar_artifacts(tmp_path) == 2
         download.assert_not_called()
         assert _quant_rows("UIGB.L") == [(REBUILT_DATE, 1.0)]

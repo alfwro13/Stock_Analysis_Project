@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pytest
 from db import database as _db_module
 import system_check_engine as _sce
-from ml_features import save_feature_stats
+from ml.ml_features import save_feature_stats
 
 
 _BASE_CONFIG = {

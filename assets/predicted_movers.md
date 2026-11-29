@@ -19,7 +19,7 @@ DB tables: `predicted_movers_history` (`stable_shortlist_snapshots` / `stable_sh
 
 Unlike Pairs Spread Monitor, the leaderboard is a pure **on-demand live SELECT** — it reads
 already-computed `quant_signals.price_q10`/`price_q90` (written nightly by
-`ml_inference_engine.score_quantile_predictions()`, called from `run_ml_inference()` /
+`ml.ml_inference_engine.score_quantile_predictions()`, called from `run_ml_inference()` /
 `ml_inference_job`), so there's no scan to trigger and no "Run Scan Now" button. All three scopes
 (Portfolio, Watchlist and Universe) are computed identically on every page load. The only scheduled
 work tied to this page is the weekly Stable Shortlist job (`assets/stable_shortlist.md`).
@@ -75,7 +75,7 @@ do not appear on the accuracy page.
 1. Resolve scope tickers.
 2. Pull each ticker's **latest** `quant_signals` row with non-null `price_q10`/`price_q90` scored
    inside the `db.helpers.ml_fresh_since()` window (`quantile_scored_at`; the same inline "latest row per ticker" correlated-subquery idiom used throughout the codebase —
-   `ml_inference_engine.py`, `pages/page_routes.py`, `market_pulse.py`) through
+   `ml/ml_inference_engine.py`, `pages/page_routes.py`, `market_pulse.py`) through
    `db.helpers.get_latest_quantile_bands()`, which drops a ticker whose latest `quant_signals` row is
    newer than the band's (the band is superseded until the ticker is re-scored; thin or late LSE bars
    stay unscored and have no band until then).

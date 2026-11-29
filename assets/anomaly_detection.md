@@ -27,12 +27,12 @@
 
 ## 1. Overview
 
-The anomaly detection engine is an **unsupervised early-warning layer** that sits alongside the crash detection engine (`crash_engine.py`) and the ML ensemble (`ml_training_engine.py` / `ml_inference_engine.py`). Its role is distinct from both:
+The anomaly detection engine is an **unsupervised early-warning layer** that sits alongside the crash detection engine (`crash_engine.py`) and the ML ensemble (`ml/ml_training_engine.py` / `ml/ml_inference_engine.py`). Its role is distinct from both:
 
 | Engine | Question it answers |
 |--------|---------------------|
 | `crash_engine.py` | *Has a threshold already been breached?* (reactive, rule-based) |
-| `ml_training_engine.py` / `ml_inference_engine.py` | *Will this stock beat the universe median return over the next 10 days?* (predictive, supervised) |
+| `ml/ml_training_engine.py` / `ml/ml_inference_engine.py` | *Will this stock beat the universe median return over the next 10 days?* (predictive, supervised) |
 | `anomaly_engine.py` | *Is the stock behaving in a statistically unusual way right now?* (early warning, unsupervised) |
 
 The key design principle is multi-dimensional detection. Traditional risk engines fire on a single threshold — for example, "volume > 1.5× rolling mean". The anomaly engine detects compound states that are individually unremarkable but statistically unusual in combination: a volume spike alongside an RSI divergence alongside an SMA break, for instance. These compound signals frequently precede significant price moves before any single-dimension threshold is reached.
@@ -156,7 +156,7 @@ Normalising against a single live point has no statistical meaning. The training
 ## 6. Training Pipeline
 
 **Entry point:** `AnomalyEngine.train_all(tickers, parquet_dir)`  
-**Triggered by:** `run_anomaly_training_job()` in `scheduler_jobs.py` (nightly 18:30, registered in `scheduler_engine.reload_scheduler()`) or the "Train Models Now" button in Settings → Machine Learning & AI Engine. It is also queued within seconds of startup when `model_compatibility_engine.py` detects that the saved Isolation Forest family was trained by a different scikit-learn version.
+**Triggered by:** `run_anomaly_training_job()` in `scheduler_jobs.py` (nightly 18:30, registered in `scheduler_engine.reload_scheduler()`) or the "Train Models Now" button in Settings → Machine Learning & AI Engine. It is also queued within seconds of startup when `ml/model_compatibility_engine.py` detects that the saved Isolation Forest family was trained by a different scikit-learn version.
 
 **Stale-model cleanup:** `train_all` deletes the saved model (and its `.sklearn-version` and `.trained-at.json` sidecars) for any ticker outside the training list, and `train_all`/`train_one` delete it for a ticker that can no longer be trained (missing Parquet, missing columns, too few clean rows, degenerate score range). This stops an outdated artifact from being rejected on every scoring pass after a scikit-learn upgrade. An empty ticker list prunes nothing.
 

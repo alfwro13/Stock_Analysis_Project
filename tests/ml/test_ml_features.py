@@ -14,17 +14,13 @@ Covers pure business logic:
 """
 
 import json
-import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from db.database import get_connection
-from ml_features import (
+from ml.ml_features import (
     LATEST_FEATURES_QUERY,
     CONTINUOUS_FEATURES,
     FEATURE_COLS,

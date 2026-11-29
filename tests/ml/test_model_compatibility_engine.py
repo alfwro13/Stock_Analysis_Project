@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 from sklearn.exceptions import InconsistentVersionWarning
 
-import model_compatibility_engine as compatibility
+from ml import model_compatibility_engine as compatibility
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +30,7 @@ def test_version_mismatch_rejects_artifact_and_reports_training_job():
         lambda job_id, path, version: reports.append((job_id, path, version))
     )
 
-    with patch("model_compatibility_engine.joblib.load", side_effect=warning):
+    with patch("ml.model_compatibility_engine.joblib.load", side_effect=warning):
         with pytest.raises(compatibility.ModelVersionMismatch):
             compatibility.load_sklearn_artifact(
                 Path("/tmp/AAPL.joblib"),
@@ -53,7 +53,7 @@ def test_repeated_family_mismatch_is_reported_once():
         lambda job_id, path, version: reports.append((job_id, path, version))
     )
 
-    with patch("model_compatibility_engine.joblib.load", side_effect=warning):
+    with patch("ml.model_compatibility_engine.joblib.load", side_effect=warning):
         for ticker in ("AAPL", "MSFT"):
             with pytest.raises(compatibility.ModelVersionMismatch):
                 compatibility.load_sklearn_artifact(
@@ -94,7 +94,7 @@ def _load_emitting(message, result="model"):
         warnings.warn(message, UserWarning)
         return result
 
-    return patch("model_compatibility_engine.joblib.load", side_effect=fake_load)
+    return patch("ml.model_compatibility_engine.joblib.load", side_effect=fake_load)
 
 
 def test_sidecar_mismatch_rejects_before_unpickling(tmp_path):
@@ -105,7 +105,7 @@ def test_sidecar_mismatch_rejects_before_unpickling(tmp_path):
         lambda job_id, path, version: reports.append((job_id, path, version))
     )
 
-    with patch("model_compatibility_engine.joblib.load") as load:
+    with patch("ml.model_compatibility_engine.joblib.load") as load:
         with pytest.raises(compatibility.ModelVersionMismatch):
             compatibility.load_sklearn_artifact(artifact_path, "ml_training_job")
 
@@ -161,7 +161,7 @@ def test_xgboost_sidecar_mismatch_rejects_before_unpickling(tmp_path):
         lambda job_id, path, version: reports.append((job_id, path, version))
     )
 
-    with patch("model_compatibility_engine.joblib.load") as load:
+    with patch("ml.model_compatibility_engine.joblib.load") as load:
         with pytest.raises(compatibility.ModelVersionMismatch):
             compatibility.load_sklearn_artifact(artifact_path, "ml_training_job")
 
@@ -173,7 +173,7 @@ def test_matching_xgboost_sidecar_loads(tmp_path):
     artifact_path = tmp_path / "model.joblib"
     compatibility._xgboost_version_path(artifact_path).write_text(compatibility.xgboost_version)
 
-    with patch("model_compatibility_engine.joblib.load", return_value="model"):
+    with patch("ml.model_compatibility_engine.joblib.load", return_value="model"):
         assert compatibility.load_sklearn_artifact(artifact_path, "ml_training_job") == "model"
 
 
@@ -228,7 +228,7 @@ def test_artifact_trained_on_another_label_is_rejected_and_reported_once(tmp_pat
         lambda job_id, path, version: reports.append((job_id, path, version))
     )
 
-    with patch("model_compatibility_engine.joblib.load", return_value=_labelled_artifact("old_label")):
+    with patch("ml.model_compatibility_engine.joblib.load", return_value=_labelled_artifact("old_label")):
         for name in ("a.joblib", "b.joblib"):
             with pytest.raises(compatibility.ModelVersionMismatch):
                 compatibility.load_sklearn_artifact(tmp_path / name, "ml_training_job", "new_label")
@@ -237,7 +237,7 @@ def test_artifact_trained_on_another_label_is_rejected_and_reported_once(tmp_pat
 
 
 def test_artifact_without_a_label_is_rejected_when_a_label_is_required(tmp_path):
-    with patch("model_compatibility_engine.joblib.load", return_value=_labelled_artifact(None)):
+    with patch("ml.model_compatibility_engine.joblib.load", return_value=_labelled_artifact(None)):
         with pytest.raises(compatibility.ModelVersionMismatch):
             compatibility.load_sklearn_artifact(tmp_path / "m.joblib", "ml_training_job", "new_label")
 
@@ -247,7 +247,7 @@ def test_artifact_with_the_matching_label_loads_without_a_report(tmp_path):
     reports = []
     compatibility.set_retraining_callback(lambda *args: reports.append(args))
 
-    with patch("model_compatibility_engine.joblib.load", return_value=artifact):
+    with patch("ml.model_compatibility_engine.joblib.load", return_value=artifact):
         assert compatibility.load_sklearn_artifact(tmp_path / "m.joblib", "ml_training_job", "new_label") is artifact
 
     assert reports == []
@@ -255,7 +255,7 @@ def test_artifact_with_the_matching_label_loads_without_a_report(tmp_path):
 
 def test_label_is_ignored_when_no_label_is_requested(tmp_path):
     artifact = _labelled_artifact("anything")
-    with patch("model_compatibility_engine.joblib.load", return_value=artifact):
+    with patch("ml.model_compatibility_engine.joblib.load", return_value=artifact):
         assert compatibility.load_sklearn_artifact(tmp_path / "m.joblib", "ml_training_job") is artifact
 
 
@@ -273,7 +273,7 @@ def test_scan_rejects_an_ml_ensemble_without_the_current_label(tmp_path):
     with patch.object(compatibility, "BASE_DIR", tmp_path), \
          patch.object(compatibility, "HISTORICAL_DIR", tmp_path / "hist"), \
          patch.object(compatibility, "ANOMALY_MODELS_DIR", tmp_path / "anomaly"), \
-         patch("model_compatibility_engine.joblib.load", return_value=_labelled_artifact(None)):
+         patch("ml.model_compatibility_engine.joblib.load", return_value=_labelled_artifact(None)):
         compatibility.scan_model_compatibility()
 
     assert reports == [("ml_training_job", models / "ml_ensemble.joblib", "an earlier training label")]
@@ -293,7 +293,7 @@ def test_scan_accepts_an_ml_ensemble_with_the_current_label(tmp_path):
     with patch.object(compatibility, "BASE_DIR", tmp_path), \
          patch.object(compatibility, "HISTORICAL_DIR", tmp_path / "hist"), \
          patch.object(compatibility, "ANOMALY_MODELS_DIR", tmp_path / "anomaly"), \
-         patch("model_compatibility_engine.joblib.load", return_value=_labelled_artifact(ML_LABEL)):
+         patch("ml.model_compatibility_engine.joblib.load", return_value=_labelled_artifact(ML_LABEL)):
         compatibility.scan_model_compatibility()
 
     assert reports == []

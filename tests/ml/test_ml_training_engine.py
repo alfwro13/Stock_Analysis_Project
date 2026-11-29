@@ -8,16 +8,12 @@ Covers:
     walk-forward folds and the saved feature statistics
 """
 
-import sys
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import joblib
 import numpy as np
 import pandas as pd
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from db import database as _db_module
 
@@ -28,7 +24,7 @@ def training_history(fake_inference_df):
     dates = pd.date_range("2025-01-01", periods=220, freq="B").strftime("%Y-%m-%d")
     frame = fake_inference_df(tickers * len(dates))
     frame["date"] = np.repeat(dates, len(tickers))
-    from ml_features import FUNDAMENTAL_FEATURES
+    from ml.ml_features import FUNDAMENTAL_FEATURES
 
     rows = frame.drop(columns=FUNDAMENTAL_FEATURES + ["sector"])
     conn = None
@@ -44,7 +40,7 @@ def training_history(fake_inference_df):
 
 
 def test_training_load_uses_batches_without_changing_rows(training_history):
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
 
     read_sql = pd.read_sql_query
     queries = []
@@ -70,7 +66,7 @@ def test_training_load_uses_batches_without_changing_rows(training_history):
 
 def test_training_load_closes_connection_after_partial_read_failure():
     import sqlite3
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
 
     connections = []
     get_connection = engine.get_connection
@@ -94,7 +90,7 @@ def test_training_load_closes_connection_after_partial_read_failure():
 
 @pytest.mark.parametrize("kind", ["classifier", "quantile"])
 def test_training_completes_after_releasing_intermediates(training_history, tmp_path, kind):
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
     from constants import ML_LABEL
 
     search_class = engine.RandomizedSearchCV
@@ -140,7 +136,7 @@ def test_training_completes_after_releasing_intermediates(training_history, tmp_
 
 @pytest.mark.parametrize("available_gb, enough", [(0.5, False), (1.0, True), (8.0, True)])
 def test_pre_load_gate_only_checks_the_abort_minimum(available_gb, enough):
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
 
     with patch.object(engine.memory_helpers, "available_mib", return_value=available_gb * 1024), \
          patch.object(engine, "log_notification") as notify:
@@ -149,7 +145,7 @@ def test_pre_load_gate_only_checks_the_abort_minimum(available_gb, enough):
 
 
 def test_search_draws_the_configured_iteration_budget():
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
     from constants import ML_TRAINING_SEARCH_ITERATIONS
 
     with patch.object(engine, "RandomizedSearchCV") as search:
@@ -159,7 +155,7 @@ def test_search_draws_the_configured_iteration_budget():
 
 
 def test_classifier_target_labels_beating_the_dates_median_return_and_drops_unresolved_rows():
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS
 
     n = 30
@@ -178,7 +174,7 @@ def test_classifier_target_labels_beating_the_dates_median_return_and_drops_unre
 
 
 def test_classifier_target_gives_a_small_rise_above_the_median_a_positive_label():
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
 
     n = 30
     flat = np.full(n, 100.0)
@@ -196,7 +192,7 @@ def test_classifier_target_gives_a_small_rise_above_the_median_a_positive_label(
 def test_refit_production_ensemble_calibrates_on_the_unseen_rows_and_carries_the_label():
     from sklearn.ensemble import RandomForestClassifier
     from sklearn.tree import DecisionTreeClassifier
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
     from constants import ML_LABEL
 
     rng = np.random.default_rng(0)
@@ -227,7 +223,7 @@ def test_refit_production_ensemble_calibrates_on_the_unseen_rows_and_carries_the
 
 
 def test_temporal_split_regions_are_ordered_and_embargoed():
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS
 
     dates = [f"2025-{i // 28 + 1:02d}-{i % 28 + 1:02d}" for i in range(100)]
@@ -249,7 +245,7 @@ def test_temporal_split_regions_are_ordered_and_embargoed():
 
 
 def test_embargoed_row_indices_drop_the_label_horizon_from_every_region_but_the_last():
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS
 
     unique_dates = np.arange(100)
@@ -268,7 +264,7 @@ def test_embargoed_row_indices_drop_the_label_horizon_from_every_region_but_the_
 
 
 def test_quantile_training_uses_the_embargoed_80_20_split(training_history, tmp_path):
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS
 
     captured = {}
@@ -296,7 +292,7 @@ def test_quantile_training_uses_the_embargoed_80_20_split(training_history, tmp_
 
 
 def test_walk_forward_folds_keep_the_label_embargo_between_train_and_test():
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS
 
     n_dates = 60
@@ -311,7 +307,7 @@ def test_walk_forward_folds_keep_the_label_embargo_between_train_and_test():
 
 def test_feature_stats_record_universe_size_and_feature_moments(tmp_path):
     import json
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
 
     rng = np.random.default_rng(2)
     df = pd.DataFrame({
@@ -332,7 +328,7 @@ def test_feature_stats_record_universe_size_and_feature_moments(tmp_path):
 
 @pytest.mark.parametrize("trainer, label", [("train_global_ml_model", "ML Training"), ("train_quantile_models", "Quantile training")])
 def test_training_refuses_to_start_below_the_pre_load_minimum_with_one_notification(trainer, label):
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
     from constants import ML_TRAINING_ABORT_AVAILABLE_GB
 
     with patch.object(engine.memory_helpers, "available_mib", return_value=(ML_TRAINING_ABORT_AVAILABLE_GB - 0.1) * 1024), \
@@ -348,7 +344,7 @@ def test_training_refuses_to_start_below_the_pre_load_minimum_with_one_notificat
 
 @pytest.mark.parametrize("available_mib, enough", [(512.0, False), (1024.0, False), (1.4 * 1024, False), (1.5 * 1024, True), (4096.0, True)])
 def test_post_load_guard_requires_the_headroom_the_training_still_grows_into(available_mib, enough):
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
     from constants import ML_TRAINING_ABORT_AVAILABLE_GB, ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB
 
     assert ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB > ML_TRAINING_ABORT_AVAILABLE_GB
@@ -360,7 +356,7 @@ def test_post_load_guard_requires_the_headroom_the_training_still_grows_into(ava
 
 @pytest.mark.parametrize("trainer", ["train_global_ml_model", "train_quantile_models"])
 def test_training_aborts_with_a_notification_when_the_history_load_leaves_too_little_memory(trainer):
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
 
     history = pd.DataFrame({"ticker": ["A"], "date": ["2025-01-01"], "close_price": [1.0]})
     with patch.object(engine.memory_helpers, "available_mib", side_effect=[8 * 1024.0, 1.0 * 1024]), \
@@ -376,7 +372,7 @@ def test_training_aborts_with_a_notification_when_the_history_load_leaves_too_li
 
 @pytest.mark.parametrize("trainer", ["train_global_ml_model", "train_quantile_models"])
 def test_training_reports_failure_for_an_empty_history(trainer):
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
 
     with patch.object(engine.memory_helpers, "available_mib", return_value=8 * 1024.0), \
          patch.object(engine, "_load_training_history", return_value=pd.DataFrame()), \
@@ -386,7 +382,7 @@ def test_training_reports_failure_for_an_empty_history(trainer):
 
 @pytest.mark.parametrize("trainer", ["train_global_ml_model", "train_quantile_models"])
 def test_training_reports_failure_when_a_stage_raises(trainer):
-    import ml_training_engine as engine
+    from ml import ml_training_engine as engine
 
     with patch.object(engine.memory_helpers, "available_mib", return_value=8 * 1024.0), \
          patch.object(engine, "_load_training_history", side_effect=RuntimeError("read failed")), \
