@@ -18,8 +18,11 @@ from .test_remote_access import _plain
 NOW = datetime(2026, 11, 29, 12, 0, 0, tzinfo=timezone.utc)
 URL = "/api/mcp-problems"
 
+pytestmark = pytest.mark.usefixtures("problem_writer")
+
 
 def rows():
+    audit._executor.submit(lambda: None).result()  # the writer thread is single, so this waits for every queued write
     conn = get_connection()
     try:
         return [dict(r) for r in conn.execute("SELECT * FROM mcp_problem_log ORDER BY id")]
@@ -182,8 +185,6 @@ class TestThroughTheTransport:
         assert rows() == []
 
     def test_the_answer_is_parsed_and_written_on_the_audit_thread_not_the_caller(self, mcp_client, monkeypatch):
-        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mcp-audit")
-        monkeypatch.setattr(audit, "_executor", executor)
         threads = []
         real = problems.parse
 
@@ -192,12 +193,9 @@ class TestThroughTheTransport:
             return real(body, tool)
 
         monkeypatch.setattr(problems, "parse", spy)
-        try:
-            call(mcp_client, "get_holdings", {"account": "nope"})
-        finally:
-            executor.shutdown(wait=True)
-        assert threads and all(t.startswith("mcp-audit") for t in threads)
+        call(mcp_client, "get_holdings", {"account": "nope"})
         assert len(rows()) == 1
+        assert threads and all(t.startswith("mcp-audit") for t in threads)
 
 
 class TestDatabaseMerge:
@@ -232,6 +230,14 @@ class TestDatabaseMerge:
         self.record(NOW + timedelta(hours=2))
         self.record(NOW + timedelta(hours=2, minutes=5))
         assert [r["count"] for r in rows()] == [1, 2]
+
+    def test_concurrent_sightings_of_one_problem_all_count(self):
+        self.record(NOW)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for future in [pool.submit(self.record, NOW + timedelta(seconds=i)) for i in range(1, 201)]:
+                future.result()
+        (row,) = rows()
+        assert row["count"] == 201
 
     def test_recent_filters_orders_and_limits(self):
         self.record(NOW, "A", tool="get_accounts", kind="missing")
