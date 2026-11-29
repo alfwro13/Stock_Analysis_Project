@@ -6,6 +6,9 @@ Covers:
   • the memory watchdog kills a child that leaves too little available RAM, and not one that does not
   • only one child runs at a time; a second request waits and logs whom it waits for
   • the child entry point raises its own OOM score, reads its request from stdin and maps the entry's result to its exit code
+  • the hang monitor kills a child with a silence limit that logs nothing for too long, and not one that keeps logging or has no limit
+  • the request carries the caller's job source and the child restores it
+  • the update_pipeline_universe entry runs the pool download, fundamentals refresh and quant pass in order
   • the real child command starts a second interpreter, imports the engine and exits with the mapped code
 """
 
@@ -16,7 +19,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from unittest.mock import mock_open, patch
+from unittest.mock import MagicMock, mock_open, patch
 
 import pytest
 
@@ -197,11 +200,11 @@ def test_a_second_child_waits_for_the_running_one_and_never_overlaps(fast_poll, 
     first_started = threading.Event()
     real_supervise = proc._supervise
 
-    def tracked(job, label, kwargs):
+    def tracked(job, label, kwargs, silence_limit=None):
         events.append(("start", job))
         first_started.set()
         try:
-            real_supervise(job, label, kwargs)
+            real_supervise(job, label, kwargs, silence_limit)
         finally:
             events.append(("end", job))
 
@@ -227,3 +230,78 @@ def test_a_second_child_waits_for_the_running_one_and_never_overlaps(fast_poll, 
         for r in caplog.records
     )
     assert proc._running_label is None
+
+
+UNIVERSE_JOB = "update_pipeline_universe"
+
+
+def test_a_silent_child_with_a_silence_limit_is_killed_by_the_hang_monitor(fast_poll):
+    started = time.monotonic()
+    with patch.object(proc, "_CHILD_COMMAND", _child("import time; time.sleep(60)")):
+        with pytest.raises(proc.ChildJobFailed, match="hang monitor: no log output for"):
+            proc._supervise(JOB, "Test", {}, silence_limit=0.3)
+    assert time.monotonic() - started < 30
+
+
+def test_a_child_that_keeps_logging_within_the_silence_limit_is_not_killed(fast_poll):
+    code = "import time\nfor _ in range(8):\n    print('INFO|x|working', flush=True)\n    time.sleep(0.1)\n"
+    with patch.object(proc, "_CHILD_COMMAND", _child(code)):
+        proc._supervise(JOB, "Test", {}, silence_limit=0.5)
+
+
+def test_no_silence_limit_never_kills_a_quiet_child(fast_poll):
+    with patch.object(proc, "_CHILD_COMMAND", _child("import time; time.sleep(0.8)")):
+        proc._supervise(JOB, "Test", {}, silence_limit=None)
+
+
+def test_only_the_universe_child_has_a_silence_limit():
+    limits = {name: spec[2] for name, spec in proc.CHILD_JOBS.items()}
+    assert limits == {
+        "global_model_training": None,
+        "tail_risk_scan": None,
+        UNIVERSE_JOB: proc.CHILD_JOB_SILENCE_KILL_SECONDS,
+    }
+
+
+def test_relay_stamps_the_last_output_time_per_line():
+    last_output = [0.0]
+    proc._relay_child_output(io.StringIO("INFO|x|one\nplain\n"), "Test", last_output)
+    assert last_output[0] > 0
+
+
+def test_child_main_restores_the_job_source_from_the_request():
+    request = {"job": "tail_risk_scan", "kwargs": {"tickers": [], "scan_type": None}, "job_source": "scheduled"}
+    seen = []
+    with patch.object(proc.sys, "stdin", io.StringIO(json.dumps(request))), \
+            patch.object(proc, "open", mock_open(), create=True), \
+            patch.object(proc.logging, "basicConfig"), \
+            patch.object(proc, "set_job_source", side_effect=seen.append), \
+            patch("risk_engine.update_all_tail_risks"):
+        assert proc.child_main() == 0
+    assert seen == ["scheduled"]
+
+
+def test_supervise_sends_the_current_job_source_in_the_request(fast_poll):
+    code = "import sys, json; sys.exit(0 if json.load(sys.stdin)['job_source'] == 'manual' else 9)"
+    with patch.object(proc, "_CHILD_COMMAND", _child(code)), patch.object(proc, "current_job_source", return_value="manual"):
+        proc._supervise(JOB, "Test", {})
+
+
+def test_update_universe_entry_runs_the_four_steps_in_order_with_the_pool():
+    order = []
+    engine = MagicMock()
+    engine.get_universe_history_pool.side_effect = lambda: order.append("pool") or ["NVDA", "VOD.L"]
+    engine.bulk_download_historical.side_effect = lambda *a, **k: order.append(("download", a, k))
+    quant = MagicMock()
+    quant.run_all.side_effect = lambda **k: order.append(("quant", k))
+    with _stdin(UNIVERSE_JOB), patch.object(proc, "open", mock_open(), create=True), \
+            patch.object(proc.logging, "basicConfig"), \
+            patch("data_engine.DataEngine", return_value=engine), \
+            patch("quant_signals.QuantEngine", return_value=quant), \
+            patch("universe.universe_fundamentals_engine.refresh_due_fundamentals",
+                  side_effect=lambda: order.append("fundamentals")):
+        assert proc.child_main() == 0
+
+    assert order == [
+        "pool", ("download", ([],), {"universe": ["NVDA", "VOD.L"]}), "fundamentals", ("quant", {"only": {"NVDA", "VOD.L"}}),
+    ]

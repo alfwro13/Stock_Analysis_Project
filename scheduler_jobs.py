@@ -298,11 +298,8 @@ def run_update_pipeline():
                 if conn_alert:
                     conn_alert.close()
 
-        universe_pool = data_engine.get_universe_history_pool()
-        data_engine.bulk_download_historical([], universe=universe_pool)
-        from universe.universe_fundamentals_engine import refresh_due_fundamentals
-        refresh_due_fundamentals()
-        QuantEngine().run_all(only=set(universe_pool))
+        # The universe tail is CPU-heavy for over an hour; in the web process it starves request threads.
+        run_child_job("update_pipeline_universe")
 
     except Exception as e:
         log_sched_notification("Error", f"Update Pipeline failed: {e}")

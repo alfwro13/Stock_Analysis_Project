@@ -217,35 +217,62 @@ class TestRunEarningsVolRetryJob:
         assert "INTC: Yahoo returned no earnings dates" in warnings[0]
 
 
-class TestRunUpdatePipelineRefreshesUniverseHistoryLast:
-    def test_universe_step_runs_after_every_other_pipeline_step_and_its_pool_is_scanned_from_the_new_bars(self):
-        order = []
+class TestRunUpdatePipelineUniverseTail:
+    def _run(self, order, regime=None, child_side_effect=None):
         engine = MagicMock()
         engine.get_all_tickers.return_value = ["AAPL"]
         engine.get_universe_history_pool.return_value = ["NVDA", "VOD.L"]
         engine.update_all_data.side_effect = lambda: order.append("update_all_data")
-        engine.bulk_download_historical.side_effect = lambda *a, **k: order.append("universe")
         quant = MagicMock()
         quant.run_all.side_effect = lambda **k: order.append(("quant", k))
+        child = MagicMock(side_effect=child_side_effect or (lambda job, **k: order.append(("child", job))))
         with patch("scheduler_jobs.DataEngine", return_value=engine), \
              patch("scheduler_jobs.QuantEngine", return_value=quant), \
+             patch("scheduler_jobs.run_child_job", child), \
              patch("macro.regime_engine.calculate_systemic_macro_threat"), \
-             patch("macro.regime_engine.calculate_market_regime", return_value={}), \
+             patch("macro.regime_engine.calculate_market_regime", return_value=regime or {}), \
              patch("universe.universe_fundamentals_engine.sync_etf_holdings_cache",
                    side_effect=lambda t: order.append("etf_holdings")), \
-             patch("universe.universe_fundamentals_engine.refresh_due_fundamentals",
-                   side_effect=lambda: order.append("fundamentals")) as refresh, \
+             patch("universe.universe_fundamentals_engine.refresh_due_fundamentals") as refresh, \
              patch("scheduler_jobs.record_job_run") as record, \
-             patch("scheduler_jobs.log_sched_notification"):
+             patch("scheduler_jobs.notify") as notify, \
+             patch("scheduler_jobs.IntradayOrchestrator") as orch, \
+             patch("scheduler_jobs.get_connection"), \
+             patch("scheduler_jobs.log_sched_notification") as log:
+            orch.return_value._evaluate_alert_gate.return_value = False
             scheduler_jobs.run_update_pipeline()
+        return engine, refresh, record, log, notify
 
-        pool = {"NVDA", "VOD.L"}
-        assert order == [
-            "update_all_data", ("quant", {"exclude": frozenset(pool)}), "etf_holdings", "universe", "fundamentals",
-            ("quant", {"only": pool}),
-        ]
-        refresh.assert_called_once_with()
-        engine.bulk_download_historical.assert_called_once_with([], universe=["NVDA", "VOD.L"])
+    def test_universe_tail_runs_in_the_child_after_the_first_quant_pass_and_not_in_the_parent(self):
+        """The parent keeps update_all_data, the first quant pass and the ETF holdings sync; the pool download,
+        fundamentals refresh and second quant pass belong to the update_pipeline_universe child."""
+        order = []
+        engine, refresh, record, _log, _notify = self._run(order)
+
+        pool = frozenset({"NVDA", "VOD.L"})
+        assert order == ["update_all_data", ("quant", {"exclude": pool}), "etf_holdings", ("child", "update_pipeline_universe")]
+        engine.bulk_download_historical.assert_not_called()
+        refresh.assert_not_called()
+        record.assert_called_once_with("quant_analysis_job")
+
+    def test_hmm_regime_alert_still_fires_from_the_parent_before_the_child_starts(self):
+        order = []
+        hmm = {"state": 1, "previous_state": 0, "label": "Bull", "previous_label": "Bear", "probability": 0.8, "date": "2026-01-02"}
+        _engine, _refresh, _record, _log, notify = self._run(order, regime={"hmm": hmm})
+
+        notify.assert_called_once()
+        assert notify.call_args.args[0] == "hmm_regime_alert"
+        assert order[-1] == ("child", "update_pipeline_universe")
+
+    def test_a_failed_child_is_reported_as_an_error_and_the_job_run_is_still_recorded(self):
+        order = []
+        failure = scheduler_jobs.ChildJobFailed("Quant Analysis process was killed (signal 9)")
+        _engine, _refresh, record, log, _notify = self._run(order, child_side_effect=failure)
+
+        errors = [c.args[1] for c in log.call_args_list if c.args[0] == "Error"]
+        assert len(errors) == 1
+        assert errors[0].startswith("Update Pipeline failed")
+        assert "signal 9" in errors[0]
         record.assert_called_once_with("quant_analysis_job")
 
 
