@@ -1572,3 +1572,69 @@ class TestContainedTickerPath:
         root.mkdir()
         (root / "ZZLINK.parquet").symlink_to(outside / "ZZLINK.parquet")
         assert contained_ticker_path(root, "ZZLINK", ".parquet") is None
+
+
+class TestSystemdListenFd:
+    @pytest.fixture(autouse=True)
+    def _clean_env(self, monkeypatch):
+        monkeypatch.delenv("LISTEN_PID", raising=False)
+        monkeypatch.delenv("LISTEN_FDS", raising=False)
+
+    def test_returns_fd_3_for_this_process_with_one_socket(self, monkeypatch):
+        import os
+        import main
+        monkeypatch.setenv("LISTEN_PID", str(os.getpid()))
+        monkeypatch.setenv("LISTEN_FDS", "1")
+        assert main.systemd_listen_fd() == 3
+
+    def test_none_when_listen_pid_is_another_process(self, monkeypatch):
+        import os
+        import main
+        monkeypatch.setenv("LISTEN_PID", str(os.getpid() + 1))
+        monkeypatch.setenv("LISTEN_FDS", "1")
+        assert main.systemd_listen_fd() is None
+
+    @pytest.mark.parametrize("fds", [None, "0", "2"])
+    def test_none_unless_exactly_one_socket(self, monkeypatch, fds):
+        import os
+        import main
+        monkeypatch.setenv("LISTEN_PID", str(os.getpid()))
+        if fds is not None:
+            monkeypatch.setenv("LISTEN_FDS", fds)
+        assert main.systemd_listen_fd() is None
+
+    def test_none_when_listen_pid_unset(self, monkeypatch):
+        import main
+        monkeypatch.setenv("LISTEN_FDS", "1")
+        assert main.systemd_listen_fd() is None
+
+    def test_uvicorn_serves_on_a_handed_over_socket(self):
+        import socket
+        import threading
+        import time
+        import urllib.request
+        import uvicorn
+
+        async def asgi(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/plain")]})
+            await send({"type": "http.response.body", "body": b"ok"})
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(8)
+        server = uvicorn.Server(uvicorn.Config(asgi, fd=sock.fileno(), log_level="warning"))
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        try:
+            deadline = time.time() + 10
+            while not server.started and time.time() < deadline:
+                time.sleep(0.05)
+            assert server.started
+            url = "http://127.0.0.1:%d/" % sock.getsockname()[1]
+            assert urllib.request.urlopen(url, timeout=5).read() == b"ok"
+        finally:
+            server.should_exit = True
+            thread.join(10)
+            sock.close()

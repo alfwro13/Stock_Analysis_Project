@@ -258,13 +258,33 @@ Beyond the iframe embed above, a dedicated companion project — [Stock Analysis
 
 For a true production environment, you should configure the dashboard to run as a systemd background service. This ensures the app boots automatically, runs its internal APScheduler tasks flawlessly, and automatically recovers if it crashes.
 
-### **1. Create the Service File**
+### **1. Create the Socket File (recommended)**
+
+A socket unit lets systemd own the dashboard's listening port, so the port stays open while the service restarts (Settings → Restart, a git-pull restart, a crash, or `systemctl restart`). Connections made during a restart wait in the kernel queue and the new process answers them, instead of the reverse proxy getting "connection refused" and returning a 502. This keeps a claude.ai connector connected when its token refresh lands in a restart (a failed refresh leaves the connector disconnected until it is re-paired in Settings → MCP Server), and Home Assistant and browsers see a short pause instead of errors.
+
+`sudo nano /etc/systemd/system/stock_analysis_project.socket`
+
+```
+[Unit]
+Description=Quantamental Stock Analysis Dashboard listening socket (kept open across restarts)
+
+[Socket]
+ListenStream=0.0.0.0:8090
+NoDelay=true
+
+[Install]
+WantedBy=sockets.target
+```
+
+`ListenStream` must match `BIND_HOST` and `PORT` in `config.json`. The socket unit is optional: without it the app binds `BIND_HOST:PORT` itself, as before, and a restart leaves the port closed for the ~30-40 seconds the app takes to start.
+
+### **2. Create the Service File**
 
 Open your terminal and create a new systemd service file:
 
 `sudo nano /etc/systemd/system/stock_analysis_project.service`
 
-### **2. Add the Configuration**
+### **3. Add the Configuration**
 
 Paste the following block into the file. 
 
@@ -273,6 +293,9 @@ Paste the following block into the file.
 [Unit]  
 Description=Quantamental Stock Analysis Dashboard  
 After=network.target
+# Socket activation (omit these two lines if you skip the socket file)
+Requires=stock_analysis_project.socket
+After=stock_analysis_project.socket
 
 [Service]  
 User=yourusername  
@@ -283,7 +306,7 @@ WorkingDirectory=/home/yourusername/Stock_Analysis_Project
 ExecStart=/home/yourusername/Stock_Analysis_Project/venv/bin/python main.py
 
 Restart=always  
-RestartSec=5  
+RestartSec=2  
 OOMPolicy=continue  
 Environment="PYTHONUNBUFFERED=1"
 Environment="HF_HUB_OFFLINE=1"
@@ -298,25 +321,36 @@ WantedBy=multi-user.target
 
 **`HF_HUB_OFFLINE=1`:** the FinBERT sentiment model is loaded from the local Hugging Face cache at a pinned revision, and this setting stops the app from contacting the Hub on every load. On a fresh install, download the model once with the variable unset (`HF_HUB_OFFLINE=0 venv/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('ProsusAI/finbert', revision='<NLP_FINBERT_REVISION in constants.py>', allow_patterns=['*.json', '*.txt', 'model.safetensors'])"`), run as the service user, before starting the service. The filter fetches only the safetensors weights and tokenizer files (about 420 MB); the app refuses to load a pickle `.bin`. The model weights carry the CC BY-NC-SA 4.0 license (see Credits & Acknowledgments).
 
+**`Requires=` / `After=` the socket:** the dashboard takes over the socket systemd holds (it logs "Starting Quantamental Web Server on the socket held by systemd") and the short `RestartSec=2` is enough because the socket, not the app process, holds the port. If you do not use the socket file, remove those two lines and use a longer `RestartSec` (for example 5).
+
 **`OOMPolicy=continue`:** memory-hungry jobs (the weekly Global Model Training, the multi-ticker Tail Risk (VaR) Scans and the universe part of the nightly Update Pipeline) run in a child process of the dashboard, so that running out of memory ends that job and not the web server. systemd's default (`stop`) stops the whole service when the kernel kills any process in it, which would undo that; `continue` only logs it. A killed web process is still restarted by `Restart=always`.
 
 **Optional - `FORWARDED_ALLOW_IPS`:** the app only trusts the client address that a reverse proxy forwards (`X-Forwarded-For`) when the proxy connects from the same machine. Leave the line commented out if Nginx runs on the same machine as the dashboard. If the proxy runs on a different machine, uncomment it and set it to that machine's address (a comma-separated list is accepted); otherwise every visitor appears to come from the proxy, they share one login rate-limit bucket, and real client addresses never reach the logs. Never set it to `*`: any host that can reach the app could then forge its address. Changing it needs `sudo systemctl daemon-reload` and a restart of the service. If you use MCP Remote Access, Settings → MCP Server → Remote Access shows the current value and the address of the last request on the public host, the app logs a warning at startup when the value is `*` or not set, and Remote Access cannot be turned on while it is `*`.
 
-### **3. Enable and Start the Service**
+### **4. Enable and Start the Service**
 
-Run these commands to tell Linux to reload its service list, enable the app to start on boot, and spin it up immediately:
+Run these commands to tell Linux to reload its service list, enable the socket and the app to start on boot, and spin the app up immediately (skip the socket line if you did not create the socket file):
 ```
 sudo systemctl daemon-reload  
+sudo systemctl enable --now stock_analysis_project.socket  
 sudo systemctl enable stock_analysis_project  
 sudo systemctl start stock_analysis_project
 ```
+
+To confirm socket activation is in use, check that `sudo systemctl status stock_analysis_project.socket` shows `active (running)` (listening) and that the service log contains "Starting Quantamental Web Server on the socket held by systemd".
+
+**Moving an existing install to the socket:** the running service already holds the port, so stop it first (`sudo systemctl stop stock_analysis_project`), update the service file as above, run `sudo systemctl daemon-reload`, enable the socket (`sudo systemctl enable --now stock_analysis_project.socket`), then start the service.
+
+**Keeping the app stopped:** with the socket enabled, `systemctl stop stock_analysis_project` leaves the socket listening, and the next request starts the app again. To keep it down, run `sudo systemctl stop stock_analysis_project.socket stock_analysis_project`. If you change `PORT` or `BIND_HOST` in `config.json`, change `ListenStream` in the socket file to match, run `sudo systemctl daemon-reload` and restart the socket and the service.
 
 ### **🛠️ Useful Service Commands**
 
 Once deployed as a service, you can manage the dashboard via the Web UI Settings tab, or using standard Linux commands:
 
 * **Check if it's running:** `sudo systemctl status stock_analysis_project  `
-* **Restart after manual code updates:** `sudo systemctl restart stock_analysis_project  `
+* **Check the listening socket:** `sudo systemctl status stock_analysis_project.socket  `
+* **Restart after manual code updates:** `sudo systemctl restart stock_analysis_project  ` (connections wait while the app restarts when the socket unit is enabled)
+* **Stop the app and keep it stopped:** `sudo systemctl stop stock_analysis_project.socket stock_analysis_project  `
 * **View live server logs:** `sudo journalctl -u stock_analysis_project -f`
 
 ## **🔒 Nginx Reverse Proxy & Security Headers**
