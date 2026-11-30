@@ -1,11 +1,13 @@
-"""Documentation describes the present: no ticket IDs or dated change records (AGENTS.md, "Current-state documentation")."""
+"""Documentation describes the present: no ticket IDs or dated change records (agents/AGENTS.md, "Current-State Documentation")."""
 import re
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+# agents/ is git-ignored, so agents/AGENTS.md is checked only where it exists (not in CI).
 DOCS = sorted((ROOT / "assets").glob("*.md")) + [ROOT / "README.md", ROOT / "AGENTS.md"]
+DOCS += [p for p in [ROOT / "agents" / "AGENTS.md"] if p.is_file()]
 
 _MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
 _VERB = r"(?:added|fixed|found|decided|accepted|confirmed|changed|introduced|removed|retired|revised|tightened|widened|shipped|moved|renamed)"
@@ -18,12 +20,12 @@ FORBIDDEN = [
 ]
 
 
-@pytest.mark.parametrize("path", DOCS, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", DOCS, ids=lambda p: p.relative_to(ROOT).as_posix())
 def test_doc_has_no_change_records(path):
     text = path.read_text(encoding="utf-8")
     hits = []
     for label, pattern in FORBIDDEN:
         for m in pattern.finditer(text):
             line = text.count("\n", 0, m.start()) + 1
-            hits.append(f"{path.name}:{line} {label}: {m.group(0)!r}")
+            hits.append(f"{path.relative_to(ROOT).as_posix()}:{line} {label}: {m.group(0)!r}")
     assert not hits, "change history belongs in the commit/PR, not the docs:\n" + "\n".join(hits)
