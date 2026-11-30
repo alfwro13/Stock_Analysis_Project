@@ -225,7 +225,7 @@ def ticker_exchange_or_none(ticker: str) -> Optional[str]:
     """Exchange from a recognised ticker suffix only, incl. data/exchange_hours.json's full
     registry (KRX, SGX, TSX, etc.); None (not a guess) for an unrecognised or absent suffix — the
     caller must decide what "no match" means (skip, or treat a bare ticker as NYSE) rather than
-    this function silently defaulting one way for every caller (see markets_engine.py)."""
+    this function silently defaulting one way for every caller (see markets/markets_engine.py)."""
     return _match_suffix(ticker)
 
 

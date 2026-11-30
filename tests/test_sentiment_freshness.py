@@ -24,7 +24,7 @@ from db import database as _db
 from ai_prompts import ai_engine
 from db import helpers as db_helpers
 from db import schema as db_schema
-import market_pulse as _mp
+from markets import market_pulse as _mp
 from pages import page_data_signal_rows
 from pages import page_data_stock
 from alerts.intraday_orchestrator import IntradayOrchestrator

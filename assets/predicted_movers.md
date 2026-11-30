@@ -75,7 +75,7 @@ do not appear on the accuracy page.
 1. Resolve scope tickers.
 2. Pull each ticker's **latest** `quant_signals` row with non-null `price_q10`/`price_q90` scored
    inside the `db.helpers.ml_fresh_since()` window (`quantile_scored_at`; the same inline "latest row per ticker" correlated-subquery idiom used throughout the codebase —
-   `ml/ml_inference_engine.py`, `pages/page_routes.py`, `market_pulse.py`) through
+   `ml/ml_inference_engine.py`, `pages/page_routes.py`, `markets/market_pulse.py`) through
    `db.helpers.get_latest_quantile_bands()`, which drops a ticker whose latest `quant_signals` row is
    newer than the band's (the band is superseded until the ticker is re-scored; thin or late LSE bars
    stay unscored and have no band until then).

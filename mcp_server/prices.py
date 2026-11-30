@@ -3,7 +3,7 @@ from typing import Optional
 from accounts.accounts_engine import current_price_map, oldest_quote_epoch, quote_epochs
 from config import load_config
 from db.helpers import get_mutual_fund_tickers
-from market_pulse import QuoteSessionJudge, get_all_cached_pulse, is_price_fresh
+from markets.market_pulse import QuoteSessionJudge, get_all_cached_pulse, is_price_fresh
 from price_history_helpers import last_session_change
 from utils import is_synthetic_ticker
 

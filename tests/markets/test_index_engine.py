@@ -1,5 +1,5 @@
 """
-tests/test_index_engine.py  ── INDEX ENGINE
+INDEX ENGINE
 
 Covers fetch_index_constituents(), upsert_index_assets(), and sync_all_indices().
 
@@ -17,10 +17,10 @@ import numpy as np
 import pytest
 import requests
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-import index_engine
-from index_engine import fetch_index_constituents, upsert_index_assets, sync_all_indices, INDEX_REGISTRY
+from markets import index_engine
+from markets.index_engine import fetch_index_constituents, upsert_index_assets, sync_all_indices, INDEX_REGISTRY
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -209,7 +209,7 @@ class TestUpsertIndexAssets:
 
     def test_inserts_new_record(self, db_path):
         records = [{"ticker": "AAPL", "company_name": "Apple", "sector": "Tech", "index_membership": "SP500"}]
-        with patch("index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+        with patch("markets.index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
             result = upsert_index_assets(records)
         assert result is True
         row = _read(db_path, "SELECT * FROM market_universe WHERE ticker='AAPL'")
@@ -225,7 +225,7 @@ class TestUpsertIndexAssets:
         setup.close()
 
         records = [{"ticker": "AAPL", "company_name": "Apple Inc.", "sector": "Tech", "index_membership": "SP500"}]
-        with patch("index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+        with patch("markets.index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
             upsert_index_assets(records)
         row = _read(db_path, "SELECT is_freetrade FROM market_universe WHERE ticker='AAPL'")
         assert row["is_freetrade"] == 1, "is_freetrade must not be overwritten by index upsert"
@@ -238,7 +238,7 @@ class TestUpsertIndexAssets:
         setup.close()
 
         records = [{"ticker": "DUALLIST", "company_name": "Dual Listed Co", "sector": "Finance", "index_membership": "FTSE100"}]
-        with patch("index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+        with patch("markets.index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
             upsert_index_assets(records)
         row = _read(db_path, "SELECT index_membership FROM market_universe WHERE ticker='DUALLIST'")
         assert "SP500" in row["index_membership"]
@@ -252,7 +252,7 @@ class TestUpsertIndexAssets:
         setup.close()
 
         records = [{"ticker": "AAPL", "company_name": "Apple", "sector": "Tech", "index_membership": "SP500"}]
-        with patch("index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+        with patch("markets.index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
             upsert_index_assets(records)
         row = _read(db_path, "SELECT index_membership FROM market_universe WHERE ticker='AAPL'")
         assert row["index_membership"].count("SP500") == 1, "SP500 must not appear twice"
@@ -262,7 +262,7 @@ class TestUpsertIndexAssets:
         from datetime import datetime, timezone
         records = [{"ticker": "TEST", "company_name": "Test Co", "sector": "Tech", "index_membership": "SP500"}]
         before = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        with patch("index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+        with patch("markets.index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
             upsert_index_assets(records)
         after = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         row = _read(db_path, "SELECT last_updated FROM market_universe WHERE ticker='TEST'")
@@ -272,7 +272,7 @@ class TestUpsertIndexAssets:
         """DB failure → returns False without raising."""
         bad_conn = MagicMock()
         bad_conn.cursor.side_effect = Exception("disk full")
-        with patch("index_engine.get_connection", return_value=bad_conn):
+        with patch("markets.index_engine.get_connection", return_value=bad_conn):
             result = upsert_index_assets([{"ticker": "X", "company_name": "X", "sector": "X", "index_membership": "SP500"}])
         assert result is False
 
@@ -286,7 +286,7 @@ class TestSyncAllIndices:
     def test_no_indices_configured_returns_early(self):
         """sync_all_indices() exits without network calls when INDICES list is empty."""
         cfg = {"SCHEDULING": {"SYNC_INDICES": {"INDICES": []}}}
-        with patch("index_engine.load_config", return_value=cfg), \
+        with patch("markets.index_engine.load_config", return_value=cfg), \
              patch("requests.get") as mock_get:
             sync_all_indices()
         mock_get.assert_not_called()
@@ -295,10 +295,10 @@ class TestSyncAllIndices:
         """When constituents are found and upserted, a Success notification is logged."""
         cfg = {"SCHEDULING": {"SYNC_INDICES": {"INDICES": ["SP500"]}}}
         records = [{"ticker": "AAPL", "company_name": "Apple", "sector": "Tech", "index_membership": "SP500"}]
-        with patch("index_engine.load_config", return_value=cfg), \
-             patch("index_engine.fetch_index_constituents", return_value=records), \
-             patch("index_engine.upsert_index_assets", return_value=True), \
-             patch("index_engine.log_notification") as mock_notify:
+        with patch("markets.index_engine.load_config", return_value=cfg), \
+             patch("markets.index_engine.fetch_index_constituents", return_value=records), \
+             patch("markets.index_engine.upsert_index_assets", return_value=True), \
+             patch("markets.index_engine.log_notification") as mock_notify:
             sync_all_indices()
         calls = [str(c) for c in mock_notify.call_args_list]
         assert any("Success" in c for c in calls)
@@ -306,9 +306,9 @@ class TestSyncAllIndices:
     def test_empty_fetch_logs_warning_notification(self):
         """When no records are found, a Warning notification is logged."""
         cfg = {"SCHEDULING": {"SYNC_INDICES": {"INDICES": ["SP500"]}}}
-        with patch("index_engine.load_config", return_value=cfg), \
-             patch("index_engine.fetch_index_constituents", return_value=[]), \
-             patch("index_engine.log_notification") as mock_notify:
+        with patch("markets.index_engine.load_config", return_value=cfg), \
+             patch("markets.index_engine.fetch_index_constituents", return_value=[]), \
+             patch("markets.index_engine.log_notification") as mock_notify:
             sync_all_indices()
         calls = [str(c) for c in mock_notify.call_args_list]
         assert any("Warning" in c for c in calls)

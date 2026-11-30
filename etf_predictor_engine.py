@@ -132,7 +132,7 @@ def _filter_pre_constituent_open(
     return df[(df.index >= premarket_start) & (df.index < constituent_open)]
 
 
-# Canonical implementation lives in time_engine.py (also used by markets_engine.py for ETF
+# Canonical implementation lives in time_engine.py (also used by markets/markets_engine.py for ETF
 # crash-alert benchmark resolution) — aliased here so existing call sites/imports are unchanged.
 _ticker_exchange_explicit = time_engine.ticker_exchange_from_suffix
 

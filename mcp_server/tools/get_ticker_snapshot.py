@@ -10,7 +10,7 @@ from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
 from db.helpers import get_next_earnings_dates, parse_utc_epoch
 from fundamentals_helpers import REVERSE_DCF_VERDICTS
-from market_session_helpers import extended_quote_from_snapshot, regular_change_from_snapshot
+from markets.market_session_helpers import extended_quote_from_snapshot, regular_change_from_snapshot
 from pages.page_data_stock import QUANT_ONLY_SIGNAL, UNKNOWN_SIGNAL, load_stock_row
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import cached_fundamentals_extra, is_excluded_from_yahoo_fetch, is_iso_date, is_missing_sector, upcoming_iso_date

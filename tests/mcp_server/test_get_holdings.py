@@ -205,7 +205,7 @@ class TestSessionAwareBehind:
     def _holdings(self, mcp_client, epochs, open_tickers):
         with patch("mcp_server.prices.quote_epochs", return_value=epochs), \
              patch("mcp_server.prices.QuoteSessionJudge", self._judge(open_tickers)), \
-             patch("market_pulse.time", SimpleNamespace(time=lambda: self.NOW)):
+             patch("markets.market_pulse.time", SimpleNamespace(time=lambda: self.NOW)):
             return tool_data(call(mcp_client, "get_holdings"))
 
     def test_mixed_sessions_after_the_lse_close_are_not_behind(self, mcp_client, holdings_book):

@@ -21,7 +21,7 @@ from config import load_config
 import time_engine
 from db.database import get_connection, get_watchlist_tickers
 from db.helpers import CURRENT_EARNINGS_VOL_SQL, earnings_vol_cutoff
-from market_pulse import get_all_cached_pulse
+from markets.market_pulse import get_all_cached_pulse
 from auth import STEP_UP_COOKIE_NAME, STEP_UP_COOKIE_PATH
 from utils import normalize_ticker, safe_local_path
 from visuals.ai import (

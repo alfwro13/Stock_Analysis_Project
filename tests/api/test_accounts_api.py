@@ -2652,7 +2652,7 @@ def test_refresh_now_also_warms_markets_page_registry_cache(client):
     with patch("api.routes_accounts.fetch_and_save_pulse") as mock_fetch:
         resp = client.post("/api/accounts/refresh-now")
     assert resp.status_code == 200
-    from markets_engine import registry_lookup_tickers
+    from markets.markets_engine import registry_lookup_tickers
     registry_call = next(
         (c for c in mock_fetch.call_args_list if c.args and c.args[0] == registry_lookup_tickers()),
         None,

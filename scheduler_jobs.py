@@ -17,8 +17,8 @@ from db.helpers import get_ticker_currency_map
 from earnings_engine import run_earnings_alert
 from insider_engine import run_insider_alert
 from earnings_vol_engine import backfill_earnings_drift_outcomes, format_failure_reasons, log_near_earnings_predictions, run_earnings_vol_scan
-from market_pulse_write import fetch_and_save_pulse
-from market_session_helpers import is_quote_settled
+from markets.market_pulse_write import fetch_and_save_pulse
+from markets.market_session_helpers import is_quote_settled
 from accounts.freetrade_engine import sync_freetrade_universe
 from accounts.ghostfolio_sync import GhostfolioSyncEngine
 from huggingface_engine import update_all_sentiment, run_central_bank_nlp_alert
@@ -486,7 +486,7 @@ def run_index_scraper():
         log_sched_notification("Scheduler", "Started Index Constituents Scraper...")
         logger.info("Index scraper initiated.")
         # Delayed import avoids circular dependency with index_engine
-        from index_engine import sync_all_indices
+        from markets.index_engine import sync_all_indices
         sync_all_indices()
         logger.info("Index scraper complete.")
         log_sched_notification("Success", "Index Constituents Scraper completed successfully.")

@@ -5,7 +5,7 @@ from typing import Any, Optional
 from config import BASE_CURRENCY
 from constants import ML_CONFIDENCE_BASE_RATE, ML_FEATURE_MAX_AGE_TRADING_DAYS, PREDICTION_HORIZON_DAYS
 from db.helpers import parse_utc_epoch
-from market_session_helpers import get_exchange_session_state
+from markets.market_session_helpers import get_exchange_session_state
 from time_engine import session_neighbours
 from utils import sanitize_floats
 

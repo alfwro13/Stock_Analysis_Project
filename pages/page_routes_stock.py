@@ -4,7 +4,7 @@ from fastapi.templating import Jinja2Templates
 
 from config import load_config
 from db.database import get_watchlist_tickers
-from market_pulse import get_all_cached_pulse, get_index_tickers
+from markets.market_pulse import get_all_cached_pulse, get_index_tickers
 from utils import normalize_ticker, safe_ticker_filename, time_request_call
 from constants import CSS_VERSION, ML_CONFIDENCE_BASE_RATE, ML_CONFIDENCE_HIGH, ML_CONFIDENCE_LOW
 from pages.page_helpers import _load_fundamentals_extra, get_unread_count, get_all_scope_heat_tier

@@ -31,7 +31,7 @@ def _cleanup(ticker: str):
     conn.execute("DELETE FROM market_ticker_registry WHERE ticker = ?", (ticker,))
     conn.commit()
     conn.close()
-    import market_pulse
+    from markets import market_pulse
     market_pulse.reload_ticker_registry()
 
 

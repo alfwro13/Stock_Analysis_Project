@@ -7,12 +7,12 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from db import database as _db
 from db import connection as _connection_layer
-import market_pulse as _mp
-import market_pulse_write as _mw
+from markets import market_pulse as _mp
+from markets import market_pulse_write as _mw
 
 pytestmark = pytest.mark.restore_tables("market_pulse_sparkline")
 
@@ -76,7 +76,7 @@ def _flat_daily_df(prices: list) -> pd.DataFrame:
 def _flat_live_df(price: float) -> pd.DataFrame:
     """Non-MultiIndex 2m live DataFrame (single-ticker download path)."""
     # Anchor to the same day as _flat_daily_df so the last_daily_date >= live_date comparison
-    # in market_pulse_write.py is always True, matching the intraday path the tests exercise.
+    # in markets/market_pulse_write.py is always True, matching the intraday path the tests exercise.
     ref = _today_ts() + pd.Timedelta(hours=12)
     return pd.DataFrame(
         {"Close": [price], "High": [price * 1.005], "Low": [price * 0.995],
@@ -90,7 +90,7 @@ def _default_quote_snapshot():
     """get_quote_snapshot defaults to unavailable for every test in this file, so pre-existing
     tests keep exercising the same daily/live diffing fallback path they always have — tests
     of the new Yahoo-quote-snapshot primary path override this with their own inner patch."""
-    with patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=None):
+    with patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=None):
         yield
 
 
@@ -99,8 +99,8 @@ def _pulse_patches(ticker, daily_df, live_df):
     daily_rv = {ticker: daily_df} if not daily_df.empty else {}
     live_rv  = {ticker: live_df}  if not live_df.empty  else {}
     return (
-        patch("market_pulse_write.yahoo_engine.get_price_history", return_value=daily_rv),
-        patch("market_pulse_write.yahoo_engine.get_intraday",      return_value=live_rv),
+        patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value=daily_rv),
+        patch("markets.market_pulse_write.yahoo_engine.get_intraday",      return_value=live_rv),
     )
 
 
@@ -195,7 +195,7 @@ class TestDailyOnlyInstrument:
         """A mutual fund with no 2m ticks must not log an error — it is expected."""
         daily = _flat_daily_df([100.0, 102.0])
         p1, p2 = _pulse_patches(MUTUAL_FUND, daily, pd.DataFrame())
-        with p1, p2, patch("market_pulse_write.logger.error") as mock_err:
+        with p1, p2, patch("markets.market_pulse_write.logger.error") as mock_err:
             _mw.fetch_and_save_pulse([MUTUAL_FUND])
 
         mock_err.assert_not_called()
@@ -205,9 +205,9 @@ class TestDailyOnlyInstrument:
         get_intraday(), which fires before our code ever sees an exception — the only
         fix is to never make the doomed call for a ticker that never has 5m bars."""
         daily = _flat_daily_df([100.0, 102.0])
-        with patch("market_pulse_write.yahoo_engine.get_price_history", return_value={MUTUAL_FUND: daily}), \
-             patch("market_pulse_write.get_mutual_fund_tickers", return_value={MUTUAL_FUND}), \
-             patch("market_pulse_write.yahoo_engine.get_intraday") as mock_intraday:
+        with patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value={MUTUAL_FUND: daily}), \
+             patch("markets.market_pulse_write.get_mutual_fund_tickers", return_value={MUTUAL_FUND}), \
+             patch("markets.market_pulse_write.yahoo_engine.get_intraday") as mock_intraday:
             _mw.fetch_and_save_pulse([MUTUAL_FUND])
 
         mock_intraday.assert_not_called()
@@ -216,10 +216,10 @@ class TestDailyOnlyInstrument:
         """A portfolio poll mixing a mutual fund with a normal ticker must still fetch
         intraday for the normal ticker, just with the mutual fund filtered out."""
         daily = _flat_daily_df([100.0, 102.0])
-        with patch("market_pulse_write.yahoo_engine.get_price_history",
+        with patch("markets.market_pulse_write.yahoo_engine.get_price_history",
                     return_value={MUTUAL_FUND: daily, NORMAL_TICKER: daily}), \
-             patch("market_pulse_write.get_mutual_fund_tickers", return_value={MUTUAL_FUND}), \
-             patch("market_pulse_write.yahoo_engine.get_intraday", return_value={}) as mock_intraday:
+             patch("markets.market_pulse_write.get_mutual_fund_tickers", return_value={MUTUAL_FUND}), \
+             patch("markets.market_pulse_write.yahoo_engine.get_intraday", return_value={}) as mock_intraday:
             _mw.fetch_and_save_pulse([MUTUAL_FUND, NORMAL_TICKER])
 
         mock_intraday.assert_called_once_with([NORMAL_TICKER], period="2d", interval="2m", prepost=True)
@@ -238,7 +238,7 @@ class TestEmptyDailyPath:
 
     def test_new_ticker_seeds_stale_placeholder(self):
         p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -252,7 +252,7 @@ class TestEmptyDailyPath:
 
         before = datetime.now(timezone.utc).timestamp() - 5
         p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -263,7 +263,7 @@ class TestEmptyDailyPath:
         """Zero-price placeholder with no incoming data must stay stale so the next poll retries."""
         _seed_cache(NORMAL_TICKER, price=0.0, last_updated=0)
         p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -278,10 +278,10 @@ class TestEmptyDailyPath:
 
         p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
         with p1, p2, \
-             patch("market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
-             patch("market_pulse_write.ticker_exchange", return_value="LSE"), \
-             patch("market_pulse_write.is_trading_session", return_value=True), \
-             patch("market_pulse_write.notification_engine.notify") as mock_notify:
+             patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
+             patch("markets.market_pulse_write.ticker_exchange", return_value="LSE"), \
+             patch("markets.market_pulse_write.is_trading_session", return_value=True), \
+             patch("markets.market_pulse_write.notification_engine.notify") as mock_notify:
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         mock_notify.assert_called_once()
@@ -294,10 +294,10 @@ class TestEmptyDailyPath:
 
         p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
         with p1, p2, \
-             patch("market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
-             patch("market_pulse_write.ticker_exchange", return_value="LSE"), \
-             patch("market_pulse_write.is_trading_session", return_value=True), \
-             patch("market_pulse_write.notification_engine.notify") as mock_notify:
+             patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
+             patch("markets.market_pulse_write.ticker_exchange", return_value="LSE"), \
+             patch("markets.market_pulse_write.is_trading_session", return_value=True), \
+             patch("markets.market_pulse_write.notification_engine.notify") as mock_notify:
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
             # The first call bumped last_updated to "now" (transient-outage leniency), so
             # re-seed an old timestamp to simulate a second failed attempt later the same day.
@@ -312,10 +312,10 @@ class TestEmptyDailyPath:
 
         p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
         with p1, p2, \
-             patch("market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
-             patch("market_pulse_write.ticker_exchange", return_value="LSE"), \
-             patch("market_pulse_write.is_trading_session", return_value=False), \
-             patch("market_pulse_write.notification_engine.notify") as mock_notify:
+             patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
+             patch("markets.market_pulse_write.ticker_exchange", return_value="LSE"), \
+             patch("markets.market_pulse_write.is_trading_session", return_value=False), \
+             patch("markets.market_pulse_write.notification_engine.notify") as mock_notify:
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         mock_notify.assert_not_called()
@@ -326,10 +326,10 @@ class TestEmptyDailyPath:
 
         p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
         with p1, p2, \
-             patch("market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
-             patch("market_pulse_write.ticker_exchange", return_value="LSE"), \
-             patch("market_pulse_write.is_trading_session", return_value=True), \
-             patch("market_pulse_write.notification_engine.notify") as mock_notify:
+             patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
+             patch("markets.market_pulse_write.ticker_exchange", return_value="LSE"), \
+             patch("markets.market_pulse_write.is_trading_session", return_value=True), \
+             patch("markets.market_pulse_write.notification_engine.notify") as mock_notify:
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         mock_notify.assert_not_called()
@@ -345,7 +345,7 @@ class TestNormalIntradayPath:
         daily = _flat_daily_df([100.0, 100.5])
         live = _flat_live_df(101.75)
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.is_exchange_open", return_value=True):
+        with p1, p2, patch("markets.market_pulse_write.is_exchange_open", return_value=True):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -359,7 +359,7 @@ class TestNormalIntradayPath:
         daily = _flat_daily_df([98.0, 100.0])
         live = _flat_live_df(101.0)   # change = 101 - 98 = +3.0 vs daily[-2]
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.is_exchange_open", return_value=True):
+        with p1, p2, patch("markets.market_pulse_write.is_exchange_open", return_value=True):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -372,7 +372,7 @@ class TestNormalIntradayPath:
 
         before = datetime.now(timezone.utc).timestamp() - 5
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.is_exchange_open", return_value=True):
+        with p1, p2, patch("markets.market_pulse_write.is_exchange_open", return_value=True):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -399,7 +399,7 @@ class TestExchangeClosedStillFormingGate:
         daily = _flat_daily_df([98.0, 100.0])
         live = _flat_live_df(101.0)
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.is_exchange_open", return_value=False):
+        with p1, p2, patch("markets.market_pulse_write.is_exchange_open", return_value=False):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -409,7 +409,7 @@ class TestExchangeClosedStillFormingGate:
         daily = _flat_daily_df([98.0, 100.0])
         live = _flat_live_df(101.0)
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.is_exchange_open", return_value=True):
+        with p1, p2, patch("markets.market_pulse_write.is_exchange_open", return_value=True):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -430,7 +430,7 @@ class TestFallbackFreezesOutsideRegularSession:
         daily = _flat_daily_df([98.0, 100.0])
         live = _flat_live_df(115.0)  # a plausible pre/post-market tick, well away from 100.0
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.is_exchange_open", return_value=False):
+        with p1, p2, patch("markets.market_pulse_write.is_exchange_open", return_value=False):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -444,7 +444,7 @@ class TestFallbackFreezesOutsideRegularSession:
         daily = _flat_daily_df([98.0, 100.0])
         live = _flat_live_df(101.0)
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.is_exchange_open", return_value=True):
+        with p1, p2, patch("markets.market_pulse_write.is_exchange_open", return_value=True):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -458,7 +458,7 @@ class TestReportedWindowGatesLiveFeedFallback:
 
     @pytest.fixture(autouse=True)
     def _session(self):
-        import market_session_helpers
+        from markets import market_session_helpers
 
         market_session_helpers._instrument_sessions[self.FX_TICKER] = {
             "tz": "Europe/London", "regular_end": "23:59", "updated_at": datetime.now(timezone.utc).timestamp(),
@@ -472,9 +472,9 @@ class TestReportedWindowGatesLiveFeedFallback:
         live = _flat_live_df(101.0)
         p1, p2 = _pulse_patches(self.FX_TICKER, daily, live)
         with p1, p2, \
-             patch("market_pulse_write.reported_window_open", return_value=window_open), \
-             patch("market_pulse_write.reported_bar_still_forming", return_value=bar_forming), \
-             patch("market_pulse_write.is_exchange_open", return_value=exchange_open):
+             patch("markets.market_pulse_write.reported_window_open", return_value=window_open), \
+             patch("markets.market_pulse_write.reported_bar_still_forming", return_value=bar_forming), \
+             patch("markets.market_pulse_write.is_exchange_open", return_value=exchange_open):
             _mw.fetch_and_save_pulse([self.FX_TICKER])
         return _read_cache(self.FX_TICKER)
 
@@ -509,7 +509,7 @@ class TestQuoteSnapshotSessionTagging:
         live = _flat_live_df(101.0)
         snap = _snapshot(101.0, regular_change=0.5, regular_change_pct=0.5, market_state="REGULAR")
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -527,7 +527,7 @@ class TestQuoteSnapshotSessionTagging:
             pre_price=101.5, pre_change=1.0, pre_change_pct=1.0,
         )
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -545,7 +545,7 @@ class TestQuoteSnapshotSessionTagging:
             pre_price=101.5, pre_change=1.0, pre_change_pct=1.0, pre_time=1795174200.0, post_time=1795000000.0,
         )
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         assert _read_cache(NORMAL_TICKER)["extended_quote_time"] == 1795174200.0
@@ -558,7 +558,7 @@ class TestQuoteSnapshotSessionTagging:
             post_price=101.0, post_change=-1.0, post_change_pct=-0.98,
         )
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -572,7 +572,7 @@ class TestQuoteSnapshotSessionTagging:
         regular = _snapshot(101.0, regular_change=0.5, regular_change_pct=0.5, market_state="REGULAR", pre_time=1795174200.0)
         for snap in (pre, regular):
             p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-            with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+            with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
                 _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -586,7 +586,7 @@ class TestQuoteSnapshotSessionTagging:
             post_price=101.0, post_change=-1.0, post_change_pct=-0.98,
         )
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -604,7 +604,7 @@ class TestQuoteSnapshotSessionTagging:
             post_price=99.0, post_change=-1.5, post_change_pct=-1.5,
         )
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -616,7 +616,7 @@ class TestQuoteSnapshotSessionTagging:
         live = _flat_live_df(101.0)
         snap = _snapshot(101.0, regular_change=1.0, regular_change_pct=1.0, market_state="REGULAR")
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         row = _read_cache(NORMAL_TICKER)
@@ -629,7 +629,7 @@ class TestQuoteSnapshotSessionTagging:
         live = _flat_live_df(101.0)
         snap = _snapshot(101.0, regular_change=1.0, regular_change_pct=1.0, market_state="REGULAR")
         p1, p2 = _pulse_patches("^GSPC", daily, live)
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
             _mw.fetch_and_save_pulse(["^GSPC"])
 
         # Second refresh: the quote snapshot itself is unavailable this time. The fallback path
@@ -639,8 +639,8 @@ class TestQuoteSnapshotSessionTagging:
         daily2 = _flat_daily_df([100.5, 102.0])
         live2 = _flat_live_df(102.5)
         p3, p4 = _pulse_patches("^GSPC", daily2, live2)
-        with p3, p4, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=None), \
-             patch("market_session_helpers.is_exchange_holiday", return_value=False):
+        with p3, p4, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=None), \
+             patch("markets.market_session_helpers.is_exchange_holiday", return_value=False):
             _mw.fetch_and_save_pulse(["^GSPC"])
 
         row = _read_cache("^GSPC")
@@ -659,8 +659,8 @@ class TestImplausibleQuoteGuard:
             regular_previous_close=101.0,
         )
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, pd.DataFrame())
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap), \
-             caplog.at_level("WARNING", logger="market_pulse_write"):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap), \
+             caplog.at_level("WARNING", logger="markets.market_pulse_write"):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         assert _read_cache(NORMAL_TICKER) is None
@@ -673,7 +673,7 @@ class TestImplausibleQuoteGuard:
     def test_fallback_quote_logs_no_previous_close(self, caplog):
         daily = _flat_daily_df([100.0, 160.0])
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, pd.DataFrame())
-        with p1, p2, caplog.at_level("WARNING", logger="market_pulse_write"):
+        with p1, p2, caplog.at_level("WARNING", logger="markets.market_pulse_write"):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         assert _read_cache(NORMAL_TICKER) is None
@@ -688,8 +688,8 @@ class TestImplausibleQuoteGuard:
         )
         p1, p2 = _pulse_patches(ticker, daily, pd.DataFrame())
         try:
-            with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap), \
-                 caplog.at_level("WARNING", logger="market_pulse_write"):
+            with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap), \
+                 caplog.at_level("WARNING", logger="markets.market_pulse_write"):
                 _mw.fetch_and_save_pulse([ticker])
 
             row = _read_cache(ticker)
@@ -706,8 +706,8 @@ class TestImplausibleQuoteGuard:
             regular_previous_close=101.0,
         )
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, pd.DataFrame())
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap), \
-             caplog.at_level("WARNING", logger="market_pulse_write"):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap), \
+             caplog.at_level("WARNING", logger="markets.market_pulse_write"):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         assert _read_cache(NORMAL_TICKER)["price"] == pytest.approx(102.0)
@@ -727,7 +727,7 @@ class TestContradictoryChangeFields:
             regular_previous_close=19.92,
         )
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, pd.DataFrame())
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap), \
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap), \
              caplog.at_level("WARNING"):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
@@ -745,7 +745,7 @@ class TestContradictoryChangeFields:
             regular_previous_close=9029.7,
         )
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, pd.DataFrame())
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap), \
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap), \
              caplog.at_level("WARNING"):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
@@ -758,7 +758,7 @@ class TestContradictoryChangeFields:
         daily = _flat_daily_df([100.0, 101.0])
         snap = _snapshot(171.4, regular_change=70.4, regular_change_pct=69.7, market_state="CLOSED", regular_previous_close=101.0)
         p1, p2 = _pulse_patches(NORMAL_TICKER, daily, pd.DataFrame())
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         assert _read_cache(NORMAL_TICKER) is None
@@ -766,7 +766,7 @@ class TestContradictoryChangeFields:
 
 class TestRegularChangeFromSnapshot:
     def _change(self, **fields):
-        from market_session_helpers import regular_change_from_snapshot
+        from markets.market_session_helpers import regular_change_from_snapshot
         return regular_change_from_snapshot({"regular_price": 102.0, "regular_previous_close": 100.0, **fields})
 
     def test_yahoo_fields_inside_the_tolerance_are_kept(self):
@@ -811,9 +811,9 @@ class TestFallbackSingleHistory:
         """get_price_history empty + get_single_ticker_history returns data → change computed."""
         fallback_df = _flat_daily_df([100.0, 103.0])
         with (
-            patch("market_pulse_write.yahoo_engine.get_price_history", return_value={}),
-            patch("market_pulse_write.yahoo_engine.get_intraday", return_value={}),
-            patch("market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=fallback_df),
+            patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value={}),
+            patch("markets.market_pulse_write.yahoo_engine.get_intraday", return_value={}),
+            patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=fallback_df),
         ):
             _mw.fetch_and_save_pulse([MUTUAL_FUND])
 
@@ -829,9 +829,9 @@ class TestFallbackSingleHistory:
         fallback_df = _flat_daily_df([100.0, 102.0])
         before = datetime.now(timezone.utc).timestamp() - 5
         with (
-            patch("market_pulse_write.yahoo_engine.get_price_history", return_value={}),
-            patch("market_pulse_write.yahoo_engine.get_intraday", return_value={}),
-            patch("market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=fallback_df),
+            patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value={}),
+            patch("markets.market_pulse_write.yahoo_engine.get_intraday", return_value={}),
+            patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=fallback_df),
         ):
             _mw.fetch_and_save_pulse([MUTUAL_FUND])
 
@@ -841,9 +841,9 @@ class TestFallbackSingleHistory:
     def test_fallback_negative_change(self):
         fallback_df = _flat_daily_df([105.0, 102.0])
         with (
-            patch("market_pulse_write.yahoo_engine.get_price_history", return_value={}),
-            patch("market_pulse_write.yahoo_engine.get_intraday", return_value={}),
-            patch("market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=fallback_df),
+            patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value={}),
+            patch("markets.market_pulse_write.yahoo_engine.get_intraday", return_value={}),
+            patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=fallback_df),
         ):
             _mw.fetch_and_save_pulse([MUTUAL_FUND])
 
@@ -856,9 +856,9 @@ class TestFallbackSingleHistory:
         index_ticker = "^FTSE"
         _clear_cache(index_ticker)
         with (
-            patch("market_pulse_write.yahoo_engine.get_price_history", return_value={}),
-            patch("market_pulse_write.yahoo_engine.get_intraday", return_value={}),
-            patch("market_pulse_write.yahoo_engine.get_single_ticker_history") as mock_single,
+            patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value={}),
+            patch("markets.market_pulse_write.yahoo_engine.get_intraday", return_value={}),
+            patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history") as mock_single,
         ):
             _mw.fetch_and_save_pulse([index_ticker])
 
@@ -893,8 +893,8 @@ class TestStaleDailyHistoryFallback:
         stale_daily, live = self._stale_daily_and_live()
         p1, p2 = _pulse_patches(self.TICKER, stale_daily, live)
         with p1, p2, \
-             patch("market_pulse_write.is_exchange_open", return_value=True), \
-             patch("market_pulse_write.yahoo_engine.get_ticker_info", return_value={"regularMarketPreviousClose": 1225.57}):
+             patch("markets.market_pulse_write.is_exchange_open", return_value=True), \
+             patch("markets.market_pulse_write.yahoo_engine.get_ticker_info", return_value={"regularMarketPreviousClose": 1225.57}):
             _mw.fetch_and_save_pulse([self.TICKER])
 
         row = _read_cache(self.TICKER)
@@ -907,8 +907,8 @@ class TestStaleDailyHistoryFallback:
         live = _flat_live_df(101.0)
         p1, p2 = _pulse_patches(self.TICKER, daily, live)
         with p1, p2, \
-             patch("market_pulse_write.is_exchange_open", return_value=True), \
-             patch("market_pulse_write.yahoo_engine.get_ticker_info") as mock_info:
+             patch("markets.market_pulse_write.is_exchange_open", return_value=True), \
+             patch("markets.market_pulse_write.yahoo_engine.get_ticker_info") as mock_info:
             _mw.fetch_and_save_pulse([self.TICKER])
         mock_info.assert_not_called()
 
@@ -917,8 +917,8 @@ class TestStaleDailyHistoryFallback:
         stale_daily, live = self._stale_daily_and_live()
         p1, p2 = _pulse_patches(self.TICKER, stale_daily, live)
         with p1, p2, \
-             patch("market_pulse_write.is_exchange_open", return_value=True), \
-             patch("market_pulse_write.yahoo_engine.get_ticker_info", return_value=None):
+             patch("markets.market_pulse_write.is_exchange_open", return_value=True), \
+             patch("markets.market_pulse_write.yahoo_engine.get_ticker_info", return_value=None):
             _mw.fetch_and_save_pulse([self.TICKER])
 
         row = _read_cache(self.TICKER)
@@ -943,8 +943,8 @@ class TestStaleDailyHistoryFallback:
         )
         p1, p2 = _pulse_patches(self.TICKER, daily, live)
         with p1, p2, \
-             patch("market_pulse_write.is_exchange_open", return_value=True), \
-             patch("market_pulse_write.yahoo_engine.get_ticker_info", return_value={"regularMarketPreviousClose": 1158.37}):
+             patch("markets.market_pulse_write.is_exchange_open", return_value=True), \
+             patch("markets.market_pulse_write.yahoo_engine.get_ticker_info", return_value={"regularMarketPreviousClose": 1158.37}):
             _mw.fetch_and_save_pulse([self.TICKER])
 
         row = _read_cache(self.TICKER)
@@ -965,14 +965,14 @@ class TestWriteLockNotHeldDuringFetch:
 
         def fetch_snapshot(ticker):
             held_during_fetch.append(
-                [e["caller"] for e in list(_connection_layer._open_writes.values()) if e["caller"].startswith("market_pulse_write.py")]
+                [e["caller"] for e in list(_connection_layer._open_writes.values()) if e["caller"].startswith("markets.market_pulse_write.py")]
             )
             return _snapshot(101.0, regular_change=1.0, regular_change_pct=1.0, market_state="REGULAR")
 
         daily = {t: _flat_daily_df([100.0, 101.0]) for t in self.TICKERS}
-        with patch("market_pulse_write.yahoo_engine.get_price_history", return_value=daily), \
-             patch("market_pulse_write.yahoo_engine.get_intraday", return_value={}), \
-             patch("market_pulse_write.yahoo_engine.get_quote_snapshot", side_effect=fetch_snapshot):
+        with patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value=daily), \
+             patch("markets.market_pulse_write.yahoo_engine.get_intraday", return_value={}), \
+             patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", side_effect=fetch_snapshot):
             _mw.fetch_and_save_pulse(self.TICKERS)
 
         assert len(held_during_fetch) == len(self.TICKERS)
@@ -1038,7 +1038,7 @@ class TestUpsertLivePrice:
 
     def test_a_write_in_the_regular_session_ends_the_extended_tick(self):
         self._seed_extended_tick()
-        with patch("market_pulse_write.is_exchange_open", return_value=True):
+        with patch("markets.market_pulse_write.is_exchange_open", return_value=True):
             _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0)
         row = _read_cache(self.TICKER)
         assert row["price"] == 110.0
@@ -1047,7 +1047,7 @@ class TestUpsertLivePrice:
 
     def test_a_write_outside_the_regular_session_keeps_the_extended_tick(self):
         self._seed_extended_tick()
-        with patch("market_pulse_write.is_exchange_open", return_value=False):
+        with patch("markets.market_pulse_write.is_exchange_open", return_value=False):
             _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0)
         row = _read_cache(self.TICKER)
         assert row["price"] == 110.0
@@ -1055,7 +1055,7 @@ class TestUpsertLivePrice:
 
     def test_session_is_judged_on_the_tickers_own_exchange(self):
         seen = []
-        with patch("market_pulse_write.is_exchange_open", side_effect=lambda exchange, *a, **k: seen.append(exchange) or False):
+        with patch("markets.market_pulse_write.is_exchange_open", side_effect=lambda exchange, *a, **k: seen.append(exchange) or False):
             _mw.upsert_live_price("ZZLONDON.L", "Test Co", 110.0, 100.0)
             _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0)
         _clear_cache("ZZLONDON.L")
@@ -1157,8 +1157,8 @@ class TestSparklineWrite:
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
         assert len(_read_sparkline(NORMAL_TICKER)) == 2
 
-        with patch("market_pulse_write.yahoo_engine.get_price_history", return_value={NORMAL_TICKER: daily}), \
-             patch("market_pulse_write.yahoo_engine.get_intraday", return_value={}):
+        with patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value={NORMAL_TICKER: daily}), \
+             patch("markets.market_pulse_write.yahoo_engine.get_intraday", return_value={}):
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         points = _read_sparkline(NORMAL_TICKER)
@@ -1270,7 +1270,7 @@ def test_pulse_fx_success_then_failed_heartbeat_keeps_success_time():
             if conn:
                 conn.close()
         p1, p2 = _pulse_patches(ticker, pd.DataFrame(), pd.DataFrame())
-        with p1, p2, patch("market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None):
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None):
             _mw.fetch_and_save_pulse([ticker])
         assert _read_cache(ticker)["last_updated"] > 100
         assert get_cached_fx_quote(ticker)["updated_at"] == 100
@@ -1322,8 +1322,8 @@ class TestGiltPulse:
         )
 
     def _run(self, tmp_path, live_yield, change_pts=None):
-        with patch("market_pulse_write.HISTORICAL_DIR", tmp_path), \
-             patch("market_pulse_write.GiltDataService") as svc:
+        with patch("markets.market_pulse_write.HISTORICAL_DIR", tmp_path), \
+             patch("markets.market_pulse_write.GiltDataService") as svc:
             svc.return_value.fetch_live_ft_quote.return_value = (
                 None if live_yield is None else (live_yield, change_pts)
             )
@@ -1443,11 +1443,11 @@ class TestExtendedQuoteFromSnapshot:
         ("REGULAR", None), ("CLOSED", None), (None, None),
     ])
     def test_session_comes_from_the_market_state_only(self, state, expected):
-        from market_session_helpers import extended_quote_from_snapshot
+        from markets.market_session_helpers import extended_quote_from_snapshot
         assert extended_quote_from_snapshot({**self.SNAP, "market_state": state}) == expected
 
     def test_a_missing_tick_for_the_active_session_is_none(self):
-        from market_session_helpers import extended_quote_from_snapshot
+        from markets.market_session_helpers import extended_quote_from_snapshot
         assert extended_quote_from_snapshot({"market_state": "PRE", "pre_market_price": None, "post_market_price": 99.0}) is None
 
 
@@ -1459,6 +1459,6 @@ class TestIsExtendedSession:
         ("LSE", "post", False), ("LSE", "pre", False), ("XETRA", "post", False),
     ])
     def test_only_an_exchange_with_extended_hours_in_pre_or_post(self, exchange, state, expected):
-        import market_session_helpers
+        from markets import market_session_helpers
         with patch.object(market_session_helpers, "get_exchange_session_state", return_value=state):
             assert market_session_helpers.is_extended_session(exchange) is expected

@@ -13,9 +13,9 @@ from db.database import (
     get_stock_signal_tickers,
 )
 from daily_history_writer import fetch_daily_history, history_exchange, persist_daily_history, prepare_daily_history, write_daily_history
-from gilt_engine import GiltDataService
+from markets.gilt_engine import GiltDataService
 from yahoo_engine import yahoo_engine
-from market_session_helpers import reported_session
+from markets.market_session_helpers import reported_session
 from universe import profile_engine
 from notification_engine import notify
 from quant_signals import QuantEngine

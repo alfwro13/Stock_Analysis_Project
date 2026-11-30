@@ -11,10 +11,10 @@ import ta
 from utils import clamp_beta
 from yahoo_engine import yahoo_engine, news_item_published_at, news_item_text
 from db.database import get_ticker_registry_row_by_exchange
-import market_pulse
+from markets import market_pulse
 from price_history_helpers import pct_from_anchor, previous_settled_close
-import market_session_helpers
-import markets_engine
+from markets import market_session_helpers
+from markets import markets_engine
 
 logger = logging.getLogger(__name__)
 # GUI name: "Crash & Moonshot Alerts". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.

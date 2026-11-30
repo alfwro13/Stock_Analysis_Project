@@ -101,7 +101,7 @@ def _now() -> datetime:
 
 def scope_tickers(settings: FetchSettings) -> dict:
     """{ticker: source_list} of every ticker in the selected scopes that Google can have a page for."""
-    from market_pulse import get_index_tickers
+    from markets.market_pulse import get_index_tickers
     from news.news_feed_engine import _build_ticker_source_map
 
     wanted: dict = {}

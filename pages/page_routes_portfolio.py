@@ -5,7 +5,7 @@ from fastapi.templating import Jinja2Templates
 from config import load_config, BASE_CURRENCY, ACCOUNT_CURRENCIES
 from db.database import get_watchlist_tickers
 from macro.macro_data_engine import yield_gdp_link
-from market_pulse import get_all_cached_pulse
+from markets.market_pulse import get_all_cached_pulse
 from utils import ignored_tickers_set, measure_request_stage, time_request_call
 from portfolio_service import get_fx_cache_status
 import table_columns_helpers

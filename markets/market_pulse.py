@@ -6,7 +6,7 @@ from config import load_config
 from constants import QUOTE_CLOSE_GRACE_SECONDS
 from db.database import get_connection, get_ticker_registry
 from db.helpers import get_mutual_fund_tickers, parse_utc_epoch, resolve_live_price, sentiment_fresh_since
-from market_session_helpers import (
+from markets.market_session_helpers import (
     MARKET_STATUS_PROXY,
     build_registry_exchange_map,
     build_registry_future_tickers,
@@ -296,7 +296,7 @@ def _select_active_pulse_tickers(config_data: dict) -> Dict[str, str]:
         return dict(list(get_pulse_index_tickers().items())[:desktop_count])
 
     try:
-        import markets_engine
+        from markets import markets_engine
         mobile_count = int(ui_prefs.get("MARKET_PULSE_MOBILE_COUNT", 8))
         selection = markets_engine.select_pulse_tickers(dynamic=True, desktop_count=desktop_count, mobile_count=mobile_count)
         index_tickers = get_index_tickers()

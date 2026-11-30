@@ -40,7 +40,7 @@ def _clean(monkeypatch):
 
 def _lists(monkeypatch, ticker_map, indexes=()):
     monkeypatch.setattr("news.news_feed_engine._build_ticker_source_map", lambda: dict(ticker_map))
-    monkeypatch.setattr("market_pulse.get_index_tickers", lambda: {t: t for t in indexes})
+    monkeypatch.setattr("markets.market_pulse.get_index_tickers", lambda: {t: t for t in indexes})
 
 
 def _publishers(monkeypatch, answer=None):

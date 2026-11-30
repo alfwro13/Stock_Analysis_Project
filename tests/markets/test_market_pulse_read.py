@@ -1,5 +1,5 @@
 """
-tests/test_market_pulse_read.py — MARKET PULSE READ FUNCTIONS
+MARKET PULSE READ FUNCTIONS
 
 Covers get_cached_pulse_from_db() and get_all_cached_pulse():
   - index/asset split is determined by INDEX_TICKERS membership
@@ -20,21 +20,21 @@ from unittest.mock import patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from db import database as _db
 from db.helpers import parse_utc_epoch
-import market_pulse as _mp
-import market_pulse_write as _mw
-import market_session_helpers as _ms
+from markets import market_pulse as _mp
+from markets import market_pulse_write as _mw
+from markets import market_session_helpers as _ms
 
 
 @contextlib.contextmanager
 def _patch_trading_session(value, last_close_ago=2 * 86400):
     last_close = datetime.now(timezone.utc) - timedelta(seconds=last_close_ago)
-    with patch("market_pulse.is_trading_session", return_value=value), \
-         patch("market_session_helpers.is_trading_session", return_value=value), \
-         patch("market_session_helpers.last_settled_session_close_utc", return_value=last_close):
+    with patch("markets.market_pulse.is_trading_session", return_value=value), \
+         patch("markets.market_session_helpers.is_trading_session", return_value=value), \
+         patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close):
         yield
 
 
@@ -115,7 +115,7 @@ class TestSelectActivePulseTickers:
         assert len(result) == 3
 
     def test_dynamic_mode_delegates_to_markets_engine(self):
-        with patch("markets_engine.select_pulse_tickers", return_value={"desktop": ["^GSPC", "GC=F"], "mobile": ["^GSPC"]}) as mock_select:
+        with patch("markets.markets_engine.select_pulse_tickers", return_value={"desktop": ["^GSPC", "GC=F"], "mobile": ["^GSPC"]}) as mock_select:
             result = _mp._select_active_pulse_tickers({
                 "UI_PREFERENCES": {"MARKET_PULSE_DYNAMIC": True, "MARKET_PULSE_DESKTOP_COUNT": 2, "MARKET_PULSE_MOBILE_COUNT": 1}
             })
@@ -123,7 +123,7 @@ class TestSelectActivePulseTickers:
         assert set(result.keys()) == {"^GSPC", "GC=F"}
 
     def test_dynamic_mode_falls_back_to_static_on_error(self):
-        with patch("markets_engine.select_pulse_tickers", side_effect=RuntimeError("boom")):
+        with patch("markets.markets_engine.select_pulse_tickers", side_effect=RuntimeError("boom")):
             result = _mp._select_active_pulse_tickers({"UI_PREFERENCES": {"MARKET_PULSE_DYNAMIC": True}})
         assert set(result.keys()) == self.LEGACY_TEN
 
@@ -144,7 +144,7 @@ class TestGetCachedPulseFromDb:
         dynamic mode picks its own live, exchange-state-dependent tile set (see
         TestSelectActivePulseTickers), which is not what this test is about."""
         _seed_pulse(INDEX_TICKER)
-        with patch("market_pulse.load_config", return_value={"UI_PREFERENCES": {}}):
+        with patch("markets.market_pulse.load_config", return_value={"UI_PREFERENCES": {}}):
             result = _mp.get_cached_pulse_from_db([], refresh_rate=60)
         index_tickers = [r["ticker"] for r in result["indexes"]]
         assert INDEX_TICKER in index_tickers
@@ -177,11 +177,11 @@ class TestGetCachedPulseFromDb:
     def test_closed_exchange_row_predating_last_close_needs_refresh(self):
         last_close = datetime.now(timezone.utc) - timedelta(hours=2)
         _seed_pulse("NESN.SW", last_updated=last_close.timestamp() - 600)
-        with patch("market_pulse.is_trading_session", return_value=False), \
-             patch("market_session_helpers.is_quote_settled", return_value=False), \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"), \
-             patch("market_session_helpers.is_trading_session", return_value=False), \
-             patch("market_session_helpers.last_settled_session_close_utc", return_value=last_close):
+        with patch("markets.market_pulse.is_trading_session", return_value=False), \
+             patch("markets.market_session_helpers.is_quote_settled", return_value=False), \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"), \
+             patch("markets.market_session_helpers.is_trading_session", return_value=False), \
+             patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close):
             result = _mp.get_cached_pulse_from_db(["NESN.SW"], refresh_rate=60)
         asset = next(r for r in result["assets"] if r["ticker"] == "NESN.SW")
         assert asset["needs_refresh"] is True
@@ -189,11 +189,11 @@ class TestGetCachedPulseFromDb:
     def test_closed_exchange_row_postdating_last_close_does_not_need_refresh(self):
         last_close = datetime.now(timezone.utc) - timedelta(hours=2)
         _seed_pulse("NESN.SW", last_updated=last_close.timestamp() + 600)
-        with patch("market_pulse.is_trading_session", return_value=False), \
-             patch("market_session_helpers.is_quote_settled", return_value=False), \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"), \
-             patch("market_session_helpers.is_trading_session", return_value=False), \
-             patch("market_session_helpers.last_settled_session_close_utc", return_value=last_close):
+        with patch("markets.market_pulse.is_trading_session", return_value=False), \
+             patch("markets.market_session_helpers.is_quote_settled", return_value=False), \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"), \
+             patch("markets.market_session_helpers.is_trading_session", return_value=False), \
+             patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close):
             result = _mp.get_cached_pulse_from_db(["NESN.SW"], refresh_rate=60)
         asset = next(r for r in result["assets"] if r["ticker"] == "NESN.SW")
         assert asset["needs_refresh"] is False
@@ -230,7 +230,7 @@ class TestGetCachedPulseFromDb:
     def test_ignored_ticker_excluded_from_assets(self):
         _seed_pulse(ASSET_TICKER)
         config_patch = {"IGNORED_TICKERS": [ASSET_TICKER], "UI_PREFERENCES": {}}
-        with patch("market_pulse.load_config", return_value=config_patch):
+        with patch("markets.market_pulse.load_config", return_value=config_patch):
             result = _mp.get_cached_pulse_from_db([ASSET_TICKER], refresh_rate=60)
         asset_tickers = [r["ticker"] for r in result["assets"]]
         assert ASSET_TICKER not in asset_tickers
@@ -272,14 +272,14 @@ class TestGetAllCachedPulse:
     def test_is_stale_false_when_fresh(self):
         _seed_pulse(ASSET_TICKER, last_updated=time.time())
         config_patch = {"UI_PREFERENCES": {"REFRESH_RATE": 60}}
-        with patch("market_pulse.load_config", return_value=config_patch):
+        with patch("markets.market_pulse.load_config", return_value=config_patch):
             result = _mp.get_all_cached_pulse()
         assert result[ASSET_TICKER]["is_stale"] is False
 
     def test_is_stale_true_when_old(self):
         _seed_pulse(ASSET_TICKER, last_updated=time.time() - 3600)
         config_patch = {"UI_PREFERENCES": {"REFRESH_RATE": 60}}
-        with patch("market_pulse.load_config", return_value=config_patch), \
+        with patch("markets.market_pulse.load_config", return_value=config_patch), \
              _patch_trading_session(True):
             result = _mp.get_all_cached_pulse()
         assert result[ASSET_TICKER]["is_stale"] is True
@@ -290,9 +290,9 @@ class TestGetAllCachedPulse:
             for t in (ASSET_TICKER, *extra):
                 _seed_pulse(t, last_updated=time.time() - 3600)
             config_patch = {"UI_PREFERENCES": {"REFRESH_RATE": 60}}
-            with patch("market_pulse.load_config", return_value=config_patch), \
-                 patch("market_session_helpers.last_settled_session_close_utc", return_value=datetime.now(timezone.utc)), \
-                 patch("market_session_helpers.is_trading_session", return_value=True) as session:
+            with patch("markets.market_pulse.load_config", return_value=config_patch), \
+                 patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=datetime.now(timezone.utc)), \
+                 patch("markets.market_session_helpers.is_trading_session", return_value=True) as session:
                 result = _mp.get_all_cached_pulse()
             assert all(result[t]["is_stale"] is True for t in (ASSET_TICKER, *extra))
             assert session.call_count == 1
@@ -393,7 +393,7 @@ class TestClosedMarketStaleness:
         # is_trading_session() — see TestNeedsRefreshPerTickerExchange. Both must be mocked so
         # this test is deterministic regardless of the real exchange's wall-clock open state.
         with _patch_trading_session(True), \
-             patch("market_session_helpers.is_quote_settled", return_value=True):
+             patch("markets.market_session_helpers.is_quote_settled", return_value=True):
             result = _mp.get_cached_pulse_from_db([ASSET_TICKER], refresh_rate=60)
         asset = next(r for r in result["assets"] if r["ticker"] == ASSET_TICKER)
         assert asset["is_stale"] is False
@@ -402,7 +402,7 @@ class TestClosedMarketStaleness:
     def test_beyond_display_floor_is_stale(self):
         _seed_pulse(ASSET_TICKER, last_updated=time.time() - 301)  # beyond the 5-minute floor
         with _patch_trading_session(True), \
-             patch("market_session_helpers.is_quote_settled", return_value=True):
+             patch("markets.market_session_helpers.is_quote_settled", return_value=True):
             result = _mp.get_cached_pulse_from_db([ASSET_TICKER], refresh_rate=60)
         asset = next(r for r in result["assets"] if r["ticker"] == ASSET_TICKER)
         assert asset["is_stale"] is True
@@ -424,9 +424,9 @@ class TestClosedMarketStaleness:
         try:
             for t in tickers:
                 _seed_pulse(t, last_updated=time.time() - 3600)
-            with patch("market_session_helpers.is_trading_session", return_value=True) as session, \
-                 patch("market_session_helpers.last_settled_session_close_utc", return_value=datetime.now(timezone.utc)), \
-                 patch("market_session_helpers.is_quote_settled", return_value=True) as settled:
+            with patch("markets.market_session_helpers.is_trading_session", return_value=True) as session, \
+                 patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=datetime.now(timezone.utc)), \
+                 patch("markets.market_session_helpers.is_quote_settled", return_value=True) as settled:
                 result = _mp.get_cached_pulse_from_db(tickers, refresh_rate=60)
             assert [r["needs_refresh"] for r in result["assets"]] == [True, True, True]
             assert session.call_count == 1
@@ -437,7 +437,7 @@ class TestClosedMarketStaleness:
     def test_get_all_cached_pulse_not_stale_when_market_closed(self):
         _seed_pulse(ASSET_TICKER, last_updated=time.time() - 3600)
         config_patch = {"UI_PREFERENCES": {"REFRESH_RATE": 60}}
-        with patch("market_pulse.load_config", return_value=config_patch), \
+        with patch("markets.market_pulse.load_config", return_value=config_patch), \
              _patch_trading_session(False):
             result = _mp.get_all_cached_pulse()
         assert result[ASSET_TICKER]["is_stale"] is False
@@ -463,8 +463,8 @@ class TestNeedsRefreshPerTickerExchange:
 
         # Static mode forced (see test_known_index_ticker_lands_in_indexes) so both index rows
         # are guaranteed present regardless of the real config's MARKET_PULSE_DYNAMIC setting.
-        with patch("market_session_helpers.is_quote_settled", side_effect=fake_settled), \
-             patch("market_pulse.load_config", return_value={"UI_PREFERENCES": {}}):
+        with patch("markets.market_session_helpers.is_quote_settled", side_effect=fake_settled), \
+             patch("markets.market_pulse.load_config", return_value={"UI_PREFERENCES": {}}):
             result = _mp.get_cached_pulse_from_db([], refresh_rate=60)
         by_ticker = {r["ticker"]: r for r in result["indexes"]}
         assert by_ticker["^FTSE"]["needs_refresh"] is False
@@ -485,7 +485,7 @@ class TestNeedsRefreshPerTickerExchange:
             return exchange == "LSE"
 
         try:
-            with patch("market_session_helpers.is_quote_settled", side_effect=fake_settled):
+            with patch("markets.market_session_helpers.is_quote_settled", side_effect=fake_settled):
                 result = _mp.get_cached_pulse_from_db([ASSET_TICKER], refresh_rate=60)
             asset = next(r for r in result["assets"] if r["ticker"] == ASSET_TICKER)
             assert asset["needs_refresh"] is True
@@ -531,7 +531,7 @@ class TestCachedRegistryExchangeMap:
         _ms.reset_registry_exchange_cache()
 
     def test_built_once_until_reset(self):
-        with patch("market_session_helpers.build_registry_exchange_map", return_value={"^FTSE": "LSE"}) as build:
+        with patch("markets.market_session_helpers.build_registry_exchange_map", return_value={"^FTSE": "LSE"}) as build:
             assert _ms.cached_registry_exchange_map() == {"^FTSE": "LSE"}
             assert _ms.cached_registry_exchange_map() == {"^FTSE": "LSE"}
             assert build.call_count == 1
@@ -540,15 +540,15 @@ class TestCachedRegistryExchangeMap:
             assert build.call_count == 2
 
     def test_empty_map_is_not_cached(self):
-        with patch("market_session_helpers.build_registry_exchange_map", side_effect=[{}, {"^FTSE": "LSE"}]) as build:
+        with patch("markets.market_session_helpers.build_registry_exchange_map", side_effect=[{}, {"^FTSE": "LSE"}]) as build:
             assert _ms.cached_registry_exchange_map() == {}
             assert _ms.cached_registry_exchange_map() == {"^FTSE": "LSE"}
             assert build.call_count == 2
 
     def test_reload_ticker_registry_resets_the_cache(self):
-        import market_pulse
+        from markets import market_pulse
 
-        with patch("market_session_helpers.build_registry_exchange_map", return_value={"^FTSE": "LSE"}) as build:
+        with patch("markets.market_session_helpers.build_registry_exchange_map", return_value={"^FTSE": "LSE"}) as build:
             _ms.cached_registry_exchange_map()
             market_pulse.reload_ticker_registry()
             _ms.cached_registry_exchange_map()
@@ -557,8 +557,8 @@ class TestCachedRegistryExchangeMap:
 
 class TestIsTickerQuoteSettled:
     def test_delegates_to_is_quote_settled_for_resolved_exchange(self):
-        with patch("market_session_helpers.is_quote_settled", return_value=False) as mock_settled, \
-             patch("market_session_helpers.get_exchange_session_state", return_value="open"):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False) as mock_settled, \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="open"):
             assert _ms.is_ticker_quote_settled("^FTSE") is False
         mock_settled.assert_called_once_with("LSE", include_premarket=False)
 
@@ -566,18 +566,18 @@ class TestIsTickerQuoteSettled:
         """Regression (2026-07-17): an ordinary (non-future) ticker whose exchange is genuinely
         in pre-market or after-hours must also count as settled, so the extended-hours display
         actually refreshes rather than staying frozen on the last regular-session cache row."""
-        with patch("market_session_helpers.is_quote_settled", return_value=False), \
-             patch("market_session_helpers.get_exchange_session_state", return_value="pre"):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False), \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="pre"):
             assert _ms.is_ticker_quote_settled("AAPL") is True
 
     def test_active_afterhours_session_counts_as_settled_for_ordinary_ticker(self):
-        with patch("market_session_helpers.is_quote_settled", return_value=False), \
-             patch("market_session_helpers.get_exchange_session_state", return_value="post"):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False), \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="post"):
             assert _ms.is_ticker_quote_settled("AAPL") is True
 
     def test_closed_session_does_not_count_as_settled(self):
-        with patch("market_session_helpers.is_quote_settled", return_value=False), \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False), \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"):
             assert _ms.is_ticker_quote_settled("AAPL") is False
 
     def test_future_ticker_honors_premarket_unlike_its_spot_row(self):
@@ -586,15 +586,15 @@ class TestIsTickerQuoteSettled:
         # specifically during the spot exchange's pre-market window, so gating the future's
         # refresh on the spot's *regular* session settling would mean it can never refresh
         # while it's actually the tile being displayed (found 2026-07-13).
-        with patch("market_session_helpers.is_quote_settled", return_value=True) as mock_settled:
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=True) as mock_settled:
             assert _ms.is_ticker_quote_settled("ES=F") is True
         mock_settled.assert_called_once_with("NYSE", include_premarket=True)
 
     def test_memo_reads_exchange_state_once_per_exchange_and_premarket_mode(self):
         memo = {}
         exchanges = {"AAPL": "NYSE", "MSFT": "NYSE", "NVDA": "NYSE"}
-        with patch("market_session_helpers.is_quote_settled", return_value=False) as mock_settled, \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed") as mock_state:
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False) as mock_settled, \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed") as mock_state:
             results = [
                 _ms.is_ticker_quote_settled(t, registry_exchange_map=exchanges, registry_future_tickers=set(), exchange_state_memo=memo)
                 for t in exchanges
@@ -606,16 +606,16 @@ class TestIsTickerQuoteSettled:
 
     def test_memo_separates_future_ticker_from_its_spot_exchange(self):
         memo = {}
-        with patch("market_session_helpers.is_quote_settled", side_effect=lambda ex, include_premarket=False: include_premarket), \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"):
+        with patch("markets.market_session_helpers.is_quote_settled", side_effect=lambda ex, include_premarket=False: include_premarket), \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"):
             assert _ms.is_ticker_quote_settled("^GSPC", exchange_state_memo=memo) is False
             assert _ms.is_ticker_quote_settled("ES=F", exchange_state_memo=memo) is True
             assert _ms.is_ticker_quote_settled("^GSPC", exchange_state_memo=memo) is False
         assert memo == {("NYSE", False): False, ("NYSE", True): True}
 
     def test_without_memo_every_call_reads_the_state(self):
-        with patch("market_session_helpers.is_quote_settled", return_value=False) as mock_settled, \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False) as mock_settled, \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"):
             _ms.is_ticker_quote_settled("AAPL")
             _ms.is_ticker_quote_settled("MSFT")
         assert mock_settled.call_count == 2
@@ -623,7 +623,7 @@ class TestIsTickerQuoteSettled:
     def test_registry_future_tickers_can_be_precomputed(self):
         prebuilt_exchanges = {"ES=F": "NYSE"}
         prebuilt_futures = set()
-        with patch("market_session_helpers.is_quote_settled", return_value=True) as mock_settled:
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=True) as mock_settled:
             _ms.is_ticker_quote_settled(
                 "ES=F", registry_exchange_map=prebuilt_exchanges, registry_future_tickers=prebuilt_futures,
             )
@@ -631,43 +631,43 @@ class TestIsTickerQuoteSettled:
 
     def test_close_capture_true_when_cached_row_predates_last_close(self):
         last_close = datetime.now(timezone.utc) - timedelta(hours=2)
-        with patch("market_session_helpers.is_quote_settled", return_value=False), \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"), \
-             patch("market_session_helpers.is_trading_session", return_value=False), \
-             patch("market_session_helpers.last_settled_session_close_utc", return_value=last_close):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False), \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"), \
+             patch("markets.market_session_helpers.is_trading_session", return_value=False), \
+             patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close):
             assert _ms.is_ticker_quote_settled("NESN.SW", cached_epoch=last_close.timestamp() - 600) is True
 
     def test_close_capture_false_when_cached_row_postdates_last_close(self):
         last_close = datetime.now(timezone.utc) - timedelta(hours=2)
-        with patch("market_session_helpers.is_quote_settled", return_value=False), \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"), \
-             patch("market_session_helpers.is_trading_session", return_value=False), \
-             patch("market_session_helpers.last_settled_session_close_utc", return_value=last_close):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False), \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"), \
+             patch("markets.market_session_helpers.is_trading_session", return_value=False), \
+             patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close):
             assert _ms.is_ticker_quote_settled("NESN.SW", cached_epoch=last_close.timestamp() + 600) is False
 
     def test_close_capture_off_without_cached_epoch(self):
         last_close = datetime.now(timezone.utc) - timedelta(hours=2)
-        with patch("market_session_helpers.is_quote_settled", return_value=False), \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"), \
-             patch("market_session_helpers.last_settled_session_close_utc", return_value=last_close) as mock_close:
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False), \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"), \
+             patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close) as mock_close:
             assert _ms.is_ticker_quote_settled("NESN.SW") is False
         mock_close.assert_not_called()
 
     def test_settled_exchange_is_true_regardless_of_cached_epoch(self):
         last_close = datetime.now(timezone.utc) - timedelta(hours=2)
-        with patch("market_session_helpers.is_quote_settled", return_value=True), \
-             patch("market_session_helpers.is_trading_session", return_value=True), \
-             patch("market_session_helpers.last_settled_session_close_utc", return_value=last_close):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=True), \
+             patch("markets.market_session_helpers.is_trading_session", return_value=True), \
+             patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close):
             assert _ms.is_ticker_quote_settled("NESN.SW", cached_epoch=last_close.timestamp() + 600) is True
 
     def test_session_memo_looks_up_last_close_once_per_exchange(self):
         last_close = datetime.now(timezone.utc) - timedelta(hours=2)
         exchanges = {"NESN.SW": "SIX", "ROG.SW": "SIX"}
         session_memo = {}
-        with patch("market_session_helpers.is_quote_settled", return_value=False), \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"), \
-             patch("market_session_helpers.is_trading_session", return_value=False), \
-             patch("market_session_helpers.last_settled_session_close_utc", return_value=last_close) as mock_close:
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False), \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"), \
+             patch("markets.market_session_helpers.is_trading_session", return_value=False), \
+             patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close) as mock_close:
             results = [
                 _ms.is_ticker_quote_settled(
                     t, registry_exchange_map=exchanges, registry_future_tickers=set(),
@@ -707,14 +707,14 @@ class TestIsTickerQuoteSettledForReportedSessions:
     def test_fx_is_settled_while_every_exchange_is_closed(self):
         self._store("GBPUSD=X", "Europe/London", "23:59")
         with self._at(21, 33), \
-             patch("market_session_helpers.is_quote_settled", return_value=False) as exchange_gate, \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"):
+             patch("markets.market_session_helpers.is_quote_settled", return_value=False) as exchange_gate, \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"):
             assert _ms.is_ticker_quote_settled("GBPUSD=X") is True
         exchange_gate.assert_not_called()
 
     def test_rate_is_settled_only_inside_the_reported_window(self):
         self._store("^TNX", "America/Chicago", "14:00")
-        with patch("market_session_helpers.is_quote_settled", return_value=True):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=True):
             with self._at(18, 30):
                 assert _ms.is_ticker_quote_settled("^TNX") is True
             with self._at(19, 30):
@@ -731,22 +731,22 @@ class TestIsTickerQuoteSettledForReportedSessions:
         """Accepted 2026-10-16: the stored window carries no weekday or holiday, so Saturday 10:00 UTC still counts as settled."""
         self._store(ticker, tz, end)
         with self._at(10, day=10), \
-             patch("market_session_helpers.is_quote_settled", return_value=False) as exchange_gate, \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"):
+             patch("markets.market_session_helpers.is_quote_settled", return_value=False) as exchange_gate, \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"):
             assert _ms.is_ticker_quote_settled(ticker) is True
         exchange_gate.assert_not_called()
 
     def test_index_future_ignores_the_spot_exchange_once_its_session_is_known(self):
         self._store("ES=F", "America/New_York", "23:59")
         with self._at(1, 0), \
-             patch("market_session_helpers.is_quote_settled", return_value=False) as exchange_gate, \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"):
+             patch("markets.market_session_helpers.is_quote_settled", return_value=False) as exchange_gate, \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"):
             assert _ms.is_ticker_quote_settled("ES=F") is True
         exchange_gate.assert_not_called()
 
     def test_unknown_session_keeps_the_exchange_judgement(self):
-        with patch("market_session_helpers.is_quote_settled", return_value=False) as exchange_gate, \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False) as exchange_gate, \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"):
             assert _ms.is_ticker_quote_settled("GC=F") is False
         exchange_gate.assert_called_once()
 
@@ -754,17 +754,17 @@ class TestIsTickerQuoteSettledForReportedSessions:
         """UK10YG is registered on LSE, so a HOME_EXCHANGE of NYSE must not move its refresh hours; Yahoo's POST/POSTPOST on ^FTSE keeps it refreshing in the evening (accepted 2026-10-16), CLOSED/PRE freeze it."""
         _ms.reset_registry_exchange_cache()
         with patch("time_engine._load_config", return_value={"HOME_EXCHANGE": "NYSE"}), \
-             patch("market_session_helpers.is_quote_settled", return_value=False) as exchange_gate:
-            with patch("market_session_helpers.get_exchange_session_state", return_value="post"):
+             patch("markets.market_session_helpers.is_quote_settled", return_value=False) as exchange_gate:
+            with patch("markets.market_session_helpers.get_exchange_session_state", return_value="post"):
                 assert _ms.is_ticker_quote_settled("UK10YG") is True
-            with patch("market_session_helpers.get_exchange_session_state", return_value="closed"):
+            with patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"):
                 assert _ms.is_ticker_quote_settled("UK10YG") is False
         assert [call.args for call in exchange_gate.call_args_list] == [("LSE",), ("LSE",)]
 
     def test_registry_exchange_wins_over_a_stored_session(self):
         self._store("^FTSE", "Asia/Tokyo", "23:59")
-        with patch("market_session_helpers.is_quote_settled", return_value=False) as exchange_gate, \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False) as exchange_gate, \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"):
             assert _ms.is_ticker_quote_settled("^FTSE") is False
         exchange_gate.assert_called_once_with("LSE", include_premarket=False)
 
@@ -792,22 +792,22 @@ class TestRegistryTickersNeedingRefresh:
         assert _mp.registry_tickers_needing_refresh([]) == []
 
     def test_missing_row_always_included_regardless_of_settlement(self):
-        with patch("market_session_helpers.is_quote_settled", return_value=False):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False):
             assert _mp.registry_tickers_needing_refresh(["^KS200"]) == ["^KS200"]
 
     def test_fresh_row_not_flagged_even_when_settled(self):
         _seed_pulse("^FTSE", last_updated=time.time())
-        with patch("market_session_helpers.is_quote_settled", return_value=True):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=True):
             assert _mp.registry_tickers_needing_refresh(["^FTSE"]) == []
 
     def test_stale_row_excluded_when_its_exchange_not_settled(self):
         _seed_pulse("^FTSE", last_updated=time.time() - 3600)
-        with patch("market_session_helpers.is_quote_settled", return_value=False):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False):
             assert _mp.registry_tickers_needing_refresh(["^FTSE"]) == []
 
     def test_stale_row_included_when_its_exchange_settled(self):
         _seed_pulse("^FTSE", last_updated=time.time() - 3600)
-        with patch("market_session_helpers.is_quote_settled", return_value=True):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=True):
             assert _mp.registry_tickers_needing_refresh(["^FTSE"]) == ["^FTSE"]
 
     def test_two_rows_gated_independently_by_own_exchange(self):
@@ -817,7 +817,7 @@ class TestRegistryTickersNeedingRefresh:
         def fake_settled(exchange, include_premarket=False):
             return exchange == "NYSE"
 
-        with patch("market_session_helpers.is_quote_settled", side_effect=fake_settled):
+        with patch("markets.market_session_helpers.is_quote_settled", side_effect=fake_settled):
             assert _mp.registry_tickers_needing_refresh(["^FTSE", "^GSPC"]) == ["^GSPC"]
 
     def test_settlement_evaluated_once_per_exchange_for_many_stale_rows(self):
@@ -825,8 +825,8 @@ class TestRegistryTickersNeedingRefresh:
         try:
             for t in shared:
                 _seed_pulse(t, last_updated=time.time() - 3600)
-            with patch("market_pulse.build_registry_exchange_map", return_value={t: "LSE" for t in shared}), \
-                 patch("market_session_helpers.is_quote_settled", return_value=True) as mock_settled:
+            with patch("markets.market_pulse.build_registry_exchange_map", return_value={t: "LSE" for t in shared}), \
+                 patch("markets.market_session_helpers.is_quote_settled", return_value=True) as mock_settled:
                 stale = _mp.registry_tickers_needing_refresh(list(shared))
             assert stale == list(shared)
             mock_settled.assert_called_once_with("LSE", include_premarket=False)
@@ -837,10 +837,10 @@ class TestRegistryTickersNeedingRefresh:
         last_close = datetime.now(timezone.utc) - timedelta(hours=2)
         _seed_pulse("^FTSE", last_updated=last_close.timestamp() - 3600)
         _seed_pulse("^GSPC", last_updated=last_close.timestamp() + 3600)
-        with patch("market_session_helpers.is_quote_settled", return_value=False), \
-             patch("market_session_helpers.get_exchange_session_state", return_value="closed"), \
-             patch("market_session_helpers.is_trading_session", return_value=False), \
-             patch("market_session_helpers.last_settled_session_close_utc", return_value=last_close):
+        with patch("markets.market_session_helpers.is_quote_settled", return_value=False), \
+             patch("markets.market_session_helpers.get_exchange_session_state", return_value="closed"), \
+             patch("markets.market_session_helpers.is_trading_session", return_value=False), \
+             patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close):
             assert _mp.registry_tickers_needing_refresh(["^FTSE", "^GSPC"], max_age_seconds=60) == ["^FTSE"]
 
 
@@ -848,38 +848,38 @@ class TestRegistryTickersNeedingRefresh:
 
 class TestIsPriceFresh:
     def test_no_data_is_never_fresh(self):
-        with patch("market_pulse.is_trading_session", return_value=False):
+        with patch("markets.market_pulse.is_trading_session", return_value=False):
             assert _mp.is_price_fresh(0, 0.0, 60) is False
 
     def test_fresh_when_market_closed_regardless_of_age(self):
-        with patch("market_pulse.is_trading_session", return_value=False):
+        with patch("markets.market_pulse.is_trading_session", return_value=False):
             assert _mp.is_price_fresh(time.time() - 3600, 100.0, 60) is True
 
     def test_market_open_argument_replaces_the_session_lookup(self):
-        with patch("market_pulse.is_trading_session", side_effect=AssertionError("must not be called")):
+        with patch("markets.market_pulse.is_trading_session", side_effect=AssertionError("must not be called")):
             assert _mp.is_price_fresh(time.time() - 3600, 100.0, 60, market_open=False) is True
             assert _mp.is_price_fresh(time.time() - 3600, 100.0, 60, market_open=True) is False
             assert _mp.is_price_fresh(time.time() - 30, 100.0, 60, market_open=True) is True
 
     def test_fresh_when_market_open_and_within_window(self):
-        with patch("market_pulse.is_trading_session", return_value=True):
+        with patch("markets.market_pulse.is_trading_session", return_value=True):
             assert _mp.is_price_fresh(time.time() - 30, 100.0, 60) is True
 
     def test_fresh_within_the_5_minute_floor_even_beyond_2x_refresh_rate(self):
         """Regression test: a 130s-old price at refresh_rate=60 (2x = 120s) must still count
         as fresh — the display floor is 5 minutes, comfortably wider than the ~10-minute
         background scan cadence, to avoid flashing stale/fresh every poll cycle."""
-        with patch("market_pulse.is_trading_session", return_value=True):
+        with patch("markets.market_pulse.is_trading_session", return_value=True):
             assert _mp.is_price_fresh(time.time() - 130, 100.0, 60) is True
 
     def test_stale_when_market_open_and_beyond_5_minute_floor(self):
-        with patch("market_pulse.is_trading_session", return_value=True):
+        with patch("markets.market_pulse.is_trading_session", return_value=True):
             assert _mp.is_price_fresh(time.time() - 301, 100.0, 60) is False
 
     def test_stale_when_market_open_and_beyond_2x_refresh_rate_larger_than_floor(self):
         """When 2x refresh_rate exceeds the 5-minute floor (a large configured refresh_rate),
         the larger of the two still governs."""
-        with patch("market_pulse.is_trading_session", return_value=True):
+        with patch("markets.market_pulse.is_trading_session", return_value=True):
             assert _mp.is_price_fresh(time.time() - 700, 100.0, 400) is True
             assert _mp.is_price_fresh(time.time() - 900, 100.0, 400) is False
 
@@ -905,7 +905,7 @@ class TestIsExchangeOpen:
         # itself (that's covered by the dedicated exchange-calendar tests below, which patch
         # this explicitly) — without this default, every test here would only pass when the
         # suite happens to run on a genuine NYSE/LSE trading day.
-        with patch("market_session_helpers.is_exchange_holiday", return_value=False):
+        with patch("markets.market_session_helpers.is_exchange_holiday", return_value=False):
             yield
 
     def teardown_method(self):
@@ -924,19 +924,19 @@ class TestIsExchangeOpen:
         heuristic would say open) but Yahoo's live marketState says the exchange is actually
         closed for a holiday — is_exchange_open must trust the live state, not the calendar."""
         _set_market_state("^GSPC", "CLOSED")
-        with patch("market_session_helpers.is_trading_session", return_value=True):
+        with patch("markets.market_session_helpers.is_trading_session", return_value=True):
             assert _ms.is_exchange_open("NYSE") is False
 
     def test_exchange_calendar_veto_overrides_live_regular_state(self):
         """New canonical-holiday-source behaviour: even if Yahoo's cached marketState is stale
         or wrong and still says REGULAR, a real exchange_calendars holiday must still veto it."""
         _set_market_state("^GSPC", "REGULAR")
-        with patch("market_session_helpers.is_exchange_holiday", return_value=True):
+        with patch("markets.market_session_helpers.is_exchange_holiday", return_value=True):
             assert _ms.is_exchange_open("NYSE") is False
 
     def test_no_veto_on_ordinary_day_still_reads_live_state(self):
         _set_market_state("^GSPC", "REGULAR")
-        with patch("market_session_helpers.is_exchange_holiday", return_value=False):
+        with patch("markets.market_session_helpers.is_exchange_holiday", return_value=False):
             assert _ms.is_exchange_open("NYSE") is True
 
     def test_postpost_state_is_not_open(self):
@@ -944,18 +944,18 @@ class TestIsExchangeOpen:
         assert _ms.is_exchange_open("LSE") is False
 
     def test_falls_back_to_heuristic_when_no_cached_row(self):
-        with patch("market_session_helpers.is_trading_session", return_value=True) as mock_ts:
+        with patch("markets.market_session_helpers.is_trading_session", return_value=True) as mock_ts:
             assert _ms.is_exchange_open("NYSE") is True
             mock_ts.assert_called_once_with("NYSE", include_premarket=False)
 
     def test_falls_back_to_heuristic_when_cached_market_state_is_null(self):
         _set_market_state("^GSPC", None)
-        with patch("market_session_helpers.is_trading_session", return_value=False) as mock_ts:
+        with patch("markets.market_session_helpers.is_trading_session", return_value=False) as mock_ts:
             assert _ms.is_exchange_open("NYSE") is False
             mock_ts.assert_called_once_with("NYSE", include_premarket=False)
 
     def test_untracked_exchange_uses_heuristic_directly(self):
-        with patch("market_session_helpers.is_trading_session", return_value=True) as mock_ts:
+        with patch("markets.market_session_helpers.is_trading_session", return_value=True) as mock_ts:
             assert _ms.is_exchange_open("XETRA") is True
             mock_ts.assert_called_once_with("XETRA", include_premarket=False)
 
@@ -982,12 +982,12 @@ class TestIsExchangeOpen:
     def test_include_premarket_does_not_propagate_for_exchange_without_premarket_window(self):
         # XETRA has no "premarket_open" in exchange_hours.json (only NYSE does), so even the
         # no-cached-row heuristic fallback must not be asked to honor premarket.
-        with patch("market_session_helpers.is_trading_session", return_value=True) as mock_ts:
+        with patch("markets.market_session_helpers.is_trading_session", return_value=True) as mock_ts:
             assert _ms.is_exchange_open("XETRA", include_premarket=True) is True
             mock_ts.assert_called_once_with("XETRA", include_premarket=False)
 
     def test_include_premarket_propagates_to_heuristic_fallback_for_nyse(self):
-        with patch("market_session_helpers.is_trading_session", return_value=True) as mock_ts:
+        with patch("markets.market_session_helpers.is_trading_session", return_value=True) as mock_ts:
             assert _ms.is_exchange_open("NYSE", include_premarket=True) is True
             mock_ts.assert_called_once_with("NYSE", include_premarket=True)
 
@@ -1008,7 +1008,7 @@ class TestGetExchangeSessionState:
         # Same reasoning as TestIsExchangeOpen — isolate these tests from whatever real
         # calendar day the suite happens to run on; the holiday veto itself is covered by
         # test_exchange_calendar_veto_overrides_live_regular_state below.
-        with patch("market_session_helpers.is_exchange_holiday", return_value=False):
+        with patch("markets.market_session_helpers.is_exchange_holiday", return_value=False):
             yield
 
     def teardown_method(self):
@@ -1050,21 +1050,21 @@ class TestGetExchangeSessionState:
         assert _ms.get_exchange_session_state("NYSE") == "closed"
 
     def test_falls_back_to_heuristic_when_no_cached_row(self):
-        with patch("market_session_helpers.is_trading_session", return_value=True):
+        with patch("markets.market_session_helpers.is_trading_session", return_value=True):
             assert _ms.get_exchange_session_state("NYSE") == "open"
 
     def test_falls_back_to_pre_heuristic_when_cached_market_state_is_null(self):
         _set_market_state("^GSPC", None)
-        with patch("market_session_helpers.is_trading_session", side_effect=lambda ex, include_premarket=False: include_premarket):
+        with patch("markets.market_session_helpers.is_trading_session", side_effect=lambda ex, include_premarket=False: include_premarket):
             assert _ms.get_exchange_session_state("NYSE") == "pre"
 
     def test_untracked_exchange_uses_heuristic_directly(self):
-        with patch("market_session_helpers.is_trading_session", return_value=True):
+        with patch("markets.market_session_helpers.is_trading_session", return_value=True):
             assert _ms.get_exchange_session_state("XETRA") == "open"
 
     def test_exchange_calendar_veto_overrides_live_regular_state(self):
         _set_market_state("^GSPC", "REGULAR")
-        with patch("market_session_helpers.is_exchange_holiday", return_value=True):
+        with patch("markets.market_session_helpers.is_exchange_holiday", return_value=True):
             assert _ms.get_exchange_session_state("NYSE") == "closed"
 
 
@@ -1076,26 +1076,26 @@ class TestIsQuoteSettled:
     alone as 'safe to act on this quote' pulls a not-yet-representative price."""
 
     def test_closed_exchange_is_not_settled(self):
-        with patch("market_session_helpers.is_exchange_open", return_value=False):
+        with patch("markets.market_session_helpers.is_exchange_open", return_value=False):
             assert _ms.is_quote_settled("LSE") is False
 
     def test_exchange_with_no_configured_delay_is_settled_as_soon_as_open(self):
-        with patch("market_session_helpers.is_exchange_open", return_value=True):
+        with patch("markets.market_session_helpers.is_exchange_open", return_value=True):
             assert _ms.is_quote_settled("NYSE") is True
 
     def test_lse_not_settled_within_delay_window_of_open(self):
         from datetime import time as dtime
-        with patch("market_session_helpers.is_exchange_open", return_value=True), \
-             patch("market_session_helpers.market_window_utc", return_value=(dtime(8, 0), dtime(16, 30))), \
-             patch("market_session_helpers.datetime") as mock_dt:
+        with patch("markets.market_session_helpers.is_exchange_open", return_value=True), \
+             patch("markets.market_session_helpers.market_window_utc", return_value=(dtime(8, 0), dtime(16, 30))), \
+             patch("markets.market_session_helpers.datetime") as mock_dt:
             mock_dt.now.return_value.time.return_value = dtime(8, 5)
             assert _ms.is_quote_settled("LSE") is False
 
     def test_lse_settled_once_delay_window_has_passed(self):
         from datetime import time as dtime
-        with patch("market_session_helpers.is_exchange_open", return_value=True), \
-             patch("market_session_helpers.market_window_utc", return_value=(dtime(8, 0), dtime(16, 30))), \
-             patch("market_session_helpers.datetime") as mock_dt:
+        with patch("markets.market_session_helpers.is_exchange_open", return_value=True), \
+             patch("markets.market_session_helpers.market_window_utc", return_value=(dtime(8, 0), dtime(16, 30))), \
+             patch("markets.market_session_helpers.datetime") as mock_dt:
             mock_dt.now.return_value.time.return_value = dtime(8, 16)
             assert _ms.is_quote_settled("LSE") is True
 
@@ -1176,8 +1176,8 @@ def _gmt(epoch):
 def _exchange_sessions(open_exchanges=(), last_close_ago=3600):
     """NYSE/LSE open only where listed; every exchange's last settled close is `last_close_ago` seconds back."""
     last_close = datetime.now(timezone.utc) - timedelta(seconds=last_close_ago)
-    with patch("market_session_helpers.is_trading_session", side_effect=lambda exchange, include_premarket=False: exchange in open_exchanges), \
-         patch("market_session_helpers.last_settled_session_close_utc", return_value=last_close):
+    with patch("markets.market_session_helpers.is_trading_session", side_effect=lambda exchange, include_premarket=False: exchange in open_exchanges), \
+         patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close):
         yield
 
 
@@ -1198,7 +1198,7 @@ class TestQuoteSessionFloor:
 
     def test_each_exchange_is_judged_once_with_a_memo(self):
         memo = {}
-        with _exchange_sessions() as _, patch("market_session_helpers.is_trading_session", return_value=False) as session:
+        with _exchange_sessions() as _, patch("markets.market_session_helpers.is_trading_session", return_value=False) as session:
             for ticker in ("ZZ_A", "ZZ_B", "ZZ_C"):
                 _ms.quote_session_floor(ticker, "USD", {}, memo)
         assert session.call_count == 1
