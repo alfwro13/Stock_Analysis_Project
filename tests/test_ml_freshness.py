@@ -1,10 +1,11 @@
 """
 tests/test_ml_freshness.py — AGE-BOUNDED ML SCORES
 
-Daily ML Inference serves from the newest quant_signals row of every ticker. A score carries
+Daily ML Inference serves from the newest usable-date quant_signals row of every ticker. A score carries
 quant_signals.ml_scored_at, and:
   - ml_fresh_cutoff_date()/ml_fresh_since() count ML_FEATURE_MAX_AGE_TRADING_DAYS trading days, not calendar days
-  - inference_cross_section() keeps feature rows inside that limit and on dates that meet the coverage threshold
+  - inference_cross_section() keeps every window row on dates that meet the coverage threshold (distinct tickers
+    per date); the age limit is the window start the inference query receives
   - the readers that carry the latest non-NULL score forward (Portfolio/Watchlist rows, Stock Detail) hide a
     score once it is older than the cutoff, and still show one when a newer row has no score yet; Stock Detail
     also returns that score's own ml_scored_at, and its universe-scan-only row applies the same cutoff
@@ -34,7 +35,7 @@ from pages import page_data_signal_rows
 from pages import page_data_stock
 import scheduler_jobs
 from intraday_orchestrator import IntradayOrchestrator
-from ml.ml_features import inference_cross_section
+from ml.ml_features import inference_cross_section, newest_row_per_ticker
 from reports_engine import get_dividend_harvest_setups, get_garp_tenbaggers
 
 pytestmark = [pytest.mark.restore_tables("buy_recommendation_history", "market_pulse_cache", "quant_scan_states", "scheduler_run_log", "system_notifications", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
@@ -97,24 +98,44 @@ class TestInferenceCrossSection:
         rows = [(f"T{d}_{i}", d) for d, n in spec.items() for i in range(n)]
         return pd.DataFrame(rows, columns=["ticker", "date"])
 
-    def test_keeps_only_fresh_dates_that_meet_the_threshold(self):
-        df = self._frame({"2026-11-06": 40, "2026-11-05": 5, "2026-10-01": 50})
-        usable, summary = inference_cross_section(df, date(2026, 11, 9), 30)
-        assert set(usable["date"]) == {"2026-11-06"}
-        assert len(usable) == 40
-        assert (summary["too_old"], summary["thin_dates"]) == (50, 5)
-        assert (summary["min_date"], summary["max_date"]) == ("2026-11-06", "2026-11-06")
-        assert summary["date_counts"] == {"2026-11-06": 40, "2026-11-05": 5}
+    def test_keeps_every_row_on_dates_that_meet_the_threshold(self):
+        df = self._frame({"2026-11-06": 40, "2026-11-05": 5, "2026-11-04": 50})
+        usable, summary = inference_cross_section(df, 30)
+        assert set(usable["date"]) == {"2026-11-06", "2026-11-04"}
+        assert len(usable) == 90
+        assert (summary["window_tickers"], summary["usable_tickers"]) == (95, 90)
+        assert (summary["min_date"], summary["max_date"]) == ("2026-11-04", "2026-11-06")
+        assert summary["date_counts"] == {"2026-11-06": 40, "2026-11-05": 5, "2026-11-04": 50}
 
-    def test_a_date_at_the_cutoff_is_still_fresh_and_the_day_before_is_not(self):
-        df = self._frame({"2026-11-04": 30, "2026-11-03": 30})
-        usable, _ = inference_cross_section(df, date(2026, 11, 9), 30)
-        assert set(usable["date"]) == {"2026-11-04"}
+    def test_a_date_is_counted_in_distinct_tickers(self):
+        df = pd.DataFrame({"ticker": ["A", "A", "A", "B"], "date": ["2026-11-06"] * 4})
+        usable, summary = inference_cross_section(df, 3)
+        assert usable.empty
+        assert summary["date_counts"] == {"2026-11-06": 2}
+
+    def test_a_ticker_on_a_thin_and_a_usable_date_counts_as_usable(self):
+        thin = pd.DataFrame({"ticker": ["A", "B", "C"], "date": ["2026-11-06"] * 3})
+        full = pd.DataFrame({"ticker": [f"A{i}" for i in range(30)], "date": ["2026-11-05"] * 30})
+        both = pd.DataFrame({"ticker": ["A"], "date": ["2026-11-05"]})
+        usable, summary = inference_cross_section(pd.concat([thin, full, both]), 30)
+        assert set(usable["date"]) == {"2026-11-05"}
+        assert (summary["window_tickers"], summary["usable_tickers"]) == (33, 31)
 
     def test_nothing_usable_reports_no_date_range(self):
-        usable, summary = inference_cross_section(self._frame({"2026-10-01": 50}), date(2026, 11, 9), 30)
+        usable, summary = inference_cross_section(self._frame({"2026-10-01": 5}), 30)
         assert usable.empty
+        assert summary["usable_tickers"] == 0
         assert (summary["min_date"], summary["max_date"]) == (None, None)
+
+
+class TestNewestRowPerTicker:
+    def test_picks_each_tickers_newest_row(self):
+        df = pd.DataFrame({
+            "ticker": ["A", "B", "A", "B"], "date": ["2026-11-06", "2026-11-05", "2026-11-05", "2026-11-06"],
+            "v": [1, 2, 3, 4],
+        })
+        out = newest_row_per_ticker(df)
+        assert sorted(zip(out["ticker"], out["date"])) == [("A", "2026-11-06"), ("B", "2026-11-06")]
 
 
 class TestReadersBoundMlScoreAge:

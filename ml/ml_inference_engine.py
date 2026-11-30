@@ -1,20 +1,19 @@
 import logging
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 
 from constants import ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_LABEL
-from db.helpers import get_portfolio_watchlist_tickers, ml_fresh_since
+from db.helpers import get_portfolio_watchlist_tickers, ml_fresh_cutoff_date, ml_fresh_since
 from ml.model_compatibility_engine import load_sklearn_artifact
 from db.database import get_connection, log_notification
 from ml.ml_features import (
     MODEL_PATH, FEATURE_STATS_PATH, QUANTILE_Q10_PATH, QUANTILE_Q90_PATH, FEATURE_COLS,
-    CONTINUOUS_FEATURES, INFERENCE_FEATURES_PRESENT, LATEST_FEATURES_QUERY, build_model_features,
-    inference_cross_section, load_feature_stats,
+    CONTINUOUS_FEATURES, INFERENCE_WINDOW_QUERY, build_model_features,
+    inference_cross_section, load_feature_stats, newest_row_per_ticker,
 )
 from notification_engine import notify
-from time_engine import trading_days_since
 
 logger = logging.getLogger(__name__)
 
@@ -33,12 +32,16 @@ def _coverage_threshold(saved_stats: Optional[Dict[str, Any]]) -> Tuple[int, Opt
 def _log_cross_section(summary: Dict[str, Any], threshold: int) -> None:
     per_date = ', '.join(f'{d}={n}' for d, n in list(summary['date_counts'].items())[:6])
     logger.info(
-        'Inference cross-section: %s of %s latest rows used (dates %s to %s); %s older than %s trading days, '
-        '%s on dates below the %s-ticker coverage threshold. Tickers per date: %s.',
-        summary['latest_rows'] - summary['too_old'] - summary['thin_dates'], summary['latest_rows'],
-        summary['min_date'], summary['max_date'], summary['too_old'], ML_FEATURE_MAX_AGE_TRADING_DAYS,
-        summary['thin_dates'], threshold, per_date,
+        'Inference cross-section: %s of %s tickers in the last %s trading days have a row on a usable date (dates %s to %s); '
+        '%s have rows only on dates below the %s-ticker coverage threshold. Tickers per date: %s.',
+        summary['usable_tickers'], summary['window_tickers'], ML_FEATURE_MAX_AGE_TRADING_DAYS,
+        summary['min_date'], summary['max_date'], summary['window_tickers'] - summary['usable_tickers'],
+        threshold, per_date,
     )
+
+
+def _window_start() -> str:
+    return ml_fresh_cutoff_date(datetime.now(timezone.utc).date()).isoformat()
 
 
 def _ever_scored(cursor: Any, tickers: set) -> set:
@@ -52,27 +55,8 @@ def _ever_scored(cursor: Any, tickers: set) -> set:
     return {row[0] for row in cursor.fetchall()}
 
 
-def _one_session_behind(cursor: Any, tickers: set) -> set:
-    """Tickers whose newest complete-feature row is exactly one trading session before the newest such row of any ticker: a date that thin is dropped from inference, so the miss clears when the ticker trades again."""
-    if not tickers:
-        return set()
-    newest = cursor.execute(
-        f"SELECT MAX(date) FROM quant_signals WHERE {INFERENCE_FEATURES_PRESENT.format(a='')}"
-    ).fetchone()[0]
-    if newest is None:
-        return set()
-    placeholders = ",".join("?" for _ in tickers)
-    cursor.execute(
-        f"SELECT ticker, MAX(date) FROM quant_signals WHERE ticker IN ({placeholders}) "
-        f"AND {INFERENCE_FEATURES_PRESENT.format(a='')} GROUP BY ticker",
-        sorted(tickers),
-    )
-    newest_day = date.fromisoformat(newest)
-    return {row[0] for row in cursor.fetchall() if trading_days_since(date.fromisoformat(row[1]), newest_day) == 1}
-
-
 def alert_unscored_holdings(unscored: Optional[List[str]]) -> None:
-    """Warns once per Portfolio/Watchlist ticker that had a score and lost it (re-arms when scored again); a ticker never scored (short history, fund codes) or one session behind is only logged."""
+    """Warns once per Portfolio/Watchlist ticker that had a score and lost it (re-arms when scored again); a ticker never scored (short history, fund codes) is only logged."""
     if unscored is None:
         return
     missing = set(unscored) & set(get_portfolio_watchlist_tickers())
@@ -80,25 +64,16 @@ def alert_unscored_holdings(unscored: Optional[List[str]]) -> None:
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        ever_scored = _ever_scored(cursor, missing)
-        one_session = _one_session_behind(cursor, ever_scored)
-        lost = ever_scored - one_session
+        lost = _ever_scored(cursor, missing)
         cursor.execute("SELECT ticker FROM alert_state WHERE engine = ?", (_STALE_FEATURES_ENGINE,))
         warned = {row[0] for row in cursor.fetchall()}
 
-        never_scored = sorted(missing - ever_scored)
+        never_scored = sorted(missing - lost)
         if never_scored:
             logger.info(
                 "Daily ML Inference left %d Portfolio/Watchlist ticker(s) unscored that have never had a score "
                 "(typically fewer than 200 daily bars, or a fund code): %s",
                 len(never_scored), ", ".join(never_scored),
-            )
-
-        if one_session:
-            logger.info(
-                "Daily ML Inference left %d Portfolio/Watchlist ticker(s) that had a score unscored because their "
-                "newest quant row is one trading session behind the latest date (a date that thin is not scored): %s",
-                len(one_session), ", ".join(sorted(one_session)),
             )
 
         new = lost - warned
@@ -108,7 +83,7 @@ def alert_unscored_holdings(unscored: Optional[List[str]]) -> None:
             notify(
                 _STALE_FEATURES_ENGINE, "Warning",
                 f"Daily ML Inference could not score {len(lost)} Portfolio/Watchlist ticker(s) that had a score before: "
-                f"their newest quant features are older than {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days or missing: "
+                f"none of their quant feature rows from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days is on a date with a usable cross-section: "
                 f"{', '.join(shown)}{extra}. Check the Daily Quant Screener and the Update Pipeline for these tickers.",
                 level="warning",
             )
@@ -137,7 +112,7 @@ def alert_unscored_holdings(unscored: Optional[List[str]]) -> None:
 
 
 def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
-    """Scores `tickers` from the latest quant row of every stored ticker, z-scored per date as in training; returns the requested tickers left unscored (None when inference did not run)."""
+    """Scores `tickers` from each one's newest quant row in the freshness window, z-scored per date over the whole cross-section as in training; returns the requested tickers left unscored (None when inference did not run)."""
     if not tickers:
         logger.warning("Empty ticker list. Skipping inference.")
         return None
@@ -152,7 +127,7 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
     try:
         model = load_sklearn_artifact(MODEL_PATH, "ml_training_job", ML_LABEL)
         conn  = get_connection()
-        df = pd.read_sql_query(LATEST_FEATURES_QUERY, conn)
+        df = pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=(_window_start(),))
 
         if df.empty:
             logger.warning("No data with complete feature set found. Re-run backfill first.")
@@ -161,7 +136,7 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
         saved_stats: Optional[Dict[str, Any]] = load_feature_stats(FEATURE_STATS_PATH)
         threshold, train_universe_size = _coverage_threshold(saved_stats)
 
-        df, summary = inference_cross_section(df, datetime.now(timezone.utc).date(), threshold)
+        df, summary = inference_cross_section(df, threshold)
         _log_cross_section(summary, threshold)
         if df.empty:
             msg = (
@@ -174,7 +149,7 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
             log_notification("Error", msg)
             return None
 
-        df = build_model_features(df)
+        df = newest_row_per_ticker(build_model_features(df))
 
         try:
             if saved_stats is not None:
@@ -244,10 +219,12 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
             conn.commit()
             logger.info('✅ Executed ML predictions for %s assets.', len(update_payloads))
         else:
-            logger.warning(
-                "No valid payloads generated. Ensure stock_signals is populated "
-                "by running the daily quant scan before ML inference."
+            msg = (
+                f"ML inference scored none of the {len(target_set)} requested tickers: none has a "
+                "complete feature row on a usable date. Run a full quant scan first."
             )
+            logger.error(msg)
+            log_notification("Error", msg)
 
         if unscored:
             cursor = conn.cursor()
@@ -293,20 +270,20 @@ def score_quantile_predictions(tickers: List[str]) -> None:
         q10_model = load_sklearn_artifact(QUANTILE_Q10_PATH, "ml_training_job")
         q90_model = load_sklearn_artifact(QUANTILE_Q90_PATH, "ml_training_job")
         conn = get_connection()
-        df = pd.read_sql_query(LATEST_FEATURES_QUERY, conn)
+        df = pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=(_window_start(),))
 
         if df.empty:
             logger.warning("No data for quantile scoring. Re-run quant scan first.")
             return
 
         threshold, _ = _coverage_threshold(load_feature_stats(FEATURE_STATS_PATH))
-        df, summary = inference_cross_section(df, datetime.now(timezone.utc).date(), threshold)
+        df, summary = inference_cross_section(df, threshold)
         _log_cross_section(summary, threshold)
         if df.empty:
             logger.warning("No date holds a usable cross-section for quantile scoring. Re-run quant scan first.")
             return
 
-        df = build_model_features(df)
+        df = newest_row_per_ticker(build_model_features(df))
 
         target_set = set(tickers)
         scored_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")

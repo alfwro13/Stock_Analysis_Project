@@ -4,12 +4,13 @@ tests/test_ml_inference_engine.py — Daily ML Inference unit tests
 Covers:
   • update_daily_ml_predictions mirrors ml_confidence_score onto stock_signals.ml_confidence
   • the coverage guard and drift check read the JSON feature statistics, and a null moment skips only that feature
-  • inference scores only feature rows within the trading-day age limit, on dates that meet the coverage threshold,
-    stamps ml_scored_at, clears the stock_signals mirror of an unscored ticker whose last score has aged out,
+  • inference scores each ticker's newest feature row on a date that is inside the trading-day window and meets
+    the coverage threshold (a thin newest date falls back to the previous usable date), writes an Error
+    notification when none of the requested tickers is scored, stamps ml_scored_at, clears the stock_signals mirror of an unscored ticker whose last score has aged out,
     and returns the requested tickers it left unscored
   • the Portfolio/Watchlist warning fires once per held ticker that had a score and lost it, survives a restart
-    (alert_state) and rearms when the ticker is scored again; a never-scored ticker, and one whose newest
-    complete-feature row is exactly one trading session behind the latest date, are only logged
+    (alert_state) and rearms when the ticker is scored again; a never-scored ticker is only logged; a ticker
+    whose newest row sits on a thin date is scored from the previous usable date
   • score_quantile_predictions stamps quantile_scored_at with every band it writes
 """
 
@@ -22,7 +23,7 @@ import pytest
 from constants import ML_LABEL
 from db import database as _db_module
 import time_engine
-from ml.ml_features import LATEST_FEATURES_QUERY
+from ml.ml_features import INFERENCE_WINDOW_QUERY
 
 pytestmark = pytest.mark.restore_tables("alert_state", "quant_signals")
 
@@ -123,14 +124,14 @@ class TestUpdateDailyMlPredictionsSyncsStockSignals:
             conn.close()
 
 
-def test_latest_features_query_returns_only_each_tickers_newest_complete_row():
+def test_inference_window_query_returns_every_complete_row_from_the_window_start():
     seed = TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe
     seed(2, "2026-01-01")
     seed(2, "2026-01-05")
     conn = None
     try:
         conn = _db_module.get_connection()
-        rows = [r for r in conn.execute(LATEST_FEATURES_QUERY).fetchall() if r["ticker"].startswith("MLU")]
+        rows = [r for r in conn.execute(INFERENCE_WINDOW_QUERY, ("2026-01-02",)).fetchall() if r["ticker"].startswith("MLU")]
     finally:
         if conn:
             conn.close()
@@ -229,6 +230,41 @@ class TestInferenceUsesOnlyFreshWellCoveredRows:
             conn.close()
         assert mirror == {"MLU30": None, "MLU31": 55.0}
 
+    def test_a_thin_newest_date_falls_back_to_the_previous_usable_date_for_every_ticker(self):
+        seed = TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe
+        previous, newest = _session_date(1), _session_date(0)
+        seed(30, previous)
+        seed(3, newest)
+        unscored = self._run([f"MLU{i:02d}" for i in range(30)])
+        assert unscored == []
+        conn = _db_module.get_connection()
+        try:
+            scored = {(r["ticker"], r["date"]): r["ml_confidence_score"] for r in conn.execute(
+                "SELECT ticker, date, ml_confidence_score FROM quant_signals WHERE ticker LIKE 'MLU%'")}
+        finally:
+            conn.close()
+        for i in range(30):
+            assert scored[(f"MLU{i:02d}", previous)] == 80.0
+        for i in range(3):
+            assert scored[(f"MLU{i:02d}", newest)] is None
+
+    def test_scoring_none_of_the_requested_tickers_writes_an_error_notification(self):
+        seed = TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe
+        seed(30)
+        seed(2, _session_date(10), first=30)
+        fake_model = MagicMock()
+        fake_model.label_ = ML_LABEL
+        from ml.ml_inference_engine import update_daily_ml_predictions
+        with patch("ml.ml_inference_engine.MODEL_PATH") as mock_path, \
+             patch("ml.ml_inference_engine.load_feature_stats", return_value=None), \
+             patch("ml.ml_inference_engine.log_notification") as notify, \
+             patch("ml.model_compatibility_engine.joblib.load", return_value=fake_model):
+            mock_path.exists.return_value = True
+            unscored = update_daily_ml_predictions(["MLU30", "MLU31"])
+        assert unscored == ["MLU30", "MLU31"]
+        assert notify.call_args.args[0] == "Error"
+        assert "scored none of the 2 requested tickers" in notify.call_args.args[1]
+
     def test_returns_none_when_inference_does_not_run(self):
         from ml.ml_inference_engine import update_daily_ml_predictions
         assert update_daily_ml_predictions([]) is None
@@ -255,32 +291,6 @@ class TestAlertUnscoredHoldings:
         finally:
             if conn:
                 conn.close()
-
-    @staticmethod
-    def _complete_row(ticker, day):
-        conn = None
-        try:
-            conn = _db_module.get_connection()
-            conn.execute("DELETE FROM quant_signals WHERE ticker = ?", (ticker,))
-            conn.execute(
-                "INSERT INTO quant_signals (ticker, date, mom_1m, atr_pct, rel_strength_5d, rel_strength_20d, ml_scored_at) "
-                "VALUES (?, ?, 1.0, 1.0, 1.0, 1.0, '2000-01-03 02:00:00')",
-                (ticker, day),
-            )
-            conn.commit()
-        finally:
-            if conn:
-                conn.close()
-
-    @staticmethod
-    def _sessions_before(newest, sessions):
-        day = datetime.fromisoformat(newest).date()
-        found = 0
-        while found < sessions:
-            day -= timedelta(days=1)
-            if time_engine.trading_days_since(day - timedelta(days=1), day) == 1:
-                found += 1
-        return day.isoformat()
 
     @staticmethod
     def _alert(unscored, held=("MLHA", "MLHB", "MLHN")):
@@ -317,40 +327,6 @@ class TestAlertUnscoredHoldings:
             r.levelname == "INFO" and "never had a score" in r.getMessage() and "MLHN" in r.getMessage()
             for r in caplog.records
         )
-
-    def test_a_ticker_one_session_behind_the_latest_date_is_only_logged_at_info(self, caplog):
-        newest = _session_date(0)
-        self._complete_row("MLHREF", newest)
-        self._complete_row("MLHA", self._sessions_before(newest, 1))
-        with caplog.at_level("INFO", logger="ml.ml_inference_engine"):
-            notify = self._alert(["MLHA"], held=("MLHA", "MLHREF"))
-        assert not notify.called
-        assert self._warned() == set()
-        assert any(
-            r.levelname == "INFO" and "one trading session behind" in r.getMessage() and "MLHA" in r.getMessage()
-            for r in caplog.records
-        )
-
-    def test_a_ticker_two_sessions_behind_still_warns(self):
-        newest = _session_date(0)
-        self._complete_row("MLHREF", newest)
-        self._complete_row("MLHA", self._sessions_before(newest, 2))
-        notify = self._alert(["MLHA"], held=("MLHA", "MLHREF"))
-        assert notify.call_args.args[:2] == ("ml_inference_stale_features", "Warning")
-        assert self._warned() == {"MLHA"}
-
-    def test_a_ticker_on_the_latest_date_that_is_unscored_still_warns(self):
-        newest = _session_date(0)
-        self._complete_row("MLHA", newest)
-        assert self._alert(["MLHA"]).call_count == 1
-
-    def test_one_session_ticker_warns_once_it_falls_further_behind(self):
-        newest = _session_date(0)
-        self._complete_row("MLHREF", newest)
-        self._complete_row("MLHA", self._sessions_before(newest, 1))
-        assert not self._alert(["MLHA"], held=("MLHA", "MLHREF")).called
-        self._complete_row("MLHA", self._sessions_before(newest, 2))
-        assert self._alert(["MLHA"], held=("MLHA", "MLHREF")).call_count == 1
 
     def test_universe_only_misses_do_not_warn(self):
         assert not self._alert(["UNIV1", "UNIV2"]).called

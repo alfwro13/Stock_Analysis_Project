@@ -116,7 +116,7 @@ def _run_with_mocked_stages(tickers, stage_exceptions=None):
         patch("ml.ml_backfill_engine.run_historical_backfill",
               side_effect=lambda *a, **kw: _maybe_raise(mom_exc)),
         patch("ml.ml_inference_engine.update_daily_ml_predictions",
-              side_effect=lambda *a, **kw: _maybe_raise(ml_exc)),
+              side_effect=lambda *a, **kw: _maybe_raise(ml_exc) or []),
     ):
         run_universe_deep_sync()
 
@@ -335,3 +335,38 @@ class TestDeepSyncStageCheckpointing:
             mock_s2.assert_not_called()
             mock_s3.assert_called_once()
             mock_s4.assert_called_once()
+
+
+class TestDeepSyncStage4Verdict:
+    @staticmethod
+    def _run(ml_result):
+        _insert_tickers(["AAA", "BBB", "CCC"])
+        with (
+            patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync"),
+            patch("quant_engine.run_daily_quant_scan"),
+            patch("ml.ml_backfill_engine.run_historical_backfill"),
+            patch("ml.ml_inference_engine.update_daily_ml_predictions", return_value=ml_result),
+        ):
+            run_universe_deep_sync()
+        conn = _db_module.get_connection()
+        try:
+            s5 = conn.execute("SELECT status FROM quant_scan_states WHERE scan_type = 'deep_sync_s5'").fetchone()
+            summary = conn.execute(
+                "SELECT message_text FROM system_notifications WHERE message_text LIKE 'Universe Deep Sync %' "
+                "AND message_text LIKE '%ml_inference=%'"
+            ).fetchone()
+        finally:
+            conn.close()
+        return s5, summary["message_text"]
+
+    @pytest.mark.parametrize("ml_result", [None, ["AAA", "BBB", "CCC"]])
+    def test_no_ticker_scored_is_a_failure_and_the_stage_is_not_marked_done(self, ml_result):
+        s5, text = self._run(ml_result)
+        assert s5 is None
+        assert "ml_inference=FAILED (no ticker scored)" in text
+        assert "FINISHED WITH FAILURES" in text
+
+    def test_some_tickers_scored_is_ok_and_marks_the_stage_done(self):
+        s5, text = self._run(["CCC"])
+        assert s5["status"] == "COMPLETED"
+        assert "ml_inference=OK" in text
