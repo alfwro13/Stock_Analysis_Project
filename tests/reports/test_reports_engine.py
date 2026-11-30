@@ -1,6 +1,4 @@
 """
-Tests for reports_engine.py.
-
 Focus on Python-side logic that the SQL cannot enforce:
   - get_dividend_harvest_setups: rows whose ex-div date is not a real YYYY-MM-DD are dropped
     and the rest sort ascending by date.
