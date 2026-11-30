@@ -51,8 +51,8 @@ from fx_drag_engine import portfolio_fx_breakdown, portfolio_lifetime_fx_breakdo
 from markets.market_pulse_write import fetch_and_save_pulse
 from sentiment_engine import run_nextcloud_alert
 from huggingface_engine import update_all_sentiment
-from earnings_engine import run_earnings_alert
-from insider_engine import run_insider_alert
+from alerts.earnings_engine import run_earnings_alert
+from alerts.insider_engine import run_insider_alert
 from ai_prompts.ai_engine import AIPromptEngine
 from ai_prompts.ai_regime_engine import AIRegimePromptEngine
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine

@@ -1,22 +1,16 @@
 """
-tests/test_earnings_engine.py — EARNINGS ENGINE
-
 Covers:
   run_earnings_alert() — config loading, portfolio loading, date filter logic,
                          "once" vs "daily" alert types, DB writes, return values
 """
 
 import sqlite3
-import sys
 from datetime import date, timedelta
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-from earnings_engine import run_earnings_alert
+from alerts.earnings_engine import run_earnings_alert
 
 
 def _combined(tickers):
@@ -90,7 +84,7 @@ class TestRunEarningsAlertGuards:
 
     def test_empty_portfolio_returns_early(self):
         cfg = _base_cfg()
-        with patch("earnings_engine.load_config", return_value=cfg), \
+        with patch("alerts.earnings_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={}):
             ok, msg = run_earnings_alert()
         assert ok is True
@@ -98,21 +92,21 @@ class TestRunEarningsAlertGuards:
 
     def test_all_0p_tickers_returns_early(self):
         cfg = _base_cfg()
-        with patch("earnings_engine.load_config", return_value=cfg), \
+        with patch("alerts.earnings_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value=_combined(["0P0000ABC"])):
             ok, msg = run_earnings_alert()
         assert ok is True
         assert "no valid" in msg.lower()
 
     def test_fatal_config_error_returns_false(self):
-        with patch("earnings_engine.load_config", side_effect=RuntimeError("boom")):
+        with patch("alerts.earnings_engine.load_config", side_effect=RuntimeError("boom")):
             ok, msg = run_earnings_alert()
         assert ok is False
         assert "crash" in msg.lower()
 
     def test_holdings_engine_error_returns_false(self):
         cfg = _base_cfg()
-        with patch("earnings_engine.load_config", return_value=cfg), \
+        with patch("alerts.earnings_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", side_effect=RuntimeError("db gone")):
             ok, msg = run_earnings_alert()
         assert ok is False
@@ -123,9 +117,9 @@ class TestDailyAlertType:
 
     def _run(self, db_path, tickers, earnings_date_str, days_ahead=7):
         cfg = _base_cfg(alert_type="daily", days_ahead=days_ahead)
-        with patch("earnings_engine.load_config", return_value=cfg), \
+        with patch("alerts.earnings_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value=_combined(tickers)), \
-             patch("earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=cfg), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=True):
@@ -188,9 +182,9 @@ class TestOnceAlertType:
 
     def _run(self, db_path, tickers, days_ahead=7):
         cfg = _base_cfg(alert_type="once", days_ahead=days_ahead)
-        with patch("earnings_engine.load_config", return_value=cfg), \
+        with patch("alerts.earnings_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value=_combined(tickers)), \
-             patch("earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=cfg), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=True):
@@ -217,9 +211,9 @@ class TestReturnValues:
         today_str = date.today().strftime("%Y-%m-%d")
         _seed_signal(db_path, "AAPL", "Apple", today_str)
         cfg = _base_cfg()
-        with patch("earnings_engine.load_config", return_value=cfg), \
+        with patch("alerts.earnings_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value=_combined(["AAPL"])), \
-             patch("earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=cfg), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=True):
@@ -231,9 +225,9 @@ class TestReturnValues:
         today_str = date.today().strftime("%Y-%m-%d")
         _seed_signal(db_path, "AAPL", "Apple", today_str)
         cfg = _base_cfg()
-        with patch("earnings_engine.load_config", return_value=cfg), \
+        with patch("alerts.earnings_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value=_combined(["AAPL"])), \
-             patch("earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=cfg), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):

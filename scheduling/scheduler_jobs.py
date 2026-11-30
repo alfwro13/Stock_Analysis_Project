@@ -14,8 +14,8 @@ from config import load_config
 from data_engine import DataEngine
 from db.database import get_account, get_connection, get_ml_inference_tickers, get_universe_tickers
 from db.helpers import get_ticker_currency_map
-from earnings_engine import run_earnings_alert
-from insider_engine import run_insider_alert
+from alerts.earnings_engine import run_earnings_alert
+from alerts.insider_engine import run_insider_alert
 from earnings_vol_engine import backfill_earnings_drift_outcomes, format_failure_reasons, log_near_earnings_predictions, run_earnings_vol_scan
 from markets.market_pulse_write import fetch_and_save_pulse
 from markets.market_session_helpers import is_quote_settled

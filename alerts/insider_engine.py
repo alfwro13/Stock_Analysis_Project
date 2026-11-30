@@ -8,20 +8,7 @@ from yahoo_engine import yahoo_engine
 from notification_engine import notify
 
 logger = logging.getLogger(__name__)
-
-
-def get_tickers_from_json(filepath: str) -> list:
-    """Safely extracts tickers from a portfolio.json-shaped file. Used by external callers."""
-    import os
-    import json
-    if not os.path.exists(filepath):
-        return []
-    try:
-        with open(filepath, 'r') as f:
-            data = json.load(f)
-            return [v.get('ticker') for v in data.values() if v.get('ticker')]
-    except Exception:
-        return []
+# GUI name: "Insider Trading Alerts". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 
 def run_insider_alert():

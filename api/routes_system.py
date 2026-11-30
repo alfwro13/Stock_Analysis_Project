@@ -46,8 +46,8 @@ from scheduling.scheduler_engine import (
     CONFIG_KEY_TO_JOB, _resolve_manifest,
 )
 from sentiment_engine import run_nextcloud_alert
-from earnings_engine import run_earnings_alert
-from insider_engine import run_insider_alert
+from alerts.earnings_engine import run_earnings_alert
+from alerts.insider_engine import run_insider_alert
 from tools.network_engine import GLOBAL_IPV6_STATUS, network_routing
 from utils import TICKER_FORMAT_RULE, check_requirements_drift, is_valid_ticker, pip_install_command, requirements_lock_path
 from yahoo_engine import yahoo_engine
