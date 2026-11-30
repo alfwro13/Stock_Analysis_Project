@@ -565,7 +565,7 @@ class QuantEngine:
 
             trailing_pe = info.get('trailingPE', None)
             forward_pe = info.get('forwardPE', None)
-            peg_ratio = info.get('pegRatio', None)
+            peg_ratio = info.get('trailingPegRatio', None)
             price_to_book, price_to_sales = currency_safe_price_ratios(info, currency)
             free_cash_flow = info.get('freeCashflow', None)
             market_cap = info.get('marketCap', None)

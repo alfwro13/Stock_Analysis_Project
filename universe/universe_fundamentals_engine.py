@@ -445,7 +445,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
 
     trailing_pe    = info.get('trailingPE')
     forward_pe     = info.get('forwardPE')
-    peg_ratio      = info.get('pegRatio')
+    peg_ratio      = info.get('trailingPegRatio')
     price_to_book, price_to_sales = currency_safe_price_ratios(info, currency)
     free_cash_flow = info.get('freeCashflow')
     market_cap     = info.get('marketCap')
