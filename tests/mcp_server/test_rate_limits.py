@@ -54,6 +54,18 @@ def login_throttle_row():
 
 
 @pytest.fixture
+def own_client():
+    """A client on its own event loop: a deadlock between parked worker threads and the loop then fails one test instead of wedging the session client every later MCP test uses."""
+    with (
+        patch("main.run_yfinance_smoke_test"), patch("main.start_scheduler"), patch("main.reload_scheduler"),
+        patch("main.shutdown_scheduler"), patch("main.harden_runtime_permissions"), patch("main.resume_interrupted_scans"),
+    ):
+        import main
+        with TestClient(main.app, base_url="http://localhost", raise_server_exceptions=False, follow_redirects=False) as client:
+            yield client
+
+
+@pytest.fixture
 def second_key():
     key = "second-mcp-key-do-not-use-in-production"
     key_id = db_mcp_keys.add_key("Second key", keys.hash_key(key), "2026-10-01 09:00:00")
@@ -177,7 +189,7 @@ class TestHttpCallRate:
         clock.advance(61)
         assert rpc(mcp_client, "tools/list").status_code == 200
 
-    def test_calls_in_flight_over_the_limit_are_refused_while_the_event_loop_keeps_answering(self, mcp_client, monkeypatch):
+    def test_calls_in_flight_over_the_limit_are_refused_while_the_event_loop_keeps_answering(self, own_client, monkeypatch):
         monkeypatch.setattr(limits, "MCP_RATE_CONCURRENT_CALLS", 2)
         gate, entered = threading.Event(), threading.Semaphore(0)
 
@@ -188,18 +200,18 @@ class TestHttpCallRate:
 
         with patch("mcp_server.tools.get_accounts.list_scope_accounts_with_values", side_effect=stalled):
             with ThreadPoolExecutor(max_workers=4) as pool:
-                parked = [pool.submit(call, mcp_client, "get_accounts") for _ in range(2)]
+                parked = [pool.submit(call, own_client, "get_accounts") for _ in range(2)]
                 try:
                     assert entered.acquire(timeout=10) and entered.acquire(timeout=10)
-                    refused = pool.submit(rpc, mcp_client, "tools/list").result(timeout=3)
+                    refused = pool.submit(rpc, own_client, "tools/list").result(timeout=3)
                     assert refused.status_code == 429 and refused.headers["Retry-After"] == "1"
-                    assert pool.submit(mcp_client.get, "/static/css/styles.css").result(timeout=3).status_code == 200
+                    assert pool.submit(own_client.get, "/static/css/styles.css").result(timeout=3).status_code == 200
                     assert not any(f.done() for f in parked)
                 finally:
                     gate.set()
                 assert [f.result(timeout=20).status_code for f in parked] == [200, 200]
         assert not limits._active
-        assert rpc(mcp_client, "tools/list").status_code == 200
+        assert rpc(own_client, "tools/list").status_code == 200
 
     def test_a_burst_of_parallel_calls_is_answered_and_leaks_no_slot(self, mcp_client):
         with ThreadPoolExecutor(max_workers=20) as pool:
