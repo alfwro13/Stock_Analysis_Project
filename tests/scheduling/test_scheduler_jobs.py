@@ -1,5 +1,5 @@
 """
-tests/scheduling/test_scheduler_jobs.py — scheduling/scheduler_jobs.py runner-level tests
+Runner-level tests for scheduling.scheduler_jobs.
 
 Covers:
   • run_ml_inference() — wires predicted_movers_engine.log_predictions() and
