@@ -10,20 +10,16 @@ Covers:
 
 import json
 import os
-import sys
 import sqlite3
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest.mock import MagicMock, patch, mock_open
 
 import pandas as pd
 import pytest
 import requests
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import insider_engine
-from insider_engine import get_tickers_from_json, run_insider_alert
+from alerts import insider_engine
+from alerts.insider_engine import get_tickers_from_json, run_insider_alert
 
 pytestmark = [pytest.mark.restore_tables("yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
@@ -142,9 +138,9 @@ class TestWatchlistSourcedFromDb:
         cfg = {"NOTIFICATIONS": {"INSIDER_TRADING": {
             "ENABLED_PORTFOLIO": False, "ENABLED_WATCHLIST": True,
         }}, "IGNORED_TICKERS": []}
-        with patch("insider_engine.load_config", return_value=cfg), \
-             patch("insider_engine.get_watchlist_tickers", return_value=["AAPL"]) as mock_wl, \
-             patch("insider_engine.get_connection") as mock_conn:
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
+             patch("alerts.insider_engine.get_watchlist_tickers", return_value=["AAPL"]) as mock_wl, \
+             patch("alerts.insider_engine.get_connection") as mock_conn:
             mock_conn.return_value.cursor.return_value.fetchall.return_value = []
             run_insider_alert()
         mock_wl.assert_called_once()
@@ -160,7 +156,7 @@ class TestRunInsiderAlertGuards:
         cfg = {"NOTIFICATIONS": {"INSIDER_TRADING": {
             "ENABLED_PORTFOLIO": False, "ENABLED_WATCHLIST": False,
         }}}
-        with patch("insider_engine.load_config", return_value=cfg):
+        with patch("alerts.insider_engine.load_config", return_value=cfg):
             ok, msg = run_insider_alert()
         assert ok is True
         assert "skipped" in msg.lower()
@@ -170,7 +166,7 @@ class TestRunInsiderAlertGuards:
             "ENABLED_PORTFOLIO": True, "ENABLED_WATCHLIST": False,
             "MIN_VALUE": 50000, "DAYS_BACK": 7,
         }}}
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={}):
             ok, msg = run_insider_alert()
         assert ok is True
@@ -182,9 +178,9 @@ class TestRunInsiderAlertGuards:
             "ENABLED_PORTFOLIO": True, "ENABLED_WATCHLIST": False,
             "MIN_VALUE": 50000, "DAYS_BACK": 7,
         }}}
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'0P0000ABC': {'ticker': '0P0000ABC'}, '0P9999XYZ': {'ticker': '0P9999XYZ'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
             ok, msg = run_insider_alert()
         assert ok is True
         assert "no valid" in msg.lower()
@@ -197,9 +193,9 @@ class TestRunInsiderAlertGuards:
             }},
             "IGNORED_TICKERS": ["GBP", "USD"],
         }
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'GBP': {'ticker': 'GBP'}, 'USD': {'ticker': 'USD'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
             ok, msg = run_insider_alert()
         assert ok is True
         assert "no valid" in msg.lower()
@@ -209,9 +205,9 @@ class TestRunInsiderAlertGuards:
             "ENABLED_PORTFOLIO": True, "ENABLED_WATCHLIST": False,
             "MIN_VALUE": 50000, "DAYS_BACK": 7,
         }}}
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'ES=F': {'ticker': 'ES=F'}, 'NQ=F': {'ticker': 'NQ=F'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
             ok, msg = run_insider_alert()
         assert ok is True
         assert "no valid" in msg.lower()
@@ -221,9 +217,9 @@ class TestRunInsiderAlertGuards:
             "ENABLED_PORTFOLIO": True, "ENABLED_WATCHLIST": False,
             "MIN_VALUE": 50000, "DAYS_BACK": 7,
         }}}
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'GBP=X': {'ticker': 'GBP=X'}, 'EUR=X': {'ticker': 'EUR=X'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
             ok, msg = run_insider_alert()
         assert ok is True
         assert "no valid" in msg.lower()
@@ -233,15 +229,15 @@ class TestRunInsiderAlertGuards:
             "ENABLED_PORTFOLIO": True, "ENABLED_WATCHLIST": False,
             "MIN_VALUE": 50000, "DAYS_BACK": 7,
         }}}
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'^GSPC': {'ticker': '^GSPC'}, '^FTSE': {'ticker': '^FTSE'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
             ok, msg = run_insider_alert()
         assert ok is True
         assert "no valid" in msg.lower()
 
     def test_fatal_config_error_returns_false(self):
-        with patch("insider_engine.load_config", side_effect=RuntimeError("config missing")):
+        with patch("alerts.insider_engine.load_config", side_effect=RuntimeError("config missing")):
             ok, msg = run_insider_alert()
         assert ok is False
         assert "crash" in msg.lower()
@@ -260,10 +256,10 @@ class TestRunInsiderAlertFiltering:
         cfg = self._base_cfg(days_back=7)
         old_df = _insider_df(days_ago=30, action="Purchase", value=200_000)
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=old_df):
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=old_df):
             ok, msg = run_insider_alert()
 
         assert ok is True
@@ -275,10 +271,10 @@ class TestRunInsiderAlertFiltering:
         cfg = self._base_cfg()
         sale_df = _insider_df(days_ago=1, action="Sale", value=500_000)
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=sale_df):
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=sale_df):
             ok, msg = run_insider_alert()
 
         rows = _read_all(db_path, "SELECT * FROM system_notifications")
@@ -289,10 +285,10 @@ class TestRunInsiderAlertFiltering:
         cfg = self._base_cfg(min_value=100_000)
         cheap_df = _insider_df(days_ago=1, action="Purchase", value=10_000)
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=cheap_df):
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=cheap_df):
             ok, msg = run_insider_alert()
 
         rows = _read_all(db_path, "SELECT * FROM system_notifications")
@@ -303,12 +299,12 @@ class TestRunInsiderAlertFiltering:
         cfg = self._base_cfg(min_value=50_000)
         buy_df = _insider_df(days_ago=1, action="Purchase", value=200_000, shares=1000)
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=cfg), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             ok, msg = run_insider_alert()
 
         assert ok is True
@@ -322,12 +318,12 @@ class TestRunInsiderAlertFiltering:
         cfg = self._base_cfg(min_value=50_000)
         buy_df = _insider_df(days_ago=1, action="Purchase", value=200_000)
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=cfg), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             ok, msg = run_insider_alert()
 
         assert "1" in msg
@@ -336,10 +332,10 @@ class TestRunInsiderAlertFiltering:
         """When yahoo_engine returns an empty DataFrame, no alert fires."""
         cfg = self._base_cfg()
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=pd.DataFrame()):
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=pd.DataFrame()):
             ok, _ = run_insider_alert()
 
         rows = _read_all(db_path, "SELECT * FROM system_notifications")
@@ -349,10 +345,10 @@ class TestRunInsiderAlertFiltering:
         """When yahoo_engine returns None for insider_transactions, no crash and no alert."""
         cfg = self._base_cfg()
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=None):
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=None):
             ok, _ = run_insider_alert()
 
         assert ok is True
@@ -370,12 +366,12 @@ class TestRunInsiderAlertFiltering:
                 raise RuntimeError("API down")
             return buy_df
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'BADFEED': {'ticker': 'BADFEED'}, 'GOOD': {'ticker': 'GOOD'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=cfg), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", side_effect=get_transactions_factory):
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", side_effect=get_transactions_factory):
             ok, _ = run_insider_alert()
 
         assert ok is True
@@ -388,12 +384,12 @@ class TestRunInsiderAlertFiltering:
         cfg = self._base_cfg(min_value=50_000)
         buy_df = _insider_df(days_ago=1, action="Purchase", value=200_000)
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=cfg), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=False), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             ok, msg = run_insider_alert()
 
         # In-app notification is written regardless of the Nextcloud outcome.
@@ -423,12 +419,12 @@ class TestRunInsiderAlertQuantamentalAlignment:
 
         buy_df = _insider_df(days_ago=1, action="Purchase", value=200_000)
 
-        with patch("insider_engine.load_config", return_value=self._base_cfg()), \
+        with patch("alerts.insider_engine.load_config", return_value=self._base_cfg()), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=self._base_cfg()), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             run_insider_alert()
 
         rows = _read_all(db_path, "SELECT message_text FROM system_notifications")
@@ -446,12 +442,12 @@ class TestRunInsiderAlertQuantamentalAlignment:
 
         buy_df = _insider_df(days_ago=1, action="Purchase", value=200_000)
 
-        with patch("insider_engine.load_config", return_value=self._base_cfg()), \
+        with patch("alerts.insider_engine.load_config", return_value=self._base_cfg()), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=self._base_cfg()), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             run_insider_alert()
 
         rows = _read_all(db_path, "SELECT message_text FROM system_notifications")
@@ -469,12 +465,12 @@ class TestRunInsiderAlertQuantamentalAlignment:
 
         buy_df = _insider_df(days_ago=1, action="Purchase", value=200_000)
 
-        with patch("insider_engine.load_config", return_value=self._base_cfg()), \
+        with patch("alerts.insider_engine.load_config", return_value=self._base_cfg()), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=self._base_cfg()), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             run_insider_alert()
 
         rows = _read_all(db_path, "SELECT message_text FROM system_notifications")
@@ -494,10 +490,10 @@ class TestRunInsiderAlertConnectionLifecycle:
         mock_conn.cursor.return_value = mock_cursor
         mock_cursor.fetchall.return_value = []
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", return_value=mock_conn), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=pd.DataFrame()):
+             patch("alerts.insider_engine.get_connection", return_value=mock_conn), \
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=pd.DataFrame()):
             run_insider_alert()
 
         mock_conn.close.assert_called_once()
@@ -513,10 +509,10 @@ class TestRunInsiderAlertConnectionLifecycle:
         mock_conn.cursor.return_value = mock_cursor
         mock_cursor.fetchall.return_value = []
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'BOOM': {'ticker': 'BOOM'}}), \
-             patch("insider_engine.get_connection", return_value=mock_conn), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", side_effect=RuntimeError("engine exploded")):
+             patch("alerts.insider_engine.get_connection", return_value=mock_conn), \
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", side_effect=RuntimeError("engine exploded")):
             ok, _ = run_insider_alert()
 
         assert ok is True
@@ -534,12 +530,12 @@ class TestRunInsiderAlertConnectionLifecycle:
         # Transaction dated "today" must be included (within 7 days)
         buy_df = _insider_df(days_ago=0, action="Purchase", value=5_000)
 
-        with patch("insider_engine.load_config", return_value=cfg), \
+        with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
-             patch("insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("notification_engine.load_config", return_value=cfg), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
-             patch("insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
+             patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             ok, _ = run_insider_alert()
 
         rows = _read_all(db_path, "SELECT * FROM system_notifications")
