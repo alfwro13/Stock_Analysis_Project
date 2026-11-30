@@ -7,6 +7,7 @@ from time_engine import now_local
 from notification_engine import notify
 
 logger = logging.getLogger(__name__)
+# GUI name: "Portfolio Earnings Alerts". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 def run_earnings_alert():
     try:

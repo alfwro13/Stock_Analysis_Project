@@ -1,6 +1,4 @@
 """
-tests/test_earnings_engine.py — EARNINGS ENGINE
-
 Covers:
   run_earnings_alert() — config loading, portfolio loading, date filter logic,
                          "once" vs "daily" alert types, DB writes, return values

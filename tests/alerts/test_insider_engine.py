@@ -1,32 +1,21 @@
 """
-tests/test_insider_engine.py  ── INSIDER ENGINE
-
 Covers:
-  send_nextcloud_message()     — Nextcloud Talk POST, auth, failure handling
-  get_tickers_from_json()      — portfolio / watchlist JSON parsing
   run_insider_alert()          — config loading, filter logic, alert dispatch,
                                  connection lifecycle, and guard paths
 """
 
-import json
-import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch, mock_open
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
-import requests
 
 from alerts import insider_engine
-from alerts.insider_engine import get_tickers_from_json, run_insider_alert
+from alerts.insider_engine import run_insider_alert
 
 pytestmark = [pytest.mark.restore_tables("yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Fixtures
-# ──────────────────────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def db_path(tmp_path):
@@ -77,16 +66,6 @@ def _read_all(db_path, sql, *params):
     return rows
 
 
-def _mock_http_resp(status=200):
-    m = MagicMock()
-    m.status_code = status
-    if status >= 400:
-        m.raise_for_status.side_effect = requests.exceptions.HTTPError(f"HTTP {status}")
-    else:
-        m.raise_for_status.return_value = None
-    return m
-
-
 def _insider_df(days_ago=1, action="Purchase", value=100_000, shares=500):
     """Build a minimal insider_transactions DataFrame matching yfinance output."""
     date = (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime("%Y-%m-%d")
@@ -99,38 +78,6 @@ def _insider_df(days_ago=1, action="Purchase", value=100_000, shares=500):
         "Position": "CEO",
     }])
 
-
-# ──────────────────────────────────────────────────────────────────────────────
-# 1. get_tickers_from_json()
-# ──────────────────────────────────────────────────────────────────────────────
-
-class TestGetTickersFromJson:
-
-    def test_missing_file_returns_empty(self, tmp_path):
-        result = get_tickers_from_json(str(tmp_path / "nonexistent.json"))
-        assert result == []
-
-    def test_portfolio_tickers_extracted(self, tmp_path):
-        data = {
-            "AAPL": {"ticker": "AAPL"},
-            "MSFT": {"ticker": "MSFT"},
-            "no_ticker": {},
-        }
-        path = tmp_path / "portfolio.json"
-        path.write_text(json.dumps(data))
-        result = get_tickers_from_json(str(path))
-        assert set(result) == {"AAPL", "MSFT"}
-
-    def test_corrupted_json_returns_empty(self, tmp_path):
-        path = tmp_path / "bad.json"
-        path.write_text("{not valid json")
-        result = get_tickers_from_json(str(path))
-        assert result == []
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# 1b. run_insider_alert() sources watchlist tickers from the DB
-# ──────────────────────────────────────────────────────────────────────────────
 
 class TestWatchlistSourcedFromDb:
 
@@ -145,10 +92,6 @@ class TestWatchlistSourcedFromDb:
             run_insider_alert()
         mock_wl.assert_called_once()
 
-
-# ──────────────────────────────────────────────────────────────────────────────
-# 2. run_insider_alert()
-# ──────────────────────────────────────────────────────────────────────────────
 
 class TestRunInsiderAlertGuards:
 
