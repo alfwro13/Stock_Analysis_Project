@@ -2216,12 +2216,16 @@ def test_tickers_needing_refresh_extended_hours_only_does_not_bootstrap_a_missin
 @pytest.mark.db
 def test_tickers_needing_refresh_skips_stale_ticker_when_quote_not_yet_settled(monkeypatch):
     import time
+    from datetime import datetime, timedelta, timezone
 
     # Exchange is open (LSE just opened) but its quote isn't trustworthy yet (Yahoo's
     # delayed LSE feed) — a stale cached ticker must NOT be re-fetched until settled,
     # or the fetch would pull a not-yet-representative quote into market_pulse_cache.
     monkeypatch.setattr(accounts_engine.market_session_helpers, "get_exchange_session_state", lambda exchange: "open")
     monkeypatch.setattr(accounts_engine.market_session_helpers, "is_quote_settled", lambda exchange, include_premarket=False: False)
+    # A row older than the last close counts as needing a refresh, so keep the close before the seeded row whatever the real time.
+    last_close = datetime.now(timezone.utc) - timedelta(days=2)
+    monkeypatch.setattr(accounts_engine.market_session_helpers, "last_settled_session_close_utc", lambda exchange: last_close)
     _seed_market_pulse("ZZUNSETTLEDREF", 100.0, time.time() - 3600)
 
     stale = accounts_engine.tickers_needing_refresh(["ZZUNSETTLEDREF"], 60)

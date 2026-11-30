@@ -38,6 +38,15 @@ def _patch_trading_session(value, last_close_ago=2 * 86400):
         yield
 
 
+@contextlib.contextmanager
+def _pin_session_clock():
+    # The settle gate also counts an exchange's pre/post session, and a row older than its last close, as needing a refresh; both read the real clock.
+    last_close = datetime.now(timezone.utc) - timedelta(days=2)
+    with patch("markets.market_session_helpers.get_exchange_session_state", return_value="open"), \
+         patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close):
+        yield
+
+
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 INDEX_TICKER = "^GSPC"    # always in INDEX_TICKERS
@@ -451,6 +460,11 @@ class TestNeedsRefreshPerTickerExchange:
     an NYSE row always agreed on whether to refresh even when only one of their two exchanges was
     actually open/settled. It must now be resolved per ticker via its own exchange."""
 
+    @pytest.fixture(autouse=True)
+    def _pinned_clock(self):
+        with _pin_session_clock():
+            yield
+
     def teardown_method(self):
         _clear("^FTSE", "^GSPC")
 
@@ -784,6 +798,11 @@ class TestRegistryTickersNeedingRefresh:
     """Sibling of tickers_needing_refresh() used to warm market_ticker_registry rows (Markets
     page / GET /api/system/market-status) — unlike the bare age-only check, an already-cached
     ticker must also be gated on is_ticker_quote_settled() for its own exchange."""
+
+    @pytest.fixture(autouse=True)
+    def _pinned_clock(self):
+        with _pin_session_clock():
+            yield
 
     def teardown_method(self):
         _clear("^FTSE", "^GSPC", "^KS200")
