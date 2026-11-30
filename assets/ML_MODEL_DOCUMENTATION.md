@@ -3,7 +3,7 @@
 **Project:** Stock Analysis Quantitative Trading Terminal  
 **Model File:** `models/ml_ensemble.joblib`  
 **Engines:** `ml/ml_features.py`, `ml/ml_backfill_engine.py`, `ml/ml_training_engine.py`, `ml/ml_inference_engine.py`  
-**Label:** beats the daily universe median over 10 trading days (`constants.ML_LABEL`)  
+**Label:** beats the median of the ticker's own exchange on that date over 10 trading days (`constants.ML_LABEL`)  
 
 ---
 
@@ -24,9 +24,9 @@
 
 ## 1. Model Overview
 
-The ML ensemble is a binary classification model that predicts whether a given stock's return over the next 10 trading days (entry at the following day's close, T+1, exit at the close of T+10) beats the **median return of the stock universe the model trains on, measured over the same dates**.
+The ML ensemble is a binary classification model that predicts whether a given stock's return over the next 10 trading days (entry at the following day's close, T+1, exit at the close of T+10) beats the **median return of the tickers on the same exchange, measured over the same dates**. The exchange comes from the ticker suffix: `.L` is LSE, no suffix is NYSE/US.
 
-The confidence score (0–100) is the calibrated probability of that outcome. The label is relative, so half of all training examples are positive by construction and the base rate is `ML_CONFIDENCE_BASE_RATE` = 50; scores cluster roughly between 44 and 54. A fixed return threshold labels volatility rather than outperformance (volatile stocks clear it more often whatever their expected return), which is why the label is measured against the universe median. The score is a relative ranking signal, not an expected return, and tickers on the same value are tied (§5.3).
+The confidence score (0–100) is the calibrated probability of that outcome. The label is relative, so half of all training examples are positive by construction and the base rate is `ML_CONFIDENCE_BASE_RATE` = 50; scores cluster roughly between 44 and 54. A fixed return threshold labels volatility rather than outperformance (volatile stocks clear it more often whatever their expected return), which is why the label is measured against a median. The median is per exchange because a pooled median would make the label, and so the score, partly a bet on one market beating the other. The score is a relative ranking signal, not an expected return, and tickers on the same value are tied (§5.3).
 
 The model is an ensemble of a Random Forest and an XGBoost classifier, trained using Anchored Walk-Forward Validation with 5 temporal folds and a 5-day embargo gap between training and test sets to prevent target leakage.
 
@@ -235,7 +235,7 @@ The data is split 60/20/20 by date into Train, Calib and Test (`_temporal_split(
 
 **The output is a step function.** Isotonic regression maps a range of raw scores to one value, and the ensemble averages two such maps. Many tickers therefore share exactly one `ml_confidence_score`, often a tenth of the universe or more on the top step, and the whole universe takes only a few hundred distinct values. Inside one step the raw scores carry no usable ordering: on a held-out period the raw score of the tickers on the top step separated winners from losers no better than chance. Treat tickers on the same value as tied.
 
-**What the value measures.** It is the probability that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats that date's median return across the stock universe the model trains on. The base rate is 50 by construction, so a score above 50 means the model expects outperformance more often than not and a score below 50 the reverse. It is a relative ranking, not an expected return.
+**What the value measures.** It is the probability that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats that date's median return across the tickers on the same exchange. The base rate is 50 by construction, so a score above 50 means the model expects outperformance more often than not and a score below 50 the reverse. It is a relative ranking, not an expected return.
 
 ### 5.4 Production Ensemble
 
@@ -524,7 +524,7 @@ Average Precision is the area under the Precision-Recall curve. It is the correc
 
 1. **Imbalance robustness:** Unlike accuracy, it does not reward a model that predicts the majority class for every observation. A model predicting 0 for every input scores 0.0 AP (not an accuracy near the majority share).
 
-2. **Practical alignment:** In a screener context, you care about precision (of the stocks the model flags, how many actually beat the universe median?) and recall (of all stocks that will beat it, how many does the model identify?). AP summarises the precision-recall tradeoff across all confidence thresholds.
+2. **Practical alignment:** In a screener context, you care about precision (of the stocks the model flags, how many actually beat their exchange's median?) and recall (of all stocks that will beat it, how many does the model identify?). AP summarises the precision-recall tradeoff across all confidence thresholds.
 
 3. **Random baseline equals positive prevalence:** For a random classifier, AP equals the fraction of positive examples. With the relative label that fraction is about 0.5, so a random baseline is about 0.5 and any gain above it is a measured edge.
 
@@ -538,7 +538,7 @@ The distribution of `ml_confidence_score` across the inference universe is monit
 
 ### Interpretation of Confidence Scores
 
-A score is the estimated chance, in percent, that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats the universe median. Compare it with the base rate of 50: above it the model expects outperformance more often than not, below it underperformance. It is not an expected return (§5.3), and tickers on the same value are tied. The practical range is narrow (roughly 44 to 54), so the shared cut-offs below mark the tails.
+A score is the estimated chance, in percent, that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats the median of its own exchange. Compare it with the base rate of 50: above it the model expects outperformance more often than not, below it underperformance. It is not an expected return (§5.3), and tickers on the same value are tied. The practical range is narrow (roughly 44 to 54), so the shared cut-offs below mark the tails.
 
 ---
 

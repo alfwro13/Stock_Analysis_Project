@@ -2,10 +2,10 @@
 
 # ── ML prediction ─────────────────────────────────────────────────────────────
 PREDICTION_HORIZON_DAYS     = 10    # trading days from T+1 entry to T+10 exit
-ML_LABEL                    = "beats_daily_median_10d"  # positive = 10-day return above that date's universe median; stored on the model so a label change forces a retrain
+ML_LABEL                    = "beats_market_median_10d"  # positive = 10-day return above that date's median on the ticker's own exchange (a pooled median labels one market beating another); stored on the model so a label change forces a retrain
 ML_CONFIDENCE_BASE_RATE     = 50.0  # share (%) of positive labels by construction; the ML pillar votes up above it and down below it
-ML_CONFIDENCE_HIGH          = 55.0  # shared colour / AI Buy cut-off, roughly the top tenth of scores
-ML_CONFIDENCE_LOW           = 45.0  # shared colour / AI Disconnect cut-off, roughly the bottom tenth of scores
+ML_CONFIDENCE_HIGH          = 55.0  # shared colour / AI Buy cut-off, passed by roughly the top 5-10% of out-of-sample scores
+ML_CONFIDENCE_LOW           = 45.0  # shared colour / AI Disconnect cut-off, roughly the bottom 5-10% of out-of-sample scores
 
 # ── Earnings Volatility drift prediction ───────────────────────────────────────
 EARNINGS_DRIFT_HORIZONS = (1, 5, 20)  # trading days after earnings for signed drift stats + predictions

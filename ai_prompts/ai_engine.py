@@ -712,7 +712,7 @@ System Verdict: {overall_signal} (Score: {composite_score}/100)
 ATR Stop-Loss: {atr_stop_str} {stock_currency}
 
 --- AI, RISK & SENTIMENT ---
-ML Confidence (chance the {PREDICTION_HORIZON_DAYS}-day return beats the universe median; base rate {ML_CONFIDENCE_BASE_RATE:.0f}%): {ml_conf_str}
+ML Confidence (chance the {PREDICTION_HORIZON_DAYS}-day return beats the median of stocks on the same exchange; base rate {ML_CONFIDENCE_BASE_RATE:.0f}%): {ml_conf_str}
 Parametric VaR (95%): {var_str}
 Conditional Log-Return CVaR (95% Tail Risk): {cvar_str}
 VADER Media Sentiment: {sentiment_str}

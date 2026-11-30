@@ -292,6 +292,6 @@ class TestPending:
         assert db_helpers.data_migration_applied_at(self.MARK) == "2020-01-01 00:00:00"
 
     def test_record_live_since_leaves_existing_migrations_alone(self):
-        before = db_helpers.data_migration_applied_at("ml_confidence_relative_label")
+        before = db_helpers.data_migration_applied_at("ml_confidence_market_median_label")
         freshness.record_live_since()
-        assert db_helpers.data_migration_applied_at("ml_confidence_relative_label") == before
+        assert db_helpers.data_migration_applied_at("ml_confidence_market_median_label") == before

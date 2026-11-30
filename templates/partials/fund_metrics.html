@@ -3,7 +3,7 @@
     <div class="data-card card-risk">
         <h3>Quantitative Risk &amp; AI</h3>
         <div class="data-row">
-            <span class="data-label"><abbr title="Machine Learning Ensemble confidence: the chance the 10-day return beats the median of the stock universe (base rate {{ ml_confidence_base_rate|int }}%).">ML Confidence:</abbr></span>
+            <span class="data-label"><abbr title="Machine Learning Ensemble confidence: the chance the 10-day return beats the median of the stocks on its own exchange (base rate {{ ml_confidence_base_rate|int }}%).">ML Confidence:</abbr></span>
             <span class="data-value">
                 {% if stock.ml_confidence_score is not none %}
                     {% set ml_class = 'metric-excellent' if stock.ml_confidence_score >= ml_confidence_high else ('metric-poor' if stock.ml_confidence_score <= ml_confidence_low else 'metric-neutral') %}

@@ -189,6 +189,25 @@ def test_classifier_target_gives_a_small_rise_above_the_median_a_positive_label(
     assert row == {"FALL": 0, "FLAT": 0, "TINY": 1}
 
 
+def test_classifier_target_takes_the_median_per_exchange_not_pooled():
+    from ml import ml_training_engine as engine
+
+    n = 30
+    after = np.arange(n) >= 13
+    df = pd.DataFrame({
+        "ticker": ["LA.L"] * n + ["LB.L"] * n + ["UA"] * n + ["UB"] * n,
+        "date": list(range(n)) * 4,
+        "close_price": np.concatenate([
+            np.where(after, 150.0, 100.0), np.where(after, 140.0, 100.0),
+            np.where(after, 105.0, 100.0), np.where(after, 102.0, 100.0),
+        ]),
+    })
+    result = engine._add_classifier_target(df)
+
+    row = result[result["date"] == 3].set_index("ticker")["target"].to_dict()
+    assert row == {"LA.L": 1, "LB.L": 0, "UA": 1, "UB": 0}
+
+
 def test_refit_production_ensemble_calibrates_on_the_unseen_rows_and_carries_the_label():
     from sklearn.ensemble import RandomForestClassifier
     from sklearn.tree import DecisionTreeClassifier

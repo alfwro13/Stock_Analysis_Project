@@ -1010,9 +1010,10 @@ class TestRescaledCompositeMigration:
             conn.close()
 
 
-class TestMlConfidenceRelativeLabelMigration:
-    _NAME = "ml_confidence_relative_label"
+_ML_LABEL_MIGRATIONS = ("ml_confidence_relative_label", "ml_confidence_market_median_label")
 
+
+class TestMlConfidenceRelativeLabelMigration:
     def _insert(self, conn):
         ts = "2031-01-02 00:00:00"
         conn.execute(
@@ -1045,10 +1046,11 @@ class TestMlConfidenceRelativeLabelMigration:
         row = conn.execute(f"SELECT pillar_ml, regime_weighted_score, confluence_features_ts FROM {table} WHERE ticker = ?", (ticker,)).fetchone()
         return row["pillar_ml"], row["regime_weighted_score"], row["confluence_features_ts"]
 
-    def test_clears_scores_requeues_training_rows_and_runs_once(self):
+    @pytest.mark.parametrize("name", _ML_LABEL_MIGRATIONS)
+    def test_clears_scores_requeues_training_rows_and_runs_once(self, name):
         conn = _db_module.get_connection()
         try:
-            conn.execute("DELETE FROM data_migrations WHERE name = ?", (self._NAME,))
+            conn.execute("DELETE FROM data_migrations WHERE name = ?", (name,))
             self._insert(conn)
             _db_schema.migrate_db(conn, conn.cursor())
 
@@ -1066,7 +1068,7 @@ class TestMlConfidenceRelativeLabelMigration:
             assert self._state(conn, "pattern_detection_history", "MLF") == (None, 55.0, None)
             assert self._state(conn, "pattern_detection_history", "MLG") == (None, None, ts)
             assert self._state(conn, "pattern_detection_history", "MLH") == (None, None, ts)
-            assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = ?", (self._NAME,)).fetchone()[0] == 1
+            assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = ?", (name,)).fetchone()[0] == 1
 
             conn.execute("UPDATE trap_phase_history SET pillar_ml = 'down', confluence_features_ts = '2031-02-01 00:00:00' WHERE ticker = 'MLA'")
             conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, ml_confidence) VALUES ('MLMIG', 62.0)")
