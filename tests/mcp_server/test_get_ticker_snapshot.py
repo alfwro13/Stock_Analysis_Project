@@ -213,7 +213,7 @@ class TestHeldTicker:
     def test_ml_carries_the_time_it_was_scored_and_says_what_the_value_means(self, mcp_client, book):
         data = _snapshot(mcp_client)
         ml = data["data"]["ml"]
-        scored = datetime.strptime(ml["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        scored = datetime.strptime(ml["confidence_as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         assert abs((datetime.now(timezone.utc) - scored).total_seconds()) < 300 and ml["stale"] is False
         assert "beats the median return of the tickers on the same exchange" in data["units"]["ml"]
         assert "base rate is 50" in data["units"]["ml"]
@@ -227,7 +227,8 @@ class TestHeldTicker:
         finally:
             conn.close()
         ml = _snapshot(mcp_client)["data"]["ml"]
-        assert (ml["confidence"], ml["as_of"], ml["stale"]) == (None, None, False)
+        assert (ml["confidence"], ml["confidence_as_of"], ml["stale"]) == (None, None, False)
+        assert ml["price_band_as_of"] is not None and ml["as_of"] == ml["price_band_as_of"]
 
     def test_cached_company_dump_adds_raw_numbers_without_the_website_or_full_name(self, mcp_client, book, fundamentals_dir):
         (fundamentals_dir / f"{HELD}.json").write_text(json.dumps({
@@ -279,7 +280,7 @@ class TestUniverseOnlyTicker:
         body = data["data"]
         assert body["coverage"] == "universe_scan_only"
         assert body["technicals"]["rsi_14"] == 55.0 and body["technicals"]["close_price"] == 12.0
-        assert body["ml"]["confidence"] == 72.5 and body["ml"]["as_of"] is not None
+        assert body["ml"]["confidence"] == 72.5 and body["ml"]["confidence_as_of"] is not None and body["ml"]["price_band_as_of"] is not None
         assert body["trend"]["trend_50d"] == "DOWN" and body["trend"]["sma_50"] == 110.0
         assert body["valuation"] is None and body["fundamentals"] is None and body["forensic_scores"] is None and body["next_earnings"] is None
         assert body["position"]["held"] is False and body["position_targets"] == []
@@ -436,6 +437,7 @@ class TestStaleAndMissingData:
         data = _snapshot(mcp_client)
         assert data["data"]["forensic_scores"]["piotroski_f_score"] is None and data["data"]["forensic_scores"]["as_of"] is None
         assert any("Forensic scores have not been computed" in item for item in data["missing"])
+        assert not any("by design" in item for item in data["missing"])
         assert any("Yahoo has not published the next earnings date" in item for item in data["missing"])
         assert data["data"]["next_earnings"]["date"] is None
         assert data["incomplete"] is True
@@ -460,6 +462,35 @@ class TestStaleAndMissingData:
             conn.close()
         trend = _snapshot(mcp_client, THIN)["data"]["trend"]
         assert (trend["trend_50d"], trend["trend_200d"], trend["sma_50"]) == (None, None, 5.0)
+
+
+def _clear_forensic(ticker):
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE stock_signals SET forensic_last_updated = NULL WHERE ticker = ?", (ticker,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestForensicMissingWording:
+    def test_an_in_scope_ticker_is_told_the_next_run_computes_it(self, mcp_client, book):
+        _clear_forensic(HELD)
+        with patch("mcp_server.tools.get_ticker_snapshot.DataEngine") as engine:
+            engine.return_value.get_all_tickers.return_value = [HELD]
+            data = _snapshot(mcp_client)
+        line = next(item for item in data["missing"] if "Forensic" in item)
+        assert "come with the next Forensic Accounting Scores run" in line
+        assert get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE not in data["missing"]
+
+    def test_an_out_of_scope_ticker_is_told_it_is_null_by_design(self, mcp_client, book):
+        _clear_forensic(HELD)
+        with patch("mcp_server.tools.get_ticker_snapshot.DataEngine") as engine:
+            engine.return_value.get_all_tickers.return_value = []
+            data = _snapshot(mcp_client)
+        assert get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE in data["missing"]
+        assert not any("next Forensic" in item for item in data["missing"])
+        assert "not a fault" in get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE
 
 
 def _ml_missing(data):
@@ -501,6 +532,34 @@ class TestMissingMl:
         data = _snapshot(mcp_client)
         assert get_ticker_snapshot._MISSING_ML_CONFIDENCE in data["missing"]
         assert data["incomplete"] is True
+
+    def test_a_band_scored_alone_is_dated_by_its_own_time_while_the_score_is_null(self, mcp_client, book):
+        _update_quant(HELD, "ml_confidence_score = NULL, ml_scored_at = NULL, quantile_scored_at = datetime('now', '-1 days')")
+        data = _snapshot(mcp_client)
+        ml = data["data"]["ml"]
+        assert (ml["price_q10"], ml["price_q90"]) == (100.0, 140.0)
+        assert ml["confidence"] is None and ml["confidence_as_of"] is None
+        assert ml["price_band_as_of"] is not None and ml["as_of"] == ml["price_band_as_of"]
+        assert not any("ML price band" in line for line in data["missing"])
+        assert get_ticker_snapshot._MISSING_ML_CONFIDENCE in data["missing"]
+
+    def test_as_of_is_the_older_of_the_two_times(self, mcp_client, book):
+        _update_quant(HELD, "quantile_scored_at = datetime('now', '-2 days')")
+        ml = _snapshot(mcp_client)["data"]["ml"]
+        assert ml["as_of"] == ml["price_band_as_of"] and ml["price_band_as_of"] < ml["confidence_as_of"]
+
+    def test_a_pending_confidence_does_not_hide_a_missing_band(self, mcp_client, book, monkeypatch):
+        monkeypatch.setattr("mcp_server.freshness.pending", lambda key: {"feature": "ML Confidence"} if key == "ml_confidence" else None)
+        _update_quant(HELD, "ml_confidence_score = NULL, price_q10 = NULL, price_q90 = NULL")
+        data = _snapshot(mcp_client)
+        assert get_ticker_snapshot._MISSING_ML_BAND in data["missing"]
+        assert get_ticker_snapshot._MISSING_ML_CONFIDENCE not in data["missing"]
+
+    def test_a_band_older_than_the_window_is_null_with_no_time_and_named_missing(self, mcp_client, book):
+        _update_quant(HELD, "quantile_scored_at = datetime('now', '-60 days')")
+        data = _snapshot(mcp_client)
+        assert data["data"]["ml"]["price_q10"] is None and data["data"]["ml"]["price_band_as_of"] is None
+        assert get_ticker_snapshot._MISSING_ML_BAND in data["missing"]
 
     def test_no_quant_row_gives_only_the_quant_line(self, mcp_client, book):
         data = _snapshot(mcp_client, WATCHED)
@@ -563,6 +622,7 @@ class TestSafety:
         assert row["overall_signal"] == page_data_stock.UNKNOWN_SIGNAL
         assert page_data_stock._quant_only_stock("X", {"date": "2026-01-01"})["overall_signal"] == page_data_stock.QUANT_ONLY_SIGNAL
         assert page_data_stock._quant_only_stock("X", {"date": "2026-01-01"})["quant_date"] == "2026-01-01"
+        assert row["quantile_scored_at"] is None
 
 
 @pytest.mark.restore_tables("data_migrations", "scheduler_run_history", "watchlist_target_changes")

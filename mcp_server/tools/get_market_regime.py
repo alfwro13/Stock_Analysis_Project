@@ -2,7 +2,7 @@ from typing import Any
 
 from db.helpers import get_ticker_registry
 from markets.market_pulse import get_all_cached_pulse, get_pulse_index_tickers
-from macro.regime_engine import crash_veto_stress_threshold, current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot
+from macro.regime_engine import crash_veto_stress_threshold, current_hmm_regime, latest_turbulence_classes, macro_conditions_snapshot, market_stress_snapshot
 
 from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_utc
 from ..server import READ_ONLY, server
@@ -12,6 +12,7 @@ _REGIME_UNITS = {
     "market_regime.probability": "fraction 0-1: model confidence in the label",
     "market_regime.last_change": "the most recent label change in the stored daily HMM history (price_hmm_states); null when the label never changed in it",
     "market_regime.turbulence_class": "Normal, Volatile or Crash from the EWMA realized-volatility Turbulence Index of the S&P 500 (us) and FTSE 100 (uk); a different classifier from the HMM label",
+    "market_regime.turbulence_as_of": "YYYY-MM-DD data date of each market's turbulence class, which can be a session older than the HMM label: the Price HMM job runs in the afternoon and the turbulence class is filled by the nightly Quantamental Analysis Engine",
     "market_stress.score": "0-1 Isolation Forest anomaly score across VIX, high-yield credit, 10Y yield and S&P 500 (higher is more abnormal)",
     "market_stress.crash_veto_threshold": "score at or above which the Meta Score vetoes every signal (Settings, default 0.75)",
     "market_stress.features": "the six inputs of the score: VIX level and its ratio to its average, HYG and SPY returns in percent, 10Y yield change in basis points, S&P 500 volatility z-score",
@@ -42,14 +43,16 @@ def _regime_part(missing, epochs):
     if current is None:
         missing.append(_MISSING_REGIME)
         return None
-    for key, label in (("us_regime_label", "US"), ("uk_regime_label", "UK")):
-        if current[key] is None:
-            missing.append(f"{label} turbulence class is not available for {current['as_of']}")
+    turbulence = latest_turbulence_classes()
+    for market, label in (("us", "US"), ("uk", "UK")):
+        if turbulence[market] is None:
+            missing.append(f"{label} turbulence class has not been computed yet")
     epoch = date_epoch(current["as_of"])
     epochs.append(epoch)
     return dated_part(epoch, {
         "label": current["label"], "probability": current["probability"],
-        "turbulence_class": {"us": current["us_regime_label"], "uk": current["uk_regime_label"]},
+        "turbulence_class": {market: part and part["label"] for market, part in turbulence.items()},
+        "turbulence_as_of": {market: part and part["as_of"] for market, part in turbulence.items()},
         "last_change": hmm["last_change"],
     }, as_of=current["as_of"])
 

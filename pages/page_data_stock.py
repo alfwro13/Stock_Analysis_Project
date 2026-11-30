@@ -104,6 +104,7 @@ def _quant_only_stock(ticker, q_data):
         "kc_exit_signal": q_data.get("kc_exit_signal"),
         "price_q10": q_data.get("price_q10") if quantile_fresh else None,
         "price_q90": q_data.get("price_q90") if quantile_fresh else None,
+        "quantile_scored_at": q_data.get("quantile_scored_at") if quantile_fresh else None,
         "quant_date": q_data.get("date"),
     }
 
@@ -165,7 +166,7 @@ def _unknown_stock(ticker):
         "vp_poc": None, "vp_val": None, "vp_vah": None,
         "vp_entry_zone": None, "vp_exit_zone": None,
         "kc_z_score": None, "kc_entry_signal": None, "kc_exit_signal": None,
-        "price_q10": None, "price_q90": None,
+        "price_q10": None, "price_q90": None, "quantile_scored_at": None,
         "quant_date": None,
     }
 
@@ -203,6 +204,7 @@ def load_stock_row(ticker):
                    q.kc_z_score, q.kc_entry_signal, q.kc_exit_signal,
                    CASE WHEN q.quantile_scored_at >= ? THEN q.price_q10 END AS price_q10,
                    CASE WHEN q.quantile_scored_at >= ? THEN q.price_q90 END AS price_q90,
+                   CASE WHEN q.quantile_scored_at >= ? THEN q.quantile_scored_at END AS quantile_scored_at,
                    mu.industry, mu.index_membership,
                    cno.display_name as name_override,
                    trap.phase as trap_phase,
@@ -223,7 +225,7 @@ def load_stock_row(ticker):
                 AND q.date = (SELECT MAX(date) FROM quant_signals WHERE ticker = s.ticker)
             LEFT JOIN trap_monitor_results trap ON s.ticker = trap.ticker
             WHERE s.ticker = ?
-        ''', (fresh_since, fresh_since, sentiment_fresh_since(), fresh_since, fresh_since, ticker))
+        ''', (fresh_since, fresh_since, sentiment_fresh_since(), fresh_since, fresh_since, fresh_since, ticker))
         stock_data = cursor.fetchone()
 
         if stock_data:
