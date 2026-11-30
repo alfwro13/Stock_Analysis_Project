@@ -121,12 +121,12 @@ def get_exchange_session_state(exchange: str) -> str:
     first via time_engine.is_exchange_holiday() — same canonical check is_exchange_open() uses —
     so this sibling function can't disagree with it on a holiday. Beyond that veto, built on the
     same cached Yahoo marketState as is_exchange_open() (see MARKET_STATUS_PROXY) rather than a
-    second lookup — Yahoo already reports 'POST'/'POSTPOST' for after-hours trading on these 8
-    proxy-mapped exchanges, it just wasn't being surfaced past the open/pre/closed collapse
-    is_exchange_open() does for its boolean callers. Exchanges with no proxy ticker (most
-    non-US/UK/EU/Asia-majors) have no post-market concept in exchange_hours.json either, so they
-    fall back to the existing open/closed-only time_engine heuristic — same limitation
-    is_exchange_open() already has for those exchanges."""
+    second lookup — Yahoo reports 'POST'/'POSTPOST' after the close on these 8 proxy-mapped
+    exchanges, which is_exchange_open() collapses to closed for its boolean callers; on an
+    exchange that models extended hours (NYSE) 'POSTPOST' is the overnight gap and reads closed.
+    Exchanges with no proxy ticker (most non-US/UK/EU/Asia-majors) have no post-market concept in
+    exchange_hours.json either, so they fall back to the existing open/closed-only time_engine
+    heuristic — same limitation is_exchange_open() already has for those exchanges."""
     if is_exchange_holiday(exchange):
         return "closed"
 
@@ -157,11 +157,13 @@ def get_exchange_session_state(exchange: str) -> str:
 
     if state in OPEN_MARKET_STATES:
         return "open"
+    models_extended_hours = "premarket_open" in EXCHANGE_HOURS.get(exchange, {})
     if state in PRE_MARKET_STATES:
-        honor_premarket = "premarket_open" in EXCHANGE_HOURS.get(exchange, {})
-        return "pre" if honor_premarket else "closed"
+        return "pre" if models_extended_hours else "closed"
     if state in POST_MARKET_STATES:
-        return "post"
+        # POSTPOST is NYSE's overnight gap after after-hours ends; LSE keeps 'post' so UK10YG
+        # refreshes through its evening (gilts trade OTC).
+        return "closed" if state == "POSTPOST" and models_extended_hours else "post"
     return "closed"
 
 

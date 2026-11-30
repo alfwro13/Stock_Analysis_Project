@@ -26,7 +26,9 @@ FRESHNESS_UNITS = (
     "market_closed = also current: the named market is shut today (weekend or holiday), so nothing newer exists until its next session; "
     "behind = older than it should be (a missed session or run): the only status to report as a problem; "
     "not_yet_available is listed in pending_features: a new or reset feature whose first data comes with the named job's next run, not a fault. "
-    "stale is true exactly when freshness.status is behind. age_seconds alone is not a problem"
+    "stale is true exactly when freshness.status is behind. age_seconds alone is not a problem. "
+    "session.markets: trading_day true means the market holds a session today, opened or not; "
+    "last_session is the latest closed session; next_session is the next session after today, never today"
 )
 
 
