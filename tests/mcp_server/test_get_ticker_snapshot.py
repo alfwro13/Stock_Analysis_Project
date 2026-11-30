@@ -94,7 +94,8 @@ def book(fundamentals_dir):
             "verdict, discount_rate, terminal_growth, risk_free, risk_free_source, beta, fcf_base, fcf_base_type, market_cap, enterprise_value, "
             "currency, implied_revenue_cagr, revenue_status) "
             "VALUES (?, ?, 'ok', 0.12, 0.08, 'fcf_cagr', 0.04, 'Reasonable', 0.09, 0.025, 0.04, 'fred', 1.1, 5e8, 'ttm', 8e9, 8.5e9, 'GBP', 0.07, 'ok')",
-            (HELD, _stamp(_utc(seconds_ago=3600))),
+            # Stamped now: once another test registers quant_analysis_job, staleness is judged against its 18:00 run, which an older stamp can predate.
+            (HELD, _stamp(_utc())),
         )
         conn.execute(
             "INSERT OR REPLACE INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated, "
