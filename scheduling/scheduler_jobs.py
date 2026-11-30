@@ -11,6 +11,7 @@ from accounts.account_reminders_engine import create_due_reminder, reminder_job_
 from accounts.accounts_engine import held_tickers_lightweight, refresh_all_trading_performance_caches, resnapshot_account, snapshot_all_accounts, tickers_needing_refresh
 from backup_engine import run_backup
 from config import load_config
+from constants import MACRO_HIGH_IMPACT
 from data_engine import DataEngine
 from db.database import get_account, get_connection, get_ml_inference_tickers, get_universe_tickers
 from db.helpers import get_ticker_currency_map
@@ -652,8 +653,9 @@ def run_central_bank_nlp_check():
                     WHERE DATE(event_date) = DATE('now')
                     AND event_date <= datetime('now')
                     AND alert_dispatched = 0
+                    AND impact = ?
                     AND event_name IN ({placeholders})""",
-                tuple(CB_EVENTS)
+                (MACRO_HIGH_IMPACT, *CB_EVENTS)
             ).fetchall()
         finally:
             if conn:

@@ -124,7 +124,17 @@ class TestMarketSentimentPage:
         names = lambda key: [e["event_name"] for e in context[key]]
         assert names("urgent_events") == ["ZZ Urgent USD", "ZZ Urgent GBP"]
         assert names("us_events") == ["ZZ Urgent USD", "ZZ Midweek USD"]
+        assert [e["impact"] for e in context["uk_events"]] == ["High", "Medium"]
         assert names("uk_events") == ["ZZ Urgent GBP", "ZZ Midweek GBP"]
+
+    def test_medium_events_are_listed_by_currency_but_never_urgent(self, client, calendar):
+        _seed([
+            {"when": _at(hours=2), "name": "ZZ Medium Soon USD", "impact": "Medium"},
+            {"when": _at(hours=3), "name": "ZZ High Soon USD"},
+        ])
+        context = self._context(client)
+        assert [e["event_name"] for e in context["urgent_events"]] == ["ZZ High Soon USD"]
+        assert [e["event_name"] for e in context["us_events"]] == ["ZZ Medium Soon USD", "ZZ High Soon USD"]
 
     def test_events_are_enriched_for_the_template(self, client, calendar):
         _seed([{"when": _at(hours=2), "name": "ZZ Urgent USD", "forecast": 3.1, "previous": 3.0, "miss": 0.62, "vol": 1.4}])
@@ -161,10 +171,13 @@ class TestSentimentPromptEvents:
         ]
         assert [e["event_name"] for e in engine._upcoming_events("GBP")] == ["ZZ Only GBP"]
 
-    def test_keeps_the_five_highest_and_includes_every_impact_level(self, calendar):
-        _seed([{"when": _at(hours=1 + n), "name": f"ZZ Event {n}", "miss": n / 10, "impact": "Low" if n == 9 else "High"} for n in range(10)])
+    def test_keeps_the_five_highest_and_ignores_every_other_impact_level(self, calendar):
+        _seed([
+            {"when": _at(hours=1 + n), "name": f"ZZ Event {n}", "miss": n / 10, "impact": {9: "Low", 8: "Medium"}.get(n, "High")}
+            for n in range(10)
+        ])
         names = [e["event_name"] for e in AISentimentPromptEngine()._upcoming_events("USD")]
-        assert names == [f"ZZ Event {n}" for n in (9, 8, 7, 6, 5)]
+        assert names == [f"ZZ Event {n}" for n in (7, 6, 5, 4, 3)]
 
     def test_prompt_data_carries_the_events(self, calendar):
         _seed([{"when": _at(days=1), "name": "ZZ Prompt USD", "miss": 0.4}, {"when": _at(days=1), "name": "ZZ Prompt GBP", "currency": "GBP"}])

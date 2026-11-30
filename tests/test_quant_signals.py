@@ -23,7 +23,7 @@ from db import database as _db
 import quant_signals
 from quant_signals import QuantEngine
 
-pytestmark = pytest.mark.restore_tables("asset_profiles", "atr_stop_history", "quant_signals", "score_history", "stock_signals")
+pytestmark = pytest.mark.restore_tables("asset_profiles", "atr_stop_history", "macro_calendar", "quant_signals", "score_history", "stock_signals")
 
 
 @pytest.fixture(autouse=True)
@@ -500,3 +500,35 @@ class TestPartialSkipWarning:
         finally:
             quant_signals._PARTIAL_SKIP_WARNED.discard("ZZPSKIP.L")
 
+
+
+class TestPreemptiveVolatilityDefense:
+    """Only a High-impact event with a stacked volatility forecast above 2.0 tightens the stop-loss defensively."""
+
+    def _notes(self, impact):
+        when = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        conn = _db.get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, ai_volatility_warning) VALUES (?, ?, 'USD', ?, 'ZZ Defense', 3.0)",
+                (f"zz-defense-{impact}", when, impact),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        index = pd.date_range(end=datetime.now(), periods=260, freq="B")
+        frame = pd.DataFrame({"Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.0, "Volume": 1_000_000.0}, index=index)
+        engine = QuantEngine()
+        try:
+            with patch.object(engine, "load_parquet", return_value=frame), patch.object(engine, "load_fundamentals", return_value={}), \
+                    patch.object(engine, "save_to_db") as save, patch("quant_signals.log_score_event"):
+                engine.analyze_ticker("ZZDEF")
+        finally:
+            engine.close()
+        return save.call_args.args[-2]
+
+    def test_a_high_impact_warning_activates_the_defense(self):
+        assert "Preemptive Defense Active" in self._notes("High")
+
+    def test_a_medium_impact_row_does_not(self):
+        assert "Preemptive Defense Active" not in self._notes("Medium")

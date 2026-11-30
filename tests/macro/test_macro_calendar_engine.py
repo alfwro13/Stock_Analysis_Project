@@ -104,6 +104,12 @@ _FEED_XML = """<weeklyevents>
 <forecast></forecast><previous></previous><actual></actual></event>
 <event><title>Bank Holiday Speech</title><country>GBP</country><date>11-19-2026</date><time>All Day</time><impact>High</impact>
 <forecast></forecast><previous></previous><actual></actual></event>
+<event><title>ISM Manufacturing PMI</title><country>USD</country><date>11-18-2026</date><time>3:00pm</time><impact>Medium</impact>
+<forecast>49.5</forecast><previous>48.7</previous><actual></actual></event>
+<event><title>Low Impact Data</title><country>USD</country><date>11-18-2026</date><time>3:00pm</time><impact>Low</impact>
+<forecast>1</forecast><previous>1</previous><actual></actual></event>
+<event><title>Medium Other Currency</title><country>EUR</country><date>11-18-2026</date><time>3:00pm</time><impact>Medium</impact>
+<forecast>1</forecast><previous>1</previous><actual></actual></event>
 </weeklyevents>"""
 
 
@@ -123,6 +129,11 @@ class TestFetchAndProcessCalendar:
         row = self._events()["CPI y/y"]
         assert row[5] == pytest.approx(3.1) and row[6] == pytest.approx(3.0)
         assert row[12:15] == (None, None, None)
+
+    def test_keeps_high_and_medium_for_usd_and_gbp_only(self):
+        events = self._events()
+        assert events["ISM Manufacturing PMI"][3] == "Medium" and events["CPI y/y"][3] == "High"
+        assert "Low Impact Data" not in events and "Medium Other Currency" not in events
 
     def test_feed_times_are_utc_and_stored_as_they_are(self):
         events = self._events()
@@ -251,6 +262,17 @@ class TestUpsertCalendarEvents:
         assert row is not None
         assert row["currency"] == "USD"
         assert row["forecast_val"] == pytest.approx(3.1)
+
+    def test_upsert_updates_a_re_rated_impact(self, cal_db_path):
+        def _conn():
+            return sqlite3.connect(cal_db_path)
+        medium = list(_make_row())
+        medium[3] = "Medium"
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
+            upsert_calendar_events([tuple(medium)])
+            assert _query(cal_db_path, "SELECT impact FROM macro_calendar WHERE event_id='abc'")["impact"] == "Medium"
+            upsert_calendar_events([_make_row()])
+        assert _query(cal_db_path, "SELECT impact FROM macro_calendar WHERE event_id='abc'")["impact"] == "High"
 
     def test_upsert_updates_forecast_and_is_passed(self, cal_db_path):
         def _conn():

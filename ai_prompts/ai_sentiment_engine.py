@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
 from db.database import get_connection
+from constants import MACRO_HIGH_IMPACT
 from db.helpers import get_upcoming_macro_events, macro_event_value
 
 logger = logging.getLogger(__name__)
@@ -122,7 +123,7 @@ class AISentimentPromptEngine:
         except Exception as e:
             logger.error("ai_sentiment_engine: macro_calendar (%s) query failed: %s", currency, e)
             return []
-        events = [e for e in window["events"] if e["currency"] == currency]
+        events = [e for e in window["events"] if e["currency"] == currency and e["impact"] == MACRO_HIGH_IMPACT]
         events.sort(key=lambda e: (e["ai_consensus_miss_prob"] is None, -(e["ai_consensus_miss_prob"] or 0.0)))
         return events[:5]
 

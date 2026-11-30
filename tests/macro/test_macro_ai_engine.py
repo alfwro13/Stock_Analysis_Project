@@ -46,6 +46,7 @@ def engine(tmp_path):
         CREATE TABLE IF NOT EXISTS macro_calendar (
             event_id INTEGER PRIMARY KEY,
             event_date TEXT,
+            impact TEXT DEFAULT 'High',
             forecast_val TEXT,
             previous_val TEXT,
             actual_val TEXT,
@@ -321,6 +322,43 @@ class TestConsensusMissTraining:
             engine.train_volatility_magnitude()
         assert engine.xgb_model is None
         assert not xgb_path.exists()
+
+
+class TestMediumImpactIsNotModelled:
+
+    def test_consensus_miss_training_ignores_medium_rows(self, engine, tmp_path):
+        rows = [(f"2026-06-{i + 1:02d}", str(3.0 + (i % 4)), "3.0", str(3.0 + (i % 3))) for i in range(24)]
+        _seed_rows(engine, rows)
+        engine.conn.execute("UPDATE macro_calendar SET impact = 'Medium' WHERE event_id >= 12")
+        engine.conn.commit()
+        with patch.object(macro_ai_engine, "MACRO_RF_PATH", tmp_path / "macro_rf.joblib"), \
+                patch.object(macro_ai_engine, "cross_val_score", return_value=np.array([0.6, 0.5, 0.7])) as cv:
+            engine.train_consensus_miss_probability()
+        assert cv.call_args.args[1].shape == (12, 1)
+
+    def test_volatility_training_ignores_medium_rows(self, engine, tmp_path):
+        engine.conn.executemany(
+            "INSERT INTO macro_calendar (event_id, event_date, impact, forecast_val, previous_val, post_event_spy_gap, is_event_passed) VALUES (?, ?, ?, '3.0', '3.0', 0.3, 1)",
+            [(i, f"2026-06-{i + 1:02d}", "High" if i < 12 else "Medium") for i in range(24)],
+        )
+        engine.conn.commit()
+        engine.rf_model = MagicMock()
+        engine.rf_model.predict_proba.side_effect = lambda X: np.column_stack([1 - X[:, 0] ** 2, X[:, 0] ** 2])
+        with patch.object(macro_ai_engine, "MACRO_XGB_PATH", tmp_path / "macro_xgb.joblib"):
+            engine.train_volatility_magnitude()
+        assert engine.rf_model.predict_proba.call_args.args[0].shape == (12, 1)
+
+    def test_inference_leaves_medium_events_unscored(self, engine):
+        engine.conn.execute(
+            "INSERT INTO macro_calendar (event_id, event_date, impact, forecast_val, previous_val, is_event_passed) VALUES (1, '2026-06-05', 'Medium', '0.3', '0.2', 0)"
+        )
+        engine.conn.commit()
+        engine.rf_model = MagicMock()
+        engine.xgb_model = MagicMock()
+        engine.run_macro_inference("2026-06-05")
+        row = engine.conn.execute("SELECT ai_volatility_warning, ai_consensus_miss_prob FROM macro_calendar WHERE event_id = 1").fetchone()
+        assert (row["ai_volatility_warning"], row["ai_consensus_miss_prob"]) == (None, None)
+        engine.rf_model.predict_proba.assert_not_called()
 
 
 class TestVolatilityTraining:

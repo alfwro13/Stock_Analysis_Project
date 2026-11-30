@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 FEED_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.xml"
 EASTERN_PARSER_FIRST_EVENT = "2026-06-08 00:00:00"
 TARGET_CURRENCIES = {'USD', 'GBP'}
-TARGET_IMPACT = 'High'
+TARGET_IMPACTS = ('High', 'Medium')
 VOTE_SPLIT_RE = re.compile(r'\d+-\d+(-\d+)?')
 def vote_split_text(val_str: Optional[str]) -> Optional[str]:
     """Return a central-bank vote split such as '7-0-2' as written in the feed, or None for any other value."""
@@ -88,7 +88,7 @@ def fetch_and_process_calendar() -> List[Tuple]:
         impact = event.findtext('impact', '').strip()
         currency = event.findtext('country', '').strip()
 
-        if impact == TARGET_IMPACT and currency in TARGET_CURRENCIES:
+        if impact in TARGET_IMPACTS and currency in TARGET_CURRENCIES:
             date_str = event.findtext('date', '').strip()
             time_str = event.findtext('time', '').strip()
             event_name = event.findtext('title', '').strip()
@@ -153,6 +153,7 @@ def _write_calendar_events(events: List[Tuple]) -> None:
                 forecast_text, previous_text, actual_text
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(event_id) DO UPDATE SET
+                impact = excluded.impact,
                 forecast_val = excluded.forecast_val,
                 previous_val = excluded.previous_val,
                 actual_val = COALESCE(excluded.actual_val, macro_calendar.actual_val),
@@ -218,7 +219,7 @@ def clear_unmeasured_spy_gaps() -> int:
 
 def upsert_calendar_events(events: List[Tuple]) -> None:
     if not events:
-        logger.info("No high-impact events found matching criteria. Exiting.")
+        logger.info("No high- or medium-impact events found matching criteria. Exiting.")
         return
     write_or_defer("Macro calendar events", lambda: _write_calendar_events(events))
 

@@ -300,6 +300,7 @@
                             {% else %}
                                 {{ row.event_name }}
                             {% endif %}
+                            <span class="{% if row.impact == macro_high_impact %}badge badge-freetrade{% else %}badge-warn{% endif %}">{{ row.impact }}</span>
                         </td>
                         <td class="{% if row.forecast_val and row.previous_val and row.forecast_val > row.previous_val %}warning-text{% endif %}">
                             {% if row.forecast_display is not none %}{{ row.forecast_display }}{% endif %}
@@ -445,6 +446,7 @@
                             {% else %}
                                 {{ row.event_name }}
                             {% endif %}
+                            <span class="{% if row.impact == macro_high_impact %}badge badge-freetrade{% else %}badge-warn{% endif %}">{{ row.impact }}</span>
                         </td>
                         <td class="{% if row.forecast_val and row.previous_val and row.forecast_val > row.previous_val %}warning-text{% endif %}">
                             {% if row.forecast_display is not none %}{{ row.forecast_display }}{% endif %}

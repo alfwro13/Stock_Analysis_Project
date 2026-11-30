@@ -146,7 +146,7 @@ Labels are coarser (`positive` / `negative` / `neutral`) using ±0.15 as the thr
 
 ### 3.3 Central Bank NLP Alert (`run_central_bank_nlp_alert`)
 
-Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro_calendar` every 30 minutes on weekdays 12:00–21:00 UTC for same-day Tier-1 events (FOMC, BoE).
+Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro_calendar` every 30 minutes on weekdays 12:00–21:00 UTC for same-day High-impact events (FOMC, BoE).
 
 **Ticker proxy per currency:**
 
