@@ -463,7 +463,7 @@ class TestComputeQualityGrade:
         assert compute_quality_grade(self._row(roe=-0.01, debt=20, pe=10)) == 'D'
 
 
-# ── Report-screen predicates (mirror reports_engine.py thresholds) ───────────
+# ── Report-screen predicates (mirror reports/reports_engine.py thresholds) ───────────
 
 class TestIsQualityCompounder:
     def _row(self, **overrides):

@@ -1,6 +1,5 @@
 # Ignore Python cache folders
 __pycache__/
-reports/
 models/
 logs/
 static/briefing_charts/

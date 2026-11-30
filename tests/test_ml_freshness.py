@@ -36,7 +36,7 @@ from pages import page_data_stock
 from scheduling import scheduler_jobs
 from alerts.intraday_orchestrator import IntradayOrchestrator
 from ml.ml_features import inference_cross_section, newest_row_per_ticker
-from reports_engine import get_dividend_harvest_setups, get_garp_tenbaggers
+from reports.reports_engine import get_dividend_harvest_setups, get_garp_tenbaggers
 
 pytestmark = [pytest.mark.restore_tables("buy_recommendation_history", "market_pulse_cache", "quant_scan_states", "scheduler_run_log", "system_notifications", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
 

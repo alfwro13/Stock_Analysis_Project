@@ -197,7 +197,7 @@ def test_tool_does_not_write(mcp_client):
 
 @pytest.mark.parametrize("report", ["quality_compounders", "garp_tenbaggers", "quality_on_sale", "sector_trends", "relative_strength_leaders", "mean_reversion", "dividend_harvest"])
 def test_database_error_is_an_error_result_not_an_empty_report(mcp_client, report):
-    with patch("reports_engine.get_connection", side_effect=RuntimeError("secret-path /etc/shadow")):
+    with patch("reports.reports_engine.get_connection", side_effect=RuntimeError("secret-path /etc/shadow")):
         response = call(mcp_client, "get_market_report", {"report": report})
     assert response.json()["result"]["isError"] is True
     assert "secret-path" not in response.text and "/etc/shadow" not in response.text

@@ -67,7 +67,7 @@ from quant_signals import QuantEngine
 from quant_engine import run_daily_quant_scan
 from earnings_vol_engine import run_earnings_vol_scan
 from universe.universe_engine import update_market_universe
-from reports_engine import get_screener_rows, get_sector_trends, get_mean_reversion_setups, get_leaders_laggards, get_dividend_harvest_setups, get_quality_compounders, get_garp_tenbaggers, get_quality_on_sale
+from reports.reports_engine import get_screener_rows, get_sector_trends, get_mean_reversion_setups, get_leaders_laggards, get_dividend_harvest_setups, get_quality_compounders, get_garp_tenbaggers, get_quality_on_sale
 from options_engine import fetch_options_chain, calculate_payoff_matrix
 from ml.ml_backfill_engine import run_historical_backfill
 from ml.ml_inference_engine import update_daily_ml_predictions

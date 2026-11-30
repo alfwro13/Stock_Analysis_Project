@@ -6,7 +6,7 @@ from constants import MCP_CANDIDATE_DEFAULT_MIN_SCORE, MCP_CANDIDATE_POOL_ROWS, 
 from db.helpers import get_latest_quant_date
 from fundamentals_helpers import REVERSE_DCF_VERDICTS
 from portfolio_service import persisted_fx_reads
-from reports_engine import (
+from reports.reports_engine import (
     get_dividend_harvest_setups, get_garp_tenbaggers, get_leaders_laggards, get_mean_reversion_setups,
     get_quality_compounders, get_quality_on_sale, get_screener_rows,
 )
