@@ -33,7 +33,7 @@ from db import database as _db
 from db import helpers as db_helpers
 from pages import page_data_signal_rows
 from pages import page_data_stock
-import scheduler_jobs
+from scheduling import scheduler_jobs
 from alerts.intraday_orchestrator import IntradayOrchestrator
 from ml.ml_features import inference_cross_section, newest_row_per_ticker
 from reports_engine import get_dividend_harvest_setups, get_garp_tenbaggers
@@ -372,14 +372,14 @@ class TestUniverseRefreshIsReadOnly:
 class TestInferenceRunnersRefreshTheUniverseFirst:
     def test_scheduled_run_refreshes_then_scores_then_warns(self):
         calls = []
-        with patch("scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
-             patch("scheduler_jobs.run_daily_quant_scan", side_effect=lambda *a, **k: calls.append(("scan", a, k))), \
-             patch("scheduler_jobs.update_daily_ml_predictions", side_effect=lambda t: calls.append("score") or ["AAPL"]), \
-             patch("scheduler_jobs.alert_unscored_holdings", side_effect=lambda u: calls.append(("alert", u))), \
-             patch("scheduler_jobs.score_quantile_predictions"), \
+        with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan", side_effect=lambda *a, **k: calls.append(("scan", a, k))), \
+             patch("scheduling.scheduler_jobs.update_daily_ml_predictions", side_effect=lambda t: calls.append("score") or ["AAPL"]), \
+             patch("scheduling.scheduler_jobs.alert_unscored_holdings", side_effect=lambda u: calls.append(("alert", u))), \
+             patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
              patch("predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
              patch("predicted_movers_engine.log_predictions", return_value=0), \
-             patch("scheduler_jobs.log_sched_notification"):
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_ml_inference()
         assert calls == [("scan", (["AAPL"],), {"scan_type": "universe_refresh", "read_only": True}), "score", ("alert", ["AAPL"])]
 

@@ -1,4 +1,4 @@
-# GUI name: "Portfolio Heat Index". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Portfolio Heat Index". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import json
 import logging
 from datetime import datetime, timezone

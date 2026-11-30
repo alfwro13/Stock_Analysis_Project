@@ -264,7 +264,7 @@ class TestConfirm:
 
     def test_a_restore_in_progress_leaves_the_proposal_pending(self, mcp_client, writes_on):
         proposal_id = propose(mcp_client, "add")["proposal_id"]
-        with patch("scheduler_engine.restore_in_progress", return_value=True):
+        with patch("scheduling.scheduler_engine.restore_in_progress", return_value=True):
             assert refusal(mcp_client, "confirm_change", {"proposal_id": proposal_id}) == writes.RESTORING
         assert log_rows()[0]["status"] == "pending"
         assert confirm(mcp_client, proposal_id)["status"] == "executed"

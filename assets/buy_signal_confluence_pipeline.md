@@ -229,7 +229,7 @@ piggybacks on the existing `trap_monitor_job` (frequent intraday cadence) with a
 per-day gate: `db.helpers.log_trap_phase()` returns `True` only when it actually inserted a
 new row (blocked by `trap_phase_history`'s `UNIQUE(ticker, scan_date)` on every later call that
 day) — `TrapEngine._save_results()` surfaces this as `row["_new_trap_history_row"]`, alongside
-`row["confluence_direction"]`/`pillar_*`/`regime_weighted_score`. `scheduler_jobs
+`row["confluence_direction"]`/`pillar_*`/`regime_weighted_score`. `scheduling.scheduler_jobs
 .run_trap_monitor_job()` calls `evaluate_alert(CONFLUENCE_ENGINE, ...)` only when
 `_new_trap_history_row` is true and a confluence direction exists — recomputing pillar
 votes/regime every 5-minute intraday tick would just re-log an identical daily-granularity
@@ -241,7 +241,7 @@ duplicate same-day log rows for one ticker's confluence state.
 **Training schedule/config.** A separate `confluence_referee_training_job` (own `JOB_GRAPH`
 entry, own `CronTrigger` from `SCHEDULING.ALERT_REFEREE_TRAINING_CONFLUENCE.{DAYS,TIME}`,
 default Sunday 05:30 local — 30 minutes after Trap Monitor's own referee training) trains via
-`scheduler_jobs.run_confluence_referee_training_job()`. `POST /api/alert-referee/train` and
+`scheduling.scheduler_jobs.run_confluence_referee_training_job()`. `POST /api/alert-referee/train` and
 `GET /api/alert-referee/status`/`log` all take an `engine` query param (`TrapMonitor` default,
 or `Confluence`) rather than duplicating routes.
 

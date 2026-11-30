@@ -1,4 +1,4 @@
-# GUI name: "UK Treasury Bills". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "UK Treasury Bills". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
 import re
 from datetime import datetime, timedelta, timezone

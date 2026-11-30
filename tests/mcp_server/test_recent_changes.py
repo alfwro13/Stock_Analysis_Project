@@ -287,7 +287,7 @@ class TestDashboardUndo:
 
     def test_it_is_refused_while_a_restore_runs(self, client, auth_cookies, mcp_client, writes_on):
         change = add_change(mcp_client)
-        with patch("scheduler_engine.restore_in_progress", return_value=True):
+        with patch("scheduling.scheduler_engine.restore_in_progress", return_value=True):
             response = dash_undo(client, auth_cookies, change["change_id"])
         assert response.status_code == 409
         assert TICKER in get_watchlist_tickers()

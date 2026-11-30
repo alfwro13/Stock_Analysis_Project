@@ -447,7 +447,7 @@ def test_bubble_radar_history_returns_200(client):
 
 @pytest.mark.api
 def test_bubble_radar_run_post_returns_success(client):
-    with patch("scheduler_engine.run_bubble_radar_job"):
+    with patch("scheduling.scheduler_engine.run_bubble_radar_job"):
         resp = client.post("/api/bubble-radar/run")
     assert resp.status_code == 200
     data = _json(resp)

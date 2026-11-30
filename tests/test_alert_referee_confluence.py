@@ -9,7 +9,7 @@ Pipeline Part C):
     pattern_detection_history's 14d AND 30d resolved outcomes each counted separately
   • train_referee_model() — Confluence's compact pillar-vote/regime-score feature set
   • evaluate_alert() dispatch — per-engine config/model isolation from the Trap Monitor pilot
-  • scheduler_jobs.run_confluence_referee_training_job() — runner-level wiring
+  • scheduling.scheduler_jobs.run_confluence_referee_training_job() — runner-level wiring
 """
 
 import sys
@@ -339,11 +339,11 @@ class TestConfluenceEvaluateAlert:
 
 class TestRunConfluenceRefereeTrainingJob:
     def test_runner_completes_with_insufficient_data(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         scheduler_jobs.run_confluence_referee_training_job()
 
     def test_runner_trains_model_when_enough_data_seeded(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         _seed_balanced_confluence_set(n_per_class=20)
         scheduler_jobs.run_confluence_referee_training_job()
         conn = db.get_connection()

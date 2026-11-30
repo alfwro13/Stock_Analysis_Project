@@ -256,7 +256,7 @@ class TestScheduleAwareFreshness:
         from datetime import datetime, timezone
         from types import SimpleNamespace
 
-        import scheduler_engine
+        from scheduling import scheduler_engine
         from apscheduler.triggers.cron import CronTrigger
 
         now = datetime(2026, 11, 30, 7, 30, tzinfo=timezone.utc)

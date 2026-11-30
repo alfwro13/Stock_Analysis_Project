@@ -1,4 +1,4 @@
-# GUI name: "Accounts". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Accounts". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import csv
 import io
 import json

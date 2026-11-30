@@ -10,7 +10,7 @@ from time_engine import parse_stored_utc, utc_to_exchange_local
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Macroeconomic Automation Schedulers (Calendar)". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Macroeconomic Automation Schedulers (Calendar)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 STAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 FED_TARGET_SERIES = "DFEDTARU"

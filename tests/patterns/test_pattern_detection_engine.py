@@ -485,7 +485,7 @@ class TestRunPatternDetectionJobMarketGating:
         }
 
     def test_suppresses_alert_when_ticker_exchange_closed(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
 
         conn = db.get_connection()
         try:
@@ -497,8 +497,8 @@ class TestRunPatternDetectionJobMarketGating:
         with patch(
             "patterns.pattern_detection_engine.PatternDetectionEngine.run_scan",
             return_value=[self._row("AAPL")],
-        ), patch("scheduler_jobs.is_quote_settled", return_value=False) as mock_open, \
-           patch("scheduler_jobs.notify") as mock_notify:
+        ), patch("scheduling.scheduler_jobs.is_quote_settled", return_value=False) as mock_open, \
+           patch("scheduling.scheduler_jobs.notify") as mock_notify:
             scheduler_jobs.run_pattern_detection_job()
 
         mock_open.assert_called()
@@ -508,7 +508,7 @@ class TestRunPatternDetectionJobMarketGating:
         assert alert_calls == []
 
     def test_fires_alert_when_ticker_exchange_open(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
 
         conn = db.get_connection()
         try:
@@ -520,8 +520,8 @@ class TestRunPatternDetectionJobMarketGating:
         with patch(
             "patterns.pattern_detection_engine.PatternDetectionEngine.run_scan",
             return_value=[self._row("AAPL")],
-        ), patch("scheduler_jobs.is_quote_settled", return_value=True), \
-           patch("scheduler_jobs.notify", return_value=True) as mock_notify:
+        ), patch("scheduling.scheduler_jobs.is_quote_settled", return_value=True), \
+           patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pattern_detection_job()
 
         alert_calls = [c for c in mock_notify.call_args_list if c.args and c.args[0] == "pattern_detection_alert"]

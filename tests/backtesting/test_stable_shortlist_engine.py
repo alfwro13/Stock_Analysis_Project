@@ -8,7 +8,7 @@ Covers:
                             min score), provenance, one snapshot per ISO week, no fresh signals
   • resolve_outcomes()    — forward return, direction/band checks, catch-up after a missed run
   • stable_shortlist_reads: get_evaluation() / get_shortlist() / get_column_values()
-  • run_stable_shortlist() and scheduler_jobs.run_stable_shortlist_job() wiring
+  • run_stable_shortlist() and scheduling.scheduler_jobs.run_stable_shortlist_job() wiring
 """
 
 import json
@@ -19,7 +19,7 @@ from unittest.mock import patch
 import pytest
 
 from db import database as db
-import scheduler_jobs
+from scheduling import scheduler_jobs
 from backtesting import stable_shortlist_engine as sse
 from backtesting.stable_shortlist_engine import (
     SIGNAL_ML,
@@ -506,8 +506,8 @@ class TestRunners:
             {"signal_type": "ml_upside", "scope": "watchlist", "status": "empty_scope"},
         ]}
         with patch("backtesting.stable_shortlist_engine.run_stable_shortlist", return_value=summary), \
-             patch("scheduler_jobs.log_sched_notification") as notify, \
-             patch("scheduler_jobs.record_job_run") as record:
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
+             patch("scheduling.scheduler_jobs.record_job_run") as record:
             scheduler_jobs.run_stable_shortlist_job()
         level, message = notify.call_args.args
         assert level == "Success"
@@ -520,15 +520,15 @@ class TestRunners:
             {"signal_type": "ml_upside", "scope": "portfolio", "status": "error", "message": "boom"},
         ]}
         with patch("backtesting.stable_shortlist_engine.run_stable_shortlist", return_value=summary), \
-             patch("scheduler_jobs.log_sched_notification") as notify, \
-             patch("scheduler_jobs.record_job_run"):
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
+             patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_stable_shortlist_job()
         assert notify.call_args.args[0] == "Error" and "boom" in notify.call_args.args[1]
 
     def test_job_runner_survives_an_engine_exception(self):
         with patch("backtesting.stable_shortlist_engine.run_stable_shortlist", side_effect=RuntimeError("dead")), \
-             patch("scheduler_jobs.log_sched_notification") as notify, \
-             patch("scheduler_jobs.record_job_run") as record:
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
+             patch("scheduling.scheduler_jobs.record_job_run") as record:
             scheduler_jobs.run_stable_shortlist_job()
         assert notify.call_args.args[0] == "Error"
         record.assert_called_once_with("stable_shortlist_job")

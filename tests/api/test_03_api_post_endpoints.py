@@ -148,7 +148,7 @@ def test_trigger_endpoint_returns_success(client, endpoint, label):
 @pytest.mark.parametrize("endpoint,label", TRIGGER_ENDPOINTS, ids=[t[1] for t in TRIGGER_ENDPOINTS])
 def test_trigger_endpoint_answers_409_busy_while_the_job_is_running(client, endpoint, label):
     """A manual trigger for a job that is already running is refused before any task is queued."""
-    with patch("scheduler_engine.is_job_running", return_value=True), \
+    with patch("scheduling.scheduler_engine.is_job_running", return_value=True), \
          patch.object(_StarletteBackgroundTasks, "add_task") as add_task:
         resp = client.post(endpoint)
     assert resp.status_code == 409, f"{label}: expected 409, got {resp.status_code}"
@@ -169,7 +169,7 @@ def test_trigger_endpoint_answers_409_busy_while_the_job_is_running(client, endp
     "/api/accounts/treasury-bills/maturity-sweep/trigger", "/api/gfetcher/run-now", "/api/gfetcher/probe",
 ])
 def test_other_trigger_endpoints_answer_409_busy_while_the_job_is_running(client, endpoint):
-    with patch("scheduler_engine.is_job_running", return_value=True), \
+    with patch("scheduling.scheduler_engine.is_job_running", return_value=True), \
          patch.object(_StarletteBackgroundTasks, "add_task") as add_task:
         resp = client.post(endpoint)
     assert resp.status_code == 409, f"{endpoint}: expected 409, got {resp.status_code}"
@@ -180,7 +180,7 @@ def test_other_trigger_endpoints_answer_409_busy_while_the_job_is_running(client
 @pytest.mark.api
 @pytest.mark.parametrize("endpoint", ["/api/trap-monitor/run", "/api/bubble-radar/run", "/api/backup/run"])
 def test_trigger_endpoints_answer_409_while_a_restore_is_in_progress(client, endpoint):
-    with patch("scheduler_engine.restore_in_progress", return_value=True), \
+    with patch("scheduling.scheduler_engine.restore_in_progress", return_value=True), \
          patch.object(_StarletteBackgroundTasks, "add_task") as add_task:
         resp = client.post(endpoint)
     assert resp.status_code == 409
@@ -193,7 +193,7 @@ def test_trigger_endpoints_answer_409_while_a_restore_is_in_progress(client, end
 @pytest.mark.api
 @pytest.mark.parametrize("endpoint", ["/api/system/restart", "/api/system/force-restart"])
 def test_restart_is_refused_while_a_restore_is_in_progress(client, step_up_headers, endpoint):
-    with patch("scheduler_engine.restore_in_progress", return_value=True), \
+    with patch("scheduling.scheduler_engine.restore_in_progress", return_value=True), \
          patch("api.routes_system.execute_restart", new=AsyncMock()) as mock_restart:
         resp = client.post(endpoint, headers=step_up_headers)
     assert resp.status_code == 409
@@ -209,7 +209,7 @@ def test_restart_is_refused_while_a_restore_is_in_progress(client, step_up_heade
     ("/api/accounts/1/transactions", {}),
 ])
 def test_state_changing_routes_that_queue_tasks_are_refused_during_a_restore(client, endpoint, body):
-    with patch("scheduler_engine.restore_in_progress", return_value=True), \
+    with patch("scheduling.scheduler_engine.restore_in_progress", return_value=True), \
          patch.object(_StarletteBackgroundTasks, "add_task") as add_task:
         resp = client.post(endpoint, json=body)
     assert resp.status_code == 409, f"{endpoint}: expected 409, got {resp.status_code}"
@@ -221,7 +221,7 @@ def test_state_changing_routes_that_queue_tasks_are_refused_during_a_restore(cli
 
 @pytest.mark.api
 def test_account_reads_still_work_during_a_restore(client):
-    with patch("scheduler_engine.restore_in_progress", return_value=True):
+    with patch("scheduling.scheduler_engine.restore_in_progress", return_value=True):
         resp = client.get("/api/accounts")
     assert resp.status_code != 409
 
@@ -239,7 +239,7 @@ def test_every_accounts_route_that_queues_a_task_sits_behind_the_restore_refusal
 @pytest.mark.api
 @pytest.mark.parametrize("endpoint", ["/api/system/restart", "/api/system/force-restart"])
 def test_a_queued_restart_holds_the_restore_off_until_it_is_released(client, step_up_headers, endpoint, restart_env):
-    import scheduler_engine
+    from scheduling import scheduler_engine
 
     with patch("api.routes_system.execute_restart", new=AsyncMock()):
         resp = client.post(endpoint, headers=step_up_headers)
@@ -255,10 +255,10 @@ def test_a_queued_restart_holds_the_restore_off_until_it_is_released(client, ste
 
 @pytest.mark.api
 def test_a_restart_that_loses_the_race_to_a_restore_is_refused(client, step_up_headers):
-    import scheduler_engine
+    from scheduling import scheduler_engine
 
-    with patch("scheduler_engine.restore_in_progress", return_value=False), \
-         patch("scheduler_engine.claim_restart", return_value=False), \
+    with patch("scheduling.scheduler_engine.restore_in_progress", return_value=False), \
+         patch("scheduling.scheduler_engine.claim_restart", return_value=False), \
          patch("api.routes_system.execute_restart", new=AsyncMock()) as mock_restart:
         resp = client.post("/api/system/force-restart", headers=step_up_headers)
     assert resp.status_code == 409
@@ -1040,7 +1040,7 @@ class TestImportServerJobGuard:
                 conn.close()
 
     def test_busy_answers_409_before_any_write_or_queue(self, client):
-        with patch("scheduler_engine.is_job_running", return_value=True), \
+        with patch("scheduling.scheduler_engine.is_job_running", return_value=True), \
              patch.object(_StarletteBackgroundTasks, "add_task") as add_task:
             resp = client.post("/api/universe/import/server", json={"filename": "guard.csv"})
         assert resp.status_code == 409
@@ -1052,7 +1052,7 @@ class TestImportServerJobGuard:
         assert self._universe_row() is None
 
     def test_import_queues_the_scan_under_its_own_job_id(self, client):
-        from scheduler_engine import run_manual_job, run_universe_csv_import_scan
+        from scheduling.scheduler_engine import run_manual_job, run_universe_csv_import_scan
         with patch.object(_StarletteBackgroundTasks, "add_task") as add_task:
             resp = client.post("/api/universe/import/server", json={"filename": "guard.csv"})
         assert resp.status_code == 200
@@ -1064,7 +1064,7 @@ class TestImportServerJobGuard:
         assert self._universe_row() is not None
 
     def test_a_running_universe_update_does_not_block_the_import(self, client):
-        with patch("scheduler_engine.is_job_running", side_effect=lambda job_id: job_id == "universe_routine_job"), \
+        with patch("scheduling.scheduler_engine.is_job_running", side_effect=lambda job_id: job_id == "universe_routine_job"), \
              patch.object(_StarletteBackgroundTasks, "add_task") as add_task:
             resp = client.post("/api/universe/import/server", json={"filename": "guard.csv"})
         assert resp.status_code == 200
@@ -1117,7 +1117,7 @@ class TestImportServerTickerValidation:
                 conn.close()
 
     def test_invalid_rows_are_skipped_and_reported(self, client):
-        from scheduler_engine import run_manual_job, run_universe_csv_import_scan
+        from scheduling.scheduler_engine import run_manual_job, run_universe_csv_import_scan
         with patch.object(_StarletteBackgroundTasks, "add_task") as add_task:
             resp = client.post("/api/universe/import/server", json={"filename": "mixed.csv"})
         assert resp.status_code == 200
@@ -1765,7 +1765,7 @@ def test_git_head_returns_none_when_git_unavailable(outcome):
 @pytest.mark.api
 def test_active_jobs_reports_average_duration_per_running_job(client):
     """GET /api/system/active-jobs must return each running job's average duration beside its start time."""
-    import scheduler_engine
+    from scheduling import scheduler_engine
 
     name = "Account Price Scraper — API Test"
     with patch.object(scheduler_engine, "get_all_job_last_runs", return_value={"account_scraper_99_job": {"avg_duration_sec": 42.5}}):
@@ -1788,16 +1788,16 @@ def restart_env(tmp_path, monkeypatch):
     monkeypatch.setitem(api.routes_system._dependency_install, "state", "idle")
     monkeypatch.setitem(api.routes_system._dependency_install, "command", None)
     yield api.routes_system
-    import scheduler_engine
+    from scheduling import scheduler_engine
     scheduler_engine._pending_restarts = 0
 
 
 @pytest.fixture
 def pull_restart(restart_env):
     """Idle scheduler and a stubbed execute_restart, so a pull that needs a restart never signals the test process; yields the stub."""
-    import scheduler_engine
+    from scheduling import scheduler_engine
 
-    with patch("scheduler_engine.get_active_jobs", return_value={}), \
+    with patch("scheduling.scheduler_engine.get_active_jobs", return_value={}), \
          patch("api.routes_system.execute_restart", new=AsyncMock()) as restart:
         try:
             yield restart
@@ -1849,7 +1849,7 @@ def test_execute_restart_installs_pip_dependencies_when_pending(restart_env, tmp
 
 def test_execute_restart_keeps_the_restart_claim_once_it_signals_shutdown(restart_env):
     """After os.kill the process is shutting down; releasing the claim then would let a restore start inside the shutdown."""
-    import scheduler_engine
+    from scheduling import scheduler_engine
 
     assert scheduler_engine.claim_restart()
     try:
@@ -1861,7 +1861,7 @@ def test_execute_restart_keeps_the_restart_claim_once_it_signals_shutdown(restar
 
 
 def test_execute_restart_releases_the_restart_claim_when_pip_fails(restart_env):
-    import scheduler_engine
+    from scheduling import scheduler_engine
 
     restart_env._requirements_changed_pending = True
     assert scheduler_engine.claim_restart()
@@ -2556,7 +2556,7 @@ def test_git_pull_with_one_code_file_among_docs_restarts(client, step_up_headers
 @pytest.mark.api
 def test_git_pull_with_code_change_while_a_job_runs_names_the_job_and_skips_restart(client, step_up_headers, pull_restart):
     with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")), \
-         patch("scheduler_engine.get_active_jobs", return_value={"Update Pipeline": "2026-01-01T00:00:00"}):
+         patch("scheduling.scheduler_engine.get_active_jobs", return_value={"Update Pipeline": "2026-01-01T00:00:00"}):
         resp = client.post("/api/system/git-pull", headers=step_up_headers)
     assert resp.status_code == 200
     body = _json(resp)
@@ -2568,7 +2568,7 @@ def test_git_pull_with_code_change_while_a_job_runs_names_the_job_and_skips_rest
 @pytest.mark.api
 def test_git_pull_with_code_change_during_a_restore_skips_restart(client, step_up_headers, pull_restart):
     with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")), \
-         patch("scheduler_engine.restore_in_progress", return_value=True):
+         patch("scheduling.scheduler_engine.restore_in_progress", return_value=True):
         resp = client.post("/api/system/git-pull", headers=step_up_headers)
     assert resp.status_code == 200
     body = _json(resp)

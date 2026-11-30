@@ -23,7 +23,7 @@ The page has a scope toggle, and every scan (scheduled or on-demand) is tagged w
 - **Universe** (`SCOPE_UNIVERSE`) — the full market universe via `db.helpers.get_universe_tickers()`
   (the same `market_universe` table the nightly Quant Scan covers, ~thousands of tickers).
   **On-demand only** — no scheduled job, triggered from the page (`POST /api/pairs-spread/run-universe`
-  → `scheduler_jobs.run_pairs_spread_universe_scan()` through `run_manual_job`, not an
+  → `scheduling.scheduler_jobs.run_pairs_spread_universe_scan()` through `run_manual_job`, not an
   APScheduler job; a second click while a scan runs is refused with 409). Represented in the
   Workflow Monitor as the `pairs_spread_universe_source` `non_job` entry, not a schedulable job. **Never fires alerts** — see §4.
 
@@ -85,7 +85,7 @@ slowly-changing reference data into every table that references a ticker.
 
 ## 5. Alerting (Portfolio + Watchlist scope only)
 
-`run_pairs_spread_monitor_job()` (`scheduler_jobs.py`) runs a `SCOPE_PORTFOLIO_WATCHLIST` scan,
+`run_pairs_spread_monitor_job()` (`scheduling/scheduler_jobs.py`) runs a `SCOPE_PORTFOLIO_WATCHLIST` scan,
 then for every pair with `abs(zscore) >= ZSCORE_THRESHOLD` (config, default 2.0) calls
 `IntradayOrchestrator._evaluate_alert_gate("PairsSpreadMonitor", pair_key, abs(zscore), reason, conn)`
 before dispatching via `notification_engine.notify("pairs_spread_alert", ...)`.

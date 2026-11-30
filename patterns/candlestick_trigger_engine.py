@@ -10,7 +10,7 @@ from patterns.pattern_geometry_helpers import (
 )
 
 # GUI name: "Pattern Detection" (Micro-Structure Candlestick Triggers family). Canonical
-# scheduled-job names live in scheduler_manifest.JOB_GRAPH; the registry contract lives in
+# scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH; the registry contract lives in
 # patterns/pattern_detection_engine.py.
 #
 # Unlike every other family, these patterns are only ever one bar old: they either fired on

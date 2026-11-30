@@ -547,7 +547,7 @@ class TestNewHistoriesArePendingFeatures:
 
     @pytest.fixture(autouse=True)
     def _live_since_now(self, monkeypatch):
-        import scheduler_engine
+        from scheduling import scheduler_engine
         from types import SimpleNamespace
         conn = get_connection()
         try:

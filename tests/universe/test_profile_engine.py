@@ -18,7 +18,7 @@ Covers:
   • queue: blacklisted/synthetic/ignored tickers are neither counted nor picked
   • batch: Portfolio/Watchlist first, then never-profiled, then oldest verification
   • breakdown: runs/days to clear from batch size and schedule
-  • scheduler_jobs.run_fundamentals_profiler() — runner-level wiring
+  • scheduling.scheduler_jobs.run_fundamentals_profiler() — runner-level wiring
   • blacklist purge: leftover parquet/fundamentals files and re-created rows are removed,
     protected (held/watched/ledger/registry) tickers are not
   • manual un-blacklist: remove_from_blacklist() and the /api/universe/blacklist routes
@@ -510,7 +510,7 @@ class TestProfilerEta:
 class TestFundamentalsProfilerRunner:
 
     def test_runner_passes_configured_batch_size_to_audit(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         schedule = {"enabled": True, "days": ["mon"], "batch_size": 37}
         with patch("universe.profile_engine.profiler_schedule", return_value=schedule), \
              patch("universe.profile_engine.run_profile_audit") as audit:

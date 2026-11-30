@@ -15,7 +15,7 @@ from xray_engine import fetch_close_returns_from_parquet
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Pairs Spread Monitor". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "Pairs Spread Monitor". Canonical scheduled-job names live in scheduling.scheduler_engine.JOB_GRAPH.
 
 LOOKBACK_DAYS = 252
 MIN_OVERLAP_DAYS = 60

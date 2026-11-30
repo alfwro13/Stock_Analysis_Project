@@ -43,8 +43,8 @@ def _iso(epoch: Optional[float]) -> Optional[str]:
 
 def pending(key: str) -> Optional[dict]:
     """{feature, reason, next_update} while the feature's job has not succeeded since it went live; None once it has (empty data is then a real gap) or when no live-since time is stored."""
-    from scheduler_engine import last_success_finished_at, next_run_epoch
-    from scheduler_manifest import job_label
+    from scheduling.scheduler_engine import last_success_finished_at, next_run_epoch
+    from scheduling.scheduler_manifest import job_label
 
     feature = FEATURES[key]
     since = _epoch(data_migration_applied_at(feature["since"]))
@@ -73,7 +73,7 @@ def _last_session_on_or_before(day: date) -> date:
 def schedule_behind(job_id: str, as_of: Optional[float], *, date_only: bool = False) -> Optional[bool]:
     """Whether data stamped as_of misses a run the job's own trigger made due (its FREQUENCY, window and timezone); None when the job is not scheduled.
     date_only: as_of is a data date (00:00 UTC), so it is behind only when older than the last LSE/NYSE session on or before the due run's local date."""
-    from scheduler_engine import last_due_run_epoch
+    from scheduling.scheduler_engine import last_due_run_epoch
     due = last_due_run_epoch(job_id)
     if due is None:
         return None

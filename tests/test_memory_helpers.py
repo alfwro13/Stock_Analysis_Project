@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import memory_helpers
-import scheduler_engine
+from scheduling import scheduler_engine
 from constants import MEMORY_JOB_LOG_MIN_DELTA_MIB, MEMORY_JOB_LOG_MIN_SECONDS, MEMORY_SAMPLE_INTERVAL_MINUTES
 
 pytestmark = pytest.mark.restore_tables("scheduler_run_history", "scheduler_run_log")
@@ -156,7 +156,7 @@ def test_tracked_job_logs_memory_for_a_slow_job_and_stays_clean_after(monkeypatc
 
 @pytest.mark.db
 def test_run_memory_telemetry_job_runner_logs_and_records_the_run(caplog):
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     with caplog.at_level(logging.INFO, logger="memory_helpers"):
         scheduler_jobs.run_memory_telemetry_job()
     assert any(line.startswith("Memory periodic:") for line in _memory_lines(caplog))
@@ -165,7 +165,7 @@ def test_run_memory_telemetry_job_runner_logs_and_records_the_run(caplog):
 
 @pytest.mark.db
 def test_run_memory_telemetry_job_reports_a_failure_and_still_records_the_run(monkeypatch):
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     seen = []
 
     def boom(reason):

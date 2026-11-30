@@ -1,6 +1,6 @@
 """Workflow Monitor nodes for the MCP Server and the MCP Investment Policy input."""
-from scheduler_manifest import JOB_GRAPH
-from scheduler_monitor import _build_node, _derive_edges
+from scheduling.scheduler_manifest import JOB_GRAPH
+from scheduling.scheduler_monitor import _build_node, _derive_edges
 
 
 class TestWorkflowEntry:

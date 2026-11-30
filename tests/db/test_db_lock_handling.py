@@ -20,7 +20,7 @@ from db import database as _db
 from db import connection as _conn
 from db import helpers as db_helpers
 import notification_engine
-import scheduler_engine
+from scheduling import scheduler_engine
 from patterns.pattern_detection_engine import PatternDetectionEngine
 
 _LOCKED = sqlite3.OperationalError("database is locked")

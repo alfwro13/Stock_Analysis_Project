@@ -24,7 +24,7 @@ from utils import is_missing_sector, trading_days_forward
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Stable Shortlist". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Stable Shortlist". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 SIGNAL_ML = "ml_upside"
 SIGNAL_QUANT = "quant_score"

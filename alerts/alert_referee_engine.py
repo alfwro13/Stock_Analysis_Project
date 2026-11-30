@@ -18,7 +18,7 @@ from utils import safe_ticker_filename
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Alert Confidence Referee". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Alert Confidence Referee". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 TRAP_MONITOR_ENGINE = "TrapMonitor"
 CONFLUENCE_ENGINE = "Confluence"

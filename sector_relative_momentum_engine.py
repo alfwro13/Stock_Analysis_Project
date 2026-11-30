@@ -15,7 +15,7 @@ from price_history_helpers import load_daily_close, session_window_returns
 from time_engine import parse_stored_utc
 from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, is_missing_sector, normalize_currency_bucket
 
-# GUI name: "Sector-Relative Momentum". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Sector-Relative Momentum". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 WINDOWS = (63, 126)
 DEFAULT_WINDOW = 63

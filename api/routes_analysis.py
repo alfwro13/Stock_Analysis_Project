@@ -22,7 +22,7 @@ from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine
 from data_engine import DataEngine
 from fundamentals_helpers import ALTMAN_Z_DISTRESS
 from macro.regime_engine import current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot
-from scheduler_engine import run_manual_job
+from scheduling.scheduler_engine import run_manual_job
 from utils import INVALID_TICKER_MESSAGE, contained_ticker_path, is_valid_ticker, normalize_ticker
 from yahoo_engine import yahoo_engine
 
@@ -74,7 +74,7 @@ def get_ai_contagion_status():
 def trigger_ai_contagion(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers an AI Contagion scan in the background (useful for testing)."""
     try:
-        from scheduler_engine import run_ai_contagion_job
+        from scheduling.scheduler_engine import run_ai_contagion_job
         busy = job_busy_response("ai_contagion_job")
         if busy:
             return busy
@@ -116,7 +116,7 @@ def get_trap_monitor_results(request: Request):
 def run_trap_monitor(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers a Trap Monitor scan in the background."""
     try:
-        from scheduler_engine import run_trap_monitor_job
+        from scheduling.scheduler_engine import run_trap_monitor_job
         busy = job_busy_response("trap_monitor_job")
         if busy:
             return busy
@@ -190,7 +190,7 @@ def train_alert_referee(request: Request, background_tasks: BackgroundTasks, eng
     """Manually triggers Alert Confidence Referee training in the background (the 'Run Now' Settings action)."""
     try:
         from alerts.alert_referee_engine import CONFLUENCE_ENGINE
-        from scheduler_engine import run_alert_referee_training_job, run_confluence_referee_training_job
+        from scheduling.scheduler_engine import run_alert_referee_training_job, run_confluence_referee_training_job
         if engine == CONFLUENCE_ENGINE:
             busy = job_busy_response("confluence_referee_training_job")
             if busy:
@@ -241,7 +241,7 @@ def get_bubble_radar_history(request: Request):
 def run_bubble_radar(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers a Bubble Radar scan in the background."""
     try:
-        from scheduler_engine import run_bubble_radar_job
+        from scheduling.scheduler_engine import run_bubble_radar_job
         busy = job_busy_response("bubble_radar_job")
         if busy:
             return busy
@@ -257,7 +257,7 @@ def run_bubble_radar(request: Request, background_tasks: BackgroundTasks):
 def run_risk_orchestrator(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers a Portfolio Heat Index scan in the background."""
     try:
-        from scheduler_engine import run_risk_orchestrator_job
+        from scheduling.scheduler_engine import run_risk_orchestrator_job
         busy = job_busy_response("risk_orchestrator_job")
         if busy:
             return busy
@@ -362,7 +362,7 @@ def get_pairs_spread_results(
 def run_pairs_spread_scan(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers a Pairs Spread Monitor scan (Portfolio + Watchlist scope) in the background."""
     try:
-        from scheduler_engine import run_pairs_spread_monitor_job
+        from scheduling.scheduler_engine import run_pairs_spread_monitor_job
         busy = job_busy_response("pairs_spread_monitor_job")
         if busy:
             return busy
@@ -378,7 +378,7 @@ def run_pairs_spread_scan(request: Request, background_tasks: BackgroundTasks):
 def run_pairs_spread_universe(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers an on-demand-only full market-universe Pairs Spread scan in the background. No scheduled equivalent — too expensive to run nightly."""
     try:
-        from scheduler_engine import run_pairs_spread_universe_scan
+        from scheduling.scheduler_engine import run_pairs_spread_universe_scan
         busy = job_busy_response("pairs_spread_universe_source")
         if busy:
             return busy
@@ -455,7 +455,7 @@ def get_pattern_detection_results(request: Request, family: Optional[str] = Quer
 def run_pattern_detection_scan(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers a Pattern Detection scan (every registered family) in the background."""
     try:
-        from scheduler_engine import run_pattern_detection_job
+        from scheduling.scheduler_engine import run_pattern_detection_job
         busy = job_busy_response("pattern_detection_job")
         if busy:
             return busy
@@ -471,7 +471,7 @@ def run_pattern_detection_scan(request: Request, background_tasks: BackgroundTas
 def run_pattern_detection_backfill(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers a one-time historical backtest over each monitored ticker's full parquet history — can take several minutes."""
     try:
-        from scheduler_engine import run_pattern_detection_backfill_job
+        from scheduling.scheduler_engine import run_pattern_detection_backfill_job
         busy = job_busy_response("pattern_detection_backfill_source")
         if busy:
             return busy
@@ -578,7 +578,7 @@ async def get_sector_relative_momentum_results(
 def run_sector_relative_momentum_scan(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers a Sector-Relative Momentum ranking run in the background."""
     try:
-        from scheduler_engine import run_sector_relative_momentum_job
+        from scheduling.scheduler_engine import run_sector_relative_momentum_job
         busy = job_busy_response("sector_relative_momentum_job")
         if busy:
             return busy
@@ -627,7 +627,7 @@ async def get_stable_shortlist(
 def run_stable_shortlist_scan(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers a Stable Shortlist run (outcome resolution plus this week's snapshots) in the background."""
     try:
-        from scheduler_engine import run_stable_shortlist_job
+        from scheduling.scheduler_engine import run_stable_shortlist_job
         busy = job_busy_response("stable_shortlist_job")
         if busy:
             return busy
@@ -714,7 +714,7 @@ def get_forensic_scores(request: Request):
 def trigger_forensic_fetch(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers the Forensic Quarterly Data Fetch in the background."""
     try:
-        from scheduler_engine import run_forensic_quarterly_fetch_job
+        from scheduling.scheduler_engine import run_forensic_quarterly_fetch_job
         busy = job_busy_response("forensic_quarterly_fetch_job")
         if busy:
             return busy
@@ -730,7 +730,7 @@ def trigger_forensic_fetch(request: Request, background_tasks: BackgroundTasks):
 def trigger_forensic_scores(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers the Forensic Accounting Scores computation in the background."""
     try:
-        from scheduler_engine import run_forensic_scores_job
+        from scheduling.scheduler_engine import run_forensic_scores_job
         busy = job_busy_response("forensic_scores_job")
         if busy:
             return busy
@@ -878,7 +878,7 @@ def get_market_regime_full(request: Request):
 def run_market_regime_now(request: Request, background_tasks: BackgroundTasks):
     """Manually triggers the HMM price regime calculation in the background."""
     try:
-        from scheduler_engine import run_market_regime_hmm_job
+        from scheduling.scheduler_engine import run_market_regime_hmm_job
         busy = job_busy_response("market_regime_hmm_source")
         if busy:
             return busy
@@ -1051,7 +1051,7 @@ def _etf_no_data_warnings(etf_ticker: str, constituents: Optional[List[dict]]) -
 def create_etf_predictor(request: Request, body: EtfPredictorConfigBody):
     try:
         from db.database import create_etf_predictor_config
-        from scheduler_engine import register_etf_predictor_jobs
+        from scheduling.scheduler_engine import register_etf_predictor_jobs
         if not body.constituents:
             return JSONResponse(status_code=422, content={"status": "error", "message": "At least one constituent required."})
         constituents = _normalise_constituents(body.constituents)
@@ -1090,7 +1090,7 @@ def create_etf_predictor(request: Request, body: EtfPredictorConfigBody):
 def update_etf_predictor(request: Request, config_id: int, body: EtfPredictorConfigBody):
     try:
         from db.database import update_etf_predictor_config, get_etf_predictor_config
-        from scheduler_engine import register_etf_predictor_jobs, unregister_etf_predictor_jobs
+        from scheduling.scheduler_engine import register_etf_predictor_jobs, unregister_etf_predictor_jobs
         config = get_etf_predictor_config(config_id)
         if config is None:
             return JSONResponse(status_code=404, content={"status": "error", "message": "Config not found."})
@@ -1131,7 +1131,7 @@ def update_etf_predictor(request: Request, config_id: int, body: EtfPredictorCon
 def delete_etf_predictor(request: Request, config_id: int):
     try:
         from db.database import soft_delete_etf_predictor_config, get_etf_predictor_config
-        from scheduler_engine import unregister_etf_predictor_jobs
+        from scheduling.scheduler_engine import unregister_etf_predictor_jobs
         if get_etf_predictor_config(config_id) is None:
             return JSONResponse(status_code=404, content={"status": "error", "message": "Config not found."})
         unregister_etf_predictor_jobs(config_id)
@@ -1147,7 +1147,7 @@ def delete_etf_predictor(request: Request, config_id: int):
 def run_etf_predictor(request: Request, config_id: int, background_tasks: BackgroundTasks):
     try:
         from db.database import get_etf_predictor_config
-        from scheduler_engine import run_etf_predictor_job
+        from scheduling.scheduler_engine import run_etf_predictor_job
         if get_etf_predictor_config(config_id) is None:
             return JSONResponse(status_code=404, content={"status": "error", "message": "Config not found."})
 
@@ -1167,7 +1167,7 @@ def run_etf_predictor(request: Request, config_id: int, background_tasks: Backgr
 def fill_etf_predictor_actuals(request: Request, config_id: int, background_tasks: BackgroundTasks):
     try:
         from db.database import get_etf_predictor_config
-        from scheduler_engine import run_etf_predictor_fill_actuals_job
+        from scheduling.scheduler_engine import run_etf_predictor_fill_actuals_job
         if get_etf_predictor_config(config_id) is None:
             return JSONResponse(status_code=404, content={"status": "error", "message": "Config not found."})
 

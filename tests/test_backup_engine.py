@@ -9,7 +9,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.schedulers.base import STATE_PAUSED, STATE_RUNNING
 
 import backup_engine
-import scheduler_engine
+from scheduling import scheduler_engine
 from db import connection as _conn
 from db.database import database_swap_gate, get_connection
 
@@ -900,10 +900,10 @@ class TestRestoreJobGuard:
 
 @pytest.mark.db
 def test_run_backup_job_records_scheduler_run():
-    """scheduler_jobs.run_backup_job() must call record_job_run('backup_job') even when the backup itself errors."""
-    import scheduler_jobs
+    """scheduling.scheduler_jobs.run_backup_job() must call record_job_run('backup_job') even when the backup itself errors."""
+    from scheduling import scheduler_jobs
 
-    with patch("scheduler_jobs.run_backup", return_value={"status": "error", "message": "boom"}):
+    with patch("scheduling.scheduler_jobs.run_backup", return_value={"status": "error", "message": "boom"}):
         scheduler_jobs.run_backup_job()
 
     conn = None

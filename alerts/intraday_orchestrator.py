@@ -29,7 +29,7 @@ from price_history_helpers import pct_from_anchor, previous_settled_close
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Crash & Moonshot Alerts". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Crash & Moonshot Alerts". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 _ALERT_SOURCES = {"Crash": "crash_alert", "Moonshot": "moonshot_alert", "Anomaly": "anomaly_alert", "Macro": "macro_yield_alert", "HoldingLimit": "holding_limit_alert", "AtrStopBreach": "risk_orchestrator_stop_breach"}
 
 _STALE_SECONDS        = 5400   # 90 min: market closed / asset halted circuit breaker

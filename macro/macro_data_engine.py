@@ -15,7 +15,7 @@ from log_config import redact_secrets
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Macroeconomic Automation Schedulers (Data)". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Macroeconomic Automation Schedulers (Data)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 # Standard headers to bypass WAF challenges
 HEADERS = {

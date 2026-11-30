@@ -17,7 +17,7 @@ from constants import (
 )
 from log_config import SafeFormatter
 from notification_engine import current_job_source, set_job_source
-from scheduler_manifest import job_label
+from scheduling.scheduler_manifest import job_label
 
 logger = logging.getLogger(__name__)
 

@@ -27,7 +27,7 @@ from ml.ml_features import (
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Global Model Training (Walk-Forward)". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Global Model Training (Walk-Forward)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 
 def _load_training_history() -> pd.DataFrame:

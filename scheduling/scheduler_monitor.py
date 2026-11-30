@@ -6,7 +6,7 @@ from threading import Lock
 
 from accounts.account_reminders_engine import reminder_job_display_name
 from db.account_store import get_account
-from scheduler_manifest import JOB_GRAPH, _DYNAMIC_ETF_RE, _DYNAMIC_ACCOUNT_SCRAPER_RE, _DYNAMIC_ACCOUNT_TOPUP_RE, _DYNAMIC_ACCOUNT_REMINDER_RE, _resolve_manifest, job_label
+from scheduling.scheduler_manifest import JOB_GRAPH, _DYNAMIC_ETF_RE, _DYNAMIC_ACCOUNT_SCRAPER_RE, _DYNAMIC_ACCOUNT_TOPUP_RE, _DYNAMIC_ACCOUNT_REMINDER_RE, _resolve_manifest, job_label
 from constants import SCHEDULER_RUN_HISTORY_LIMIT
 from time_engine import get_user_tz, now_local, parse_stored_utc
 
@@ -199,7 +199,7 @@ def _build_node(job_id: str, meta: dict, job, run_row: dict) -> dict:
 
 
 def build_workflow_graph() -> dict:
-    from scheduler_engine import scheduler, get_all_job_last_runs
+    from scheduling.scheduler_engine import scheduler, get_all_job_last_runs
     runs = get_all_job_last_runs()
     live = {j.id: j for j in scheduler.get_jobs()}
     nodes, seen = [], set()
@@ -548,8 +548,8 @@ def _merge_bands(job_id: str, fires: list[datetime], duration_sec: float, tz) ->
 
 def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str, str] | None = None) -> dict:
     """Planned, actual and dependency data for the Job Scheduling Timeline; *overrides* ({job_id: "HH:MM"}) re-times single-time daily jobs for what-if checks."""
-    from scheduler_engine import scheduler, get_all_job_last_runs, get_all_job_run_history
-    from scheduler_manifest import CONFIG_KEY_TO_JOB
+    from scheduling.scheduler_engine import scheduler, get_all_job_last_runs, get_all_job_run_history
+    from scheduling.scheduler_manifest import CONFIG_KEY_TO_JOB
     overrides = overrides or {}
     end_utc = start_utc + timedelta(days=days)
     user_tz = get_user_tz()

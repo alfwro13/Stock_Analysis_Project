@@ -54,7 +54,7 @@ from markets.market_pulse_write import fetch_and_save_pulse
 from markets.markets_engine import registry_lookup_tickers
 from notification_engine import notify
 from portfolio_service import persisted_fx_reads
-from scheduler_engine import (
+from scheduling.scheduler_engine import (
     get_all_job_last_runs, register_account_scraper_job, register_account_topup_job,
     run_account_value_snapshot, run_manual_job, run_treasury_bill_maturity_sweep,
     unregister_account_reminder_job, unregister_account_scraper_job, unregister_account_topup_job,

@@ -15,7 +15,7 @@ from utils import safe_ticker_filename
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Market Trap & Recovery Monitor". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Market Trap & Recovery Monitor". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 _DEFAULT_PROXY_TICKERS = ["QQQ", "SMH", "NVDA", "MSFT", "AAPL"]
 
@@ -469,7 +469,7 @@ class TrapEngine:
         # Computed once per scan for every result ticker (not per-row) — feeds both the
         # Cross-Engine Alert Referee's training-data columns below and, via the
         # confluence_direction/pillar/regime values this attaches onto each row,
-        # run_trap_monitor_job()'s shadow-evaluation call (scheduler_jobs.py) without it having
+        # run_trap_monitor_job()'s shadow-evaluation call (scheduling/scheduler_jobs.py) without it having
         # to recompute the same batch a second time.
         from score_analysis import evaluate_pillar_confluence_batch, compute_regime_weighted_score_batch
         tickers_this_scan = [row["ticker"] for row in results]

@@ -1,4 +1,4 @@
-# GUI name: "Import New Transactions". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Import New Transactions". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
 from datetime import date
 from typing import Optional

@@ -1,4 +1,4 @@
-"""Tests for scheduler_engine pure-function helpers and DB utilities."""
+"""Tests for scheduling.scheduler_engine pure-function helpers and DB utilities."""
 import threading
 import time
 from datetime import datetime, timezone
@@ -6,7 +6,7 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 from db import database as _db_module
-from scheduler_engine import (
+from scheduling.scheduler_engine import (
     _build_contagion_feed_text,
     _build_contagion_message,
     log_sched_notification,
@@ -23,7 +23,7 @@ from scheduler_engine import (
     is_job_running,
     _with_job_source,
 )
-import scheduler_engine as _sched_module
+from scheduling import scheduler_engine as _sched_module
 
 
 # ---------------------------------------------------------------------------
@@ -408,7 +408,7 @@ class TestActiveJobAverageDurations:
             _sched_module._active_job_ids.clear()
 
     def test_scheduled_job_average_resolved_from_its_label(self):
-        from scheduler_manifest import job_label
+        from scheduling.scheduler_manifest import job_label
 
         _record_runs("ml_training_job", [100.0, 200.0])
         name = job_label("ml_training_job")
@@ -431,7 +431,7 @@ class TestActiveJobAverageDurations:
         assert get_active_job_average_durations() == {}
 
     def test_label_lookup_ignores_unknown_label(self):
-        from scheduler_manifest import job_id_for_label
+        from scheduling.scheduler_manifest import job_id_for_label
 
         assert job_id_for_label("Not A Job") is None
 
@@ -473,7 +473,7 @@ class TestResumeInterruptedScans:
 
     def test_in_progress_daily_dispatches_overnight_scan(self):
         _seed_scan_state('daily', 'IN_PROGRESS')
-        with patch("scheduler_jobs.run_overnight_quant_scan") as mock_fn:
+        with patch("scheduling.scheduler_jobs.run_overnight_quant_scan") as mock_fn:
             resume_interrupted_scans()
             # Wait briefly for daemon thread to call the function
             import time; time.sleep(0.1)
@@ -481,7 +481,7 @@ class TestResumeInterruptedScans:
 
     def test_in_progress_universe_dispatches_weekend_routine(self):
         _seed_scan_state('universe', 'IN_PROGRESS')
-        with patch("scheduler_jobs.run_weekend_universe_routine") as mock_fn:
+        with patch("scheduling.scheduler_jobs.run_weekend_universe_routine") as mock_fn:
             resume_interrupted_scans()
             import time; time.sleep(0.1)
             mock_fn.assert_called_once()
@@ -489,21 +489,21 @@ class TestResumeInterruptedScans:
     def test_deep_sync_stage_present_dispatches_deep_sync(self):
         _seed_scan_state('deep_sync_s1', 'COMPLETED')
         _seed_scan_state('deep_sync_s4', 'IN_PROGRESS')
-        with patch("scheduler_jobs.run_universe_deep_sync_job") as mock_fn:
+        with patch("scheduling.scheduler_jobs.run_universe_deep_sync_job") as mock_fn:
             resume_interrupted_scans()
             import time; time.sleep(0.1)
             mock_fn.assert_called_once()
 
     def test_completed_deep_sync_does_not_redispatch(self):
         _seed_scan_state('deep_sync_s5', 'COMPLETED')
-        with patch("scheduler_jobs.run_universe_deep_sync_job") as mock_fn:
+        with patch("scheduling.scheduler_jobs.run_universe_deep_sync_job") as mock_fn:
             resume_interrupted_scans()
             import time; time.sleep(0.05)
             mock_fn.assert_not_called()
 
     def test_standalone_ml_backfill_dispatches_when_no_deep_sync(self):
         _seed_scan_state('ml_backfill', 'IN_PROGRESS')
-        with patch("scheduler_jobs.run_ml_backfill") as mock_fn:
+        with patch("scheduling.scheduler_jobs.run_ml_backfill") as mock_fn:
             resume_interrupted_scans()
             import time; time.sleep(0.1)
             mock_fn.assert_called_once()
@@ -513,8 +513,8 @@ class TestResumeInterruptedScans:
         _seed_scan_state('deep_sync_s1', 'COMPLETED')
         _seed_scan_state('ml_backfill', 'IN_PROGRESS')
         with (
-            patch("scheduler_jobs.run_ml_backfill") as mock_ml,
-            patch("scheduler_jobs.run_universe_deep_sync_job"),
+            patch("scheduling.scheduler_jobs.run_ml_backfill") as mock_ml,
+            patch("scheduling.scheduler_jobs.run_universe_deep_sync_job"),
         ):
             resume_interrupted_scans()
             import time; time.sleep(0.1)
@@ -522,7 +522,7 @@ class TestResumeInterruptedScans:
 
     def test_completed_daily_does_not_redispatch(self):
         _seed_scan_state('daily', 'COMPLETED')
-        with patch("scheduler_jobs.run_overnight_quant_scan") as mock_fn:
+        with patch("scheduling.scheduler_jobs.run_overnight_quant_scan") as mock_fn:
             resume_interrupted_scans()
             import time; time.sleep(0.05)
             mock_fn.assert_not_called()
@@ -530,7 +530,7 @@ class TestResumeInterruptedScans:
     def test_tail_risk_daily_in_progress_dispatches_when_daily_completed(self):
         _seed_scan_state('daily', 'COMPLETED')
         _seed_scan_state('tail_risk_daily', 'IN_PROGRESS', last_ticker='AAPL')
-        with patch("scheduler_jobs.run_tail_risk_scan") as mock_fn:
+        with patch("scheduling.scheduler_jobs.run_tail_risk_scan") as mock_fn:
             resume_interrupted_scans()
             _wait_for_call(mock_fn)
             mock_fn.assert_called_once()
@@ -542,8 +542,8 @@ class TestResumeInterruptedScans:
         _seed_scan_state('daily', 'IN_PROGRESS')
         _seed_scan_state('tail_risk_daily', 'IN_PROGRESS', last_ticker='AAPL')
         with (
-            patch("scheduler_jobs.run_overnight_quant_scan"),
-            patch("scheduler_jobs.run_tail_risk_scan") as mock_tr,
+            patch("scheduling.scheduler_jobs.run_overnight_quant_scan"),
+            patch("scheduling.scheduler_jobs.run_tail_risk_scan") as mock_tr,
         ):
             resume_interrupted_scans()
             import time; time.sleep(0.1)
@@ -552,7 +552,7 @@ class TestResumeInterruptedScans:
     def test_tail_risk_universe_in_progress_dispatches_when_universe_completed(self):
         _seed_scan_state('universe', 'COMPLETED')
         _seed_scan_state('tail_risk_universe', 'IN_PROGRESS', last_ticker='VOD.L')
-        with patch("scheduler_jobs.run_tail_risk_scan") as mock_fn:
+        with patch("scheduling.scheduler_jobs.run_tail_risk_scan") as mock_fn:
             resume_interrupted_scans()
             _wait_for_call(mock_fn)
             mock_fn.assert_called_once()
@@ -562,7 +562,7 @@ class TestResumeInterruptedScans:
     def test_tail_risk_daily_completed_does_not_redispatch(self):
         _seed_scan_state('daily', 'COMPLETED')
         _seed_scan_state('tail_risk_daily', 'COMPLETED')
-        with patch("scheduler_jobs.run_tail_risk_scan") as mock_fn:
+        with patch("scheduling.scheduler_jobs.run_tail_risk_scan") as mock_fn:
             resume_interrupted_scans()
             import time; time.sleep(0.05)
             mock_fn.assert_not_called()
@@ -572,7 +572,7 @@ class TestResumeInterruptedScans:
 # Workflow Monitor: manifest, graph, conflicts, status, duration listener
 # ---------------------------------------------------------------------------
 
-from scheduler_engine import (
+from scheduling.scheduler_engine import (
     JOB_GRAPH,
     CONFIG_KEY_TO_JOB,
     job_label,
@@ -643,7 +643,7 @@ class TestWorkflowManifest:
 
     def test_macro_calendar_job_runs_daily_and_again_on_sunday_evening(self):
         cfg = {"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": True, "CALENDAR_TIME": "04:00", "CALENDAR_SUNDAY_TIME": "22:30", "DATA_DAY": "sat", "DATA_TIME": "05:00"}}}
-        with patch("scheduler_engine.load_config", return_value=cfg):
+        with patch("scheduling.scheduler_engine.load_config", return_value=cfg):
             reload_scheduler()
             triggers = _sched_module.scheduler.get_job("macro_calendar_job").trigger.triggers
         described = [{f.name: str(f) for f in t.fields} for t in triggers]
@@ -653,7 +653,7 @@ class TestWorkflowManifest:
 
     def test_macro_model_training_job_runs_weekly_on_the_data_day_at_training_time(self):
         cfg = {"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": True, "CALENDAR_TIME": "04:00", "CALENDAR_SUNDAY_TIME": "22:30", "DATA_DAY": "sun", "DATA_TIME": "05:00", "TRAINING_TIME": "06:15"}}}
-        with patch("scheduler_engine.load_config", return_value=cfg):
+        with patch("scheduling.scheduler_engine.load_config", return_value=cfg):
             reload_scheduler()
             trigger = _sched_module.scheduler.get_job("macro_model_training_job").trigger
         fields = {f.name: str(f) for f in trigger.fields}
@@ -677,7 +677,7 @@ class TestWorkflowManifest:
         add.assert_not_called()
 
     def test_next_run_epoch_is_none_for_an_unscheduled_job(self):
-        from scheduler_engine import next_run_epoch
+        from scheduling.scheduler_engine import next_run_epoch
         assert next_run_epoch("no_such_job_id") is None
 
     def test_dynamic_etf_job_resolves(self):
@@ -727,13 +727,13 @@ class TestIntradayOrchestratorTrigger:
         return next(str(f) for f in job.trigger.fields if f.name == "hour")
 
     def test_end_time_on_the_hour_is_not_bumped(self):
-        with patch("scheduler_engine.load_config", return_value=self._cfg("21:00")):
+        with patch("scheduling.scheduler_engine.load_config", return_value=self._cfg("21:00")):
             reload_scheduler()
             assert self._hour_field() == "8-21"
         reload_scheduler()
 
     def test_end_time_with_minutes_bumps_hour_up_by_one(self):
-        with patch("scheduler_engine.load_config", return_value=self._cfg("21:45")):
+        with patch("scheduling.scheduler_engine.load_config", return_value=self._cfg("21:45")):
             reload_scheduler()
             assert self._hour_field() == "8-22"
         reload_scheduler()
@@ -747,7 +747,7 @@ class TestXrayRiskCacheSchedule:
     def test_runs_at_the_configured_time_on_the_configured_days(self):
         config = _config_module.load_config()
         config["SCHEDULING"]["XRAY_RISK_CACHE"] = {"DAYS": ["mon", "wed"], "TIME": "23:05"}
-        with patch("scheduler_engine.load_config", return_value=config):
+        with patch("scheduling.scheduler_engine.load_config", return_value=config):
             reload_scheduler()
             fields = self._fields()
         reload_scheduler()
@@ -756,7 +756,7 @@ class TestXrayRiskCacheSchedule:
     def test_default_time_is_19_00_on_weekdays(self):
         config = _config_module.load_config()
         config["SCHEDULING"].pop("XRAY_RISK_CACHE", None)
-        with patch("scheduler_engine.load_config", return_value=config):
+        with patch("scheduling.scheduler_engine.load_config", return_value=config):
             reload_scheduler()
             fields = self._fields()
         reload_scheduler()
@@ -995,7 +995,7 @@ class TestScheduledRunHistory:
         assert history[0]["error_detail"] == "scheduled failure"
 
     def test_listener_finishes_model_retraining(self):
-        with patch("scheduler_engine._finish_model_retraining") as finish:
+        with patch("scheduling.scheduler_engine._finish_model_retraining") as finish:
             _on_job_event(_Evt(EVENT_JOB_EXECUTED, "model_job"))
         finish.assert_called_once_with("model_job")
 
@@ -1212,13 +1212,13 @@ class TestCanonicalJobNames:
         def _fake_training(job):
             captured.update(get_active_jobs())
 
-        with patch("scheduler_jobs.run_child_job", _fake_training):
+        with patch("scheduling.scheduler_jobs.run_child_job", _fake_training):
             _sched_module.run_ml_training()
         assert "Global Model Training (Walk-Forward)" in captured
         assert "ML Global Training" not in captured
 
     def test_training_runner_reports_success_only_when_the_child_finished(self):
-        with patch("scheduler_jobs.run_child_job") as child, patch("scheduler_engine.notify") as notify:
+        with patch("scheduling.scheduler_jobs.run_child_job") as child, patch("scheduling.scheduler_engine.notify") as notify:
             _sched_module.run_ml_training()
         child.assert_called_once_with("global_model_training")
         assert [c.args[1] for c in notify.call_args_list] == ["Scheduler", "Success"]
@@ -1226,8 +1226,8 @@ class TestCanonicalJobNames:
     def test_training_runner_records_a_failed_child_as_an_error_not_a_success(self):
         from job_process import ChildJobFailed
 
-        with patch("scheduler_jobs.run_child_job", side_effect=ChildJobFailed("the training process was killed (signal 9)")), \
-                patch("scheduler_engine.notify") as notify:
+        with patch("scheduling.scheduler_jobs.run_child_job", side_effect=ChildJobFailed("the training process was killed (signal 9)")), \
+                patch("scheduling.scheduler_engine.notify") as notify:
             run_manual_job("ml_training_job", _sched_module.run_ml_training)
         row = get_job_run_history("ml_training_job")[0]
         assert row["status"] == "error"
@@ -1302,7 +1302,7 @@ class TestFormerlyUntrackedManualTriggers:
             seen["running"] = is_job_running("universe_csv_import_source")
             seen["args"] = (list(tickers), scan_type)
 
-        with patch("scheduler_jobs.run_daily_quant_scan", _fake_scan):
+        with patch("scheduling.scheduler_jobs.run_daily_quant_scan", _fake_scan):
             run_manual_job("universe_csv_import_source", _sched_module.run_universe_csv_import_scan, ["AAA", "BBB"])
 
         assert "Manual Local File Import" in seen["active"]
@@ -1313,7 +1313,7 @@ class TestFormerlyUntrackedManualTriggers:
         assert (row["trigger_source"], row["status"]) == ("manual", "success")
 
     def test_universe_csv_import_runner_failure_is_recorded_as_error(self):
-        with patch("scheduler_jobs.run_daily_quant_scan", side_effect=RuntimeError("scan boom")):
+        with patch("scheduling.scheduler_jobs.run_daily_quant_scan", side_effect=RuntimeError("scan boom")):
             run_manual_job("universe_csv_import_source", _sched_module.run_universe_csv_import_scan, ["AAA"])
         row = get_job_run_history("universe_csv_import_source")[0]
         assert row["status"] == "error"
@@ -1369,9 +1369,9 @@ class TestExtendedHoursQuoteRefreshJob:
             calls["select"] = (list(tickers), refresh_rate, extended_hours_only)
             return ["ZZEXTJOB"]
 
-        with patch("scheduler_jobs.held_tickers_lightweight", return_value=["ZZEXTJOB", "ZZOTHER"]), \
-             patch("scheduler_jobs.tickers_needing_refresh", fake_select), \
-             patch("scheduler_jobs.fetch_and_save_pulse") as fetch:
+        with patch("scheduling.scheduler_jobs.held_tickers_lightweight", return_value=["ZZEXTJOB", "ZZOTHER"]), \
+             patch("scheduling.scheduler_jobs.tickers_needing_refresh", fake_select), \
+             patch("scheduling.scheduler_jobs.fetch_and_save_pulse") as fetch:
             _sched_module.run_extended_hours_quote_refresh()
 
         assert calls["select"][0] == ["ZZEXTJOB", "ZZOTHER"] and calls["select"][2] is True
@@ -1379,16 +1379,16 @@ class TestExtendedHoursQuoteRefreshJob:
         assert _sched_module.get_all_job_last_runs()["extended_hours_quote_refresh_job"]["last_run"]
 
     def test_runner_does_not_fetch_when_nothing_is_due(self):
-        with patch("scheduler_jobs.held_tickers_lightweight", return_value=["ZZEXTJOB"]), \
-             patch("scheduler_jobs.tickers_needing_refresh", return_value=[]), \
-             patch("scheduler_jobs.fetch_and_save_pulse") as fetch:
+        with patch("scheduling.scheduler_jobs.held_tickers_lightweight", return_value=["ZZEXTJOB"]), \
+             patch("scheduling.scheduler_jobs.tickers_needing_refresh", return_value=[]), \
+             patch("scheduling.scheduler_jobs.fetch_and_save_pulse") as fetch:
             _sched_module.run_extended_hours_quote_refresh()
         fetch.assert_not_called()
 
     def test_runner_reports_a_failure_under_its_canonical_label_and_still_records_the_run(self):
         seen = []
-        with patch("scheduler_jobs.held_tickers_lightweight", side_effect=RuntimeError("db locked")), \
-             patch("scheduler_jobs.log_sched_notification", lambda kind, text: seen.append((kind, text))):
+        with patch("scheduling.scheduler_jobs.held_tickers_lightweight", side_effect=RuntimeError("db locked")), \
+             patch("scheduling.scheduler_jobs.log_sched_notification", lambda kind, text: seen.append((kind, text))):
             _sched_module.run_extended_hours_quote_refresh()
         assert seen == [("Error", "Extended-Hours Quote Refresh failed: db locked")]
         assert _sched_module.get_all_job_last_runs()["extended_hours_quote_refresh_job"]["last_run"]

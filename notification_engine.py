@@ -1,4 +1,4 @@
-# GUI name: "Notification Settings". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "Notification Settings". Canonical scheduled-job names live in scheduling.scheduler_engine.JOB_GRAPH.
 import logging
 import threading
 import time
@@ -133,7 +133,7 @@ def effective_routing(source: str, config: Optional[dict] = None) -> dict:
 
 def validate_routing_map(value) -> dict:
     """Shape check for the Settings NOTIFICATION_ROUTING block: registered sources only, each a dict of channel booleans."""
-    from scheduler_engine import JOB_GRAPH
+    from scheduling.scheduler_engine import JOB_GRAPH
 
     if not isinstance(value, dict):
         raise ValueError("NOTIFICATION_ROUTING must be an object")
@@ -297,7 +297,7 @@ def send_test_message() -> bool:
 
 def build_routing_panel(config: Optional[dict] = None) -> list:
     """Grouped source list for the Settings 'Notification Settings' panel, keyed by JOB_GRAPH category."""
-    from scheduler_engine import JOB_GRAPH, job_label
+    from scheduling.scheduler_engine import JOB_GRAPH, job_label
 
     cfg = config if config is not None else load_config()
 

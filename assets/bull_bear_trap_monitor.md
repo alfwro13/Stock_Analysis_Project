@@ -142,11 +142,11 @@ Each source is filtered through `utils.is_excluded_from_yahoo_fetch()` (syntheti
 
 Job ID: `trap_monitor_job`
 
-Scheduled via `CronTrigger` in `scheduler_engine.reload_scheduler()`, using the `USER_TIMEZONE` from config. The trigger runs on `day_of_week=FREQUENCY` (default `"mon-fri"`) at `minute=*/INTERVAL_MINUTES` within `START_TIME`–`END_TIME` (default 08:00–21:00 every 30 minutes).
+Scheduled via `CronTrigger` in `scheduling.scheduler_engine.reload_scheduler()`, using the `USER_TIMEZONE` from config. The trigger runs on `day_of_week=FREQUENCY` (default `"mon-fri"`) at `minute=*/INTERVAL_MINUTES` within `START_TIME`–`END_TIME` (default 08:00–21:00 every 30 minutes).
 
 The job only appears in the scheduler when `SCHEDULING.TRAP_MONITORS.ENABLED` is `True`.
 
-Last-run time is written to `scheduler_run_log` via `record_job_run('trap_monitor_job')` and is visible in the Settings → Diagnostics scheduler matrix (the `TRAP_MONITORS` config key maps to `trap_monitor_job` in `CONFIG_KEY_TO_JOB` in `scheduler_manifest.py`).
+Last-run time is written to `scheduler_run_log` via `record_job_run('trap_monitor_job')` and is visible in the Settings → Diagnostics scheduler matrix (the `TRAP_MONITORS` config key maps to `trap_monitor_job` in `CONFIG_KEY_TO_JOB` in `scheduling/scheduler_manifest.py`).
 
 ---
 
@@ -259,8 +259,8 @@ Aggregated accuracy stats are served by `GET /api/trap-monitor/accuracy` and dis
 | File | Role |
 |------|------|
 | `alerts/bull_bear_trap_engine.py` | `TrapEngine` class: all four detectors, phase derivation, DB persistence; `ALERT_PHASES` (the four phases that alert, in severity order); `fill_trap_phase_actuals()` for accuracy resolution |
-| `scheduler_jobs.py` | `run_trap_monitor_job()`, `run_trap_accuracy_fill_job()` runner functions |
-| `scheduler_engine.py` | CronTrigger scheduling blocks in `reload_scheduler()` |
+| `scheduling/scheduler_jobs.py` | `run_trap_monitor_job()`, `run_trap_accuracy_fill_job()` runner functions |
+| `scheduling/scheduler_engine.py` | CronTrigger scheduling blocks in `reload_scheduler()` |
 | `api/routes_analysis.py` | `GET /api/trap-monitor/results`, `POST /api/trap-monitor/run`, `GET /api/trap-monitor/accuracy` |
 | `pages/page_routes.py` | `GET /trap-monitor` route |
 | `templates/trap_monitor.html` | Page template: lifecycle arc, alert strip, ticker table, accuracy panel, auto-refresh |

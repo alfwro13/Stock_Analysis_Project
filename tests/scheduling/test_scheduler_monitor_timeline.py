@@ -7,10 +7,10 @@ import pytest
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
-import scheduler_engine
-import scheduler_monitor
+from scheduling import scheduler_engine
+from scheduling import scheduler_monitor
 from db.database import get_connection
-from scheduler_monitor import build_schedule_timeline, classify_dependency_gap, timeline_days, timeline_window_start
+from scheduling.scheduler_monitor import build_schedule_timeline, classify_dependency_gap, timeline_days, timeline_window_start
 
 pytestmark = pytest.mark.restore_tables("scheduler_run_log", "scheduler_run_history")
 

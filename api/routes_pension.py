@@ -18,7 +18,7 @@ from db.database import (
 from db.account_reminders import (
     create_reminder, delete_reminder, get_reminder, get_reminders, resolve_pending_reminder, update_reminder,
 )
-from scheduler_engine import register_account_reminder_job, unregister_account_reminder_job
+from scheduling.scheduler_engine import register_account_reminder_job, unregister_account_reminder_job
 from utils import normalize_ticker
 
 logger = logging.getLogger(__name__)

@@ -304,9 +304,9 @@ def test_fx_rate_on_date_a_failing_cache_read_still_tries_the_deep_history(monke
 
 @pytest.mark.db
 def test_run_account_value_snapshot_job_runner_is_wired():
-    """scheduler_jobs.run_account_value_snapshot must actually call accounts_engine.snapshot_all_accounts —
+    """scheduling.scheduler_jobs.run_account_value_snapshot must actually call accounts_engine.snapshot_all_accounts —
     a regression guard for the job runner's import wiring, not just the engine function in isolation."""
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     aid = create_account("JobRunnerWiringAcc", "GBP", initial_cash=42.0)
     scheduler_jobs.run_account_value_snapshot()
 
@@ -321,7 +321,7 @@ def test_run_account_value_snapshot_also_refreshes_performance_cache():
     """The nightly snapshot job must also refresh account_performance_cache in the same run —
     otherwise period-return baselines stay frozen at the last cron tick (~21:59 UTC) until the
     07:00 UTC window reopens, which is stale data an always-polling HA integration would surface."""
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     from db.database import get_performance_cache
     aid = create_account("SnapshotAlsoRefreshesCacheAcc", "GBP", initial_cash=99.0)
     scheduler_jobs.run_account_value_snapshot()
@@ -334,7 +334,7 @@ def test_run_account_value_snapshot_also_refreshes_performance_cache():
 def test_run_account_value_snapshot_queues_a_portfolio_totals_refresh(monkeypatch):
     """The snapshot bumps the ledger revision many times, so the first Home Assistant poll after it would
     recompute portfolio-totals inline, in the middle of the 01:00-01:35 batch window (LR-10)."""
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     queued = []
     monkeypatch.setattr(scheduler_jobs, "queue_portfolio_totals_refresh", lambda: queued.append(1))
     create_account("SnapshotQueuesTotalsAcc", "GBP", initial_cash=7.0)
@@ -344,7 +344,7 @@ def test_run_account_value_snapshot_queues_a_portfolio_totals_refresh(monkeypatc
 
 @pytest.mark.db
 def test_run_account_value_snapshot_does_not_queue_a_refresh_when_the_snapshot_fails(monkeypatch):
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     queued = []
     monkeypatch.setattr(scheduler_jobs, "queue_portfolio_totals_refresh", lambda: queued.append(1))
     monkeypatch.setattr(scheduler_jobs, "snapshot_all_accounts", lambda scheduled=True: (_ for _ in ()).throw(RuntimeError("boom")))
@@ -415,10 +415,10 @@ def test_shared_inputs_for_a_missing_account_match_the_standalone_answers():
 
 @pytest.mark.db
 def test_run_account_performance_refresh_job_runner_is_wired():
-    """scheduler_jobs.run_account_performance_refresh_job must actually call
+    """scheduling.scheduler_jobs.run_account_performance_refresh_job must actually call
     accounts_engine.refresh_all_trading_performance_caches — a regression guard for the job
     runner's import wiring, not just the engine function in isolation."""
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     from db.database import get_performance_cache
     aid = create_account("PerfRefreshWiringAcc", "GBP", initial_cash=100.0)
     scheduler_jobs.run_account_performance_refresh_job()
@@ -430,11 +430,11 @@ def test_run_account_performance_refresh_job_runner_is_wired():
 
 @pytest.mark.db
 def test_run_account_scraper_job_runner_is_wired():
-    """scheduler_jobs._run_account_scraper_job must actually call account_scraper_engine.run_scrape_for_account
+    """scheduling.scheduler_jobs._run_account_scraper_job must actually call account_scraper_engine.run_scrape_for_account
     (which persists the scraped price) and then accounts_engine.resnapshot_account — a regression guard for
     the runner's import wiring, not just the engine functions in isolation."""
     from unittest.mock import patch
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     from db.database import update_account
     aid = create_account("ScraperJobRunnerWiringAcc", "GBP", account_type="House")
     update_account(aid, scraper_url="https://example.test/x.html", scraper_selector="#gf-price")
@@ -611,11 +611,11 @@ def test_snapshot_all_accounts_excludes_pension_cash_balance():
 def test_run_account_value_snapshot_notifies_on_success_and_failure():
     """The job runner (not just the engine function) must report through the unified
     notification router — the 'Run Now' button previously gave no feedback at all."""
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     from unittest.mock import patch
 
-    with patch("scheduler_jobs.snapshot_all_accounts", return_value=3), \
-         patch("scheduler_jobs.notify") as mock_notify:
+    with patch("scheduling.scheduler_jobs.snapshot_all_accounts", return_value=3), \
+         patch("scheduling.scheduler_jobs.notify") as mock_notify:
         scheduler_jobs.run_account_value_snapshot()
     mock_notify.assert_called_once()
     args, kwargs = mock_notify.call_args
@@ -623,8 +623,8 @@ def test_run_account_value_snapshot_notifies_on_success_and_failure():
     assert args[1] == "Success"
     assert "3" in args[2]
 
-    with patch("scheduler_jobs.snapshot_all_accounts", side_effect=RuntimeError("db locked")), \
-         patch("scheduler_jobs.notify") as mock_notify:
+    with patch("scheduling.scheduler_jobs.snapshot_all_accounts", side_effect=RuntimeError("db locked")), \
+         patch("scheduling.scheduler_jobs.notify") as mock_notify:
         with pytest.raises(RuntimeError):
             scheduler_jobs.run_account_value_snapshot()
     mock_notify.assert_called_once()

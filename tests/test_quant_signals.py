@@ -161,7 +161,7 @@ class TestSaveToDbDoesNotWipeOtherEnginesColumns:
     """INSERT OR REPLACE used to reset every column not in this statement to its schema default,
     silently wiping top_holdings/sector_weightings/holdings_updated_at (universe.universe_fundamentals_engine's
     sync_etf_holdings_cache) and piotroski_f_score/altman_z_score/beneish_m_score/forensic_last_updated
-    (scheduler_jobs.py's monthly Forensic job) on every Mon-Fri quant scan run. Fixed via ON CONFLICT
+    (scheduling/scheduler_jobs.py's monthly Forensic job) on every Mon-Fri quant scan run. Fixed via ON CONFLICT
     DO UPDATE with an explicit column list (found/fixed 2026-07-13)."""
 
     TICKER = "TST_QS_UPSERT_WIPE"

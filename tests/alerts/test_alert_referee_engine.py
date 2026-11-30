@@ -6,7 +6,7 @@ Covers:
   • train_referee_model()   — insufficient-data refusal vs. a real trained model
   • evaluate_alert()        — disabled / no-model / shadow-forced-below-target / active paths
   • log_veto_evaluation() + get_referee_summary() — shadow log persistence and aggregation
-  • scheduler_jobs.run_alert_referee_training_job() — runner-level wiring
+  • scheduling.scheduler_jobs.run_alert_referee_training_job() — runner-level wiring
 """
 
 import sqlite3
@@ -612,12 +612,12 @@ class TestReadinessReadFailure:
 
 class TestRunAlertRefereeTrainingJob:
     def test_runner_completes_with_insufficient_data(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         # No seeded rows — the runner must complete cleanly, not raise.
         scheduler_jobs.run_alert_referee_training_job()
 
     def test_runner_trains_model_when_enough_data_seeded(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         _seed_balanced_training_set(n_per_class=20)
         scheduler_jobs.run_alert_referee_training_job()
         conn = db.get_connection()
