@@ -17,9 +17,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from intraday_bottom_engine import IntradayBottomEngine, _BOTTOMING_THRESHOLD
+from alerts.intraday_bottom_engine import IntradayBottomEngine, _BOTTOMING_THRESHOLD
 
 pytestmark = pytest.mark.restore_tables("market_pulse_cache")
 
@@ -229,8 +229,8 @@ class TestMutualFundGuard:
 
     def test_analyze_ticker_skips_fetch_for_mutual_fund(self):
         eng = _make_engine()
-        with patch("intraday_bottom_engine.get_mutual_fund_tickers", return_value={"0P00018XAR.L"}), \
-             patch("intraday_bottom_engine.yahoo_engine.get_intraday") as mock_intraday:
+        with patch("alerts.intraday_bottom_engine.get_mutual_fund_tickers", return_value={"0P00018XAR.L"}), \
+             patch("alerts.intraday_bottom_engine.yahoo_engine.get_intraday") as mock_intraday:
             result = eng.analyze_ticker("0P00018XAR.L")
         mock_intraday.assert_not_called()
         assert result is None
@@ -239,10 +239,10 @@ class TestMutualFundGuard:
         eng = _make_engine()
         with patch.object(eng, "get_active_monitors", return_value=["0P00018XAR.L", "AAPL"]), \
              patch.object(eng, "_get_currency_map", return_value={}), \
-             patch("intraday_bottom_engine.is_exchange_open", return_value=True), \
-             patch("intraday_bottom_engine.is_quote_settled", return_value=True), \
-             patch("intraday_bottom_engine.get_mutual_fund_tickers", return_value={"0P00018XAR.L"}), \
-             patch("intraday_bottom_engine.yahoo_engine.get_intraday", return_value={}) as mock_intraday, \
+             patch("alerts.intraday_bottom_engine.is_exchange_open", return_value=True), \
+             patch("alerts.intraday_bottom_engine.is_quote_settled", return_value=True), \
+             patch("alerts.intraday_bottom_engine.get_mutual_fund_tickers", return_value={"0P00018XAR.L"}), \
+             patch("alerts.intraday_bottom_engine.yahoo_engine.get_intraday", return_value={}) as mock_intraday, \
              patch.object(eng, "analyze_ticker", return_value=None):
             eng.run_scan()
         mock_intraday.assert_called_once_with(["AAPL"], period="1d", interval="1m")
@@ -251,10 +251,10 @@ class TestMutualFundGuard:
         eng = _make_engine()
         with patch.object(eng, "get_active_monitors", return_value=["0P00018XAR.L"]), \
              patch.object(eng, "_get_currency_map", return_value={}), \
-             patch("intraday_bottom_engine.is_exchange_open", return_value=True), \
-             patch("intraday_bottom_engine.is_quote_settled", return_value=True), \
-             patch("intraday_bottom_engine.get_mutual_fund_tickers", return_value={"0P00018XAR.L"}), \
-             patch("intraday_bottom_engine.yahoo_engine.get_intraday") as mock_intraday, \
+             patch("alerts.intraday_bottom_engine.is_exchange_open", return_value=True), \
+             patch("alerts.intraday_bottom_engine.is_quote_settled", return_value=True), \
+             patch("alerts.intraday_bottom_engine.get_mutual_fund_tickers", return_value={"0P00018XAR.L"}), \
+             patch("alerts.intraday_bottom_engine.yahoo_engine.get_intraday") as mock_intraday, \
              patch.object(eng, "analyze_ticker", return_value=None):
             eng.run_scan()
         mock_intraday.assert_not_called()
@@ -269,10 +269,10 @@ class TestQuoteSettledGuard:
         eng = _make_engine()
         with patch.object(eng, "get_active_monitors", return_value=["VWRP.L"]), \
              patch.object(eng, "_get_currency_map", return_value={"VWRP.L": "GBP"}), \
-             patch("intraday_bottom_engine.is_exchange_open", return_value=True), \
-             patch("intraday_bottom_engine.is_quote_settled", return_value=False), \
-             patch("intraday_bottom_engine.get_mutual_fund_tickers", return_value=set()), \
-             patch("intraday_bottom_engine.yahoo_engine.get_intraday") as mock_intraday:
+             patch("alerts.intraday_bottom_engine.is_exchange_open", return_value=True), \
+             patch("alerts.intraday_bottom_engine.is_quote_settled", return_value=False), \
+             patch("alerts.intraday_bottom_engine.get_mutual_fund_tickers", return_value=set()), \
+             patch("alerts.intraday_bottom_engine.yahoo_engine.get_intraday") as mock_intraday:
             result = eng.run_scan()
         mock_intraday.assert_not_called()
         assert result == []
@@ -281,10 +281,10 @@ class TestQuoteSettledGuard:
         eng = _make_engine()
         with patch.object(eng, "get_active_monitors", return_value=["VWRP.L"]), \
              patch.object(eng, "_get_currency_map", return_value={"VWRP.L": "GBP"}), \
-             patch("intraday_bottom_engine.is_exchange_open", return_value=True), \
-             patch("intraday_bottom_engine.is_quote_settled", return_value=True), \
-             patch("intraday_bottom_engine.get_mutual_fund_tickers", return_value=set()), \
-             patch("intraday_bottom_engine.yahoo_engine.get_intraday", return_value={}) as mock_intraday, \
+             patch("alerts.intraday_bottom_engine.is_exchange_open", return_value=True), \
+             patch("alerts.intraday_bottom_engine.is_quote_settled", return_value=True), \
+             patch("alerts.intraday_bottom_engine.get_mutual_fund_tickers", return_value=set()), \
+             patch("alerts.intraday_bottom_engine.yahoo_engine.get_intraday", return_value={}) as mock_intraday, \
              patch.object(eng, "analyze_ticker", return_value=None):
             eng.run_scan()
         mock_intraday.assert_called_once_with(["VWRP.L"], period="1d", interval="1m")

@@ -228,7 +228,7 @@ def _pattern_signals_batch(tickers: list[str], conn, trading_windows: dict[str, 
 
 def _trap_signals_batch(tickers: list[str], conn, trading_windows: dict[str, set]) -> dict[str, list[str]]:
     """Trap Monitor phase only, windowed."""
-    from bull_bear_trap_engine import _PHASE_EXPECTED_DIRECTION
+    from alerts.bull_bear_trap_engine import _PHASE_EXPECTED_DIRECTION
 
     signals: dict[str, list[str]] = {t: [] for t in tickers}
     if not tickers:

@@ -13,8 +13,8 @@ from unittest.mock import patch, MagicMock
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-from crash_engine import CrashEngine
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+from alerts.crash_engine import CrashEngine
 
 pytestmark = [pytest.mark.restore_tables("yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
@@ -195,9 +195,9 @@ class TestCatalystHeadlines:
         eng = _engine()
         eng.spy_change_pct = None
         df = pd.DataFrame({"Close": [100.0] * 56})
-        with patch("crash_engine.market_session_helpers.is_exchange_open", return_value=False), \
-             patch("crash_engine.market_pulse.get_cached_change_pct", return_value=None), \
-             patch("crash_engine.yahoo_engine.get_news", return_value=news):
+        with patch("alerts.crash_engine.market_session_helpers.is_exchange_open", return_value=False), \
+             patch("alerts.crash_engine.market_pulse.get_cached_change_pct", return_value=None), \
+             patch("alerts.crash_engine.yahoo_engine.get_news", return_value=news):
             return eng._generate_context_report("TEST", -4.0, df, {"company_name": "Test"})
 
     @staticmethod
@@ -228,8 +228,8 @@ class TestSpyMarketContext:
         eng = _engine()
         eng.spy_change_pct = None
         df = self._context_df()
-        with patch("crash_engine.market_session_helpers.is_exchange_open", return_value=False), \
-             patch("crash_engine.market_pulse.get_cached_change_pct", return_value=None) as mock_cached:
+        with patch("alerts.crash_engine.market_session_helpers.is_exchange_open", return_value=False), \
+             patch("alerts.crash_engine.market_pulse.get_cached_change_pct", return_value=None) as mock_cached:
             report = eng._generate_context_report("LCJP.L", -4.0, df, {"company_name": "Test"})
         mock_cached.assert_called_once_with("^GSPC")
         assert "No recent US S&P 500 data is available" in report
@@ -241,8 +241,8 @@ class TestSpyMarketContext:
         eng = _engine()
         eng.spy_change_pct = None
         df = self._context_df()
-        with patch("crash_engine.market_session_helpers.is_exchange_open", return_value=False), \
-             patch("crash_engine.market_pulse.get_cached_change_pct", return_value=-9.0):
+        with patch("alerts.crash_engine.market_session_helpers.is_exchange_open", return_value=False), \
+             patch("alerts.crash_engine.market_pulse.get_cached_change_pct", return_value=-9.0):
             report = eng._generate_context_report("LCJP.L", -4.0, df, {"company_name": "Test"})
         assert "US S&P 500, last session: -9.00%" in report
 
@@ -251,7 +251,7 @@ class TestSpyMarketContext:
         eng.spy_change_pct = None
         df = self._context_df()
         with patch.object(eng, "_fetch_live_change_pct", return_value=None) as mock_fetch, \
-             patch("crash_engine.market_pulse.get_cached_change_pct", return_value=None):
+             patch("alerts.crash_engine.market_pulse.get_cached_change_pct", return_value=None):
             report = eng._generate_context_report("TEST", -4.0, df, {"company_name": "Test"})
         mock_fetch.assert_called_once_with("SPY", "NYSE")
         assert "No recent US S&P 500 data is available" in report
@@ -277,7 +277,7 @@ class TestSpyMarketContext:
             "top_holdings": json.dumps([{"symbol": "7203.T", "name": "Toyota", "weight": 0.2}]),
         }
         with patch(
-            "crash_engine.markets_engine.resolve_benchmark_for_holdings",
+            "alerts.crash_engine.markets_engine.resolve_benchmark_for_holdings",
             return_value={"ticker": "^N225", "display_name": "Nikkei 225", "exchange": "TSE"},
         ):
             report = eng._generate_context_report("VAPX.L", -4.0, df, meta)
@@ -295,7 +295,7 @@ class TestSpyMarketContext:
             "top_holdings": json.dumps([{"symbol": "7203.T", "name": "Toyota", "weight": 0.2}]),
         }
         with patch(
-            "crash_engine.markets_engine.resolve_benchmark_for_holdings",
+            "alerts.crash_engine.markets_engine.resolve_benchmark_for_holdings",
             return_value={"ticker": "^N225", "display_name": "Nikkei 225", "exchange": "TSE"},
         ), patch.object(eng, "_fetch_live_change_pct", return_value=-3.0) as mock_fetch:
             report = eng._generate_context_report("VAPX.L", -4.0, df, meta)
@@ -312,10 +312,10 @@ class TestSpyMarketContext:
             "top_holdings": json.dumps([{"symbol": "7203.T", "name": "Toyota", "weight": 0.2}]),
         }
         with patch(
-            "crash_engine.markets_engine.resolve_benchmark_for_holdings",
+            "alerts.crash_engine.markets_engine.resolve_benchmark_for_holdings",
             return_value={"ticker": "^N225", "display_name": "Nikkei 225", "exchange": "TSE"},
         ), patch.object(eng, "_fetch_live_change_pct", return_value=None), \
-             patch("crash_engine.market_pulse.get_cached_change_pct", return_value=None):
+             patch("alerts.crash_engine.market_pulse.get_cached_change_pct", return_value=None):
             report = eng._generate_context_report("VAPX.L", -4.0, df, meta)
         assert "No recent Nikkei 225 data is available" in report
 
@@ -331,10 +331,10 @@ class TestSpyMarketContext:
             "top_holdings": json.dumps([{"symbol": "005930.KS", "name": "Samsung", "weight": 0.2}]),
         }
         with patch(
-            "crash_engine.markets_engine.resolve_benchmark_for_holdings",
+            "alerts.crash_engine.markets_engine.resolve_benchmark_for_holdings",
             return_value={"ticker": "^KS11", "display_name": "KOSPI", "exchange": "KRX"},
         ), patch.object(eng, "_fetch_live_change_pct", return_value=None), \
-             patch("crash_engine.market_pulse.get_cached_change_pct", return_value=-9.0):
+             patch("alerts.crash_engine.market_pulse.get_cached_change_pct", return_value=-9.0):
             report = eng._generate_context_report("KODEX.L", -4.0, df, meta)
         assert "KOSPI, last session: -9.00%" in report
 
@@ -342,15 +342,15 @@ class TestSpyMarketContext:
         eng = _engine()
         df = self._context_df()
         meta = {"company_name": "Test Corp", "quote_type": "EQUITY"}
-        with patch("crash_engine.markets_engine.resolve_benchmark_for_holdings") as mock_resolve:
+        with patch("alerts.crash_engine.markets_engine.resolve_benchmark_for_holdings") as mock_resolve:
             report = eng._generate_context_report("TEST", -4.0, df, meta)
         mock_resolve.assert_not_called()
         assert "S&P 500" in report
 
     def test_fetch_market_context_skips_when_nyse_closed(self):
         eng = _engine()
-        with patch("crash_engine.market_session_helpers.is_exchange_open", return_value=False), \
-             patch("crash_engine.yahoo_engine.get_intraday") as mock_intraday:
+        with patch("alerts.crash_engine.market_session_helpers.is_exchange_open", return_value=False), \
+             patch("alerts.crash_engine.yahoo_engine.get_intraday") as mock_intraday:
             result = eng._fetch_market_context()
         assert result is None
         mock_intraday.assert_not_called()
@@ -358,9 +358,9 @@ class TestSpyMarketContext:
     def test_fetch_market_context_fetches_when_nyse_open(self):
         eng = _engine()
         spy_df = _intraday_frame([400.0, 398.0, 396.0, 394.0, 392.0])
-        with patch("crash_engine.market_session_helpers.is_exchange_open", return_value=True), \
-             patch("crash_engine.yahoo_engine.get_intraday", return_value={"SPY": spy_df}), \
-             patch("crash_engine.previous_settled_close", return_value=400.0):
+        with patch("alerts.crash_engine.market_session_helpers.is_exchange_open", return_value=True), \
+             patch("alerts.crash_engine.yahoo_engine.get_intraday", return_value={"SPY": spy_df}), \
+             patch("alerts.crash_engine.previous_settled_close", return_value=400.0):
             result = eng._fetch_market_context()
         assert result is not None
         assert result < 0
@@ -368,8 +368,8 @@ class TestSpyMarketContext:
     def test_live_change_is_measured_from_the_previous_close_not_the_first_bar(self):
         eng = _engine()
         df = _intraday_frame([92.0, 92.0, 92.0, 92.0])
-        with patch("crash_engine.yahoo_engine.get_intraday", return_value={"AAA": df}), \
-             patch("crash_engine.previous_settled_close", return_value=100.0) as prev:
+        with patch("alerts.crash_engine.yahoo_engine.get_intraday", return_value={"AAA": df}), \
+             patch("alerts.crash_engine.previous_settled_close", return_value=100.0) as prev:
             result = eng._fetch_live_change_pct("AAA", None)
         prev.assert_called_once_with("AAA", df.index[-1].date())
         assert result == pytest.approx(-8.0)
@@ -377,8 +377,8 @@ class TestSpyMarketContext:
     def test_live_change_is_none_without_a_previous_close(self):
         eng = _engine()
         df = _intraday_frame([92.0, 92.0, 92.0, 92.0])
-        with patch("crash_engine.yahoo_engine.get_intraday", return_value={"AAA": df}), \
-             patch("crash_engine.previous_settled_close", return_value=None):
+        with patch("alerts.crash_engine.yahoo_engine.get_intraday", return_value={"AAA": df}), \
+             patch("alerts.crash_engine.previous_settled_close", return_value=None):
             assert eng._fetch_live_change_pct("AAA", None) is None
 
 
@@ -395,9 +395,9 @@ class TestVolumeContext:
 
     def _report(self, df_hist, df_combined, session_volume, projected_volume):
         eng = _engine()
-        with patch("crash_engine.market_session_helpers.is_exchange_open", return_value=False), \
-             patch("crash_engine.market_pulse.get_cached_change_pct", return_value=0.0), \
-             patch("crash_engine.yahoo_engine.get_news", return_value=[]):
+        with patch("alerts.crash_engine.market_session_helpers.is_exchange_open", return_value=False), \
+             patch("alerts.crash_engine.market_pulse.get_cached_change_pct", return_value=0.0), \
+             patch("alerts.crash_engine.yahoo_engine.get_news", return_value=[]):
             return eng._generate_context_report(
                 "TEST", -5.0, df_combined, {"company_name": "Test"}, df_hist, session_volume, projected_volume,
             )
@@ -445,9 +445,9 @@ class TestPeerContext:
         eng = _engine()
         eng.peer_changes = peer_changes
         meta = {"company_name": "Test", "peer_group": group}
-        with patch("crash_engine.market_session_helpers.is_exchange_open", return_value=True), \
+        with patch("alerts.crash_engine.market_session_helpers.is_exchange_open", return_value=True), \
              patch.object(eng, "_fetch_live_change_pct", return_value=spy_change), \
-             patch("crash_engine.yahoo_engine.get_news", return_value=[]):
+             patch("alerts.crash_engine.yahoo_engine.get_news", return_value=[]):
             return eng._generate_context_report("TEST", -5.0, self.DF, meta)
 
     def test_flat_index_with_peers_also_down_is_not_called_isolated(self):

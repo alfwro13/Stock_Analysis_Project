@@ -34,7 +34,7 @@ from db import helpers as db_helpers
 from pages import page_data_signal_rows
 from pages import page_data_stock
 import scheduler_jobs
-from intraday_orchestrator import IntradayOrchestrator
+from alerts.intraday_orchestrator import IntradayOrchestrator
 from ml.ml_features import inference_cross_section, newest_row_per_ticker
 from reports_engine import get_dividend_harvest_setups, get_garp_tenbaggers
 

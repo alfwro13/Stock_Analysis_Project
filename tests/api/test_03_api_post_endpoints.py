@@ -493,7 +493,7 @@ def test_post_settings_with_crash_alerts_flash_crash_threshold(client, step_up_h
     """POST /api/settings with NOTIFICATIONS.CRASH_ALERTS.FLASH_CRASH_THRESHOLD must persist and
     round-trip via load_config — regression for a bug where NotificationItemConfig had no
     FLASH_CRASH_THRESHOLD field, so the Crash & Moonshot Alerts card's Flash Crash Threshold
-    input was silently dropped on every save and crash_engine.py always ran on the hardcoded
+    input was silently dropped on every save and alerts/crash_engine.py always ran on the hardcoded
     3.0 default."""
     import config as _config
     payload = {

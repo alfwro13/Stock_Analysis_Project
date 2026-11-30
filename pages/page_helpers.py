@@ -16,7 +16,7 @@ from fundamentals_helpers import (
     is_mean_reversion_setup,
     is_dividend_harvest_candidate,
 )
-from bull_bear_trap_engine import phase_label as _trap_phase_label
+from alerts.bull_bear_trap_engine import phase_label as _trap_phase_label
 from bubble_radar_engine import flag_label as _bubble_flag_label
 from patterns.pattern_detection_engine import DETECTORS
 

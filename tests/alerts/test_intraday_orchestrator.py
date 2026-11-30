@@ -1,5 +1,5 @@
 """
-tests/test_intraday_orchestrator.py  ── INTRADAY ORCHESTRATOR
+tests/alerts/test_intraday_orchestrator.py  ── INTRADAY ORCHESTRATOR
 
 Covers the pure helper function that had no tests:
 
@@ -15,19 +15,19 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import time_engine
 from db.database import create_account, get_connection, get_performance_cache
 from db.helpers import get_intraday_volume_coverage, save_intraday_volume_coverage
-from intraday_orchestrator import IntradayOrchestrator, build_stock_url
+from alerts.intraday_orchestrator import IntradayOrchestrator, build_stock_url
 
 pytestmark = [pytest.mark.restore_tables("account_benchmark_tickers", "account_performance_cache", "alert_state", "asset_profiles", "intraday_volume_coverage", "stock_signals", "system_notifications", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 
 @pytest.fixture(autouse=True)
 def _clear_coverage_attempts():
-    import intraday_orchestrator
+    from alerts import intraday_orchestrator
     intraday_orchestrator._coverage_attempted.clear()
     yield
     intraday_orchestrator._coverage_attempted.clear()
@@ -105,7 +105,7 @@ class TestBulkChangePct:
 
     def test_a_name_that_gapped_down_then_went_flat_shows_the_gap(self):
         df = self._frame([92.0, 92.0, 92.0, 92.0])
-        with patch("intraday_orchestrator.previous_settled_close", return_value=100.0) as prev:
+        with patch("alerts.intraday_orchestrator.previous_settled_close", return_value=100.0) as prev:
             pct = IntradayOrchestrator()._bulk_change_pct(df, ["AAA"], "AAA")
         prev.assert_called_once_with("AAA", df.index[-1].date())
         assert pct == pytest.approx(-8.0)
@@ -113,12 +113,12 @@ class TestBulkChangePct:
     def test_multiindex_frame_slices_the_ticker(self):
         df = self._frame([92.0, 92.0, 92.0])
         bulk = pd.concat({"AAA": df, "BBB": df * 0 + 50.0}, axis=1)
-        with patch("intraday_orchestrator.previous_settled_close", return_value=100.0):
+        with patch("alerts.intraday_orchestrator.previous_settled_close", return_value=100.0):
             assert IntradayOrchestrator()._bulk_change_pct(bulk, ["AAA", "BBB"], "AAA") == pytest.approx(-8.0)
 
     def test_none_without_a_previous_close(self):
         df = self._frame([92.0, 92.0, 92.0])
-        with patch("intraday_orchestrator.previous_settled_close", return_value=None):
+        with patch("alerts.intraday_orchestrator.previous_settled_close", return_value=None):
             assert IntradayOrchestrator()._bulk_change_pct(df, ["AAA"], "AAA") is None
 
 
@@ -190,7 +190,7 @@ class TestScheduleBoundsGating:
         orchestrator.config.setdefault("SCHEDULING", {})["CRASH_ALERTS"] = {
             "START_TIME": "08:00", "END_TIME": "21:00",
         }
-        with patch("intraday_orchestrator.datetime", _fake_datetime(now_utc)), \
+        with patch("alerts.intraday_orchestrator.datetime", _fake_datetime(now_utc)), \
              patch("time_engine._load_config", return_value={"USER_TIMEZONE": "Europe/London"}), \
              patch.object(IntradayOrchestrator, "get_portfolio_tickers", return_value=[]) as mock_tickers:
             orchestrator._run(get_connection())
@@ -205,7 +205,7 @@ class TestScheduleBoundsGating:
         orchestrator.config.setdefault("SCHEDULING", {})["CRASH_ALERTS"] = {
             "START_TIME": "09:30", "END_TIME": "21:00",
         }
-        with patch("intraday_orchestrator.datetime", _fake_datetime(now_utc)), \
+        with patch("alerts.intraday_orchestrator.datetime", _fake_datetime(now_utc)), \
              patch("time_engine._load_config", return_value={"USER_TIMEZONE": "Europe/London"}), \
              patch.object(IntradayOrchestrator, "get_portfolio_tickers", return_value=[]) as mock_tickers:
             orchestrator._run(get_connection())
@@ -252,13 +252,13 @@ class TestQuoteSettlementGating:
         orchestrator.config.setdefault("NOTIFICATIONS", {})["ANOMALY_ALERTS"] = {"ENABLED": anomaly}
 
         with (
-            patch("intraday_orchestrator.HISTORICAL_DIR", tmp_path),
-            patch("intraday_orchestrator.INTRADAY_DIR", tmp_path),
+            patch("alerts.intraday_orchestrator.HISTORICAL_DIR", tmp_path),
+            patch("alerts.intraday_orchestrator.INTRADAY_DIR", tmp_path),
             patch("time_engine._load_config", return_value={"USER_TIMEZONE": "UTC"}),
             patch.object(IntradayOrchestrator, "get_portfolio_tickers", return_value=[ticker]),
-            patch("intraday_orchestrator.yahoo_engine.get_intraday", return_value=fake_dfs),
-            patch("intraday_orchestrator.market_session_helpers.is_quote_settled", return_value=is_settled) as mock_settled,
-            patch("intraday_orchestrator.upsert_live_price") as mock_upsert,
+            patch("alerts.intraday_orchestrator.yahoo_engine.get_intraday", return_value=fake_dfs),
+            patch("alerts.intraday_orchestrator.market_session_helpers.is_quote_settled", return_value=is_settled) as mock_settled,
+            patch("alerts.intraday_orchestrator.upsert_live_price") as mock_upsert,
             # The fake OHLCV data can trip real Crash/Moonshot evaluation when is_settled=True —
             # without this, a settled-quote test fires a real Nextcloud Talk alert (see conftest.py's
             # _block_real_nextcloud_send session-wide safety net; this local patch is redundant with
@@ -295,15 +295,15 @@ class TestQuoteSettlementGating:
             seen["spy"] = engine.spy_change_pct
             seen["bench"] = dict(engine.benchmark_changes)
 
-        with patch("crash_engine.CrashEngine.evaluate", autospec=True, side_effect=capture), \
-             patch("intraday_orchestrator.previous_settled_close", return_value=100.0):
+        with patch("alerts.crash_engine.CrashEngine.evaluate", autospec=True, side_effect=capture), \
+             patch("alerts.intraday_orchestrator.previous_settled_close", return_value=100.0):
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True)
         assert seen["spy"] == pytest.approx(2.0)
         assert seen["bench"]["SPY"] == pytest.approx(2.0)
 
     @pytest.mark.db
     def test_crash_evaluate_receives_todays_session_volume_and_its_projection(self, tmp_path):
-        with patch("crash_engine.CrashEngine.evaluate", return_value=None) as mock_evaluate, \
+        with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None) as mock_evaluate, \
              patch.object(IntradayOrchestrator, "_volume_coverage", return_value={"AAPL": 0.9}), \
              patch.object(IntradayOrchestrator, "_projected_volume", return_value=12345.0) as mock_projected:
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True)
@@ -315,13 +315,13 @@ class TestQuoteSettlementGating:
 
     @pytest.mark.db
     def test_crash_evaluate_gets_no_projection_without_coverage(self, tmp_path):
-        with patch("crash_engine.CrashEngine.evaluate", return_value=None) as mock_evaluate:
+        with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None) as mock_evaluate:
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True)
         assert mock_evaluate.call_args.args[-2:] == (5000.0, None)
 
     @pytest.mark.db
     def test_anomaly_is_not_scored_while_projected_volume_is_none(self, tmp_path):
-        with patch("crash_engine.CrashEngine.evaluate", return_value=None), \
+        with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None), \
              patch.object(IntradayOrchestrator, "_projected_volume", return_value=None), \
              patch("anomaly_engine.AnomalyEngine.score", return_value=None) as mock_score:
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True, anomaly=True)
@@ -329,7 +329,7 @@ class TestQuoteSettlementGating:
 
     @pytest.mark.db
     def test_anomaly_volume_feature_is_projected_volume_over_20d_mean(self, tmp_path):
-        with patch("crash_engine.CrashEngine.evaluate", return_value=None), \
+        with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None), \
              patch.object(IntradayOrchestrator, "_projected_volume", return_value=25000.0), \
              patch("anomaly_engine.AnomalyEngine.score", return_value=None) as mock_score:
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True, anomaly=True)
@@ -367,7 +367,7 @@ class TestAssetMetadataPeerGroupAndEtfName:
     def test_only_an_etf_carries_the_full_name_from_the_cached_dump(self):
         self._seed("PEERG_ETF", "Fund", "Unclassified", quote_type="ETF")
         self._seed("PEERG_EQ", "Technology", "Semiconductors")
-        with patch("intraday_orchestrator.cached_fundamentals_extra", return_value={"long_name": "Invesco EQQQ NASDAQ-100 UCITS ETF"}) as dump:
+        with patch("alerts.intraday_orchestrator.cached_fundamentals_extra", return_value={"long_name": "Invesco EQQQ NASDAQ-100 UCITS ETF"}) as dump:
             meta = IntradayOrchestrator().get_asset_metadata(["PEERG_ETF", "PEERG_EQ"])
         assert meta["PEERG_ETF"]["long_name"] == "Invesco EQQQ NASDAQ-100 UCITS ETF"
         assert meta["PEERG_EQ"]["long_name"] is None
@@ -397,7 +397,7 @@ class TestVolumeCoverageFromBars:
         today = time_engine.exchange_local_date("NYSE").strftime("%Y-%m-%d")
         self._write_daily(tmp_path, "AAPL", past + [today], 600.0)
         df5 = pd.concat([self._bars(past), self._bars([today], (50000.0,))])
-        with patch("intraday_orchestrator.HISTORICAL_DIR", tmp_path):
+        with patch("alerts.intraday_orchestrator.HISTORICAL_DIR", tmp_path):
             coverage, sessions = IntradayOrchestrator._coverage_from_bars("AAPL", df5, "NYSE")
         assert coverage == pytest.approx(0.5)
         assert sessions == 12
@@ -405,18 +405,18 @@ class TestVolumeCoverageFromBars:
     def test_only_the_latest_twenty_sessions_are_compared(self, tmp_path):
         past = self._past_days(25)
         self._write_daily(tmp_path, "AAPL", past, 600.0)
-        with patch("intraday_orchestrator.HISTORICAL_DIR", tmp_path):
+        with patch("alerts.intraday_orchestrator.HISTORICAL_DIR", tmp_path):
             _, sessions = IntradayOrchestrator._coverage_from_bars("AAPL", self._bars(past), "NYSE")
         assert sessions == 20
 
     def test_fewer_than_ten_matched_sessions_leave_the_ratio_null(self, tmp_path):
         past = self._past_days(9)
         self._write_daily(tmp_path, "AAPL", past, 600.0)
-        with patch("intraday_orchestrator.HISTORICAL_DIR", tmp_path):
+        with patch("alerts.intraday_orchestrator.HISTORICAL_DIR", tmp_path):
             assert IntradayOrchestrator._coverage_from_bars("AAPL", self._bars(past), "NYSE") == (None, 9)
 
     def test_missing_daily_parquet_leaves_the_ratio_null(self, tmp_path):
-        with patch("intraday_orchestrator.HISTORICAL_DIR", tmp_path):
+        with patch("alerts.intraday_orchestrator.HISTORICAL_DIR", tmp_path):
             assert IntradayOrchestrator._coverage_from_bars("NOFILE", self._bars(self._past_days(12)), "NYSE") == (None, 0)
 
 
@@ -437,7 +437,7 @@ class TestVolumeCoverageRefresh:
     @pytest.mark.db
     def test_row_computed_after_the_last_settled_close_is_not_refetched(self):
         self._store("VCR_FRESH", 0.8, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))
-        with patch("intraday_orchestrator.yahoo_engine.get_intraday", return_value={}) as fetch:
+        with patch("alerts.intraday_orchestrator.yahoo_engine.get_intraday", return_value={}) as fetch:
             result = self._orch()._volume_coverage(["VCR_FRESH"], {"VCR_FRESH": {"currency": "USD"}})
         assert result == {"VCR_FRESH": 0.8}
         assert not any(c.kwargs.get("period") == "1mo" for c in fetch.call_args_list)
@@ -446,7 +446,7 @@ class TestVolumeCoverageRefresh:
     def test_stale_or_missing_row_is_refetched_and_saved(self):
         self._store("VCR_OLD", 0.1, "2000-01-01 00:00:00")
         df5 = pd.DataFrame({"Volume": [1.0]}, index=pd.DatetimeIndex(["2026-01-02 15:00"]))
-        with patch("intraday_orchestrator.yahoo_engine.get_intraday", return_value={"VCR_OLD": df5, "VCR_NEW": df5}) as fetch, \
+        with patch("alerts.intraday_orchestrator.yahoo_engine.get_intraday", return_value={"VCR_OLD": df5, "VCR_NEW": df5}) as fetch, \
              patch.object(IntradayOrchestrator, "_coverage_from_bars", side_effect=[(0.7, 15), (None, 3)]) as cov:
             result = self._orch()._volume_coverage(["VCR_OLD", "VCR_NEW"], {"VCR_OLD": {"currency": "USD"}, "VCR_NEW": {"currency": "USD"}})
         fetch.assert_called_once_with(["VCR_OLD", "VCR_NEW"], period="1mo", interval="5m")
@@ -460,7 +460,7 @@ class TestVolumeCoverageRefresh:
     @pytest.mark.db
     def test_empty_fetch_keeps_the_stored_value(self):
         self._store("VCR_KEEP", 0.6, "2000-01-01 00:00:00")
-        with patch("intraday_orchestrator.yahoo_engine.get_intraday", return_value={"VCR_KEEP": pd.DataFrame()}):
+        with patch("alerts.intraday_orchestrator.yahoo_engine.get_intraday", return_value={"VCR_KEEP": pd.DataFrame()}):
             result = self._orch()._volume_coverage(["VCR_KEEP"], {"VCR_KEEP": {"currency": "USD"}})
         assert result == {"VCR_KEEP": 0.6}
         assert get_intraday_volume_coverage(["VCR_KEEP"])["VCR_KEEP"][0] == 0.6
@@ -475,12 +475,12 @@ class TestVolumeCoverageRefresh:
         def fetches(fetch):
             return sum(1 for c in fetch.call_args_list if c.kwargs.get("period") == "1mo")
 
-        with patch("intraday_orchestrator.yahoo_engine.get_intraday", return_value={}) as fetch, \
-             patch("intraday_orchestrator.time_engine.last_settled_session_close_utc", return_value=first):
+        with patch("alerts.intraday_orchestrator.yahoo_engine.get_intraday", return_value={}) as fetch, \
+             patch("alerts.intraday_orchestrator.time_engine.last_settled_session_close_utc", return_value=first):
             orch._volume_coverage(["VCR_NONE"], meta)
             orch._volume_coverage(["VCR_NONE"], meta)
             assert fetches(fetch) == 1
-        with patch("intraday_orchestrator.yahoo_engine.get_intraday", return_value={}) as fetch, \
-             patch("intraday_orchestrator.time_engine.last_settled_session_close_utc", return_value=later):
+        with patch("alerts.intraday_orchestrator.yahoo_engine.get_intraday", return_value={}) as fetch, \
+             patch("alerts.intraday_orchestrator.time_engine.last_settled_session_close_utc", return_value=later):
             orch._volume_coverage(["VCR_NONE"], meta)
             assert fetches(fetch) == 1

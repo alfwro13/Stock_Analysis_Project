@@ -21,10 +21,10 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from db import database as db
-from ai_contagion_engine import AIContagionEngine, record_scan_snapshot
+from alerts.ai_contagion_engine import AIContagionEngine, record_scan_snapshot
 
 # ── minimal config ────────────────────────────────────────────────────────────
 
@@ -79,7 +79,7 @@ class TestScanMarketClosed:
         engine = AIContagionEngine(_CFG)
         conn = _get_conn()
         try:
-            with patch("ai_contagion_engine.is_quote_settled", return_value=False):
+            with patch("alerts.ai_contagion_engine.is_quote_settled", return_value=False):
                 result = engine.scan()
         finally:
             conn.close()
@@ -94,7 +94,7 @@ class TestScanNoData:
         conn = _get_conn()
         try:
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value=None),
             ):
                 result = engine.scan()
@@ -107,7 +107,7 @@ class TestScanNoData:
         conn = _get_conn()
         try:
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value={}),
             ):
                 result = engine.scan()
@@ -138,7 +138,7 @@ class TestScanTwoTier:
         conn = _get_conn()
         try:
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value=basket),
                 patch.object(engine, "_check_volume_spike", return_value=False),
             ):
@@ -154,7 +154,7 @@ class TestScanTwoTier:
         conn = _get_conn()
         try:
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value=basket),
                 patch.object(engine, "_check_volume_spike", return_value=False),
             ):
@@ -170,7 +170,7 @@ class TestScanTwoTier:
         conn = _get_conn()
         try:
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value=basket),
                 patch.object(engine, "_check_volume_spike", return_value=False),
             ):
@@ -185,7 +185,7 @@ class TestScanTwoTier:
         conn = _get_conn()
         try:
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value=basket),
                 patch.object(engine, "_check_volume_spike", return_value=False),
             ):
@@ -200,7 +200,7 @@ class TestScanTwoTier:
         conn = _get_conn()
         try:
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value=basket),
                 patch.object(engine, "_check_volume_spike", return_value=False),
             ):
@@ -217,7 +217,7 @@ class TestScanTwoTier:
         conn = _get_conn()
         try:
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value=basket),
                 patch.object(engine, "_check_volume_spike", return_value=False),
             ):
@@ -233,7 +233,7 @@ class TestScanTwoTier:
         conn = _get_conn()
         try:
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value=basket),
                 patch.object(engine, "_check_volume_spike", return_value=False),
             ):
@@ -265,7 +265,7 @@ class TestStaleFrameGuard:
         conn = _get_conn()
         try:
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value=basket),
                 patch.object(engine, "_check_volume_spike", return_value=False),
             ):
@@ -282,7 +282,7 @@ class TestStaleFrameGuard:
         conn = _get_conn()
         try:
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value=basket),
                 patch.object(engine, "_check_volume_spike", return_value=False),
             ):
@@ -414,7 +414,7 @@ class TestSharesLivePriceOnEveryScan:
             conn.execute("DELETE FROM market_pulse_cache WHERE ticker IN ('NVDA','AMD','SMH')")
             conn.commit()
             with (
-                patch("ai_contagion_engine.is_quote_settled", return_value=True),
+                patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
                 patch.object(engine, "_fetch_basket_data", return_value=basket),
                 patch.object(engine, "_check_volume_spike", return_value=False),
             ):
@@ -449,7 +449,7 @@ class TestSharesLivePriceOnEveryScan:
             conn.commit()
             with (
                 patch(
-                    "ai_contagion_engine.is_quote_settled",
+                    "alerts.ai_contagion_engine.is_quote_settled",
                     side_effect=lambda exchange, include_premarket=False: include_premarket,
                 ),
                 patch.object(engine, "_fetch_basket_data", return_value=basket),
@@ -489,8 +489,8 @@ class TestRunAiContagionJobDailyGate:
     def test_second_alert_same_day_suppressed_at_default_limit(self):
         import scheduler_jobs
 
-        with patch("ai_contagion_engine.AIContagionEngine.scan", return_value=[self._EVENT]), \
-             patch("ai_contagion_engine.record_scan_snapshot"), \
+        with patch("alerts.ai_contagion_engine.AIContagionEngine.scan", return_value=[self._EVENT]), \
+             patch("alerts.ai_contagion_engine.record_scan_snapshot"), \
              patch("scheduler_jobs.load_config", return_value=_CFG), \
              patch("scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_ai_contagion_job()
@@ -504,8 +504,8 @@ class TestRunAiContagionJobDailyGate:
         cfg = json.loads(json.dumps(_CFG))
         cfg["NOTIFICATIONS"]["AI_CONTAGION"]["MAX_ALERTS_PER_DAY"] = 2
 
-        with patch("ai_contagion_engine.AIContagionEngine.scan", return_value=[self._EVENT]), \
-             patch("ai_contagion_engine.record_scan_snapshot"), \
+        with patch("alerts.ai_contagion_engine.AIContagionEngine.scan", return_value=[self._EVENT]), \
+             patch("alerts.ai_contagion_engine.record_scan_snapshot"), \
              patch("scheduler_jobs.load_config", return_value=cfg), \
              patch("scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_ai_contagion_job()
@@ -534,8 +534,8 @@ class TestPrevCloseIgnoresPostMarket:
         df = self._frame([(11, 45, 100.0), (16, 30, 95.5), (19, 45, 95.0)], 95.5)
         engine = AIContagionEngine(_CFG)
         with (
-            patch("ai_contagion_engine.is_quote_settled", return_value=True),
-            patch("ai_contagion_engine.upsert_live_price") as upsert,
+            patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
+            patch("alerts.ai_contagion_engine.upsert_live_price") as upsert,
             patch.object(engine, "_check_volume_spike", return_value=False),
         ):
             hit = engine._evaluate_ticker("NVDA", {"NVDA": df}, is_etf=False)
@@ -547,8 +547,8 @@ class TestPrevCloseIgnoresPostMarket:
         df = self._frame([(11, 45, 100.0), (19, 45, 90.0)], 99.0)
         engine = AIContagionEngine(_CFG)
         with (
-            patch("ai_contagion_engine.is_quote_settled", return_value=True),
-            patch("ai_contagion_engine.upsert_live_price") as upsert,
+            patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
+            patch("alerts.ai_contagion_engine.upsert_live_price") as upsert,
         ):
             hit = engine._evaluate_ticker("NVDA", {"NVDA": df}, is_etf=False)
         upsert.assert_called_once_with("NVDA", "NVDA", 99.0, 100.0)
@@ -558,8 +558,8 @@ class TestPrevCloseIgnoresPostMarket:
         df = self._frame([(16, 30, 100.0), (19, 45, 99.0)], 90.0)
         engine = AIContagionEngine(_CFG)
         with (
-            patch("ai_contagion_engine.is_quote_settled", return_value=True),
-            patch("ai_contagion_engine.upsert_live_price") as upsert,
+            patch("alerts.ai_contagion_engine.is_quote_settled", return_value=True),
+            patch("alerts.ai_contagion_engine.upsert_live_price") as upsert,
         ):
             hit = engine._evaluate_ticker("NVDA", {"NVDA": df}, is_etf=False)
         assert hit is None

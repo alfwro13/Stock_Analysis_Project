@@ -18,8 +18,8 @@ from db.helpers import get_intraday_volume_coverage, ml_fresh_since, save_intrad
 from constants import INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
 from db.account_store import get_all_holding_price_limits, get_accounts
-from crash_engine import CrashEngine
-from moonshot_engine import MoonshotEngine
+from alerts.crash_engine import CrashEngine
+from alerts.moonshot_engine import MoonshotEngine
 from anomaly_engine import AnomalyEngine
 from notification_engine import notify
 import market_session_helpers
@@ -430,7 +430,7 @@ class IntradayOrchestrator:
         """The last row of a 5m bulk fetch is often the still-forming current bucket, whose Close
         is a transient print that can revise substantially once the bucket finishes filling (seen
         on MU: a scan mid-bucket wrote a Close ~5% off the settled value moments later). Mirrors
-        the analogous iloc[-2] guard already used for 1m bars in intraday_bottom_engine.py."""
+        the analogous iloc[-2] guard already used for 1m bars in alerts/intraday_bottom_engine.py."""
         if len(df) >= 2 and self._seconds_since(df.index[-1]) < _INTRADAY_BAR_SECONDS:
             return float(df['Close'].iloc[-2])
         return float(df['Close'].iloc[-1])

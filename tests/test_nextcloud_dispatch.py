@@ -146,11 +146,11 @@ def _clear():
 def orch():
     """IntradayOrchestrator with engines mocked and controlled config."""
     with (
-        patch("intraday_orchestrator.CrashEngine"),
-        patch("intraday_orchestrator.MoonshotEngine"),
-        patch("intraday_orchestrator.load_config", return_value=TEST_CONFIG),
+        patch("alerts.intraday_orchestrator.CrashEngine"),
+        patch("alerts.intraday_orchestrator.MoonshotEngine"),
+        patch("alerts.intraday_orchestrator.load_config", return_value=TEST_CONFIG),
     ):
-        from intraday_orchestrator import IntradayOrchestrator
+        from alerts.intraday_orchestrator import IntradayOrchestrator
         o = IntradayOrchestrator()
         yield o
     _clear()

@@ -2713,7 +2713,7 @@ def _stub_connection(rows=None, row=None):
         ("get", "/api/freshness", "api.routes.get_latest_quant_date", None),
         ("get", "/api/fx-drag?period=lifetime", "api.routes.portfolio_lifetime_fx_breakdown", []),
         ("get", "/api/portfolio-optimizer/candidates", "api.routes._po_list_candidates", {"status": "success"}),
-        ("get", "/api/alert-referee/status", "alert_referee_engine.get_referee_summary", {}),
+        ("get", "/api/alert-referee/status", "alerts.alert_referee_engine.get_referee_summary", {}),
         ("get", "/settings", "pages.page_routes.get_unread_count", 0),
         ("get", "/glossary", "pages.page_routes._render_asset_docs", []),
         ("get", "/notifications", "pages.page_routes.get_connection", _stub_connection()),

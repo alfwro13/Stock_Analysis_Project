@@ -96,7 +96,7 @@ def get_trap_monitor_results(request: Request):
     from db.helpers import get_trap_monitor_results as read_trap_monitor_results
     try:
         rows = read_trap_monitor_results()
-        from bull_bear_trap_engine import _phase_severity
+        from alerts.bull_bear_trap_engine import _phase_severity
         rows.sort(key=lambda r: _phase_severity(r.get("phase", "NEUTRAL")))
 
         portfolio_tickers = sorted({str(t).upper() for t in get_combined_holdings().keys()})
@@ -137,7 +137,7 @@ def get_trap_monitor_accuracy(request: Request):
 
 
 def _resolve_referee_engine(engine: str) -> str:
-    from alert_referee_engine import CONFLUENCE_ENGINE, TRAP_MONITOR_ENGINE
+    from alerts.alert_referee_engine import CONFLUENCE_ENGINE, TRAP_MONITOR_ENGINE
     return CONFLUENCE_ENGINE if engine == CONFLUENCE_ENGINE else TRAP_MONITOR_ENGINE
 
 
@@ -148,7 +148,7 @@ def get_alert_referee_status(request: Request, engine: str = Query(default="Trap
     log for the given engine ("TrapMonitor" — the original pilot — or "Confluence", the
     Cross-Engine Alert Referee scoring Idea A/B's combined pillar/regime signal)."""
     try:
-        from alert_referee_engine import get_referee_summary
+        from alerts.alert_referee_engine import get_referee_summary
         data = get_referee_summary(_resolve_referee_engine(engine))
         return JSONResponse(content={"status": "success", **data})
     except Exception as e:
@@ -168,7 +168,7 @@ def get_alert_referee_log(
 ):
     """Returns a searchable, filterable, paginated slice of the Alert Confidence Referee shadow-mode log."""
     try:
-        from alert_referee_engine import get_recent_evaluations
+        from alerts.alert_referee_engine import get_recent_evaluations
         vetoed_filter = {"true": True, "false": False}.get(vetoed)
         rows = get_recent_evaluations(
             _resolve_referee_engine(engine),
@@ -189,7 +189,7 @@ def get_alert_referee_log(
 def train_alert_referee(request: Request, background_tasks: BackgroundTasks, engine: str = Query(default="TrapMonitor")):
     """Manually triggers Alert Confidence Referee training in the background (the 'Run Now' Settings action)."""
     try:
-        from alert_referee_engine import CONFLUENCE_ENGINE
+        from alerts.alert_referee_engine import CONFLUENCE_ENGINE
         from scheduler_engine import run_alert_referee_training_job, run_confluence_referee_training_job
         if engine == CONFLUENCE_ENGINE:
             busy = job_busy_response("confluence_referee_training_job")

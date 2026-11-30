@@ -110,7 +110,7 @@ def backfill_historical_features() -> dict:
     Recomputed phase must match the originally-recorded phase before a row is updated — a mismatch
     means the parquet has since been revised and the recomputed features would no longer describe
     the outcome that was actually recorded, so that row is left NULL rather than backfilled wrong."""
-    from bull_bear_trap_engine import TrapEngine
+    from alerts.bull_bear_trap_engine import TrapEngine
 
     conn = None
     try:

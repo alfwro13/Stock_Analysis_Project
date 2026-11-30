@@ -18,10 +18,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from db import database as db
-import alert_referee_engine as are
+from alerts import alert_referee_engine as are
 
 pytestmark = pytest.mark.restore_tables("scheduler_run_log", "system_notifications")
 
@@ -138,7 +138,7 @@ class TestReadinessStatus:
 
     def test_current_reflects_resolved_feature_bearing_rows(self):
         _seed_balanced_training_set(n_per_class=5)
-        with patch("alert_referee_engine.load_config", return_value={
+        with patch("alerts.alert_referee_engine.load_config", return_value={
             "SCHEDULING": {"ALERT_REFEREE_TRAINING": {"MIN_TRAINING_SAMPLES": 200}}
         }):
             status = are.readiness_status(_ENGINE)
@@ -148,7 +148,7 @@ class TestReadinessStatus:
 
     def test_ready_for_active_once_target_reached(self):
         _seed_balanced_training_set(n_per_class=5)
-        with patch("alert_referee_engine.load_config", return_value={
+        with patch("alerts.alert_referee_engine.load_config", return_value={
             "SCHEDULING": {"ALERT_REFEREE_TRAINING": {"MIN_TRAINING_SAMPLES": 10}}
         }):
             status = are.readiness_status(_ENGINE)
@@ -197,7 +197,7 @@ class TestTrainRefereeModel:
 
     def test_trains_successfully_with_enough_balanced_data(self):
         _seed_balanced_training_set(n_per_class=20)
-        with patch("alert_referee_engine.load_config", return_value={
+        with patch("alerts.alert_referee_engine.load_config", return_value={
             "SCHEDULING": {"ALERT_REFEREE_TRAINING": {"MODE": "active", "MIN_TRAINING_SAMPLES": 200,
                                                        "VETO_THRESHOLD": 0.3}}
         }):
@@ -221,7 +221,7 @@ class TestTrainRefereeModel:
 
     def test_effective_mode_is_active_once_target_reached(self):
         _seed_balanced_training_set(n_per_class=20)
-        with patch("alert_referee_engine.load_config", return_value={
+        with patch("alerts.alert_referee_engine.load_config", return_value={
             "SCHEDULING": {"ALERT_REFEREE_TRAINING": {"MODE": "active", "MIN_TRAINING_SAMPLES": 10,
                                                        "VETO_THRESHOLD": 0.3}}
         }):
@@ -237,7 +237,7 @@ class TestBackfillHistoricalFeatures:
 
     def test_skips_ticker_without_parquet(self, tmp_path):
         _seed_bare_history_row("NOPARQ1", "ACTIVE_SELLOFF", "2026-01-25")
-        with patch("alert_referee_engine.HISTORICAL_DIR", tmp_path):
+        with patch("alerts.alert_referee_engine.HISTORICAL_DIR", tmp_path):
             result = are.backfill_historical_features()
         assert result["updated"] == 0
         assert result["skipped"] == 1
@@ -248,7 +248,7 @@ class TestBackfillHistoricalFeatures:
         _seed_bare_history_row("BACKFILL1", "ACTIVE_SELLOFF", end_date)
         _active_selloff_df(end_date).to_parquet(tmp_path / "BACKFILL1.parquet", engine="pyarrow")
 
-        with patch("alert_referee_engine.HISTORICAL_DIR", tmp_path):
+        with patch("alerts.alert_referee_engine.HISTORICAL_DIR", tmp_path):
             result = are.backfill_historical_features()
 
         assert result["updated"] == 1
@@ -271,7 +271,7 @@ class TestBackfillHistoricalFeatures:
         _seed_bare_history_row("MISMATCH1", "BULL_TRAP_RISK", end_date)
         _active_selloff_df(end_date).to_parquet(tmp_path / "MISMATCH1.parquet", engine="pyarrow")
 
-        with patch("alert_referee_engine.HISTORICAL_DIR", tmp_path):
+        with patch("alerts.alert_referee_engine.HISTORICAL_DIR", tmp_path):
             result = are.backfill_historical_features()
 
         assert result["updated"] == 0
@@ -291,7 +291,7 @@ class TestBackfillHistoricalFeatures:
         _seed_bare_history_row("BACKFILL2", "ACTIVE_SELLOFF", end_date)
         _active_selloff_df(end_date).to_parquet(tmp_path / "BACKFILL2.parquet", engine="pyarrow")
 
-        with patch("alert_referee_engine.HISTORICAL_DIR", tmp_path):
+        with patch("alerts.alert_referee_engine.HISTORICAL_DIR", tmp_path):
             first = are.backfill_historical_features()
             second = are.backfill_historical_features()
 
@@ -303,7 +303,7 @@ class TestBackfillHistoricalFeatures:
         _seed_bare_history_row("BACKFILL3", "ACTIVE_SELLOFF", end_date, direction_correct_14d=1)
         _active_selloff_df(end_date).to_parquet(tmp_path / "BACKFILL3.parquet", engine="pyarrow")
 
-        with patch("alert_referee_engine.HISTORICAL_DIR", tmp_path):
+        with patch("alerts.alert_referee_engine.HISTORICAL_DIR", tmp_path):
             are.backfill_historical_features()
 
         assert are.training_sample_count(_ENGINE) == 1
@@ -311,7 +311,7 @@ class TestBackfillHistoricalFeatures:
 
 class TestTrainRefereeModelBackfillWiring:
     def test_train_referee_model_backfills_first(self):
-        with patch("alert_referee_engine.backfill_historical_features") as mock_backfill:
+        with patch("alerts.alert_referee_engine.backfill_historical_features") as mock_backfill:
             are.train_referee_model(_ENGINE)
         mock_backfill.assert_called_once()
 
@@ -332,7 +332,7 @@ class TestEvaluateAlert:
                 "cap_vol_zscore": None, "wyckoff_bb_width": None}
 
     def test_disabled_never_evaluates(self):
-        with patch("alert_referee_engine.load_config", return_value={
+        with patch("alerts.alert_referee_engine.load_config", return_value={
             "SCHEDULING": {"ALERT_REFEREE_TRAINING": {"ENABLED": False}}
         }):
             conn = db.get_connection()
@@ -346,7 +346,7 @@ class TestEvaluateAlert:
         assert are.get_recent_evaluations(_ENGINE) == []
 
     def test_enabled_but_no_model_never_vetoes(self):
-        with patch("alert_referee_engine.load_config", return_value={
+        with patch("alerts.alert_referee_engine.load_config", return_value={
             "SCHEDULING": {"ALERT_REFEREE_TRAINING": {"ENABLED": True, "MODE": "active"}}
         }):
             conn = db.get_connection()
@@ -362,7 +362,7 @@ class TestEvaluateAlert:
         cfg = {"SCHEDULING": {"ALERT_REFEREE_TRAINING": {
             "ENABLED": True, "MODE": "active", "MIN_TRAINING_SAMPLES": 200, "VETO_THRESHOLD": 0.5,
         }}}
-        with patch("alert_referee_engine.load_config", return_value=cfg):
+        with patch("alerts.alert_referee_engine.load_config", return_value=cfg):
             are.train_referee_model(_ENGINE)
             conn = db.get_connection()
             try:
@@ -385,7 +385,7 @@ class TestEvaluateAlert:
         cfg = {"SCHEDULING": {"ALERT_REFEREE_TRAINING": {
             "ENABLED": True, "MODE": "active", "MIN_TRAINING_SAMPLES": 10, "VETO_THRESHOLD": 0.5,
         }}}
-        with patch("alert_referee_engine.load_config", return_value=cfg):
+        with patch("alerts.alert_referee_engine.load_config", return_value=cfg):
             are.train_referee_model(_ENGINE)
             conn = db.get_connection()
             try:
@@ -415,7 +415,7 @@ class TestLoadModelCache:
         path = tmp_path / "referee.joblib"
         self._write(path, {"model": "v1", "feature_cols": ["a"]})
         with patch.dict(are._MODEL_PATHS, {_ENGINE: path}), \
-             patch("alert_referee_engine.load_sklearn_artifact", wraps=are.load_sklearn_artifact) as loader:
+             patch("alerts.alert_referee_engine.load_sklearn_artifact", wraps=are.load_sklearn_artifact) as loader:
             first = are.load_model(_ENGINE)
             second = are.load_model(_ENGINE)
         assert first is second
@@ -436,7 +436,7 @@ class TestLoadModelCache:
         self._write(path, {"model": "v1", "feature_cols": ["a"]})
         real_load = are.load_sklearn_artifact
         with patch.dict(are._MODEL_PATHS, {_ENGINE: path}), \
-             patch("alert_referee_engine.load_sklearn_artifact",
+             patch("alerts.alert_referee_engine.load_sklearn_artifact",
                    side_effect=[ModelVersionMismatch("old"), real_load(path, "x")]):
             assert are.load_model(_ENGINE) is None
             assert are.load_model(_ENGINE)["model"] == "v1"
@@ -459,12 +459,12 @@ class TestEvaluateAlertReadinessCache:
     def _evaluate_three(self, **kwargs):
         cfg = {"SCHEDULING": {"ALERT_REFEREE_TRAINING": {"ENABLED": True, "MODE": "shadow"}}}
         bundle = {"model": self._Model(), "feature_cols": ["a"]}
-        with patch("alert_referee_engine.load_config", return_value=cfg), \
-             patch("alert_referee_engine.load_model", return_value=bundle), \
-             patch("alert_referee_engine._build_feature_row", return_value={"a": 1.0}), \
-             patch("alert_referee_engine._latest_model_id", return_value=1), \
-             patch("alert_referee_engine.log_veto_evaluation"), \
-             patch("alert_referee_engine.readiness_status", return_value={"ready_for_active": False}) as readiness:
+        with patch("alerts.alert_referee_engine.load_config", return_value=cfg), \
+             patch("alerts.alert_referee_engine.load_model", return_value=bundle), \
+             patch("alerts.alert_referee_engine._build_feature_row", return_value={"a": 1.0}), \
+             patch("alerts.alert_referee_engine._latest_model_id", return_value=1), \
+             patch("alerts.alert_referee_engine.log_veto_evaluation"), \
+             patch("alerts.alert_referee_engine.readiness_status", return_value={"ready_for_active": False}) as readiness:
             for ticker in ("AAA", "BBB", "CCC"):
                 are.evaluate_alert(_ENGINE, ticker, "BULL_TRAP_RISK", {}, None, **kwargs)
         return readiness
@@ -489,7 +489,7 @@ class TestGetRefereeSummary:
         cfg = {"SCHEDULING": {"ALERT_REFEREE_TRAINING": {
             "MODE": "shadow", "MIN_TRAINING_SAMPLES": 200, "VETO_THRESHOLD": 0.3, "ENABLED": True,
         }}}
-        with patch("alert_referee_engine.load_config", return_value=cfg):
+        with patch("alerts.alert_referee_engine.load_config", return_value=cfg):
             are.train_referee_model(_ENGINE)
             conn = db.get_connection()
             try:
@@ -555,12 +555,12 @@ class TestGetRecentEvaluationsSince:
 
 class TestReadFailureRaises:
     def test_get_recent_evaluations_raises_on_a_database_error(self):
-        with patch("alert_referee_engine.get_connection", side_effect=sqlite3.OperationalError("disk I/O error")):
+        with patch("alerts.alert_referee_engine.get_connection", side_effect=sqlite3.OperationalError("disk I/O error")):
             with pytest.raises(sqlite3.OperationalError):
                 are.get_recent_evaluations(_ENGINE)
 
     def test_get_referee_summary_raises_on_a_database_error(self):
-        with patch("alert_referee_engine.get_connection", side_effect=sqlite3.OperationalError("disk I/O error")):
+        with patch("alerts.alert_referee_engine.get_connection", side_effect=sqlite3.OperationalError("disk I/O error")):
             with pytest.raises(sqlite3.OperationalError):
                 are.get_referee_summary(_ENGINE)
 
@@ -569,17 +569,17 @@ class TestReadinessReadFailure:
     _FAIL = sqlite3.OperationalError("disk I/O error")
 
     def test_readiness_status_raises_on_a_database_error(self):
-        with patch("alert_referee_engine.get_connection", side_effect=self._FAIL):
+        with patch("alerts.alert_referee_engine.get_connection", side_effect=self._FAIL):
             with pytest.raises(sqlite3.OperationalError):
                 are.readiness_status(_ENGINE)
 
     def test_training_sample_count_raises_on_a_database_error(self):
-        with patch("alert_referee_engine.get_connection", side_effect=self._FAIL):
+        with patch("alerts.alert_referee_engine.get_connection", side_effect=self._FAIL):
             with pytest.raises(sqlite3.OperationalError):
                 are.training_sample_count(_ENGINE)
 
     def test_summary_raises_when_only_the_readiness_read_fails(self):
-        with patch("alert_referee_engine._trap_readiness_counts", side_effect=self._FAIL):
+        with patch("alerts.alert_referee_engine._trap_readiness_counts", side_effect=self._FAIL):
             with pytest.raises(sqlite3.OperationalError):
                 are.get_referee_summary(_ENGINE)
 
@@ -591,11 +591,11 @@ class TestReadinessReadFailure:
                 return [[0.9, 0.1]]
 
         bundle = {"model": _Model(), "feature_cols": ["a"]}
-        with patch("alert_referee_engine.load_config", return_value=cfg), \
-             patch("alert_referee_engine.load_model", return_value=bundle), \
-             patch("alert_referee_engine._build_feature_row", return_value={"a": 1.0}), \
-             patch("alert_referee_engine.log_veto_evaluation") as log_eval, \
-             patch("alert_referee_engine._trap_readiness_counts", side_effect=self._FAIL):
+        with patch("alerts.alert_referee_engine.load_config", return_value=cfg), \
+             patch("alerts.alert_referee_engine.load_model", return_value=bundle), \
+             patch("alerts.alert_referee_engine._build_feature_row", return_value={"a": 1.0}), \
+             patch("alerts.alert_referee_engine.log_veto_evaluation") as log_eval, \
+             patch("alerts.alert_referee_engine._trap_readiness_counts", side_effect=self._FAIL):
             verdict = are.evaluate_alert(_ENGINE, "AAPL", "BULL_TRAP_RISK", {}, None, readiness_cache=cache)
         return verdict, log_eval
 
@@ -690,7 +690,7 @@ class TestLoggedFeatures:
         _seed_balanced_training_set(n_per_class=20)
         cfg = {"SCHEDULING": {"ALERT_REFEREE_TRAINING": {"ENABLED": True, "MODE": "shadow", "MIN_TRAINING_SAMPLES": 200, "VETO_THRESHOLD": 0.5}}}
         row = {"rsi": 57.0, "ema_distance": 1.0, "bull_trap_vol_ratio": None, "cap_vol_zscore": None, "wyckoff_bb_width": None}
-        with patch("alert_referee_engine.load_config", return_value=cfg):
+        with patch("alerts.alert_referee_engine.load_config", return_value=cfg):
             are.train_referee_model(_ENGINE)
             conn = db.get_connection()
             try:

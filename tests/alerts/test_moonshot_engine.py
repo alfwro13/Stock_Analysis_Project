@@ -12,8 +12,8 @@ from datetime import datetime, timezone, timedelta
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-from moonshot_engine import MoonshotEngine
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+from alerts.moonshot_engine import MoonshotEngine
 
 
 _DEFAULT_CFG = {

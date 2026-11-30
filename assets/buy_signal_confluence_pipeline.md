@@ -29,7 +29,7 @@ rather than hard requirements — see each part's own section for exactly how it
 **Engines:** `score_analysis.py` owns Parts A and B, the as-of variants Part C's historical
 backfill uses, and the combined Buy Recommendation logic (Part D's own risk/reward math lives
 in `position_sizing.py`, since that module already owns the ATR stop-loss math it needs).
-`alert_referee_engine.py` owns Part C, generalizing the pre-existing Trap Monitor referee pilot
+`alerts/alert_referee_engine.py` owns Part C, generalizing the pre-existing Trap Monitor referee pilot
 to a second engine. Parts A, B and D are read-only over already-persisted engine outputs with no
 new DB tables or scheduler jobs; Part C is the one exception, adding 5 columns to
 `trap_phase_history`/`pattern_detection_history` (populated at scan time, no new fetch) and one
@@ -165,7 +165,7 @@ data, not a replacement. Glossary: `templates/glossary/_regime_weighted_score.ht
 
 ## C. Cross-Engine Alert Referee
 
-`alert_referee_engine.py`'s calibrated-probability veto (see `AGENTS.md`'s "Alert Confidence Referee" entry) covers two engines: Trap Monitor and
+`alerts/alert_referee_engine.py`'s calibrated-probability veto (see `AGENTS.md`'s "Alert Confidence Referee" entry) covers two engines: Trap Monitor and
 `CONFLUENCE_ENGINE = "Confluence"`, which scores the combined Part A/B signal itself (Part A's
 3 pillar votes + Part B's regime-weighted score) rather than either source engine's own raw
 features. Same shared architecture as the Trap Monitor referee — `CalibratedClassifierCV`
