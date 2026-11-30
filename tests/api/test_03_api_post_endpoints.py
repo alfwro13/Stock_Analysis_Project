@@ -1619,6 +1619,8 @@ def test_git_pull_flags_requirements_lock_change(client, step_up_headers, pull_r
             return MagicMock(returncode=0, stdout="Updating oldsha..newsha\n", stderr="")
         if cmd[:2] == ["git", "diff"]:
             return MagicMock(returncode=0, stdout="requirements.lock\nmain.py\n", stderr="")
+        if cmd[:2] == ["git", "log"]:
+            return MagicMock(returncode=0, stdout="", stderr="")
         raise AssertionError(f"Unexpected subprocess call: {cmd}")
 
     api.routes_system._requirements_changed_pending = False
@@ -1642,6 +1644,8 @@ def test_git_pull_warns_when_scikit_learn_pin_changes(client, step_up_headers, p
             return MagicMock(returncode=0, stdout="Updating oldsha..newsha\n", stderr="")
         if cmd[:2] == ["git", "diff"]:
             return MagicMock(returncode=0, stdout="requirements.lock\n", stderr="")
+        if cmd[:2] == ["git", "log"]:
+            return MagicMock(returncode=0, stdout="", stderr="")
         raise AssertionError(f"Unexpected subprocess call: {cmd}")
 
     api.routes_system._requirements_changed_pending = False
@@ -1682,6 +1686,8 @@ def test_git_pull_does_not_flag_unrelated_changes(client, step_up_headers, pull_
             return MagicMock(returncode=0, stdout="Updating oldsha..newsha\n", stderr="")
         if cmd[:2] == ["git", "diff"]:
             return MagicMock(returncode=0, stdout="main.py\nrequirements.txt\n", stderr="")
+        if cmd[:2] == ["git", "log"]:
+            return MagicMock(returncode=0, stdout="", stderr="")
         raise AssertionError(f"Unexpected subprocess call: {cmd}")
 
     api.routes_system._requirements_changed_pending = False
@@ -2460,23 +2466,85 @@ def test_git_pull_failure_does_not_return_git_output(client, step_up_headers):
     assert "/opt/secret/path" not in resp.text
 
 
-@pytest.mark.api
-def test_git_pull_success_lists_changed_files_without_git_output(client, step_up_headers, pull_restart):
+def _pull_with_log(commits, all_files, per_commit_files=None):
+    """commits: (sha, subject, body) tuples; per_commit_files maps sha to the stdout of its own diff."""
+    log = "".join(f"{sha}\x1f{subject}\x1f{body}\x1e\n" for sha, subject, body in commits)
+
     def fake_run(cmd, **kwargs):
         if cmd[:2] == ["git", "pull"]:
             return MagicMock(returncode=0, stdout="Updating abc..def\n secret_file.py | 2 +-\n", stderr="")
+        if cmd[:2] == ["git", "log"]:
+            return MagicMock(returncode=0, stdout=log, stderr="")
         if cmd[:2] == ["git", "diff"]:
-            return MagicMock(returncode=0, stdout="main.py\nstatic/js/app.js\n", stderr="")
+            if cmd[-1] == "HEAD":
+                return MagicMock(returncode=0, stdout=all_files, stderr="")
+            return MagicMock(returncode=0, stdout=(per_commit_files or {}).get(cmd[-1], ""), stderr="")
         return MagicMock(returncode=0, stdout="oldsha\n", stderr="")
+    return fake_run
 
+
+@pytest.mark.api
+def test_git_pull_success_lists_pull_requests_without_git_output(client, step_up_headers, pull_restart):
+    fake_run = _pull_with_log([("a1b2c3d", "Add widget (#12)", "")], "main.py\nstatic/js/app.js\n")
     with patch("api.routes_system.subprocess.run", side_effect=fake_run):
         resp = client.post("/api/system/git-pull", headers=step_up_headers)
     assert resp.status_code == 200
     message = _json(resp)["message"]
-    assert "2 file(s) changed" in message
-    assert "main.py\nstatic/js/app.js" in message
+    assert message.startswith("Update successful. 1 commit(s) pulled, 2 file(s) changed.")
+    assert "Pull requests:\n• #12 Add widget" in message
+    assert "Direct commits to main:" not in message
     assert "secret_file.py" not in resp.text
     assert "Updating abc..def" not in resp.text
+
+
+@pytest.mark.api
+def test_git_pull_squash_pr_shows_title_and_number_without_its_files(client, step_up_headers, pull_restart):
+    fake_run = _pull_with_log(
+        [("a1b2c3d", "Add widget (#12)", ""), ("e4f5a6b", "Fix chart (#13)", "")],
+        "main.py\nstatic/js/app.js\n",
+        {"a1b2c3d": "main.py\n", "e4f5a6b": "static/js/app.js\n"},
+    )
+    with patch("api.routes_system.subprocess.run", side_effect=fake_run):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    message = _json(resp)["message"]
+    assert "2 commit(s) pulled" in message
+    assert "• #12 Add widget" in message
+    assert "• #13 Fix chart" in message
+    assert "a1b2c3d" not in message
+    assert "main.py" not in message
+    assert "static/js/app.js" not in message
+
+
+@pytest.mark.api
+def test_git_pull_direct_commit_is_listed_with_its_files(client, step_up_headers, pull_restart):
+    fake_run = _pull_with_log(
+        [("9f8e7d6", "Tweak threshold", ""), ("a1b2c3d", "Add widget (#12)", "")],
+        "main.py\nREADME.md\nstatic/js/app.js\n",
+        {"9f8e7d6": "main.py\nREADME.md\n"},
+    )
+    with patch("api.routes_system.subprocess.run", side_effect=fake_run):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    message = _json(resp)["message"]
+    assert "3 file(s) changed" in message
+    assert "Pull requests:\n• #12 Add widget" in message
+    assert "Direct commits to main:\n• 9f8e7d6 Tweak threshold\n   · main.py\n   · README.md" in message
+    assert "static/js/app.js" not in message
+
+
+@pytest.mark.api
+def test_git_pull_merge_commit_takes_pr_title_from_body(client, step_up_headers, pull_restart):
+    fake_run = _pull_with_log(
+        [("c0ffee1", "Merge pull request #7 from someone/feature-x", "\nAdd the x feature\n\nLonger text\n")],
+        "main.py\n",
+        {"c0ffee1": "main.py\n"},
+    )
+    with patch("api.routes_system.subprocess.run", side_effect=fake_run):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    message = _json(resp)["message"]
+    assert "• #7 Add the x feature" in message
+    assert "someone/feature-x" not in message
+    assert "Direct commits to main:" not in message
+    assert "main.py" not in message
 
 
 @pytest.mark.api
@@ -2502,6 +2570,8 @@ def _pull_diff(files):
             return MagicMock(returncode=0, stdout="Updating abc..def\n", stderr="")
         if cmd[:2] == ["git", "diff"]:
             return MagicMock(returncode=0, stdout=files, stderr="")
+        if cmd[:2] == ["git", "log"]:
+            return MagicMock(returncode=0, stdout="", stderr="")
         return MagicMock(returncode=0, stdout="oldsha\n", stderr="")
     return fake_run
 
