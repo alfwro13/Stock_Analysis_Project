@@ -16,6 +16,7 @@
 <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
     <a href="/accounts" class="btn btn-outline-secondary btn-sm">&#8592; Back to Accounts</a>
     <button type="button" class="btn btn-primary btn-sm" onclick="openTxnModal({{ account.id }})">+ Add Transaction</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm d-none d-md-inline-block" onclick="importCsv({{ account.id }})">Import from CSV</button>
     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="openReconcileModal({{ account.id }})">&#128260; Reconcile</button>
     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="openAutoTopupModal({{ account.id }}, window.CURRENT_ACCOUNT)">&#9200; Auto Top-up</button>
     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="openBuyTreasuryBillModal({{ account.id }})">&#129534; Buy T-Bill</button>
@@ -333,6 +334,7 @@
 </details>
 
 {% include "partials/_accounts_txn_modal.html" %}
+{% include "partials/_account_csv_import_modal.html" %}
 {% include "partials/_account_scraper_modal.html" %}
 {% include "partials/_account_autotopup_modal.html" %}
 {% include "partials/_treasury_bill_modal.html" %}
@@ -355,6 +357,7 @@
 </script>
 <script src="/static/js/chart_fullscreen.js?v={{ css_version }}"></script>
 <script src="/static/js/accounts.js?v={{ css_version }}"></script>
+<script src="/static/js/account_csv_import.js?v={{ css_version }}"></script>
 <script src="/static/js/account_scraper.js?v={{ css_version }}"></script>
 <script src="/static/js/account_autotopup.js?v={{ css_version }}"></script>
 <script src="/static/js/account_detail.js?v={{ css_version }}"></script>

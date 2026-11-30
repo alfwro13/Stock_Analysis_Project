@@ -43,7 +43,7 @@ def _cached_ticker_currency(ticker: str) -> Optional[str]:
 
 
 _CSV_CASH_TYPE_MAP = {"TOP_UP": "Cash", "DIRECT_DEBIT_ALLOCATED": "Cash", "INTEREST_FROM_CASH": "Interest"}
-_CSV_IGNORED_TYPES = ("INTERNAL_TRANSFER", "MONTHLY_STATEMENT")
+_CSV_IGNORED_TYPES = ("INTERNAL_TRANSFER", "MONTHLY_STATEMENT", "TAX_CERTIFICATE")
 _TBILL_TITLE_RE = re.compile(r"^UK T-Bill (\d{2}/\d{2}/\d{2})$")
 _LSE_VENUES = ("London Stock Exchange", "AQST")
 _CSV_REQUIRED_COLUMNS = (

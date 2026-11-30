@@ -4412,7 +4412,7 @@ Reads a Freetrade activity export and compares it with the account's ledger with
 
 **Request:** `multipart/form-data` with `file` (the CSV, 2 MB cap, 413 above) and `mode` (`new` offers only rows with no ledger counterpart; `reconcile` also lists matches and near matches). Returns 404 for an unknown account, 422 for an unknown `mode` or a CSV that fails the same header, size and row checks as the Initial Setup import.
 
-**Response:** `{ status, mode, entries[], ledger_only[], counts{new, matched, near, linked, error}, ignored }`. Each entry carries a row reference, the parsed values, its category (new, exact match, needs a decision, already linked, cannot be imported) and, for a match or near match, the ledger transaction it relates to. `ledger_only` lists ledger rows inside the file's date range that no file row matched; they are shown and never deleted.
+**Response:** `{ status, mode, entries[], ledger_only[], counts{new, matched, near, linked, error}, ignored, looks_unrelated }`. Each entry carries a row reference, the parsed values, its category (new, exact match, needs a decision, already linked, cannot be imported) its `line` number in the file and, for a match or near match, the ledger transaction it relates to; a row that cannot be imported also carries `file_cells` (the non-empty timestamp, total, quantity, ISIN and Order ID cells). `ledger_only` lists ledger rows inside the file's date range that no file row matched, Cash Reconciliation adjustments included (`adjustment: true`); each carries a `ref` of the form `ledger:<transaction id>`. `looks_unrelated` is true when the account already has transactions and at least 90% of the file's rows (at least 5) have no exact counterpart.
 
 ---
 
@@ -4420,16 +4420,17 @@ Reads a Freetrade activity export and compares it with the account's ledger with
 
 Applies the rows chosen in the preview. Rate limit: 10/minute.
 
-**Request:** `multipart/form-data` with `file`, `mode` and `decisions`, a JSON object mapping a row reference to an action (import, mark reconciled, replace with the file's values, skip). `decisions` holds at most `CSV_IMPORT_MAX_ROWS` entries; an unknown `mode` or invalid `decisions` returns 422. T-Bill rows cannot be replaced.
+**Request:** `multipart/form-data` with `file`, `mode`, `decisions` and optional `confirm_unrelated` (default false). `decisions` is a JSON object mapping a row reference to an action (import, mark reconciled, replace with the file's values, skip), or a `ledger:<id>` reference to `delete`, which removes that ledger row in `reconcile` mode while it is still unmatched (a T-Bill with its maturity payout, a Transfer with its other leg). A file the preview flags as `looks_unrelated` returns 422 unless `confirm_unrelated` is true. `decisions` holds at most `CSV_IMPORT_MAX_ROWS` entries; an unknown `mode` or invalid `decisions` returns 422. Replacing a T-Bill row books the file's bill and then deletes the stored one (its buy and any maturity payout).
 
 **Response:**
 ```json
 {
   "status": "success",
-  "message": "Imported 4, reconciled 12, replaced 1.",
+  "message": "Imported 4, reconciled 12, replaced 1, deleted 0 transaction(s).",
   "imported": 4,
   "reconciled": 12,
   "replaced": 1,
+  "deleted": 0,
   "failed": [],
   "new_tickers": ["SDLF.L"],
   "tbills_imported": 1

@@ -7,7 +7,10 @@ import pytest
 
 from accounts import account_csv_reconcile_engine as engine
 from accounts import accounts_engine
-from db.account_store import add_transaction, delete_transaction, get_import_links, get_transactions
+from db.account_store import (
+    add_transaction, delete_transaction, get_import_links, get_transactions, get_treasury_bill_by_ticker,
+    get_treasury_bills_for_account,
+)
 from db.database import create_account, get_connection
 
 pytestmark = pytest.mark.restore_tables("account_import_links", "account_transactions", "treasury_bills")
@@ -152,7 +155,8 @@ def test_internal_transfer_matches_ledger_transfer_and_new_transfers_default_to_
 
 @pytest.mark.db
 def test_ledger_only_rows_are_limited_to_the_file_range_and_reconcile_mode():
-    """Unmatched ledger rows inside the file's date range are ledger-only in reconcile mode; outside the range, adjustments and T-Bill sells are excluded; new mode lists none."""
+    """Unmatched ledger rows inside the file's date range (cash reconciliation adjustments included) are ledger-only in
+    reconcile mode; rows outside the range and T-Bill maturity sells are excluded; new mode lists none."""
     aid = _account("RecLedgerOnlyAcc")
     _ledger_cash(aid, date="2026-03-05", amount=10.0)
     _ledger_cash(aid, date="2025-01-01", amount=11.0)
@@ -160,7 +164,9 @@ def test_ledger_only_rows_are_limited_to_the_file_range_and_reconcile_mode():
     add_transaction(aid, "Sell", "2026-03-07", ticker="TBILL-99", currency="GBP", quantity=1, unit_price=100.0, exchange_rate=1.0)
     csv_text = _csv(_top_up(date="01/03/2026"), _top_up(date="10/03/2026", amount="20.00"))
     result = engine.analyse_csv(aid, csv_text, "reconcile")
-    assert [(r["date"], r["amount"]) for r in result["ledger_only"]] == [("2026-03-05", 10.0)]
+    assert [(r["date"], r["amount"], r["adjustment"]) for r in result["ledger_only"]] == [
+        ("2026-03-05", 10.0, False), ("2026-03-06", 12.0, True),
+    ]
     assert engine.analyse_csv(aid, csv_text, "new")["ledger_only"] == []
 
 
@@ -265,7 +271,8 @@ def test_skip_and_missing_decisions_change_nothing():
 
 @pytest.mark.db
 def test_tbill_import_and_near_actions():
-    """A new T-Bill order is imported through buy_treasury_bill; a T-Bill near-match with a different maturity offers only keep/skip."""
+    """A new T-Bill order is imported through buy_treasury_bill; a T-Bill near-match with a different maturity
+    offers keep/replace/skip, and Replace rebooks the bill from the file and deletes the stored one."""
     aid = _account("RecTbillAcc")
     _ledger_cash(aid, date="2026-03-01", amount=3000.0)
     tbill = {"Title": "UK T-Bill 15/09/26", "Type": "ORDER", "Timestamp": "16/03/2026", "Account Currency": "GBP",
@@ -287,7 +294,40 @@ def test_tbill_import_and_near_actions():
     entry = engine.analyse_csv(other, _csv(shifted), "reconcile")["entries"][0]
     assert entry["status"] == "near"
     assert "maturity_date" in entry["differences"]
-    assert entry["actions"] == ["keep", "skip"]
+    assert entry["actions"] == ["keep", "replace", "skip"]
+
+    old_ticker = entry["ledger"]["ticker"]
+    result = engine.apply_csv(other, _csv(shifted), "reconcile", {"ft:order:TB2": "replace"})
+    assert result["replaced"] == 1 and result["failed"] == []
+    assert get_treasury_bill_by_ticker(old_ticker) is None
+    bills = get_treasury_bills_for_account(other)
+    assert len(bills) == 1 and bills[0]["maturity_date"] == "2026-10-15"
+    assert engine.analyse_csv(other, _csv(shifted), "reconcile")["entries"][0]["status"] == "linked"
+
+
+@pytest.mark.db
+def test_tbill_replace_rolls_back_the_new_bill_when_the_old_one_cannot_be_deleted():
+    """If the stored bill cannot be deleted, the freshly booked bill is removed again and the row is reported failed."""
+    aid = _account("RecTbillRollbackAcc")
+    _ledger_cash(aid, date="2026-03-01", amount=3000.0)
+    tbill = {"Title": "UK T-Bill 15/09/26", "Type": "ORDER", "Timestamp": "16/03/2026", "Account Currency": "GBP",
+             "Total Amount in Account Currency": "980.50", "Buy / Sell": "BUY", "Quantity": "1000", "Order ID": "TB1"}
+    engine.apply_csv(aid, _csv(tbill), "new", {"ft:order:TB1": "import"})
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM account_import_links WHERE account_id = ?", (aid,))
+        conn.commit()
+    finally:
+        conn.close()
+    old_bill = get_treasury_bills_for_account(aid)[0]
+    shifted = dict(tbill, Title="UK T-Bill 15/10/26", **{"Order ID": "TB2"})
+    real_delete = engine.delete_treasury_bill
+    refuse_old = lambda bill_id: {"error": "no"} if bill_id == old_bill["id"] else real_delete(bill_id)
+    with patch.object(engine, "delete_treasury_bill", side_effect=refuse_old):
+        result = engine.apply_csv(aid, _csv(shifted), "reconcile", {"ft:order:TB2": "replace"})
+    assert result["replaced"] == 0 and len(result["failed"]) == 1
+    bills = get_treasury_bills_for_account(aid)
+    assert [b["id"] for b in bills] == [old_bill["id"]]
 
 
 @pytest.mark.db
@@ -320,3 +360,82 @@ def test_ignored_rows_are_counted_and_bad_header_is_an_error():
     result = engine.analyse_csv(aid, _csv(statement, _top_up()), "reconcile")
     assert result["ignored"] == 1 and len(result["entries"]) == 1
     assert "error" in engine.analyse_csv(aid, "Title,Type\nx,y\n", "reconcile")
+
+
+@pytest.mark.db
+def test_unrelated_file_is_flagged_and_apply_needs_confirmation():
+    """A file whose rows have no exact counterpart in an existing ledger (another account's export) is flagged;
+    apply refuses it until confirm_unrelated is passed, and a matching file is not flagged."""
+    aid = _account("RecUnrelatedAcc")
+    _ledger_buy(aid, date="2026-01-05", ticker="OTHER.L", isin="GB00OTHER001")
+    rows = [_order(f"U{i}", date=f"1{i}/03/2026") for i in range(5)]
+    preview = engine.preview_csv(aid, _csv(*rows), "new")
+    assert preview["looks_unrelated"] is True
+    refused = engine.apply_csv(aid, _csv(*rows), "new", {"ft:order:U0": "import"})
+    assert refused["error"] == engine.UNRELATED_FILE_MESSAGE
+    assert engine.apply_csv(aid, _csv(*rows), "new", {"ft:order:U0": "import"}, confirm_unrelated=True)["imported"] == 1
+
+    related = _account("RecRelatedAcc")
+    for i in range(5):
+        _ledger_buy(related, date=f"2026-03-1{i}")
+    assert engine.preview_csv(related, _csv(*rows), "reconcile")["looks_unrelated"] is False
+
+
+@pytest.mark.db
+def test_ledger_only_rows_include_adjustments_and_can_be_deleted():
+    """Cash reconciliation adjustments are listed (never matched) among ledger rows missing from the file; a
+    'ledger:<id>' delete decision removes the row in reconcile mode only, and only while it is still ledger-only."""
+    aid = _account("RecLedgerOnlyAcc")
+    _ledger_buy(aid)
+    stray = _ledger_cash(aid, date="2026-03-16", amount=1.48)
+    adjustment = add_transaction(aid, "Cash", "2026-03-17", currency="GBP", unit_price=-1.48, exchange_rate=1.0,
+                                 is_adjustment=True)
+    csv_text = _csv(_order("O1"), _order("O2", date="20/03/2026", ticker="ZZTWO", isin="GB00ZZTWO001"))
+    result = engine.analyse_csv(aid, csv_text, "reconcile")
+    refs = {r["ref"]: r for r in result["ledger_only"]}
+    assert f"ledger:{stray}" in refs and refs[f"ledger:{adjustment}"]["adjustment"] is True
+    assert not any(e.get("ledger", {}).get("id") == adjustment for e in result["entries"])
+
+    engine.apply_csv(aid, csv_text, "new", {f"ledger:{stray}": "delete"})
+    assert any(t["id"] == stray for t in get_transactions(aid))
+    done = engine.apply_csv(aid, csv_text, "reconcile", {f"ledger:{stray}": "delete", f"ledger:{adjustment}": "delete"})
+    assert done["deleted"] == 2
+    remaining = {t["id"] for t in get_transactions(aid)}
+    assert stray not in remaining and adjustment not in remaining
+
+
+@pytest.mark.db
+def test_tax_certificate_rows_are_ignored_and_error_rows_show_their_file_line():
+    """TAX_CERTIFICATE rows are ignored like statements; a dividend with no ticker is listed as an error carrying its
+    line number, date, amount and the identifying cells the file does hold, so it can be found in the export."""
+    aid = _account("RecErrorDetailAcc")
+    certificate = {"Title": "Tax Certificate 2025-26", "Type": "TAX_CERTIFICATE", "Timestamp": "2026-09-22T13:33:41.336Z"}
+    no_ticker = {"Title": "Apple", "Type": "DIVIDEND", "Timestamp": "2021-05-13T13:45:00.000Z", "Account Currency": "GBP",
+                 "Total Amount in Account Currency": "0.05", "Quantity": "0.28285375"}
+    preview = engine.preview_csv(aid, _csv(certificate, no_ticker), "new")
+    assert preview["ignored"] == 1
+    [entry] = preview["entries"]
+    assert entry["status"] == "error"
+    assert entry["line"] == 3
+    assert entry["date"] == "2021-05-13" and entry["amount"] == pytest.approx(0.05)
+    assert entry["file_cells"] == {"Timestamp": "2021-05-13T13:45:00.000Z", "Total Amount in Account Currency": "0.05",
+                                   "Quantity": "0.28285375"}
+
+
+@pytest.mark.db
+def test_outgoing_internal_transfer_matches_the_negative_ledger_leg():
+    """'Internal Transfer to ISA' is money leaving the account: it matches the ledger's negative Transfer leg, and if
+    imported on its own it becomes a Cash withdrawal; 'from' transfers stay positive."""
+    aid = _account("RecTransferOutAcc")
+    _ledger_cash(aid, date="2026-03-01", amount=100.0)
+    add_transaction(aid, "Transfer", "2026-04-01", currency="GBP", unit_price=-3.09, exchange_rate=1.0)
+    out_matched = {"Title": "Internal Transfer to ISA", "Type": "INTERNAL_TRANSFER", "Timestamp": "2026-04-01T11:37:10.120Z",
+                   "Account Currency": "GBP", "Total Amount in Account Currency": "3.09"}
+    out_new = dict(out_matched, Timestamp="2026-04-20T09:00:00.000Z", **{"Total Amount in Account Currency": "7.00"})
+    entries = {e["date"]: e for e in engine.analyse_csv(aid, _csv(out_matched, out_new), "reconcile")["entries"]}
+    assert entries["2026-04-01"]["status"] == "matched"
+    assert entries["2026-04-20"]["status"] == "new" and entries["2026-04-20"]["amount"] == pytest.approx(-7.0)
+    ref = entries["2026-04-20"]["ref"]
+    assert engine.apply_csv(aid, _csv(out_matched, out_new), "reconcile", {ref: "import"})["imported"] == 1
+    imported = [t for t in get_transactions(aid) if t["txn_date"] == "2026-04-20"]
+    assert imported[0]["txn_type"] == "Cash" and imported[0]["unit_price"] == pytest.approx(-7.0)

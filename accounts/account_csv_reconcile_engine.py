@@ -5,9 +5,10 @@ from typing import Optional
 
 from accounts import accounts_engine
 from accounts.account_csv_import_engine import (
-    TickerResolver, _CSV_SKIP_REASON_LABELS, _csv_float, _map_csv_row, _NonFiniteNumber, _ticker_resolvable,
+    TickerResolver, _CSV_SKIP_REASON_LABELS, _csv_date, _csv_float, _map_csv_row, _NonFiniteNumber, _ticker_resolvable,
     add_mapped_transaction, csv_row_key, csv_source_ref, read_csv_rows,
 )
+from accounts.treasury_bill_engine import delete_treasury_bill, tbill_ticker
 from db.account_store import (
     add_import_link, get_import_links, get_transactions, get_treasury_bill_by_ticker, update_transaction,
 )
@@ -16,10 +17,15 @@ logger = logging.getLogger(__name__)
 
 IMPORT_MODES = ("new", "reconcile")
 NEAR_MATCH_DAYS = 5
+UNRELATED_DIFFERENT_SHARE = 0.9
+UNRELATED_MIN_ROWS = 5
+LEDGER_REF_PREFIX = "ledger:"
+UNRELATED_FILE_MESSAGE = "Almost nothing in this file matches the account's ledger. Confirm it is the right file before importing."
 _ORDER_KINDS = ("Buy", "Sell")
 _CASH_KINDS = ("Cash", "Interest", "Transfer")
 _LEDGER_KINDS_FOR = {"Transfer": ("Transfer", "Cash")}
 _REPLACE_CLEARS = {"fee_currency": None, "fee_exchange_rate": None}
+_ERROR_DETAIL_CELLS = ("Timestamp", "Total Amount in Account Currency", "Quantity", "ISIN", "Order ID")
 
 
 def _days_apart(a: str, b: str) -> int:
@@ -48,9 +54,32 @@ def _file_kind(row_type: str, mapped: dict) -> str:
     return mapped["txn_type"]
 
 
+def _transfer_is_outgoing(row: dict) -> bool:
+    """Freetrade reports every internal transfer as a positive amount; only the title ("Internal Transfer to ISA" / "... from GIA") says which way the money moved."""
+    return (row.get("Title") or "").strip().lower().startswith("internal transfer to ")
+
+
 def _map_transfer(row: dict) -> tuple:
-    """An INTERNAL_TRANSFER row is shown so it can be matched to the ledger's Transfer leg; imported on its own it can only be a Cash deposit, since the other account's leg is not in this file."""
-    return _map_csv_row(dict(row, Type="TOP_UP"))
+    """An INTERNAL_TRANSFER row is shown so it can be matched to the ledger's Transfer leg; imported on its own it can only be a Cash deposit or withdrawal, since the other account's leg is not in this file."""
+    mapped, reason, key = _map_csv_row(dict(row, Type="TOP_UP"))
+    if mapped and _transfer_is_outgoing(row):
+        mapped["unit_price"] = -mapped["unit_price"]
+    return mapped, reason, key
+
+
+def _error_entry(entry: dict, row: dict, reason: str) -> dict:
+    """An unimportable row still shows everything the file holds for it, so the operator can find the exact line."""
+    try:
+        date = _csv_date(row.get("Timestamp") or "")
+    except ValueError:
+        date = None
+    try:
+        amount = _csv_float(row.get("Total Amount in Account Currency"))
+    except _NonFiniteNumber:
+        amount = None
+    cells = {k: row[k].strip() for k in _ERROR_DETAIL_CELLS if (row.get(k) or "").strip()}
+    return dict(entry, status="error", reason=_CSV_SKIP_REASON_LABELS[reason], date=entry["date"] or date,
+                amount=amount, file_cells=cells)
 
 
 def _file_entries(account_id: int, rows: list) -> tuple:
@@ -59,7 +88,7 @@ def _file_entries(account_id: int, rows: list) -> tuple:
     entries, ignored = [], 0
     occurrences: dict[str, int] = {}
     ticker_ok: dict[str, bool] = {}
-    for row in rows:
+    for line, row in enumerate(rows, start=2):
         row_type = (row.get("Type") or "").strip()
         try:
             if row_type == "INTERNAL_TRANSFER":
@@ -78,16 +107,17 @@ def _file_entries(account_id: int, rows: list) -> tuple:
         entry = {
             "ref": ref, "title": row.get("Title") or None, "file_type": row_type,
             "date": mapped["txn_date"] if mapped else None, "isin": (row.get("ISIN") or "").strip().upper() or None,
-            "amount": None, "quantity": None, "ticker": key or (row.get("Ticker") or None),
+            "amount": None, "quantity": None, "ticker": key or (row.get("Ticker") or None), "line": line,
         }
         if mapped is None:
-            entries.append(dict(entry, status="error", reason=_CSV_SKIP_REASON_LABELS[reason]))
+            entries.append(_error_entry(entry, row, reason))
             continue
         if row_type == "INTERNAL_TRANSFER":
             mapped["notes"] = row.get("Title") or None
         kind = _file_kind(row_type, mapped)
+        outgoing = kind in ("Buy", "TBill") or (kind == "Transfer" and _transfer_is_outgoing(row))
         entry.update(
-            kind=kind, ticker=mapped.get("ticker"), amount=-amount if kind in ("Buy", "TBill") else amount,
+            kind=kind, ticker=mapped.get("ticker"), amount=-amount if outgoing else amount,
             quantity=mapped.get("quantity") if kind in _ORDER_KINDS else None,
             maturity_date=mapped.get("tbill_maturity_date"), mapped=mapped,
         )
@@ -96,7 +126,7 @@ def _file_entries(account_id: int, rows: list) -> tuple:
             if ticker not in ticker_ok:
                 ticker_ok[ticker] = _ticker_resolvable(ticker)
             if not ticker_ok[ticker]:
-                entries.append(dict(entry, status="error", reason=_CSV_SKIP_REASON_LABELS["unresolved_ticker"]))
+                entries.append(_error_entry(entry, row, "unresolved_ticker"))
                 continue
         if ref in links:
             entries.append(dict(entry, status="linked", link_status=links[ref]["status"], ledger_id=links[ref]["txn_id"]))
@@ -111,7 +141,7 @@ def _ledger_view(txn) -> dict:
         "id": txn["id"], "kind": kind, "txn_type": txn["txn_type"], "date": txn["txn_date"],
         "ticker": txn["ticker"], "isin": (txn["isin"] or "").upper() or None,
         "quantity": txn["quantity"], "amount": round(accounts_engine._cash_delta(txn), 2), "notes": txn["notes"],
-        "maturity_date": None,
+        "maturity_date": None, "adjustment": bool(txn["is_adjustment"]), "ref": f"{LEDGER_REF_PREFIX}{txn['id']}",
     }
     if kind == "TBill":
         bill = get_treasury_bill_by_ticker(txn["ticker"])
@@ -176,7 +206,7 @@ def _allowed_actions(entry: dict) -> list:
     if entry["status"] == "matched":
         return ["reconcile", "skip"]
     if entry["status"] == "near":
-        return ["keep", "skip"] if entry["kind"] == "TBill" else ["keep", "replace", "skip"]
+        return ["keep", "replace", "skip"]
     return []
 
 
@@ -197,22 +227,32 @@ def analyse_csv(account_id: int, csv_text: str, mode: str) -> dict:
         return {"error": error}
     entries, ignored, links = _file_entries(account_id, rows)
     linked_txn_ids = {link["txn_id"] for link in links.values()}
-    ledger = [
+    unlinked = [
         _ledger_view(t) for t in get_transactions(account_id)
-        if t["id"] not in linked_txn_ids and not t["is_adjustment"]
-        and not (t["txn_type"] == "Sell" and (t["ticker"] or "").startswith("TBILL-"))
+        if t["id"] not in linked_txn_ids and not (t["txn_type"] == "Sell" and (t["ticker"] or "").startswith("TBILL-"))
     ]
+    ledger = [r for r in unlinked if not r["adjustment"]]
     used = _match(entries, ledger)
     dates = [e["date"] for e in entries if e["date"]]
     ledger_only = []
     if mode == "reconcile" and dates:
         first, last = min(dates), max(dates)
-        ledger_only = [r for r in ledger if r["id"] not in used and first <= r["date"] <= last]
+        ledger_only = [r for r in unlinked if r["id"] not in used and first <= r["date"] <= last]
     for entry in entries:
         entry["actions"] = _allowed_actions(entry)
         entry["default_action"] = _default_action(entry)
     counts = {status: sum(1 for e in entries if e["status"] == status) for status in ("new", "matched", "near", "linked", "error")}
-    return {"entries": entries, "ledger_only": ledger_only, "counts": counts, "ignored": ignored}
+    return {
+        "entries": entries, "ledger_only": ledger_only, "counts": counts, "ignored": ignored,
+        "looks_unrelated": _looks_unrelated(counts, bool(unlinked or links)),
+    }
+
+
+def _looks_unrelated(counts: dict, account_has_ledger: bool) -> bool:
+    """A wrong file (another account's export) shows up as nearly every row lacking an exact counterpart in a ledger that already exists; near matches do not count, since a shared ticker within a few days says little about the file."""
+    usable = counts["new"] + counts["matched"] + counts["near"] + counts["linked"]
+    different = counts["new"] + counts["near"]
+    return account_has_ledger and usable >= UNRELATED_MIN_ROWS and different / usable >= UNRELATED_DIFFERENT_SHARE
 
 
 def _public_entry(entry: dict) -> dict:
@@ -231,6 +271,7 @@ def preview_csv(account_id: int, csv_text: str, mode: str) -> dict:
         "ledger_only": result["ledger_only"],
         "counts": result["counts"],
         "ignored": result["ignored"],
+        "looks_unrelated": result["looks_unrelated"],
     }
 
 
@@ -240,12 +281,38 @@ def _replace_fields(mapped: dict) -> dict:
     return fields
 
 
-def apply_csv(account_id: int, csv_text: str, mode: str, decisions: dict) -> dict:
-    """Re-analyses the same file and carries out each `ref -> action` decision only when that action is still allowed for the row, so a stale preview can never link or overwrite the wrong ledger row."""
+def _rebook_tbill(account_id: int, entry: dict) -> Optional[int]:
+    """A bought bill has no edit path, so Replace books the file's bill first and only then deletes the stored one; a failed step leaves the ledger as it was."""
+    old_bill = get_treasury_bill_by_ticker(entry["ledger"]["ticker"])
+    if not old_bill or old_bill["account_id"] != account_id:
+        return None
+    txn_id = add_mapped_transaction(account_id, entry["mapped"])
+    if txn_id is None:
+        return None
+    if delete_treasury_bill(old_bill["id"]).get("error"):
+        logger.error("CSV reconcile: could not delete Treasury Bill %s after rebooking it as transaction %s", old_bill["id"], txn_id)
+        new_bill = get_treasury_bill_by_ticker(tbill_ticker(txn_id))
+        if new_bill:
+            delete_treasury_bill(new_bill["id"])
+        return None
+    return txn_id
+
+
+def _delete_ledger_row(row: dict) -> bool:
+    if row["kind"] == "TBill":
+        bill = get_treasury_bill_by_ticker(row["ticker"])
+        return bool(bill) and not delete_treasury_bill(bill["id"]).get("error")
+    return accounts_engine.delete_transaction_with_pair(row["id"])
+
+
+def apply_csv(account_id: int, csv_text: str, mode: str, decisions: dict, confirm_unrelated: bool = False) -> dict:
+    """Re-analyses the same file and carries out each `ref -> action` decision only when that action is still allowed for the row, so a stale preview can never link, overwrite or delete the wrong ledger row."""
     result = analyse_csv(account_id, csv_text, mode)
     if result.get("error"):
         return result
-    done = {"imported": 0, "reconciled": 0, "replaced": 0}
+    if result["looks_unrelated"] and not confirm_unrelated:
+        return {"error": UNRELATED_FILE_MESSAGE}
+    done = {"imported": 0, "reconciled": 0, "replaced": 0, "deleted": 0}
     failed, new_tickers, tbills = [], set(), 0
     for entry in result["entries"]:
         action = decisions.get(entry["ref"])
@@ -264,11 +331,25 @@ def apply_csv(account_id: int, csv_text: str, mode: str, decisions: dict) -> dic
                 new_tickers.add(entry["ticker"])
             continue
         txn_id = entry["ledger"]["id"]
-        if action == "replace" and not update_transaction(txn_id, **_replace_fields(entry["mapped"])):
+        if action == "replace" and entry["kind"] == "TBill":
+            txn_id = _rebook_tbill(account_id, entry)
+            if txn_id is None:
+                failed.append({"date": entry["date"], "ticker": entry["ticker"], "title": entry["title"]})
+                continue
+            tbills += 1
+        elif action == "replace" and not update_transaction(txn_id, **_replace_fields(entry["mapped"])):
             failed.append({"date": entry["date"], "ticker": entry["ticker"], "title": entry["title"]})
             continue
         if not add_import_link(account_id, entry["ref"], txn_id, "reconciled"):
             failed.append({"date": entry["date"], "ticker": entry["ticker"], "title": entry["title"]})
             continue
         done["replaced" if action == "replace" else "reconciled"] += 1
+    if mode == "reconcile":
+        for row in result["ledger_only"]:
+            if decisions.get(row["ref"]) != "delete":
+                continue
+            if _delete_ledger_row(row):
+                done["deleted"] += 1
+            else:
+                failed.append({"date": row["date"], "ticker": row["ticker"], "title": row["notes"]})
     return dict(done, failed=failed, new_tickers=sorted(new_tickers), tbills_imported=tbills)

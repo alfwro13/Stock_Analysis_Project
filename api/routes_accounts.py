@@ -830,6 +830,7 @@ def api_import_csv_preview(request: Request, account_id: int, file: UploadFile =
 def api_import_csv_apply(
     request: Request, account_id: int, background_tasks: BackgroundTasks,
     file: UploadFile = File(...), mode: str = Form("new"), decisions: str = Form(...),
+    confirm_unrelated: bool = Form(False),
 ):
     try:
         if get_account(account_id) is None:
@@ -843,7 +844,7 @@ def api_import_csv_apply(
         csv_text, too_large = _read_csv_upload(file)
         if too_large:
             return too_large
-        result = apply_csv(account_id, csv_text, mode, parsed)
+        result = apply_csv(account_id, csv_text, mode, parsed, confirm_unrelated)
         if result.get("error"):
             return JSONResponse(status_code=422, content={"status": "error", "message": result["error"]})
         for ticker in result["new_tickers"]:
@@ -852,7 +853,7 @@ def api_import_csv_apply(
             background_tasks.add_task(sweep_matured_bills)
         background_tasks.add_task(resnapshot_account, account_id)
         message = (f"Imported {result['imported']}, reconciled {result['reconciled']}, "
-                   f"replaced {result['replaced']} transaction(s).")
+                   f"replaced {result['replaced']}, deleted {result['deleted']} transaction(s).")
         if result["failed"]:
             message += f" {len(result['failed'])} row(s) could not be saved."
         return JSONResponse(content=dict(result, status="success", message=message))

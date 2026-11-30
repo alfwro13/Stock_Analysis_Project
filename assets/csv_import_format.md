@@ -1,6 +1,7 @@
 # CSV Activity Import — Required Format
 
-Accounts page → account tile → **Import from CSV** opens a dialog with two options, both reading
+**Import from CSV** on an account tile (Accounts page) or next to **+ Add Transaction** on a Trading
+account's detail page opens a dialog with two options, both reading
 the same GIA/broker-style (Freetrade) "activity export" CSV:
 
 - **Initial Setup** (`POST /api/accounts/{id}/import-csv`) loads the whole file into an account
@@ -15,7 +16,8 @@ for the implementation. Neither path depends on the Ghostfolio integration.
 
 ## Column matching
 
-Columns are matched **by exact header name, not position** — the file's columns can be in
+A Freetrade activity export, downloaded from the account's Activity page and left unchanged, has
+every column below; use it as exported. Columns are matched **by exact header name, not position** — the file's columns can be in
 any order. Every column below must be present in the header row (even if blank on a given
 row) or the import is rejected up front with a message naming the missing column(s).
 Columns not listed here (e.g. `FX Rate`, `Base FX Rate`, `Dividend Ex Date`) are ignored — the
@@ -25,10 +27,10 @@ below).
 | Column | Required for |
 |---|---|
 | `Title` | every row (used as `company_name`, or as a note for Cash/Interest rows) |
-| `Type` | every row — one of `TOP_UP`, `DIRECT_DEBIT_ALLOCATED`, `INTEREST_FROM_CASH`, `ORDER`, `DIVIDEND`, `INTERNAL_TRANSFER`, `MONTHLY_STATEMENT` |
+| `Type` | every row — one of `TOP_UP`, `DIRECT_DEBIT_ALLOCATED`, `INTEREST_FROM_CASH`, `ORDER`, `DIVIDEND`, `INTERNAL_TRANSFER`, `MONTHLY_STATEMENT`, `TAX_CERTIFICATE` |
 | `Timestamp` | every row — `DD/MM/YYYY` or an ISO UTC timestamp (see "Timestamps") |
 | `Account Currency` | every row |
-| `Total Amount in Account Currency` | `TOP_UP`, `INTEREST_FROM_CASH`, `DIVIDEND` |
+| `Total Amount in Account Currency` | `TOP_UP`, `DIRECT_DEBIT_ALLOCATED`, `INTEREST_FROM_CASH`, `DIVIDEND`, `INTERNAL_TRANSFER`, and `ORDER` rows for UK T-Bills (the price paid) |
 | `Buy / Sell` | `ORDER` — `BUY` or `SELL` |
 | `Ticker` | `ORDER`, `DIVIDEND` |
 | `Price per Share in Account Currency` | `ORDER` |
@@ -73,9 +75,11 @@ ticker cap bounds the time one import can spend on them. The limits are
 - **`ORDER`** → recorded as `Buy` or `Sell` depending on `Buy / Sell`.
 - **`DIVIDEND`** → recorded as `Dividend`.
 - **`DIRECT_DEBIT_ALLOCATED`** → recorded as a `Cash` transaction (a deposit).
-- **`INTERNAL_TRANSFER`** and **`MONTHLY_STATEMENT`** → ignored by Initial Setup (counted in the
-  `ignored` total, never imported) — record transfers between your own accounts manually via the
-  **Transfer** action instead. Import New Transactions treats internal transfers as described below.
+- **`MONTHLY_STATEMENT`** and **`TAX_CERTIFICATE`** → ignored by both paths (counted in the
+  `ignored` total); these rows carry no amount or quantity.
+- **`INTERNAL_TRANSFER`** → ignored by Initial Setup (counted in the `ignored` total, never
+  imported) — record transfers between your own accounts manually via the **Transfer** action
+  instead. Import New Transactions treats internal transfers as described below.
 - **`ORDER` rows titled `UK T-Bill DD/MM/YY`** → booked as a UK Treasury Bill through the T-Bill
   engine: face value is `Quantity`, the price paid is `Total Amount in Account Currency`, and the
   maturity date comes from the title. A T-Bill `SELL` row is skipped, because the UK Treasury Bill
@@ -174,7 +178,9 @@ skipped as "already imported". The import never reads or writes the transaction'
 
 Upload a Freetrade export to an account that already has a ledger. The preview groups rows into
 **Needs your decision**, **New transactions**, **Match exactly — will be marked reconciled**,
-**Cannot be imported** and **In your ledger but not in the file**. Each row has a checkbox or a
+**Cannot be imported** and **In your ledger but not in the file**. A row under **Cannot be imported**
+shows the reason, its line number in the file and the identifying cells the file holds for it
+(timestamp, total, quantity, ISIN, Order ID), so it can be found in the export. Each row has a checkbox or a
 select; **Import Selected** applies the choices. Two sub-options set the scope:
 
 - **New transactions only** offers only rows with no ledger counterpart.
@@ -187,11 +193,21 @@ select; **Import Selected** applies the choices. Two sub-options set the scope:
   maturity date. A match is marked reconciled and nothing is changed.
 - A ledger row within 5 days of a file row that differs in any value is shown under **Needs your
   decision** with the choices **Keep mine, mark reconciled**, **Replace with Freetrade values**
-  and **Skip**. A T-Bill cannot be replaced; correct it by deleting it and re-buying.
-- `INTERNAL_TRANSFER` rows match the ledger's `Transfer` legs. A transfer with no counterpart
-  imports only as a `Cash` deposit and is unticked by default.
+  and **Skip**. For a T-Bill, Replace books the file's bill first (new `TBILL-` ticker) and then deletes the stored one with its maturity payout; any payout already due is posted again on the corrected maturity date.
+- `INTERNAL_TRANSFER` rows match the ledger's `Transfer` legs. The file reports every transfer as a
+  positive amount, so the direction comes from the title: "Internal Transfer to …" is money leaving
+  the account (compared as a negative amount), "Internal Transfer from …" money arriving. A transfer
+  with no counterpart imports only as a `Cash` deposit or withdrawal and is unticked by default.
 - Ledger rows inside the file's date range that nothing matched are listed under **In your ledger
-  but not in the file**. They are never deleted.
+  but not in the file**, including Cash Reconciliation adjustments (tagged **Adjustment**; they are
+  never matched, since a Freetrade export has no such rows). Each has a **Delete** checkbox, unticked
+  by default; **Import Selected** asks for confirmation before deleting. A T-Bill is deleted with its
+  maturity payout, and a `Transfer` together with its leg in the other account. Only rows that are
+  still unmatched when the import runs are deleted.
+- When the account already has transactions and at least 90% of the file's rows (new plus near
+  matches, at least 5 rows) have no exact counterpart, the preview warns that the file may belong to
+  another account, and **Import Selected** stays disabled until the warning is acknowledged; the
+  apply endpoint refuses such a file unless `confirm_unrelated` is set.
 - In **New transactions only** mode, only rows with no ledger counterpart are offered.
 
 ### Remembered links

@@ -988,10 +988,11 @@ def test_import_csv_apply_rejects_an_unknown_mode(client):
 
 @pytest.mark.api
 def test_import_csv_apply_runs_the_engine_and_queues_follow_ups(client):
-    """A successful apply passes the decisions through, queues ticker data and a T-Bill sweep, resnapshots the account and reports the counts."""
+    """A successful apply passes the decisions and the wrong-file confirmation through, queues ticker data and a T-Bill sweep, resnapshots the account and reports the counts."""
     with patch("api.routes_accounts.resnapshot_account"):
         account_id = _create_account(client, name="CsvApplyOkAcc", initial_cash=0.0)
-    result = {"imported": 2, "reconciled": 1, "replaced": 0, "failed": [], "new_tickers": ["ZZAPPLY.L"], "tbills_imported": 1}
+    result = {"imported": 2, "reconciled": 1, "replaced": 0, "deleted": 1, "failed": [], "new_tickers": ["ZZAPPLY.L"],
+              "tbills_imported": 1}
     with (
         patch("api.routes_accounts.apply_csv", return_value=result) as mock_apply,
         patch("api.routes_accounts.queue_ticker_data") as mock_queue,
@@ -1001,13 +1002,13 @@ def test_import_csv_apply_runs_the_engine_and_queues_follow_ups(client):
         resp = client.post(
             f"/api/accounts/{account_id}/import-csv/apply",
             files={"file": ("activity.csv", b"Title\n", "text/csv")},
-            data={"mode": "reconcile", "decisions": '{"ft:order:1": "import"}'},
+            data={"mode": "reconcile", "decisions": '{"ft:order:1": "import"}', "confirm_unrelated": "true"},
         )
     assert resp.status_code == 200
     data = _json(resp)
     assert data["status"] == "success"
-    assert "Imported 2, reconciled 1" in data["message"]
-    mock_apply.assert_called_once_with(account_id, "Title\n", "reconcile", {"ft:order:1": "import"})
+    assert "Imported 2, reconciled 1, replaced 0, deleted 1" in data["message"]
+    mock_apply.assert_called_once_with(account_id, "Title\n", "reconcile", {"ft:order:1": "import"}, True)
     assert mock_queue.call_args[0][0] == "ZZAPPLY.L"
     mock_sweep.assert_called_once()
     mock_resnapshot.assert_called_once_with(account_id)

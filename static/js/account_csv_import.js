@@ -6,9 +6,20 @@ const _CSV_ACTION_LABELS = {
     import: 'Import', reconcile: 'Mark reconciled', keep: 'Keep mine, mark reconciled',
     replace: 'Replace with Freetrade values', skip: 'Skip',
 };
-const _CSV_DIFF_LABELS = { date: 'date', amount: 'amount', quantity: 'quantity', maturity_date: 'maturity date' };
+const _CSV_DIFFERENCES = {
+    date: ['Date', (e, l) => [l.date, e.date]],
+    amount: ['Amount', (e, l) => [formatCurrency(l.amount, 'GBP'), formatCurrency(e.amount, 'GBP')]],
+    quantity: ['Quantity', (e, l) => [l.quantity ?? '—', e.quantity ?? '—']],
+    maturity_date: ['Maturity date', (e, l) => [l.maturity_date || '—', e.maturity_date || '—']],
+};
+
+const _CSV_FILE_CELL_LABELS = {
+    'Timestamp': 'Timestamp', 'Total Amount in Account Currency': 'Total', 'Quantity': 'Quantity',
+    'ISIN': 'ISIN', 'Order ID': 'Order ID',
+};
 
 let _csvPreviewMode = null;
+let _csvLooksUnrelated = false;
 
 function _csvImportModal() {
     return bootstrap.Modal.getOrCreateInstance(document.getElementById('csvImportModal'));
@@ -40,10 +51,13 @@ function _csvResetPreview() {
     _csvPreviewMode = null;
     document.getElementById('csv-preview').replaceChildren();
     document.getElementById('csv-import-apply').classList.add('d-none');
+    document.getElementById('csv-import-apply').disabled = false;
     const go = document.getElementById('csv-import-go');
     go.classList.remove('d-none');
     go.textContent = _csvKind() === 'initial' ? 'Import' : 'Preview';
     document.getElementById('csv-new-options').classList.toggle('d-none', _csvKind() !== 'new');
+    document.getElementById('csv-help-initial').classList.toggle('d-none', _csvKind() !== 'initial');
+    document.getElementById('csv-help-new').classList.toggle('d-none', _csvKind() !== 'new');
 }
 
 async function importCsv(accountId) {
@@ -75,7 +89,14 @@ function _skippedRowsHtml(skippedRows) {
 
 function _csvAfterImport(accountId, html) {
     const pageStatus = document.getElementById(`account-import-status-${accountId}`);
-    if (pageStatus) pageStatus.innerHTML = html;
+    if (!pageStatus) {
+        document.getElementById('csv-import-status').innerHTML = html;
+        document.getElementById('csv-preview').replaceChildren();
+        document.getElementById('csv-import-apply').classList.add('d-none');
+        document.getElementById('csvImportModal').addEventListener('hidden.bs.modal', () => location.reload(), { once: true });
+        return;
+    }
+    pageStatus.innerHTML = html;
     _csvImportModal().hide();
     const box = document.getElementById(`account-txns-${accountId}`);
     if (box && !box.classList.contains('d-none')) {
@@ -158,7 +179,7 @@ function _csvDescription(entry) {
 function _csvActionCell(entry) {
     const td = _csvEl('td');
     if (!entry.actions || entry.actions.length === 0) return td;
-    if (entry.actions.length === 2 && entry.actions[1] === 'skip') {
+    if (entry.status !== 'near') {
         const box = _csvEl('input', null, 'form-check-input csv-decision');
         box.type = 'checkbox';
         box.checked = entry.default_action !== 'skip';
@@ -175,17 +196,24 @@ function _csvActionCell(entry) {
     return td;
 }
 
-function _csvLedgerLine(entry) {
-    const l = entry.ledger;
-    const diffs = (entry.differences || []).map(d => _CSV_DIFF_LABELS[d] || d).join(', ');
-    let text = `Your ledger: ${l.date} · ${l.ticker || _CSV_KIND_LABELS[l.kind] || l.txn_type} · ${formatCurrency(l.amount, 'GBP')}`;
-    if (l.quantity !== null && entry.kind !== 'Dividend') text += ` · qty ${l.quantity}`;
-    if (l.maturity_date) text += ` · matures ${l.maturity_date}`;
-    if (diffs) text += ` — differs in: ${diffs}`;
-    if (entry.kind === 'TBill' && (entry.differences || []).includes('maturity_date')) {
-        text += '. A Treasury Bill is corrected by deleting and re-buying it.';
+function _csvDifferenceLines(entry) {
+    const lines = (entry.differences || []).filter(d => _CSV_DIFFERENCES[d]).map(d => {
+        const [label, values] = _CSV_DIFFERENCES[d];
+        const [yours, file] = values(entry, entry.ledger);
+        return `${label}: yours ${yours} · Freetrade ${file}`;
+    });
+    if (entry.kind === 'TBill') {
+        lines.push('Replace deletes this T-Bill and books it again from the file (new TBILL- number).');
     }
-    return text;
+    return lines;
+}
+
+function _csvFileLocation(entry) {
+    const parts = [`Line ${entry.line} in the file`];
+    Object.entries(entry.file_cells || {}).forEach(([cell, value]) => {
+        parts.push(`${_CSV_FILE_CELL_LABELS[cell] || cell} ${value}`);
+    });
+    return parts.join(' · ');
 }
 
 function _csvEntryRow(entry) {
@@ -195,19 +223,22 @@ function _csvEntryRow(entry) {
     tr.appendChild(_csvEl('td', _CSV_KIND_LABELS[entry.kind] || entry.file_type));
     tr.appendChild(_csvEl('td', entry.ticker || '—'));
     const desc = _csvEl('td', _csvDescription(entry));
-    if (entry.ledger && entry.status === 'near') desc.appendChild(_csvEl('div', _csvLedgerLine(entry), 'small text-warning'));
+    if (entry.ledger && entry.status === 'near') {
+        _csvDifferenceLines(entry).forEach(line => desc.appendChild(_csvEl('div', line, 'small text-warning')));
+    }
     if (entry.reason) desc.appendChild(_csvEl('div', entry.reason, 'small text-danger'));
+    if (entry.status === 'error' && entry.line) desc.appendChild(_csvEl('div', _csvFileLocation(entry), 'small text-muted'));
     tr.appendChild(desc);
     tr.appendChild(_csvEl('td', entry.amount === null ? '—' : formatCurrency(entry.amount, 'GBP'), 'text-end'));
     return tr;
 }
 
-function _csvSection(title, entries, buildRow) {
+function _csvSection(title, entries, buildRow, actionHeader = '') {
     const wrap = _csvEl('div', null, 'mt-3');
     wrap.appendChild(_csvEl('h6', `${title} (${entries.length})`));
     const table = _csvEl('table', null, 'table table-sm table-hover w-100');
     const head = _csvEl('tr');
-    ['', 'Date', 'Type', 'Ticker', 'Details', 'Amount'].forEach(h => head.appendChild(_csvEl('th', h)));
+    [actionHeader, 'Date', 'Type', 'Ticker', 'Details', 'Amount'].forEach(h => head.appendChild(_csvEl('th', h)));
     table.appendChild(_csvEl('thead')).appendChild(head);
     const body = _csvEl('tbody');
     entries.forEach(e => body.appendChild(buildRow(e)));
@@ -216,20 +247,53 @@ function _csvSection(title, entries, buildRow) {
     return wrap;
 }
 
+function _csvLedgerOnlyNote(row) {
+    if (row.adjustment) return 'Cash reconciliation adjustment — it never appears in a Freetrade export.';
+    if (row.kind === 'Transfer') return 'Deleting a transfer also deletes its leg in the other account.';
+    if (row.kind === 'TBill') return 'Deleting removes the T-Bill and any maturity payout already posted.';
+    return 'Not in the Freetrade file — tick Delete if it should not be in your ledger.';
+}
+
 function _csvLedgerOnlyRow(row) {
     const tr = _csvEl('tr');
-    tr.appendChild(_csvEl('td'));
+    const actionTd = _csvEl('td');
+    const box = _csvEl('input', null, 'form-check-input csv-decision');
+    box.type = 'checkbox';
+    box.dataset.ref = row.ref;
+    box.dataset.action = 'delete';
+    box.setAttribute('aria-label', 'Delete from ledger');
+    actionTd.appendChild(box);
+    tr.appendChild(actionTd);
     tr.appendChild(_csvEl('td', row.date));
-    tr.appendChild(_csvEl('td', _CSV_KIND_LABELS[row.kind] || row.txn_type));
+    tr.appendChild(_csvEl('td', row.adjustment ? 'Adjustment' : (_CSV_KIND_LABELS[row.kind] || row.txn_type)));
     tr.appendChild(_csvEl('td', row.ticker || '—'));
-    tr.appendChild(_csvEl('td', row.notes || 'Not in the Freetrade file — check whether it should be edited or deleted.'));
+    const desc = _csvEl('td', row.notes || '');
+    desc.appendChild(_csvEl('div', _csvLedgerOnlyNote(row), 'small text-muted'));
+    tr.appendChild(desc);
     tr.appendChild(_csvEl('td', formatCurrency(row.amount, 'GBP'), 'text-end'));
     return tr;
+}
+
+function _csvUnrelatedWarning() {
+    const wrap = _csvEl('div', null, 'alert alert-warning');
+    wrap.appendChild(_csvEl('div', 'At least 90% of this file has no exact match in this account. Check that you picked the right account and the right export.'));
+    const check = _csvEl('div', null, 'form-check mt-2');
+    const box = _csvEl('input', null, 'form-check-input');
+    box.type = 'checkbox';
+    box.id = 'csv-unrelated-ok';
+    box.addEventListener('change', () => { document.getElementById('csv-import-apply').disabled = !box.checked; });
+    const label = _csvEl('label', "I've checked — this is the right file", 'form-check-label');
+    label.htmlFor = 'csv-unrelated-ok';
+    check.append(box, label);
+    wrap.appendChild(check);
+    return wrap;
 }
 
 function _csvRenderPreview(data) {
     const box = document.getElementById('csv-preview');
     box.replaceChildren(_csvEl('p', _csvSummaryText(data), 'fw-semibold'));
+    _csvLooksUnrelated = Boolean(data.looks_unrelated);
+    if (_csvLooksUnrelated) box.appendChild(_csvUnrelatedWarning());
     const by = status => data.entries.filter(e => e.status === status);
     const sections = [
         ['Needs your decision', by('near')],
@@ -241,10 +305,12 @@ function _csvRenderPreview(data) {
         if (entries.length) box.appendChild(_csvSection(title, entries, _csvEntryRow));
     });
     if (data.ledger_only.length) {
-        box.appendChild(_csvSection('In your ledger but not in the file', data.ledger_only, _csvLedgerOnlyRow));
+        box.appendChild(_csvSection('In your ledger but not in the file', data.ledger_only, _csvLedgerOnlyRow, 'Delete'));
     }
-    const actionable = data.entries.some(e => e.actions && e.actions.length);
-    document.getElementById('csv-import-apply').classList.toggle('d-none', !actionable);
+    const actionable = data.entries.some(e => e.actions && e.actions.length) || data.ledger_only.length > 0;
+    const apply = document.getElementById('csv-import-apply');
+    apply.classList.toggle('d-none', !actionable);
+    apply.disabled = _csvLooksUnrelated;
     document.getElementById('csv-import-go').classList.add('d-none');
 }
 
@@ -269,11 +335,14 @@ async function applyCsvImport() {
         _csvSetStatus('Nothing is selected.', 'error');
         return;
     }
+    const deletions = Object.values(decisions).filter(a => a === 'delete').length;
+    if (deletions && !confirm(`Delete ${deletions} transaction(s) from your ledger? This cannot be undone.`)) return;
     _csvSetStatus('Importing...', 'info');
     const formData = new FormData();
     formData.append('file', file);
     formData.append('mode', _csvPreviewMode);
     formData.append('decisions', JSON.stringify(decisions));
+    formData.append('confirm_unrelated', _csvLooksUnrelated ? 'true' : 'false');
     try {
         const r = await fetch(`/api/accounts/${accountId}/import-csv/apply`, { method: 'POST', body: formData });
         const data = await r.json();
