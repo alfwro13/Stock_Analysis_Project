@@ -369,7 +369,7 @@ def get_instrument_type(asset_class: str, asset_sub_class: str) -> str:
     return "Other"
 
 
-# Single source of truth for the report-screen thresholds below — reports_engine.py's five
+# Single source of truth for the report-screen thresholds below — reports/reports_engine.py's five
 # SQL WHERE clauses bind to these same constants instead of duplicating the literal values.
 QUALITY_COMPOUNDER_MIN_ROE = 0.15
 QUALITY_COMPOUNDER_MAX_DEBT_TO_EQUITY = 100
@@ -401,7 +401,7 @@ DIVIDEND_HARVEST_DEFAULT_MIN_SCORE = 50
 
 
 def is_quality_compounder(row: dict) -> bool:
-    """Mirrors reports_engine.get_quality_compounders()'s WHERE clause via the shared constants above."""
+    """Mirrors reports.reports_engine.get_quality_compounders()'s WHERE clause via the shared constants above."""
     roe, debt, margin, growth, current_ratio, pe, score = (
         row.get('roe'), row.get('debt_to_equity'), row.get('profit_margin'),
         row.get('revenue_growth'), row.get('current_ratio'), row.get('trailing_pe'), row.get('composite_score'),
@@ -417,7 +417,7 @@ def is_quality_compounder(row: dict) -> bool:
 
 
 def is_quality_on_sale(row: dict) -> bool:
-    """Mirrors reports_engine.get_quality_on_sale()'s WHERE clause via the shared constants above."""
+    """Mirrors reports.reports_engine.get_quality_on_sale()'s WHERE clause via the shared constants above."""
     close, low_52w, roe, debt, margin, pe, score = (
         row.get('close_price'), row.get('fifty_two_week_low'), row.get('roe'),
         row.get('debt_to_equity'), row.get('profit_margin'), row.get('trailing_pe'), row.get('composite_score'),
@@ -433,7 +433,7 @@ def is_quality_on_sale(row: dict) -> bool:
 
 
 def is_garp_tenbagger(row: dict, market_cap: Optional[float]) -> bool:
-    """Mirrors reports_engine.get_garp_tenbaggers()'s WHERE clause via the shared constants above, minus its
+    """Mirrors reports.reports_engine.get_garp_tenbaggers()'s WHERE clause via the shared constants above, minus its
     market_universe.is_index=1 restriction (a user's Watchlist pick needn't be an index member for this to be a useful tag)."""
     peg, growth, roe, fwd_pe = row.get('peter_lynch_peg'), row.get('revenue_growth'), row.get('roe'), row.get('forward_pe')
     if None in (peg, growth, roe, fwd_pe) or not market_cap:
@@ -445,7 +445,7 @@ def is_garp_tenbagger(row: dict, market_cap: Optional[float]) -> bool:
 
 
 def is_mean_reversion_setup(row: dict, max_rsi: float = MEAN_REVERSION_DEFAULT_MAX_RSI) -> bool:
-    """Mirrors reports_engine.get_mean_reversion_setups()'s WHERE clause via the shared constant above."""
+    """Mirrors reports.reports_engine.get_mean_reversion_setups()'s WHERE clause via the shared constant above."""
     close, sma_200, rsi = row.get('close_price'), row.get('sma_200'), row.get('rsi_14')
     if None in (close, sma_200, rsi):
         return False
@@ -457,7 +457,7 @@ def is_dividend_harvest_candidate(
     min_yield: float = DIVIDEND_HARVEST_DEFAULT_MIN_YIELD,
     min_score: int = DIVIDEND_HARVEST_DEFAULT_MIN_SCORE,
 ) -> bool:
-    """Mirrors reports_engine.get_dividend_harvest_setups()'s WHERE clause via the shared constants above."""
+    """Mirrors reports.reports_engine.get_dividend_harvest_setups()'s WHERE clause via the shared constants above."""
     yield_, score, ex_div = row.get('dividend_yield'), row.get('composite_score'), row.get('ex_dividend_date')
     if yield_ is None or score is None or not ex_div or ex_div == 'Unknown':
         return False

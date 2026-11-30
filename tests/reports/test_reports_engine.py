@@ -1,6 +1,4 @@
 """
-Tests for reports_engine.py.
-
 Focus on Python-side logic that the SQL cannot enforce:
   - get_dividend_harvest_setups: rows whose ex-div date is not a real YYYY-MM-DD are dropped
     and the rest sort ascending by date.
@@ -14,7 +12,7 @@ import pytest
 from unittest.mock import patch, MagicMock
 
 from db import database
-from reports_engine import (
+from reports.reports_engine import (
     get_dividend_harvest_setups,
     get_mean_reversion_setups,
     get_sector_trends,
@@ -102,7 +100,7 @@ class TestDividendHarvestDateParsing:
         ]
         # Make dict(row) work on plain dicts
         mock_conn.cursor.return_value.fetchall.return_value = rows
-        with patch("reports_engine.get_connection", return_value=mock_conn):
+        with patch("reports.reports_engine.get_connection", return_value=mock_conn):
             return get_dividend_harvest_setups(min_yield=0.0, min_score=0)
 
     def test_iso_string_passthrough(self):
@@ -133,7 +131,7 @@ class TestDividendHarvestDateParsing:
     def test_empty_query_result_returns_empty_list(self):
         mock_conn = MagicMock()
         mock_conn.cursor.return_value.fetchall.return_value = []
-        with patch("reports_engine.get_connection", return_value=mock_conn):
+        with patch("reports.reports_engine.get_connection", return_value=mock_conn):
             assert get_dividend_harvest_setups() == []
 
 
@@ -178,23 +176,23 @@ class TestEmptyDbGuards:
         return m
 
     def test_get_sector_trends_empty(self):
-        with patch("reports_engine.get_connection", return_value=self._empty_conn()):
+        with patch("reports.reports_engine.get_connection", return_value=self._empty_conn()):
             assert get_sector_trends() == []
 
     def test_get_leaders_laggards_empty(self):
-        with patch("reports_engine.get_connection", return_value=self._empty_conn()):
+        with patch("reports.reports_engine.get_connection", return_value=self._empty_conn()):
             assert get_leaders_laggards() == []
 
     def test_get_quality_compounders_empty(self):
-        with patch("reports_engine.get_connection", return_value=self._empty_conn()):
+        with patch("reports.reports_engine.get_connection", return_value=self._empty_conn()):
             assert get_quality_compounders() == []
 
     def test_get_quality_on_sale_empty(self):
-        with patch("reports_engine.get_connection", return_value=self._empty_conn()):
+        with patch("reports.reports_engine.get_connection", return_value=self._empty_conn()):
             assert get_quality_on_sale() == []
 
     def test_get_garp_tenbaggers_empty(self):
-        with patch("reports_engine.get_connection", return_value=self._empty_conn()):
+        with patch("reports.reports_engine.get_connection", return_value=self._empty_conn()):
             assert get_garp_tenbaggers() == []
 
 
@@ -210,14 +208,14 @@ class TestDatabaseErrorsPropagate:
     def test_query_error_raises_and_closes_the_connection(self, engine):
         conn = MagicMock()
         conn.cursor.return_value.execute.side_effect = sqlite3.OperationalError("no such table: quant_signals")
-        with patch("reports_engine.get_connection", return_value=conn):
+        with patch("reports.reports_engine.get_connection", return_value=conn):
             with pytest.raises(sqlite3.OperationalError):
                 engine()
         conn.close.assert_called_once()
 
     @pytest.mark.parametrize("engine", ENGINES, ids=lambda f: f.__name__)
     def test_connection_error_raises(self, engine):
-        with patch("reports_engine.get_connection", side_effect=sqlite3.OperationalError("unable to open database file")):
+        with patch("reports.reports_engine.get_connection", side_effect=sqlite3.OperationalError("unable to open database file")):
             with pytest.raises(sqlite3.OperationalError):
                 engine()
 

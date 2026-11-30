@@ -6,7 +6,7 @@ import pytest
 
 from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_MAX_ROWS
 from db.database import get_connection
-from reports_engine import get_screener_rows
+from reports.reports_engine import get_screener_rows
 
 from . import discovery_seed as seed
 from .helpers import call, error_text, rpc, table_counts, tool_data
@@ -191,7 +191,7 @@ def test_the_screener_route_returns_the_rows_the_tool_reads(client, monkeypatch)
 
 
 def _screener_row_with_earnings_date(monkeypatch, value):
-    monkeypatch.setattr("reports_engine.time_engine.now_local", lambda: datetime.now(timezone.utc))
+    monkeypatch.setattr("reports.reports_engine.time_engine.now_local", lambda: datetime.now(timezone.utc))
     conn = get_connection()
     try:
         conn.execute("UPDATE stock_signals SET next_earnings_date = ? WHERE ticker = ?", (value, seed.HELD))

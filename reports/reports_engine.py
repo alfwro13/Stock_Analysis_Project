@@ -1,3 +1,4 @@
+# GUI name: "Market Reports". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
 from typing import List, Dict, Any
 from db.database import get_connection
