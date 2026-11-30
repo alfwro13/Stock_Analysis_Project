@@ -967,9 +967,9 @@ class TestIsExchangeOpen:
         _set_market_state("^GSPC", "PRE")
         assert _ms.is_exchange_open("NYSE", include_premarket=True) is True
 
-    def test_prepre_state_is_open_with_include_premarket(self):
+    def test_prepre_overnight_state_is_not_open_with_include_premarket(self):
         _set_market_state("^GSPC", "PREPRE")
-        assert _ms.is_exchange_open("NYSE", include_premarket=True) is True
+        assert _ms.is_exchange_open("NYSE", include_premarket=True) is False
 
     def test_regular_state_still_open_with_include_premarket(self):
         _set_market_state("^GSPC", "REGULAR")
@@ -1022,9 +1022,9 @@ class TestGetExchangeSessionState:
         _set_market_state("^GSPC", "PRE")
         assert _ms.get_exchange_session_state("NYSE") == "pre"
 
-    def test_prepre_state_is_pre_for_nyse(self):
+    def test_prepre_overnight_state_is_closed_for_nyse(self):
         _set_market_state("^GSPC", "PREPRE")
-        assert _ms.get_exchange_session_state("NYSE") == "pre"
+        assert _ms.get_exchange_session_state("NYSE") == "closed"
 
     def test_pre_state_is_closed_for_exchange_without_premarket_window(self):
         # Same reasoning as is_exchange_open(): Yahoo's "PRE" spans the whole gap since

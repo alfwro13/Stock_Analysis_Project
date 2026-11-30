@@ -1437,7 +1437,7 @@ class TestExtendedQuoteFromSnapshot:
 
     @pytest.mark.parametrize("state,expected", [
         ("PRE", {"session": "pre", "price": 103.0, "change": 3.0, "change_pct": 3.0, "time": 1795174200.0}),
-        ("PREPRE", {"session": "pre", "price": 103.0, "change": 3.0, "change_pct": 3.0, "time": 1795174200.0}),
+        ("PREPRE", None),
         ("POST", {"session": "post", "price": 99.0, "change": None, "change_pct": -1.0, "time": None}),
         ("POSTPOST", {"session": "post", "price": 99.0, "change": None, "change_pct": -1.0, "time": None}),
         ("REGULAR", None), ("CLOSED", None), (None, None),

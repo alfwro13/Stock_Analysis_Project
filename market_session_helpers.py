@@ -21,7 +21,7 @@ MARKET_STATUS_PROXY: Dict[str, str] = {
     "SSE": "000001.SS", "ASX": "^AXJO", "Euronext": "^FCHI",
 }
 OPEN_MARKET_STATES = {"REGULAR"}
-PRE_MARKET_STATES = {"PRE", "PREPRE"}
+PRE_MARKET_STATES = {"PRE"}
 POST_MARKET_STATES = {"POST", "POSTPOST"}
 
 
@@ -75,9 +75,10 @@ def is_exchange_open(exchange: str, include_premarket: bool = False) -> bool:
     backed by the live Yahoo marketState cached from that exchange's proxy index ticker (see
     MARKET_STATUS_PROXY) — falls back to time_engine's weekday+hours heuristic for any other
     exchange, or if no market_state has been cached yet (e.g. right after a fresh install).
-    With include_premarket=True, Yahoo's 'PRE'/'PREPRE' states also count as open — but only for
-    exchanges that have a genuine extended-hours session modeled (i.e. a "premarket_open" entry
-    in exchange_hours.json, currently NYSE only). Yahoo returns "PRE" for the entire gap since
+    With include_premarket=True, Yahoo's 'PRE' state also counts as open ('PREPRE' is the overnight
+    gap before pre-market and stays closed) — but only for exchanges that have a genuine
+    extended-hours session modeled (i.e. a "premarket_open" entry in exchange_hours.json,
+    currently NYSE only). Yahoo returns "PRE" for the entire gap since
     the previous close on exchanges with no real extended-hours session of their own (most
     non-US markets), so trusting it there misclassifies a market that has simply closed as
     "about to open" — this is what made the Markets page show Asia as "Pre-Market" long after
