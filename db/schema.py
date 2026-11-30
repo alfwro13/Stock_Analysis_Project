@@ -1832,6 +1832,19 @@ def init_db() -> None:
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_account_transactions_account_date ON account_transactions(account_id, txn_date)')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS account_import_links (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id  INTEGER NOT NULL,
+                source_ref  TEXT NOT NULL,
+                txn_id      INTEGER NOT NULL,
+                status      TEXT NOT NULL,
+                linked_at   TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(account_id, source_ref)
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_account_import_links_txn ON account_import_links(txn_id)')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS account_value_history (
                 id                INTEGER PRIMARY KEY AUTOINCREMENT,
                 account_id        INTEGER NOT NULL,

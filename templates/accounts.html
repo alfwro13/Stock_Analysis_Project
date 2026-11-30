@@ -82,28 +82,7 @@
 {% include "partials/_account_reminders_modal.html" %}
 {% include "partials/_account_benchmark_modal.html" %}
 
-<div class="modal fade" id="csvImportModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">Import from CSV</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <div class="modal-body">
-        <input type="hidden" id="csv-import-account-id">
-        <div class="form-group">
-            <label for="csv-import-file">CSV File</label>
-            <input type="file" id="csv-import-file" accept=".csv">
-        </div>
-        <p class="text-muted">Required column layout is documented in <code>assets/csv_import_format.md</code>. Rows with a ticker that can't be resolved are skipped and listed after import. Re-importing the same file is safe — already-imported rows are skipped automatically.</p>
-        <div id="csv-import-status" class="status-msg-sm"></div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn-save" onclick="confirmImportCsv()">Import</button>
-      </div>
-    </div>
-  </div>
-</div>
+{% include "partials/_account_csv_import_modal.html" %}
 {% endblock %}
 
 {% block scripts %}
@@ -112,6 +91,7 @@
     window.ACCOUNT_CURRENCIES = {{ account_currencies | tojson }};
 </script>
 <script src="/static/js/accounts.js?v={{ css_version }}"></script>
+<script src="/static/js/account_csv_import.js?v={{ css_version }}"></script>
 <script src="/static/js/account_scraper.js?v={{ css_version }}"></script>
 <script src="/static/js/account_autotopup.js?v={{ css_version }}"></script>
 <script src="/static/js/account_reminders.js?v={{ css_version }}"></script>

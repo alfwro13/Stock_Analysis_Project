@@ -86,7 +86,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 
 | Limit | Value | Where |
 |---|---|---|
-| Transactions CSV upload | 2 MB (`413`), 5,000 data rows, 200 unique tickers (`422`) | `POST /api/accounts/{id}/import-csv` |
+| Transactions CSV upload | 2 MB (`413`), 5,000 data rows, 200 unique tickers (`422`) | `POST /api/accounts/{id}/import-csv`, `/import-csv/preview`, `/import-csv/apply` (the same cap applies to the file; `decisions` holds at most 5,000 entries) |
 | Price-history CSV body | 500,000 characters, 10,000 rows (`422`) | `POST /api/accounts/{id}/price-history/import-csv` |
 | Option legs | 20 | `POST /api/options/payoff` |
 | ETF constituents | 50 | `POST /api/etf-predictors`, `PUT /api/etf-predictors/{id}`, `POST /api/etf-predictors/validate` |
@@ -125,7 +125,7 @@ The database writers (`add_transaction`, `update_transaction`, `add_watchlist_it
 | `400` | Bad request — invalid input |
 | `404` | Resource not found |
 | `409` | Conflict — `status: "busy"`: the job a trigger endpoint would start is already running, a restore/install is in progress, or (for a restore) a restart is queued or database connections stay open |
-| `413` | Upload larger than the route allows (`POST /api/accounts/{id}/import-csv`) |
+| `413` | Upload larger than the route allows (`POST /api/accounts/{id}/import-csv`, `/import-csv/preview`, `/import-csv/apply`) |
 | `422` | Validation error — request body failed schema check. The `detail` list carries `loc`, `msg` and `type` only; the rejected value is never echoed back (`main._validation_error_handler`) |
 | `500` | Internal server error |
 | `502` | Bad gateway — upstream service (e.g. Yahoo Finance) failed |
@@ -4388,7 +4388,7 @@ Imports a GIA/broker-style activity export CSV (multipart file upload, field nam
 
 **Request:** `multipart/form-data` with a `file` field (the CSV).
 
-Returns 404 if the account does not exist; 413 if the file is larger than 2 MB; 422 if the CSV is missing a required column, is not valid UTF-8, has more than 5,000 data rows or has more than 200 different tickers. A row with a non-finite number (`inf`, `nan`) is skipped and reported with the reason "a number in the row is not finite"; nothing is stored for it.
+Returns 404 if the account does not exist; 409 once the account has transactions (this is the Initial Setup path; later files go through `/import-csv/preview` and `/import-csv/apply`); 413 if the file is larger than 2 MB; 422 if the CSV is missing a required column, is not valid UTF-8, has more than 5,000 data rows or has more than 200 different tickers. A row with a non-finite number (`inf`, `nan`) is skipped and reported with the reason "a number in the row is not finite"; nothing is stored for it.
 
 **Response:**
 ```json
@@ -4401,6 +4401,39 @@ Returns 404 if the account does not exist; 413 if the file is larger than 2 MB; 
   "skipped_rows": [
     { "date": "2021-04-19", "ticker": "ZZZNOPE", "reason": "ticker not found (possibly delisted or mistyped)" }
   ]
+}
+```
+
+---
+
+### `POST /api/accounts/{id}/import-csv/preview`
+
+Reads a Freetrade activity export and compares it with the account's ledger without writing any transaction (`accounts.account_csv_reconcile_engine`). Rules are in `assets/csv_import_format.md`. Rate limit: 10/minute.
+
+**Request:** `multipart/form-data` with `file` (the CSV, 2 MB cap, 413 above) and `mode` (`new` offers only rows with no ledger counterpart; `reconcile` also lists matches and near matches). Returns 404 for an unknown account, 422 for an unknown `mode` or a CSV that fails the same header, size and row checks as the Initial Setup import.
+
+**Response:** `{ status, mode, entries[], ledger_only[], counts{new, matched, near, linked, error}, ignored, looks_unrelated }`. Each entry carries a row reference, the parsed values, its category (new, exact match, needs a decision, already linked, cannot be imported) its `line` number in the file and, for a match or near match, the ledger transaction it relates to; a row that cannot be imported also carries `file_cells` (the non-empty timestamp, total, quantity, ISIN and Order ID cells). `ledger_only` lists ledger rows inside the file's date range that no file row matched, Cash Reconciliation adjustments included (`adjustment: true`); each carries a `ref` of the form `ledger:<transaction id>`. `looks_unrelated` is true when the account already has transactions and at least 90% of the file's rows (at least 5) have no exact counterpart.
+
+---
+
+### `POST /api/accounts/{id}/import-csv/apply`
+
+Applies the rows chosen in the preview. Rate limit: 10/minute.
+
+**Request:** `multipart/form-data` with `file`, `mode`, `decisions` and optional `confirm_unrelated` (default false). `decisions` is a JSON object mapping a row reference to an action (import, mark reconciled, replace with the file's values, skip), or a `ledger:<id>` reference to `delete`, which removes that ledger row in `reconcile` mode while it is still unmatched (a T-Bill with its maturity payout, a Transfer with its other leg). A file the preview flags as `looks_unrelated` returns 422 unless `confirm_unrelated` is true. `decisions` holds at most `CSV_IMPORT_MAX_ROWS` entries; an unknown `mode` or invalid `decisions` returns 422. Replacing a T-Bill row books the file's bill and then deletes the stored one (its buy and any maturity payout).
+
+**Response:**
+```json
+{
+  "status": "success",
+  "message": "Imported 4, reconciled 12, replaced 1, deleted 0 transaction(s).",
+  "imported": 4,
+  "reconciled": 12,
+  "replaced": 1,
+  "deleted": 0,
+  "failed": [],
+  "new_tickers": ["SDLF.L"],
+  "tbills_imported": 1
 }
 ```
 

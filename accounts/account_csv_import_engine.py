@@ -3,15 +3,18 @@ import hashlib
 import io
 import logging
 import math
+import re
 from datetime import datetime
-from typing import Optional
+from typing import Callable, Optional
 
 from accounts import accounts_engine
 from accounts.accounts_engine import fx_rate_on_date
+from accounts.treasury_bill_engine import buy_treasury_bill
 from config import BASE_CURRENCY
 from constants import CSV_IMPORT_MAX_ROWS, CSV_IMPORT_MAX_TICKERS
 from db.database import get_connection
-from db.account_store import add_transaction, get_transactions
+from db.account_store import add_import_link, add_transaction, get_import_links, get_isin_tickers
+from time_engine import to_local
 from utils import is_currency_code, is_valid_ticker, normalize_ticker
 from yahoo_engine import yahoo_engine
 
@@ -39,7 +42,10 @@ def _cached_ticker_currency(ticker: str) -> Optional[str]:
             conn.close()
 
 
-_CSV_CASH_TYPE_MAP = {"TOP_UP": "Cash", "INTEREST_FROM_CASH": "Interest"}
+_CSV_CASH_TYPE_MAP = {"TOP_UP": "Cash", "DIRECT_DEBIT_ALLOCATED": "Cash", "INTEREST_FROM_CASH": "Interest"}
+_CSV_IGNORED_TYPES = ("INTERNAL_TRANSFER", "MONTHLY_STATEMENT", "TAX_CERTIFICATE")
+_TBILL_TITLE_RE = re.compile(r"^UK T-Bill (\d{2}/\d{2}/\d{2})$")
+_LSE_VENUES = ("London Stock Exchange", "AQST")
 _CSV_REQUIRED_COLUMNS = (
     "Title", "Type", "Timestamp", "Account Currency", "Total Amount in Account Currency",
     "Buy / Sell", "Ticker", "Price per Share in Account Currency", "Stamp Duty", "Quantity",
@@ -63,16 +69,65 @@ def _csv_float(value: Optional[str]) -> float:
 
 
 def _csv_date(value: str) -> str:
-    return datetime.strptime(value.strip(), "%d/%m/%Y").date().isoformat()
+    """Freetrade's activity export stamps rows in UTC (a 23:59:59Z Direct Debit belongs to the next UK day), the older GIA export as a bare DD/MM/YYYY."""
+    value = value.strip()
+    if "T" in value:
+        return to_local(datetime.fromisoformat(value.replace("Z", "+00:00"))).date().isoformat()
+    return datetime.strptime(value, "%d/%m/%Y").date().isoformat()
 
 
-def _map_csv_row(row: dict) -> tuple:
+class TickerResolver:
+    """Freetrade exports bare symbols (LLOY, not LLOY.L): the ledger's own ISIN pairs win (they also follow a renamed listing such as PHNX -> SDLF), then the order's venue, then a known `.L` listing for a non-US ISIN."""
+
+    def __init__(self, rows: list):
+        self._by_isin = get_isin_tickers()
+        self._venue_by_isin = {
+            (r.get("ISIN") or "").strip().upper(): (r.get("Venue") or "").strip()
+            for r in rows if (r.get("Type") or "").strip() == "ORDER" and r.get("ISIN") and r.get("Venue")
+        }
+
+    def resolve(self, raw_ticker: str, isin: Optional[str], venue: Optional[str]) -> str:
+        ticker = normalize_ticker(raw_ticker)
+        isin = (isin or "").strip().upper()
+        if isin and isin in self._by_isin:
+            return self._by_isin[isin]
+        if "." in ticker:
+            return ticker
+        venue = (venue or "").strip() or self._venue_by_isin.get(isin, "")
+        if venue in _LSE_VENUES:
+            return f"{ticker}.L"
+        if not venue and isin and not isin.startswith("US") and accounts_engine._ticker_known(f"{ticker}.L"):
+            return f"{ticker}.L"
+        return ticker
+
+
+def _map_tbill_order(row: dict, title_match: re.Match, txn_date: str, account_currency: str) -> tuple:
+    if (row.get("Buy / Sell") or "").strip().upper() != "BUY":
+        return None, "tbill_sell", None
+    try:
+        maturity_date = datetime.strptime(title_match.group(1), "%d/%m/%y").date().isoformat()
+    except ValueError:
+        return None, "bad_date", None
+    return {
+        "txn_type": "Buy",
+        "txn_date": txn_date,
+        "currency": account_currency,
+        "quantity": 1.0,
+        "unit_price": _csv_float(row.get("Total Amount in Account Currency")),
+        "tbill_face_value": _csv_float(row.get("Quantity")),
+        "tbill_maturity_date": maturity_date,
+        "notes": row.get("Title") or None,
+    }, None, None
+
+
+def _map_csv_row(row: dict, resolve_ticker: Optional[Callable] = None) -> tuple:
     """One GIA-style CSV row -> add_transaction() kwargs, or (None, reason, ticker) to skip.
+    A UK Treasury Bill order carries `tbill_face_value`/`tbill_maturity_date` and is booked through buy_treasury_bill().
     See assets/csv_import_format.md for the column spec and the exchange-rate derivation."""
     row_type = (row.get("Type") or "").strip()
     if not row_type:
         return None, "blank_row", None
-    if row_type == "INTERNAL_TRANSFER":
+    if row_type in _CSV_IGNORED_TYPES:
         return None, "ignored", None
 
     try:
@@ -99,7 +154,16 @@ def _map_csv_row(row: dict) -> tuple:
     if row_type not in ("ORDER", "DIVIDEND"):
         return None, "unknown_type", None
 
-    ticker = normalize_ticker(row["Ticker"]) if row.get("Ticker") else None
+    title_match = _TBILL_TITLE_RE.match((row.get("Title") or "").strip())
+    if row_type == "ORDER" and title_match:
+        return _map_tbill_order(row, title_match, txn_date, account_currency)
+
+    if not row.get("Ticker"):
+        ticker = None
+    elif resolve_ticker:
+        ticker = resolve_ticker(row["Ticker"], row.get("ISIN"), row.get("Venue"))
+    else:
+        ticker = normalize_ticker(row["Ticker"])
     if not ticker:
         return None, "no_ticker", "(no ticker)"
     if not is_valid_ticker(ticker):
@@ -170,15 +234,20 @@ def _map_csv_row(row: dict) -> tuple:
     return mapped, None, None
 
 
-def _csv_row_fingerprint(account_id: int, row: dict, occurrence: int) -> str:
-    """Stable dedup key for one CSV row, reusing the `ghostfolio_ref` column as a generic import-dedup
-    slot (prefixed so it can never collide with a real Ghostfolio UUID). `occurrence` disambiguates
-    genuinely identical rows within the same file (e.g. three same-day same-amount Top Up rows)."""
-    raw = "|".join([
-        str(account_id), row.get("Type", ""), row.get("Timestamp", ""), row.get("Ticker", ""),
-        row.get("Total Amount in Account Currency", ""), row.get("Quantity", ""), str(occurrence),
-    ])
-    return "csv:" + hashlib.sha1(raw.encode("utf-8")).hexdigest()
+_ROW_KEY_COLUMNS = ("Type", "Timestamp", "Ticker", "ISIN", "Total Amount in Account Currency", "Quantity")
+
+
+def csv_row_key(row: dict) -> str:
+    """Identifying cells of one export row; identical rows in one file (three same-day £500 Top ups) are told apart by their occurrence count."""
+    return "|".join(row.get(k, "") or "" for k in _ROW_KEY_COLUMNS)
+
+
+def csv_source_ref(row: dict, occurrence: int) -> str:
+    """Stable identity of one export row for account_import_links: Freetrade's own Order ID when present, else a hash of the row's identifying cells."""
+    order_id = (row.get("Order ID") or "").strip()
+    if order_id:
+        return f"ft:order:{order_id}"
+    return "ft:" + hashlib.sha1(f"{csv_row_key(row)}|{occurrence}".encode("utf-8")).hexdigest()
 
 
 def _ticker_resolvable(ticker: str) -> bool:
@@ -201,9 +270,39 @@ _CSV_SKIP_REASON_LABELS = {
     "bad_number": "a number in the row is not finite",
     "no_fx_rate": "no exchange rate available for that date",
     "unresolved_ticker": "ticker not found (possibly delisted or mistyped)",
+    "tbill_sell": "Treasury Bill sale (the maturity payout is posted automatically)",
     "duplicate": "already imported",
     "db_error": "database error",
 }
+
+
+def read_csv_rows(csv_text: str) -> tuple:
+    """(rows, None) or (None, error message) after the header and size checks shared by both import paths."""
+    reader = csv.DictReader(io.StringIO(csv_text))
+    header = set(reader.fieldnames or [])
+    missing = [c for c in _CSV_REQUIRED_COLUMNS if c not in header]
+    if missing:
+        return None, f"CSV is missing required column(s): {', '.join(missing)}"
+    rows = list(reader)
+    if len(rows) > CSV_IMPORT_MAX_ROWS:
+        return None, f"CSV has more than {CSV_IMPORT_MAX_ROWS} rows."
+    if len({(r.get("Ticker") or "").strip() for r in rows} - {""}) > CSV_IMPORT_MAX_TICKERS:
+        return None, f"CSV has more than {CSV_IMPORT_MAX_TICKERS} different tickers."
+    return rows, None
+
+
+def add_mapped_transaction(account_id: int, mapped: dict) -> Optional[int]:
+    """Books one mapped row; a Treasury Bill goes through buy_treasury_bill() so it gets its own TBILL- ticker and maturity record. Returns the (Buy) transaction id."""
+    if "tbill_maturity_date" in mapped:
+        result = buy_treasury_bill(
+            account_id, mapped["txn_date"], mapped["tbill_face_value"], mapped["unit_price"],
+            mapped["tbill_maturity_date"], notes=mapped.get("notes"),
+        )
+        if result.get("error"):
+            logger.warning("CSV import: Treasury Bill dated %s not booked: %s", mapped["txn_date"], result["error"])
+            return None
+        return result["txn_id"]
+    return add_transaction(account_id=account_id, **mapped)
 
 
 def import_csv_activities(account_id: int, csv_text: str) -> dict:
@@ -212,18 +311,12 @@ def import_csv_activities(account_id: int, csv_text: str) -> dict:
     flag) — there is no real market data to attach them to. Every skipped row (other than
     `INTERNAL_TRANSFER`/blank rows, which are expected noise) is reported back with its date and
     ticker so the operator can find the exact row in their file."""
-    reader = csv.DictReader(io.StringIO(csv_text))
-    header = set(reader.fieldnames or [])
-    missing = [c for c in _CSV_REQUIRED_COLUMNS if c not in header]
-    if missing:
-        return {"error": f"CSV is missing required column(s): {', '.join(missing)}"}
-    rows = list(reader)
-    if len(rows) > CSV_IMPORT_MAX_ROWS:
-        return {"error": f"CSV has more than {CSV_IMPORT_MAX_ROWS} rows."}
-    if len({(r.get("Ticker") or "").strip() for r in rows} - {""}) > CSV_IMPORT_MAX_TICKERS:
-        return {"error": f"CSV has more than {CSV_IMPORT_MAX_TICKERS} different tickers."}
+    rows, error = read_csv_rows(csv_text)
+    if error:
+        return {"error": error}
+    resolver = TickerResolver(rows)
 
-    existing_refs = {t["ghostfolio_ref"] for t in get_transactions(account_id) if t["ghostfolio_ref"]}
+    linked_refs = set(get_import_links(account_id))
     ticker_ok: dict[str, bool] = {}
     occurrence_counts: dict[str, int] = {}
     skipped_rows: list[dict] = []
@@ -236,7 +329,7 @@ def import_csv_activities(account_id: int, csv_text: str) -> dict:
 
     for row in rows:
         try:
-            mapped, reason, unresolved_key = _map_csv_row(row)
+            mapped, reason, unresolved_key = _map_csv_row(row, resolver.resolve)
         except _NonFiniteNumber:
             mapped, reason, unresolved_key = None, "bad_number", None
         if mapped is None:
@@ -254,17 +347,18 @@ def import_csv_activities(account_id: int, csv_text: str) -> dict:
                 _skip("unresolved_ticker", mapped["txn_date"], ticker)
                 continue
 
-        fingerprint_base = "|".join([row.get("Type", ""), row.get("Timestamp", ""), row.get("Ticker", ""),
-                                      row.get("Total Amount in Account Currency", ""), row.get("Quantity", "")])
-        occurrence_counts[fingerprint_base] = occurrence_counts.get(fingerprint_base, 0) + 1
-        ref = _csv_row_fingerprint(account_id, row, occurrence_counts[fingerprint_base])
-        if ref in existing_refs:
+        row_key = csv_row_key(row)
+        occurrence_counts[row_key] = occurrence_counts.get(row_key, 0) + 1
+        source_ref = csv_source_ref(row, occurrence_counts[row_key])
+        if source_ref in linked_refs:
             _skip("duplicate", mapped["txn_date"], ticker)
             continue
 
-        if add_transaction(account_id=account_id, ghostfolio_ref=ref, **mapped) is None:
+        txn_id = add_mapped_transaction(account_id, mapped)
+        if txn_id is None:
             _skip("db_error", mapped["txn_date"], ticker)
             continue
+        add_import_link(account_id, source_ref, txn_id, "imported")
         imported += 1
 
     return {

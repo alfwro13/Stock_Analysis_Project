@@ -8,7 +8,7 @@ from accounts import accounts_engine
 from accounts.accounts_engine import cash_balance
 from db.database import create_account
 
-pytestmark = pytest.mark.restore_tables("account_transactions")
+pytestmark = pytest.mark.restore_tables("account_import_links", "account_transactions", "treasury_bills")
 
 
 _HEADER = (
@@ -506,3 +506,126 @@ def test_import_skips_an_unsafe_ticker_row_and_stores_nothing_for_it():
     }]
     from db.database import get_transactions
     assert get_transactions(aid) == []
+
+
+def _order(ticker, isin, venue, ts="15/03/2026", title="Acme", side="BUY", total="10.00", qty="2", order_id=""):
+    return _row({
+        "Title": title, "Type": "ORDER", "Timestamp": ts, "Account Currency": "GBP",
+        "Total Amount in Account Currency": total, "Buy / Sell": side, "Ticker": ticker, "ISIN": isin,
+        "Price per Share in Account Currency": "5.00", "Quantity": qty, "Instrument Currency": "GBP",
+        "Price per Share": "5.00", "Venue": venue,
+    } | ({"Order ID": order_id} if order_id else {}))
+
+
+@pytest.mark.db
+def test_csv_date_accepts_iso_utc_timestamp_as_the_local_uk_day():
+    """A 23:59:59Z Freetrade stamp in British Summer Time belongs to the next UK calendar day; the old DD/MM/YYYY form still parses."""
+    assert account_csv_import_engine._csv_date("2026-07-27T23:59:59.999Z") == "2026-07-28"
+    assert account_csv_import_engine._csv_date("2026-01-27T23:59:59.999Z") == "2026-01-27"
+    assert account_csv_import_engine._csv_date("05/03/2026") == "2026-03-05"
+
+
+@pytest.mark.db
+def test_map_direct_debit_is_cash_and_statement_is_ignored():
+    """DIRECT_DEBIT_ALLOCATED books a Cash deposit; MONTHLY_STATEMENT rows are expected noise and ignored."""
+    dd = _row({"Title": "Direct Debit", "Type": "DIRECT_DEBIT_ALLOCATED", "Timestamp": "2026-07-27T23:59:59.999Z",
+               "Account Currency": "GBP", "Total Amount in Account Currency": "100.00"})
+    mapped, reason, _ = account_csv_import_engine._map_csv_row(dd)
+    assert reason is None
+    assert mapped["txn_type"] == "Cash"
+    assert mapped["txn_date"] == "2026-07-28"
+    statement = _row({"Title": "Statement", "Type": "MONTHLY_STATEMENT", "Timestamp": "01/08/2026", "Account Currency": "GBP"})
+    mapped, reason, _ = account_csv_import_engine._map_csv_row(statement)
+    assert mapped is None and reason == "ignored"
+
+
+@pytest.mark.db
+def test_map_tbill_order_carries_face_value_maturity_and_price():
+    """A 'UK T-Bill DD/MM/YY' order maps to face value (Quantity), maturity (title) and price (total paid); a sale is skipped."""
+    buy = _row({"Title": "UK T-Bill 15/09/26", "Type": "ORDER", "Timestamp": "2026-03-16T10:00:00.000Z",
+                "Account Currency": "GBP", "Total Amount in Account Currency": "980.50", "Buy / Sell": "BUY",
+                "Quantity": "1000"})
+    mapped, reason, _ = account_csv_import_engine._map_csv_row(buy)
+    assert reason is None
+    assert mapped["tbill_face_value"] == pytest.approx(1000.0)
+    assert mapped["tbill_maturity_date"] == "2026-09-15"
+    assert mapped["unit_price"] == pytest.approx(980.5)
+    assert mapped["txn_date"] == "2026-03-16"
+    mapped, reason, _ = account_csv_import_engine._map_csv_row(dict(buy, **{"Buy / Sell": "SELL"}))
+    assert mapped is None and reason == "tbill_sell"
+
+
+@pytest.mark.db
+def test_import_books_a_tbill_buy_and_reimport_skips_it():
+    """Initial Setup books a T-Bill through buy_treasury_bill (TBILL-<id> ticker plus a treasury_bills row) and a second import skips it via the import link."""
+    from db.account_store import get_import_links, get_transactions
+    aid = create_account("CsvTbillAcc", "GBP", initial_cash=0.0)
+    csv_text = _csv(
+        "Top up,TOP_UP,2026-03-01T09:00:00.000Z,GBP,2000.00,,,,,,,,,,,,,,,,,,,,,",
+        "UK T-Bill 15/09/26,ORDER,2026-03-16T10:00:00.000Z,GBP,980.50,BUY,,,,,1000,,,,,,,,,,,,,,,",
+    )
+    first = account_csv_import_engine.import_csv_activities(aid, csv_text)
+    assert first["imported"] == 2
+    bills = [t for t in get_transactions(aid) if (t["ticker"] or "").startswith("TBILL-")]
+    assert len(bills) == 1 and bills[0]["txn_type"] == "Buy"
+    from db.account_store import get_treasury_bill_by_ticker
+    bill = get_treasury_bill_by_ticker(bills[0]["ticker"])
+    assert bill["maturity_date"] == "2026-09-15"
+    assert len(get_import_links(aid)) == 2
+
+    second = account_csv_import_engine.import_csv_activities(aid, csv_text)
+    assert second["imported"] == 0
+    assert second["skipped"] == 2
+    assert len([t for t in get_transactions(aid) if (t["ticker"] or "").startswith("TBILL-")]) == 1
+
+
+@pytest.mark.db
+def test_ticker_resolver_lse_venue_gets_l_suffix_and_other_venue_stays_bare():
+    """An order on the London Stock Exchange or AQST resolves to TICKER.L; another venue keeps the bare symbol; a dotted symbol is kept."""
+    rows = [_order("LLOY", "GB0008706128", "London Stock Exchange"), _order("AAPL", "US0378331005", "NASDAQ")]
+    resolver = account_csv_import_engine.TickerResolver(rows)
+    assert resolver.resolve("LLOY", "GB0008706128", "London Stock Exchange") == "LLOY.L"
+    assert resolver.resolve("XYZ", "GB0000000001", "AQST") == "XYZ.L"
+    assert resolver.resolve("AAPL", "US0378331005", "NASDAQ") == "AAPL"
+    assert resolver.resolve("BRK.B", "US0846707026", "NYSE") == "BRK.B"
+
+
+@pytest.mark.db
+def test_ticker_resolver_uses_the_venue_of_a_same_isin_order_row_for_dividends():
+    """A dividend row has no venue, so the venue of an ORDER row with the same ISIN in the file decides the .L suffix."""
+    rows = [_order("LLOY", "GB0008706128", "London Stock Exchange")]
+    resolver = account_csv_import_engine.TickerResolver(rows)
+    assert resolver.resolve("LLOY", "GB0008706128", "") == "LLOY.L"
+
+
+@pytest.mark.db
+def test_ticker_resolver_known_l_listing_for_non_us_isin_without_venue():
+    """With no venue anywhere, a non-US ISIN resolves to .L only when that listing is known; a US ISIN stays bare."""
+    resolver = account_csv_import_engine.TickerResolver([])
+    with patch.object(accounts_engine, "_ticker_known", return_value=True):
+        assert resolver.resolve("GSK", "GB00BN7SWP63", "") == "GSK.L"
+        assert resolver.resolve("MSFT", "US5949181045", "") == "MSFT"
+    with patch.object(accounts_engine, "_ticker_known", return_value=False):
+        assert resolver.resolve("GSK", "GB00BN7SWP63", "") == "GSK"
+
+
+@pytest.mark.db
+def test_ticker_resolver_ledger_isin_wins_over_the_exported_symbol():
+    """A renamed listing (PHNX -> SDLF) keeps the ticker the ledger already holds for that ISIN."""
+    from db.account_store import add_transaction
+    aid = create_account("CsvIsinRenameAcc", "GBP", initial_cash=0.0)
+    add_transaction(aid, "Buy", "2025-01-10", ticker="SDLF.L", isin="GB00BGXQNP29", currency="GBp",
+                    quantity=1, unit_price=500.0, exchange_rate=0.01)
+    resolver = account_csv_import_engine.TickerResolver([_order("PHNX", "GB00BGXQNP29", "London Stock Exchange")])
+    assert resolver.resolve("PHNX", "GB00BGXQNP29", "London Stock Exchange") == "SDLF.L"
+
+
+@pytest.mark.db
+def test_csv_source_ref_uses_order_id_else_a_stable_hash_per_occurrence():
+    """The identity of a row is Freetrade's Order ID when present; otherwise a hash that differs per occurrence and is stable across calls."""
+    with_id = _row({"Order ID": "ABC123", "Type": "ORDER"})
+    assert account_csv_import_engine.csv_source_ref(with_id, 1) == "ft:order:ABC123"
+    plain = _row({"Type": "TOP_UP", "Timestamp": "01/02/2021", "Total Amount in Account Currency": "50"})
+    first = account_csv_import_engine.csv_source_ref(plain, 1)
+    assert first.startswith("ft:") and first == account_csv_import_engine.csv_source_ref(plain, 1)
+    assert first != account_csv_import_engine.csv_source_ref(plain, 2)
