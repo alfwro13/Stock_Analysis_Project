@@ -1261,6 +1261,46 @@ def _pull_needs_restart(path: str) -> bool:
     return not (path.endswith(".md") or path.startswith(_NO_RESTART_PREFIXES))
 
 
+_SQUASH_PR_SUBJECT = re.compile(r"^(?P<title>.+) \(#(?P<number>\d+)\)$")
+_MERGE_PR_SUBJECT = re.compile(r"^Merge pull request #(?P<number>\d+) from ")
+
+
+def _git_output(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True, timeout=15, cwd=str(BASE_DIR)).stdout
+
+
+def _pulled_commits(old_head: str) -> tuple[list[str], list[tuple[str, list[str]]]]:
+    """Main is squash-merged, so a first-parent commit whose subject ends in '(#N)' is a PR; anything else was committed straight to main."""
+    log = _git_output("log", "--first-parent", "--format=%h%x1f%s%x1f%b%x1e", f"{old_head}..HEAD")
+    pull_requests, direct = [], []
+    for record in log.split("\x1e"):
+        fields = record.strip("\n").split("\x1f")
+        if len(fields) != 3:
+            continue
+        sha, subject, body = fields
+        squash, merge = _SQUASH_PR_SUBJECT.match(subject), _MERGE_PR_SUBJECT.match(subject)
+        if squash:
+            pull_requests.append(f"#{squash['number']} {squash['title']}")
+        elif merge:
+            title = next((line.strip() for line in body.splitlines() if line.strip()), subject)
+            pull_requests.append(f"#{merge['number']} {title}")
+        else:
+            direct.append((f"{sha} {subject}", _git_output("diff", "--name-only", f"{sha}^1", sha).splitlines()))
+    return pull_requests, direct
+
+
+def _pull_summary(old_head: str, changed_files: list[str]) -> str:
+    pull_requests, direct = _pulled_commits(old_head)
+    lines = [f"Update successful. {len(pull_requests) + len(direct)} commit(s) pulled, {len(changed_files)} file(s) changed."]
+    if pull_requests:
+        lines += ["", "Pull requests:"] + [f"• {pr}" for pr in pull_requests]
+    if direct:
+        lines += ["", "Direct commits to main:"]
+        for commit, files in direct:
+            lines += [f"• {commit}"] + [f"   · {path}" for path in files]
+    return "\n".join(lines)
+
+
 @system_router.post("/system/git-pull", dependencies=[Depends(require_step_up)])
 def git_pull_update(background_tasks: BackgroundTasks):
     global _requirements_changed_pending, _sklearn_change_pending
@@ -1286,7 +1326,7 @@ def git_pull_update(background_tasks: BackgroundTasks):
                 "to_version": new_sklearn or "removed",
             }
         if changed_files:
-            message = f"Update successful. {len(changed_files)} file(s) changed:\n" + "\n".join(changed_files)
+            message = _pull_summary(old_head, changed_files)
         elif old_head and _git_head() == old_head:
             message = "Already up to date."
         else:
