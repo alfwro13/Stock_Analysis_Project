@@ -451,6 +451,32 @@ class TestUpsertFundamentalsStoresMarketCap:
         assert self._stored() is None
 
 
+class TestUpsertFundamentalsStoresTrailingPeg:
+    TICKER = "TST_TRAILING_PEG"
+
+    def teardown_method(self):
+        conn = _db.get_connection()
+        try:
+            conn.execute("DELETE FROM stock_signals WHERE ticker=?", (self.TICKER,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _stored(self):
+        conn = _db.get_connection()
+        try:
+            return conn.execute("SELECT peg_ratio FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()["peg_ratio"]
+        finally:
+            conn.close()
+
+    def test_stores_trailing_peg_ignores_peg_ratio_and_null_when_missing(self):
+        _upsert_fundamentals(self.TICKER, {"shortName": "Peg Co", "currency": "USD", "pegRatio": 28.19, "trailingPegRatio": 2.16})
+        assert self._stored() == 2.16
+
+        _upsert_fundamentals(self.TICKER, {"shortName": "Peg Co", "currency": "USD", "pegRatio": 28.19})
+        assert self._stored() is None
+
+
 def _write_aged_dump(directory, ticker, payload, days_old):
     path = directory / f"{ticker}.json"
     path.write_text(json.dumps(payload))

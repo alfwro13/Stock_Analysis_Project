@@ -1,12 +1,13 @@
 import json
 import os
 import logging
+import math
 
 from db.database import get_connection
 from config import BASE_CURRENCY, BASE_DIR, DATA_DIR, FUNDAMENTALS_DIR, HISTORICAL_DIR, WATCHLIST_PATH
 import time_engine
 import learn_cards_seed
-from utils import contained_ticker_path, is_valid_ticker, publisher_from_url, repair_feed_summary
+from utils import age_bounded_info, contained_ticker_path, is_valid_ticker, publisher_from_url, repair_feed_summary
 
 logger = logging.getLogger(__name__)
 
@@ -3474,6 +3475,34 @@ def migrate_db(conn, cursor) -> None:
         except Exception as e:
             conn.rollback()
             logger.error("[MIGRATION ERROR] Failed to clear ML Confidence scores from the earlier %s label: %s", earlier_label, e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'peg_ratio_trailing_peg'")
+        if cursor.fetchone() is None:
+            conn.commit()
+            refilled = nulled = 0
+            for row in cursor.execute("SELECT ticker FROM stock_signals WHERE peg_ratio IS NOT NULL").fetchall():
+                dump = {}
+                path = contained_ticker_path(FUNDAMENTALS_DIR, row["ticker"], ".json")
+                if path is not None and os.path.exists(path):
+                    try:
+                        with open(path) as f:
+                            dump = age_bounded_info(json.load(f), path)
+                    except (OSError, ValueError):
+                        pass
+                value = dump.get("trailingPegRatio")
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                    conn.execute("UPDATE stock_signals SET peg_ratio = ? WHERE ticker = ?", (float(value), row["ticker"]))
+                    refilled += 1
+                else:
+                    conn.execute("UPDATE stock_signals SET peg_ratio = NULL WHERE ticker = ?", (row["ticker"],))
+                    nulled += 1
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('peg_ratio_trailing_peg')")
+            conn.commit()
+            logger.info("[MIGRATION] Replaced the stored PEG Ratio with Yahoo's trailing PEG from the cached fundamentals dumps: %d refilled, %d set to NULL (no usable dump).", refilled, nulled)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to refill the stored PEG Ratio from the trailing PEG: %s", e)
 
     try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'news_articles_feed_text_repaired'")
