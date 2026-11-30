@@ -1,5 +1,5 @@
 """
-tests/test_markets_engine.py  ── MARKETS PAGE ENGINE
+MARKETS PAGE ENGINE
 
 Exercises the core business logic behind the Markets page and the dynamic Market Pulse mode:
   - get_exchange_state / get_region_state: tri-state open/pre/closed classification

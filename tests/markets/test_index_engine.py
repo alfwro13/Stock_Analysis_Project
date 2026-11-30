@@ -1,5 +1,5 @@
 """
-tests/test_index_engine.py  ── INDEX ENGINE
+INDEX ENGINE
 
 Covers fetch_index_constituents(), upsert_index_assets(), and sync_all_indices().
 

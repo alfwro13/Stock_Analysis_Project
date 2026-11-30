@@ -36,11 +36,11 @@ INDEX_REGISTRY: Dict[str, Dict] = {
 def fetch_index_constituents(index_key: str) -> List[Dict[str, str]]:
     """Scrape Wikipedia constituents; fuzzy column matching survives Wikipedia header renames."""
     if index_key not in INDEX_REGISTRY:
-        logger.error(f"Index '{index_key}' is not defined in the Registry.")
+        logger.error("Index '%s' is not defined in the Registry.", index_key)
         return []
 
     config = INDEX_REGISTRY[index_key]
-    logger.info(f"Fetching constituents for {index_key} from {config['url']}...")
+    logger.info("Fetching constituents for %s from %s...", index_key, config['url'])
 
     try:
         headers = {
@@ -51,7 +51,7 @@ def fetch_index_constituents(index_key: str) -> List[Dict[str, str]]:
 
         tables = pd.read_html(StringIO(response.text), match=config["match_text"])
         if not tables:
-            logger.error(f"No valid HTML tables found for {index_key} matching '{config['match_text']}'.")
+            logger.error("No valid HTML tables found for %s matching '%s'.", index_key, config['match_text'])
             return []
 
         df = tables[0]
@@ -65,7 +65,7 @@ def fetch_index_constituents(index_key: str) -> List[Dict[str, str]]:
             matched_col = next((c for c in df.columns if target_lower in str(c).lower()), None)
             
             if not matched_col:
-                logger.error(f"Required column '{target}' missing from scraped table for {index_key}. Available columns: {list(df.columns)}")
+                logger.error("Required column '%s' missing from scraped table for %s. Available columns: %s", target, index_key, list(df.columns))
                 return []
             col_map[target] = matched_col
 
@@ -85,14 +85,14 @@ def fetch_index_constituents(index_key: str) -> List[Dict[str, str]]:
                 "index_membership": index_key
             })
 
-        logger.info(f"Successfully scraped {len(records)} constituents for {index_key}.")
+        logger.info("Successfully scraped %d constituents for %s.", len(records), index_key)
         return records
 
     except requests.exceptions.RequestException:
-        logger.exception(f"Network error while scraping {index_key}.")
+        logger.exception("Network error while scraping %s.", index_key)
         return []
     except Exception:
-        logger.exception(f"Data extraction failed for {index_key}.")
+        logger.exception("Data extraction failed for %s.", index_key)
         return []
 
 
@@ -160,7 +160,7 @@ def sync_all_indices() -> None:
         if records:
             if upsert_index_assets(records):
                 total_scraped += len(records)
-                logger.info(f"Database upsert complete for {index_key}.")
+                logger.info("Database upsert complete for %s.", index_key)
 
     if total_scraped > 0:
         log_notification("Success", f"Index Scraper successfully injected/updated {total_scraped} high-quality constituents into the Market Universe.")

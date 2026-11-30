@@ -1,5 +1,5 @@
 """
-tests/test_gilt_engine.py  ── GILT DATA SERVICE
+GILT DATA SERVICE
 
 Covers every function in GiltDataService with a focus on:
  - API contract tests (endpoint URLs, required params, required columns)

@@ -1,5 +1,5 @@
 """
-tests/test_market_pulse_read.py — MARKET PULSE READ FUNCTIONS
+MARKET PULSE READ FUNCTIONS
 
 Covers get_cached_pulse_from_db() and get_all_cached_pulse():
   - index/asset split is determined by INDEX_TICKERS membership
