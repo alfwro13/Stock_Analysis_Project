@@ -2,7 +2,7 @@ import json
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -16,6 +16,7 @@ from accounts.accounts_engine import (
     tickers_needing_refresh, watchlist_summary,
 )
 from accounts.account_csv_import_engine import import_csv_activities
+from accounts.account_csv_reconcile_engine import IMPORT_MODES, apply_csv, preview_csv
 from accounts.pending_actions import pending_account_actions
 from accounts.account_scraper_engine import (
     config_error, header_error, import_price_csv, price_as_of, run_scrape_for_account, test_scrape,
@@ -29,7 +30,7 @@ import notification_engine
 from db.account_reminders import get_reminders
 from api.deps import FiniteModel, job_busy_response, limiter, refuse_writes_during_restore, _error_500
 from config import load_config
-from constants import ACCOUNT_NAME_MAX_CHARS, CSV_IMPORT_MAX_BYTES, PRICE_CSV_MAX_CHARS
+from constants import ACCOUNT_NAME_MAX_CHARS, CSV_IMPORT_MAX_BYTES, CSV_IMPORT_MAX_ROWS, PRICE_CSV_MAX_CHARS
 from db.database import (
     get_accounts,
     get_account,
@@ -58,7 +59,9 @@ from scheduler_engine import (
     run_account_value_snapshot, run_manual_job, run_treasury_bill_maturity_sweep,
     unregister_account_reminder_job, unregister_account_scraper_job, unregister_account_topup_job,
 )
-from accounts.treasury_bill_engine import buy_treasury_bill, confirm_ytm, delete_treasury_bill, list_treasury_bills
+from accounts.treasury_bill_engine import (
+    buy_treasury_bill, confirm_ytm, delete_treasury_bill, list_treasury_bills, sweep_matured_bills,
+)
 from utils import (
     INVALID_TICKER_MESSAGE, attachment_content_disposition, is_currency_code,
     is_iso_date, is_valid_ticker, measure_request_stage, normalize_ticker,
@@ -771,6 +774,95 @@ def _notify_csv_import_skips(account_id: int, account_name: str, skipped_rows: l
     )
 
 
+def _read_csv_upload(file: UploadFile) -> tuple:
+    raw = file.file.read(CSV_IMPORT_MAX_BYTES + 1)
+    if len(raw) > CSV_IMPORT_MAX_BYTES:
+        return None, JSONResponse(status_code=413, content={
+            "status": "error",
+            "message": f"CSV file is larger than {CSV_IMPORT_MAX_BYTES // (1024 * 1024)} MB.",
+        })
+    return raw.decode("utf-8-sig"), None
+
+
+def _import_mode_error(mode: str) -> Optional[JSONResponse]:
+    if mode in IMPORT_MODES:
+        return None
+    return JSONResponse(status_code=422, content={"status": "error", "message": "Unknown import mode."})
+
+
+def _parse_import_decisions(raw: str) -> Optional[dict]:
+    try:
+        decisions = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(decisions, dict) or len(decisions) > CSV_IMPORT_MAX_ROWS:
+        return None
+    if not all(isinstance(k, str) and isinstance(v, str) for k, v in decisions.items()):
+        return None
+    return decisions
+
+
+@accounts_router.post("/accounts/{account_id}/import-csv/preview")
+@limiter.limit("10/minute")
+def api_import_csv_preview(request: Request, account_id: int, file: UploadFile = File(...), mode: str = Form("new")):
+    try:
+        if get_account(account_id) is None:
+            return JSONResponse(status_code=404, content={"status": "error", "message": "Account not found."})
+        mode_error = _import_mode_error(mode)
+        if mode_error:
+            return mode_error
+        csv_text, too_large = _read_csv_upload(file)
+        if too_large:
+            return too_large
+        result = preview_csv(account_id, csv_text, mode)
+        if result.get("error"):
+            return JSONResponse(status_code=422, content={"status": "error", "message": result["error"]})
+        return JSONResponse(content=dict(result, status="success"))
+    except UnicodeDecodeError:
+        return JSONResponse(status_code=422, content={"status": "error", "message": "File is not a valid UTF-8 CSV."})
+    except Exception as e:
+        logger.error("api_import_csv_preview account=%s failed: %s", account_id, e)
+        return _error_500(e)
+
+
+@accounts_router.post("/accounts/{account_id}/import-csv/apply")
+@limiter.limit("10/minute")
+def api_import_csv_apply(
+    request: Request, account_id: int, background_tasks: BackgroundTasks,
+    file: UploadFile = File(...), mode: str = Form("new"), decisions: str = Form(...),
+):
+    try:
+        if get_account(account_id) is None:
+            return JSONResponse(status_code=404, content={"status": "error", "message": "Account not found."})
+        mode_error = _import_mode_error(mode)
+        if mode_error:
+            return mode_error
+        parsed = _parse_import_decisions(decisions)
+        if parsed is None:
+            return JSONResponse(status_code=422, content={"status": "error", "message": "Invalid import selection."})
+        csv_text, too_large = _read_csv_upload(file)
+        if too_large:
+            return too_large
+        result = apply_csv(account_id, csv_text, mode, parsed)
+        if result.get("error"):
+            return JSONResponse(status_code=422, content={"status": "error", "message": result["error"]})
+        for ticker in result["new_tickers"]:
+            queue_ticker_data(ticker, background_tasks.add_task)
+        if result["tbills_imported"]:
+            background_tasks.add_task(sweep_matured_bills)
+        background_tasks.add_task(resnapshot_account, account_id)
+        message = (f"Imported {result['imported']}, reconciled {result['reconciled']}, "
+                   f"replaced {result['replaced']} transaction(s).")
+        if result["failed"]:
+            message += f" {len(result['failed'])} row(s) could not be saved."
+        return JSONResponse(content=dict(result, status="success", message=message))
+    except UnicodeDecodeError:
+        return JSONResponse(status_code=422, content={"status": "error", "message": "File is not a valid UTF-8 CSV."})
+    except Exception as e:
+        logger.error("api_import_csv_apply account=%s failed: %s", account_id, e)
+        return _error_500(e)
+
+
 @accounts_router.post("/accounts/{account_id}/import-csv")
 @limiter.limit("10/minute")
 def api_import_csv(request: Request, account_id: int, background_tasks: BackgroundTasks, file: UploadFile = File(...)):
@@ -778,13 +870,14 @@ def api_import_csv(request: Request, account_id: int, background_tasks: Backgrou
         acc = get_account(account_id)
         if acc is None:
             return JSONResponse(status_code=404, content={"status": "error", "message": "Account not found."})
-        raw = file.file.read(CSV_IMPORT_MAX_BYTES + 1)
-        if len(raw) > CSV_IMPORT_MAX_BYTES:
-            return JSONResponse(status_code=413, content={
+        if get_transactions(account_id):
+            return JSONResponse(status_code=409, content={
                 "status": "error",
-                "message": f"CSV file is larger than {CSV_IMPORT_MAX_BYTES // (1024 * 1024)} MB.",
+                "message": "Initial Setup is only for an account with no transactions. Use Import New Transactions instead.",
             })
-        csv_text = raw.decode("utf-8-sig")
+        csv_text, too_large = _read_csv_upload(file)
+        if too_large:
+            return too_large
         result = import_csv_activities(account_id, csv_text)
         if result.get("error"):
             return JSONResponse(status_code=422, content={"status": "error", "message": result["error"]})

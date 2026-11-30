@@ -1,10 +1,17 @@
 # CSV Activity Import — Required Format
 
-`POST /api/accounts/{id}/import-csv` (UI: Accounts page → **Import from CSV**) accepts a
-GIA/broker-style "activity export" CSV and loads it into one built-in account's transaction
-ledger. This is the second bulk-import path alongside **Import from Ghostfolio**
-(`accounts.accounts_engine.import_ghostfolio_activities`); see `import_csv_activities` /
-`_map_csv_row` in `accounts/account_csv_import_engine.py` for the implementation.
+Accounts page → account tile → **Import from CSV** opens a dialog with two options, both reading
+the same GIA/broker-style (Freetrade) "activity export" CSV:
+
+- **Initial Setup** (`POST /api/accounts/{id}/import-csv`) loads the whole file into an account
+  that has no transactions yet. The route answers `409` once the account has any transaction, and
+  the dialog offers the option only while the ledger is empty.
+- **Import New Transactions** (`POST /api/accounts/{id}/import-csv/preview` and `/apply`) adds a
+  later export to an account that already has a ledger (see "Import New Transactions" below).
+
+Both paths share one parser and load the file into one built-in account's transaction
+ledger; see `import_csv_activities` / `_map_csv_row` in `accounts/account_csv_import_engine.py`
+for the implementation. Neither path depends on the Ghostfolio integration.
 
 ## Column matching
 
@@ -18,8 +25,8 @@ below).
 | Column | Required for |
 |---|---|
 | `Title` | every row (used as `company_name`, or as a note for Cash/Interest rows) |
-| `Type` | every row — one of `TOP_UP`, `INTEREST_FROM_CASH`, `ORDER`, `DIVIDEND`, `INTERNAL_TRANSFER` |
-| `Timestamp` | every row — `DD/MM/YYYY` |
+| `Type` | every row — one of `TOP_UP`, `DIRECT_DEBIT_ALLOCATED`, `INTEREST_FROM_CASH`, `ORDER`, `DIVIDEND`, `INTERNAL_TRANSFER`, `MONTHLY_STATEMENT` |
+| `Timestamp` | every row — `DD/MM/YYYY` or an ISO UTC timestamp (see "Timestamps") |
 | `Account Currency` | every row |
 | `Total Amount in Account Currency` | `TOP_UP`, `INTEREST_FROM_CASH`, `DIVIDEND` |
 | `Buy / Sell` | `ORDER` — `BUY` or `SELL` |
@@ -34,6 +41,8 @@ below).
 | `Dividend Amount Per Share` | `DIVIDEND` |
 | `Dividend Withheld Tax Amount` | `DIVIDEND` |
 | `Dividend Net Distribution Amount` | `DIVIDEND` |
+| `Venue` | optional — the listing venue, used to resolve a bare ticker (see "Ticker resolution") |
+| `Order ID` | optional — when present it is the stable identity of an `ORDER` row for reconciling |
 | `ISIN` | optional for `ORDER`/`DIVIDEND` — captured into the transaction's `isin` field when present, but its absence never blocks an import (no header-presence check, unlike the columns above) |
 
 A row whose `Type` is missing/blank is silently skipped (e.g. trailing blank lines). A row
@@ -63,8 +72,20 @@ ticker cap bounds the time one import can spend on them. The limits are
 - **`INTEREST_FROM_CASH`** → recorded as an `Interest` transaction.
 - **`ORDER`** → recorded as `Buy` or `Sell` depending on `Buy / Sell`.
 - **`DIVIDEND`** → recorded as `Dividend`.
-- **`INTERNAL_TRANSFER`** → ignored (counted in the `ignored` total, never imported) — record
-  transfers between your own accounts manually via the **Transfer** action instead.
+- **`DIRECT_DEBIT_ALLOCATED`** → recorded as a `Cash` transaction (a deposit).
+- **`INTERNAL_TRANSFER`** and **`MONTHLY_STATEMENT`** → ignored by Initial Setup (counted in the
+  `ignored` total, never imported) — record transfers between your own accounts manually via the
+  **Transfer** action instead. Import New Transactions treats internal transfers as described below.
+- **`ORDER` rows titled `UK T-Bill DD/MM/YY`** → booked as a UK Treasury Bill through the T-Bill
+  engine: face value is `Quantity`, the price paid is `Total Amount in Account Currency`, and the
+  maturity date comes from the title. A T-Bill `SELL` row is skipped, because the UK Treasury Bill
+  Maturity Sweep posts maturity payouts.
+
+## Timestamps
+
+`Timestamp` accepts `DD/MM/YYYY` or a Freetrade ISO UTC timestamp. An ISO timestamp is converted
+to the user's local date (`USER_TIMEZONE`), so a `23:59:59Z` Direct Debit in summer lands on the
+next UK day.
 
 ## Exchange rate derivation
 
@@ -117,7 +138,14 @@ when the ticker is already known to the app (cache miss = trust the file as writ
 
 Each unique `Ticker` value across `ORDER`/`DIVIDEND` rows is resolved once (cached for the
 rest of the import) against the app's own `asset_profiles` cache, falling back to a live
-Yahoo Finance lookup. If neither resolves it — typically a delisted or mistyped ticker —
+Yahoo Finance lookup. A bare Freetrade ticker is first mapped to its Yahoo symbol in this order:
+
+1. an ISIN already on a ledger row wins, which also follows renamed listings (for example `PHNX`
+   to `SDLF`);
+2. venue London Stock Exchange or `AQST` → `TICKER.L`;
+3. any other venue → the bare ticker;
+4. no venue, a non-US ISIN and a known `TICKER.L` → the `.L` ticker.
+ If neither resolves it — typically a delisted or mistyped ticker —
 **every row for that ticker is skipped**, not imported with a placeholder.
 
 ## Skipped-row reporting
@@ -135,11 +163,44 @@ fill it; the Notifications page renders notification text as plain text.
 
 ## Re-importing the same file
 
-Each row gets a stable fingerprint (date, type, ticker, amount, quantity, plus an occurrence
-counter so genuinely-repeated rows — e.g. several identical same-day top-ups — aren't
-collapsed into one) stored in the transaction's `ghostfolio_ref` column, the same dedup slot
-the Ghostfolio importer uses (prefixed `csv:` so the two can never collide). Re-uploading the
-same file, or a later export that simply appends new rows to the end, only imports the new
-rows. Inserting rows in the *middle* of a previously-imported file before its existing rows
-will shift their positions and may cause duplicates on re-import — if that happens, delete
-the affected transactions and re-import the corrected file from scratch.
+Every imported row is recorded in `account_import_links` under a stable reference: Freetrade's
+own `Order ID` when the row has one, otherwise a hash of its type, timestamp, ticker, ISIN,
+amount and quantity plus an occurrence counter, so genuinely repeated rows (several identical
+same-day top-ups) stay separate. A row whose reference is already linked to the account is
+skipped as "already imported". The import never reads or writes the transaction's
+`ghostfolio_ref` column.
+
+## Import New Transactions
+
+Upload a Freetrade export to an account that already has a ledger. The preview groups rows into
+**Needs your decision**, **New transactions**, **Match exactly — will be marked reconciled**,
+**Cannot be imported** and **In your ledger but not in the file**. Each row has a checkbox or a
+select; **Import Selected** applies the choices. Two sub-options set the scope:
+
+- **New transactions only** offers only rows with no ledger counterpart.
+- **Import and reconcile** also shows matches and near matches.
+
+### Reconcile rules
+
+- A file row **matches** a ledger row when kind, instrument (ticker or ISIN), date and GBP cash
+  amount (within £0.02 or 0.2%) agree. `Buy`/`Sell` also compare quantity; T-Bills compare the
+  maturity date. A match is marked reconciled and nothing is changed.
+- A ledger row within 5 days of a file row that differs in any value is shown under **Needs your
+  decision** with the choices **Keep mine, mark reconciled**, **Replace with Freetrade values**
+  and **Skip**. A T-Bill cannot be replaced; correct it by deleting it and re-buying.
+- `INTERNAL_TRANSFER` rows match the ledger's `Transfer` legs. A transfer with no counterpart
+  imports only as a `Cash` deposit and is unticked by default.
+- Ledger rows inside the file's date range that nothing matched are listed under **In your ledger
+  but not in the file**. They are never deleted.
+- In **New transactions only** mode, only rows with no ledger counterpart are offered.
+
+### Remembered links
+
+Each import or reconcile is recorded in `account_import_links` (`status` `imported` or
+`reconciled`), keyed by `source_ref`: `ft:order:<Order ID>` when the file has an Order ID,
+otherwise `ft:` plus a SHA-1 of the row's identifying cells. A later reconcile shows linked rows
+as already reconciled. A link is removed with its transaction when the transaction is deleted.
+
+The apply response reports `imported`, `reconciled`, `replaced`, `failed[]`, `new_tickers[]` and
+`tbills_imported`. Preview and apply share the 2 MB upload cap and are rate limited to
+10/minute; `decisions` holds at most `CSV_IMPORT_MAX_ROWS` entries.

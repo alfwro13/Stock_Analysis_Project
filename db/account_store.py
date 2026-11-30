@@ -374,12 +374,52 @@ def delete_transaction(txn_id: int) -> bool:
         conn = get_connection()
         cursor = conn.cursor()
         owner = cursor.execute("SELECT account_id FROM account_transactions WHERE id = ?", (txn_id,)).fetchone()
+        cursor.execute("DELETE FROM account_import_links WHERE txn_id = ?", (txn_id,))
         cursor.execute("DELETE FROM account_transactions WHERE id = ?", (txn_id,))
         conn.commit()
         _bump_ledger_revision(owner["account_id"] if owner else None)
         return cursor.rowcount > 0
     except Exception as e:
         logger.error("Failed to delete transaction %s: %s", txn_id, e)
+        return False
+    finally:
+        if conn:
+            conn.close()
+
+
+IMPORT_LINK_STATUSES = ("imported", "reconciled")
+
+
+def get_import_links(account_id: int) -> dict:
+    """source_ref -> {txn_id, status}; raises on a database error so a failed read never makes every file row look new."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT source_ref, txn_id, status FROM account_import_links WHERE account_id = ?", (account_id,)
+        ).fetchall()
+        return {r["source_ref"]: {"txn_id": r["txn_id"], "status": r["status"]} for r in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
+def add_import_link(account_id: int, source_ref: str, txn_id: int, status: str) -> bool:
+    if status not in IMPORT_LINK_STATUSES:
+        raise ValueError(f"unknown import link status: {status}")
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(
+            """INSERT INTO account_import_links (account_id, source_ref, txn_id, status) VALUES (?, ?, ?, ?)
+               ON CONFLICT(account_id, source_ref) DO UPDATE SET txn_id = excluded.txn_id, status = excluded.status,
+                   linked_at = datetime('now')""",
+            (account_id, source_ref, txn_id, status),
+        )
+        conn.commit()
+        return True
+    except Exception as e:
+        logger.error("Failed to link import row for account %s to transaction %s: %s", account_id, txn_id, e)
         return False
     finally:
         if conn:
@@ -898,6 +938,22 @@ def get_all_account_tickers() -> list:
     except Exception as e:
         logger.error("Failed to get all account tickers: %s", e)
         return []
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_isin_tickers() -> dict:
+    """ISIN -> ticker from every ledger row that carries both (newest row wins, synthetic T-Bill tickers excluded); raises on a database error."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            """SELECT isin, ticker FROM account_transactions
+               WHERE isin IS NOT NULL AND isin != '' AND ticker IS NOT NULL AND ticker NOT LIKE 'TBILL-%'
+               ORDER BY txn_date, id"""
+        ).fetchall()
+        return {r["isin"].upper(): r["ticker"] for r in rows}
     finally:
         if conn:
             conn.close()

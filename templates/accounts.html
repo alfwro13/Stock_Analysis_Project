@@ -83,7 +83,7 @@
 {% include "partials/_account_benchmark_modal.html" %}
 
 <div class="modal fade" id="csvImportModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
         <h5 class="modal-title">Import from CSV</h5>
@@ -95,11 +95,33 @@
             <label for="csv-import-file">CSV File</label>
             <input type="file" id="csv-import-file" accept=".csv">
         </div>
-        <p class="text-muted">Required column layout is documented in <code>assets/csv_import_format.md</code>. Rows with a ticker that can't be resolved are skipped and listed after import. Re-importing the same file is safe — already-imported rows are skipped automatically.</p>
+        <div class="form-group">
+            <div id="csv-mode-initial-wrap" class="form-check">
+                <input class="form-check-input" type="radio" name="csv-import-kind" id="csv-mode-initial" value="initial">
+                <label class="form-check-label" for="csv-mode-initial"><abbr title="Loads the whole file into an account that has no transactions yet. Hidden once the account has any.">Initial Setup</abbr></label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="csv-import-kind" id="csv-mode-new" value="new">
+                <label class="form-check-label" for="csv-mode-new"><abbr title="Compares a Freetrade activity export with this account's ledger and lists what would change before anything is saved.">Import New Transactions</abbr></label>
+            </div>
+            <div id="csv-new-options" class="ms-4 mt-1">
+                <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="radio" name="csv-import-mode" id="csv-mode-new-only" value="new" checked>
+                    <label class="form-check-label" for="csv-mode-new-only">New transactions only</label>
+                </div>
+                <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="radio" name="csv-import-mode" id="csv-mode-reconcile" value="reconcile">
+                    <label class="form-check-label" for="csv-mode-reconcile"><abbr title="Also checks existing transactions against the file: exact matches are marked reconciled and skipped next time; differences are listed for you to decide.">Import and reconcile</abbr></label>
+                </div>
+            </div>
+        </div>
+        <p class="text-muted">Required column layout is documented in <code>assets/csv_import_format.md</code>. Rows with a ticker that can't be resolved are listed and never imported.</p>
         <div id="csv-import-status" class="status-msg-sm"></div>
+        <div id="csv-preview" class="mt-3"></div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn-save" onclick="confirmImportCsv()">Import</button>
+        <button type="button" class="btn-save" id="csv-import-go" onclick="confirmImportCsv()">Import</button>
+        <button type="button" class="btn-save d-none" id="csv-import-apply" onclick="applyCsvImport()">Import Selected</button>
       </div>
     </div>
   </div>
@@ -112,6 +134,7 @@
     window.ACCOUNT_CURRENCIES = {{ account_currencies | tojson }};
 </script>
 <script src="/static/js/accounts.js?v={{ css_version }}"></script>
+<script src="/static/js/account_csv_import.js?v={{ css_version }}"></script>
 <script src="/static/js/account_scraper.js?v={{ css_version }}"></script>
 <script src="/static/js/account_autotopup.js?v={{ css_version }}"></script>
 <script src="/static/js/account_reminders.js?v={{ css_version }}"></script>

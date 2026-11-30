@@ -4,7 +4,7 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
-pytestmark = [pytest.mark.restore_tables("account_autotopup_pending", "account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "account_value_history", "account_value_history_currency", "asset_profiles", "atr_stop_history", "holding_price_limits", "market_pulse_cache", "scheduler_run_history", "scheduler_run_log", "score_history", "stock_signals", "system_notifications", "treasury_bills", "watchlist_target_changes", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("account_autotopup_pending", "account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_import_links", "account_transactions", "account_value_history", "account_value_history_currency", "asset_profiles", "atr_stop_history", "holding_price_limits", "market_pulse_cache", "scheduler_run_history", "scheduler_run_log", "score_history", "stock_signals", "system_notifications", "treasury_bills", "watchlist_target_changes", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 
 def _json(resp) -> dict:
@@ -816,7 +816,7 @@ def test_create_account_triggers_backfill_in_background(client):
 @pytest.mark.api
 def test_import_csv_returns_counts(client):
     with patch("api.routes_accounts.resnapshot_account"):
-        account_id = _create_account(client, name="CsvImportApiAcc")
+        account_id = _create_account(client, name="CsvImportApiAcc", initial_cash=0.0)
     csv_bytes = b"Title,Type,Timestamp\nTop up,TOP_UP,01/02/2021\n"
     with (
         patch("api.routes_accounts.import_csv_activities", return_value={
@@ -842,7 +842,7 @@ def test_import_csv_returns_counts(client):
 @pytest.mark.api
 def test_import_csv_reports_skipped_rows_with_date_and_ticker(client):
     with patch("api.routes_accounts.resnapshot_account"):
-        account_id = _create_account(client, name="CsvImportApiUnresolvedAcc")
+        account_id = _create_account(client, name="CsvImportApiUnresolvedAcc", initial_cash=0.0)
     csv_bytes = b"Title,Type,Timestamp\nDelisted,ORDER,01/02/2021\n"
     skipped_rows = [{"date": "2021-02-01", "ticker": "ZZZNOPE", "reason": "ticker not found (possibly delisted or mistyped)"}]
     with (
@@ -873,7 +873,7 @@ def test_import_csv_reports_skipped_rows_with_date_and_ticker(client):
 @pytest.mark.api
 def test_import_csv_missing_column_returns_422(client):
     with patch("api.routes_accounts.resnapshot_account"):
-        account_id = _create_account(client, name="CsvImportApiBadColAcc")
+        account_id = _create_account(client, name="CsvImportApiBadColAcc", initial_cash=0.0)
     csv_bytes = b"Title,Type,Timestamp\nTop up,TOP_UP,01/02/2021\n"
     with patch("api.routes_accounts.import_csv_activities", return_value={
         "error": "CSV is missing required column(s): Account Currency"
@@ -884,6 +884,133 @@ def test_import_csv_missing_column_returns_422(client):
         )
     assert resp.status_code == 422
     assert _json(resp)["status"] == "error"
+
+    from db import database as _db
+    _db.soft_delete_account(account_id)
+
+
+@pytest.mark.api
+def test_import_csv_initial_setup_refuses_an_account_with_transactions(client):
+    """Initial Setup is only for an empty account: one that already has a ledger row gets 409 and the importer is never called."""
+    with patch("api.routes_accounts.resnapshot_account"):
+        account_id = _create_account(client, name="CsvInitialSetup409Acc", initial_cash=0.0)
+    from db.account_store import add_transaction
+    add_transaction(account_id, "Cash", "2026-01-15", currency="GBP", unit_price=500.0, exchange_rate=1.0)
+    with patch("api.routes_accounts.import_csv_activities") as mock_import:
+        resp = client.post(
+            f"/api/accounts/{account_id}/import-csv",
+            files={"file": ("activity.csv", b"Title,Type,Timestamp\n", "text/csv")},
+        )
+    assert resp.status_code == 409
+    assert "Import New Transactions" in _json(resp)["message"]
+    mock_import.assert_not_called()
+
+    from db import database as _db
+    _db.soft_delete_account(account_id)
+
+
+@pytest.mark.api
+def test_import_csv_preview_rejects_an_unknown_mode(client):
+    """The preview route answers 422 for a mode other than new/reconcile without reading the file."""
+    with patch("api.routes_accounts.resnapshot_account"):
+        account_id = _create_account(client, name="CsvPreviewBadModeAcc", initial_cash=0.0)
+    with patch("api.routes_accounts.preview_csv") as mock_preview:
+        resp = client.post(
+            f"/api/accounts/{account_id}/import-csv/preview",
+            files={"file": ("activity.csv", b"x", "text/csv")}, data={"mode": "bogus"},
+        )
+    assert resp.status_code == 422
+    mock_preview.assert_not_called()
+
+    from db import database as _db
+    _db.soft_delete_account(account_id)
+
+
+@pytest.mark.api
+def test_import_csv_preview_returns_the_analysis(client):
+    """A valid preview request returns the engine's result with status success; the importer error path maps to 422."""
+    with patch("api.routes_accounts.resnapshot_account"):
+        account_id = _create_account(client, name="CsvPreviewOkAcc", initial_cash=0.0)
+    result = {"mode": "reconcile", "entries": [], "ledger_only": [], "counts": {}, "ignored": 0}
+    with patch("api.routes_accounts.preview_csv", return_value=result) as mock_preview:
+        resp = client.post(
+            f"/api/accounts/{account_id}/import-csv/preview",
+            files={"file": ("activity.csv", b"Title\n", "text/csv")}, data={"mode": "reconcile"},
+        )
+    assert resp.status_code == 200
+    assert _json(resp)["status"] == "success"
+    mock_preview.assert_called_once_with(account_id, "Title\n", "reconcile")
+    with patch("api.routes_accounts.preview_csv", return_value={"error": "CSV is missing required column(s): Type"}):
+        resp = client.post(
+            f"/api/accounts/{account_id}/import-csv/preview",
+            files={"file": ("activity.csv", b"Title\n", "text/csv")}, data={"mode": "new"},
+        )
+    assert resp.status_code == 422
+
+    from db import database as _db
+    _db.soft_delete_account(account_id)
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("decisions", ["not json", "[1]", '{"a": 1}'], ids=["not-json", "not-object", "non-string-action"])
+def test_import_csv_apply_rejects_bad_decisions(client, decisions):
+    """The apply route answers 422 when decisions is not a JSON object of string actions, and never calls the engine."""
+    with patch("api.routes_accounts.resnapshot_account"):
+        account_id = _create_account(client, name="CsvApplyBadDecAcc", initial_cash=0.0)
+    with patch("api.routes_accounts.apply_csv") as mock_apply:
+        resp = client.post(
+            f"/api/accounts/{account_id}/import-csv/apply",
+            files={"file": ("activity.csv", b"x", "text/csv")}, data={"mode": "new", "decisions": decisions},
+        )
+    assert resp.status_code == 422
+    mock_apply.assert_not_called()
+
+    from db import database as _db
+    _db.soft_delete_account(account_id)
+
+
+@pytest.mark.api
+def test_import_csv_apply_rejects_an_unknown_mode(client):
+    """Apply validates the mode before parsing decisions or reading the file."""
+    with patch("api.routes_accounts.resnapshot_account"):
+        account_id = _create_account(client, name="CsvApplyBadModeAcc", initial_cash=0.0)
+    with patch("api.routes_accounts.apply_csv") as mock_apply:
+        resp = client.post(
+            f"/api/accounts/{account_id}/import-csv/apply",
+            files={"file": ("activity.csv", b"x", "text/csv")}, data={"mode": "bogus", "decisions": "{}"},
+        )
+    assert resp.status_code == 422
+    mock_apply.assert_not_called()
+
+    from db import database as _db
+    _db.soft_delete_account(account_id)
+
+
+@pytest.mark.api
+def test_import_csv_apply_runs_the_engine_and_queues_follow_ups(client):
+    """A successful apply passes the decisions through, queues ticker data and a T-Bill sweep, resnapshots the account and reports the counts."""
+    with patch("api.routes_accounts.resnapshot_account"):
+        account_id = _create_account(client, name="CsvApplyOkAcc", initial_cash=0.0)
+    result = {"imported": 2, "reconciled": 1, "replaced": 0, "failed": [], "new_tickers": ["ZZAPPLY.L"], "tbills_imported": 1}
+    with (
+        patch("api.routes_accounts.apply_csv", return_value=result) as mock_apply,
+        patch("api.routes_accounts.queue_ticker_data") as mock_queue,
+        patch("api.routes_accounts.sweep_matured_bills") as mock_sweep,
+        patch("api.routes_accounts.resnapshot_account") as mock_resnapshot,
+    ):
+        resp = client.post(
+            f"/api/accounts/{account_id}/import-csv/apply",
+            files={"file": ("activity.csv", b"Title\n", "text/csv")},
+            data={"mode": "reconcile", "decisions": '{"ft:order:1": "import"}'},
+        )
+    assert resp.status_code == 200
+    data = _json(resp)
+    assert data["status"] == "success"
+    assert "Imported 2, reconciled 1" in data["message"]
+    mock_apply.assert_called_once_with(account_id, "Title\n", "reconcile", {"ft:order:1": "import"})
+    assert mock_queue.call_args[0][0] == "ZZAPPLY.L"
+    mock_sweep.assert_called_once()
+    mock_resnapshot.assert_called_once_with(account_id)
 
     from db import database as _db
     _db.soft_delete_account(account_id)
@@ -3283,7 +3410,7 @@ def test_holding_price_limit_is_rate_limited_to_sixty_per_minute(client):
 @pytest.mark.api
 def test_import_csv_over_the_size_cap_returns_413_without_parsing(client):
     with patch("api.routes_accounts.resnapshot_account"):
-        account_id = _create_account(client, name="CsvTooBigApiAcc")
+        account_id = _create_account(client, name="CsvTooBigApiAcc", initial_cash=0.0)
     with (
         patch("api.routes_accounts.CSV_IMPORT_MAX_BYTES", 16),
         patch("api.routes_accounts.import_csv_activities") as mock_import,
