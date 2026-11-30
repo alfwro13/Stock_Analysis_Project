@@ -1221,3 +1221,30 @@ class TestMarketStressHistoryMigration:
             assert conn.execute("SELECT COUNT(*) FROM market_stress_states").fetchone()[0] == 1
         finally:
             conn.close()
+
+
+class TestLatestTurbulenceClasses:
+    def test_empty_table_gives_none_for_both_markets(self, isolated_regime_tables):
+        from macro.regime_engine import latest_turbulence_classes
+        assert latest_turbulence_classes() == {"us": None, "uk": None}
+
+    def test_skips_a_newer_row_without_labels_and_dates_each_label(self, isolated_regime_tables):
+        from macro.regime_engine import latest_turbulence_classes
+        _insert_regime_row("2026-05-01", us_regime_label="Normal", uk_regime_label="Volatile")
+        _insert_regime_row("2026-05-02", price_hmm_state=1, price_hmm_label="Chop", price_hmm_prob=0.7)
+        assert latest_turbulence_classes() == {
+            "us": {"label": "Normal", "as_of": "2026-05-01"}, "uk": {"label": "Volatile", "as_of": "2026-05-01"},
+        }
+
+    def test_one_market_null_falls_back_independently_of_the_other(self, isolated_regime_tables):
+        from macro.regime_engine import latest_turbulence_classes
+        _insert_regime_row("2026-05-01", us_regime_label="Crash", uk_regime_label="Normal")
+        _insert_regime_row("2026-05-02", us_regime_label="Volatile", uk_regime_label=None)
+        assert latest_turbulence_classes() == {
+            "us": {"label": "Volatile", "as_of": "2026-05-02"}, "uk": {"label": "Normal", "as_of": "2026-05-01"},
+        }
+
+    def test_a_market_never_labelled_is_none(self, isolated_regime_tables):
+        from macro.regime_engine import latest_turbulence_classes
+        _insert_regime_row("2026-05-02", us_regime_label="Normal")
+        assert latest_turbulence_classes() == {"us": {"label": "Normal", "as_of": "2026-05-02"}, "uk": None}

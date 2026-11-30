@@ -330,7 +330,7 @@ class TestMissingMlConfidence:
         assert data["incomplete"] is True
 
     def test_while_ml_confidence_is_pending_the_line_is_suppressed_and_the_feature_listed(self, mcp_client, watchlist, monkeypatch):
-        entry = {"feature": "ML Confidence and ML Price Band", "reason": "new. Not a fault.", "next_update": None}
+        entry = {"feature": "ML Confidence", "reason": "new. Not a fault.", "next_update": None}
         monkeypatch.setattr("mcp_server.freshness.pending", lambda key: entry if key == "ml_confidence" else None)
         data = _watchlist(mcp_client)
         assert self._ml_line(data) is None

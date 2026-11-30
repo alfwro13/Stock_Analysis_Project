@@ -616,6 +616,23 @@ def current_hmm_regime() -> Dict[str, Any]:
             conn.close()
 
 
+def latest_turbulence_classes() -> Dict[str, Optional[Dict[str, Any]]]:
+    """Newest Normal/Volatile/Crash turbulence label per market with its own date: the Price HMM job inserts the day's market_regimes row hours before the Quantamental Analysis Engine fills the labels."""
+    conn = None
+    try:
+        conn = get_connection()
+        result: Dict[str, Optional[Dict[str, Any]]] = {}
+        for market, column in (("us", "us_regime_label"), ("uk", "uk_regime_label")):
+            row = conn.execute(
+                f"SELECT date, {column} AS label FROM market_regimes WHERE {column} IS NOT NULL ORDER BY date DESC LIMIT 1"
+            ).fetchone()
+            result[market] = {"label": row["label"], "as_of": row["date"]} if row else None
+        return result
+    finally:
+        if conn:
+            conn.close()
+
+
 def market_stress_snapshot() -> Dict[str, Any]:
     """Latest Isolation Forest market stress score with its feature values, and up to 30 daily scores oldest first."""
     conn = None

@@ -6,12 +6,14 @@ from pydantic import Field
 
 from accounts.accounts_engine import get_combined_holdings, native_currencies, position_target_accounts
 from constants import MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, QUOTE_CLOSE_GRACE_SECONDS
+from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
 from db.helpers import get_next_earnings_dates, parse_utc_epoch
 from fundamentals_helpers import REVERSE_DCF_VERDICTS
 from markets.market_session_helpers import extended_quote_from_snapshot, regular_change_from_snapshot
 from pages.page_data_stock import QUANT_ONLY_SIGNAL, UNKNOWN_SIGNAL, load_stock_row
+from scheduling.scheduler_manifest import job_label
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import cached_fundamentals_extra, is_excluded_from_yahoo_fetch, is_iso_date, is_missing_sector, upcoming_iso_date
 from yahoo_engine import yahoo_engine
@@ -26,9 +28,13 @@ TickerArg = Annotated[str, Field(max_length=MCP_TICKER_MAX_CHARS)]
 
 _MISSING_ML_CONFIDENCE = (
     f"No ML Confidence score from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days "
-    "(Daily ML Inference has not scored this ticker since): ml.confidence and ml.as_of are null"
+    "(Daily ML Inference has not scored this ticker since): ml.confidence and ml.confidence_as_of are null"
 )
 _MISSING_ML_BAND = f"No ML price band from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days: ml.price_q10 and ml.price_q90 are null"
+_FORENSIC_OUT_OF_SCOPE = (
+    "Forensic scores are computed only for held, watched and account-traded tickers, and this one is none of these: "
+    "forensic_scores values are null by design, not a fault"
+)
 
 _UNITS = {
     "price.value": "latest regular-session price in price.currency, in the instrument's own quote unit; GBp means pence, not pounds. Never an extended-hours tick",
@@ -43,10 +49,11 @@ _UNITS = {
     "fundamentals": "roe, profit_margin and revenue_growth are fractions (0.15 = 15%); debt_to_equity is on Yahoo's own scale where 30 means 30% (not 0.30); current_ratio is a ratio; free_cash_flow and operating_cash_flow are amounts in the company's financial currency (extra.financial_currency)",
     "fundamentals.extra": "from the cached Yahoo company dump: market_cap in the major unit of the quote currency (GBP for a GBp quote); eps, free_cash_flow, total_debt, total_cash and net_cash in financial_currency; roa, earnings_growth, insider_ownership and payout_ratio are fractions; quick_ratio a ratio; average_volume in shares; null when the dump is not cached",
     "reverse_dcf": "an equity-based reverse DCF: the free-cash-flow growth rate the current market cap implies over 10 years, discounted at the CAPM cost of equity (assumptions.discount_rate), not an enterprise-value/WACC model. implied_fcf_cagr, historical_cagr, implied_revenue_cagr, discount_rate, terminal_growth and risk_free are fractions (0.07 = 7%) and beta a ratio; expectation_gap is implied minus historical growth in fraction points (anchor_type says whether the history is fcf_cagr or revenue_cagr). verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + ", null when status is not ok. status: ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable or out_of_range, with na_reason saying why when it is not ok. fcf_base (ttm or normalised_3y per fcf_base_type), market_cap and enterprise_value are in assumptions.currency, the financial reporting currency's major unit",
-    "forensic_scores": "piotroski_f_score 0-9 (higher is stronger); altman_z_score is the non-manufacturer Z' (above 2.6 safe, 1.1 to 2.6 grey, below 1.1 distress); beneish_m_score above -1.78 signals possible manipulation; each is null when too few inputs could be computed; as_of is the time of the last forensic run",
+    "forensic_scores": "piotroski_f_score 0-9 (higher is stronger); altman_z_score is the non-manufacturer Z' (above 2.6 safe, 1.1 to 2.6 grey, below 1.1 distress); beneish_m_score above -1.78 signals possible manipulation; each is null when too few inputs could be computed; as_of is the time of the last forensic run. Computed only for held, watched and account-traded tickers, so a stock seen only in the universe scan never gets them",
     "ml": (
-        f"confidence is {ML_CONFIDENCE_UNITS}; as_of is the UTC time it was scored. price_q10/price_q90 are the ML Quantile "
-        f"Price Band in price.currency, each null once it was scored more than {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days ago"
+        f"confidence is {ML_CONFIDENCE_UNITS}; confidence_as_of is the UTC time it was scored. price_q10/price_q90 are the ML Quantile "
+        f"Price Band in price.currency, scored separately at price_band_as_of; each value is null once it was scored more than "
+        f"{ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days ago. as_of is the older of the two times"
     ),
     "position": "held: in any Trading or Ghostfolio account; total_shares across them",
     "position_targets": "one row per Trading account holding the ticker, plus the Watchlist when it is watched; low_limit (buy) and high_limit (sell) are prices in price.currency, null when unset; shares is null for the Watchlist",
@@ -205,18 +212,22 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         technical_epoch = _oldest(signals_epoch if covered else None, quant_epoch)
         trend = dated_part(technical_epoch, _trend(row))
         technicals = dated_part(technical_epoch, _technicals(row, covered))
-        ml_epoch = parse_utc_epoch(row["ml_scored_at"]) or None
+        confidence_epoch = parse_utc_epoch(row["ml_scored_at"]) or None
+        band_epoch = parse_utc_epoch(row["quantile_scored_at"]) or None
+        ml_epoch = _oldest(confidence_epoch, band_epoch)
         ml = dated_part(ml_epoch, {
-            "confidence": row["ml_confidence_score"], "price_q10": row["price_q10"], "price_q90": row["price_q90"],
+            "confidence": row["ml_confidence_score"],
+            "confidence_as_of": None if confidence_epoch is None else iso_utc(confidence_epoch),
+            "price_q10": row["price_q10"], "price_q90": row["price_q90"],
+            "price_band_as_of": None if band_epoch is None else iso_utc(band_epoch),
         })
         epochs.extend((technical_epoch, ml_epoch))
         if quant_epoch is None:
             missing.append("No quant_signals row: technicals and ML values are null")
         else:
-            ml_pending = freshness.pending("ml_confidence")
-            if row["ml_confidence_score"] is None and not ml_pending:
+            if row["ml_confidence_score"] is None and not freshness.pending("ml_confidence"):
                 missing.append(_MISSING_ML_CONFIDENCE)
-            if (row["price_q10"] is None or row["price_q90"] is None) and not ml_pending:
+            if row["price_q10"] is None or row["price_q90"] is None:
                 missing.append(_MISSING_ML_BAND)
     else:
         missing.append("No stock_signals or quant_signals data yet: trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML values and earnings are null")
@@ -239,7 +250,10 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             reverse_dcf = dated_part(dcf_epoch, _reverse_dcf(dcf_row), job_id="quant_analysis_job")
             epochs.append(dcf_epoch)
         if row["quote_type"] == "EQUITY" and forensic_epoch is None:
-            missing.append("Forensic scores have not been computed for this ticker yet")
+            if ticker in DataEngine().get_all_tickers():
+                missing.append(f"Forensic scores have not been computed for this ticker yet: they come with the next {job_label('forensic_scores_job')} run")
+            else:
+                missing.append(_FORENSIC_OUT_OF_SCOPE)
     elif in_universe:
         missing.append("Universe scan only (no stock_signals row): valuation, fundamentals, reverse DCF, forensic scores and earnings are null")
 
