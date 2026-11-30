@@ -1,5 +1,4 @@
-"""
-tests/test_network_engine.py — unit tests for tools/network_engine.py
+"""Unit tests for tools/network_engine.py.
 
 Covers the one-time IPv6 latch (trigger, dedup, restore) and session routing.
 No real network calls; curl_cffi Session is mocked throughout.
@@ -15,8 +14,7 @@ from unittest.mock import MagicMock, patch, call
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "tools"))
 
 import tools.network_engine as ne
 
