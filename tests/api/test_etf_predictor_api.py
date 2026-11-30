@@ -284,7 +284,7 @@ def test_etf_trigger_answers_409_busy_while_its_scheduled_job_runs(client, suffi
         return True
 
     try:
-        with patch("scheduler_engine.is_job_running", side_effect=_running), \
+        with patch("scheduling.scheduler_engine.is_job_running", side_effect=_running), \
              patch.object(BackgroundTasks, "add_task") as add_task:
             resp = client.post(f"/api/etf-predictors/{config_id}/{suffix}")
         assert resp.status_code == 409
@@ -301,7 +301,7 @@ def test_etf_trigger_answers_409_busy_while_its_scheduled_job_runs(client, suffi
 def test_etf_run_and_fill_actuals_queue_the_tracked_manual_job(client):
     from starlette.background import BackgroundTasks
     from db import database as _db
-    import scheduler_engine
+    from scheduling import scheduler_engine
     config_id = _create_config()
     try:
         with patch.object(BackgroundTasks, "add_task") as add_task:

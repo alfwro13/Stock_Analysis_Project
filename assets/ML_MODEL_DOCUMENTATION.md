@@ -641,7 +641,7 @@ draws `ML_TRAINING_SEARCH_ITERATIONS` (10) candidates, whatever RAM is available
 Training runs outside the web process because a long-lived web process holds several
 GB, so a memory-hungry history load inside it can make the kernel OOM-kill the dashboard.
 
-`scheduler_jobs.run_ml_training()` and the manual `POST /api/ml/trigger-training`
+`scheduling.scheduler_jobs.run_ml_training()` and the manual `POST /api/ml/trigger-training`
 call `job_process.run_child_job()` for the Global Model Training (Walk-Forward) entry of `CHILD_JOBS`, which starts a fresh
 interpreter (`sys.executable -c ...`, request passed as JSON on stdin, not a fork of the large web process)
 that runs `train_global_ml_model()` and then `train_quantile_models()`. A step that

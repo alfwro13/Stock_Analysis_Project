@@ -487,27 +487,27 @@ class TestRunAiContagionJobDailyGate:
         conn.close()
 
     def test_second_alert_same_day_suppressed_at_default_limit(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
 
         with patch("alerts.ai_contagion_engine.AIContagionEngine.scan", return_value=[self._EVENT]), \
              patch("alerts.ai_contagion_engine.record_scan_snapshot"), \
-             patch("scheduler_jobs.load_config", return_value=_CFG), \
-             patch("scheduler_jobs.notify", return_value=True) as mock_notify:
+             patch("scheduling.scheduler_jobs.load_config", return_value=_CFG), \
+             patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_ai_contagion_job()
             scheduler_jobs.run_ai_contagion_job()
 
         mock_notify.assert_called_once()
 
     def test_configured_max_per_day_allows_more_than_one(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
 
         cfg = json.loads(json.dumps(_CFG))
         cfg["NOTIFICATIONS"]["AI_CONTAGION"]["MAX_ALERTS_PER_DAY"] = 2
 
         with patch("alerts.ai_contagion_engine.AIContagionEngine.scan", return_value=[self._EVENT]), \
              patch("alerts.ai_contagion_engine.record_scan_snapshot"), \
-             patch("scheduler_jobs.load_config", return_value=cfg), \
-             patch("scheduler_jobs.notify", return_value=True) as mock_notify:
+             patch("scheduling.scheduler_jobs.load_config", return_value=cfg), \
+             patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_ai_contagion_job()
             scheduler_jobs.run_ai_contagion_job()
 

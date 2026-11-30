@@ -40,7 +40,7 @@ from markets.market_session_helpers import is_exchange_open
 from markets import markets_engine
 import memory_helpers
 from notification_engine import notify, validate_routing_map
-from scheduler_engine import (
+from scheduling.scheduler_engine import (
     build_schedule_timeline, build_workflow_graph, detect_workflow_conflicts, get_all_job_last_runs,
     get_job_run_history, timeline_days, timeline_window_start, job_label, reload_scheduler, run_xray_risk_cache_job,
     CONFIG_KEY_TO_JOB, _resolve_manifest,
@@ -595,7 +595,7 @@ def _run_dependency_install(command: list[str]) -> str | None:
 
 
 async def execute_restart():
-    from scheduler_engine import release_restart
+    from scheduling.scheduler_engine import release_restart
     global _requirements_changed_pending
     killing = False
     try:
@@ -632,7 +632,7 @@ async def execute_restart():
 
 def _try_queue_restart(background_tasks: BackgroundTasks) -> JSONResponse | None:
     """Queues execute_restart, or returns the 409 that says why it cannot run now."""
-    from scheduler_engine import claim_restart
+    from scheduling.scheduler_engine import claim_restart
     restoring = restore_busy_response()
     if restoring is not None:
         return restoring
@@ -804,7 +804,7 @@ async def test_sentiment_alert():
 
 @system_router.post("/test-earnings-alert")
 async def test_earnings_alert():
-    from scheduler_engine import record_job_run
+    from scheduling.scheduler_engine import record_job_run
     success, msg = await asyncio.to_thread(run_earnings_alert)
     record_job_run('earnings_alert_job')
     if success: return JSONResponse(content={"status": "success", "message": msg})
@@ -956,7 +956,7 @@ def get_yahoo_api_stats_endpoint():
 def get_yahoo_api_stats_detail_endpoint(date_str: str):
     from collections import defaultdict
     from db.database import get_yahoo_api_call_log
-    from scheduler_manifest import job_label
+    from scheduling.scheduler_manifest import job_label
 
     try:
         datetime.strptime(date_str, "%Y-%m-%d")
@@ -1293,7 +1293,7 @@ def git_pull_update(background_tasks: BackgroundTasks):
             message = "Update successful. Please restart the service if required."
         restarting = installing = False
         if any(_pull_needs_restart(path) for path in changed_files):
-            from scheduler_engine import get_active_jobs
+            from scheduling.scheduler_engine import get_active_jobs
             active = get_active_jobs()
             refusal = None
             if not active:
@@ -1333,7 +1333,7 @@ def git_pull_update(background_tasks: BackgroundTasks):
 
 @system_router.get("/system/active-jobs")
 def get_active_jobs_status():
-    from scheduler_engine import get_active_job_average_durations, get_active_jobs
+    from scheduling.scheduler_engine import get_active_job_average_durations, get_active_jobs
     jobs = get_active_jobs()
     current_head = _git_head()
     return JSONResponse(content={
@@ -1350,7 +1350,7 @@ def get_active_jobs_status():
 
 @system_router.post("/system/restart", dependencies=[Depends(require_step_up)])
 def restart_system(background_tasks: BackgroundTasks):
-    from scheduler_engine import get_active_jobs
+    from scheduling.scheduler_engine import get_active_jobs
     active = get_active_jobs()
     if active:
         names = ", ".join(active.keys())
@@ -1368,7 +1368,7 @@ def force_restart_system(background_tasks: BackgroundTasks):
 
 @system_router.post("/system/terminate-jobs", dependencies=[Depends(require_step_up)])
 def terminate_active_jobs():
-    from scheduler_engine import get_active_jobs, force_clear_active_jobs
+    from scheduling.scheduler_engine import get_active_jobs, force_clear_active_jobs
     cleared = get_active_jobs()
     force_clear_active_jobs()
     names = list(cleared.keys())

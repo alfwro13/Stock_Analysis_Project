@@ -12,7 +12,7 @@ def _json(resp) -> dict:
 
 
 def _live_job_ids():
-    import scheduler_engine
+    from scheduling import scheduler_engine
     return {j.id for j in scheduler_engine.scheduler.get_jobs()}
 
 
@@ -20,7 +20,7 @@ def _live_job_ids():
 def pension(client):
     from db import database as _db
     from db.account_reminders import get_reminders
-    from scheduler_jobs import unregister_account_reminder_job
+    from scheduling.scheduler_jobs import unregister_account_reminder_job
 
     account_id = _json(client.post("/api/accounts", json={
         "name": "Reminder Pension", "currency": "GBP", "initial_cash": 0, "account_type": "Pension",
@@ -138,12 +138,12 @@ def test_reminder_of_another_account_is_not_found(client, pension):
 
 @pytest.mark.db
 def test_job_runner_stages_a_labelled_pending_item_and_notifies(client, pension):
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     from accounts.account_reminders_engine import labelled_pending_reminders
 
     reminder_id = _add_reminder(client, pension, enabled=True)
     with patch("accounts.account_reminders_engine.time_engine.now_local", lambda: datetime(2026, 11, 1, 8, 0, tzinfo=timezone.utc)), \
-            patch("scheduler_jobs.notify") as notify_mock:
+            patch("scheduling.scheduler_jobs.notify") as notify_mock:
         scheduler_jobs._run_account_reminder_job(reminder_id)
 
     pending = labelled_pending_reminders(pension)
@@ -155,13 +155,13 @@ def test_job_runner_stages_a_labelled_pending_item_and_notifies(client, pension)
 
 @pytest.mark.db
 def test_job_runner_stacks_missed_months_and_ignores_a_double_fire(client, pension):
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     from accounts.account_reminders_engine import labelled_pending_reminders
 
     reminder_id = _add_reminder(client, pension, reminder_type="admin_fee", enabled=True)
     clock = {"now": datetime(2026, 11, 1, 8, 0, tzinfo=timezone.utc)}
     with patch("accounts.account_reminders_engine.time_engine.now_local", lambda: clock["now"]), \
-            patch("scheduler_jobs.notify") as notify_mock:
+            patch("scheduling.scheduler_jobs.notify") as notify_mock:
         scheduler_jobs._run_account_reminder_job(reminder_id)
         scheduler_jobs._run_account_reminder_job(reminder_id)
         assert notify_mock.call_count == 1
@@ -174,11 +174,11 @@ def test_job_runner_stacks_missed_months_and_ignores_a_double_fire(client, pensi
 
 @pytest.mark.db
 def test_job_runner_does_nothing_for_a_disabled_reminder(client, pension):
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     from accounts.account_reminders_engine import labelled_pending_reminders
 
     reminder_id = _add_reminder(client, pension, enabled=False)
-    with patch("scheduler_jobs.notify") as notify_mock:
+    with patch("scheduling.scheduler_jobs.notify") as notify_mock:
         scheduler_jobs._run_account_reminder_job(reminder_id)
 
     assert labelled_pending_reminders(pension) == []
@@ -278,7 +278,7 @@ def test_recording_the_wrong_kind_of_task_is_refused_before_any_transaction(clie
 ])
 def test_monthly_trigger_falls_back_to_the_last_day_of_a_short_month(day, year, expected):
     import time_engine
-    from scheduler_jobs import _reminder_trigger
+    from scheduling.scheduler_jobs import _reminder_trigger
 
     trigger = _reminder_trigger(day)
     cursor = datetime(year, 1, 1, tzinfo=time_engine.get_user_tz())
@@ -293,7 +293,7 @@ def test_monthly_trigger_falls_back_to_the_last_day_of_a_short_month(day, year, 
 
 @pytest.mark.db
 def test_reminder_job_is_labelled_and_linked_to_pension_accounts_node(client, pension):
-    from scheduler_monitor import build_workflow_graph
+    from scheduling.scheduler_monitor import build_workflow_graph
 
     reminder_id = _add_reminder(client, pension, enabled=True)
     graph = build_workflow_graph()

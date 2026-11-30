@@ -360,21 +360,21 @@ class TestReaders:
 
 class TestRunner:
     def test_runner_invokes_engine_and_records_the_run(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         with patch("sector_relative_momentum_engine.run_sector_relative_momentum",
                    return_value={"scored": 3, "cohorts": 1, "stored": 6}) as run, \
-             patch("scheduler_jobs.record_job_run") as record, \
-             patch("scheduler_jobs.log_sched_notification") as log:
+             patch("scheduling.scheduler_jobs.record_job_run") as record, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as log:
             scheduler_jobs.run_sector_relative_momentum_job()
         run.assert_called_once_with()
         record.assert_called_once_with("sector_relative_momentum_job")
         assert log.call_args.args[0] == "Success"
 
     def test_runner_logs_error_and_still_records_the_run(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         with patch("sector_relative_momentum_engine.run_sector_relative_momentum", side_effect=RuntimeError("boom")), \
-             patch("scheduler_jobs.record_job_run") as record, \
-             patch("scheduler_jobs.log_sched_notification") as log:
+             patch("scheduling.scheduler_jobs.record_job_run") as record, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as log:
             scheduler_jobs.run_sector_relative_momentum_job()
         record.assert_called_once_with("sector_relative_momentum_job")
         assert log.call_args.args[0] == "Error"

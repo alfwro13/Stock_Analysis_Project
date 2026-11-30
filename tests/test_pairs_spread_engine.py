@@ -294,7 +294,7 @@ class TestRunPairsSpreadMonitorJob:
         }
 
     def test_fires_alert_above_threshold(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         conn = db.get_connection()
         try:
             conn.execute("DELETE FROM alert_state WHERE engine = 'PairsSpreadMonitor'")
@@ -304,13 +304,13 @@ class TestRunPairsSpreadMonitorJob:
 
         with patch("pairs_spread_engine.PairsSpreadEngine.run_scan",
                    return_value=[self._row(T_A, T_B, 3.0)]), \
-             patch("scheduler_jobs.notify", return_value=True) as mock_notify:
+             patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pairs_spread_monitor_job()
 
         mock_notify.assert_called_once()
 
     def test_suppresses_alert_below_threshold(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         conn = db.get_connection()
         try:
             conn.execute("DELETE FROM alert_state WHERE engine = 'PairsSpreadMonitor'")
@@ -320,39 +320,39 @@ class TestRunPairsSpreadMonitorJob:
 
         with patch("pairs_spread_engine.PairsSpreadEngine.run_scan",
                    return_value=[self._row(T_A, T_B, 0.5)]), \
-             patch("scheduler_jobs.notify", return_value=True) as mock_notify:
+             patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pairs_spread_monitor_job()
 
         mock_notify.assert_not_called()
 
     def test_no_results_does_not_call_notify(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         with patch("pairs_spread_engine.PairsSpreadEngine.run_scan", return_value=[]), \
-             patch("scheduler_jobs.notify", return_value=True) as mock_notify:
+             patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pairs_spread_monitor_job()
 
         mock_notify.assert_not_called()
 
     def test_run_scan_called_with_portfolio_watchlist_scope(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         with patch("pairs_spread_engine.PairsSpreadEngine.run_scan", return_value=[]) as mock_scan, \
-             patch("scheduler_jobs.notify", return_value=True):
+             patch("scheduling.scheduler_jobs.notify", return_value=True):
             scheduler_jobs.run_pairs_spread_monitor_job()
         mock_scan.assert_called_once_with(scope=SCOPE_PORTFOLIO_WATCHLIST)
 
 
 class TestRunPairsSpreadUniverseScan:
     def test_never_calls_notify_even_above_threshold(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         with patch("pairs_spread_engine.PairsSpreadEngine.run_scan",
                    return_value=[TestRunPairsSpreadMonitorJob._row(T_A, T_B, 5.0, scope=SCOPE_UNIVERSE)]), \
-             patch("scheduler_jobs.notify", return_value=True) as mock_notify:
+             patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pairs_spread_universe_scan()
 
         mock_notify.assert_not_called()
 
     def test_run_scan_called_with_universe_scope(self):
-        import scheduler_jobs
+        from scheduling import scheduler_jobs
         with patch("pairs_spread_engine.PairsSpreadEngine.run_scan", return_value=[]) as mock_scan:
             scheduler_jobs.run_pairs_spread_universe_scan()
         mock_scan.assert_called_once_with(scope=SCOPE_UNIVERSE)

@@ -100,7 +100,7 @@ If the Systemic Macro Threat escalates and a stock is highly indebted (\$D/E > 1
 
 ## 5. Administrative Automation Sequence
 
-The system maintains this context completely hands-free via the APScheduler background thread network (`scheduler_engine.py`).
+The system maintains this context completely hands-free via the APScheduler background thread network (`scheduling/scheduler_engine.py`).
 
 1.  **Overnight Collection (Every Trading Day at 01:00):**
     

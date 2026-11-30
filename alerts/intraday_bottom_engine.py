@@ -16,7 +16,7 @@ from utils import is_daily_bar_still_forming, safe_ticker_filename
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Dip Radar — Intraday Bottom Finder". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Dip Radar — Intraday Bottom Finder". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 # Score threshold — at or above this, an alert fires and the session is flagged as bottoming.
 _BOTTOMING_THRESHOLD = 65

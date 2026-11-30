@@ -15,7 +15,7 @@ from api.deps import job_busy_response, limiter, _error_500, require_step_up
 
 from config import BASE_DIR, DATA_DIR, update_config_atomic
 from db.database import get_connection, get_ml_inference_tickers, get_universe_tickers, log_notification
-from scheduler_engine import (
+from scheduling.scheduler_engine import (
     run_update_pipeline, run_ghostfolio_sync, run_freetrade_sync,
     reload_scheduler, run_sentiment_scan, run_index_scraper,
     run_fundamentals_profiler, run_universe_deep_sync_job,
@@ -184,7 +184,7 @@ def trigger_macro_run_endpoint(request: Request, background_tasks: BackgroundTas
 @triggers_router.post("/trigger-treasury-auction-check")
 @limiter.limit("10/minute")
 def trigger_treasury_auction_check_endpoint(request: Request, background_tasks: BackgroundTasks):
-    from scheduler_engine import run_treasury_auction_check
+    from scheduling.scheduler_engine import run_treasury_auction_check
     busy = job_busy_response("macro_auction_job_am")
     if busy:
         return busy

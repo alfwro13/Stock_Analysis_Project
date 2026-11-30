@@ -78,7 +78,7 @@ def reset_password_page(request: Request):
 
 @page_router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request):
-    from scheduler_engine import CONFIG_KEY_TO_JOB, job_label
+    from scheduling.scheduler_engine import CONFIG_KEY_TO_JOB, job_label
     from notification_engine import build_routing_panel
     config_data = load_config()
     auction_sched = config_data.get("SCHEDULING", {}).get("MACRO_AUCTIONS", {})
@@ -549,7 +549,7 @@ def predicted_movers_accuracy_page(request: Request):
 
 @page_router.get("/forensic-screener", response_class=HTMLResponse)
 def forensic_screener_page(request: Request):
-    from scheduler_engine import get_all_job_last_runs
+    from scheduling.scheduler_engine import get_all_job_last_runs
     job_last_runs = get_all_job_last_runs()
     return templates.TemplateResponse(
         request=request,

@@ -19,7 +19,7 @@ def _load_train_universe_size() -> Optional[int]:
 
 
 def run_system_checks() -> List[Dict[str, Any]]:
-    from scheduler_engine import job_label
+    from scheduling.scheduler_engine import job_label
     training_name = job_label("ml_training_job")
     backfill_name = job_label("ml_backfill_job")
     issues: List[Dict[str, Any]] = []

@@ -369,7 +369,7 @@ class TestJobSourceContext:
 
 class TestRegistryIntegrity:
     def test_every_alert_source_has_valid_shape(self):
-        from scheduler_engine import JOB_GRAPH
+        from scheduling.scheduler_engine import JOB_GRAPH
         for key, meta in ne.NOTIFICATION_SOURCES.items():
             assert meta["label"], f"{key} missing label"
             assert set(meta["default"]) == set(ne.CHANNELS), f"{key} default channels mismatch"
@@ -398,7 +398,7 @@ class TestRegistryIntegrity:
         root = Path(__file__).parent.parent
         mismatches = []
         paths = [*root.glob("*.py"), *(root / "tools").glob("*.py"), *(root / "api").glob("*.py"), *(root / "db").glob("*.py"),
-                 *(root / "accounts").glob("*.py"), *(root / "patterns").glob("*.py"), *(root / "visuals").glob("*.py"), *(root / "pages").glob("*.py"), *(root / "backtesting").glob("*.py"), *(root / "ai_prompts").glob("*.py"), *(root / "macro").glob("*.py"), *(root / "universe").glob("*.py"), *(root / "ml").glob("*.py"), *(root / "alerts").glob("*.py"), *(root / "markets").glob("*.py"), *(root / "mcp_server").rglob("*.py"), *(root / "news").rglob("*.py")]
+                 *(root / "accounts").glob("*.py"), *(root / "patterns").glob("*.py"), *(root / "visuals").glob("*.py"), *(root / "pages").glob("*.py"), *(root / "backtesting").glob("*.py"), *(root / "ai_prompts").glob("*.py"), *(root / "macro").glob("*.py"), *(root / "universe").glob("*.py"), *(root / "ml").glob("*.py"), *(root / "alerts").glob("*.py"), *(root / "markets").glob("*.py"), *(root / "scheduling").glob("*.py"), *(root / "mcp_server").rglob("*.py"), *(root / "news").rglob("*.py")]
         for path in paths:
             text = path.read_text(encoding="utf-8")
             constants = dict(constant.findall(text))
@@ -411,7 +411,7 @@ class TestRegistryIntegrity:
         assert not mismatches
 
     def test_panel_lists_every_job_status_source_with_canonical_label(self):
-        from scheduler_engine import JOB_GRAPH, job_label
+        from scheduling.scheduler_engine import JOB_GRAPH, job_label
         panel = ne.build_routing_panel({})
         status_sources = {
             row["source"]: row["label"]

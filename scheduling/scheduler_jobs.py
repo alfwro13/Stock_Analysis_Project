@@ -41,7 +41,7 @@ from accounts.treasury_bill_engine import sweep_matured_bills
 from universe.universe_deep_sync_engine import run_universe_deep_sync
 from universe.universe_engine import update_market_universe
 from xray_engine import run_xray_precompute
-from scheduler_manifest import job_label
+from scheduling.scheduler_manifest import job_label
 from utils import safe_ticker_filename
 
 logger = logging.getLogger(__name__)
@@ -198,7 +198,7 @@ def run_memory_telemetry_job():
         record_job_run('memory_telemetry_job')
 
 def run_mcp_pairing_window_check(armed_until: str):
-    from mcp_server.oauth import check_pairing_window  # mcp_server imports scheduler_engine, which imports this module
+    from mcp_server.oauth import check_pairing_window  # mcp_server imports scheduling.scheduler_engine, which imports this module
 
     try:
         check_pairing_window(armed_until)
@@ -1686,7 +1686,7 @@ def unregister_account_reminder_job(reminder_id: int) -> None:
 
 
 def run_forensic_quarterly_fetch_job():
-    # GUI name: "Forensic Quarterly Data Fetch". Canonical scheduled-job name lives in scheduler_manifest.JOB_GRAPH.
+    # GUI name: "Forensic Quarterly Data Fetch". Canonical scheduled-job name lives in scheduling.scheduler_manifest.JOB_GRAPH.
     import json
     import time as _time
     from yahoo_engine import yahoo_engine as _yengine
@@ -1759,7 +1759,7 @@ def run_forensic_quarterly_fetch_job():
 
 
 def run_forensic_scores_job():
-    # GUI name: "Forensic Accounting Scores". Canonical scheduled-job name lives in scheduler_manifest.JOB_GRAPH.
+    # GUI name: "Forensic Accounting Scores". Canonical scheduled-job name lives in scheduling.scheduler_manifest.JOB_GRAPH.
     import json
     import pandas as pd
     from config import FORENSIC_DIR
@@ -1946,9 +1946,9 @@ def run_treasury_auction_check(slot: str) -> None:
         record_job_run(job_id)
 
 
-# Imported last (not at module top) — scheduler_engine.py itself imports every run_* function
+# Imported last (not at module top) — scheduling/scheduler_engine.py itself imports every run_* function
 # from this module, so importing it before they're all defined deadlocks the circular import.
-from scheduler_engine import (
+from scheduling.scheduler_engine import (
     scheduler, record_job_run, log_sched_notification,
     _mark_job_started, _mark_job_done,
 )

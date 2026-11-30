@@ -63,7 +63,7 @@ def dated_part(epoch: Optional[float], payload: dict, *, as_of: Optional[str] = 
 def _next_update(job_id: Optional[str]) -> Optional[str]:
     if not job_id:
         return None
-    from scheduler_engine import next_run_epoch
+    from scheduling.scheduler_engine import next_run_epoch
 
     epoch = next_run_epoch(job_id)
     return None if epoch is None else iso_utc(epoch)

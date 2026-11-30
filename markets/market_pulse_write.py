@@ -1,4 +1,4 @@
-# GUI name: "Market Pulse"; its scheduled job is "Extended-Hours Quote Refresh". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Market Pulse"; its scheduled job is "Extended-Hours Quote Refresh". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
 import math
 import threading

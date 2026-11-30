@@ -21,7 +21,7 @@ from constants import (
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "NLP Market Sentiment Engine / Central Bank NLP Alert". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "NLP Market Sentiment Engine / Central Bank NLP Alert". Canonical scheduled-job names live in scheduling.scheduler_engine.JOB_GRAPH.
 
 _FINBERT_ANALYZER = None
 _MODEL_LOCK = threading.Lock()
@@ -205,7 +205,7 @@ def update_all_sentiment(tickers: List[str]) -> None:
     _alert_if_scan_degraded(scored, len(combined_tickers), no_headlines, unavailable)
 
 
-# Triggered by run_central_bank_nlp_check() in scheduler_engine.py, polling macro_calendar every 30 min (mon–fri 12:00–21:00 UTC) for same-day CB events.
+# Triggered by run_central_bank_nlp_check() in scheduling/scheduler_engine.py, polling macro_calendar every 30 min (mon–fri 12:00–21:00 UTC) for same-day CB events.
 def run_central_bank_nlp_alert(event_name: str, currency: str) -> bool:
     """Classify FOMC/BoE tone as Hawkish/Dovish/Neutral and dispatch to Nextcloud Talk."""
     logger.info("Intercepting Central Bank Event for NLP Analysis: %s", event_name)

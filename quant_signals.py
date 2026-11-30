@@ -26,7 +26,7 @@ from constants import (
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Quantamental Analysis Engine". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "Quantamental Analysis Engine". Canonical scheduled-job names live in scheduling.scheduler_engine.JOB_GRAPH.
 
 _PARTIAL_SKIP_WARNED: set = set()
 
@@ -810,7 +810,7 @@ class QuantEngine:
                 # NOT in this statement to its schema default, silently wiping out top_holdings/
                 # sector_weightings/holdings_updated_at (universe/universe_fundamentals_engine.py) and
                 # piotroski_f_score/altman_z_score/beneish_m_score/forensic_last_updated
-                # (scheduler_jobs.py's monthly Forensic job) on every single quant scan run.
+                # (scheduling/scheduler_jobs.py's monthly Forensic job) on every single quant scan run.
                 query = '''
                     INSERT INTO stock_signals (
                         ticker, last_updated, company_name, sector, country, currency, quote_type,

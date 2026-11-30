@@ -1,5 +1,5 @@
 """
-tests/test_scheduler_jobs.py — scheduler_jobs.py runner-level tests
+tests/scheduling/test_scheduler_jobs.py — scheduling/scheduler_jobs.py runner-level tests
 
 Covers:
   • run_ml_inference() — wires predicted_movers_engine.log_predictions() and
@@ -12,15 +12,11 @@ Covers:
     — one-off retry for tickers the main scan couldn't reach (Yahoo fetch failures).
 """
 
-import sys
-from pathlib import Path
 from unittest.mock import MagicMock, patch
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import pytest
 
-import scheduler_jobs
+from scheduling import scheduler_jobs
 
 pytestmark = pytest.mark.restore_tables("buy_recommendation_history", "quant_scan_states", "quant_signals", "scheduler_run_log", "system_notifications")
 
@@ -28,16 +24,16 @@ pytestmark = pytest.mark.restore_tables("buy_recommendation_history", "quant_sca
 class TestRunMlInferenceWiresPredictedMovers:
     def test_logs_and_backfills_when_tickers_present(self):
         call_order = []
-        with patch("scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
-             patch("scheduler_jobs.run_daily_quant_scan"), \
-             patch("scheduler_jobs.update_daily_ml_predictions"), \
-             patch("scheduler_jobs.alert_unscored_holdings"), \
-             patch("scheduler_jobs.score_quantile_predictions"), \
+        with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan"), \
+             patch("scheduling.scheduler_jobs.update_daily_ml_predictions"), \
+             patch("scheduling.scheduler_jobs.alert_unscored_holdings"), \
+             patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
              patch("predicted_movers_engine.backfill_actual_outcomes",
                    side_effect=lambda: call_order.append("backfill") or 0) as mock_backfill, \
              patch("predicted_movers_engine.log_predictions",
                    side_effect=lambda: call_order.append("log") or 0) as mock_log, \
-             patch("scheduler_jobs.log_sched_notification"):
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_ml_inference()
 
         mock_backfill.assert_called_once_with()
@@ -46,36 +42,36 @@ class TestRunMlInferenceWiresPredictedMovers:
 
     def test_snapshots_the_buy_recommendations_last_and_survives_its_failure(self):
         order = []
-        with patch("scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
-             patch("scheduler_jobs.run_daily_quant_scan"), \
-             patch("scheduler_jobs.update_daily_ml_predictions"), \
-             patch("scheduler_jobs.alert_unscored_holdings"), \
-             patch("scheduler_jobs.score_quantile_predictions"), \
+        with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan"), \
+             patch("scheduling.scheduler_jobs.update_daily_ml_predictions"), \
+             patch("scheduling.scheduler_jobs.alert_unscored_holdings"), \
+             patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
              patch("predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
              patch("predicted_movers_engine.log_predictions", side_effect=lambda: order.append("log") or 0), \
              patch("score_analysis.snapshot_buy_recommendations", side_effect=lambda: order.append("snapshot") or 4) as snapshot, \
-             patch("scheduler_jobs.log_sched_notification") as notify:
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_ml_inference()
         snapshot.assert_called_once_with()
         assert order == ["log", "snapshot"]
         assert notify.call_args_list[-1].args[0] == "Success"
 
-        with patch("scheduler_jobs.get_ml_inference_tickers", return_value=[]), \
-             patch("scheduler_jobs.DataEngine") as engine_cls, \
+        with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=[]), \
+             patch("scheduling.scheduler_jobs.DataEngine") as engine_cls, \
              patch("score_analysis.snapshot_buy_recommendations", side_effect=RuntimeError("secret detail")), \
-             patch("scheduler_jobs.log_sched_notification") as notify, \
-             patch("scheduler_jobs.logger") as log:
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
+             patch("scheduling.scheduler_jobs.logger") as log:
             engine_cls.return_value.get_all_tickers.return_value = []
             scheduler_jobs.run_ml_inference()
         assert notify.call_args_list[-1].args[0] == "Success"
         log.error.assert_called_once_with("Buy Recommendation history snapshot failed: %s", "RuntimeError")
 
     def test_skips_predicted_movers_when_no_tickers(self):
-        with patch("scheduler_jobs.get_ml_inference_tickers", return_value=[]), \
-             patch("scheduler_jobs.DataEngine") as mock_engine_cls, \
+        with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=[]), \
+             patch("scheduling.scheduler_jobs.DataEngine") as mock_engine_cls, \
              patch("predicted_movers_engine.backfill_actual_outcomes") as mock_backfill, \
              patch("predicted_movers_engine.log_predictions") as mock_log, \
-             patch("scheduler_jobs.log_sched_notification"):
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
             mock_engine_cls.return_value.get_all_tickers.return_value = []
             scheduler_jobs.run_ml_inference()
 
@@ -85,13 +81,13 @@ class TestRunMlInferenceWiresPredictedMovers:
 
 class TestRunTailRiskScan:
     def test_passes_tickers_and_scan_type_to_the_child(self):
-        with patch("scheduler_jobs.run_child_job") as child:
+        with patch("scheduling.scheduler_jobs.run_child_job") as child:
             scheduler_jobs.run_tail_risk_scan(["AAPL", "VOD.L"], scan_type="tail_risk_daily")
 
         child.assert_called_once_with("tail_risk_scan", tickers=["AAPL", "VOD.L"], scan_type="tail_risk_daily")
 
     def test_scan_type_defaults_to_none(self):
-        with patch("scheduler_jobs.run_child_job") as child:
+        with patch("scheduling.scheduler_jobs.run_child_job") as child:
             scheduler_jobs.run_tail_risk_scan(["AAPL"])
 
         child.assert_called_once_with("tail_risk_scan", tickers=["AAPL"], scan_type=None)
@@ -99,8 +95,8 @@ class TestRunTailRiskScan:
     def test_a_failed_child_is_notified_as_an_error_and_not_raised(self):
         from job_process import ChildJobFailed
 
-        with patch("scheduler_jobs.run_child_job", side_effect=ChildJobFailed("the Tail Risk (VaR) Scan process was killed (signal 9)")), \
-             patch("scheduler_jobs.log_sched_notification") as notify:
+        with patch("scheduling.scheduler_jobs.run_child_job", side_effect=ChildJobFailed("the Tail Risk (VaR) Scan process was killed (signal 9)")), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_tail_risk_scan(["AAPL"])
 
         notify.assert_called_once_with("Error", "Tail Risk (VaR) Scan failed: the Tail Risk (VaR) Scan process was killed (signal 9)")
@@ -109,14 +105,14 @@ class TestRunTailRiskScan:
 class TestRunOvernightQuantScanWiresEarningsDrift:
     def test_calls_log_near_earnings_and_backfill(self):
         call_order = []
-        with patch("scheduler_jobs.DataEngine") as mock_engine_cls, \
-             patch("scheduler_jobs.run_daily_quant_scan"), \
-             patch("scheduler_jobs.run_tail_risk_scan"), \
-             patch("scheduler_jobs.log_near_earnings_predictions",
+        with patch("scheduling.scheduler_jobs.DataEngine") as mock_engine_cls, \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan"), \
+             patch("scheduling.scheduler_jobs.run_tail_risk_scan"), \
+             patch("scheduling.scheduler_jobs.log_near_earnings_predictions",
                    side_effect=lambda tickers: call_order.append("log") or 0) as mock_log, \
-             patch("scheduler_jobs.backfill_earnings_drift_outcomes",
+             patch("scheduling.scheduler_jobs.backfill_earnings_drift_outcomes",
                    side_effect=lambda: call_order.append("backfill") or 0) as mock_backfill, \
-             patch("scheduler_jobs.log_sched_notification"):
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
             mock_engine_cls.return_value.get_all_tickers.return_value = ["AAPL"]
             scheduler_jobs.run_overnight_quant_scan()
 
@@ -127,10 +123,10 @@ class TestRunOvernightQuantScanWiresEarningsDrift:
 
 class TestRunWeekendEarningsScanSchedulesRetry:
     def test_schedules_retry_when_tickers_failed(self):
-        with patch("scheduler_jobs.DataEngine") as mock_engine_cls, \
-             patch("scheduler_jobs.run_earnings_vol_scan", return_value={"GOOGL": "a", "INTC": "b"}) as mock_scan, \
-             patch("scheduler_jobs._schedule_earnings_vol_retry") as mock_schedule, \
-             patch("scheduler_jobs.log_sched_notification"):
+        with patch("scheduling.scheduler_jobs.DataEngine") as mock_engine_cls, \
+             patch("scheduling.scheduler_jobs.run_earnings_vol_scan", return_value={"GOOGL": "a", "INTC": "b"}) as mock_scan, \
+             patch("scheduling.scheduler_jobs._schedule_earnings_vol_retry") as mock_schedule, \
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
             mock_engine_cls.return_value.get_all_tickers.return_value = ["GOOGL", "INTC", "AAPL"]
             scheduler_jobs.run_weekend_earnings_scan()
 
@@ -138,10 +134,10 @@ class TestRunWeekendEarningsScanSchedulesRetry:
         mock_schedule.assert_called_once_with(["GOOGL", "INTC"])
 
     def test_no_retry_scheduled_when_nothing_failed(self):
-        with patch("scheduler_jobs.DataEngine") as mock_engine_cls, \
-             patch("scheduler_jobs.run_earnings_vol_scan", return_value={}), \
-             patch("scheduler_jobs._schedule_earnings_vol_retry") as mock_schedule, \
-             patch("scheduler_jobs.log_sched_notification"):
+        with patch("scheduling.scheduler_jobs.DataEngine") as mock_engine_cls, \
+             patch("scheduling.scheduler_jobs.run_earnings_vol_scan", return_value={}), \
+             patch("scheduling.scheduler_jobs._schedule_earnings_vol_retry") as mock_schedule, \
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
             mock_engine_cls.return_value.get_all_tickers.return_value = ["AAPL"]
             scheduler_jobs.run_weekend_earnings_scan()
 
@@ -150,12 +146,12 @@ class TestRunWeekendEarningsScanSchedulesRetry:
 
 class TestScheduleEarningsVolRetry:
     def test_noop_when_no_failed_tickers(self):
-        with patch("scheduler_jobs.scheduler") as mock_scheduler:
+        with patch("scheduling.scheduler_jobs.scheduler") as mock_scheduler:
             scheduler_jobs._schedule_earnings_vol_retry([])
         mock_scheduler.add_job.assert_not_called()
 
     def test_schedules_one_off_job_with_failed_tickers(self):
-        with patch("scheduler_jobs.scheduler") as mock_scheduler:
+        with patch("scheduling.scheduler_jobs.scheduler") as mock_scheduler:
             scheduler_jobs._schedule_earnings_vol_retry(["GOOGL", "INTC"])
 
         mock_scheduler.add_job.assert_called_once()
@@ -169,8 +165,8 @@ class TestScheduleEarningsVolRetry:
 class TestRunMacroDataUpdate:
     def test_failure_is_logged_with_a_traceback_and_notified(self, caplog):
         with caplog.at_level("ERROR"), \
-             patch("scheduler_jobs.update_macro_indicators", side_effect=ValueError("boom")), \
-             patch("scheduler_jobs.log_sched_notification") as mock_notify:
+             patch("scheduling.scheduler_jobs.update_macro_indicators", side_effect=ValueError("boom")), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as mock_notify:
             scheduler_jobs.run_macro_data_update()
 
         failure = [r for r in caplog.records if "Macro Data Update Failed: boom" in r.getMessage()]
@@ -182,10 +178,10 @@ class TestRunMacroDataUpdate:
 class TestRunMacroCalendarUpdate:
     def test_scores_the_new_calendar_with_todays_local_date_and_closes_the_engine(self):
         engine = MagicMock()
-        with patch("scheduler_jobs.update_macro_calendar") as mock_update, \
+        with patch("scheduling.scheduler_jobs.update_macro_calendar") as mock_update, \
              patch("macro.macro_ai_engine.MacroAIEngine", return_value=engine), \
-             patch("scheduler_jobs.time_engine.now_local") as mock_now, \
-             patch("scheduler_jobs.log_sched_notification"):
+             patch("scheduling.scheduler_jobs.time_engine.now_local") as mock_now, \
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
             mock_now.return_value.strftime.return_value = "2026-11-28"
             scheduler_jobs.run_macro_calendar_update()
 
@@ -196,18 +192,18 @@ class TestRunMacroCalendarUpdate:
     def test_failed_inference_still_closes_the_engine_and_is_notified(self):
         engine = MagicMock()
         engine.run_macro_inference.side_effect = ValueError("boom")
-        with patch("scheduler_jobs.update_macro_calendar"), \
+        with patch("scheduling.scheduler_jobs.update_macro_calendar"), \
              patch("macro.macro_ai_engine.MacroAIEngine", return_value=engine), \
-             patch("scheduler_jobs.log_sched_notification") as mock_notify:
+             patch("scheduling.scheduler_jobs.log_sched_notification") as mock_notify:
             scheduler_jobs.run_macro_calendar_update()
 
         engine.close.assert_called_once()
         assert any(call.args[0] == "Error" and "boom" in call.args[1] for call in mock_notify.call_args_list)
 
     def test_calendar_failure_skips_inference(self):
-        with patch("scheduler_jobs.update_macro_calendar", side_effect=ValueError("feed down")), \
+        with patch("scheduling.scheduler_jobs.update_macro_calendar", side_effect=ValueError("feed down")), \
              patch("macro.macro_ai_engine.MacroAIEngine") as mock_cls, \
-             patch("scheduler_jobs.log_sched_notification"):
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_macro_calendar_update()
 
         mock_cls.assert_not_called()
@@ -217,7 +213,7 @@ class TestRunMacroModelTrainingJob:
     def test_trains_all_three_models_and_closes_the_engine(self):
         engine = MagicMock()
         with patch("macro.macro_ai_engine.MacroAIEngine", return_value=engine), \
-             patch("scheduler_jobs.log_sched_notification"):
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_macro_model_training_job()
 
         engine.train_regime_clustering.assert_called_once()
@@ -228,15 +224,15 @@ class TestRunMacroModelTrainingJob:
 
 class TestRunEarningsVolRetryJob:
     def test_calls_run_earnings_vol_scan_with_given_tickers(self):
-        with patch("scheduler_jobs.run_earnings_vol_scan", return_value={}) as mock_scan, \
-             patch("scheduler_jobs.log_sched_notification"):
+        with patch("scheduling.scheduler_jobs.run_earnings_vol_scan", return_value={}) as mock_scan, \
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
             scheduler_jobs._run_earnings_vol_retry_job(tickers=["GOOGL", "INTC"])
         mock_scan.assert_called_once_with(["GOOGL", "INTC"])
 
     def test_logs_warning_when_tickers_still_fail(self):
-        with patch("scheduler_jobs.run_earnings_vol_scan",
+        with patch("scheduling.scheduler_jobs.run_earnings_vol_scan",
                    return_value={"INTC": "Yahoo returned no earnings dates"}), \
-             patch("scheduler_jobs.log_sched_notification") as mock_notify:
+             patch("scheduling.scheduler_jobs.log_sched_notification") as mock_notify:
             scheduler_jobs._run_earnings_vol_retry_job(tickers=["GOOGL", "INTC"])
         warnings = [call.args[1] for call in mock_notify.call_args_list if call.args[0] == "Warning"]
         assert len(warnings) == 1
@@ -252,19 +248,19 @@ class TestRunUpdatePipelineUniverseTail:
         quant = MagicMock()
         quant.run_all.side_effect = lambda **k: order.append(("quant", k))
         child = MagicMock(side_effect=child_side_effect or (lambda job, **k: order.append(("child", job))))
-        with patch("scheduler_jobs.DataEngine", return_value=engine), \
-             patch("scheduler_jobs.QuantEngine", return_value=quant), \
-             patch("scheduler_jobs.run_child_job", child), \
+        with patch("scheduling.scheduler_jobs.DataEngine", return_value=engine), \
+             patch("scheduling.scheduler_jobs.QuantEngine", return_value=quant), \
+             patch("scheduling.scheduler_jobs.run_child_job", child), \
              patch("macro.regime_engine.calculate_systemic_macro_threat"), \
              patch("macro.regime_engine.calculate_market_regime", return_value=regime or {}), \
              patch("universe.universe_fundamentals_engine.sync_etf_holdings_cache",
                    side_effect=lambda t: order.append("etf_holdings")), \
              patch("universe.universe_fundamentals_engine.refresh_due_fundamentals") as refresh, \
-             patch("scheduler_jobs.record_job_run") as record, \
-             patch("scheduler_jobs.notify") as notify, \
-             patch("scheduler_jobs.IntradayOrchestrator") as orch, \
-             patch("scheduler_jobs.get_connection"), \
-             patch("scheduler_jobs.log_sched_notification") as log:
+             patch("scheduling.scheduler_jobs.record_job_run") as record, \
+             patch("scheduling.scheduler_jobs.notify") as notify, \
+             patch("scheduling.scheduler_jobs.IntradayOrchestrator") as orch, \
+             patch("scheduling.scheduler_jobs.get_connection"), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as log:
             orch.return_value._evaluate_alert_gate.return_value = False
             scheduler_jobs.run_update_pipeline()
         return engine, refresh, record, log, notify
@@ -312,16 +308,16 @@ class TestRunForensicScoresJobAltmanThreshold:
         engine = MagicMock()
         engine.get_all_tickers.return_value = list(z_by_ticker)
         try:
-            with patch("scheduler_jobs.DataEngine", return_value=engine), \
+            with patch("scheduling.scheduler_jobs.DataEngine", return_value=engine), \
                  patch("config.FORENSIC_DIR", tmp_path), \
                  patch("universe.universe_fundamentals_engine._fetch_info", side_effect=lambda t: {"ticker": t}), \
                  patch("fundamentals_helpers.calculate_piotroski_f_score", return_value=6), \
                  patch("fundamentals_helpers.calculate_beneish_m_score", return_value=-2.5), \
                  patch("fundamentals_helpers.calculate_altman_z_score",
                        side_effect=lambda info, bs, fin: z_by_ticker[info["ticker"]]), \
-                 patch("scheduler_jobs.notify") as mock_notify, \
-                 patch("scheduler_jobs.record_job_run"), \
-                 patch("scheduler_jobs.log_sched_notification"):
+                 patch("scheduling.scheduler_jobs.notify") as mock_notify, \
+                 patch("scheduling.scheduler_jobs.record_job_run"), \
+                 patch("scheduling.scheduler_jobs.log_sched_notification"):
                 scheduler_jobs.run_forensic_scores_job()
         finally:
             conn = get_connection()

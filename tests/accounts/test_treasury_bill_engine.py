@@ -311,10 +311,10 @@ def test_sweep_matured_bills_no_reminder_without_auto_reinvest():
 
 @pytest.mark.db
 def test_run_treasury_bill_maturity_sweep_job_runner_is_wired():
-    """scheduler_jobs.run_treasury_bill_maturity_sweep must actually call
+    """scheduling.scheduler_jobs.run_treasury_bill_maturity_sweep must actually call
     treasury_bill_engine.sweep_matured_bills — a regression guard for the job runner's
     import wiring, not just the engine function in isolation."""
-    import scheduler_jobs
+    from scheduling import scheduler_jobs
     aid = create_account("TBillJobRunnerAcc", "GBP", initial_cash=2000.0)
     tbe.buy_treasury_bill(aid, "2026-05-01", 1000.0, 996.16, "2026-05-29")
 

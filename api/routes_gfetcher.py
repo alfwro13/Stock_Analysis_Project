@@ -1,4 +1,4 @@
-# GUI name: "Google News Fetcher". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Google News Fetcher". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
 import re
 from datetime import datetime, timezone
@@ -13,7 +13,7 @@ from config import load_config
 from constants import GFETCHER_DOMAIN_MAX_CHARS
 from news.gfetcher import health_status, publishers
 from news.gfetcher.store import list_symbols
-from scheduler_engine import get_all_job_last_runs, run_gfetcher_job, run_gfetcher_probe, run_manual_job
+from scheduling.scheduler_engine import get_all_job_last_runs, run_gfetcher_job, run_gfetcher_probe, run_manual_job
 
 logger = logging.getLogger(__name__)
 

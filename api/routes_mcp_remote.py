@@ -10,7 +10,7 @@ from config import load_config, update_config_atomic
 from constants import MCP_OAUTH_ACCESS_TOKEN_CHOICES, MCP_OAUTH_ACCESS_TOKEN_SECONDS
 from mcp_server import audit, limits, oauth
 from mcp_server.public_host import forwarded_trust, is_proxy_like
-from scheduler_engine import arm_mcp_pairing_window_check
+from scheduling.scheduler_engine import arm_mcp_pairing_window_check
 
 mcp_remote_router = APIRouter()
 

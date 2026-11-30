@@ -17,7 +17,7 @@ from notification_engine import notify
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Daily ML Inference". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Daily ML Inference". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 _MAX_TICKERS_IN_WARNING = 15
 _STALE_FEATURES_ENGINE = "ml_inference_stale_features"

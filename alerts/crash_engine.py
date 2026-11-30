@@ -17,7 +17,7 @@ from markets import market_session_helpers
 from markets import markets_engine
 
 logger = logging.getLogger(__name__)
-# GUI name: "Crash & Moonshot Alerts". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Crash & Moonshot Alerts". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 _SELLOFF_PCT = -1.5
 

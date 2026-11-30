@@ -5,7 +5,7 @@ Covers:
   • _sub_score() / _tier_for() — normalization and tier-bucketing boundary conditions
   • persist_heat_index() / persist_ticker_contributions() — DB round-trip
   • run_scan() — wires compute + persist together
-  • scheduler_jobs.run_risk_orchestrator_job() — runner-level wiring
+  • scheduling.scheduler_jobs.run_risk_orchestrator_job() — runner-level wiring
 """
 
 import json
@@ -17,7 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import scheduler_jobs
+from scheduling import scheduler_jobs
 from constants import RISK_DIGEST_TALK_TOP_MOVERS
 from db.database import get_connection
 from risk_orchestrator_engine import (
@@ -245,8 +245,8 @@ class TestFireRiskOrchestratorCriticalAlerts:
         return {"NOTIFICATIONS": {"RISK_ORCHESTRATOR_ALERTS": {"ENABLED": enabled}}}
 
     def test_noop_when_disabled(self):
-        with patch("scheduler_jobs.load_config", return_value=self._config(enabled=False)), \
-             patch("scheduler_jobs.IntradayOrchestrator") as mock_orch_cls:
+        with patch("scheduling.scheduler_jobs.load_config", return_value=self._config(enabled=False)), \
+             patch("scheduling.scheduler_jobs.IntradayOrchestrator") as mock_orch_cls:
             scheduler_jobs._fire_risk_orchestrator_critical_alerts(
                 [{"scope": "all", "scope_label": "All Accounts", "phi_score": 90.0, "tier": "RED",
                   "max_correlation": 0.9, "correlation_tier": "RED"}]
@@ -256,10 +256,10 @@ class TestFireRiskOrchestratorCriticalAlerts:
     def test_fires_phi_and_correlation_alerts_when_both_red(self):
         mock_orch = MagicMock()
         mock_orch._evaluate_alert_gate.return_value = False  # fire
-        with patch("scheduler_jobs.load_config", return_value=self._config()), \
-             patch("scheduler_jobs.IntradayOrchestrator", return_value=mock_orch), \
-             patch("scheduler_jobs.get_connection"), \
-             patch("scheduler_jobs.notify", return_value=True) as mock_notify:
+        with patch("scheduling.scheduler_jobs.load_config", return_value=self._config()), \
+             patch("scheduling.scheduler_jobs.IntradayOrchestrator", return_value=mock_orch), \
+             patch("scheduling.scheduler_jobs.get_connection"), \
+             patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs._fire_risk_orchestrator_critical_alerts(
                 [{"scope": "all", "scope_label": "All Accounts", "phi_score": 90.0, "tier": "RED",
                   "max_correlation": 0.9, "correlation_tier": "RED"}]
@@ -270,10 +270,10 @@ class TestFireRiskOrchestratorCriticalAlerts:
 
     def test_skips_scope_whose_tiers_are_not_red(self):
         mock_orch = MagicMock()
-        with patch("scheduler_jobs.load_config", return_value=self._config()), \
-             patch("scheduler_jobs.IntradayOrchestrator", return_value=mock_orch), \
-             patch("scheduler_jobs.get_connection"), \
-             patch("scheduler_jobs.notify") as mock_notify:
+        with patch("scheduling.scheduler_jobs.load_config", return_value=self._config()), \
+             patch("scheduling.scheduler_jobs.IntradayOrchestrator", return_value=mock_orch), \
+             patch("scheduling.scheduler_jobs.get_connection"), \
+             patch("scheduling.scheduler_jobs.notify") as mock_notify:
             scheduler_jobs._fire_risk_orchestrator_critical_alerts(
                 [{"scope": "all", "scope_label": "All Accounts", "phi_score": 20.0, "tier": "GREEN",
                   "max_correlation": 0.3, "correlation_tier": "GREEN"}]
@@ -283,10 +283,10 @@ class TestFireRiskOrchestratorCriticalAlerts:
     def test_gated_alert_gate_suppresses_notify(self):
         mock_orch = MagicMock()
         mock_orch._evaluate_alert_gate.return_value = True  # suppress
-        with patch("scheduler_jobs.load_config", return_value=self._config()), \
-             patch("scheduler_jobs.IntradayOrchestrator", return_value=mock_orch), \
-             patch("scheduler_jobs.get_connection"), \
-             patch("scheduler_jobs.notify") as mock_notify:
+        with patch("scheduling.scheduler_jobs.load_config", return_value=self._config()), \
+             patch("scheduling.scheduler_jobs.IntradayOrchestrator", return_value=mock_orch), \
+             patch("scheduling.scheduler_jobs.get_connection"), \
+             patch("scheduling.scheduler_jobs.notify") as mock_notify:
             scheduler_jobs._fire_risk_orchestrator_critical_alerts(
                 [{"scope": "all", "scope_label": "All Accounts", "phi_score": 90.0, "tier": "RED",
                   "max_correlation": 0.9, "correlation_tier": "RED"}]
@@ -299,10 +299,10 @@ class TestRunRiskOrchestratorJobRunner:
     def test_calls_engine_run_scan_and_notifies_success(self):
         with patch("risk_orchestrator_engine.run_scan",
                    return_value={"scopes_computed": 2, "scopes_skipped": 0, "scopes_unavailable": 0, "tickers_scored": 5}) as mock_scan, \
-             patch("scheduler_jobs.log_sched_notification") as mock_notify, \
-             patch("scheduler_jobs._mark_job_started"), \
-             patch("scheduler_jobs._mark_job_done"), \
-             patch("scheduler_jobs.record_job_run"):
+             patch("scheduling.scheduler_jobs.log_sched_notification") as mock_notify, \
+             patch("scheduling.scheduler_jobs._mark_job_started"), \
+             patch("scheduling.scheduler_jobs._mark_job_done"), \
+             patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_risk_orchestrator_job()
 
         mock_scan.assert_called_once_with()
@@ -312,10 +312,10 @@ class TestRunRiskOrchestratorJobRunner:
     def test_reports_scopes_without_a_score_apart_from_scored_ones(self):
         with patch("risk_orchestrator_engine.run_scan", return_value={
                  "scopes_computed": 3, "scopes_skipped": 0, "scopes_unavailable": 1, "tickers_scored": 5}), \
-             patch("scheduler_jobs.log_sched_notification") as mock_notify, \
-             patch("scheduler_jobs._mark_job_started"), \
-             patch("scheduler_jobs._mark_job_done"), \
-             patch("scheduler_jobs.record_job_run"):
+             patch("scheduling.scheduler_jobs.log_sched_notification") as mock_notify, \
+             patch("scheduling.scheduler_jobs._mark_job_started"), \
+             patch("scheduling.scheduler_jobs._mark_job_done"), \
+             patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_risk_orchestrator_job()
 
         text = next(c.args[1] for c in mock_notify.call_args_list if c.args[0] == "Success")
@@ -323,10 +323,10 @@ class TestRunRiskOrchestratorJobRunner:
 
     def test_logs_error_on_failure(self):
         with patch("risk_orchestrator_engine.run_scan", side_effect=Exception("boom")), \
-             patch("scheduler_jobs.log_sched_notification") as mock_notify, \
-             patch("scheduler_jobs._mark_job_started"), \
-             patch("scheduler_jobs._mark_job_done"), \
-             patch("scheduler_jobs.record_job_run"):
+             patch("scheduling.scheduler_jobs.log_sched_notification") as mock_notify, \
+             patch("scheduling.scheduler_jobs._mark_job_started"), \
+             patch("scheduling.scheduler_jobs._mark_job_done"), \
+             patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_risk_orchestrator_job()
 
         error_calls = [c for c in mock_notify.call_args_list if c.args[0] == "Error"]
@@ -489,11 +489,11 @@ class TestRunRiskOrchestratorDigestJobRunner:
     def test_dispatches_notification_when_message_present(self):
         with patch("risk_orchestrator_engine.build_daily_digest",
                    return_value={"message": "brief", "talk_message": "short", "scope_count": 1, "rising_stop_count": 0}), \
-             patch("scheduler_jobs.notify") as mock_notify, \
-             patch("scheduler_jobs.log_sched_notification"), \
-             patch("scheduler_jobs._mark_job_started"), \
-             patch("scheduler_jobs._mark_job_done"), \
-             patch("scheduler_jobs.record_job_run"):
+             patch("scheduling.scheduler_jobs.notify") as mock_notify, \
+             patch("scheduling.scheduler_jobs.log_sched_notification"), \
+             patch("scheduling.scheduler_jobs._mark_job_started"), \
+             patch("scheduling.scheduler_jobs._mark_job_done"), \
+             patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_risk_orchestrator_digest_job()
 
         mock_notify.assert_called_once_with("risk_orchestrator_digest", "Info", "brief", nextcloud_text="short")
@@ -501,21 +501,21 @@ class TestRunRiskOrchestratorDigestJobRunner:
     def test_skips_notification_when_no_data(self):
         with patch("risk_orchestrator_engine.build_daily_digest",
                    return_value={"message": None, "talk_message": None, "scope_count": 0, "rising_stop_count": 0}), \
-             patch("scheduler_jobs.notify") as mock_notify, \
-             patch("scheduler_jobs.log_sched_notification"), \
-             patch("scheduler_jobs._mark_job_started"), \
-             patch("scheduler_jobs._mark_job_done"), \
-             patch("scheduler_jobs.record_job_run"):
+             patch("scheduling.scheduler_jobs.notify") as mock_notify, \
+             patch("scheduling.scheduler_jobs.log_sched_notification"), \
+             patch("scheduling.scheduler_jobs._mark_job_started"), \
+             patch("scheduling.scheduler_jobs._mark_job_done"), \
+             patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_risk_orchestrator_digest_job()
 
         mock_notify.assert_not_called()
 
     def test_logs_error_on_failure(self):
         with patch("risk_orchestrator_engine.build_daily_digest", side_effect=Exception("boom")), \
-             patch("scheduler_jobs.log_sched_notification") as mock_log, \
-             patch("scheduler_jobs._mark_job_started"), \
-             patch("scheduler_jobs._mark_job_done"), \
-             patch("scheduler_jobs.record_job_run"):
+             patch("scheduling.scheduler_jobs.log_sched_notification") as mock_log, \
+             patch("scheduling.scheduler_jobs._mark_job_started"), \
+             patch("scheduling.scheduler_jobs._mark_job_done"), \
+             patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_risk_orchestrator_digest_job()
 
         error_calls = [c for c in mock_log.call_args_list if c.args[0] == "Error"]
@@ -623,8 +623,8 @@ class TestUnavailableScoresRoundTrip:
     def test_an_unavailable_scope_raises_no_critical_alert(self):
         scope = {"scope": "all", "scope_label": "All Accounts", "phi_score": None, "tier": None,
                  "max_correlation": None, "correlation_tier": None}
-        with patch("scheduler_jobs.load_config", return_value={"NOTIFICATIONS": {"RISK_ORCHESTRATOR_ALERTS": {"ENABLED": True}}}), \
-             patch("scheduler_jobs.notify") as mock_notify:
+        with patch("scheduling.scheduler_jobs.load_config", return_value={"NOTIFICATIONS": {"RISK_ORCHESTRATOR_ALERTS": {"ENABLED": True}}}), \
+             patch("scheduling.scheduler_jobs.notify") as mock_notify:
             scheduler_jobs._fire_risk_orchestrator_critical_alerts([scope])
         mock_notify.assert_not_called()
 

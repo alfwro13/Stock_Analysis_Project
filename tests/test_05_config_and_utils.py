@@ -265,7 +265,7 @@ def test_load_config_fills_missing_scheduling_sub_keys_from_defaults(tmp_path):
 
     If config.json stores only {"SCHEDULING": {"QUANT_ANALYSIS": {"TIME": "20:00"}}},
     the merged result must still include all default QUANT_ANALYSIS keys (ENABLED,
-    FREQUENCY, etc.) so that scheduler_engine never gets a KeyError.
+    FREQUENCY, etc.) so that scheduling.scheduler_engine never gets a KeyError.
     """
     import config as _config
     original_path = _config.SECRETS_PATH

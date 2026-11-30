@@ -1,4 +1,4 @@
-# GUI name: "Reverse DCF". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Reverse DCF". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 """Market-implied growth per in-scope equity from the stored `.info` dumps and annual statements; the sole writer of `reverse_dcf`."""
 import json
 import logging

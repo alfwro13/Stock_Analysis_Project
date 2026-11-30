@@ -499,7 +499,7 @@ def _result(row: dict, status: str) -> dict:
 
 
 def confirm(proposal_id: str) -> dict:
-    from scheduler_engine import restore_in_progress
+    from scheduling.scheduler_engine import restore_in_progress
 
     who = _caller()
     now = _now()

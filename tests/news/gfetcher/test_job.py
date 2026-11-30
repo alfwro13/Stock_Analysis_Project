@@ -1,14 +1,14 @@
-"""The Google News Fetcher job: the runner in scheduler_jobs, its registration from SCHEDULING.GFETCHER, and the two API routes."""
+"""The Google News Fetcher job: the runner in scheduling.scheduler_jobs, its registration from SCHEDULING.GFETCHER, and the two API routes."""
 from unittest.mock import patch
 
 import pytest
 from starlette.background import BackgroundTasks
 
-import scheduler_engine
-import scheduler_jobs
+from scheduling import scheduler_engine
+from scheduling import scheduler_jobs
 from constants import GFETCHER_MAX_REQUESTS_PER_DAY
 from news.gfetcher.pipeline import FetchSettings, RunResult
-from scheduler_manifest import JOB_GRAPH, display_name_for_config_key
+from scheduling.scheduler_manifest import JOB_GRAPH, display_name_for_config_key
 
 from .helpers import TABLES
 
@@ -21,10 +21,10 @@ ENABLED = {"SCHEDULING": {"GFETCHER": {"ENABLED": True, "FREQUENCY": "mon-fri", 
 def test_the_runner_runs_with_the_configured_settings_and_notifies_problems():
     sent = []
     result = RunResult("ok", refused_routes=[{"route": "ipv4", "reason": "HTTP 429", "until": None}])
-    with patch("scheduler_jobs.load_config", return_value=ENABLED), \
+    with patch("scheduling.scheduler_jobs.load_config", return_value=ENABLED), \
          patch("news.gfetcher.run_fetch", return_value=result) as run, \
-         patch("scheduler_jobs.log_sched_notification", side_effect=lambda t, m: sent.append((t, m))), \
-         patch("scheduler_jobs.record_job_run") as recorded:
+         patch("scheduling.scheduler_jobs.log_sched_notification", side_effect=lambda t, m: sent.append((t, m))), \
+         patch("scheduling.scheduler_jobs.record_job_run") as recorded:
         scheduler_jobs.run_gfetcher_job()
     settings = run.call_args.args[0]
     assert isinstance(settings, FetchSettings) and settings.scopes == ("indexes",) and settings.max_tickers_per_run == 4
@@ -33,17 +33,17 @@ def test_the_runner_runs_with_the_configured_settings_and_notifies_problems():
 
 
 def test_a_quiet_run_sends_no_notification():
-    with patch("scheduler_jobs.load_config", return_value=ENABLED), \
+    with patch("scheduling.scheduler_jobs.load_config", return_value=ENABLED), \
          patch("news.gfetcher.run_fetch", return_value=RunResult("ok", articles_new=2)), \
-         patch("scheduler_jobs.log_sched_notification") as notify, patch("scheduler_jobs.record_job_run"):
+         patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run"):
         scheduler_jobs.run_gfetcher_job()
     notify.assert_not_called()
 
 
 def test_a_crash_is_an_error_status_naming_the_fetcher(caplog):
-    with patch("scheduler_jobs.load_config", return_value=ENABLED), \
+    with patch("scheduling.scheduler_jobs.load_config", return_value=ENABLED), \
          patch("news.gfetcher.run_fetch", side_effect=RuntimeError("boom")), \
-         patch("scheduler_jobs.log_sched_notification") as notify, patch("scheduler_jobs.record_job_run"):
+         patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run"):
         scheduler_jobs.run_gfetcher_job()
     notify.assert_called_once_with("Error", "Google News Fetcher failed: boom")
     [record] = [r for r in caplog.records if "Google News Fetcher failed" in r.getMessage()]
@@ -52,13 +52,13 @@ def test_a_crash_is_an_error_status_naming_the_fetcher(caplog):
 
 def test_the_job_is_registered_only_when_enabled():
     try:
-        with patch("scheduler_engine.load_config", return_value=ENABLED):
+        with patch("scheduling.scheduler_engine.load_config", return_value=ENABLED):
             scheduler_engine.reload_scheduler()
             job = scheduler_engine.scheduler.get_job("gfetcher_job")
         fields = {f.name: str(f) for f in job.trigger.fields}
         assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("mon-fri", "7-22", "11-59/20")
         assert job.trigger.jitter == 120 and str(job.trigger.timezone)
-        with patch("scheduler_engine.load_config", return_value={"SCHEDULING": {"GFETCHER": {"ENABLED": False}}}):
+        with patch("scheduling.scheduler_engine.load_config", return_value={"SCHEDULING": {"GFETCHER": {"ENABLED": False}}}):
             scheduler_engine.reload_scheduler()
             assert scheduler_engine.scheduler.get_job("gfetcher_job") is None
     finally:
@@ -69,7 +69,7 @@ def test_the_job_is_registered_only_when_enabled():
 def test_every_interval_settings_offers_builds_a_valid_trigger(interval, minute, runs_per_hour):
     cfg = {"SCHEDULING": {"GFETCHER": {**ENABLED["SCHEDULING"]["GFETCHER"], "INTERVAL_MINUTES": interval}}}
     try:
-        with patch("scheduler_engine.load_config", return_value=cfg), patch("scheduler_engine.logger") as log:
+        with patch("scheduling.scheduler_engine.load_config", return_value=cfg), patch("scheduling.scheduler_engine.logger") as log:
             scheduler_engine.reload_scheduler()
             job = scheduler_engine.scheduler.get_job("gfetcher_job")
         assert not any("Google News Fetcher" in str(c) for c in log.error.call_args_list)
@@ -141,9 +141,9 @@ def test_settings_save_refuses_a_bad_value(client, step_up_headers, field, value
 
 def test_the_probe_runner_reports_its_summary():
     summary = {"status": "ok", "reason": None, "checked": 2, "found": ["^FTSE -> UKX:INDEXFTSE"], "not_found": ["^IBEX"]}
-    with patch("scheduler_jobs.load_config", return_value=ENABLED), \
+    with patch("scheduling.scheduler_jobs.load_config", return_value=ENABLED), \
          patch("news.gfetcher.probe_symbols", return_value=summary), \
-         patch("scheduler_jobs.log_sched_notification") as notify:
+         patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
         scheduler_jobs.run_gfetcher_probe()
     kind, text = notify.call_args.args
     assert kind == "Success" and "2 checked, 1 found, 1 without a Google page (^IBEX)" in text
@@ -156,7 +156,7 @@ def test_the_probe_route_queues_refuses_while_disabled_and_while_the_fetcher_run
     with patch("api.routes_gfetcher._enabled", return_value=False), patch.object(BackgroundTasks, "add_task") as add_task:
         assert client.post("/api/gfetcher/probe").status_code == 409
     add_task.assert_not_called()
-    with patch("scheduler_engine.is_job_running", side_effect=lambda job_id: job_id == "gfetcher_job"), \
+    with patch("scheduling.scheduler_engine.is_job_running", side_effect=lambda job_id: job_id == "gfetcher_job"), \
          patch.object(BackgroundTasks, "add_task") as add_task:
         resp = client.post("/api/gfetcher/probe")
     assert resp.status_code == 409 and resp.json()["status"] == "busy"

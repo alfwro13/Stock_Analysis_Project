@@ -1,4 +1,4 @@
-# GUI name: "Macroeconomic Automation Schedulers (Model Training)". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Macroeconomic Automation Schedulers (Model Training)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import os
 import sqlite3
 import logging

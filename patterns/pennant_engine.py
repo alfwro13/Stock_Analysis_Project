@@ -8,7 +8,7 @@ import pandas as pd
 from patterns.pattern_geometry_helpers import detect_pole, find_pivots, linreg, slope_pct_per_day
 
 # GUI name: "Pattern Detection" (Pennant family). Canonical scheduled-job names live in
-# scheduler_manifest.JOB_GRAPH; the registry contract lives in patterns/pattern_detection_engine.py.
+# scheduling.scheduler_manifest.JOB_GRAPH; the registry contract lives in patterns/pattern_detection_engine.py.
 
 _ORDER = 2
 _MIN_BARS = 60

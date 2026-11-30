@@ -562,7 +562,7 @@ def section_recommendations() -> None:
     emit("")
     emit("    • If ml_confidence_score coverage in section 4 is low:")
     emit("        → Confirm update_daily_ml_predictions() is being invoked with the universe.")
-    emit("          Inspect scheduler_engine.py for the active caller.")
+    emit("          Inspect scheduling/scheduler_engine.py for the active caller.")
     emit("")
     emit("    • If market_cap coverage in section 5 is low:")
     emit("        → Run the fundamentals refresh (universe.universe_fundamentals_engine) so stock_signals.market_cap fills.")

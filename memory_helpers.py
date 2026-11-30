@@ -1,4 +1,4 @@
-# GUI name: "Process Memory Telemetry". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Process Memory Telemetry". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import ctypes
 import gc
 import logging

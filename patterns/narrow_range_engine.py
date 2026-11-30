@@ -8,7 +8,7 @@ import pandas as pd
 from indicators import compute_true_range
 
 # GUI name: "Pattern Detection" (Narrow Range family — NR4/NR7 Inside Bar Breakout). Canonical
-# scheduled-job names live in scheduler_manifest.JOB_GRAPH; the registry contract lives in
+# scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH; the registry contract lives in
 # patterns/pattern_detection_engine.py.
 
 _MIN_BARS = 60

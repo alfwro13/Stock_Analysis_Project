@@ -7,12 +7,12 @@ from zoneinfo import ZoneInfo
 import pytest
 from apscheduler.triggers.cron import CronTrigger
 
-import scheduler_engine
+from scheduling import scheduler_engine
 from db import helpers as db_helpers
 from db.database import get_connection
 from mcp_server import freshness
 from mcp_server.envelope import dated_part, envelope
-from scheduler_manifest import job_label
+from scheduling.scheduler_manifest import job_label
 from time_engine import exchange_had_session
 
 pytestmark = pytest.mark.restore_tables("data_migrations", "scheduler_run_history")

@@ -113,7 +113,7 @@ Full schema: see `assets/api_reference.md`.
 
 ## UI surface
 
-`/performance-analytics` (Tools page card: "📊 Portfolio Tearsheet") — on-demand, no scheduler job. It appears in the Workflow Monitor as the `performance_analytics_source` `non_job` entry in `scheduler_manifest.JOB_GRAPH` (consumes `xray_caches` and `portfolio`, produces nothing), matching the Monte Carlo Wealth Simulator's `monte_carlo_source` entry.
+`/performance-analytics` (Tools page card: "📊 Portfolio Tearsheet") — on-demand, no scheduler job. It appears in the Workflow Monitor as the `performance_analytics_source` `non_job` entry in `scheduling.scheduler_manifest.JOB_GRAPH` (consumes `xray_caches` and `portfolio`, produces nothing), matching the Monte Carlo Wealth Simulator's `monte_carlo_source` entry.
 
 ## Limitations
 

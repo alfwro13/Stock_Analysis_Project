@@ -1522,7 +1522,7 @@ def test_scraper_save_and_run_now_round_trip(client):
     history = _db.get_price_history(account_id)
     assert history and history[-1]["price"] == 512345.0
 
-    import scheduler_engine
+    from scheduling import scheduler_engine
     live_ids = {j.id for j in scheduler_engine.scheduler.get_jobs()}
     assert f"account_scraper_{account_id}_job" in live_ids
 
@@ -1658,7 +1658,7 @@ def test_scraper_config_save_with_disabled_unregisters_job(client):
     })
     assert resp.status_code == 200
 
-    import scheduler_engine
+    from scheduling import scheduler_engine
     live_ids = {j.id for j in scheduler_engine.scheduler.get_jobs()}
     assert f"account_scraper_{account_id}_job" not in live_ids
 
@@ -2352,7 +2352,7 @@ def test_autotopup_config_save_registers_and_unregister_disable(client):
     })
     assert resp.status_code == 200
 
-    import scheduler_engine
+    from scheduling import scheduler_engine
     live_ids = {j.id for j in scheduler_engine.scheduler.get_jobs()}
     assert f"account_autotopup_{account_id}_job" in live_ids
 
@@ -2376,8 +2376,8 @@ def test_autotopup_job_runner_creates_pending_not_a_transaction(client):
         "enabled": True, "amount": 200.0, "frequency": "monthly", "day_of_month": 26,
     })
 
-    import scheduler_jobs
-    with patch("scheduler_jobs.notify"):
+    from scheduling import scheduler_jobs
+    with patch("scheduling.scheduler_jobs.notify"):
         scheduler_jobs._run_account_topup_job(account_id)
 
     from db import database as _db

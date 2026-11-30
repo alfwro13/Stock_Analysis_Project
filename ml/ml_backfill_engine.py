@@ -11,7 +11,7 @@ from db.database import get_connection, log_notification
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Historical Data Backfill & Sync". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Historical Data Backfill & Sync". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 
 def spy_benchmark_frame(spy: pd.DataFrame) -> pd.DataFrame:

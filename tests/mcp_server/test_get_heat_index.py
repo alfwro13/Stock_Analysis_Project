@@ -140,7 +140,7 @@ class TestGetHeatIndex:
             conn.commit()
         finally:
             conn.close()
-        with patch("scheduler_engine.last_due_run_epoch", return_value=None):
+        with patch("scheduling.scheduler_engine.last_due_run_epoch", return_value=None):
             with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), \
                     patch("mcp_server.envelope.time.time", return_value=parse_utc_epoch("2026-10-16 10:00:00")):
                 assert get_heat_index_tool.get_heat_index()["stale"] is False
@@ -159,7 +159,7 @@ class TestGetHeatIndex:
             conn.commit()
         finally:
             conn.close()
-        with patch("scheduler_engine.last_due_run_epoch", return_value=parse_utc_epoch(due)), \
+        with patch("scheduling.scheduler_engine.last_due_run_epoch", return_value=parse_utc_epoch(due)), \
                 patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), \
                 patch("mcp_server.freshness.time.time", return_value=parse_utc_epoch("2026-10-16 10:00:00")), \
                 patch("mcp_server.envelope.time.time", return_value=parse_utc_epoch("2026-10-16 10:00:00")):

@@ -1,4 +1,4 @@
-# GUI name: "Account Price Scraper". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+# GUI name: "Account Price Scraper". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import csv
 import io
 import logging

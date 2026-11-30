@@ -13,7 +13,7 @@ from patterns.pattern_geometry_helpers import (
 )
 
 # GUI name: "Pattern Detection" (Double Top / Double Bottom family). Canonical scheduled-job
-# names live in scheduler_manifest.JOB_GRAPH; the registry contract lives in patterns/pattern_detection_engine.py.
+# names live in scheduling.scheduler_manifest.JOB_GRAPH; the registry contract lives in patterns/pattern_detection_engine.py.
 
 _ORDER = 5
 _MIN_BARS = 60
