@@ -1297,16 +1297,16 @@ Invalid values are rejected with 422.
 
 ```json
 {
-  "SERVER_URL": "http://192.168.1.100",
+  "SERVER_URL": "http://192.0.2.100",
   "PORT": 8090,
   "BIND_HOST": "0.0.0.0",
-  "ALLOWED_HOSTS": ["stock.example.com", "192.168.1.70"],
+  "ALLOWED_HOSTS": ["stock.example.com", "192.0.2.70"],
   "COOKIE_SECURE": "auto",
   "FRAME_ANCESTORS": ["https://ha.example.com"],
   "MCP_REMOTE_ENABLED": false,
   "MCP_PUBLIC_HOST": "mcp.example.com",
   "MCP_REMOTE_ALLOWED_CIDRS": ["160.79.104.0/21"],
-  "SCRAPER_ALLOWED_HOSTS": ["192.168.1.71"],
+  "SCRAPER_ALLOWED_HOSTS": ["192.0.2.71"],
   "BASE_CURRENCY": "GBP",
   "YAHOO_IPV6_ADDRESS": "2a00:1450:400f:804::200e",
   "IGNORED_TICKERS": ["GMESTOP"],
@@ -1805,7 +1805,7 @@ State of the MCP Remote Access panel (Settings → MCP Server → Remote Access)
   "client": { "client_id": "mcp-1a2b3c4d5e6f7a8b", "created_display": "2026-10-21 14:02 BST" },
   "pairing": { "open": true, "until_display": "2026-10-21 14:32 BST", "seconds_left": 480 },
   "token_life": { "seconds": 900, "default_seconds": 900, "choices": [900, 3600, 28800, 86400], "boost_seconds": 28800, "boost_until_display": "2026-10-21 22:30 BST" },
-  "proxy_trust": { "state": "list", "value": "192.168.1.72" },
+  "proxy_trust": { "state": "list", "value": "192.0.2.72" },
   "last_public_request": { "address": "160.79.104.5", "at_display": "2026-10-21 14:25 BST", "proxy_like": false },
   "requests": [ { "id": "<22 characters>", "code": "K7P2QX", "requested_display": "2026-10-21 14:25 BST", "address": "203.0.113.5", "user_agent": "Mozilla/5.0 ...", "seconds_left": 240 } ],
   "apps": [ { "id": 3, "client_id": "mcp-1a2b3c4d5e6f7a8b", "connected_display": "2026-10-21 14:26 BST", "expires_display": "2027-01-19 14:26 GMT", "last_used_display": null, "last_address": null, "write_allowed": false } ]
@@ -4438,7 +4438,7 @@ Saves the scraper configuration and (re)registers the account's dynamic schedule
 
 **Request body:**
 ```json
-{ "scraper_url": "https://192.168.1.71:8123/house_valuation.html", "scraper_selector": "#gf-price", "scraper_headers": {}, "scrape_time": "02:00", "scraper_enabled": true }
+{ "scraper_url": "https://homeassistant.local:8123/house_valuation.html", "scraper_selector": "#gf-price", "scraper_headers": {}, "scrape_time": "02:00", "scraper_enabled": true }
 ```
 
 `scraper_headers` is optional and write-only: omit it (or send `null`) to keep the stored headers, send an object to replace them, and send `{}` to clear them. The stored value is never returned (`GET /api/accounts` carries `scraper_headers_set` only).
@@ -4453,7 +4453,7 @@ Fetches and extracts using the supplied (not-yet-saved) `url`/`selector`/`header
 
 **Request body:**
 ```json
-{ "url": "https://192.168.1.71:8123/house_valuation.html", "selector": "#gf-price", "headers": {} }
+{ "url": "https://homeassistant.local:8123/house_valuation.html", "selector": "#gf-price", "headers": {} }
 ```
 
 Returns `{"status": "success", "price": 487000.0}`, or 422 with `{"status": "error", "message": "..."}` if the target is refused (not https, address not allowed, disallowed header, redirect, over 2 MB), the fetch fails, or the selector matches nothing/non-numeric text.

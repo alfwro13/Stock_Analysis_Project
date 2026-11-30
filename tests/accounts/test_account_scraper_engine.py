@@ -111,9 +111,9 @@ def test_non_https_or_malformed_url_is_refused_before_any_lookup(url):
 
 
 @pytest.mark.parametrize("address", [
-    "127.0.0.1", "127.8.8.8", "::1", "10.0.0.5", "172.16.4.4", "192.168.1.71", "169.254.169.254",
+    "127.0.0.1", "127.8.8.8", "::1", "10.0.0.5", "172.16.4.4", "10.0.0.71", "169.254.169.254",
     "fe80::1", "fd00::1", "100.64.0.1", "0.0.0.0", "224.0.0.251", "ff02::fb", "::ffff:127.0.0.1",
-    "::ffff:192.168.1.71",
+    "::ffff:10.0.0.71",
 ])
 def test_non_public_address_is_refused_and_never_connected_to(address):
     with _resolves_to(address), _allow(), patch.object(fetch_helpers, "_get_pinned") as pinned:
@@ -157,13 +157,13 @@ def test_non_default_port_is_kept_in_host_header():
 
 
 @pytest.mark.parametrize("host,url_host", [
-    ("192.168.1.71", "192.168.1.71"),
+    ("10.0.0.71", "10.0.0.71"),
     ("ha.lan", "HA.lan"),
     ("ha.lan", "ha.lan."),
     ("::1", "[::1]"),
 ])
 def test_allow_listed_host_may_resolve_to_a_private_address(host, url_host):
-    address = "::1" if ":" in host else "192.168.1.71"
+    address = "::1" if ":" in host else "10.0.0.71"
     with _resolves_to(address), _allow(host), \
             patch.object(fetch_helpers, "_get_pinned", return_value=AVIVA_HTML) as pinned:
         result = scraper.fetch_and_extract(f"https://{url_host}:8123/house.html", "#gf-price")
@@ -172,7 +172,7 @@ def test_allow_listed_host_may_resolve_to_a_private_address(host, url_host):
 
 
 def test_allow_list_matches_the_requested_host_not_the_resolved_address():
-    with _resolves_to("192.168.1.71"), _allow("192.168.1.71"), patch.object(fetch_helpers, "_get_pinned") as pinned:
+    with _resolves_to("10.0.0.71"), _allow("10.0.0.71"), patch.object(fetch_helpers, "_get_pinned") as pinned:
         result = scraper.fetch_and_extract("https://evil.example.test/", "#gf-price")
     assert result["status"] == "error"
     pinned.assert_not_called()

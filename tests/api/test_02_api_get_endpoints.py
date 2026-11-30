@@ -1740,7 +1740,7 @@ def test_xray_refuses_unknown_account_with_404(client, account_id):
 
 @pytest.mark.api
 def test_xray_hides_text_of_any_other_error(client):
-    with patch("api.routes.assemble_xray_report", side_effect=RuntimeError("db at /home/andre/secret.db is locked")):
+    with patch("api.routes.assemble_xray_report", side_effect=RuntimeError("db at /home/user/secret.db is locked")):
         resp = client.get("/api/xray?account_id=all")
     assert resp.status_code == 500
     assert "secret.db" not in resp.text
@@ -1757,7 +1757,7 @@ def test_fundamentals_freshness_returns_the_engine_payload(client):
 
 @pytest.mark.api
 def test_fundamentals_freshness_hides_text_of_any_error(client):
-    with patch("universe.universe_fundamentals_engine.fundamentals_freshness", side_effect=RuntimeError("db at /home/andre/secret.db is locked")):
+    with patch("universe.universe_fundamentals_engine.fundamentals_freshness", side_effect=RuntimeError("db at /home/user/secret.db is locked")):
         resp = client.get("/api/system/fundamentals-freshness")
     assert resp.status_code == 500
     assert resp.json() == {"status": "error", "message": "An internal error occurred. Check server logs for details."}

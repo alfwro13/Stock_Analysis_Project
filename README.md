@@ -245,7 +245,7 @@ The embed token only bypasses login for `GET` requests to the embeddable pages (
 **Example Home Assistant Webpage Card Configuration:**
 ```
 type: iframe
-url: http://192.168.1.71:8090/portfolio?embed=true&embed_token=<your-embed-token>
+url: http://192.0.2.71:8090/portfolio?embed=true&embed_token=<your-embed-token>
 aspect_ratio: 100%
 ```
 
@@ -410,7 +410,7 @@ The `frame-ancestors` part of the app's Content-Security-Policy controls which e
 List every origin that needs to embed the app under **Settings → Core System & Currencies → Embed Frame Ancestors** (comma-separated, restart required) — both origins for Home Assistant if it is accessible via local IP **and** an external HTTPS domain, plus a local hostname if you use one:
 
 ```
-http://192.168.1.x:8123, https://ha.domain.com, http://homeassistant.local:8123
+http://192.0.2.x:8123, https://ha.domain.com, http://homeassistant.local:8123
 ```
 
 The dashboard's own origin (`'self'`) is always included. Do not also add a `Content-Security-Policy` or `X-Frame-Options` header in Nginx: the browser would enforce both, and `X-Frame-Options` cannot list multiple origins.

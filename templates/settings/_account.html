@@ -32,7 +32,7 @@
                 <p class="settings-desc">Credentials are stored in <code>.env</code> and applied at runtime. Changes take effect immediately without a restart.</p>
                 <div class="form-group">
                     <label>Ghostfolio Server URL</label>
-                    <input type="text" id="GHOSTFOLIO_URL" class="form-control" value="{{ ghostfolio_url }}" placeholder="http://192.168.1.x:3333">
+                    <input type="text" id="GHOSTFOLIO_URL" class="form-control" value="{{ ghostfolio_url }}" placeholder="http://192.0.2.x:3333">
                 </div>
                 {{ secret_field("API_TOKEN", "Security API Token", secrets_set.GHOSTFOLIO_TOKEN) }}
                 <button type="button" class="btn btn-primary mt-0" onclick="saveGhostfolioSettings()">💾 Save Ghostfolio Credentials</button>
