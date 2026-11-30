@@ -1041,6 +1041,10 @@ class TestGetExchangeSessionState:
         _set_market_state("^FTSE", "POSTPOST")
         assert _ms.get_exchange_session_state("LSE") == "post"
 
+    def test_postpost_overnight_state_is_closed_for_nyse(self):
+        _set_market_state("^GSPC", "POSTPOST")
+        assert _ms.get_exchange_session_state("NYSE") == "closed"
+
     def test_closed_state_is_closed(self):
         _set_market_state("^GSPC", "CLOSED")
         assert _ms.get_exchange_session_state("NYSE") == "closed"
