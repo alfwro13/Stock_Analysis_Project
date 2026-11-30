@@ -166,7 +166,7 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
             <th data-col-key="entry_zone"><abbr title="Volume Profile entry zone: the nearest High Volume Node or Value Area Low below the current price — a candidate limit-order buy level.">Entry Zone</abbr></th>
             <th data-col-key="exit_target"><abbr title="Volume Profile exit target: the lowest High Volume Node or Value Area High above the current price — a candidate take-profit level.">Exit Target</abbr></th>
             <th data-col-key="rsi">RSI</th>
-            <th data-col-key="ml_conf"><abbr title="Machine Learning Ensemble confidence: the chance the 10-day return beats the median of the stock universe (base rate {{ ml_confidence_base_rate|int }}%).">ML Conf</abbr></th>
+            <th data-col-key="ml_conf"><abbr title="Machine Learning Ensemble confidence: the chance the 10-day return beats the median of the stocks on its own exchange (base rate {{ ml_confidence_base_rate|int }}%).">ML Conf</abbr></th>
             <th data-col-key="var_95">VaR (95%)</th>
             <th data-col-key="sentiment">Sentiment</th>
             <th data-col-key="earnings">Earnings</th>

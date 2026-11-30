@@ -214,7 +214,7 @@ class TestHeldTicker:
         ml = data["data"]["ml"]
         scored = datetime.strptime(ml["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         assert abs((datetime.now(timezone.utc) - scored).total_seconds()) < 300 and ml["stale"] is False
-        assert "beats the median return of the stock universe" in data["units"]["ml"]
+        assert "beats the median return of the tickers on the same exchange" in data["units"]["ml"]
         assert "base rate is 50" in data["units"]["ml"]
         assert "step function" in data["units"]["ml"] and "not an expected return" in data["units"]["ml"]
 

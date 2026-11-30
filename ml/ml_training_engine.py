@@ -14,6 +14,7 @@ from sklearn.calibration import CalibratedClassifierCV
 import memory_helpers
 from ml.model_compatibility_engine import dump_sklearn_artifact
 from db.database import get_connection, log_notification
+from time_engine import ticker_exchange_from_suffix
 from constants import (
     ML_TRAINING_ABORT_AVAILABLE_GB, ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB, ML_TRAINING_SEARCH_ITERATIONS,
     ML_LABEL, PREDICTION_HORIZON_DAYS,
@@ -134,9 +135,10 @@ def _add_forward_return(df: pd.DataFrame) -> pd.Series:
 
 
 def _add_classifier_target(df: pd.DataFrame) -> pd.DataFrame:
-    """Positive when the 10-day return beats that date's universe median: a fixed return threshold labels volatility, not outperformance."""
+    """Positive when the 10-day return beats that date's median on the ticker's own exchange: a fixed return threshold labels volatility, and a pooled median labels one market beating another."""
     forward_return = _add_forward_return(df)
-    df['target'] = (forward_return > forward_return.groupby(df['date']).transform('median')).astype(int)
+    exchange = df['ticker'].map({ticker: ticker_exchange_from_suffix(ticker) for ticker in df['ticker'].unique()})
+    df['target'] = (forward_return > forward_return.groupby([df['date'], exchange]).transform('median')).astype(int)
     return df
 
 

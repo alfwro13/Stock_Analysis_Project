@@ -16,7 +16,7 @@ STALE_AFTER_SECONDS = 900
 NIGHTLY_STALE_AFTER_SECONDS = 5 * 86400  # Friday evening's run must still count as current on a Tuesday after a bank holiday
 ML_CONFIDENCE_UNITS = (
     f"0-100: the calibrated model probability that the ticker's {PREDICTION_HORIZON_DAYS}-trading-day return beats the "
-    f"median return of the stock universe the model trains on, so the base rate is {ML_CONFIDENCE_BASE_RATE:.0f} and most scores "
+    f"median return of the tickers on the same exchange (.L suffix is LSE, no suffix is NYSE/US), so the base rate is {ML_CONFIDENCE_BASE_RATE:.0f} and most scores "
     "sit within a few points of it. It is a relative ranking, not an expected return: the calibration is a step function, "
     "so many tickers share one value and tickers on the same value are not ranked against each other. "
     f"Null once scored more than {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days ago"
