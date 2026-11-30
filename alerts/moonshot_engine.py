@@ -9,6 +9,8 @@ import ta
 from utils import clamp_beta
 
 logger = logging.getLogger(__name__)
+# GUI name: "Crash & Moonshot Alerts". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
+
 
 class MoonshotEngine:
     """Detects parabolic upside volatility and 52-week ATH breakouts; RSI/Bollinger caution notes warn of mean-reversion risk."""
@@ -91,7 +93,7 @@ class MoonshotEngine:
                 if latest_rsi > 70:
                     caution_notes.append(f"RSI is severely overbought ({latest_rsi:.1f}). Mean-reversion risk is high.")
             except Exception as e:
-                logger.warning(f"RSI check failed for {ticker}: {e}")
+                logger.warning("RSI check failed for %s: %s", ticker, e)
 
             try:
                 bb_indicator = ta.volatility.BollingerBands(df_settled['Close'], window=20, window_dev=2)
@@ -99,7 +101,7 @@ class MoonshotEngine:
                 if current_price >= bb_high:
                     caution_notes.append("Price has pierced the Upper Bollinger Band (Statistically over-extended).")
             except Exception as e:
-                logger.warning(f"Bollinger Band check failed for {ticker}: {e}")
+                logger.warning("Bollinger Band check failed for %s: %s", ticker, e)
 
             try:
                 if current_volume is not None and 'Volume' in df_hist.columns:
@@ -112,7 +114,7 @@ class MoonshotEngine:
                                 f"Institutional support is unconfirmed — elevated reversal risk."
                             )
             except Exception as e:
-                logger.warning(f"Volume confirmation check failed for {ticker}: {e}")
+                logger.warning("Volume confirmation check failed for %s: %s", ticker, e)
 
             reasons: list[str] = []
             if is_ath:
