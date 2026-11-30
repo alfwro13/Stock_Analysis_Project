@@ -22,8 +22,8 @@ from market_session_helpers import is_quote_settled
 from accounts.freetrade_engine import sync_freetrade_universe
 from accounts.ghostfolio_sync import GhostfolioSyncEngine
 from huggingface_engine import update_all_sentiment, run_central_bank_nlp_alert
-from intraday_bottom_engine import IntradayBottomEngine
-from intraday_orchestrator import IntradayOrchestrator
+from alerts.intraday_bottom_engine import IntradayBottomEngine
+from alerts.intraday_orchestrator import IntradayOrchestrator
 from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
 from maintenance_engine import MaintenanceEngine
@@ -809,7 +809,7 @@ def _build_contagion_message(event: dict, config: dict) -> str:
 
 def run_ai_contagion_job():
     """Intraday AI Sector Contagion scan — runs every 15 min during extended market hours."""
-    from ai_contagion_engine import AIContagionEngine, record_scan_snapshot
+    from alerts.ai_contagion_engine import AIContagionEngine, record_scan_snapshot
     config = load_config()
     conn = None
     try:
@@ -860,8 +860,8 @@ def run_ai_contagion_job():
 
 
 def run_trap_monitor_job():
-    from bull_bear_trap_engine import ALERT_PHASES, TrapEngine
-    from alert_referee_engine import evaluate_alert, CONFLUENCE_ENGINE
+    from alerts.bull_bear_trap_engine import ALERT_PHASES, TrapEngine
+    from alerts.alert_referee_engine import evaluate_alert, CONFLUENCE_ENGINE
     config = load_config()
     conn = None
     try:
@@ -961,7 +961,7 @@ def run_trap_monitor_job():
 
 
 def run_trap_accuracy_fill_job():
-    from bull_bear_trap_engine import fill_trap_phase_actuals
+    from alerts.bull_bear_trap_engine import fill_trap_phase_actuals
     _mark_job_started(job_label("trap_accuracy_fill_job"))
     try:
         count = fill_trap_phase_actuals()
@@ -975,7 +975,7 @@ def run_trap_accuracy_fill_job():
 
 
 def run_alert_referee_training_job():
-    from alert_referee_engine import train_referee_model, TRAP_MONITOR_ENGINE
+    from alerts.alert_referee_engine import train_referee_model, TRAP_MONITOR_ENGINE
     _mark_job_started(job_label("alert_referee_training_job"))
     try:
         result = train_referee_model(TRAP_MONITOR_ENGINE)
@@ -1003,7 +1003,7 @@ def run_alert_referee_training_job():
 
 
 def run_confluence_referee_training_job():
-    from alert_referee_engine import train_referee_model, CONFLUENCE_ENGINE
+    from alerts.alert_referee_engine import train_referee_model, CONFLUENCE_ENGINE
     _mark_job_started(job_label("confluence_referee_training_job"))
     try:
         result = train_referee_model(CONFLUENCE_ENGINE)

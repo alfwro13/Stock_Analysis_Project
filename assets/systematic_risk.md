@@ -61,7 +61,7 @@ else:
 
 Both results are written to `macro_regimes` (see Section 3) and immediately feed `classify_macro_regime()`, which layers on the broader business-cycle label (`Expansion`/`Late Cycle`/`Contraction`/`Recovery`/`Risk-On`) used elsewhere in the app.
 
-### **B. Intraday Yield Shock Warning — `intraday_orchestrator.py`**
+### **B. Intraday Yield Shock Warning — `alerts/intraday_orchestrator.py`**
 
 A **separate, narrower** engine that runs inside the 5-minute intraday scan loop during active market hours. It watches exactly two tickers, `["^TYX", "SPY"]` — **this is the one place in the app that genuinely reacts to the 30Y Treasury**, and it has no UK Gilt component at all (the message-building branch for a non-`^TYX` ticker is currently dead code, since `^TYX` is the only yield ticker in that list).
 
@@ -73,7 +73,7 @@ if m_spike >= _MACRO_YIELD_SURGE_PCT:   # 1.5%
     ...fire "SYSTEMIC MACRO ALERT" via notification_engine.notify()...
 ```
 
-`_MACRO_YIELD_SURGE_PCT = 1.5` (a module-level constant in `intraday_orchestrator.py`). The alert is dispatched through the unified notification router (`notify()`, source `Macro`) rather than a direct Nextcloud call, and is deduplicated/cooldown-gated via `_evaluate_alert_gate()` like the other intraday condition-severity alerts (see AGENTS.md rule 19).
+`_MACRO_YIELD_SURGE_PCT = 1.5` (a module-level constant in `alerts/intraday_orchestrator.py`). The alert is dispatched through the unified notification router (`notify()`, source `Macro`) rather than a direct Nextcloud call, and is deduplicated/cooldown-gated via `_evaluate_alert_gate()` like the other intraday condition-severity alerts (see AGENTS.md rule 19).
 
 ### **C. 60-Day Rolling Asset-Yield Correlation — `quant_signals.py`**
 
@@ -150,7 +150,7 @@ These thresholds are calibrated to the post-2022 rate environment and are intent
 
 ## 5\. Downstream Code Workflows: How Your App Protects You
 
-### A. Intraday Yield Shock Warning (`intraday_orchestrator.py`)
+### A. Intraday Yield Shock Warning (`alerts/intraday_orchestrator.py`)
 
 See Section 2B. This is the only real-time (5-minute) reaction to sovereign yields — a `^TYX` intraday spike of ≥1.5% versus the session open fires a Nextcloud alert (via `notification_engine.notify()`) warning that "the cost of capital is experiencing a violent intraday shock."
 

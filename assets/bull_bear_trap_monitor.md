@@ -3,7 +3,7 @@
 The Market Trap & Recovery Monitor detects four sequential post-crash lifecycle phases from daily OHLCV data. Where the AI Contagion Monitor detects *that* a crash is spreading, this tool identifies *what comes next* — whether a bounce is a genuine recovery or a trap, when a true bottom is forming, and when smart money is quietly accumulating.
 
 Page route: `GET /trap-monitor`
-Engine: `bull_bear_trap_engine.py`
+Engine: `alerts/bull_bear_trap_engine.py`
 Scheduler job: `trap_monitor_job`
 DB table: `trap_monitor_results`
 
@@ -258,7 +258,7 @@ Aggregated accuracy stats are served by `GET /api/trap-monitor/accuracy` and dis
 
 | File | Role |
 |------|------|
-| `bull_bear_trap_engine.py` | `TrapEngine` class: all four detectors, phase derivation, DB persistence; `ALERT_PHASES` (the four phases that alert, in severity order); `fill_trap_phase_actuals()` for accuracy resolution |
+| `alerts/bull_bear_trap_engine.py` | `TrapEngine` class: all four detectors, phase derivation, DB persistence; `ALERT_PHASES` (the four phases that alert, in severity order); `fill_trap_phase_actuals()` for accuracy resolution |
 | `scheduler_jobs.py` | `run_trap_monitor_job()`, `run_trap_accuracy_fill_job()` runner functions |
 | `scheduler_engine.py` | CronTrigger scheduling blocks in `reload_scheduler()` |
 | `api/routes_analysis.py` | `GET /api/trap-monitor/results`, `POST /api/trap-monitor/run`, `GET /api/trap-monitor/accuracy` |

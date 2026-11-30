@@ -114,11 +114,11 @@ def orch():
     network. Alert-state rows for TEST_TICKER are cleaned up after each test.
     """
     with (
-        patch("intraday_orchestrator.CrashEngine"),
-        patch("intraday_orchestrator.MoonshotEngine"),
-        patch("intraday_orchestrator.load_config", return_value=TEST_CONFIG),
+        patch("alerts.intraday_orchestrator.CrashEngine"),
+        patch("alerts.intraday_orchestrator.MoonshotEngine"),
+        patch("alerts.intraday_orchestrator.load_config", return_value=TEST_CONFIG),
     ):
-        from intraday_orchestrator import IntradayOrchestrator
+        from alerts.intraday_orchestrator import IntradayOrchestrator
         o = IntradayOrchestrator()
         yield o
     _clear_alert_state()
@@ -570,7 +570,7 @@ class TestDispatchHoldingLimitAlerts:
 
     def test_successful_notify_records_alert_state(self, orch, db_conn):
         alert_tuples = [(HOLDING_KEY_LOW, TEST_TICKER, "Trading", "low", 90.0, 85.0, "USD")]
-        with patch("intraday_orchestrator.notify", return_value=True) as mock_notify:
+        with patch("alerts.intraday_orchestrator.notify", return_value=True) as mock_notify:
             orch._dispatch_holding_limit_alerts(alert_tuples, db_conn)
 
         assert mock_notify.call_args.args[0] == "holding_limit_alert"
@@ -823,7 +823,7 @@ class TestDipRadarDisarmAlert:
 
     def test_disarm_stores_parseable_last_fired_utc(self):
         """last_fired_utc written by _disarm_alert must parse with %Y-%m-%d %H:%M:%S."""
-        from intraday_bottom_engine import IntradayBottomEngine
+        from alerts.intraday_bottom_engine import IntradayBottomEngine
         from db import database as _db_mod
         engine = IntradayBottomEngine.__new__(IntradayBottomEngine)
         engine._get_connection = lambda: _conn()
@@ -841,7 +841,7 @@ class TestDipRadarDisarmAlert:
     def test_disarm_uses_utc_date_for_state_date(self):
         """state_date must match today's UTC date, not local-clock date."""
         from datetime import datetime, timezone
-        from intraday_bottom_engine import IntradayBottomEngine
+        from alerts.intraday_bottom_engine import IntradayBottomEngine
         engine = IntradayBottomEngine.__new__(IntradayBottomEngine)
         engine._get_connection = lambda: _conn()
         engine.arm_alert(self.DIP_TICKER)

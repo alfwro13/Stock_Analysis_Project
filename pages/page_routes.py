@@ -717,7 +717,7 @@ def stress_test_page(request: Request):
 
 @page_router.get("/ai-contagion", response_class=HTMLResponse)
 async def ai_contagion_page(request: Request):
-    from ai_contagion_engine import get_ai_contagion_data
+    from alerts.ai_contagion_engine import get_ai_contagion_data
     error_html = "<p class='error-text'>Data unavailable — please try again later.</p>"
     try:
         data = await run_in_threadpool(get_ai_contagion_data, 30)

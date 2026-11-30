@@ -17,6 +17,7 @@ import market_session_helpers
 import markets_engine
 
 logger = logging.getLogger(__name__)
+# GUI name: "Crash & Moonshot Alerts". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 
 _SELLOFF_PCT = -1.5
 
@@ -205,7 +206,7 @@ class CrashEngine:
         session_volume: float | None = None,
         projected_volume: float | None = None,
     ) -> dict[str, Any] | None:
-        # df_combined contract: 'Close' column only (df_hist[['Close']] + live tick). Adding OHLCV here requires updating intraday_orchestrator.py too.
+        # df_combined contract: 'Close' column only (df_hist[['Close']] + live tick). Adding OHLCV here requires updating alerts/intraday_orchestrator.py too.
         # Exclude the live tick from indicator calculations — partially-formed bar skews trend signals on volatile open days.
         df_settled = df_combined.iloc[:-1]
 

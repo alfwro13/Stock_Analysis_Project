@@ -57,7 +57,7 @@ from ai_prompts.ai_engine import AIPromptEngine
 from ai_prompts.ai_regime_engine import AIRegimePromptEngine
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine
 from news.news_feed_engine import fetch_articles, run_news_feed_job
-from intraday_bottom_engine import IntradayBottomEngine
+from alerts.intraday_bottom_engine import IntradayBottomEngine
 from data_engine import DataEngine, load_or_fetch_intraday_history
 import glossary_learn_engine
 from utils import INVALID_TICKER_MESSAGE, normalize_ticker, measure_request_stage, is_excluded_from_yahoo_fetch, is_valid_ticker, safe_ticker_filename

@@ -1653,7 +1653,7 @@ def test_alert_referee_read_failure_is_a_fixed_500_not_an_empty_result(client, p
     import sqlite3
     from unittest.mock import patch
 
-    with patch("alert_referee_engine.get_connection", side_effect=sqlite3.OperationalError("disk I/O error at /secret/path")):
+    with patch("alerts.alert_referee_engine.get_connection", side_effect=sqlite3.OperationalError("disk I/O error at /secret/path")):
         resp = client.get(path)
     assert resp.status_code == 500
     assert resp.json()["status"] == "error"
@@ -1663,7 +1663,7 @@ def test_alert_referee_read_failure_is_a_fixed_500_not_an_empty_result(client, p
 @pytest.mark.api
 def test_alert_referee_log_filters_by_ticker_and_vetoed(client):
     """GET /api/alert-referee/log must honor ticker/vetoed query params and report has_more."""
-    import alert_referee_engine as are
+    from alerts import alert_referee_engine as are
     from db import database as _db
 
     conn = _db.get_connection()

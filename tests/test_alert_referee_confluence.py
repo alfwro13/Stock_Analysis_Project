@@ -1,7 +1,7 @@
 """
 tests/test_alert_referee_confluence.py — Cross-Engine Alert Referee (Confluence engine) Tests
 
-Covers the CONFLUENCE_ENGINE generalization of alert_referee_engine.py (Buy-Signal Confluence
+Covers the CONFLUENCE_ENGINE generalization of alerts/alert_referee_engine.py (Buy-Signal Confluence
 Pipeline Part C):
   • backfill_historical_confluence_features() — as-of reconstruction into trap_phase_history /
     pattern_detection_history's new pillar/regime columns
@@ -21,7 +21,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from db import database as db
-import alert_referee_engine as are
+from alerts import alert_referee_engine as are
 
 pytestmark = pytest.mark.restore_tables("scheduler_run_log", "system_notifications", "market_stress_states")
 
@@ -132,7 +132,7 @@ class TestConfluenceReadinessStatus:
 
     def test_uses_confluence_specific_config_block(self):
         _seed_balanced_confluence_set(n_per_class=10)  # 20 trap rows total
-        with patch("alert_referee_engine.load_config", return_value={
+        with patch("alerts.alert_referee_engine.load_config", return_value={
             "SCHEDULING": {_CFG_KEY: {"MIN_TRAINING_SAMPLES": 15}}
         }):
             status = are.readiness_status(_ENGINE)
@@ -258,7 +258,7 @@ class TestTrainConfluenceRefereeModel:
 
     def test_trains_successfully_with_enough_balanced_data(self):
         _seed_balanced_confluence_set(n_per_class=20)
-        with patch("alert_referee_engine.load_config", return_value={
+        with patch("alerts.alert_referee_engine.load_config", return_value={
             "SCHEDULING": {_CFG_KEY: {"MODE": "active", "MIN_TRAINING_SAMPLES": 200, "VETO_THRESHOLD": 0.3}}
         }):
             result = are.train_referee_model(_ENGINE)
@@ -281,7 +281,7 @@ class TestTrainConfluenceRefereeModel:
         assert are._MODEL_PATHS[are.CONFLUENCE_ENGINE] != are._MODEL_PATHS[are.TRAP_MONITOR_ENGINE]
 
     def test_train_referee_model_backfills_confluence_first(self):
-        with patch("alert_referee_engine.backfill_historical_confluence_features") as mock_backfill:
+        with patch("alerts.alert_referee_engine.backfill_historical_confluence_features") as mock_backfill:
             are.train_referee_model(_ENGINE)
         mock_backfill.assert_called_once()
 
@@ -298,7 +298,7 @@ class TestConfluenceEvaluateAlert:
         return {"pillar_technical": "down", "pillar_statistical": "down", "pillar_ml": "down", "regime_weighted_score": 15.0}
 
     def test_disabled_never_evaluates(self):
-        with patch("alert_referee_engine.load_config", return_value={"SCHEDULING": {_CFG_KEY: {"ENABLED": False}}}):
+        with patch("alerts.alert_referee_engine.load_config", return_value={"SCHEDULING": {_CFG_KEY: {"ENABLED": False}}}):
             conn = db.get_connection()
             try:
                 verdict = are.evaluate_alert(_ENGINE, "AAPL", "bullish", self._bullish_row(), conn)
@@ -310,7 +310,7 @@ class TestConfluenceEvaluateAlert:
     def test_active_mode_vetoes_low_confidence_signal(self):
         _seed_balanced_confluence_set(n_per_class=20)
         cfg = {"SCHEDULING": {_CFG_KEY: {"ENABLED": True, "MODE": "active", "MIN_TRAINING_SAMPLES": 10, "VETO_THRESHOLD": 0.5}}}
-        with patch("alert_referee_engine.load_config", return_value=cfg):
+        with patch("alerts.alert_referee_engine.load_config", return_value=cfg):
             are.train_referee_model(_ENGINE)
             conn = db.get_connection()
             try:
@@ -328,7 +328,7 @@ class TestConfluenceEvaluateAlert:
         """Enabling only the Confluence config block must not make TrapMonitor evaluate, and
         vice versa — each engine's ENABLED/MODE/threshold is independently configured."""
         cfg = {"SCHEDULING": {_CFG_KEY: {"ENABLED": True, "MODE": "shadow"}}}
-        with patch("alert_referee_engine.load_config", return_value=cfg):
+        with patch("alerts.alert_referee_engine.load_config", return_value=cfg):
             conn = db.get_connection()
             try:
                 trap_verdict = are.evaluate_alert(are.TRAP_MONITOR_ENGINE, "AAPL", "BULL_TRAP_RISK", {}, conn)

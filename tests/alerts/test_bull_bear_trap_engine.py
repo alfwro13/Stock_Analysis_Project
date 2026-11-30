@@ -20,11 +20,11 @@ import pandas as pd
 import pytest
 import ta
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from db import database as db
-import alert_referee_engine as are
-from bull_bear_trap_engine import TrapEngine, _phase_severity, _PHASE_ORDER, fill_trap_phase_actuals, phase_label
+from alerts import alert_referee_engine as are
+from alerts.bull_bear_trap_engine import TrapEngine, _phase_severity, _PHASE_ORDER, fill_trap_phase_actuals, phase_label
 
 pytestmark = pytest.mark.restore_tables("scheduler_run_log", "trap_phase_history")
 
@@ -411,7 +411,7 @@ class TestRunTrapMonitorJobMarketGating:
             conn.close()
 
         with patch(
-            "bull_bear_trap_engine.TrapEngine.run_scan",
+            "alerts.bull_bear_trap_engine.TrapEngine.run_scan",
             return_value=[self._row("AAPL")],
         ), patch("scheduler_jobs.is_quote_settled", return_value=False) as mock_open, \
            patch("scheduler_jobs.notify") as mock_notify:
@@ -432,7 +432,7 @@ class TestRunTrapMonitorJobMarketGating:
             conn.close()
 
         with patch(
-            "bull_bear_trap_engine.TrapEngine.run_scan",
+            "alerts.bull_bear_trap_engine.TrapEngine.run_scan",
             return_value=[self._row("QQQ")],
         ), patch("scheduler_jobs.is_quote_settled", return_value=False) as mock_open, \
            patch("scheduler_jobs.notify") as mock_notify:
@@ -463,10 +463,10 @@ class TestRunTrapMonitorJobMarketGating:
             {**self._row("CONF3", phase="NEUTRAL"), "_new_trap_history_row": True,
              "confluence_direction": None},
         ]
-        with patch("bull_bear_trap_engine.TrapEngine.run_scan", return_value=rows), \
+        with patch("alerts.bull_bear_trap_engine.TrapEngine.run_scan", return_value=rows), \
              patch("scheduler_jobs.is_quote_settled", return_value=False), \
              patch("scheduler_jobs.notify"), \
-             patch("alert_referee_engine.evaluate_alert") as mock_evaluate_alert:
+             patch("alerts.alert_referee_engine.evaluate_alert") as mock_evaluate_alert:
             mock_evaluate_alert.return_value = are.RefereeVerdict(
                 fire_probability=None, vetoed=False, mode="off", model_available=False
             )
@@ -489,7 +489,7 @@ class TestRunTrapMonitorJobMarketGating:
             conn.close()
 
         with patch(
-            "bull_bear_trap_engine.TrapEngine.run_scan",
+            "alerts.bull_bear_trap_engine.TrapEngine.run_scan",
             return_value=[self._row("AAPL")],
         ), patch("scheduler_jobs.is_quote_settled", return_value=True), \
            patch("scheduler_jobs.notify", return_value=True) as mock_notify:
@@ -499,7 +499,7 @@ class TestRunTrapMonitorJobMarketGating:
 
     def test_referee_veto_suppresses_alert_before_dedup_gate(self):
         import scheduler_jobs
-        from alert_referee_engine import RefereeVerdict
+        from alerts.alert_referee_engine import RefereeVerdict
 
         conn = db.get_connection()
         try:
@@ -509,10 +509,10 @@ class TestRunTrapMonitorJobMarketGating:
             conn.close()
 
         with patch(
-            "bull_bear_trap_engine.TrapEngine.run_scan",
+            "alerts.bull_bear_trap_engine.TrapEngine.run_scan",
             return_value=[self._row("AAPL")],
         ), patch("scheduler_jobs.is_quote_settled", return_value=True), \
-           patch("alert_referee_engine.evaluate_alert", return_value=RefereeVerdict(
+           patch("alerts.alert_referee_engine.evaluate_alert", return_value=RefereeVerdict(
                fire_probability=0.1, vetoed=True, mode="active", model_available=True,
            )) as mock_evaluate, \
            patch("scheduler_jobs.notify") as mock_notify:
@@ -523,12 +523,12 @@ class TestRunTrapMonitorJobMarketGating:
 
     def test_every_referee_evaluation_in_one_run_shares_one_readiness_cache(self):
         import scheduler_jobs
-        from alert_referee_engine import RefereeVerdict
+        from alerts.alert_referee_engine import RefereeVerdict
 
         rows = [self._row(t) for t in ("RDY1", "RDY2", "RDY3")]
-        with patch("bull_bear_trap_engine.TrapEngine.run_scan", return_value=rows), \
+        with patch("alerts.bull_bear_trap_engine.TrapEngine.run_scan", return_value=rows), \
              patch("scheduler_jobs.is_quote_settled", return_value=True), \
-             patch("alert_referee_engine.evaluate_alert", return_value=RefereeVerdict(
+             patch("alerts.alert_referee_engine.evaluate_alert", return_value=RefereeVerdict(
                  fire_probability=0.1, vetoed=True, mode="active", model_available=True,
              )) as mock_evaluate, \
              patch("scheduler_jobs.notify"):
@@ -1074,7 +1074,7 @@ class TestFillTrapPhaseActuals:
             pq_path = tmp_path / "FTATST.parquet"
             df.to_parquet(pq_path, engine="pyarrow")
 
-            with patch("bull_bear_trap_engine.HISTORICAL_DIR", tmp_path):
+            with patch("alerts.bull_bear_trap_engine.HISTORICAL_DIR", tmp_path):
                 count = fill_trap_phase_actuals()
 
             row = self._read_row(scan_date)
@@ -1105,7 +1105,7 @@ class TestFillTrapPhaseActuals:
             prices = np.linspace(100.0, 90.0, n)
             df = pd.DataFrame({"Close": prices, "Open": prices, "High": prices + 1, "Low": prices - 1, "Volume": np.ones(n)}, index=idx)
             (tmp_path / "FTATST.parquet").write_bytes(b"")  # parquet intentionally absent → 0 outcomes
-            with patch("bull_bear_trap_engine.HISTORICAL_DIR", tmp_path):
+            with patch("alerts.bull_bear_trap_engine.HISTORICAL_DIR", tmp_path):
                 count = fill_trap_phase_actuals()
             assert count == 0, "NEUTRAL phase rows must not be resolved"
         finally:

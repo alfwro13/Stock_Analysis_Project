@@ -189,7 +189,7 @@ scores that can worsen or recover, not fixed user-set thresholds:
 **Cadence.** PHI Critical and Correlation Spike are evaluated once daily, immediately after
 `risk_orchestrator_job`'s scan persists `portfolio_heat_index` — `scheduler_jobs._fire_risk_orchestrator_critical_alerts()`
 reads back every scope via `risk_orchestrator_engine.get_critical_scopes()` and fires per RED
-scope. Stop Breach runs on the existing 5-minute `intraday_orchestrator.py` scan loop, since a
+scope. Stop Breach runs on the existing 5-minute `alerts/intraday_orchestrator.py` scan loop, since a
 price can cross a stop far faster than the daily schedule — checked in the same per-ticker pass
 as `_check_holding_limits()`, for held tickers only (not Watchlist-only target rows).
 

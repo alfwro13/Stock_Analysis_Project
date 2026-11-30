@@ -561,7 +561,7 @@ def is_daily_bar_still_forming(last_daily_date: Any, last_live_date: Any, exchan
     answer: False means the session has genuinely ended, so the bar can never be "still forming"
     regardless of date collision. A caller may omit it only if every path that reaches this
     function is provably gated on the exchange already being confirmed open earlier in the same
-    call — e.g. intraday_bottom_engine.run_scan() and intraday_orchestrator.py's scan loop, which
+    call — e.g. intraday_bottom_engine.run_scan() and alerts/intraday_orchestrator.py's scan loop, which
     both `continue` past is_exchange_open()/is_quote_settled() checks before ever calling this
     (verified 2026-07-15) — not merely "usually called during market hours". Found 2026-07-13:
     data_engine.py's nightly bulk/single-ticker fetchers passed no exchange signal at all, so

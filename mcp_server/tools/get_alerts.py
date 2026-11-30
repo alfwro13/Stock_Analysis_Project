@@ -6,8 +6,8 @@ from typing import Annotated, Any, Optional
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from alert_referee_engine import CONFLUENCE_ENGINE, TRAP_MONITOR_ENGINE, get_recent_evaluations
-from bull_bear_trap_engine import ALERT_PHASES, phase_label
+from alerts.alert_referee_engine import CONFLUENCE_ENGINE, TRAP_MONITOR_ENGINE, get_recent_evaluations
+from alerts.bull_bear_trap_engine import ALERT_PHASES, phase_label
 from constants import MCP_ALERT_DETAIL_TEXT_MAX_CHARS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_DAYS, MCP_ALERTS_MAX_ROWS, MCP_ALERTS_TICKER_SCAN_ROWS
 from db.helpers import get_alert_notification, get_recent_alert_notifications, get_trap_monitor_results, parse_utc_epoch
 from utils import clean_display_text

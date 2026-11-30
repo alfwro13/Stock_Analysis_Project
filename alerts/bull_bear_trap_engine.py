@@ -15,7 +15,7 @@ from utils import safe_ticker_filename
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Market Trap & Recovery Monitor". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "Market Trap & Recovery Monitor". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 
 _DEFAULT_PROXY_TICKERS = ["QQQ", "SMH", "NVDA", "MSFT", "AAPL"]
 

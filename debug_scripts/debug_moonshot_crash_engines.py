@@ -11,8 +11,8 @@ import numpy as np
 from datetime import datetime, timedelta
 
 sys.path.insert(0, ".")
-from moonshot_engine import MoonshotEngine
-from crash_engine import CrashEngine
+from alerts.moonshot_engine import MoonshotEngine
+from alerts.crash_engine import CrashEngine
 
 # ── Shared config ────────────────────────────────────────────────────────────
 

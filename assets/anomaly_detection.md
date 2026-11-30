@@ -27,11 +27,11 @@
 
 ## 1. Overview
 
-The anomaly detection engine is an **unsupervised early-warning layer** that sits alongside the crash detection engine (`crash_engine.py`) and the ML ensemble (`ml/ml_training_engine.py` / `ml/ml_inference_engine.py`). Its role is distinct from both:
+The anomaly detection engine is an **unsupervised early-warning layer** that sits alongside the crash detection engine (`alerts/crash_engine.py`) and the ML ensemble (`ml/ml_training_engine.py` / `ml/ml_inference_engine.py`). Its role is distinct from both:
 
 | Engine | Question it answers |
 |--------|---------------------|
-| `crash_engine.py` | *Has a threshold already been breached?* (reactive, rule-based) |
+| `alerts/crash_engine.py` | *Has a threshold already been breached?* (reactive, rule-based) |
 | `ml/ml_training_engine.py` / `ml/ml_inference_engine.py` | *Will this stock beat its exchange's median return over the next 10 days?* (predictive, supervised) |
 | `anomaly_engine.py` | *Is the stock behaving in a statistically unusual way right now?* (early warning, unsupervised) |
 

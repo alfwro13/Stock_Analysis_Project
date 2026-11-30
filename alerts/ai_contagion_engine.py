@@ -1,4 +1,3 @@
-# ai_contagion_engine.py
 import json
 import logging
 import sqlite3
@@ -16,7 +15,7 @@ from yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "AI Sector Contagion Monitor". Canonical scheduled-job names live in scheduler_engine.JOB_GRAPH.
+# GUI name: "AI Sector Contagion Monitor". Canonical scheduled-job names live in scheduler_manifest.JOB_GRAPH.
 
 _DEFAULT_BELLWETHERS = ["NVDA", "AMD", "MSFT", "META", "GOOGL", "AAPL", "AVGO"]
 _DEFAULT_ETFS = ["SMH", "SOXX", "QQQ"]
@@ -169,7 +168,7 @@ class AIContagionEngine:
                 "is_etf": is_etf,
             }
         except Exception as e:
-            logger.error(f"AIContagionEngine: evaluate_ticker failed for {ticker}: {e}")
+            logger.error("AIContagionEngine: evaluate_ticker failed for %s: %s", ticker, e)
             return None
 
     def _check_volume_spike(self, ticker: str, df: pd.DataFrame) -> bool:
@@ -235,7 +234,7 @@ def record_scan_snapshot(conn: sqlite3.Connection, alerts: list) -> None:
         )
         conn.commit()
     except Exception as e:
-        logger.error(f"AIContagionEngine: failed to record scan snapshot: {e}")
+        logger.error("AIContagionEngine: failed to record scan snapshot: %s", e)
 
 
 AI_ECOSYSTEM_TICKERS = ["NVDA", "AMD", "AVGO", "GOOGL", "MSFT", "META", "AAPL", "ORCL", "AMZN", "TSLA"]

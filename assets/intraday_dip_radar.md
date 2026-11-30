@@ -1,7 +1,7 @@
 # Intraday Dip Radar — Technical Documentation
 
 **Project:** Stock Analysis Quantitative Trading Terminal  
-**Engine:** `intraday_bottom_engine.py`  
+**Engine:** `alerts/intraday_bottom_engine.py`  
 **API Endpoints:** `POST /api/intraday-monitor/add`, `POST /api/intraday-monitor/remove`, `GET /api/intraday-monitor/list`, `GET /api/intraday-monitor/analysis/{ticker}`  
 
 ---
@@ -30,12 +30,12 @@
 
 Dip Radar is an **on-demand, session-scoped intraday bottom detection system**. When the market is pulling back on a stock, it answers a specific question in real time: *Is selling pressure mathematically exhausted, or is further downside likely?*
 
-The feature is distinct from the always-on Crash Engine (`crash_engine.py`), which detects that a drop has already occurred. Dip Radar detects the *end* of that drop — the capitulation point where forced sellers have been washed out and a mean-reversion rally is likely.
+The feature is distinct from the always-on Crash Engine (`alerts/crash_engine.py`), which detects that a drop has already occurred. Dip Radar detects the *end* of that drop — the capitulation point where forced sellers have been washed out and a mean-reversion rally is likely.
 
 | System | Question it answers | Scope |
 |--------|---------------------|-------|
-| `crash_engine.py` | *Has a stock dropped enough to alert me?* | Always-on, all portfolio tickers |
-| `intraday_bottom_engine.py` | *Has the selling pressure exhausted itself — is the bottom in?* | On-demand, user-selected tickers, one trading day |
+| `alerts/crash_engine.py` | *Has a stock dropped enough to alert me?* | Always-on, all portfolio tickers |
+| `alerts/intraday_bottom_engine.py` | *Has the selling pressure exhausted itself — is the bottom in?* | On-demand, user-selected tickers, one trading day |
 
 **Design philosophy — on-demand only:**  
 The feature does not run continuously on all portfolio tickers. The user arms specific tickers from the stock detail page on the days they are actively watching a pullback. This is intentional:
@@ -454,7 +454,7 @@ SELECT * FROM alert_state WHERE engine = 'dip_radar';
 }
 ```
 
-Routing is the only persistent config for Dip Radar. All other behaviour (scan interval, threshold, session window) is hardcoded in `intraday_bottom_engine.py` as named constants:
+Routing is the only persistent config for Dip Radar. All other behaviour (scan interval, threshold, session window) is hardcoded in `alerts/intraday_bottom_engine.py` as named constants:
 
 | Constant | Value | Description |
 |----------|-------|-------------|
