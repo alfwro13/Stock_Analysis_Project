@@ -20,6 +20,7 @@ import io
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch, call
+from urllib.parse import urlparse
 
 import pandas as pd
 import pytest
@@ -137,7 +138,7 @@ class TestFetchHistoricalBoe:
             svc.fetch_historical_boe()
 
         assert len(called_urls) == 1
-        assert "bankofengland.co.uk" in called_urls[0], (
+        assert urlparse(called_urls[0]).hostname == "www.bankofengland.co.uk", (
             "CONTRACT VIOLATION: BoE endpoint URL changed."
         )
         assert called_params[0].get("SeriesCodes") == "IUDMNPY", (
@@ -217,7 +218,7 @@ class TestFetchLiveFtYield:
         with patch.object(svc, "_get_with_retry", side_effect=capture):
             svc.fetch_live_ft_yield()
 
-        assert "markets.ft.com" in called_urls[0], (
+        assert urlparse(called_urls[0]).hostname == "markets.ft.com", (
             "CONTRACT VIOLATION: FT.com endpoint URL changed."
         )
         assert called_params[0].get("s") == "UK10YG", (
