@@ -165,10 +165,15 @@ def run_universe_deep_sync() -> None:
     else:
         try:
             from ml.ml_inference_engine import update_daily_ml_predictions
-            update_daily_ml_predictions(target_tickers)
-            _mark_stage_done(today_str, 'deep_sync_s5')
-            stage_status["ml_inference"] = "OK"
-            logger.info("[Stage 4/4] ML inference completed.")
+            unscored = update_daily_ml_predictions(target_tickers)
+            if unscored is None or len(unscored) == len(set(target_tickers)):
+                stage_status["ml_inference"] = "FAILED (no ticker scored)"
+                logger.error("[Stage 4/4] ML inference scored none of the %s tickers.", len(set(target_tickers)))
+            else:
+                _mark_stage_done(today_str, 'deep_sync_s5')
+                stage_status["ml_inference"] = "OK"
+                logger.info("[Stage 4/4] ML inference completed: %s of %s tickers scored.",
+                            len(set(target_tickers)) - len(unscored), len(set(target_tickers)))
         except Exception as e:
             stage_status["ml_inference"] = f"FAILED ({type(e).__name__})"
             logger.error("[Stage 4/4] ML inference stage FAILED: %s", e, exc_info=True)

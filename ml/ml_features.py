@@ -1,6 +1,5 @@
 import json
 import logging
-from datetime import date
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
@@ -8,7 +7,6 @@ import numpy as np
 import pandas as pd
 
 from config import BASE_DIR
-from db.helpers import ml_fresh_cutoff_date
 from utils import sanitize_floats, write_text_atomic
 
 logger = logging.getLogger(__name__)
@@ -278,29 +276,27 @@ INFERENCE_FEATURES_PRESENT = (
     "AND {a}rel_strength_5d IS NOT NULL AND {a}rel_strength_20d IS NOT NULL"
 )
 
-LATEST_FEATURES_QUERY = _FEATURE_SELECT + f"""
+INFERENCE_WINDOW_QUERY = _FEATURE_SELECT + f"""
     WHERE {INFERENCE_FEATURES_PRESENT.format(a="qs.")}
-      AND qs.date = (
-          SELECT MAX(qs2.date) FROM quant_signals qs2
-          WHERE qs2.ticker = qs.ticker
-            AND {INFERENCE_FEATURES_PRESENT.format(a="qs2.")}
-      )
+      AND qs.date >= ?
 """
 
 
-def inference_cross_section(df: pd.DataFrame, today: date, min_tickers_per_date: int) -> Tuple[pd.DataFrame, Dict[str, Any]]:
-    """Rows of the latest-features frame that inference may score: not older than the feature age limit, on a date whose cross-section meets the coverage threshold (training z-scored every date against thousands of tickers)."""
-    cutoff = ml_fresh_cutoff_date(today).isoformat()
-    fresh = df[df['date'] >= cutoff]
-    date_counts = fresh.groupby('date').size()
+def inference_cross_section(df: pd.DataFrame, min_tickers_per_date: int) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+    """Every row of the inference window on a date whose cross-section meets the coverage threshold; whole dates are kept because training z-scored each date against thousands of tickers."""
+    date_counts = df.groupby('date')['ticker'].nunique()
     usable_dates = date_counts[date_counts >= min_tickers_per_date].index
-    usable = fresh[fresh['date'].isin(usable_dates)].copy()
+    usable = df[df['date'].isin(usable_dates)].copy()
     summary = {
-        'latest_rows': len(df),
-        'too_old': len(df) - len(fresh),
-        'thin_dates': len(fresh) - len(usable),
+        'window_tickers': int(df['ticker'].nunique()),
+        'usable_tickers': int(usable['ticker'].nunique()),
         'date_counts': {d: int(n) for d, n in date_counts.sort_index(ascending=False).items()},
         'min_date': usable['date'].min() if not usable.empty else None,
         'max_date': usable['date'].max() if not usable.empty else None,
     }
     return usable, summary
+
+
+def newest_row_per_ticker(df: pd.DataFrame) -> pd.DataFrame:
+    """Each ticker's newest row; run after build_model_features so the z-scores still come from the whole date."""
+    return df.sort_values('date').groupby('ticker', sort=False).tail(1)

@@ -21,7 +21,7 @@ import pytest
 
 from db.database import get_connection
 from ml.ml_features import (
-    LATEST_FEATURES_QUERY,
+    INFERENCE_WINDOW_QUERY,
     CONTINUOUS_FEATURES,
     FEATURE_COLS,
     cross_sectional_zscore,
@@ -29,6 +29,7 @@ from ml.ml_features import (
     FUNDAMENTAL_BOUNDS,
     build_model_features,
     load_feature_stats,
+    newest_row_per_ticker,
     save_feature_stats,
 )
 
@@ -306,10 +307,74 @@ class TestFeatureQuerySector:
             )
             conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, sector) VALUES ('ZZSECQ', 'Technology')")
             conn.commit()
-            df = pd.read_sql_query(LATEST_FEATURES_QUERY, conn)
+            df = pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=("2026-01-01",))
         finally:
             if conn:
                 conn.close()
         row = df[df["ticker"] == "ZZSECQ"]
         assert list(row["sector"]) == ["Technology"]
         assert list(build_model_features(row.copy())["sector_code"]) == [1]
+
+
+class TestSelectedRowsKeepTheirWholeDateZscore:
+    def test_zscore_of_a_selected_row_comes_from_every_ticker_on_its_date(self, fake_inference_df):
+        full_tickers = [f"ZZ{i:02d}" for i in range(30)]
+        full = fake_inference_df(full_tickers, date_str="2026-11-05")
+        thin = fake_inference_df(full_tickers[:3], date_str="2026-11-06")
+        thin["mom_1m"] = thin["mom_1m"] + 10.0
+
+        reference = build_model_features(full.copy()).set_index("ticker")
+        picked = newest_row_per_ticker(build_model_features(pd.concat([full, thin], ignore_index=True)))
+        picked = picked.set_index("ticker")
+
+        from_full_date = full_tickers[3:]
+        assert picked.loc[from_full_date, "mom_1m_z"].tolist() == pytest.approx(
+            reference.loc[from_full_date, "mom_1m_z"].tolist()
+        )
+        assert set(picked.loc[full_tickers[:3], "date"]) == {"2026-11-06"}
+
+        selected_only = build_model_features(full[full["ticker"].isin(from_full_date)].copy()).set_index("ticker")
+        assert selected_only.loc[from_full_date, "mom_1m_z"].tolist() != pytest.approx(
+            reference.loc[from_full_date, "mom_1m_z"].tolist()
+        )
+
+
+class TestInferenceWindowQuery:
+    @staticmethod
+    def _seed(ticker, day):
+        conn = None
+        try:
+            conn = get_connection()
+            conn.execute(
+                "INSERT OR REPLACE INTO quant_signals (ticker, date, close_price, volume, mom_1m, atr_pct, "
+                "rel_strength_5d, rel_strength_20d) VALUES (?, ?, 10.0, 1000, 0.1, 0.02, 0.01, 0.02)",
+                (ticker, day),
+            )
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+
+    def test_returns_every_complete_row_from_the_window_start_on(self):
+        for day in ("2026-02-02", "2026-02-03", "2026-02-04"):
+            self._seed("ZZWIN", day)
+        conn = None
+        try:
+            conn = get_connection()
+            df = pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=("2026-02-03",))
+        finally:
+            if conn:
+                conn.close()
+        assert sorted(df[df["ticker"] == "ZZWIN"]["date"]) == ["2026-02-03", "2026-02-04"]
+
+    def test_skips_rows_with_missing_features(self):
+        conn = None
+        try:
+            conn = get_connection()
+            conn.execute("INSERT OR REPLACE INTO quant_signals (ticker, date, close_price) VALUES ('ZZWIN2', '2026-02-04', 10.0)")
+            conn.commit()
+            df = pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=("2026-02-01",))
+        finally:
+            if conn:
+                conn.close()
+        assert "ZZWIN2" not in set(df["ticker"])
