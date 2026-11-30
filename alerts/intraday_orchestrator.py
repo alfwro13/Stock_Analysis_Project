@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from config import load_config, INTRADAY_DIR, HISTORICAL_DIR, PORT, SERVER_URL
 from yahoo_engine import yahoo_engine
 import time_engine
-import markets_engine
+from markets import markets_engine
 from utils import cached_fundamentals_extra, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import get_intraday_volume_coverage, ml_fresh_since, save_intraday_volume_coverage, sentiment_fresh_since
@@ -22,8 +22,8 @@ from alerts.crash_engine import CrashEngine
 from alerts.moonshot_engine import MoonshotEngine
 from anomaly_engine import AnomalyEngine
 from notification_engine import notify
-import market_session_helpers
-from market_pulse_write import upsert_live_price
+from markets import market_session_helpers
+from markets.market_pulse_write import upsert_live_price
 from utils import clamp_beta
 from price_history_helpers import pct_from_anchor, previous_settled_close
 

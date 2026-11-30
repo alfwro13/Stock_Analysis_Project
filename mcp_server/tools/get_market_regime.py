@@ -1,7 +1,7 @@
 from typing import Any
 
 from db.helpers import get_ticker_registry
-from market_pulse import get_all_cached_pulse, get_pulse_index_tickers
+from markets.market_pulse import get_all_cached_pulse, get_pulse_index_tickers
 from macro.regime_engine import crash_veto_stress_threshold, current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot
 
 from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_utc

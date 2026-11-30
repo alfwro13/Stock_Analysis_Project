@@ -4,8 +4,8 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-import market_pulse
-import market_session_helpers
+from markets import market_pulse
+from markets import market_session_helpers
 import time_engine
 from config import load_config
 from db.database import get_ticker_registry, get_ticker_registry_row_by_exchange, get_registry_spot_future_tickers

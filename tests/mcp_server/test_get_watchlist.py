@@ -110,8 +110,8 @@ def watchlist():
 @contextlib.contextmanager
 def _sessions(open_exchanges=(), last_close_ago=7200):
     last_close = datetime.now(timezone.utc) - timedelta(seconds=last_close_ago)
-    with patch("market_session_helpers.is_trading_session", side_effect=lambda exchange, include_premarket=False: exchange in open_exchanges), \
-         patch("market_session_helpers.last_settled_session_close_utc", return_value=last_close):
+    with patch("markets.market_session_helpers.is_trading_session", side_effect=lambda exchange, include_premarket=False: exchange in open_exchanges), \
+         patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=last_close):
         yield
 
 

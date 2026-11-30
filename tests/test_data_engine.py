@@ -1492,7 +1492,7 @@ def test_history_staleness_check_uses_the_registry_exchange(tmp_path):
 @pytest.fixture
 def reported_sessions():
     import daily_history_writer
-    import market_session_helpers
+    from markets import market_session_helpers
     from db.database import get_connection
 
     market_session_helpers._instrument_sessions.clear()
@@ -1657,7 +1657,7 @@ def test_daily_history_is_stale_uses_the_reported_window_end(tmp_path, reported_
 
 def test_session_is_learned_once_from_yahoo_and_persisted(reported_sessions):
     import daily_history_writer
-    import market_session_helpers
+    from markets import market_session_helpers
     from db.database import get_instrument_sessions
 
     shape = {"tz": "America/Chicago", "regular_end": 1791572400}
@@ -1673,7 +1673,7 @@ def test_session_is_learned_once_from_yahoo_and_persisted(reported_sessions):
 
 def test_failed_session_lookup_is_not_retried_within_the_retry_window(reported_sessions):
     import daily_history_writer
-    import market_session_helpers
+    from markets import market_session_helpers
 
     with patch("daily_history_writer.yahoo_engine.get_session_shape", return_value=None) as lookup:
         daily_history_writer._learn_reported_session("GC=F")
@@ -1684,7 +1684,7 @@ def test_failed_session_lookup_is_not_retried_within_the_retry_window(reported_s
 
 def test_stored_session_survives_a_failed_refresh(reported_sessions):
     import daily_history_writer
-    import market_session_helpers
+    from markets import market_session_helpers
 
     old = _stored_session("America/Chicago", "14:00", updated_at=0.0)
     reported_sessions["^TNX"] = old
@@ -1708,7 +1708,7 @@ def test_session_lookup_is_skipped_for_exchange_listed_and_unfetchable_tickers(r
     ("^FTSE", False), ("^N225", False), ("AAPL", False), ("VOD.L", False),
 ])
 def test_reported_session_applies_only_to_instruments_without_an_exchange_calendar(ticker, expected):
-    from market_session_helpers import has_reported_session
+    from markets.market_session_helpers import has_reported_session
 
     assert has_reported_session(ticker) is expected
 

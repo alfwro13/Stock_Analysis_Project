@@ -50,8 +50,8 @@ from db.database import (
     get_treasury_bill,
     update_treasury_bill_auto_reinvest,
 )
-from market_pulse_write import fetch_and_save_pulse
-from markets_engine import registry_lookup_tickers
+from markets.market_pulse_write import fetch_and_save_pulse
+from markets.markets_engine import registry_lookup_tickers
 from notification_engine import notify
 from portfolio_service import persisted_fx_reads
 from scheduler_engine import (

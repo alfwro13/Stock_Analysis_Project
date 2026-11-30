@@ -23,10 +23,10 @@ from sentiment_engine import (
     get_uk_yield_equity_html,
     get_ftse_gbp_html,
 )
-import markets_engine
+from markets import markets_engine
 from utils import NON_YAHOO_REGISTRY_TICKERS, normalize_ticker, safe_ticker_filename
 from indicators import compute_close_only_indicators
-from market_pulse import get_intraday_points
+from markets.market_pulse import get_intraday_points
 from visuals.ticker_charts import (
     create_macro_chart,
     create_intraday_chart,
