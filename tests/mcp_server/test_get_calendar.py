@@ -38,11 +38,11 @@ def _signal(conn, ticker, earnings, ex_div, updated):
 
 
 def _event(conn, event_id, when, name, currency="USD", forecast=None, previous=None, actual=None, miss=None, vol=0.0,
-           forecast_text=None, previous_text=None):
+           forecast_text=None, previous_text=None, impact="High"):
     conn.execute(
         "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, forecast_val, previous_val, actual_val, ai_consensus_miss_prob, ai_volatility_warning, forecast_text, previous_text) "
-        "VALUES (?, ?, ?, 'High', ?, ?, ?, ?, ?, ?, ?, ?)",
-        (event_id, when, currency, name, forecast, previous, actual, miss, vol, forecast_text, previous_text),
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (event_id, when, currency, impact, name, forecast, previous, actual, miss, vol, forecast_text, previous_text),
     )
 
 
@@ -180,6 +180,25 @@ class TestMacroEvents:
         assert (cpi["currency"], cpi["impact"], cpi["forecast"], cpi["previous"], cpi["actual"]) == ("USD", "High", 3.1, 3.0, None)
         assert (cpi["ai_consensus_miss_probability"], cpi["ai_volatility_forecast_pct"]) == (0.62, 1.4)
         assert cpi["at"].endswith("Z")
+
+    def test_medium_events_are_returned_with_their_impact_and_no_model_fields(self, mcp_client, calendar):
+        conn = get_connection()
+        try:
+            _event(conn, "zz-ism", _at(-1, 1), "ISM Manufacturing PMI", forecast=49.5, previous=48.7, impact="Medium", vol=0.0)
+            conn.commit()
+        finally:
+            conn.close()
+        try:
+            data = _calendar(mcp_client)
+            rows = {r["name"]: r for r in data["data"]["macro_events"]["rows"]}
+        finally:
+            _delete_event("zz-ism")
+        ism = rows["ISM Manufacturing PMI"]
+        assert (ism["impact"], ism["forecast"], ism["previous"]) == ("Medium", 49.5, 48.7)
+        assert ism["ai_consensus_miss_probability"] is None and ism["ai_volatility_forecast_pct"] is None
+        assert rows["CPI y/y"]["impact"] == "High"
+        assert not any("ISM" in m for m in data["missing"])
+        assert "Medium" in data["units"]["macro_events"]
 
     def test_a_vote_split_is_text_with_the_number_null(self, mcp_client, calendar):
         rows = _calendar(mcp_client)["data"]["macro_events"]["rows"]

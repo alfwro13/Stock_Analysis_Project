@@ -42,6 +42,7 @@ FRESHNESS_PRICES_STALE_DAYS = 5   # trading days since the latest bar → red
 # ── Macro AI engine ────────────────────────────────────────────────────────────
 # Training data minimums
 MACRO_HMM_MIN_TRAIN_ROWS   = 50    # macro_indicators rows required to fit HMM
+MACRO_HIGH_IMPACT           = 'High'  # macro_calendar also stores Medium rows for display; models, alerts, defences and AI prompts read High only
 MACRO_CAL_MIN_TRAIN_ROWS   = 10    # macro_calendar rows required for RF and XGBoost
 MACRO_HMM_STATE_MAX_AGE_DAYS = 7   # oldest market_regimes.ai_hmm_state the Macro Regime classifier still uses
 

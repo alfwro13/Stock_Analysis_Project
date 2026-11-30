@@ -12,13 +12,14 @@ Covers:
     — one-off retry for tickers the main scan couldn't reach (Yahoo fetch failures).
 """
 
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from scheduling import scheduler_jobs
 
-pytestmark = pytest.mark.restore_tables("buy_recommendation_history", "quant_scan_states", "quant_signals", "scheduler_run_log", "system_notifications")
+pytestmark = pytest.mark.restore_tables("buy_recommendation_history", "macro_calendar", "quant_scan_states", "quant_signals", "scheduler_run_log", "system_notifications")
 
 
 class TestRunMlInferenceWiresPredictedMovers:
@@ -332,3 +333,28 @@ class TestRunForensicScoresJobAltmanThreshold:
         assert "ZZALTDISTRESS" in message
         assert "distress zone" in message
         assert "ZZALTGREY" not in message
+
+
+class TestRunCentralBankNlpCheck:
+
+    def _seed(self, rows):
+        from db.database import get_connection
+        now = datetime.now(timezone.utc)
+        when = max(now - timedelta(seconds=30), now.replace(hour=0, minute=0, second=0, microsecond=0)).strftime("%Y-%m-%d %H:%M:%S")
+        conn = get_connection()
+        try:
+            for event_id, name, impact in rows:
+                conn.execute(
+                    "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, alert_dispatched) VALUES (?, ?, 'USD', ?, ?, 0)",
+                    (event_id, when, impact, name),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_alerts_a_high_impact_central_bank_event_and_ignores_a_medium_one(self):
+        self._seed([("zz-cb-high", "FOMC Meeting Minutes", "High"), ("zz-cb-medium", "Fed Interest Rate Decision", "Medium")])
+        with patch("scheduling.scheduler_jobs.run_central_bank_nlp_alert", return_value=True) as alert, \
+                patch("scheduling.scheduler_jobs.log_sched_notification"):
+            scheduler_jobs.run_central_bank_nlp_check()
+        assert [call.args[0] for call in alert.call_args_list] == ["FOMC Meeting Minutes"]

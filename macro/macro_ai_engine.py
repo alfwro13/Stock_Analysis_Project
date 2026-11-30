@@ -17,6 +17,7 @@ from sklearn.preprocessing import StandardScaler
 
 from config import BASE_DIR
 from constants import (
+    MACRO_HIGH_IMPACT,
     MACRO_CAL_MIN_TRAIN_ROWS,
     MACRO_CV_N_SPLITS,
     MACRO_HMM_TRAIN_FRAC,
@@ -191,8 +192,8 @@ class MacroAIEngine:
         """Random Forest classifier predicting whether actual macro releases exceed Wall Street forecasts."""
         logger.info("Training Consensus Miss Probability model (Random Forest)...")
         try:
-            query = "SELECT forecast_val, previous_val, actual_val FROM macro_calendar WHERE is_event_passed = 1 ORDER BY event_date"
-            df = pd.read_sql_query(query, self.conn)
+            query = "SELECT forecast_val, previous_val, actual_val FROM macro_calendar WHERE is_event_passed = 1 AND impact = ? ORDER BY event_date"
+            df = pd.read_sql_query(query, self.conn, params=(MACRO_HIGH_IMPACT,))
             
             df['forecast_num'] = df['forecast_val'].apply(self._extract_numeric)
             df['previous_num'] = df['previous_val'].apply(self._extract_numeric)
@@ -236,10 +237,10 @@ class MacroAIEngine:
                 SELECT c.event_id, c.event_date, c.forecast_val, c.previous_val, c.actual_val, c.post_event_spy_gap, r.vix_close 
                 FROM macro_calendar c
                 LEFT JOIN market_regimes r ON date(c.event_date) = r.date
-                WHERE c.is_event_passed = 1 AND c.post_event_spy_gap IS NOT NULL AND c.post_event_spy_gap >= 0
+                WHERE c.is_event_passed = 1 AND c.impact = ? AND c.post_event_spy_gap IS NOT NULL AND c.post_event_spy_gap >= 0
                 ORDER BY c.event_date
             """
-            df_cal = pd.read_sql_query(query, self.conn)
+            df_cal = pd.read_sql_query(query, self.conn, params=(MACRO_HIGH_IMPACT,))
             
             if df_cal.empty:
                 logger.warning("No verified calendar rows found for XGBoost training. Skipping and discarding the persisted model.")
@@ -380,7 +381,8 @@ class MacroAIEngine:
                 WHERE date(event_date) >= date(?) 
                 AND date(event_date) <= date(?, '+2 days')
                 AND is_event_passed = 0
-            ''', (target_date, target_date))
+                AND impact = ?
+            ''', (target_date, target_date, MACRO_HIGH_IMPACT))
             events = cursor.fetchall()
 
             if not events:

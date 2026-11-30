@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Literal, Optional
 import pandas as pd
 import ta
 
-from constants import ML_CONFIDENCE_BASE_RATE, PREDICTION_HORIZON_DAYS
+from constants import MACRO_HIGH_IMPACT, ML_CONFIDENCE_BASE_RATE, PREDICTION_HORIZON_DAYS
 from config import HISTORICAL_DIR
 from db.database import get_connection
 from db.helpers import get_upcoming_macro_events, macro_event_value, ml_fresh_since, sentiment_fresh_since
@@ -324,7 +324,7 @@ class AIPromptEngine:
             window = get_upcoming_macro_events(
                 now.strftime('%Y-%m-%d %H:%M:%S'), (now + timedelta(days=7)).strftime('%Y-%m-%d %H:%M:%S')
             )
-            events = [e for e in window["events"] if e["impact"] == 'High'][:12]
+            events = [e for e in window["events"] if e["impact"] == MACRO_HIGH_IMPACT][:12]
             if events:
                 lines.append("Upcoming Tier-1 Macro Events (7-Day Radar):")
                 for e in events:

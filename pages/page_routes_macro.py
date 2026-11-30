@@ -45,7 +45,7 @@ from visuals.macro import (
     create_uk_inflation_chart,
     create_yield_vs_gdp_chart,
 )
-from constants import CSS_VERSION
+from constants import CSS_VERSION, MACRO_HIGH_IMPACT
 from pages.page_helpers import get_unread_count, intraday_chart_revision
 
 logger = logging.getLogger(__name__)
@@ -212,7 +212,7 @@ def market_sentiment_page(request: Request):
         now_str = start_of_day.strftime('%Y-%m-%d %H:%M:%S')
 
         week_events = enrich_macro_events(get_upcoming_macro_events(now_str, horizon_7d)["events"])
-        urgent_events = [e for e in week_events if e['event_date'] <= horizon_48h]
+        urgent_events = [e for e in week_events if e['event_date'] <= horizon_48h and e['impact'] == MACRO_HIGH_IMPACT]
         us_events = [e for e in week_events if e['currency'] == 'USD']
         uk_events = [e for e in week_events if e['currency'] == 'GBP']
 
@@ -339,6 +339,7 @@ def market_sentiment_page(request: Request):
             "macro_regime":        macro_regime,
             "urgent_events":       urgent_events,
             "us_events":           us_events,
+            "macro_high_impact":   MACRO_HIGH_IMPACT,
             "uk_events":           uk_events,
             "cb_nlp_latest":       cb_nlp_latest,
             "ai_contagion_status": ai_contagion_status,
