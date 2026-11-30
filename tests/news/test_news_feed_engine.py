@@ -117,7 +117,7 @@ class TestFetchFullText:
         with patch.object(outbound_fetch_helpers, "_resolve", side_effect=AssertionError("must not resolve")):
             assert _fetch_full_text("http://publisher.example/a") is None
 
-    @pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "192.168.1.71", "169.254.169.254", "::1"])
+    @pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "10.0.0.71", "169.254.169.254", "::1"])
     def test_non_public_address_is_never_connected_to(self, address):
         with patch.object(outbound_fetch_helpers, "_resolve", return_value=[address]), \
              patch.object(outbound_fetch_helpers, "_get_pinned") as pinned:

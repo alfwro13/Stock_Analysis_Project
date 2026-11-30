@@ -87,7 +87,7 @@ class TestEnable:
         assert response.status_code == 409 and "FORWARDED_ALLOW_IPS" in response.json()["detail"]
         update.assert_not_called()
 
-    @pytest.mark.parametrize("value", [None, "127.0.0.1", "192.168.1.72"])
+    @pytest.mark.parametrize("value", [None, "127.0.0.1", "10.0.0.72"])
     def test_enabling_is_allowed_for_an_unset_loopback_or_listed_trust_setting(self, client, step_up_headers, saved_config, monkeypatch, value):
         if value is None:
             monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
@@ -156,15 +156,15 @@ class TestClientAndPairing:
 
 class TestAddressCheck:
     def test_status_reports_the_trust_setting(self, client, saved_config, monkeypatch):
-        monkeypatch.setenv("FORWARDED_ALLOW_IPS", "192.168.1.72")
-        assert _status(client)["proxy_trust"] == {"state": "list", "value": "192.168.1.72"}
+        monkeypatch.setenv("FORWARDED_ALLOW_IPS", "10.0.0.72")
+        assert _status(client)["proxy_trust"] == {"state": "list", "value": "10.0.0.72"}
         monkeypatch.delenv("FORWARDED_ALLOW_IPS")
         assert _status(client)["proxy_trust"] == {"state": "unset", "value": ""}
 
     def test_status_has_no_last_request_until_one_reaches_the_public_host(self, client, saved_config):
         assert _status(client)["last_public_request"] is None
 
-    @pytest.mark.parametrize("address,proxy_like", [("192.168.1.72", True), ("160.79.104.5", False)])
+    @pytest.mark.parametrize("address,proxy_like", [("10.0.0.72", True), ("160.79.104.5", False)])
     def test_status_reports_the_last_public_host_address_and_whether_it_looks_like_the_proxy(self, client, saved_config, address, proxy_like):
         from mcp_server import limits
         limits.note_public_peer(address)

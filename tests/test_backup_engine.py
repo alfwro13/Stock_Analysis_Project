@@ -208,7 +208,7 @@ class TestSettingsFieldValidation:
         with pytest.raises(ValueError):
             backup_engine.check_nfs_server(raw)
 
-    @pytest.mark.parametrize("raw", ["192.168.1.200", "nas.local", "nas-1"])
+    @pytest.mark.parametrize("raw", ["10.0.0.200", "nas.local", "nas-1"])
     def test_nfs_server_accepts_host_or_ip(self, raw):
         assert backup_engine.check_nfs_server(f" {raw} ") == raw
 
@@ -233,10 +233,10 @@ class TestSettingsFieldValidation:
             with pytest.raises(ValidationError):
                 SettingsConfig(SCHEDULING={"BACKUP": {field: value}})
 
-        ok = SettingsConfig(SCHEDULING={"BACKUP": {"LOCATION": "nfs", "NFS_SERVER": "192.168.1.200",
+        ok = SettingsConfig(SCHEDULING={"BACKUP": {"LOCATION": "nfs", "NFS_SERVER": "10.0.0.200",
                                                     "NFS_PATH": "/volume1/Backups/x", "LOCAL_PATH": "backups",
                                                     "RETENTION_COUNT": 14}})
-        assert ok.SCHEDULING.BACKUP.NFS_SERVER == "192.168.1.200"
+        assert ok.SCHEDULING.BACKUP.NFS_SERVER == "10.0.0.200"
 
     @pytest.mark.api
     def test_post_settings_rejects_backup_path_outside_app_dir(self, client, step_up_headers):

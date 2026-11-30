@@ -46,12 +46,12 @@ class TestBuildStockUrl:
         assert url == "http://localhost:8090/stock/AAPL"
 
     def test_ip_address_without_port_appends_port(self):
-        url = build_stock_url("http://192.168.1.10", 8090, "MSFT")
-        assert url == "http://192.168.1.10:8090/stock/MSFT"
+        url = build_stock_url("http://192.0.2.10", 8090, "MSFT")
+        assert url == "http://192.0.2.10:8090/stock/MSFT"
 
     def test_ip_address_with_port_already_in_base_does_not_double(self):
-        url = build_stock_url("http://192.168.1.10:8090", 8090, "MSFT")
-        assert url == "http://192.168.1.10:8090/stock/MSFT"
+        url = build_stock_url("http://192.0.2.10:8090", 8090, "MSFT")
+        assert url == "http://192.0.2.10:8090/stock/MSFT"
 
     def test_domain_name_no_port_appended(self):
         url = build_stock_url("https://stocks.example.com", 8090, "TSLA")

@@ -141,8 +141,8 @@ class TestBuildRssBaseUrl:
         assert result == "http://localhost:8090"
 
     def test_ip_address_no_port_appends_port(self):
-        result = _build_rss_base_url("http://192.168.1.100", 8090)
-        assert result == "http://192.168.1.100:8090"
+        result = _build_rss_base_url("http://192.0.2.100", 8090)
+        assert result == "http://192.0.2.100:8090"
 
     def test_domain_name_no_port_does_not_append_port(self):
         result = _build_rss_base_url("https://dashboard.example.com", 8090)

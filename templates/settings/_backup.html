@@ -23,7 +23,7 @@
                     </div>
                     <div class="form-group flex-1 mb-0 {% if backup_loc != 'nfs' %}d-none{% endif %}" id="backup-nfs-server-group">
                         <label>NFS Server <span class="text-muted text-xs">(IP or FQDN)</span></label>
-                        <input type="text" id="BACKUP_NFS_SERVER" class="form-control" value="{{ backup_cfg.NFS_SERVER | default('') }}" placeholder="192.168.1.50">
+                        <input type="text" id="BACKUP_NFS_SERVER" class="form-control" value="{{ backup_cfg.NFS_SERVER | default('') }}" placeholder="192.0.2.50">
                     </div>
                     <div class="form-group flex-1 mb-0 {% if backup_loc != 'nfs' %}d-none{% endif %}" id="backup-nfs-path-group">
                         <label>NFS Export Path</label>

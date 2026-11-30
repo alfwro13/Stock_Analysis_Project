@@ -24,7 +24,7 @@ def test_path_bearing_host_cannot_bypass_login(raw_client):
 
 
 def test_listed_host_reaches_login_redirect(raw_client):
-    r = raw_client.get("/settings", headers={"Host": "stock.awroblew.biz"})
+    r = raw_client.get("/settings", headers={"Host": "localhost"})
     assert r.status_code == 302
     assert r.headers["location"].startswith("/login")
 
@@ -60,7 +60,7 @@ def test_settings_rejects_invalid_values(client, step_up_headers):
     for body in (
         {"ALLOWED_HOSTS": []},
         {"ALLOWED_HOSTS": ["bad host/x"]},
-        {"SCRAPER_ALLOWED_HOSTS": ["192.168.1.0/24"]},
+        {"SCRAPER_ALLOWED_HOSTS": ["10.0.0.0/24"]},
         {"SCRAPER_ALLOWED_HOSTS": ["*.lan"]},
         {"SCRAPER_ALLOWED_HOSTS": ["bad host"]},
         {"FRAME_ANCESTORS": ["https://ok.example.com; script-src *"]},
@@ -74,5 +74,5 @@ def test_settings_rejects_invalid_values(client, step_up_headers):
 def test_scraper_allowed_hosts_accepts_exact_hosts_and_an_empty_list():
     from api.routes_system import SettingsConfig
     assert SettingsConfig(SCRAPER_ALLOWED_HOSTS=[]).SCRAPER_ALLOWED_HOSTS == []
-    hosts = ["192.168.1.71", "ha.lan", "fd00::71"]
+    hosts = ["10.0.0.71", "ha.lan", "fd00::1"]
     assert SettingsConfig(SCRAPER_ALLOWED_HOSTS=hosts).SCRAPER_ALLOWED_HOSTS == hosts

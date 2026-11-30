@@ -9,7 +9,7 @@ from starlette.testclient import TestClient
 import config
 from db.database import get_connection
 
-PUBLIC_HOST = "mcp.awroblew.biz"
+PUBLIC_HOST = "mcp.example.com"
 IN_RANGE = "160.79.104.5"
 OUT_OF_RANGE = "203.0.113.9"
 EIGHT = {
@@ -110,7 +110,7 @@ class TestAllowlist:
 
     def test_other_hosts_are_untouched(self, monkeypatch):
         _settings(monkeypatch, enabled=False)
-        inner, client = _guarded(host="stock.awroblew.biz")
+        inner, client = _guarded(host="stock.example.com")
         for method, path in (("GET", "/login"), ("GET", "/mcp"), ("POST", "/mcp")):
             assert _request(client, method, path).status_code == 200
         assert len(inner.calls) == 3
@@ -164,7 +164,7 @@ class TestClientAddress:
         _, client = _guarded(address=address)
         assert _request(client, "POST", "/mcp").status_code == 200
 
-    @pytest.mark.parametrize("address", ["160.79.103.255", "160.79.112.0", "127.0.0.1", "192.168.1.72", "2001:db8::1", "testclient", "not-an-address", ""])
+    @pytest.mark.parametrize("address", ["160.79.103.255", "160.79.112.0", "127.0.0.1", "10.0.0.72", "2001:db8::1", "testclient", "not-an-address", ""])
     def test_neighbours_loopback_lan_ipv6_and_junk_are_refused(self, monkeypatch, address):
         _settings(monkeypatch)
         inner, client = _guarded(address=address)
@@ -229,7 +229,7 @@ class TestClientAddress:
         _settings(monkeypatch)
         from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
         from mcp_server import PublicHostGuard
-        proxy = "192.168.1.72"
+        proxy = "10.0.0.72"
 
         def post(peer, forwarded):
             inner = _Reached()
@@ -245,7 +245,7 @@ class TestClientAddress:
 
 
 class TestProxyTrust:
-    @pytest.mark.parametrize("address", ["127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.72", "169.254.1.1", "100.64.0.1", "::1", "fd00::5", "fe80::1", "::ffff:192.168.1.72"])
+    @pytest.mark.parametrize("address", ["127.0.0.1", "10.1.2.3", "172.16.0.9", "10.0.0.72", "169.254.1.1", "100.64.0.1", "::1", "fd00::5", "fe80::1", "::ffff:10.0.0.72"])
     def test_loopback_private_and_link_local_peers_look_like_the_proxy(self, address):
         from mcp_server.public_host import is_proxy_like
         assert is_proxy_like(address)
@@ -256,9 +256,9 @@ class TestProxyTrust:
         assert not is_proxy_like(address)
 
     @pytest.mark.parametrize("value,state", [
-        (None, "unset"), ("", "unset"), (" , ", "unset"), ("*", "wildcard"), ("192.168.1.72,*", "wildcard"),
+        (None, "unset"), ("", "unset"), (" , ", "unset"), ("*", "wildcard"), ("10.0.0.72,*", "wildcard"),
         ("127.0.0.1", "loopback"), ("127.0.0.1, ::1, 127.0.0.0/8", "loopback"),
-        ("192.168.1.72", "list"), ("127.0.0.1,192.168.1.72", "list"), ("not-an-address", "list"),
+        ("10.0.0.72", "list"), ("127.0.0.1,10.0.0.72", "list"), ("not-an-address", "list"),
     ])
     def test_the_trust_setting_is_classified(self, monkeypatch, value, state):
         from mcp_server.public_host import forwarded_trust
@@ -274,7 +274,7 @@ class TestProxyTrust:
         value = forwarded_trust()["value"]
         assert len(value) <= 200 and "\n" not in value
 
-    @pytest.mark.parametrize("value,warns", [(None, True), ("*", True), ("127.0.0.1", False), ("192.168.1.72", False)])
+    @pytest.mark.parametrize("value,warns", [(None, True), ("*", True), ("127.0.0.1", False), ("10.0.0.72", False)])
     def test_startup_warns_for_a_wildcard_or_unset_value_only_when_a_public_host_is_set(self, monkeypatch, caplog, value, warns):
         from mcp_server import warn_if_proxy_untrusted
         if value is None:
@@ -289,7 +289,7 @@ class TestProxyTrust:
 
     def test_a_private_peer_on_the_public_host_is_refused_with_the_proxy_hint(self, monkeypatch, caplog):
         _settings(monkeypatch)
-        inner, client = _guarded(address="192.168.1.72")
+        inner, client = _guarded(address="10.0.0.72")
         with caplog.at_level("WARNING", logger="mcp_server.public_host"):
             assert _request(client, "POST", "/mcp").status_code == 403
         assert "probably not trusted in FORWARDED_ALLOW_IPS" in caplog.text
@@ -306,10 +306,10 @@ class TestProxyTrust:
         from mcp_server import limits
         _settings(monkeypatch)
         assert limits.last_public_peer() is None
-        _, client = _guarded(address="192.168.1.72")
+        _, client = _guarded(address="10.0.0.72")
         _request(client, "POST", "/mcp")
         address, at = limits.last_public_peer()
-        assert address == "192.168.1.72" and at.tzinfo is not None
+        assert address == "10.0.0.72" and at.tzinfo is not None
         _, client = _guarded(address=IN_RANGE)
         _request(client, "GET", "/oauth/approve")
         assert limits.last_public_peer()[0] == IN_RANGE
@@ -343,7 +343,7 @@ class TestRealApp:
 
     @pytest.fixture
     def trusted_host_app(self, monkeypatch):
-        """The test app's own public host is empty, so its TrustedHostMiddleware would answer 400 for mcp.awroblew.biz; localhost is trusted, so this guard reaches the real auth_middleware."""
+        """The test app's own public host is empty, so its TrustedHostMiddleware would answer 400 for mcp.example.com; localhost is trusted, so this guard reaches the real auth_middleware."""
         return self._real_stack(monkeypatch, "localhost")
 
     @staticmethod
@@ -437,14 +437,14 @@ class TestConfigKeys:
         assert config.DEFAULT_CONFIG["MCP_REMOTE_ALLOWED_CIDRS"] == ["160.79.104.0/21"]
 
     @pytest.mark.parametrize("value,expected", [
-        ("", ""), ("  ", ""), ("mcp.awroblew.biz", "mcp.awroblew.biz"), (" MCP.Awroblew.biz. ", "mcp.awroblew.biz"), ("a-b.example", "a-b.example"), ("localhost", "localhost"),
+        ("", ""), ("  ", ""), ("mcp.example.com", "mcp.example.com"), (" MCP.Example.com. ", "mcp.example.com"), ("a-b.example", "a-b.example"), ("localhost", "localhost"),
     ])
     def test_public_host_is_normalised(self, value, expected):
         assert config.validate_mcp_public_host(value) == expected
 
     @pytest.mark.parametrize("value", [
-        "https://mcp.awroblew.biz", "mcp.awroblew.biz:443", "mcp.awroblew.biz/x", "*.awroblew.biz", "a b.example", "-a.example", "a-.example",
-        "a..example", ".example", "mcp_host.example", "x" * 254, "mcp.awroblew\n.biz", 5, None,
+        "https://mcp.example.com", "mcp.example.com:443", "mcp.example.com/x", "*.example.com", "a b.example", "-a.example", "a-.example",
+        "a..example", ".example", "mcp_host.example", "x" * 254, "mcp.example\n.com", 5, None,
     ])
     def test_public_host_rejects_anything_but_a_plain_host_name(self, value):
         with pytest.raises(ValueError):
@@ -460,15 +460,15 @@ class TestConfigKeys:
 
     def test_the_settings_schema_accepts_and_normalises_the_keys(self):
         from api.routes_system import SettingsConfig
-        model = SettingsConfig(MCP_REMOTE_ENABLED=True, MCP_PUBLIC_HOST="MCP.Awroblew.biz", MCP_REMOTE_ALLOWED_CIDRS=["160.79.104.0/21"])
+        model = SettingsConfig(MCP_REMOTE_ENABLED=True, MCP_PUBLIC_HOST="MCP.Example.com", MCP_REMOTE_ALLOWED_CIDRS=["160.79.104.0/21"])
         assert model.model_dump(exclude_none=True) == {
-            "MCP_REMOTE_ENABLED": True, "MCP_PUBLIC_HOST": "mcp.awroblew.biz", "MCP_REMOTE_ALLOWED_CIDRS": ["160.79.104.0/21"],
+            "MCP_REMOTE_ENABLED": True, "MCP_PUBLIC_HOST": "mcp.example.com", "MCP_REMOTE_ALLOWED_CIDRS": ["160.79.104.0/21"],
         }
         assert SettingsConfig(MCP_PUBLIC_HOST="").MCP_PUBLIC_HOST == ""
 
     def test_the_settings_route_rejects_bad_values(self, client, step_up_headers):
         for body in (
-            {"MCP_PUBLIC_HOST": "https://mcp.awroblew.biz"}, {"MCP_PUBLIC_HOST": "a b"}, {"MCP_PUBLIC_HOST": None},
+            {"MCP_PUBLIC_HOST": "https://mcp.example.com"}, {"MCP_PUBLIC_HOST": "a b"}, {"MCP_PUBLIC_HOST": None},
             {"MCP_REMOTE_ALLOWED_CIDRS": []}, {"MCP_REMOTE_ALLOWED_CIDRS": ["nope"]}, {"MCP_REMOTE_ALLOWED_CIDRS": None},
             {"MCP_REMOTE_ENABLED": "maybe"},
         ):
@@ -476,56 +476,56 @@ class TestConfigKeys:
 
 
 class TestPublicHostOverlap:
-    ALLOWED = ["stock.awroblew.biz", "Ha.Awroblew.biz.", "192.168.1.70", "*.lan.example"]
+    ALLOWED = ["stock.example.com", "Ha.Example.com.", "10.0.0.70", "*.lan.example"]
 
-    @pytest.mark.parametrize("host", ["stock.awroblew.biz", "STOCK.awroblew.biz.", "ha.awroblew.biz", "192.168.1.70", "localhost", "127.0.0.1"])
+    @pytest.mark.parametrize("host", ["stock.example.com", "STOCK.example.com.", "ha.example.com", "10.0.0.70", "localhost", "127.0.0.1"])
     def test_a_host_the_dashboard_is_served_on_overlaps(self, host):
         assert config.mcp_public_host_overlaps_allowed_hosts(host, self.ALLOWED)
 
-    @pytest.mark.parametrize("host", ["mcp.awroblew.biz", "mcp.lan.example", "lan.example", ""])
+    @pytest.mark.parametrize("host", ["mcp.example.com", "mcp.lan.example", "lan.example", ""])
     def test_other_hosts_and_wildcard_matches_do_not_overlap(self, host):
         assert not config.mcp_public_host_overlaps_allowed_hosts(host, self.ALLOWED)
 
     def test_a_bare_wildcard_overlaps_nothing(self):
-        assert not config.mcp_public_host_overlaps_allowed_hosts("mcp.awroblew.biz", ["*"])
+        assert not config.mcp_public_host_overlaps_allowed_hosts("mcp.example.com", ["*"])
 
     def test_the_settings_route_refuses_a_public_host_that_is_an_allowed_host(self, client, step_up_headers, monkeypatch):
-        monkeypatch.setattr("api.routes_system.load_config", lambda: {"MCP_PUBLIC_HOST": "", "ALLOWED_HOSTS": ["stock.awroblew.biz", "localhost"]})
+        monkeypatch.setattr("api.routes_system.load_config", lambda: {"MCP_PUBLIC_HOST": "", "ALLOWED_HOSTS": ["stock.example.com", "localhost"]})
         written = []
         monkeypatch.setattr("api.routes_system.update_config_atomic", written.append)
-        for body in ({"MCP_PUBLIC_HOST": "Stock.Awroblew.biz"}, {"MCP_PUBLIC_HOST": "localhost"}):
+        for body in ({"MCP_PUBLIC_HOST": "Stock.Example.com"}, {"MCP_PUBLIC_HOST": "localhost"}):
             response = client.post("/api/settings", json=body, headers=step_up_headers)
             assert response.status_code == 422, body
             assert response.json()["status"] == "error"
-            assert "stock.awroblew.biz" not in response.text.lower()
+            assert "stock.example.com" not in response.text.lower()
         assert written == []
 
     def test_the_settings_route_refuses_adding_the_stored_public_host_to_allowed_hosts(self, client, step_up_headers, monkeypatch):
-        monkeypatch.setattr("api.routes_system.load_config", lambda: {"MCP_PUBLIC_HOST": "mcp.awroblew.biz", "ALLOWED_HOSTS": ["stock.awroblew.biz"]})
+        monkeypatch.setattr("api.routes_system.load_config", lambda: {"MCP_PUBLIC_HOST": "mcp.example.com", "ALLOWED_HOSTS": ["stock.example.com"]})
         written = []
         monkeypatch.setattr("api.routes_system.update_config_atomic", written.append)
-        response = client.post("/api/settings", json={"ALLOWED_HOSTS": ["stock.awroblew.biz", "mcp.awroblew.biz"]}, headers=step_up_headers)
+        response = client.post("/api/settings", json={"ALLOWED_HOSTS": ["stock.example.com", "mcp.example.com"]}, headers=step_up_headers)
         assert response.status_code == 422
         assert written == []
 
     def test_one_save_that_sends_both_fields_is_checked_together(self, client, step_up_headers, monkeypatch):
-        monkeypatch.setattr("api.routes_system.load_config", lambda: {"MCP_PUBLIC_HOST": "", "ALLOWED_HOSTS": ["stock.awroblew.biz"]})
+        monkeypatch.setattr("api.routes_system.load_config", lambda: {"MCP_PUBLIC_HOST": "", "ALLOWED_HOSTS": ["stock.example.com"]})
         written = []
         monkeypatch.setattr("api.routes_system.update_config_atomic", written.append)
-        response = client.post("/api/settings", json={"MCP_PUBLIC_HOST": "mcp.awroblew.biz", "ALLOWED_HOSTS": ["mcp.awroblew.biz"]}, headers=step_up_headers)
+        response = client.post("/api/settings", json={"MCP_PUBLIC_HOST": "mcp.example.com", "ALLOWED_HOSTS": ["mcp.example.com"]}, headers=step_up_headers)
         assert response.status_code == 422
         assert written == []
 
     def test_the_settings_route_accepts_a_separate_public_host_and_an_unchanged_overlap(self, client, step_up_headers, monkeypatch):
-        stored = {"MCP_PUBLIC_HOST": "", "ALLOWED_HOSTS": ["stock.awroblew.biz", "*.lan.example"]}
+        stored = {"MCP_PUBLIC_HOST": "", "ALLOWED_HOSTS": ["stock.example.com", "*.lan.example"]}
         monkeypatch.setattr("api.routes_system.load_config", lambda: stored)
         written = []
         monkeypatch.setattr("api.routes_system.update_config_atomic", written.append)
         monkeypatch.setattr("api.routes_system.reload_scheduler", lambda: None)
         monkeypatch.setattr("api.routes_system._configure_file_logging", lambda cfg: None)
-        for body in ({"MCP_PUBLIC_HOST": "mcp.awroblew.biz"}, {"MCP_PUBLIC_HOST": "mcp.lan.example"}):
+        for body in ({"MCP_PUBLIC_HOST": "mcp.example.com"}, {"MCP_PUBLIC_HOST": "mcp.lan.example"}):
             assert client.post("/api/settings", json=body, headers=step_up_headers).status_code == 200, body
-        stored = {"MCP_PUBLIC_HOST": "stock.awroblew.biz", "ALLOWED_HOSTS": ["stock.awroblew.biz"]}
-        body = {"ALLOWED_HOSTS": ["stock.awroblew.biz"], "MCP_PUBLIC_HOST": "stock.awroblew.biz", "BASE_CURRENCY": "GBP"}
+        stored = {"MCP_PUBLIC_HOST": "stock.example.com", "ALLOWED_HOSTS": ["stock.example.com"]}
+        body = {"ALLOWED_HOSTS": ["stock.example.com"], "MCP_PUBLIC_HOST": "stock.example.com", "BASE_CURRENCY": "GBP"}
         assert client.post("/api/settings", json=body, headers=step_up_headers).status_code == 200
         assert len(written) == 3
