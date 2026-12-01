@@ -213,7 +213,10 @@ def _quote_from_live_feed(ticker: str, t_daily: pd.DataFrame, t_live: pd.DataFra
 
 
 def _derive_quote(ticker: str, t_daily: pd.DataFrame, t_live: pd.DataFrame,
-                  registry_exchange_map: dict) -> Optional[_Quote]:
+                  registry_exchange_map: dict, mutual_fund: bool = False) -> Optional[_Quote]:
+    # Yahoo's quote snapshot of a fund carries the NAV before the newest one in its daily history, so a fund is priced from that history
+    if mutual_fund:
+        return _quote_from_daily_close(t_daily)
     # Session (regular/pre/post) always comes from Yahoo's own marketState, never guessed from the clock.
     snapshot = yahoo_engine.get_quote_snapshot(ticker)
     if snapshot and snapshot.get('regular_price') is not None:
@@ -238,14 +241,14 @@ def _quote_is_plausible(ticker: str, quote: _Quote, t_daily: pd.DataFrame) -> bo
     return True
 
 
-def _download_frames(tickers: List[str]) -> tuple[dict, dict]:
+def _download_frames(tickers: List[str]) -> tuple[dict, dict, set]:
     if not tickers:
-        return {}, {}
+        return {}, {}, set()
     daily_dfs = yahoo_engine.get_price_history(tickers, period="5d", interval="1d")
     mutual_funds = get_mutual_fund_tickers(tickers)
     intraday_targets = [t for t in tickers if t not in mutual_funds]
     live_dfs = yahoo_engine.get_intraday(intraday_targets, period="2d", interval="2m", prepost=True) if intraday_targets else {}
-    return daily_dfs, live_dfs
+    return daily_dfs, live_dfs, set(mutual_funds)
 
 
 def _load_existing_cache(cursor: Any, tickers: List[str]) -> tuple[dict, dict]:
@@ -437,7 +440,7 @@ def _fetch_batch(tickers_to_fetch: List[str]) -> None:
         tickers_to_fetch = [t for t in tickers_to_fetch if t != "UK10YG"]
 
         registry_exchange_map = build_registry_exchange_map()
-        daily_dfs, live_dfs = _download_frames(tickers_to_fetch)
+        daily_dfs, live_dfs, mutual_funds = _download_frames(tickers_to_fetch)
 
         conn = get_connection()
         cursor = conn.cursor()
@@ -454,7 +457,7 @@ def _fetch_batch(tickers_to_fetch: List[str]) -> None:
                     _touch_unfetched_ticker(cursor, ticker, index_tickers, existing_cache, current_time)
                     continue
 
-                quote = _derive_quote(ticker, t_daily, t_live, registry_exchange_map)
+                quote = _derive_quote(ticker, t_daily, t_live, registry_exchange_map, ticker in mutual_funds)
                 if quote is not None:
                     if not _quote_is_plausible(ticker, quote, t_daily):
                         continue

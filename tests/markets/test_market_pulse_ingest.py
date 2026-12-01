@@ -227,6 +227,61 @@ class TestDailyOnlyInstrument:
         _clear_cache(NORMAL_TICKER)
 
 
+class TestFundPricedFromDailyNav:
+    """Yahoo's quote snapshot of a fund carries the NAV before the newest one in its daily
+    history, so a fund is priced from that history and never asks for the snapshot."""
+
+    def teardown_method(self):
+        _clear_cache(MUTUAL_FUND, NORMAL_TICKER)
+
+    def test_fund_written_at_last_daily_close_without_snapshot(self):
+        daily = _flat_daily_df([278.433, 282.72])
+        stale_snap = _snapshot(278.433, regular_change=0.1, regular_change_pct=0.04, market_state="CLOSED")
+        calls = []
+
+        def _snap(ticker):
+            calls.append(ticker)
+            return stale_snap
+
+        p1, p2 = _pulse_patches(MUTUAL_FUND, daily, pd.DataFrame())
+        with p1, p2, patch("markets.market_pulse_write.get_mutual_fund_tickers", return_value={MUTUAL_FUND}), \
+             patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", side_effect=_snap):
+            _mw.fetch_and_save_pulse([MUTUAL_FUND])
+
+        assert MUTUAL_FUND not in calls
+        row = _read_cache(MUTUAL_FUND)
+        assert row["price"] == pytest.approx(282.72)
+        assert row["change_pts"] == pytest.approx(282.72 - 278.433, abs=0.001)
+        assert row["change_pct"] == pytest.approx((282.72 - 278.433) / 278.433 * 100.0, abs=0.001)
+
+    def test_non_fund_still_uses_snapshot(self):
+        daily = _flat_daily_df([100.0, 100.5])
+        live = _flat_live_df(101.0)
+        snap = _snapshot(101.0, regular_change=0.5, regular_change_pct=0.5, market_state="REGULAR")
+        p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
+        with p1, p2, patch("markets.market_pulse_write.get_mutual_fund_tickers", return_value=set()), \
+             patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap) as mock_snap:
+            _mw.fetch_and_save_pulse([NORMAL_TICKER])
+
+        mock_snap.assert_called_once_with(NORMAL_TICKER)
+        assert _read_cache(NORMAL_TICKER)["price"] == pytest.approx(101.0)
+
+    def test_download_frames_returns_fund_set_and_skips_fund_intraday(self):
+        daily = _flat_daily_df([100.0, 102.0])
+        with patch("markets.market_pulse_write.yahoo_engine.get_price_history",
+                   return_value={MUTUAL_FUND: daily, NORMAL_TICKER: daily}), \
+             patch("markets.market_pulse_write.get_mutual_fund_tickers", return_value={MUTUAL_FUND}), \
+             patch("markets.market_pulse_write.yahoo_engine.get_intraday", return_value={}) as mock_intraday:
+            daily_dfs, live_dfs, funds = _mw._download_frames([MUTUAL_FUND, NORMAL_TICKER])
+
+        assert funds == {MUTUAL_FUND}
+        assert set(daily_dfs) == {MUTUAL_FUND, NORMAL_TICKER}
+        mock_intraday.assert_called_once_with([NORMAL_TICKER], period="2d", interval="2m", prepost=True)
+
+    def test_download_frames_empty_input(self):
+        assert _mw._download_frames([]) == ({}, {}, set())
+
+
 class TestEmptyDailyPath:
     """When daily data is also unavailable (true failure / genuine delisting)."""
 
