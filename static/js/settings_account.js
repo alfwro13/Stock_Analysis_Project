@@ -290,7 +290,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (card.open) loadMcpChanges();
 });
 
-const MCP_PROBLEM_KIND_LABELS = { tool_error: 'Tool error', behind: 'Behind', missing: 'Missing' };
+const MCP_PROBLEM_KIND_LABELS = { tool_error: 'Tool error', behind: 'Behind', missing: 'Missing', claude_report: 'Claude report' };
+const MCP_PROBLEM_STATUS_LABELS = { open: 'Open', fixed: 'Fixed', clarified: 'Clarified', dismissed: 'Dismissed' };
 let mcpProblemsLoaded = false;
 
 function renderMcpProblemSelect(id, options, current) {
@@ -309,14 +310,85 @@ function renderMcpProblems(problems) {
         const tr = document.createElement('tr');
         tr.append(mcpChangesCell(mcpChangesTime(p.last_seen)), mcpChangesCell(p.count > 1 ? '×' + p.count : '1'),
             mcpChangesCell(MCP_PROBLEM_KIND_LABELS[p.kind] || p.kind), mcpChangesCell(p.tool),
-            mcpChangesCell(p.connection), mcpChangesCell(p.text));
+            mcpChangesCell(p.connection), mcpChangesCell([p.ticker, p.field].filter(Boolean).join(' · ')), mcpChangesCell(p.text),
+            mcpChangesCell(MCP_PROBLEM_STATUS_LABELS[p.status] || p.status), mcpProblemStatusCell(p));
         return tr;
     }));
 }
 
+function mcpProblemStatusCell(p) {
+    const select = document.createElement('select');
+    select.className = 'form-control';
+    select.setAttribute('aria-label', 'Status');
+    for (const [value, label] of Object.entries(MCP_PROBLEM_STATUS_LABELS)) select.append(new Option(label, value));
+    select.value = p.status;
+    const note = document.createElement('input');
+    note.type = 'text';
+    note.className = 'form-control';
+    note.maxLength = 500;
+    note.placeholder = 'Resolution note';
+    note.setAttribute('aria-label', 'Resolution note');
+    note.value = p.resolution || '';
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'btn btn-primary mt-0';
+    save.textContent = 'Save';
+    save.addEventListener('click', () => saveMcpProblemStatus(p.id, select.value, note.value, save));
+    const td = document.createElement('td');
+    td.className = 'mcp-problem-status-cell';
+    td.append(select, note, save);
+    return td;
+}
+
+async function saveMcpProblemStatus(id, status, resolution, button) {
+    button.disabled = true;
+    setStatus('mcp-problems-msg', 'info', 'Saving…');
+    try {
+        const res = await fetch('/api/mcp-problems/' + encodeURIComponent(id) + '/status', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status, resolution: resolution.trim() || null }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            setStatus('mcp-problems-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save the status.');
+            return;
+        }
+        setStatus('mcp-problems-msg', 'success', 'Status saved.');
+        await loadMcpProblems();
+    } catch (_) {
+        setStatus('mcp-problems-msg', 'error', 'Failed to save the status.');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function saveMcpReportLimit() {
+    const input = document.getElementById('mcp-reports-per-hour');
+    const value = Number(input.value);
+    if (input.value === '' || !Number.isInteger(value) || value < Number(input.min) || value > Number(input.max)) {
+        setStatus('mcp-reports-limit-msg', 'error', 'Enter a whole number from ' + input.min + ' to ' + input.max + '.');
+        return;
+    }
+    setStatus('mcp-reports-limit-msg', 'info', 'Saving…');
+    const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reports_per_hour: value }) };
+    let res;
+    try {
+        res = await stepUpFetch('/api/mcp-problems/report-limit', options);
+    } catch (e) {
+        setStatus('mcp-reports-limit-msg', 'error', 'Failed to save: the dashboard did not answer.');
+        return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+        setStatus('mcp-reports-limit-msg', 'success', 'Limit saved. It applies to the next report.');
+    } else {
+        setStatus('mcp-reports-limit-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save.');
+    }
+}
+
 function mcpProblemsMessageRow(body, text) {
     const td = document.createElement('td');
-    td.colSpan = 6;
+    td.colSpan = 9;
     td.className = 'text-muted';
     td.textContent = text;
     const tr = document.createElement('tr');
@@ -327,6 +399,7 @@ function mcpProblemsMessageRow(body, text) {
 async function loadMcpProblems() {
     const params = new URLSearchParams({ limit: '50' });
     document.querySelectorAll('input[data-problems-kind]:checked').forEach(box => params.append('kind', box.dataset.problemsKind));
+    document.querySelectorAll('input[data-problems-status]:checked').forEach(box => params.append('status', box.dataset.problemsStatus));
     const tool = document.getElementById('mcp-problems-tool').value;
     const connection = document.getElementById('mcp-problems-connection').value;
     if (tool) params.set('tool', tool);
@@ -334,6 +407,10 @@ async function loadMcpProblems() {
     const body = document.getElementById('mcp-problems-body');
     if (!params.has('kind')) {
         mcpProblemsMessageRow(body, 'Tick at least one kind to list problems.');
+        return;
+    }
+    if (!params.has('status')) {
+        mcpProblemsMessageRow(body, 'Tick at least one status to list problems.');
         return;
     }
     let res;
@@ -351,6 +428,7 @@ async function loadMcpProblems() {
     }
     renderMcpProblemSelect('mcp-problems-tool', (data.tools || []).map(t => new Option(t, t)), tool);
     renderMcpProblemSelect('mcp-problems-connection', (data.connections || []).map(c => new Option(c.label, c.value)), connection);
+    if (Number.isInteger(data.reports_per_hour)) document.getElementById('mcp-reports-per-hour').value = data.reports_per_hour;
     renderMcpProblems(data.problems || []);
     mcpProblemsLoaded = true;
 }
@@ -361,7 +439,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!card || !body) return;
     const panel = document.getElementById('mcp-write-panel');
     panel.addEventListener('change', e => {
-        if (e.target.matches('input[data-problems-kind], #mcp-problems-tool, #mcp-problems-connection')) loadMcpProblems();
+        if (e.target.matches('input[data-problems-kind], input[data-problems-status], #mcp-problems-tool, #mcp-problems-connection')) loadMcpProblems();
     });
     document.getElementById('mcp-problems-refresh-btn').addEventListener('click', loadMcpProblems);
     card.addEventListener('toggle', () => { if (card.open && !mcpProblemsLoaded) loadMcpProblems(); });

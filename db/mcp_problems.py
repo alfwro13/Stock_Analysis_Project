@@ -6,25 +6,27 @@ from db.database import get_connection
 _STORED_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
-def record(credential_kind: str, credential_id: int, tool: str, kind: str, text: str, now: datetime, merge_window_seconds: int) -> None:
-    """Counts the problem into the newest identical row seen inside the merge window, else inserts a new row."""
+def record(credential_kind: str, credential_id: int, tool: str, kind: str, text: str, now: datetime, merge_window_seconds: int,
+           ticker: Optional[str] = None, field: Optional[str] = None, merge_on_text: bool = True) -> None:
+    """Counts the problem into the newest identical open row seen inside the merge window, else inserts a new row; a triaged row is never reopened."""
     stamp = now.strftime(_STORED_FORMAT)
     since = (now - timedelta(seconds=merge_window_seconds)).strftime(_STORED_FORMAT)
+    match = "credential_kind = ? AND credential_id = ? AND tool = ? AND kind = ? AND ticker IS ? AND field IS ? AND status = 'open' AND last_seen >= ?"
+    params = [credential_kind, credential_id, tool, kind, ticker, field, since]
+    if merge_on_text:
+        match += " AND text = ?"
+        params.append(text)
     conn = None
     try:
         conn = get_connection()
-        row = conn.execute(
-            "SELECT id FROM mcp_problem_log WHERE credential_kind = ? AND credential_id = ? AND tool = ? AND kind = ? AND text = ? "
-            "AND last_seen >= ? ORDER BY last_seen DESC, id DESC LIMIT 1",
-            (credential_kind, credential_id, tool, kind, text, since),
-        ).fetchone()
+        row = conn.execute(f"SELECT id FROM mcp_problem_log WHERE {match} ORDER BY last_seen DESC, id DESC LIMIT 1", params).fetchone()
         if row:
             conn.execute("UPDATE mcp_problem_log SET count = count + 1, last_seen = ? WHERE id = ?", (stamp, row[0]))
         else:
             conn.execute(
-                "INSERT INTO mcp_problem_log (first_seen, last_seen, count, credential_kind, credential_id, tool, kind, text) "
-                "VALUES (?, ?, 1, ?, ?, ?, ?, ?)",
-                (stamp, stamp, credential_kind, credential_id, tool, kind, text),
+                "INSERT INTO mcp_problem_log (first_seen, last_seen, count, credential_kind, credential_id, tool, kind, text, ticker, field) "
+                "VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)",
+                (stamp, stamp, credential_kind, credential_id, tool, kind, text, ticker, field),
             )
         conn.commit()
     finally:
@@ -32,11 +34,45 @@ def record(credential_kind: str, credential_id: int, tool: str, kind: str, text:
             conn.close()
 
 
-def recent(limit: int, kinds: Sequence[str] = (), tool: Optional[str] = None, credential: Optional[Tuple[str, int]] = None) -> List[dict]:
+def count_since(credential_kind: str, credential_id: int, kind: str, since: datetime) -> int:
+    """Problems of one kind a connection logged on rows seen since `since` (a merged row counts whole, so the figure errs high)."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute(
+            "SELECT COALESCE(SUM(count), 0) FROM mcp_problem_log WHERE credential_kind = ? AND credential_id = ? AND kind = ? AND last_seen >= ?",
+            (credential_kind, credential_id, kind, since.strftime(_STORED_FORMAT)),
+        ).fetchone()
+        return int(row[0])
+    finally:
+        if conn:
+            conn.close()
+
+
+def set_status(problem_id: int, status: str, resolution: Optional[str], now: datetime) -> bool:
+    conn = None
+    try:
+        conn = get_connection()
+        updated = conn.execute(
+            "UPDATE mcp_problem_log SET status = ?, resolution = ?, resolved_at = ? WHERE id = ?",
+            (status, resolution, None if status == "open" else now.strftime(_STORED_FORMAT), problem_id),
+        ).rowcount
+        conn.commit()
+        return updated == 1
+    finally:
+        if conn:
+            conn.close()
+
+
+def recent(limit: int, kinds: Sequence[str] = (), tool: Optional[str] = None, credential: Optional[Tuple[str, int]] = None,
+           statuses: Sequence[str] = ()) -> List[dict]:
     where, params = [], {"limit": limit}
     if kinds:
         where.append(f"kind IN ({', '.join(f':k{i}' for i in range(len(kinds)))})")
         params.update({f"k{i}": k for i, k in enumerate(kinds)})
+    if statuses:
+        where.append(f"status IN ({', '.join(f':s{i}' for i in range(len(statuses)))})")
+        params.update({f"s{i}": v for i, v in enumerate(statuses)})
     if tool:
         where.append("tool = :tool")
         params["tool"] = tool
@@ -47,7 +83,7 @@ def recent(limit: int, kinds: Sequence[str] = (), tool: Optional[str] = None, cr
     try:
         conn = get_connection()
         rows = conn.execute(
-            "SELECT id, first_seen, last_seen, count, credential_kind, credential_id, tool, kind, text FROM mcp_problem_log"
+            "SELECT id, first_seen, last_seen, count, credential_kind, credential_id, tool, kind, text, ticker, field, status, resolution, resolved_at FROM mcp_problem_log"
             + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY last_seen DESC, id DESC LIMIT :limit",
             params,
         ).fetchall()

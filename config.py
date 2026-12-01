@@ -10,7 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from constants import (
-    MCP_OAUTH_ACCESS_TOKEN_SECONDS, MCP_PUBLIC_HOST_MAX_CHARS, MCP_REMOTE_CIDRS_MAX, MCP_WRITE_LIMIT_BOUNDS, MCP_WRITE_LIMIT_DEFAULTS,
+    MCP_OAUTH_ACCESS_TOKEN_SECONDS, MCP_PUBLIC_HOST_MAX_CHARS, MCP_REMOTE_CIDRS_MAX, MCP_REPORTS_PER_HOUR_BOUNDS, MCP_REPORTS_PER_HOUR_DEFAULT, MCP_WRITE_LIMIT_BOUNDS, MCP_WRITE_LIMIT_DEFAULTS,
 )
 
 load_dotenv()
@@ -94,6 +94,7 @@ DEFAULT_CONFIG = {
     "MCP_LAN_ENABLED": False,
     "MCP_WRITES_ENABLED": False,
     "MCP_WRITE_LIMITS": dict(MCP_WRITE_LIMIT_DEFAULTS),
+    "MCP_REPORTS_PER_HOUR": MCP_REPORTS_PER_HOUR_DEFAULT,
     "MCP_REMOTE_ENABLED": False,
     "MCP_PUBLIC_HOST": "",
     "MCP_ACCESS_TOKEN_SECONDS": MCP_OAUTH_ACCESS_TOKEN_SECONDS,
@@ -759,6 +760,13 @@ def validate_mcp_write_limits(values) -> dict:
     return dict(values)
 
 
+def validate_mcp_reports_per_hour(value) -> int:
+    low, high = MCP_REPORTS_PER_HOUR_BOUNDS
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise ValueError(f"MCP_REPORTS_PER_HOUR must be a whole number from {low} to {high}")
+    return value
+
+
 def mcp_public_host_overlaps_allowed_hosts(public_host, allowed_hosts) -> bool:
     """True when the public MCP host is a name the dashboard is served on; wildcard entries do not count, only a named host is a self-lockout."""
     if not isinstance(public_host, str) or not public_host:
@@ -901,6 +909,11 @@ def _read_config(signature) -> dict:
             except ValueError as e:
                 print(f"[WARNING] Invalid MCP_WRITE_LIMITS in config.json ({e}). Using the default write limits.")
                 merged_config["MCP_WRITE_LIMITS"] = dict(MCP_WRITE_LIMIT_DEFAULTS)
+            try:
+                merged_config["MCP_REPORTS_PER_HOUR"] = validate_mcp_reports_per_hour(merged_config["MCP_REPORTS_PER_HOUR"])
+            except ValueError as e:
+                print(f"[WARNING] Invalid MCP_REPORTS_PER_HOUR in config.json ({e}). Using the default report limit.")
+                merged_config["MCP_REPORTS_PER_HOUR"] = MCP_REPORTS_PER_HOUR_DEFAULT
             if signature is not None:
                 _config_cache = (signature, pickle.dumps(merged_config, pickle.HIGHEST_PROTOCOL))
             return merged_config

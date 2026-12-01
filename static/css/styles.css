@@ -473,6 +473,8 @@ table.dataTable.display tbody tr.even > .sorting_1, table.dataTable.order-column
 .chain-table th { background: #2c2c2c; position: sticky; top: 0; }
 .alert-referee-log-scroll { max-height: 50vh; overflow-y: auto; }
 .mcp-activity-scroll { max-height: 50vh; overflow-y: auto; }
+.mcp-problem-status-cell { display: flex; flex-wrap: wrap; gap: 6px; min-width: 260px; }
+.mcp-problem-status-cell .form-control { width: auto; flex: 1 1 120px; }
 .mcp-changes-filters { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: flex-end; }
 .alert-referee-log-scroll thead th { background: #2c2c2c; position: sticky; top: 0; z-index: 1; }
 .manual-container { max-width: 1400px; margin: 40px auto 40px auto; padding: 0 20px; display: block; }
@@ -1364,6 +1366,8 @@ details[open].xray-rec-group .xray-rec-group-summary::before { transform: rotate
 .lv-row-warning  .lv-msg { color: #fdd835; }
 .lv-row-error    .lv-msg { color: #ef5350; }
 .lv-row-critical .lv-msg { color: #ff1744; }
+.lv-status-set { display: flex; gap: 6px; flex-shrink: 0; }
+.lv-status-note { background: #111; border: 1px solid #333; color: #c9d1d9; padding: 4px 8px; border-radius: 4px; font-size: var(--font-size-secondary); width: 200px; }
 .lv-count { min-width: 50px; flex-shrink: 0; text-align: center; color: #aaa; }
 .lv-kind { min-width: 80px; flex-shrink: 0; font-weight: 700; text-align: center; }
 .lv-select { background: #111; border: 1px solid #333; color: #c9d1d9; padding: 4px 8px; border-radius: 4px; font-size: var(--font-size-secondary); font-family: sans-serif; }

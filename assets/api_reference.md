@@ -96,6 +96,8 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | MCP Position Target price | `low_limit` / `high_limit` of the MCP tool `propose_target_change`: above 0 and at most 10,000,000 (`MCP_TARGET_PRICE_MAX`), in the ticker's quote currency; refused otherwise | `/mcp` |
 | MCP Recent Changes rows | 50 rows per response (`MCP_WRITE_CHANGES_ROWS`) | `GET /api/mcp-writes/changes` |
 | MCP problem rows | 200 rows per response (`MCP_PROBLEM_ROWS`); `limit` 1 to 200 (`422`) | `GET /api/mcp-problems` |
+| MCP problem resolution | `resolution` at most 500 characters (`MCP_PROBLEM_RESOLUTION_MAX_CHARS`) (`422`) | `POST /api/mcp-problems/{id}/status` |
+| MCP report arguments | `observed` and `why` of the MCP tool `report_data_issue`: at most 4000 characters each (`MCP_REPORT_ARG_MAX_CHARS`); `field` at most 64 (`MCP_REPORT_FIELD_MAX_CHARS`); stored clipped to one line | MCP tool `report_data_issue` |
 | MCP public host | 253 characters (`MCP_PUBLIC_HOST_MAX_CHARS`); allowed networks 16 (`MCP_REMOTE_CIDRS_MAX`) (`422`) | `POST /api/settings` |
 | Column lists | 200 keys per list (the registry holds about 100 per page), key 64 characters | `POST /api/ui-preferences/columns`, a View's `columns`/`column_order` |
 | Google News Fetcher settings (`SCHEDULING.GFETCHER`) | interval 15/20/30/60 min; scopes `portfolio`/`watchlist`/`indexes`; tickers per run 1-50 (`GFETCHER_MAX_TICKERS_PER_RUN`); daily request budget 1-1,000 (`GFETCHER_MAX_REQUESTS_PER_DAY`); minimum gap 3-60 s (`GFETCHER_MIN_DELAY_SECONDS`, `GFETCHER_MAX_DELAY_SECONDS`); articles per ticker 1-30 (`GFETCHER_MAX_PER_TICKER`); retention 1-30 days (`422`) | `POST /api/settings` |
@@ -1628,7 +1630,7 @@ On success the server sets a `stepup` cookie: signed, `HttpOnly`, `SameSite=Stri
 
 **Step-up-gated routes.** These return `403` with the header `X-Step-Up-Required: 1` and detail `Password confirmation required.` until a valid `stepup` cookie is present; the Settings page reacts by opening the password prompt and retrying the action:
 
-`POST /api/settings`, `/api/system/git-pull`, `/api/system/restart`, `/api/system/force-restart`, `/api/system/terminate-jobs`, `/api/backup/restore`, `/api/generate-api-key`, `/api/generate-embed-token`, `/api/mcp-keys` (create and delete), `/api/mcp-lan/enabled` (only when enabling), `/api/mcp-writes/enabled` (only when enabling), `/api/mcp-keys/{id}/writes` (only when enabling), `/api/mcp-remote/grants/{id}/writes` (only when enabling), `/api/mcp-remote/enabled` (only when enabling), `/api/mcp-remote/token-life` (only for a life above 900 seconds), `/api/mcp-remote/token-boost`, `/api/mcp-remote/client`, `/api/mcp-remote/pairing`, `/api/mcp-remote/requests/{id}/approve`, `/api/save-account-email`, `/api/save-nextcloud-settings`, `/api/test-nextcloud-message`, `/api/save-ghostfolio-settings`, `/api/save-fred-api-key`, `/api/save-hf-token`, `/api/test-hf-token`, `/api/change-username`, `/api/rotate-app-secret`, `/api/logout-everywhere`, `/api/save-smtp-settings`, `/api/send-test-email`.
+`POST /api/settings`, `/api/system/git-pull`, `/api/system/restart`, `/api/system/force-restart`, `/api/system/terminate-jobs`, `/api/backup/restore`, `/api/generate-api-key`, `/api/generate-embed-token`, `/api/mcp-keys` (create and delete), `/api/mcp-lan/enabled` (only when enabling), `/api/mcp-writes/enabled` (only when enabling), `/api/mcp-writes/limits` (only when raising), `/api/mcp-problems/report-limit` (only when raising), `/api/mcp-keys/{id}/writes` (only when enabling), `/api/mcp-remote/grants/{id}/writes` (only when enabling), `/api/mcp-remote/enabled` (only when enabling), `/api/mcp-remote/token-life` (only for a life above 900 seconds), `/api/mcp-remote/token-boost`, `/api/mcp-remote/client`, `/api/mcp-remote/pairing`, `/api/mcp-remote/requests/{id}/approve`, `/api/save-account-email`, `/api/save-nextcloud-settings`, `/api/test-nextcloud-message`, `/api/save-ghostfolio-settings`, `/api/save-fred-api-key`, `/api/save-hf-token`, `/api/test-hf-token`, `/api/change-username`, `/api/rotate-app-secret`, `/api/logout-everywhere`, `/api/save-smtp-settings`, `/api/send-test-email`.
 
 ---
 
@@ -1763,19 +1765,41 @@ Undoes one executed MCP change from Settings. The click is the confirmation: the
 
 ### `GET /api/mcp-problems`
 
-Lists the `mcp_problem_log` rows behind the **Problems** table in Settings → MCP Server and the **MCP Log Viewer** page: tool errors, answers behind schedule and missing data that the MCP Server returned to Claude, newest `last_seen` first. Session required, 60 requests a minute. Query parameters, all optional: `kind` (repeatable: `tool_error`, `behind`, `missing`; none means all), `tool` (a registered MCP tool name), `connection` (`key:<id>` or `oauth:<id>`) and `limit` (1 to `MCP_PROBLEM_ROWS`, 200, default 200). An unknown `kind` or `tool` is `400`; a malformed `connection` or an out-of-range `limit` is `422`. `first_seen` and `last_seen` are ISO 8601 UTC timestamps (`...Z`) that the browser shows in local time; `count` is the number of occurrences merged into the row (same connection, tool, kind and text within one hour); `connection` is a label such as `key #3 (laptop)`. `tools` lists every tool that has a row and `connections` every connection that has one, for the filter lists. Texts are our own fixed wording, a freshness reason or a `missing` entry, never an argument value.
+Lists the `mcp_problem_log` rows behind the **Problems** table in Settings → MCP Server and the **MCP Log Viewer** page: tool errors, answers behind schedule and missing data that the MCP Server returned to Claude, and data Claude reported through `report_data_issue`, newest `last_seen` first. Session required, 60 requests a minute. Query parameters, all optional: `kind` (repeatable: `tool_error`, `behind`, `missing`, `claude_report`; none means all), `status` (repeatable: `open`, `fixed`, `clarified`, `dismissed`; none means all), `tool` (a registered MCP tool name), `connection` (`key:<id>` or `oauth:<id>`) and `limit` (1 to `MCP_PROBLEM_ROWS`, 200, default 200). An unknown `kind`, `status` or `tool` is `400`; a malformed `connection` or an out-of-range `limit` is `422`. `first_seen` and `last_seen` are ISO 8601 UTC timestamps (`...Z`) that the browser shows in local time; `count` is the number of occurrences merged into the row (same connection, tool, kind and text within one hour); `connection` is a label such as `key #3 (laptop)`. `tools` lists every tool that has a row and `connections` every connection that has one, for the filter lists. Texts are our own fixed wording, a freshness reason or a `missing` entry, never an argument value, except a `claude_report` row, whose text is the model's own clipped, unverified words. Each row also carries `ticker` and `field` (set on reports, otherwise `null`), `status`, `resolution` and `resolved_at` (ISO 8601 UTC, `null` while open). `reports_per_hour` is the saved `MCP_REPORTS_PER_HOUR`.
 
 ```json
 {
   "status": "success",
   "problems": [
-    { "id": 12, "first_seen": "2026-01-15T09:58:41Z", "last_seen": "2026-01-15T10:42:07Z", "count": 3, "connection": "key #3 (laptop)", "tool": "get_ticker_snapshot", "kind": "missing", "text": "reverse_dcf: not available for this ticker" }
+    { "id": 12, "first_seen": "2026-01-15T09:58:41Z", "last_seen": "2026-01-15T10:42:07Z", "count": 3, "connection": "key #3 (laptop)", "tool": "get_ticker_snapshot", "kind": "missing", "text": "reverse_dcf: not available for this ticker", "ticker": null, "field": null, "status": "open", "resolution": null, "resolved_at": null }
   ],
   "tools": ["get_ticker_snapshot"],
   "connections": [ { "value": "key:3", "label": "key #3 (laptop)" } ],
-  "limit": 200
+  "limit": 200,
+  "reports_per_hour": 10
 }
 ```
+
+---
+
+### `POST /api/mcp-problems/{id}/status`
+
+Sets the triage status of one `mcp_problem_log` row. Body: `{ "status": "open"|"fixed"|"clarified"|"dismissed", "resolution": "optional note, at most 500 characters" }`. `resolution` replaces the stored note (omitted or empty clears it); `resolved_at` is set to the current time for every status except `open`, which clears it. An unknown `status` is `400`, an unknown `id` is `404`, an over-long `resolution` is `422`. Session and CSRF required; limited to 30 requests per minute. A row that is not `open` takes no new occurrences (a repeat of the problem starts a new open row).
+
+```json
+{ "status": "success" }
+```
+
+---
+
+### `POST /api/mcp-problems/report-limit`
+
+Saves `MCP_REPORTS_PER_HOUR` to `config.json`: how many `report_data_issue` calls one MCP key or grant may make in a rolling hour. Body: `{ "reports_per_hour": int }`, a whole number from 0 to 60 (`400` otherwise; a non-integer is `422`); 0 turns reports off. **A password step-up is required only when the value is raised above the saved one** (`403` with `X-Step-Up-Required: 1` otherwise); lowering needs none. Session and CSRF required; takes effect on the next report, with no restart. Writes one `mcp_audit_log` row (`mcp_name` `report limit changed`). Limited to 10 requests per minute (`assets/mcp_integration.md`, **Problem log and MCP Log Viewer**).
+
+```json
+{ "status": "success", "reports_per_hour": 10 }
+```
+
 ---
 
 ### `POST /api/mcp-lan/enabled`

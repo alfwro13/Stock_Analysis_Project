@@ -6,6 +6,7 @@ import pytest
 
 from constants import MCP_NEWS_HEADLINE_MAX_CHARS, MCP_NEWS_MAX_ROWS, MCP_NEWS_SUMMARY_MAX_CHARS
 from db.database import get_connection
+from mcp_server.tools.get_news import article_url
 from news.news_feed_engine import fetch_articles
 
 from .helpers import call, emptied_tables, error_text, rpc, table_counts, tool_data
@@ -68,8 +69,8 @@ class TestGetNews:
         assert "FULL-ARTICLE-BODY-SENTINEL" not in response.text
         article = tool_data(response)["data"]["articles"][0]
         assert set(article) == {"article_id", "ticker", "list", "feed", "published_at", "published_precision", "mentions_ticker", "sentiment", "external_content"}
-        assert set(article["external_content"]) == {"headline", "summary", "publisher"}
-        assert "example.invalid" not in response.text
+        assert set(article["external_content"]) == {"headline", "summary", "publisher", "url"}
+        assert article["external_content"]["url"] == "https://example.invalid/a"
 
     def test_summary_and_headline_are_length_capped(self, mcp_client, news_tables):
         _article(1, headline="H" * (MCP_NEWS_HEADLINE_MAX_CHARS * 3), summary="S" * (MCP_NEWS_SUMMARY_MAX_CHARS * 3))
@@ -277,3 +278,18 @@ class TestScheduleAwareFreshness:
         data = tool_data(call(mcp_client, "get_news"))
         assert data["stale"] is True and data["freshness"]["status"] == "behind"
         assert "News Feed" in data["freshness"]["reason"]
+
+
+@pytest.mark.parametrize("raw", ["https://example.com/a?b=1#c", "https://news.example.com:443/x", "https://example.com"])
+def test_a_plain_https_link_on_a_named_host_is_returned(raw):
+    assert article_url(raw) == raw
+
+
+@pytest.mark.parametrize("raw", [
+    None, 5, "", "http://example.com/a", "ftp://example.com/a", "javascript:alert(1)", "//example.com/a", "example.com/a",
+    "https://localhost/a", "https://intranet/a", "https://192.0.2.1/a", "https://[2001:db8::1]/a", "https://user:pw@example.com/a",
+    "https://user@example.com/a", "https://example.com:8443/a", "https://example.com:99999/a", "https://example.com/a b",
+    "https://example.com/\u00e9", "https://example.com/a\nb", "https://example.com/" + "a" * 500,
+])
+def test_anything_else_is_withheld(raw):
+    assert article_url(raw) is None

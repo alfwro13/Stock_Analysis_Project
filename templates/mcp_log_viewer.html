@@ -9,7 +9,7 @@
 {% block content %}
 <div class="lv-header">
     <h1 class="lv-title">&#129534; MCP Log Viewer</h1>
-    <p class="lv-subtitle">Problems the MCP Server returned to Claude &mdash; tool errors, data behind schedule and missing data. Repeats within an hour are merged; entries are kept for 90 days.</p>
+    <p class="lv-subtitle">The MCP problem log: problems the MCP Server returned to Claude &mdash; tool errors, data behind schedule and missing data &mdash; and data Claude reported as suspected wrong through report_data_issue (the model's own words, unverified). Repeats within an hour are merged; entries are kept for 90 days.</p>
 </div>
 
 <div class="lv-toolbar">
@@ -24,6 +24,17 @@
         <label class="lv-chip lv-chip-info">
             <input type="checkbox" class="lv-kind-chk" value="missing" checked> Missing
         </label>
+        <label class="lv-chip lv-chip-info">
+            <input type="checkbox" class="lv-kind-chk" value="claude_report" checked> Claude report
+        </label>
+    </div>
+
+    <div class="lv-filter-group">
+        <span class="lv-filter-label">Status:</span>
+        <label class="lv-chip"><input type="checkbox" class="lv-status-chk" value="open" checked> Open</label>
+        <label class="lv-chip"><input type="checkbox" class="lv-status-chk" value="fixed"> Fixed</label>
+        <label class="lv-chip"><input type="checkbox" class="lv-status-chk" value="clarified"> Clarified</label>
+        <label class="lv-chip"><input type="checkbox" class="lv-status-chk" value="dismissed"> Dismissed</label>
     </div>
 
     <div class="lv-filter-group">

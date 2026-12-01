@@ -1,21 +1,33 @@
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
-from constants import MCP_AUDIT_TEXT_MAX_CHARS, MCP_PROBLEM_BODY_MAX_BYTES, MCP_PROBLEM_MERGE_SECONDS, MCP_PROBLEM_ROWS, MCP_PROBLEM_TEXT_MAX_CHARS
-from db import mcp_problems as db_mcp_problems
-from utils import clean_display_text
+from mcp.server.mcpserver.exceptions import ToolError
 
-from . import audit, keys
+from config import load_config
+from constants import (
+    MCP_AUDIT_TEXT_MAX_CHARS, MCP_PROBLEM_BODY_MAX_BYTES, MCP_PROBLEM_MERGE_SECONDS, MCP_PROBLEM_RESOLUTION_MAX_CHARS, MCP_PROBLEM_ROWS,
+    MCP_PROBLEM_STATUSES, MCP_PROBLEM_TEXT_MAX_CHARS, MCP_REPORT_FIELD_MAX_CHARS, MCP_REPORT_PART_MAX_CHARS,
+)
+from db import mcp_problems as db_mcp_problems
+from utils import clean_display_text, is_valid_ticker
+
+from . import audit, caller, keys
 from .envelope import iso_from_stored_utc
 from .server import server
 
 logger = logging.getLogger(__name__)
 
-TOOL_ERROR, BEHIND, MISSING = "tool_error", "behind", "missing"
-KINDS = (TOOL_ERROR, BEHIND, MISSING)
+TOOL_ERROR, BEHIND, MISSING, CLAUDE_REPORT = "tool_error", "behind", "missing", "claude_report"
+KINDS = (TOOL_ERROR, BEHIND, MISSING, CLAUDE_REPORT)
+STATUSES = MCP_PROBLEM_STATUSES
+REPORTS_OFF = "Reports are turned off: the report limit in Settings → MCP Server (Problems) is 0"
+REPORT_UNKNOWN_TOOL = "tool must be the name of a tool in tools/list"
+REPORT_BAD_TICKER = "ticker is not a valid ticker symbol"
+REPORT_EMPTY = "observed and why must each say something"
+REPORT_NO_CONNECTION = "Reports need a named MCP key or a Remote Access grant"
 INVALID_ARGUMENTS = "Invalid arguments"
 UNEXPECTED_ERROR = "Unexpected error"
 UNKNOWN_TOOL = "Unknown tool"
@@ -101,17 +113,52 @@ def capture(credential_kind: Optional[str], credential_id: Optional[int], tool: 
     audit.submit_task(_store, credential_kind, credential_id, tool, body, datetime.now(timezone.utc))
 
 
+def _report_limit_text(limit: int) -> str:
+    return f"Report limit reached: {limit} per connection per rolling hour (Settings → MCP Server, Problems)"
+
+
+def report(tool: str, ticker: Optional[str], field: Optional[str], observed: str, why: str) -> dict:
+    """Stores Claude's report of suspected wrong data as an open claude_report row; the text is the model's, so it is clipped to one line and never trusted."""
+    who = caller.current.get()
+    if who is None:
+        raise ToolError(REPORT_NO_CONNECTION)
+    if tool not in registered_tools():
+        raise ToolError(REPORT_UNKNOWN_TOOL)
+    if ticker is not None and not is_valid_ticker(ticker):
+        raise ToolError(REPORT_BAD_TICKER)
+    observed_text = clean_display_text(observed, MCP_REPORT_PART_MAX_CHARS)
+    why_text = clean_display_text(why, MCP_REPORT_PART_MAX_CHARS)
+    if not observed_text or not why_text:
+        raise ToolError(REPORT_EMPTY)
+    limit = load_config()["MCP_REPORTS_PER_HOUR"]
+    if limit == 0:
+        raise ToolError(REPORTS_OFF)
+    now = datetime.now(timezone.utc)
+    used = db_mcp_problems.count_since(who.kind, who.credential_id, CLAUDE_REPORT, now - timedelta(hours=1))
+    if used >= limit:
+        raise ToolError(_report_limit_text(limit))
+    db_mcp_problems.record(
+        who.kind, who.credential_id, tool, CLAUDE_REPORT, f"{observed_text} | Why: {why_text}", now, MCP_PROBLEM_MERGE_SECONDS,
+        ticker=ticker.upper() if ticker else None, field=clean_display_text(field, MCP_REPORT_FIELD_MAX_CHARS), merge_on_text=False,
+    )
+    return {"logged": True, "reports_left_this_hour": max(limit - used - 1, 0)}
+
+
+def set_status(problem_id: int, status: str, resolution: Optional[str]) -> bool:
+    return db_mcp_problems.set_status(problem_id, status, clean_display_text(resolution, MCP_PROBLEM_RESOLUTION_MAX_CHARS), datetime.now(timezone.utc))
+
+
 def registered_tools() -> set:
     return {tool.name for tool in asyncio.run(server.list_tools())}
 
 
-def recent_problems(kinds: list, tool: Optional[str], connection: Optional[str], limit: int) -> dict:
+def recent_problems(kinds: list, tool: Optional[str], connection: Optional[str], limit: int, statuses: Optional[list] = None) -> dict:
     """Rows and filter options of the Settings Problems table; connection is "<kind>:<id>"."""
     credential = None
     if connection:
         kind, _, raw_id = connection.partition(":")
         credential = (kind, int(raw_id))
-    rows = db_mcp_problems.recent(limit, kinds, tool, credential)
+    rows = db_mcp_problems.recent(limit, kinds, tool, credential, statuses or ())
     labels = keys.connection_labels(db_mcp_problems.credentials())
     return {
         "problems": [
@@ -119,7 +166,9 @@ def recent_problems(kinds: list, tool: Optional[str], connection: Optional[str],
                 "id": row["id"], "first_seen": iso_from_stored_utc(row["first_seen"]), "last_seen": iso_from_stored_utc(row["last_seen"]),
                 "count": row["count"],
                 "connection": labels.get((row["credential_kind"], row["credential_id"]), f"{row['credential_kind']} #{row['credential_id']}"),
-                "tool": row["tool"], "kind": row["kind"], "text": row["text"],
+                "tool": row["tool"], "kind": row["kind"], "text": row["text"], "ticker": row["ticker"], "field": row["field"],
+                "status": row["status"], "resolution": row["resolution"],
+                "resolved_at": iso_from_stored_utc(row["resolved_at"]),
             }
             for row in rows
         ],

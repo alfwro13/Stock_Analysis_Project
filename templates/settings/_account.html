@@ -425,7 +425,7 @@
                 </div>
 
                 <h5 class="mt-20">Problems</h5>
-                <p class="settings-desc">Problems the MCP Server returned to Claude: tool errors, data behind schedule and missing data. Repeats of the same problem within an hour are merged into one row with a count. Problems are kept for 90 days. Open the MCP Log Viewer for the full list.</p>
+                <p class="settings-desc">The MCP problem log: problems the MCP Server returned to Claude (tool errors, data behind schedule, missing data) and data Claude reported as suspected wrong through <code>report_data_issue</code>. Claude reports are the model's own words, so treat them as leads to check, not facts. Set each row's status and an optional note to track what you did. Repeats of the same problem within an hour are merged into one row with a count. Problems are kept for 90 days. Open the MCP Log Viewer for the full list.</p>
                 <div class="mcp-changes-filters">
                     <div class="checkbox-group">
                         <input type="checkbox" id="mcp-problems-kind-tool-error" data-problems-kind="tool_error" checked>
@@ -439,6 +439,18 @@
                         <input type="checkbox" id="mcp-problems-kind-missing" data-problems-kind="missing" checked>
                         <label for="mcp-problems-kind-missing">Missing</label>
                     </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-problems-kind-claude-report" data-problems-kind="claude_report" checked>
+                        <label for="mcp-problems-kind-claude-report">Claude report</label>
+                    </div>
+                </div>
+                <div class="mcp-changes-filters">
+                    {% for value, label in [('open', 'Open'), ('fixed', 'Fixed'), ('clarified', 'Clarified'), ('dismissed', 'Dismissed')] %}
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="mcp-problems-status-{{ value }}" data-problems-status="{{ value }}"{% if value == 'open' %} checked{% endif %}>
+                        <label for="mcp-problems-status-{{ value }}">{{ label }}</label>
+                    </div>
+                    {% endfor %}
                 </div>
                 <div class="mcp-changes-filters">
                     <div class="form-group">
@@ -458,10 +470,17 @@
                 </div>
                 <div class="table-responsive mcp-activity-scroll">
                     <table class="table table-hover w-100">
-                        <thead><tr><th>Last seen</th><th>Count</th><th>Kind</th><th>Tool</th><th>Connection</th><th>Problem</th></tr></thead>
-                        <tbody id="mcp-problems-body"><tr><td colspan="6" class="text-muted">Loading…</td></tr></tbody>
+                        <thead><tr><th>Last seen</th><th>Count</th><th>Kind</th><th>Tool</th><th>Connection</th><th>Ticker · field</th><th>Problem</th><th>Status</th><th>Set status</th></tr></thead>
+                        <tbody id="mcp-problems-body"><tr><td colspan="9" class="text-muted">Loading…</td></tr></tbody>
                     </table>
                 </div>
+                <div id="mcp-problems-msg"></div>
+                <div class="form-group">
+                    <label for="mcp-reports-per-hour"><abbr title="Caps how many report_data_issue calls Claude may make per connection in a rolling hour; 0 turns reports off.">Claude reports per hour</abbr> ({{ mcp_reports_per_hour_bounds[0] }}–{{ mcp_reports_per_hour_bounds[1] }})</label>
+                    <input type="number" id="mcp-reports-per-hour" class="form-control" min="{{ mcp_reports_per_hour_bounds[0] }}" max="{{ mcp_reports_per_hour_bounds[1] }}" step="1">
+                </div>
+                <button type="button" class="btn btn-primary" onclick="saveMcpReportLimit()">💾 Save Limit</button>
+                <div id="mcp-reports-limit-msg"></div>
             </div>
         </details>
 

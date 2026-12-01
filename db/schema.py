@@ -1586,7 +1586,12 @@ def init_db() -> None:
                 credential_id   INTEGER NOT NULL,
                 tool            TEXT NOT NULL,
                 kind            TEXT NOT NULL,
-                text            TEXT NOT NULL
+                text            TEXT NOT NULL,
+                ticker          TEXT,
+                field           TEXT,
+                status          TEXT NOT NULL DEFAULT 'open',
+                resolution      TEXT,
+                resolved_at     TEXT
             )
         ''')
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcp_problem_log_last_seen ON mcp_problem_log (last_seen)")
@@ -3097,6 +3102,18 @@ def migrate_db(conn, cursor) -> None:
             cursor.execute("ALTER TABLE alert_referee_log ADD COLUMN features_json TEXT")
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to add columns to alert_referee_log: %s", e)
+
+    try:
+        cursor.execute("PRAGMA table_info(mcp_problem_log)")
+        problem_columns = {info['name'] for info in cursor.fetchall()}
+        for column, ddl in (("ticker", "ticker TEXT"), ("field", "field TEXT"), ("status", "status TEXT NOT NULL DEFAULT 'open'"),
+                            ("resolution", "resolution TEXT"), ("resolved_at", "resolved_at TEXT")):
+            if column not in problem_columns:
+                logger.info("[MIGRATION] Adding column: %s to mcp_problem_log...", column)
+                cursor.execute(f"ALTER TABLE mcp_problem_log ADD COLUMN {ddl}")
+        conn.commit()
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to add triage columns to mcp_problem_log: %s", e)
 
     try:
         cursor.execute("PRAGMA table_info(predicted_movers_history)")

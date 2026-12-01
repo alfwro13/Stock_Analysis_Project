@@ -2,13 +2,13 @@ import os
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 
 from api.deps import FiniteModel, enforce_login_lockout, limiter, record_password_attempt, refuse_writes_during_restore, require_step_up, _error_500
-from config import BASE_DIR, load_config, update_config_atomic, validate_mcp_write_limits
-from constants import INVESTMENT_POLICY_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_ROWS
+from config import BASE_DIR, load_config, update_config_atomic, validate_mcp_reports_per_hour, validate_mcp_write_limits
+from constants import INVESTMENT_POLICY_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_RESOLUTION_MAX_CHARS, MCP_PROBLEM_ROWS
 from db.database import get_connection
 from mcp_server import audit, keys as mcp_keys, problems as mcp_problems, writes as mcp_writes
 from mcp_server.auth import lan_enabled
@@ -225,14 +225,49 @@ def get_mcp_problems(
     tool: Optional[str] = Query(default=None, max_length=64),
     connection: Optional[str] = Query(default=None, max_length=32, pattern=r"^(key|oauth):\d{1,9}$"),
     limit: int = Query(default=MCP_PROBLEM_ROWS, ge=1, le=MCP_PROBLEM_ROWS),
+    status: list[str] = Query(default=[], max_length=len(mcp_problems.STATUSES)),
 ):
-    if any(k not in mcp_problems.KINDS for k in kind) or (tool is not None and tool not in mcp_problems.registered_tools()):
-        raise HTTPException(status_code=400, detail="Unknown problem type or tool.")
+    if (any(k not in mcp_problems.KINDS for k in kind) or any(s not in mcp_problems.STATUSES for s in status)
+            or (tool is not None and tool not in mcp_problems.registered_tools())):
+        raise HTTPException(status_code=400, detail="Unknown problem type, status or tool.")
     try:
-        return {"status": "success", **mcp_problems.recent_problems(kind, tool, connection, limit)}
+        return {"status": "success", **mcp_problems.recent_problems(kind, tool, connection, limit, status), "reports_per_hour": load_config()["MCP_REPORTS_PER_HOUR"]}
     except Exception as e:
         logger.error("get_mcp_problems failed: %s", e)
         return _error_500(e)
+
+
+class McpProblemStatus(BaseModel):
+    status: str = Field(max_length=16)
+    resolution: Optional[str] = Field(default=None, max_length=MCP_PROBLEM_RESOLUTION_MAX_CHARS)
+
+
+@auth_router.post("/mcp-problems/{problem_id}/status")
+@limiter.limit("30/minute")
+def set_mcp_problem_status(request: Request, body: McpProblemStatus, problem_id: int = Path(ge=1, le=2**31 - 1)):
+    if body.status not in mcp_problems.STATUSES:
+        raise HTTPException(status_code=400, detail="Unknown status.")
+    if not mcp_problems.set_status(problem_id, body.status, body.resolution):
+        raise HTTPException(status_code=404, detail="Unknown problem.")
+    return {"status": "success"}
+
+
+class McpReportLimit(BaseModel):
+    reports_per_hour: StrictInt
+
+
+@auth_router.post("/mcp-problems/report-limit")
+@limiter.limit("10/minute")
+def set_mcp_report_limit(request: Request, body: McpReportLimit):
+    try:
+        value = validate_mcp_reports_per_hour(body.reports_per_hour)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if value > load_config()["MCP_REPORTS_PER_HOUR"]:
+        require_step_up(request)
+    update_config_atomic({"MCP_REPORTS_PER_HOUR": value})
+    audit.record_action("report limit changed", request.client.host if request.client else None)
+    return {"status": "success", "reports_per_hour": value}
 
 
 @auth_router.post("/mcp-writes/changes/{change_id}/undo", dependencies=[Depends(refuse_writes_during_restore)])
