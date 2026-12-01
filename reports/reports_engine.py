@@ -18,6 +18,20 @@ from fundamentals_helpers import (
 
 logger = logging.getLogger(__name__)
 
+def report_data_stamp() -> tuple:
+    """Newest write time of each table the screener and reports read beside quant_signals (which has no date index, so its jobs' run times stand in for it): a change means cached report results are out of date."""
+    conn = None
+    try:
+        conn = get_connection()
+        return tuple(conn.execute(
+            "SELECT (SELECT MAX(last_updated) FROM stock_signals), (SELECT MAX(computed_at) FROM reverse_dcf), "
+            "(SELECT MAX(last_updated) FROM market_universe), (SELECT MAX(last_verified_date) FROM asset_profiles)"
+        ).fetchone())
+    finally:
+        if conn:
+            conn.close()
+
+
 def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
     """The Market Screener dataset: the newest quant_signals row of every universe ticker with its fundamentals, quality grade and days to earnings."""
     conn = None

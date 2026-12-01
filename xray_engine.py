@@ -841,21 +841,45 @@ def _overlap_correlation(a: pd.Series, b: pd.Series) -> Optional[float]:
     return None if pd.isna(rho) else round(float(rho), 3)
 
 
+def overlap_correlation_matrix(left: pd.DataFrame, right: pd.DataFrame) -> pd.DataFrame:
+    """_overlap_correlation() of every left column with every right column in one numpy pass (same rule: the dates both have, at least MIN_CORRELATION_OVERLAP_DAYS of them, 3 dp; NaN where it gives None); per-pair pandas alignment costs ~3 ms a pair."""
+    index = left.index.union(right.index)
+    a = left.reindex(index).to_numpy(dtype=float)
+    b = right.reindex(index).to_numpy(dtype=float)
+    mask_a, mask_b = ~np.isnan(a), ~np.isnan(b)
+    # Centring each column on its own mean keeps the one-pass sums as accurate as pandas' two-pass correlation
+    a = np.where(mask_a, a - np.nansum(a, axis=0) / np.maximum(mask_a.sum(axis=0), 1), 0.0)
+    b = np.where(mask_b, b - np.nansum(b, axis=0) / np.maximum(mask_b.sum(axis=0), 1), 0.0)
+    fa, fb = mask_a.astype(float), mask_b.astype(float)
+    n = fa.T @ fb
+    with np.errstate(divide="ignore", invalid="ignore"):
+        sum_a, sum_b = a.T @ fb, fa.T @ b
+        cov = a.T @ b - sum_a * sum_b / n
+        var_a = (a * a).T @ fb - sum_a * sum_a / n
+        var_b = fa.T @ (b * b) - sum_b * sum_b / n
+        rho = cov / np.sqrt(var_a * var_b)
+    rho[(n < MIN_CORRELATION_OVERLAP_DAYS) | ~(var_a > 1e-20) | ~(var_b > 1e-20) | ~np.isfinite(rho)] = np.nan
+    return pd.DataFrame(np.clip(rho, -1.0, 1.0), index=left.columns, columns=right.columns)
+
+
 def candidate_correlations(scope: str, candidates: List[str]) -> Dict[str, Dict]:
     """Each candidate's correlation with the scope's weighted portfolio return series and with its most correlated holding, from the cached series the Heat Index reads; None (never 0.0) where fewer than MIN_CORRELATION_OVERLAP_DAYS days overlap or no history exists. Reads stored price files only, never fetches. Raises XRayScopeUnavailable like resolve_scope_holdings()."""
     holdings, total_value = resolve_scope_holdings(scope)
     portfolio, _, _ = get_scope_return_series(holdings, total_value)
     held, _ = get_scope_returns_matrix([h["symbol"] for h in holdings if h.get("weight", 0) > 0], include_benchmark=False)
     returns = fetch_close_returns_from_parquet(candidates, read_only=True)
+    present = [t for t in candidates if t in returns.columns]
+    to_portfolio = overlap_correlation_matrix(returns[present], portfolio.to_frame("portfolio")) if present and portfolio is not None else None
+    to_held = overlap_correlation_matrix(returns[present], held) if present and held is not None and not held.empty else None
     result: Dict[str, Dict] = {}
     for ticker in candidates:
-        series = returns[ticker].dropna() if ticker in returns.columns else None
-        row: Dict = {"corr_to_portfolio": None, "max_holding_corr": None, "max_holding_corr_with": None, "history_days": 0 if series is None else len(series)}
-        if series is not None:
-            if portfolio is not None:
-                row["corr_to_portfolio"] = _overlap_correlation(series, portfolio)
-            if held is not None:
-                pairs = [(rho, symbol) for symbol in held.columns if (rho := _overlap_correlation(series, held[symbol])) is not None]
+        row: Dict = {"corr_to_portfolio": None, "max_holding_corr": None, "max_holding_corr_with": None,
+                     "history_days": int(returns[ticker].notna().sum()) if ticker in returns.columns else 0}
+        if ticker in returns.columns:
+            if to_portfolio is not None and not np.isnan(to_portfolio.at[ticker, "portfolio"]):
+                row["corr_to_portfolio"] = round(float(to_portfolio.at[ticker, "portfolio"]), 3)
+            if to_held is not None:
+                pairs = [(round(float(rho), 3), symbol) for symbol, rho in to_held.loc[ticker].items() if not np.isnan(rho)]
                 if pairs:
                     row["max_holding_corr"], row["max_holding_corr_with"] = max(pairs)
         result[ticker] = row

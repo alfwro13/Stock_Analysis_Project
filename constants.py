@@ -153,6 +153,7 @@ MCP_DISCOVERY_DEFAULT_ROWS  = 10               # rows get_market_report and scre
 MCP_DISCOVERY_MAX_ROWS      = 25               # `limit` of get_market_report and screen_universe; a larger value is refused, not clamped
 MCP_DISCOVERY_POOL_ROWS     = 1000             # rows of the Predicted Movers universe leaderboard read before the portfolio/watchlist/new filter
 MCP_CANDIDATE_POOL_ROWS     = 150              # best tickers by composite score that find_candidates correlates with the portfolio (each is one price-file read)
+MCP_DISCOVERY_CACHE_SECONDS = 3600             # longest find_candidates reuses cached screener rows and report matches; a data write or a producing job run invalidates them sooner
 MCP_CANDIDATE_DEFAULT_MIN_SCORE = 60           # composite-score floor of find_candidates when `min_composite_score` is left out
 MCP_DISCOVERY_NAME_MAX_CHARS = 100             # company name returned by get_market_report and screen_universe (third-party text)
 MCP_DISCOVERY_TEXT_MAX_CHARS = 60              # `sector` and `exchange` arguments and the sector/exchange text returned by the discovery tools

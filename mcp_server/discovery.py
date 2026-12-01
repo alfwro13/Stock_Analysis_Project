@@ -1,15 +1,43 @@
-from typing import Annotated, Literal
+import threading
+import time
+from typing import Annotated, Any, Callable, Literal
 
 from pydantic import Field
 
-from constants import COMPOSITE_SCORE_MAX, MCP_DISCOVERY_MAX_ROWS, MCP_DISCOVERY_NAME_MAX_CHARS, MCP_DISCOVERY_TEXT_MAX_CHARS
+from constants import COMPOSITE_SCORE_MAX, MCP_DISCOVERY_CACHE_SECONDS, MCP_DISCOVERY_MAX_ROWS, MCP_DISCOVERY_NAME_MAX_CHARS, MCP_DISCOVERY_TEXT_MAX_CHARS
 from db.helpers import get_portfolio_tickers, get_universe_tickers, get_watchlist_only_tickers
+from reports.reports_engine import report_data_stamp
+from scheduling.scheduler_engine import JOB_GRAPH, get_all_job_last_runs
+from time_engine import home_exchange_local_date
 from utils import clean_display_text
 
 ScopeArg = Annotated[Literal["all", "new", "watchlist", "portfolio"], Field(description="all, or only tickers that are new (neither held nor watched), watched-only, or held")]
 LimitArg = Annotated[int, Field(ge=1, le=MCP_DISCOVERY_MAX_ROWS)]
 Score = Annotated[float, Field(ge=0, le=100)]
 CompositeScore = Annotated[float, Field(ge=-COMPOSITE_SCORE_MAX, le=COMPOSITE_SCORE_MAX)]
+
+
+_REPORT_TABLES = {"quant_signals", "stock_signals", "reverse_dcf", "market_universe", "asset_profiles"}
+_REPORT_PRODUCERS = tuple(sorted(job_id for job_id, node in JOB_GRAPH.items() if _REPORT_TABLES & set(node.get("produces", ()))))
+_cache: dict = {}
+_cache_lock = threading.Lock()
+
+
+def cached_report_data(name: str, loader: Callable[..., Any], *args) -> Any:
+    """loader(*args), reused until the date changes, a table behind the screener and reports is written, one of their producing jobs runs again, or MCP_DISCOVERY_CACHE_SECONDS pass. Callers must not change the value. Concurrent misses wait for the first so a burst of calls loads once."""
+    runs = get_all_job_last_runs()
+    # The date is part of the key because days to earnings and the ML/sentiment freshness cut-offs move at midnight
+    stamp = (home_exchange_local_date(), report_data_stamp(), tuple((runs.get(job_id) or {}).get("last_run") for job_id in _REPORT_PRODUCERS))
+    with _cache_lock:
+        now = time.monotonic()
+        for key in [key for key, entry in _cache.items() if entry[1] <= now]:
+            del _cache[key]
+        entry = _cache.get((name, args))
+        if entry is not None and entry[0] == stamp:
+            return entry[2]
+        value = loader(*args)
+        _cache[(name, args)] = (stamp, now + MCP_DISCOVERY_CACHE_SECONDS, value)
+        return value
 
 
 def list_flags() -> dict[str, str]:

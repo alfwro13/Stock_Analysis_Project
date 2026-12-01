@@ -35,6 +35,8 @@ from xray_engine import (
     annualized_return,
     get_scope_return_series,
     candidate_correlations,
+    overlap_correlation_matrix,
+    _overlap_correlation,
     XRayScopeUnavailable,
     _country_allocation,
     _generate_xray_recommendations,
@@ -1710,6 +1712,110 @@ class TestCandidateCorrelations:
     def test_an_unknown_scope_raises_the_curated_error(self):
         with pytest.raises(XRayScopeUnavailable):
             candidate_correlations("acct:999999", ["ZZX"])
+
+
+def _messy_frame(seed, rows, cols, prefix):
+    """Random returns with NaN gaps, ragged start/end dates, a short column, a constant column and an all-NaN column."""
+    rng = np.random.default_rng(seed)
+    index = pd.bdate_range("2025-01-01", periods=rows)
+    data = rng.normal(0, 0.01, (rows, cols))
+    data[:, 1:] += 0.5 * data[:, [0]]
+    data[rng.random((rows, cols)) < 0.1] = np.nan
+    frame = pd.DataFrame(data, index=index, columns=[f"{prefix}{i}" for i in range(cols)])
+    for i in range(cols):
+        if i % 4 == 1:
+            frame.iloc[: int(rng.integers(5, rows // 2)), i] = np.nan
+        if i % 5 == 2:
+            frame.iloc[int(rng.integers(rows // 2, rows)):, i] = np.nan
+    frame.iloc[:, 3 % cols] = np.nan
+    frame[f"{prefix}SHORT"] = np.nan
+    frame.loc[index[:20], f"{prefix}SHORT"] = rng.normal(0, 0.01, 20)
+    frame[f"{prefix}CONST"] = 0.0
+    frame[f"{prefix}NAN"] = np.nan
+    frame[f"{prefix}REAL"] = rng.normal(0, 0.01, rows)
+    return frame
+
+
+class TestOverlapCorrelationMatrix:
+    """overlap_correlation_matrix equals _overlap_correlation pair by pair once rounded to 3 dp (NaN is None)."""
+
+    @staticmethod
+    def _assert_equal(left, right):
+        matrix = overlap_correlation_matrix(left, right)
+        assert list(matrix.index) == list(left.columns) and list(matrix.columns) == list(right.columns)
+        for a in left.columns:
+            for b in right.columns:
+                expected = _overlap_correlation(left[a].dropna(), right[b])
+                got = matrix.at[a, b]
+                if expected is None:
+                    assert np.isnan(got), (a, b, got)
+                else:
+                    assert not np.isnan(got) and round(float(got), 3) == expected, (a, b, got, expected)
+
+    @pytest.mark.parametrize("seed,left_rows,right_rows,left_cols,right_cols", [
+        (1, 120, 120, 8, 5), (2, 250, 180, 12, 7), (3, 60, 200, 6, 9), (4, 252, 252, 20, 3), (5, 40, 35, 5, 4),
+    ])
+    def test_every_pair_equals_the_pairwise_function(self, seed, left_rows, right_rows, left_cols, right_cols):
+        left = _messy_frame(seed, left_rows, left_cols, "L")
+        right = _messy_frame(seed + 100, right_rows, right_cols, "R")
+        right.index = right.index + pd.offsets.BDay(seed * 7)
+        self._assert_equal(left, right)
+
+    def test_single_column_right_frame_like_the_portfolio_series(self):
+        left = _messy_frame(9, 200, 10, "L")
+        portfolio = pd.Series(np.random.default_rng(10).normal(0, 0.008, 150), index=pd.bdate_range("2025-03-01", periods=150), name="portfolio")
+        self._assert_equal(left, portfolio.to_frame("portfolio"))
+
+    def test_no_overlap_and_empty_frames(self):
+        left = pd.DataFrame({"A": np.random.default_rng(1).normal(0, 0.01, 50)}, index=pd.bdate_range("2020-01-01", periods=50))
+        right = pd.DataFrame({"B": np.random.default_rng(2).normal(0, 0.01, 50)}, index=pd.bdate_range("2025-01-01", periods=50))
+        assert overlap_correlation_matrix(left, right).isna().all().all()
+
+
+def _reference_candidate_correlations(returns, portfolio, held, candidates):
+    """The per-pair loop candidate_correlations replaced."""
+    result = {}
+    for ticker in candidates:
+        series = returns[ticker].dropna() if ticker in returns.columns else None
+        row = {"corr_to_portfolio": None, "max_holding_corr": None, "max_holding_corr_with": None, "history_days": 0 if series is None else len(series)}
+        if series is not None:
+            if portfolio is not None:
+                row["corr_to_portfolio"] = _overlap_correlation(series, portfolio)
+            if held is not None:
+                pairs = [(rho, symbol) for symbol in held.columns if (rho := _overlap_correlation(series, held[symbol])) is not None]
+                if pairs:
+                    row["max_holding_corr"], row["max_holding_corr_with"] = max(pairs)
+        result[ticker] = row
+    return result
+
+
+class TestCandidateCorrelationsEqualsPairLoop:
+    @pytest.mark.parametrize("seed", [21, 22, 23])
+    def test_output_equals_the_old_per_pair_loop(self, seed):
+        candidates_frame = _messy_frame(seed, 250, 14, "C")
+        held = _messy_frame(seed + 50, 252, 6, "H").drop(columns=["HNAN"])
+        portfolio = held.fillna(0).mean(axis=1).rename("portfolio")
+        tickers = list(candidates_frame.columns) + ["MISSINGFILE"]
+        with patch("xray_engine.resolve_scope_holdings", return_value=([{"symbol": "H0", "weight": 1.0}], 1.0)), \
+                patch("xray_engine.get_scope_return_series", return_value=(portfolio, None, [])), \
+                patch("xray_engine.get_scope_returns_matrix", return_value=(held, [])), \
+                patch("xray_engine.fetch_close_returns_from_parquet", return_value=candidates_frame):
+            result = candidate_correlations("all", tickers)
+        assert result == _reference_candidate_correlations(candidates_frame, portfolio, held, tickers)
+
+    def test_equal_correlations_break_the_tie_by_symbol(self):
+        rng = np.random.default_rng(5)
+        base = rng.normal(0, 0.01, 100)
+        held = pd.DataFrame({"HB": base, "HA": base, "HC": base}, index=pd.bdate_range("2025-01-01", periods=100))
+        candidates_frame = pd.DataFrame({"X": base * 0.5 + rng.normal(0, 0.002, 100)}, index=held.index)
+        portfolio = held.mean(axis=1).rename("portfolio")
+        with patch("xray_engine.resolve_scope_holdings", return_value=([], 1.0)), \
+                patch("xray_engine.get_scope_return_series", return_value=(portfolio, None, [])), \
+                patch("xray_engine.get_scope_returns_matrix", return_value=(held, [])), \
+                patch("xray_engine.fetch_close_returns_from_parquet", return_value=candidates_frame):
+            result = candidate_correlations("all", ["X"])
+        assert result == _reference_candidate_correlations(candidates_frame, portfolio, held, ["X"])
+        assert result["X"]["max_holding_corr_with"] == "HC"
 
 
 class TestResolveScopeHoldings:

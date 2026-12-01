@@ -394,7 +394,9 @@ server {
 }
 ```
 
-`proxy_set_header Host $host` matters: the app checks that header against **Allowed Hosts**. If the proxy runs on another machine, also set **Bind Host** to the server's LAN address and block the app's port from every client except the proxy.
+`proxy_set_header Host $host` matters: the app checks that header against **Allowed Hosts**.
+
+**MCP Server behind a proxy:** if the `/mcp` endpoint goes through Nginx (or any reverse proxy, including the dedicated public MCP host in `assets/mcp_integration.md`), set its read and send timeouts to 90 seconds (`proxy_read_timeout 90s; proxy_send_timeout 90s;`). Some MCP tools, such as `find_candidates`, can take longer than 30 seconds when several calls arrive together; a proxy with a shorter timeout answers 504 (shown in Claude as "Bad Gateway") while the app is still working. Keep it under any timeout of a tunnel or CDN in front of the proxy (about 100 seconds for Cloudflare). If the proxy runs on another machine, also set **Bind Host** to the server's LAN address and block the app's port from every client except the proxy.
 
 Enable the site and reload Nginx:
 ```bash
