@@ -24,8 +24,10 @@ AmountArg = Annotated[float, Field(gt=0, le=MCP_PRETRADE_AMOUNT_MAX, allow_inf_n
 
 _UNITS = {
     "amount/proposed_value": "BASE_CURRENCY (base_currency): the value of the position to add",
-    "verdict": "approve, warn or reject from the Portfolio Heat Index tier after the addition (Green, Yellow, Red), with the same thresholds and weights as the Heat Index; advisory only, the app executes no trades; null when an input could not be computed",
+    "verdict": "approve, warn or reject from the Portfolio Heat Index tier after the addition (Green, Yellow, Red), with the same thresholds and weights as the Heat Index; when the account is already Red, an addition that lowers the score is warn (it reduces risk but leaves the account Red) and one that does not is reject; advisory only, the app executes no trades; null when an input could not be computed",
     "phi_score": "0-100 Portfolio Heat Index after the addition (higher is hotter)",
+    "phi_score_before / tier_before": "the account's Portfolio Heat Index and tier before the addition, recomputed the same way as phi_score (so both cover the same holdings; it can differ slightly from get_heat_index); null when an input is missing",
+    "red_constraints": "every input (VaR, Correlation, Drawdown) that is Red after the addition; breached_constraint names only the first",
     "var.pct_of_equity": "percent: 1-day 95% VaR as a share of the portfolio equity after the addition",
     "max_correlation.value": "-1 to 1: highest pairwise correlation between two holdings after the addition",
     "max_drawdown.pct": "percent, absolute value of the account's current worst peak-to-trough fall; not re-simulated for the addition",
@@ -90,7 +92,10 @@ def _buy_check(ticker: str, scope: str, amount: float) -> dict[str, Any]:
             "verdict": check["verdict"],
             "tier": check["tier"],
             "phi_score": check["phi_score"],
+            "phi_score_before": check["phi_score_before"],
+            "tier_before": check["tier_before"],
             "breached_constraint": check["breached_constraint"],
+            "red_constraints": check["red_constraints"],
             "var": {"pct_of_equity": check["var_pct_of_equity"], "tier": check["var_tier"]},
             "max_correlation": {"value": check["max_correlation"], "tier": check["correlation_tier"]},
             "max_drawdown": {"pct": check["drawdown_pct"], "tier": check["drawdown_tier"]},
@@ -109,7 +114,7 @@ def _buy_check(ticker: str, scope: str, amount: float) -> dict[str, Any]:
 def pretrade_check(
     ticker: TickerArg, side: Literal["buy", "sell"], amount: Optional[AmountArg] = None, account: AccountArg = ACCOUNT_ALL,
 ) -> dict[str, Any]:
-    """Advisory what-if for adding amount (in the base currency) of ticker to account ("all" or a scope_id from get_accounts): approve, warn or reject from the Portfolio Heat Index tier after the addition, with the VaR, correlation and drawdown behind it and a smaller size that would help. side buy requires amount; side sell gives no verdict, only the account's current Heat Index. Nothing is stored and no data is fetched: a ticker without cached price history gets no verdict."""
+    """Advisory what-if for adding amount (in the base currency) of ticker to account ("all" or a scope_id from get_accounts): approve, warn or reject from the Portfolio Heat Index tier after the addition (an addition that lowers an already-Red score is warn), with the score before and after, the VaR, correlation and drawdown behind it and a smaller size that would help. side buy requires amount; side sell gives no verdict, only the account's current Heat Index. Nothing is stored and no data is fetched: a ticker without cached price history gets no verdict."""
     ticker = normalize_ticker(valid_ticker(ticker))
     scope = resolve_scope(account, allow_ghostfolio=True)
     if side == "sell":
