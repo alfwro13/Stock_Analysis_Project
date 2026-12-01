@@ -83,6 +83,19 @@ def _no_macro_refresh_worker(monkeypatch):
     monkeypatch.setattr("sentiment_engine._check_and_trigger_async_refresh", lambda: None)
 
 
+@pytest.fixture(autouse=True)
+def quote_fetches(monkeypatch):
+    """get_holdings / get_accounts fetch behind held quotes through mcp_server.prices.fetch_and_save_pulse (Yahoo); this records each fetched ticker list and writes nothing."""
+    calls = []
+
+    def fetch(tickers, wait_seconds=None):
+        calls.append(list(tickers))
+        return True
+
+    monkeypatch.setattr("mcp_server.prices.fetch_and_save_pulse", fetch)
+    return calls
+
+
 @pytest.fixture
 def no_mcp_keys():
     from mcp_server import keys

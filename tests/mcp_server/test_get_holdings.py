@@ -220,6 +220,17 @@ class TestSessionAwareBehind:
         assert data["stale"] is True and data["freshness"]["status"] == "behind"
         assert "ZZMCPA" in data["freshness"]["reason"] and "ZZMCPB" not in data["freshness"]["reason"]
 
+    def test_an_open_session_quote_between_five_and_ten_minutes_old_is_not_behind(self, mcp_client, holdings_book):
+        epochs = {"ZZMCPA": self.NOW - 450, "ZZMCPB": self.FLOOR + 600, "ZZMCPP": self.FLOOR + 600}
+        data = self._holdings(mcp_client, epochs, open_tickers={"ZZMCPA"})
+        assert data["stale"] is False and data["freshness"]["status"] != "behind"
+
+    def test_an_open_session_quote_older_than_ten_minutes_is_behind_with_the_new_reason(self, mcp_client, holdings_book):
+        epochs = {"ZZMCPA": self.NOW - 650, "ZZMCPB": self.FLOOR + 600, "ZZMCPP": self.FLOOR + 600}
+        data = self._holdings(mcp_client, epochs, open_tickers={"ZZMCPA"})
+        assert data["stale"] is True and "ZZMCPA" in data["freshness"]["reason"]
+        assert "older than 10 minutes while their exchange is open, or from before its last close" in data["freshness"]["reason"]
+
     def test_a_closed_session_quote_older_than_its_last_close_is_behind(self, mcp_client, holdings_book):
         epochs = {"ZZMCPA": self.NOW - 60, "ZZMCPB": self.FLOOR - 3600, "ZZMCPP": self.FLOOR + 600}
         data = self._holdings(mcp_client, epochs, open_tickers={"ZZMCPA"})
@@ -262,3 +273,150 @@ class TestStaleHoldingTickers:
         assert prices.stale_quotes_reason([]) is None
         reason = prices.stale_quotes_reason(["A", "B", "C", "D", "E", "F", "G"])
         assert reason.startswith("7 held ticker(s)") and "A, B, C, D, E and 2 more" in reason
+
+
+class TestRefreshBehindHeldQuotes:
+    NOW = 1_800_000_000.0
+    FLOOR = NOW - 7200
+
+    @staticmethod
+    def _row(ticker):
+        return {"ticker": ticker, "market_price": 10.0, "priced_at_cost": False, "market_price_currency": "GBP"}
+
+    @staticmethod
+    def _inline_submit(key, refresh, **kwargs):
+        from concurrent.futures import Future
+        future = Future()
+        future.set_result(refresh())
+        return future
+
+    def _patched(self, stale, due, submit=None):
+        from contextlib import ExitStack
+        stack = ExitStack()
+        stack.enter_context(patch("mcp_server.prices.stale_holding_tickers", return_value=stale))
+        stack.enter_context(patch("mcp_server.prices.tickers_needing_refresh", return_value=due))
+        stack.enter_context(patch("mcp_server.prices.submit_cache_refresh", side_effect=submit or self._inline_submit))
+        return stack
+
+    def test_nothing_stale_returns_false_without_submitting(self, quote_fetches):
+        from mcp_server import prices
+        with patch("mcp_server.prices.stale_holding_tickers", return_value=[]), \
+             patch("mcp_server.prices.tickers_needing_refresh") as due, \
+             patch("mcp_server.prices.submit_cache_refresh") as submit:
+            assert prices.refresh_behind_held_quotes([self._row("ZZA")]) is False
+        due.assert_not_called()
+        submit.assert_not_called()
+        assert quote_fetches == []
+
+    def test_stale_and_due_tickers_are_fetched_exactly_and_true_is_returned(self, quote_fetches):
+        from mcp_server import prices
+        with self._patched(["ZZA", "ZZB"], ["ZZB"]) as _, patch("mcp_server.prices.submit_cache_refresh", side_effect=self._inline_submit) as submit:
+            assert prices.refresh_behind_held_quotes([self._row("ZZA"), self._row("ZZB")]) is True
+        assert quote_fetches == [["ZZB"]]
+        assert submit.call_args.args[0] == "mcp_held_quotes"
+
+    def test_excluded_and_synthetic_tickers_are_never_fetched(self, quote_fetches):
+        from mcp_server import prices
+        with self._patched(["ZZA", "TBILL-704", "PENSION-3"], ["ZZA", "TBILL-704", "PENSION-3"]):
+            assert prices.refresh_behind_held_quotes([self._row("ZZA")]) is True
+        assert quote_fetches == [["ZZA"]]
+
+    def test_only_excluded_tickers_due_means_no_fetch(self, quote_fetches):
+        from mcp_server import prices
+        with patch("mcp_server.prices.stale_holding_tickers", return_value=["TBILL-704"]), \
+             patch("mcp_server.prices.tickers_needing_refresh", return_value=["TBILL-704"]), \
+             patch("mcp_server.prices.submit_cache_refresh") as submit:
+            assert prices.refresh_behind_held_quotes([self._row("TBILL-704")]) is False
+        submit.assert_not_called()
+        assert quote_fetches == []
+
+    def test_a_ticker_inside_the_settle_window_is_not_fetched(self, quote_fetches):
+        from mcp_server import prices
+        with patch("mcp_server.prices.stale_holding_tickers", return_value=["ZZA"]), \
+             patch("mcp_server.prices.tickers_needing_refresh", return_value=[]), \
+             patch("mcp_server.prices.submit_cache_refresh") as submit:
+            assert prices.refresh_behind_held_quotes([self._row("ZZA")]) is False
+        submit.assert_not_called()
+        assert quote_fetches == []
+
+    def test_a_refused_submit_returns_false(self, quote_fetches):
+        from mcp_server import prices
+        with self._patched(["ZZA"], ["ZZA"], submit=lambda *a, **k: None):
+            assert prices.refresh_behind_held_quotes([self._row("ZZA")]) is False
+        assert quote_fetches == []
+
+    def test_a_fetch_still_running_after_the_wait_returns_false_and_logs(self, caplog):
+        from concurrent.futures import Future
+        from mcp_server import prices
+        pending = Future()
+        with self._patched(["ZZA"], ["ZZA"], submit=lambda *a, **k: pending), \
+             patch("mcp_server.prices.MCP_QUOTE_REFRESH_WAIT_SECONDS", 0.01), caplog.at_level("INFO", logger="mcp_server.prices"):
+            assert prices.refresh_behind_held_quotes([self._row("ZZA")]) is False
+        assert "still running" in caplog.text
+
+
+class TestHoldingsRebuildAfterRefresh:
+    NOW = 1_800_000_000.0
+
+    class _OpenJudge:
+        def __init__(self, tickers):
+            pass
+
+        def session(self, ticker, currency):
+            return True, None
+
+    def _run(self, mcp_client, tool, fetched_price, fetch_finishes=True):
+        state = {"fetched": False, "builds": 0}
+        engine = "mcp_server.tools.%s.portfolio_metrics_engine.holdings_with_metrics_all_accounts" % tool
+        from accounts import portfolio_metrics_engine
+        real = portfolio_metrics_engine.holdings_with_metrics_all_accounts
+
+        def build():
+            state["builds"] += 1
+            return real()
+
+        def fetch(tickers, wait_seconds=None):
+            state["fetched"] = True
+            conn = get_connection()
+            try:
+                conn.execute("UPDATE stock_signals SET current_price = ? WHERE ticker = 'ZZMCPB'", (fetched_price,))
+                conn.commit()
+            finally:
+                conn.close()
+            return True
+
+        def epochs(tickers=None):
+            at = self.NOW - 60 if state["fetched"] else self.NOW - 3600
+            return {"ZZMCPA": self.NOW - 60, "ZZMCPB": at, "ZZMCPP": self.NOW - 60}
+
+        from concurrent.futures import Future
+
+        def submit(key, refresh, **kwargs):
+            future = Future()
+            if fetch_finishes:
+                future.set_result(refresh())
+            return future
+
+        with patch(engine, side_effect=build), patch("mcp_server.prices.fetch_and_save_pulse", fetch), \
+             patch("mcp_server.prices.quote_epochs", side_effect=epochs), \
+             patch("mcp_server.prices.QuoteSessionJudge", self._OpenJudge), \
+             patch("mcp_server.prices.tickers_needing_refresh", side_effect=lambda stale, rate: list(stale)), \
+             patch("mcp_server.prices.submit_cache_refresh", side_effect=submit), \
+             patch("mcp_server.prices.MCP_QUOTE_REFRESH_WAIT_SECONDS", 0.01), \
+             patch("markets.market_pulse.time", SimpleNamespace(time=lambda: self.NOW)):
+            return tool_data(call(mcp_client, tool)), state
+
+    def test_get_holdings_rebuilds_its_rows_after_a_finished_refresh(self, mcp_client, holdings_book):
+        data, state = self._run(mcp_client, "get_holdings", 55.0)
+        rows = {(r["account_id"], r["ticker"]): r for r in data["data"]["holdings"]}
+        assert state["builds"] == 2
+        assert rows[(holdings_book["first"], "ZZMCPB")]["market_price"] == 55.0
+        assert data["stale"] is False and data["freshness"]["status"] != "behind"
+
+    def test_get_holdings_answers_with_the_cached_rows_and_behind_when_the_fetch_does_not_finish(self, mcp_client, holdings_book):
+        data, state = self._run(mcp_client, "get_holdings", 55.0, fetch_finishes=False)
+        rows = {(r["account_id"], r["ticker"]): r for r in data["data"]["holdings"]}
+        assert state["builds"] == 1
+        assert rows[(holdings_book["first"], "ZZMCPB")]["market_price"] == 50.0
+        assert data["stale"] is True and data["freshness"]["status"] == "behind"
+        assert "ZZMCPB" in data["freshness"]["reason"]

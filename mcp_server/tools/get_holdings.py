@@ -2,7 +2,7 @@ from typing import Any, Optional
 
 from accounts import portfolio_metrics_engine
 from accounts.accounts_engine import oldest_quote_epoch
-from constants import MCP_WEEK_CHANGE_SESSIONS
+from constants import MCP_WEEK_CHANGE_SESSIONS, MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
 from fundamentals_helpers import REVERSE_DCF_VERDICTS
 from price_history_helpers import last_session_change
 from portfolio_service import persisted_fx_reads
@@ -10,7 +10,7 @@ from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_synthetic_ticker
 
 from ..envelope import envelope, iso_utc
-from ..prices import stale_holding_tickers, stale_quotes_reason
+from ..prices import refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason
 from ..scope import ACCOUNT_ALL, AccountArg, ghostfolio_scope_ids, resolve_scope
 from ..server import READ_ONLY, server
 
@@ -29,7 +29,7 @@ _HOLDING_UNITS = {
     "implied_fcf_cagr/expectation_gap/dcf_verdict": "Reverse DCF from the stored run (an equity-based reverse DCF at the cost of equity, not an enterprise-value/WACC model): implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's own historical growth, in fraction points; dcf_verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; all three are null when no Reverse DCF is stored or it could not be computed (get_ticker_snapshot gives the status)",
     "position_targets": "the holding's low_limit (buy) and high_limit (sell) Position Target prices in market_price_currency (GBp means pence), null when unset; propose_target_change sets or clears them",
     "priced_at_cost": "true when no usable price or FX rate exists; market_value, gain_value, gain_pct and allocation_pct are then null",
-    "as_of": "oldest market quote behind the prices; Treasury Bills are priced analytically and mutual funds are priced once a day, so neither sets it. stale/freshness.behind judge each held ticker's quote on its own exchange's session (open: refreshed within the dashboard's refresh floor; closed: taken at or after its last close), never the oldest quote across exchanges",
+    "as_of": f"oldest market quote behind the prices; Treasury Bills are priced analytically and mutual funds are priced once a day, so neither sets it. stale/freshness.behind judge each held ticker's quote on its own exchange's session (open: taken within the last {MCP_HELD_QUOTE_FLOOR_SECONDS // 60} minutes; closed: taken at or after its last close); a call that finds behind quotes first fetches them and waits up to {MCP_QUOTE_REFRESH_WAIT_SECONDS} seconds, so behind means the fetch had not finished or the exchange has just opened and its delayed feed is not yet settled, never the oldest quote across exchanges",
 }
 
 
@@ -63,6 +63,8 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
     scope = resolve_scope(account, allow_ghostfolio=False)
     with persisted_fx_reads():
         rows = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
+        if refresh_behind_held_quotes(rows):
+            rows = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
     if scope != ACCOUNT_ALL:
         account_id = int(scope.split(":", 1)[1])
         rows = [r for r in rows if r["account_id"] == account_id]

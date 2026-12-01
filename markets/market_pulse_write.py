@@ -15,6 +15,7 @@ from db.helpers import upsert_fx_quote
 from markets.gilt_engine import GiltDataService
 from markets.market_pulse import SPARKLINE_MAX_POINTS, get_index_tickers
 from markets.market_session_helpers import (
+    MARKET_STATUS_PROXY,
     build_registry_exchange_map,
     cached_registry_exchange_map,
     extended_quote_from_snapshot,
@@ -33,6 +34,8 @@ _STALE_ALERT_THRESHOLD_SECONDS = 1800
 
 # Non-blocking lock prevents duplicate concurrent fetches without a check-then-set race.
 _FETCH_LOCK = threading.Lock()
+_PENDING_LOCK = threading.Lock()
+_pending_tickers: set = set()
 
 
 class _Quote(NamedTuple):
@@ -49,7 +52,7 @@ class _Quote(NamedTuple):
 
 
 def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn: Any = None) -> None:
-    """Shares a price another engine already fetched for its own use instead of it being discarded; keeps an existing name if one is already on record. A write made while the ticker's regular session is open ends any pre/post tick still on the row."""
+    """Shares a price another engine already fetched for its own use instead of it being discarded; keeps an existing name if one is already on record. A write made while the ticker's regular session is open ends any pre/post tick still on the row. It clears market_state (except on an exchange's session proxy, which only fetch_and_save_pulse sets): the caller has no Yahoo session state, and the label of an earlier fetch would contradict the new price."""
     if price is None or not prev_close:
         return
     if ticker.endswith("=X") and (not math.isfinite(float(price)) or price <= 0):
@@ -71,8 +74,9 @@ def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn:
                 change_pts = excluded.change_pts,
                 change_pct = excluded.change_pct,
                 is_positive = excluded.is_positive,
-                last_updated = excluded.last_updated
-        ''', (ticker, name, price, change_pts, change_pct, int(change_pts >= 0), time.time()))
+                last_updated = excluded.last_updated,
+                market_state = CASE WHEN ? THEN market_pulse_cache.market_state ELSE NULL END
+        ''', (ticker, name, price, change_pts, change_pct, int(change_pts >= 0), time.time(), int(ticker in MARKET_STATUS_PROXY.values())))
         if regular_session:
             cursor.execute(
                 "UPDATE market_pulse_cache SET extended_price = NULL, extended_change_pts = NULL, extended_change_pct = NULL, "
@@ -399,11 +403,33 @@ def _save_gilt_pulse(cursor: Any, index_tickers: dict, current_time: float) -> N
         logger.error("[MARKET PULSE BACKGROUND] FT Gilt pipeline execution failed: %s", ex)
 
 
-def fetch_and_save_pulse(tickers_to_fetch: List[str]) -> None:
-    """Fetches live ticks from Yahoo Finance and saves to DB; UK10YG is sourced exclusively from FT.com."""
-    if not _FETCH_LOCK.acquire(blocking=False):
-        return
+def fetch_and_save_pulse(tickers_to_fetch: List[str], wait_seconds: Optional[float] = None) -> bool:
+    """Fetches live ticks from Yahoo Finance and saves to DB; UK10YG is sourced exclusively from FT.com. While another fetch runs, the tickers are queued for that fetch to take after its own batch instead of being dropped (one poll fires a held and a Markets refresh at once). With wait_seconds a caller that needs the quotes waits up to that long for the running fetch, which has taken its tickers by the time it lets go; True when the tickers were fetched, False when they were only queued."""
+    with _PENDING_LOCK:
+        _pending_tickers.update(tickers_to_fetch)
+    while True:
+        acquired = _FETCH_LOCK.acquire(blocking=False) or (wait_seconds is not None and _FETCH_LOCK.acquire(timeout=wait_seconds))
+        if not acquired:
+            logger.info("[MARKET PULSE] A fetch is running; %d ticker(s) queued for it", len(tickers_to_fetch))
+            return False
+        try:
+            fetched: set = set()
+            while True:
+                with _PENDING_LOCK:
+                    batch = sorted(_pending_tickers - fetched)
+                    _pending_tickers.clear()
+                if not batch:
+                    break
+                _fetch_batch(batch)
+                fetched.update(batch)
+        finally:
+            _FETCH_LOCK.release()
+        with _PENDING_LOCK:
+            if not _pending_tickers:
+                return True
 
+
+def _fetch_batch(tickers_to_fetch: List[str]) -> None:
     conn = None
     try:
         index_tickers = get_index_tickers()
@@ -453,4 +479,3 @@ def fetch_and_save_pulse(tickers_to_fetch: List[str]) -> None:
     finally:
         if conn:
             conn.close()
-        _FETCH_LOCK.release()

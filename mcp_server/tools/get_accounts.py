@@ -7,7 +7,7 @@ from portfolio_service import persisted_fx_reads
 from time_engine import last_settled_session_close_utc
 
 from ..envelope import ENVELOPE_EXCHANGES, envelope, iso_utc
-from ..prices import stale_holding_tickers, stale_quotes_reason
+from ..prices import refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason
 from ..server import READ_ONLY, server
 
 SNAPSHOT_AFTER_CLOSE_GRACE_SECONDS = 2 * 3600  # the performance refresh after each close lands within this, so an older snapshot means a missed refresh
@@ -36,11 +36,14 @@ def get_accounts() -> dict[str, Any]:
     """List every account (Trading, Pension, House, plus Ghostfolio accounts when enabled) with cash, equity value, P/L, period gains and the last session's move (day_pnl) in the base currency."""
     missing = []
     with persisted_fx_reads():
+        holdings = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
+        if refresh_behind_held_quotes(holdings):
+            holdings = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
+        stale = stale_holding_tickers(holdings)
         scope_accounts, _ = list_scope_accounts_with_values()
         trading = portfolio_metrics_engine.account_metrics_list(refresh_missing=False)["accounts"]
         other = portfolio_metrics_engine.other_accounts_list()["accounts"]
         day_pnl = portfolio_metrics_engine.account_day_pnl()
-        stale = stale_holding_tickers(portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"])
 
     scope_by_id = {a["id"]: a for a in scope_accounts}
     rows = []

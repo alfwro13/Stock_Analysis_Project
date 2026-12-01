@@ -880,6 +880,16 @@ class TestIsPriceFresh:
             assert _mp.is_price_fresh(time.time() - 3600, 100.0, 60, market_open=True) is False
             assert _mp.is_price_fresh(time.time() - 30, 100.0, 60, market_open=True) is True
 
+    def test_open_floor_seconds_widens_the_open_session_window_and_the_default_is_300(self):
+        aged = time.time() - 450
+        assert _mp.is_price_fresh(aged, 100.0, 60, market_open=True) is False
+        assert _mp.is_price_fresh(aged, 100.0, 60, market_open=True, open_floor_seconds=600) is True
+        assert _mp.is_price_fresh(time.time() - 650, 100.0, 60, market_open=True, open_floor_seconds=600) is False
+        assert _mp.is_price_fresh(time.time() - 250, 100.0, 60, market_open=True) is True
+
+    def test_open_floor_seconds_never_changes_a_closed_session_judgement(self):
+        assert _mp.is_price_fresh(time.time() - 3600, 100.0, 60, market_open=False, open_floor_seconds=1) is True
+
     def test_fresh_when_market_open_and_within_window(self):
         with patch("markets.market_pulse.is_trading_session", return_value=True):
             assert _mp.is_price_fresh(time.time() - 30, 100.0, 60) is True
