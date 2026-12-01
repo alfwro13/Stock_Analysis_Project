@@ -1,3 +1,4 @@
+import threading
 import sys
 import sqlite3
 from pathlib import Path
@@ -14,7 +15,7 @@ from db import connection as _connection_layer
 from markets import market_pulse as _mp
 from markets import market_pulse_write as _mw
 
-pytestmark = pytest.mark.restore_tables("market_pulse_sparkline")
+pytestmark = pytest.mark.restore_tables("market_pulse_sparkline", "market_pulse_cache")
 
 
 MUTUAL_FUND = "0P00018XAR.L"
@@ -1462,3 +1463,109 @@ class TestIsExtendedSession:
         from markets import market_session_helpers
         with patch.object(market_session_helpers, "get_exchange_session_state", return_value=state):
             assert market_session_helpers.is_extended_session(exchange) is expected
+
+
+class TestUpsertLivePriceMarketState:
+    """A shared price carries no Yahoo session state, so the label of an earlier fetch is cleared; an exchange's session proxy keeps it."""
+
+    def _set_state(self, ticker, state):
+        conn = _conn()
+        conn.execute("UPDATE market_pulse_cache SET market_state = ? WHERE ticker = ?", (state, ticker))
+        conn.commit()
+        conn.close()
+
+    def test_a_normal_ticker_row_loses_its_market_state(self):
+        ticker = "_PULSE_STATE_STK"
+        _mw.upsert_live_price(ticker, "Test Co", 100.0, 90.0)
+        self._set_state(ticker, "REGULAR")
+        _mw.upsert_live_price(ticker, "Test Co", 101.0, 90.0)
+        row = _read_cache(ticker)
+        assert row["price"] == 101.0 and row["market_state"] is None
+
+    def test_a_session_proxy_row_keeps_its_market_state(self):
+        _mw.upsert_live_price("^FTSE", "FTSE 100", 8000.0, 7900.0)
+        self._set_state("^FTSE", "REGULAR")
+        _mw.upsert_live_price("^FTSE", "FTSE 100", 8010.0, 7900.0)
+        row = _read_cache("^FTSE")
+        assert row["price"] == 8010.0 and row["market_state"] == "REGULAR"
+
+
+class TestFetchAndSavePulseQueue:
+    """A call made while another fetch runs is queued for that fetch instead of dropped."""
+
+    @pytest.fixture(autouse=True)
+    def _clean(self):
+        _mw._pending_tickers.clear()
+        yield
+        _mw._pending_tickers.clear()
+
+    def test_a_busy_call_returns_at_once_logs_and_leaves_its_tickers_pending(self, caplog):
+        assert _mw._FETCH_LOCK.acquire(blocking=False)
+        try:
+            with patch.object(_mw, "_fetch_batch") as batch, caplog.at_level("INFO", logger=_mw.logger.name):
+                _mw.fetch_and_save_pulse(["QA", "QB"])
+            batch.assert_not_called()
+            assert _mw._pending_tickers == {"QA", "QB"}
+            assert "[MARKET PULSE] A fetch is running; 2 ticker(s) queued for it" in caplog.text
+        finally:
+            _mw._FETCH_LOCK.release()
+
+    def test_the_holder_fetches_its_own_batch_with_the_queued_tickers_never_twice(self):
+        batches = []
+        with patch.object(_mw, "_fetch_batch", side_effect=lambda tickers: batches.append(list(tickers))):
+            _mw._pending_tickers.update({"QB", "QC"})
+            _mw.fetch_and_save_pulse(["QA", "QB"])
+        assert batches == [["QA", "QB", "QC"]]
+        assert _mw._pending_tickers == set()
+        assert not _mw._FETCH_LOCK.locked()
+
+    def test_a_waiting_caller_gets_true_once_the_running_fetch_lets_go(self):
+        """The running fetch takes the queued tickers before it releases the lock, so a caller that waits for the lock has its quotes."""
+        assert _mw._FETCH_LOCK.acquire(blocking=False)
+        threading.Timer(0.2, _mw._FETCH_LOCK.release).start()
+        with patch.object(_mw, "_fetch_batch") as batch:
+            assert _mw.fetch_and_save_pulse(["QA"], wait_seconds=5) is True
+        batch.assert_called_once_with(["QA"])
+        assert not _mw._FETCH_LOCK.locked()
+
+    def test_a_waiting_caller_gets_false_when_the_fetch_outlasts_the_wait(self):
+        assert _mw._FETCH_LOCK.acquire(blocking=False)
+        try:
+            with patch.object(_mw, "_fetch_batch") as batch:
+                assert _mw.fetch_and_save_pulse(["QA"], wait_seconds=0.05) is False
+            batch.assert_not_called()
+            assert _mw._pending_tickers == {"QA"}
+        finally:
+            _mw._FETCH_LOCK.release()
+
+    def test_a_ticker_queued_during_a_batch_is_fetched_after_it_and_not_refetched(self):
+        batches = []
+
+        def fetch(tickers):
+            batches.append(list(tickers))
+            if len(batches) == 1:
+                _mw.fetch_and_save_pulse(["QLATE", "QA"])
+
+        with patch.object(_mw, "_fetch_batch", side_effect=fetch):
+            _mw.fetch_and_save_pulse(["QA"])
+        assert batches == [["QA"], ["QLATE"]]
+        assert _mw._pending_tickers == set()
+
+    def test_a_ticker_queued_between_the_last_drain_and_the_release_is_not_lost(self):
+        batches = []
+        real = _mw._FETCH_LOCK
+
+        class Lock:
+            def acquire(self, blocking=False):
+                return real.acquire(blocking=blocking)
+
+            def release(self):
+                real.release()
+                if len(batches) == 1:
+                    with _mw._PENDING_LOCK:
+                        _mw._pending_tickers.add("QZ")
+
+        with patch.object(_mw, "_FETCH_LOCK", Lock()), \
+             patch.object(_mw, "_fetch_batch", side_effect=lambda tickers: batches.append(list(tickers))):
+            _mw.fetch_and_save_pulse(["QA"])
+        assert batches == [["QA"], ["QZ"]]

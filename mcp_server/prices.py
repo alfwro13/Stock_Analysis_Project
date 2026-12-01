@@ -1,13 +1,20 @@
+import logging
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from typing import Optional
 
-from accounts.accounts_engine import current_price_map, oldest_quote_epoch, quote_epochs
+from accounts.accounts_engine import current_price_map, oldest_quote_epoch, quote_epochs, tickers_needing_refresh
+from cache_refresh_helpers import submit_cache_refresh
 from config import load_config
+from constants import MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
 from db.helpers import get_mutual_fund_tickers
 from markets.market_pulse import QuoteSessionJudge, get_all_cached_pulse, is_price_fresh
+from markets.market_pulse_write import fetch_and_save_pulse
 from price_history_helpers import last_session_change
-from utils import is_synthetic_ticker
+from utils import is_excluded_from_yahoo_fetch, is_synthetic_ticker
 
 from .envelope import iso_utc
+
+logger = logging.getLogger(__name__)
 
 
 def extended_part(session: str, price: float, change: Optional[float], change_pct: Optional[float], epoch: Optional[float]) -> dict:
@@ -70,13 +77,36 @@ def stale_holding_tickers(rows: list) -> list:
     stale = []
     for ticker in market:
         market_open, floor = judge.session(ticker, currencies[ticker])
-        if ticker in epochs and not is_price_fresh(epochs[ticker], prices[ticker], refresh_rate, market_open, floor):
+        if ticker in epochs and not is_price_fresh(epochs[ticker], prices[ticker], refresh_rate, market_open, floor, MCP_HELD_QUOTE_FLOOR_SECONDS):
             stale.append(ticker)
     return stale
+
+
+def _fetch_quotes(tickers: list) -> bool:
+    return fetch_and_save_pulse(tickers, wait_seconds=MCP_QUOTE_REFRESH_WAIT_SECONDS)
+
+
+def refresh_behind_held_quotes(rows: list) -> bool:
+    """Fetches the behind held quotes through the refresh coordinator (saved to the shared cache, rule 15) and waits a short, bounded time; True when the fetch finished, so the caller rebuilds its rows. A ticker inside the open-market settle window is left to the next call."""
+    stale = stale_holding_tickers(rows)
+    if not stale:
+        return False
+    refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
+    due = [t for t in tickers_needing_refresh(stale, refresh_rate) if not is_excluded_from_yahoo_fetch(t)]
+    if not due:
+        return False
+    future = submit_cache_refresh("mcp_held_quotes", lambda: _fetch_quotes(due))
+    if future is None:
+        return False
+    try:
+        return bool(future.result(timeout=MCP_QUOTE_REFRESH_WAIT_SECONDS))
+    except FutureTimeoutError:
+        logger.info("Held-quote refresh for %d ticker(s) still running after %ds; answering with the cached quotes", len(due), MCP_QUOTE_REFRESH_WAIT_SECONDS)
+        return False
 
 
 def stale_quotes_reason(stale: list, cap: int = 5) -> Optional[str]:
     if not stale:
         return None
     named = ", ".join(stale[:cap]) + (f" and {len(stale) - cap} more" if len(stale) > cap else "")
-    return f"{len(stale)} held ticker(s) have a quote older than their own exchange's session or refresh floor: {named}"
+    return f"{len(stale)} held ticker(s) have a quote older than {MCP_HELD_QUOTE_FLOOR_SECONDS // 60} minutes while their exchange is open, or from before its last close: {named}"

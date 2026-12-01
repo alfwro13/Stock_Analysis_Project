@@ -22,6 +22,25 @@ class TestGetAccounts:
         assert set(data["market_state"].values()) <= {"open", "pre", "post", "closed"}
         assert data["units"]["amounts"].startswith("BASE_CURRENCY")
 
+    def test_behind_held_quotes_are_refreshed_and_the_holdings_rebuilt_before_judging(self, mcp_client, seeded_accounts):
+        from accounts import portfolio_metrics_engine
+        real = portfolio_metrics_engine.holdings_with_metrics_all_accounts
+
+        def builds_with(refreshed):
+            builds = []
+
+            def build():
+                builds.append(1)
+                return real()
+
+            with patch("mcp_server.tools.get_accounts.portfolio_metrics_engine.holdings_with_metrics_all_accounts", side_effect=build), \
+                 patch("mcp_server.tools.get_accounts.refresh_behind_held_quotes", return_value=refreshed) as refresh:
+                tool_data(call(mcp_client, "get_accounts"))
+            refresh.assert_called_once()
+            return len(builds)
+
+        assert builds_with(True) == builds_with(False) + 1
+
     def test_trading_account_with_a_snapshot(self, mcp_client, seeded_accounts):
         data, rows = self._rows(mcp_client)
         row = rows[seeded_accounts["snapshot"]]

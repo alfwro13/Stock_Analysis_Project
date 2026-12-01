@@ -74,8 +74,9 @@ SPARKLINE_MAX_POINTS = 60
 _DISPLAY_STALE_FLOOR_SECONDS = 300
 
 
-def is_price_fresh(last_updated: float, price: float, refresh_rate: int, market_open: Optional[bool] = None, session_floor: Optional[float] = None) -> bool:
-    """Display-only staleness (not data selection): an open market needs a quote within max(2x refresh_rate, 5 min), a floor wider than scan-to-scan gaps; a closed one needs a quote taken no more than QUOTE_CLOSE_GRACE_SECONDS before `session_floor` (quote_session_floor()'s last close) when given, else any populated row. A loop passes market_open from one judgement per exchange."""
+def is_price_fresh(last_updated: float, price: float, refresh_rate: int, market_open: Optional[bool] = None, session_floor: Optional[float] = None,
+                   open_floor_seconds: int = _DISPLAY_STALE_FLOOR_SECONDS) -> bool:
+    """Display-only staleness (not data selection): an open market needs a quote within max(2x refresh_rate, open_floor_seconds), a floor wider than scan-to-scan gaps; a closed one needs a quote taken no more than QUOTE_CLOSE_GRACE_SECONDS before `session_floor` (quote_session_floor()'s last close) when given, else any populated row. A loop passes market_open from one judgement per exchange."""
     has_data = last_updated > 0 and price != 0.0
     if not has_data:
         return False
@@ -83,7 +84,7 @@ def is_price_fresh(last_updated: float, price: float, refresh_rate: int, market_
         market_open = is_trading_session()
     if not market_open:
         return session_floor is None or last_updated >= session_floor - QUOTE_CLOSE_GRACE_SECONDS
-    return (time.time() - last_updated) <= max(refresh_rate * 2, _DISPLAY_STALE_FLOOR_SECONDS)
+    return (time.time() - last_updated) <= max(refresh_rate * 2, open_floor_seconds)
 
 
 class QuoteSessionJudge:
