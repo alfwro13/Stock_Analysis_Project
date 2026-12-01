@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from mcp_server import envelope as envelope_module
+from scheduling.scheduler_manifest import job_label
 from mcp_server.envelope import NIGHTLY_STALE_AFTER_SECONDS, STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_from_stored_utc
 
 
@@ -126,6 +127,17 @@ class TestDatedPart:
 
     def test_as_of_can_be_the_raw_data_date(self):
         assert self.part(10, as_of="2033-05-18")["as_of"] == "2033-05-18"
+
+    def test_a_part_behind_its_job_names_the_job_and_its_data_date(self):
+        with patch("mcp_server.freshness.schedule_behind", return_value=True):
+            part = self.part(10, as_of="2033-05-10", job_id="quant_scan")
+        assert part["stale"] is True and part["freshness"]["status"] == "behind"
+        assert part["freshness"]["reason"] == f"Older than expected: the newest {job_label('quant_scan')} result is from 2033-05-10, and a later run was due."
+
+    def test_a_part_behind_its_age_limit_without_a_job_names_the_limit(self):
+        part = self.part(3 * 86400, as_of="2033-05-15", stale_after=2 * 86400)
+        assert part["freshness"]["status"] == "behind"
+        assert part["freshness"]["reason"] == "Older than expected: the data is from 2033-05-15, past its 48-hour limit."
 
     def test_part_that_does_not_age_is_never_stale(self):
         assert self.part(100 * 86400, ages=False)["stale"] is False

@@ -217,6 +217,11 @@ class TestGetMarketRegime:
         assert body["data"]["market_regime"]["stale"] is True
         assert body["data"]["market_stress"]["stale"] is False
         assert body["as_of"] == f"{_day(9)}T00:00:00Z"
+        assert body["stale"] is True and body["freshness"]["status"] == "behind"
+        assert body["freshness"]["reason"].startswith("Behind: Market Regime")
+        assert "Market Stress" not in body["freshness"]["reason"].split(" (")[0]
+        assert "each part's own freshness.reason says which run is late" in body["freshness"]["reason"]
+        assert "Older than expected" in body["data"]["market_regime"]["freshness"]["reason"]
 
     def test_a_market_without_any_label_is_listed_while_the_other_keeps_its_own(self, mcp_client):
         _hmm(_day(), us=None, uk="Normal")
@@ -339,6 +344,15 @@ class TestGetMarketRegime:
         with patch("markets.market_session_helpers.is_trading_session", return_value=True):
             part = self._regime(mcp_client)["data"]["market_pulse"]
         assert part["stale"] is True and part["tiles"][0]["stale"] is True
+
+    def test_a_stale_market_pulse_tile_does_not_make_the_answer_behind(self, mcp_client):
+        _seed_everything()
+        _pulse("ZZMRA", updated=time.time() - 3600)
+        with patch("macro.regime_engine.get_latest_fear_greed", return_value={"value": 61.0, "label": "Greed", "as_of": _day()}), \
+             patch("markets.market_session_helpers.is_trading_session", return_value=True):
+            body = self._regime(mcp_client)
+        assert body["data"]["market_pulse"]["stale"] is True
+        assert body["stale"] is False and body["freshness"]["status"] != "behind"
 
     def test_a_registry_ticker_without_a_quote_is_listed(self, mcp_client):
         _pulse("ZZMRA")

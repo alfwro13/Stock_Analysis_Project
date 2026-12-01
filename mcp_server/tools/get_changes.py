@@ -8,6 +8,7 @@ from pydantic import Field
 
 from accounts.accounts_engine import native_currencies
 from constants import (
+    QUANT_SCAN_MIN_BARS,
     ACCOUNT_NAME_MAX_CHARS, CHANGE_HISTORY_RETENTION_DAYS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_ROWS, MCP_CHANGES_BIG_MOVE_SIGMA,
     MCP_CHANGES_MAX_DAYS, MCP_CHANGES_NEWS_TICKERS, MCP_CHANGES_TOP_MOVERS,
 )
@@ -112,7 +113,7 @@ def _signal_flips(window: _Window, missing: list) -> dict:
     series = history_window("score_history", window.since, window.tickers)
     absent = [t for t in window.tickers if t not in series]
     if series and absent:
-        missing.append(f"No Signal history for {_named(absent)}, so their signal change is null")
+        missing.append(f"No Signal history for {_named(absent)}, so their signal change is null; the Quant Scan scores a ticker only once it has {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none")
     comparable = _history_notes("Signal", series, window, "tickers", missing)
     flips, moves = [], []
     for ticker, entry in comparable.items():
@@ -192,7 +193,7 @@ def _big_moves(window: _Window, missing: list) -> dict:
         missing.append(f"Daily close history starts after {window.since} for {_named(late)}, so their move covers fewer than {window.days} days")
     no_vol = [r["ticker"] for r in rows if r["normal_move_pct"] is None]
     if no_vol:
-        missing.append(f"No hist_vol_20 for {_named(no_vol)}, so their normal move and sigma are null and they are never flagged as big")
+        missing.append(f"No hist_vol_20 for {_named(no_vol)}, so their normal move and sigma are null and they are never flagged as big; hist_vol_20 comes from the Quant Scan, which scores a ticker only once it has {QUANT_SCAN_MIN_BARS} daily bars")
     ordered = sorted(rows, key=lambda r: (-abs(r["move_pct"]), r["ticker"]))
     clean = lambda r: {k: v for k, v in r.items() if k != "_big"}  # noqa: E731
     last_date = max((r["to_date"] for r in rows), default=None)

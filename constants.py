@@ -278,6 +278,7 @@ NEWS_REPEATED_SUMMARY_MIN_HEADLINES = 3  # a publisher summary shared by this ma
 NLP_NEWS_MAX_AGE_DAYS      = 3     # default age limit for a headline to count; SENTIMENT_ENGINE.MAX_NEWS_AGE_DAYS overrides
 NLP_SENTIMENT_MIN_COVERAGE = 0.5   # a scan scoring a smaller share of its tickers raises the degraded-scan alert
 
+QUANT_SCAN_MIN_BARS = 200  # daily bars a ticker needs before the Quant Scan scores it (SMA-200); ML inference, signal history and hist_vol_20 follow from that row
 ML_FEATURE_MAX_AGE_TRADING_DAYS = 3  # newest quant_signals row inference accepts, and the age past which a stored ML score is not shown
 
 # ── Sentiment chart rendering ─────────────────────────────────────────────────

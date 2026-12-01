@@ -2015,6 +2015,7 @@ class TestSimulateScopeWithHypotheticalHolding:
 
         assert result["var_95_1d"] is None
         assert result["data_warnings"]
+        assert f"No usable return history for {T_NORETURNS} (need at least 10 daily observations; a ticker that is not held, watched or in the market universe has no stored price history until it is added to the Watchlist)." in result["data_warnings"]
 
     def test_raises_for_empty_scope(self):
         aid = create_account("SimEmptyScopeAcc", "GBP")

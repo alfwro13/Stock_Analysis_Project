@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import List
 
 import pandas as pd
+from constants import QUANT_SCAN_MIN_BARS
 from data_engine import load_or_fetch_daily_history
 from indicators import compute_keltner_channel, compute_quant_indicator_frame, compute_volume_profile
 from ml.ml_backfill_engine import download_spy_benchmark
@@ -86,7 +87,7 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
 
                 df.dropna(subset=['Close', 'Volume'], inplace=True)
 
-                if len(df) < 200:
+                if len(df) < QUANT_SCAN_MIN_BARS:
                     short_history.append(ticker)
                     continue
 
@@ -198,8 +199,8 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
         if read_only and no_history:
             logger.info("Quant scan '%s' skipped %d ticker(s) with no Parquet history on disk.", scan_type, no_history)
         if short_history:
-            logger.info("Quant scan '%s' skipped %d ticker(s) with fewer than 200 daily bars (SMA-200 needs them): %s",
-                        scan_type, len(short_history), ", ".join(short_history))
+            logger.info("Quant scan '%s' skipped %d ticker(s) with fewer than %d daily bars (SMA-200 needs them): %s",
+                        scan_type, len(short_history), QUANT_SCAN_MIN_BARS, ", ".join(short_history))
 
         cursor.execute("UPDATE quant_scan_states SET status = 'COMPLETED' WHERE scan_date = ? AND scan_type = ?", (today_str, scan_type))
         conn.commit()

@@ -3,7 +3,9 @@ from typing import Any, Optional
 from accounts import portfolio_metrics_engine
 from accounts.accounts_engine import oldest_quote_epoch
 from constants import MCP_WEEK_CHANGE_SESSIONS, MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
+from db.helpers import get_mutual_fund_tickers
 from fundamentals_helpers import REVERSE_DCF_VERDICTS
+from markets.market_pulse import QuoteSessionJudge
 from price_history_helpers import last_session_change
 from portfolio_service import persisted_fx_reads
 from universe.reverse_dcf_engine import get_reverse_dcf_values
@@ -84,7 +86,15 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
         week[ticker] = None if change is None else round(change[1], 4)
     no_week = sorted(ticker for ticker, pct in week.items() if pct is None)
     if no_week:
-        missing.append(f"{len(no_week)} ticker(s) have no week_change_pct because the stored daily history does not end at market_price or is shorter than {MCP_WEEK_CHANGE_SESSIONS + 1} sessions: " + ", ".join(no_week))
+        currencies = {r["ticker"]: r["market_price_currency"] for r in rows}
+        judge, funds = QuoteSessionJudge(no_week), get_mutual_fund_tickers(no_week)
+        # A fund's price is a daily NAV, never a live price, so the in-session reason cannot apply to it
+        in_session = [t for t in no_week if t not in funds and judge.session(t, currencies.get(t))[0]]
+        other = [t for t in no_week if t not in in_session]
+        if in_session:
+            missing.append(f"{len(in_session)} ticker(s) have no week_change_pct while their market is open: market_price is the live price and the last stored daily close is the previous session's, so the move fills in after the nightly history update: " + ", ".join(in_session))
+        if other:
+            missing.append(f"{len(other)} ticker(s) have no week_change_pct because the stored daily history does not end at market_price or is shorter than {MCP_WEEK_CHANGE_SESSIONS + 1} sessions: " + ", ".join(other))
     if scope == ACCOUNT_ALL and ghostfolio_scope_ids():
         missing.append("Ghostfolio accounts are not covered by get_holdings; get_xray includes them")
     reverse_dcf = get_reverse_dcf_values(sorted({r["ticker"] for r in rows}))

@@ -4,7 +4,7 @@ from db.helpers import get_ticker_registry
 from markets.market_pulse import get_all_cached_pulse, get_pulse_index_tickers
 from macro.regime_engine import crash_veto_stress_threshold, current_hmm_regime, latest_turbulence_classes, macro_conditions_snapshot, market_stress_snapshot
 
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_utc
+from ..envelope import date_epoch, dated_part, envelope, iso_utc
 from ..server import READ_ONLY, server
 
 _REGIME_UNITS = {
@@ -157,11 +157,15 @@ def get_market_regime() -> dict[str, Any]:
     threat, treasury, sentiment = _macro_parts(macro_conditions_snapshot(), missing, epochs)
     pulse = _pulse_part(missing, epochs)
     known = [e for e in epochs if e is not None]
+    # Market Pulse tiles carry their own intraday stale flags; the answer is behind only when a nightly part is
+    nightly = {"Market Regime": regime, "Market Stress": stress, "Macro threat": threat, "Fear & Greed": sentiment}
+    behind_parts = [name for name, part in nightly.items() if isinstance(part, dict) and part.get("stale")]
     return envelope(
         {
             "market_regime": regime, "market_stress": stress, "macro_threat": threat,
             "treasury_auctions": treasury, "fear_greed": sentiment, "market_pulse": pulse,
         },
         as_of=min(known) if known else None, units=_REGIME_UNITS, missing=missing,
-        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        behind=bool(behind_parts),
+        behind_reason=f"Behind: {', '.join(behind_parts)} (each part's own freshness.reason says which run is late)" if behind_parts else None,
     )

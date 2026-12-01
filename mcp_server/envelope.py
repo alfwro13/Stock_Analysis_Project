@@ -56,8 +56,16 @@ def dated_part(epoch: Optional[float], payload: dict, *, as_of: Optional[str] = 
         behind = freshness.schedule_behind(job_id, epoch, date_only=as_of is not None and len(as_of) == 10)
     if behind is None:
         behind = ages and epoch is not None and time.time() - epoch > stale_after
-    verdict = _verdict(behind, _session_context(), None, _next_update(job_id))
+    verdict = _verdict(behind, _session_context(), _part_behind_reason(as_of, stale_after, job_id) if behind else None, _next_update(job_id))
     return {"as_of": as_of, "stale": behind, "freshness": verdict, **payload}
+
+
+def _part_behind_reason(as_of: Optional[str], stale_after: int, job_id: Optional[str]) -> str:
+    if job_id:
+        from scheduling.scheduler_manifest import job_label
+
+        return f"Older than expected: the newest {job_label(job_id)} result is from {as_of}, and a later run was due."
+    return f"Older than expected: the data is from {as_of}, past its {round(stale_after / 3600)}-hour limit."
 
 
 def _next_update(job_id: Optional[str]) -> Optional[str]:

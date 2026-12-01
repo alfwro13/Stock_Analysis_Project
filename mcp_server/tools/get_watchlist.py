@@ -5,6 +5,7 @@ from pydantic import Field
 
 from accounts.accounts_engine import native_currencies
 from constants import (
+    QUANT_SCAN_MIN_BARS,
     MCP_WATCHLIST_DEFAULT_ROWS,
     MCP_WATCHLIST_MAX_OFFSET,
     MCP_WATCHLIST_MAX_ROWS,
@@ -198,7 +199,7 @@ def get_watchlist(
     if no_ml and not freshness.pending("ml_confidence"):
         missing.append(
             f"{len(no_ml)} Watchlist ticker(s) have no ML Confidence score from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days, "
-            "so ml_confidence is null and regime_weighted_score, which needs it, is null too: " + ", ".join(no_ml)
+            f"so ml_confidence is null and regime_weighted_score, which needs it, is null too (Daily ML Inference scores only tickers the Quant Scan has scored, which needs {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none): " + ", ".join(no_ml)
         )
     known = [e for e in epochs if e is not None]
     next_offset = offset + len(entries) if offset + len(entries) < total else None

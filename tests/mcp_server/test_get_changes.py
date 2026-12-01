@@ -182,7 +182,7 @@ class TestSignalFlips:
         answer = changes(mcp_client)
         assert answer["data"]["signal_flips"]["tickers_compared"] == 1
         assert any("single stored point for ZZCHB" in line for line in answer["missing"])
-        assert any("No Signal history for" in line and "ZZCHC" in line for line in answer["missing"])
+        assert any("No Signal history for" in line and "ZZCHC" in line and "only once it has 200 daily bars" in line for line in answer["missing"])
 
 
 class TestBuyRecommendationFlips:
@@ -240,7 +240,7 @@ class TestBigMoves:
         moves = answer["data"]["big_moves"]
         assert moves["rows"] == [] and moves["top_movers"][0]["ticker"] == "ZZCHC"
         assert moves["top_movers"][0]["normal_move_pct"] is None and moves["top_movers"][0]["sigma"] is None
-        assert any("No hist_vol_20 for ZZCHC" in line for line in answer["missing"])
+        assert any("No hist_vol_20 for ZZCHC" in line and "only once it has 200 daily bars" in line for line in answer["missing"])
 
     def test_a_short_price_history_starts_inside_the_window_and_is_named(self, mcp_client, book):
         vol("ZZCHA", 0.20)

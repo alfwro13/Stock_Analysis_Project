@@ -326,6 +326,7 @@ class TestMissingMlConfidence:
         assert {WATCHED, STALE, BARE} <= set(named)
         assert line.startswith(f"{len(named)} Watchlist ticker(s) have no ML Confidence score from the last ")
         assert "ml_confidence is null and regime_weighted_score" in line
+        assert "needs 200 daily bars" in line
         assert sum("no ML Confidence score" in item for item in data["missing"]) == 1
         assert data["incomplete"] is True
 
