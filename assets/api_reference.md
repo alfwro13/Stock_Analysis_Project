@@ -5606,7 +5606,7 @@ position to a scope, run on demand from the Stock Detail page's Position Sizing 
 scheduled. Recomputes VaR and max pairwise correlation as if `value` (in `BASE_CURRENCY`) of
 `ticker` were added to `scope`, using the same normalize/tier thresholds and weights as the
 Portfolio Heat Index; max drawdown is reused unchanged from the scope's current state. Every
-call is logged to `pretrade_check_log` (see `assets/db_schema_and architecture.md`). Since this
+call is logged to `pretrade_check_log` (see `assets/db_schema_and_architecture.md`). Since this
 app has no trade execution, the verdict can never actually block a purchase — it is display-only.
 
 **Query params:** `ticker` (required), `value` (required, > 0, `BASE_CURRENCY`),
@@ -5620,7 +5620,9 @@ app has no trade execution, the verdict can never actually block a purchase — 
   "check": {
     "scope": "all", "ticker": "AAPL", "proposed_value": 2000.0,
     "verdict": "warn", "breached_constraint": "Correlation",
+    "red_constraints": [],
     "phi_score": 55.0, "tier": "YELLOW",
+    "phi_score_before": 48.0, "tier_before": "YELLOW",
     "var_pct_of_equity": 2.4, "var_tier": "YELLOW",
     "max_correlation": 0.62, "correlation_tier": "YELLOW",
     "drawdown_pct": 3.0, "drawdown_tier": "GREEN",
@@ -5633,10 +5635,11 @@ app has no trade execution, the verdict can never actually block a purchase — 
 }
 ```
 
-`verdict` is one of `approve` / `warn` / `reject`, mirroring the PHI tier (`GREEN`/`YELLOW`/`RED`).
+`verdict` is one of `approve` / `warn` / `reject`, mirroring the PHI tier after the addition (`GREEN`/`YELLOW`/`RED`), with one exception: when the scope's Heat Index is already `RED` before the addition and the addition lowers the score (any decrease, compared at 2 decimals) while it stays `RED`, the verdict is `warn` (it reduces risk but leaves the scope Red). A `RED` result that does not lower the score, or that starts below `RED`, is `reject`.
+`phi_score_before` and `tier_before` are the scope's Heat Index and tier before the addition, recomputed the same way as the score after the addition (a zero-size what-if, so both cover the same holdings; it can differ slightly from the stored Heat Index) (`null` when an input is missing). `red_constraints` lists every input (`VaR`, `Correlation`, `Drawdown`) that is `RED` after the addition (empty when none); `breached_constraint` still names only the first.
 When the VaR, correlation or drawdown input could not be computed (a missing input would score as zero
 risk), `verdict`, `tier`, `phi_score`, `breached_constraint` and `suggested_reduced_value` are `null`,
-the tier of each missing input is `null`, `unavailable_inputs` lists the missing inputs
+the tier of each missing input is `null`, `red_constraints` is empty, `unavailable_inputs` lists the missing inputs
 (`"VaR"`, `"correlation"`, `"drawdown"`) and `data_warnings` says why (`"correlation"` is also listed, with `null` `max_correlation`, when the candidate has no measured correlation with any current holding); the call is logged with verdict `unavailable`.
 `breached_constraint` names the worst RED sub-metric (`VaR`, `Correlation`, or `Drawdown`), falling
 back to the worst YELLOW one when nothing is RED, or `null` on approve. `suggested_reduced_value`

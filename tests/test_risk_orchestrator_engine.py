@@ -23,6 +23,7 @@ from db.database import get_connection
 from risk_orchestrator_engine import (
     _sub_score,
     _tier_for,
+    _heat_inputs,
     compute_portfolio_heat,
     compute_ticker_risk_contributions,
     get_critical_scopes,
@@ -723,8 +724,13 @@ class TestEvaluatePretradeCheck:
             "portfolio_total_value": 20000.0, "hypothetical_weight": 0.05,
             "data_warnings": ["No usable return history for AAPL (need at least 10 daily observations)."],
         }
+        healthy_before = {**sim, "var_pct_of_equity": 0.5, "max_pairwise_correlation": 0.1}
+
+        def _by_size(scope, ticker, value, read_only=False):
+            return healthy_before if value == 0.0 else sim
+
         with patch("risk_orchestrator_engine.assemble_xray_report", return_value={"risk_metrics": risk_metrics}), \
-             patch("risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", return_value=sim) as simulate:
+             patch("risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_by_size) as simulate:
             result = evaluate_pretrade_check("all", "AAPL", 1000.0, config=_ro_config())
 
         assert result["unavailable_inputs"] == missing
@@ -734,7 +740,7 @@ class TestEvaluatePretradeCheck:
         assert (result["correlation_tier"] is None) == (corr is None)
         assert (result["drawdown_tier"] is None) == (drawdown is None)
         assert result["data_warnings"]
-        assert simulate.call_count == 1
+        assert simulate.call_count == 2
 
     def test_reject_with_var_breach_and_convergent_suggestion(self):
         def _sim(scope, ticker, value, read_only=False):
@@ -831,3 +837,113 @@ class TestEvaluatePretradeCheck:
         with patch("risk_orchestrator_engine.assemble_xray_report", side_effect=RuntimeError("no holdings")):
             with pytest.raises(RuntimeError):
                 evaluate_pretrade_check("all", "AAPL", 1000.0, config=_ro_config())
+
+
+def _baseline_report(drawdown=-0.2, var_pct=None, corr=None, total=10000.0):
+    metrics = {"max_drawdown": drawdown}
+    if var_pct is not None:
+        metrics["var_95_1d"] = var_pct / 100 * total
+    if corr is not None:
+        metrics["max_pairwise_correlation"] = corr
+    return {"risk_metrics": metrics, "portfolio_total_value": total}
+
+
+def _sim(var_pct, corr):
+    return {
+        "var_95_1d": None if var_pct is None else var_pct * 100, "var_pct_of_equity": var_pct, "portfolio_vol": 0.2,
+        "avg_pairwise_correlation": corr, "max_pairwise_correlation": corr,
+        "portfolio_total_value": 11000.0, "hypothetical_weight": 0.09, "data_warnings": [],
+    }
+
+
+def _pretrade(before, after, drawdown=-0.2, baseline=None):
+    """before/after are (VaR %, max correlation); the zero-size simulation answers for before."""
+    calls = []
+
+    def _by_size(scope, ticker, value, read_only=False):
+        calls.append(value)
+        return _sim(*before) if value == 0.0 else _sim(*after)
+
+    with patch("risk_orchestrator_engine.assemble_xray_report", return_value=baseline or _baseline_report(drawdown)), \
+         patch("risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_by_size):
+        result = evaluate_pretrade_check("all", "AAPL", 1000.0, config=_ro_config())
+    result["_sim_values"] = calls
+    return result
+
+
+class TestPretradeCheckAlreadyRed:
+    """A buy into an already-Red scope is warn when it lowers the Heat Index, reject otherwise."""
+
+    def test_before_figures_come_from_the_zero_size_simulation(self):
+        xray_only_red = _baseline_report(-0.2, var_pct=10.0, corr=0.9)
+        result = _pretrade((0.5, 0.1), (0.6, 0.1), baseline=xray_only_red)
+        assert 0.0 in result["_sim_values"] and 1000.0 in result["_sim_values"]
+        assert result["tier_before"] == TIER_GREEN and result["phi_score_before"] == 38.0
+
+    def test_red_before_and_lower_red_after_warns_and_lists_every_red_input(self):
+        result = _pretrade((10.0, 0.8), (2.4, 0.8))
+        assert (result["tier_before"], result["phi_score_before"]) == (TIER_RED, 100.0)
+        assert result["tier"] == TIER_RED and result["phi_score"] < result["phi_score_before"]
+        assert result["verdict"] == "warn"
+        assert result["red_constraints"] == ["Correlation", "Drawdown"]
+        assert result["breached_constraint"] == "Correlation"
+
+    def test_every_red_input_is_listed(self):
+        result = _pretrade((10.0, 0.9), (3.0, 0.8))
+        assert result["verdict"] == "warn"
+        assert result["red_constraints"] == ["VaR", "Correlation", "Drawdown"]
+
+    def test_red_before_and_equal_score_after_rejects(self):
+        result = _pretrade((5.0, 0.8), (5.0, 0.8))
+        assert result["phi_score"] == result["phi_score_before"] == 100.0
+        assert result["verdict"] == "reject"
+
+    def test_red_before_and_higher_score_after_rejects(self):
+        result = _pretrade((3.0, 0.8), (5.0, 0.8))
+        assert result["tier_before"] == TIER_RED and result["phi_score"] > result["phi_score_before"]
+        assert result["verdict"] == "reject"
+
+    def test_yellow_before_and_red_after_rejects(self):
+        result = _pretrade((3.0, 0.6), (5.0, 0.8), drawdown=-0.07)
+        assert result["tier_before"] == TIER_YELLOW and result["phi_score_before"] < 75
+        assert result["tier"] == TIER_RED and result["verdict"] == "reject"
+        assert "VaR" in result["red_constraints"]
+
+    def test_yellow_after_still_warns(self):
+        result = _pretrade((3.0, 0.6), (2.5, 0.6), drawdown=-0.07)
+        assert result["tier"] == TIER_YELLOW and result["verdict"] == "warn"
+        assert result["red_constraints"] == []
+
+    def test_green_after_still_approves(self):
+        result = _pretrade((0.5, 0.1), (0.5, 0.1), drawdown=-0.01)
+        assert result["verdict"] == "approve" and result["tier_before"] == TIER_GREEN
+        assert result["red_constraints"] == [] and result["phi_score_before"] is not None
+
+    @pytest.mark.parametrize("before", [(None, 0.8), (10.0, None)])
+    def test_missing_before_input_leaves_before_null_and_red_after_rejects(self, before):
+        result = _pretrade(before, (2.4, 0.8))
+        assert result["phi_score_before"] is None and result["tier_before"] is None
+        assert result["tier"] == TIER_RED and result["verdict"] == "reject"
+
+    def test_missing_drawdown_leaves_before_null_and_gives_no_verdict(self):
+        result = _pretrade((10.0, 0.8), (2.4, 0.8), baseline=_baseline_report(None))
+        assert result["phi_score_before"] is None and result["tier_before"] is None
+        assert result["verdict"] is None
+
+
+class TestHeatInputs:
+    def test_derives_var_pct_correlation_and_absolute_drawdown_pct(self):
+        report = {"risk_metrics": {"var_95_1d": 250.0, "max_pairwise_correlation": 0.4, "max_drawdown": -0.0734}, "portfolio_total_value": 10000.0}
+        assert _heat_inputs(report) == (2.5, 0.4, 7.34)
+
+    def test_missing_values_are_none(self):
+        assert _heat_inputs({"risk_metrics": {}, "portfolio_total_value": 0}) == (None, None, None)
+        assert _heat_inputs({}) == (None, None, None)
+
+    def test_compute_portfolio_heat_output_for_a_fixture_report(self):
+        report = {"risk_metrics": {"var_95_1d": 300.0, "max_pairwise_correlation": 0.6, "max_drawdown": -0.07}, "portfolio_total_value": 10000.0, "holdings": []}
+        with patch("risk_orchestrator_engine.assemble_xray_report", return_value=report):
+            result = compute_portfolio_heat("all", "All Accounts", _ro_config())
+        assert (result["var_pct_of_equity"], result["max_correlation"], result["drawdown_pct"]) == (3.0, 0.6, 7.0)
+        assert (result["var_tier"], result["correlation_tier"], result["drawdown_tier"]) == (TIER_RED, TIER_YELLOW, TIER_YELLOW)
+        assert result["phi_score"] == 72.0 and result["tier"] == TIER_YELLOW

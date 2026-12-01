@@ -13,7 +13,7 @@ pytestmark = pytest.mark.restore_tables("reverse_dcf")
 
 _CHECK = {
     "scope": "all", "ticker": "ZZPT", "proposed_value": 1000.0, "verdict": "warn", "breached_constraint": "Correlation",
-    "phi_score": 52.5, "tier": "YELLOW", "var_pct_of_equity": 1.8, "var_tier": "GREEN", "max_correlation": 0.82,
+    "phi_score": 52.5, "tier": "YELLOW", "phi_score_before": 48.0, "tier_before": "YELLOW", "red_constraints": [], "var_pct_of_equity": 1.8, "var_tier": "GREEN", "max_correlation": 0.82,
     "correlation_tier": "YELLOW", "drawdown_pct": 6.1, "drawdown_tier": "GREEN", "hypothetical_weight": 0.05,
     "new_portfolio_total_value": 21000.0, "suggested_reduced_value": 400.0, "risk_cache_date": "2026-10-15",
     "unavailable_inputs": [], "data_warnings": [],
@@ -62,12 +62,22 @@ class TestBuy:
         body = data["data"]
         assert (body["side"], body["ticker"], body["account"], body["proposed_value"]) == ("buy", "ZZPT", "all", 1000.0)
         assert (body["verdict"], body["tier"], body["phi_score"], body["breached_constraint"]) == ("warn", "YELLOW", 52.5, "Correlation")
+        assert (body["phi_score_before"], body["tier_before"], body["red_constraints"]) == (48.0, "YELLOW", [])
         assert body["var"] == {"pct_of_equity": 1.8, "tier": "GREEN"}
         assert body["max_correlation"] == {"value": 0.82, "tier": "YELLOW"}
         assert body["max_drawdown"] == {"pct": 6.1, "tier": "GREEN"}
         assert (body["hypothetical_weight"], body["new_portfolio_total_value"], body["suggested_reduced_value"]) == (0.05, 21000.0, 400.0)
         assert data["as_of"] == "2026-10-15T00:00:00Z" and data["missing"] == []
         assert engine.call_args.args == ("all", "ZZPT", 1000.0) and engine.call_args.kwargs == {"read_only": True}
+
+    def test_heat_lowering_buy_while_red_is_a_warn_with_before_and_red_inputs(self, mcp_client):
+        red = {**_CHECK, "verdict": "warn", "tier": "RED", "phi_score": 84.0, "phi_score_before": 100.0, "tier_before": "RED", "red_constraints": ["Correlation", "Drawdown"]}
+        with patch.object(pretrade_tool, "evaluate_pretrade_check", return_value=red):
+            data = tool_data(_check(mcp_client))
+        body = data["data"]
+        assert (body["verdict"], body["tier"], body["phi_score"], body["phi_score_before"], body["tier_before"]) == ("warn", "RED", 84.0, 100.0, "RED")
+        assert body["red_constraints"] == ["Correlation", "Drawdown"]
+        assert "red_constraints" in data["units"] and "phi_score_before / tier_before" in data["units"]
 
     def test_ticker_is_trimmed_and_upper_cased(self, mcp_client):
         with patch.object(pretrade_tool, "evaluate_pretrade_check", return_value=dict(_CHECK)) as engine:

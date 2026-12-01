@@ -124,7 +124,7 @@ scope's current (unmodified) `max_drawdown` for that sub-score.
 **Verdict.** The three sub-scores (recomputed VaR/correlation + reused drawdown) feed the same
 `_sub_score()`/`_tier_for()` normalization as PHI, producing an `approve` / `warn` / `reject`
 verdict from the resulting GREEN/YELLOW/RED tier, plus `breached_constraint` naming the worst RED
-sub-metric (falling back to the worst YELLOW one if nothing is RED). On `warn`/`reject`, a binary
+sub-metric (falling back to the worst YELLOW one if nothing is RED) and `red_constraints` listing every RED input. **Already Red.** `phi_score_before`/`tier_before` give the scope's Heat Index before the addition, recomputed the same way as the score after the addition (`simulate_scope_with_hypothetical_holding()` at zero size, so both cover the same holdings; it can differ slightly from the stored Heat Index), with the same drawdown and thresholds, `null` when an input is missing. When the tier before is RED and the addition lowers the score (any decrease at 2 decimals) while it stays RED, the verdict is `warn` rather than `reject`, so a trade that reduces risk is not rejected for leaving the account Red; a RED result that does not lower the score, or that starts below RED, is `reject`. On `warn`/`reject`, a binary
 search (`risk_orchestrator_engine._suggest_reduced_value()`, ≤6 iterations) finds the largest
 smaller `value` that resolves to a better tier, returned as `suggested_reduced_value` — `null` when
 no smaller size helps (e.g. the breach is driven by `Drawdown`, which doesn't move with this

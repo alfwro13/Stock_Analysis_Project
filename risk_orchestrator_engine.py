@@ -75,6 +75,17 @@ def _tier_when_available(value: Optional[float], sub_score: float, thresholds: d
     return _tier_for(sub_score, thresholds["PHI_YELLOW"], thresholds["PHI_RED"]) if value is not None else None
 
 
+def _heat_inputs(report: dict) -> tuple:
+    """(VaR % of equity, max pairwise correlation, max drawdown %) of an X-ray report: the Portfolio Heat Index inputs."""
+    risk_metrics = report.get("risk_metrics", {})
+    total_value = report.get("portfolio_total_value") or 0.0
+    var_95_1d = risk_metrics.get("var_95_1d")
+    var_pct_of_equity = round(var_95_1d / total_value * 100, 3) if var_95_1d and total_value else None
+    drawdown_raw = risk_metrics.get("max_drawdown")
+    drawdown_pct = round(abs(drawdown_raw) * 100, 3) if drawdown_raw is not None else None
+    return var_pct_of_equity, risk_metrics.get("max_pairwise_correlation"), drawdown_pct
+
+
 def compute_portfolio_heat(scope: str, scope_label: str, config: Optional[dict] = None) -> Optional[dict]:
     """Derives a 0-100 Portfolio Heat Index for `scope` from its X-ray VaR/correlation/drawdown."""
     config = config or load_config()
@@ -87,13 +98,7 @@ def compute_portfolio_heat(scope: str, scope_label: str, config: Optional[dict] 
         logger.warning("Risk Orchestrator: skipping scope %s (%s)", scope, e)
         return None
 
-    risk_metrics = report.get("risk_metrics", {})
-    total_value = report.get("portfolio_total_value") or 0.0
-    var_95_1d = risk_metrics.get("var_95_1d")
-    var_pct_of_equity = round(var_95_1d / total_value * 100, 3) if var_95_1d and total_value else None
-    max_correlation = risk_metrics.get("max_pairwise_correlation")
-    drawdown_raw = risk_metrics.get("max_drawdown")
-    drawdown_pct = round(abs(drawdown_raw) * 100, 3) if drawdown_raw is not None else None
+    var_pct_of_equity, max_correlation, drawdown_pct = _heat_inputs(report)
 
     var_sub = _sub_score(var_pct_of_equity, thresholds["VAR_PCT_YELLOW"], thresholds["VAR_PCT_RED"])
     corr_sub = _sub_score(max_correlation, thresholds["MAX_CORR_YELLOW"], thresholds["MAX_CORR_RED"])
@@ -433,8 +438,7 @@ def evaluate_pretrade_check(
     weights = _weights(config)
 
     baseline_report = assemble_xray_report(scope)
-    baseline_drawdown_raw = baseline_report.get("risk_metrics", {}).get("max_drawdown")
-    drawdown_pct = round(abs(baseline_drawdown_raw) * 100, 3) if baseline_drawdown_raw is not None else None
+    _, _, drawdown_pct = _heat_inputs(baseline_report)
     dd_sub = _sub_score(drawdown_pct, thresholds["DRAWDOWN_PCT_YELLOW"], thresholds["DRAWDOWN_PCT_RED"])
     dd_tier = _tier_when_available(drawdown_pct, dd_sub, thresholds)
 
@@ -448,18 +452,32 @@ def evaluate_pretrade_check(
         ("VaR", sim["var_pct_of_equity"]), ("correlation", sim["max_pairwise_correlation"]), ("drawdown", drawdown_pct)
     )
 
+    # The before score comes from the same simulation at zero size, so both sides cover the same tickers (one without cached vol drops out of both)
+    before = simulate_scope_with_hypothetical_holding(scope, ticker, 0.0, read_only=read_only)
+    var_before, corr_before = before["var_pct_of_equity"], before["max_pairwise_correlation"]
+    phi_before = tier_before = None
+    if var_before is not None and corr_before is not None and drawdown_pct is not None:
+        phi_before, tier_before = _phi_and_tier(
+            _sub_score(var_before, thresholds["VAR_PCT_YELLOW"], thresholds["VAR_PCT_RED"]),
+            _sub_score(corr_before, thresholds["MAX_CORR_YELLOW"], thresholds["MAX_CORR_RED"]),
+            dd_sub, weights, thresholds,
+        )
+
     phi_score = tier = verdict = breached_constraint = suggested_reduced_value = None
+    red_constraints: list = []
     if not unavailable_inputs:
         phi_score, tier = _phi_and_tier(var_sub, corr_sub, dd_sub, weights, thresholds)
 
+        # Already Red: a buy that lowers the score still leaves the portfolio Red, but rejecting it would block the trades that reduce risk
         if tier == TIER_RED:
-            verdict = "reject"
+            verdict = "warn" if tier_before == TIER_RED and phi_score < phi_before else "reject"
         elif tier == TIER_YELLOW:
             verdict = "warn"
         else:
             verdict = "approve"
 
         sub_tiers = (("VaR", var_tier), ("Correlation", correlation_tier), ("Drawdown", dd_tier))
+        red_constraints = [label for label, sub_tier in sub_tiers if sub_tier == TIER_RED]
         for wanted in (TIER_RED, TIER_YELLOW):
             breached_constraint = next((label for label, sub_tier in sub_tiers if sub_tier == wanted), None)
             if breached_constraint:
@@ -477,8 +495,11 @@ def evaluate_pretrade_check(
         "proposed_value": round(additional_value, 2),
         "verdict": verdict,
         "breached_constraint": breached_constraint,
+        "red_constraints": red_constraints,
         "phi_score": phi_score,
         "tier": tier,
+        "phi_score_before": phi_before,
+        "tier_before": tier_before,
         "var_pct_of_equity": sim["var_pct_of_equity"],
         "var_tier": var_tier,
         "max_correlation": sim["max_pairwise_correlation"],

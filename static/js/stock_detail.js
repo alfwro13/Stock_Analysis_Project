@@ -677,7 +677,14 @@
         }
 
         var parts = [];
-        if (check.breached_constraint) parts.push(check.breached_constraint + " constraint");
+        if (check.phi_score_before != null && check.phi_score != null) {
+            parts.push("Heat Index " + check.phi_score_before + " \u2192 " + check.phi_score);
+        }
+        if (check.red_constraints && check.red_constraints.length) {
+            parts.push(check.red_constraints.join(", ") + " Red");
+        } else if (check.breached_constraint) {
+            parts.push(check.breached_constraint + " constraint");
+        }
         if (check.suggested_reduced_value != null) {
             parts.push("try up to " + formatCurrency(check.suggested_reduced_value, window.BASE_CURRENCY));
         }

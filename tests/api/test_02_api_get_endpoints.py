@@ -927,6 +927,35 @@ def test_pretrade_check_returns_200_and_logs_verdict(client):
 
 
 @pytest.mark.api
+def test_pretrade_check_heat_lowering_buy_while_red_logs_warn(client):
+    """A buy that lowers an already-Red Heat Index is a warn, and the log row records it."""
+    fake_result = {
+        "scope": "all", "ticker": "ZZRW", "proposed_value": 1000.0, "verdict": "warn",
+        "breached_constraint": "Correlation", "red_constraints": ["Correlation", "Drawdown"],
+        "phi_score": 84.0, "tier": "RED", "phi_score_before": 100.0, "tier_before": "RED",
+        "var_pct_of_equity": 2.4, "var_tier": "YELLOW", "max_correlation": 0.8,
+        "correlation_tier": "RED", "drawdown_pct": 20.0, "drawdown_tier": "RED",
+        "hypothetical_weight": 0.05, "new_portfolio_total_value": 21000.0,
+        "suggested_reduced_value": None, "data_warnings": [],
+    }
+    with patch("risk_orchestrator_engine.evaluate_pretrade_check", return_value=fake_result):
+        resp = client.get("/api/risk-orchestrator/pretrade-check?ticker=ZZRW&value=1000&scope=all")
+    assert resp.status_code == 200
+    check = _json(resp)["check"]
+    assert (check["verdict"], check["phi_score_before"], check["tier_before"]) == ("warn", 100.0, "RED")
+
+    from db import database
+    conn = database.get_connection()
+    try:
+        row = conn.execute("SELECT * FROM pretrade_check_log WHERE ticker='ZZRW' ORDER BY id DESC LIMIT 1").fetchone()
+        assert row is not None and row["verdict"] == "warn" and row["phi_score"] == 84.0
+    finally:
+        conn.execute("DELETE FROM pretrade_check_log WHERE ticker='ZZRW'")
+        conn.commit()
+        conn.close()
+
+
+@pytest.mark.api
 def test_pretrade_check_without_verdict_returns_null_and_logs_unavailable(client):
     """A check whose input could not be computed passes the null verdict on and logs it as 'unavailable'."""
     fake_result = {
