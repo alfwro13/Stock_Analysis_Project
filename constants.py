@@ -180,6 +180,14 @@ MCP_PROBLEM_BODY_MAX_BYTES  = 2 * 1024 * 1024  # a tools/call answer larger than
 MCP_PROBLEM_TEXT_MAX_CHARS  = 500              # text of one mcp_problem_log row (an error, a behind reason or a missing entry)
 MCP_PROBLEM_MERGE_SECONDS   = 3600             # the same connection, tool, kind and text inside this window is one mcp_problem_log row with a count
 MCP_PROBLEM_ROWS            = 200              # rows listed by GET /api/mcp-problems; `limit` above it is refused
+MCP_PROBLEM_STATUSES        = ("open", "fixed", "clarified", "dismissed")  # triage status of an mcp_problem_log row; new rows are open
+MCP_PROBLEM_RESOLUTION_MAX_CHARS = 500         # operator-written resolution note of one mcp_problem_log row
+MCP_REPORT_ARG_MAX_CHARS    = 4000             # `observed` and `why` arguments of report_data_issue; longer is refused, shorter is clipped below
+MCP_REPORT_PART_MAX_CHARS   = 450              # stored length of `observed` and of `why` in a claude_report row
+MCP_REPORT_FIELD_MAX_CHARS  = 64               # `field` argument of report_data_issue
+MCP_REPORTS_PER_HOUR_DEFAULT = 10              # config.json MCP_REPORTS_PER_HOUR: report_data_issue calls per key or grant per rolling hour
+MCP_REPORTS_PER_HOUR_BOUNDS = (0, 60)          # (min, max) a saved MCP_REPORTS_PER_HOUR may take; 0 blocks reports
+MCP_ARTICLE_URL_MAX_CHARS   = 500              # a stored article link longer than this is not returned by get_news / get_article
 MCP_AUDIT_TEXT_MAX_CHARS    = 100            # request-derived text (JSON-RPC method, tool/prompt/resource name) stored in mcp_audit_log
 MCP_AUDIT_ADDRESS_MAX_CHARS = 64               # client address stored in mcp_audit_log
 MCP_PUBLIC_HOST_MAX_CHARS   = 253              # MCP_PUBLIC_HOST in the Settings save schema (longest DNS name)
@@ -254,7 +262,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.247" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.248" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

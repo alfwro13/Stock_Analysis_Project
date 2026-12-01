@@ -31,6 +31,7 @@ from visuals.ai import (
 from fx_drag_engine import portfolio_lifetime_fx_breakdown
 from constants import (
     MCP_WRITE_CHANGES_ROWS,
+    MCP_REPORTS_PER_HOUR_BOUNDS,
     MCP_WRITE_LIMIT_BOUNDS,
     PREDICTION_HORIZON_DAYS, ML_CONFIDENCE_BASE_RATE, ML_CONFIDENCE_HIGH, ML_CONFIDENCE_LOW, CSS_VERSION, GFETCHER_MAX_DELAY_SECONDS, GFETCHER_MAX_PER_TICKER,
     GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS, INVESTMENT_POLICY_MAX_CHARS,
@@ -98,6 +99,7 @@ def settings_page(request: Request):
             "unread_count": get_unread_count(),
             "mcp_key_name_max": MCP_KEY_NAME_MAX_CHARS,
             "mcp_write_limit_bounds": MCP_WRITE_LIMIT_BOUNDS,
+            "mcp_reports_per_hour_bounds": MCP_REPORTS_PER_HOUR_BOUNDS,
             "mcp_write_changes_rows": MCP_WRITE_CHANGES_ROWS,
             "mcp_public_host_max": MCP_PUBLIC_HOST_MAX_CHARS,
             "mcp_activity_rows": MCP_ACTIVITY_ROWS,

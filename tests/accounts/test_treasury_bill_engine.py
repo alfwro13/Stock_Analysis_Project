@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from accounts import treasury_bill_engine as tbe
@@ -134,7 +136,10 @@ def test_buy_treasury_bill_without_indicative_ytm_needs_no_confirmation():
 @pytest.mark.db
 def test_bills_pending_ytm_confirmation_excludes_future_start_dates():
     aid = create_account("TBillFutureStartAcc", "GBP", initial_cash=2000.0)
-    tbe.buy_treasury_bill(aid, "2026-12-01", 1000.0, 990.0, "2026-12-29", indicative_ytm=3.5)
+    today = datetime.now(timezone.utc).date()
+    start = (today + timedelta(days=1)).isoformat()
+    maturity = (today + timedelta(days=29)).isoformat()
+    tbe.buy_treasury_bill(aid, start, 1000.0, 990.0, maturity, indicative_ytm=3.5)
     assert tbe.bills_pending_ytm_confirmation(aid) == []
 
 

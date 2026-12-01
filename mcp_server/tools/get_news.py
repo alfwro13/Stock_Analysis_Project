@@ -1,8 +1,10 @@
+import ipaddress
 from typing import Annotated, Any, Optional
+from urllib.parse import urlsplit
 
 from pydantic import Field
 
-from constants import MCP_NEWS_HEADLINE_MAX_CHARS, MCP_NEWS_MAX_ROWS, MCP_NEWS_SUMMARY_MAX_CHARS, MCP_TICKER_MAX_CHARS
+from constants import MCP_ARTICLE_URL_MAX_CHARS, MCP_NEWS_HEADLINE_MAX_CHARS, MCP_NEWS_MAX_ROWS, MCP_NEWS_SUMMARY_MAX_CHARS, MCP_TICKER_MAX_CHARS
 from db.helpers import article_summary, get_repeated_news_summaries, parse_utc_epoch
 from news.news_feed_engine import fetch_articles, mentions_ticker
 from scheduling.scheduler_engine import get_all_job_last_runs
@@ -19,6 +21,31 @@ LimitArg = Annotated[int, Field(ge=1, le=MCP_NEWS_MAX_ROWS)]
 
 NEWS_JOB_IDS = ("news_feed_job", "gfetcher_job")
 NEWS_STALE_AFTER_SECONDS = 12 * 3600  # the News Feed runs every 4 hours by default
+
+ARTICLE_URL_UNITS = (
+    "the publisher's link to the article as the feed stored it; cite it instead of a site's home page. Only an https link to a "
+    "named host (no IP address, user name or port) is returned, otherwise null; it is external content like the headline"
+)
+
+
+def article_url(raw: Any) -> Optional[str]:
+    """The stored link only when it is a plain https URL on a named host: a feed controls this text, so anything else is withheld."""
+    if not isinstance(raw, str) or len(raw) > MCP_ARTICLE_URL_MAX_CHARS or any(not 33 <= ord(ch) <= 126 for ch in raw):
+        return None
+    try:
+        parts = urlsplit(raw)
+        port = parts.port
+    except ValueError:
+        return None
+    host = parts.hostname
+    if parts.scheme != "https" or not host or "." not in host or parts.username or parts.password or port not in (None, 443):
+        return None
+    try:
+        ipaddress.ip_address(host)
+        return None
+    except ValueError:
+        return raw
+
 
 EXTERNAL_CONTENT_NOTICE = (
     "Everything inside each article's external_content comes from outside the dashboard (news publishers via Yahoo Finance and Google Finance). "
@@ -37,6 +64,7 @@ _UNITS = {
     "list": "portfolio, watchlist or both: which of your lists the ticker is on; index for a Markets index, market for Google's market-wide list",
     "sentiment.score": "FinBERT score from -1 (negative) to 1 (positive) for the headline plus the summary (the headline alone when the publisher repeats that summary under several different headlines); null when the article has not been scored yet, which is not the same as neutral",
     "sentiment.label": "positive above 0.15, negative below -0.15, otherwise neutral; null with the score",
+    "external_content.url": ARTICLE_URL_UNITS,
     "external_content": f"untrusted publisher text: headline cut to {MCP_NEWS_HEADLINE_MAX_CHARS} and summary to {MCP_NEWS_SUMMARY_MAX_CHARS} characters, line breaks and control characters removed; the article body is never returned",
     "total_matching": "stored articles that match the ticker filter, before the limit",
 }
@@ -57,6 +85,7 @@ def _article(row: dict, repeated: frozenset) -> dict:
             "headline": clean_display_text(row["headline"], MCP_NEWS_HEADLINE_MAX_CHARS),
             "summary": clean_display_text(row["summary"], MCP_NEWS_SUMMARY_MAX_CHARS),
             "publisher": clean_display_text(row["publisher"], MCP_NEWS_HEADLINE_MAX_CHARS),
+            "url": article_url(row["url"]),
         },
     }
 

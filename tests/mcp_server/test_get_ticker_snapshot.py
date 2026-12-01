@@ -14,7 +14,7 @@ from db.account_store import add_watchlist_item, get_watchlist_account, upsert_h
 
 from .helpers import ACCOUNT_TABLES, EXPECTED_TOOLS, call, error_text, table_counts, tool_data
 
-pytestmark = pytest.mark.restore_tables("watchlist_target_changes")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache")
 
 HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN = "ZZSNAPH", "ZZSNAPW", "ZZSNAPQ", "ZZSNAPN", "ZZSNAPT"
 _TICKERS = (HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN)
@@ -23,6 +23,15 @@ _SNAPSHOT = {
     "pre_market_price": 103.0, "pre_market_change": 3.0, "pre_market_change_pct": 3.0,
     "post_market_price": 99.0, "post_market_change": -1.0, "post_market_change_pct": -1.0,
 }
+
+
+def _delete_cached_price(ticker):
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM market_pulse_cache WHERE ticker = ?", (ticker,))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def _utc(days_ago=0, seconds_ago=0):
@@ -297,6 +306,7 @@ class TestUniverseOnlyTicker:
             ("POST", {"session": "post", "price": 99.0, "change": -1.0, "change_pct": -1.0, "as_of": None}),
         ):
             yahoo.get_quote_snapshot.return_value = {**_SNAPSHOT, "market_state": state, "pre_market_time": 1795174200.0}
+            _delete_cached_price(UNIVERSE)
             body = _snapshot(mcp_client, UNIVERSE)["data"]
             assert body["price"]["value"] == 101.5 and body["price"]["day_change_pct"] == 1.5
             assert (body["price"]["previous_close"], body["price"]["market_state"]) == (100.0, state)
@@ -602,6 +612,14 @@ class TestArguments:
         assert schema["required"] == ["ticker"] and schema["properties"]["ticker"]["maxLength"] == 64
 
 
+def get_pulse_rows(ticker):
+    conn = get_connection()
+    try:
+        return conn.execute("SELECT COUNT(*) FROM market_pulse_cache WHERE ticker = ?", (ticker,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
 class TestSafety:
     def test_failure_returns_fixed_text_not_the_exception(self, mcp_client, book):
         with patch("mcp_server.prices.get_all_cached_pulse", side_effect=RuntimeError("secret-path /etc/shadow")):
@@ -615,7 +633,25 @@ class TestSafety:
         before = table_counts()
         for ticker in (HELD, WATCHED, UNIVERSE, EMPTY_HELD):
             _snapshot(mcp_client, ticker)
-        assert table_counts() == before
+        after = table_counts()
+        assert {t: n - before[t] for t, n in after.items() if n != before[t]} == {"market_pulse_cache": after["market_pulse_cache"] - before["market_pulse_cache"]}
+        assert get_pulse_rows(UNIVERSE) == 1
+
+    def test_a_live_yahoo_quote_is_saved_to_the_market_pulse_cache_and_nothing_else(self, mcp_client, book, yahoo):
+        yahoo.get_quote_snapshot.side_effect = None
+        yahoo.get_quote_snapshot.return_value = _SNAPSHOT
+        _delete_cached_price(UNIVERSE)
+        before = table_counts()
+        assert _snapshot(mcp_client, UNIVERSE)["data"]["price"]["source"] == "yahoo_live"
+        after = table_counts()
+        assert {t: n - before[t] for t, n in after.items() if n != before[t]} == {"market_pulse_cache": 1}
+        conn = get_connection()
+        try:
+            row = conn.execute("SELECT price, change_pts FROM market_pulse_cache WHERE ticker = ?", (UNIVERSE,)).fetchone()
+        finally:
+            conn.close()
+        assert (row["price"], row["change_pts"]) == (101.5, 1.5)
+        assert _snapshot(mcp_client, UNIVERSE)["data"]["price"]["source"] == "shared_cache"
 
     def test_load_stock_row_still_marks_its_placeholder_rows_with_the_sentinels_the_tool_reads(self):
         row, _ = page_data_stock.load_stock_row("ZZSNAPNOSUCHROW")

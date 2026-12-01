@@ -279,11 +279,11 @@ class TestReadRoute:
         seed("Gap", at=stamp(minutes=-5))
         seed("Late", tool="get_heat_index", kind="behind", at=stamp())
         payload = self.listed(client, auth_cookies)
-        assert set(payload) == {"status", "problems", "tools", "connections", "limit"}
+        assert set(payload) == {"status", "problems", "tools", "connections", "limit", "reports_per_hour"}
         assert payload["status"] == "success" and payload["limit"] == MCP_PROBLEM_ROWS
         assert [p["text"] for p in payload["problems"]] == ["Late", "Gap"]
         first = payload["problems"][0]
-        assert set(first) == {"id", "first_seen", "last_seen", "count", "connection", "tool", "kind", "text"}
+        assert set(first) == {"id", "first_seen", "last_seen", "count", "connection", "tool", "kind", "text", "ticker", "field", "status", "resolution", "resolved_at"}
         assert first["connection"] == f"key #{current_key_id()} (Test key)" and first["count"] == 1
         assert first["kind"] == "behind" and first["tool"] == "get_heat_index"
         assert first["last_seen"].endswith("Z") and "T" in first["last_seen"] and first["first_seen"].endswith("Z")

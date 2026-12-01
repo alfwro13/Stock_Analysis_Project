@@ -11,6 +11,7 @@ from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
 from db.helpers import get_next_earnings_dates, parse_utc_epoch
 from fundamentals_helpers import REVERSE_DCF_VERDICTS
+from markets.market_pulse_write import upsert_live_price
 from markets.market_session_helpers import extended_quote_from_snapshot, regular_change_from_snapshot
 from pages.page_data_stock import QUANT_ONLY_SIGNAL, UNKNOWN_SIGNAL, load_stock_row
 from scheduling.scheduler_manifest import job_label
@@ -38,7 +39,7 @@ _FORENSIC_OUT_OF_SCOPE = (
 
 _UNITS = {
     "price.value": "latest regular-session price in price.currency, in the instrument's own quote unit; GBp means pence, not pounds. Never an extended-hours tick",
-    "price.source": "shared_cache: the Market Pulse cache; nightly_price: the nightly stock_signals price, used when the cache was last refreshed before the ticker's own exchange's last close or is stuck behind the nightly price (or the cache has no price); yahoo_live: one live Yahoo quote, used only when no cached price exists, and nothing is stored",
+    "price.source": "shared_cache: the Market Pulse cache; nightly_price: the nightly stock_signals price, used when the cache was last refreshed before the ticker's own exchange's last close or is stuck behind the nightly price (or the cache has no price); yahoo_live: one live Yahoo quote, used only when no cached price exists; it is saved to the Market Pulse cache for the next caller",
     "price.day_change/day_change_pct": "change since the previous regular close: per share in price.currency, and percent. For nightly_price it is the move between the last two stored daily closes, and null when the stored history does not end at that price",
     "price.stale": f"shared_cache and nightly_price: judged on the ticker's own exchange session, not the envelope's markets. While that exchange is open, true when the quote is older than the dashboard's refresh floor (5 minutes or twice the refresh interval); while it is closed, true when the quote was taken more than {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close, so a Watchlist quote nothing has refreshed since an earlier session is stale. A mutual fund (one NAV a day) and a Markets-registry instrument are never stale for being past the last close. yahoo_live is never stale",
     "price.market_state": "Yahoo's own session state (REGULAR, PRE, POST, CLOSED ...); only present for yahoo_live",
@@ -100,6 +101,7 @@ def _price(ticker: str, currency: Optional[str], missing: list) -> tuple:
     if snapshot is None:
         missing.append("No cached price and no live Yahoo quote is available: price is null")
         return None, None, None
+    upsert_live_price(ticker, ticker, snapshot["regular_price"], snapshot["regular_previous_close"])
     now = time.time()
     day_change, day_change_pct = regular_change_from_snapshot(snapshot, ticker) or (None, None)
     return {

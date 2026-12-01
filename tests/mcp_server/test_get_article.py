@@ -1,4 +1,4 @@
-"""get_article tool: one stored article's text, capped, one line, inside external_content; no URL; unknown ids refused; headline-only articles say so."""
+"""get_article tool: one stored article's text, capped, one line, inside external_content; the link only when it is a plain https URL on a named host; unknown ids refused; headline-only articles say so."""
 import time
 
 import pytest
@@ -55,9 +55,20 @@ def test_long_text_is_cut_and_says_so(mcp_client, news_tables):
     assert len(content["text"]) == MCP_ARTICLE_TEXT_MAX_CHARS and content["truncated"] is True
 
 
-def test_the_url_never_leaves_the_server(mcp_client, news_tables):
+def test_a_plain_https_link_comes_back_inside_external_content(mcp_client, news_tables):
     row_id = _store("zzga-3", "Body.")
-    assert "example.invalid" not in call(mcp_client, "get_article", {"article_id": row_id}).text
+    assert _article(mcp_client, row_id)["data"]["external_content"]["url"] == "https://example.invalid/a"
+
+
+def test_an_unsafe_stored_link_is_null(mcp_client, news_tables):
+    row_id = _store("zzga-5", "Body.")
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE news_articles SET url = 'http://192.0.2.1/a' WHERE id = ?", (row_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    assert _article(mcp_client, row_id)["data"]["external_content"]["url"] is None
 
 
 def test_a_headline_only_article_has_null_text_and_a_missing_line(mcp_client, news_tables):

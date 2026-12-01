@@ -9,6 +9,7 @@ from utils import clean_display_text
 
 from ..envelope import envelope, iso_utc
 from ..server import READ_ONLY, server
+from .get_news import ARTICLE_URL_UNITS, article_url
 
 ArticleIdArg = Annotated[int, Field(ge=1)]
 
@@ -24,6 +25,7 @@ _UNITS = {
     "published_precision": "null when the time is exact; otherwise the unit it is good to (minute ... year), because Google Finance gives only relative ages",
     "external_content.text": f"the article text extracted from the publisher's page, line breaks and control characters removed, cut to {MCP_ARTICLE_TEXT_MAX_CHARS} characters (truncated says whether it was cut); null when no text was downloaded (paywall, bot block, or the page had none)",
     "sentiment.score": "FinBERT score from -1 (negative) to 1 (positive) for the headline plus the start of the text; null when not scored yet",
+    "external_content.url": ARTICLE_URL_UNITS,
 }
 
 
@@ -51,6 +53,7 @@ def get_article(article_id: ArticleIdArg) -> dict[str, Any]:
             "external_content": {
                 "headline": clean_display_text(row["headline"], MCP_NEWS_HEADLINE_MAX_CHARS),
                 "publisher": clean_display_text(row["publisher"], MCP_NEWS_HEADLINE_MAX_CHARS),
+                "url": article_url(row["url"]),
                 "text": cleaned,
                 "truncated": bool(cleaned) and len(" ".join(str(text).split())) > MCP_ARTICLE_TEXT_MAX_CHARS,
             },
