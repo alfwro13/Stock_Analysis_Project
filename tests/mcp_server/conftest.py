@@ -47,6 +47,14 @@ def _mcp_key(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _clear_discovery_cache():
+    from mcp_server import discovery
+    discovery._cache.clear()
+    yield
+    discovery._cache.clear()
+
+
+@pytest.fixture(autouse=True)
 def _no_problem_capture(monkeypatch):
     # The inline audit executor would run the problem log write on the event loop, which production never does;
     # under load that write stalls the loop and leaves the shared test DB locked. Tests of the log opt in with problem_writer.
