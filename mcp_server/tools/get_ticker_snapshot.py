@@ -5,7 +5,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from accounts.accounts_engine import get_combined_holdings, native_currencies, position_target_accounts
-from constants import MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, QUOTE_CLOSE_GRACE_SECONDS
+from constants import MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, QUANT_SCAN_MIN_BARS, QUOTE_CLOSE_GRACE_SECONDS
 from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
@@ -14,6 +14,7 @@ from fundamentals_helpers import REVERSE_DCF_VERDICTS
 from markets.market_pulse_write import upsert_live_price
 from markets.market_session_helpers import extended_quote_from_snapshot, regular_change_from_snapshot
 from pages.page_data_stock import QUANT_ONLY_SIGNAL, UNKNOWN_SIGNAL, load_stock_row
+from scheduling.scheduler_engine import next_run_epoch
 from scheduling.scheduler_manifest import job_label
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import cached_fundamentals_extra, is_excluded_from_yahoo_fetch, is_iso_date, is_missing_sector, upcoming_iso_date
@@ -29,9 +30,13 @@ TickerArg = Annotated[str, Field(max_length=MCP_TICKER_MAX_CHARS)]
 
 _MISSING_ML_CONFIDENCE = (
     f"No ML Confidence score from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days "
-    "(Daily ML Inference has not scored this ticker since): ml.confidence and ml.confidence_as_of are null"
+    "(Daily ML Inference has not scored this ticker since): ml.confidence and ml.confidence_as_of are null; "
+    f"Daily ML Inference scores only tickers the Quant Scan has scored, which needs {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none"
 )
-_MISSING_ML_BAND = f"No ML price band from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days: ml.price_q10 and ml.price_q90 are null"
+_MISSING_ML_BAND = (
+    f"No ML price band from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days: ml.price_q10 and ml.price_q90 are null; "
+    f"the band needs a Quant Scan row, which needs {QUANT_SCAN_MIN_BARS} daily bars"
+)
 _FORENSIC_OUT_OF_SCOPE = (
     "Forensic scores are computed only for held, watched and account-traded tickers, and this one is none of these: "
     "forensic_scores values are null by design, not a fault"
@@ -253,7 +258,12 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             epochs.append(dcf_epoch)
         if row["quote_type"] == "EQUITY" and forensic_epoch is None:
             if ticker in DataEngine().get_all_tickers():
-                missing.append(f"Forensic scores have not been computed for this ticker yet: they come with the next {job_label('forensic_scores_job')} run")
+                next_run = next_run_epoch("forensic_scores_job")
+                missing.append(
+                    f"Forensic scores have not been computed for this ticker: the monthly {job_label('forensic_scores_job')} run"
+                    + ("" if next_run is None else f" (next {iso_utc(next_run)[:10]})")
+                    + " scores tickers whose quarterly statements Yahoo supplies; a ticker added after the last run gets them with the next one, and one Yahoo has no balance sheet for never does"
+                )
             else:
                 missing.append(_FORENSIC_OUT_OF_SCOPE)
     elif in_universe:
@@ -262,7 +272,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
     stored_earnings = (get_next_earnings_dates([ticker]).get(ticker) or {}).get("next_earnings_date")
     earnings_date = upcoming_iso_date(stored_earnings)
     if is_iso_date(stored_earnings) and earnings_date is None:
-        missing.append("Yahoo has not published the next earnings date yet: the last one stored is in the past")
+        missing.append(f"Yahoo has no current earnings date for this ticker: the last one stored ({stored_earnings}) is in the past")
     next_earnings = {"as_of": None if signals_epoch is None else iso_utc(signals_epoch), "date": earnings_date} if covered else None
 
     sector = None if is_missing_sector(row["sector"]) else row["sector"]

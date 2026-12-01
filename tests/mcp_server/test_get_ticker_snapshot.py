@@ -446,9 +446,9 @@ class TestStaleAndMissingData:
             conn.close()
         data = _snapshot(mcp_client)
         assert data["data"]["forensic_scores"]["piotroski_f_score"] is None and data["data"]["forensic_scores"]["as_of"] is None
-        assert any("Forensic scores have not been computed" in item for item in data["missing"])
+        assert any("Forensic scores have not been computed for this ticker" in item for item in data["missing"])
         assert not any("by design" in item for item in data["missing"])
-        assert any("Yahoo has not published the next earnings date" in item for item in data["missing"])
+        assert f"Yahoo has no current earnings date for this ticker: the last one stored ({_day(30)}) is in the past" in data["missing"]
         assert data["data"]["next_earnings"]["date"] is None
         assert data["incomplete"] is True
 
@@ -484,14 +484,23 @@ def _clear_forensic(ticker):
 
 
 class TestForensicMissingWording:
-    def test_an_in_scope_ticker_is_told_the_next_run_computes_it(self, mcp_client, book):
+    def _line(self, mcp_client, next_run):
         _clear_forensic(HELD)
-        with patch("mcp_server.tools.get_ticker_snapshot.DataEngine") as engine:
+        with patch("mcp_server.tools.get_ticker_snapshot.DataEngine") as engine, \
+             patch("mcp_server.tools.get_ticker_snapshot.next_run_epoch", return_value=next_run):
             engine.return_value.get_all_tickers.return_value = [HELD]
             data = _snapshot(mcp_client)
-        line = next(item for item in data["missing"] if "Forensic" in item)
-        assert "come with the next Forensic Accounting Scores run" in line
         assert get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE not in data["missing"]
+        return next(item for item in data["missing"] if "Forensic" in item)
+
+    def test_an_in_scope_ticker_is_told_the_monthly_run_and_its_date(self, mcp_client, book):
+        line = self._line(mcp_client, 1_800_000_000.0)
+        assert "the monthly Forensic Accounting Scores run (next 2027-01-15) scores tickers whose quarterly statements Yahoo supplies" in line
+        assert "a ticker added after the last run gets them with the next one" in line and "never does" in line
+
+    def test_an_unscheduled_run_names_no_date(self, mcp_client, book):
+        line = self._line(mcp_client, None)
+        assert "the monthly Forensic Accounting Scores run scores tickers" in line and "(next" not in line
 
     def test_an_out_of_scope_ticker_is_told_it_is_null_by_design(self, mcp_client, book):
         _clear_forensic(HELD)
@@ -499,7 +508,7 @@ class TestForensicMissingWording:
             engine.return_value.get_all_tickers.return_value = []
             data = _snapshot(mcp_client)
         assert get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE in data["missing"]
-        assert not any("next Forensic" in item for item in data["missing"])
+        assert not any("monthly Forensic" in item for item in data["missing"])
         assert "not a fault" in get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE
 
 
@@ -526,6 +535,7 @@ class TestMissingMl:
         _update_quant(HELD, "ml_confidence_score = NULL")
         data = _snapshot(mcp_client)
         assert data["missing"] == [get_ticker_snapshot._MISSING_ML_CONFIDENCE]
+        assert "which needs 200 daily bars" in data["missing"][0]
         assert data["incomplete"] is True
         assert data["data"]["ml"]["confidence"] is None
 
@@ -534,6 +544,7 @@ class TestMissingMl:
         _update_quant(HELD, f"{column} = NULL")
         data = _snapshot(mcp_client)
         assert data["missing"] == [get_ticker_snapshot._MISSING_ML_BAND]
+        assert "which needs 200 daily bars" in data["missing"][0]
         assert data["incomplete"] is True
         assert data["data"]["ml"]["confidence"] == 72.5
 

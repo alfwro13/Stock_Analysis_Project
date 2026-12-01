@@ -723,7 +723,7 @@ def simulate_scope_with_hypothetical_holding(
 
     hypo_series = _ticker_return_series(ticker, read_only=read_only)
     if hypo_series is None or len(hypo_series) < 10:
-        data_warnings.append(f"No usable return history for {ticker} (need at least 10 daily observations).")
+        data_warnings.append(f"No usable return history for {ticker} (need at least 10 daily observations; a ticker that is not held, watched or in the market universe has no stored price history until it is added to the Watchlist).")
         return {
             "var_95_1d": None, "var_pct_of_equity": None, "portfolio_vol": None,
             "avg_pairwise_correlation": None, "max_pairwise_correlation": None,

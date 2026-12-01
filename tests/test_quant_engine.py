@@ -198,6 +198,17 @@ class TestResumability:
         conn.close()
         assert row is None
 
+    def test_the_skip_threshold_is_the_shared_constant(self, caplog):
+        import logging
+        from constants import QUANT_SCAN_MIN_BARS
+        from quant_engine import run_daily_quant_scan
+        assert QUANT_SCAN_MIN_BARS == 200
+        with patch("quant_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv(n=QUANT_SCAN_MIN_BARS - 1)), \
+             patch("quant_engine.download_spy_benchmark", return_value=None), \
+             patch("quant_engine.time"), caplog.at_level(logging.INFO, logger="quant_engine"):
+            run_daily_quant_scan(["ZZSHORTC"], scan_type="short_threshold_test")
+        assert any(f"fewer than {QUANT_SCAN_MIN_BARS} daily bars" in r.getMessage() and "ZZSHORTC" in r.getMessage() for r in caplog.records)
+
     def test_short_history_tickers_logged_in_one_summary_line(self, caplog):
         """Short-history tickers produce no per-ticker warning, only one INFO summary naming them all."""
         import logging
