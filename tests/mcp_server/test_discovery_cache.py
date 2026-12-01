@@ -1,6 +1,7 @@
 """cached_report_data: one load until the data stamp, a producing job's last run or the cache lifetime changes; concurrent misses load once."""
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,7 +14,8 @@ def clock(monkeypatch):
     state = {"stamp": ("a",), "runs": {}, "now": 1000.0}
     monkeypatch.setattr(discovery, "report_data_stamp", lambda: state["stamp"])
     monkeypatch.setattr(discovery, "get_all_job_last_runs", lambda: state["runs"])
-    monkeypatch.setattr(discovery.time, "monotonic", lambda: state["now"])
+    # Replace only the module's clock: patching time.monotonic itself freezes every thread's clock in the test process
+    monkeypatch.setattr(discovery, "time", SimpleNamespace(monotonic=lambda: state["now"]))
     return state
 
 
