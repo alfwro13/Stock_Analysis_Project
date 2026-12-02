@@ -13,19 +13,26 @@ The dashboard holds the operator's own accounts, Watchlist, signals and market d
 2. The policy constrains recommendations, not discussion. When a question conflicts with a rule, name the rule, answer anyway as analysis, show what the answer would be if the rule changed and the trade-off, and offer a policy review. Never refuse only because of the policy.
 3. `pretrade_check` tests the Portfolio Heat Index only, never the policy.
 
+## Other skills on this server
+
+- investing-principles: the standing principles every buy, sell, trim or sizing recommendation is checked against. Load it whenever you will recommend a trade.
+- what-to-buy: the full playbook for "what should I buy?" and "where should my cash go?".
+- policy-review: testing the investment policy and proposing edits.
+
 ## Which tools answer which question
 
 | Question | Tools, in order |
 |---|---|
-| What should I buy now? | `get_market_regime`, `get_accounts` (cash per account), `get_holdings`, `find_candidates` with each goal (`add_to_watchlist`, `diversify`, `lower_heat`), `screen_universe`, two or three `get_market_report` reports, `get_ticker_snapshot` on a shortlist of at most five, then `pretrade_check` (ask the operator for the amount first) |
+| What should I buy now? | Load the what-to-buy skill and follow it. In short: `get_market_regime`, `get_accounts` (cash per account), `get_holdings`, `find_candidates` with each goal (`add_to_watchlist`, `diversify`, `lower_heat`), `screen_universe`, two or three `get_market_report` reports, `get_ticker_snapshot` on a shortlist of at most five, then `pretrade_check` (ask the operator for the amount first) |
 | Should I sell or trim anything? | `get_holdings` (signals, Position Targets, week change), `get_heat_index`, `get_xray` (concentration), `get_alerts`, `get_ticker_snapshot` for the positions in question |
 | Is my portfolio too risky? | `get_heat_index`, `get_xray`, `get_market_regime`, `get_holdings` |
-| Is anything worth buying on this dip? | `get_changes` (big moves against each ticker's normal move), `get_watchlist`, `get_ticker_snapshot` (quality, ML Confidence, Reverse DCF), `get_market_regime`, `get_news` for the ticker |
+| Is anything worth buying on this dip? | `get_changes` (big moves against each ticker's normal move), `get_watchlist`, `get_ticker_snapshot` (fundamentals, forensic scores, ML Confidence, Reverse DCF; the quality grade and composite score come from `screen_universe` or `find_candidates` rows), `get_market_regime`, `get_news` for the ticker |
 | What in the news matters? | `get_news` (one ticker, or `MARKET` for market-wide news), `get_article` for one article's text, then `get_ticker_snapshot` for any company named |
 | What should I add to my Watchlist? | `find_candidates` with goal `add_to_watchlist`, `screen_universe`, `get_market_report`, `get_ticker_snapshot` |
 | What changed recently? | `get_changes` (1 to 30 days) |
 | What is coming up? | `get_calendar` |
 | Tell me about one ticker | `get_ticker_snapshot` |
+| My policy blocks most ideas: what should I change? | Load the policy-review skill and follow it |
 
 The market reports are `quality_compounders`, `garp_tenbaggers`, `quality_on_sale`, `sector_trends`, `relative_strength_leaders`, `mean_reversion` and `dividend_harvest`. They cover the whole market universe, not only the Watchlist.
 

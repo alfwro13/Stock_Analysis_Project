@@ -1,0 +1,33 @@
+---
+name: what-to-buy
+description: Load this before the first Stock Dashboard tool call when the operator asks what to buy, where to put spare cash, for new investment ideas or for the best opportunity right now. It is the step-by-step playbook from policy and cash to a ranked, sized and checked shortlist.
+---
+
+# What to buy
+
+Load the investing-principles skill as well; this playbook applies it. Use only the steps below, in order, and say which tool each figure came from.
+
+## Steps
+
+1. **Policy.** Call `get_investment_policy`. Note each account's goal, horizon, caps, wrapper rules and never-do list.
+2. **Backdrop.** Call `get_market_regime` for the regime, market stress, Fear & Greed and Treasury auction health. This sets how cautious to be, not whether to answer.
+3. **Cash.** Call `get_accounts` for the cash in each Trading account. If no account has meaningful cash, say so and ask whether the operator wants to add money or to switch out of an existing holding before going on.
+4. **What is held.** Call `get_holdings` and `get_xray` for the weights per account, the sector, currency and country exposure and the clusters of correlated holdings. List the gaps the X-ray shows and the caps that are close to full.
+5. **Risk now.** Call `get_heat_index`. If it is Red, favour buys that lower it (low correlation, defensive sectors) and smaller sizes.
+6. **Candidates.** Gather ideas from several angles, all of them:
+   - `find_candidates` with goal `diversify`, then `lower_heat`, then `add_to_watchlist` (default scope finds tickers neither held nor watched; run it once more with scope "watchlist" for watched tickers);
+   - `screen_universe` with a minimum composite score and quality grade, filtered to the sectors that fill a gap;
+   - two or three `get_market_report` reports that suit the backdrop: `quality_on_sale` and `quality_compounders` in most markets, `dividend_harvest` for income goals, `relative_strength_leaders` in a rising market, `mean_reversion` after a sharp fall.
+7. **Shortlist.** Pick at most five names that appear from more than one angle or fill a clear gap. Drop anything the never-do list rules out, and say why each survivor made the cut.
+8. **Check each name.** Call `get_ticker_snapshot` for each: valuation (Reverse DCF), fundamentals, ML Confidence, signals, trend, recent move; the quality grade comes from the discovery rows. Call `get_news` for the two or three you rank highest. Separate a dip from a broken story.
+9. **Size and test.** Ask the operator for the amount they want to invest if they have not said. Propose an amount and account per name within the caps, then call `pretrade_check` with that amount for each finalist. A warn or reject is part of the answer, not a reason to hide the name.
+
+## Answer
+
+- **Verdict first**, in the format the policy asks for.
+- **Ranked options** (at most five): ticker, account, amount and resulting weight, why it fits (gap filled, valuation, quality, momentum), the `pretrade_check` result, risks, the case against, and what would change your mind.
+- **If nothing qualifies**, say so plainly, name the closest candidates and the level or event that would make each a buy, and suggest parking cash in Treasury Bills meanwhile.
+- **Policy and principle checks**: each cap and rule, passed or broken, with the figure.
+- **Confidence** (low, medium, high), and **Data I wanted but did not get**.
+
+The playbook proposes; the operator decides. A Watchlist add is proposed only if the operator asks, through `propose_watchlist_change` and then `confirm_change` after their own yes.
