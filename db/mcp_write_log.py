@@ -143,3 +143,20 @@ def prune_older_than(cutoff: str) -> int:
     finally:
         if conn:
             conn.close()
+
+
+def dip_radar_start(ticker: str, before_utc: str) -> Optional[dict]:
+    """{id, credential_kind, credential_id} of the newest fresh Dip Radar start of ticker (not an extension of a running monitor) made at or before before_utc."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute(
+            "SELECT id, credential_kind, credential_id FROM mcp_write_log WHERE kind = 'dip_radar_start' AND ticker = ? "
+            "AND status IN ('executed', 'undone') AND json_extract(previous_state, '$.active') = 0 AND created_at <= ? "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (ticker, before_utc),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        if conn:
+            conn.close()

@@ -97,7 +97,7 @@ def _calendar(client, **arguments):
 class TestTickerDates:
     def test_envelope_and_window(self, mcp_client, calendar):
         data = _calendar(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "dip_radar", "data"}
         assert (data["data"]["days"], data["data"]["from"], data["data"]["to"]) == (7, _day(0), _day(7))
 
     def test_earnings_inside_the_window_soonest_first_with_the_list(self, mcp_client, calendar):

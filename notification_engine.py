@@ -50,6 +50,7 @@ NOTIFICATION_SOURCES: dict[str, dict] = {
     "pairs_spread_alert":    {"label": "Pairs Spread Monitor Alert",   "job_id": "pairs_spread_monitor_job",  "alert_type": "PairsSpreadMonitor", "default": dict(_NO_TALK)},
     "pattern_detection_alert": {"label": "Pattern Detection Alert",     "job_id": "pattern_detection_job",   "alert_type": "PatternDetector", "default": dict(_NO_TALK)},
     "dip_radar_alert":       {"label": "Dip Radar — Bottom Detected",  "job_id": "intraday_dip_scan_job",     "alert_type": "DipRadar", "default": dict(_NO_TALK)},
+    "dip_radar_mcp_alert":   {"label": "Dip Radar — Bottom Detected (MCP Monitors)", "job_id": "intraday_dip_scan_job", "alert_type": "DipRadar", "default": dict(_ON)},
     "earnings_alert":        {"label": "Portfolio Earnings Alert",     "job_id": "earnings_alert_job",        "alert_type": "Earnings", "default": dict(_ON)},
     "insider_alert":         {"label": "Insider Trading Alert",        "job_id": "insider_alert_job",         "alert_type": "Insider", "default": dict(_ON)},
     "cb_nlp_alert":          {"label": "Central Bank NLP Alert",       "job_id": "cb_nlp_alert_job",          "alert_type": "Macro NLP", "default": dict(_ON)},
@@ -82,7 +83,7 @@ NOTIFICATION_SOURCES: dict[str, dict] = {
     "nextcloud_talk_health":   {"label": "Nextcloud Talk Delivery Warning", "job_id": None,                     "default": dict(_NO_TALK)},
 }
 
-ALERT_MESSAGE_TYPES = tuple(meta["alert_type"] for meta in NOTIFICATION_SOURCES.values() if "alert_type" in meta)
+ALERT_MESSAGE_TYPES = tuple(dict.fromkeys(meta["alert_type"] for meta in NOTIFICATION_SOURCES.values() if "alert_type" in meta))
 
 CATEGORY_LABELS = {
     "data": "Data Ingestion",

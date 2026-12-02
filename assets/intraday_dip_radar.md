@@ -211,7 +211,7 @@ Written to `system_notifications` via `log_notification()` from `db/database.py`
 Appears in the notification bell (orange `DipRadar` badge) and is visible on all pages.
 
 ### Nextcloud Talk (optional)
-Dispatched through `notification_engine.notify()` (source key `dip_radar_alert`) when the alert is still armed (not already disarmed by a prior firing this session) and the source's Nextcloud Talk channel is enabled. Nextcloud is off by default for this source.
+Dispatched through `notification_engine.notify()` (source key `dip_radar_alert` for a monitor you started, `dip_radar_mcp_alert` for one started over MCP) when the alert is still armed (not already disarmed by a prior firing this session) and the source's Nextcloud Talk channel is enabled. Nextcloud is off by default for `dip_radar_alert` and on by default for `dip_radar_mcp_alert`; the text of an MCP monitor's alert ends with ` | MCP monitor (<connection>)`.
 
 ```
 🎯 Dip Radar | AAPL @ 185.42 | Score: 75/100
@@ -220,7 +220,7 @@ Dispatched through `notification_engine.notify()` (source key `dip_radar_alert`)
 ```
 
 **Enabling Nextcloud Talk alerts:**  
-Settings → 🔔 Notification Settings → enable the *Nextcloud Talk* column on the **Dip Radar — Bottom Detected** row.
+Settings → 🔔 Notification Settings → enable the *Nextcloud Talk* column on the **Dip Radar — Bottom Detected** row (monitors you start) or the **Dip Radar — Bottom Detected (MCP Monitors)** row (monitors started over MCP).
 
 ---
 
@@ -247,7 +247,7 @@ _disarm_alert(ticker):
 
 **Re-arming:** The alert of a monitor you start re-arms the next time you enable monitoring for that ticker (i.e., the next trading day you tick the checkbox on the stock detail page). A monitor that Claude started over MCP (`activated_by = 'mcp'`) re-arms by itself when its exchange's session ends, as long as it has days left, so it can fire again the next session until it expires.
 
-**Started by Claude.** With **Let Claude start Dip Radar** on (Settings → MCP Server → MCP Write Access), Claude can start, extend or stop a monitor on a Portfolio or Watchlist ticker through the MCP tool `change_dip_radar` when you ask about a ticker that is still falling and want to know when it bottoms. Claude can only extend a monitor you started and may stop any monitor; the number of monitors Claude runs and their length are capped in Settings (**Dip Radar monitors**, **Dip Radar days**). Each start and stop is listed in Recent Changes with an Undo button (`assets/mcp_integration.md`, **Write access**).
+**Started by Claude.** With **Let Claude start Dip Radar** on (Settings → MCP Server → MCP Write Access), Claude can start, extend or stop a monitor on a Portfolio or Watchlist ticker through the MCP tool `change_dip_radar` when you ask about a ticker that is still falling and want to know when it bottoms. Claude can only extend a monitor you started and may stop any monitor; the number of monitors Claude runs and their length are capped in Settings (**Dip Radar monitors**, **Dip Radar days**). Each start and stop is listed in Recent Changes with an Undo button (`assets/mcp_integration.md`, **Write access**). The read tool `get_dip_radar` lists the running monitors and their latest scans, and an MCP monitor alerts through its own source, **Dip Radar — Bottom Detected (MCP Monitors)**, with Nextcloud Talk on by default.
 
 ---
 
@@ -451,7 +451,8 @@ SELECT * FROM alert_state WHERE engine = 'dip_radar';
 ```json
 {
   "NOTIFICATION_ROUTING": {
-    "dip_radar_alert": { "log_file": true, "in_app": true, "nextcloud_talk": false }
+    "dip_radar_alert": { "log_file": true, "in_app": true, "nextcloud_talk": false },
+    "dip_radar_mcp_alert": { "log_file": true, "in_app": true, "nextcloud_talk": true }
   }
 }
 ```

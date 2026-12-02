@@ -12,7 +12,7 @@ class TestEnvelope:
     def test_envelope_fields(self):
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"):
             result = envelope({"x": 1}, as_of=1_700_000_000.0, units={"u": "v"}, missing=[])
-        assert set(result) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "data"}
+        assert set(result) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "dip_radar", "data"}
         assert result["as_of"] == "2023-11-14T22:13:20Z"
         assert result["market_state"] == {"LSE": "closed", "NYSE": "closed"}
         assert result["data"] == {"x": 1}

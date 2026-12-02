@@ -1,15 +1,18 @@
+import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from config import BASE_CURRENCY
-from constants import ML_CONFIDENCE_BASE_RATE, ML_FEATURE_MAX_AGE_TRADING_DAYS, PREDICTION_HORIZON_DAYS
+from constants import MCP_DIP_RADAR_RECENT_DAYS, ML_CONFIDENCE_BASE_RATE, ML_FEATURE_MAX_AGE_TRADING_DAYS, PREDICTION_HORIZON_DAYS
 from db.helpers import parse_utc_epoch
 from markets.market_session_helpers import get_exchange_session_state
 from time_engine import session_neighbours
 from utils import sanitize_floats
 
 from . import freshness
+
+logger = logging.getLogger(__name__)
 
 ENVELOPE_EXCHANGES = ("LSE", "NYSE")
 STALE_AFTER_SECONDS = 900
@@ -115,6 +118,23 @@ def _session_context() -> dict:
     return {"markets": markets, "note": note}
 
 
+def _dip_radar_block() -> Optional[list]:
+    """Dip Radar monitors started over MCP that are running or fired in the last MCP_DIP_RADAR_RECENT_DAYS days; null when they cannot be read."""
+    since = (datetime.now(timezone.utc) - timedelta(days=MCP_DIP_RADAR_RECENT_DAYS)).date().isoformat()
+    try:
+        from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, monitor_overview
+
+        monitors = monitor_overview(since)
+    except Exception as e:
+        logger.error("Envelope dip_radar block could not be read: %s", e)
+        return None
+    return [
+        {"ticker": m["ticker"], "score": m["reversal_score"], "fired_at": iso_from_stored_utc(m["last_fired_utc"]), "expires": m["expire_date"]}
+        for m in monitors
+        if m["activated_by"] == MCP_ACTIVATED_BY and (m["is_active"] or (m["last_fired_utc"] or "") >= since)
+    ]
+
+
 def envelope(
     data: Any, *, as_of: Optional[float], units: dict, missing: list, stale_after_seconds: int = STALE_AFTER_SECONDS,
     behind: Optional[bool] = None, behind_reason: Optional[str] = None, job_id: Optional[str] = None, features: tuple = (),
@@ -141,5 +161,6 @@ def envelope(
         "stale": verdict["status"] == "behind",
         "incomplete": bool(missing),
         "missing": missing,
+        "dip_radar": _dip_radar_block(),
         "data": data,
     })

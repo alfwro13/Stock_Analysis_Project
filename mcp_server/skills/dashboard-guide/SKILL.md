@@ -30,6 +30,7 @@ The dashboard holds the operator's own accounts, Watchlist, signals and market d
 | What in the news matters? | `get_news` (one ticker, or `MARKET` for market-wide news), `get_article` for one article's text, then `get_ticker_snapshot` for any company named |
 | What should I add to my Watchlist? | `find_candidates` with goal `add_to_watchlist`, `screen_universe`, `get_market_report`, `get_ticker_snapshot` |
 | Watch a ticker for a bottom, or is it a good time to buy a ticker that is still falling? | The read tools that show it is falling and whether it is worth owning (`get_ticker_snapshot`, `get_changes`, `get_news`, `get_market_regime`), then `change_dip_radar` to watch it for a bottom; `change_watchlist` first for a ticker the operator does not follow yet |
+| How are the dips I asked you to watch? Follow up on Dip Radar | `get_dip_radar` (every running monitor with its score and reasons, plus the MCP-started ones that ended or fired in the last 2 days), then `get_ticker_snapshot` for each ticker that shows a bottom |
 | What changed recently? | `get_changes` (1 to 30 days) |
 | What is coming up? | `get_calendar` |
 | Tell me about one ticker | `get_ticker_snapshot` |

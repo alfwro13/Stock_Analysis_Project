@@ -24,6 +24,7 @@ server = MCPServer(
         "not the policy). The policy constrains recommendations, not discussion: when a question conflicts with a rule, name the rule, "
         "answer anyway as analysis, show what the answer would be if the rule changed and the trade-off, and offer a policy review; "
         "never refuse only because of the policy. The operator edits the policy in Settings; no tool changes it. "
+        "Every answer's dip_radar lists the Dip Radar monitors you started over MCP (running, or fired in the last 2 days): mention one when it bears on the question, and call get_dip_radar for the scores and reasons. "
         "If a value still looks wrong after one retry or a cross-check with another tool, call report_data_issue (it writes only the "
         "MCP problem log) and tell the user; a missing entry, a pending feature or a freshness status is logged already, so do not "
         "report those."
