@@ -221,10 +221,14 @@ MCP_WRITE_ID_LENGTH         = 10               # characters of a change id (unam
 MCP_WRITE_LIMIT_DEFAULTS    = {                # config.json MCP_WRITE_LIMITS: per key or grant, counted from mcp_write_log
     "changes_per_day": 20,                     # executed changes per UTC day (undo included)
     "adds_per_day": 10,                        # Watchlist adds among them: each queues Yahoo-backed fetches
+    "dip_radar_monitors": 5,                   # Dip Radar monitors started over MCP running at once (all connections together)
+    "dip_radar_days": 10,                      # longest Dip Radar monitor (in days) a connection may start or extend to
 }
 MCP_WRITE_LIMIT_BOUNDS      = {                # (min, max) a saved limit may take; 0 blocks that action
     "changes_per_day": (0, 100),
     "adds_per_day": (0, 50),
+    "dip_radar_monitors": (0, 10),
+    "dip_radar_days": (1, 30),
 }
 MCP_WRITE_ID_ARG_MAX_CHARS  = 32               # `change_id` argument of undo_change
 MCP_CHANGE_NOTIFY_QUIET_SECONDS = 60          # executed changes of one connection (or of Settings undo) are sent as one MCP Write Access notification once none follows for this long
@@ -263,7 +267,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.250" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.251" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

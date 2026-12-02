@@ -5,14 +5,15 @@ from db.database import get_connection
 
 MCP_KEY = "test-mcp-key-do-not-use-in-production"
 RPC_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
-EXPECTED_TOOLS = {"get_accounts", "get_holdings", "get_xray", "get_heat_index", "get_investment_policy", "get_market_regime", "get_ticker_snapshot", "get_alerts", "get_changes", "get_news", "get_article", "get_watchlist", "pretrade_check", "get_calendar", "get_market_report", "screen_universe", "find_candidates", "change_watchlist", "change_position_target", "undo_change", "report_data_issue"}
+EXPECTED_TOOLS = {"get_accounts", "get_holdings", "get_xray", "get_heat_index", "get_investment_policy", "get_market_regime", "get_ticker_snapshot", "get_alerts", "get_changes", "get_news", "get_article", "get_watchlist", "pretrade_check", "get_calendar", "get_market_report", "screen_universe", "find_candidates", "change_watchlist", "change_position_target", "change_dip_radar", "undo_change", "report_data_issue"}
 
-CHANGE_TOOLS = {"change_watchlist", "change_position_target", "undo_change"}
+CHANGE_TOOLS = {"change_watchlist", "change_position_target", "change_dip_radar", "undo_change"}
 NOT_READ_ONLY_TOOLS = CHANGE_TOOLS | {"report_data_issue"}
 REPORT_ARGUMENTS = {"tool": "get_holdings", "observed": "price 0", "why": "price is above zero in get_ticker_snapshot"}
 CHANGE_TOOL_ARGUMENTS = {
     "change_watchlist": {"action": "add", "ticker": "ZZMCP"},
     "change_position_target": {"account": "watchlist", "ticker": "ZZMCP", "low_limit": 10.0},
+    "change_dip_radar": {"action": "start", "ticker": "ZZMCP", "days": 1},
     "undo_change": {"change_id": "ABCDEFGHJK"},
 }
 

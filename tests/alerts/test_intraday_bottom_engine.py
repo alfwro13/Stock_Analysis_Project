@@ -19,9 +19,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from alerts.intraday_bottom_engine import IntradayBottomEngine, _BOTTOMING_THRESHOLD
+from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, USER_ACTIVATED_BY, IntradayBottomEngine, _BOTTOMING_THRESHOLD
 
-pytestmark = pytest.mark.restore_tables("market_pulse_cache")
+pytestmark = pytest.mark.restore_tables("market_pulse_cache", "intraday_monitors", "alert_state", "stock_signals")
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -288,3 +288,198 @@ class TestQuoteSettledGuard:
              patch.object(eng, "analyze_ticker", return_value=None):
             eng.run_scan()
         mock_intraday.assert_called_once_with(["VWRP.L"], period="1d", interval="1m")
+
+
+# ── Monitor ownership: monitor_state / start_monitor / stop_monitor / count_active / rearm_continuing ──
+
+def _today():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).date()
+
+
+def _day(offset: int) -> str:
+    from datetime import timedelta
+    return (_today() + timedelta(days=offset)).isoformat()
+
+
+def _monitor_row(ticker):
+    from db.database import get_connection
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT * FROM intraday_monitors WHERE ticker = ?", (ticker,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def _armed(ticker):
+    from db.database import get_connection
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT armed FROM alert_state WHERE engine = 'dip_radar' AND ticker = ?", (ticker,)).fetchone()
+        return None if row is None else row["armed"]
+    finally:
+        conn.close()
+
+
+def _set_armed(ticker, armed):
+    from db.database import get_connection
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO alert_state (engine, ticker, armed, state_date) VALUES ('dip_radar', ?, ?, ?) "
+            "ON CONFLICT(engine, ticker) DO UPDATE SET armed = excluded.armed",
+            (ticker, armed, _day(0)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _seed_currency(ticker, currency):
+    from db.database import get_connection
+    conn = get_connection()
+    try:
+        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, currency) VALUES (?, ?)", (ticker, currency))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestMonitorOwnership:
+    def test_the_owner_names_are_user_and_mcp(self):
+        assert (USER_ACTIVATED_BY, MCP_ACTIVATED_BY) == ("user", "mcp")
+
+    def test_no_monitor_is_inactive_with_empty_fields(self):
+        assert IntradayBottomEngine().monitor_state("ZZSTATE0") == {"active": False, "expire_date": None, "activated_by": None}
+
+    def test_start_monitor_stores_the_row_and_arms_the_alert(self):
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZSTATE1", _day(2), MCP_ACTIVATED_BY)
+        assert engine.monitor_state("ZZSTATE1") == {"active": True, "expire_date": _day(2), "activated_by": "mcp"}
+        assert _monitor_row("ZZSTATE1")["date_added"] == _day(0)
+        assert _armed("ZZSTATE1") == 1
+
+    def test_start_monitor_without_arming_leaves_the_alert_state_alone(self):
+        engine = IntradayBottomEngine()
+        _set_armed("ZZSTATE2", 0)
+        engine.start_monitor("ZZSTATE2", _day(2), MCP_ACTIVATED_BY, arm=False)
+        assert engine.monitor_state("ZZSTATE2")["active"] is True
+        assert _armed("ZZSTATE2") == 0
+
+    def test_start_monitor_on_a_stopped_one_reactivates_and_changes_the_owner(self):
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZSTATE3", _day(1), USER_ACTIVATED_BY)
+        engine.stop_monitor("ZZSTATE3")
+        engine.start_monitor("ZZSTATE3", _day(4), MCP_ACTIVATED_BY)
+        assert engine.monitor_state("ZZSTATE3") == {"active": True, "expire_date": _day(4), "activated_by": "mcp"}
+
+    def test_stop_monitor_switches_it_off_and_keeps_the_row(self):
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZSTATE4", _day(2), USER_ACTIVATED_BY)
+        engine.stop_monitor("ZZSTATE4")
+        assert engine.monitor_state("ZZSTATE4")["active"] is False
+        assert _monitor_row("ZZSTATE4")["is_active"] == 0
+
+    def test_stop_monitor_on_a_ticker_without_one_is_harmless(self):
+        IntradayBottomEngine().stop_monitor("ZZSTATE5")
+        assert _monitor_row("ZZSTATE5") is None
+
+    def test_an_expired_monitor_is_inactive_and_a_monitor_ending_today_is_active(self):
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZSTATE6", _day(-1), MCP_ACTIVATED_BY)
+        engine.start_monitor("ZZSTATE7", _day(0), MCP_ACTIVATED_BY)
+        assert engine.monitor_state("ZZSTATE6") == {"active": False, "expire_date": None, "activated_by": None}
+        assert engine.monitor_state("ZZSTATE7")["active"] is True
+
+    def test_count_active_counts_unexpired_running_monitors_of_one_owner(self):
+        engine = IntradayBottomEngine()
+        base = engine.count_active(MCP_ACTIVATED_BY), engine.count_active(USER_ACTIVATED_BY)
+        engine.start_monitor("ZZCOUNT1", _day(2), MCP_ACTIVATED_BY)
+        engine.start_monitor("ZZCOUNT2", _day(0), MCP_ACTIVATED_BY)
+        engine.start_monitor("ZZCOUNT3", _day(-1), MCP_ACTIVATED_BY)
+        engine.start_monitor("ZZCOUNT4", _day(3), MCP_ACTIVATED_BY)
+        engine.stop_monitor("ZZCOUNT4")
+        engine.start_monitor("ZZCOUNT5", _day(3), USER_ACTIVATED_BY)
+        assert engine.count_active(MCP_ACTIVATED_BY) == base[0] + 2
+        assert engine.count_active(USER_ACTIVATED_BY) == base[1] + 1
+
+
+class TestRearmContinuing:
+    @pytest.fixture(autouse=True)
+    def _currencies(self):
+        _seed_currency("ZZREARMNY", "USD")
+        _seed_currency("ZZREARM.L", "GBp")
+
+    def _fired(self, *tickers):
+        for ticker in tickers:
+            _set_armed(ticker, 0)
+
+    def test_it_arms_only_monitors_of_that_owner_on_that_exchange_running_past_today(self):
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZREARMNY", _day(3), MCP_ACTIVATED_BY, arm=False)
+        engine.start_monitor("ZZREARM.L", _day(3), MCP_ACTIVATED_BY, arm=False)
+        engine.start_monitor("ZZREARMUSER", _day(3), USER_ACTIVATED_BY, arm=False)
+        _seed_currency("ZZREARMUSER", "USD")
+        engine.start_monitor("ZZREARMEND", _day(0), MCP_ACTIVATED_BY, arm=False)
+        _seed_currency("ZZREARMEND", "USD")
+        self._fired("ZZREARMNY", "ZZREARM.L", "ZZREARMUSER", "ZZREARMEND")
+        engine.rearm_continuing("NYSE", MCP_ACTIVATED_BY)
+        assert _armed("ZZREARMNY") == 1
+        assert _armed("ZZREARM.L") == 0
+        assert _armed("ZZREARMUSER") == 0
+        assert _armed("ZZREARMEND") == 0
+
+    def test_it_skips_stopped_monitors(self):
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZREARMNY", _day(3), MCP_ACTIVATED_BY, arm=False)
+        engine.stop_monitor("ZZREARMNY")
+        self._fired("ZZREARMNY")
+        engine.rearm_continuing("NYSE", MCP_ACTIVATED_BY)
+        assert _armed("ZZREARMNY") == 0
+
+    def test_the_lse_pass_arms_the_lse_monitor(self):
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZREARM.L", _day(1), MCP_ACTIVATED_BY, arm=False)
+        self._fired("ZZREARM.L")
+        engine.rearm_continuing("LSE", MCP_ACTIVATED_BY)
+        assert _armed("ZZREARM.L") == 1
+
+
+class TestDipResetJob:
+    @pytest.fixture(autouse=True)
+    def _currencies(self):
+        for ticker in ("ZZRESETMCP", "ZZRESETUSER", "ZZRESETDONE"):
+            _seed_currency(ticker, "USD")
+
+    def test_the_reset_re_arms_a_claude_monitor_running_past_today_but_not_an_operator_one(self):
+        from scheduling.scheduler_jobs import run_intraday_dip_reset
+
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZRESETMCP", _day(3), MCP_ACTIVATED_BY, arm=False)
+        engine.start_monitor("ZZRESETUSER", _day(3), USER_ACTIVATED_BY, arm=False)
+        for ticker in ("ZZRESETMCP", "ZZRESETUSER"):
+            _set_armed(ticker, 0)
+        run_intraday_dip_reset("NYSE")
+        assert _armed("ZZRESETMCP") == 1
+        assert _armed("ZZRESETUSER") == 0
+        assert engine.monitor_state("ZZRESETMCP")["active"] is True
+        assert engine.monitor_state("ZZRESETUSER")["active"] is True
+
+    def test_the_reset_still_deactivates_monitors_ending_today_and_does_not_re_arm_them(self):
+        from scheduling.scheduler_jobs import run_intraday_dip_reset
+
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZRESETDONE", _day(0), MCP_ACTIVATED_BY, arm=False)
+        _set_armed("ZZRESETDONE", 0)
+        run_intraday_dip_reset("NYSE")
+        assert engine.monitor_state("ZZRESETDONE")["active"] is False
+        assert _armed("ZZRESETDONE") == 0
+
+    def test_a_reset_for_another_exchange_leaves_the_monitor_alone(self):
+        from scheduling.scheduler_jobs import run_intraday_dip_reset
+
+        IntradayBottomEngine().start_monitor("ZZRESETMCP", _day(3), MCP_ACTIVATED_BY, arm=False)
+        _set_armed("ZZRESETMCP", 0)
+        run_intraday_dip_reset("LSE")
+        assert _armed("ZZRESETMCP") == 0

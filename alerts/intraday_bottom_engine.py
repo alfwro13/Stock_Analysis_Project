@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 # Score threshold — at or above this, an alert fires and the session is flagged as bottoming.
 _BOTTOMING_THRESHOLD = 65
+USER_ACTIVATED_BY = "user"
+MCP_ACTIVATED_BY = "mcp"
 
 
 class IntradayBottomEngine:
@@ -149,6 +151,85 @@ class IntradayBottomEngine:
         finally:
             if conn:
                 conn.close()
+
+    def monitor_state(self, ticker: str) -> dict:
+        """{active, expire_date, activated_by} of one ticker's monitor; active only while unexpired."""
+        today = datetime.now(timezone.utc).date().isoformat()
+        conn = None
+        try:
+            conn = self._get_connection()
+            row = conn.execute(
+                "SELECT is_active, expire_date, activated_by FROM intraday_monitors WHERE ticker = ?", (ticker,)
+            ).fetchone()
+        finally:
+            if conn:
+                conn.close()
+        if row is None or not row["is_active"] or row["expire_date"] < today:
+            return {"active": False, "expire_date": None, "activated_by": None}
+        return {"active": True, "expire_date": row["expire_date"], "activated_by": row["activated_by"]}
+
+    def start_monitor(self, ticker: str, expire_date: str, activated_by: str, arm: bool = True) -> None:
+        """The one write that switches a ticker's monitor on (or moves its expiry); arms its alert unless told not to."""
+        conn = None
+        try:
+            conn = self._get_connection()
+            conn.execute(
+                """INSERT INTO intraday_monitors (ticker, date_added, expire_date, is_active, activated_by)
+                   VALUES (?, ?, ?, 1, ?)
+                   ON CONFLICT(ticker) DO UPDATE SET
+                       date_added   = excluded.date_added,
+                       expire_date  = excluded.expire_date,
+                       is_active    = 1,
+                       activated_by = excluded.activated_by""",
+                (ticker, datetime.now(timezone.utc).date().isoformat(), expire_date, activated_by),
+            )
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+        if arm:
+            self.arm_alert(ticker)
+
+    def stop_monitor(self, ticker: str) -> None:
+        conn = None
+        try:
+            conn = self._get_connection()
+            conn.execute("UPDATE intraday_monitors SET is_active = 0 WHERE ticker = ?", (ticker,))
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+
+    def count_active(self, activated_by: str) -> int:
+        today = datetime.now(timezone.utc).date().isoformat()
+        conn = None
+        try:
+            conn = self._get_connection()
+            return conn.execute(
+                "SELECT COUNT(*) FROM intraday_monitors WHERE is_active = 1 AND expire_date >= ? AND activated_by = ?",
+                (today, activated_by),
+            ).fetchone()[0]
+        finally:
+            if conn:
+                conn.close()
+
+    def rearm_continuing(self, exchange: str, activated_by: str) -> None:
+        """Re-arms the alert of *activated_by* monitors on *exchange* that run past today, so each can fire again next session."""
+        today = datetime.now(timezone.utc).date().isoformat()
+        conn = None
+        try:
+            conn = self._get_connection()
+            rows = conn.execute(
+                "SELECT m.ticker, s.currency FROM intraday_monitors m LEFT JOIN stock_signals s ON s.ticker = m.ticker "
+                "WHERE m.is_active = 1 AND m.expire_date > ? AND m.activated_by = ?",
+                (today, activated_by),
+            ).fetchall()
+        finally:
+            if conn:
+                conn.close()
+        for row in rows:
+            if time_engine.ticker_exchange(row["ticker"], row["currency"] or "") == exchange:
+                self.arm_alert(row["ticker"])
 
     @staticmethod
     def _calculate_vwap(df: pd.DataFrame) -> pd.Series:

@@ -2,17 +2,19 @@ import json
 import logging
 import secrets
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from mcp.server.mcpserver.exceptions import ToolError
 
 from accounts.accounts_engine import add_watchlist_ticker, is_unresolved_ticker, native_currencies, queue_ticker_data
+from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, IntradayBottomEngine
 from accounts.portfolio_metrics_engine import PositionTargetError, position_target_ticker, set_holding_price_limit, set_position_target
 from cache_refresh_helpers import request_cache_refresh
 from config import load_config
 from constants import ACCOUNT_NAME_MAX_CHARS, MCP_TARGET_BAND, MCP_WRITE_CHANGES_ROWS, MCP_WRITE_ID_LENGTH
 from db import mcp_write_log as log
+from db.helpers import get_portfolio_watchlist_tickers
 from db.account_store import get_account, get_accounts, get_holding_price_limits_for_ticker, get_watchlist_account, get_watchlist_tickers, remove_watchlist_ticker
 from utils import INVALID_TICKER_MESSAGE, clean_display_text, format_currency, is_synthetic_ticker
 
@@ -33,6 +35,10 @@ FAILED = "The change could not be applied; nothing was changed."
 ALREADY_WATCHED = "That ticker is already on the Watchlist."
 NOT_WATCHED = "That ticker is not on the Watchlist."
 NOT_UNDOABLE = "No such change that can be undone."
+DIP_RADAR_SWITCH = "MCP_DIP_RADAR_ENABLED"
+DIP_NO_DAYS = "Give days to start or extend a Dip Radar monitor."
+DIP_NOT_FOLLOWED = "Dip Radar runs only on Portfolio and Watchlist tickers; add it with change_watchlist first."
+DIP_NOT_ACTIVE = "Dip Radar is not running on that ticker."
 TARGET_NOTHING = "Give low_limit, high_limit or clear."
 TARGET_SET_AND_CLEAR = "A limit cannot be set and cleared in one change."
 TARGET_UNCHANGED = "The Position Target already has these values."
@@ -56,19 +62,26 @@ SHOWN_STATUSES = ("pending", "executing", "executed", "undone", "expired", "refu
 KIND_GROUPS = {
     "watchlist": ("watchlist_add", "watchlist_remove"),
     "target": ("target_set",),
-    "undo": ("undo_watchlist_add", "undo_watchlist_remove", "undo_target_set"),
+    "dip_radar": ("dip_radar_start", "dip_radar_stop"),
+    "undo": ("undo_watchlist_add", "undo_watchlist_remove", "undo_target_set", "undo_dip_radar_start", "undo_dip_radar_stop"),
 }
 _ADD_KINDS = ("watchlist_add", "undo_watchlist_remove")
-_UNDOABLE = {"watchlist_add": "undo_watchlist_add", "watchlist_remove": "undo_watchlist_remove", "target_set": "undo_target_set"}
+_UNDOABLE = {
+    "watchlist_add": "undo_watchlist_add", "watchlist_remove": "undo_watchlist_remove", "target_set": "undo_target_set",
+    "dip_radar_start": "undo_dip_radar_start", "dip_radar_stop": "undo_dip_radar_stop",
+}
 _TARGET_KINDS = ("target_set", "undo_target_set")
+_DIP_KINDS = ("dip_radar_start", "dip_radar_stop", "undo_dip_radar_start", "undo_dip_radar_stop")
 _LIMIT_KEYS = (("low", "low_limit"), ("high", "high_limit"))
 _CAP_TEXT = {
     "changes_per_day": "The daily limit of changes for this connection is reached; try again after midnight UTC.",
     "adds_per_day": "The daily limit of Watchlist additions for this connection is reached; try again after midnight UTC.",
+    "dip_radar_monitors": "Claude already runs the most Dip Radar monitors allowed; stop one first.",
 }
 _CAP_REASON = {
     "changes_per_day": "the daily limit of changes",
     "adds_per_day": "the daily limit of Watchlist additions",
+    "dip_radar_monitors": "the limit of Dip Radar monitors Claude may run",
 }
 
 
@@ -91,9 +104,9 @@ def _stamp(moment: datetime) -> str:
     return moment.strftime(_STORED_FORMAT)
 
 
-def _caller() -> caller_context.Caller:
+def _caller(switch: str = "MCP_WRITES_ENABLED") -> caller_context.Caller:
     who = caller_context.current.get()
-    if who is None or not load_config().get("MCP_WRITES_ENABLED"):
+    if who is None or not load_config().get(switch):
         raise ToolError(NOT_ENABLED)
     allowed = keys.write_allowed(who.credential_id) if who.kind == "key" else oauth.grant_write_allowed(who.credential_id)
     if not allowed:
@@ -157,13 +170,15 @@ def _limits() -> dict:
     return load_config()["MCP_WRITE_LIMITS"]
 
 
-def _check_caps(who: caller_context.Caller, kind: str, ticker: str, now: datetime) -> None:
+def _check_caps(who: caller_context.Caller, kind: str, ticker: str, now: datetime, new_monitor: bool = False) -> None:
     limit = _limits()
     changes, adds = log.counts(who.kind, who.credential_id, _day_start(now))
     if changes >= limit["changes_per_day"]:
         _refuse_for_cap(who, kind, ticker, "changes_per_day", now)
     if kind in _ADD_KINDS and adds >= limit["adds_per_day"]:
         _refuse_for_cap(who, kind, ticker, "adds_per_day", now)
+    if new_monitor and IntradayBottomEngine().count_active(MCP_ACTIVATED_BY) >= limit["dip_radar_monitors"]:
+        _refuse_for_cap(who, kind, ticker, "dip_radar_monitors", now)
 
 
 def _new_id() -> str:
@@ -200,7 +215,7 @@ def _run(credential_kind: str, credential_id: int, kind: str, ticker: str, summa
 
 
 def _apply(who: caller_context.Caller, kind: str, ticker: str, summary: str, expected: dict, proposed: dict,
-           account_id: Optional[int] = None, undo_of: Optional[str] = None) -> dict:
+           account_id: Optional[int] = None, undo_of: Optional[str] = None, new_monitor: bool = False) -> dict:
     from scheduling.scheduler_engine import restore_in_progress
 
     if restore_in_progress():
@@ -208,7 +223,7 @@ def _apply(who: caller_context.Caller, kind: str, ticker: str, summary: str, exp
     try:
         row, previous, new = _run(
             who.kind, who.credential_id, kind, ticker, summary, expected, proposed, account_id, undo_of,
-            check=lambda: _check_caps(who, kind, ticker, _now()),
+            check=lambda: _check_caps(who, kind, ticker, _now(), new_monitor),
         )
     except _Refused as refusal:
         raise ToolError(refusal.text)
@@ -347,7 +362,15 @@ def _undo_plan(row: Optional[dict]) -> tuple:
     if kind is None:
         raise _Refused("not_undoable", NOT_UNDOABLE)
     ticker, account_id = row["ticker"], row["account_id"]
-    if kind == "undo_target_set":
+    if kind in _DIP_KINDS:
+        expected, proposed = json.loads(row["new_state"]), json.loads(row["previous_state"])
+        state = IntradayBottomEngine().monitor_state(ticker)
+        summary = f"Undo the Dip Radar change on {ticker}: " + (
+            f"run it until {_day_text(proposed['expire_date'])}." if proposed["active"] else "stop it."
+        )
+        if proposed["active"] and proposed["expire_date"] < _now().date().isoformat():
+            raise _Refused("state_changed", CHANGED)
+    elif kind == "undo_target_set":
         left, previous = json.loads(row["new_state"]), json.loads(row["previous_state"])
         expected, state = {"known": True, **left}, _target_state(account_id, ticker)
         _, currency = _last_price(ticker)
@@ -366,13 +389,15 @@ def _undo_plan(row: Optional[dict]) -> tuple:
 
 
 def undo_change(change_id: str) -> dict:
-    who = _caller()
-    row = log.get(change_id.strip().upper(), who.kind, who.credential_id)
+    who = caller_context.current.get()
+    row = log.get(change_id.strip().upper(), who.kind, who.credential_id) if who else None
+    who = _caller(DIP_RADAR_SWITCH if row and row["kind"] in _DIP_KINDS else "MCP_WRITES_ENABLED")
     try:
         kind, summary, expected, proposed, account_id = _undo_plan(row)
     except _Refused as refusal:
         raise ToolError(refusal.text)
-    return _apply(who, kind, row["ticker"], summary, expected, proposed, account_id, undo_of=row["id"])
+    restarts_monitor = kind == "undo_dip_radar_stop" and proposed.get("activated_by") == MCP_ACTIVATED_BY
+    return _apply(who, kind, row["ticker"], summary, expected, proposed, account_id, undo_of=row["id"], new_monitor=restarts_monitor)
 
 
 class UndoRefused(Exception):
@@ -474,10 +499,75 @@ def _set_target(account_id: int, ticker: str, expected: dict, proposed: dict) ->
     return {key: state[key] for _, key in _LIMIT_KEYS}, {key: after[key] for _, key in _LIMIT_KEYS}
 
 
+def _set_monitor(ticker: str, expected: dict, proposed: dict) -> tuple:
+    engine = IntradayBottomEngine()
+    state = engine.monitor_state(ticker)
+    if not _matches(expected, state):
+        raise _Refused("state_changed", CHANGED)
+    if proposed["active"]:
+        engine.start_monitor(ticker, proposed["expire_date"], proposed["activated_by"], arm=not state["active"])
+    else:
+        engine.stop_monitor(ticker)
+    return state, engine.monitor_state(ticker)
+
+
+def _monitor_event(kind: str, ticker: str, previous: dict, new: dict) -> events.Change:
+    if kind.startswith("undo_"):
+        return events.Change(f"undid a Dip Radar change on {ticker}.", "Dip Radar changes undone", ticker)
+    if kind == "dip_radar_stop":
+        return events.Change(f"stopped Dip Radar on {ticker}.", "Dip Radar stopped", ticker)
+    if previous["active"]:
+        item = f"{ticker} to {_day_text(new['expire_date'])}" + ("" if new["activated_by"] == MCP_ACTIVATED_BY else " (your monitor)")
+        return events.Change(f"extended Dip Radar on {item}.", "Dip Radar extended", item)
+    item = f"{ticker} for {_monitor_days(new['expire_date'])} (until {_day_text(new['expire_date'])})"
+    return events.Change(f"started Dip Radar on {item}.", "Dip Radar started", item)
+
+
+def _day_text(iso_date: str) -> str:
+    day = date.fromisoformat(iso_date)
+    return f"{day:%a} {day.day} {day:%b}"
+
+
+def _monitor_days(iso_date: str) -> str:
+    days = (date.fromisoformat(iso_date) - _now().date()).days + 1
+    return f"{days} day" + ("" if days == 1 else "s")
+
+
+def change_dip_radar(action: str, ticker: str, days: Optional[int]) -> dict:
+    who = _caller(DIP_RADAR_SWITCH)
+    symbol = _subject(ticker)
+    state = IntradayBottomEngine().monitor_state(symbol)
+    yours = state["active"] and state["activated_by"] != MCP_ACTIVATED_BY
+    if action == "stop":
+        if not state["active"]:
+            raise ToolError(DIP_NOT_ACTIVE)
+        summary = f"Stop Dip Radar on {symbol}." + (" It is your monitor." if yours else "")
+        return _apply(who, "dip_radar_stop", symbol, summary, state, {"active": False, "expire_date": None, "activated_by": None})
+    if days is None:
+        raise ToolError(DIP_NO_DAYS)
+    if symbol not in get_portfolio_watchlist_tickers():
+        raise ToolError(DIP_NOT_FOLLOWED)
+    longest = _limits()["dip_radar_days"]
+    if days > longest:
+        raise ToolError(f"Claude may run a Dip Radar monitor for at most {longest} days.")
+    expire = (_now().date() + timedelta(days=days - 1)).isoformat()
+    if state["active"]:
+        if expire <= state["expire_date"]:
+            raise ToolError(f"Dip Radar already runs on that ticker until {_day_text(state['expire_date'])}.")
+        summary = f"Extend Dip Radar on {symbol} to {_day_text(expire)}." + (" It is your monitor." if yours else "")
+        proposed = {**state, "expire_date": expire}
+    else:
+        summary = f"Start Dip Radar on {symbol} for {_monitor_days(expire)} (until {_day_text(expire)})."
+        proposed = {"active": True, "expire_date": expire, "activated_by": MCP_ACTIVATED_BY}
+    return _apply(who, "dip_radar_start", symbol, summary, state, proposed, new_monitor=not state["active"])
+
+
 def _execute(row: dict) -> tuple:
     kind, ticker, expected = row["kind"], row["ticker"], json.loads(row["expected"])
     if kind in _TARGET_KINDS:
         return _set_target(row["account_id"], ticker, expected, json.loads(row["proposed"]))
+    if kind in _DIP_KINDS:
+        return _set_monitor(ticker, expected, json.loads(row["proposed"]))
     if kind == "watchlist_add":
         return _add_to_watchlist(ticker, expected)
     if kind in ("watchlist_remove", "undo_watchlist_add"):
@@ -489,6 +579,8 @@ def _execute(row: dict) -> tuple:
 
 def _event(row: dict, previous: dict, new: dict) -> events.Change:
     ticker = row["ticker"]
+    if row["kind"] in _DIP_KINDS:
+        return _monitor_event(row["kind"], ticker, previous, new)
     if row["kind"] in _TARGET_KINDS:
         _, currency = _last_price(ticker)
         changes = ", ".join(

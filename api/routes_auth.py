@@ -177,9 +177,20 @@ def set_mcp_writes_enabled(request: Request, body: McpLanToggle):
     return {"status": "success", "enabled": body.enabled}
 
 
+@auth_router.post("/mcp-dip-radar/enabled")
+@limiter.limit("10/minute")
+def set_mcp_dip_radar_enabled(request: Request, body: McpLanToggle):
+    if body.enabled:
+        require_step_up(request)
+    update_config_atomic({"MCP_DIP_RADAR_ENABLED": body.enabled})
+    return {"status": "success", "enabled": body.enabled}
+
+
 class McpWriteLimits(BaseModel):
     changes_per_day: StrictInt
     adds_per_day: StrictInt
+    dip_radar_monitors: StrictInt
+    dip_radar_days: StrictInt
 
 
 @auth_router.post("/mcp-writes/limits")

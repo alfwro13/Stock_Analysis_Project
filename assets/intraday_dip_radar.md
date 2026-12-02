@@ -245,7 +245,9 @@ _disarm_alert(ticker):
 
 **Behaviour:** Once the alert fires for a session, `armed` is set to 0. Subsequent scans that still find score ≥ 65 will persist the result to `intraday_monitor_results` (so the UI continues to update) but will not re-fire the in-app or Nextcloud notification. This prevents the user from being spammed during a period of sustained oversold conditions.
 
-**Re-arming:** The alert re-arms the next time the user enables monitoring for that ticker (i.e., the next trading day they tick the checkbox on the stock detail page).
+**Re-arming:** The alert of a monitor you start re-arms the next time you enable monitoring for that ticker (i.e., the next trading day you tick the checkbox on the stock detail page). A monitor that Claude started over MCP (`activated_by = 'mcp'`) re-arms by itself when its exchange's session ends, as long as it has days left, so it can fire again the next session until it expires.
+
+**Started by Claude.** With **Let Claude start Dip Radar** on (Settings → MCP Server → MCP Write Access), Claude can start, extend or stop a monitor on a Portfolio or Watchlist ticker through the MCP tool `change_dip_radar` when you ask about a ticker that is still falling and want to know when it bottoms. Claude can only extend a monitor you started and may stop any monitor; the number of monitors Claude runs and their length are capped in Settings (**Dip Radar monitors**, **Dip Radar days**). Each start and stop is listed in Recent Changes with an Undo button (`assets/mcp_integration.md`, **Write access**).
 
 ---
 
@@ -394,7 +396,7 @@ CREATE TABLE IF NOT EXISTS intraday_monitors (
 | `ticker` | TEXT PK | Uppercase ticker symbol |
 | `date_added` | DATE | ISO date string (e.g. `2026-06-05`). Used to filter "today's" monitors. |
 | `is_active` | INTEGER | 1 = armed, 0 = disabled/reset |
-| `activated_by` | TEXT | Always `'user'` in current implementation |
+| `activated_by` | TEXT | `'user'` for a monitor started in the dashboard, `'mcp'` for one Claude started over MCP |
 
 **Upsert behaviour:** Adding a ticker that was already monitored today re-arms it without creating a duplicate row (`ON CONFLICT(ticker) DO UPDATE`).
 

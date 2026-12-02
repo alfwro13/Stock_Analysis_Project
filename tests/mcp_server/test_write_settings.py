@@ -51,6 +51,43 @@ class TestGlobalSwitch:
         assert client.post("/api/mcp-writes/enabled", json={"enabled": "maybe"}, headers=step_up_headers).status_code == 422
 
 
+class TestDipRadarSwitch:
+    URL = "/api/mcp-dip-radar/enabled"
+
+    def test_enabling_needs_step_up_and_writes_only_its_own_key(self, client, auth_cookies, step_up_headers):
+        with patch("api.routes_auth.update_config_atomic") as update:
+            refused = client.post(self.URL, json={"enabled": True}, headers=_plain(auth_cookies))
+            assert refused.status_code == 403 and refused.headers["X-Step-Up-Required"] == "1"
+            update.assert_not_called()
+            allowed = client.post(self.URL, json={"enabled": True}, headers=step_up_headers)
+        assert allowed.status_code == 200 and allowed.json() == {"status": "success", "enabled": True}
+        update.assert_called_once_with({"MCP_DIP_RADAR_ENABLED": True})
+
+    def test_disabling_needs_no_step_up(self, client, auth_cookies):
+        with patch("api.routes_auth.update_config_atomic") as update:
+            response = client.post(self.URL, json={"enabled": False}, headers=_plain(auth_cookies))
+        assert response.status_code == 200 and response.json() == {"status": "success", "enabled": False}
+        update.assert_called_once_with({"MCP_DIP_RADAR_ENABLED": False})
+
+    def test_it_leaves_the_global_write_switch_alone(self, client, step_up_headers):
+        with patch("api.routes_auth.update_config_atomic") as update:
+            client.post(self.URL, json={"enabled": True}, headers=step_up_headers)
+        assert "MCP_WRITES_ENABLED" not in update.call_args.args[0]
+
+    def test_it_needs_a_session_and_neither_key_reaches_it(self, raw_client):
+        assert raw_client.post(self.URL, json={"enabled": False}).status_code in (302, 401, 403)
+        assert raw_client.post(self.URL, json={"enabled": False}, headers={"X-API-Key": os.environ["API_KEY"]}).status_code == 403
+        assert raw_client.post(self.URL, json={"enabled": False}, headers={"Authorization": f"Bearer {MCP_KEY}"}).status_code in (302, 401, 403)
+
+    def test_a_non_boolean_is_refused(self, client, step_up_headers):
+        assert client.post(self.URL, json={"enabled": "maybe"}, headers=step_up_headers).status_code == 422
+
+    def test_it_is_limited_to_ten_a_minute(self, client, auth_cookies):
+        with patch("api.routes_auth.update_config_atomic"):
+            codes = [client.post(self.URL, json={"enabled": False}, headers=_plain(auth_cookies)).status_code for _ in range(11)]
+        assert codes[:10] == [200] * 10 and codes[10] == 429
+
+
 LIMITS_URL = "/api/mcp-writes/limits"
 
 
@@ -120,8 +157,22 @@ class TestWriteLimitsRoute:
         assert client.post(LIMITS_URL, json=body, headers=step_up_headers).status_code in (400, 422)
         saved_limits.assert_not_called()
 
-    def test_the_limits_are_exactly_the_two_daily_caps(self):
-        assert set(MCP_WRITE_LIMIT_DEFAULTS) == set(MCP_WRITE_LIMIT_BOUNDS) == {"changes_per_day", "adds_per_day"}
+    def test_the_limits_are_the_two_daily_caps_and_the_two_dip_radar_limits(self):
+        assert set(MCP_WRITE_LIMIT_DEFAULTS) == set(MCP_WRITE_LIMIT_BOUNDS) == {"changes_per_day", "adds_per_day", "dip_radar_monitors", "dip_radar_days"}
+        assert MCP_WRITE_LIMIT_DEFAULTS["dip_radar_monitors"] == 5 and MCP_WRITE_LIMIT_BOUNDS["dip_radar_monitors"] == (0, 10)
+        assert MCP_WRITE_LIMIT_DEFAULTS["dip_radar_days"] == 10 and MCP_WRITE_LIMIT_BOUNDS["dip_radar_days"] == (1, 30)
+
+    def test_the_dip_radar_limits_are_saved_and_raising_one_needs_step_up(self, client, auth_cookies, step_up_headers, saved_limits):
+        lowered = _limits(dip_radar_monitors=0, dip_radar_days=1)
+        assert client.post(LIMITS_URL, json=lowered, headers=_plain(auth_cookies)).json()["limits"] == lowered
+        raised = _limits(dip_radar_days=30)
+        assert client.post(LIMITS_URL, json=raised, headers=_plain(auth_cookies)).status_code == 403
+        assert client.post(LIMITS_URL, json=raised, headers=step_up_headers).json()["limits"] == raised
+
+    def test_a_body_with_only_the_two_daily_caps_is_refused(self, client, step_up_headers, saved_limits):
+        response = client.post(LIMITS_URL, json={"changes_per_day": 20, "adds_per_day": 10}, headers=step_up_headers)
+        assert response.status_code in (400, 422)
+        saved_limits.assert_not_called()
 
     @pytest.mark.parametrize("retired", ["proposals_per_hour", "pending_max", "proposal_seconds"])
     def test_a_retired_field_cannot_be_saved(self, client, step_up_headers, saved_limits, retired):
@@ -180,13 +231,15 @@ class TestWriteLimitsConfig:
         None, [], {}, {**MCP_WRITE_LIMIT_DEFAULTS, "extra": 1}, {**MCP_WRITE_LIMIT_DEFAULTS, "pending_max": 5}, {k: v for k, v in MCP_WRITE_LIMIT_DEFAULTS.items() if k != "adds_per_day"},
         _limits(adds_per_day=True), _limits(adds_per_day="5"), _limits(adds_per_day=5.0), _limits(adds_per_day=-1),
         _limits(changes_per_day=-1), _limits(changes_per_day=101), _limits(adds_per_day=51), _limits(changes_per_day=4, adds_per_day=5),
+        _limits(dip_radar_monitors=11), _limits(dip_radar_monitors=-1), _limits(dip_radar_days=0), _limits(dip_radar_days=31), _limits(dip_radar_days=True),
+        {k: v for k, v in MCP_WRITE_LIMIT_DEFAULTS.items() if k != "dip_radar_days"},
     ])
     def test_invalid_limits_are_rejected(self, values):
         with pytest.raises(ValueError):
             config.validate_mcp_write_limits(values)
 
     def test_zero_is_valid_for_both_caps(self):
-        zeros = _limits(changes_per_day=0, adds_per_day=0)
+        zeros = _limits(changes_per_day=0, adds_per_day=0, dip_radar_monitors=0)
         assert config.validate_mcp_write_limits(zeros) == zeros
 
     def test_a_valid_stored_value_is_loaded(self, stored):
@@ -202,8 +255,26 @@ class TestWriteLimitsConfig:
 
     def test_a_stored_block_with_the_retired_keys_keeps_its_daily_caps(self, stored, capsys):
         stored({"proposals_per_hour": 7, "pending_max": 0, "changes_per_day": 33, "adds_per_day": 4, "proposal_seconds": 900})
-        assert config.load_config()["MCP_WRITE_LIMITS"] == {"changes_per_day": 33, "adds_per_day": 4}
+        assert config.load_config()["MCP_WRITE_LIMITS"] == _limits(changes_per_day=33, adds_per_day=4)
         assert "Invalid MCP_WRITE_LIMITS" not in capsys.readouterr().out
+
+    def test_a_stored_two_key_block_keeps_its_values_and_gains_the_dip_radar_defaults(self, stored, capsys):
+        stored({"changes_per_day": 33, "adds_per_day": 4})
+        loaded = config.load_config()["MCP_WRITE_LIMITS"]
+        assert loaded == {"changes_per_day": 33, "adds_per_day": 4, "dip_radar_monitors": 5, "dip_radar_days": 10}
+        assert "Invalid MCP_WRITE_LIMITS" not in capsys.readouterr().out
+
+    def test_a_stored_block_with_one_dip_radar_key_gains_the_other_default(self, stored):
+        stored({"changes_per_day": 8, "adds_per_day": 2, "dip_radar_days": 3})
+        assert config.load_config()["MCP_WRITE_LIMITS"] == _limits(changes_per_day=8, adds_per_day=2, dip_radar_days=3)
+
+    def test_a_stored_dip_radar_value_out_of_range_falls_back_to_the_defaults(self, stored, capsys):
+        stored({"changes_per_day": 8, "adds_per_day": 2, "dip_radar_days": 99})
+        assert config.load_config()["MCP_WRITE_LIMITS"] == MCP_WRITE_LIMIT_DEFAULTS
+        assert "Invalid MCP_WRITE_LIMITS" in capsys.readouterr().out
+
+    def test_the_dip_radar_switch_is_off_by_default(self):
+        assert config.DEFAULT_CONFIG["MCP_DIP_RADAR_ENABLED"] is False
 
     def test_a_stored_block_with_only_retired_keys_gets_the_defaults(self, stored):
         stored({"proposals_per_hour": 7, "pending_max": 0, "proposal_seconds": 900})
@@ -214,7 +285,7 @@ class TestWriteLimitsConfig:
         assert config.load_config()["MCP_WRITE_LIMITS"] == MCP_WRITE_LIMIT_DEFAULTS
         assert "Invalid MCP_WRITE_LIMITS" in capsys.readouterr().out
 
-    @pytest.mark.parametrize("bad", [_limits(adds_per_day=999), _limits(changes_per_day=1, adds_per_day=2), {"pending_max": 1}, "many", _limits(adds_per_day=True)])
+    @pytest.mark.parametrize("bad", [_limits(adds_per_day=999), _limits(changes_per_day=1, adds_per_day=2), "many", _limits(adds_per_day=True), _limits(dip_radar_monitors=11)])
     def test_an_invalid_stored_value_falls_back_to_the_defaults_with_a_warning(self, stored, capsys, bad):
         stored(bad)
         assert config.load_config()["MCP_WRITE_LIMITS"] == MCP_WRITE_LIMIT_DEFAULTS
@@ -315,8 +386,8 @@ class TestSchemaAndPage:
             assert element in html
         assert html.count("<abbr title=\"Lets this") == 2
 
-    def test_the_card_renders_the_two_limit_inputs_with_saved_values_and_bounds(self, client):
-        saved = _limits(changes_per_day=33, adds_per_day=4)
+    def test_the_card_renders_the_four_limit_inputs_with_saved_values_and_bounds(self, client):
+        saved = _limits(changes_per_day=33, adds_per_day=4, dip_radar_monitors=2, dip_radar_days=7)
         with patch("pages.page_routes.load_config", lambda: {**config.load_config(), "MCP_WRITE_LIMITS": saved}):
             html = client.get("/settings").text
         for key, (low, high) in MCP_WRITE_LIMIT_BOUNDS.items():
@@ -324,8 +395,25 @@ class TestSchemaAndPage:
             assert tag, key
             for attribute in (f'data-limit-key="{key}"', f'min="{low}"', f'max="{high}"', f'value="{saved[key]}"'):
                 assert attribute in tag.group(0)
-        assert len(re.findall(r'id="mcp_write_limit_', html)) == 2
+        assert len(re.findall(r'id="mcp_write_limit_', html)) == 4
         assert "saveMcpWriteLimits()" in html and 'id="mcp-write-limits-msg"' in html
+
+    def test_the_card_has_the_dip_radar_switch_and_the_type_filter_option(self, client):
+        html = client.get("/settings").text
+        assert re.search(r'<input[^>]*id="MCP_DIP_RADAR_ENABLED"[^>]*onchange="toggleMcpDipRadar\(this\)"', html)
+        assert 'id="mcp-dip-radar-enabled-msg"' in html
+        assert '<option value="dip_radar">Dip Radar</option>' in html
+
+    def test_the_switch_renders_checked_only_when_saved_on(self, client):
+        for saved in (True, False):
+            with patch("pages.page_routes.load_config", lambda saved=saved: {**config.load_config(), "MCP_DIP_RADAR_ENABLED": saved}):
+                html = client.get("/settings").text
+            tag = re.search(r'<input[^>]*id="MCP_DIP_RADAR_ENABLED"[^>]*>', html).group(0)
+            assert ("checked" in tag) is saved
+
+    def test_the_script_posts_the_dip_radar_switch(self):
+        account = (ROOT / "static/js/settings_account.js").read_text(encoding="utf-8")
+        assert "toggleMcpDipRadar" in account and "/api/mcp-dip-radar/enabled" in account
 
     def test_the_scripts_post_to_the_three_routes_and_the_remote_one_never_parses_markup(self):
         account = (ROOT / "static/js/settings_account.js").read_text(encoding="utf-8")

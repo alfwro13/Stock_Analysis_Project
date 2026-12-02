@@ -8,7 +8,7 @@ MCP_PATH = "/mcp"
 server = MCPServer(
     "MCP Server",
     instructions=(
-        "Read-only view of the Quantamental Dashboard, except for a Watchlist add or remove and a Position Target change (and the undo of each), made only when the user's own message asks for one, and report_data_issue, which logs suspected wrong data for the operator. "
+        "Read-only view of the Quantamental Dashboard, except for a Watchlist add or remove and a Position Target change (and the undo of each), made only when the user's own message asks for one, Dip Radar monitors Claude may start, extend or stop on Portfolio and Watchlist tickers within the operator's limits, and report_data_issue, which logs suspected wrong data for the operator. "
         "Before the first tool call of any question about the operator's portfolio, holdings, Watchlist, trades or markets, load "
         "this server's skill dashboard-guide (skill://dashboard-guide/SKILL.md) when your client supports MCP skills: it maps "
         "each question to the tools that answer it, in order; also load its skill investing-principles before recommending or sizing "
