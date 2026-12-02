@@ -1,6 +1,8 @@
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
+from .skills import Skills
+
 MCP_PATH = "/mcp"
 
 server = MCPServer(
@@ -12,12 +14,17 @@ server = MCPServer(
         "data from its last session is current; report only status behind (stale true) as a problem. A feature in pending_features is "
         "new or was reset and has no data until the named job runs: say it is coming, not that it is broken. "
         "A null value means unavailable, never zero. "
-        "The operator's investment policy is the resource policy://investment-policy: read it before recommending a trade and whenever "
-        "the user mentions their policy (pretrade_check tests the Heat Index only, not the policy). "
+        "The operator's investment policy comes from get_investment_policy (the same text as the resource policy://investment-policy): "
+        "call it before recommending a trade and whenever the user mentions their policy (pretrade_check tests the Heat Index only, "
+        "not the policy). The policy constrains recommendations, not discussion: when a question conflicts with a rule, name the rule, "
+        "answer anyway as analysis, show what the answer would be if the rule changed and the trade-off, and offer a policy review; "
+        "never refuse only because of the policy. The operator edits the policy in Settings; no tool changes it. "
+        "Clients that support MCP skills get dashboard-guide, which maps common questions to the tools that answer them. "
         "If a value still looks wrong after one retry or a cross-check with another tool, call report_data_issue (it writes only the "
         "MCP problem log) and tell the user; a missing entry, a pending feature or a freshness status is logged already, so do not "
         "report those."
     ),
+    extensions=[Skills()],
 )
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)

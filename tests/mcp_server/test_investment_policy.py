@@ -4,6 +4,7 @@ import logging
 import pytest
 
 import constants
+from mcp_server import skills as skill_files
 from mcp_server.resources import investment_policy as policy_resource
 
 from .helpers import rpc, table_counts
@@ -32,10 +33,12 @@ def _policy_text(client):
 
 
 class TestInvestmentPolicy:
-    def test_resource_is_listed_and_is_the_only_one(self, mcp_client):
+    def test_resource_is_listed_beside_the_skill_files_only(self, mcp_client):
         resources = rpc(mcp_client, "resources/list").json()["result"]["resources"]
-        assert [r["uri"] for r in resources] == [POLICY_URI]
-        listed = resources[0]
+        uris = [r["uri"] for r in resources]
+        assert POLICY_URI in uris
+        assert set(uris) - {POLICY_URI} == set(skill_files.SKILL_FILES)
+        listed = resources[uris.index(POLICY_URI)]
         assert listed["mimeType"] == "text/markdown"
         assert "BEFORE any analysis" in listed["description"]
         assert "instead of inventing one" in listed["description"]

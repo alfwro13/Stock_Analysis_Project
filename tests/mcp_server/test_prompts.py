@@ -86,7 +86,7 @@ class TestEveryPrompt:
 
     def test_policy_is_read_before_any_tool(self, mcp_client, name):
         for text in self._rendered(mcp_client, name):
-            first_step = text.index("1. Read the resource policy://investment-policy first")
+            first_step = text.index("1. Call get_investment_policy first")
             assert first_step < min(text.index(f"{tool}(") for tool in TOOL_NAME.findall(text))
             assert "POLICY NOT CONFIGURED" in text and "do not invent goals, limits or rules" in text
             assert "preferred response format" in text

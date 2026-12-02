@@ -5,7 +5,7 @@ from db.database import get_connection
 
 MCP_KEY = "test-mcp-key-do-not-use-in-production"
 RPC_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
-EXPECTED_TOOLS = {"get_accounts", "get_holdings", "get_xray", "get_heat_index", "get_market_regime", "get_ticker_snapshot", "get_alerts", "get_changes", "get_news", "get_article", "get_watchlist", "pretrade_check", "get_calendar", "get_market_report", "screen_universe", "find_candidates", "propose_watchlist_change", "propose_target_change", "propose_undo", "confirm_change", "report_data_issue"}
+EXPECTED_TOOLS = {"get_accounts", "get_holdings", "get_xray", "get_heat_index", "get_investment_policy", "get_market_regime", "get_ticker_snapshot", "get_alerts", "get_changes", "get_news", "get_article", "get_watchlist", "pretrade_check", "get_calendar", "get_market_report", "screen_universe", "find_candidates", "propose_watchlist_change", "propose_target_change", "propose_undo", "confirm_change", "report_data_issue"}
 
 CHANGE_TOOLS = {"propose_watchlist_change", "propose_target_change", "propose_undo", "confirm_change"}
 NOT_READ_ONLY_TOOLS = CHANGE_TOOLS | {"report_data_issue"}

@@ -1,0 +1,140 @@
+"""Skills over MCP: the io.modelcontextprotocol/skills extension, skill files, manifests and the names the skills cite."""
+import hashlib
+import re
+import typing
+
+import pytest
+import yaml
+
+from mcp_server import audit, skills
+from mcp_server.tools.find_candidates import GoalArg
+from mcp_server.tools.get_market_report import ReportArg
+
+from .helpers import EXPECTED_TOOLS, rpc, table_counts
+
+ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds"}
+SKILL_NAMES = {"dashboard-guide"}
+MODERN_PROTOCOL = "2026-07-28"
+
+
+def _result(response):
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "error" not in body, body
+    return body["result"]
+
+
+def _skill_dirs():
+    return sorted(p for p in skills.SKILLS_DIR.iterdir() if p.is_dir())
+
+
+class TestSkillFiles:
+    def test_served_skills_are_the_expected_set(self):
+        assert {d.name for d in _skill_dirs()} == SKILL_NAMES
+        assert set(skills.SKILLS) == {f"skill://{name}/SKILL.md" for name in SKILL_NAMES}
+
+    @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
+    def test_frontmatter_parses_the_same_as_yaml_and_names_the_directory(self, skill_dir):
+        text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+        block = text.split("---\n")[1]
+        parsed = skills.parse_frontmatter(text)
+        assert yaml.safe_load(block) == parsed
+        assert parsed["name"] == skill_dir.name
+        assert skills.SKILLS[f"skill://{skill_dir.name}/SKILL.md"]["frontmatter"] == parsed
+
+    @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
+    def test_every_cited_name_exists(self, skill_dir):
+        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS
+        text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+        cited = set(re.findall(r"`([a-z_]+)`", text))
+        assert cited - allowed == set()
+
+    @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
+    def test_every_skill_reads_the_policy_first(self, skill_dir):
+        assert "`get_investment_policy`" in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+
+    @pytest.mark.parametrize("text", [
+        "no frontmatter\n",
+        "---\nname: a\n",
+        "---\ndescription: d\nname: a\n---\n",
+        "---\nname: a\n---\n",
+        "---\nname: a\ndescription: d\nlicense: x\n---\n",
+        "---\nname: a\ndescription: 'quoted'\n---\n",
+        "---\nname: a\ndescription: key: value\n---\n",
+        "---\nname: a\ndescription: text # comment\n---\n",
+        "---\nname: a\nname: b\ndescription: d\n---\n",
+    ])
+    def test_frontmatter_outside_the_plain_two_field_form_is_refused(self, text):
+        with pytest.raises(ValueError):
+            skills.parse_frontmatter(text)
+
+    def test_directory_name_must_match_the_frontmatter_name(self, tmp_path):
+        (tmp_path / "right-name").mkdir()
+        (tmp_path / "right-name" / "SKILL.md").write_text("---\nname: other-name\ndescription: d\n---\n", encoding="utf-8")
+        with pytest.raises(ValueError):
+            skills._load(tmp_path)
+
+    def test_manifest_lists_every_file_with_its_digest_and_size(self, tmp_path):
+        skill_dir = tmp_path / "demo"
+        (skill_dir / "references").mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text("---\nname: demo\ndescription: A demo.\n---\nBody\n", encoding="utf-8")
+        (skill_dir / "references" / "notes.md").write_text("Zażółć\n", encoding="utf-8")
+        entries, files = skills._load(tmp_path)
+        manifest = entries["skill://demo/SKILL.md"]["resources"]
+        assert [m["uri"] for m in manifest] == ["skill://demo/SKILL.md", "skill://demo/references/notes.md"]
+        raw = (skill_dir / "references" / "notes.md").read_bytes()
+        assert manifest[1] == {"uri": "skill://demo/references/notes.md", "digest": "sha256:" + hashlib.sha256(raw).hexdigest(), "size": len(raw)}
+        assert files["skill://demo/references/notes.md"] == "Zażółć\n"
+
+
+class TestSkillsExtension:
+    def test_extension_is_advertised_without_directory_read(self, mcp_client):
+        meta = {
+            "io.modelcontextprotocol/protocolVersion": MODERN_PROTOCOL, "io.modelcontextprotocol/clientInfo": {"name": "pytest", "version": "1"},
+            "io.modelcontextprotocol/clientCapabilities": {"extensions": {skills.SKILLS_EXTENSION: {}}},
+        }
+        result = _result(rpc(
+            mcp_client, "server/discover", {"_meta": meta},
+            headers={"MCP-Protocol-Version": MODERN_PROTOCOL, "Mcp-Method": "server/discover"},
+        ))
+        assert result["capabilities"]["extensions"][skills.SKILLS_EXTENSION] == {"directoryRead": False}
+        assert "resources" in result["capabilities"]
+
+    def test_list_returns_every_skill_with_a_manifest_matching_the_served_bytes(self, mcp_client):
+        result = _result(rpc(mcp_client, "skills/list"))
+        assert result["ttlMs"] == skills.SKILL_TTL_MS and result["cacheScope"] == "private"
+        assert {entry["uri"] for entry in result["skills"]} == set(skills.SKILLS)
+        for entry in result["skills"]:
+            for item in entry["resources"]:
+                contents = _result(rpc(mcp_client, "resources/read", {"uri": item["uri"]}))["contents"]
+                served = contents[0]["text"].encode("utf-8")
+                assert contents[0]["mimeType"] == "text/markdown"
+                assert item["digest"] == "sha256:" + hashlib.sha256(served).hexdigest()
+                assert item["size"] == len(served)
+
+    def test_get_returns_the_entry(self, mcp_client):
+        uri = "skill://dashboard-guide/SKILL.md"
+        result = _result(rpc(mcp_client, "skills/get", {"uri": uri}))
+        assert result["skill"] == skills.SKILLS[uri]
+
+    @pytest.mark.parametrize("uri", [
+        "skill://nope/SKILL.md", "skill://dashboard-guide/../../../etc/passwd", "skill://dashboard-guide/", "file:///etc/passwd",
+    ])
+    def test_unknown_or_traversal_uri_is_refused(self, mcp_client, uri):
+        body = rpc(mcp_client, "skills/get", {"uri": uri}).json()
+        assert body["error"]["code"] == -32602
+        assert "etc" not in body["error"]["message"]
+        assert "error" in rpc(mcp_client, "resources/read", {"uri": uri}).json()
+
+    def test_skill_methods_need_the_mcp_key(self, mcp_client):
+        assert rpc(mcp_client, "skills/list", key=None).status_code == 401
+
+    def test_skill_get_is_audited_with_its_uri(self):
+        body = b'{"method":"skills/get","params":{"uri":"skill://dashboard-guide/SKILL.md"}}'
+        assert audit.describe_request(body) == ("skills/get", "skill://dashboard-guide/SKILL.md")
+
+    def test_writes_nothing(self, mcp_client):
+        before = table_counts()
+        _result(rpc(mcp_client, "skills/list"))
+        _result(rpc(mcp_client, "skills/get", {"uri": "skill://dashboard-guide/SKILL.md"}))
+        assert table_counts() == before
