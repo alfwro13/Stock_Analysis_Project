@@ -1,7 +1,7 @@
 # GUI name: "Sovereign Debt Auction Monitor". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
 import requests
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 import time_engine
@@ -10,13 +10,9 @@ from notification_engine import notify
 
 logger = logging.getLogger(__name__)
 
-_API_BASE = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/od/auctions_query"
-_FIELDS = (
-    "cusip,security_type,security_term,original_security_term,floating_rate,inflation_index_security,"
-    "auction_date,high_yield,avg_med_yield,high_discnt_rate,avg_med_discnt_rate,"
-    "bid_to_cover_ratio,direct_bidder_accepted,indirect_bidder_accepted,"
-    "primary_dealer_accepted,comp_accepted,offering_amt"
-)
+# TreasuryDirect search, not Fiscal Data auctions_query: that dataset can stop receiving auction results for weeks
+# while TreasuryDirect stays current and reports the same figures.
+_API_BASE = "https://www.treasurydirect.gov/TA_WS/securities/search"
 
 _TERM_MAP: dict[str, str] = {
     "4-Week":  "4W",  "8-Week":   "8W",  "13-Week": "3M",  "17-Week": "4M",
@@ -36,6 +32,10 @@ _BILL_LABELS = frozenset(label for term, label in _TERM_MAP.items() if term.ends
 _AUCTION_EXCHANGE = "NYSE"
 _MAX_LOOKBACK_DAYS = 180
 _OVERLAP_DAYS = 3
+# Treasury auctions every week, so a gap past this means the feed is broken even though the job succeeds.
+_STALE_FEED_DAYS = 7
+_STALE_FEED_SOURCE = "treasury_auction_feed_stale"
+_STALE_FEED_KEY = "FEED"
 
 
 def _clean(val) -> str:
@@ -43,19 +43,23 @@ def _clean(val) -> str:
 
 
 def _maturity_label(rec: dict) -> str:
-    term = _clean(rec.get("security_term"))
-    if rec.get("security_type") != "Bill":
-        term = _clean(rec.get("original_security_term")) or term
+    term = _clean(rec.get("securityTerm"))
+    if rec.get("securityType") != "Bill":
+        term = _clean(rec.get("originalSecurityTerm")) or term
     label = _TERM_MAP.get(term, term)
-    if rec.get("floating_rate") == "Yes":
+    if rec.get("floatingRate") == "Yes":
         return f"{label} FRN"
-    if rec.get("inflation_index_security") == "Yes":
+    if rec.get("inflationProtected") == "Yes":
         return f"{label} TIPS"
     return label
 
 
+def _auction_date(rec: dict) -> str:
+    return _clean(rec.get("competitiveAuctionCloseDate"))[:10]
+
+
 def _safe_float(val) -> Optional[float]:
-    if val is None:
+    if val is None or val == "":
         return None
     try:
         return float(val)
@@ -77,9 +81,9 @@ def _tail_bp(high_yield: Optional[float], median_yield: Optional[float]) -> Opti
 
 
 def _record_tail_bp(rec: dict) -> Optional[float]:
-    if rec.get("security_type") == "Bill":
-        return _tail_bp(_safe_float(rec.get("high_discnt_rate")), _safe_float(rec.get("avg_med_discnt_rate")))
-    return _tail_bp(_safe_float(rec.get("high_yield")), _safe_float(rec.get("avg_med_yield")))
+    if rec.get("securityType") == "Bill":
+        return _tail_bp(_safe_float(rec.get("highRate")), _safe_float(rec.get("medianRate")))
+    return _tail_bp(_safe_float(rec.get("highYield")), _safe_float(rec.get("medianYield")))
 
 
 def _window_start(today: date) -> str:
@@ -98,20 +102,19 @@ def _window_start(today: date) -> str:
 
 def fetch_auctions(start: str, end: str) -> list[dict]:
     params = {
-        "filter": f"auction_date:gte:{start},auction_date:lte:{end}",
-        "fields": _FIELDS,
-        "sort": "auction_date",
-        "page[size]": 1000,
+        "format": "json",
+        "startDate": f"{start}T00:00:00",
+        "endDate": f"{end}T00:00:00",
+        "dateFieldName": "competitiveAuctionCloseDate",
     }
     try:
-        resp = requests.get(_API_BASE, params=params, timeout=15)
+        resp = requests.get(_API_BASE, params=params, timeout=30)
         resp.raise_for_status()
-    except requests.RequestException as e:
+        data = resp.json()
+    except (requests.RequestException, ValueError) as e:
         logger.error("Treasury auction API request failed: %s", e)
         return []
-    payload = resp.json()
-    data = payload.get("data")
-    return data if isinstance(data, list) else []
+    return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
 
 
 def _get_baseline(conn, maturity_label: str, exclude_cusip: str, exclude_date: str) -> tuple[Optional[float], Optional[float]]:
@@ -208,16 +211,53 @@ def _refresh_weak_flags(conn, today: str) -> None:
         conn.commit()
 
 
+def _check_feed_staleness(conn, today: date) -> None:
+    """Warns once per stale stretch (alert_state presence row, re-armed when a fresh auction lands)."""
+    newest = conn.execute("SELECT MAX(auction_date) FROM treasury_auction_results").fetchone()[0]
+    stale = newest is None or (today - date.fromisoformat(newest)).days > _STALE_FEED_DAYS
+    warned = conn.execute(
+        "SELECT 1 FROM alert_state WHERE engine = ? AND ticker = ?", (_STALE_FEED_SOURCE, _STALE_FEED_KEY)
+    ).fetchone() is not None
+    if not stale:
+        if warned:
+            conn.execute("DELETE FROM alert_state WHERE engine = ? AND ticker = ?", (_STALE_FEED_SOURCE, _STALE_FEED_KEY))
+            conn.commit()
+            logger.info("Treasury auction feed is current again (newest auction %s).", newest)
+        return
+    now = datetime.now(timezone.utc)
+    if warned:
+        conn.execute(
+            "UPDATE alert_state SET state_date = ? WHERE engine = ? AND ticker = ?",
+            (now.date().isoformat(), _STALE_FEED_SOURCE, _STALE_FEED_KEY),
+        )
+        conn.commit()
+        return
+    newest_text = f"the newest stored auction is {newest}" if newest else "no auction is stored"
+    msg = (
+        f"Sovereign Debt Auction Monitor runs without errors, but {newest_text}, while Treasury auctions every week. "
+        "The TreasuryDirect auction feed has probably stopped publishing results, so weak-auction alerts and the "
+        "market regime's auction health have no new data. Details: /treasury-auctions"
+    )
+    notify(_STALE_FEED_SOURCE, "Warning", msg, level="warning")
+    logger.warning("Treasury auction feed stale: %s", newest_text)
+    conn.execute(
+        "INSERT INTO alert_state (engine, ticker, last_fired_utc, state_date) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(engine, ticker) DO UPDATE SET last_fired_utc = excluded.last_fired_utc, state_date = excluded.state_date",
+        (_STALE_FEED_SOURCE, _STALE_FEED_KEY, now.strftime("%Y-%m-%d %H:%M:%S"), now.date().isoformat()),
+    )
+    conn.commit()
+
+
 def check_auction_results() -> int:
     """Upsert every resulted auction since the newest stored one, then re-derive the weak flags. Returns new-row count."""
     today = time_engine.exchange_local_date(_AUCTION_EXCHANGE)
     records = [
         r for r in fetch_auctions(_window_start(today), today.isoformat())
-        if _safe_float(r.get("bid_to_cover_ratio")) is not None
+        if _safe_float(r.get("bidToCoverRatio")) is not None
     ]
     if not records:
         logger.info("No resulted Treasury auctions found in the catch-up window.")
-    records.sort(key=lambda r: r.get("auction_date") or "")
+    records.sort(key=_auction_date)
 
     new_count = 0
     conn = None
@@ -225,19 +265,19 @@ def check_auction_results() -> int:
         conn = get_connection()
         for rec in records:
             cusip = rec.get("cusip") or ""
-            auction_date = rec.get("auction_date") or ""
+            auction_date = _auction_date(rec)
             if not cusip or not auction_date:
                 continue
 
             maturity = _maturity_label(rec)
-            high_yield = _safe_float(rec.get("high_yield"))
-            bid_to_cover = _safe_float(rec.get("bid_to_cover_ratio"))
+            high_yield = _safe_float(rec.get("highYield"))
+            bid_to_cover = _safe_float(rec.get("bidToCoverRatio"))
             tail = _record_tail_bp(rec)
-            competitive_accepted = _safe_float(rec.get("comp_accepted"))
-            direct_pct = _pct(rec.get("direct_bidder_accepted"), competitive_accepted)
-            indirect_pct = _pct(rec.get("indirect_bidder_accepted"), competitive_accepted)
-            dealer_pct = _pct(rec.get("primary_dealer_accepted"), competitive_accepted)
-            offering_amt = _safe_float(rec.get("offering_amt"))
+            competitive_accepted = _safe_float(rec.get("subtotalCompetitiveParAwardedInsideOfOfferingAmount"))
+            direct_pct = _pct(rec.get("directBiddersCompetitiveParAwarded"), competitive_accepted)
+            indirect_pct = _pct(rec.get("indirectBiddersCompetitiveParAwarded"), competitive_accepted)
+            dealer_pct = _pct(rec.get("primaryDealersCompetitiveParAwarded"), competitive_accepted)
+            offering_amt = _safe_float(rec.get("offeringAmount"))
 
             is_new = conn.execute(
                 "SELECT 1 FROM treasury_auction_results WHERE cusip = ? AND auction_date = ?",
@@ -261,6 +301,7 @@ def check_auction_results() -> int:
                 new_count += 1
 
         _refresh_weak_flags(conn, today.isoformat())
+        _check_feed_staleness(conn, today)
     except Exception as e:
         logger.error("Treasury auction results check failed: %s", e)
     finally:

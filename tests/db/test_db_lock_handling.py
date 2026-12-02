@@ -512,13 +512,25 @@ class TestPatternDetectionSave:
 class TestSwapGate:
     """database_swap_gate() holds new connections and waits for open ones, so a restore never has a connection spanning the file swap."""
 
+    @staticmethod
+    def _collect_until_released(expected, timeout=5.0):
+        """The app's event-loop lag sampler snapshots sys._current_frames(); a snapshot taken inside
+        get_connection() keeps that finished frame, and its conn local, alive until the sampler drops it,
+        so the slot can be released a moment after the first collection."""
+        import time
+        deadline = time.monotonic() + timeout
+        gc.collect()
+        while _conn._live_connections != expected and time.monotonic() < deadline:
+            time.sleep(0.05)
+            gc.collect()
+        return _conn._live_connections
+
     @pytest.fixture(autouse=True)
     def _settled(self):
         gc.collect()
         before = _conn._live_connections
         yield
-        gc.collect()
-        assert _conn._live_connections == before
+        assert self._collect_until_released(before) == before
 
     def test_a_closed_connection_releases_its_slot(self):
         before = _conn._live_connections
@@ -533,8 +545,7 @@ class TestSwapGate:
         before = _conn._live_connections
         conn = _db.get_connection()
         del conn
-        gc.collect()
-        assert _conn._live_connections == before
+        assert self._collect_until_released(before) == before
 
     def test_a_failed_connect_does_not_leak_a_slot(self):
         before = _conn._live_connections
