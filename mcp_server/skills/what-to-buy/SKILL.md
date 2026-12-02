@@ -19,13 +19,14 @@ Load the investing-principles skill as well; this playbook applies it. Use only 
    - `screen_universe` with a minimum composite score and quality grade, filtered to the sectors that fill a gap;
    - two or three `get_market_report` reports that suit the backdrop: `quality_on_sale` and `quality_compounders` in most markets, `dividend_harvest` for income goals, `relative_strength_leaders` in a rising market, `mean_reversion` after a sharp fall.
 7. **Shortlist.** Pick at most five names that appear from more than one angle or fill a clear gap. Drop anything the never-do list rules out, and say why each survivor made the cut.
-8. **Check each name.** Call `get_ticker_snapshot` for each: valuation (Reverse DCF), fundamentals, ML Confidence, signals, trend, recent move; the quality grade comes from the discovery rows. Call `get_news` for the two or three you rank highest. Separate a dip from a broken story.
+8. **Check each name.** Call `get_ticker_snapshot` for each: valuation (Reverse DCF), fundamentals, ML Confidence, signals, trend, recent move; the quality grade comes from the discovery rows. Call `get_news` for the two or three you rank highest. Separate a dip from a broken story. A name worth owning whose price is still falling is a candidate to watch, not to buy today: recommend Dip Radar for it and follow the watch-for-a-bottom skill (start the monitor yourself if the name is on the Portfolio or Watchlist, otherwise ask before adding it).
 9. **Size and test.** Ask the operator for the amount they want to invest if they have not said. Propose an amount and account per name within the caps, then call `pretrade_check` with that amount for each finalist. A warn or reject is part of the answer, not a reason to hide the name.
 
 ## Answer
 
 - **Verdict first**, in the format the policy asks for.
 - **Ranked options** (at most five): ticker, account, amount and resulting weight, why it fits (gap filled, valuation, quality, momentum), the `pretrade_check` result, risks, the case against, and what would change your mind.
+- **Watch first**: names worth owning that are still falling, with the Dip Radar monitor you started or suggest.
 - **If nothing qualifies**, say so plainly, name the closest candidates and the level or event that would make each a buy, and suggest parking cash in Treasury Bills meanwhile.
 - **Policy and principle checks**: each cap and rule, passed or broken, with the figure.
 - **Confidence** (low, medium, high), and **Data I wanted but did not get**.

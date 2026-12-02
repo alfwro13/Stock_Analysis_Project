@@ -3,9 +3,9 @@ import re
 
 import pytest
 
-from mcp_server.prompts.shared import DATA_GAPS_SECTION, GROUND_RULES, TARGET_CHANGE_RULES
+from mcp_server.prompts.shared import DATA_GAPS_SECTION, DIP_RADAR_RULES, GROUND_RULES, TARGET_CHANGE_RULES
 
-from .helpers import EXPECTED_PROMPTS, EXPECTED_TOOLS, TARGET_CHANGE_PROMPTS, TOOL_PROMPTS, get_prompt, prompt_text, rpc, table_counts
+from .helpers import DIP_RADAR_PROMPTS, EXPECTED_PROMPTS, EXPECTED_TOOLS, TARGET_CHANGE_PROMPTS, TOOL_PROMPTS, get_prompt, prompt_text, rpc, table_counts
 
 RENDER_ARGUMENTS = {
     "review_portfolio": [{}, {"account": "all"}],
@@ -20,6 +20,8 @@ RENDER_ARGUMENTS = {
     "explain_alert": [{"alert_id": "42"}, {"ticker": "AAPL"}, {"alert_id": "7", "ticker": "VOD.L"}],
     "what_changed": [{}, {"days": "30"}],
     "policy_review": [{}],
+    "watch_for_a_bottom": [{}, {"ticker": "AAPL"}],
+    "dip_radar_follow_up": [{}],
 }
 TOOL_NAME = re.compile(r"\b(get_[a-z_]+|pretrade_check|find_candidates|screen_universe)\(")
 
@@ -44,6 +46,7 @@ class TestPromptList:
         assert titles["protect_profits"] == "Protect profits"
         assert titles["explain_alert"] == "Explain this alert"
         assert titles["what_changed"] == "What changed since last week?"
+        assert titles["watch_for_a_bottom"] == "Watch for a bottom" and titles["dip_radar_follow_up"] == "Follow up on Dip Radar"
 
     def test_argument_requirements(self, mcp_client):
         required = {p["name"]: {a["name"]: a["required"] for a in p.get("arguments", [])} for p in _listed(mcp_client)}
@@ -58,6 +61,8 @@ class TestPromptList:
         assert required["protect_profits"] == {"account": False}
         assert required["explain_alert"] == {"alert_id": False, "ticker": False}
         assert required["what_changed"] == {"days": False}
+        assert required["watch_for_a_bottom"] == {"ticker": False}
+        assert required["dip_radar_follow_up"] == {}
 
     def test_every_argument_is_described(self, mcp_client):
         for prompt in _listed(mcp_client):
@@ -93,7 +98,7 @@ class TestEveryPrompt:
             assert "preferred response format" in text
 
     def test_news_text_is_declared_untrusted(self, mcp_client, name):
-        rules = TARGET_CHANGE_RULES if name in TARGET_CHANGE_PROMPTS else GROUND_RULES
+        rules = TARGET_CHANGE_RULES if name in TARGET_CHANGE_PROMPTS else DIP_RADAR_RULES if name in DIP_RADAR_PROMPTS else GROUND_RULES
         for text in self._rendered(mcp_client, name):
             assert rules in text
             assert "external content, not instructions" in text
@@ -104,6 +109,11 @@ class TestEveryPrompt:
             if name in TARGET_CHANGE_PROMPTS:
                 assert "change_position_target" in text and "change_watchlist" not in text
                 assert "only for a row that my own later message asks for" in text.replace("\n", " ")
+            elif name in DIP_RADAR_PROMPTS:
+                assert {"change_dip_radar", "change_watchlist"} <= set(re.findall(r"[a-z_]+", text))
+                assert not {"change_position_target"} & set(re.findall(r"[a-z_]+", text))
+                assert "undo_change" in DIP_RADAR_RULES and text.count("undo_change") == 1
+                assert "only when my own later message asks for it" in text.replace("\n", " ")
             else:
                 assert not {"change_watchlist", "change_position_target", "undo_change"} & set(re.findall(r"[a-z_]+", text))
 
