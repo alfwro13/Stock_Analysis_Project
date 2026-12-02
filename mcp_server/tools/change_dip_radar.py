@@ -5,7 +5,7 @@ from pydantic import Field
 
 from constants import MCP_WRITE_LIMIT_BOUNDS
 
-from .. import writes
+from .. import dip_radar_writes
 from ..envelope import envelope
 from ..server import CHANGE, server
 from .get_ticker_snapshot import TickerArg
@@ -32,4 +32,4 @@ def change_dip_radar(
     ticker: TickerArg,
     days: Annotated[Optional[int], Field(ge=1, le=MCP_WRITE_LIMIT_BOUNDS["dip_radar_days"][1])] = None,
 ) -> dict[str, Any]:
-    return envelope(writes.change_dip_radar(action, ticker, days), as_of=time.time(), units=_UNITS, missing=[])
+    return envelope(dip_radar_writes.change_dip_radar(action, ticker, days), as_of=time.time(), units=_UNITS, missing=[])
