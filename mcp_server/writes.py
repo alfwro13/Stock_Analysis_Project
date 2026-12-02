@@ -118,11 +118,15 @@ def _matches(expected: dict, state: dict) -> bool:
     return all(state.get(key) == value for key, value in expected.items())
 
 
-def _targets_text(targets: Optional[dict]) -> str:
+def _targets_list(targets: Optional[dict]) -> str:
     if not targets:
         return ""
-    parts = [f"{label} {targets[key]:g}" for label, key in (("low", "low_limit"), ("high", "high_limit")) if targets[key] is not None]
-    return f" Its Position Target ({', '.join(parts)}) is deleted with it."
+    return ", ".join(f"{label} {targets[key]:g}" for label, key in _LIMIT_KEYS if targets[key] is not None)
+
+
+def _targets_text(targets: Optional[dict]) -> str:
+    deleted = _targets_list(targets)
+    return f" Its Position Target ({deleted}) is deleted with it." if deleted else ""
 
 
 def _enqueue(fn: Callable, *args) -> None:
@@ -374,7 +378,7 @@ def undo_from_dashboard(change_id: str) -> dict:
             raise UndoRefused(FAILED)
         log.finish(undo_row["id"], "executed", executed_at=stamp, previous_state=json.dumps(previous), new_state=json.dumps(new))
         log.mark_undone(row["id"], stamp)
-    events.change_made(_event_text("You (Settings)", undo_row, previous, new))
+    events.change_made("You (Settings)", _event(undo_row, previous, new))
     return {"change_id": undo_row["id"], "summary": summary}
 
 
@@ -470,23 +474,28 @@ def _execute(row: dict) -> tuple:
     return _add_to_watchlist(ticker, expected, targets)
 
 
-def _event_text(actor: str, row: dict, previous: dict, new: dict) -> str:
+def _event(row: dict, previous: dict, new: dict) -> events.Change:
     ticker = row["ticker"]
     if row["kind"] in _TARGET_KINDS:
-        verb = "changed" if row["kind"] == "target_set" else "undid a change to"
         _, currency = _last_price(ticker)
         changes = ", ".join(
             f"{label} {_price_text(previous[key], currency)} -> {_price_text(new[key], currency)}"
             for label, key in _LIMIT_KEYS if previous[key] != new[key]
         )
-        return f"{actor} {verb} the Position Target of {ticker} in {_account_label(row['account_id'])}: {changes}."
-    action = {
-        "watchlist_add": f"added {ticker} to the Watchlist.",
-        "watchlist_remove": f"removed {ticker} from the Watchlist." + _targets_text(previous.get("targets")),
-        "undo_watchlist_add": f"undid the Watchlist addition of {ticker}.",
-        "undo_watchlist_remove": f"undid the Watchlist removal of {ticker}.",
+        where = f"{ticker} in {_account_label(row['account_id'])}"
+        if row["kind"] == "target_set":
+            return events.Change(f"changed the Position Target of {where}: {changes}.", "Position Targets changed", f"{where}: {changes}")
+        return events.Change(f"undid a change to the Position Target of {where}: {changes}.", "Position Target changes undone", f"{where}: {changes}")
+    if row["kind"] == "watchlist_remove":
+        deleted = _targets_list(previous.get("targets"))
+        item = ticker + (f" (Position Target {deleted} deleted)" if deleted else "")
+        return events.Change(f"removed {ticker} from the Watchlist." + _targets_text(previous.get("targets")), "Removed from the Watchlist", item)
+    sentence, heading = {
+        "watchlist_add": (f"added {ticker} to the Watchlist.", "Added to the Watchlist"),
+        "undo_watchlist_add": (f"undid the Watchlist addition of {ticker}.", "Watchlist additions undone"),
+        "undo_watchlist_remove": (f"undid the Watchlist removal of {ticker}.", "Watchlist removals undone"),
     }[row["kind"]]
-    return f"{actor} {action}"
+    return events.Change(sentence, heading, ticker)
 
 
 def _result(row: dict, status: str) -> dict:
@@ -531,5 +540,5 @@ def confirm(proposal_id: str) -> dict:
     log.finish(row["id"], "executed", executed_at=stamp, previous_state=json.dumps(previous), new_state=json.dumps(new))
     if row["undo_of"]:
         log.mark_undone(row["undo_of"], stamp)
-    events.change_made(_event_text(f"Claude ({who.label})", row, previous, new))
+    events.change_made(f"Claude ({who.label})", _event(row, previous, new))
     return _result({**row, "previous_state": json.dumps(previous), "new_state": json.dumps(new)}, "executed")

@@ -82,7 +82,22 @@ def remote_notifications(monkeypatch):
     sent = []
     monkeypatch.setattr(events, "_executor", _InlineExecutor())
     monkeypatch.setattr(events, "notify", lambda source, message_type, text, **kwargs: sent.append({"source": source, "type": message_type, "text": text, **kwargs}))
+    monkeypatch.setattr(events, "MCP_CHANGE_NOTIFY_QUIET_SECONDS", 0)
+    monkeypatch.setattr(events, "MCP_CHANGE_NOTIFY_MAX_HOLD_SECONDS", 0)
+    monkeypatch.setattr(events, "_start_timer", lambda delay, actor: events._flush_due(actor))
+    monkeypatch.setattr(events, "_changes", {})
     return sent
+
+
+@pytest.fixture
+def held_changes(monkeypatch, remote_notifications):
+    """Write notifications held as in production (no timer thread runs); the test sends them with events.flush_changes()."""
+    from mcp_server import events
+    timers = []
+    monkeypatch.setattr(events, "MCP_CHANGE_NOTIFY_QUIET_SECONDS", 60)
+    monkeypatch.setattr(events, "MCP_CHANGE_NOTIFY_MAX_HOLD_SECONDS", 300)
+    monkeypatch.setattr(events, "_start_timer", lambda delay, actor: timers.append((delay, actor)))
+    return timers
 
 
 @pytest.fixture(autouse=True)
