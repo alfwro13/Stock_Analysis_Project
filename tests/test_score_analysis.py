@@ -1010,7 +1010,9 @@ class TestRescaledCompositeMigration:
             conn.close()
 
 
-_ML_LABEL_MIGRATIONS = ("ml_confidence_relative_label", "ml_confidence_market_median_label")
+_ML_LABEL_MIGRATIONS = (
+    "ml_confidence_relative_label", "ml_confidence_market_median_label", "ml_confidence_rank_beta_calibration",
+)
 
 
 class TestMlConfidenceRelativeLabelMigration:

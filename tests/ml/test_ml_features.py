@@ -14,6 +14,7 @@ Covers pure business logic:
 """
 
 import json
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -24,7 +25,10 @@ from ml.ml_features import (
     INFERENCE_WINDOW_QUERY,
     CONTINUOUS_FEATURES,
     FEATURE_COLS,
+    WHOLE_DATE,
     cross_sectional_zscore,
+    exchange_groups,
+    within_exchange,
     _winsorize_and_impute_fundamentals,
     FUNDAMENTAL_BOUNDS,
     build_model_features,
@@ -240,6 +244,18 @@ class TestBuildModelFeatures:
         for col in CONTINUOUS_FEATURES:
             assert abs(result[f"{col}_z"].mean()) < 1e-9, col
 
+    def test_z_scores_are_zero_mean_within_each_exchange_even_when_one_exchange_is_shifted(self, fake_inference_df):
+        us = [f"BMU{i:02d}" for i in range(12)]
+        uk = [f"BML{i:02d}.L" for i in range(12)]
+        raw = fake_inference_df(us + uk)
+        is_uk = raw["ticker"].str.endswith(".L")
+        raw.loc[is_uk, "mom_1m"] += 5.0
+        with patch("ml.ml_features.ML_EXCHANGE_MIN_TICKERS", 5):
+            result = build_model_features(raw)
+        for mask in (is_uk, ~is_uk):
+            assert abs(result.loc[mask, "mom_1m_z"].mean()) < 1e-9
+            assert result.loc[mask, "mom_1m_z"].std() == pytest.approx(1.0)
+
     def test_keeps_raw_columns_and_mutates_in_place(self, fake_inference_df):
         raw = fake_inference_df(self.TICKERS)
         raw_rsi = raw["rsi_14"].copy()
@@ -378,3 +394,34 @@ class TestInferenceWindowQuery:
             if conn:
                 conn.close()
         assert "ZZWIN2" not in set(df["ticker"])
+
+
+class TestExchangeGroups:
+    @staticmethod
+    def _frame():
+        us = [f"U{i}" for i in range(4)]
+        uk = [f"L{i}.L" for i in range(2)]
+        return pd.DataFrame({
+            "ticker": us + uk + us[:1],
+            "date": ["2026-01-05"] * 6 + ["2026-01-06"],
+        })
+
+    def test_an_exchange_below_the_ticker_minimum_on_a_date_becomes_whole_date(self):
+        df = self._frame()
+        with patch("ml.ml_features.ML_EXCHANGE_MIN_TICKERS", 3):
+            groups = exchange_groups(df)
+        assert groups.tolist()[:4] == [groups.iloc[0]] * 4 and groups.iloc[0] != WHOLE_DATE
+        assert groups.tolist()[4:] == [WHOLE_DATE] * 3
+
+    def test_an_exchange_at_the_minimum_keeps_its_own_group(self):
+        with patch("ml.ml_features.ML_EXCHANGE_MIN_TICKERS", 2):
+            groups = exchange_groups(self._frame())
+        assert groups.iloc[:6].tolist().count(WHOLE_DATE) == 0
+        assert groups.iloc[6] == WHOLE_DATE
+
+    def test_within_exchange_applies_the_function_per_exchange_and_per_whole_date(self):
+        values = pd.Series([1.0, 3.0, 10.0, 30.0, 5.0, 7.0])
+        dates = pd.Series(["d"] * 6)
+        groups = pd.Series(["A", "A", "B", "B", WHOLE_DATE, WHOLE_DATE])
+        result = within_exchange(values, dates, groups, "mean")
+        assert result.tolist() == pytest.approx([2.0, 2.0, 20.0, 20.0, 56.0 / 6, 56.0 / 6])

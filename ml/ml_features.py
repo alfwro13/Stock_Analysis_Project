@@ -1,12 +1,14 @@
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
 
 from config import BASE_DIR
+from constants import ML_EXCHANGE_MIN_TICKERS
+from time_engine import ticker_exchange_from_suffix
 from utils import sanitize_floats, write_text_atomic
 
 logger = logging.getLogger(__name__)
@@ -179,6 +181,25 @@ def cross_sectional_zscore(series: pd.Series) -> pd.Series:
     return (series - series.mean()) / std
 
 
+WHOLE_DATE = "whole_date"
+
+
+def exchange_groups(df: pd.DataFrame) -> pd.Series:
+    """Each row's ticker exchange (from the suffix), or WHOLE_DATE when that exchange has fewer than ML_EXCHANGE_MIN_TICKERS tickers on the row's date."""
+    exchange = df['ticker'].map({ticker: ticker_exchange_from_suffix(ticker) for ticker in df['ticker'].unique()})
+    size = exchange.groupby([df['date'], exchange]).transform('size')
+    return exchange.where(size >= ML_EXCHANGE_MIN_TICKERS, WHOLE_DATE)
+
+
+def within_exchange(values: pd.Series, dates: pd.Series, groups: pd.Series, func: Union[str, Callable]) -> pd.Series:
+    """`func` over each date's exchange cross-section; a WHOLE_DATE row takes it over every row of its date."""
+    result = values.groupby([dates, groups]).transform(func)
+    small = groups == WHOLE_DATE
+    if small.any():
+        result = result.where(~small, values.groupby(dates).transform(func))
+    return result
+
+
 def _winsorize_and_impute_fundamentals(df: pd.DataFrame) -> pd.DataFrame:
     """
     Applies per-feature winsorization and cross-sectional median imputation
@@ -224,7 +245,7 @@ def _winsorize_and_impute_fundamentals(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_model_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Training and serving must share this transform exactly; mutates df in place and keeps the raw columns."""
+    """Training and serving must share this transform exactly; mutates df in place and keeps the raw columns. Z-scores are per exchange because the label is: pooled z-scores rank one market's volatility against another's. `exchange_group` is kept so the label and the calibration ranks use the groups the z-scores used."""
     df['dist_sma_50']  = (df['close_price'] - df['sma_50'])  / df['sma_50']
     df['dist_sma_200'] = (df['close_price'] - df['sma_200']) / df['sma_200']
 
@@ -242,8 +263,9 @@ def build_model_features(df: pd.DataFrame) -> pd.DataFrame:
     df = _winsorize_and_impute_fundamentals(df)
     df.replace([np.inf, -np.inf], np.nan, inplace=True)
 
+    df['exchange_group'] = exchange_groups(df)
     for col in CONTINUOUS_FEATURES:
-        df[f'{col}_z'] = df.groupby('date')[col].transform(cross_sectional_zscore)
+        df[f'{col}_z'] = within_exchange(df[col], df['date'], df['exchange_group'], cross_sectional_zscore)
     return df
 
 

@@ -2,9 +2,10 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+import numpy as np
 import pandas as pd
 
-from constants import ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_LABEL
+from constants import ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_FEATURES, ML_LABEL
 from db.helpers import get_portfolio_watchlist_tickers, ml_fresh_cutoff_date, ml_fresh_since
 from ml.model_compatibility_engine import load_sklearn_artifact
 from db.database import get_connection, log_notification
@@ -149,7 +150,12 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
             log_notification("Error", msg)
             return None
 
-        df = newest_row_per_ticker(build_model_features(df))
+        df = build_model_features(df)
+        complete = df[FEATURE_COLS].notna().all(axis=1)
+        df['ml_prob'] = np.nan
+        scored = df[complete]
+        df.loc[complete, 'ml_prob'] = model.probabilities(scored[FEATURE_COLS], scored['date'], scored['exchange_group'])
+        df = newest_row_per_ticker(df)
 
         try:
             if saved_stats is not None:
@@ -184,19 +190,10 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
         scored_at       = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         update_payloads = []
 
-        for _, row in df.iterrows():
-            if row['ticker'] not in target_set:
+        for ticker, date, prob in df[['ticker', 'date', 'ml_prob']].itertuples(index=False):
+            if ticker not in target_set or pd.isna(prob):
                 continue
-            if pd.isna(row[FEATURE_COLS]).any():
-                continue
-
-            X_infer = pd.DataFrame([row[FEATURE_COLS]])
-            prob    = model.predict_proba(X_infer)[0][1]
-            if not (0.0 <= prob <= 1.0):
-                continue
-            ml_confidence_score = float(round(prob * 100.0, 2))
-
-            update_payloads.append((ml_confidence_score, scored_at, row['ticker'], row['date']))
+            update_payloads.append((float(round(prob * 100.0, 2)), scored_at, ticker, date))
 
         scored_tickers = {payload[2] for payload in update_payloads}
         unscored = sorted(target_set - scored_tickers)
@@ -267,8 +264,8 @@ def score_quantile_predictions(tickers: List[str]) -> None:
 
     conn = None
     try:
-        q10_model = load_sklearn_artifact(QUANTILE_Q10_PATH, "ml_training_job")
-        q90_model = load_sklearn_artifact(QUANTILE_Q90_PATH, "ml_training_job")
+        q10_model = load_sklearn_artifact(QUANTILE_Q10_PATH, "ml_training_job", ML_FEATURES)
+        q90_model = load_sklearn_artifact(QUANTILE_Q90_PATH, "ml_training_job", ML_FEATURES)
         conn = get_connection()
         df = pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=(_window_start(),))
 
