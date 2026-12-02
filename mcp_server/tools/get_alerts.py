@@ -8,8 +8,10 @@ from pydantic import Field
 
 from alerts.alert_referee_engine import CONFLUENCE_ENGINE, TRAP_MONITOR_ENGINE, get_recent_evaluations
 from alerts.bull_bear_trap_engine import ALERT_PHASES, phase_label
+from alerts.intraday_bottom_engine import alert_ticker
 from constants import MCP_ALERT_DETAIL_TEXT_MAX_CHARS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_DAYS, MCP_ALERTS_MAX_ROWS, MCP_ALERTS_TICKER_SCAN_ROWS
 from db.helpers import get_alert_notification, get_recent_alert_notifications, get_trap_monitor_results, parse_utc_epoch
+from db.mcp_write_log import dip_radar_start
 from utils import clean_display_text
 
 from ..envelope import envelope, iso_from_stored_utc
@@ -29,7 +31,7 @@ _UNITS = {
     "at/last_scan_at": "UTC time, YYYY-MM-DDTHH:MM:SSZ",
     "alert_id": "an id from notifications; returns only that alert, whatever days says (the log keeps 30 days), with its text cut at a longer limit. An unknown id, or one that is not an alert, is refused. The Trap Monitor and Referee parts are still returned for the window",
     "ticker": "keeps only notifications whose text names the ticker as a whole word (case-sensitive, so AAPL does not match AAPLX), the ticker's own Trap Monitor row and its own Referee rows. Together with alert_id the alert must name the ticker too",
-    "notifications": "alerts the dashboard raised, from the in-app notification log; id identifies the alert (input to alert_id); type is the alert family (Crash, Moonshot, TrapMonitor, Earnings, ...). Only registered alert families are listed; job-status and system messages are left out. status is the log's delivery flag; text is cut to a fixed length. Only alerts routed to the in-app channel appear",
+    "notifications": "alerts the dashboard raised, from the in-app notification log; id identifies the alert (input to alert_id); type is the alert family (Crash, Moonshot, TrapMonitor, Earnings, ...). A DipRadar alert also carries ticker and monitor: started_by is mcp (a monitor started over MCP) or you, and change_id is the change_id of the MCP start in Recent Changes (null for the operator's monitors or when no start is logged); get_dip_radar shows the monitor itself. Only registered alert families are listed; job-status and system messages are left out. status is the log's delivery flag; text is cut to a fixed length. Only alerts routed to the in-app channel appear",
     "trap_monitor": "the current phase of each ticker whose latest Market Trap & Recovery Monitor scan is inside the window and in an alert phase (ACTIVE_SELLOFF, BULL_TRAP_RISK, CAPITULATION_FORMING, BEAR_TRAP_RISK), most severe first. One row per ticker (the latest scan only, not a history). ema_distance_pct is the signed percent of price from the 20-day EMA; rsi is 0-100",
     "referee": "Alert Confidence Referee log per engine, newest first. fire_probability is 0-1 (calibrated confidence that the signal is worth alerting on). would_veto is true when it fell below the veto threshold: in mode 'shadow' the alert was still sent, in mode 'active' it was suppressed. phase is the trap phase (TrapMonitor) or the bullish/bearish direction (Confluence). id identifies the evaluation. features are the inputs the Referee scored, as built before missing inputs were filled with 0 for the model; null for evaluations logged before features were kept. An engine whose log could not be read is null and named in missing",
 }
@@ -44,10 +46,17 @@ def _names_ticker(text: Optional[str], ticker: str) -> bool:
 
 
 def _notification_row(row: dict, max_chars: int) -> dict:
-    return {
+    out = {
         "id": row["id"], "at": iso_from_stored_utc(row["timestamp"]), "type": row["message_type"], "status": row["status"],
         "text": clean_display_text(row["message_text"], max_chars),
     }
+    parsed = alert_ticker(row["message_text"]) if row["message_type"] == "DipRadar" else None
+    if parsed:
+        ticker, started_by = parsed
+        out["ticker"] = ticker
+        start = dip_radar_start(ticker, row["timestamp"]) if started_by == "mcp" else None
+        out["monitor"] = {"started_by": started_by, "change_id": (start or {}).get("id")}
+    return out
 
 
 def _notifications(since: str, alert_id: Optional[int], ticker: Optional[str]) -> dict:

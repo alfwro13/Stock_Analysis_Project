@@ -1,14 +1,14 @@
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import time_engine
 
 import numpy as np
 import pandas as pd
 from config import HISTORICAL_DIR
-from db.database import get_mutual_fund_tickers
+from db.database import get_connection, get_mutual_fund_tickers
 from markets.market_pulse_write import upsert_live_price
 from markets.market_session_helpers import is_exchange_open, is_quote_settled
 from yahoo_engine import yahoo_engine
@@ -22,6 +22,69 @@ logger = logging.getLogger(__name__)
 _BOTTOMING_THRESHOLD = 65
 USER_ACTIVATED_BY = "user"
 MCP_ACTIVATED_BY = "mcp"
+ALERT_PREFIX = "🎯 Dip Radar | "
+MCP_ALERT_MARKER = " | MCP monitor"
+ALERT_SOURCE = "dip_radar_alert"
+ALERT_SOURCE_MCP = "dip_radar_mcp_alert"
+_RESULT_COLUMNS = (
+    "scan_ts", "current_price", "reversal_score", "is_bottoming", "reasons_json", "rsi", "bb_lower", "vwap", "vwap_lower",
+    "vwap_deviation", "vol_climax",
+)
+
+
+def alert_ticker(text: str) -> Optional[Tuple[str, str]]:
+    """(ticker, started_by) of a stored Dip Radar alert text, started_by 'mcp' when the MCP monitor marker is present, else 'you'; None when the text is not one."""
+    if not (text or "").startswith(ALERT_PREFIX):
+        return None
+    ticker = text[len(ALERT_PREFIX):].split(" @ ", 1)[0]
+    if not ticker or " " in ticker:
+        return None
+    return ticker, "mcp" if MCP_ALERT_MARKER in text else "you"
+
+
+def scan_epoch(ticker: str, currency: str, scan_ts: Optional[str]) -> Optional[float]:
+    """UTC epoch of a stored scan_ts ('YYYY-MM-DD HH:MM <market tz abbreviation>', the bar time in the ticker's market-local time); None when unparsable."""
+    if not scan_ts or scan_ts[16:17] != " ":
+        return None
+    try:
+        local = datetime.strptime(scan_ts[:16], "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+    return time_engine.localize_naive_to_utc(local, time_engine.ticker_exchange(ticker, currency)).timestamp()
+
+
+def monitor_overview(recent_since_date: str) -> List[dict]:
+    """Every running monitor, plus MCP-started stopped or expired ones that expire or fired on/after recent_since_date (YYYY-MM-DD), each with its latest scan and alert state; active ones first."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    columns = ", ".join(f"r.{c} AS {c}" for c in _RESULT_COLUMNS)
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            f"""SELECT m.ticker, m.date_added, m.expire_date, m.is_active, m.activated_by, a.armed, a.last_fired_utc, {columns}
+                FROM intraday_monitors m
+                LEFT JOIN intraday_monitor_results r ON r.ticker = m.ticker
+                LEFT JOIN alert_state a ON a.engine = 'dip_radar' AND a.ticker = m.ticker
+                WHERE (m.is_active = 1 AND m.expire_date >= :today)
+                   OR (m.activated_by = :mcp AND (m.expire_date >= :since OR a.last_fired_utc >= :since))""",
+            {"today": today, "since": recent_since_date, "mcp": MCP_ACTIVATED_BY},
+        ).fetchall()
+    finally:
+        if conn:
+            conn.close()
+    overview = []
+    for row in rows:
+        reasons = json.loads(row["reasons_json"]) if row["reasons_json"] else []
+        overview.append({
+            "ticker": row["ticker"], "date_added": row["date_added"], "expire_date": row["expire_date"],
+            "is_active": bool(row["is_active"]) and row["expire_date"] >= today, "activated_by": row["activated_by"],
+            "armed": None if row["armed"] is None else bool(row["armed"]), "last_fired_utc": row["last_fired_utc"],
+            "scan_ts": row["scan_ts"], "current_price": row["current_price"], "reversal_score": row["reversal_score"],
+            "is_bottoming": None if row["is_bottoming"] is None else bool(row["is_bottoming"]), "reasons": reasons,
+            "rsi": row["rsi"], "bb_lower": row["bb_lower"], "vwap": row["vwap"], "vwap_lower": row["vwap_lower"],
+            "vwap_deviation": row["vwap_deviation"], "vol_climax": None if row["vol_climax"] is None else bool(row["vol_climax"]),
+        })
+    return sorted(overview, key=lambda m: (not m["is_active"], m["ticker"]))
 
 
 class IntradayBottomEngine:
@@ -236,7 +299,7 @@ class IntradayBottomEngine:
         typical = (df["High"] + df["Low"] + df["Close"]) / 3
         return (typical * df["Volume"]).cumsum() / df["Volume"].cumsum()
 
-    def analyze_ticker(self, ticker: str, data: Optional[pd.DataFrame] = None) -> Optional[Dict]:
+    def analyze_ticker(self, ticker: str, data: Optional[pd.DataFrame] = None, currency: str = "") -> Optional[Dict]:
         try:
             if data is None:
                 if ticker in get_mutual_fund_tickers([ticker]):
@@ -318,7 +381,7 @@ class IntradayBottomEngine:
             is_bottoming = score >= _BOTTOMING_THRESHOLD
 
             try:
-                exchange = time_engine.ticker_exchange(ticker)
+                exchange = time_engine.ticker_exchange(ticker, currency)
                 mkt_tz = time_engine.exchange_tz(exchange)
                 ts = cur.name
                 # yfinance returns tz-aware; parquet strips TZ (naive UTC) — localize only if naive.
@@ -370,6 +433,18 @@ class IntradayBottomEngine:
         from db.database import log_notification
         log_notification(msg_type, msg_text)
 
+    @staticmethod
+    def _mcp_marker(ticker: str) -> str:
+        """' | MCP monitor (<connection>)' from the credential on the ticker's start row, else ' | MCP monitor'."""
+        from db.mcp_write_log import dip_radar_start
+        from mcp_server import keys
+
+        start = dip_radar_start(ticker, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))
+        if start is None or start["credential_kind"] not in ("key", "oauth"):
+            return MCP_ALERT_MARKER
+        credential = (start["credential_kind"], start["credential_id"])
+        return f"{MCP_ALERT_MARKER} ({keys.connection_labels([credential])[credential]})"
+
     def _fire_alert(self, result: dict) -> None:
         from notification_engine import notify
         ticker = result["ticker"]
@@ -377,10 +452,22 @@ class IntradayBottomEngine:
         score = result["reversal_score"]
         reasons = result["reasons"]
 
-        summary = f"🎯 Dip Radar | {ticker} @ {price} | Score: {score}/100"
+        try:
+            mcp = self.monitor_state(ticker)["activated_by"] == MCP_ACTIVATED_BY
+        except Exception:
+            logger.warning("DipRadar: monitor lookup failed for %s; sending as a user-started alert", ticker, exc_info=True)
+            mcp = False
+        summary = f"{ALERT_PREFIX}{ticker} @ {price} | Score: {score}/100"
         detail = " | ".join(reasons) if reasons else "Multiple conditions met"
-        nextcloud_msg = f"{summary}\n" + "\n".join(f"• {r}" for r in reasons)
-        notify("dip_radar_alert", "DipRadar", f"{summary} — {detail}", nextcloud_text=nextcloud_msg)
+        marker = ""
+        if mcp:
+            try:
+                marker = self._mcp_marker(ticker)
+            except Exception:
+                logger.warning("DipRadar: MCP connection lookup failed for %s", ticker, exc_info=True)
+                marker = MCP_ALERT_MARKER
+        nextcloud_msg = f"{summary}\n" + (f"{marker.lstrip(' |')}\n" if marker else "") + "\n".join(f"• {r}" for r in reasons)
+        notify(ALERT_SOURCE_MCP if mcp else ALERT_SOURCE, "DipRadar", f"{summary}{marker} — {detail}", nextcloud_text=nextcloud_msg)
 
         self._disarm_alert(ticker)
 
@@ -440,7 +527,7 @@ class IntradayBottomEngine:
         hits = []
         for ticker in open_tickers:
             df = batch_data.get(ticker)
-            result = self.analyze_ticker(ticker, data=df)
+            result = self.analyze_ticker(ticker, data=df, currency=currency_map.get(ticker, ""))
             if result and result["is_bottoming"]:
                 if self._should_alert(ticker):
                     self._fire_alert(result)

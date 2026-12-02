@@ -19,9 +19,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, USER_ACTIVATED_BY, IntradayBottomEngine, _BOTTOMING_THRESHOLD
+from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, USER_ACTIVATED_BY, IntradayBottomEngine, _BOTTOMING_THRESHOLD, alert_ticker
 
-pytestmark = pytest.mark.restore_tables("market_pulse_cache", "intraday_monitors", "alert_state", "stock_signals")
+pytestmark = pytest.mark.restore_tables("market_pulse_cache", "intraday_monitors", "alert_state", "stock_signals", "mcp_write_log")
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -483,3 +483,63 @@ class TestDipResetJob:
         _set_armed("ZZRESETMCP", 0)
         run_intraday_dip_reset("LSE")
         assert _armed("ZZRESETMCP") == 0
+
+
+class TestFireAlertRouting:
+    RESULT = {"ticker": "ZZFIRE", "current_price": 10.5, "reversal_score": 70, "reasons": ["deep sell-off", "panic volume"]}
+
+    def _fire(self, activated_by):
+        IntradayBottomEngine().start_monitor("ZZFIRE", _day(3), activated_by)
+        with patch("notification_engine.notify") as notify:
+            IntradayBottomEngine()._fire_alert(self.RESULT)
+        return notify
+
+    def test_an_operator_monitor_uses_the_original_source_and_text(self):
+        notify = self._fire(USER_ACTIVATED_BY)
+        notify.assert_called_once_with(
+            "dip_radar_alert", "DipRadar", "🎯 Dip Radar | ZZFIRE @ 10.5 | Score: 70/100 — deep sell-off | panic volume",
+            nextcloud_text="🎯 Dip Radar | ZZFIRE @ 10.5 | Score: 70/100\n• deep sell-off\n• panic volume",
+        )
+        assert _armed("ZZFIRE") == 0
+
+    def test_an_mcp_monitor_uses_the_mcp_source_and_names_the_connection(self):
+        from db import mcp_write_log
+
+        mcp_write_log.insert({
+            "id": "FIREXXXXXX", "kind": "dip_radar_start", "credential_kind": "oauth", "credential_id": 2, "ticker": "ZZFIRE", "expected": "{}",
+            "proposed": "{}", "summary": "s", "status": "executed", "created_at": "2000-01-01 00:00:00", "expires_at": "2000-01-01 00:00:00",
+            "previous_state": '{"active": false}', "new_state": "{}",
+        })
+        notify = self._fire(MCP_ACTIVATED_BY)
+        notify.assert_called_once_with(
+            "dip_radar_mcp_alert", "DipRadar",
+            "🎯 Dip Radar | ZZFIRE @ 10.5 | Score: 70/100 | MCP monitor (remote grant #2) — deep sell-off | panic volume",
+            nextcloud_text="🎯 Dip Radar | ZZFIRE @ 10.5 | Score: 70/100\nMCP monitor (remote grant #2)\n• deep sell-off\n• panic volume",
+        )
+
+    def test_an_mcp_monitor_without_a_start_row_gets_the_bare_marker(self):
+        notify = self._fire(MCP_ACTIVATED_BY)
+        assert notify.call_args.args[2].startswith("🎯 Dip Radar | ZZFIRE @ 10.5 | Score: 70/100 | MCP monitor — ")
+        assert alert_ticker(notify.call_args.args[2]) == ("ZZFIRE", "mcp")
+
+    def test_a_failing_connection_lookup_still_sends_and_disarms(self):
+        with patch("db.mcp_write_log.dip_radar_start", side_effect=RuntimeError("db busy")):
+            notify = self._fire(MCP_ACTIVATED_BY)
+        assert notify.call_args.args[2].startswith("🎯 Dip Radar | ZZFIRE @ 10.5 | Score: 70/100 | MCP monitor — ")
+        assert _armed("ZZFIRE") == 0
+
+    def test_the_two_sources_share_the_alert_type_and_the_mcp_one_sends_to_talk(self):
+        import notification_engine as ne
+
+        assert ne.NOTIFICATION_SOURCES["dip_radar_mcp_alert"]["alert_type"] == "DipRadar" == ne.NOTIFICATION_SOURCES["dip_radar_alert"]["alert_type"]
+        assert ne.NOTIFICATION_SOURCES["dip_radar_mcp_alert"]["default"] == ne.NOTIFICATION_SOURCES["mcp_write_alert"]["default"]
+        assert ne.NOTIFICATION_SOURCES["dip_radar_alert"]["default"]["nextcloud_talk"] is False
+        assert ne.ALERT_MESSAGE_TYPES.count("DipRadar") == 1
+
+
+class TestScanTimestampCurrency:
+    def test_a_plain_us_ticker_is_localized_to_new_york_even_when_home_is_london(self):
+        eng = _make_engine()
+        with patch("time_engine._load_config", return_value={"HOME_EXCHANGE": "LSE"}), patch.object(eng, "_persist_result"):
+            result = eng.analyze_ticker("ZZSCAN", data=_declining_df(n=50), currency="USD")
+        assert result["scan_ts"].endswith(("EST", "EDT"))
