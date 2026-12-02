@@ -543,7 +543,7 @@ The server advertises the `io.modelcontextprotocol/skills` extension (in the `se
 |---|---|
 | `dashboard-guide` ("How to ask the dashboard") | Which tool answers which common question, what the coverage of each is, how to read the freshness verdict, how to weigh the signals, how changes work, when to call `report_data_issue`, and the shape of a good answer. |
 
-Only clients that support MCP skills load them: Claude Code does; whether Claude Desktop chat does is not verified. A client without skills support still gets the same rules from the server instructions, the tool descriptions and the prompts. Requests for `skills/list` and `skills/get` appear in the audit log like any other method, with the URI for `skills/get`.
+Only clients that support MCP skills load them; Claude Code and Claude Desktop both list them. Listing is not loading: the model decides whether to fetch a skill, so each skill's description starts with when to load it ("Load this before the first Stock Dashboard tool call for ...") and the server instructions, near their start, tell the model to load `dashboard-guide` before the first tool call of a portfolio, trade or market question. A client without skills support still gets the same rules from the server instructions, the tool descriptions and the prompts. Requests for `skills/list` and `skills/get` appear in the audit log like any other method, with the URI for `skills/get`.
 
 ## Prompts
 
