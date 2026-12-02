@@ -613,7 +613,7 @@ def snapshot_buy_recommendations() -> int:
             "recommended": bool(result.get("recommended")),
             "confluence_direction": (confluence.get(ticker) or {}).get("direction"),
             "rr_ratio": (result.get("risk_reward") or {}).get("risk_reward"),
-            "regime_weighted_score": result.get("regime_weighted_score"),
+            "regime_weighted_score": (result.get("regime_weighted_score") or {}).get("score"),
         })
     return upsert_buy_recommendation_history(rows, time_engine.home_exchange_local_date().isoformat())
 
