@@ -74,7 +74,7 @@ def change_history_date():
 
 
 def _buy_result(recommended, rr=2.5, score=61.0):
-    return {"recommended": recommended, "pillar_confluence": {"direction": "bullish"}, "risk_reward": {"risk_reward": rr, "passes": recommended}, "regime_weighted_score": score}
+    return {"recommended": recommended, "pillar_confluence": {"direction": "bullish"}, "risk_reward": {"risk_reward": rr, "passes": recommended}, "regime_weighted_score": None if score is None else {"score": score, "regime": "Bull"}}
 
 
 class TestBuyRecommendationHistory:
