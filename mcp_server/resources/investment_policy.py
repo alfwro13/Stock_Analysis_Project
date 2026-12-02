@@ -60,9 +60,14 @@ def policy_template() -> str:
     ),
 )
 def investment_policy() -> str:
+    return policy_text()[0]
+
+
+def policy_text() -> tuple[str, Optional[str]]:
+    """(text served to the model, None) for a loaded policy, else (refusal text, missing line); the resource and get_investment_policy share it."""
     text, reason = load_policy_file()
     if reason:
-        return _policy_unavailable(reason)
+        return _policy_unavailable(reason), f"The investment policy could not be loaded: {reason}"
     if text is None:
-        return _policy_missing()
-    return text
+        return _policy_missing(), "The investment policy is not configured: data/investment_policy.md is missing or empty"
+    return text, None

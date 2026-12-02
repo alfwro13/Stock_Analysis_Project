@@ -17,7 +17,7 @@ class TestLowerHeatIndex:
     def test_without_an_amount_it_asks_before_the_pretrade_step(self, mcp_client):
         text = _render(mcp_client)
         assert "No amount was given. Before step 6, ask me how much (in GBP)" in text
-        assert text.index("No amount was given") < text.index("1. Read the resource policy://investment-policy")
+        assert text.index("No amount was given") < text.index("1. Call get_investment_policy")
         assert "amount=<the amount I give you>" in text
 
     def test_calls_the_listed_tools_in_order(self, mcp_client):

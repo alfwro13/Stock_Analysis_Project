@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 _STORED_FORMAT = "%Y-%m-%d %H:%M:%S"
 ACTION_METHOD = "dashboard"
-_NAMED_METHODS = {"tools/call": "name", "prompts/get": "name", "resources/read": "uri"}
+_NAMED_METHODS = {"tools/call": "name", "prompts/get": "name", "resources/read": "uri", "skills/get": "uri"}
 _WINDOW_SECONDS = 60
 _lock = threading.Lock()
 _pending = 0

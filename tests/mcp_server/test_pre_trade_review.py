@@ -21,7 +21,7 @@ class TestPreTradeReview:
     def test_buy_without_amount_asks_for_one_before_anything_else(self, mcp_client):
         text = _render(mcp_client, ticker="AAPL", side="buy")
         assert "No amount was given for this buy. Before anything else, ask me how much (in GBP)" in text
-        assert text.index("No amount was given") < text.index("1. Read the resource policy://investment-policy")
+        assert text.index("No amount was given") < text.index("1. Call get_investment_policy")
         assert "amount=<the amount I give you>" in text
 
     def test_sell_needs_no_amount_and_does_not_ask(self, mcp_client):

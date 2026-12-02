@@ -5804,7 +5804,7 @@ Rate limit 20/minute. Deletes a finished run and its files. A queued or running 
 
 ## 33. MCP Server
 
-A read-only Model Context Protocol endpoint for Claude. It is not under `/api`, does not use the `{ "status": ... }` response convention (it speaks JSON-RPC 2.0) and is **not** part of the **API key scope** table: it has its own credential. Set-up, tools, the investment policy resource (`policy://investment-policy`, read with `resources/read`) and the response envelope are in `assets/mcp_integration.md`. Code: the `mcp_server/` package.
+A read-only Model Context Protocol endpoint for Claude. It is not under `/api`, does not use the `{ "status": ... }` response convention (it speaks JSON-RPC 2.0) and is **not** part of the **API key scope** table: it has its own credential. Set-up, tools, the investment policy (the `get_investment_policy` tool, or the `policy://investment-policy` resource read with `resources/read`), the skills (`skills/list`, `skills/get`) and the response envelope are in `assets/mcp_integration.md`. Code: the `mcp_server/` package.
 
 ### `POST /mcp`
 
