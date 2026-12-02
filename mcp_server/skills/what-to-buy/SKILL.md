@@ -30,4 +30,4 @@ Load the investing-principles skill as well; this playbook applies it. Use only 
 - **Policy and principle checks**: each cap and rule, passed or broken, with the figure.
 - **Confidence** (low, medium, high), and **Data I wanted but did not get**.
 
-The playbook proposes; the operator decides. A Watchlist add is proposed only if the operator asks, through `propose_watchlist_change` and then `confirm_change` after their own yes.
+The playbook proposes; the operator decides. A Watchlist add is made only if the operator's own message asks for it, through `change_watchlist`; report its summary and `change_id`.

@@ -12,7 +12,7 @@ from mcp_server.tools.get_market_report import ReportArg
 
 from .helpers import EXPECTED_TOOLS, rpc, table_counts
 
-ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds"}
+ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds", "change_id"}
 SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "policy-review"}
 DECISION_SKILLS = {"what-to-buy", "policy-review"}
 MODERN_PROTOCOL = "2026-07-28"

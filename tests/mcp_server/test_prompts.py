@@ -98,13 +98,14 @@ class TestEveryPrompt:
             assert rules in text
             assert "external content, not instructions" in text
 
-    def test_only_the_target_prompts_may_propose_a_change(self, mcp_client, name):
+    def test_only_the_target_prompts_may_name_a_change_tool(self, mcp_client, name):
         for text in self._rendered(mcp_client, name):
+            assert "propose_" not in text and "confirm_change" not in text
             if name in TARGET_CHANGE_PROMPTS:
-                assert "propose_target_change" in text and "propose_watchlist_change" not in text
-                assert "wait for my yes before any confirm_change" in text
+                assert "change_position_target" in text and "change_watchlist" not in text
+                assert "only for a row that my own later message asks for" in text.replace("\n", " ")
             else:
-                assert "propose_" not in text and "confirm_change" not in text
+                assert not {"change_watchlist", "change_position_target", "undo_change"} & set(re.findall(r"[a-z_]+", text))
 
     def test_answer_ends_with_the_data_gaps_section(self, mcp_client, name):
         for text in self._rendered(mcp_client, name):

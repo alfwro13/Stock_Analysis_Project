@@ -178,11 +178,8 @@ def set_mcp_writes_enabled(request: Request, body: McpLanToggle):
 
 
 class McpWriteLimits(BaseModel):
-    proposals_per_hour: StrictInt
-    pending_max: StrictInt
     changes_per_day: StrictInt
     adds_per_day: StrictInt
-    proposal_seconds: StrictInt
 
 
 @auth_router.post("/mcp-writes/limits")

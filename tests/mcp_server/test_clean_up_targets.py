@@ -34,9 +34,10 @@ class TestCleanUpTargets:
         positions = [text.index(tool) for tool in ("get_holdings(", "get_watchlist(", "get_ticker_snapshot(", "get_news(")]
         assert positions == sorted(positions)
 
-    def test_proposals_wait_for_my_approval(self, mcp_client):
+    def test_changes_are_made_only_for_the_rows_i_name(self, mcp_client):
         text = _render(mcp_client)
-        assert "propose_target_change" in text and "wait for my yes" in text
+        assert "ask me which rows to apply" in text and "call change_position_target once per named row" in text
+        assert "propose_" not in text and "confirm_change" not in text
 
     def test_outputs_the_sections_in_order(self, mcp_client):
         text = _render(mcp_client)

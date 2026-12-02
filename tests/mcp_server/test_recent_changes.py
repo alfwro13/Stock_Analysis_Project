@@ -1,4 +1,4 @@
-"""MCP-22: the Recent Changes read route and the dashboard Undo route of MCP Write Access."""
+"""The Recent Changes read route and the dashboard Undo route of MCP Write Access (rows left pending by an earlier version stay listed)."""
 import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
@@ -103,7 +103,7 @@ class TestReadRoute:
         seed("CHANGED", status="refused", failure_reason="state_changed")
         by_id = {c["id"]: c for c in listed(client, auth_cookies)["changes"]}
         assert by_id["CAPPED"]["reason"] == writes._REASON_TEXT["changes_per_day"] and by_id["CAPPED"]["reason"]
-        assert by_id["CHANGED"]["reason"] == "the data changed since it was proposed"
+        assert by_id["CHANGED"]["reason"] == "the data changed while it was being made"
 
     def test_only_executed_undoable_kinds_are_undoable(self, client, auth_cookies):
         for kind in ("watchlist_add", "watchlist_remove", "target_set", "undo_watchlist_add", "undo_watchlist_remove", "undo_target_set"):
@@ -176,16 +176,15 @@ def price(monkeypatch):
 
 
 def mcp_change(client, tool, arguments):
-    proposal = tool_data(call(client, tool, arguments))["data"]
-    return tool_data(call(client, "confirm_change", {"proposal_id": proposal["proposal_id"]}))["data"]
+    return tool_data(call(client, tool, arguments))["data"]
 
 
 def add_change(client):
-    return mcp_change(client, "propose_watchlist_change", {"action": "add", "ticker": TICKER})
+    return mcp_change(client, "change_watchlist", {"action": "add", "ticker": TICKER})
 
 
 def remove_change(client):
-    return mcp_change(client, "propose_watchlist_change", {"action": "remove", "ticker": TICKER})
+    return mcp_change(client, "change_watchlist", {"action": "remove", "ticker": TICKER})
 
 
 def undo_url(change_id):
@@ -227,7 +226,7 @@ class TestDashboardUndo:
         wl = get_watchlist_account()["id"]
         add_watchlist_item(wl, TICKER)
         upsert_holding_price_limit(wl, TICKER, low_limit=80.0, high_limit=120.0)
-        change = mcp_change(mcp_client, "propose_target_change", {"account": "watchlist", "ticker": TICKER, "low_limit": 90.0})
+        change = mcp_change(mcp_client, "change_position_target", {"account": "watchlist", "ticker": TICKER, "low_limit": 90.0})
         assert get_holding_price_limits_for_ticker(TICKER)[wl]["low_limit"] == 90.0
         response = dash_undo(client, auth_cookies, change["change_id"])
         assert response.status_code == 200, response.text
@@ -267,7 +266,7 @@ class TestDashboardUndo:
     def test_an_overlong_id_is_404(self, client, auth_cookies):
         assert dash_undo(client, auth_cookies, "A" * 33).status_code == 404
 
-    def test_a_pending_proposal_cannot_be_undone(self, client, auth_cookies):
+    def test_a_row_left_pending_by_an_earlier_version_cannot_be_undone(self, client, auth_cookies):
         seed("PEND", status="pending", expires=_stamp(minutes=5))
         assert dash_undo(client, auth_cookies, "PEND").status_code == 409
 
@@ -306,19 +305,18 @@ class TestDashboardUndo:
         assert TICKER not in rows[0]["mcp_name"]
 
     def test_a_dashboard_undo_does_not_count_toward_the_keys_daily_cap(self, client, auth_cookies, mcp_client, writes_on):
-        now = writes._now()
-        hour, day = writes._stamp(now - timedelta(hours=1)), writes._day_start(now)
+        day = writes._day_start(writes._now())
         key_id = keys.match(MCP_KEY)
         change = add_change(mcp_client)
-        before = mcp_write_log.counts("key", key_id, hour, day, writes._stamp(now))
+        before = mcp_write_log.counts("key", key_id, day)
         assert dash_undo(client, auth_cookies, change["change_id"]).status_code == 200
-        assert mcp_write_log.counts("key", key_id, hour, day, writes._stamp(now)) == before
-        assert mcp_write_log.counts("dashboard", 0, hour, day, writes._stamp(now))[2] == 1
+        assert mcp_write_log.counts("key", key_id, day) == before == (1, 1)
+        assert mcp_write_log.counts("dashboard", 0, day) == (1, 0)
 
-    def test_the_key_cannot_propose_an_undo_of_a_change_already_undone_in_settings(self, client, auth_cookies, mcp_client, writes_on):
+    def test_the_key_cannot_undo_a_change_already_undone_in_settings(self, client, auth_cookies, mcp_client, writes_on):
         change = add_change(mcp_client)
         assert dash_undo(client, auth_cookies, change["change_id"]).status_code == 200
-        result = call(mcp_client, "propose_undo", {"change_id": change["change_id"]}).json()["result"]
+        result = call(mcp_client, "undo_change", {"change_id": change["change_id"]}).json()["result"]
         assert result["isError"] is True and writes.NOT_UNDOABLE in result["content"][0]["text"]
 
     def test_the_undone_change_and_its_undo_show_in_the_list(self, client, auth_cookies, mcp_client, writes_on):
