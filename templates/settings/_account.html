@@ -340,20 +340,17 @@
                 <div id="mcp-key-msg"></div>
             </div>
 
-            <div class="settings-panel mt-20" id="mcp-write-panel" data-search-keywords="mcp write access, claude changes, watchlist changes, position target changes, propose, confirm, recent changes, undo">
+            <div class="settings-panel mt-20" id="mcp-write-panel" data-search-keywords="mcp write access, claude changes, watchlist changes, position target changes, recent changes, undo">
                 <h4 class="settings-panel-header text-blue">MCP Write Access</h4>
-                <p class="settings-desc">Lets Claude add a ticker to your Watchlist or remove one, or set or clear a Position Target, but only after it shows you the exact change and you approve it in the chat; nothing happens on its own and every change can be undone. A key or a connected app can make changes only when this switch and its own <strong>Changes</strong> box are both on; both are off until you turn them on. Every change is logged and sent to you as an <strong>MCP Write Access</strong> notification, and a limit on proposals and changes per day stops a runaway loop.</p>
+                <p class="settings-desc">Lets Claude add a ticker to your Watchlist or remove one, or set or clear a Position Target, but only when your own message in the chat asks for that change; it makes the change at once and every change can be undone. A key or a connected app can make changes only when this switch and its own <strong>Changes</strong> box are both on; both are off until you turn them on. Every change is logged and sent to you as an <strong>MCP Write Access</strong> notification, and a limit on changes per day stops a runaway loop.</p>
                 <div class="checkbox-group">
                     <input type="checkbox" id="MCP_WRITES_ENABLED" {% if config.MCP_WRITES_ENABLED %}checked{% endif %} onchange="toggleMcpWrites(this)">
                     <label for="MCP_WRITES_ENABLED">Enable MCP Write Access</label>
                 </div>
                 <div id="mcp-writes-enabled-msg"></div>
                 {% set write_limit_fields = [
-                    ('proposals_per_hour', 'Proposals per hour', 'Proposals one key or app may create in a rolling hour.'),
-                    ('pending_max', 'Unconfirmed proposals', 'Proposals one key or app may have waiting for your approval at once.'),
                     ('changes_per_day', 'Changes per day', 'Executed changes per key or app per UTC day; an undo counts.'),
                     ('adds_per_day', 'Additions per day', 'Watchlist additions among those changes; each one queues Yahoo data fetches. Cannot exceed Changes per day.'),
-                    ('proposal_seconds', 'Proposal life (seconds)', 'How long a proposal can be confirmed before it expires. Applies to new proposals.'),
                 ] %}
                 <h5 class="mt-20">Limits</h5>
                 <p class="settings-desc">Per key or connected app. A limit set to 0 blocks that action. Changes take effect at once; raising any limit needs your password.</p>

@@ -905,7 +905,11 @@ def _read_config(signature) -> dict:
                 print(f"[WARNING] Invalid PERFORMANCE settings in config.json ({', '.join(invalid) or 'FX_MAX_USABLE_SECONDS below FX_FRESH_SECONDS'}). Using PERFORMANCE defaults only.")
                 merged_config["PERFORMANCE"] = copy.deepcopy(DEFAULT_CONFIG["PERFORMANCE"])
             try:
-                merged_config["MCP_WRITE_LIMITS"] = validate_mcp_write_limits(merged_config["MCP_WRITE_LIMITS"])
+                stored_limits = merged_config["MCP_WRITE_LIMITS"]
+                if isinstance(stored_limits, dict):
+                    # Keys from retired limits are dropped so the saved daily caps still validate.
+                    stored_limits = {key: value for key, value in stored_limits.items() if key in MCP_WRITE_LIMIT_DEFAULTS}
+                merged_config["MCP_WRITE_LIMITS"] = validate_mcp_write_limits(stored_limits)
             except ValueError as e:
                 print(f"[WARNING] Invalid MCP_WRITE_LIMITS in config.json ({e}). Using the default write limits.")
                 merged_config["MCP_WRITE_LIMITS"] = dict(MCP_WRITE_LIMIT_DEFAULTS)

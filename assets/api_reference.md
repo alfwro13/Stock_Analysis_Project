@@ -93,7 +93,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Account name | 100 characters (`422`) | `POST /api/accounts`, `PUT /api/accounts/{id}` |
 | Saved Views | 20 per page; name 100 characters; 50 filter conditions; filter `key`/`operator` 64 and `value`/`value2` 200 characters | `POST /api/ui-preferences/views` |
 | Investment policy text | 50,000 characters (`INVESTMENT_POLICY_MAX_CHARS`, `422`); the MCP Server refuses a longer file on disk too | `PUT /api/investment-policy` |
-| MCP Position Target price | `low_limit` / `high_limit` of the MCP tool `propose_target_change`: above 0 and at most 10,000,000 (`MCP_TARGET_PRICE_MAX`), in the ticker's quote currency; refused otherwise | `/mcp` |
+| MCP Position Target price | `low_limit` / `high_limit` of the MCP tool `change_position_target`: above 0 and at most 10,000,000 (`MCP_TARGET_PRICE_MAX`), in the ticker's quote currency; refused otherwise | `/mcp` |
 | MCP Recent Changes rows | 50 rows per response (`MCP_WRITE_CHANGES_ROWS`) | `GET /api/mcp-writes/changes` |
 | MCP problem rows | 200 rows per response (`MCP_PROBLEM_ROWS`); `limit` 1 to 200 (`422`) | `GET /api/mcp-problems` |
 | MCP problem resolution | `resolution` at most 500 characters (`MCP_PROBLEM_RESOLUTION_MAX_CHARS`) (`422`) | `POST /api/mcp-problems/{id}/status` |
@@ -1707,7 +1707,7 @@ Deletes one MCP Server key; the client using it is refused from the next request
 
 ### `POST /api/mcp-keys/{key_id}/writes`
 
-Sets the **Changes** flag of one MCP Server key (`mcp_api_keys.write_allowed`, default off): whether the key may propose Watchlist changes that the user then approves in the chat. Body `{ "enabled": true|false }`; anything else is `422`. **Turning it on requires a password step-up** (`403` with `X-Step-Up-Required: 1` otherwise); turning it off does not. `404` for an unknown key. Takes effect on the next `/mcp` request and ends the key's pending proposals. Writes one `mcp_audit_log` row (`credential_kind` `session`, `mcp_name` `writes-on: key #<id>` or `writes-off: key #<id>`). Limited to 20 requests per minute. The key also needs `MCP_WRITES_ENABLED`.
+Sets the **Changes** flag of one MCP Server key (`mcp_api_keys.write_allowed`, default off): whether the key may change the Watchlist and Position Targets when the user's own chat message asks for it. Body `{ "enabled": true|false }`; anything else is `422`. **Turning it on requires a password step-up** (`403` with `X-Step-Up-Required: 1` otherwise); turning it off does not. `404` for an unknown key. Takes effect on the next `/mcp` request Writes one `mcp_audit_log` row (`credential_kind` `session`, `mcp_name` `writes-on: key #<id>` or `writes-off: key #<id>`). Limited to 20 requests per minute. The key also needs `MCP_WRITES_ENABLED`.
 
 ```json
 { "status": "success", "enabled": true }
@@ -1717,7 +1717,7 @@ Sets the **Changes** flag of one MCP Server key (`mcp_api_keys.write_allowed`, d
 
 ### `POST /api/mcp-writes/enabled`
 
-Turns MCP Write Access on or off by writing `MCP_WRITES_ENABLED` to `config.json` (default `false`). Body: `{ "enabled": true|false }`; anything else is `422`. **Enabling requires a password step-up** (`403` with `X-Step-Up-Required: 1` otherwise); disabling does not. The key is not part of the `POST /api/settings` schema. Takes effect on the next `/mcp` request, with no restart, and ends every pending proposal. Limited to 10 requests per minute. A key or a connected app can change data only when this switch and its own flag are both on (`assets/mcp_integration.md`, **Write access**).
+Turns MCP Write Access on or off by writing `MCP_WRITES_ENABLED` to `config.json` (default `false`). Body: `{ "enabled": true|false }`; anything else is `422`. **Enabling requires a password step-up** (`403` with `X-Step-Up-Required: 1` otherwise); disabling does not. The key is not part of the `POST /api/settings` schema. Takes effect on the next `/mcp` request, with no restart. Limited to 10 requests per minute. A key or a connected app can change data only when this switch and its own flag are both on (`assets/mcp_integration.md`, **Write access**).
 
 ```json
 { "status": "success", "enabled": true }
@@ -1727,17 +1727,17 @@ Turns MCP Write Access on or off by writing `MCP_WRITES_ENABLED` to `config.json
 
 ### `POST /api/mcp-writes/limits`
 
-Saves `MCP_WRITE_LIMITS` to `config.json`: the per-key and per-app caps on MCP write proposals. Body: `{ "proposals_per_hour": int, "pending_max": int, "changes_per_day": int, "adds_per_day": int, "proposal_seconds": int }`, all required; a missing or non-integer field is `422`. Bounds: `proposals_per_hour` 0-100, `pending_max` 0-20, `changes_per_day` 0-100, `adds_per_day` 0-50, `proposal_seconds` 60-3600; 0 blocks that action, and `adds_per_day` cannot exceed `changes_per_day`. Values outside the bounds, or an `adds_per_day` above `changes_per_day`, are `400`. **A password step-up is required only when at least one value is raised above the saved one** (`403` with `X-Step-Up-Required: 1` otherwise); lowering needs none. The key is not part of the `POST /api/settings` schema. Takes effect on the next write call, with no restart; a new `proposal_seconds` applies to new proposals only. Writes one `mcp_audit_log` row (`mcp_name` `write-limits changed`). Limited to 10 requests per minute (`assets/mcp_integration.md`, **Write access**).
+Saves `MCP_WRITE_LIMITS` to `config.json`: the per-key and per-app caps on MCP changes. Body: `{ "changes_per_day": int, "adds_per_day": int }`, both required; a missing or non-integer field is `422`. Bounds: `changes_per_day` 0-100, `adds_per_day` 0-50; 0 blocks that action, and `adds_per_day` cannot exceed `changes_per_day`. Values outside the bounds, or an `adds_per_day` above `changes_per_day`, are `400`. **A password step-up is required only when at least one value is raised above the saved one** (`403` with `X-Step-Up-Required: 1` otherwise); lowering needs none. The key is not part of the `POST /api/settings` schema. Takes effect on the next write call, with no restart. Writes one `mcp_audit_log` row (`mcp_name` `write-limits changed`). Limited to 10 requests per minute (`assets/mcp_integration.md`, **Write access**).
 
 ```json
-{ "status": "success", "limits": { "proposals_per_hour": 20, "pending_max": 5, "changes_per_day": 20, "adds_per_day": 10, "proposal_seconds": 600 } }
+{ "status": "success", "limits": { "changes_per_day": 20, "adds_per_day": 10 } }
 ```
 
 ---
 
 ### `GET /api/mcp-writes/changes`
 
-Lists the `mcp_write_log` rows behind the **Recent Changes** table: proposals and changes of every status, newest first, at most `MCP_WRITE_CHANGES_ROWS` (50) after the filters. Query parameters, all optional: `status` (repeatable: `pending`, `executing`, `executed`, `undone`, `expired`, `refused`, `failed`), `kind` (`watchlist`, `target` or `undo`) and `connection` (`key:<id>`, `oauth:<id>` or `dashboard:0`). An unknown `status` or `kind` is `400`. `created_at` is an ISO 8601 UTC timestamp (`...Z`) that the browser shows in local time; `connection` is a label such as `key #3 (name)`, `remote grant #2` or `Settings (you)`; `reason` is a fixed text or `null`; `undoable` is true for an executed change that can be undone. `connections` lists the values and labels for the connection filter.
+Lists the `mcp_write_log` rows behind the **Recent Changes** table: changes of every status, newest first, at most `MCP_WRITE_CHANGES_ROWS` (50) after the filters. Query parameters, all optional: `status` (repeatable: `pending`, `executing`, `executed`, `undone`, `expired`, `refused`, `failed`), `kind` (`watchlist`, `target` or `undo`) and `connection` (`key:<id>`, `oauth:<id>` or `dashboard:0`). An unknown `status` or `kind` is `400`. `created_at` is an ISO 8601 UTC timestamp (`...Z`) that the browser shows in local time; `connection` is a label such as `key #3 (name)`, `remote grant #2` or `Settings (you)`; `reason` is a fixed text or `null`; `undoable` is true for an executed change that can be undone. `connections` lists the values and labels for the connection filter.
 
 ```json
 {
@@ -1932,7 +1932,7 @@ Revokes one connected app: its access and refresh tokens stop working on the nex
 
 ### `POST /api/mcp-remote/grants/{grant_id}/writes`
 
-Sets the **Changes** flag of one connected app (`mcp_oauth_grants.write_allowed`, default off): whether the app may propose Watchlist changes that the user then approves in the chat. The OAuth scope stays `mcp:read`, so no new approval is needed. Body `{ "enabled": true|false }`; anything else is `422`. **Turning it on requires a password step-up**; turning it off does not. `grant_id` has the same shape as for revoke; `404` for a revoked, expired or unknown app. Takes effect on the next `/mcp` request. Writes one `mcp_audit_log` row (`credential_kind` `session`, `key_id` the grant id, `mcp_name` `writes-on` or `writes-off`). Limited to 20 requests per minute. The app also needs `MCP_WRITES_ENABLED`.
+Sets the **Changes** flag of one connected app (`mcp_oauth_grants.write_allowed`, default off): whether the app may change the Watchlist and Position Targets when the user's own chat message asks for it. The OAuth scope stays `mcp:read`, so no new approval is needed. Body `{ "enabled": true|false }`; anything else is `422`. **Turning it on requires a password step-up**; turning it off does not. `grant_id` has the same shape as for revoke; `404` for a revoked, expired or unknown app. Takes effect on the next `/mcp` request. Writes one `mcp_audit_log` row (`credential_kind` `session`, `key_id` the grant id, `mcp_name` `writes-on` or `writes-off`). Limited to 20 requests per minute. The app also needs `MCP_WRITES_ENABLED`.
 
 ```json
 { "status": "success", "enabled": true }

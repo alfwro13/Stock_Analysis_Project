@@ -1,4 +1,4 @@
-"""MCP Write Access in Settings (MCP-20): the global switch, the per-key and per-app Changes flags, their step-up rules and the schema migration."""
+"""MCP Write Access in Settings: the global switch, the per-key and per-app Changes flags, their step-up rules and the schema migration."""
 import json
 import os
 import re
@@ -80,7 +80,7 @@ class TestWriteLimitsRoute:
         saved_limits.assert_called_once_with({"MCP_WRITE_LIMITS": raised})
 
     def test_lowering_needs_no_step_up(self, client, auth_cookies, saved_limits):
-        lowered = _limits(proposals_per_hour=5, pending_max=0, adds_per_day=3, proposal_seconds=60)
+        lowered = _limits(changes_per_day=5, adds_per_day=3)
         response = client.post(LIMITS_URL, json=lowered, headers=_plain(auth_cookies))
         assert response.status_code == 200 and response.json()["limits"] == lowered
         saved_limits.assert_called_once_with({"MCP_WRITE_LIMITS": lowered})
@@ -90,7 +90,7 @@ class TestWriteLimitsRoute:
         saved_limits.assert_called_once_with({"MCP_WRITE_LIMITS": _limits()})
 
     def test_one_raised_value_among_lowered_ones_still_needs_step_up(self, client, auth_cookies, saved_limits):
-        mixed = _limits(proposals_per_hour=1, proposal_seconds=MCP_WRITE_LIMIT_DEFAULTS["proposal_seconds"] + 60)
+        mixed = _limits(adds_per_day=1, changes_per_day=MCP_WRITE_LIMIT_DEFAULTS["changes_per_day"] + 1)
         assert client.post(LIMITS_URL, json=mixed, headers=_plain(auth_cookies)).status_code == 403
         saved_limits.assert_not_called()
 
@@ -109,7 +109,7 @@ class TestWriteLimitsRoute:
 
     @pytest.mark.parametrize("value", [5.5, None, [1], "many", True, "20"])
     def test_a_non_integer_is_refused_with_nothing_saved(self, client, step_up_headers, saved_limits, value):
-        response = client.post(LIMITS_URL, json=_limits(pending_max=value), headers=step_up_headers)
+        response = client.post(LIMITS_URL, json=_limits(adds_per_day=value), headers=step_up_headers)
         assert response.status_code in (400, 422)
         saved_limits.assert_not_called()
 
@@ -120,10 +120,19 @@ class TestWriteLimitsRoute:
         assert client.post(LIMITS_URL, json=body, headers=step_up_headers).status_code in (400, 422)
         saved_limits.assert_not_called()
 
-    def test_an_extra_field_cannot_be_saved(self, client, step_up_headers, saved_limits):
-        client.post(LIMITS_URL, json={**_limits(), "evil": 1}, headers=step_up_headers)
+    def test_the_limits_are_exactly_the_two_daily_caps(self):
+        assert set(MCP_WRITE_LIMIT_DEFAULTS) == set(MCP_WRITE_LIMIT_BOUNDS) == {"changes_per_day", "adds_per_day"}
+
+    @pytest.mark.parametrize("retired", ["proposals_per_hour", "pending_max", "proposal_seconds"])
+    def test_a_retired_field_cannot_be_saved(self, client, step_up_headers, saved_limits, retired):
+        client.post(LIMITS_URL, json={**_limits(), retired: 1}, headers=step_up_headers)
         for call in saved_limits.call_args_list:
             assert set(call.args[0]["MCP_WRITE_LIMITS"]) == set(MCP_WRITE_LIMIT_DEFAULTS)
+
+    def test_a_body_with_only_the_retired_fields_is_refused(self, client, step_up_headers, saved_limits):
+        body = {"proposals_per_hour": 20, "pending_max": 5, "proposal_seconds": 600}
+        assert client.post(LIMITS_URL, json=body, headers=step_up_headers).status_code in (400, 422)
+        saved_limits.assert_not_called()
 
     def test_it_needs_a_session_and_neither_key_reaches_it(self, raw_client, saved_limits):
         assert raw_client.post(LIMITS_URL, json=_limits()).status_code in (302, 401, 403)
@@ -137,7 +146,7 @@ class TestWriteLimitsRoute:
         assert rows == [{"credential_kind": "session", "mcp_method": "dashboard", "mcp_name": "write-limits changed"}]
 
     def test_a_refused_change_writes_no_audit_row(self, client, step_up_headers, saved_limits):
-        client.post(LIMITS_URL, json=_limits(pending_max=99), headers=step_up_headers)
+        client.post(LIMITS_URL, json=_limits(adds_per_day=99), headers=step_up_headers)
         assert sql("SELECT 1 FROM mcp_audit_log WHERE mcp_method = 'dashboard'") == []
 
 
@@ -168,21 +177,20 @@ class TestWriteLimitsConfig:
         assert config.validate_mcp_write_limits(high) == high
 
     @pytest.mark.parametrize("values", [
-        None, [], {}, {**MCP_WRITE_LIMIT_DEFAULTS, "extra": 1}, {k: v for k, v in MCP_WRITE_LIMIT_DEFAULTS.items() if k != "pending_max"},
-        _limits(pending_max=True), _limits(pending_max="5"), _limits(pending_max=5.0), _limits(pending_max=-1), _limits(pending_max=21),
-        _limits(proposal_seconds=0), _limits(proposal_seconds=59), _limits(proposal_seconds=3601), _limits(proposals_per_hour=101),
-        _limits(changes_per_day=101), _limits(adds_per_day=51), _limits(changes_per_day=4, adds_per_day=5),
+        None, [], {}, {**MCP_WRITE_LIMIT_DEFAULTS, "extra": 1}, {**MCP_WRITE_LIMIT_DEFAULTS, "pending_max": 5}, {k: v for k, v in MCP_WRITE_LIMIT_DEFAULTS.items() if k != "adds_per_day"},
+        _limits(adds_per_day=True), _limits(adds_per_day="5"), _limits(adds_per_day=5.0), _limits(adds_per_day=-1),
+        _limits(changes_per_day=-1), _limits(changes_per_day=101), _limits(adds_per_day=51), _limits(changes_per_day=4, adds_per_day=5),
     ])
     def test_invalid_limits_are_rejected(self, values):
         with pytest.raises(ValueError):
             config.validate_mcp_write_limits(values)
 
-    def test_zero_is_valid_for_the_four_caps_only(self):
-        zeros = _limits(proposals_per_hour=0, pending_max=0, changes_per_day=0, adds_per_day=0)
+    def test_zero_is_valid_for_both_caps(self):
+        zeros = _limits(changes_per_day=0, adds_per_day=0)
         assert config.validate_mcp_write_limits(zeros) == zeros
 
     def test_a_valid_stored_value_is_loaded(self, stored):
-        wanted = _limits(proposals_per_hour=3, adds_per_day=2)
+        wanted = _limits(changes_per_day=3, adds_per_day=2)
         stored(wanted)
         assert config.load_config()["MCP_WRITE_LIMITS"] == wanted
 
@@ -192,7 +200,21 @@ class TestWriteLimitsConfig:
         config._clear_config_cache()
         assert config.load_config()["MCP_WRITE_LIMITS"] == MCP_WRITE_LIMIT_DEFAULTS
 
-    @pytest.mark.parametrize("bad", [_limits(pending_max=999), _limits(changes_per_day=1, adds_per_day=2), {"pending_max": 1}, "many", _limits(adds_per_day=True)])
+    def test_a_stored_block_with_the_retired_keys_keeps_its_daily_caps(self, stored, capsys):
+        stored({"proposals_per_hour": 7, "pending_max": 0, "changes_per_day": 33, "adds_per_day": 4, "proposal_seconds": 900})
+        assert config.load_config()["MCP_WRITE_LIMITS"] == {"changes_per_day": 33, "adds_per_day": 4}
+        assert "Invalid MCP_WRITE_LIMITS" not in capsys.readouterr().out
+
+    def test_a_stored_block_with_only_retired_keys_gets_the_defaults(self, stored):
+        stored({"proposals_per_hour": 7, "pending_max": 0, "proposal_seconds": 900})
+        assert config.load_config()["MCP_WRITE_LIMITS"] == MCP_WRITE_LIMIT_DEFAULTS
+
+    def test_a_retired_key_next_to_an_invalid_cap_still_falls_back_to_the_defaults(self, stored, capsys):
+        stored({"pending_max": 1, "changes_per_day": 1, "adds_per_day": 2})
+        assert config.load_config()["MCP_WRITE_LIMITS"] == MCP_WRITE_LIMIT_DEFAULTS
+        assert "Invalid MCP_WRITE_LIMITS" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("bad", [_limits(adds_per_day=999), _limits(changes_per_day=1, adds_per_day=2), {"pending_max": 1}, "many", _limits(adds_per_day=True)])
     def test_an_invalid_stored_value_falls_back_to_the_defaults_with_a_warning(self, stored, capsys, bad):
         stored(bad)
         assert config.load_config()["MCP_WRITE_LIMITS"] == MCP_WRITE_LIMIT_DEFAULTS
@@ -293,8 +315,8 @@ class TestSchemaAndPage:
             assert element in html
         assert html.count("<abbr title=\"Lets this") == 2
 
-    def test_the_card_renders_the_five_limit_inputs_with_saved_values_and_bounds(self, client):
-        saved = _limits(proposals_per_hour=7, pending_max=0, changes_per_day=33, adds_per_day=4, proposal_seconds=900)
+    def test_the_card_renders_the_two_limit_inputs_with_saved_values_and_bounds(self, client):
+        saved = _limits(changes_per_day=33, adds_per_day=4)
         with patch("pages.page_routes.load_config", lambda: {**config.load_config(), "MCP_WRITE_LIMITS": saved}):
             html = client.get("/settings").text
         for key, (low, high) in MCP_WRITE_LIMIT_BOUNDS.items():
@@ -302,6 +324,7 @@ class TestSchemaAndPage:
             assert tag, key
             for attribute in (f'data-limit-key="{key}"', f'min="{low}"', f'max="{high}"', f'value="{saved[key]}"'):
                 assert attribute in tag.group(0)
+        assert len(re.findall(r'id="mcp_write_limit_', html)) == 2
         assert "saveMcpWriteLimits()" in html and 'id="mcp-write-limits-msg"' in html
 
     def test_the_scripts_post_to_the_three_routes_and_the_remote_one_never_parses_markup(self):

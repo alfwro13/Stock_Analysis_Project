@@ -18,7 +18,7 @@ def _scope(account: str) -> str:
 
 @server.prompt(
     name="clean_up_targets", title="Clean up targets",
-    description="Reviews every low and high Position Target (crossed, far from the price, at odds with the data, or missing) and proposes changes; each change is set only after I approve it in chat.",
+    description="Reviews every low and high Position Target (crossed, far from the price, at odds with the data, or missing) and suggests changes; a change is made only for the rows my own later message asks for.",
 )
 def clean_up_targets(
     account: Annotated[str, Field(description='"all" (default: every Trading account and the Watchlist), "watchlist", or a scope_id from get_accounts')] = ACCOUNT_ALL,
@@ -37,7 +37,7 @@ def clean_up_targets(
         where = f"{scope_text(scope)} and the Watchlist" if scope == ACCOUNT_ALL else scope_text(scope)
         rows_step = (
             f'2. Call get_holdings(account="{scope}") for every holding with its market_price and position_targets '
-            f"(each row's scope_id is the account to propose against). {watch}\n"
+            f"(each row's scope_id is the account to change against). {watch}\n"
         )
     return (
         f"Clean up my Position Targets. Scope: {where}.\n\n"
@@ -59,8 +59,7 @@ def clean_up_targets(
         "1. Targets reviewed: one table of every row (account, ticker, price, low, high, finding), each price in its quote currency with as_of.\n"
         "2. Proposed changes: one table of the rows that are not fine: the current low and high, the proposed low and high or "
         "\"clear\", and the evidence for each with figures. Leave a row out when no tool gives you enough to choose a level, and say so.\n"
-        "3. What to approve: ask me which rows to apply. After I name them, call propose_target_change once per approved row "
-        "(account = the row's scope_id, or \"watchlist\"), show me each proposal's summary and proposal_id, and wait for my yes "
-        "before any confirm_change.\n"
+        "3. What to approve: ask me which rows to apply. After I name them, call change_position_target once per named row "
+        "(account = the row's scope_id, or \"watchlist\") and show me each result's summary and change_id.\n"
         f"4. {DATA_GAPS_SECTION}"
     )

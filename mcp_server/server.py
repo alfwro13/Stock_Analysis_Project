@@ -8,7 +8,7 @@ MCP_PATH = "/mcp"
 server = MCPServer(
     "MCP Server",
     instructions=(
-        "Read-only view of the Quantamental Dashboard, except for a Watchlist add or remove and a Position Target change (and the undo of each) that the user confirms in chat, and report_data_issue, which logs suspected wrong data for the operator. "
+        "Read-only view of the Quantamental Dashboard, except for a Watchlist add or remove and a Position Target change (and the undo of each), made only when the user's own message asks for one, and report_data_issue, which logs suspected wrong data for the operator. "
         "Before the first tool call of any question about the operator's portfolio, holdings, Watchlist, trades or markets, load "
         "this server's skill dashboard-guide (skill://dashboard-guide/SKILL.md) when your client supports MCP skills: it maps "
         "each question to the tools that answer it, in order; also load its skill investing-principles before recommending or sizing "
@@ -32,6 +32,5 @@ server = MCPServer(
 )
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
-CHANGE_PROPOSAL = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
+CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 DATA_REPORT = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
-CHANGE_CONFIRMATION = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)

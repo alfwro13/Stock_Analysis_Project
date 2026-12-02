@@ -75,7 +75,7 @@ async function toggleMcpWrites(box) {
     const res = enabled ? await stepUpFetch('/api/mcp-writes/enabled', options) : await fetch('/api/mcp-writes/enabled', options);
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-        setStatus('mcp-writes-enabled-msg', 'success', enabled ? 'MCP Write Access enabled. Keys and apps with their Changes box ticked can now propose Watchlist and Position Target changes.' : 'MCP Write Access disabled. Pending proposals can no longer be confirmed.');
+        setStatus('mcp-writes-enabled-msg', 'success', enabled ? 'MCP Write Access enabled. Keys and apps with their Changes box ticked can now change the Watchlist and Position Targets when you ask.' : 'MCP Write Access disabled. Claude can no longer change the Watchlist or Position Targets.');
     } else {
         box.checked = !enabled;
         setStatus('mcp-writes-enabled-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save.');
