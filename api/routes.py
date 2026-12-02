@@ -57,7 +57,7 @@ from ai_prompts.ai_engine import AIPromptEngine
 from ai_prompts.ai_regime_engine import AIRegimePromptEngine
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine
 from news.news_feed_engine import fetch_articles, run_news_feed_job
-from alerts.intraday_bottom_engine import IntradayBottomEngine
+from alerts.intraday_bottom_engine import USER_ACTIVATED_BY, IntradayBottomEngine
 from data_engine import DataEngine, load_or_fetch_intraday_history
 import glossary_learn_engine
 from utils import INVALID_TICKER_MESSAGE, normalize_ticker, measure_request_stage, is_excluded_from_yahoo_fetch, is_valid_ticker, safe_ticker_filename
@@ -750,29 +750,9 @@ async def intraday_monitor_add(req: DipRadarAddRequest):
         raise HTTPException(status_code=422, detail=INVALID_TICKER_MESSAGE)
     days = max(1, min(30, req.days or 1))
     today = datetime.now(timezone.utc).date()
-    today_str = today.isoformat()
     expire_date = (today + timedelta(days=days - 1)).isoformat()
-    conn = get_connection()
-    try:
-        conn.execute(
-            """INSERT INTO intraday_monitors (ticker, date_added, expire_date, is_active, activated_by)
-               VALUES (?, ?, ?, 1, 'user')
-               ON CONFLICT(ticker) DO UPDATE SET
-                   date_added   = excluded.date_added,
-                   expire_date  = excluded.expire_date,
-                   is_active    = 1,
-                   activated_by = 'user'""",
-            (ticker, today_str, expire_date),
-        )
-        conn.commit()
-        _cur_row = conn.execute(
-            "SELECT currency FROM stock_signals WHERE ticker = ?", (ticker,)
-        ).fetchone()
-        _currency = _cur_row["currency"] if _cur_row else ""
-    finally:
-        conn.close()
-    engine = IntradayBottomEngine()
-    await asyncio.to_thread(engine.arm_alert, ticker)
+    await asyncio.to_thread(IntradayBottomEngine().start_monitor, ticker, expire_date, USER_ACTIVATED_BY)
+    _currency = await asyncio.to_thread(_ticker_currency, ticker)
     from db.database import log_notification
     _exch = time_engine.ticker_exchange(ticker, _currency)
     if days == 1:
@@ -784,17 +764,21 @@ async def intraday_monitor_add(req: DipRadarAddRequest):
     return JSONResponse(content={"status": "ok", "ticker": ticker, "expire_date": expire_date})
 
 
+def _ticker_currency(ticker: str) -> str:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT currency FROM stock_signals WHERE ticker = ?", (ticker,)).fetchone()
+        return row["currency"] if row else ""
+    finally:
+        if conn:
+            conn.close()
+
+
 @api_router.post("/intraday-monitor/remove")
 def intraday_monitor_remove(req: TickerRequest):
     ticker = req.ticker.upper().strip()
-    conn = get_connection()
-    try:
-        conn.execute(
-            "UPDATE intraday_monitors SET is_active = 0 WHERE ticker = ?", (ticker,)
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    IntradayBottomEngine().stop_monitor(ticker)
     return JSONResponse(content={"status": "ok", "ticker": ticker})
 
 

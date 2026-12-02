@@ -93,6 +93,7 @@ DEFAULT_CONFIG = {
     "GHOSTFOLIO_ENABLED": False,
     "MCP_LAN_ENABLED": False,
     "MCP_WRITES_ENABLED": False,
+    "MCP_DIP_RADAR_ENABLED": False,
     "MCP_WRITE_LIMITS": dict(MCP_WRITE_LIMIT_DEFAULTS),
     "MCP_REPORTS_PER_HOUR": MCP_REPORTS_PER_HOUR_DEFAULT,
     "MCP_REMOTE_ENABLED": False,
@@ -908,7 +909,7 @@ def _read_config(signature) -> dict:
                 stored_limits = merged_config["MCP_WRITE_LIMITS"]
                 if isinstance(stored_limits, dict):
                     # Keys from retired limits are dropped so the saved daily caps still validate.
-                    stored_limits = {key: value for key, value in stored_limits.items() if key in MCP_WRITE_LIMIT_DEFAULTS}
+                    stored_limits = {**MCP_WRITE_LIMIT_DEFAULTS, **{key: value for key, value in stored_limits.items() if key in MCP_WRITE_LIMIT_DEFAULTS}}
                 merged_config["MCP_WRITE_LIMITS"] = validate_mcp_write_limits(stored_limits)
             except ValueError as e:
                 print(f"[WARNING] Invalid MCP_WRITE_LIMITS in config.json ({e}). Using the default write limits.")

@@ -340,7 +340,7 @@
                 <div id="mcp-key-msg"></div>
             </div>
 
-            <div class="settings-panel mt-20" id="mcp-write-panel" data-search-keywords="mcp write access, claude changes, watchlist changes, position target changes, recent changes, undo">
+            <div class="settings-panel mt-20" id="mcp-write-panel" data-search-keywords="mcp write access, claude changes, watchlist changes, position target changes, dip radar, recent changes, undo">
                 <h4 class="settings-panel-header text-blue">MCP Write Access</h4>
                 <p class="settings-desc">Lets Claude add a ticker to your Watchlist or remove one, or set or clear a Position Target, but only when your own message in the chat asks for that change; it makes the change at once and every change can be undone. A key or a connected app can make changes only when this switch and its own <strong>Changes</strong> box are both on; both are off until you turn them on. Every change is logged and sent to you as an <strong>MCP Write Access</strong> notification, and a limit on changes per day stops a runaway loop.</p>
                 <div class="checkbox-group">
@@ -348,12 +348,20 @@
                     <label for="MCP_WRITES_ENABLED">Enable MCP Write Access</label>
                 </div>
                 <div id="mcp-writes-enabled-msg"></div>
+                <p class="settings-desc">Claude can also start, extend or stop a <strong>Dip Radar</strong> monitor on a Portfolio or Watchlist ticker without asking each time, so it can watch a falling ticker for a bottom and come back to you. This needs its own switch and the key's or app's <strong>Changes</strong> box; the Dip Radar limits below cap how many it runs and for how long. Starts and stops are logged, notified and undoable like other changes.</p>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="MCP_DIP_RADAR_ENABLED" {% if config.MCP_DIP_RADAR_ENABLED %}checked{% endif %} onchange="toggleMcpDipRadar(this)">
+                    <label for="MCP_DIP_RADAR_ENABLED">Let Claude start Dip Radar</label>
+                </div>
+                <div id="mcp-dip-radar-enabled-msg"></div>
                 {% set write_limit_fields = [
                     ('changes_per_day', 'Changes per day', 'Executed changes per key or app per UTC day; an undo counts.'),
                     ('adds_per_day', 'Additions per day', 'Watchlist additions among those changes; each one queues Yahoo data fetches. Cannot exceed Changes per day.'),
+                    ('dip_radar_monitors', 'Dip Radar monitors', 'Dip Radar monitors Claude may run at once, all keys and apps together; monitors you start yourself do not count.'),
+                    ('dip_radar_days', 'Dip Radar days', 'The longest Dip Radar monitor Claude may start or extend to, in days.'),
                 ] %}
                 <h5 class="mt-20">Limits</h5>
-                <p class="settings-desc">Per key or connected app. A limit set to 0 blocks that action. Changes take effect at once; raising any limit needs your password.</p>
+                <p class="settings-desc">Per key or connected app unless the tip says otherwise. A limit set to 0 blocks that action. Changes take effect at once; raising any limit needs your password.</p>
                 {% for key, label, tip in write_limit_fields %}
                 <div class="form-group">
                     <label for="mcp_write_limit_{{ key }}"><abbr title="{{ tip }}">{{ label }}</abbr> ({{ mcp_write_limit_bounds[key][0] }}–{{ mcp_write_limit_bounds[key][1] }})</label>
@@ -402,6 +410,7 @@
                             <option value="">All</option>
                             <option value="watchlist">Watchlist</option>
                             <option value="target">Position Target</option>
+                            <option value="dip_radar">Dip Radar</option>
                             <option value="undo">Undo</option>
                         </select>
                     </div>

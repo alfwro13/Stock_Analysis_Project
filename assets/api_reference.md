@@ -1630,7 +1630,7 @@ On success the server sets a `stepup` cookie: signed, `HttpOnly`, `SameSite=Stri
 
 **Step-up-gated routes.** These return `403` with the header `X-Step-Up-Required: 1` and detail `Password confirmation required.` until a valid `stepup` cookie is present; the Settings page reacts by opening the password prompt and retrying the action:
 
-`POST /api/settings`, `/api/system/git-pull`, `/api/system/restart`, `/api/system/force-restart`, `/api/system/terminate-jobs`, `/api/backup/restore`, `/api/generate-api-key`, `/api/generate-embed-token`, `/api/mcp-keys` (create and delete), `/api/mcp-lan/enabled` (only when enabling), `/api/mcp-writes/enabled` (only when enabling), `/api/mcp-writes/limits` (only when raising), `/api/mcp-problems/report-limit` (only when raising), `/api/mcp-keys/{id}/writes` (only when enabling), `/api/mcp-remote/grants/{id}/writes` (only when enabling), `/api/mcp-remote/enabled` (only when enabling), `/api/mcp-remote/token-life` (only for a life above 900 seconds), `/api/mcp-remote/token-boost`, `/api/mcp-remote/client`, `/api/mcp-remote/pairing`, `/api/mcp-remote/requests/{id}/approve`, `/api/save-account-email`, `/api/save-nextcloud-settings`, `/api/test-nextcloud-message`, `/api/save-ghostfolio-settings`, `/api/save-fred-api-key`, `/api/save-hf-token`, `/api/test-hf-token`, `/api/change-username`, `/api/rotate-app-secret`, `/api/logout-everywhere`, `/api/save-smtp-settings`, `/api/send-test-email`.
+`POST /api/settings`, `/api/system/git-pull`, `/api/system/restart`, `/api/system/force-restart`, `/api/system/terminate-jobs`, `/api/backup/restore`, `/api/generate-api-key`, `/api/generate-embed-token`, `/api/mcp-keys` (create and delete), `/api/mcp-lan/enabled` (only when enabling), `/api/mcp-writes/enabled` (only when enabling), `/api/mcp-dip-radar/enabled` (only when enabling), `/api/mcp-writes/limits` (only when raising), `/api/mcp-problems/report-limit` (only when raising), `/api/mcp-keys/{id}/writes` (only when enabling), `/api/mcp-remote/grants/{id}/writes` (only when enabling), `/api/mcp-remote/enabled` (only when enabling), `/api/mcp-remote/token-life` (only for a life above 900 seconds), `/api/mcp-remote/token-boost`, `/api/mcp-remote/client`, `/api/mcp-remote/pairing`, `/api/mcp-remote/requests/{id}/approve`, `/api/save-account-email`, `/api/save-nextcloud-settings`, `/api/test-nextcloud-message`, `/api/save-ghostfolio-settings`, `/api/save-fred-api-key`, `/api/save-hf-token`, `/api/test-hf-token`, `/api/change-username`, `/api/rotate-app-secret`, `/api/logout-everywhere`, `/api/save-smtp-settings`, `/api/send-test-email`.
 
 ---
 
@@ -1725,19 +1725,29 @@ Turns MCP Write Access on or off by writing `MCP_WRITES_ENABLED` to `config.json
 
 ---
 
-### `POST /api/mcp-writes/limits`
+### `POST /api/mcp-dip-radar/enabled`
 
-Saves `MCP_WRITE_LIMITS` to `config.json`: the per-key and per-app caps on MCP changes. Body: `{ "changes_per_day": int, "adds_per_day": int }`, both required; a missing or non-integer field is `422`. Bounds: `changes_per_day` 0-100, `adds_per_day` 0-50; 0 blocks that action, and `adds_per_day` cannot exceed `changes_per_day`. Values outside the bounds, or an `adds_per_day` above `changes_per_day`, are `400`. **A password step-up is required only when at least one value is raised above the saved one** (`403` with `X-Step-Up-Required: 1` otherwise); lowering needs none. The key is not part of the `POST /api/settings` schema. Takes effect on the next write call, with no restart. Writes one `mcp_audit_log` row (`mcp_name` `write-limits changed`). Limited to 10 requests per minute (`assets/mcp_integration.md`, **Write access**).
+Turns on or off Claude's right to start, extend and stop Dip Radar monitors over MCP by writing `MCP_DIP_RADAR_ENABLED` to `config.json` (default `false`). Body: `{ "enabled": true|false }`; anything else is `422`. **Enabling requires a password step-up** (`403` with `X-Step-Up-Required: 1` otherwise); disabling does not. Session and CSRF required; the key is not part of the `POST /api/settings` schema. Takes effect on the next `/mcp` request, with no restart. Limited to 10 requests per minute. A key or a connected app can change a monitor only when this switch and its own **Changes** flag are both on; `MCP_WRITES_ENABLED` is not needed (`assets/mcp_integration.md`, **Write access**).
 
 ```json
-{ "status": "success", "limits": { "changes_per_day": 20, "adds_per_day": 10 } }
+{ "status": "success", "enabled": true }
+```
+
+---
+
+### `POST /api/mcp-writes/limits`
+
+Saves `MCP_WRITE_LIMITS` to `config.json`: the per-key and per-app caps on MCP changes. Body: `{ "changes_per_day": int, "adds_per_day": int, "dip_radar_monitors": int, "dip_radar_days": int }`, all four required; a missing or non-integer field is `422`. Bounds: `changes_per_day` 0-100, `adds_per_day` 0-50, `dip_radar_monitors` 0-10 (Dip Radar monitors started over MCP that run at once, all connections together), `dip_radar_days` 1-30 (the longest monitor a connection may start or extend to); 0 blocks that action, and `adds_per_day` cannot exceed `changes_per_day`. Values outside the bounds, or an `adds_per_day` above `changes_per_day`, are `400`. **A password step-up is required only when at least one value is raised above the saved one** (`403` with `X-Step-Up-Required: 1` otherwise); lowering needs none. The key is not part of the `POST /api/settings` schema. Takes effect on the next write call, with no restart. Writes one `mcp_audit_log` row (`mcp_name` `write-limits changed`). Limited to 10 requests per minute (`assets/mcp_integration.md`, **Write access**).
+
+```json
+{ "status": "success", "limits": { "changes_per_day": 20, "adds_per_day": 10, "dip_radar_monitors": 5, "dip_radar_days": 10 } }
 ```
 
 ---
 
 ### `GET /api/mcp-writes/changes`
 
-Lists the `mcp_write_log` rows behind the **Recent Changes** table: changes of every status, newest first, at most `MCP_WRITE_CHANGES_ROWS` (50) after the filters. Query parameters, all optional: `status` (repeatable: `pending`, `executing`, `executed`, `undone`, `expired`, `refused`, `failed`), `kind` (`watchlist`, `target` or `undo`) and `connection` (`key:<id>`, `oauth:<id>` or `dashboard:0`). An unknown `status` or `kind` is `400`. `created_at` is an ISO 8601 UTC timestamp (`...Z`) that the browser shows in local time; `connection` is a label such as `key #3 (name)`, `remote grant #2` or `Settings (you)`; `reason` is a fixed text or `null`; `undoable` is true for an executed change that can be undone. `connections` lists the values and labels for the connection filter.
+Lists the `mcp_write_log` rows behind the **Recent Changes** table: changes of every status, newest first, at most `MCP_WRITE_CHANGES_ROWS` (50) after the filters. Query parameters, all optional: `status` (repeatable: `pending`, `executing`, `executed`, `undone`, `expired`, `refused`, `failed`), `kind` (`watchlist`, `target`, `dip_radar` or `undo`) and `connection` (`key:<id>`, `oauth:<id>` or `dashboard:0`). An unknown `status` or `kind` is `400`. `created_at` is an ISO 8601 UTC timestamp (`...Z`) that the browser shows in local time; `connection` is a label such as `key #3 (name)`, `remote grant #2` or `Settings (you)`; `reason` is a fixed text or `null`; `undoable` is true for an executed change that can be undone. `connections` lists the values and labels for the connection filter.
 
 ```json
 {

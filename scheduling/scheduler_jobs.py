@@ -23,7 +23,7 @@ from markets.market_session_helpers import is_quote_settled
 from accounts.freetrade_engine import sync_freetrade_universe
 from accounts.ghostfolio_sync import GhostfolioSyncEngine
 from huggingface_engine import update_all_sentiment, run_central_bank_nlp_alert
-from alerts.intraday_bottom_engine import IntradayBottomEngine
+from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, IntradayBottomEngine
 from alerts.intraday_orchestrator import IntradayOrchestrator
 from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
@@ -754,7 +754,9 @@ def run_intraday_dip_scan():
 def run_intraday_dip_reset(exchange: str = "NYSE"):
     """Deactivates intraday monitors for *exchange* at end of its trading day."""
     try:
-        IntradayBottomEngine().deactivate_exchange_today(exchange)
+        engine = IntradayBottomEngine()
+        engine.deactivate_exchange_today(exchange)
+        engine.rearm_continuing(exchange, MCP_ACTIVATED_BY)
     except Exception as e:
         logger.error("DipRadar reset job failed (%s): %s", exchange, e)
         log_sched_notification("Error", f"DipRadar reset failed ({exchange}): {e}")

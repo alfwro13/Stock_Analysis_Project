@@ -42,7 +42,7 @@ class TestWorkflowEntry:
         meta = JOB_GRAPH["claude_mcp_server_source"]
         assert meta["label"] == "MCP Server"
         assert meta["category"] == "external"
-        assert meta["produces"] == ["mcp_audit_log", "mcp_problem_log", "mcp_oauth_requests", "mcp_write_log", "watchlist_items", "holding_price_limits", "watchlist_target_changes", "market_pulse_cache"]
+        assert meta["produces"] == ["mcp_audit_log", "mcp_problem_log", "mcp_oauth_requests", "mcp_write_log", "watchlist_items", "holding_price_limits", "watchlist_target_changes", "market_pulse_cache", "intraday_monitors"]
 
     def test_audit_log_has_one_producer_and_the_maintenance_job_prunes_it(self):
         producers = [job_id for job_id, other in JOB_GRAPH.items() if "mcp_audit_log" in other["produces"]]

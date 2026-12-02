@@ -68,18 +68,30 @@ async function toggleMcpLan(box) {
     applyMcpLanState();
 }
 
-async function toggleMcpWrites(box) {
+async function toggleMcpSwitch(box, url, msgId, onText, offText) {
     const enabled = box.checked;
-    setStatus('mcp-writes-enabled-msg', 'info', 'Saving…');
+    setStatus(msgId, 'info', 'Saving…');
     const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) };
-    const res = enabled ? await stepUpFetch('/api/mcp-writes/enabled', options) : await fetch('/api/mcp-writes/enabled', options);
+    const res = enabled ? await stepUpFetch(url, options) : await fetch(url, options);
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-        setStatus('mcp-writes-enabled-msg', 'success', enabled ? 'MCP Write Access enabled. Keys and apps with their Changes box ticked can now change the Watchlist and Position Targets when you ask.' : 'MCP Write Access disabled. Claude can no longer change the Watchlist or Position Targets.');
+        setStatus(msgId, 'success', enabled ? onText : offText);
     } else {
         box.checked = !enabled;
-        setStatus('mcp-writes-enabled-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save.');
+        setStatus(msgId, 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save.');
     }
+}
+
+function toggleMcpWrites(box) {
+    return toggleMcpSwitch(box, '/api/mcp-writes/enabled', 'mcp-writes-enabled-msg',
+        'MCP Write Access enabled. Keys and apps with their Changes box ticked can now change the Watchlist and Position Targets when you ask.',
+        'MCP Write Access disabled. Claude can no longer change the Watchlist or Position Targets.');
+}
+
+function toggleMcpDipRadar(box) {
+    return toggleMcpSwitch(box, '/api/mcp-dip-radar/enabled', 'mcp-dip-radar-enabled-msg',
+        'Claude may now start, extend and stop Dip Radar monitors through keys and apps with their Changes box ticked.',
+        'Claude can no longer start or change Dip Radar monitors.');
 }
 
 async function saveMcpWriteLimits() {

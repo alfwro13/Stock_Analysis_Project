@@ -814,6 +814,13 @@ class TestBuildWorkflowGraph:
         assert ("position_targets_source", "claude_mcp_server_source", "holding_price_limits") in pairs
         assert ("trading_accounts_node", "position_targets_source", "portfolio") in pairs
 
+    def test_mcp_server_feeds_the_intraday_monitors_to_the_dip_scan(self):
+        graph = build_workflow_graph()
+        pairs = {(e["from"], e["to"], e["via"]) for e in graph["edges"]}
+        assert "intraday_monitors" in JOB_GRAPH["claude_mcp_server_source"]["produces"]
+        assert "intraday_monitors" in JOB_GRAPH["intraday_dip_scan_job"]["consumes"]
+        assert ("claude_mcp_server_source", "intraday_dip_scan_job", "intraday_monitors") in pairs
+
     @pytest.mark.db
     def test_pension_scraper_job_labelled_and_linked_to_pension_node(self):
         from db.database import create_account, update_account
