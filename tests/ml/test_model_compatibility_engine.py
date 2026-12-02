@@ -297,3 +297,34 @@ def test_scan_accepts_an_ml_ensemble_with_the_current_label(tmp_path):
         compatibility.scan_model_compatibility()
 
     assert reports == []
+
+
+def test_quantile_artifact_without_the_current_feature_basis_is_rejected(tmp_path):
+    from constants import ML_FEATURES
+
+    reports = []
+    compatibility.set_retraining_callback(lambda job_id, path, version: reports.append((job_id, path)))
+
+    with patch("ml.model_compatibility_engine.joblib.load", return_value=_labelled_artifact(None)):
+        with pytest.raises(compatibility.ModelVersionMismatch):
+            compatibility.load_sklearn_artifact(tmp_path / "quantile_q10.joblib", "ml_training_job", ML_FEATURES)
+
+    assert reports == [("ml_training_job", tmp_path / "quantile_q10.joblib")]
+
+
+def test_scan_rejects_quantile_models_without_the_current_feature_basis(tmp_path):
+    models = tmp_path / "models"
+    models.mkdir()
+    (models / "quantile_q10.joblib").write_bytes(b"x")
+    (tmp_path / "hist").mkdir()
+    (tmp_path / "anomaly").mkdir()
+    reports = []
+    compatibility.set_retraining_callback(lambda job_id, path, version: reports.append((job_id, path, version)))
+
+    with patch.object(compatibility, "BASE_DIR", tmp_path), \
+         patch.object(compatibility, "HISTORICAL_DIR", tmp_path / "hist"), \
+         patch.object(compatibility, "ANOMALY_MODELS_DIR", tmp_path / "anomaly"), \
+         patch("ml.model_compatibility_engine.joblib.load", return_value=_labelled_artifact(None)):
+        compatibility.scan_model_compatibility()
+
+    assert reports == [("ml_training_job", models / "quantile_q10.joblib", "an earlier training label")]

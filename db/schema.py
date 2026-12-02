@@ -3463,6 +3463,7 @@ def migrate_db(conn, cursor) -> None:
     for migration, earlier_label, current_label in (
         ("ml_confidence_relative_label", ">3%", "beat-the-median"),
         ("ml_confidence_market_median_label", "pooled-median", "beat-its-exchange's-median"),
+        ("ml_confidence_rank_beta_calibration", "isotonic-calibrated", "exchange-rank Beta-calibrated"),
     ):
         try:
             cursor.execute("SELECT 1 FROM data_migrations WHERE name = ?", (migration,))

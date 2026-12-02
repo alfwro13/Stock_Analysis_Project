@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 
 from db import database as _db_module
+from ml.ml_features import exchange_groups
 
 
 @pytest.fixture
@@ -91,7 +92,9 @@ def test_training_load_closes_connection_after_partial_read_failure():
 @pytest.mark.parametrize("kind", ["classifier", "quantile"])
 def test_training_completes_after_releasing_intermediates(training_history, tmp_path, kind):
     from ml import ml_training_engine as engine
-    from constants import ML_LABEL
+    from constants import ML_FEATURES, ML_LABEL
+    from ml.ml_calibration import POOLED, ExchangeRankBetaEnsemble
+    from ml.ml_features import WHOLE_DATE
 
     search_class = engine.RandomizedSearchCV
     regressor_class = engine.XGBRegressor
@@ -121,8 +124,11 @@ def test_training_completes_after_releasing_intermediates(training_history, tmp_
             assert engine.train_global_ml_model() is True
             assert "Peak RSS" in notify.call_args.args[1]
             model = joblib.load(engine.MODEL_PATH)
-            scores = model.predict_proba(pd.DataFrame(np.zeros((2, len(engine.FEATURE_COLS))), columns=engine.FEATURE_COLS))
+            X = pd.DataFrame(np.zeros((2, len(engine.FEATURE_COLS))), columns=engine.FEATURE_COLS)
+            scores = model.probabilities(X, pd.Series(["2026-01-01"] * 2), pd.Series([WHOLE_DATE] * 2))
             assert np.isfinite(scores).all()
+            assert isinstance(model, ExchangeRankBetaEnsemble)
+            assert POOLED in model.calibrators_
             assert model.label_ == ML_LABEL
             assert engine.FEATURE_STATS_PATH.exists()
         else:
@@ -132,6 +138,7 @@ def test_training_completes_after_releasing_intermediates(training_history, tmp_
                 model = joblib.load(path)
                 scores = model.predict(pd.DataFrame(np.zeros((2, len(engine.FEATURE_COLS))), columns=engine.FEATURE_COLS))
                 assert np.isfinite(scores).all()
+                assert model.label_ == ML_FEATURES
 
 
 @pytest.mark.parametrize("available_gb, enough", [(0.5, False), (1.0, True), (8.0, True)])
@@ -166,6 +173,7 @@ def test_classifier_target_labels_beating_the_dates_median_return_and_drops_unre
         "date": list(range(n)) * 3,
         "close_price": np.concatenate([np.where(np.arange(n) >= 13, 130.0, 100.0), big_jump, small_jump]),
     })
+    df["exchange_group"] = exchange_groups(df)
     result = engine._add_classifier_target(df)
 
     assert len(result) == 3 * (n - PREDICTION_HORIZON_DAYS)
@@ -183,13 +191,20 @@ def test_classifier_target_gives_a_small_rise_above_the_median_a_positive_label(
         "date": list(range(n)) * 3,
         "close_price": np.concatenate([np.where(np.arange(n) >= 13, 90.0, 100.0), flat, np.where(np.arange(n) >= 13, 100.5, 100.0)]),
     })
+    df["exchange_group"] = exchange_groups(df)
     result = engine._add_classifier_target(df)
 
     row = result[result["date"] == 3].set_index("ticker")["target"].to_dict()
     assert row == {"FALL": 0, "FLAT": 0, "TINY": 1}
 
 
-def test_classifier_target_takes_the_median_per_exchange_not_pooled():
+@pytest.fixture
+def small_exchange_threshold():
+    with patch("ml.ml_features.ML_EXCHANGE_MIN_TICKERS", 2):
+        yield
+
+
+def test_classifier_target_takes_the_median_per_exchange_not_pooled(small_exchange_threshold):
     from ml import ml_training_engine as engine
 
     n = 30
@@ -202,43 +217,73 @@ def test_classifier_target_takes_the_median_per_exchange_not_pooled():
             np.where(after, 105.0, 100.0), np.where(after, 102.0, 100.0),
         ]),
     })
+    df["exchange_group"] = exchange_groups(df)
     result = engine._add_classifier_target(df)
 
     row = result[result["date"] == 3].set_index("ticker")["target"].to_dict()
     assert row == {"LA.L": 1, "LB.L": 0, "UA": 1, "UB": 0}
 
 
-def test_refit_production_ensemble_calibrates_on_the_unseen_rows_and_carries_the_label():
+def test_classifier_target_labels_a_lone_small_exchange_ticker_against_the_whole_date(small_exchange_threshold):
+    from ml import ml_training_engine as engine
+    from ml.ml_features import WHOLE_DATE
+    from time_engine import ticker_exchange_from_suffix
+
+    n = 30
+    after = np.arange(n) >= 13
+    df = pd.DataFrame({
+        "ticker": ["LA.L"] * n + ["LB.L"] * n + ["LONE.PA"] * n,
+        "date": list(range(n)) * 3,
+        "close_price": np.concatenate([
+            np.where(after, 100.0, 100.0), np.where(after, 90.0, 100.0), np.where(after, 130.0, 100.0),
+        ]),
+    })
+    df["exchange_group"] = exchange_groups(df)
+    result = engine._add_classifier_target(df)
+
+    rows = result[result["date"] == 3].set_index("ticker")
+    lse = ticker_exchange_from_suffix("LA.L")
+    assert rows["exchange_group"].to_dict() == {"LA.L": lse, "LB.L": lse, "LONE.PA": WHOLE_DATE}
+    assert rows["target"].to_dict() == {"LA.L": 1, "LB.L": 0, "LONE.PA": 1}
+
+
+def test_refit_production_ensemble_calibrates_on_calib_and_test_ranks_and_carries_the_label():
     from sklearn.ensemble import RandomForestClassifier
     from sklearn.tree import DecisionTreeClassifier
     from ml import ml_training_engine as engine
+    from ml.ml_calibration import POOLED, ExchangeRankBetaEnsemble
+    from ml.ml_features import WHOLE_DATE
     from constants import ML_LABEL
 
     rng = np.random.default_rng(0)
-    X_prod = pd.DataFrame(rng.normal(size=(200, 3)), columns=list("abc"))
-    y_prod = pd.Series((X_prod["a"] > 0).astype(int))
-    X_unseen = pd.DataFrame(rng.normal(size=(60, 3)), columns=list("abc"))
-    y_unseen = pd.Series((X_unseen["a"] > 0).astype(int))
 
-    fitted_on = []
-    real = engine._fit_calibrated
+    def region(n_dates, per_date):
+        n = n_dates * per_date
+        X = pd.DataFrame(rng.normal(size=(n, 3)), columns=list("abc"))
+        dates = pd.Series(np.repeat([f"2025-01-{d + 1:02d}" for d in range(n_dates)], per_date))
+        return X, pd.Series((X["a"] > 0).astype(int)), dates, pd.Series([WHOLE_DATE] * n)
 
-    def spy(estimator, X, y):
-        fitted_on.append(X)
-        return real(estimator, X, y)
+    X_train, y_train, _, _ = region(6, 20)
+    X_calib, y_calib, calib_dates, calib_groups = region(3, 20)
+    X_test, y_test, test_dates, test_groups = region(3, 20)
+    split = engine._Split(
+        X_train=X_train, y_train=y_train, X_calib=X_calib, y_calib=y_calib, X_test=X_test, y_test=y_test,
+        train_dates=pd.Series(dtype=str), calib_dates=calib_dates, calib_groups=calib_groups,
+        test_dates=test_dates, test_groups=test_groups,
+    )
+    calib_u = np.tile(np.linspace(0.025, 0.975, 20), 3)
 
-    with patch.object(engine, "_fit_calibrated", side_effect=spy):
-        ensemble = engine._refit_production_ensemble(
-            RandomForestClassifier(n_estimators=5, random_state=0),
-            DecisionTreeClassifier(max_depth=3, random_state=0),
-            X_prod, y_prod, X_unseen, y_unseen,
-        )
+    ensemble = engine._refit_production_ensemble(
+        RandomForestClassifier(n_estimators=5, random_state=0),
+        DecisionTreeClassifier(max_depth=3, random_state=0),
+        pd.concat([X_train, X_calib]), pd.concat([y_train, y_calib]), split, calib_u,
+    )
 
-    assert len(fitted_on) == 2
-    assert all(X is X_unseen for X in fitted_on)
+    assert isinstance(ensemble, ExchangeRankBetaEnsemble)
     assert ensemble.label_ == ML_LABEL
-    assert list(ensemble.classes_) == [0, 1]
-    assert ensemble.predict_proba(X_unseen).shape == (60, 2)
+    assert list(ensemble.calibrators_) == [POOLED]
+    probs = ensemble.probabilities(X_test, test_dates, test_groups)
+    assert probs.shape == (60,) and ((probs > 0) & (probs < 1)).all()
 
 
 def test_temporal_split_regions_are_ordered_and_embargoed():
@@ -247,7 +292,7 @@ def test_temporal_split_regions_are_ordered_and_embargoed():
 
     dates = [f"2025-{i // 28 + 1:02d}-{i % 28 + 1:02d}" for i in range(100)]
     rng = np.random.default_rng(0)
-    df = pd.DataFrame({"date": np.repeat(dates, 3), "target": rng.integers(0, 2, 300)})
+    df = pd.DataFrame({"date": np.repeat(dates, 3), "target": rng.integers(0, 2, 300), "exchange_group": "whole_date"})
     for col in engine.FEATURE_COLS:
         df[col] = rng.normal(size=300)
     df = df.sample(frac=1.0, random_state=1)
@@ -261,6 +306,8 @@ def test_temporal_split_regions_are_ordered_and_embargoed():
     assert split.train_dates.index.equals(pd.RangeIndex(len(split.X_train)))
     assert split.train_dates.max() == dates[60 - PREDICTION_HORIZON_DAYS - 1]
     assert dates[60 - PREDICTION_HORIZON_DAYS] not in set(split.train_dates)
+    assert len(split.calib_dates) == len(split.calib_groups) == len(split.X_calib)
+    assert len(split.test_dates) == len(split.test_groups) == len(split.X_test)
 
 
 def test_embargoed_row_indices_drop_the_label_horizon_from_every_region_but_the_last():

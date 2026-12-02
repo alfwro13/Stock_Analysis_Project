@@ -12,7 +12,7 @@ from sklearn import __version__ as sklearn_version
 from sklearn.exceptions import InconsistentVersionWarning
 
 from config import ANOMALY_MODELS_DIR, BASE_DIR, HISTORICAL_DIR
-from constants import ML_LABEL
+from constants import ML_FEATURES, ML_LABEL
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +151,11 @@ def load_sklearn_artifact(path: Path, retraining_job_id: str, label: str | None 
 def scan_model_compatibility() -> None:
     """Probe one artifact per training family so upgrades trigger retraining at startup."""
     models_dir = BASE_DIR / "models"
-    labels = {models_dir / "ml_ensemble.joblib": ML_LABEL}
+    labels = {
+        models_dir / "ml_ensemble.joblib": ML_LABEL,
+        models_dir / "quantile_q10.joblib": ML_FEATURES,
+        models_dir / "quantile_q90.joblib": ML_FEATURES,
+    }
     families: list[tuple[str, list[Path]]] = [
         (
             "ml_training_job",

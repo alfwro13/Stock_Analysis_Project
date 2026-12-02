@@ -28,6 +28,13 @@ from ml.ml_features import INFERENCE_WINDOW_QUERY
 pytestmark = pytest.mark.restore_tables("alert_state", "quant_signals")
 
 
+def _fake_model(prob=0.8):
+    model = MagicMock()
+    model.label_ = ML_LABEL
+    model.probabilities.side_effect = lambda X, dates, groups: np.full(len(X), prob)
+    return model
+
+
 def _session_date(sessions_back=0):
     day = datetime.now(timezone.utc).date()
     while sessions_back > 0 or not time_engine.exchange_had_session("NYSE", day):
@@ -94,9 +101,7 @@ class TestUpdateDailyMlPredictionsSyncsStockSignals:
         target = tickers[:2]
         fake_df = fake_inference_df(tickers, date_str=_session_date())
 
-        fake_model = MagicMock()
-        fake_model.label_ = ML_LABEL
-        fake_model.predict_proba.return_value = np.array([[0.2, 0.8]])
+        fake_model = _fake_model()
 
         from ml.ml_inference_engine import update_daily_ml_predictions
         with patch("ml.ml_inference_engine.MODEL_PATH") as mock_path, \
@@ -142,9 +147,7 @@ class TestFeatureStatsFromJson:
     @staticmethod
     def _run(stats, target_count=2):
         tickers = TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe()
-        fake_model = MagicMock()
-        fake_model.label_ = ML_LABEL
-        fake_model.predict_proba.return_value = np.array([[0.2, 0.8]])
+        fake_model = _fake_model()
         from ml.ml_inference_engine import update_daily_ml_predictions
         with patch("ml.ml_inference_engine.MODEL_PATH") as mock_path, \
              patch("ml.ml_inference_engine.load_feature_stats", return_value=stats) as load, \
@@ -169,9 +172,7 @@ class TestFeatureStatsFromJson:
 class TestInferenceUsesOnlyFreshWellCoveredRows:
     @staticmethod
     def _run(target, stats=None):
-        fake_model = MagicMock()
-        fake_model.label_ = ML_LABEL
-        fake_model.predict_proba.return_value = np.array([[0.2, 0.8]])
+        fake_model = _fake_model()
         from ml.ml_inference_engine import update_daily_ml_predictions
         with patch("ml.ml_inference_engine.MODEL_PATH") as mock_path, \
              patch("ml.ml_inference_engine.load_feature_stats", return_value=stats), \
@@ -252,8 +253,7 @@ class TestInferenceUsesOnlyFreshWellCoveredRows:
         seed = TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe
         seed(30)
         seed(2, _session_date(10), first=30)
-        fake_model = MagicMock()
-        fake_model.label_ = ML_LABEL
+        fake_model = _fake_model()
         from ml.ml_inference_engine import update_daily_ml_predictions
         with patch("ml.ml_inference_engine.MODEL_PATH") as mock_path, \
              patch("ml.ml_inference_engine.load_feature_stats", return_value=None), \
@@ -268,6 +268,41 @@ class TestInferenceUsesOnlyFreshWellCoveredRows:
     def test_returns_none_when_inference_does_not_run(self):
         from ml.ml_inference_engine import update_daily_ml_predictions
         assert update_daily_ml_predictions([]) is None
+
+
+class TestInferenceScoresTheWholeCrossSectionOnce:
+    @staticmethod
+    def _run(fake_df, target, tmp_path, model):
+        from ml.ml_inference_engine import update_daily_ml_predictions
+        with patch("ml.ml_inference_engine.MODEL_PATH") as mock_path, \
+             patch("ml.ml_inference_engine.FEATURE_STATS_PATH", tmp_path / "absent.json"), \
+             patch("ml.model_compatibility_engine.joblib.load", return_value=model), \
+             patch("ml.ml_inference_engine.pd.read_sql_query", return_value=fake_df):
+            mock_path.exists.return_value = True
+            return update_daily_ml_predictions(target)
+
+    def test_probabilities_is_called_once_with_every_complete_row_and_a_ticker_with_a_missing_feature_is_not_scored(
+        self, fake_inference_df, tmp_path
+    ):
+        tickers = TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe()
+        fake_df = fake_inference_df(tickers, date_str=_session_date())
+        fake_df.loc[fake_df["ticker"] == tickers[1], "rsi_14"] = np.nan
+        model = _fake_model()
+
+        unscored = self._run(fake_df, tickers[:2], tmp_path, model)
+
+        assert unscored == [tickers[1]]
+        model.probabilities.assert_called_once()
+        X, dates, groups = model.probabilities.call_args.args
+        assert len(X) == len(dates) == len(groups) == len(tickers) - 1
+        conn = _db_module.get_connection()
+        try:
+            rows = {r["ticker"]: r["ml_confidence_score"] for r in conn.execute(
+                "SELECT ticker, ml_confidence_score FROM quant_signals WHERE ticker IN (?, ?) AND date = ?",
+                (tickers[0], tickers[1], _session_date()))}
+        finally:
+            conn.close()
+        assert rows == {tickers[0]: 80.0, tickers[1]: None}
 
 
 class TestAlertUnscoredHoldings:

@@ -2,8 +2,8 @@
 
 **Project:** Stock Analysis Quantitative Trading Terminal  
 **Model File:** `models/ml_ensemble.joblib`  
-**Engines:** `ml/ml_features.py`, `ml/ml_backfill_engine.py`, `ml/ml_training_engine.py`, `ml/ml_inference_engine.py`  
-**Label:** beats the median of the ticker's own exchange on that date over 10 trading days (`constants.ML_LABEL`)  
+**Engines:** `ml/ml_features.py`, `ml/ml_backfill_engine.py`, `ml/ml_training_engine.py`, `ml/ml_calibration.py`, `ml/ml_inference_engine.py`  
+**Label:** beats the median of the ticker's own exchange on that date over 10 trading days, scored through an exchange-rank Beta calibration (`constants.ML_LABEL`)  
 
 ---
 
@@ -26,7 +26,7 @@
 
 The ML ensemble is a binary classification model that predicts whether a given stock's return over the next 10 trading days (entry at the following day's close, T+1, exit at the close of T+10) beats the **median return of the tickers on the same exchange, measured over the same dates**. The exchange comes from the ticker suffix: `.L` is LSE, no suffix is NYSE/US.
 
-The confidence score (0–100) is the calibrated probability of that outcome. The label is relative, so half of all training examples are positive by construction and the base rate is `ML_CONFIDENCE_BASE_RATE` = 50; scores cluster roughly between 44 and 54. A fixed return threshold labels volatility rather than outperformance (volatile stocks clear it more often whatever their expected return), which is why the label is measured against a median. The median is per exchange because a pooled median would make the label, and so the score, partly a bet on one market beating the other. The score is a relative ranking signal, not an expected return, and tickers on the same value are tied (§5.3).
+The confidence score (0–100) is the calibrated probability of that outcome. The label is relative, so half of all training examples are positive by construction and the base rate is `ML_CONFIDENCE_BASE_RATE` = 50 and each exchange's mean score is about 50 every day. A fixed return threshold labels volatility rather than outperformance (volatile stocks clear it more often whatever their expected return), which is why the label is measured against a median. The median is per exchange because a pooled median would make the label, and so the score, partly a bet on one market beating the other. The score is a relative ranking signal, not an expected return; it is a smooth function of the ticker's rank among its exchange's tickers on that date (§5.3).
 
 The model is an ensemble of a Random Forest and an XGBoost classifier, trained using Anchored Walk-Forward Validation with 5 temporal folds and a 5-day embargo gap between training and test sets to prevent target leakage.
 
@@ -36,7 +36,7 @@ The model is an ensemble of a Random Forest and an XGBoost classifier, trained u
 
 ```
 ret_10d = (close[T+10] - close[T+1]) / close[T+1]
-target  = 1  if  ret_10d  >  median of ret_10d over the universe on date T
+target  = 1  if  ret_10d  >  median of ret_10d over the ticker's exchange on date T
 target  = 0  otherwise
 ```
 
@@ -44,7 +44,9 @@ target  = 0  otherwise
 
 **Exit:** `close[T+10]` — 10 trading days after signal generation.
 
-**Label tag:** the model artifact records its training label (`constants.ML_LABEL`). `ml.model_compatibility_engine.load_sklearn_artifact()` rejects a model trained on another label like a version mismatch and queues Global Model Training (Walk-Forward) to retrain, so a score never mixes two label definitions.
+**Label tag:** the model artifact records its training label and calibration (`constants.ML_LABEL`). `ml.model_compatibility_engine.load_sklearn_artifact()` rejects a model trained on another label like a version mismatch and queues Global Model Training (Walk-Forward) to retrain, so a score never mixes two label definitions. The Q10/Q90 quantile models carry a feature-basis tag (`constants.ML_FEATURES`) and are rejected and retrained the same way when it differs.
+
+**Small exchanges:** an exchange with fewer than `constants.ML_EXCHANGE_MIN_TICKERS` (100) tickers on a date has no median or rank of its own; its tickers are labelled, z-scored and ranked against that date's whole cross-section.
 
 **Horizon selection rationale:** technical momentum factors need time to play out before mean-reversion noise dominates at very short horizons (Jegadeesh & Titman, 1993, found optimal momentum horizons of 3–12 months; at 5-day horizons market microstructure noise dominates), so the horizon is 10 trading days (`PREDICTION_HORIZON_DAYS`).
 
@@ -169,11 +171,12 @@ LEFT JOIN stock_signals ss ON qs.ticker = ss.ticker
 |---|---|---|
 | `ml/ml_features.py` | — (shared) | Model/feature-stats/quantile file paths, `FEATURE_COLS`, `SECTOR_MAP`, fundamental bounds, `cross_sectional_zscore`, fundamental winsorize/impute, `build_model_features`, and the `TRAINING_HISTORY_QUERY` / `INFERENCE_WINDOW_QUERY` SQL |
 | `ml/ml_backfill_engine.py` | Historical Data Backfill & Sync | SPY benchmark, target-ticker selection, `run_historical_backfill`, `rebuild_quant_history` |
+| `ml/ml_calibration.py` | — (shared) | Exchange-rank Beta calibration: `rank_quantile`, `fit_beta`, `apply_beta`, `fit_exchange_calibrators`, `calibrate` and the `ExchangeRankBetaEnsemble` that the training engine persists |
 | `ml/ml_training_engine.py` | Global Model Training (Walk-Forward) | `train_global_ml_model` (classifier), `train_quantile_models` (Q10/Q90); each returns `False` when training did not finish |
 | `job_process.py` | Global Model Training (Walk-Forward), Tail Risk (VaR) Scan, Quantamental Analysis Engine (universe tail) | `run_child_job(job, **kwargs)` (the web process's supervisor: starts the child, relays its log, memory watchdog, optional hang monitor, one heavy child at a time), `CHILD_JOBS` (the registry of child entry points), `ChildJobFailed` |
 | `ml/ml_inference_engine.py` | Daily ML Inference | `update_daily_ml_predictions`, `score_quantile_predictions` |
 
-Classifier training, quantile training, classifier inference and quantile scoring all call `ml.ml_features.build_model_features()` (derived columns, fundamental winsorize/impute, inf-to-NaN, per-date cross-sectional z-scores) and read their rows through the two shared queries, so train and serve cannot drift apart. Training computes its feature statistics from the raw columns the builder leaves in place.
+Classifier training, quantile training, classifier inference and quantile scoring all call `ml.ml_features.build_model_features()` (derived columns, fundamental winsorize/impute, inf-to-NaN, per-date, per-exchange cross-sectional z-scores) and read their rows through the two shared queries, so train and serve cannot drift apart. Training computes its feature statistics from the raw columns the builder leaves in place.
 
 `train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `train_quantile_models()` shares three of them with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_add_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]) and `_embargoed_row_indices` (date regions that drop the last `PREDICTION_HORIZON_DAYS` dates of every region but the last; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators at the same points as before, so the memory profile described under "Training memory" is preserved.
 
@@ -214,16 +217,16 @@ subsample=0.7, colsample_bytree=0.7
 All continuous features are normalised using cross-sectional z-scoring before being passed to the model:
 
 ```
-z_score(feature, date) = (feature_value - mean(feature, date)) / std(feature, date)
+z_score(feature, date, exchange) = (feature_value - mean(feature, date, exchange)) / std(feature, date, exchange)
 ```
 
-Where mean and std are computed across **all tickers on the same date** — not across time. This forces the model to evaluate each stock relative to its peers on that specific trading day, neutralising absolute size and market-level bias. A stock with RSI 65 on a day when the whole market averages RSI 65 receives a z-score near 0. The same RSI 65 on a day when the market averages RSI 40 receives a strongly positive z-score — correctly identified as a genuine outlier.
+Where mean and std are computed across **all tickers on the same exchange on the same date** — not across time. The z-score is per exchange because the label is per exchange: pooled z-scores would rank LSE's lower volatility against US stocks. An exchange below `constants.ML_EXCHANGE_MIN_TICKERS` tickers on a date is z-scored against that date's whole cross-section. This forces the model to evaluate each stock relative to its peers on that specific trading day, neutralising absolute size and market-level bias. A stock with RSI 65 on a day when the whole market averages RSI 65 receives a z-score near 0. The same RSI 65 on a day when the market averages RSI 40 receives a strongly positive z-score — correctly identified as a genuine outlier.
 
 **Critical implementation note:** At inference time, z-scores must be computed across the full population of all tickers on the same date — not just the requested ticker subset. Computing z-scores on a batch of 3–10 tickers collapses all scores to the base rate because every stock's z-score approaches 0 when the peer group is trivially small. `update_daily_ml_predictions()` therefore reads EVERY feature-complete `quant_signals` row of EVERY stored ticker in the last `constants.ML_FEATURE_MAX_AGE_TRADING_DAYS` trading days (`db.helpers.ml_fresh_cutoff_date()`, counted by `time_engine.trading_days_since()`, so a weekend or holiday does not age a row), regardless of the `tickers` parameter, and processes them in three steps:
 
 1. **Usable dates:** tickers are counted per date over the whole window, and a date holding fewer than `max(30, 25% of the training median tickers per date)` tickers is dropped by `ml.ml_features.inference_cross_section()`. A handful of tickers on one date is not the market the model was trained on.
-2. **Features per date:** winsorizing, imputing and z-scoring run over the full cross-section of each usable date.
-3. **Scoring:** each ticker's newest row on a usable date is scored. A ticker whose newest row sits on a thin date (for example after a weekend Universe Deep Sync that refreshed only index tickers) is scored from its previous usable date.
+2. **Features per date:** winsorizing, imputing and z-scoring run over the full cross-section of each usable date, per exchange.
+3. **Scoring:** the whole window cross-section is scored in one batch, because a score is a rank among that date's tickers, and each ticker's newest row on a usable date is stored. A ticker whose newest row sits on a thin date (for example after a weekend Universe Deep Sync that refreshed only index tickers) is scored from its previous usable date.
 
 Each run logs an `Inference cross-section:` line: how many of the tickers in the window have a row on a usable date, the date range, how many have rows only on dates below the coverage threshold, and the ticker count per date. If no date qualifies, inference refuses to score and raises an Error notification. Scoring none of a non-empty requested ticker list is also an Error notification. Stage 4 of the Universe Deep Sync reports `ml_inference=FAILED (no ticker scored)` in that case, the run finishes with failures, and the stage is not marked done so a same-day re-run retries it; on success it logs "N of M tickers scored".
 
@@ -231,25 +234,22 @@ Each run logs an `Inference cross-section:` line: how many of the tickers in the
 
 ### 5.3 Probability Calibration
 
-The data is split 60/20/20 by date into Train, Calib and Test (`_temporal_split()`). Each base estimator is wrapped in `CalibratedClassifierCV(estimator=FrozenEstimator(estimator), method='isotonic')` and the isotonic map is fitted on the Calib rows only (`_fit_calibrated()`). The headline PR-AUC uses estimators fitted on Train alone, calibrated on Calib and scored on Test. The production ensemble is then refitted on Train + Calib with the same hyperparameters, and its isotonic calibration is fitted on the Test region, rows the refit never saw (`_refit_production_ensemble()`), so the production probabilities are an out-of-sample calibration (see §6).
+The data is split 60/20/20 by date into Train, Calib and Test (`_temporal_split()`). The two classifiers are not calibrated one by one. Their uncalibrated probabilities are averaged, converted to a rank `u = (rank - 0.5) / n` within each date's exchange cross-section (`ml.ml_calibration.rank_quantile()`), and mapped through a per-exchange Beta calibration (`sigmoid(a ln u - b ln(1-u) + c)` with `a, b >= 0`, `ml.ml_calibration.fit_beta()`) fitted on out-of-sample ranks. Those ranks come from the Calib region scored by the Train-fitted models plus the Test region scored by the production refit (about 40% of the dates). A pooled calibrator serves rows of exchanges too small to have their own. The headline PR-AUC uses estimators fitted on Train alone and scored on Test. The production ensemble is refitted on Train + Calib with the same hyperparameters (`_refit_production_ensemble()`), so its calibration data is out of sample (see §6).
 
-**The output is a step function.** Isotonic regression maps a range of raw scores to one value, and the ensemble averages two such maps. Many tickers therefore share exactly one `ml_confidence_score`, often a tenth of the universe or more on the top step, and the whole universe takes only a few hundred distinct values. Inside one step the raw scores carry no usable ordering: on a held-out period the raw score of the tickers on the top step separated winners from losers no better than chance. Treat tickers on the same value as tied.
+**The output is smooth.** A rank is a continuous input and the Beta map is a smooth monotone curve, so scores spread without a plateau of tickers sharing one value. Because a score is a function of the rank within the exchange, each exchange's mean score is about 50 every day, and the LSE-versus-US gap in mean score does not arise.
 
-**What the value measures.** It is the probability that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats that date's median return across the tickers on the same exchange. The base rate is 50 by construction, so a score above 50 means the model expects outperformance more often than not and a score below 50 the reverse. It is a relative ranking, not an expected return.
+**What the value measures.** It is the probability that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats that date's median return across the tickers on the same exchange. The base rate is 50 by construction, so a score above 50 means the model expects outperformance more often than not and a score below 50 the reverse. The shared cut-offs (45 and 55) keep that meaning. It is a relative ranking, not an expected return.
 
 ### 5.4 Production Ensemble
 
 ```python
-VotingClassifier(
-    estimators=[('rf', calibrated_rf), ('xgb', calibrated_xgb)],
-    voting='soft'   # averages predicted probabilities
-)
+ExchangeRankBetaEnsemble(rf, xgb, calibrators)   # ml/ml_calibration.py
 ```
 
 The final `ml_confidence_score` stored in `quant_signals` is:
 
 ```
-confidence_score = round(ensemble.predict_proba(X)[1] × 100, 2)
+confidence_score = round(calibrated_probability(mean(rf_proba, xgb_proba), rank within date and exchange) × 100, 2)
 ```
 
 ### 5.5 Walk-Forward Validation
@@ -300,10 +300,10 @@ count=3, mean=36.43, std=1.38, min=34.92, max=37.63
 count=184, mean=34.03, std=11.62, min=3.90, max=70.17
 ```
 
-`update_daily_ml_predictions()` therefore z-scores every fresh, well-covered date in full, regardless of which tickers are in the `tickers` parameter. The `tickers` parameter only governs which rows are written back to the database.
+`update_daily_ml_predictions()` therefore z-scores and ranks every fresh, well-covered date in full, regardless of which tickers are in the `tickers` parameter. The `tickers` parameter only governs which rows are written back to the database.
 
 ### Calibration data separation — `ml/ml_training_engine.py`
-The headline PR-AUC is clean: its estimators never see the Calib or Test rows. The production ensemble is refitted on Train + Calib and its isotonic calibration is fitted on the Test region, rows the refit never saw, so the saved model's probabilities are calibrated out of sample.
+The headline PR-AUC is clean: its estimators never see the Test rows. The production ensemble is refitted on Train + Calib; its Beta calibration is fitted on the Calib ranks of the Train-fitted models and the Test ranks of the refit, rows the scoring estimators never saw, so the saved model's probabilities are calibrated out of sample.
 
 ### Class imbalance correction
 Hyperparameter search does not use `scoring='accuracy'`: accuracy rewards predicting the majority class and is degenerate for any imbalanced target. The label is balanced by construction (about 50% positive), but the weights below are computed from the actual class counts of each run.
@@ -533,12 +533,12 @@ Average Precision is the area under the Precision-Recall curve. It is the correc
 The distribution of `ml_confidence_score` across the inference universe is monitored at each training run. Key diagnostics:
 
 - **Std near 0:** the model has collapsed to the base rate (check that inference z-scores the full population, see §5.2)
-- **Mean near 50:** the distribution is centred on the base rate
-- **Range:** scores cluster roughly between 44 and 54; a wide range signals an overfit or miscalibrated model
+- **Mean near 50:** each exchange's mean score is about 50
+- **Spread:** scores take many distinct values with no plateau; many tickers on one value signal a calibration fault
 
 ### Interpretation of Confidence Scores
 
-A score is the estimated chance, in percent, that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats the median of its own exchange. Compare it with the base rate of 50: above it the model expects outperformance more often than not, below it underperformance. It is not an expected return (§5.3), and tickers on the same value are tied. The practical range is narrow (roughly 44 to 54), so the shared cut-offs below mark the tails.
+A score is the estimated chance, in percent, that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats the median of its own exchange. Compare it with the base rate of 50: above it the model expects outperformance more often than not, below it underperformance. It is not an expected return (§5.3), and the shared cut-offs below mark the tails.
 
 ---
 
@@ -559,7 +559,7 @@ A requested ticker left unscored is returned by `update_daily_ml_predictions()`.
 
 | File | Location | Description |
 |---|---|---|
-| `ml_ensemble.joblib` | `models/` | Serialised VotingClassifier ensemble |
+| `ml_ensemble.joblib` | `models/` | Serialised `ExchangeRankBetaEnsemble` (Random Forest, XGBoost and the per-exchange Beta calibrators) |
 | `feature_stats.json` | `models/` | Training population means and stds per feature, plus the median training universe size (`_meta.train_universe_size`). Plain JSON, not a pickle: it is read on every Home Assistant poll through `ml.ml_features.load_feature_stats()`, and a non-finite moment is stored as `null` and skipped by the drift check. A leftover `feature_stats.joblib` is not read and can be deleted by hand. Until the first Global Model Training run writes the JSON, the coverage thresholds use their fallbacks (30 for inference, 200 for the system check) and the drift check is skipped |
 | `*.joblib.sklearn-version` | Beside each persisted estimator | Exact scikit-learn version used to train that artifact; startup queues Global Model Training (Walk-Forward) when it differs from the installed version |
 

@@ -47,7 +47,7 @@ Navigate to the **⚙️ Settings** page in the Web UI and execute the following
 ### Step 2: Rebuild the AI & Risk Metrics
 * **Action:** Scroll down to the *Machine Learning & AI Engine* card and click **"⚙️ Initialize AI Engine (Backfill & Train)"**.
 * **What it does:** 1. Securely rebuilds the 2-year historical vectors required for machine learning.
-  2. Retrains the XGBoost/RandomForest soft-voting ensemble (`models/ml_ensemble.joblib`).
+  2. Retrains the XGBoost/RandomForest ensemble with its per-exchange Beta calibration (`models/ml_ensemble.joblib`).
   3. Recalculates the Parametric VaR (Value at Risk) and ML Confidence scores for all tracked assets.
 
 Once the background notifications confirm these tasks are complete, refresh your dashboard. The System Verdict, Algorithmic Breakdown, and all mathematical tags will be fully restored.

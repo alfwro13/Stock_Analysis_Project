@@ -4,25 +4,23 @@ from typing import Any, Dict, List, NamedTuple, Tuple
 import numpy as np
 import pandas as pd
 from xgboost import XGBClassifier, XGBRegressor
-from sklearn.ensemble import RandomForestClassifier, VotingClassifier
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import average_precision_score
 from sklearn.base import clone
-from sklearn.frozen import FrozenEstimator
 from sklearn.model_selection import TimeSeriesSplit, RandomizedSearchCV
-from sklearn.calibration import CalibratedClassifierCV
 
 import memory_helpers
 from ml.model_compatibility_engine import dump_sklearn_artifact
 from db.database import get_connection, log_notification
-from time_engine import ticker_exchange_from_suffix
 from constants import (
     ML_TRAINING_ABORT_AVAILABLE_GB, ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB, ML_TRAINING_SEARCH_ITERATIONS,
-    ML_LABEL, PREDICTION_HORIZON_DAYS,
+    ML_LABEL, ML_FEATURES, ML_CONFIDENCE_HIGH, ML_CONFIDENCE_LOW, PREDICTION_HORIZON_DAYS,
 )
+from ml.ml_calibration import ExchangeRankBetaEnsemble, calibrate, fit_exchange_calibrators, rank_quantile
 from ml.ml_features import (
     MODEL_PATH, FEATURE_STATS_PATH, QUANTILE_Q10_PATH, QUANTILE_Q90_PATH, FEATURE_COLS,
     CONTINUOUS_FEATURES, FUNDAMENTAL_FEATURES, TRAINING_HISTORY_QUERY, build_model_features,
-    save_feature_stats,
+    save_feature_stats, within_exchange,
 )
 
 logger = logging.getLogger(__name__)
@@ -58,6 +56,10 @@ class _Split(NamedTuple):
     X_test: pd.DataFrame
     y_test: pd.Series
     train_dates: pd.Series
+    calib_dates: pd.Series
+    calib_groups: pd.Series
+    test_dates: pd.Series
+    test_groups: pd.Series
 
 
 def _memory_gate(label: str, avail_gb: float, minimum_gb: float, when: str = "") -> bool:
@@ -137,8 +139,7 @@ def _add_forward_return(df: pd.DataFrame) -> pd.Series:
 def _add_classifier_target(df: pd.DataFrame) -> pd.DataFrame:
     """Positive when the 10-day return beats that date's median on the ticker's own exchange: a fixed return threshold labels volatility, and a pooled median labels one market beating another."""
     forward_return = _add_forward_return(df)
-    exchange = df['ticker'].map({ticker: ticker_exchange_from_suffix(ticker) for ticker in df['ticker'].unique()})
-    df['target'] = (forward_return > forward_return.groupby([df['date'], exchange]).transform('median')).astype(int)
+    df['target'] = (forward_return > within_exchange(forward_return, df['date'], df['exchange_group'], 'median')).astype(int)
     return df
 
 
@@ -169,12 +170,13 @@ def _temporal_split(df: pd.DataFrame) -> _Split:
     df.sort_values('date', inplace=True)
     df.reset_index(drop=True, inplace=True)
 
-    df = df[FEATURE_COLS + ['date', 'target']]
+    df = df[FEATURE_COLS + ['date', 'target', 'exchange_group']]
     X_full = df[FEATURE_COLS]
     y_full = df['target']
 
     unique_dates = np.sort(df['date'].unique())
     date_series  = df['date'].reset_index(drop=True)
+    group_series = df['exchange_group']
     n_dates      = len(unique_dates)
 
     train_end = int(n_dates * 0.60)
@@ -187,6 +189,8 @@ def _temporal_split(df: pd.DataFrame) -> _Split:
         X_calib=X_full.iloc[calib_idx], y_calib=y_full.iloc[calib_idx],
         X_test=X_full.iloc[test_idx],   y_test=y_full.iloc[test_idx],
         train_dates=date_series.iloc[train_idx].reset_index(drop=True),
+        calib_dates=date_series.iloc[calib_idx], calib_groups=group_series.iloc[calib_idx],
+        test_dates=date_series.iloc[test_idx],   test_groups=group_series.iloc[test_idx],
     )
 
     logger.info(
@@ -277,24 +281,30 @@ def _search_hyperparameters(X_train, y_train, cv_splits):
     return rf_search.best_estimator_, xgb_search.best_estimator_
 
 
-def _fit_calibrated(estimator, X_calib, y_calib) -> CalibratedClassifierCV:
-    """FrozenEstimator marks the estimator as already fitted, so isotonic regression is fitted on the Calib rows only."""
-    calibrated = CalibratedClassifierCV(estimator=FrozenEstimator(estimator), method='isotonic')
-    calibrated.fit(X_calib, y_calib)
-    return calibrated
+def _raw_scores(rf, xgb, X) -> np.ndarray:
+    return (rf.predict_proba(X)[:, 1] + xgb.predict_proba(X)[:, 1]) / 2.0
 
 
-def _holdout_pr_auc(best_rf, best_xgb, split: _Split) -> Tuple[float, float]:
-    """The only honest PR-AUC: the Test region was never touched during tuning or calibration."""
+def _log_score_spread(region: str, probs: np.ndarray, groups: pd.Series) -> None:
+    scores = pd.Series(probs * 100.0, index=groups.index)
+    for name, part in [('all', scores)] + list(scores.groupby(groups)):
+        logger.info(
+            '%s ML Confidence spread (%s): n=%s, mean %.1f, >= %s: %s, < %s: %s',
+            region, name, format(len(part), ','), part.mean(),
+            ML_CONFIDENCE_HIGH, format(float((part >= ML_CONFIDENCE_HIGH).mean()), '.1%'),
+            ML_CONFIDENCE_LOW, format(float((part < ML_CONFIDENCE_LOW).mean()), '.1%'),
+        )
+
+
+def _holdout_pr_auc(best_rf, best_xgb, split: _Split) -> Tuple[float, float, np.ndarray]:
+    """The only honest PR-AUC: the calibration is fitted on Calib ranks and scored on Test, which tuning and calibration never touched. Also returns the Calib ranks, which the production calibration reuses."""
     logger.info("Calibrating on held-out calibration region (never seen during tuning)...")
 
-    calibrated_rf  = _fit_calibrated(best_rf,  split.X_calib, split.y_calib)
-    calibrated_xgb = _fit_calibrated(best_xgb, split.X_calib, split.y_calib)
+    calib_u = rank_quantile(_raw_scores(best_rf, best_xgb, split.X_calib), split.calib_dates, split.calib_groups)
+    calibrators = fit_exchange_calibrators(calib_u, split.y_calib.to_numpy(), split.calib_groups)
 
-    ensemble_probs_test = (
-        calibrated_rf.predict_proba(split.X_test)[:, 1] +
-        calibrated_xgb.predict_proba(split.X_test)[:, 1]
-    ) / 2.0
+    test_u = rank_quantile(_raw_scores(best_rf, best_xgb, split.X_test), split.test_dates, split.test_groups)
+    ensemble_probs_test = calibrate(calibrators, test_u, split.test_groups)
     true_oos_pr_auc  = average_precision_score(split.y_test, ensemble_probs_test)
     true_oos_baseline = float(split.y_test.mean())
     logger.info(
@@ -302,27 +312,24 @@ def _holdout_pr_auc(best_rf, best_xgb, split: _Split) -> Tuple[float, float]:
         format(true_oos_pr_auc, '.4f'),
         format(true_oos_baseline, '.4f'),
     )
-    return true_oos_pr_auc, true_oos_baseline
+    _log_score_spread('Holdout', ensemble_probs_test, split.test_groups)
+    return true_oos_pr_auc, true_oos_baseline, calib_u
 
 
-def _refit_production_ensemble(final_rf, final_xgb, X_prod, y_prod, X_unseen, y_unseen) -> VotingClassifier:
-    """Hyperparameters are fixed; refit on Train + Calib for more signal, then calibrate on the Test region, which the refit never saw (isotonic fitted on training rows is overconfident)."""
+def _refit_production_ensemble(final_rf, final_xgb, X_prod, y_prod, split: _Split, calib_u: np.ndarray) -> ExchangeRankBetaEnsemble:
+    """Hyperparameters are fixed; refit on Train + Calib for more signal, then calibrate on out-of-sample ranks only: the Calib ranks of the Train-fitted models plus the Test ranks of the refit, about 40% of dates instead of one 20% regime. Ranks put both models on one scale."""
     final_rf.fit(X_prod, y_prod)
     final_xgb.fit(X_prod, y_prod)
 
-    final_calibrated_rf  = _fit_calibrated(final_rf,  X_unseen, y_unseen)
-    final_calibrated_xgb = _fit_calibrated(final_xgb, X_unseen, y_unseen)
-
-    production_ensemble = VotingClassifier(
-        estimators=[('rf', final_calibrated_rf), ('xgb', final_calibrated_xgb)],
-        voting='soft'
+    test_u = rank_quantile(_raw_scores(final_rf, final_xgb, split.X_test), split.test_dates, split.test_groups)
+    groups = pd.concat([split.calib_groups, split.test_groups])
+    calibrators = fit_exchange_calibrators(
+        np.concatenate([calib_u, test_u]), np.concatenate([split.y_calib.to_numpy(), split.y_test.to_numpy()]), groups,
     )
-    # Estimators are already fitted — manually mark VotingClassifier as fitted
-    production_ensemble.estimators_ = [final_calibrated_rf, final_calibrated_xgb]
-    production_ensemble.classes_    = np.array([0, 1])
-    production_ensemble.label_      = ML_LABEL
-    # n_features_in_ is auto-derived from estimators_ in sklearn 1.6+
-    return production_ensemble
+    for exchange, (a, b, c) in calibrators.items():
+        logger.info('Beta calibration %s: a=%.4f, b=%.4f, c=%.4f', exchange, a, b, c)
+    _log_score_spread('Production calibration', calibrate(calibrators, np.concatenate([calib_u, test_u]), groups), groups)
+    return ExchangeRankBetaEnsemble([final_rf, final_xgb], calibrators, ML_LABEL)
 
 
 def train_global_ml_model() -> bool:
@@ -366,18 +373,19 @@ def train_global_ml_model() -> bool:
         best_rf, best_xgb = _search_hyperparameters(split.X_train, split.y_train, cv_splits)
         del cv_splits
 
-        true_oos_pr_auc, true_oos_baseline = _holdout_pr_auc(best_rf, best_xgb, split)
+        true_oos_pr_auc, true_oos_baseline, calib_u = _holdout_pr_auc(best_rf, best_xgb, split)
 
-        logger.info("Refitting production model on Train + Calib region (80% of data); calibrating on the Test region...")
+        logger.info("Refitting production model on Train + Calib region (80% of data); calibrating on the Calib and Test regions...")
 
         X_prod = pd.concat([split.X_train, split.X_calib])
         y_prod = pd.concat([split.y_train, split.y_calib])
-        X_unseen, y_unseen = split.X_test, split.y_test
 
         final_rf = clone(best_rf)
         final_xgb = clone(best_xgb)
-        del best_rf, best_xgb, split
-        production_ensemble = _refit_production_ensemble(final_rf, final_xgb, X_prod, y_prod, X_unseen, y_unseen)
+        del best_rf, best_xgb
+        split = split._replace(X_train=None, X_calib=None)
+        production_ensemble = _refit_production_ensemble(final_rf, final_xgb, X_prod, y_prod, split, calib_u)
+        del split
 
         dump_sklearn_artifact(production_ensemble, MODEL_PATH)
         logger.info('✅ Production ML Ensemble saved to %s', MODEL_PATH)
@@ -467,6 +475,8 @@ def train_quantile_models() -> bool:
         final_q90 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=0.90, **_xgb_params)
         final_q10.fit(X_full, y_full)
         final_q90.fit(X_full, y_full)
+        final_q10.label_ = ML_FEATURES
+        final_q90.label_ = ML_FEATURES
 
         dump_sklearn_artifact(final_q10, QUANTILE_Q10_PATH)
         dump_sklearn_artifact(final_q90, QUANTILE_Q90_PATH)
