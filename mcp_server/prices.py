@@ -95,7 +95,8 @@ def refresh_behind_held_quotes(rows: list) -> bool:
     due = [t for t in tickers_needing_refresh(stale, refresh_rate) if not is_excluded_from_yahoo_fetch(t)]
     if not due:
         return False
-    future = submit_cache_refresh("mcp_held_quotes", lambda: _fetch_quotes(due))
+    # Keyed per ticker set: a shared key hands a concurrent call the in-flight fetch of someone else's tickers.
+    future = submit_cache_refresh("mcp_held_quotes:" + ",".join(sorted(due)), lambda: _fetch_quotes(due))
     if future is None:
         return False
     try:

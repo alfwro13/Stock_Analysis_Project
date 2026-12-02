@@ -343,7 +343,35 @@ class TestRefreshBehindHeldQuotes:
         with self._patched(["ZZA", "ZZB"], ["ZZB"]) as _, patch("mcp_server.prices.submit_cache_refresh", side_effect=self._inline_submit) as submit:
             assert prices.refresh_behind_held_quotes([self._row("ZZA"), self._row("ZZB")]) is True
         assert quote_fetches == [["ZZB"]]
-        assert submit.call_args.args[0] == "mcp_held_quotes"
+        assert submit.call_args.args[0] == "mcp_held_quotes:ZZB"
+
+    def test_a_concurrent_call_for_other_tickers_gets_its_own_fetch(self, monkeypatch):
+        """Call A's fetch for ZZA is still running when call B needs ZZB: through the real refresh
+        coordinator B must fetch ZZB itself, not be handed A's in-flight ZZA fetch."""
+        import threading
+        from mcp_server import prices
+        release_a = threading.Event()
+        fetched = []
+
+        def fetch(tickers, wait_seconds=None):
+            if tickers == ["ZZA"]:
+                release_a.wait(5)
+            fetched.append(list(tickers))
+            return True
+
+        monkeypatch.setattr("mcp_server.prices.fetch_and_save_pulse", fetch)
+        with patch("mcp_server.prices.stale_holding_tickers", side_effect=lambda rows: [r["ticker"] for r in rows]), \
+             patch("mcp_server.prices.tickers_needing_refresh", side_effect=lambda stale, rate: list(stale)), \
+             patch("mcp_server.prices.MCP_QUOTE_REFRESH_WAIT_SECONDS", 5):
+            call_a = threading.Thread(target=prices.refresh_behind_held_quotes, args=([self._row("ZZA")],))
+            call_a.start()
+            try:
+                assert prices.refresh_behind_held_quotes([self._row("ZZB")]) is True
+                assert fetched == [["ZZB"]]
+            finally:
+                release_a.set()
+                call_a.join(5)
+        assert sorted(fetched) == [["ZZA"], ["ZZB"]]
 
     def test_excluded_and_synthetic_tickers_are_never_fetched(self, quote_fetches):
         from mcp_server import prices
