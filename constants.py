@@ -233,6 +233,8 @@ MCP_WRITE_LIMIT_BOUNDS      = {                # (min, max) a saved limit may ta
     "proposal_seconds": (60, 3600),
 }
 MCP_WRITE_ID_ARG_MAX_CHARS  = 32               # `proposal_id` and `change_id` arguments of the write tools
+MCP_CHANGE_NOTIFY_QUIET_SECONDS = 60          # executed changes of one connection (or of Settings undo) are sent as one MCP Write Access notification once none follows for this long
+MCP_CHANGE_NOTIFY_MAX_HOLD_SECONDS = 300      # ... but the first change of a group is never held longer than this
 MCP_WRITE_CHANGES_ROWS      = 50               # rows listed in the Settings MCP Write Access Recent Changes table (after its filters)
 MCP_TARGET_PRICE_MAX        = 10_000_000       # `low_limit` / `high_limit` of propose_target_change, in the quote unit (pence for GBp); a bound so a typo cannot be stored
 MCP_TARGET_BAND             = (0.1, 10.0)      # a proposed Position Target outside this multiple of the last cached price is refused (pence versus pounds)

@@ -11,7 +11,7 @@ from constants import MCP_WRITE_LIMIT_DEFAULTS
 from db import mcp_keys as db_mcp_keys, mcp_write_log
 from db.account_store import get_holding_price_limits_for_ticker, get_watchlist_account, get_watchlist_tickers, upsert_holding_price_limit
 from db.database import get_connection
-from mcp_server import caller, keys, writes
+from mcp_server import caller, events, keys, writes
 
 from .helpers import MCP_KEY, call, error_text, table_counts, tool_data
 from .test_oauth_server import remote, sql, tokens  # noqa: F401  remote is a fixture
@@ -584,3 +584,71 @@ class TestChangeLog:
         added = confirm(mcp_client, propose(mcp_client, "add")["proposal_id"])
         confirm(mcp_client, tool_data(call(mcp_client, "propose_undo", {"change_id": added["change_id"]}))["data"]["proposal_id"])
         assert [(k, src) for k, *_, src, _ in self._log()] == [("watchlist_add", "mcp"), ("watchlist_remove", "mcp")]
+
+
+class TestGroupedNotifications:
+    def test_back_to_back_changes_are_sent_as_one_readable_message(self, mcp_client, writes_on, held_changes, remote_notifications, monkeypatch):
+        monkeypatch.setattr(writes, "_last_price", lambda ticker: (None, "USD"))
+        for ticker in (TICKER, OTHER):
+            confirm(mcp_client, propose(mcp_client, "add", ticker)["proposal_id"])
+        for ticker, low in ((TICKER, 90.0), (OTHER, 45.0)):
+            proposal = tool_data(call(mcp_client, "propose_target_change", {"account": "watchlist", "ticker": ticker, "low_limit": low}))["data"]
+            confirm(mcp_client, proposal["proposal_id"])
+        assert remote_notifications == [] and len(held_changes) == 1 and held_changes[0][0] == 60
+        events.flush_changes()
+        [sent] = remote_notifications
+        lines = sent["text"].split("\n")
+        assert lines[0].startswith("Claude (key #") and lines[0].endswith(" made 4 changes:")
+        assert lines[1] == f"Added to the Watchlist: {TICKER}, {OTHER}"
+        assert lines[2] == "Position Targets changed:"
+        assert lines[3].startswith(f"• {TICKER} in the Watchlist: low unset -> ") and lines[4].startswith(f"• {OTHER} in the Watchlist: low unset -> ")
+        assert sent["nextcloud_text"] == "MCP Write Access: " + sent["text"]
+
+    def test_each_actor_gets_its_own_message(self, held_changes, remote_notifications):
+        events.change_made("Claude (key #1)", events.Change(f"added {TICKER} to the Watchlist.", "Added to the Watchlist", TICKER))
+        events.change_made("You (Settings)", events.Change(f"undid the Watchlist addition of {OTHER}.", "Watchlist additions undone", OTHER))
+        events.change_made("Claude (key #1)", events.Change(f"added {OTHER} to the Watchlist.", "Added to the Watchlist", OTHER))
+        events.flush_changes()
+        assert sorted(sent["text"] for sent in remote_notifications) == [
+            f"Claude (key #1) made 2 changes:\nAdded to the Watchlist: {TICKER}, {OTHER}",
+            f"You (Settings) undid the Watchlist addition of {OTHER}.",
+        ]
+
+    def test_a_removal_that_deletes_a_target_names_it_in_the_group(self):
+        change = writes._event({"ticker": TICKER, "kind": "watchlist_remove"}, {"targets": {"low_limit": 90.0, "high_limit": None}}, {"watched": False})
+        assert change.sentence == f"removed {TICKER} from the Watchlist. Its Position Target (low 90) is deleted with it."
+        text = events.changes_text("Claude (key #1)", [change, events.Change("", "Removed from the Watchlist", OTHER)])
+        assert text == f"Claude (key #1) made 2 changes:\nRemoved from the Watchlist:\n• {TICKER} (Position Target low 90 deleted)\n• {OTHER}"
+
+
+class TestNotificationWindow:
+    @pytest.fixture
+    def now(self, monkeypatch, held_changes):
+        moment = [1000.0]
+        monkeypatch.setattr(events.time, "monotonic", lambda: moment[0])
+        return moment
+
+    def _change(self, ticker):
+        events.change_made("Claude (key #1)", events.Change(f"added {ticker} to the Watchlist.", "Added to the Watchlist", ticker))
+
+    def test_the_message_waits_for_a_quiet_minute(self, now, held_changes, remote_notifications):
+        self._change(TICKER)
+        now[0] += 30
+        self._change(OTHER)
+        now[0] += 30
+        events._flush_due("Claude (key #1)")
+        assert remote_notifications == [] and held_changes[-1] == (pytest.approx(30), "Claude (key #1)")
+        now[0] += 30
+        events._flush_due("Claude (key #1)")
+        [sent] = remote_notifications
+        assert sent["text"].endswith(f"Added to the Watchlist: {TICKER}, {OTHER}")
+
+    def test_a_steady_stream_is_never_held_past_five_minutes(self, now, remote_notifications):
+        self._change(TICKER)
+        for _ in range(6):
+            now[0] += 50
+            self._change(OTHER)
+        events._flush_due("Claude (key #1)")
+        [sent] = remote_notifications
+        assert "made 7 changes" in sent["text"]
+        assert events._changes == {}

@@ -1,7 +1,10 @@
 import logging
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
+from typing import NamedTuple
 
-from constants import MCP_AUTH_FAILURES_MAX, MCP_AUTH_LOCKOUT_SECONDS, MCP_NOTIFY_COOLDOWN_SECONDS
+from constants import MCP_AUTH_FAILURES_MAX, MCP_AUTH_LOCKOUT_SECONDS, MCP_CHANGE_NOTIFY_MAX_HOLD_SECONDS, MCP_CHANGE_NOTIFY_QUIET_SECONDS, MCP_NOTIFY_COOLDOWN_SECONDS
 from notification_engine import notify
 from utils import clean_display_text
 
@@ -15,6 +18,14 @@ WRITE_SOURCE = "mcp_write_alert"
 WRITE_MESSAGE_TYPE = "MCP Write Access"
 _ADDRESS_MAX_CHARS = 64
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mcp-remote-notify")
+_changes: dict = {}
+_changes_lock = threading.Lock()
+
+
+class Change(NamedTuple):
+    sentence: str
+    heading: str
+    item: str
 
 
 def _send(text: str, level: str, source: str, message_type: str) -> None:
@@ -61,8 +72,68 @@ def window_closed_unused() -> None:
     _emit("The pairing window closed without a connection request.")
 
 
-def change_made(text: str) -> None:
-    _emit(text, source=WRITE_SOURCE, message_type=WRITE_MESSAGE_TYPE)
+def change_made(actor: str, change: Change) -> None:
+    # Claude confirms a list one change at a time; one message per batch instead of one per ticker.
+    now = time.monotonic()
+    with _changes_lock:
+        group = _changes.get(actor)
+        start = group is None
+        if start:
+            group = _changes[actor] = {"changes": [], "first": now}
+        group["changes"].append(change)
+        group["due"] = min(now + MCP_CHANGE_NOTIFY_QUIET_SECONDS, group["first"] + MCP_CHANGE_NOTIFY_MAX_HOLD_SECONDS)
+        delay = group["due"] - now
+    if start:
+        _start_timer(delay, actor)
+
+
+def _start_timer(delay: float, actor: str) -> None:
+    timer = threading.Timer(delay, _flush_due, (actor,))
+    timer.daemon = True
+    timer.start()
+
+
+def _flush_due(actor: str) -> None:
+    with _changes_lock:
+        group = _changes.get(actor)
+        if group is None:
+            return
+        remaining = group["due"] - time.monotonic()
+        if remaining <= 0:
+            del _changes[actor]
+    if remaining > 0:
+        _start_timer(remaining, actor)
+    else:
+        _send_changes(actor, group["changes"])
+
+
+def flush_changes() -> None:
+    """Sends every held group now, so a restart does not drop them."""
+    with _changes_lock:
+        groups = list(_changes.items())
+        _changes.clear()
+    for actor, group in groups:
+        _send_changes(actor, group["changes"])
+
+
+def _send_changes(actor: str, changes: list) -> None:
+    _emit(changes_text(actor, changes), source=WRITE_SOURCE, message_type=WRITE_MESSAGE_TYPE)
+
+
+def changes_text(actor: str, changes: list) -> str:
+    if len(changes) == 1:
+        return f"{actor} {changes[0].sentence}"
+    sections: dict = {}
+    for change in changes:
+        sections.setdefault(change.heading, []).append(change.item)
+    lines = [f"{actor} made {len(changes)} changes:"]
+    for heading, items in sections.items():
+        if any(" " in item for item in items):
+            lines.append(f"{heading}:")
+            lines.extend(f"• {item}" for item in items)
+        else:
+            lines.append(f"{heading}: {', '.join(items)}")
+    return "\n".join(lines)
 
 
 def writes_capped(caller_label: str, reason: str) -> None:

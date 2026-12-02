@@ -36,6 +36,7 @@ from api.routes import api_router
 from pages.page_routes import page_router
 from data_engine import run_yfinance_smoke_test
 import mcp_server
+from mcp_server import events as mcp_events
 
 configure_console_logging()
 logger = logging.getLogger(__name__)
@@ -221,6 +222,7 @@ async def lifespan(app: FastAPI):
         lag_task.cancel()
         with suppress(asyncio.CancelledError):
             await lag_task
+        mcp_events.flush_changes()
         shutdown_scheduler()
     logger.info("Application lifecycle terminated safely.")
 
