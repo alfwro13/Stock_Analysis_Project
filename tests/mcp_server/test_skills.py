@@ -50,6 +50,16 @@ class TestSkillFiles:
         assert cited - allowed == set()
 
     @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
+    def test_every_description_says_when_to_load_it(self, skill_dir):
+        description = skills.parse_frontmatter((skill_dir / "SKILL.md").read_text(encoding="utf-8"))["description"]
+        assert description.startswith("Load this before the first Stock Dashboard tool call")
+
+    def test_server_instructions_tell_the_model_to_load_the_guide_before_any_tool(self):
+        from mcp_server.server import server
+        assert "Before the first tool call" in server.instructions
+        assert server.instructions.index("dashboard-guide") < server.instructions.index("Every tool response")
+
+    @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
     def test_every_skill_reads_the_policy_first(self, skill_dir):
         assert "`get_investment_policy`" in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
 

@@ -1,6 +1,6 @@
 ---
 name: dashboard-guide
-description: How to answer questions about the operator's portfolio, watchlist, trades and markets with the Quantamental Dashboard tools. Use it for any question such as what to buy or sell, whether the portfolio is too risky, what to add to the watchlist, what the news means for a holding, or what changed recently.
+description: Load this before the first Stock Dashboard tool call for any question about the operator's portfolio, holdings, watchlist, trades or markets, such as what to buy or sell, whether to buy a dip, whether the portfolio is too risky, what to add to the watchlist, what the news means for a holding, or what changed recently. It maps each question to the dashboard tools that answer it, in order.
 ---
 
 # How to ask the dashboard
