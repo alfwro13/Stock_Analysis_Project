@@ -1,5 +1,5 @@
 """
-tests/test_treasury_auction_engine.py — Sovereign Debt Auction Monitor Tests
+tests/macro/test_treasury_auction_engine.py — Sovereign Debt Auction Monitor Tests
 
 Covers:
   • _safe_float / _pct / _tail_bp — numeric helpers
@@ -12,6 +12,7 @@ Covers:
   • check_auction_results — alert fires on weak bid-to-cover, silent for older auctions
   • check_auction_results — alert dedup (alert_fired flag prevents re-alert)
   • check_auction_results — flags re-derived for stored rows, even when the API returns nothing
+  • _check_feed_staleness — one warning per stale stretch, re-armed by a fresh auction
   • migrate_db — empty placeholder rows trigger a rebuild of the table
 """
 
@@ -39,26 +40,29 @@ from macro.treasury_auction_engine import (
 )
 
 
+pytestmark = pytest.mark.restore_tables("treasury_auction_results", "alert_state")
+
+
 def _api_row(**overrides):
-    """One auctions_query record shaped like the live API: every value a string, 'null' for missing."""
+    """One TreasuryDirect search record: every value a string, '' for missing."""
     row = {
         "cusip": "912810TU0",
-        "security_type": "Note",
-        "security_term": "10-Year",
-        "original_security_term": "10-Year",
-        "floating_rate": "No",
-        "inflation_index_security": "No",
-        "auction_date": "2026-06-21",
-        "high_yield": "4.52",
-        "avg_med_yield": "4.50",
-        "high_discnt_rate": "null",
-        "avg_med_discnt_rate": "null",
-        "bid_to_cover_ratio": "2.65",
-        "direct_bidder_accepted": "10000000",
-        "indirect_bidder_accepted": "25000000",
-        "primary_dealer_accepted": "4000000",
-        "comp_accepted": "39000000",
-        "offering_amt": "39000000",
+        "securityType": "Note",
+        "securityTerm": "10-Year",
+        "originalSecurityTerm": "10-Year",
+        "floatingRate": "No",
+        "inflationProtected": "No",
+        "competitiveAuctionCloseDate": "2026-06-21T00:00:00",
+        "highYield": "4.52",
+        "medianYield": "4.50",
+        "highRate": "",
+        "medianRate": "",
+        "bidToCoverRatio": "2.65",
+        "directBiddersCompetitiveParAwarded": "10000000",
+        "indirectBiddersCompetitiveParAwarded": "25000000",
+        "primaryDealersCompetitiveParAwarded": "4000000",
+        "subtotalCompetitiveParAwardedInsideOfOfferingAmount": "39000000",
+        "offeringAmount": "39000000",
     }
     row.update(overrides)
     return row
@@ -68,6 +72,7 @@ def _clear_table():
     conn = db.get_connection()
     try:
         conn.execute("DELETE FROM treasury_auction_results")
+        conn.execute("DELETE FROM alert_state WHERE engine = 'treasury_auction_feed_stale'")
         conn.commit()
     finally:
         conn.close()
@@ -307,31 +312,31 @@ class TestMaturityLabel:
         assert _maturity_label(_api_row()) == "10Y"
 
     def test_reopened_note_pools_into_original_term(self):
-        rec = _api_row(security_term="9-Year 10-Month", original_security_term="10-Year")
+        rec = _api_row(securityTerm="9-Year 10-Month", originalSecurityTerm="10-Year")
         assert _maturity_label(rec) == "10Y"
 
     def test_reopened_bond_pools_into_original_term(self):
-        rec = _api_row(security_type="Bond", security_term="29-Year 10-Month", original_security_term="30-Year")
+        rec = _api_row(securityType="Bond", securityTerm="29-Year 10-Month", originalSecurityTerm="30-Year")
         assert _maturity_label(rec) == "30Y"
 
     def test_tips_is_its_own_series(self):
-        rec = _api_row(security_term="9-Year 10-Month", original_security_term="10-Year", inflation_index_security="Yes")
+        rec = _api_row(securityTerm="9-Year 10-Month", originalSecurityTerm="10-Year", inflationProtected="Yes")
         assert _maturity_label(rec) == "10Y TIPS"
 
     def test_frn_is_its_own_series(self):
-        rec = _api_row(security_term="1-Year 10-Month", original_security_term="2-Year", floating_rate="Yes")
+        rec = _api_row(securityTerm="1-Year 10-Month", originalSecurityTerm="2-Year", floatingRate="Yes")
         assert _maturity_label(rec) == "2Y FRN"
 
     def test_reopened_bill_keeps_its_own_term_not_the_original_issue(self):
-        rec = _api_row(security_type="Bill", security_term="4-Week", original_security_term="17-Week")
+        rec = _api_row(securityType="Bill", securityTerm="4-Week", originalSecurityTerm="17-Week")
         assert _maturity_label(rec) == "4W"
 
     def test_six_week_bill_uses_short_label(self):
-        rec = _api_row(security_type="Bill", security_term="6-Week", original_security_term="26-Week")
+        rec = _api_row(securityType="Bill", securityTerm="6-Week", originalSecurityTerm="26-Week")
         assert _maturity_label(rec) == "6W"
 
-    def test_null_original_term_falls_back_to_security_term(self):
-        rec = _api_row(original_security_term="null")
+    def test_empty_original_term_falls_back_to_security_term(self):
+        rec = _api_row(originalSecurityTerm="")
         assert _maturity_label(rec) == "10Y"
 
 
@@ -340,33 +345,48 @@ class TestRecordTailBp:
         assert _record_tail_bp(_api_row()) == pytest.approx(2.0)
 
     def test_bill_uses_discount_rates(self):
-        rec = _api_row(security_type="Bill", high_yield="null", avg_med_yield="null",
-                       high_discnt_rate="3.98", avg_med_discnt_rate="3.91")
+        rec = _api_row(securityType="Bill", highYield="", medianYield="",
+                       highRate="3.98", medianRate="3.91")
         assert _record_tail_bp(rec) == pytest.approx(7.0)
 
     def test_frn_without_yield_has_no_tail(self):
-        rec = _api_row(floating_rate="Yes", high_yield="null", avg_med_yield="null")
+        rec = _api_row(floatingRate="Yes", highYield="", medianYield="")
         assert _record_tail_bp(rec) is None
 
 
 # ── API request and catch-up window ──────────────────────────────────────────
 
 class TestFetchAuctions:
-    def test_sends_singular_filter_with_date_range_and_ascending_sort(self):
+    def test_sends_date_range_params_and_returns_the_bare_list(self):
         response = MagicMock()
-        response.json.return_value = {"data": [_api_row()]}
+        response.json.return_value = [_api_row()]
         with patch("macro.treasury_auction_engine.requests.get", return_value=response) as mock_get:
             rows = fetch_auctions("2026-06-18", "2026-06-21")
 
-        params = mock_get.call_args.kwargs["params"]
-        assert params["filter"] == "auction_date:gte:2026-06-18,auction_date:lte:2026-06-21"
-        assert "filters" not in params
-        assert params["sort"] == "auction_date"
+        assert mock_get.call_args.args[0] == "https://www.treasurydirect.gov/TA_WS/securities/search"
+        assert mock_get.call_args.kwargs["params"] == {
+            "format": "json",
+            "startDate": "2026-06-18T00:00:00",
+            "endDate": "2026-06-21T00:00:00",
+            "dateFieldName": "competitiveAuctionCloseDate",
+        }
         assert rows == [_api_row()]
+
+    def test_non_dict_rows_are_dropped(self):
+        response = MagicMock()
+        response.json.return_value = [_api_row(), "junk", None]
+        with patch("macro.treasury_auction_engine.requests.get", return_value=response):
+            assert fetch_auctions("2026-06-18", "2026-06-21") == [_api_row()]
 
     def test_request_failure_returns_empty_list(self):
         import requests as _requests
         with patch("macro.treasury_auction_engine.requests.get", side_effect=_requests.ConnectionError("down")):
+            assert fetch_auctions("2026-06-18", "2026-06-21") == []
+
+    def test_invalid_json_returns_empty_list(self):
+        response = MagicMock()
+        response.json.side_effect = ValueError("not json")
+        with patch("macro.treasury_auction_engine.requests.get", return_value=response):
             assert fetch_auctions("2026-06-18", "2026-06-21") == []
 
 
@@ -422,6 +442,10 @@ class TestCheckAuctionResults:
             result = check_auction_results()
         return result, mock_notify, mock_fetch
 
+    @staticmethod
+    def _alerts(mock_notify):
+        return [c for c in mock_notify.call_args_list if c[0][0] == "treasury_auction_alert"]
+
     def _seed_priors(self, label="10Y", btc=2.7):
         conn = db.get_connection()
         try:
@@ -470,8 +494,8 @@ class TestCheckAuctionResults:
         assert result == 0
 
     def test_announced_auction_without_results_is_not_stored(self):
-        rec = _api_row(cusip="TAEUPCOMING", auction_date="2026-06-22",
-                       bid_to_cover_ratio="null", high_yield="null", avg_med_yield="null")
+        rec = _api_row(cusip="TAEUPCOMING", competitiveAuctionCloseDate="2026-06-22T00:00:00",
+                       bidToCoverRatio="", highYield="", medianYield="")
         result, _, _ = self._run([rec])
 
         assert result == 0
@@ -489,7 +513,7 @@ class TestCheckAuctionResults:
         finally:
             conn.close()
 
-        result, _, _ = self._run([_api_row(security_term="9-Year 10-Month")])
+        result, _, _ = self._run([_api_row(securityTerm="9-Year 10-Month")])
 
         assert result == 0
         row = self._fetch_row()
@@ -497,9 +521,9 @@ class TestCheckAuctionResults:
         assert row["maturity_label"] == "10Y"
 
     def test_bill_tail_and_label_stored(self):
-        rec = _api_row(cusip="TAEBILL", security_type="Bill", security_term="4-Week",
-                       original_security_term="17-Week", high_yield="null", avg_med_yield="null",
-                       high_discnt_rate="3.98", avg_med_discnt_rate="3.91", bid_to_cover_ratio="2.40")
+        rec = _api_row(cusip="TAEBILL", securityType="Bill", securityTerm="4-Week",
+                       originalSecurityTerm="17-Week", highYield="", medianYield="",
+                       highRate="3.98", medianRate="3.91", bidToCoverRatio="2.40")
         self._run([rec])
 
         row = self._fetch_row("TAEBILL")
@@ -508,26 +532,26 @@ class TestCheckAuctionResults:
 
     def test_weak_btc_today_fires_alert(self):
         self._seed_priors()
-        _, mock_notify, _ = self._run([_api_row(bid_to_cover_ratio="2.3")])
+        _, mock_notify, _ = self._run([_api_row(bidToCoverRatio="2.3")])
 
-        mock_notify.assert_called_once()
-        args = mock_notify.call_args[0]
+        assert len(self._alerts(mock_notify)) == 1
+        args = self._alerts(mock_notify)[0][0]
         assert args[0] == "treasury_auction_alert"
         assert "bid-to-cover" in args[2]
         assert self._fetch_row()["alert_fired"] == 1
 
     def test_weak_btc_on_older_auction_is_flagged_silently(self):
         self._seed_priors()
-        _, mock_notify, _ = self._run([_api_row(bid_to_cover_ratio="2.3", auction_date="2026-06-18")])
+        _, mock_notify, _ = self._run([_api_row(bidToCoverRatio="2.3", competitiveAuctionCloseDate="2026-06-18T00:00:00")])
 
-        mock_notify.assert_not_called()
+        assert self._alerts(mock_notify) == []
         assert self._fetch_row()["alert_fired"] == 1
 
     def test_catch_up_processes_oldest_first_so_baselines_include_earlier_rows(self):
         rows = [
-            _api_row(cusip="TAEC3", auction_date="2026-06-17", bid_to_cover_ratio="2.2"),
-            _api_row(cusip="TAEC1", auction_date="2026-06-15", bid_to_cover_ratio="2.7"),
-            _api_row(cusip="TAEC2", auction_date="2026-06-16", bid_to_cover_ratio="2.7"),
+            _api_row(cusip="TAEC3", competitiveAuctionCloseDate="2026-06-17T00:00:00", bidToCoverRatio="2.2"),
+            _api_row(cusip="TAEC1", competitiveAuctionCloseDate="2026-06-15T00:00:00", bidToCoverRatio="2.7"),
+            _api_row(cusip="TAEC2", competitiveAuctionCloseDate="2026-06-16T00:00:00", bidToCoverRatio="2.7"),
         ]
         self._run(rows)
 
@@ -535,9 +559,9 @@ class TestCheckAuctionResults:
         assert self._fetch_row("TAEC1")["alert_fired"] == 0
 
     def _bill_row(self, btc, **overrides):
-        rec = _api_row(cusip="TAEBILL", security_type="Bill", security_term="4-Week",
-                       original_security_term="17-Week", high_yield="null", avg_med_yield="null",
-                       high_discnt_rate="3.90", avg_med_discnt_rate="3.90", bid_to_cover_ratio=btc)
+        rec = _api_row(cusip="TAEBILL", securityType="Bill", securityTerm="4-Week",
+                       originalSecurityTerm="17-Week", highYield="", medianYield="",
+                       highRate="3.90", medianRate="3.90", bidToCoverRatio=btc)
         rec.update(overrides)
         return rec
 
@@ -558,21 +582,21 @@ class TestCheckAuctionResults:
         self._seed_priors(label="4W")
         _, mock_notify, _ = self._run([self._bill_row("2.4")])
 
-        mock_notify.assert_not_called()
+        assert self._alerts(mock_notify) == []
         assert self._fetch_row("TAEBILL")["alert_fired"] == 0
 
     def test_bill_btc_drop_beyond_the_wide_tier_alerts(self):
         self._seed_priors(label="4W")
         _, mock_notify, _ = self._run([self._bill_row("2.2")])
 
-        mock_notify.assert_called_once()
+        assert len(self._alerts(mock_notify)) == 1
         assert self._fetch_row("TAEBILL")["alert_fired"] == 1
 
     def test_nominal_note_alerts_on_a_0_3_btc_drop(self):
         self._seed_priors(label="10Y")
-        _, mock_notify, _ = self._run([_api_row(bid_to_cover_ratio="2.4")])
+        _, mock_notify, _ = self._run([_api_row(bidToCoverRatio="2.4")])
 
-        mock_notify.assert_called_once()
+        assert len(self._alerts(mock_notify)) == 1
 
     def test_stored_flag_no_longer_weak_under_the_rule_is_cleared_silently(self):
         self._seed_priors(label="4W")
@@ -580,7 +604,7 @@ class TestCheckAuctionResults:
 
         _, mock_notify, _ = self._run([])
 
-        mock_notify.assert_not_called()
+        assert self._alerts(mock_notify) == []
         assert self._fetch_row("TAEOLD")["alert_fired"] == 0
 
     def test_stored_weak_row_is_flagged_silently_even_when_the_api_returns_nothing(self):
@@ -589,15 +613,15 @@ class TestCheckAuctionResults:
 
         _, mock_notify, _ = self._run([])
 
-        mock_notify.assert_not_called()
+        assert self._alerts(mock_notify) == []
         assert self._fetch_row("TAEOLD")["alert_fired"] == 1
 
     def test_weak_auction_today_notifies_once_across_runs(self):
         self._seed_priors(label="10Y")
-        self._run([_api_row(bid_to_cover_ratio="2.3")])
-        _, mock_notify, _ = self._run([_api_row(bid_to_cover_ratio="2.3")])
+        self._run([_api_row(bidToCoverRatio="2.3")])
+        _, mock_notify, _ = self._run([_api_row(bidToCoverRatio="2.3")])
 
-        mock_notify.assert_not_called()
+        assert self._alerts(mock_notify) == []
 
     def test_alert_dedup_does_not_refire(self):
         conn = db.get_connection()
@@ -614,10 +638,108 @@ class TestCheckAuctionResults:
             conn.close()
         self._seed_priors()
 
-        _, mock_notify, _ = self._run([_api_row(bid_to_cover_ratio="2.3")])
+        _, mock_notify, _ = self._run([_api_row(bidToCoverRatio="2.3")])
 
-        mock_notify.assert_not_called()
+        assert self._alerts(mock_notify) == []
         assert self._fetch_row()["alert_fired"] == 1
+
+
+class TestFeedStaleness:
+    _TODAY = date(2026, 6, 21)
+    _SOURCE = "treasury_auction_feed_stale"
+
+    def setup_method(self):
+        _clear_table()
+
+    def teardown_method(self):
+        _clear_table()
+
+    def _run(self, today=None):
+        with (
+            patch("macro.treasury_auction_engine.fetch_auctions", return_value=[]),
+            patch("macro.treasury_auction_engine.time_engine.exchange_local_date", return_value=today or self._TODAY),
+            patch("macro.treasury_auction_engine.notify") as mock_notify,
+        ):
+            check_auction_results()
+        return [c for c in mock_notify.call_args_list if c[0][0] == self._SOURCE]
+
+    def _seed_newest(self, auction_date):
+        conn = db.get_connection()
+        try:
+            conn.execute(
+                """INSERT INTO treasury_auction_results
+                   (cusip, maturity_label, auction_date, bid_to_cover, alert_fired)
+                   VALUES ('TAESTALE', '10Y', ?, 2.6, 0)""",
+                (auction_date,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _state(self):
+        conn = db.get_connection()
+        try:
+            return conn.execute(
+                "SELECT * FROM alert_state WHERE engine = ? AND ticker = 'FEED'", (self._SOURCE,)
+            ).fetchone()
+        finally:
+            conn.close()
+
+    def test_fires_once_when_newest_auction_is_older_than_seven_days(self):
+        self._seed_newest("2026-06-13")
+        calls = self._run()
+
+        assert len(calls) == 1
+        assert calls[0][0][1] == "Warning"
+        assert calls[0][1]["level"] == "warning"
+        assert "2026-06-13" in calls[0][0][2]
+        assert self._state() is not None
+
+    def test_does_not_fire_at_exactly_seven_days(self):
+        self._seed_newest("2026-06-14")
+
+        assert self._run() == []
+        assert self._state() is None
+
+    def test_empty_table_fires(self):
+        calls = self._run()
+
+        assert len(calls) == 1
+        assert "no auction is stored" in calls[0][0][2]
+        assert self._state() is not None
+
+    def test_second_stale_run_does_not_notify_but_refreshes_state_date(self):
+        self._seed_newest("2026-06-01")
+        self._run()
+        conn = db.get_connection()
+        try:
+            conn.execute(
+                "UPDATE alert_state SET state_date = '2000-01-01' WHERE engine = ? AND ticker = 'FEED'",
+                (self._SOURCE,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        assert self._run() == []
+        row = self._state()
+        assert row is not None
+        assert row["state_date"] != "2000-01-01"
+
+    def test_fresh_auction_rearms_so_a_later_stale_stretch_fires_again(self):
+        self._seed_newest("2026-06-01")
+        assert len(self._run()) == 1
+
+        conn = db.get_connection()
+        try:
+            conn.execute("UPDATE treasury_auction_results SET auction_date = '2026-06-20'")
+            conn.commit()
+        finally:
+            conn.close()
+        assert self._run() == []
+        assert self._state() is None
+
+        assert len(self._run(today=date(2026, 7, 20))) == 1
 
 
 # ── Migration ────────────────────────────────────────────────────────────────
