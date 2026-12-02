@@ -51,10 +51,10 @@ class TestReadRoute:
         assert raw_client.get(CHANGES).status_code in (302, 401, 403)
 
     def test_no_filter_lists_every_status_newest_first(self, client, auth_cookies):
-        for i, status in enumerate(("pending", "executing", "executed", "undone", "expired", "refused", "failed")):
+        for i, status in enumerate(("pending", "executing", "executed", "undone", "refused", "failed")):
             seed(f"ROW{i}", status=status, created=_stamp(seconds=-100 + i), expires=_stamp(hours=1))
         payload = listed(client, auth_cookies)
-        assert ids(payload) == [f"ROW{i}" for i in range(6, -1, -1)]
+        assert ids(payload) == [f"ROW{i}" for i in range(5, -1, -1)]
         assert payload["limit"] == MCP_WRITE_CHANGES_ROWS
         assert payload["status"] == "success"
 
@@ -84,12 +84,12 @@ class TestReadRoute:
         values = {c["value"] for c in listed(client, auth_cookies)["connections"]}
         assert values == {"key:1", "oauth:4", "dashboard:0"}
 
-    def test_a_pending_row_past_its_expiry_is_shown_expired(self, client, auth_cookies):
+    def test_a_row_left_pending_by_an_earlier_version_is_listed_but_not_filterable(self, client, auth_cookies):
         seed("OLD", status="pending", created=_stamp(minutes=-30), expires=_stamp(minutes=-20))
-        seed("LIVE", status="pending", expires=_stamp(minutes=5))
         by_id = {c["id"]: c for c in listed(client, auth_cookies)["changes"]}
-        assert by_id["OLD"]["status"] == "expired" and by_id["LIVE"]["status"] == "pending"
-        assert ids(listed(client, auth_cookies, "?status=expired")) == ["OLD"]
+        assert by_id["OLD"]["status"] == "pending" and by_id["OLD"]["undoable"] is False
+        for status in ("pending", "expired"):
+            assert client.get(f"{CHANGES}?status={status}", headers=_plain(auth_cookies)).status_code == 400
 
     def test_an_old_executing_row_is_shown_failed_as_interrupted(self, client, auth_cookies):
         seed("STUCK", status="executing", created=_stamp(minutes=-10), expires=_stamp(minutes=-5))

@@ -58,7 +58,7 @@ CHANGE_RULE = (
 DASHBOARD = "dashboard"
 _write_lock = threading.Lock()
 _INTERRUPTED_AFTER_SECONDS = 300
-SHOWN_STATUSES = ("pending", "executing", "executed", "undone", "expired", "refused", "failed")
+SHOWN_STATUSES = ("executing", "executed", "undone", "refused", "failed")
 KIND_GROUPS = {
     "watchlist": ("watchlist_add", "watchlist_remove"),
     "target": ("target_set",),
@@ -442,7 +442,7 @@ def recent_changes(statuses: list, kind_group: Optional[str], connection: Option
         kind, _, raw_id = connection.partition(":")
         credential = (kind, int(raw_id))
     rows = log.recent(
-        _stamp(now), _stamp(now - timedelta(seconds=_INTERRUPTED_AFTER_SECONDS)), MCP_WRITE_CHANGES_ROWS,
+        _stamp(now - timedelta(seconds=_INTERRUPTED_AFTER_SECONDS)), MCP_WRITE_CHANGES_ROWS,
         statuses, KIND_GROUPS.get(kind_group, ()), credential,
     )
     labels = _connection_labels()

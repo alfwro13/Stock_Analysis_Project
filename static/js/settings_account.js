@@ -191,7 +191,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 const MCP_CHANGE_STATUS_LABELS = {
     pending: 'Waiting for approval', executing: 'Running', executed: 'Done', undone: 'Undone',
-    expired: 'Expired', refused: 'Refused', failed: 'Failed',
+    refused: 'Refused', failed: 'Failed',
 };
 let mcpChangesLoaded = false;
 
