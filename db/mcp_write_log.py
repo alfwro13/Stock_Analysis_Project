@@ -48,13 +48,12 @@ def get_any(row_id: str) -> Optional[dict]:
             conn.close()
 
 
-def recent(now: str, interrupted_before: str, limit: int, statuses: Sequence[str] = (), kinds: Sequence[str] = (), credential: Optional[Tuple[str, int]] = None) -> List[dict]:
-    """Newest rows first, with shown_status: a pending row past its expiry reads expired, an executing row older than interrupted_before reads failed."""
+def recent(interrupted_before: str, limit: int, statuses: Sequence[str] = (), kinds: Sequence[str] = (), credential: Optional[Tuple[str, int]] = None) -> List[dict]:
+    """Newest rows first, with shown_status: an executing row older than interrupted_before reads failed."""
     shown = (
-        "CASE WHEN status = 'pending' AND expires_at <= :now THEN 'expired' "
-        "WHEN status = 'executing' AND created_at <= :interrupted THEN 'failed' ELSE status END"
+        "CASE WHEN status = 'executing' AND created_at <= :interrupted THEN 'failed' ELSE status END"
     )
-    params = {"now": now, "interrupted": interrupted_before, "limit": limit}
+    params = {"interrupted": interrupted_before, "limit": limit}
     where = []
     if statuses:
         where.append(f"shown_status IN ({', '.join(f':s{i}' for i in range(len(statuses)))})")

@@ -372,12 +372,8 @@
                 <div id="mcp-write-limits-msg"></div>
 
                 <h5 class="mt-20">Recent Changes</h5>
-                <p class="settings-desc">Every change Claude proposed or made through MCP Write Access, newest first, up to {{ mcp_write_changes_rows }} rows after the filters. Undo reverses a change at once, with no chat needed, and works even while MCP Write Access is off. An undo is itself listed and sends an MCP Write Access notification.</p>
+                <p class="settings-desc">Every change Claude made through MCP Write Access, newest first, up to {{ mcp_write_changes_rows }} rows after the filters. Undo reverses a change at once, with no chat needed, and works even while MCP Write Access is off. An undo is itself listed and sends an MCP Write Access notification.</p>
                 <div class="mcp-changes-filters">
-                    <div class="checkbox-group">
-                        <input type="checkbox" id="mcp-changes-status-pending" data-changes-status="pending">
-                        <label for="mcp-changes-status-pending">Waiting for approval</label>
-                    </div>
                     <div class="checkbox-group">
                         <input type="checkbox" id="mcp-changes-status-executing" data-changes-status="executing">
                         <label for="mcp-changes-status-executing">Running</label>
@@ -389,10 +385,6 @@
                     <div class="checkbox-group">
                         <input type="checkbox" id="mcp-changes-status-undone" data-changes-status="undone" checked>
                         <label for="mcp-changes-status-undone">Undone</label>
-                    </div>
-                    <div class="checkbox-group">
-                        <input type="checkbox" id="mcp-changes-status-expired" data-changes-status="expired">
-                        <label for="mcp-changes-status-expired">Expired</label>
                     </div>
                     <div class="checkbox-group">
                         <input type="checkbox" id="mcp-changes-status-refused" data-changes-status="refused">
