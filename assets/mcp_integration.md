@@ -245,6 +245,7 @@ Streamable HTTP in stateless JSON mode: each `POST /mcp` is one JSON-RPC request
 | `db/mcp_keys.py` | The SQL for the `mcp_api_keys` table, including the `write_allowed` flag. |
 | `mcp_server/caller.py` | The `Caller` (credential kind, id and address) that `transport.py` sets in a `ContextVar` around every `/mcp` request, so a write tool knows which credential called. |
 | `mcp_server/writes.py` | The Watchlist and Position Target changes: `change_watchlist()`, `change_target()`, `undo_change()`, the credential gate, the caps, the write lock and the executors. |
+| `mcp_server/dip_radar_writes.py` | The Dip Radar changes: `change_dip_radar()`, the monitor executor, the notification text and the undo plan of a Dip Radar change; it runs through the gate, caps and write lock of `writes.py`. |
 | `db/mcp_write_log.py` | The SQL for the `mcp_write_log` table: insert, finish, counts for the caps, prune. |
 | `mcp_server/limits.py` | The in-memory throttles: per-key calls/minute and concurrency, per-address failed-credential lockout, once-a-minute 429 logging. |
 | `mcp_server/audit.py` | `record()` and `record_action()` (clean the text, queue the row for the single writer thread), `recent_events()` (the Recent Activity rows) and `describe_request()` (the JSON-RPC method and name from a body). |

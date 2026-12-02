@@ -8,7 +8,7 @@ from constants import MCP_WRITE_LIMIT_DEFAULTS
 from db import mcp_keys as db_mcp_keys
 from db.account_store import add_watchlist_item, get_watchlist_account
 from db.database import get_connection
-from mcp_server import keys, writes
+from mcp_server import dip_radar_writes, keys, writes
 
 from .helpers import MCP_KEY, call, error_text, tool_data
 from .test_remote_access import _plain
@@ -215,11 +215,11 @@ class TestStart:
 
 class TestRefusals:
     def test_a_start_needs_days(self, mcp_client, watched, dip_on):
-        assert refusal(mcp_client, days=None) == writes.DIP_NO_DAYS
+        assert refusal(mcp_client, days=None) == dip_radar_writes.DIP_NO_DAYS
         assert log_rows() == [] and state()["active"] is False
 
     def test_a_ticker_that_is_neither_held_nor_watched(self, mcp_client, watched, dip_on):
-        assert refusal(mcp_client, ticker="ZZNOTFOLLOWED") == writes.DIP_NOT_FOLLOWED
+        assert refusal(mcp_client, ticker="ZZNOTFOLLOWED") == dip_radar_writes.DIP_NOT_FOLLOWED
         assert log_rows() == [] and state("ZZNOTFOLLOWED")["active"] is False and armed("ZZNOTFOLLOWED") is None
 
     def test_days_above_the_limit(self, mcp_client, watched, dip_on, limits):
@@ -250,17 +250,17 @@ class TestRefusals:
         assert len(log_rows()) == 1 and state()["expire_date"] == day(4) and remote_notifications == []
 
     def test_a_stop_without_a_running_monitor(self, mcp_client, watched, dip_on):
-        assert refusal(mcp_client, "stop", days=None) == writes.DIP_NOT_ACTIVE
+        assert refusal(mcp_client, "stop", days=None) == dip_radar_writes.DIP_NOT_ACTIVE
         assert log_rows() == []
 
     def test_a_stop_of_an_expired_monitor(self, mcp_client, watched, dip_on):
         IntradayBottomEngine().start_monitor(TICKER, day(-1), MCP_ACTIVATED_BY)
-        assert refusal(mcp_client, "stop", days=None) == writes.DIP_NOT_ACTIVE
+        assert refusal(mcp_client, "stop", days=None) == dip_radar_writes.DIP_NOT_ACTIVE
 
     def test_a_stop_twice(self, mcp_client, watched, dip_on):
         start(mcp_client)
         stop(mcp_client)
-        assert refusal(mcp_client, "stop", days=None) == writes.DIP_NOT_ACTIVE
+        assert refusal(mcp_client, "stop", days=None) == dip_radar_writes.DIP_NOT_ACTIVE
         assert sorted(r["kind"] for r in log_rows()) == ["dip_radar_start", "dip_radar_stop"]
 
     @pytest.mark.parametrize("ticker", ["PENSION-1", "TBILL-1"])
