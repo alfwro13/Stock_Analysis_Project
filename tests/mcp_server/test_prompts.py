@@ -19,6 +19,7 @@ RENDER_ARGUMENTS = {
     "protect_profits": [{}, {"account": "all"}],
     "explain_alert": [{"alert_id": "42"}, {"ticker": "AAPL"}, {"alert_id": "7", "ticker": "VOD.L"}],
     "what_changed": [{}, {"days": "30"}],
+    "policy_review": [{}],
 }
 TOOL_NAME = re.compile(r"\b(get_[a-z_]+|pretrade_check|find_candidates|screen_universe)\(")
 

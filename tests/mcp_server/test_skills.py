@@ -13,7 +13,8 @@ from mcp_server.tools.get_market_report import ReportArg
 from .helpers import EXPECTED_TOOLS, rpc, table_counts
 
 ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds"}
-SKILL_NAMES = {"dashboard-guide"}
+SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "policy-review"}
+DECISION_SKILLS = {"what-to-buy", "policy-review"}
 MODERN_PROTOCOL = "2026-07-28"
 
 
@@ -58,6 +59,15 @@ class TestSkillFiles:
         from mcp_server.server import server
         assert "Before the first tool call" in server.instructions
         assert server.instructions.index("dashboard-guide") < server.instructions.index("Every tool response")
+
+    @pytest.mark.parametrize("name", sorted(DECISION_SKILLS))
+    def test_every_decision_skill_builds_on_investing_principles(self, name):
+        assert "investing-principles skill" in (skills.SKILLS_DIR / name / "SKILL.md").read_text(encoding="utf-8")
+
+    def test_the_guide_points_to_every_other_skill(self):
+        guide = (skills.SKILLS_DIR / "dashboard-guide" / "SKILL.md").read_text(encoding="utf-8")
+        for name in SKILL_NAMES - {"dashboard-guide"}:
+            assert f"- {name}:" in guide
 
     @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
     def test_every_skill_reads_the_policy_first(self, skill_dir):
