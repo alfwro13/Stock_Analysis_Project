@@ -13,8 +13,9 @@ from mcp_server.tools.get_market_report import ReportArg
 from .helpers import EXPECTED_TOOLS, rpc, table_counts
 
 ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds", "change_id"}
-SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "policy-review"}
-DECISION_SKILLS = {"what-to-buy", "policy-review"}
+SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "policy-review", "watch-for-a-bottom"}
+DECISION_SKILLS = {"what-to-buy", "policy-review", "watch-for-a-bottom"}
+DIP_RADAR_FIELDS = {"action", "days", "days_max", "dip_radar", "ended", "last_fired_at", "mcp_may_start", "mcp_monitors_max", "mcp_monitors_running", "started_by"}
 MODERN_PROTOCOL = "2026-07-28"
 
 
@@ -45,7 +46,7 @@ class TestSkillFiles:
 
     @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
     def test_every_cited_name_exists(self, skill_dir):
-        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS
+        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS
         text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
         cited = set(re.findall(r"`([a-z_]+)`", text))
         assert cited - allowed == set()
@@ -59,6 +60,12 @@ class TestSkillFiles:
         from mcp_server.server import server
         assert "Before the first tool call" in server.instructions
         assert server.instructions.index("dashboard-guide") < server.instructions.index("Every tool response")
+
+    def test_instructions_name_the_playbooks_and_suggest_dip_radar(self):
+        from mcp_server.server import server
+        assert "(what-to-buy, policy-review, watch-for-a-bottom)" in server.instructions
+        assert "suggest watching it with Dip Radar before buying (skill watch-for-a-bottom)" in server.instructions
+        assert "Claude" not in server.instructions
 
     @pytest.mark.parametrize("name", sorted(DECISION_SKILLS))
     def test_every_decision_skill_builds_on_investing_principles(self, name):
