@@ -1,6 +1,6 @@
 import os
 import logging
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -548,6 +548,11 @@ class SaveNextcloudSettingsRequest(BaseModel):
     CONVERSATION_TOKEN: str = ""
     CLEAR_APP_PASSWORD: bool = False
     CLEAR_CONVERSATION_TOKEN: bool = False
+    MCP_BOT_USERNAME: str = ""
+    MCP_APP_PASSWORD: str = ""
+    MCP_CONVERSATION_TOKEN: str = ""
+    CLEAR_MCP_APP_PASSWORD: bool = False
+    CLEAR_MCP_CONVERSATION_TOKEN: bool = False
 
 
 @auth_router.post("/save-nextcloud-settings", dependencies=[Depends(require_step_up)])
@@ -559,6 +564,9 @@ def save_nextcloud_settings(body: SaveNextcloudSettingsRequest):
         "NEXTCLOUD_BOT_USERNAME": body.BOT_USERNAME,
         "NEXTCLOUD_APP_PASSWORD": _secret_update(body.APP_PASSWORD, body.CLEAR_APP_PASSWORD),
         "NEXTCLOUD_CONVERSATION_TOKEN": _secret_update(body.CONVERSATION_TOKEN, body.CLEAR_CONVERSATION_TOKEN),
+        "NEXTCLOUD_MCP_BOT_USERNAME": body.MCP_BOT_USERNAME,
+        "NEXTCLOUD_MCP_APP_PASSWORD": _secret_update(body.MCP_APP_PASSWORD, body.CLEAR_MCP_APP_PASSWORD),
+        "NEXTCLOUD_MCP_CONVERSATION_TOKEN": _secret_update(body.MCP_CONVERSATION_TOKEN, body.CLEAR_MCP_CONVERSATION_TOKEN),
     }
     for key, value in mapping.items():
         if value is None:
@@ -568,19 +576,28 @@ def save_nextcloud_settings(body: SaveNextcloudSettingsRequest):
     return {"status": "ok"}
 
 
+class TestNextcloudMessageRequest(BaseModel):
+    __test__ = False
+    sender: Literal["notification", "mcp"] = "notification"
+
+
 @auth_router.post("/test-nextcloud-message", dependencies=[Depends(require_step_up)])
-def test_nextcloud_message():
+def test_nextcloud_message(body: Optional[TestNextcloudMessageRequest] = None):
+    import nextcloud_talk
     from notification_engine import send_test_message
-    url = os.environ.get("NEXTCLOUD_URL", "")
-    token = os.environ.get("NEXTCLOUD_CONVERSATION_TOKEN", "")
-    user = os.environ.get("NEXTCLOUD_BOT_USERNAME", "")
-    pwd = os.environ.get("NEXTCLOUD_APP_PASSWORD", "")
-    if not all([url, token, user, pwd]):
-        missing = [k for k, v in {"NEXTCLOUD_URL": url, "NEXTCLOUD_CONVERSATION_TOKEN": token, "NEXTCLOUD_BOT_USERNAME": user, "NEXTCLOUD_APP_PASSWORD": pwd}.items() if not v]
+    sender = body.sender if body else nextcloud_talk.NOTIFICATION_SENDER
+    missing = nextcloud_talk.credentials_missing(sender)
+    if missing:
         return JSONResponse(status_code=400, content={"status": "error", "message": f"Missing credentials: {', '.join(missing)}"})
-    ok = send_test_message()
+    ok = send_test_message(sender)
     if ok:
-        return JSONResponse(content={"status": "success", "message": "Test message sent successfully."})
+        if sender == nextcloud_talk.MCP_SENDER:
+            message = "MCP bot test message sent successfully."
+            if not nextcloud_talk.mcp_bot_pair_set():
+                message += " (sent as the notification bot: no MCP bot set)"
+        else:
+            message = "Test message sent successfully."
+        return JSONResponse(content={"status": "success", "message": message})
     return JSONResponse(status_code=500, content={"status": "error", "message": "Send failed. Check server logs for the HTTP error detail."})
 
 

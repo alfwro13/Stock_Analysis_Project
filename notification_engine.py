@@ -160,15 +160,15 @@ def _is_rejection(status: Optional[int]) -> bool:
     return status is not None and 400 <= status < 500 and status not in NEXTCLOUD_TALK_RETRYABLE_STATUSES
 
 
-def _deliver_talk(source: str, text: str, config: dict) -> bool:
+def _deliver_talk(source: str, text: str, config: dict, sender: str = nextcloud_talk.NOTIFICATION_SENDER) -> bool:
     """True when the message was sent, Talk is not configured, or Talk rejected it for good (nothing to retry); False when a retryable send failed."""
     failure: dict = {}
     try:
-        sent = bool(nextcloud_talk.send_text_message(text, config, failure))
+        sent = bool(nextcloud_talk.send_text_message(text, config, failure, sender=sender))
     except Exception as e:
         logger.error("notify: Nextcloud dispatch failed for %s: %s", source, type(e).__name__)
         sent = False
-    if sent or not nextcloud_talk.is_configured(config):
+    if sent or not nextcloud_talk.is_configured(config, sender=sender):
         return True
     status = failure.get("status")
     _warn_talk_failing(config, status)
@@ -225,7 +225,7 @@ def _retry_pending_talk(config: dict) -> None:
                 keep.append(message)
         _pending_talk[:] = keep
     for index, message in enumerate(due):
-        if _deliver_talk(message["source"], message["text"], config):
+        if _deliver_talk(message["source"], message["text"], config, message["sender"]):
             continue
         message["retries"] += 1
         message["last_attempt"] = time.monotonic()
@@ -239,7 +239,7 @@ def _retry_pending_talk(config: dict) -> None:
         return
 
 
-def _route(source, message_type, message_text, nextcloud_text, level, conn, config) -> None:
+def _route(source, message_type, message_text, nextcloud_text, level, conn, config, sender=nextcloud_talk.NOTIFICATION_SENDER) -> None:
     routing = effective_routing(source, config)
 
     if routing["log_file"]:
@@ -268,10 +268,10 @@ def _route(source, message_type, message_text, nextcloud_text, level, conn, conf
 
     if routing["nextcloud_talk"]:
         text = nextcloud_text or message_text
-        if not _deliver_talk(source, text, config):
+        if not _deliver_talk(source, text, config, sender):
             now = time.monotonic()
             with _pending_lock:
-                _pending_talk.append({"source": source, "text": text, "retries": 0, "queued": now, "last_attempt": now})
+                _pending_talk.append({"source": source, "text": text, "sender": sender, "retries": 0, "queued": now, "last_attempt": now})
 
 
 def notify(
@@ -282,19 +282,22 @@ def notify(
     nextcloud_text: Optional[str] = None,
     level: str = "info",
     conn: Optional[sqlite3.Connection] = None,
+    sender: str = nextcloud_talk.NOTIFICATION_SENDER,
 ) -> None:
     """Route one event to log/in-app/Nextcloud per NOTIFICATION_ROUTING; a failed Talk send is queued for bounded Talk-only retry, so dedup callers stamp their ledger unconditionally."""
     config = load_config()
-    _route(source, message_type, message_text, nextcloud_text, level, conn, config)
+    _route(source, message_type, message_text, nextcloud_text, level, conn, config, sender)
     if _pending_talk:
         _retry_pending_talk(config)
 
 
-def send_test_message() -> bool:
-    """Send a Nextcloud Talk connectivity test message. Returns True on success."""
-    return nextcloud_talk.send_text_message(
-        "✅ Quantamental test message — Nextcloud Talk integration is working correctly.", {}
-    )
+def send_test_message(sender: str = nextcloud_talk.NOTIFICATION_SENDER) -> bool:
+    """Send a Nextcloud Talk connectivity test message as the given sender. Returns True on success."""
+    if sender == nextcloud_talk.MCP_SENDER:
+        text = "✅ Quantamental test message — the MCP bot can post to Nextcloud Talk."
+    else:
+        text = "✅ Quantamental test message — Nextcloud Talk integration is working correctly."
+    return nextcloud_talk.send_text_message(text, {}, sender=sender)
 
 
 def build_routing_panel(config: Optional[dict] = None) -> list:

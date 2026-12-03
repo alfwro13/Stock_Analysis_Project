@@ -7,14 +7,25 @@
                 <input type="text" id="NEXTCLOUD_URL" class="form-control" value="{{ nextcloud_url }}" placeholder="https://your.nextcloud.example">
             </div>
             <div class="form-group">
-                <label>Bot Username</label>
+                <label>Notification Bot Username</label>
                 <input type="text" id="BOT_USERNAME" class="form-control" value="{{ nextcloud_bot_username }}" placeholder="notify.bot">
             </div>
             {{ secret_field("APP_PASSWORD", "App Password", secrets_set.NEXTCLOUD_APP_PASSWORD) }}
             {{ secret_field("CONVERSATION_TOKEN", "Talk Conversation Token", secrets_set.NEXTCLOUD_CONVERSATION_TOKEN, placeholder="ch2dtvqn") }}
+            <div class="settings-panel mt-20">
+                <h4 class="settings-panel-header text-blue">MCP Bot</h4>
+                <p class="settings-desc">Used by the MCP Server's Talk messages. Leave the username or password empty to send them as the notification bot; leave the conversation token empty to post into the notification conversation.</p>
+                <div class="form-group">
+                    <label>MCP Bot Username</label>
+                    <input type="text" id="MCP_BOT_USERNAME" class="form-control" value="{{ nextcloud_mcp_bot_username }}" placeholder="mcp.bot">
+                </div>
+                {{ secret_field("MCP_APP_PASSWORD", "MCP Bot App Password", secrets_set.NEXTCLOUD_MCP_APP_PASSWORD) }}
+                {{ secret_field("MCP_CONVERSATION_TOKEN", "MCP Talk Conversation Token", secrets_set.NEXTCLOUD_MCP_CONVERSATION_TOKEN) }}
+            </div>
             <div class="flex-gap-15 mt-0">
                 <button type="button" class="btn btn-primary" onclick="saveNextcloudSettings()">💾 Save Nextcloud Settings</button>
                 <button type="button" class="btn btn-primary" onclick="testNextcloudMessage()">🧪 Send Test Message</button>
+                <button type="button" class="btn btn-primary" onclick="testNextcloudMessage('mcp')">🧪 Send MCP Bot Test Message</button>
             </div>
             <div id="nc-status-msg"></div>
         </details>
