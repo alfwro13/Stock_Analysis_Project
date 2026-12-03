@@ -719,6 +719,20 @@ def get_recent_evaluations(
             conn.close()
 
 
+def count_evaluations(engine: str, since_ts: str) -> dict:
+    """Evaluations and would-veto evaluations of one engine since since_ts; a read failure raises, so zero counts are never a failed read."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute(
+            "SELECT COUNT(*) AS total, SUM(vetoed) AS vetoed_count FROM alert_referee_log WHERE engine=? AND scan_ts >= ?", (engine, since_ts)
+        ).fetchone()
+        return {"evaluations": row["total"] or 0, "would_veto": row["vetoed_count"] or 0}
+    finally:
+        if conn:
+            conn.close()
+
+
 def get_referee_summary(engine: str = TRAP_MONITOR_ENGINE) -> dict:
     """Readiness, latest model and log counts of one engine; a read failure raises, so zero counts are never a failed read."""
     cfg = _referee_config(engine)

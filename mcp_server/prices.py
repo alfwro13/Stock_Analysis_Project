@@ -82,13 +82,12 @@ def stale_holding_tickers(rows: list) -> list:
     return stale
 
 
-def _fetch_quotes(tickers: list) -> bool:
-    return fetch_and_save_pulse(tickers, wait_seconds=MCP_QUOTE_REFRESH_WAIT_SECONDS)
+def _fetch_quotes(tickers: list, wait_seconds: int) -> bool:
+    return fetch_and_save_pulse(tickers, wait_seconds=wait_seconds)
 
 
-def refresh_behind_held_quotes(rows: list) -> bool:
-    """Fetches the behind held quotes through the refresh coordinator (saved to the shared cache, rule 15) and waits a short, bounded time; True when the fetch finished, so the caller rebuilds its rows. A ticker inside the open-market settle window is left to the next call."""
-    stale = stale_holding_tickers(rows)
+def refresh_behind_quotes(stale: list, purpose: str, wait_seconds: int) -> bool:
+    """Fetches the given behind quotes through the refresh coordinator (saved to the shared cache, rule 15) and waits at most wait_seconds; True when the fetch finished, so the caller rebuilds its rows. A ticker inside the open-market settle window is left to the next call."""
     if not stale:
         return False
     refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
@@ -96,14 +95,18 @@ def refresh_behind_held_quotes(rows: list) -> bool:
     if not due:
         return False
     # Keyed per ticker set: a shared key hands a concurrent call the in-flight fetch of someone else's tickers.
-    future = submit_cache_refresh("mcp_held_quotes:" + ",".join(sorted(due)), lambda: _fetch_quotes(due))
+    future = submit_cache_refresh(f"mcp_{purpose}_quotes:" + ",".join(sorted(due)), lambda: _fetch_quotes(due, wait_seconds))
     if future is None:
         return False
     try:
-        return bool(future.result(timeout=MCP_QUOTE_REFRESH_WAIT_SECONDS))
+        return bool(future.result(timeout=wait_seconds))
     except FutureTimeoutError:
-        logger.info("Held-quote refresh for %d ticker(s) still running after %ds; answering with the cached quotes", len(due), MCP_QUOTE_REFRESH_WAIT_SECONDS)
+        logger.info("MCP %s quote refresh for %d ticker(s) still running after %ds; answering with the cached quotes", purpose, len(due), wait_seconds)
         return False
+
+
+def refresh_behind_held_quotes(rows: list) -> bool:
+    return refresh_behind_quotes(stale_holding_tickers(rows), "held", MCP_QUOTE_REFRESH_WAIT_SECONDS)
 
 
 def stale_quotes_reason(stale: list, cap: int = 5) -> Optional[str]:

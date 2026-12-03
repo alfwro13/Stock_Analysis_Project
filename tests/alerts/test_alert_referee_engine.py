@@ -553,6 +553,29 @@ class TestGetRecentEvaluationsSince:
         assert [r["ticker"] for r in are.get_recent_evaluations(_ENGINE, since_ts="2026-06-01 00:00:00")] == ["NEWX"]
 
 
+class TestCountEvaluations:
+    def test_counts_evaluations_and_would_veto_inside_the_window_only(self):
+        conn = db.get_connection()
+        try:
+            are.log_veto_evaluation(_ENGINE, "OLDX", "BULL_TRAP_RISK", 0.2, True, "shadow", None, conn)
+            conn.execute("UPDATE alert_referee_log SET scan_ts = '2026-01-01 00:00:00' WHERE ticker = 'OLDX'")
+            are.log_veto_evaluation(_ENGINE, "NEWX", "BULL_TRAP_RISK", 0.2, True, "shadow", None, conn)
+            are.log_veto_evaluation(_ENGINE, "NEWY", "BULL_TRAP_RISK", 0.8, False, "shadow", None, conn)
+            conn.commit()
+        finally:
+            conn.close()
+        assert are.count_evaluations(_ENGINE, "2026-06-01 00:00:00") == {"evaluations": 2, "would_veto": 1}
+        assert are.count_evaluations(_ENGINE, "2025-01-01 00:00:00") == {"evaluations": 3, "would_veto": 2}
+
+    def test_an_empty_window_counts_zero(self):
+        assert are.count_evaluations(_ENGINE, "2999-01-01 00:00:00") == {"evaluations": 0, "would_veto": 0}
+
+    def test_raises_on_a_database_error(self):
+        with patch("alerts.alert_referee_engine.get_connection", side_effect=sqlite3.OperationalError("disk I/O error")):
+            with pytest.raises(sqlite3.OperationalError):
+                are.count_evaluations(_ENGINE, "2026-06-01 00:00:00")
+
+
 class TestReadFailureRaises:
     def test_get_recent_evaluations_raises_on_a_database_error(self):
         with patch("alerts.alert_referee_engine.get_connection", side_effect=sqlite3.OperationalError("disk I/O error")):
