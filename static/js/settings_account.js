@@ -94,6 +94,36 @@ function toggleMcpDipRadar(box) {
         'MCP connections can no longer start or change Dip Radar monitors.');
 }
 
+function toggleMcpTalk(box) {
+    return toggleMcpSwitch(box, '/api/mcp-talk/enabled', 'mcp-talk-enabled-msg',
+        'MCP connections with their Talk box ticked may now send messages to Nextcloud Talk when you ask.',
+        'MCP connections can no longer send Talk messages.');
+}
+
+async function saveMcpTalkLimit() {
+    const input = document.getElementById('mcp-talk-per-hour');
+    const value = Number(input.value);
+    if (input.value === '' || !Number.isInteger(value) || value < Number(input.min) || value > Number(input.max)) {
+        setStatus('mcp-talk-limit-msg', 'error', 'Enter a whole number from ' + input.min + ' to ' + input.max + '.');
+        return;
+    }
+    setStatus('mcp-talk-limit-msg', 'info', 'Saving…');
+    const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages_per_hour: value }) };
+    let res;
+    try {
+        res = await stepUpFetch('/api/mcp-talk/limit', options);
+    } catch (e) {
+        setStatus('mcp-talk-limit-msg', 'error', 'Failed to save: the dashboard did not answer.');
+        return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+        setStatus('mcp-talk-limit-msg', 'success', 'Limit saved. It applies to the next message.');
+    } else {
+        setStatus('mcp-talk-limit-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save.');
+    }
+}
+
 async function saveMcpWriteLimits() {
     const limits = {};
     for (const input of document.querySelectorAll('[data-limit-key]')) {
@@ -125,20 +155,36 @@ async function setMcpKeyWrites(box) {
     }
 }
 
+async function setMcpKeyTalk(box) {
+    const enabled = box.checked;
+    setStatus('mcp-key-msg', 'info', 'Saving…');
+    const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) };
+    const url = '/api/mcp-keys/' + encodeURIComponent(box.dataset.keyTalk) + '/talk';
+    const res = enabled ? await stepUpFetch(url, options) : await fetch(url, options);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+        setStatus('mcp-key-msg', 'success', enabled ? 'This key may now send Talk messages.' : 'This key can no longer send Talk messages.');
+    } else {
+        box.checked = !enabled;
+        setStatus('mcp-key-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save.');
+    }
+}
+
 async function loadMcpKeys() {
     const body = document.getElementById('mcp-keys-body');
     const res = await fetch('/api/mcp-keys');
     if (!res.ok) {
-        body.innerHTML = '<tr><td colspan="5" class="text-muted">Could not load the keys.</td></tr>';
+        body.innerHTML = '<tr><td colspan="6" class="text-muted">Could not load the keys.</td></tr>';
         return;
     }
     const keys = (await res.json()).keys;
     if (!keys.length) {
-        body.innerHTML = '<tr><td colspan="5" class="text-warning">No MCP keys yet — create one below.</td></tr>';
+        body.innerHTML = '<tr><td colspan="6" class="text-warning">No MCP keys yet — create one below.</td></tr>';
         return;
     }
     body.innerHTML = keys.map(k => `<tr><td>${escapeHtml(k.name)}</td><td>${escapeHtml(k.created_at)}</td><td>${escapeHtml(k.last_used_at || 'Never')}</td>`
         + `<td><input type="checkbox" class="form-check-input" data-key-writes="${escapeHtml(String(k.id))}" aria-label="Allow ${escapeHtml(k.name)} to propose changes"${k.write_allowed ? ' checked' : ''}></td>`
+        + `<td><input type="checkbox" class="form-check-input" data-key-talk="${escapeHtml(String(k.id))}" aria-label="Allow ${escapeHtml(k.name)} to send Talk messages"${k.talk_allowed ? ' checked' : ''}></td>`
         + `<td><button type="button" class="btn btn-secondary mt-0" data-key-rename="${escapeHtml(String(k.id))}" data-key-name="${escapeHtml(k.name)}">✏️ Rename</button> `
         + `<button type="button" class="btn btn-danger mt-0" data-key-id="${escapeHtml(String(k.id))}" data-key-name="${escapeHtml(k.name)}">🗑️ Delete</button></td></tr>`).join('');
     applyMcpLanState();
@@ -204,6 +250,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     keysBody.addEventListener('change', e => {
         if (e.target.matches('input[data-key-writes]')) setMcpKeyWrites(e.target);
+        if (e.target.matches('input[data-key-talk]')) setMcpKeyTalk(e.target);
     });
     loadMcpKeys();
 });

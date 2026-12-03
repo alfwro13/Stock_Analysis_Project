@@ -28,7 +28,7 @@ def list_keys() -> List[dict]:
     conn = None
     try:
         conn = get_connection()
-        rows = conn.execute("SELECT id, name, created_at, last_used_at, write_allowed FROM mcp_api_keys ORDER BY id").fetchall()
+        rows = conn.execute("SELECT id, name, created_at, last_used_at, write_allowed, talk_allowed FROM mcp_api_keys ORDER BY id").fetchall()
         return [dict(r) for r in rows]
     finally:
         if conn:
@@ -101,6 +101,29 @@ def rename_key(key_id: int, name: str) -> Optional[bool]:
         return changed > 0
     except sqlite3.IntegrityError:
         return None
+    finally:
+        if conn:
+            conn.close()
+
+
+def key_talk_allowed(key_id: int) -> bool:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT talk_allowed FROM mcp_api_keys WHERE id = ?", (key_id,)).fetchone()
+        return bool(row and row["talk_allowed"])
+    finally:
+        if conn:
+            conn.close()
+
+
+def set_key_talk_allowed(key_id: int, allowed: bool) -> bool:
+    conn = None
+    try:
+        conn = get_connection()
+        changed = conn.execute("UPDATE mcp_api_keys SET talk_allowed = ? WHERE id = ?", (1 if allowed else 0, key_id)).rowcount
+        conn.commit()
+        return changed > 0
     finally:
         if conn:
             conn.close()

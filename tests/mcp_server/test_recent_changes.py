@@ -75,6 +75,22 @@ class TestReadRoute:
         assert ids(listed(client, auth_cookies, "?kind=target")) == ["TGT"]
         assert sorted(ids(listed(client, auth_cookies, "?kind=undo"))) == ["UNA", "UNT"]
 
+    def test_the_talk_filter_lists_only_talk_messages(self, client, auth_cookies):
+        seed("TLK", kind="talk_message")
+        seed("ADD", kind="watchlist_add")
+        assert ids(listed(client, auth_cookies, "?kind=talk")) == ["TLK"]
+        assert ids(listed(client, auth_cookies, "?kind=watchlist")) == ["ADD"]
+
+    def test_a_talk_message_is_listed_without_an_undo(self, client, auth_cookies):
+        seed("TLK", kind="talk_message")
+        seed("FAILED", kind="talk_message", status="failed", failure_reason="send_failed")
+        by_id = {c["id"]: c for c in listed(client, auth_cookies)["changes"]}
+        assert by_id["TLK"]["undoable"] is False and by_id["TLK"]["status"] == "executed"
+        assert by_id["FAILED"]["reason"] == "the message could not be sent"
+
+    def test_the_settings_page_offers_the_talk_filter(self, client):
+        assert '<option value="talk">Talk messages</option>' in client.get("/settings").text
+
     def test_connection_filter_and_its_options(self, client, auth_cookies):
         seed("KEYROW", credential=("key", 1))
         seed("GRANT", credential=("oauth", 4))
@@ -200,6 +216,12 @@ def write_rows(where="1 = 1", *args):
 
 
 class TestDashboardUndo:
+    def test_a_talk_message_cannot_be_undone_from_settings(self, client, auth_cookies):
+        seed("TLK", kind="talk_message")
+        response = dash_undo(client, auth_cookies, "TLK")
+        assert response.status_code == 409 and response.json()["message"] == writes.NOT_UNDOABLE
+        assert write_rows("id = 'TLK'")[0]["status"] == "executed"
+
     def test_undoing_an_add_removes_the_ticker(self, client, auth_cookies, mcp_client, writes_on):
         change = add_change(mcp_client)
         response = dash_undo(client, auth_cookies, change["change_id"])

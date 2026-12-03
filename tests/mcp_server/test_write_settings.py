@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 import config
-from constants import MCP_WRITE_LIMIT_BOUNDS, MCP_WRITE_LIMIT_DEFAULTS
+from constants import MCP_TALK_MESSAGES_PER_HOUR_BOUNDS, MCP_TALK_MESSAGES_PER_HOUR_DEFAULT, MCP_WRITE_LIMIT_BOUNDS, MCP_WRITE_LIMIT_DEFAULTS
 from db import mcp_keys as db_mcp_keys
 from db.database import get_connection
 from mcp_server import keys
@@ -384,7 +384,7 @@ class TestSchemaAndPage:
         html = client.get("/settings").text
         for element in ('id="mcp-write-panel"', 'id="MCP_WRITES_ENABLED"', "toggleMcpWrites(this)", "MCP Write Access"):
             assert element in html
-        assert html.count("<abbr title=\"Lets this") == 2
+        assert html.count("<abbr title=\"Lets this") == 4
 
     def test_the_card_renders_the_four_limit_inputs_with_saved_values_and_bounds(self, client):
         saved = _limits(changes_per_day=33, adds_per_day=4, dip_radar_monitors=2, dip_radar_days=7)
@@ -421,3 +421,211 @@ class TestSchemaAndPage:
         assert "/api/mcp-writes/enabled" in account and "'/writes'" in account and "/api/mcp-writes/limits" in account
         assert "'/writes'" in remote_js
         assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|eval\(|document\.write", remote_js)
+
+
+class TestTalkSwitchAndLimit:
+    SWITCH = "/api/mcp-talk/enabled"
+    LIMIT = "/api/mcp-talk/limit"
+
+    @pytest.fixture
+    def saved(self, monkeypatch):
+        monkeypatch.setattr("api.routes_auth.load_config", lambda: {"MCP_TALK_MESSAGES_PER_HOUR": 5})
+        with patch("api.routes_auth.update_config_atomic") as update:
+            yield update
+
+    def test_enabling_needs_step_up_and_writes_only_its_own_key(self, client, auth_cookies, step_up_headers, saved):
+        refused = client.post(self.SWITCH, json={"enabled": True}, headers=_plain(auth_cookies))
+        assert refused.status_code == 403 and refused.headers["X-Step-Up-Required"] == "1"
+        saved.assert_not_called()
+        assert client.post(self.SWITCH, json={"enabled": True}, headers=step_up_headers).json() == {"status": "success", "enabled": True}
+        saved.assert_called_once_with({"MCP_TALK_ENABLED": True})
+
+    def test_disabling_needs_no_step_up(self, client, auth_cookies, saved):
+        assert client.post(self.SWITCH, json={"enabled": False}, headers=_plain(auth_cookies)).status_code == 200
+        saved.assert_called_once_with({"MCP_TALK_ENABLED": False})
+
+    def test_the_switch_needs_a_session_and_no_key_reaches_it(self, raw_client, saved):
+        assert raw_client.post(self.SWITCH, json={"enabled": False}).status_code in (302, 401, 403)
+        assert raw_client.post(self.SWITCH, json={"enabled": False}, headers={"X-API-Key": os.environ["API_KEY"]}).status_code == 403
+        assert raw_client.post(self.SWITCH, json={"enabled": False}, headers={"Authorization": f"Bearer {MCP_KEY}"}).status_code in (302, 401, 403)
+        saved.assert_not_called()
+
+    def test_the_switch_is_limited_to_ten_a_minute(self, client, auth_cookies, saved):
+        codes = [client.post(self.SWITCH, json={"enabled": False}, headers=_plain(auth_cookies)).status_code for _ in range(11)]
+        assert codes[:10] == [200] * 10 and codes[10] == 429
+
+    def test_raising_the_limit_needs_step_up_and_lowering_does_not(self, client, auth_cookies, step_up_headers, saved):
+        refused = client.post(self.LIMIT, json={"messages_per_hour": 6}, headers=_plain(auth_cookies))
+        assert refused.status_code == 403 and refused.headers["X-Step-Up-Required"] == "1"
+        saved.assert_not_called()
+        assert client.post(self.LIMIT, json={"messages_per_hour": 6}, headers=step_up_headers).json() == {"status": "success", "messages_per_hour": 6}
+        saved.assert_called_once_with({"MCP_TALK_MESSAGES_PER_HOUR": 6})
+        for value in (5, 0):
+            assert client.post(self.LIMIT, json={"messages_per_hour": value}, headers=_plain(auth_cookies)).status_code == 200
+
+    @pytest.mark.parametrize("value", [-1, MCP_TALK_MESSAGES_PER_HOUR_BOUNDS[1] + 1])
+    def test_a_value_outside_the_bounds_is_400_with_nothing_saved(self, client, step_up_headers, saved, value):
+        assert client.post(self.LIMIT, json={"messages_per_hour": value}, headers=step_up_headers).status_code == 400
+        saved.assert_not_called()
+
+    @pytest.mark.parametrize("value", ["5", 5.5, True, None])
+    def test_a_non_integer_is_422_with_nothing_saved(self, client, step_up_headers, saved, value):
+        assert client.post(self.LIMIT, json={"messages_per_hour": value}, headers=step_up_headers).status_code == 422
+        saved.assert_not_called()
+
+    def test_a_limit_change_is_an_audited_dashboard_action(self, client, auth_cookies, saved):
+        client.post(self.LIMIT, json={"messages_per_hour": 1}, headers=_plain(auth_cookies))
+        assert sql("SELECT mcp_name FROM mcp_audit_log WHERE mcp_method = 'dashboard'") == [{"mcp_name": "talk limit changed"}]
+
+    def test_the_limit_needs_a_session_and_no_key_reaches_it(self, raw_client, saved):
+        assert raw_client.post(self.LIMIT, json={"messages_per_hour": 1}).status_code in (302, 401, 403)
+        assert raw_client.post(self.LIMIT, json={"messages_per_hour": 1}, headers={"Authorization": f"Bearer {MCP_KEY}"}).status_code in (302, 401, 403)
+
+    def test_the_switch_is_off_and_the_limit_has_its_default(self):
+        assert config.DEFAULT_CONFIG["MCP_TALK_ENABLED"] is False
+        assert config.DEFAULT_CONFIG["MCP_TALK_MESSAGES_PER_HOUR"] == MCP_TALK_MESSAGES_PER_HOUR_DEFAULT
+
+    @pytest.mark.parametrize("value", [*MCP_TALK_MESSAGES_PER_HOUR_BOUNDS, 7])
+    def test_valid_limits_are_accepted(self, value):
+        assert config.validate_mcp_talk_messages_per_hour(value) == value
+
+    @pytest.mark.parametrize("value", [-1, MCP_TALK_MESSAGES_PER_HOUR_BOUNDS[1] + 1, 1.5, "5", True, None])
+    def test_invalid_limits_are_rejected(self, value):
+        with pytest.raises(ValueError):
+            config.validate_mcp_talk_messages_per_hour(value)
+
+    def test_an_invalid_stored_limit_falls_back_to_the_default(self, tmp_path, monkeypatch, capsys):
+        path = tmp_path / "config.json"
+        monkeypatch.setattr(config, "SECRETS_PATH", path)
+        path.write_text(json.dumps({"MCP_TALK_MESSAGES_PER_HOUR": 9999}))
+        config._clear_config_cache()
+        try:
+            assert config.load_config()["MCP_TALK_MESSAGES_PER_HOUR"] == MCP_TALK_MESSAGES_PER_HOUR_DEFAULT
+        finally:
+            config._clear_config_cache()
+        assert "MCP_TALK_MESSAGES_PER_HOUR" in capsys.readouterr().out
+
+    def test_the_card_has_the_switch_the_limit_and_the_script_functions(self, client):
+        html = client.get("/settings").text
+        for element in ('id="MCP_TALK_ENABLED"', "toggleMcpTalk(this)", 'id="mcp-talk-per-hour"', "saveMcpTalkLimit()", "Let the assistant send Talk messages"):
+            assert element in html
+        script = (ROOT / "static/js/settings_account.js").read_text()
+        assert "'/api/mcp-talk/enabled'" in script and "'/api/mcp-talk/limit'" in script and "/talk'" in script
+
+    def test_the_talk_keys_are_not_settings_fields(self):
+        from api.routes_system import SettingsConfig
+        assert not {"MCP_TALK_ENABLED", "MCP_TALK_MESSAGES_PER_HOUR"} & set(SettingsConfig.model_fields)
+
+
+class TestTalkKeyFlag:
+    def test_a_key_starts_without_the_flag_and_the_list_shows_it(self, client):
+        keys.create_key("Talk flag test")
+        listed = {k["name"]: k for k in client.get("/api/mcp-keys").json()["keys"]}
+        assert listed["Talk flag test"]["talk_allowed"] is False and listed["Talk flag test"]["write_allowed"] is False
+
+    def test_turning_it_on_needs_step_up_and_turning_it_off_does_not(self, client, auth_cookies, step_up_headers):
+        key_id = _key_id()
+        url = f"/api/mcp-keys/{key_id}/talk"
+        refused = client.post(url, json={"enabled": True}, headers=_plain(auth_cookies))
+        assert refused.status_code == 403 and refused.headers["X-Step-Up-Required"] == "1"
+        assert keys.talk_allowed(key_id) is False
+        assert client.post(url, json={"enabled": True}, headers=step_up_headers).status_code == 200
+        assert keys.talk_allowed(key_id) is True and keys.write_allowed(key_id) is False
+        assert client.post(url, json={"enabled": False}, headers=_plain(auth_cookies)).status_code == 200
+        assert keys.talk_allowed(key_id) is False
+
+    def test_an_unknown_key_is_404(self, client, step_up_headers):
+        assert client.post("/api/mcp-keys/999999/talk", json={"enabled": True}, headers=step_up_headers).status_code == 404
+
+    def test_a_flag_change_is_an_audited_dashboard_action(self, client, step_up_headers):
+        client.post(f"/api/mcp-keys/{_key_id()}/talk", json={"enabled": True}, headers=step_up_headers)
+        rows = sql("SELECT credential_kind, mcp_method, mcp_name FROM mcp_audit_log WHERE mcp_method = 'dashboard'")
+        assert rows == [{"credential_kind": "session", "mcp_method": "dashboard", "mcp_name": f"talk-on: key #{_key_id()}"}]
+
+    def test_a_deleted_and_recreated_key_does_not_inherit_the_flag(self):
+        created = keys.create_key("Talk inherit test")
+        db_mcp_keys.set_key_talk_allowed(created["id"], True)
+        keys.delete_key(created["id"])
+        assert keys.talk_allowed(keys.create_key("Talk inherit test")["id"]) is False
+
+
+class TestTalkGrantFlag:
+    def _grant_id(self, remote):
+        tokens(remote)
+        return sql("SELECT id FROM mcp_oauth_grants")[0]["id"]
+
+    def test_turning_it_on_needs_step_up_and_turning_it_off_does_not(self, client, auth_cookies, step_up_headers, remote):
+        grant_id = self._grant_id(remote)
+        url = f"/api/mcp-remote/grants/{grant_id}/talk"
+        assert _status(client)["apps"][0]["talk_allowed"] is False
+        assert client.post(url, json={"enabled": True}, headers=_plain(auth_cookies)).status_code == 403
+        assert sql("SELECT talk_allowed FROM mcp_oauth_grants")[0]["talk_allowed"] == 0
+        assert client.post(url, json={"enabled": True}, headers=step_up_headers).status_code == 200
+        status = _status(client)["apps"][0]
+        assert status["talk_allowed"] is True and status["write_allowed"] is False
+        assert client.post(url, json={"enabled": False}, headers=_plain(auth_cookies)).status_code == 200
+        assert _status(client)["apps"][0]["talk_allowed"] is False
+
+    def test_the_change_is_audited_against_the_grant(self, client, step_up_headers, remote):
+        grant_id = self._grant_id(remote)
+        client.post(f"/api/mcp-remote/grants/{grant_id}/talk", json={"enabled": True}, headers=step_up_headers)
+        row = sql("SELECT credential_kind, key_id, mcp_name FROM mcp_audit_log WHERE mcp_method = 'dashboard'")[0]
+        assert row == {"credential_kind": "session", "key_id": grant_id, "mcp_name": "talk-on"}
+
+    def test_a_revoked_or_unknown_grant_is_404(self, client, auth_cookies, step_up_headers, remote):
+        grant_id = self._grant_id(remote)
+        client.post(f"/api/mcp-remote/grants/{grant_id}/revoke", headers=_plain(auth_cookies))
+        assert client.post(f"/api/mcp-remote/grants/{grant_id}/talk", json={"enabled": True}, headers=step_up_headers).status_code == 404
+        assert client.post("/api/mcp-remote/grants/999999/talk", json={"enabled": True}, headers=step_up_headers).status_code == 404
+
+
+class TestWriteLogTickerMigration:
+    def test_an_old_shape_table_is_rebuilt_once_keeping_rows_and_indexes(self):
+        from db import schema
+        conn = get_connection()
+        try:
+            columns = [r[1] for r in conn.execute("PRAGMA table_info(mcp_write_log)")]
+            conn.execute("DROP TABLE mcp_write_log")
+            conn.execute(schema._MCP_WRITE_LOG_DDL.format(table="mcp_write_log").replace("ticker          TEXT,", "ticker          TEXT NOT NULL,"))
+            conn.execute(
+                "INSERT INTO mcp_write_log (id, kind, credential_kind, credential_id, ticker, expected, proposed, summary, status, created_at, expires_at) "
+                "VALUES ('OLDROW0001', 'watchlist_add', 'key', 1, 'AAPL', '{}', '{}', 'old', 'executed', '2026-11-01 00:00:00', '2026-11-01 00:00:00')"
+            )
+            conn.commit()
+            assert {r[1]: r[3] for r in conn.execute("PRAGMA table_info(mcp_write_log)")}["ticker"] == 1
+            for _ in range(2):
+                schema.migrate_db(conn, conn.cursor())
+                conn.commit()
+                info = {r[1]: r[3] for r in conn.execute("PRAGMA table_info(mcp_write_log)")}
+                assert info["ticker"] == 0 and list(info) == columns
+                assert conn.execute("SELECT id, ticker FROM mcp_write_log").fetchall()[0][:] == ("OLDROW0001", "AAPL")
+                indexes = {r[1] for r in conn.execute("PRAGMA index_list(mcp_write_log)")}
+                assert {"idx_mcp_write_log_credential", "idx_mcp_write_log_created_at"} <= indexes
+            conn.execute("INSERT INTO mcp_write_log (id, kind, credential_kind, credential_id, ticker, expected, proposed, summary, status, created_at, expires_at) "
+                         "VALUES ('NULLTICKER', 'talk_message', 'key', 1, NULL, '{}', '{}', 's', 'executed', '2026-11-01', '2026-11-01')")
+        finally:
+            conn.rollback()
+            conn.execute("DELETE FROM mcp_write_log")
+            conn.commit()
+            conn.close()
+
+
+class TestTalkSchema:
+    @pytest.mark.parametrize("table", ["mcp_api_keys", "mcp_oauth_grants"])
+    def test_the_migration_adds_the_column_with_the_safe_default(self, table):
+        from db import schema
+        conn = get_connection()
+        try:
+            if table == "mcp_api_keys":
+                conn.execute("INSERT INTO mcp_api_keys (name, key_hash, created_at) VALUES ('Talk migration key', 'talk-migration-hash', '2026-11-01 00:00:00')")
+            conn.execute(f"ALTER TABLE {table} DROP COLUMN talk_allowed")
+            conn.commit()
+            assert "talk_allowed" not in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+            schema.migrate_db(conn, conn.cursor())
+            conn.commit()
+            info = {r[1]: r for r in conn.execute(f"PRAGMA table_info({table})")}
+            assert info["talk_allowed"][3] == 1 and info["talk_allowed"][4] == "0"
+            if table == "mcp_api_keys":
+                assert conn.execute("SELECT talk_allowed FROM mcp_api_keys WHERE name = 'Talk migration key'").fetchone()[0] == 0
+        finally:
+            conn.close()

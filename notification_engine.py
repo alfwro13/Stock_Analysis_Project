@@ -80,6 +80,7 @@ NOTIFICATION_SOURCES: dict[str, dict] = {
     "failed_login_alert":      {"label": "Failed Login Alert",              "job_id": None,                     "default": dict(_ON)},
     "mcp_remote_access_alert": {"label": "MCP Remote Access",               "job_id": "mcp_server_source", "default": dict(_ON)},
     "mcp_write_alert":         {"label": "MCP Write Access",                "job_id": "mcp_server_source", "alert_type": "MCP Write Access", "default": dict(_ON)},
+    "mcp_talk_message":        {"label": "MCP Talk Messages",               "job_id": "mcp_server_source", "default": dict(_ON), "fixed": {"nextcloud_talk": True}},
     "nextcloud_talk_health":   {"label": "Nextcloud Talk Delivery Warning", "job_id": None,                     "default": dict(_NO_TALK)},
 }
 
@@ -129,8 +130,11 @@ def effective_routing(source: str, config: Optional[dict] = None) -> dict:
     routing = cfg.get("NOTIFICATION_ROUTING")
     override = routing.get(source) if isinstance(routing, dict) else None
     if not override or not isinstance(override, dict):
-        return default
-    return {ch: bool(override.get(ch, default[ch])) for ch in CHANNELS}
+        effective = default
+    else:
+        effective = {ch: bool(override.get(ch, default[ch])) for ch in CHANNELS}
+    effective.update(NOTIFICATION_SOURCES.get(source, {}).get("fixed", {}))
+    return effective
 
 
 def validate_routing_map(value) -> dict:
@@ -160,22 +164,24 @@ def _is_rejection(status: Optional[int]) -> bool:
     return status is not None and 400 <= status < 500 and status not in NEXTCLOUD_TALK_RETRYABLE_STATUSES
 
 
-def _deliver_talk(source: str, text: str, config: dict, sender: str = nextcloud_talk.NOTIFICATION_SENDER) -> bool:
-    """True when the message was sent, Talk is not configured, or Talk rejected it for good (nothing to retry); False when a retryable send failed."""
+def _deliver_talk(source: str, text: str, config: dict, sender: str = nextcloud_talk.NOTIFICATION_SENDER) -> str:
+    """"sent", "not_configured" or "rejected" (Talk refused it for good) need no retry; "queued" is a retryable failure."""
     failure: dict = {}
     try:
         sent = bool(nextcloud_talk.send_text_message(text, config, failure, sender=sender))
     except Exception as e:
         logger.error("notify: Nextcloud dispatch failed for %s: %s", source, type(e).__name__)
         sent = False
-    if sent or not nextcloud_talk.is_configured(config, sender=sender):
-        return True
+    if sent:
+        return "sent"
+    if not nextcloud_talk.is_configured(config, sender=sender):
+        return "not_configured"
     status = failure.get("status")
     _warn_talk_failing(config, status)
     if _is_rejection(status):
         logger.warning("notify: Nextcloud Talk rejected the message for %s (HTTP %s); it is not retried", source, status)
-        return True
-    return False
+        return "rejected"
+    return "queued"
 
 
 def _talk_failure_hint(status: Optional[int]) -> str:
@@ -225,7 +231,7 @@ def _retry_pending_talk(config: dict) -> None:
                 keep.append(message)
         _pending_talk[:] = keep
     for index, message in enumerate(due):
-        if _deliver_talk(message["source"], message["text"], config, message["sender"]):
+        if _deliver_talk(message["source"], message["text"], config, message["sender"]) != "queued":
             continue
         message["retries"] += 1
         message["last_attempt"] = time.monotonic()
@@ -239,7 +245,7 @@ def _retry_pending_talk(config: dict) -> None:
         return
 
 
-def _route(source, message_type, message_text, nextcloud_text, level, conn, config, sender=nextcloud_talk.NOTIFICATION_SENDER) -> None:
+def _route(source, message_type, message_text, nextcloud_text, level, conn, config, sender=nextcloud_talk.NOTIFICATION_SENDER) -> Optional[str]:
     routing = effective_routing(source, config)
 
     if routing["log_file"]:
@@ -266,12 +272,15 @@ def _route(source, message_type, message_text, nextcloud_text, level, conn, conf
         else:
             _db_log_notification(message_type, message_text)
 
-    if routing["nextcloud_talk"]:
-        text = nextcloud_text or message_text
-        if not _deliver_talk(source, text, config, sender):
-            now = time.monotonic()
-            with _pending_lock:
-                _pending_talk.append({"source": source, "text": text, "sender": sender, "retries": 0, "queued": now, "last_attempt": now})
+    if not routing["nextcloud_talk"]:
+        return None
+    text = nextcloud_text or message_text
+    delivered = _deliver_talk(source, text, config, sender)
+    if delivered == "queued":
+        now = time.monotonic()
+        with _pending_lock:
+            _pending_talk.append({"source": source, "text": text, "sender": sender, "retries": 0, "queued": now, "last_attempt": now})
+    return delivered
 
 
 def notify(
@@ -283,12 +292,13 @@ def notify(
     level: str = "info",
     conn: Optional[sqlite3.Connection] = None,
     sender: str = nextcloud_talk.NOTIFICATION_SENDER,
-) -> None:
-    """Route one event to log/in-app/Nextcloud per NOTIFICATION_ROUTING; a failed Talk send is queued for bounded Talk-only retry, so dedup callers stamp their ledger unconditionally."""
+) -> Optional[str]:
+    """Route one event to log/in-app/Nextcloud per NOTIFICATION_ROUTING; a failed Talk send is queued for bounded Talk-only retry, so dedup callers stamp their ledger unconditionally. Returns the Talk outcome: "sent", "queued" (retry pending), "rejected" (refused for good), "not_configured", or None when not routed to Talk."""
     config = load_config()
-    _route(source, message_type, message_text, nextcloud_text, level, conn, config, sender)
+    delivered = _route(source, message_type, message_text, nextcloud_text, level, conn, config, sender)
     if _pending_talk:
         _retry_pending_talk(config)
+    return delivered
 
 
 def send_test_message(sender: str = nextcloud_talk.NOTIFICATION_SENDER) -> bool:
@@ -309,7 +319,7 @@ def build_routing_panel(config: Optional[dict] = None) -> list:
     children: dict[str, list] = {}
     for key, meta in NOTIFICATION_SOURCES.items():
         children.setdefault(meta["job_id"], []).append(
-            {"source": key, "label": meta["label"], "channels": effective_routing(key, cfg)}
+            {"source": key, "label": meta["label"], "channels": effective_routing(key, cfg), "fixed": sorted(meta.get("fixed", {}))}
         )
 
     groups: dict[str, list] = {}

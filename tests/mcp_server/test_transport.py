@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from mcp_server import transport
 
-from .helpers import CHANGE_TOOL_ARGUMENTS, CHANGE_TOOLS, EXPECTED_TOOLS, NOT_READ_ONLY_TOOLS, REPORT_ARGUMENTS, call, error_text, rpc, table_counts, tool_data
+from .helpers import CHANGE_TOOL_ARGUMENTS, CHANGE_TOOLS, EXPECTED_TOOLS, NOT_READ_ONLY_TOOLS, REPORT_ARGUMENTS, TALK_ARGUMENTS, TALK_NOT_ENABLED, call, error_text, rpc, table_counts, tool_data
 
 
 class TestHostHandling:
@@ -109,6 +109,9 @@ class TestReadOnlyGuarantee:
             if tool["name"] in CHANGE_TOOLS:
                 refused = error_text(call(mcp_client, tool["name"], CHANGE_TOOL_ARGUMENTS[tool["name"]]))
                 assert refused == "Changes are not enabled for this connection."
+                continue
+            if tool["name"] == "send_talk_message":
+                assert error_text(call(mcp_client, "send_talk_message", TALK_ARGUMENTS)) == TALK_NOT_ENABLED
                 continue
             if tool["name"] == "report_data_issue":
                 assert tool_data(call(mcp_client, "report_data_issue", REPORT_ARGUMENTS))["data"]["logged"] is True

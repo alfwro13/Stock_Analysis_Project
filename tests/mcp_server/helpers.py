@@ -5,11 +5,13 @@ from db.database import get_connection
 
 MCP_KEY = "test-mcp-key-do-not-use-in-production"
 RPC_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
-EXPECTED_TOOLS = {"get_accounts", "get_holdings", "get_xray", "get_heat_index", "get_investment_policy", "get_market_regime", "get_ticker_snapshot", "get_alerts", "get_changes", "get_dip_radar", "get_news", "get_article", "get_watchlist", "pretrade_check", "get_calendar", "get_market_report", "screen_universe", "find_candidates", "change_watchlist", "change_position_target", "change_dip_radar", "undo_change", "report_data_issue"}
+EXPECTED_TOOLS = {"get_accounts", "get_holdings", "get_xray", "get_heat_index", "get_investment_policy", "get_market_regime", "get_ticker_snapshot", "get_alerts", "get_changes", "get_dip_radar", "get_news", "get_article", "get_watchlist", "pretrade_check", "get_calendar", "get_market_report", "screen_universe", "find_candidates", "change_watchlist", "change_position_target", "change_dip_radar", "undo_change", "report_data_issue", "send_talk_message"}
 
 CHANGE_TOOLS = {"change_watchlist", "change_position_target", "change_dip_radar", "undo_change"}
-NOT_READ_ONLY_TOOLS = CHANGE_TOOLS | {"report_data_issue"}
+NOT_READ_ONLY_TOOLS = CHANGE_TOOLS | {"report_data_issue", "send_talk_message"}
 REPORT_ARGUMENTS = {"tool": "get_holdings", "observed": "price 0", "why": "price is above zero in get_ticker_snapshot"}
+TALK_ARGUMENTS = {"message": "Briefing: markets are calm."}
+TALK_NOT_ENABLED = "Talk messages are not enabled for this connection (Settings → MCP Server)."
 CHANGE_TOOL_ARGUMENTS = {
     "change_watchlist": {"action": "add", "ticker": "ZZMCP"},
     "change_position_target": {"account": "watchlist", "ticker": "ZZMCP", "low_limit": 10.0},

@@ -10,7 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from constants import (
-    MCP_OAUTH_ACCESS_TOKEN_SECONDS, MCP_PUBLIC_HOST_MAX_CHARS, MCP_REMOTE_CIDRS_MAX, MCP_REPORTS_PER_HOUR_BOUNDS, MCP_REPORTS_PER_HOUR_DEFAULT, MCP_WRITE_LIMIT_BOUNDS, MCP_WRITE_LIMIT_DEFAULTS,
+    MCP_OAUTH_ACCESS_TOKEN_SECONDS, MCP_PUBLIC_HOST_MAX_CHARS, MCP_REMOTE_CIDRS_MAX, MCP_REPORTS_PER_HOUR_BOUNDS, MCP_REPORTS_PER_HOUR_DEFAULT, MCP_TALK_MESSAGES_PER_HOUR_BOUNDS, MCP_TALK_MESSAGES_PER_HOUR_DEFAULT, MCP_WRITE_LIMIT_BOUNDS, MCP_WRITE_LIMIT_DEFAULTS,
 )
 
 load_dotenv()
@@ -96,6 +96,8 @@ DEFAULT_CONFIG = {
     "MCP_DIP_RADAR_ENABLED": False,
     "MCP_WRITE_LIMITS": dict(MCP_WRITE_LIMIT_DEFAULTS),
     "MCP_REPORTS_PER_HOUR": MCP_REPORTS_PER_HOUR_DEFAULT,
+    "MCP_TALK_ENABLED": False,
+    "MCP_TALK_MESSAGES_PER_HOUR": MCP_TALK_MESSAGES_PER_HOUR_DEFAULT,
     "MCP_REMOTE_ENABLED": False,
     "MCP_PUBLIC_HOST": "",
     "MCP_ACCESS_TOKEN_SECONDS": MCP_OAUTH_ACCESS_TOKEN_SECONDS,
@@ -761,11 +763,19 @@ def validate_mcp_write_limits(values) -> dict:
     return dict(values)
 
 
-def validate_mcp_reports_per_hour(value) -> int:
-    low, high = MCP_REPORTS_PER_HOUR_BOUNDS
+def _validate_per_hour(name: str, value, bounds) -> int:
+    low, high = bounds
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f"MCP_REPORTS_PER_HOUR must be a whole number from {low} to {high}")
+        raise ValueError(f"{name} must be a whole number from {low} to {high}")
     return value
+
+
+def validate_mcp_reports_per_hour(value) -> int:
+    return _validate_per_hour("MCP_REPORTS_PER_HOUR", value, MCP_REPORTS_PER_HOUR_BOUNDS)
+
+
+def validate_mcp_talk_messages_per_hour(value) -> int:
+    return _validate_per_hour("MCP_TALK_MESSAGES_PER_HOUR", value, MCP_TALK_MESSAGES_PER_HOUR_BOUNDS)
 
 
 def mcp_public_host_overlaps_allowed_hosts(public_host, allowed_hosts) -> bool:
@@ -919,6 +929,11 @@ def _read_config(signature) -> dict:
             except ValueError as e:
                 print(f"[WARNING] Invalid MCP_REPORTS_PER_HOUR in config.json ({e}). Using the default report limit.")
                 merged_config["MCP_REPORTS_PER_HOUR"] = MCP_REPORTS_PER_HOUR_DEFAULT
+            try:
+                merged_config["MCP_TALK_MESSAGES_PER_HOUR"] = validate_mcp_talk_messages_per_hour(merged_config["MCP_TALK_MESSAGES_PER_HOUR"])
+            except ValueError as e:
+                print(f"[WARNING] Invalid MCP_TALK_MESSAGES_PER_HOUR in config.json ({e}). Using the default Talk message limit.")
+                merged_config["MCP_TALK_MESSAGES_PER_HOUR"] = MCP_TALK_MESSAGES_PER_HOUR_DEFAULT
             if signature is not None:
                 _config_cache = (signature, pickle.dumps(merged_config, pickle.HIGHEST_PROTOCOL))
             return merged_config

@@ -101,6 +101,35 @@ class TestEffectiveRouting:
         assert b["in_app"] is True
 
 
+class TestFixedChannel:
+    def test_the_talk_message_source_always_goes_to_talk(self):
+        assert ne.effective_routing("mcp_talk_message", {}) == {"log_file": True, "in_app": True, "nextcloud_talk": True}
+
+    @pytest.mark.parametrize("stored", [{"nextcloud_talk": False}, {"log_file": False, "in_app": False, "nextcloud_talk": False}])
+    def test_a_stored_override_cannot_turn_the_fixed_channel_off(self, stored):
+        routing = ne.effective_routing("mcp_talk_message", {"NOTIFICATION_ROUTING": {"mcp_talk_message": stored}})
+        assert routing["nextcloud_talk"] is True
+        assert routing["log_file"] is stored.get("log_file", True) and routing["in_app"] is stored.get("in_app", True)
+
+    def test_the_source_is_valid_in_a_saved_routing_map(self):
+        ne.validate_routing_map({"mcp_talk_message": {"log_file": True, "in_app": True, "nextcloud_talk": True}})
+
+    def test_the_source_is_never_served_by_get_alerts(self):
+        assert "alert_type" not in ne.NOTIFICATION_SOURCES["mcp_talk_message"]
+
+    def test_the_panel_row_names_the_fixed_channel(self):
+        rows = {r["source"]: r for g in ne.build_routing_panel({}) for job in g["jobs"] for r in job}
+        assert rows["mcp_talk_message"]["fixed"] == ["nextcloud_talk"] and rows["crash_alert"]["fixed"] == []
+
+    def test_the_settings_page_renders_the_fixed_channel_checked_and_disabled(self, client):
+        import re
+        html = client.get("/settings").text
+        fixed = re.search(r'<input[^>]*data-notif-source="mcp_talk_message" data-notif-channel="nextcloud_talk"[^>]*>', html).group(0)
+        assert "checked" in fixed and "disabled" in fixed
+        free = re.search(r'<input[^>]*data-notif-source="mcp_talk_message" data-notif-channel="in_app"[^>]*>', html).group(0)
+        assert "disabled" not in free
+
+
 class TestTalkRetry:
     """A failed Talk send is queued and retried (Talk only) a bounded number of times; notify() still returns True."""
 
@@ -324,6 +353,31 @@ class TestNotifyChannels:
             ne.notify("network_fault", "Net", f"x {MARKER}", nextcloud_text="rich")
         send.assert_called_once()
         assert send.call_args[0][0] == "rich"
+
+    def test_notify_returns_the_talk_outcome(self):
+        with patch("notification_engine.load_config", return_value=self._routing(nextcloud_talk=True)):
+            with patch("notification_engine.nextcloud_talk.send_text_message", return_value=True):
+                assert ne.notify("network_fault", "Net", f"sent {MARKER}") == "sent"
+            with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False), \
+                 patch("notification_engine.nextcloud_talk.is_configured", return_value=True), patch.object(ne, "_pending_talk", []) as queue:
+                assert ne.notify("network_fault", "Net", f"queued {MARKER}") == "queued"
+                assert len(queue) == 1
+            with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False), \
+                 patch("notification_engine.nextcloud_talk.is_configured", return_value=False), patch.object(ne, "_pending_talk", []) as queue:
+                assert ne.notify("network_fault", "Net", f"unset {MARKER}") == "not_configured"
+                assert queue == []
+            with patch("notification_engine.nextcloud_talk.send_text_message", side_effect=lambda t, c, failure=None, sender="x": failure.update(status=403) and False), \
+                 patch("notification_engine.nextcloud_talk.is_configured", return_value=True), patch.object(ne, "_pending_talk", []) as queue:
+                assert ne.notify("network_fault", "Net", f"refused {MARKER}") == "rejected"
+                assert queue == []
+        with patch("notification_engine.load_config", return_value=self._routing(in_app=True)):
+            assert ne.notify("network_fault", "Net", f"no talk {MARKER}") is None
+
+    def test_the_talk_message_source_is_sent_as_the_given_sender(self):
+        with patch("notification_engine.load_config", return_value={}), \
+             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
+            assert ne.notify("mcp_talk_message", "MCP Talk Message", f"hello {MARKER}", sender="mcp") == "sent"
+        assert send.call_args.kwargs["sender"] == "mcp"
 
     def test_nextcloud_not_called_when_disabled(self):
         with patch("notification_engine.load_config", return_value=self._routing(in_app=True)), \

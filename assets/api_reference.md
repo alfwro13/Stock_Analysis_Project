@@ -90,6 +90,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Price-history CSV body | 500,000 characters, 10,000 rows (`422`) | `POST /api/accounts/{id}/price-history/import-csv` |
 | Option legs | 20 | `POST /api/options/payoff` |
 | ETF constituents | 50 | `POST /api/etf-predictors`, `PUT /api/etf-predictors/{id}`, `POST /api/etf-predictors/validate` |
+| MCP Talk message | `message` at most 32,000 characters (`MCP_TALK_MESSAGE_MAX_CHARS`; an error answer from the tool, not an HTTP status) | `send_talk_message` over `/mcp` |
 | Ticker search text | `q` at most 100 characters (`TICKER_SEARCH_MAX_CHARS`, `422`) | `GET /api/ticker-search`, `GET /api/ticker-quick-search` |
 | Account name | 100 characters (`422`) | `POST /api/accounts`, `PUT /api/accounts/{id}` |
 | Saved Views | 20 per page; name 100 characters; 50 filter conditions; filter `key`/`operator` 64 and `value`/`value2` 200 characters | `POST /api/ui-preferences/views` |
@@ -1653,7 +1654,7 @@ On success the server sets a `stepup` cookie: signed, `HttpOnly`, `SameSite=Stri
 
 **Step-up-gated routes.** These return `403` with the header `X-Step-Up-Required: 1` and detail `Password confirmation required.` until a valid `stepup` cookie is present; the Settings page reacts by opening the password prompt and retrying the action:
 
-`POST /api/settings`, `/api/system/git-pull`, `/api/system/restart`, `/api/system/force-restart`, `/api/system/terminate-jobs`, `/api/backup/restore`, `/api/generate-api-key`, `/api/generate-embed-token`, `/api/mcp-keys` (create and delete), `/api/mcp-keys/{id}/name`, `/api/mcp-remote/grants/{id}/name`, `/api/mcp-lan/enabled` (only when enabling), `/api/mcp-writes/enabled` (only when enabling), `/api/mcp-dip-radar/enabled` (only when enabling), `/api/mcp-writes/limits` (only when raising), `/api/mcp-problems/report-limit` (only when raising), `/api/mcp-keys/{id}/writes` (only when enabling), `/api/mcp-remote/grants/{id}/writes` (only when enabling), `/api/mcp-remote/enabled` (only when enabling), `/api/mcp-remote/token-life` (only for a life above 900 seconds), `/api/mcp-remote/token-boost`, `/api/mcp-remote/client`, `/api/mcp-remote/pairing`, `/api/mcp-remote/requests/{id}/approve`, `/api/save-account-email`, `/api/save-nextcloud-settings`, `/api/test-nextcloud-message`, `/api/save-ghostfolio-settings`, `/api/save-fred-api-key`, `/api/save-hf-token`, `/api/test-hf-token`, `/api/change-username`, `/api/rotate-app-secret`, `/api/logout-everywhere`, `/api/save-smtp-settings`, `/api/send-test-email`.
+`POST /api/settings`, `/api/system/git-pull`, `/api/system/restart`, `/api/system/force-restart`, `/api/system/terminate-jobs`, `/api/backup/restore`, `/api/generate-api-key`, `/api/generate-embed-token`, `/api/mcp-keys` (create and delete), `/api/mcp-keys/{id}/name`, `/api/mcp-remote/grants/{id}/name`, `/api/mcp-lan/enabled` (only when enabling), `/api/mcp-writes/enabled` (only when enabling), `/api/mcp-dip-radar/enabled` (only when enabling), `/api/mcp-talk/enabled` (only when enabling), `/api/mcp-talk/limit` (only when raising), `/api/mcp-writes/limits` (only when raising), `/api/mcp-problems/report-limit` (only when raising), `/api/mcp-keys/{id}/writes` (only when enabling), `/api/mcp-remote/grants/{id}/writes` (only when enabling), `/api/mcp-keys/{id}/talk` (only when enabling), `/api/mcp-remote/grants/{id}/talk` (only when enabling), `/api/mcp-remote/enabled` (only when enabling), `/api/mcp-remote/token-life` (only for a life above 900 seconds), `/api/mcp-remote/token-boost`, `/api/mcp-remote/client`, `/api/mcp-remote/pairing`, `/api/mcp-remote/requests/{id}/approve`, `/api/save-account-email`, `/api/save-nextcloud-settings`, `/api/test-nextcloud-message`, `/api/save-ghostfolio-settings`, `/api/save-fred-api-key`, `/api/save-hf-token`, `/api/test-hf-token`, `/api/change-username`, `/api/rotate-app-secret`, `/api/logout-everywhere`, `/api/save-smtp-settings`, `/api/send-test-email`.
 
 ---
 
@@ -1758,6 +1759,30 @@ Turns MCP Write Access on or off by writing `MCP_WRITES_ENABLED` to `config.json
 
 ---
 
+### `POST /api/mcp-keys/{key_id}/talk`
+
+Sets the **Talk** flag of one MCP Server key (`mcp_api_keys.talk_allowed`, default off): whether the key may post Talk messages through `send_talk_message`. Body `{ "enabled": true|false }`; anything else is `422`. **Turning it on requires a password step-up** (`403` with `X-Step-Up-Required: 1` otherwise); turning it off does not. `404` for an unknown key. Takes effect on the next `/mcp` request. Writes one `mcp_audit_log` row (`credential_kind` `session`, `mcp_name` `talk-on: key #<id>` or `talk-off: key #<id>`). Limited to 20 requests per minute. The key also needs `MCP_TALK_ENABLED`; `MCP_WRITES_ENABLED` is not needed.
+
+```json
+{ "status": "success", "enabled": true }
+```
+
+### `POST /api/mcp-talk/enabled`
+
+Turns on or off the connected assistant's right to post Talk messages over MCP (the **Let the assistant send Talk messages** switch) by writing `MCP_TALK_ENABLED` to `config.json` (default `false`). Body: `{ "enabled": true|false }`; anything else is `422`. **Enabling requires a password step-up** (`403` with `X-Step-Up-Required: 1` otherwise); disabling does not. Session and CSRF required; the key is not part of the `POST /api/settings` schema. Takes effect on the next `/mcp` request, with no restart. Limited to 10 requests per minute. A key or a connected app can post only when this switch and its own **Talk** flag are both on (`assets/mcp_integration.md`, **Write access**).
+
+```json
+{ "status": "success", "enabled": true }
+```
+
+### `POST /api/mcp-talk/limit`
+
+Saves `MCP_TALK_MESSAGES_PER_HOUR` to `config.json`: how many Talk messages one MCP key or grant may send in a rolling hour. Body: `{ "messages_per_hour": int }`, a whole number from 0 to 60 (`400` otherwise; a non-integer is `422`); 0 turns sending off. **A password step-up is required only when the value is raised above the saved one** (`403` with `X-Step-Up-Required: 1` otherwise); lowering needs none. Session and CSRF required; takes effect on the next message, with no restart. Writes one `mcp_audit_log` row (`mcp_name` `talk limit changed`). Limited to 10 requests per minute.
+
+```json
+{ "status": "success", "messages_per_hour": 5 }
+```
+
 ### `POST /api/mcp-dip-radar/enabled`
 
 Turns on or off the connected assistant's right to start, extend and stop Dip Radar monitors over MCP (the **Let the assistant start Dip Radar** switch) by writing `MCP_DIP_RADAR_ENABLED` to `config.json` (default `false`). Body: `{ "enabled": true|false }`; anything else is `422`. **Enabling requires a password step-up** (`403` with `X-Step-Up-Required: 1` otherwise); disabling does not. Session and CSRF required; the key is not part of the `POST /api/settings` schema. Takes effect on the next `/mcp` request, with no restart. Limited to 10 requests per minute. A key or a connected app can change a monitor only when this switch and its own **Changes** flag are both on; `MCP_WRITES_ENABLED` is not needed (`assets/mcp_integration.md`, **Write access**).
@@ -1780,7 +1805,7 @@ Saves `MCP_WRITE_LIMITS` to `config.json`: the per-key and per-app caps on MCP c
 
 ### `GET /api/mcp-writes/changes`
 
-Lists the `mcp_write_log` rows behind the **Recent Changes** table: changes of every status, newest first, at most `MCP_WRITE_CHANGES_ROWS` (50) after the filters. Query parameters, all optional: `status` (repeatable: `executing`, `executed`, `undone`, `refused`, `failed`; with none, every row is listed, including an older row stored as `pending` or `expired`), `kind` (`watchlist`, `target`, `dip_radar` or `undo`) and `connection` (`key:<id>`, `oauth:<id>` or `dashboard:0`). An unknown `status` or `kind` is `400`. `created_at` is an ISO 8601 UTC timestamp (`...Z`) that the browser shows in local time; `connection` is a label such as `key #3 (name)`, `remote grant #2` or `Settings (you)`; `reason` is a fixed text or `null`; `undoable` is true for an executed change that can be undone. `connections` lists the values and labels for the connection filter.
+Lists the `mcp_write_log` rows behind the **Recent Changes** table: changes of every status, newest first, at most `MCP_WRITE_CHANGES_ROWS` (50) after the filters. Query parameters, all optional: `status` (repeatable: `executing`, `executed`, `undone`, `refused`, `failed`; with none, every row is listed, including an older row stored as `pending` or `expired`), `kind` (`watchlist`, `target`, `dip_radar`, `talk` or `undo`) and `connection` (`key:<id>`, `oauth:<id>` or `dashboard:0`). An unknown `status` or `kind` is `400`. `created_at` is an ISO 8601 UTC timestamp (`...Z`) that the browser shows in local time; `connection` is a label such as `key #3 (name)`, `remote grant #2` or `Settings (you)`; `reason` is a fixed text or `null`; `undoable` is true for an executed change that can be undone. `connections` lists the values and labels for the connection filter.
 
 ```json
 {
@@ -1986,6 +2011,14 @@ Sets or clears the name of one connected app (`mcp_oauth_grants.name`). Requires
 ### `POST /api/mcp-remote/grants/{grant_id}/writes`
 
 Sets the **Changes** flag of one connected app (`mcp_oauth_grants.write_allowed`, default off): whether the app may change the Watchlist and Position Targets when the user's own chat message asks for it. The OAuth scope stays `mcp:read`, so no new approval is needed. Body `{ "enabled": true|false }`; anything else is `422`. **Turning it on requires a password step-up**; turning it off does not. `grant_id` has the same shape as for revoke; `404` for a revoked, expired or unknown app. Takes effect on the next `/mcp` request. Writes one `mcp_audit_log` row (`credential_kind` `session`, `key_id` the grant id, `mcp_name` `writes-on` or `writes-off`). Limited to 20 requests per minute. The app also needs `MCP_WRITES_ENABLED`.
+
+```json
+{ "status": "success", "enabled": true }
+```
+
+### `POST /api/mcp-remote/grants/{grant_id}/talk`
+
+Sets the **Talk** flag of one connected app (`mcp_oauth_grants.talk_allowed`, default off): whether the app may post Talk messages through `send_talk_message`. The OAuth scope stays `mcp:read`, so no new approval is needed. Body `{ "enabled": true|false }`; anything else is `422`. **Turning it on requires a password step-up**; turning it off does not. `grant_id` has the same shape as for revoke; `404` for a revoked, expired or unknown app. Takes effect on the next `/mcp` request. Writes one `mcp_audit_log` row (`credential_kind` `session`, `key_id` the grant id, `mcp_name` `talk-on` or `talk-off`). Limited to 20 requests per minute. The app also needs `MCP_TALK_ENABLED`.
 
 ```json
 { "status": "success", "enabled": true }

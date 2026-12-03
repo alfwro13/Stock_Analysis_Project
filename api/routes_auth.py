@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 
 from api.deps import FiniteModel, enforce_login_lockout, limiter, record_password_attempt, refuse_writes_during_restore, require_step_up, _error_500
-from config import BASE_DIR, load_config, update_config_atomic, validate_mcp_reports_per_hour, validate_mcp_write_limits
+from config import BASE_DIR, load_config, update_config_atomic, validate_mcp_reports_per_hour, validate_mcp_talk_messages_per_hour, validate_mcp_write_limits
 from constants import INVESTMENT_POLICY_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_RESOLUTION_MAX_CHARS, MCP_PROBLEM_ROWS
 from db.database import get_connection
 from mcp_server import audit, keys as mcp_keys, problems as mcp_problems, writes as mcp_writes
@@ -308,6 +308,44 @@ def undo_mcp_write_change(request: Request, change_id: str):
         return _error_500(e)
     audit.record_action(f"change undone: {result['change_id']}", request.client.host if request.client else None)
     return {"status": "success", **result}
+
+
+@auth_router.post("/mcp-talk/enabled")
+@limiter.limit("10/minute")
+def set_mcp_talk_enabled(request: Request, body: McpLanToggle):
+    if body.enabled:
+        require_step_up(request)
+    update_config_atomic({"MCP_TALK_ENABLED": body.enabled})
+    return {"status": "success", "enabled": body.enabled}
+
+
+class McpTalkLimit(BaseModel):
+    messages_per_hour: StrictInt
+
+
+@auth_router.post("/mcp-talk/limit")
+@limiter.limit("10/minute")
+def set_mcp_talk_limit(request: Request, body: McpTalkLimit):
+    try:
+        value = validate_mcp_talk_messages_per_hour(body.messages_per_hour)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if value > load_config()["MCP_TALK_MESSAGES_PER_HOUR"]:
+        require_step_up(request)
+    update_config_atomic({"MCP_TALK_MESSAGES_PER_HOUR": value})
+    audit.record_action("talk limit changed", request.client.host if request.client else None)
+    return {"status": "success", "messages_per_hour": value}
+
+
+@auth_router.post("/mcp-keys/{key_id}/talk")
+@limiter.limit("20/minute")
+def set_mcp_key_talk(request: Request, key_id: int, body: McpLanToggle):
+    if body.enabled:
+        require_step_up(request)
+    if not mcp_keys.set_talk_allowed(key_id, body.enabled):
+        raise HTTPException(status_code=404, detail="No such MCP key.")
+    audit.record_action(f"talk-{'on' if body.enabled else 'off'}: key #{key_id}", request.client.host if request.client else None)
+    return {"status": "success", "enabled": body.enabled}
 
 
 @auth_router.post("/mcp-keys/{key_id}/writes")
