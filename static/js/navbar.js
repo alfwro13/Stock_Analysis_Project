@@ -1,4 +1,4 @@
-// Global notification poller + data-freshness badge for the Bootstrap navbar in base.html.
+// Global notification poller, data-freshness badge and Search box for the Bootstrap navbar in base.html.
 // Runs on every non-embed page so background alerts are never missed.
 let globalLastNotificationId = null;
 
@@ -89,7 +89,157 @@ async function loadFreshnessBadge() {
     } catch (e) { /* fail silently — badge is non-critical */ }
 }
 
+const NAV_SEARCH_IDLE = '🔍 Search';
+const NAV_SEARCH_ACTIVE = '🔍 Search ticker or name...';
+const NAV_SEARCH_SCOPES = { Portfolio: 'scope-portfolio', Watchlist: 'scope-watchlist', Universe: 'scope-universe' };
+
+async function _navSearchFetch(url) {
+    try {
+        const r = await fetch(url);
+        const d = await r.json();
+        return r.ok && d.status === 'success' ? (d.results || []) : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function initNavTickerSearch() {
+    const input = document.getElementById('navTickerSearchInput');
+    if (!input) return;
+    const wrap = input.closest('.nav-ticker-search');
+    const box = document.getElementById('navTickerSearchResults');
+    const state = { seq: 0, timer: null, items: [], active: -1, status: '', openOnResults: false };
+
+    const stockUrl = ticker => '/stock/' + encodeURIComponent(ticker);
+
+    function setOpen(open) {
+        box.classList.toggle('d-none', !open);
+        input.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    function render() {
+        box.replaceChildren();
+        state.items.forEach((m, i) => {
+            const row = document.createElement('a');
+            row.className = 'nav-ticker-search-item' + (i === state.active ? ' active' : '');
+            row.href = stockUrl(m.ticker);
+            row.setAttribute('role', 'option');
+            row.addEventListener('mousedown', e => e.preventDefault());
+            const ticker = document.createElement('span');
+            ticker.className = 'nav-ticker-search-ticker';
+            ticker.textContent = m.ticker;
+            const name = document.createElement('span');
+            name.className = 'nav-ticker-search-name';
+            name.textContent = m.company_name || '';
+            const scope = document.createElement('span');
+            scope.className = 'nav-ticker-search-scope ' + (NAV_SEARCH_SCOPES[m.scope] || 'scope-untracked');
+            scope.textContent = m.scope || 'Not tracked';
+            row.append(ticker, name, scope);
+            box.appendChild(row);
+        });
+        if (state.status) {
+            const note = document.createElement('div');
+            note.className = 'nav-ticker-search-status';
+            note.textContent = state.status;
+            box.appendChild(note);
+        }
+        setOpen(state.items.length > 0 || state.status !== '');
+        if (state.active >= 0) box.children[state.active].scrollIntoView({ block: 'nearest' });
+    }
+
+    function openPick() {
+        const pick = state.items[state.active >= 0 ? state.active : 0];
+        if (pick) window.location.href = stockUrl(pick.ticker);
+        return Boolean(pick);
+    }
+
+    async function search(query) {
+        const id = ++state.seq;
+        const q = encodeURIComponent(query);
+        state.items = [];
+        state.active = -1;
+        state.status = 'Searching...';
+        render();
+        const yahoo = _navSearchFetch(`/api/ticker-search?q=${q}`);
+        const local = await _navSearchFetch(`/api/ticker-quick-search?q=${q}`);
+        if (id !== state.seq) return;
+        state.items = local || [];
+        state.status = 'Searching Yahoo Finance...';
+        if (state.openOnResults && openPick()) return;
+        render();
+        const external = await yahoo;
+        if (id !== state.seq) return;
+        const seen = new Set(state.items.map(m => m.ticker.toUpperCase()));
+        (external || []).forEach(m => {
+            if (m.ticker && !seen.has(m.ticker.toUpperCase())) {
+                seen.add(m.ticker.toUpperCase());
+                state.items.push(m);
+            }
+        });
+        state.status = state.items.length ? (external === null ? 'Yahoo Finance search unavailable.' : '') : 'No matches found.';
+        if (state.openOnResults && openPick()) return;
+        state.openOnResults = false;
+        render();
+    }
+
+    function reset() {
+        clearTimeout(state.timer);
+        state.seq++;
+        state.items = [];
+        state.active = -1;
+        state.status = '';
+        state.openOnResults = false;
+        input.value = '';
+        render();
+    }
+
+    input.addEventListener('focus', () => {
+        input.placeholder = NAV_SEARCH_ACTIVE;
+        const roomRight = window.innerWidth - wrap.getBoundingClientRect().left;
+        wrap.classList.toggle('align-end', roomRight < box.offsetWidth || roomRight < 450);
+    });
+    input.addEventListener('blur', () => {
+        input.placeholder = NAV_SEARCH_IDLE;
+        reset();
+    });
+    input.addEventListener('input', () => {
+        clearTimeout(state.timer);
+        state.openOnResults = false;
+        const query = input.value.trim();
+        if (!query) {
+            state.seq++;
+            state.items = [];
+            state.status = '';
+            render();
+            return;
+        }
+        state.timer = setTimeout(() => { state.timer = null; search(query); }, 300);
+    });
+    input.addEventListener('keydown', e => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (!state.items.length) return;
+            e.preventDefault();
+            const step = e.key === 'ArrowDown' ? 1 : -1;
+            state.active = (state.active + step + state.items.length) % state.items.length;
+            render();
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            const query = input.value.trim();
+            if (!query || openPick()) return;
+            state.openOnResults = true;
+            if (state.timer) {
+                clearTimeout(state.timer);
+                state.timer = null;
+                search(query);
+            }
+        } else if (e.key === 'Escape') {
+            input.blur();
+        }
+    });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    initNavTickerSearch();
     initGlobalBrowserNotifications();
     loadFreshnessBadge();
     setInterval(pollGlobalSystemNotifications, 15000);

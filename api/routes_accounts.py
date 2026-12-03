@@ -28,9 +28,13 @@ from accounts.portfolio_metrics_engine import (
 )
 import notification_engine
 from db.account_reminders import get_reminders
+from db.helpers import local_ticker_scopes, search_local_tickers
 from api.deps import FiniteModel, job_busy_response, limiter, refuse_writes_during_restore, _error_500
 from config import load_config
-from constants import ACCOUNT_NAME_MAX_CHARS, CSV_IMPORT_MAX_BYTES, CSV_IMPORT_MAX_ROWS, PRICE_CSV_MAX_CHARS
+from constants import (
+    ACCOUNT_NAME_MAX_CHARS, CSV_IMPORT_MAX_BYTES, CSV_IMPORT_MAX_ROWS, PRICE_CSV_MAX_CHARS,
+    TICKER_QUICK_SEARCH_RESULTS, TICKER_SEARCH_MAX_CHARS,
+)
 from db.database import (
     get_accounts,
     get_account,
@@ -685,14 +689,28 @@ def api_ticker_lookup(request: Request, q: str):
 
 @accounts_router.get("/ticker-search")
 @limiter.limit("30/minute")
-def api_ticker_search(request: Request, q: str):
+def api_ticker_search(request: Request, q: str = Query(..., max_length=TICKER_SEARCH_MAX_CHARS)):
     try:
         if not q or not q.strip():
             return JSONResponse(status_code=422, content={"status": "error", "message": "q is required."})
         results = yahoo_engine.search_ticker(q.strip())
+        scopes = local_ticker_scopes([r["ticker"] for r in results])
+        results = [{**r, "scope": scopes.get(r["ticker"].upper())} for r in results]
         return JSONResponse(content={"status": "success", "results": results})
     except Exception as e:
         logger.error("api_ticker_search failed for %r: %s", q, e)
+        return _error_500(e)
+
+
+@accounts_router.get("/ticker-quick-search")
+@limiter.limit("120/minute")
+def api_ticker_quick_search(request: Request, q: str = Query(..., max_length=TICKER_SEARCH_MAX_CHARS)):
+    try:
+        if not q.strip():
+            return JSONResponse(status_code=422, content={"status": "error", "message": "q is required."})
+        return JSONResponse(content={"status": "success", "results": search_local_tickers(q, TICKER_QUICK_SEARCH_RESULTS)})
+    except Exception as e:
+        logger.error("api_ticker_quick_search failed for %r: %s", q, e)
         return _error_500(e)
 
 

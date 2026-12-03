@@ -90,6 +90,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Price-history CSV body | 500,000 characters, 10,000 rows (`422`) | `POST /api/accounts/{id}/price-history/import-csv` |
 | Option legs | 20 | `POST /api/options/payoff` |
 | ETF constituents | 50 | `POST /api/etf-predictors`, `PUT /api/etf-predictors/{id}`, `POST /api/etf-predictors/validate` |
+| Ticker search text | `q` at most 100 characters (`TICKER_SEARCH_MAX_CHARS`, `422`) | `GET /api/ticker-search`, `GET /api/ticker-quick-search` |
 | Account name | 100 characters (`422`) | `POST /api/accounts`, `PUT /api/accounts/{id}` |
 | Saved Views | 20 per page; name 100 characters; 50 filter conditions; filter `key`/`operator` 64 and `value`/`value2` 200 characters | `POST /api/ui-preferences/views` |
 | Investment policy text | 50,000 characters (`INVESTMENT_POLICY_MAX_CHARS`, `422`); the MCP Server refuses a longer file on disk too | `PUT /api/investment-policy` |
@@ -309,9 +310,9 @@ Removes a ticker from the native Watchlist account (the star toggle on `/stock/{
 
 ---
 
-### `GET /api/ticker-search?q=`
+### `GET /api/ticker-quick-search?q=`
 
-Company-name or ticker autocomplete (wraps `yfinance.Search`), used by the "+ Add Ticker" modal on the Watchlist account's detail page. Cached 1 hour per query.
+Instant ticker search over the dashboard's own data, used by the navbar Search box (shown on every non-embed page). Matches the ticker or company name against Portfolio, Watchlist and the market universe (`stock_signals` rows included) using the local database only; no Yahoo call is made. Portfolio matches come first and an exact ticker match is always on top. Returns at most `TICKER_QUICK_SEARCH_RESULTS` (8) results. Session auth; limited to 120 requests per minute. `q` is required and at most `TICKER_SEARCH_MAX_CHARS` (100) characters; a blank or longer value is `422`.
 
 **Response**
 
@@ -319,10 +320,31 @@ Company-name or ticker autocomplete (wraps `yfinance.Search`), used by the "+ Ad
 {
   "status": "success",
   "results": [
-    { "ticker": "AAPL", "company_name": "Apple Inc.", "quote_type": "EQUITY" }
+    { "ticker": "AAPL", "company_name": "Apple Inc.", "quote_type": "EQUITY", "scope": "Portfolio" }
   ]
 }
 ```
+
+`scope` is `"Portfolio"`, `"Watchlist"` or `"Universe"`.
+
+---
+
+### `GET /api/ticker-search?q=`
+
+Company-name or ticker autocomplete (wraps `yfinance.Search`), used by the "+ Add Ticker" modal on the Watchlist account's detail page and, after the local matches of `GET /api/ticker-quick-search`, by the navbar Search box. Cached 1 hour per query. `q` is at most `TICKER_SEARCH_MAX_CHARS` (100) characters; a longer value is `422`.
+
+**Response**
+
+```json
+{
+  "status": "success",
+  "results": [
+    { "ticker": "AAPL", "company_name": "Apple Inc.", "quote_type": "EQUITY", "scope": "Portfolio" }
+  ]
+}
+```
+
+`scope` is `"Portfolio"`, `"Watchlist"` or `"Universe"` when the dashboard tracks the ticker, and `null` when it does not (the navbar shows **Not tracked**).
 
 ---
 
@@ -2819,7 +2841,8 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `POST` | `/api/ghostfolio/discover` | Discover Ghostfolio accounts |
 | `POST` | `/api/watchlist/add` | Add ticker to watchlist (native, via Watchlist account) |
 | `POST` | `/api/watchlist/remove` | Remove ticker from watchlist (native, via Watchlist account) |
-| `GET` | `/api/ticker-search` | Company-name/ticker autocomplete for add-ticker UI |
+| `GET` | `/api/ticker-search` | Yahoo company-name/ticker autocomplete for the add-ticker UI and the navbar Search |
+| `GET` | `/api/ticker-quick-search` | Local (Portfolio, Watchlist, universe) ticker search for the navbar Search |
 | `GET` | `/api/accounts/{id}/watchlist-items` | List a Watchlist account's tickers |
 | `POST` | `/api/accounts/{id}/watchlist-items` | Add a ticker to a Watchlist account |
 | `POST` | `/api/accounts/{id}/watchlist-items/bulk-delete` | Bulk-delete tickers from a Watchlist account |
