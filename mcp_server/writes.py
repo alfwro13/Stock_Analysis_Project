@@ -71,12 +71,12 @@ _LIMIT_KEYS = (("low", "low_limit"), ("high", "high_limit"))
 _CAP_TEXT = {
     "changes_per_day": "The daily limit of changes for this connection is reached; try again after midnight UTC.",
     "adds_per_day": "The daily limit of Watchlist additions for this connection is reached; try again after midnight UTC.",
-    "dip_radar_monitors": "Claude already runs the most Dip Radar monitors allowed; stop one first.",
+    "dip_radar_monitors": "You already run the most Dip Radar monitors allowed; stop one first.",
 }
 _CAP_REASON = {
     "changes_per_day": "the daily limit of changes",
     "adds_per_day": "the daily limit of Watchlist additions",
-    "dip_radar_monitors": "the limit of Dip Radar monitors Claude may run",
+    "dip_radar_monitors": "the limit of Dip Radar monitors MCP connections may run",
 }
 
 
@@ -157,7 +157,7 @@ def _refuse_for_cap(who: caller_context.Caller, kind: str, ticker: str, cap: str
             "expected": "{}", "proposed": "{}", "summary": "Refused: " + _CAP_REASON[cap], "status": "refused",
             "created_at": stamp, "expires_at": stamp, "failure_reason": cap,
         })
-        events.writes_capped(who.label, _CAP_REASON[cap])
+        events.writes_capped(_who_label(who), _CAP_REASON[cap])
     raise ToolError(_CAP_TEXT[cap])
 
 
@@ -224,8 +224,17 @@ def _apply(who: caller_context.Caller, kind: str, ticker: str, summary: str, exp
         raise ToolError(refusal.text)
     except _Failed:
         raise ToolError(FAILED)
-    _notify(f"Claude ({who.label})", row, previous, new)
+    _notify(_who_label(who), row, previous, new)
     return _result(row)
+
+
+def _who_label(who: caller_context.Caller) -> str:
+    """The connection's Settings label (with its name); the bare id label when the lookup fails, so the notification still goes out."""
+    try:
+        return keys.connection_label(who.kind, who.credential_id)
+    except Exception as e:
+        logger.warning("Could not read the name of MCP connection %s #%s: %s", who.kind, who.credential_id, e)
+        return who.label
 
 
 def _notify(actor: str, row: dict, previous: dict, new: dict) -> None:

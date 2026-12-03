@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Iterable, List, Optional, Tuple
 
 from db import mcp_keys as db_mcp_keys
+from db import mcp_oauth as db_mcp_oauth
 import time_engine
 from constants import MCP_KEYS_MAX, MCP_KEY_LAST_USED_WRITE_SECONDS, MCP_KEY_NAME_MAX_CHARS
 from utils import clean_display_text
@@ -79,16 +80,23 @@ def record_use(key_id: int) -> None:
 
 
 def connection_labels(credentials: Iterable[Tuple[str, int]]) -> dict:
-    """Settings-table label of each ("key" | "oauth", id) connection: key name (or deleted) or remote grant."""
+    """Label of each ("key" | "oauth", id) connection wherever a source is shown: key name (or deleted), remote grant name if set."""
+    credentials = list(credentials)
     names = {row["id"]: clean_display_text(row["name"], MCP_KEY_NAME_MAX_CHARS) for row in list_keys()}
+    grant_names = db_mcp_oauth.grant_names() if any(kind != "key" for kind, _ in credentials) else {}
     labels = {}
     for kind, credential_id in credentials:
         if kind == "key":
             name = names.get(credential_id)
             labels[(kind, credential_id)] = f"key #{credential_id}" + (f" ({name})" if name else " (deleted)")
         else:
-            labels[(kind, credential_id)] = f"remote grant #{credential_id}"
+            name = clean_display_text(grant_names.get(credential_id), MCP_KEY_NAME_MAX_CHARS)
+            labels[(kind, credential_id)] = f"remote grant #{credential_id}" + (f" ({name})" if name else "")
     return labels
+
+
+def connection_label(kind: str, credential_id: int) -> str:
+    return connection_labels([(kind, credential_id)])[(kind, credential_id)]
 
 
 def list_keys() -> List[dict]:
@@ -113,6 +121,16 @@ def create_key(name: str) -> dict:
         raise DuplicateKeyName
     invalidate()
     return {"id": key_id, "name": name, "key": key}
+
+
+def rename_key(key_id: int, name: str) -> bool:
+    """False when no such key; DuplicateKeyName when another key has the name (case ignored, as on create)."""
+    if any(row["id"] != key_id and row["name"].casefold() == name.casefold() for row in db_mcp_keys.list_keys()):
+        raise DuplicateKeyName
+    renamed = db_mcp_keys.rename_key(key_id, name)
+    if renamed is None:
+        raise DuplicateKeyName
+    return renamed
 
 
 def delete_key(key_id: int) -> bool:

@@ -185,7 +185,7 @@ def list_active_grants(now: str, limit: int) -> List[dict]:
     try:
         conn = get_connection()
         rows = conn.execute(
-            "SELECT id, client_id, created_at, expires_at, last_used_at, last_address, write_allowed FROM mcp_oauth_grants "
+            "SELECT id, client_id, created_at, expires_at, last_used_at, last_address, write_allowed, name FROM mcp_oauth_grants "
             "WHERE revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC, id DESC LIMIT ?",
             (now, limit),
         ).fetchall()
@@ -195,13 +195,13 @@ def list_active_grants(now: str, limit: int) -> List[dict]:
             conn.close()
 
 
-def approve_request(request_id: str, now: str) -> bool:
+def approve_request(request_id: str, now: str, name: Optional[str] = None) -> bool:
     conn = None
     try:
         conn = get_connection()
         changed = conn.execute(
-            "UPDATE mcp_oauth_requests SET status = 'approved', decided_at = ? WHERE id = ? AND status = 'pending' AND expires_at > ?",
-            (now, request_id, now),
+            "UPDATE mcp_oauth_requests SET status = 'approved', decided_at = ?, name = ? WHERE id = ? AND status = 'pending' AND expires_at > ?",
+            (now, name, request_id, now),
         ).rowcount
         conn.commit()
         return changed > 0
@@ -279,6 +279,7 @@ def create_grant(request_id: str, grant: dict, tokens: List[dict]) -> Optional[i
         if not linked or current is None or current["client_id"] != grant["client_id"]:
             conn.rollback()
             return None
+        conn.execute("UPDATE mcp_oauth_grants SET name = (SELECT name FROM mcp_oauth_requests WHERE id = ?) WHERE id = ?", (request_id, grant_id))
         _insert_tokens(conn, grant_id, tokens)
         conn.commit()
         return grant_id
@@ -385,6 +386,31 @@ def set_grant_write_allowed(grant_id: int, allowed: bool, now: str) -> bool:
         ).rowcount
         conn.commit()
         return changed > 0
+    finally:
+        if conn:
+            conn.close()
+
+
+def rename_grant(grant_id: int, name: Optional[str], now: str) -> bool:
+    conn = None
+    try:
+        conn = get_connection()
+        changed = conn.execute(
+            "UPDATE mcp_oauth_grants SET name = ? WHERE id = ? AND revoked_at IS NULL AND expires_at > ?", (name, grant_id, now)
+        ).rowcount
+        conn.commit()
+        return changed > 0
+    finally:
+        if conn:
+            conn.close()
+
+
+def grant_names() -> dict:
+    """{grant id: name} of every named grant, revoked and expired ones included, so old log rows keep their label."""
+    conn = None
+    try:
+        conn = get_connection()
+        return {row["id"]: row["name"] for row in conn.execute("SELECT id, name FROM mcp_oauth_grants WHERE name IS NOT NULL")}
     finally:
         if conn:
             conn.close()

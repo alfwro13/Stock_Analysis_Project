@@ -85,13 +85,13 @@ async function toggleMcpSwitch(box, url, msgId, onText, offText) {
 function toggleMcpWrites(box) {
     return toggleMcpSwitch(box, '/api/mcp-writes/enabled', 'mcp-writes-enabled-msg',
         'MCP Write Access enabled. Keys and apps with their Changes box ticked can now change the Watchlist and Position Targets when you ask.',
-        'MCP Write Access disabled. Claude can no longer change the Watchlist or Position Targets.');
+        'MCP Write Access disabled. MCP connections can no longer change the Watchlist or Position Targets.');
 }
 
 function toggleMcpDipRadar(box) {
     return toggleMcpSwitch(box, '/api/mcp-dip-radar/enabled', 'mcp-dip-radar-enabled-msg',
-        'Claude may now start, extend and stop Dip Radar monitors through keys and apps with their Changes box ticked.',
-        'Claude can no longer start or change Dip Radar monitors.');
+        'MCP connections may now start, extend and stop Dip Radar monitors through keys and apps with their Changes box ticked.',
+        'MCP connections can no longer start or change Dip Radar monitors.');
 }
 
 async function saveMcpWriteLimits() {
@@ -139,7 +139,8 @@ async function loadMcpKeys() {
     }
     body.innerHTML = keys.map(k => `<tr><td>${escapeHtml(k.name)}</td><td>${escapeHtml(k.created_at)}</td><td>${escapeHtml(k.last_used_at || 'Never')}</td>`
         + `<td><input type="checkbox" class="form-check-input" data-key-writes="${escapeHtml(String(k.id))}" aria-label="Allow ${escapeHtml(k.name)} to propose changes"${k.write_allowed ? ' checked' : ''}></td>`
-        + `<td><button type="button" class="btn btn-danger mt-0" data-key-id="${escapeHtml(String(k.id))}" data-key-name="${escapeHtml(k.name)}">🗑️ Delete</button></td></tr>`).join('');
+        + `<td><button type="button" class="btn btn-secondary mt-0" data-key-rename="${escapeHtml(String(k.id))}" data-key-name="${escapeHtml(k.name)}">✏️ Rename</button> `
+        + `<button type="button" class="btn btn-danger mt-0" data-key-id="${escapeHtml(String(k.id))}" data-key-name="${escapeHtml(k.name)}">🗑️ Delete</button></td></tr>`).join('');
     applyMcpLanState();
 }
 
@@ -158,6 +159,22 @@ async function createMcpKey() {
         loadMcpKeys();
     } else {
         setStatus('mcp-key-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to create the key.');
+    }
+}
+
+async function renameMcpKey(id, current) {
+    const name = prompt(`New name for the MCP key "${current}":`, current);
+    if (name === null) return;
+    if (!name.trim()) { setStatus('mcp-key-msg', 'error', 'Enter a name for the key.'); return; }
+    setStatus('mcp-key-msg', 'info', 'Renaming…');
+    const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim() }) };
+    const res = await stepUpFetch('/api/mcp-keys/' + encodeURIComponent(id) + '/name', options);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+        setStatus('mcp-key-msg', 'success', 'Key renamed.');
+        loadMcpKeys();
+    } else {
+        setStatus('mcp-key-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to rename the key.');
     }
 }
 
@@ -180,6 +197,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const keysBody = document.getElementById('mcp-keys-body');
     if (!keysBody) return;
     keysBody.addEventListener('click', e => {
+        const rename = e.target.closest('button[data-key-rename]');
+        if (rename) renameMcpKey(rename.dataset.keyRename, rename.dataset.keyName);
         const btn = e.target.closest('button[data-key-id]');
         if (btn) deleteMcpKey(btn.dataset.keyId, btn.dataset.keyName);
     });
@@ -302,7 +321,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (card.open) loadMcpChanges();
 });
 
-const MCP_PROBLEM_KIND_LABELS = { tool_error: 'Tool error', behind: 'Behind', missing: 'Missing', claude_report: 'Claude report' };
+const MCP_PROBLEM_KIND_LABELS = { tool_error: 'Tool error', behind: 'Behind', missing: 'Missing', assistant_report: 'Assistant report' };
 const MCP_PROBLEM_STATUS_LABELS = { open: 'Open', fixed: 'Fixed', clarified: 'Clarified', dismissed: 'Dismissed' };
 let mcpProblemsLoaded = false;
 
@@ -478,7 +497,7 @@ async function loadInvestmentPolicy() {
     if (data.load_error) {
         setStatus('policy-load-msg', 'warning', data.load_error + ' Saving replaces it.');
     } else if (!data.configured) {
-        setStatus('policy-load-msg', 'warning', 'No policy saved yet. The text below is the suggested template: replace the placeholders with your own rules before saving, or Claude will read them as yours.');
+        setStatus('policy-load-msg', 'warning', 'No policy saved yet. The text below is the suggested template: replace the placeholders with your own rules before saving, or the assistant will read them as yours.');
     } else {
         loadMsg.textContent = '';
         loadMsg.className = '';
@@ -492,7 +511,7 @@ async function saveInvestmentPolicy() {
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
         await loadInvestmentPolicy();
-        setStatus('policy-save-msg', 'success', data.configured ? 'Policy saved. Claude reads it on its next request.' : 'The policy is empty, so Claude is told it is not configured.');
+        setStatus('policy-save-msg', 'success', data.configured ? 'Policy saved. The assistant reads it on its next request.' : 'The policy is empty, so the assistant is told it is not configured.');
     } else {
         setStatus('policy-save-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save the policy. Check that it is within the character limit.');
     }

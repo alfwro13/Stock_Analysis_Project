@@ -89,3 +89,18 @@ def set_key_write_allowed(key_id: int, allowed: bool) -> bool:
     finally:
         if conn:
             conn.close()
+
+
+def rename_key(key_id: int, name: str) -> Optional[bool]:
+    """True when renamed, False when no such key, None when another key has the name."""
+    conn = None
+    try:
+        conn = get_connection()
+        changed = conn.execute("UPDATE mcp_api_keys SET name = ? WHERE id = ?", (name, key_id)).rowcount
+        conn.commit()
+        return changed > 0
+    except sqlite3.IntegrityError:
+        return None
+    finally:
+        if conn:
+            conn.close()

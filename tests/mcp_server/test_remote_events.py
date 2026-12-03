@@ -26,7 +26,7 @@ def texts(sent):
 class TestRegistry:
     def test_the_source_has_the_canonical_label_and_hangs_under_the_mcp_server(self):
         meta = ne.NOTIFICATION_SOURCES[events.SOURCE]
-        assert meta["label"] == "MCP Remote Access" and meta["job_id"] == "claude_mcp_server_source"
+        assert meta["label"] == "MCP Remote Access" and meta["job_id"] == "mcp_server_source"
         assert meta["default"] == {"log_file": True, "in_app": True, "nextcloud_talk": True}
 
     def test_its_rows_are_never_served_to_an_mcp_client(self):
@@ -36,7 +36,7 @@ class TestRegistry:
     def test_the_panel_lists_it_under_the_mcp_server_row(self):
         panel = ne.build_routing_panel({})
         rows = [row for group in panel for job in group["jobs"] for row in job]
-        position = next(i for i, row in enumerate(rows) if row["source"] == "claude_mcp_server_source")
+        position = next(i for i, row in enumerate(rows) if row["source"] == "mcp_server_source")
         assert rows[position + 1]["source"] == events.SOURCE and rows[position + 1]["label"] == "MCP Remote Access"
 
     def test_events_go_through_the_router_with_a_prefixed_talk_text(self, remote_notifications):

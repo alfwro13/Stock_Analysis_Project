@@ -117,7 +117,7 @@ CSV_IMPORT_MAX_TICKERS      = 200              # unique tickers in one CSV: each
 PRICE_CSV_MAX_CHARS         = 500_000          # price-history CSV body
 PRICE_CSV_MAX_ROWS          = 10_000
 ACCOUNT_NAME_MAX_CHARS      = 100              # AccountBody.name
-MCP_KEY_NAME_MAX_CHARS    = 60               # name of an MCP Server key (McpKeyBody.name)
+MCP_KEY_NAME_MAX_CHARS    = 60               # name of an MCP connection: a key (McpKeyBody.name) or a Remote Access app (McpConnectionName.name)
 MCP_KEYS_MAX                = 20               # MCP Server keys that can exist at once
 MCP_KEY_LAST_USED_WRITE_SECONDS = 60           # an MCP key's last-used time is written at most this often
 INVESTMENT_POLICY_MAX_CHARS = 50_000           # data/investment_policy.md served by the MCP Server; a longer file is refused, not cut
@@ -188,7 +188,7 @@ MCP_PROBLEM_ROWS            = 200              # rows listed by GET /api/mcp-pro
 MCP_PROBLEM_STATUSES        = ("open", "fixed", "clarified", "dismissed")  # triage status of an mcp_problem_log row; new rows are open
 MCP_PROBLEM_RESOLUTION_MAX_CHARS = 500         # operator-written resolution note of one mcp_problem_log row
 MCP_REPORT_ARG_MAX_CHARS    = 4000             # `observed` and `why` arguments of report_data_issue; longer is refused, shorter is clipped below
-MCP_REPORT_PART_MAX_CHARS   = 450              # stored length of `observed` and of `why` in a claude_report row
+MCP_REPORT_PART_MAX_CHARS   = 450              # stored length of `observed` and of `why` in an assistant_report row
 MCP_REPORT_FIELD_MAX_CHARS  = 64               # `field` argument of report_data_issue
 MCP_REPORTS_PER_HOUR_DEFAULT = 10              # config.json MCP_REPORTS_PER_HOUR: report_data_issue calls per key or grant per rolling hour
 MCP_REPORTS_PER_HOUR_BOUNDS = (0, 60)          # (min, max) a saved MCP_REPORTS_PER_HOUR may take; 0 blocks reports
@@ -272,7 +272,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.252" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.253" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

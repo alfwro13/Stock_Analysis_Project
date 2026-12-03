@@ -95,6 +95,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Investment policy text | 50,000 characters (`INVESTMENT_POLICY_MAX_CHARS`, `422`); the MCP Server refuses a longer file on disk too | `PUT /api/investment-policy` |
 | MCP Position Target price | `low_limit` / `high_limit` of the MCP tool `change_position_target`: above 0 and at most 10,000,000 (`MCP_TARGET_PRICE_MAX`), in the ticker's quote currency; refused otherwise | `/mcp` |
 | MCP Recent Changes rows | 50 rows per response (`MCP_WRITE_CHANGES_ROWS`) | `GET /api/mcp-writes/changes` |
+| MCP connection name | 60 characters (`MCP_KEY_NAME_MAX_CHARS`) | `POST /api/mcp-keys`, `POST /api/mcp-keys/{key_id}/name`, `POST /api/mcp-remote/grants/{grant_id}/name`, `POST /api/mcp-remote/requests/{request_id}/approve` |
 | MCP problem rows | 200 rows per response (`MCP_PROBLEM_ROWS`); `limit` 1 to 200 (`422`) | `GET /api/mcp-problems` |
 | MCP problem resolution | `resolution` at most 500 characters (`MCP_PROBLEM_RESOLUTION_MAX_CHARS`) (`422`) | `POST /api/mcp-problems/{id}/status` |
 | MCP report arguments | `observed` and `why` of the MCP tool `report_data_issue`: at most 4000 characters each (`MCP_REPORT_ARG_MAX_CHARS`); `field` at most 64 (`MCP_REPORT_FIELD_MAX_CHARS`); stored clipped to one line | MCP tool `report_data_issue` |
@@ -1151,7 +1152,7 @@ Calculates a payoff matrix for a multi-leg options strategy at 500 evenly-spaced
 
 Compiles a structured, AI-consumable prompt containing the full quantamental context for a ticker: regime classification, technicals, fundamentals, ML confidence, VaR/CVaR, sentiment, and educational notes.
 
-Designed to be pasted directly into an LLM (e.g. Claude) for AI-assisted investment analysis.
+Designed to be pasted directly into an LLM (e.g. Claude or ChatGPT) for AI-assisted investment analysis.
 
 **Path parameter**
 
@@ -1630,7 +1631,7 @@ On success the server sets a `stepup` cookie: signed, `HttpOnly`, `SameSite=Stri
 
 **Step-up-gated routes.** These return `403` with the header `X-Step-Up-Required: 1` and detail `Password confirmation required.` until a valid `stepup` cookie is present; the Settings page reacts by opening the password prompt and retrying the action:
 
-`POST /api/settings`, `/api/system/git-pull`, `/api/system/restart`, `/api/system/force-restart`, `/api/system/terminate-jobs`, `/api/backup/restore`, `/api/generate-api-key`, `/api/generate-embed-token`, `/api/mcp-keys` (create and delete), `/api/mcp-lan/enabled` (only when enabling), `/api/mcp-writes/enabled` (only when enabling), `/api/mcp-dip-radar/enabled` (only when enabling), `/api/mcp-writes/limits` (only when raising), `/api/mcp-problems/report-limit` (only when raising), `/api/mcp-keys/{id}/writes` (only when enabling), `/api/mcp-remote/grants/{id}/writes` (only when enabling), `/api/mcp-remote/enabled` (only when enabling), `/api/mcp-remote/token-life` (only for a life above 900 seconds), `/api/mcp-remote/token-boost`, `/api/mcp-remote/client`, `/api/mcp-remote/pairing`, `/api/mcp-remote/requests/{id}/approve`, `/api/save-account-email`, `/api/save-nextcloud-settings`, `/api/test-nextcloud-message`, `/api/save-ghostfolio-settings`, `/api/save-fred-api-key`, `/api/save-hf-token`, `/api/test-hf-token`, `/api/change-username`, `/api/rotate-app-secret`, `/api/logout-everywhere`, `/api/save-smtp-settings`, `/api/send-test-email`.
+`POST /api/settings`, `/api/system/git-pull`, `/api/system/restart`, `/api/system/force-restart`, `/api/system/terminate-jobs`, `/api/backup/restore`, `/api/generate-api-key`, `/api/generate-embed-token`, `/api/mcp-keys` (create and delete), `/api/mcp-keys/{id}/name`, `/api/mcp-remote/grants/{id}/name`, `/api/mcp-lan/enabled` (only when enabling), `/api/mcp-writes/enabled` (only when enabling), `/api/mcp-dip-radar/enabled` (only when enabling), `/api/mcp-writes/limits` (only when raising), `/api/mcp-problems/report-limit` (only when raising), `/api/mcp-keys/{id}/writes` (only when enabling), `/api/mcp-remote/grants/{id}/writes` (only when enabling), `/api/mcp-remote/enabled` (only when enabling), `/api/mcp-remote/token-life` (only for a life above 900 seconds), `/api/mcp-remote/token-boost`, `/api/mcp-remote/client`, `/api/mcp-remote/pairing`, `/api/mcp-remote/requests/{id}/approve`, `/api/save-account-email`, `/api/save-nextcloud-settings`, `/api/test-nextcloud-message`, `/api/save-ghostfolio-settings`, `/api/save-fred-api-key`, `/api/save-hf-token`, `/api/test-hf-token`, `/api/change-username`, `/api/rotate-app-secret`, `/api/logout-everywhere`, `/api/save-smtp-settings`, `/api/send-test-email`.
 
 ---
 
@@ -1695,6 +1696,16 @@ Creates a named MCP Server key (32-byte hex). Requires a password step-up (see `
 
 ---
 
+### `POST /api/mcp-keys/{key_id}/name`
+
+Renames one MCP Server key. Requires a password step-up. Body `{ "name": "laptop" }` (1-60 characters; whitespace is collapsed and control characters removed). `400` for an empty name, `404` for an unknown id, `409` when another key already has the name (ignoring case). Works while Local/LAN Access is off. Writes one `mcp_audit_log` row (`credential_kind` `session`, `mcp_name` `rename: key #<id>`). Limited to 20 requests per minute.
+
+```json
+{ "status": "success", "name": "laptop" }
+```
+
+---
+
 ### `DELETE /api/mcp-keys/{key_id}`
 
 Deletes one MCP Server key; the client using it is refused from the next request and other keys are unaffected. Requires a password step-up. `404` for an unknown id; `409` while Local/LAN Access is off. Limited to 20 requests per minute.
@@ -1727,7 +1738,7 @@ Turns MCP Write Access on or off by writing `MCP_WRITES_ENABLED` to `config.json
 
 ### `POST /api/mcp-dip-radar/enabled`
 
-Turns on or off Claude's right to start, extend and stop Dip Radar monitors over MCP by writing `MCP_DIP_RADAR_ENABLED` to `config.json` (default `false`). Body: `{ "enabled": true|false }`; anything else is `422`. **Enabling requires a password step-up** (`403` with `X-Step-Up-Required: 1` otherwise); disabling does not. Session and CSRF required; the key is not part of the `POST /api/settings` schema. Takes effect on the next `/mcp` request, with no restart. Limited to 10 requests per minute. A key or a connected app can change a monitor only when this switch and its own **Changes** flag are both on; `MCP_WRITES_ENABLED` is not needed (`assets/mcp_integration.md`, **Write access**).
+Turns on or off the connected assistant's right to start, extend and stop Dip Radar monitors over MCP (the **Let the assistant start Dip Radar** switch) by writing `MCP_DIP_RADAR_ENABLED` to `config.json` (default `false`). Body: `{ "enabled": true|false }`; anything else is `422`. **Enabling requires a password step-up** (`403` with `X-Step-Up-Required: 1` otherwise); disabling does not. Session and CSRF required; the key is not part of the `POST /api/settings` schema. Takes effect on the next `/mcp` request, with no restart. Limited to 10 requests per minute. A key or a connected app can change a monitor only when this switch and its own **Changes** flag are both on; `MCP_WRITES_ENABLED` is not needed (`assets/mcp_integration.md`, **Write access**).
 
 ```json
 { "status": "success", "enabled": true }
@@ -1775,7 +1786,7 @@ Undoes one executed MCP change from Settings. The click is the confirmation: the
 
 ### `GET /api/mcp-problems`
 
-Lists the `mcp_problem_log` rows behind the **Problems** table in Settings → MCP Server and the **MCP Log Viewer** page: tool errors, answers behind schedule and missing data that the MCP Server returned to Claude, and data Claude reported through `report_data_issue`, newest `last_seen` first. Session required, 60 requests a minute. Query parameters, all optional: `kind` (repeatable: `tool_error`, `behind`, `missing`, `claude_report`; none means all), `status` (repeatable: `open`, `fixed`, `clarified`, `dismissed`; none means all), `tool` (a registered MCP tool name), `connection` (`key:<id>` or `oauth:<id>`) and `limit` (1 to `MCP_PROBLEM_ROWS`, 200, default 200). An unknown `kind`, `status` or `tool` is `400`; a malformed `connection` or an out-of-range `limit` is `422`. `first_seen` and `last_seen` are ISO 8601 UTC timestamps (`...Z`) that the browser shows in local time; `count` is the number of occurrences merged into the row (same connection, tool, kind and text within one hour); `connection` is a label such as `key #3 (laptop)`. `tools` lists every tool that has a row and `connections` every connection that has one, for the filter lists. Texts are our own fixed wording, a freshness reason or a `missing` entry, never an argument value, except a `claude_report` row, whose text is the model's own clipped, unverified words. Each row also carries `ticker` and `field` (set on reports, otherwise `null`), `status`, `resolution` and `resolved_at` (ISO 8601 UTC, `null` while open). `reports_per_hour` is the saved `MCP_REPORTS_PER_HOUR`.
+Lists the `mcp_problem_log` rows behind the **Problems** table in Settings → MCP Server and the **MCP Log Viewer** page: tool errors, answers behind schedule and missing data that the MCP Server returned to the assistant, and data the assistant reported through `report_data_issue`, newest `last_seen` first. Session required, 60 requests a minute. Query parameters, all optional: `kind` (repeatable: `tool_error`, `behind`, `missing`, `assistant_report`; none means all), `status` (repeatable: `open`, `fixed`, `clarified`, `dismissed`; none means all), `tool` (a registered MCP tool name), `connection` (`key:<id>` or `oauth:<id>`) and `limit` (1 to `MCP_PROBLEM_ROWS`, 200, default 200). An unknown `kind`, `status` or `tool` is `400`; a malformed `connection` or an out-of-range `limit` is `422`. `first_seen` and `last_seen` are ISO 8601 UTC timestamps (`...Z`) that the browser shows in local time; `count` is the number of occurrences merged into the row (same connection, tool, kind and text within one hour); `connection` is a label such as `key #3 (laptop)`, `remote grant #5 (phone)` or, for an unnamed connected app, `remote grant #5`. `tools` lists every tool that has a row and `connections` every connection that has one, for the filter lists. Texts are our own fixed wording, a freshness reason or a `missing` entry, never an argument value, except an `assistant_report` row, whose text is the model's own clipped, unverified words. Each row also carries `ticker` and `field` (set on reports, otherwise `null`), `status`, `resolution` and `resolved_at` (ISO 8601 UTC, `null` while open). `reports_per_hour` is the saved `MCP_REPORTS_PER_HOUR`.
 
 ```json
 {
@@ -1842,11 +1853,11 @@ State of the MCP Remote Access panel (Settings → MCP Server → Remote Access)
   "proxy_trust": { "state": "list", "value": "192.0.2.72" },
   "last_public_request": { "address": "160.79.104.5", "at_display": "2026-10-21 14:25 BST", "proxy_like": false },
   "requests": [ { "id": "<22 characters>", "code": "K7P2QX", "requested_display": "2026-10-21 14:25 BST", "address": "203.0.113.5", "user_agent": "Mozilla/5.0 ...", "seconds_left": 240 } ],
-  "apps": [ { "id": 3, "client_id": "mcp-1a2b3c4d5e6f7a8b", "connected_display": "2026-10-21 14:26 BST", "expires_display": "2027-01-19 14:26 GMT", "last_used_display": null, "last_address": null, "write_allowed": false } ]
+  "apps": [ { "id": 3, "client_id": "mcp-1a2b3c4d5e6f7a8b", "connected_display": "2026-10-21 14:26 BST", "expires_display": "2027-01-19 14:26 GMT", "last_used_display": null, "last_address": null, "write_allowed": false, "name": "phone" } ]
 }
 ```
 
-`public_host` is the saved value and `host_active` is false until a restart applies it. `token_life` is the saved life (`seconds`, 900 unless saved otherwise) and the 8-hour extension: `boost_seconds` is its life and `boost_until_display` the time it ends (`null` when no extension runs). `proxy_trust` is the service's `FORWARDED_ALLOW_IPS` setting: `state` is `unset`, `loopback`, `wildcard` or `list`, `value` the cleaned, capped text. `last_public_request` is the peer address of the newest request that reached the public host's route check while Remote Access was on (in memory, so `null` after a restart), with `proxy_like` true for a loopback, private or link-local address, which on that host means the reverse proxy is not trusted. `client` is `null` before the first client is created. `requests` holds pending, unexpired requests only; `address` and `user_agent` are cleaned, length-capped text and must be rendered with `textContent`. `apps` lists live (unrevoked, unexpired) grants, at most 50; `id` is the grant id used by the revoke route and shown as `App #<id>` in the activity list, and `last_used_display` / `last_address` are updated at most once a minute per grant.
+`public_host` is the saved value and `host_active` is false until a restart applies it. `token_life` is the saved life (`seconds`, 900 unless saved otherwise) and the 8-hour extension: `boost_seconds` is its life and `boost_until_display` the time it ends (`null` when no extension runs). `proxy_trust` is the service's `FORWARDED_ALLOW_IPS` setting: `state` is `unset`, `loopback`, `wildcard` or `list`, `value` the cleaned, capped text. `last_public_request` is the peer address of the newest request that reached the public host's route check while Remote Access was on (in memory, so `null` after a restart), with `proxy_like` true for a loopback, private or link-local address, which on that host means the reverse proxy is not trusted. `client` is `null` before the first client is created. `requests` holds pending, unexpired requests only; `address` and `user_agent` are cleaned, length-capped text and must be rendered with `textContent`. `apps` lists live (unrevoked, unexpired) grants, at most 50; `id` is the grant id used by the revoke route and shown as `App #<id>` in the activity list, `name` is the connection name (`null` when unnamed), and `last_used_display` / `last_address` are updated at most once a minute per grant.
 
 ---
 
@@ -1892,7 +1903,7 @@ Whether restarting the service at the time of the request could land on a connec
 
 ### `POST /api/mcp-remote/client`
 
-Creates the OAuth client for Claude's connector dialog, or rotates its secret. Requires a password step-up. No body. The 256-bit secret is returned in this response only; the database keeps its SHA-256 hash. Replacing an existing client revokes every grant and drops pending requests. Limited to 5 requests per minute.
+Creates the OAuth client for the Claude connector dialog, or rotates its secret. Requires a password step-up. No body. The 256-bit secret is returned in this response only; the database keeps its SHA-256 hash. Replacing an existing client revokes every grant and drops pending requests. Limited to 5 requests per minute.
 
 ```json
 { "status": "success", "client_id": "mcp-1a2b3c4d5e6f7a8b", "client_secret": "<64-char-hex>" }
@@ -1912,7 +1923,7 @@ Opens the 10-minute pairing window in which `/oauth/authorize` accepts a new con
 
 ### `POST /api/mcp-remote/requests/{request_id}/approve`
 
-Approves one pending connection request. Requires a password step-up. `request_id` is the 22-character id from `GET /api/mcp-remote` (anything else is `422`). `409` when the pairing window has closed; `404` when the request is not pending (already decided, expired or unknown). The waiting page of the browser that started it then receives the redirect back to Claude. Limited to 20 requests per minute.
+Approves one pending connection request. Requires a password step-up. Optional JSON body `{ "name": "phone" }`: the name (at most `MCP_KEY_NAME_MAX_CHARS`, 60, characters) is stored on the grant the approval creates; without a body the app is unnamed. `request_id` is the 22-character id from `GET /api/mcp-remote` (anything else is `422`). `409` when the pairing window has closed; `404` when the request is not pending (already decided, expired or unknown). The waiting page of the browser that started it then receives the redirect back to claude.ai. Limited to 20 requests per minute.
 
 ```json
 { "status": "success" }
@@ -1936,6 +1947,16 @@ Revokes one connected app: its access and refresh tokens stop working on the nex
 
 ```json
 { "status": "success" }
+```
+
+---
+
+### `POST /api/mcp-remote/grants/{grant_id}/name`
+
+Sets or clears the name of one connected app (`mcp_oauth_grants.name`). Requires a password step-up. Body `{ "name": "phone" }`; an empty string or `null` removes the name (the app is then shown as `remote grant #<id>`); the name is at most 60 characters. `grant_id` has the same shape as for revoke; `404` when the app is not connected. Writes one `mcp_audit_log` row (`credential_kind` `session`, `mcp_name` `rename`). Limited to 20 requests per minute.
+
+```json
+{ "status": "success", "name": "phone" }
 ```
 
 ---
@@ -1977,7 +1998,7 @@ The last 50 `mcp_audit_log` rows, newest first, for the Recent Activity table of
 
 ### `GET /api/investment-policy`
 
-Returns the investment policy the MCP Server shows to Claude (`data/investment_policy.md`), for the Settings → MCP Investment Policy editor. Session required; the API key and the MCP key are refused. When the file is missing or blank, `text` is the suggested template (`assets/investment_policy_template.md`) and `configured` is `false`; when it exists but cannot be served (longer than `max_chars`, not valid UTF-8, unreadable), `text` is also the template and `load_error` says why (the next save replaces the file).
+Returns the investment policy the MCP Server shows to the connected assistant (`data/investment_policy.md`), for the Settings → MCP Investment Policy editor. Session required; the API key and the MCP key are refused. When the file is missing or blank, `text` is the suggested template (`assets/investment_policy_template.md`) and `configured` is `false`; when it exists but cannot be served (longer than `max_chars`, not valid UTF-8, unreadable), `text` is also the template and `load_error` says why (the next save replaces the file).
 
 ```json
 { "status": "success", "configured": true, "text": "# My policy\n...", "load_error": null, "max_chars": 50000 }
@@ -1987,7 +2008,7 @@ Returns the investment policy the MCP Server shows to Claude (`data/investment_p
 
 ### `PUT /api/investment-policy`
 
-Replaces the whole policy file, atomically (temporary file in `data/`, then replace), at the fixed path the MCP Server reads; Claude sees the new text on its next request. Body `{ "text": "..." }`; `text` is required, a string of at most `INVESTMENT_POLICY_MAX_CHARS` (50,000) characters, and a longer or non-string value is refused whole with `422` (see "Request input limits"). Text that cannot be encoded as UTF-8 is `422` and the file is untouched. Blank text empties the file (`configured: false`). Session cookie and CSRF token required; **no password step-up** (operator decision); `X-API-Key` and the MCP key are refused. Limited to 10 requests per minute. A write failure answers the fixed `500` message and keeps the previous file.
+Replaces the whole policy file, atomically (temporary file in `data/`, then replace), at the fixed path the MCP Server reads; the assistant sees the new text on its next request. Body `{ "text": "..." }`; `text` is required, a string of at most `INVESTMENT_POLICY_MAX_CHARS` (50,000) characters, and a longer or non-string value is refused whole with `422` (see "Request input limits"). Text that cannot be encoded as UTF-8 is `422` and the file is untouched. Blank text empties the file (`configured: false`). Session cookie and CSRF token required; **no password step-up** (operator decision); `X-API-Key` and the MCP key are refused. Limited to 10 requests per minute. A write failure answers the fixed `500` message and keeps the previous file.
 
 ```json
 { "status": "success", "configured": true, "length": 1234 }
@@ -5814,7 +5835,7 @@ Rate limit 20/minute. Deletes a finished run and its files. A queued or running 
 
 ## 33. MCP Server
 
-A read-only Model Context Protocol endpoint for Claude. It is not under `/api`, does not use the `{ "status": ... }` response convention (it speaks JSON-RPC 2.0) and is **not** part of the **API key scope** table: it has its own credential. Set-up, tools, the investment policy (the `get_investment_policy` tool, or the `policy://investment-policy` resource read with `resources/read`), the skills (`skills/list`, `skills/get`) and the response envelope are in `assets/mcp_integration.md`. Code: the `mcp_server/` package.
+A read-only Model Context Protocol endpoint for AI assistants such as Claude Code and Claude Desktop. It is not under `/api`, does not use the `{ "status": ... }` response convention (it speaks JSON-RPC 2.0) and is **not** part of the **API key scope** table: it has its own credential. Set-up, tools, the investment policy (the `get_investment_policy` tool, or the `policy://investment-policy` resource read with `resources/read`), the skills (`skills/list`, `skills/get`) and the response envelope are in `assets/mcp_integration.md`. Code: the `mcp_server/` package.
 
 ### `POST /mcp`
 

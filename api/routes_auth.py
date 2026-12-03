@@ -146,6 +146,22 @@ def create_mcp_key(request: Request, body: McpKeyBody):
     return {"status": "success", **created}
 
 
+@auth_router.post("/mcp-keys/{key_id}/name", dependencies=[Depends(require_step_up)])
+@limiter.limit("20/minute")
+def rename_mcp_key(request: Request, key_id: int, body: McpKeyBody):
+    name = clean_display_text(body.name, MCP_KEY_NAME_MAX_CHARS)
+    if not name:
+        raise HTTPException(status_code=400, detail="Enter a name for the key.")
+    try:
+        renamed = mcp_keys.rename_key(key_id, name)
+    except mcp_keys.DuplicateKeyName:
+        raise HTTPException(status_code=409, detail="A key with that name already exists.")
+    if not renamed:
+        raise HTTPException(status_code=404, detail="No such MCP key.")
+    audit.record_action(f"rename: key #{key_id}", request.client.host if request.client else None)
+    return {"status": "success", "name": name}
+
+
 @auth_router.delete("/mcp-keys/{key_id}", dependencies=[Depends(require_step_up)])
 @limiter.limit("20/minute")
 def delete_mcp_key(request: Request, key_id: int):

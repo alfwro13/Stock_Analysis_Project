@@ -297,7 +297,7 @@ class TestExecution:
         change(mcp_client, f"acct:{account_id}", low_limit=80.0, high_limit=120.0)
         [sent] = remote_notifications
         assert sent["source"] == "mcp_write_alert" and sent["type"] == "MCP Write Access"
-        assert sent["text"].startswith("Claude (key #") and f"changed the Position Target of {TICKER} in " in sent["text"]
+        assert sent["text"].startswith("key #") and f"changed the Position Target of {TICKER} in " in sent["text"]
         assert "low unset -> " in sent["text"] and "high unset -> " in sent["text"]
         assert "\n" not in sent["text"] and "\x07" not in sent["text"]
 

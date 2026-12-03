@@ -18,7 +18,7 @@ pytestmark = pytest.mark.restore_tables("intraday_monitors", "alert_state", "wat
 TICKER = "ZZDIP"
 OTHER = "ZZDIPB"
 THIRD = "ZZDIPC"
-ACTOR = "Claude (key #"
+ACTOR = "key #"
 
 
 @pytest.fixture
@@ -225,7 +225,7 @@ class TestRefusals:
     def test_days_above_the_limit(self, mcp_client, watched, dip_on, limits):
         limits["dip_radar_days"] = 3
         message = refusal(mcp_client, days=4)
-        assert message == "Claude may run a Dip Radar monitor for at most 3 days."
+        assert message == "You may run a Dip Radar monitor for at most 3 days."
         assert log_rows() == [] and state()["active"] is False
 
     def test_days_at_the_limit_are_allowed(self, mcp_client, watched, dip_on, limits):
@@ -307,7 +307,7 @@ class TestExtend:
     def test_an_extension_over_the_days_limit_is_refused(self, mcp_client, watched, dip_on, limits):
         run_operator_monitor(offset=1)
         limits["dip_radar_days"] = 2
-        assert refusal(mcp_client, days=3) == "Claude may run a Dip Radar monitor for at most 2 days."
+        assert refusal(mcp_client, days=3) == "You may run a Dip Radar monitor for at most 2 days."
         assert state()["expire_date"] == day(1)
 
 
@@ -351,7 +351,7 @@ class TestMonitorCap:
         assert len(refused) == 1
         assert refused[0]["failure_reason"] == "dip_radar_monitors" and refused[0]["kind"] == "dip_radar_start"
         assert len(remote_notifications) == 1
-        assert remote_notifications[0]["text"].endswith(" were refused: the limit of Dip Radar monitors Claude may run.")
+        assert remote_notifications[0]["text"].endswith(" were refused: the limit of Dip Radar monitors MCP connections may run.")
 
     def test_the_cap_counts_every_connection_together(self, mcp_client, watched, dip_on, limits):
         limits["dip_radar_monitors"] = 1

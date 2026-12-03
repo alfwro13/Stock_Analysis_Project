@@ -2,16 +2,17 @@
 import json
 import os
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from db import mcp_oauth as db_mcp_oauth
 from constants import MCP_ACTIVITY_ROWS
 from db.database import get_connection
-from mcp_server import audit, oauth
+from mcp_server import audit, keys, oauth
 
 from .helpers import MCP_KEY
-from .test_oauth_server import mcp, pair, refresh, remote, sql, start, token_form, tokens  # noqa: F401  remote is a fixture
+from .test_oauth_server import binding_of, mcp, pair, pending_request_id, refresh, remote, sql, start, token_form, tokens  # noqa: F401  remote is a fixture
 from .test_remote_access import PUBLIC, ROOT, _plain, _status
 
 
@@ -231,3 +232,76 @@ class TestCard:
         for element in ('id="mcp-remote-activity-body"', 'id="mcp-remote-apps-msg"', "revokeAllMcpRemoteAccess()"):
             assert element in html, element
         assert str(MCP_ACTIVITY_ROWS) in html
+
+
+def rename_url(grant_id):
+    return f"/api/mcp-remote/grants/{grant_id}/name"
+
+
+def approve_and_exchange(client, remote, headers, **post_kwargs):
+    """Starts a request, approves it through the route and redeems the code; returns the new grant id."""
+    response, verifier = start(remote)
+    assert response.status_code == 302
+    approved = client.post(f"/api/mcp-remote/requests/{pending_request_id()}/approve", headers=headers, **post_kwargs)
+    assert approved.status_code == 200
+    code = parse_qs(urlsplit(oauth.claim_authorization(binding_of(response))).query)["code"][0]
+    assert remote.http.post("/oauth/token", data=token_form(remote, code, verifier), auth=remote.auth).status_code == 200
+    return sql("SELECT id FROM mcp_oauth_grants ORDER BY id DESC LIMIT 1")[0]["id"]
+
+
+class TestNameConnections:
+    def test_the_name_given_at_approval_reaches_the_grant_and_its_label(self, client, step_up_headers, remote):
+        grant_id = approve_and_exchange(client, remote, step_up_headers, json={"name": "  Phone  "})
+        assert sql("SELECT name FROM mcp_oauth_grants WHERE id = ?", grant_id)[0]["name"] == "Phone"
+        assert keys.connection_label("oauth", grant_id) == f"remote grant #{grant_id} (Phone)"
+        assert next(app for app in _status(client)["apps"] if app["id"] == grant_id)["name"] == "Phone"
+
+    def test_approving_without_a_body_still_works_and_leaves_the_grant_unnamed(self, client, step_up_headers, remote):
+        grant_id = approve_and_exchange(client, remote, step_up_headers)
+        assert sql("SELECT name FROM mcp_oauth_grants WHERE id = ?", grant_id)[0]["name"] is None
+        assert keys.connection_label("oauth", grant_id) == f"remote grant #{grant_id}"
+
+    def test_a_null_or_blank_approval_name_leaves_the_grant_unnamed(self, client, step_up_headers, remote):
+        first = approve_and_exchange(client, remote, step_up_headers, json={"name": None})
+        second = approve_and_exchange(client, remote, step_up_headers, json={"name": "  "})
+        assert [r["name"] for r in sql("SELECT name FROM mcp_oauth_grants WHERE id IN (?, ?)", first, second)] == [None, None]
+
+    def test_a_named_label_survives_the_revoke(self, client, step_up_headers, auth_cookies, remote):
+        grant_id = approve_and_exchange(client, remote, step_up_headers, json={"name": "Tablet"})
+        assert client.post(revoke_url(grant_id), headers=_plain(auth_cookies)).status_code == 200
+        assert keys.connection_label("oauth", grant_id) == f"remote grant #{grant_id} (Tablet)"
+
+    def test_renaming_sets_changes_and_clears_the_name(self, client, step_up_headers, connected):
+        url = rename_url(connected.grant_id)
+        response = client.post(url, json={"name": " Laptop "}, headers=step_up_headers)
+        assert response.status_code == 200 and response.json()["name"] == "Laptop"
+        assert keys.connection_label("oauth", connected.grant_id) == f"remote grant #{connected.grant_id} (Laptop)"
+        assert next(app for app in _status(client)["apps"] if app["id"] == connected.grant_id)["name"] == "Laptop"
+        for cleared in ({"name": None}, {"name": ""}, {}):
+            assert client.post(url, json={"name": "Again"}, headers=step_up_headers).status_code == 200
+            assert client.post(url, json=cleared, headers=step_up_headers).status_code == 200
+            assert sql("SELECT name FROM mcp_oauth_grants WHERE id = ?", connected.grant_id)[0]["name"] is None
+        assert keys.connection_label("oauth", connected.grant_id) == f"remote grant #{connected.grant_id}"
+
+    def test_a_revoked_or_unknown_grant_cannot_be_renamed(self, client, step_up_headers, auth_cookies, connected):
+        assert client.post(rename_url(connected.grant_id + 1000), json={"name": "x"}, headers=step_up_headers).status_code == 404
+        assert client.post(revoke_url(connected.grant_id), headers=_plain(auth_cookies)).status_code == 200
+        assert client.post(rename_url(connected.grant_id), json={"name": "x"}, headers=step_up_headers).status_code == 404
+
+    def test_renaming_needs_step_up(self, client, auth_cookies, connected):
+        response = client.post(rename_url(connected.grant_id), json={"name": "x"}, headers=_plain(auth_cookies))
+        assert response.status_code == 403 and response.headers["X-Step-Up-Required"] == "1"
+        assert sql("SELECT name FROM mcp_oauth_grants WHERE id = ?", connected.grant_id)[0]["name"] is None
+
+    def test_an_oversized_name_is_refused(self, client, step_up_headers, connected):
+        assert client.post(rename_url(connected.grant_id), json={"name": "x" * 61}, headers=step_up_headers).status_code == 422
+
+    def test_the_rename_is_written_to_the_audit_log(self, client, step_up_headers, connected):
+        client.post(rename_url(connected.grant_id), json={"name": "Laptop"}, headers=step_up_headers)
+        row = sql("SELECT * FROM mcp_audit_log WHERE mcp_method = 'dashboard'")[0]
+        assert (row["credential_kind"], row["key_id"], row["mcp_name"], row["status"]) == ("session", connected.grant_id, "rename", 200)
+
+    def test_an_unnamed_grant_and_a_deleted_key_keep_their_plain_labels(self, connected):
+        assert keys.connection_labels([("oauth", connected.grant_id), ("key", 987654)]) == {
+            ("oauth", connected.grant_id): f"remote grant #{connected.grant_id}", ("key", 987654): "key #987654 (deleted)",
+        }

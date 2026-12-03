@@ -2,15 +2,16 @@ from typing import Optional
 
 import time_engine
 from fastapi import APIRouter, Depends, HTTPException, Path as PathParam, Request
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 import config
 from api.deps import limiter, require_step_up
 from config import load_config, update_config_atomic
-from constants import MCP_OAUTH_ACCESS_TOKEN_CHOICES, MCP_OAUTH_ACCESS_TOKEN_SECONDS
+from constants import MCP_KEY_NAME_MAX_CHARS, MCP_OAUTH_ACCESS_TOKEN_CHOICES, MCP_OAUTH_ACCESS_TOKEN_SECONDS
 from mcp_server import audit, limits, oauth
 from mcp_server.public_host import forwarded_trust, is_proxy_like
 from scheduling.scheduler_engine import arm_mcp_pairing_window_check
+from utils import clean_display_text
 
 mcp_remote_router = APIRouter()
 
@@ -46,6 +47,10 @@ def _pairing_state() -> dict:
 
 class McpRemoteToggle(BaseModel):
     enabled: bool
+
+
+class McpConnectionName(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=MCP_KEY_NAME_MAX_CHARS)
 
 
 class McpTokenLife(BaseModel):
@@ -96,7 +101,7 @@ def get_mcp_remote(request: Request):
             {
                 "id": row["id"], "client_id": row["client_id"], "connected_display": time_engine.fmt_stored_utc(row["created_at"]), "expires_display": time_engine.fmt_stored_utc(row["expires_at"]),
                 "last_used_display": time_engine.fmt_stored_utc(row["last_used_at"]), "last_address": row["last_address"],
-                "write_allowed": bool(row["write_allowed"]),
+                "write_allowed": bool(row["write_allowed"]), "name": row["name"],
             }
             for row in oauth.connected_apps()
         ],
@@ -161,10 +166,10 @@ def open_mcp_pairing_window(request: Request):
 
 @mcp_remote_router.post("/mcp-remote/requests/{request_id}/approve", dependencies=[Depends(require_step_up)])
 @limiter.limit("20/minute")
-def approve_mcp_remote_request(request: Request, request_id: str = _REQUEST_ID):
+def approve_mcp_remote_request(request: Request, body: Optional[McpConnectionName] = None, request_id: str = _REQUEST_ID):
     if not oauth.pairing_window_open():
         raise HTTPException(status_code=409, detail="The pairing window is closed. Open a new one first.")
-    if not oauth.approve_request(request_id):
+    if not oauth.approve_request(request_id, clean_display_text(body.name, MCP_KEY_NAME_MAX_CHARS) if body else None):
         raise HTTPException(status_code=404, detail="That request is no longer pending.")
     return {"status": "success"}
 
@@ -184,6 +189,16 @@ def revoke_mcp_remote_grant(request: Request, grant_id: int = _GRANT_ID):
         raise HTTPException(status_code=404, detail="That app is no longer connected.")
     audit.record_action("revoke-grant", request.client.host if request.client else None, grant_id)
     return {"status": "success"}
+
+
+@mcp_remote_router.post("/mcp-remote/grants/{grant_id}/name", dependencies=[Depends(require_step_up)])
+@limiter.limit("20/minute")
+def rename_mcp_remote_grant(request: Request, body: McpConnectionName, grant_id: int = _GRANT_ID):
+    name = clean_display_text(body.name, MCP_KEY_NAME_MAX_CHARS)
+    if not oauth.rename_grant(grant_id, name):
+        raise HTTPException(status_code=404, detail="That app is no longer connected.")
+    audit.record_action("rename", request.client.host if request.client else None, grant_id)
+    return {"status": "success", "name": name}
 
 
 @mcp_remote_router.post("/mcp-remote/grants/{grant_id}/writes")

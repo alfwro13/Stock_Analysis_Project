@@ -20,7 +20,7 @@
         tool_error: { label: 'Tool error', cls: 'lv-lvl-error', row: 'lv-row-error' },
         behind: { label: 'Behind', cls: 'lv-lvl-warning', row: 'lv-row-warning' },
         missing: { label: 'Missing', cls: 'lv-lvl-info', row: 'lv-row-info' },
-        claude_report: { label: 'Claude report', cls: 'lv-lvl-info', row: 'lv-row-info' },
+        assistant_report: { label: 'Assistant report', cls: 'lv-lvl-info', row: 'lv-row-info' },
     };
 
     let problems = [];
@@ -47,7 +47,8 @@
 
     const storedKinds = loadStoredKinds(KIND_STORAGE_KEY);
     if (storedKinds) {
-        kindCheckboxes.forEach(chk => { chk.checked = storedKinds.includes(chk.value) || (chk.value === 'claude_report' && !storedKinds.includes('claude_report') && storedKinds.length === 3); });
+        const kinds = storedKinds.map(k => (k === 'claude_report' ? 'assistant_report' : k));
+        kindCheckboxes.forEach(chk => { chk.checked = kinds.includes(chk.value); });
     }
     const storedStatuses = loadStoredKinds(STATUS_STORAGE_KEY);
     if (storedStatuses) {
