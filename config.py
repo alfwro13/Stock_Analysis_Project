@@ -218,7 +218,9 @@ DEFAULT_CONFIG = {
         "FREETRADE_SYNC": {
             "ENABLED": False,
             "FREQUENCY": "mon-fri",
-            "TIME": "04:00"
+            "TIME": "04:00",
+            "ENRICH_ENABLED": False,
+            "BATCH_SIZE": 300
         },
         "MACRO_ENGINE": {
             "ENABLED": True,

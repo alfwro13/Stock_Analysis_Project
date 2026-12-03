@@ -658,7 +658,10 @@ def init_db() -> None:
                 index_membership TEXT,
                 freetrade_subtitle TEXT,
                 freetrade_url TEXT,
-                last_updated TEXT
+                last_updated TEXT,
+                quote_type TEXT,
+                isin TEXT,
+                freetrade_enriched_at TEXT
             )
         ''')
 
@@ -2439,7 +2442,9 @@ def migrate_db(conn, cursor) -> None:
         'index_membership': 'TEXT',
         'freetrade_subtitle': 'TEXT',
         'freetrade_url': 'TEXT',
-        'quote_type': 'TEXT'
+        'quote_type': 'TEXT',
+        'isin': 'TEXT',
+        'freetrade_enriched_at': 'TEXT'
     }
 
     for col_name, data_type in required_universe_columns.items():
@@ -2450,6 +2455,12 @@ def migrate_db(conn, cursor) -> None:
             except Exception as e:
                 logger.error("[MIGRATION ERROR] Failed on market_universe: %s", e)
                 continue
+            if col_name == 'freetrade_enriched_at':
+                # Rows flagged before enrichment carry the Google sheet's name, subtitle and KIID; they count as
+                # enriched from today so the Freetrade pages are fetched only once those values reach the refresh age.
+                cursor.execute(
+                    "UPDATE market_universe SET freetrade_enriched_at = datetime('now') WHERE is_freetrade = 1"
+                )
 
     cursor.execute("PRAGMA table_info(market_regimes)")
     existing_regime_columns = [info['name'] for info in cursor.fetchall()]

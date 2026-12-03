@@ -2,7 +2,7 @@ async function triggerFreetradeSync() {
     const btn = document.getElementById('ftSyncBtn');
     btn.innerText = "Syncing Universe...";
     btn.disabled = true;
-    setBoxStatus('ft-sync-status-msg', 'warning', "⏳ Sync initiated in the background. Resolving ISINs...");
+    setBoxStatus('ft-sync-status-msg', 'warning', "⏳ Sync initiated in the background. Reading the Freetrade sitemap...");
     try {
         const job = await postJobTrigger('/api/trigger-freetrade-sync');
         if (job.ok) {
@@ -14,9 +14,76 @@ async function triggerFreetradeSync() {
         setStatus('ft-sync-status-msg', 'error', "Failed to initiate sync. Check your network or server logs.");
     }
     setTimeout(() => {
-        btn.innerText = "⬇️ Sync Freetrade Universe";
+        btn.innerText = "⬇️ Run Sync Now";
         btn.disabled = false;
     }, 5000);
+}
+
+async function triggerFreetradeEnrichment() {
+    const btn = document.getElementById('ftEnrichBtn');
+    btn.disabled = true;
+    try {
+        const job = await postJobTrigger('/api/trigger-freetrade-enrichment');
+        if (job.ok) {
+            setStatus('ft-enrich-status-msg', 'success', job.message || "Freetrade Data Enrichment started.");
+        } else {
+            setStatus('ft-enrich-status-msg', 'error', job.message || "Failed to start Freetrade Data Enrichment.");
+        }
+    } catch (e) {
+        setStatus('ft-enrich-status-msg', 'error', "Failed to start Freetrade Data Enrichment. Check your network or server logs.");
+    }
+    fetchFreetradeEnrichmentStatus();
+    setTimeout(() => { btn.disabled = false; }, 5000);
+}
+
+async function fetchFreetradeEnrichmentStatus() {
+    const hintEl = document.getElementById('ft-enrich-status-hint');
+    if (!hintEl) return;
+    try {
+        const response = await fetch('/api/universe/freetrade-enrichment-status');
+        const data = await response.json();
+        if (!response.ok || data.status !== 'success') {
+            hintEl.innerText = "Failed to fetch Freetrade enrichment status.";
+            return;
+        }
+        const b = data.breakdown || {};
+        const eligible = b.eligible_count || 0;
+        const stale = b.stale_count || 0;
+        const pending = b.pending_count || 0;
+        document.getElementById('ft-enrich-eligible-badge').innerText = eligible.toLocaleString();
+        document.getElementById('ft-enrich-enriched-badge').innerText = (b.enriched_count || 0).toLocaleString();
+        const staleEl = document.getElementById('ft-enrich-stale-badge');
+        const pendingEl = document.getElementById('ft-enrich-pending-badge');
+        staleEl.innerText = stale.toLocaleString();
+        pendingEl.innerText = pending.toLocaleString();
+        staleEl.classList.remove('text-orange', 'text-muted');
+        staleEl.classList.add(stale > 0 ? 'text-orange' : 'text-muted');
+        pendingEl.classList.remove('text-orange', 'text-green');
+        pendingEl.classList.add(pending > 0 ? 'text-orange' : 'text-green');
+
+        if (eligible === 0) {
+            hintEl.innerText = "No Freetrade instruments yet — run the sync first.";
+        } else if (pending === 0) {
+            hintEl.innerText = `All ${eligible.toLocaleString()} Freetrade instruments are enriched and fresh (refreshed every ${b.refresh_days} days).`;
+        } else {
+            hintEl.innerText = `${pending.toLocaleString()} of ${eligible.toLocaleString()} Freetrade instruments need their details fetched (never fetched or older than ${b.refresh_days} days).`;
+        }
+
+        const last = data.last_run || {};
+        const parts = [data.running ? "Running now." : (last.display ? `Last run finished: ${last.display}.` : "Last run: never.")];
+        parts.push(`${(b.refreshed_24h_count || 0).toLocaleString()} instruments enriched in the last 24 hours.`);
+        if (pending > 0) {
+            const runs = (b.runs_to_clear || 0).toLocaleString();
+            const batch = (b.batch_size || 0).toLocaleString();
+            parts.push(b.days_to_clear
+                ? `Queue clears in about ${runs} runs of ${batch} (≈ ${b.days_to_clear.toLocaleString()} days on the current schedule).`
+                : `Queue clears in about ${runs} runs of ${batch}; scheduled enrichment is off.`);
+        }
+        document.getElementById('ft-enrich-run-hint').innerText = parts.join(' ');
+    } catch (e) {
+        console.error("Failed to fetch Freetrade enrichment status", e);
+        hintEl.innerText = "Failed to fetch Freetrade enrichment status.";
+    }
 }
 
 async function scanImportDirectory() {
@@ -514,4 +581,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     fetchProfilerQueueStatus();
     setInterval(fetchProfilerQueueStatus, 30000);
+    fetchFreetradeEnrichmentStatus();
+    setInterval(fetchFreetradeEnrichmentStatus, 30000);
 });

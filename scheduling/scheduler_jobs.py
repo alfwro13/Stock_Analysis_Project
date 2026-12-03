@@ -20,7 +20,7 @@ from alerts.insider_engine import run_insider_alert
 from earnings_vol_engine import backfill_earnings_drift_outcomes, format_failure_reasons, log_near_earnings_predictions, run_earnings_vol_scan
 from markets.market_pulse_write import fetch_and_save_pulse
 from markets.market_session_helpers import is_quote_settled
-from accounts.freetrade_engine import sync_freetrade_universe
+from accounts.freetrade_engine import enrich_freetrade_instruments, sync_freetrade_universe
 from accounts.ghostfolio_sync import GhostfolioSyncEngine
 from huggingface_engine import update_all_sentiment, run_central_bank_nlp_alert
 from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, IntradayBottomEngine
@@ -28,7 +28,7 @@ from alerts.intraday_orchestrator import IntradayOrchestrator
 from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
 from maintenance_engine import MaintenanceEngine
-from notification_engine import notify
+from notification_engine import clear_job_source, notify, set_job_source
 from accounts.portfolio_metrics_engine import queue_portfolio_totals_refresh
 from ml.ml_backfill_engine import run_historical_backfill
 from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
@@ -323,18 +323,66 @@ def run_ghostfolio_sync():
 
 def run_freetrade_sync():
     _mark_job_started(job_label("freetrade_sync_job"))
+    result = None
     try:
         log_sched_notification("Scheduler", "Started Freetrade Sync...")
-        logger.info("Freetrade sync initiated.")
-        sync_freetrade_universe()
-        logger.info("Freetrade sync complete.")
-        log_sched_notification("Success", "Freetrade Sync completed successfully.")
+        result = sync_freetrade_universe()
+        log_sched_notification(
+            "Success",
+            f"Freetrade Sync completed: {result['listed']} instruments listed, {result['new']} newly listed.",
+        )
     except Exception as e:
         logger.error("Freetrade Sync Failed: %s", e)
         log_sched_notification("Error", f"Freetrade Sync failed: {e}")
     finally:
         _mark_job_done(job_label("freetrade_sync_job"))
         record_job_run('freetrade_sync_job')
+    if result and load_config().get("SCHEDULING", {}).get("FREETRADE_SYNC", {}).get("ENRICH_ENABLED"):
+        start_freetrade_enrichment(result["pages"])
+
+
+_freetrade_enrichment_state_lock = _threading.Lock()
+_freetrade_enrichment_running = False
+
+
+def start_freetrade_enrichment(pages=None) -> bool:
+    """Starts Freetrade Data Enrichment on its own daemon thread outside Active Jobs, so its hours of paced
+    page requests never hold back a restart; False when a run is already going."""
+    global _freetrade_enrichment_running
+    with _freetrade_enrichment_state_lock:
+        if _freetrade_enrichment_running:
+            return False
+        _freetrade_enrichment_running = True
+    _threading.Thread(
+        target=run_freetrade_enrichment, args=(pages,), name="freetrade-enrichment", daemon=True,
+    ).start()
+    return True
+
+
+def freetrade_enrichment_running() -> bool:
+    with _freetrade_enrichment_state_lock:
+        return _freetrade_enrichment_running
+
+
+def run_freetrade_enrichment(pages=None):
+    global _freetrade_enrichment_running
+    set_job_source("freetrade_enrichment_source")
+    try:
+        summary = enrich_freetrade_instruments(pages)
+        if summary["stopped"]:
+            log_sched_notification(
+                "Warning",
+                f"Freetrade Data Enrichment stopped early ({summary['stopped']}) after enriching "
+                f"{summary['enriched']} of {summary['queued']} instruments; the rest wait for the next run.",
+            )
+    except Exception as e:
+        logger.error("Freetrade Data Enrichment failed: %s", e)
+        log_sched_notification("Error", f"Freetrade Data Enrichment failed: {e}")
+    finally:
+        clear_job_source()
+        record_job_run("freetrade_enrichment_source")
+        with _freetrade_enrichment_state_lock:
+            _freetrade_enrichment_running = False
 
 def run_sentiment_scan():
     _mark_job_started(job_label("sentiment_scan_job"))

@@ -206,7 +206,9 @@ async function saveSettings(silent = false) {
             "FREETRADE_SYNC": {
                 "ENABLED": document.getElementById('FREETRADE_SYNC_ENABLED').checked,
                 "FREQUENCY": document.getElementById('FREETRADE_SYNC_FREQ').value,
-                "TIME": document.getElementById('FREETRADE_SYNC_TIME').value
+                "TIME": document.getElementById('FREETRADE_SYNC_TIME').value,
+                "ENRICH_ENABLED": document.getElementById('FREETRADE_ENRICH_ENABLED').checked,
+                "BATCH_SIZE": parseInt(document.getElementById('FREETRADE_ENRICH_BATCH_SIZE').value) || 300
             },
             "QUANT_ANALYSIS": {
                 "ENABLED": document.getElementById('QUANT_ANALYSIS_ENABLED').checked,

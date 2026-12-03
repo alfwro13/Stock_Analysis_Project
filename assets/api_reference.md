@@ -404,10 +404,19 @@ Deletes the given watchlist item rows (by id) from the Watchlist account — pow
 
 ### `POST /api/trigger-freetrade-sync`
 
-Synchronises the local market universe with Freetrade's securities list via ISIN and MIC code lookups. Runs asynchronously.
+Synchronises the local market universe with Freetrade's public sitemap (country and symbol per instrument; UK Mutual Funds are resolved to Yahoo tickers by ISIN). Flags `is_freetrade` only; it leaves name, subtitle and KIID link untouched. When the sitemap lists fewer covered instruments than `FREETRADE_SITEMAP_MIN_SHARE` (80%) of the currently flagged count, the run fails and changes nothing. Runs asynchronously.
 
 **Request body:** none  
 **Response:** standard background task response
+
+---
+
+### `POST /api/trigger-freetrade-enrichment`
+
+Starts Freetrade Data Enrichment now (Settings → Market Universe Pipeline → Freetrade Broker Integration → **Run Enrichment Now**): it fetches up to `SCHEDULING.FREETRADE_SYNC.BATCH_SIZE` due instruments' public Freetrade pages on a background thread. Limited to 10 requests per minute.
+
+**Request body:** none  
+**Response:** `{ "status": "success", "message": "..." }`; HTTP 409 (`busy`) while an enrichment run or the Freetrade sync job is running.
 
 ---
 
@@ -929,6 +938,31 @@ Standard macro update (after initialisation is complete):
 ## 10. Market Universe
 
 The market universe is a catalogue of 4,000+ tickers (S&P 500, FTSE 100, Freetrade securities) used as the target list for universe-wide scans.
+
+### `GET /api/universe/freetrade-enrichment-status`
+
+Returns the Freetrade Data Enrichment queue breakdown, whether a run is going and the last run. An instrument is due when it was never enriched or was enriched more than `refresh_days` ago.
+
+```json
+{
+  "status": "success",
+  "breakdown": {
+    "eligible_count": 3900,
+    "enriched_count": 3600,
+    "stale_count": 120,
+    "pending_count": 420,
+    "refreshed_24h_count": 300,
+    "batch_size": 300,
+    "runs_to_clear": 2,
+    "days_to_clear": 2,
+    "refresh_days": 90
+  },
+  "running": false,
+  "last_run": { "display": "..." }
+}
+```
+
+---
 
 ### `GET /api/universe/profiler-status`
 
@@ -2890,6 +2924,7 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `POST` | `/api/accounts/{id}/watchlist-items/bulk-delete` | Bulk-delete tickers from a Watchlist account |
 | `POST` | `/api/ticker/{ticker}/name-override` | Set or clear a user display name override |
 | `POST` | `/api/trigger-freetrade-sync` | Sync Freetrade securities |
+| `POST` | `/api/trigger-freetrade-enrichment` | Run Freetrade Data Enrichment now |
 | `POST` | `/api/data/refresh-single` | Deep refresh one ticker |
 | `GET` | `/api/freshness` | Model and price data freshness |
 | `POST` | `/api/trigger-quant-scan` | Quant scan (portfolio/watchlist) |
@@ -2919,6 +2954,7 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `POST` | `/api/macro/run-pipeline` | Daily macro AI update |
 | `POST` | `/api/trigger-treasury-auction-check` | Run the Sovereign Debt Auction Monitor now |
 | `GET` | `/api/universe/profiler-status` | Fundamentals profiler queue |
+| `GET` | `/api/universe/freetrade-enrichment-status` | Freetrade Data Enrichment queue |
 | `POST` | `/api/trigger-universe-update` | Refresh universe ticker list |
 | `POST` | `/api/universe/sync-indices` | Scrape S&P 500 + FTSE 100 |
 | `POST` | `/api/universe/sync-profiler` | Run fundamentals profiler |

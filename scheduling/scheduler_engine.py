@@ -691,8 +691,8 @@ def reload_scheduler():
 
     ft_cfg = scheduling.get("FREETRADE_SYNC", {})
     if ft_cfg.get("ENABLED", False):
-        ft_days_list = ft_cfg.get("DAYS", ["mon", "tue", "wed", "thu", "fri"])
-        ft_days = ",".join(ft_days_list) if ft_days_list else "mon-fri"
+        # Settings saved "weekends" for Weekends Only, which is not a cron day list.
+        ft_days = {"weekends": "sat,sun"}.get(ft_cfg.get("FREQUENCY"), ft_cfg.get("FREQUENCY") or "mon-fri")
         ft_time = ft_cfg.get("TIME", "03:00")
         try:
             hour, minute = map(int, ft_time.split(':'))
@@ -1411,6 +1411,7 @@ from scheduling.scheduler_jobs import (
     resume_interrupted_scans,
     trigger_sentiment_report, run_intraday_orchestrator, run_maintenance_engine,
     run_earnings_alert_job, run_insider_alert_job, run_update_pipeline, run_ghostfolio_sync, run_freetrade_sync,
+    run_freetrade_enrichment, start_freetrade_enrichment, freetrade_enrichment_running,
     run_sentiment_scan, run_tail_risk_scan, run_overnight_quant_scan, run_weekend_earnings_scan,
     run_weekend_universe_routine, run_index_scraper, run_fundamentals_profiler,
     run_universe_deep_sync_job, run_ml_backfill, run_ml_training, run_ml_inference,

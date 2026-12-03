@@ -35,7 +35,8 @@ A long-lived connection (held open across network work) makes the drain time out
 
 #### `market_universe`
 * **Purpose:** The master tracker of all ~4,000+ available equities, ETFs, and Mutual Funds.
-* **Key Columns:** `ticker` (PK), `company_name`, `sector`, `industry`, `country`, `exchange`, `is_freetrade`, `freetrade_url`, `last_updated`.
+* **Key Columns:** `ticker` (PK), `company_name`, `sector`, `industry`, `country`, `exchange`, `is_freetrade`, `freetrade_url` (KIID link), `isin`, `freetrade_enriched_at`, `last_updated`.
+* **Freetrade columns:** the Freetrade sync sets `is_freetrade`. Freetrade Data Enrichment writes `isin`, `freetrade_url`, subtitle and `quote_type`, fills `company_name` only when empty, and stamps `freetrade_enriched_at` (UTC; `NULL` = never enriched).
 
 #### `asset_profiles`
 * **Purpose:** Static, slow-moving corporate metadata. Stored separately (3NF normalization) to prevent querying Yahoo Finance for static data.

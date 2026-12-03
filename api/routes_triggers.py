@@ -17,6 +17,7 @@ from config import BASE_DIR, DATA_DIR, update_config_atomic
 from db.database import get_connection, get_ml_inference_tickers, get_universe_tickers, log_notification
 from scheduling.scheduler_engine import (
     run_update_pipeline, run_ghostfolio_sync, run_freetrade_sync,
+    start_freetrade_enrichment, freetrade_enrichment_running,
     reload_scheduler, run_sentiment_scan, run_index_scraper,
     run_fundamentals_profiler, run_universe_deep_sync_job,
     run_xray_risk_cache_job, run_anomaly_training_job, record_job_run,
@@ -34,6 +35,7 @@ from utils import INVALID_TICKER_MESSAGE, is_valid_ticker
 from ml.ml_backfill_engine import run_historical_backfill
 from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
 from job_process import ChildJobFailed, run_child_job
+from accounts.freetrade_engine import enrichment_breakdown
 from universe.profile_engine import get_profiler_queue_breakdown, load_blacklist, remove_from_blacklist
 from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
@@ -521,6 +523,37 @@ def trigger_freetrade_sync_endpoint(request: Request, background_tasks: Backgrou
         "status": "success",
         "message": "Freetrade synchronization initiated in the background. Check System Notifications for progress updates."
     })
+
+@triggers_router.post("/trigger-freetrade-enrichment")
+@limiter.limit("10/minute")
+def trigger_freetrade_enrichment_endpoint(request: Request):
+    busy = job_busy_response("freetrade_sync_job")
+    if busy:
+        return busy
+    if not start_freetrade_enrichment():
+        return JSONResponse(status_code=409, content={
+            "status": "busy", "message": "Freetrade Data Enrichment is already running. Please wait for it to finish.",
+        })
+    return JSONResponse(content={
+        "status": "success",
+        "message": "Freetrade Data Enrichment started. It fetches one Freetrade page every 20-40 seconds, so a batch takes hours.",
+    })
+
+@triggers_router.get("/universe/freetrade-enrichment-status")
+async def get_freetrade_enrichment_status():
+    """Freetrade Data Enrichment queue breakdown, whether a run is going, and the last run."""
+    try:
+        breakdown = await run_in_threadpool(enrichment_breakdown)
+        last = (await run_in_threadpool(get_all_job_last_runs)).get("freetrade_enrichment_source") or {}
+        return JSONResponse(content={
+            "status": "success",
+            "breakdown": breakdown,
+            "running": freetrade_enrichment_running(),
+            "last_run": {"display": time_engine.fmt_stored_utc(last.get("last_run"))},
+        })
+    except Exception as e:
+        logger.error("Failed to compute Freetrade enrichment status: %s", e)
+        return _error_500(e)
 
 @triggers_router.post("/maintenance/run")
 @limiter.limit("5/minute")
