@@ -78,7 +78,7 @@ def change_dip_radar(action: str, ticker: str, days: Optional[int]) -> dict:
         raise ToolError(DIP_NOT_FOLLOWED)
     longest = writes._limits()["dip_radar_days"]
     if days > longest:
-        raise ToolError(f"Claude may run a Dip Radar monitor for at most {longest} days.")
+        raise ToolError(f"You may run a Dip Radar monitor for at most {longest} days.")
     expire = (writes._now().date() + timedelta(days=days - 1)).isoformat()
     if state["active"]:
         if expire <= state["expire_date"]:

@@ -191,8 +191,15 @@ class TestChange:
         change(mcp_client, "add")
         [sent] = remote_notifications
         assert sent["source"] == "mcp_write_alert" and sent["type"] == "MCP Write Access"
-        assert sent["text"].startswith("Claude (key #") and f"added {TICKER} to the Watchlist." in sent["text"]
+        assert sent["text"].startswith("key #") and f"added {TICKER} to the Watchlist." in sent["text"]
         assert sent["nextcloud_text"] == "MCP Write Access: " + sent["text"]
+
+    def test_the_notification_names_the_connection_by_its_current_key_name(self, mcp_client, writes_on, remote_notifications):
+        key_id = db_mcp_keys.list_keys()[0]["id"]
+        assert db_mcp_keys.rename_key(key_id, "Desk laptop")
+        change(mcp_client, "add")
+        [sent] = remote_notifications
+        assert sent["text"].startswith(f"key #{key_id} (Desk laptop) ") and "Claude" not in sent["text"]
 
     def test_a_restore_in_progress_refuses_and_writes_nothing(self, mcp_client, writes_on, remote_notifications):
         with patch("scheduling.scheduler_engine.restore_in_progress", return_value=True):
@@ -481,7 +488,7 @@ class TestRegistryAndRetention:
     def test_the_notification_source_has_its_canonical_label_and_is_served_to_clients(self):
         import notification_engine as ne
         meta = ne.NOTIFICATION_SOURCES["mcp_write_alert"]
-        assert meta["label"] == "MCP Write Access" and meta["job_id"] == "claude_mcp_server_source"
+        assert meta["label"] == "MCP Write Access" and meta["job_id"] == "mcp_server_source"
         assert meta["alert_type"] == "MCP Write Access" and "MCP Write Access" in ne.ALERT_MESSAGE_TYPES
 
     def test_the_global_switch_is_off_by_default_and_not_in_the_settings_schema(self):
@@ -537,27 +544,27 @@ class TestGroupedNotifications:
         events.flush_changes()
         [sent] = remote_notifications
         lines = sent["text"].split("\n")
-        assert lines[0].startswith("Claude (key #") and lines[0].endswith(" made 4 changes:")
+        assert lines[0].startswith("key #") and lines[0].endswith(" made 4 changes:")
         assert lines[1] == f"Added to the Watchlist: {TICKER}, {OTHER}"
         assert lines[2] == "Position Targets changed:"
         assert lines[3].startswith(f"• {TICKER} in the Watchlist: low unset -> ") and lines[4].startswith(f"• {OTHER} in the Watchlist: low unset -> ")
         assert sent["nextcloud_text"] == "MCP Write Access: " + sent["text"]
 
     def test_each_actor_gets_its_own_message(self, held_changes, remote_notifications):
-        events.change_made("Claude (key #1)", events.Change(f"added {TICKER} to the Watchlist.", "Added to the Watchlist", TICKER))
+        events.change_made("key #1 (Test key)", events.Change(f"added {TICKER} to the Watchlist.", "Added to the Watchlist", TICKER))
         events.change_made("You (Settings)", events.Change(f"undid the Watchlist addition of {OTHER}.", "Watchlist additions undone", OTHER))
-        events.change_made("Claude (key #1)", events.Change(f"added {OTHER} to the Watchlist.", "Added to the Watchlist", OTHER))
+        events.change_made("key #1 (Test key)", events.Change(f"added {OTHER} to the Watchlist.", "Added to the Watchlist", OTHER))
         events.flush_changes()
         assert sorted(sent["text"] for sent in remote_notifications) == [
-            f"Claude (key #1) made 2 changes:\nAdded to the Watchlist: {TICKER}, {OTHER}",
             f"You (Settings) undid the Watchlist addition of {OTHER}.",
+            f"key #1 (Test key) made 2 changes:\nAdded to the Watchlist: {TICKER}, {OTHER}",
         ]
 
     def test_a_removal_that_deletes_a_target_names_it_in_the_group(self):
         change = writes._event({"ticker": TICKER, "kind": "watchlist_remove"}, {"targets": {"low_limit": 90.0, "high_limit": None}}, {"watched": False})
         assert change.sentence == f"removed {TICKER} from the Watchlist. Its Position Target (low 90) is deleted with it."
-        text = events.changes_text("Claude (key #1)", [change, events.Change("", "Removed from the Watchlist", OTHER)])
-        assert text == f"Claude (key #1) made 2 changes:\nRemoved from the Watchlist:\n• {TICKER} (Position Target low 90 deleted)\n• {OTHER}"
+        text = events.changes_text("key #1 (Test key)", [change, events.Change("", "Removed from the Watchlist", OTHER)])
+        assert text == f"key #1 (Test key) made 2 changes:\nRemoved from the Watchlist:\n• {TICKER} (Position Target low 90 deleted)\n• {OTHER}"
 
 
 class TestNotificationWindow:
@@ -568,17 +575,17 @@ class TestNotificationWindow:
         return moment
 
     def _change(self, ticker):
-        events.change_made("Claude (key #1)", events.Change(f"added {ticker} to the Watchlist.", "Added to the Watchlist", ticker))
+        events.change_made("key #1 (Test key)", events.Change(f"added {ticker} to the Watchlist.", "Added to the Watchlist", ticker))
 
     def test_the_message_waits_for_a_quiet_minute(self, now, held_changes, remote_notifications):
         self._change(TICKER)
         now[0] += 30
         self._change(OTHER)
         now[0] += 30
-        events._flush_due("Claude (key #1)")
-        assert remote_notifications == [] and held_changes[-1] == (pytest.approx(30), "Claude (key #1)")
+        events._flush_due("key #1 (Test key)")
+        assert remote_notifications == [] and held_changes[-1] == (pytest.approx(30), "key #1 (Test key)")
         now[0] += 30
-        events._flush_due("Claude (key #1)")
+        events._flush_due("key #1 (Test key)")
         [sent] = remote_notifications
         assert sent["text"].endswith(f"Added to the Watchlist: {TICKER}, {OTHER}")
 
@@ -587,7 +594,7 @@ class TestNotificationWindow:
         for _ in range(6):
             now[0] += 50
             self._change(OTHER)
-        events._flush_due("Claude (key #1)")
+        events._flush_due("key #1 (Test key)")
         [sent] = remote_notifications
         assert "made 7 changes" in sent["text"]
         assert events._changes == {}

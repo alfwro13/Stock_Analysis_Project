@@ -127,3 +127,23 @@ def test_candle_html_matches_glossary_term_box_markup():
         title = _normalize(card["term_title"])
         assert title in glossary_candle_html, card["term_key"]
         assert candle_html.strip() == glossary_candle_html[title], card["term_key"]
+
+
+def test_progress_on_the_old_mcp_server_card_key_moves_to_the_new_key():
+    """migrate_db runs before the seed deletes unseeded keys, so the MCP Server card keeps its review history."""
+    import sqlite3
+
+    from db.schema import migrate_db
+
+    assert "mcp-server" in {c["term_key"] for c in learn_cards_seed.CARDS}
+    assert "claude-mcp-server" not in {c["term_key"] for c in learn_cards_seed.CARDS}
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE learn_term_state (term_key TEXT PRIMARY KEY, box INTEGER NOT NULL DEFAULT 0, total_reviews INTEGER NOT NULL DEFAULT 0)")
+    conn.execute("INSERT INTO learn_term_state (term_key, box, total_reviews) VALUES ('claude-mcp-server', 3, 7)")
+    conn.commit()
+    migrate_db(conn, conn.cursor())
+    migrate_db(conn, conn.cursor())
+    rows = [tuple(r) for r in conn.execute("SELECT term_key, box, total_reviews FROM learn_term_state")]
+    conn.close()
+    assert rows == [("mcp-server", 3, 7)]

@@ -65,12 +65,18 @@ function renderMcpRemoteApps(apps) {
     body.replaceChildren(...apps.map(a => {
         const tr = document.createElement('tr');
         const actions = document.createElement('td');
+        const rename = document.createElement('button');
+        rename.type = 'button';
+        rename.className = 'btn btn-secondary mt-0';
+        rename.dataset.grantRename = a.id;
+        rename.dataset.grantName = a.name || '';
+        rename.textContent = '✏️ Rename';
         const revoke = document.createElement('button');
         revoke.type = 'button';
         revoke.className = 'btn btn-danger mt-0';
         revoke.dataset.grantId = a.id;
         revoke.textContent = '⛔ Revoke';
-        actions.append(revoke);
+        actions.append(rename, ' ', revoke);
         const changes = document.createElement('td');
         const writes = document.createElement('input');
         writes.type = 'checkbox';
@@ -79,7 +85,7 @@ function renderMcpRemoteApps(apps) {
         writes.dataset.grantWrites = a.id;
         writes.setAttribute('aria-label', 'Allow app #' + a.id + ' to propose changes');
         changes.append(writes);
-        tr.append(mcpRemoteCell('#' + a.id), mcpRemoteCell(a.client_id), mcpRemoteCell(a.connected_display), mcpRemoteCell(a.expires_display),
+        tr.append(mcpRemoteCell('#' + a.id), mcpRemoteCell(a.name), mcpRemoteCell(a.client_id), mcpRemoteCell(a.connected_display), mcpRemoteCell(a.expires_display),
             mcpRemoteCell(a.last_used_display || 'Never'), mcpRemoteCell(a.last_address), changes, actions);
         return tr;
     }));
@@ -279,9 +285,15 @@ async function openMcpPairingWindow() {
 }
 
 async function decideMcpRemoteRequest(action, requestId) {
+    let name = null;
+    if (action === 'approve') {
+        name = prompt('Name this connection (optional), e.g. the assistant app and device. Notifications and Recent Changes show it next to the app number.', '');
+        if (name === null) return;
+    }
     setStatus('mcp-remote-request-msg', 'info', action === 'approve' ? 'Approving…' : 'Denying…');
     const url = '/api/mcp-remote/requests/' + encodeURIComponent(requestId) + '/' + action;
-    const res = action === 'approve' ? await stepUpFetch(url, { method: 'POST' }) : await fetch(url, { method: 'POST' });
+    const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name ? name.trim() : null }) };
+    const res = action === 'approve' ? await stepUpFetch(url, options) : await fetch(url, { method: 'POST' });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
         setStatus('mcp-remote-request-msg', 'success', action === 'approve' ? 'Request approved.' : 'Request denied.');
@@ -300,6 +312,21 @@ async function revokeMcpRemoteGrant(grantId) {
         setStatus('mcp-remote-apps-msg', 'success', 'App #' + grantId + ' revoked.');
     } else {
         setStatus('mcp-remote-apps-msg', 'error', mcpRemoteErrorText(data, 'Failed to revoke the app.'));
+    }
+    loadMcpRemote();
+}
+
+async function renameMcpRemoteGrant(grantId, current) {
+    const name = prompt('New name for app #' + grantId + ' (leave empty to remove the name):', current);
+    if (name === null) return;
+    setStatus('mcp-remote-apps-msg', 'info', 'Renaming…');
+    const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim() || null }) };
+    const res = await stepUpFetch('/api/mcp-remote/grants/' + encodeURIComponent(grantId) + '/name', options);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+        setStatus('mcp-remote-apps-msg', 'success', 'App #' + grantId + ' renamed.');
+    } else {
+        setStatus('mcp-remote-apps-msg', 'error', mcpRemoteErrorText(data, 'Failed to rename the app.'));
     }
     loadMcpRemote();
 }
@@ -343,6 +370,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (btn) decideMcpRemoteRequest(btn.dataset.action, btn.dataset.requestId);
     });
     document.getElementById('mcp-remote-apps-body').addEventListener('click', e => {
+        const rename = e.target.closest('button[data-grant-rename]');
+        if (rename) renameMcpRemoteGrant(rename.dataset.grantRename, rename.dataset.grantName);
         const btn = e.target.closest('button[data-grant-id]');
         if (btn) revokeMcpRemoteGrant(btn.dataset.grantId);
     });

@@ -1649,7 +1649,8 @@ def init_db() -> None:
                 code_hash         TEXT,
                 code_expires_at   TEXT,
                 code_used_at      TEXT,
-                grant_id          INTEGER
+                grant_id          INTEGER,
+                name              TEXT
             )
         ''')
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcp_oauth_requests_binding ON mcp_oauth_requests (binding_hash)")
@@ -1666,7 +1667,8 @@ def init_db() -> None:
                 last_used_at TEXT,
                 last_address TEXT,
                 revoked_at   TEXT,
-                write_allowed INTEGER NOT NULL DEFAULT 0
+                write_allowed INTEGER NOT NULL DEFAULT 0,
+                name         TEXT
             )
         ''')
 
@@ -2201,6 +2203,15 @@ def migrate_db(conn, cursor) -> None:
             try:
                 logger.info("[MIGRATION] Adding column: write_allowed to %s...", table)
                 cursor.execute(f"ALTER TABLE {table} ADD COLUMN write_allowed INTEGER NOT NULL DEFAULT 0")
+            except Exception as e:
+                logger.error("[MIGRATION ERROR] Failed on %s: %s", table, e)
+
+    for table in ("mcp_oauth_requests", "mcp_oauth_grants"):
+        cursor.execute(f"PRAGMA table_info({table})")
+        if 'name' not in [info['name'] for info in cursor.fetchall()]:
+            try:
+                logger.info("[MIGRATION] Adding column: name to %s...", table)
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN name TEXT")
             except Exception as e:
                 logger.error("[MIGRATION ERROR] Failed on %s: %s", table, e)
 
@@ -3111,9 +3122,22 @@ def migrate_db(conn, cursor) -> None:
             if column not in problem_columns:
                 logger.info("[MIGRATION] Adding column: %s to mcp_problem_log...", column)
                 cursor.execute(f"ALTER TABLE mcp_problem_log ADD COLUMN {ddl}")
+        renamed = cursor.execute("UPDATE mcp_problem_log SET kind = 'assistant_report' WHERE kind = 'claude_report'").rowcount
+        if renamed:
+            logger.info("[MIGRATION] Renamed %d mcp_problem_log rows of kind claude_report to assistant_report", renamed)
         conn.commit()
     except Exception as e:
-        logger.error("[MIGRATION ERROR] Failed to add triage columns to mcp_problem_log: %s", e)
+        logger.error("[MIGRATION ERROR] Failed to migrate mcp_problem_log: %s", e)
+
+    try:
+        # Runs before _seed_learn_cards(), which deletes progress rows whose key is no longer seeded.
+        cursor.execute(
+            "UPDATE learn_term_state SET term_key = 'mcp-server' WHERE term_key = 'claude-mcp-server' "
+            "AND NOT EXISTS (SELECT 1 FROM learn_term_state WHERE term_key = 'mcp-server')"
+        )
+        conn.commit()
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to rename the MCP Server learn card key: %s", e)
 
     try:
         cursor.execute("PRAGMA table_info(predicted_movers_history)")

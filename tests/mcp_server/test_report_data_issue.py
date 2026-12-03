@@ -41,11 +41,11 @@ def report(client, **changes):
 
 
 class TestTool:
-    def test_a_report_is_stored_as_an_open_claude_report_row(self, mcp_client, limit):
+    def test_a_report_is_stored_as_an_open_assistant_report_row(self, mcp_client, limit):
         data = tool_data(report(mcp_client, ticker="aapl", field="pe_ratio"))
         assert data["data"] == {"logged": True, "reports_left_this_hour": MCP_REPORTS_PER_HOUR_DEFAULT - 1}
         (row,) = rows()
-        assert (row["kind"], row["tool"], row["ticker"], row["field"], row["status"]) == ("claude_report", "get_holdings", "AAPL", "pe_ratio", "open")
+        assert (row["kind"], row["tool"], row["ticker"], row["field"], row["status"]) == ("assistant_report", "get_holdings", "AAPL", "pe_ratio", "open")
         assert row["text"] == "price 0 | Why: get_ticker_snapshot shows 101.5"
         assert row["count"] == 1 and row["credential_kind"] == "key" and row["resolution"] is None and row["resolved_at"] is None
 
@@ -217,6 +217,22 @@ class TestDatabase:
         conn.close()
         assert tuple(row) == (None, None, "open", None, None)
 
+    def test_a_row_of_the_old_claude_report_kind_is_renamed_to_assistant_report(self):
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        conn.execute(
+            "CREATE TABLE mcp_problem_log (id INTEGER PRIMARY KEY AUTOINCREMENT, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, "
+            "count INTEGER NOT NULL DEFAULT 1, credential_kind TEXT NOT NULL, credential_id INTEGER NOT NULL, tool TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL)"
+        )
+        for kind in ("claude_report", "missing"):
+            conn.execute("INSERT INTO mcp_problem_log (first_seen, last_seen, credential_kind, credential_id, tool, kind, text) VALUES ('a', 'b', 'key', 1, 't', ?, 'x')", (kind,))
+        conn.commit()
+        migrate_db(conn, conn.cursor())
+        migrate_db(conn, conn.cursor())
+        kinds = [r["kind"] for r in conn.execute("SELECT kind FROM mcp_problem_log ORDER BY id")]
+        conn.close()
+        assert kinds == ["assistant_report", "missing"]
+
 
 class TestRoutes:
     def listed(self, client, auth_cookies, query=""):
@@ -229,7 +245,7 @@ class TestRoutes:
         return max(r["id"] for r in rows())
 
     def test_the_list_carries_the_triage_fields_and_the_report_limit(self, client, auth_cookies, limit):
-        self.seed("R", kind="claude_report", ticker="AAPL", field="pe")
+        self.seed("R", kind="assistant_report", ticker="AAPL", field="pe")
         payload = self.listed(client, auth_cookies)
         assert payload["reports_per_hour"] == MCP_REPORTS_PER_HOUR_DEFAULT
         (row,) = payload["problems"]
@@ -243,7 +259,7 @@ class TestRoutes:
         assert texts("?status=fixed") == ["A"]
         assert texts("?status=open&status=fixed") == ["A", "B"]
         assert texts("") == ["A", "B"]
-        assert texts("?kind=claude_report") == []
+        assert texts("?kind=assistant_report") == []
 
     def test_an_unknown_status_filter_is_400(self, client, auth_cookies):
         assert client.get(f"{URL}?status=bogus", headers=_plain(auth_cookies)).status_code == 400

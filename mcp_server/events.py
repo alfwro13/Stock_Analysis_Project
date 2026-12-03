@@ -73,7 +73,7 @@ def window_closed_unused() -> None:
 
 
 def change_made(actor: str, change: Change) -> None:
-    # Claude confirms a list one change at a time; one message per batch instead of one per ticker.
+    # The assistant confirms a list one change at a time; one message per batch instead of one per ticker.
     now = time.monotonic()
     with _changes_lock:
         group = _changes.get(actor)

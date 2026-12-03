@@ -204,8 +204,8 @@ def begin_authorization(params: Dict[str, str], address: str, user_agent: Option
     return binding
 
 
-def approve_request(request_id: str) -> bool:
-    if not db_mcp_oauth.approve_request(request_id, _stamp(_now())):
+def approve_request(request_id: str, name: Optional[str] = None) -> bool:
+    if not db_mcp_oauth.approve_request(request_id, _stamp(_now()), name):
         return False
     request = db_mcp_oauth.get_request(request_id)
     events.request_approved(request["display_code"])
@@ -230,6 +230,10 @@ def grant_write_allowed(grant_id: int) -> bool:
 
 def set_grant_write_allowed(grant_id: int, allowed: bool) -> bool:
     return db_mcp_oauth.set_grant_write_allowed(grant_id, allowed, _stamp(_now()))
+
+
+def rename_grant(grant_id: int, name: Optional[str]) -> bool:
+    return db_mcp_oauth.rename_grant(grant_id, name, _stamp(_now()))
 
 
 def revoke_grant(grant_id: int) -> bool:

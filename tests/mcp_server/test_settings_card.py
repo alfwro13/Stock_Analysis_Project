@@ -238,6 +238,68 @@ class TestNamedKeys:
         assert listed["last_used_at"] and listed["created_at"]
 
 
+class TestRenameKey:
+    @staticmethod
+    def _make(client, headers, name):
+        return client.post("/api/mcp-keys", json={"name": name}, headers=headers).json()
+
+    def test_renaming_changes_the_stored_name_and_the_connection_label(self, client, step_up_headers, clean_keys):
+        created = self._make(client, step_up_headers, "old name")
+        assert keys.connection_label("key", created["id"]) == f"key #{created['id']} (old name)"
+        response = client.post(f"/api/mcp-keys/{created['id']}/name", json={"name": "  new name  "}, headers=step_up_headers)
+        assert response.status_code == 200 and response.json()["name"] == "new name"
+        assert next(k["name"] for k in client.get("/api/mcp-keys").json()["keys"] if k["id"] == created["id"]) == "new name"
+        assert keys.connection_label("key", created["id"]) == f"key #{created['id']} (new name)"
+
+    def test_a_key_can_keep_its_own_name_in_another_case(self, client, step_up_headers, clean_keys):
+        created = self._make(client, step_up_headers, "laptop")
+        assert client.post(f"/api/mcp-keys/{created['id']}/name", json={"name": "Laptop"}, headers=step_up_headers).status_code == 200
+
+    def test_a_name_used_by_another_key_is_409_ignoring_case(self, client, step_up_headers, clean_keys):
+        self._make(client, step_up_headers, "Laptop")
+        other = self._make(client, step_up_headers, "desk")
+        assert client.post(f"/api/mcp-keys/{other['id']}/name", json={"name": "laptop"}, headers=step_up_headers).status_code == 409
+        assert next(k["name"] for k in db_mcp_keys.list_keys() if k["id"] == other["id"]) == "desk"
+
+    def test_an_unknown_key_is_404(self, client, step_up_headers):
+        assert client.post("/api/mcp-keys/999999/name", json={"name": "x"}, headers=step_up_headers).status_code == 404
+
+    @pytest.mark.parametrize("name", ["\u200b\u202e", "\u200b"])
+    def test_a_name_empty_after_cleaning_is_400(self, client, step_up_headers, name):
+        key_id = db_mcp_keys.list_keys()[0]["id"]
+        assert client.post(f"/api/mcp-keys/{key_id}/name", json={"name": name}, headers=step_up_headers).status_code == 400
+
+    @pytest.mark.parametrize("name", ["", "x" * 61])
+    def test_an_empty_or_oversized_name_is_refused(self, client, step_up_headers, name):
+        key_id = db_mcp_keys.list_keys()[0]["id"]
+        assert client.post(f"/api/mcp-keys/{key_id}/name", json={"name": name}, headers=step_up_headers).status_code in (400, 422)
+
+    def test_it_needs_step_up(self, client, auth_cookies):
+        key_id = db_mcp_keys.list_keys()[0]["id"]
+        response = client.post(f"/api/mcp-keys/{key_id}/name", json={"name": "other"}, headers=_plain_headers(auth_cookies))
+        assert response.status_code == 403 and response.headers["X-Step-Up-Required"] == "1"
+        assert [r["name"] for r in db_mcp_keys.list_keys()] == ["Test key"]
+
+    def test_it_is_audited(self, client, step_up_headers, clean_keys):
+        created = self._make(client, step_up_headers, "audited")
+        client.post(f"/api/mcp-keys/{created['id']}/name", json={"name": "audited too"}, headers=step_up_headers)
+        conn = get_connection()
+        try:
+            names = [r[0] for r in conn.execute("SELECT mcp_name FROM mcp_audit_log WHERE mcp_method = 'dashboard'")]
+        finally:
+            conn.close()
+        assert f"rename: key #{created['id']}" in names
+
+    def test_it_works_while_lan_access_is_off(self, client, step_up_headers, monkeypatch):
+        monkeypatch.setattr("mcp_server.auth.load_config", lambda: {"MCP_LAN_ENABLED": False})
+        key_id = db_mcp_keys.list_keys()[0]["id"]
+        try:
+            assert client.post(f"/api/mcp-keys/{key_id}/name", json={"name": "renamed off"}, headers=step_up_headers).status_code == 200
+        finally:
+            db_mcp_keys.rename_key(key_id, "Test key")
+            keys.invalidate()
+
+
 class TestKeysWhileLanAccessIsOff:
     @pytest.fixture(autouse=True)
     def _off(self, monkeypatch):
