@@ -671,6 +671,11 @@ async function saveNextcloudSettings() {
         CLEAR_APP_PASSWORD: secretClear('APP_PASSWORD'),
         CONVERSATION_TOKEN: secretValue('CONVERSATION_TOKEN').trim(),
         CLEAR_CONVERSATION_TOKEN: secretClear('CONVERSATION_TOKEN'),
+        MCP_BOT_USERNAME: document.getElementById('MCP_BOT_USERNAME').value.trim(),
+        MCP_APP_PASSWORD: secretValue('MCP_APP_PASSWORD'),
+        CLEAR_MCP_APP_PASSWORD: secretClear('MCP_APP_PASSWORD'),
+        MCP_CONVERSATION_TOKEN: secretValue('MCP_CONVERSATION_TOKEN').trim(),
+        CLEAR_MCP_CONVERSATION_TOKEN: secretClear('MCP_CONVERSATION_TOKEN'),
     };
     try {
         const res = await stepUpFetch('/api/save-nextcloud-settings', {
@@ -682,6 +687,8 @@ async function saveNextcloudSettings() {
         if (res.ok) {
             markSecretSaved('APP_PASSWORD');
             markSecretSaved('CONVERSATION_TOKEN');
+            markSecretSaved('MCP_APP_PASSWORD');
+            markSecretSaved('MCP_CONVERSATION_TOKEN');
             setStatus('nc-status-msg', 'success', 'Nextcloud settings saved to .env.');
         } else {
             setStatus('nc-status-msg', 'error', data.detail || 'Failed to save.');
@@ -694,13 +701,21 @@ async function saveNextcloudSettings() {
     }
 }
 
-async function testNextcloudMessage() {
-    const btn = document.querySelector('button[onclick="testNextcloudMessage()"]');
+async function testNextcloudMessage(sender) {
+    const isMcp = sender === 'mcp';
+    const label = isMcp ? '🧪 Send MCP Bot Test Message' : '🧪 Send Test Message';
+    const btn = document.querySelector(isMcp
+        ? 'button[onclick="testNextcloudMessage(\'mcp\')"]'
+        : 'button[onclick="testNextcloudMessage()"]');
     btn.disabled = true;
     btn.innerText = '⏳ Sending…';
     setStatus('nc-status-msg', 'info', 'Sending test message…');
     try {
-        const res = await stepUpFetch('/api/test-nextcloud-message', { method: 'POST' });
+        const res = await stepUpFetch('/api/test-nextcloud-message', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sender: isMcp ? 'mcp' : 'notification' }),
+        });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
             setStatus('nc-status-msg', 'success', data.message || 'Test message sent successfully.');
@@ -711,7 +726,7 @@ async function testNextcloudMessage() {
         setStatus('nc-status-msg', 'error', 'Network error while sending test.');
     } finally {
         btn.disabled = false;
-        btn.innerText = '🧪 Send Test Message';
+        btn.innerText = label;
     }
 }
 

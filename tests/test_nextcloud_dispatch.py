@@ -183,6 +183,62 @@ def _feed_builder(t, p, a):
 #  Suite 1 — send_text_message credential resolution
 # ═══════════════════════════════════════════════════════════════════════════════
 
+MCP_ENV = {
+    "NEXTCLOUD_MCP_BOT_USERNAME": "mcpbot",
+    "NEXTCLOUD_MCP_APP_PASSWORD": "mcpsecret",
+    "NEXTCLOUD_MCP_CONVERSATION_TOKEN": "mcptoken",
+}
+MCP_KEYS = tuple(MCP_ENV)
+
+
+class TestMcpSenderCredentials:
+    """The MCP bot uses its own account when both name and password are set, else the notification pair; the token falls back alone."""
+
+    @staticmethod
+    def _creds(env):
+        import nextcloud_talk
+        with patch.dict(os.environ, {**NC_ENV, **{k: "" for k in MCP_KEYS}, **env}):
+            return nextcloud_talk._credentials({}, nextcloud_talk.MCP_SENDER)
+
+    def test_full_mcp_set_is_used(self):
+        assert self._creds(MCP_ENV) == ("https://cloud.example.com", "mcptoken", "mcpbot", "mcpsecret")
+
+    @pytest.mark.parametrize("missing", ["NEXTCLOUD_MCP_BOT_USERNAME", "NEXTCLOUD_MCP_APP_PASSWORD"])
+    def test_either_half_empty_falls_back_to_the_notification_pair(self, missing):
+        creds = self._creds({**MCP_ENV, missing: ""})
+        assert creds[2:] == ("bot", "secret")
+        assert creds[1] == "mcptoken"
+
+    def test_empty_token_falls_back_to_the_notification_token(self):
+        assert self._creds({**MCP_ENV, "NEXTCLOUD_MCP_CONVERSATION_TOKEN": ""}) == (
+            "https://cloud.example.com", "abc123", "mcpbot", "mcpsecret")
+
+    def test_nothing_set_equals_the_notification_credentials(self):
+        import nextcloud_talk
+        creds = self._creds({})
+        with patch.dict(os.environ, NC_ENV):
+            assert creds == nextcloud_talk._credentials({})
+
+    def test_notification_sender_ignores_the_mcp_keys(self):
+        import nextcloud_talk
+        with patch.dict(os.environ, {**NC_ENV, **MCP_ENV}):
+            assert nextcloud_talk._credentials({}) == ("https://cloud.example.com", "abc123", "bot", "secret")
+
+    def test_send_posts_with_the_mcp_account_and_conversation(self):
+        import nextcloud_talk
+        with patch.dict(os.environ, {**NC_ENV, **MCP_ENV}), patch("requests.post") as post:
+            assert nextcloud_talk.send_text_message("hi", {}, sender=nextcloud_talk.MCP_SENDER) is True
+        assert post.call_args.kwargs["auth"] == ("mcpbot", "mcpsecret")
+        assert post.call_args.args[0].endswith("/chat/mcptoken")
+
+    def test_credentials_missing_reports_only_empty_fallbacks(self):
+        import nextcloud_talk
+        with patch.dict(os.environ, {**NC_ENV, **{k: "" for k in MCP_KEYS}, "NEXTCLOUD_BOT_USERNAME": ""}):
+            assert nextcloud_talk.credentials_missing(nextcloud_talk.MCP_SENDER) == ["NEXTCLOUD_BOT_USERNAME"]
+        with patch.dict(os.environ, {**NC_ENV, **MCP_ENV, "NEXTCLOUD_BOT_USERNAME": ""}):
+            assert nextcloud_talk.credentials_missing(nextcloud_talk.MCP_SENDER) == []
+
+
 class TestSendTextMessageCredentials:
     """
     send_text_message must read credentials from os.environ, not from the

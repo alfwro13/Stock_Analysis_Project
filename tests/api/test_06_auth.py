@@ -812,6 +812,10 @@ class TestStepUpRoutes:
          "APP_PASSWORD", "CLEAR_APP_PASSWORD", "NEXTCLOUD_APP_PASSWORD"),
         ("/api/save-nextcloud-settings", {"NEXTCLOUD_URL": "http://nc.test", "BOT_USERNAME": "bot"},
          "CONVERSATION_TOKEN", "CLEAR_CONVERSATION_TOKEN", "NEXTCLOUD_CONVERSATION_TOKEN"),
+        ("/api/save-nextcloud-settings", {"NEXTCLOUD_URL": "http://nc.test", "BOT_USERNAME": "bot"},
+         "MCP_APP_PASSWORD", "CLEAR_MCP_APP_PASSWORD", "NEXTCLOUD_MCP_APP_PASSWORD"),
+        ("/api/save-nextcloud-settings", {"NEXTCLOUD_URL": "http://nc.test", "BOT_USERNAME": "bot"},
+         "MCP_CONVERSATION_TOKEN", "CLEAR_MCP_CONVERSATION_TOKEN", "NEXTCLOUD_MCP_CONVERSATION_TOKEN"),
         ("/api/save-smtp-settings", {"smtp_host": "smtp.test", "smtp_port": "587", "smtp_user": "u", "smtp_from": "f"},
          "smtp_pass", "clear_smtp_pass", "SMTP_PASS"),
     ])
@@ -831,6 +835,48 @@ class TestStepUpRoutes:
 
             assert client.post(endpoint, json={**base, clear_field: True}, headers=headers).status_code == 200
             assert os.environ[env_name] == ""
+
+    def test_nextcloud_save_stores_the_mcp_bot_username_as_given(self, client, step_up_headers):
+        body = {"NEXTCLOUD_URL": "http://nc.test", "BOT_USERNAME": "bot"}
+        with patch("dotenv.set_key"), patch.dict(os.environ, {"NEXTCLOUD_MCP_BOT_USERNAME": "old"}):
+            assert client.post("/api/save-nextcloud-settings", json={**body, "MCP_BOT_USERNAME": "mcp.bot"},
+                               headers=step_up_headers).status_code == 200
+            assert os.environ["NEXTCLOUD_MCP_BOT_USERNAME"] == "mcp.bot"
+            assert client.post("/api/save-nextcloud-settings", json=body, headers=step_up_headers).status_code == 200
+            assert os.environ["NEXTCLOUD_MCP_BOT_USERNAME"] == ""
+
+    def test_nextcloud_test_message_defaults_to_the_notification_sender(self, client, step_up_headers):
+        with patch("notification_engine.send_test_message", return_value=True) as send, \
+             patch.dict(os.environ, {"NEXTCLOUD_URL": "http://nc.test", "NEXTCLOUD_CONVERSATION_TOKEN": "t",
+                                     "NEXTCLOUD_BOT_USERNAME": "b", "NEXTCLOUD_APP_PASSWORD": "p"}):
+            resp = client.post("/api/test-nextcloud-message", headers=step_up_headers)
+        assert resp.status_code == 200
+        send.assert_called_once_with("notification")
+        assert resp.json()["message"] == "Test message sent successfully."
+
+    @pytest.mark.parametrize("mcp_pair, suffix", [
+        ({"NEXTCLOUD_MCP_BOT_USERNAME": "m", "NEXTCLOUD_MCP_APP_PASSWORD": "q"}, ""),
+        ({"NEXTCLOUD_MCP_BOT_USERNAME": "", "NEXTCLOUD_MCP_APP_PASSWORD": ""},
+         " (sent as the notification bot: no MCP bot set)"),
+    ])
+    def test_nextcloud_test_message_for_the_mcp_sender(self, client, step_up_headers, mcp_pair, suffix):
+        env = {"NEXTCLOUD_URL": "http://nc.test", "NEXTCLOUD_CONVERSATION_TOKEN": "t",
+               "NEXTCLOUD_BOT_USERNAME": "b", "NEXTCLOUD_APP_PASSWORD": "p", **mcp_pair}
+        with patch("notification_engine.send_test_message", return_value=True) as send, patch.dict(os.environ, env):
+            resp = client.post("/api/test-nextcloud-message", json={"sender": "mcp"}, headers=step_up_headers)
+        assert resp.status_code == 200
+        send.assert_called_once_with("mcp")
+        assert resp.json()["message"] == "MCP bot test message sent successfully." + suffix
+
+    def test_nextcloud_test_message_rejects_an_unknown_sender_and_reports_missing_credentials(self, client, step_up_headers):
+        assert client.post("/api/test-nextcloud-message", json={"sender": "x"}, headers=step_up_headers).status_code == 422
+        env = {"NEXTCLOUD_URL": "http://nc.test", "NEXTCLOUD_CONVERSATION_TOKEN": "",
+               "NEXTCLOUD_BOT_USERNAME": "b", "NEXTCLOUD_APP_PASSWORD": "p", "NEXTCLOUD_MCP_CONVERSATION_TOKEN": ""}
+        with patch("notification_engine.send_test_message") as send, patch.dict(os.environ, env):
+            resp = client.post("/api/test-nextcloud-message", json={"sender": "mcp"}, headers=step_up_headers)
+        assert resp.status_code == 400
+        assert "NEXTCLOUD_CONVERSATION_TOKEN" in resp.json()["message"]
+        send.assert_not_called()
 
     def test_generate_api_key_with_step_up_returns_a_key(self, client, step_up_headers):
         with patch("dotenv.set_key"), patch.dict(os.environ, {}, clear=False):

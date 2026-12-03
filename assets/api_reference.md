@@ -1297,7 +1297,7 @@ The credential endpoints are:
 |---|---|---|
 | FRED API key | `POST /api/save-fred-api-key` | `FRED_API_KEY` |
 | Ghostfolio URL + token | `POST /api/save-ghostfolio-settings` | `GHOSTFOLIO_URL`, `GHOSTFOLIO_TOKEN` |
-| Nextcloud Talk credentials | `POST /api/save-nextcloud-settings` | `NEXTCLOUD_URL`, `NEXTCLOUD_BOT_USERNAME`, `NEXTCLOUD_APP_PASSWORD`, `NEXTCLOUD_CONVERSATION_TOKEN` |
+| Nextcloud Talk credentials | `POST /api/save-nextcloud-settings` | `NEXTCLOUD_URL`, `NEXTCLOUD_BOT_USERNAME`, `NEXTCLOUD_APP_PASSWORD`, `NEXTCLOUD_CONVERSATION_TOKEN`, `NEXTCLOUD_MCP_BOT_USERNAME`, `NEXTCLOUD_MCP_APP_PASSWORD`, `NEXTCLOUD_MCP_CONVERSATION_TOKEN` |
 | HuggingFace token | `POST /api/save-hf-token` | `HF_TOKEN` |
 | SMTP password (with host, port, user, from) | `POST /api/save-smtp-settings` | `SMTP_PASS` (with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM`) |
 
@@ -2794,6 +2794,15 @@ data: {"error": "File logging is disabled or log file not found."}
 
 These endpoints fire real alerts to verify that external integrations (Nextcloud Talk, email) are working. They make live network calls.
 
+### `POST /api/test-nextcloud-message`
+
+Sends a plain test message to Nextcloud Talk. Verifies the URL, credentials and conversation token of the chosen sender.
+
+**Request body (optional):** `{"sender": "notification" | "mcp"}`; default `notification`. `mcp` sends as the MCP Bot account and conversation, with the fallbacks described for `POST /api/save-nextcloud-settings`.  
+**Response:** same shape as `/test-sentiment-alert`
+
+---
+
 ### `POST /api/test-sentiment-alert`
 
 Sends a test sentiment alert via Nextcloud Talk. Verifies the webhook URL, bot credentials, and message formatting.
@@ -2857,7 +2866,7 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `POST` | `/api/save-hf-token` | Persist HuggingFace API token to `.env` (empty keeps the stored value; `CLEAR_HF_TOKEN` clears it) |
 | `POST` | `/api/save-fred-api-key` | Persist FRED API key to `.env` (empty keeps the stored value; `CLEAR_FRED_API_KEY` clears it) |
 | `POST` | `/api/save-ghostfolio-settings` | Persist Ghostfolio URL + token to `.env` (empty token keeps the stored one; `CLEAR_GHOSTFOLIO_TOKEN` clears it) |
-| `POST` | `/api/save-nextcloud-settings` | Persist Nextcloud Talk credentials to `.env` (empty app password or conversation token keeps the stored one; `CLEAR_APP_PASSWORD` / `CLEAR_CONVERSATION_TOKEN` clear them) |
+| `POST` | `/api/save-nextcloud-settings` | Persist Nextcloud Talk credentials to `.env` (empty app password or conversation token keeps the stored one; `CLEAR_APP_PASSWORD` / `CLEAR_CONVERSATION_TOKEN` clear them). Optional second Talk account, the MCP Bot: body fields `MCP_BOT_USERNAME`, `MCP_APP_PASSWORD`, `MCP_CONVERSATION_TOKEN` (empty secret keeps the stored one; `CLEAR_MCP_APP_PASSWORD` / `CLEAR_MCP_CONVERSATION_TOKEN` clear them). Messages sent as the MCP sender use the notification bot when the MCP username or password is empty (the pair falls back together) and the notification conversation when the MCP token is empty |
 | `POST` | `/api/test-hf-token` | Verify the posted HuggingFace token, or the stored one when none is posted, with a direct request to the Hub's `whoami-v2` endpoint (works under `HF_HUB_OFFLINE=1`). A failure returns `400` with one of two fixed texts (`HuggingFace rejected the token.` for HTTP 401/403, otherwise `HuggingFace could not be reached.`); the exception text is only logged |
 | `GET` | `/api/screener-data` | Latest quant signal snapshot (Market Screener) |
 | `GET` | `/api/market-pulse` | Live market index pulse (cached) |

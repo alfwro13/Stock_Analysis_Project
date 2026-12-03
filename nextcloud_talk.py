@@ -73,19 +73,38 @@ def share_file_to_talk(remote_path, conversation_token, nextcloud_url, bot_usern
         log_message(f"❌ FATAL File Share Error: {e}")
         return False
 
-def _credentials(config_data: dict) -> tuple:
+NOTIFICATION_SENDER = "notification"
+MCP_SENDER = "mcp"
+
+
+def _credentials(config_data: dict, sender: str = NOTIFICATION_SENDER) -> tuple:
     # Env vars take precedence: credentials are never written to config.json, only .env/os.environ;
     # config_data is a fallback for callers that resolve credentials themselves.
-    return (
-        os.environ.get("NEXTCLOUD_URL") or config_data.get("NEXTCLOUD_URL", ""),
-        os.environ.get("NEXTCLOUD_CONVERSATION_TOKEN") or config_data.get("CONVERSATION_TOKEN", ""),
-        os.environ.get("NEXTCLOUD_BOT_USERNAME") or config_data.get("BOT_USERNAME", ""),
-        os.environ.get("NEXTCLOUD_APP_PASSWORD") or config_data.get("APP_PASSWORD", ""),
-    )
+    url = os.environ.get("NEXTCLOUD_URL") or config_data.get("NEXTCLOUD_URL", "")
+    token = os.environ.get("NEXTCLOUD_CONVERSATION_TOKEN") or config_data.get("CONVERSATION_TOKEN", "")
+    user = os.environ.get("NEXTCLOUD_BOT_USERNAME") or config_data.get("BOT_USERNAME", "")
+    pwd = os.environ.get("NEXTCLOUD_APP_PASSWORD") or config_data.get("APP_PASSWORD", "")
+    if sender == MCP_SENDER:
+        # The MCP username and password fall back together so one account's name never pairs with another's password.
+        mcp_user = os.environ.get("NEXTCLOUD_MCP_BOT_USERNAME", "")
+        mcp_pwd = os.environ.get("NEXTCLOUD_MCP_APP_PASSWORD", "")
+        if mcp_user and mcp_pwd:
+            user, pwd = mcp_user, mcp_pwd
+        token = os.environ.get("NEXTCLOUD_MCP_CONVERSATION_TOKEN") or token
+    return url, token, user, pwd
 
 
-def is_configured(config_data: dict) -> bool:
-    return all(_credentials(config_data))
+def mcp_bot_pair_set() -> bool:
+    return bool(os.environ.get("NEXTCLOUD_MCP_BOT_USERNAME") and os.environ.get("NEXTCLOUD_MCP_APP_PASSWORD"))
+
+
+def credentials_missing(sender: str = NOTIFICATION_SENDER) -> list:
+    names = ("NEXTCLOUD_URL", "NEXTCLOUD_CONVERSATION_TOKEN", "NEXTCLOUD_BOT_USERNAME", "NEXTCLOUD_APP_PASSWORD")
+    return [name for name, value in zip(names, _credentials({}, sender)) if not value]
+
+
+def is_configured(config_data: dict, sender: str = NOTIFICATION_SENDER) -> bool:
+    return all(_credentials(config_data, sender))
 
 
 def _record_attempt(ok: bool, error=None) -> None:
@@ -95,9 +114,9 @@ def _record_attempt(ok: bool, error=None) -> None:
         logger.warning("Could not record the Nextcloud Talk attempt: %s", e)
 
 
-def send_text_message(message_text: str, config_data: dict, failure: dict | None = None) -> bool:
+def send_text_message(message_text: str, config_data: dict, failure: dict | None = None, sender: str = NOTIFICATION_SENDER) -> bool:
     # A caller that must tell a rejection from an outage passes a dict; it receives the HTTP status.
-    url, token, user, pwd = _credentials(config_data)
+    url, token, user, pwd = _credentials(config_data, sender)
 
     if not all([url, token, user, pwd]):
         return False

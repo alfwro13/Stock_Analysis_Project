@@ -212,7 +212,7 @@ class TestTalkRetry:
 
     @staticmethod
     def _answers(status):
-        def send(text, config, failure=None):
+        def send(text, config, failure=None, sender=None):
             failure["status"] = status
             return False
         return send
@@ -241,6 +241,34 @@ class TestTalkRetry:
             ne.notify("maintenance_job", "Info", f"tick {MARKER}")
         assert send.call_count == 1
         assert ne._pending_talk == []
+
+    def test_notify_passes_the_sender_through_to_talk(self, clock):
+        with patch("notification_engine.load_config", return_value=self._cfg()), \
+             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
+            ne.notify("network_fault", "Net", f"m {MARKER}", sender="mcp")
+            ne.notify("network_fault", "Net", f"n {MARKER}")
+        assert [c.kwargs["sender"] for c in send.call_args_list] == ["mcp", "notification"]
+
+    def test_a_queued_retry_keeps_the_sender(self, clock):
+        with patch("notification_engine.load_config", return_value=self._cfg()), \
+             patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+            ne.notify("network_fault", "Net", f"m {MARKER}", sender="mcp")
+        assert ne._pending_talk[0]["sender"] == "mcp"
+        clock[0] += ne.NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS
+        with patch("notification_engine.load_config", return_value={}), \
+             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
+            ne._retry_pending_talk({})
+        assert send.call_args.kwargs["sender"] == "mcp"
+        assert ne._pending_talk == []
+
+    def test_mcp_test_message_uses_its_own_text_and_sender(self):
+        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
+            ne.send_test_message("mcp")
+            ne.send_test_message()
+        assert "MCP bot" in send.call_args_list[0].args[0]
+        assert send.call_args_list[0].kwargs["sender"] == "mcp"
+        assert "MCP bot" not in send.call_args_list[1].args[0]
+        assert send.call_args_list[1].kwargs["sender"] == "notification"
 
     def test_health_warning_for_413_blames_the_message_length_not_the_token(self, clock):
         with patch("notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(413)):

@@ -114,11 +114,13 @@ def settings_page(request: Request):
                 name: bool(os.environ.get(name))
                 for name in (
                     "API_KEY", "EMBED_TOKEN", "NEXTCLOUD_APP_PASSWORD", "NEXTCLOUD_CONVERSATION_TOKEN",
+                    "NEXTCLOUD_MCP_APP_PASSWORD", "NEXTCLOUD_MCP_CONVERSATION_TOKEN",
                     "GHOSTFOLIO_TOKEN", "FRED_API_KEY", "HF_TOKEN", "SMTP_PASS",
                 )
             },
             "nextcloud_url": os.environ.get("NEXTCLOUD_URL", ""),
             "nextcloud_bot_username": os.environ.get("NEXTCLOUD_BOT_USERNAME", ""),
+            "nextcloud_mcp_bot_username": os.environ.get("NEXTCLOUD_MCP_BOT_USERNAME", ""),
             "ghostfolio_url": os.environ.get("GHOSTFOLIO_URL", ""),
             "account_email": os.environ.get("ACCOUNT_EMAIL", ""),
             "smtp_host": os.environ.get("SMTP_HOST", ""),

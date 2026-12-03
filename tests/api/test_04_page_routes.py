@@ -86,6 +86,7 @@ def test_settings_page_never_renders_stored_secrets(client):
     stored = {
         "EMBED_TOKEN": "zz-embed-token-value",
         "NEXTCLOUD_APP_PASSWORD": "zz-nextcloud-password", "NEXTCLOUD_CONVERSATION_TOKEN": "zz-conversation-token",
+        "NEXTCLOUD_MCP_APP_PASSWORD": "zz-mcp-password", "NEXTCLOUD_MCP_CONVERSATION_TOKEN": "zz-mcp-conversation",
         "GHOSTFOLIO_TOKEN": "zz-ghostfolio-token", "FRED_API_KEY": "zz-fred-key",
         "HF_TOKEN": "zz-hf-token", "SMTP_PASS": "zz-smtp-password",
     }
@@ -97,7 +98,10 @@ def test_settings_page_never_renders_stored_secrets(client):
         assert value not in resp.text
     assert "An API key is set" in resp.text
     assert "An embed token is set" in resp.text
-    for field_id in ("HF_TOKEN", "FRED_API_KEY", "SMTP_PASS", "APP_PASSWORD", "CONVERSATION_TOKEN", "API_TOKEN"):
+    assert "Notification Bot Username" in resp.text
+    assert "Send MCP Bot Test Message" in resp.text
+    for field_id in ("HF_TOKEN", "FRED_API_KEY", "SMTP_PASS", "APP_PASSWORD", "CONVERSATION_TOKEN", "API_TOKEN",
+                     "MCP_APP_PASSWORD", "MCP_CONVERSATION_TOKEN"):
         assert f'id="{field_id}"' in resp.text
         assert f'id="{field_id}" class="form-control" autocomplete="new-password" data-secret-set="1"' in resp.text
 
@@ -106,7 +110,8 @@ def test_settings_page_never_renders_stored_secrets(client):
 def test_settings_page_marks_unset_secrets_as_not_set(client):
     import os
     names = ("HF_TOKEN", "FRED_API_KEY", "SMTP_PASS", "NEXTCLOUD_APP_PASSWORD",
-             "NEXTCLOUD_CONVERSATION_TOKEN", "GHOSTFOLIO_TOKEN", "EMBED_TOKEN")
+             "NEXTCLOUD_CONVERSATION_TOKEN", "NEXTCLOUD_MCP_APP_PASSWORD",
+             "NEXTCLOUD_MCP_CONVERSATION_TOKEN", "GHOSTFOLIO_TOKEN", "EMBED_TOKEN")
     with patch.dict(os.environ, {name: "" for name in names}):
         resp = client.get("/settings")
     assert resp.status_code == 200
