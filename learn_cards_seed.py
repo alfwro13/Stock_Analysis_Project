@@ -3659,7 +3659,7 @@ CARDS = [
 <p>Clicking a ticker from an embedded Portfolio or Watchlist page carries the token forward automatically, so drilling into a Stock Detail page from an embedded view stays logged in without needing the token typed into that link separately.</p>""",
     },
     {
-        "term_key": "claude-mcp-server",
+        "term_key": "mcp-server",
         "section_id": "mcp-server",
         "term_title": "MCP Server",
         "question": "What can a leaked MCP key be used for?",

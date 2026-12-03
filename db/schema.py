@@ -3130,6 +3130,16 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to migrate mcp_problem_log: %s", e)
 
     try:
+        # Runs before _seed_learn_cards(), which deletes progress rows whose key is no longer seeded.
+        cursor.execute(
+            "UPDATE learn_term_state SET term_key = 'mcp-server' WHERE term_key = 'claude-mcp-server' "
+            "AND NOT EXISTS (SELECT 1 FROM learn_term_state WHERE term_key = 'mcp-server')"
+        )
+        conn.commit()
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to rename the MCP Server learn card key: %s", e)
+
+    try:
         cursor.execute("PRAGMA table_info(predicted_movers_history)")
         if 'scope' not in {info['name'] for info in cursor.fetchall()}:
             logger.info("[MIGRATION] Adding column: scope to predicted_movers_history...")
