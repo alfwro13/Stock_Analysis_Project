@@ -3,32 +3,67 @@
                 <summary>🌍 Market Universe Pipeline</summary>
                 <p class="settings-desc">Manage all data ingestion sources, Freetrade filtering, Wikipedia index scraping, and fundamental downloading.</p>
 
-                <div class="settings-panel border-left-cyan">
+                {% set ft_sync = config.SCHEDULING.FREETRADE_SYNC if config.SCHEDULING.FREETRADE_SYNC else {} %}
+                <div class="settings-panel border-left-cyan" data-search-keywords="freetrade, sitemap, tradable, enrichment, kiid, subtitle">
                     <h4 class="settings-panel-header text-cyan">🌐 Freetrade Broker Integration</h4>
+                    <p class="settings-desc-sm">The sync reads Freetrade's public sitemap (web.freetrade.io/sitemap.xml) for every instrument it lists on the US and UK markets and flags them as tradable.</p>
                     <div class="checkbox-group mb-10">
                         <input type="checkbox" id="FREETRADE_ONLY_MODE" {% if config.UI_PREFERENCES.FREETRADE_ONLY_MODE %}checked{% endif %}>
                         <label for="FREETRADE_ONLY_MODE" class="text-cyan font-bold">Enable Freetrade Filter (Restricts analysis/scanning to tradable assets)</label>
                     </div>
                     <div class="checkbox-group mb-10">
-                        <input type="checkbox" id="FREETRADE_SYNC_ENABLED" {% if config.SCHEDULING.FREETRADE_SYNC.ENABLED %}checked{% endif %}>
-                        <label for="FREETRADE_SYNC_ENABLED">Auto-sync Freetrade Google Sheet</label>
+                        <input type="checkbox" id="FREETRADE_SYNC_ENABLED" {% if ft_sync.ENABLED %}checked{% endif %}>
+                        <label for="FREETRADE_SYNC_ENABLED">Auto-sync Freetrade Instrument List</label>
                     </div>
                     <div class="flex-gap-15 align-end">
                         <div class="form-group flex-1 mb-0">
                             <label>Frequency</label>
                             <select id="FREETRADE_SYNC_FREQ" class="form-select">
-                                <option value="mon-fri" {% if config.SCHEDULING.FREETRADE_SYNC.FREQUENCY == 'mon-fri' %}selected{% endif %}>Mon-Fri</option>
-                                <option value="weekends" {% if config.SCHEDULING.FREETRADE_SYNC.FREQUENCY == 'weekends' %}selected{% endif %}>Weekends Only</option>
-                                <option value="*" {% if config.SCHEDULING.FREETRADE_SYNC.FREQUENCY == '*' %}selected{% endif %}>Every Day</option>
+                                <option value="mon-fri" {% if ft_sync.FREQUENCY == 'mon-fri' %}selected{% endif %}>Mon-Fri</option>
+                                <option value="sat,sun" {% if ft_sync.FREQUENCY in ['sat,sun', 'weekends'] %}selected{% endif %}>Weekends Only</option>
+                                <option value="*" {% if ft_sync.FREQUENCY == '*' %}selected{% endif %}>Every Day</option>
                             </select>
                         </div>
                         <div class="form-group flex-1 mb-0">
                             <label>Execution Time</label>
-                            <input type="time" id="FREETRADE_SYNC_TIME" class="form-control" value="{{ config.SCHEDULING.FREETRADE_SYNC.TIME }}">
+                            <input type="time" id="FREETRADE_SYNC_TIME" class="form-control" value="{{ ft_sync.TIME }}">
                         </div>
                         <button type="button" id="ftSyncBtn" class="btn btn-primary mt-0" onclick="triggerFreetradeSync()">⬇️ Run Sync Now</button>
                     </div>
                     <div id="ft-sync-status-msg" class="mt-10"></div>
+
+                    <div class="checkbox-group mt-15 mb-10">
+                        <input type="checkbox" id="FREETRADE_ENRICH_ENABLED" {% if ft_sync.ENRICH_ENABLED %}checked{% endif %}>
+                        <label for="FREETRADE_ENRICH_ENABLED">Enable <abbr title="After each sync, fetches due instruments' public Freetrade pages one at a time, 20-40 seconds apart, for their name, subtitle, KIID link, ISIN and asset class. It runs quietly in the background and never holds back a restart.">Freetrade Data Enrichment</abbr></label>
+                    </div>
+                    <div class="flex-gap-15 align-end flex-wrap mb-15">
+                        <div class="form-group mb-0">
+                            <label>Batch Size (Max pages per run)</label>
+                            <input type="number" id="FREETRADE_ENRICH_BATCH_SIZE" class="form-control" value="{{ ft_sync.BATCH_SIZE | default(300) }}" min="10" max="2000" step="10">
+                        </div>
+                        <button type="button" id="ftEnrichBtn" class="btn btn-primary mt-0" onclick="triggerFreetradeEnrichment()">▶️ Run Enrichment Now</button>
+                    </div>
+                    <div class="profiler-breakdown mb-15">
+                        <div class="profiler-tile">
+                            <span class="profiler-tile-label">Eligible</span>
+                            <span class="profiler-tile-value" id="ft-enrich-eligible-badge">…</span>
+                        </div>
+                        <div class="profiler-tile">
+                            <span class="profiler-tile-label">Enriched</span>
+                            <span class="profiler-tile-value text-green" id="ft-enrich-enriched-badge">…</span>
+                        </div>
+                        <div class="profiler-tile">
+                            <span class="profiler-tile-label">Stale (&gt;90d)</span>
+                            <span class="profiler-tile-value" id="ft-enrich-stale-badge">…</span>
+                        </div>
+                        <div class="profiler-tile">
+                            <span class="profiler-tile-label">Pending Now</span>
+                            <span class="profiler-tile-value" id="ft-enrich-pending-badge">…</span>
+                        </div>
+                    </div>
+                    <p class="settings-desc-sm" id="ft-enrich-status-hint">Calculating enrichment queue…</p>
+                    <p class="settings-desc-sm" id="ft-enrich-run-hint"></p>
+                    <div id="ft-enrich-status-msg" class="mt-10"></div>
                 </div>
 
                 {% set sync_indices = config.SCHEDULING.SYNC_INDICES if config.SCHEDULING.SYNC_INDICES else {} %}

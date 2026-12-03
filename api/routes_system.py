@@ -132,6 +132,7 @@ class ScheduleItemConfig(FiniteModel):
     TIME: Optional[str] = None
     INDICES: Optional[List[str]] = None
     BATCH_SIZE: Optional[int] = None
+    ENRICH_ENABLED: Optional[bool] = None
     FREQUENCY: Optional[str] = None
     INTERVAL_HOURS: Optional[int] = None
     START_TIME: Optional[str] = None

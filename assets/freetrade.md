@@ -10,36 +10,41 @@ To maximize API efficiency and prevent downstream 404 errors, the engine has bee
 
 The system executes this through a streamlined resolution architecture:
 
-\[Freetrade Live Google Sheet URL\]   
+\[Freetrade public sitemap.xml\]   
                │  
                ▼  
-   \[Download Raw Ingestion DF\]  
+   \[Parse country + symbol per instrument\]  
                │  
                ▼  
-         \[US Fast-Path Filter\] ───► (Matches XNAS, XNYS, ARCX, BATS, PINK) ───► Pass Raw Symbol  
+         \[US Fast-Path Filter\] ───► (country US) ───► Pass raw symbol  
                │  
                ▼  
- \[Mutual Fund ISIN Resolution\] ───► Translates ISINs to Yahoo identifiers via internal Search API  
+ \[Mutual Fund ISIN Resolution\] ───► GB symbols shaped like an ISIN, translated to Yahoo identifiers via internal Search API  
                │  
                ▼  
-      \[UK Equities Mapping\]    ───► Appends standardized .L suffix to XLON tickers  
+      \[UK Equities Mapping\]    ───► Appends standardized .L suffix to other GB symbols  
                │  
                ▼  
-  \[Strict Exchange Rejection\]  ───► Actively discards EU markets (XFRA, XETR, XPAR, etc.)  
+  \[Strict Country Rejection\]  ───► Actively discards EU markets (AT, BE, DE, FI, FR, IT, NL, PT, SE)  
                │  
                ▼  
  \[Dynamic Blacklist Validation\] ───► Drops assets stored in data/freetrade\_blacklist.json  
                │  
                ▼  
-\[Atomic Purge & Bulk SQLite Ingest\] ───► Populates market\_universe table
+\[Completeness Guard\] ───► Sitemap lists fewer covered instruments than 80% of the flagged count: run fails, nothing changes  
+               │  
+               ▼  
+\[Atomic Flag Reset & Bulk SQLite Ingest\] ───► Sets is\_freetrade on market\_universe
 
 ### **Ingestion Stages Deep-Dive**
 
-1. **Stream Extraction:** The engine downloads the official, live Freetrade asset list directly from their published Google Sheets server via a structured CSV stream.  
-2. **US Fast-Path Bypass:** US securities traded on major exchanges (XNAS, XNYS, ARCX, BATS) as well as PINK sheets do not suffer from internal naming layout variances. The engine immediately approves these symbols, maps their internal dots (.) to hyphens (-), and passes them directly to the database layer.  
-3. **Mutual Fund ISIN Resolution:** Because UK Mutual Funds lack standardized ticker codes on external financial platforms, the engine extracts the asset's globally unique International Securities Identification Number (ISIN) and queries Yahoo Finance's internal search API to capture its proprietary local identifier (e.g., translating GB00BP9QDL57 to 0P0001SMTP.L).  
-4. **UK Equities Standardization:** Standard London Stock Exchange equities (XLON) have the Yahoo Finance .L suffix appended, and a share-class dot becomes a hyphen exactly as for US symbols (Freetrade's `BT.A` resolves to `BT-A.L`, the symbol the index scrape and LSE scraper already write).  
-5. **Strict Market Rejection:** To protect the database from low-quality, untracked, or highly fragmented European ticker data, the engine actively ignores all Market Identifier Codes (MICs) not explicitly defined in the configuration schema, quietly dropping thousands of messy records from the pipeline.
+1. **Stream Extraction:** The engine downloads Freetrade's public sitemap (`https://web.freetrade.io/sitemap.xml`), which lists a country and a symbol for every instrument. It sets `is_freetrade` only; instrument names, subtitles and KIID links come from Freetrade Data Enrichment (section 7).  
+2. **US Fast-Path Bypass:** US instruments do not suffer from internal naming layout variances. The engine maps internal dots (.) to hyphens (-) and passes them directly to the database layer as US Equities.  
+3. **Mutual Fund ISIN Resolution:** Because UK Mutual Funds lack standardized ticker codes on external financial platforms, a GB symbol shaped like an ISIN (International Securities Identification Number) is queried against Yahoo Finance's internal search API to capture its proprietary local identifier (e.g., translating GB00BP9QDL57 to 0P0001SMTP.L). Answers are cached in `data/isin_ticker_cache.json`.  
+4. **UK Equities Standardization:** Other GB instruments are London Stock Exchange equities (LSE) and get the Yahoo Finance .L suffix; a share-class dot becomes a hyphen exactly as for US symbols (Freetrade's `BT.A` resolves to `BT-A.L`, the symbol the index scrape and LSE scraper already write).  
+5. **Strict Market Rejection:** To protect the database from low-quality, untracked, or highly fragmented European ticker data, the engine ignores the countries listed in `constants.FREETRADE_IGNORED_COUNTRIES` (AT, BE, DE, FI, FR, IT, NL, PT, SE) and skips any other country that is neither US nor GB, logging those with a warning.  
+6. **Completeness Guard:** If the sitemap lists fewer covered instruments than `constants.FREETRADE_SITEMAP_MIN_SHARE` (80%) of the currently flagged count, the run fails with an error and changes nothing, so a truncated or changed sitemap cannot wipe the flags.  
+7. **Schedule:** The scheduled Freetrade Broker Integration job follows the Frequency setting (Mon-Fri, Weekends Only or Every Day).
 
 ## **⚙️ 2\. Centralized Configuration Mappings (config.py)**
 
@@ -55,9 +60,15 @@ All asset routing rules, tracking formats, and allowed exchanges reside natively
     }  
 }
 
-### **Strict Exchange Circuit Breaker Rule**
+The sitemap carries a country, not an exchange code: US maps to the US exchange (US Equities) and GB to XLON (LSE) or MUTUAL\_FUND\_EXCHANGE.
 
-If a record flows in with a MIC that isn't listed in US\_MICS or EXCHANGES (such as XPAR, XETR, or XSTO), the resolve\_ticker function will return False and the engine will skip the row. This safely ignores European exotics without throwing critical system errors. The exchanges the app deliberately does not cover (XAMS, XBRU, XWBO, XSTO, XHEL, XPAR, MTAA, XETR, XLIS) are listed in `constants.FREETRADE_IGNORED_MICS` and are skipped silently; any other unmapped MIC is reported once per run in an `Unmapped Freetrade MICs detected and skipped` warning, so a new exchange in the feed is noticed.
+### **Scheduler Keys**
+
+`SCHEDULING.FREETRADE_SYNC` holds the schedule (`ENABLED`, `FREQUENCY`, `TIME`) plus `ENRICH_ENABLED` (bool, default `false`) and `BATCH_SIZE` (int, default 300) for Freetrade Data Enrichment. Settings saves the `sat,sun` frequency for Weekends Only.
+
+### **Strict Country Circuit Breaker Rule**
+
+Sitemap entries from the countries in `constants.FREETRADE_IGNORED_COUNTRIES` are skipped silently. An entry from any other country that is neither US nor GB is also skipped, and the run logs a warning naming those countries so a newly added Freetrade market is noticed.
 
 ## **🛡️ 3\. The Automated Blacklist Architecture**
 
@@ -101,21 +112,19 @@ The Freetrade Sync Engine includes an advanced Command Line Interface (CLI) conf
 
 ### **CLI Parameter Options**
 
-* \--mic: Explicitly limits ingestion parsing to a single Market Identifier Code (e.g., XLON, XNAS).  
-* \--limit: Caps the total row count to an exact number for rapid execution and manual trace analysis.
+* \--country: Explicitly limits ingestion parsing to a single sitemap country (e.g., GB, US).  
+* \--limit: Caps the total entry count to an exact number for rapid execution and manual trace analysis.  
+* \--enrich N: After the sync, enriches up to N due instruments (section 7).
 
 ### **Useful Diagnostic Commands**
 
-* **Audit UK Equities Ingestion:**  
-  python freetrade\_engine.py \--mic XLON \--limit 10
-
-* **Verify Mutual Fund ISIN Extraction:**  
-  python freetrade\_engine.py \--mic MUTUAL\_FUND\_EXCHANGE \--limit 5
+* **Audit UK Ingestion:**  
+  python freetrade\_engine.py \--country GB \--limit 10
 
 * **Check US Equities Parsing Pipeline:**  
-  python freetrade\_engine.py \--mic XNAS \--limit 20
+  python freetrade\_engine.py \--country US \--limit 20
 
-*Note: Using \--mic or \--limit flags automatically shifts the engine into Safe Ingestion Mode. The bulk database purge (DELETE FROM market\_universe WHERE is\_freetrade \= 1\) is bypassed, and rows are cleanly updated/inserted individually.*
+*Note: Using \--country or \--limit flags automatically shifts the engine into Safe Ingestion Mode. The bulk flag reset (clearing is\_freetrade on all rows before the flags are set again) is bypassed, and rows are cleanly updated/inserted individually.*
 
 ## **📊 5\. Web UI Integration & Preferences**
 
@@ -145,3 +154,15 @@ To completely purge legacy data corruption, re-index your broker catalog, and ru
 
 3. **Execute the Rolling Profile Audit:** Re-run the profile audit script. The system will harvest valid metadata entries seamlessly, and automatically blacklist any asset that returns a missing payload on 5 consecutive runs:  
    python profile\_engine.py  
+
+## **🔎 7\. Freetrade Data Enrichment**
+
+Freetrade Data Enrichment is an optional step of the Freetrade Broker Integration, switched on with **Settings → Market Universe Pipeline → Freetrade Broker Integration → Enable Freetrade Data Enrichment** (`SCHEDULING.FREETRADE_SYNC.ENRICH_ENABLED`, default off). After each sync it fetches the public Freetrade page of each due instrument (`https://web.freetrade.io/universe/<CC>/<symbol>`) and reads name, subtitle, KIID link, ISIN and asset class (Equity, ETF or Fund, stored as `quote_type`) from the instrument record embedded in the page.
+
+* **Pace:** one instrument at a time, 20-40 seconds apart (`FREETRADE_ENRICH_PAUSE_SECONDS`), up to Batch Size (`SCHEDULING.FREETRADE_SYNC.BATCH_SIZE`, default 300) per run.  
+* **Background thread:** the run uses its own thread outside Active Jobs, so it never holds back Restart or the git-pull auto-restart. A restart stops it and the next run carries on.  
+* **Queue:** Portfolio and Watchlist tickers first, then never-enriched instruments, then the oldest. An instrument is due when it was never enriched or was enriched more than 90 days ago (`FREETRADE_ENRICH_REFRESH_DAYS`). When `db.schema.migrate_db()` adds the `freetrade_enriched_at` column it stamps every row already flagged `is_freetrade`, so their stored name, subtitle and KIID link count as enriched and fall due 90 days later.  
+* **Early stop:** HTTP 403 or 429, or 5 consecutive failed pages (`FREETRADE_ENRICH_MAX_FAILURES`), end the run and send a Warning notification.  
+* **Writes:** `company_name` only when empty; `freetrade_url` (KIID link), `isin`, subtitle and `quote_type` from Freetrade; `freetrade_enriched_at` records the UTC time (`NULL` = never enriched).  
+* **Settings panel:** four tiles (Eligible, Enriched, Stale (>90d), Pending Now) plus status lines, like the Fundamentals Data Profiler, and a **Run Enrichment Now** button (`POST /api/trigger-freetrade-enrichment`; `GET /api/universe/freetrade-enrichment-status`). A manual run is refused while a run or the Freetrade sync is going.  
+* **Workflow Monitor:** shown as a non-job node, Freetrade Data Enrichment.

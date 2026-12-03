@@ -167,6 +167,7 @@ def test_trigger_endpoint_answers_409_busy_while_the_job_is_running(client, endp
     "/api/predicted-movers/shortlist/run", "/api/forensic-scores/run-fetch", "/api/forensic-scores/run-score",
     "/api/xray/trigger", "/api/accounts/value-snapshot/trigger",
     "/api/accounts/treasury-bills/maturity-sweep/trigger", "/api/gfetcher/run-now", "/api/gfetcher/probe",
+    "/api/trigger-freetrade-enrichment",
 ])
 def test_other_trigger_endpoints_answer_409_busy_while_the_job_is_running(client, endpoint):
     with patch("scheduling.scheduler_engine.is_job_running", return_value=True), \
@@ -251,6 +252,16 @@ def test_a_queued_restart_holds_the_restore_off_until_it_is_released(client, ste
         scheduler_engine.release_restart()
     with scheduler_engine.scheduler_quiesced() as running:
         assert running == {}
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("started,status,body", [(True, 200, "success"), (False, 409, "busy")])
+def test_trigger_freetrade_enrichment_starts_a_run_or_answers_busy(client, started, status, body):
+    with patch("api.routes_triggers.start_freetrade_enrichment", return_value=started) as start:
+        resp = client.post("/api/trigger-freetrade-enrichment")
+    assert resp.status_code == status
+    assert _json(resp)["status"] == body
+    start.assert_called_once_with()
 
 
 @pytest.mark.api

@@ -278,7 +278,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.256" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.257" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert
@@ -299,7 +299,11 @@ SENTIMENT_CHART_FIGSIZE    = (12, 6)  # matplotlib figure size for Nextcloud ale
 SENTIMENT_CHART_DPI        = 300      # export resolution for Nextcloud alert chart
 SENTIMENT_VISUAL_CACHE_TTL_SECONDS = 3600  # Macro Sentiment charts and Fear & Greed value; every rebuild makes a live CNN request
 
-FREETRADE_IGNORED_MICS = frozenset({"XAMS", "XBRU", "XWBO", "XSTO", "XHEL", "XPAR", "MTAA", "XETR", "XLIS"})  # exchanges the app does not cover; the Freetrade sync skips them without a warning
+FREETRADE_IGNORED_COUNTRIES = frozenset({"AT", "BE", "DE", "FI", "FR", "IT", "NL", "PT", "SE"})  # sitemap markets the app does not cover; the Freetrade sync skips them without a warning
+FREETRADE_SITEMAP_MIN_SHARE = 0.8      # a sitemap listing fewer covered instruments than this share of the current Freetrade flags is treated as broken and nothing is changed
+FREETRADE_ENRICH_REFRESH_DAYS = 90     # an enriched instrument is fetched again after this many days
+FREETRADE_ENRICH_PAUSE_SECONDS = (20.0, 40.0)  # random wait between two instrument-page requests; the step is meant to run slowly in the background
+FREETRADE_ENRICH_MAX_FAILURES = 5      # consecutive failed page fetches that end an enrichment run (layout change, block or outage)
 
 # Cumulative share of a regular session's Yahoo 5m-bar volume by minutes from the open (median of 60 sessions of liquid US
 # tickers, LSE stocks and LSE ETFs). Volume is front-loaded in the US and back-loaded on the LSE, so a linear pace misreads both.

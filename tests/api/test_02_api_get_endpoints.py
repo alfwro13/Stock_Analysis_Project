@@ -552,6 +552,17 @@ def test_get_universe_profiler_status_returns_200(client):
 
 
 @pytest.mark.api
+def test_get_universe_freetrade_enrichment_status_returns_200(client):
+    """GET /api/universe/freetrade-enrichment-status must return the queue breakdown and run state."""
+    resp = client.get("/api/universe/freetrade-enrichment-status")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
+    data = _json(resp)
+    assert data["status"] == "success"
+    assert {"eligible_count", "pending_count", "days_to_clear", "refresh_days"} <= set(data["breakdown"])
+    assert isinstance(data["running"], bool)
+
+
+@pytest.mark.api
 def test_get_universe_imports_list_returns_200(client):
     """GET /api/universe/imports/list must return 200 with a files list."""
     resp = client.get("/api/universe/imports/list")

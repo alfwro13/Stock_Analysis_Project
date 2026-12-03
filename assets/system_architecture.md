@@ -14,6 +14,7 @@ Data streams on the far left show the raw inputs the system relies on. Note the 
 * **Built-in Accounts:** Primary portfolio holdings and transaction ledger; the singleton Watchlist account supplies watchlist membership.
 * **Ghostfolio API:** Optional additional holdings, merged through `accounts.accounts_engine.get_combined_holdings()` when enabled.
 * **Freetrade CSV:** Contains user-specific transaction data.
+* **Freetrade public sitemap and instrument pages:** The sitemap lists the tradable instruments; the optional Freetrade Data Enrichment reads each instrument's public page.
 * **Yahoo Finance (YF API):** The primary source for corporate metadata, fundamental health metrics, and End-of-Day price data.
 * **Universe Lists:** Ticker lists defining the available asset universe (e.g., all symbols on the LSE or a specific US Stock Universe).
 
@@ -29,7 +30,7 @@ Synthetic and explicitly ignored tickers are excluded from Yahoo requests throug
 `data/freetrade_blacklist.json`.
 
 #### B. Freetrade Synchronization Check
-* **Action:** If the CSV data sync is confirmed, the engine marks the corresponding assets as 'is_freetrade' (setting the flag in SQLite) during the fundamental update.
+* **Action:** When the Freetrade sync finds the sitemap complete enough, the engine marks the corresponding assets as 'is_freetrade' (setting the flag in SQLite) during the fundamental update.
 
 #### C. Yahoo Finance API Status (Rate Limit Fallback)
 This is the most critical logic leg for backend stability:

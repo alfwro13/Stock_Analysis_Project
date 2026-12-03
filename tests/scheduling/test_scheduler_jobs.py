@@ -358,3 +358,84 @@ class TestRunCentralBankNlpCheck:
                 patch("scheduling.scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_central_bank_nlp_check()
         assert [call.args[0] for call in alert.call_args_list] == ["FOMC Meeting Minutes"]
+
+
+class TestFreetradeEnrichmentRunners:
+    @pytest.fixture(autouse=True)
+    def _reset_flag(self):
+        scheduler_jobs._freetrade_enrichment_running = False
+        yield
+        scheduler_jobs._freetrade_enrichment_running = False
+
+    def test_run_freetrade_enrichment_warns_on_early_stop_and_clears_the_flag(self):
+        scheduler_jobs._freetrade_enrichment_running = True
+        summary = {"queued": 10, "enriched": 3, "failed": 0, "stopped": "Freetrade answered HTTP 429"}
+        with patch("scheduling.scheduler_jobs.enrich_freetrade_instruments", return_value=summary) as enrich, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
+             patch("scheduling.scheduler_jobs.record_job_run") as record:
+            scheduler_jobs.run_freetrade_enrichment({"A": ("US", "A")})
+
+        enrich.assert_called_once_with({"A": ("US", "A")})
+        assert notify.call_args.args[0] == "Warning"
+        assert "HTTP 429" in notify.call_args.args[1] and "3 of 10" in notify.call_args.args[1]
+        record.assert_called_once_with("freetrade_enrichment_source")
+        assert scheduler_jobs.freetrade_enrichment_running() is False
+
+    def test_run_freetrade_enrichment_is_quiet_on_a_clean_run(self):
+        summary = {"queued": 2, "enriched": 2, "failed": 0, "stopped": None}
+        with patch("scheduling.scheduler_jobs.enrich_freetrade_instruments", return_value=summary), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
+             patch("scheduling.scheduler_jobs.record_job_run") as record:
+            scheduler_jobs.run_freetrade_enrichment()
+
+        notify.assert_not_called()
+        record.assert_called_once_with("freetrade_enrichment_source")
+
+    def test_run_freetrade_enrichment_reports_an_exception_and_still_clears_the_flag(self):
+        scheduler_jobs._freetrade_enrichment_running = True
+        with patch("scheduling.scheduler_jobs.enrich_freetrade_instruments", side_effect=RuntimeError("boom")), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
+             patch("scheduling.scheduler_jobs.record_job_run") as record:
+            scheduler_jobs.run_freetrade_enrichment()
+
+        assert notify.call_args.args[0] == "Error" and "boom" in notify.call_args.args[1]
+        record.assert_called_once_with("freetrade_enrichment_source")
+        assert scheduler_jobs.freetrade_enrichment_running() is False
+
+    def test_start_freetrade_enrichment_runs_once_and_refuses_while_running(self):
+        started = []
+        with patch("scheduling.scheduler_jobs.run_freetrade_enrichment", side_effect=started.append):
+            assert scheduler_jobs.start_freetrade_enrichment({"A": ("US", "A")}) is True
+            assert scheduler_jobs.start_freetrade_enrichment() is False
+        for t in __import__("threading").enumerate():
+            if t.name == "freetrade-enrichment":
+                t.join(timeout=5)
+        assert started == [{"A": ("US", "A")}]
+
+    @pytest.mark.parametrize("enabled,starts", [(True, 1), (False, 0)])
+    def test_run_freetrade_sync_starts_enrichment_only_when_enabled(self, enabled, starts):
+        result = {"listed": 5, "new": 1, "pages": {"A": ("US", "A")}}
+        cfg = {"SCHEDULING": {"FREETRADE_SYNC": {"ENRICH_ENABLED": enabled}}}
+        with patch("scheduling.scheduler_jobs.sync_freetrade_universe", return_value=result), \
+             patch("scheduling.scheduler_jobs.load_config", return_value=cfg), \
+             patch("scheduling.scheduler_jobs.start_freetrade_enrichment") as start, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
+             patch("scheduling.scheduler_jobs.record_job_run"):
+            scheduler_jobs.run_freetrade_sync()
+
+        assert start.call_count == starts
+        if starts:
+            start.assert_called_once_with(result["pages"])
+        assert "5 instruments listed, 1 newly listed" in notify.call_args_list[-1].args[1]
+
+    def test_run_freetrade_sync_failure_does_not_start_enrichment(self):
+        cfg = {"SCHEDULING": {"FREETRADE_SYNC": {"ENRICH_ENABLED": True}}}
+        with patch("scheduling.scheduler_jobs.sync_freetrade_universe", side_effect=RuntimeError("bad")), \
+             patch("scheduling.scheduler_jobs.load_config", return_value=cfg), \
+             patch("scheduling.scheduler_jobs.start_freetrade_enrichment") as start, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
+             patch("scheduling.scheduler_jobs.record_job_run"):
+            scheduler_jobs.run_freetrade_sync()
+
+        start.assert_not_called()
+        assert notify.call_args.args[0] == "Error"
