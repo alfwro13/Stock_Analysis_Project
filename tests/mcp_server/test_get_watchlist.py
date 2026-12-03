@@ -10,7 +10,7 @@ import yahoo_engine
 from db.database import add_transaction, create_account, get_connection
 from db.account_store import add_watchlist_item, get_watchlist_account, upsert_holding_price_limit
 
-from constants import MCP_WATCHLIST_DEFAULT_ROWS, MCP_WATCHLIST_MAX_OFFSET, MCP_WATCHLIST_MAX_ROWS
+from constants import MCP_WATCHLIST_DEFAULT_ROWS, MCP_WATCHLIST_MAX_OFFSET, MCP_WATCHLIST_MAX_ROWS, MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS
 
 from .helpers import ACCOUNT_TABLES, call, error_text, rpc, table_counts, tool_data
 
@@ -170,6 +170,93 @@ class TestReverseDcf:
         units = _watchlist(mcp_client)["units"]["implied_fcf_cagr/expectation_gap/dcf_verdict"]
         for text in ("0.07 = 7%", "fraction points", "Stretched", "equity-based"):
             assert text in units
+
+
+class TestQuoteRefresh:
+    """A stale or unpriced Watchlist row on the returned page is fetched before the answer; a row still stale after that makes the envelope behind."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, monkeypatch, watchlist):
+        from concurrent.futures import Future
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET last_updated = ? WHERE ticker = ?", (_stamp(seconds_ago=3600), STALE))
+            conn.commit()
+        finally:
+            conn.close()
+        for ticker in (STALE, NO_SIGNALS, BARE):
+            _seed_cache(ticker, 10.0, 30)
+        self.submits = []
+        self.waits = []
+        self.fetch_saves = True
+
+        def submit(key, refresh, **kwargs):
+            self.submits.append(key)
+            future = Future()
+            future.set_result(refresh())
+            return future
+
+        monkeypatch.setattr("mcp_server.prices.submit_cache_refresh", submit)
+        monkeypatch.setattr("mcp_server.prices.tickers_needing_refresh", lambda stale, rate: list(stale))
+        self.fetched = []
+
+        def fetch(tickers, wait_seconds=None):
+            self.fetched.append(list(tickers))
+            self.waits.append(wait_seconds)
+            if self.fetch_saves:
+                for ticker in tickers:
+                    _seed_cache(ticker, 41.0, 5)
+            return True
+
+        monkeypatch.setattr("mcp_server.prices.fetch_and_save_pulse", fetch)
+
+    def test_a_stale_row_is_fetched_alone_and_the_saved_quote_makes_it_fresh(self, mcp_client):
+        with _sessions(open_exchanges=("NYSE",)):
+            data = _watchlist(mcp_client)
+        assert self.fetched == [[WATCHED]]
+        assert self.submits == [f"mcp_watchlist_quotes:{WATCHED}"]
+        assert self.waits == [MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS]
+        price = _row(data, WATCHED)["price"]
+        assert (price["value"], price["source"], price["stale"]) == (41.0, "shared_cache", False)
+        assert data["stale"] is False and data["freshness"]["status"] != "behind"
+
+    def test_a_fetch_that_does_not_finish_leaves_the_envelope_behind_naming_the_ticker(self, mcp_client, monkeypatch):
+        monkeypatch.setattr("mcp_server.prices.submit_cache_refresh", lambda key, refresh, **kwargs: None)
+        with _sessions(open_exchanges=("NYSE",)):
+            data = _watchlist(mcp_client)
+        assert _row(data, WATCHED)["price"]["stale"] is True
+        assert data["stale"] is True and data["freshness"]["status"] == "behind"
+        assert WATCHED in data["freshness"]["reason"] and "1 returned Watchlist ticker(s)" in data["freshness"]["reason"]
+        assert HELD not in data["freshness"]["reason"]
+
+    def test_a_quote_that_stays_stale_after_the_fetch_is_behind(self, mcp_client):
+        self.fetch_saves = False
+        with _sessions(open_exchanges=("NYSE",)):
+            data = _watchlist(mcp_client)
+        assert self.fetched == [[WATCHED]]
+        assert data["freshness"]["status"] == "behind" and WATCHED in data["freshness"]["reason"]
+
+    def test_a_mutual_fund_is_neither_fetched_nor_makes_the_answer_behind(self, mcp_client):
+        with _sessions(open_exchanges=("NYSE",)), patch("mcp_server.tools.get_watchlist.get_mutual_fund_tickers", return_value={WATCHED}):
+            data = _watchlist(mcp_client)
+        assert self.fetched == [] and self.submits == []
+        assert data["stale"] is False and data["freshness"]["status"] != "behind"
+
+    def test_fresh_rows_trigger_no_fetch(self, mcp_client):
+        _seed_cache(WATCHED, 41.0, 5)
+        with _sessions(open_exchanges=("NYSE",)):
+            data = _watchlist(mcp_client)
+        assert self.fetched == [] and self.submits == []
+        assert data["stale"] is False
+
+    def test_only_tickers_on_the_returned_page_are_fetched(self, mcp_client):
+        with _sessions(open_exchanges=("NYSE",)):
+            data = _watchlist(mcp_client, limit=1, scope="held")
+        assert _tickers(data) == [HELD] and self.fetched == []
+
+    def test_units_describe_the_fetch_and_the_freshness_rule(self, mcp_client):
+        units = _watchlist(mcp_client)["units"]
+        assert str(MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS) in units["price.stale"] and "behind" in units["freshness"]
 
 
 class TestRows:

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from alerts.alert_referee_engine import CONFLUENCE_ENGINE, TRAP_MONITOR_ENGINE, get_recent_evaluations as real_get_recent_evaluations, log_veto_evaluation
-from constants import MCP_ALERT_DETAIL_TEXT_MAX_CHARS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_DAYS, MCP_ALERTS_MAX_ROWS
+from constants import MCP_ALERT_DETAIL_TEXT_MAX_CHARS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_DAYS, MCP_ALERTS_MAX_ROWS, MCP_ALERTS_REFEREE_SUMMARY_ROWS, MCP_ALERTS_SUMMARY_ROWS
 from db.database import get_connection
 from notification_engine import ALERT_MESSAGE_TYPES
 
@@ -71,9 +71,9 @@ class TestGetAlerts:
         _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=10))
         data = self._alerts(mcp_client)
         assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "dip_radar", "data"}
-        assert {"days", "notifications", "trap_monitor", "referee"} <= set(data["units"])
-        assert data["data"]["days"] == 7
-        assert set(data["data"]) == {"days", "since", "notifications", "trap_monitor", "referee"}
+        assert {"days", "summary", "notifications", "trap_monitor", "referee"} <= set(data["units"])
+        assert data["data"]["days"] == 7 and data["data"]["summary"] is True
+        assert set(data["data"]) == {"days", "since", "summary", "notifications", "trap_monitor", "referee"}
         assert data["as_of"] is not None and data["missing"] == []
 
     def test_notifications_are_alerts_only_newest_first_and_inside_the_window(self, mcp_client, alert_tables):
@@ -113,17 +113,17 @@ class TestGetAlerts:
         assert self._alerts(mcp_client, days=MCP_ALERTS_MAX_DAYS)["data"]["days"] == MCP_ALERTS_MAX_DAYS
 
     def test_notification_rows_are_capped_and_flagged_truncated(self, mcp_client, alert_tables):
-        for index in range(MCP_ALERTS_MAX_ROWS + 3):
+        for index in range(MCP_ALERTS_SUMMARY_ROWS + 3):
             _notify("Crash", f"ZZAL{index}", _ago(minutes=index))
         part = self._alerts(mcp_client)["data"]["notifications"]
-        assert len(part["rows"]) == MCP_ALERTS_MAX_ROWS and part["truncated"] is True
+        assert len(part["rows"]) == MCP_ALERTS_SUMMARY_ROWS and part["truncated"] is True
         assert part["rows"][0]["text"] == "ZZAL0"
 
     def test_exactly_the_cap_is_not_truncated(self, mcp_client, alert_tables):
-        for index in range(MCP_ALERTS_MAX_ROWS):
+        for index in range(MCP_ALERTS_SUMMARY_ROWS):
             _notify("Crash", f"ZZAL{index}", _ago(minutes=index))
         part = self._alerts(mcp_client)["data"]["notifications"]
-        assert len(part["rows"]) == MCP_ALERTS_MAX_ROWS and part["truncated"] is False
+        assert len(part["rows"]) == MCP_ALERTS_SUMMARY_ROWS and part["truncated"] is False
 
     def test_notification_text_is_one_line_and_length_capped(self, mcp_client, alert_tables):
         _notify("Crash", "line one\nline two\x00‮" + "x" * (MCP_ALERT_TEXT_MAX_CHARS * 2), _ago(minutes=1))
@@ -156,15 +156,28 @@ class TestGetAlerts:
 
     def test_no_trap_monitor_results_is_marked_missing(self, mcp_client, alert_tables):
         data = self._alerts(mcp_client)
-        assert data["data"]["trap_monitor"] == {"last_scan_at": None, "rows": [], "truncated": False}
+        assert data["data"]["trap_monitor"] == {"last_scan_at": None, "phase_counts": {}, "rows": [], "truncated": False}
         assert data["as_of"] is None
         assert any("no results yet" in line for line in data["missing"]) and data["incomplete"] is True
 
     def test_trap_monitor_rows_are_capped(self, mcp_client, alert_tables):
-        for index in range(MCP_ALERTS_MAX_ROWS + 2):
+        for index in range(MCP_ALERTS_SUMMARY_ROWS + 2):
             _trap(f"ZZAL{index:03d}", "BULL_TRAP_RISK", _ago(minutes=index))
         part = self._alerts(mcp_client)["data"]["trap_monitor"]
-        assert len(part["rows"]) == MCP_ALERTS_MAX_ROWS and part["truncated"] is True
+        assert len(part["rows"]) == MCP_ALERTS_SUMMARY_ROWS and part["truncated"] is True
+        assert part["phase_counts"] == {"BULL_TRAP_RISK": MCP_ALERTS_SUMMARY_ROWS + 2}
+
+    def test_trap_monitor_phase_counts_cover_every_flagged_ticker_by_phase(self, mcp_client, alert_tables):
+        _trap("ZZALA", "ACTIVE_SELLOFF", _ago(minutes=5))
+        _trap("ZZALB", "BULL_TRAP_RISK", _ago(minutes=5))
+        _trap("ZZALC", "BULL_TRAP_RISK", _ago(minutes=5))
+        _trap("ZZALD", "NEUTRAL", _ago(minutes=5))
+        assert self._alerts(mcp_client)["data"]["trap_monitor"]["phase_counts"] == {"ACTIVE_SELLOFF": 1, "BULL_TRAP_RISK": 2}
+
+    def test_ticker_filtered_trap_monitor_keeps_the_full_cap(self, mcp_client, alert_tables):
+        _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=5))
+        data = self._alerts(mcp_client, ticker="ZZAL1")["data"]
+        assert data["summary"] is False and [r["ticker"] for r in data["trap_monitor"]["rows"]] == ["ZZAL1"]
 
     def test_referee_is_listed_per_engine_with_the_veto_meaning(self, mcp_client, alert_tables):
         _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.21, True, "shadow", _ago(minutes=3))
@@ -180,16 +193,41 @@ class TestGetAlerts:
         assert referee[TRAP_MONITOR_ENGINE]["truncated"] is False
 
     def test_referee_rows_are_capped_per_engine(self, mcp_client, alert_tables):
-        for index in range(MCP_ALERTS_MAX_ROWS + 2):
-            _referee(TRAP_MONITOR_ENGINE, f"ZZAL{index}", "BULL_TRAP_RISK", 0.5, False, "shadow", _ago(minutes=index))
+        total = MCP_ALERTS_REFEREE_SUMMARY_ROWS + 4
+        for index in range(total):
+            _referee(TRAP_MONITOR_ENGINE, f"ZZAL{index}", "BULL_TRAP_RISK", 0.5, index % 2 == 0, "shadow", _ago(minutes=index), features={"rsi": 40.0})
         referee = self._alerts(mcp_client)["data"]["referee"]
-        assert len(referee[TRAP_MONITOR_ENGINE]["rows"]) == MCP_ALERTS_MAX_ROWS and referee[TRAP_MONITOR_ENGINE]["truncated"] is True
-        assert referee[CONFLUENCE_ENGINE] == {"rows": [], "truncated": False}
+        part = referee[TRAP_MONITOR_ENGINE]
+        assert len(part["rows"]) == MCP_ALERTS_REFEREE_SUMMARY_ROWS and part["truncated"] is True
+        assert (part["evaluations"], part["would_veto"]) == (total, (total + 1) // 2)
+        assert all("features" not in r for r in part["rows"]) and part["rows"][0]["ticker"] == f"ZZAL{total - 1}"
+        assert referee[CONFLUENCE_ENGINE] == {"evaluations": 0, "would_veto": 0, "rows": [], "truncated": False}
+
+    def test_referee_counts_only_cover_the_window(self, mcp_client, alert_tables):
+        _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.2, True, "shadow", _ago(hours=1))
+        _referee(TRAP_MONITOR_ENGINE, "ZZAL2", "BULL_TRAP_RISK", 0.8, False, "shadow", _ago(hours=2))
+        _referee(TRAP_MONITOR_ENGINE, "ZZAL3", "BULL_TRAP_RISK", 0.2, True, "shadow", _ago(days=3))
+        part = self._alerts(mcp_client, days=1)["data"]["referee"][TRAP_MONITOR_ENGINE]
+        assert (part["evaluations"], part["would_veto"]) == (2, 1)
+
+    def test_ticker_filtered_referee_keeps_features_the_full_cap_and_no_counts(self, mcp_client, alert_tables):
+        for index in range(MCP_ALERTS_MAX_ROWS + 2):
+            _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.5, False, "shadow", _ago(minutes=index), features={"rsi": 40.0})
+        data = self._alerts(mcp_client, ticker="ZZAL1")["data"]
+        part = data["referee"][TRAP_MONITOR_ENGINE]
+        assert len(part["rows"]) == MCP_ALERTS_MAX_ROWS and part["truncated"] is True
+        assert set(part) == {"rows", "truncated"} and part["rows"][0]["features"] == {"rsi": 40.0}
+        assert data["summary"] is False and "phase_counts" in data["trap_monitor"]
+
+    def test_alert_id_call_is_still_a_summary_but_returns_the_alert_in_full(self, mcp_client, alert_tables):
+        note_id = _notify("Crash", "ZZAL1 crashed", _ago(minutes=2))
+        data = self._alerts(mcp_client, alert_id=note_id)["data"]
+        assert data["summary"] is True and [r["id"] for r in data["notifications"]["rows"]] == [note_id]
 
     def test_empty_log_returns_empty_lists_not_errors(self, mcp_client, alert_tables):
         data = self._alerts(mcp_client)["data"]
         assert data["notifications"] == {"rows": [], "truncated": False}
-        assert data["referee"][TRAP_MONITOR_ENGINE] == {"rows": [], "truncated": False}
+        assert data["referee"][TRAP_MONITOR_ENGINE] == {"evaluations": 0, "would_veto": 0, "rows": [], "truncated": False}
 
     def test_a_failed_referee_read_is_missing_not_an_empty_list(self, mcp_client, alert_tables):
         _notify("Crash", "ZZAL1 crashed", _ago(minutes=5))
@@ -235,12 +273,12 @@ class TestGetAlerts:
     def test_notification_and_referee_rows_carry_ids_and_features(self, mcp_client, alert_tables):
         note_id = _notify("Crash", "ZZAL1 crashed", _ago(minutes=5))
         _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.3, True, "shadow", _ago(minutes=1), features={"rsi": 41.0, "ema_distance": None})
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL2", "BULL_TRAP_RISK", 0.3, True, "shadow", _ago(minutes=2))
-        data = self._alerts(mcp_client)["data"]
+        _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.3, True, "shadow", _ago(minutes=2))
+        data = self._alerts(mcp_client, ticker="ZZAL1")["data"]
         assert data["notifications"]["rows"][0]["id"] == note_id
-        rows = {r["ticker"]: r for r in data["referee"][TRAP_MONITOR_ENGINE]["rows"]}
-        assert isinstance(rows["ZZAL1"]["id"], int)
-        assert rows["ZZAL1"]["features"] == {"rsi": 41.0, "ema_distance": None} and rows["ZZAL2"]["features"] is None
+        rows = data["referee"][TRAP_MONITOR_ENGINE]["rows"]
+        assert isinstance(rows[0]["id"], int)
+        assert rows[1]["features"] == {"rsi": 41.0, "ema_distance": None} and rows[0]["features"] is None
 
     def test_alert_id_returns_only_that_alert_with_the_long_text(self, mcp_client, alert_tables):
         _notify("Crash", "ZZAL9 other", _ago(minutes=1))

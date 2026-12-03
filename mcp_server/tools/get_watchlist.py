@@ -9,12 +9,13 @@ from constants import (
     MCP_WATCHLIST_DEFAULT_ROWS,
     MCP_WATCHLIST_MAX_OFFSET,
     MCP_WATCHLIST_MAX_ROWS,
+    MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS,
     ML_FEATURE_MAX_AGE_TRADING_DAYS,
     QUOTE_CLOSE_GRACE_SECONDS,
 )
 from db.database import get_watchlist_tickers
 from db.account_store import get_all_holding_price_limits, get_watchlist_account
-from db.helpers import get_next_earnings_dates, parse_utc_epoch
+from db.helpers import get_mutual_fund_tickers, get_next_earnings_dates, parse_utc_epoch
 from fundamentals_helpers import REVERSE_DCF_VERDICTS
 from markets.market_pulse import get_all_cached_pulse
 from pages.page_data_signal_rows import fetch_watchlist_signal_rows
@@ -31,7 +32,7 @@ from .. import freshness
 from ..discovery import CompositeScore, list_flags
 from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, envelope, iso_utc
 from ..server import READ_ONLY, server
-from ..prices import cached_price
+from ..prices import cached_price, refresh_behind_quotes
 
 _UNITS = {
     "filters": "scope (all, held, or watchlist_only = not held), min_composite_score and only_buy_recommended all apply before paging; a ticker with no composite score never matches min_composite_score, and one with no Buy Recommendation never matches only_buy_recommended",
@@ -40,7 +41,8 @@ _UNITS = {
     "price.value": "latest regular-session price in price.currency, in the instrument's own quote unit; GBp means pence, not pounds. Never an extended-hours tick",
     "price.source": "shared_cache: the Market Pulse cache; nightly_price: the nightly stock_signals price, used when the cache was last refreshed before the ticker's own exchange's last close or is stuck behind the nightly price (or the cache has no price)",
     "price.day_change/day_change_pct": "change since the previous regular close: per share in price.currency, and percent. For nightly_price it is the move between the last two stored daily closes, and null when the stored history does not end at that price",
-    "price.stale": f"judged on the ticker's own exchange session, not the envelope's markets. While that exchange is open, true when the quote is older than the dashboard's refresh floor (5 minutes or twice the refresh interval); while it is closed, true when the quote was taken more than {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close. Nothing refreshes a Watchlist-only quote unless a Watchlist page is open, so a quote from before the last close is replaced by the nightly price, with its own price.as_of",
+    "price.stale": f"judged on the ticker's own exchange session, not the envelope's markets. While that exchange is open, true when the quote is older than the dashboard's refresh floor (5 minutes or twice the refresh interval); while it is closed, true when the quote was taken more than {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close. A call first fetches the behind and missing quotes on its page (mutual funds aside: one NAV a day) and waits up to {MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS} seconds, so a stale row means that fetch had not finished, the exchange has just opened and its delayed feed is not yet settled, or the quote is from before a close that no later fetch or nightly run has replaced yet. A pre-close quote yields to the nightly price only once the nightly run has written a newer one",
+    "freshness": "behind when any returned row (mutual funds aside) has price.stale true; freshness.reason names them",
     "held": "true when the ticker is also held in a Trading or Ghostfolio account; the Watchlist page lists held tickers too",
     "overall_signal/composite_score": "the nightly Quant Scan's System Verdict and its -100 to +100 composite score (negative is bearish)",
     "trend_50d/trend_200d": "UP when the nightly price is above the 50- or 200-day average, else DOWN; null when the average or price is missing",
@@ -80,6 +82,25 @@ def _regime_score(result: Optional[dict]) -> Optional[dict]:
     return None if not result else {"score": result["score"], "regime": result["regime"]}
 
 
+def _page_prices(page: list, currencies: dict) -> dict:
+    pulse = get_all_cached_pulse()
+    return {ticker: cached_price(ticker, currencies[ticker], pulse) for ticker in page}
+
+
+def _behind(priced_by_ticker: dict, funds: set, include_unpriced: bool) -> list:
+    return [
+        ticker for ticker, priced in priced_by_ticker.items()
+        if ticker not in funds and (priced[0]["stale"] if priced else include_unpriced)
+    ]
+
+
+def _stale_reason(stale: list, cap: int = 10) -> Optional[str]:
+    if not stale:
+        return None
+    named = ", ".join(stale[:cap]) + (f" and {len(stale) - cap} more" if len(stale) > cap else "")
+    return f"{len(stale)} returned Watchlist ticker(s) have price.stale true (see units price.stale): {named}"
+
+
 def _without_nulls(value: Any) -> Any:
     if not isinstance(value, dict):
         return value
@@ -96,7 +117,7 @@ def get_watchlist(
     offset: Annotated[int, Field(ge=0, le=MCP_WATCHLIST_MAX_OFFSET, description="matching tickers to skip, to read the next page")] = 0,
     compact: Annotated[bool, Field(description="leave out every field that is null, to shorten each row")] = False,
 ) -> dict[str, Any]:
-    """Watchlist tickers with their key signals, as the Watchlist page shows them and in its order: regular-session price, System Verdict and composite score, trend, RSI, momentum, ML confidence, Trap Monitor phase, Signal Pillar Confluence, Buy Recommendation, Regime-Weighted Conviction Score, Position Targets and next earnings. Tickers you also hold are included and flagged held. Returns one page (default 25, at most 50 tickers); total_matches, truncated and next_offset say whether to ask for more with offset, and scope, min_composite_score and only_buy_recommended narrow the list first. A value that is not available is null and listed in missing."""
+    """Watchlist tickers with their key signals, as the Watchlist page shows them and in its order: regular-session price, System Verdict and composite score, trend, RSI, momentum, ML confidence, Trap Monitor phase, Signal Pillar Confluence, Buy Recommendation, Regime-Weighted Conviction Score, Position Targets and next earnings. Tickers you also hold are included and flagged held. Returns one page (default 25, at most 50 tickers); total_matches, truncated and next_offset say whether to ask for more with offset, and scope, min_composite_score and only_buy_recommended narrow the list first. Behind quotes on the returned page are fetched first (a short wait), so prices are as fresh as the market allows. A value that is not available is null and listed in missing."""
     tickers = list(dict.fromkeys(get_watchlist_tickers()))
     held = {ticker for ticker, flag in list_flags().items() if flag == "portfolio"}
     if scope != "all":
@@ -121,8 +142,13 @@ def get_watchlist(
     total = len(tickers)
     page = tickers[offset:offset + limit]
 
-    pulse = get_all_cached_pulse()
     currencies = native_currencies(page)
+    row_currency = {t: (by_ticker.get(t) or {}).get("currency") or currencies.get(t) for t in page}
+    funds = get_mutual_fund_tickers(page)
+    priced_by_ticker = _page_prices(page, row_currency)
+    if refresh_behind_quotes(_behind(priced_by_ticker, funds, include_unpriced=True), "watchlist", MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS):
+        priced_by_ticker = _page_prices(page, row_currency)
+    stale_rows = _behind(priced_by_ticker, funds, include_unpriced=False)
     earnings = get_next_earnings_dates(page)
     reverse_dcf = get_reverse_dcf_values(page)
     account = get_watchlist_account()
@@ -136,8 +162,8 @@ def get_watchlist(
     no_ml = []
     for ticker in page:
         row = by_ticker.get(ticker)
-        currency = (row or {}).get("currency") or currencies.get(ticker)
-        priced = cached_price(ticker, currency, pulse)
+        currency = row_currency[ticker]
+        priced = priced_by_ticker[ticker]
         price = priced[0] if priced else None
         if priced:
             epochs.append(priced[2])
@@ -209,5 +235,6 @@ def get_watchlist(
             "bullish_confluence_count": bullish_confluences, "buy_recommended_count": buy_recommended, "tickers": entries,
         },
         as_of=min(known) if known else None, units=_UNITS, missing=missing,
-        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"),
+        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=True if stale_rows else None, behind_reason=_stale_reason(stale_rows),
+        features=("reverse_dcf", "ml_confidence"),
     )
