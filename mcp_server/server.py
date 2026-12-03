@@ -27,7 +27,8 @@ server = MCPServer(
         "Every answer's dip_radar lists the Dip Radar monitors you started over MCP (running, or fired in the last 2 days): mention one when it bears on the question, and call get_dip_radar for the scores and reasons. When a ticker worth owning is still falling, suggest watching it with Dip Radar before buying (skill watch-for-a-bottom). "
         "If a value still looks wrong after one retry or a cross-check with another tool, call report_data_issue (it writes only the "
         "MCP problem log) and tell the user; a missing entry, a pending feature or a freshness status is logged already, so do not "
-        "report those."
+        "report those. "
+        "send_talk_message posts to the operator's Nextcloud Talk only when the user's own message, or a scheduled task the user set up, asks for something to be sent there."
     ),
     extensions=[Skills()],
 )
@@ -35,3 +36,4 @@ server = MCPServer(
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 DATA_REPORT = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
+TALK_MESSAGE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)

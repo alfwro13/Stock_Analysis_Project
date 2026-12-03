@@ -58,6 +58,7 @@ KIND_GROUPS = {
     "watchlist": ("watchlist_add", "watchlist_remove"),
     "target": ("target_set",),
     "dip_radar": ("dip_radar_start", "dip_radar_stop"),
+    "talk": ("talk_message",),
     "undo": ("undo_watchlist_add", "undo_watchlist_remove", "undo_target_set", "undo_dip_radar_start", "undo_dip_radar_stop"),
 }
 _ADD_KINDS = ("watchlist_add", "undo_watchlist_remove")
@@ -426,6 +427,9 @@ _REASON_TEXT = {
     "state_changed": "the data changed while it was being made",
     "write_failed": "the write failed",
     "interrupted": "interrupted by a restart",
+    "send_failed": "the message could not be sent",
+    "talk_rejected": "Talk rejected the message",
+    "not_configured": "Nextcloud Talk is not set up for the MCP bot",
     **_CAP_REASON,
 }
 

@@ -194,6 +194,10 @@ MCP_REPORT_PART_MAX_CHARS   = 450              # stored length of `observed` and
 MCP_REPORT_FIELD_MAX_CHARS  = 64               # `field` argument of report_data_issue
 MCP_REPORTS_PER_HOUR_DEFAULT = 10              # config.json MCP_REPORTS_PER_HOUR: report_data_issue calls per key or grant per rolling hour
 MCP_REPORTS_PER_HOUR_BOUNDS = (0, 60)          # (min, max) a saved MCP_REPORTS_PER_HOUR may take; 0 blocks reports
+MCP_TALK_MESSAGE_MAX_CHARS  = 32000            # send_talk_message: longest message (Nextcloud Talk's own limit); longer is refused, never cut
+MCP_TALK_MESSAGES_PER_HOUR_DEFAULT = 5         # config.json MCP_TALK_MESSAGES_PER_HOUR: send_talk_message calls per key or grant per rolling hour
+MCP_TALK_MESSAGES_PER_HOUR_BOUNDS = (0, 60)    # (min, max) a saved MCP_TALK_MESSAGES_PER_HOUR may take; 0 blocks Talk messages
+MCP_TALK_LOG_SUMMARY_CHARS  = 200              # stored length of a Talk message's one-line summary in mcp_write_log
 MCP_ARTICLE_URL_MAX_CHARS   = 500              # a stored article link longer than this is not returned by get_news / get_article
 MCP_HELD_QUOTE_FLOOR_SECONDS = 600            # get_holdings / get_accounts: a held quote is behind while its exchange is open once older than this (above the ~5-minute Home Assistant poll that refreshes held quotes)
 MCP_QUOTE_REFRESH_WAIT_SECONDS = 10           # longest get_holdings / get_accounts wait for the refresh of behind held quotes they start (few tickers, usually fresh); the proxy in front of /mcp allows 90 s
@@ -274,7 +278,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.255" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.256" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

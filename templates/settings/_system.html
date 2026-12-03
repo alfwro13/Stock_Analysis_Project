@@ -630,8 +630,12 @@
                             <td class="notif-routing-label">{{ row.label }}</td>
                             {% for channel in ['log_file', 'in_app', 'nextcloud_talk'] %}
                             <td>
+                                {% if channel in (row.fixed or []) %}
+                                <abbr title="This source always goes to Nextcloud Talk."><input type="checkbox" data-notif-source="{{ row.source }}" data-notif-channel="{{ channel }}" checked disabled></abbr>
+                                {% else %}
                                 <input type="checkbox" data-notif-source="{{ row.source }}" data-notif-channel="{{ channel }}"
                                        {% if row.channels[channel] %}checked{% endif %}>
+                                {% endif %}
                             </td>
                             {% endfor %}
                         </tr>

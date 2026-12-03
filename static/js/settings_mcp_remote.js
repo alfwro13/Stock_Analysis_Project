@@ -85,8 +85,16 @@ function renderMcpRemoteApps(apps) {
         writes.dataset.grantWrites = a.id;
         writes.setAttribute('aria-label', 'Allow app #' + a.id + ' to propose changes');
         changes.append(writes);
+        const talkCell = document.createElement('td');
+        const talk = document.createElement('input');
+        talk.type = 'checkbox';
+        talk.className = 'form-check-input';
+        talk.checked = !!a.talk_allowed;
+        talk.dataset.grantTalk = a.id;
+        talk.setAttribute('aria-label', 'Allow app #' + a.id + ' to send Talk messages');
+        talkCell.append(talk);
         tr.append(mcpRemoteCell('#' + a.id), mcpRemoteCell(a.name), mcpRemoteCell(a.client_id), mcpRemoteCell(a.connected_display), mcpRemoteCell(a.expires_display),
-            mcpRemoteCell(a.last_used_display || 'Never'), mcpRemoteCell(a.last_address), changes, actions);
+            mcpRemoteCell(a.last_used_display || 'Never'), mcpRemoteCell(a.last_address), changes, talkCell, actions);
         return tr;
     }));
 }
@@ -347,6 +355,22 @@ async function setMcpRemoteGrantWrites(box) {
     loadMcpRemote();
 }
 
+async function setMcpRemoteGrantTalk(box) {
+    const enabled = box.checked;
+    setStatus('mcp-remote-apps-msg', 'info', 'Saving…');
+    const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) };
+    const url = '/api/mcp-remote/grants/' + encodeURIComponent(box.dataset.grantTalk) + '/talk';
+    const res = enabled ? await stepUpFetch(url, options) : await fetch(url, options);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+        setStatus('mcp-remote-apps-msg', 'success', enabled ? 'This app may now send Talk messages.' : 'This app can no longer send Talk messages.');
+    } else {
+        box.checked = !enabled;
+        setStatus('mcp-remote-apps-msg', 'error', mcpRemoteErrorText(data, 'Failed to save.'));
+    }
+    loadMcpRemote();
+}
+
 async function revokeAllMcpRemoteAccess() {
     if (!confirm('Revoke all remote access? Every connected app is signed out, the pairing window closes and waiting connection requests are discarded.')) return;
     setStatus('mcp-remote-apps-msg', 'info', 'Revoking…');
@@ -377,6 +401,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.getElementById('mcp-remote-apps-body').addEventListener('change', e => {
         if (e.target.matches('input[data-grant-writes]')) setMcpRemoteGrantWrites(e.target);
+        if (e.target.matches('input[data-grant-talk]')) setMcpRemoteGrantTalk(e.target);
     });
     card.addEventListener('toggle', () => { if (card.open) startMcpRemotePolling(); else stopMcpRemotePolling(); });
     if (card.open) startMcpRemotePolling();

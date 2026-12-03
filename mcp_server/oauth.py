@@ -232,6 +232,14 @@ def set_grant_write_allowed(grant_id: int, allowed: bool) -> bool:
     return db_mcp_oauth.set_grant_write_allowed(grant_id, allowed, _stamp(_now()))
 
 
+def grant_talk_allowed(grant_id: int) -> bool:
+    return db_mcp_oauth.grant_talk_allowed(grant_id, _stamp(_now()))
+
+
+def set_grant_talk_allowed(grant_id: int, allowed: bool) -> bool:
+    return db_mcp_oauth.set_grant_talk_allowed(grant_id, allowed, _stamp(_now()))
+
+
 def rename_grant(grant_id: int, name: Optional[str]) -> bool:
     return db_mcp_oauth.rename_grant(grant_id, name, _stamp(_now()))
 

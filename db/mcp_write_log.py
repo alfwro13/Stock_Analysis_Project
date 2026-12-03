@@ -124,10 +124,25 @@ def counts(credential_kind: str, credential_id: int, day_start: str) -> Tuple[in
         conn = get_connection()
         executed = conn.execute(
             "SELECT COUNT(*), COALESCE(SUM(kind IN ('watchlist_add', 'undo_watchlist_remove')), 0) FROM mcp_write_log "
-            "WHERE credential_kind = ? AND credential_id = ? AND executed_at >= ?",
+            "WHERE credential_kind = ? AND credential_id = ? AND executed_at >= ? AND kind != 'talk_message'",
             (credential_kind, credential_id, day_start),
         ).fetchone()
         return executed[0], executed[1]
+    finally:
+        if conn:
+            conn.close()
+
+
+def count_since(credential_kind: str, credential_id: int, kind: str, since: str) -> int:
+    """Rows of one kind made by a credential since the stamp, whose message was sent or is being sent."""
+    conn = None
+    try:
+        conn = get_connection()
+        return conn.execute(
+            "SELECT COUNT(*) FROM mcp_write_log WHERE credential_kind = ? AND credential_id = ? AND kind = ? "
+            "AND status IN ('executing', 'executed') AND created_at >= ?",
+            (credential_kind, credential_id, kind, since),
+        ).fetchone()[0]
     finally:
         if conn:
             conn.close()

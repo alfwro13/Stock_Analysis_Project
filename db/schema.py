@@ -284,6 +284,34 @@ def _import_legacy_watchlist_json() -> None:
             conn.close()
 
 
+_MCP_WRITE_LOG_DDL = """
+CREATE TABLE IF NOT EXISTS {table} (
+    id              TEXT PRIMARY KEY,
+    kind            TEXT NOT NULL,
+    credential_kind TEXT NOT NULL,
+    credential_id   INTEGER NOT NULL,
+    ticker          TEXT,
+    account_id      INTEGER,
+    expected        TEXT NOT NULL,
+    proposed        TEXT NOT NULL,
+    summary         TEXT NOT NULL,
+    status          TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    expires_at      TEXT NOT NULL,
+    executed_at     TEXT,
+    undone_at       TEXT,
+    previous_state  TEXT,
+    new_state       TEXT,
+    undo_of         TEXT,
+    failure_reason  TEXT
+)
+"""
+_MCP_WRITE_LOG_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_mcp_write_log_credential ON mcp_write_log (credential_kind, credential_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_mcp_write_log_created_at ON mcp_write_log (created_at)",
+)
+
+
 _PORTFOLIO_HEAT_INDEX_DDL = """
     CREATE TABLE IF NOT EXISTS {table} (
         scope TEXT PRIMARY KEY,
@@ -1556,7 +1584,8 @@ def init_db() -> None:
                 key_hash     TEXT NOT NULL UNIQUE,
                 created_at   TEXT NOT NULL,
                 last_used_at TEXT,
-                write_allowed INTEGER NOT NULL DEFAULT 0
+                write_allowed INTEGER NOT NULL DEFAULT 0,
+                talk_allowed INTEGER NOT NULL DEFAULT 0
             )
         ''')
 
@@ -1668,34 +1697,14 @@ def init_db() -> None:
                 last_address TEXT,
                 revoked_at   TEXT,
                 write_allowed INTEGER NOT NULL DEFAULT 0,
+                talk_allowed INTEGER NOT NULL DEFAULT 0,
                 name         TEXT
             )
         ''')
 
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS mcp_write_log (
-                id              TEXT PRIMARY KEY,
-                kind            TEXT NOT NULL,
-                credential_kind TEXT NOT NULL,
-                credential_id   INTEGER NOT NULL,
-                ticker          TEXT NOT NULL,
-                account_id      INTEGER,
-                expected        TEXT NOT NULL,
-                proposed        TEXT NOT NULL,
-                summary         TEXT NOT NULL,
-                status          TEXT NOT NULL,
-                created_at      TEXT NOT NULL,
-                expires_at      TEXT NOT NULL,
-                executed_at     TEXT,
-                undone_at       TEXT,
-                previous_state  TEXT,
-                new_state       TEXT,
-                undo_of         TEXT,
-                failure_reason  TEXT
-            )
-        ''')
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcp_write_log_credential ON mcp_write_log (credential_kind, credential_id, created_at)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcp_write_log_created_at ON mcp_write_log (created_at)")
+        cursor.execute(_MCP_WRITE_LOG_DDL.format(table="mcp_write_log"))
+        for index_sql in _MCP_WRITE_LOG_INDEXES:
+            cursor.execute(index_sql)
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS portfolio_heat_index_history (
@@ -2199,12 +2208,14 @@ def migrate_db(conn, cursor) -> None:
 
     for table in ("mcp_api_keys", "mcp_oauth_grants"):
         cursor.execute(f"PRAGMA table_info({table})")
-        if 'write_allowed' not in [info['name'] for info in cursor.fetchall()]:
-            try:
-                logger.info("[MIGRATION] Adding column: write_allowed to %s...", table)
-                cursor.execute(f"ALTER TABLE {table} ADD COLUMN write_allowed INTEGER NOT NULL DEFAULT 0")
-            except Exception as e:
-                logger.error("[MIGRATION ERROR] Failed on %s: %s", table, e)
+        existing_columns = [info['name'] for info in cursor.fetchall()]
+        for flag_column in ('write_allowed', 'talk_allowed'):
+            if flag_column not in existing_columns:
+                try:
+                    logger.info("[MIGRATION] Adding column: %s to %s...", flag_column, table)
+                    cursor.execute(f"ALTER TABLE {table} ADD COLUMN {flag_column} INTEGER NOT NULL DEFAULT 0")
+                except Exception as e:
+                    logger.error("[MIGRATION ERROR] Failed on %s.%s: %s", table, flag_column, e)
 
     for table in ("mcp_oauth_requests", "mcp_oauth_grants"):
         cursor.execute(f"PRAGMA table_info({table})")
@@ -3233,6 +3244,22 @@ def migrate_db(conn, cursor) -> None:
             conn.commit()
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to set the UK10YG registry exchange: %s", e)
+
+    try:
+        cursor.execute("PRAGMA table_info(mcp_write_log)")
+        write_log_columns = cursor.fetchall()
+        if any(col['name'] == 'ticker' and col['notnull'] for col in write_log_columns):
+            logger.info("[MIGRATION] Rebuilding mcp_write_log with a nullable ticker...")
+            names = ", ".join(col['name'] for col in write_log_columns)
+            cursor.execute(_MCP_WRITE_LOG_DDL.format(table="mcp_write_log_new"))
+            cursor.execute(f"INSERT INTO mcp_write_log_new ({names}) SELECT {names} FROM mcp_write_log")
+            cursor.execute("DROP TABLE mcp_write_log")
+            cursor.execute("ALTER TABLE mcp_write_log_new RENAME TO mcp_write_log")
+            for index_sql in _MCP_WRITE_LOG_INDEXES:
+                cursor.execute(index_sql)
+            conn.commit()
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to rebuild mcp_write_log: %s", e)
 
     # Heat Index score/tier are NULL when an input is unavailable; rebuild tables created with NOT NULL on them
     # and clear scores an earlier scan computed from a missing input (it counted that input as zero risk).
