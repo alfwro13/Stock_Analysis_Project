@@ -39,6 +39,10 @@
                     <li class="nav-item"><a class="nav-link{% if p.startswith('/settings') %} active{% endif %}" href="/settings">⚙️ Settings</a></li>
                     <li class="nav-item"><a class="nav-link{% if p.startswith('/glossary') %} active{% endif %}" href="/glossary">📚 Glossary</a></li>
                     <li class="nav-item"><a class="nav-link{% if p.startswith('/notifications') %} active{% endif %}" href="/notifications">🔔 Notifications {% if unread_count | default(0) > 0 %}<span class="badge" id="nav-badge">{{ unread_count }}</span>{% endif %}</a></li>
+                    <li class="nav-item nav-ticker-search">
+                        <input type="search" id="navTickerSearchInput" class="nav-ticker-search-input" placeholder="🔍 Search" autocomplete="off" spellcheck="false" maxlength="100" aria-label="Search ticker or name" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="navTickerSearchResults">
+                        <div class="nav-ticker-search-results d-none" id="navTickerSearchResults" role="listbox"></div>
+                    </li>
                 </ul>
                 <span class="navbar-text freshness-badge-nav" id="freshness-badge-slot"></span>
             </div>

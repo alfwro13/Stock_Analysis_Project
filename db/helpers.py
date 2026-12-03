@@ -1,3 +1,4 @@
+import json
 import logging
 from datetime import date as _Date, datetime, timedelta, timezone
 from functools import lru_cache
@@ -7,7 +8,7 @@ from config import load_config
 from constants import ML_FEATURE_MAX_AGE_TRADING_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
 from time_engine import now_local, parse_stored_utc, trading_days_since
-from utils import is_valid_ticker
+from utils import ignored_tickers_set, is_valid_ticker
 
 logger = logging.getLogger(__name__)
 
@@ -307,6 +308,102 @@ def get_portfolio_watchlist_tickers() -> List[str]:
     """Union of Portfolio + Watchlist tickers, uppercased/sorted, ignored-ticker-filtered."""
     held, watched = _held_and_watched_tickers()
     return sorted(held | watched)
+
+
+def _ticker_scope(ticker: str, held: set, watched: set) -> str:
+    if ticker in held:
+        return "Portfolio"
+    return "Watchlist" if ticker in watched else "Universe"
+
+
+_SEARCH_SCOPE_ORDER = {"Portfolio": 0, "Watchlist": 1, "Universe": 2}
+
+
+def search_local_tickers(query: str, limit: int) -> List[dict]:
+    """Navbar Search matches from Portfolio, Watchlist and the universe (no Yahoo call): exact ticker first, then Portfolio, Watchlist, Universe."""
+    needle = query.strip().upper()
+    if not needle:
+        return []
+    held, watched = _held_and_watched_tickers()
+    ignored = ignored_tickers_set(load_config())
+    like = "%" + needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            """
+            WITH known(ticker) AS (
+                SELECT ticker FROM market_universe
+                UNION SELECT ticker FROM stock_signals
+                UNION SELECT value FROM json_each(?)
+            ),
+            named AS (
+                SELECT k.ticker,
+                       COALESCE(cno.display_name, NULLIF(p.company_name, k.ticker),
+                                NULLIF(mu.company_name, k.ticker), NULLIF(s.company_name, k.ticker)) AS company_name,
+                       p.quote_type
+                FROM known k
+                LEFT JOIN company_name_overrides cno ON cno.ticker = k.ticker
+                LEFT JOIN asset_profiles p ON p.ticker = k.ticker
+                LEFT JOIN market_universe mu ON mu.ticker = k.ticker
+                LEFT JOIN stock_signals s ON s.ticker = k.ticker
+            )
+            SELECT ticker, company_name, quote_type FROM named
+            WHERE ticker LIKE ? ESCAPE '\\' OR company_name LIKE ? ESCAPE '\\'
+            """,
+            (json.dumps(sorted(held | watched)), like, like),
+        ).fetchall()
+    finally:
+        if conn:
+            conn.close()
+
+    def rank(match: dict) -> tuple:
+        ticker = match["ticker"].upper()
+        name = (match["company_name"] or "").upper()
+        if ticker == needle or ticker.split(".")[0] == needle:
+            kind = 0
+        elif ticker.startswith(needle):
+            kind = 1
+        elif name.startswith(needle):
+            kind = 2
+        else:
+            kind = 3
+        return (kind > 0, _SEARCH_SCOPE_ORDER[match["scope"]], kind, ticker)
+
+    matches = [
+        {
+            "ticker": r["ticker"],
+            "company_name": r["company_name"],
+            "quote_type": r["quote_type"],
+            "scope": _ticker_scope(r["ticker"].upper(), held, watched),
+        }
+        for r in rows if r["ticker"].upper() not in ignored
+    ]
+    return sorted(matches, key=rank)[:limit]
+
+
+def local_ticker_scopes(tickers: List[str]) -> dict:
+    """{ticker: "Portfolio" | "Watchlist" | "Universe"} for the tickers the dashboard tracks; untracked tickers are absent."""
+    wanted = sorted({t.upper() for t in tickers if t})
+    if not wanted:
+        return {}
+    held, watched = _held_and_watched_tickers()
+    placeholders = ",".join("?" * len(wanted))
+    conn = None
+    try:
+        conn = get_connection()
+        known = {
+            row["ticker"]
+            for row in conn.execute(
+                f"SELECT ticker FROM market_universe WHERE ticker IN ({placeholders}) "
+                f"UNION SELECT ticker FROM stock_signals WHERE ticker IN ({placeholders})",
+                wanted + wanted,
+            ).fetchall()
+        }
+    finally:
+        if conn:
+            conn.close()
+    return {t: _ticker_scope(t, held, watched) for t in wanted if t in known or t in held or t in watched}
 
 
 def get_ml_inference_tickers() -> List[str]:

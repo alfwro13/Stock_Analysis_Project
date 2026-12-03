@@ -209,6 +209,7 @@ To start the server, simply run the main application file. The system will autom
 * Open your web browser and navigate to **http://localhost:8090** (or your server's IP address).  
 * **Settings Tab:** Navigate to ⚙️ Settings to discover your Ghostfolio accounts, set up Nextcloud Talk webhooks, and tweak your algorithmic thresholds.  
 * **Notifications Tab:** View a persistent ledger of all system-generated events (Earnings alerts, Insider trades, System maintenance). Filter by one or more event types at once (e.g. Crash and Moonshot together) and/or toggle Unread Only — your filter selection is remembered across visits.  
+* **Ticker Search:** The **🔍 Search** box at the right end of the top navbar finds any ticker by symbol or company name. It first lists matches from your own data (Portfolio, Watchlist and the market universe, tagged accordingly, Portfolio first), then Yahoo Finance matches not already listed (tagged **Not tracked** when the dashboard does not follow them). Use the arrow keys and Enter, or click, to open the ticker's Stock Detail page; an untracked ticker opens a sparse page where you can press Refresh and add it to your Watchlist.  
 * **Update Data:** Click **"↻ Update Analysis"** to trigger the background data engine manually, or rely on your configured APScheduler rules.  
 * **Deep Dive:** Click on any ticker to view the detailed Quantamental analysis, interactive Plotly charts, and live algorithmic candlestick pattern overlays.
 

@@ -112,6 +112,28 @@
 .app-navbar .nav-link { font-weight: bold; font-size: var(--font-size-nav); }
 .app-navbar .nav-link.active { text-decoration: underline; }
 .freshness-badge-nav { font-size: var(--font-size-secondary); line-height: 1.4; text-align: right; white-space: nowrap; display: flex; flex-direction: column; }
+/* Navbar Search: a fixed-width slot so the menu never reflows; on desktop the input and results float over the bar. */
+.nav-ticker-search { position: relative; padding: 4px 0; font-size: var(--font-size-form); }
+.nav-ticker-search-input { width: 100%; padding: 4px 8px; border-radius: 5px; border: 1px solid #444; background-color: #1e1e1e; color: #fff; font-size: var(--font-size-form); }
+.nav-ticker-search-input:focus { outline: none; border-color: #4da6ff; }
+.nav-ticker-search-results { margin-top: 4px; background-color: #1e1e1e; border: 1px solid #444; border-radius: 5px; max-height: 60vh; overflow-y: auto; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); }
+.nav-ticker-search-item { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; color: #e0e0e0; text-decoration: none; border-bottom: 1px solid #2a2a2a; }
+.nav-ticker-search-item:last-child { border-bottom: none; }
+.nav-ticker-search-item:hover, .nav-ticker-search-item.active { background-color: #2a2a2a; color: #00ffcc; }
+.nav-ticker-search-ticker { font-weight: bold; white-space: nowrap; }
+.nav-ticker-search-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #bbb; font-size: var(--font-size-secondary); }
+.nav-ticker-search-scope { white-space: nowrap; padding: 0 6px; border: 1px solid #555; border-radius: 8px; color: #aaa; font-size: var(--font-size-badge); }
+.nav-ticker-search-scope.scope-portfolio { border-color: #00ffcc; color: #00ffcc; }
+.nav-ticker-search-scope.scope-watchlist { border-color: #4da6ff; color: #4da6ff; }
+.nav-ticker-search-scope.scope-untracked { border-style: dashed; color: #888; }
+.nav-ticker-search-status { padding: 6px 10px; color: #888; font-size: var(--font-size-secondary); }
+@media (min-width: 992px) {
+  .nav-ticker-search { width: 7.5em; margin-left: 8px; padding: 0; }
+  .nav-ticker-search-input { position: absolute; top: 50%; left: 0; transform: translateY(-50%); transition: width 0.15s ease; z-index: 1031; }
+  .nav-ticker-search-input:focus { width: 17em; }
+  .nav-ticker-search-results { position: absolute; top: calc(50% + 1.2em); left: 0; width: 28em; max-width: calc(100vw - 24px); z-index: 1031; }
+  .nav-ticker-search.align-end .nav-ticker-search-input, .nav-ticker-search.align-end .nav-ticker-search-results { left: auto; right: 0; }
+}
 @media (max-width: 768px) {
   .app-page { padding: 12px; }
   .freshness-badge-nav { text-align: left; margin-top: 8px; }

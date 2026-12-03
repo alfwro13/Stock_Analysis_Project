@@ -55,6 +55,22 @@ def test_pages_load_utils_js_once_before_their_own_script(client, path):
     assert resp.text.count('/static/js/utils.js') == 1
 
 
+@pytest.mark.pages
+@pytest.mark.parametrize("path", _S5_2_PAGES[:2])
+def test_base_template_renders_navbar_ticker_search(client, path):
+    html = client.get(path).text
+    assert 'id="navTickerSearchInput"' in html
+    assert 'id="navTickerSearchResults"' in html
+
+
+def test_navbar_ticker_search_builds_rows_with_textcontent_only():
+    source = Path(_s5_2_js('navbar.js')).read_text()
+    search_code = source[source.index('async function _navSearchFetch'):]
+    assert 'innerHTML' not in search_code
+    assert 'insertAdjacentHTML' not in search_code
+    assert 'textContent = m.ticker' in search_code
+
+
 def test_news_js_uses_the_shared_escape_helper():
     source = (Path(__file__).resolve().parents[1] / 'static/js/news.js').read_text()
     assert 'escHtml' not in source

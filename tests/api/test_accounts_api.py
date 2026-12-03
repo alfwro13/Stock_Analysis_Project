@@ -1282,13 +1282,54 @@ def test_ticker_search_returns_mapped_fields(client):
     fake_quotes = [{"symbol": "AAPL", "longname": "Apple Inc.", "quoteType": "EQUITY"}]
     with patch("api.routes_accounts.yahoo_engine.search_ticker", return_value=[
         {"ticker": q["symbol"], "company_name": q["longname"], "quote_type": q["quoteType"]} for q in fake_quotes
-    ]) as mock_search:
+    ]) as mock_search, patch("api.routes_accounts.local_ticker_scopes", return_value={"AAPL": "Watchlist"}):
         resp = client.get("/api/ticker-search?q=Apple")
     assert resp.status_code == 200
     data = _json(resp)
     assert data["status"] == "success"
-    assert data["results"] == [{"ticker": "AAPL", "company_name": "Apple Inc.", "quote_type": "EQUITY"}]
+    assert data["results"] == [
+        {"ticker": "AAPL", "company_name": "Apple Inc.", "quote_type": "EQUITY", "scope": "Watchlist"}
+    ]
     mock_search.assert_called_once_with("Apple")
+
+
+@pytest.mark.api
+def test_ticker_search_scope_is_null_for_untracked_ticker(client):
+    found = [{"ticker": "ZZNEW", "company_name": "New Co", "quote_type": "EQUITY"}]
+    with patch("api.routes_accounts.yahoo_engine.search_ticker", return_value=found), \
+         patch("api.routes_accounts.local_ticker_scopes", return_value={}):
+        data = _json(client.get("/api/ticker-search?q=new"))
+    assert data["results"][0]["scope"] is None
+
+
+@pytest.mark.api
+def test_ticker_search_rejects_overlong_query(client):
+    assert client.get("/api/ticker-search?q=" + "a" * 101).status_code == 422
+
+
+@pytest.mark.api
+def test_ticker_quick_search_returns_local_matches_without_yahoo(client):
+    found = [{"ticker": "AAPL", "company_name": "Apple Inc.", "quote_type": "EQUITY", "scope": "Portfolio"}]
+    with patch("api.routes_accounts.search_local_tickers", return_value=found) as mock_search, \
+         patch("api.routes_accounts.yahoo_engine.search_ticker") as mock_yahoo:
+        resp = client.get("/api/ticker-quick-search?q=app")
+    assert resp.status_code == 200
+    data = _json(resp)
+    assert data == {"status": "success", "results": found}
+    mock_search.assert_called_once_with("app", 8)
+    mock_yahoo.assert_not_called()
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("query", ["", "%20%20"])
+def test_ticker_quick_search_requires_query(client, query):
+    assert client.get("/api/ticker-quick-search?q=" + query).status_code == 422
+
+
+@pytest.mark.api
+def test_ticker_quick_search_rejects_overlong_query(client):
+    assert client.get("/api/ticker-quick-search?q=" + "a" * 101).status_code == 422
+    assert client.get("/api/ticker-quick-search?q=" + "a" * 100).status_code == 200
 
 
 @pytest.mark.api
