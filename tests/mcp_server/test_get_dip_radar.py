@@ -220,9 +220,11 @@ class TestEnvelopeBlock:
 
 class TestGetAlertsDipRadarFields:
     def _notify(self, text, message_type="DipRadar"):
+        # get_alerts looks back from the real clock, so the alert is dated a minute ago rather than from the pinned NOW.
+        stamp = (datetime.now(timezone.utc) - timedelta(minutes=1)).strftime(_STAMP)
         conn = get_connection()
         try:
-            conn.execute("INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, ?, ?, 'sent')", (_utc(minutes=1), message_type, text))
+            conn.execute("INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, ?, ?, 'sent')", (stamp, message_type, text))
             conn.commit()
         finally:
             conn.close()
