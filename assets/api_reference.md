@@ -495,7 +495,13 @@ Removes a checked historical bar when no verified correction is available, provi
 
 ### `POST /api/data/refresh-single`
 
-Fetches fresh price history, runs a full quant analysis, ML inference, tail risk, and sentiment for a single ticker. Runs to completion in a request worker (may take 10–30 seconds); unrelated event-loop requests remain free to run. Before success it also awaits a coordinated FX refresh for the ticker’s native currency, persisting the rate for cached navigation. An FX failure does not skip the ML, tail-risk and sentiment updates: they complete first, then the `500` error shape reports the failed pairs and last-good cached data is retained.
+Refreshes one ticker end to end (Stock Detail **Refresh Values**). The route runs `data_engine.refresh_single_ticker(ticker)`, the one shared function for this refresh, in a request worker; unrelated event-loop requests stay free to run. Steps run in this order: Profile, Intraday prices, Daily prices, Fundamentals, Quant Scan row (so ML Confidence and Tail Risk work for a brand-new ticker), Signals, FX rate, ML Confidence, Tail Risk (VaR), Sentiment, Live quote (`market_pulse_cache`), News Feed (Yahoo articles for the ticker into `news_articles`; a ticker that is neither held nor watched is stored with `source_list` `market` and shown as General), Forensic Accounting Scores (fetches annual statements older than 30 days, then scores) and Reverse DCF (this ticker's row, with sector medians over the whole scope, the same as the nightly run).
+
+Each Yahoo call runs under its on-demand refresh key (`profile:`, `intraday:1d:5m:`, `daily:`, `fundamentals:`, `news:`, `forensic:`) through `cache_refresh_helpers`, so a refresh joins a fetch that is already running instead of fetching twice. `DataEngine.fetch_and_save_data`, which `POST /api/index/refresh` and the background fetch for a new account ticker also use, runs through the same keyed fetch.
+
+The price fetch waits up to `constants.SINGLE_TICKER_REFRESH_WAITS` (2) times `CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS` (30 s). If the fetch is still running, the step reports "still running" and the remaining steps use stored data. No step starts after `SINGLE_TICKER_REFRESH_BUDGET_SECONDS` (75 s), so the request ends inside a 90 s reverse-proxy read timeout; later steps report "time limit reached". A failed step does not stop the others. A blacklisted ticker returns only a skipped Profile step.
+
+The ticker is normalized and checked with `utils.is_valid_ticker` (`422` when invalid) and instruments not sourced from Yahoo are refused with `422`. Limited to 6 requests per minute (`429`). Errors use fixed text.
 
 **Request body**
 
@@ -507,8 +513,17 @@ Fetches fresh price history, runs a full quant analysis, ML inference, tail risk
 
 **Response (success)**
 
+`message` is `Refresh complete.` or `Refresh finished; N step(s) failed.`; `result` is `done`, `skipped` or `failed`, and `reason` explains a skipped or failed step.
+
 ```json
-{ "status": "success" }
+{
+  "status": "success",
+  "message": "Refresh complete.",
+  "steps": [
+    { "step": "profile", "label": "Profile", "result": "done", "reason": null },
+    { "step": "news", "label": "News Feed", "result": "skipped", "reason": "time limit reached" }
+  ]
+}
 ```
 
 **Response (failure)**
@@ -519,6 +534,8 @@ Fetches fresh price history, runs a full quant analysis, ML inference, tail risk
   "message": "Data fetch failed."
 }
 ```
+
+The Stock Detail button lists each failed step as `label: reason` in an alert and then reloads the page.
 
 ---
 
@@ -2925,7 +2942,7 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `POST` | `/api/ticker/{ticker}/name-override` | Set or clear a user display name override |
 | `POST` | `/api/trigger-freetrade-sync` | Sync Freetrade securities |
 | `POST` | `/api/trigger-freetrade-enrichment` | Run Freetrade Data Enrichment now |
-| `POST` | `/api/data/refresh-single` | Deep refresh one ticker |
+| `POST` | `/api/data/refresh-single` | Refresh one ticker end to end (per-step results) |
 | `GET` | `/api/freshness` | Model and price data freshness |
 | `POST` | `/api/trigger-quant-scan` | Quant scan (portfolio/watchlist) |
 | `POST` | `/api/trigger-universe-quant-scan` | Quant scan (full universe) |

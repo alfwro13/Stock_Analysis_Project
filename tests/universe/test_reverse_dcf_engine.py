@@ -410,3 +410,27 @@ class TestReaders:
         assert ok["sensitivity"][1]["cells"][1]["growth"] == pytest.approx(ok["implied_fcf_cagr"], abs=1e-6)
         assert eng.get_reverse_dcf("ZZDCFETF")["sensitivity"] is None
         assert eng.get_reverse_dcf("ZZDCFNEVER") is None
+
+
+class TestSingleTickerSectorMedians:
+    def test_given_ticker_is_scored_against_sector_peers_in_scope_but_only_it_is_written(self, dirs):
+        fundamentals, _ = dirs
+        for i in range(5):
+            _write_dump(fundamentals, f"ZZDCFQ{i}", _info(freeCashflow=100.0 + i, marketCap=5000.0))
+        market_cap = fh.revenue_dcf_value(1000.0, -0.03, 0.102, 0.10, DISCOUNT, TERMINAL)
+        _write_dump(fundamentals, "ZZDCFSOLO", _info(freeCashflow=-30.0, marketCap=market_cap))
+        scope = [f"ZZDCFQ{i}" for i in range(5)] + ["ZZDCFSOLO"]
+        with patch.object(eng, "_scope", return_value=scope):
+            summary = eng.run_reverse_dcf(["ZZDCFSOLO"])
+        assert summary["written"] == 1
+        row = _stored("ZZDCFSOLO")
+        assert row["target_margin_source"] == eng.TARGET_SECTOR
+        assert row["target_margin"] == pytest.approx(0.102)
+        assert all(_stored(f"ZZDCFQ{i}") is None for i in range(5))
+
+    def test_without_peers_in_scope_the_ticker_gets_no_sector_margin(self, dirs):
+        fundamentals, _ = dirs
+        _write_dump(fundamentals, "ZZDCFALONE", _info(freeCashflow=-30.0, marketCap=1e9))
+        with patch.object(eng, "_scope", return_value=["ZZDCFALONE"]):
+            eng.run_reverse_dcf(["ZZDCFALONE"])
+        assert _stored("ZZDCFALONE")["target_margin_source"] != eng.TARGET_SECTOR

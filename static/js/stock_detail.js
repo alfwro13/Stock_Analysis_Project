@@ -292,6 +292,10 @@
             });
             const data = await response.json();
             if (response.ok && data.status === 'success') {
+                const failed = (data.steps || []).filter(s => s.result === 'failed');
+                if (failed.length) {
+                    alert(data.message + "\n" + failed.map(s => `${s.label}: ${s.reason}`).join("\n"));
+                }
                 window.location.reload();
             } else {
                 alert("Failed to refresh data: " + (data.message || "Unknown error"));

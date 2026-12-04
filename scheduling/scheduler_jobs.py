@@ -1739,10 +1739,8 @@ def unregister_account_reminder_job(reminder_id: int) -> None:
 
 def run_forensic_quarterly_fetch_job():
     # GUI name: "Forensic Quarterly Data Fetch". Canonical scheduled-job name lives in scheduling.scheduler_manifest.JOB_GRAPH.
-    import json
     import time as _time
-    from yahoo_engine import yahoo_engine as _yengine
-    from config import FORENSIC_DIR
+    from universe import forensic_engine
     _mark_job_started(job_label("forensic_quarterly_fetch_job"))
     try:
         log_sched_notification("Scheduler", "Forensic Quarterly Data Fetch started...")
@@ -1751,51 +1749,27 @@ def run_forensic_quarterly_fetch_job():
         if not tickers:
             log_sched_notification("Info", "Forensic Quarterly Data Fetch: no tickers found.")
             return
-        FORENSIC_DIR.mkdir(parents=True, exist_ok=True)
         now_utc = datetime.now(timezone.utc)
 
-        # Build a set of non-equity quote types from asset_profiles so we can skip funds/ETFs.
         non_equity_tickers: set = set()
         try:
-            _pconn = get_connection()
-            _rows = _pconn.execute(
-                "SELECT ticker FROM asset_profiles WHERE quote_type NOT IN ('EQUITY', 'NONE') AND quote_type IS NOT NULL"
-            ).fetchall()
-            non_equity_tickers = {r[0] for r in _rows}
-            _pconn.close()
+            non_equity_tickers = forensic_engine.non_equity_tickers()
         except Exception:
             pass
 
         fetched = skipped = errors = 0
         for ticker in tickers:
-            safe_ticker = safe_ticker_filename(ticker)
-            if ticker in non_equity_tickers or not safe_ticker:
+            if ticker in non_equity_tickers or not safe_ticker_filename(ticker):
                 skipped += 1
                 continue
-            cache_path = FORENSIC_DIR / f"{safe_ticker}.json"
-            if cache_path.exists():
-                try:
-                    age_days = (now_utc.timestamp() - cache_path.stat().st_mtime) / 86400
-                    if age_days < 30:
-                        skipped += 1
-                        continue
-                except OSError:
-                    pass
+            if forensic_engine.statements_are_fresh(ticker, now_utc):
+                skipped += 1
+                continue
             try:
-                bs, fin, cf = _yengine.get_annual_financials(ticker)
-                if bs is None:
+                if not forensic_engine.fetch_statements(ticker, now_utc):
                     log_sched_notification("Warning", f"Forensic fetch: {ticker} — Yahoo Finance returned no annual balance sheet (sparse coverage or newly listed). Skipping.")
                     errors += 1
                     continue
-                payload = {
-                    "ticker": ticker,
-                    "fetched_utc": now_utc.strftime("%Y-%m-%d %H:%M:%S"),
-                    "balance_sheet": {str(k): v for k, v in bs.to_dict().items()},
-                    "financials":    {str(k): v for k, v in fin.to_dict().items()} if fin is not None else {},
-                    "cashflow":      {str(k): v for k, v in cf.to_dict().items()}  if cf is not None else {},
-                }
-                with open(cache_path, 'w') as f:
-                    json.dump(payload, f, default=str)
                 fetched += 1
                 _time.sleep(0.5)
             except Exception as e:
@@ -1812,13 +1786,8 @@ def run_forensic_quarterly_fetch_job():
 
 def run_forensic_scores_job():
     # GUI name: "Forensic Accounting Scores". Canonical scheduled-job name lives in scheduling.scheduler_manifest.JOB_GRAPH.
-    import json
-    import pandas as pd
-    from config import FORENSIC_DIR
-    from fundamentals_helpers import (
-        ALTMAN_Z_DISTRESS, calculate_piotroski_f_score, calculate_altman_z_score, calculate_beneish_m_score,
-    )
-    from universe.universe_fundamentals_engine import _fetch_info
+    from fundamentals_helpers import ALTMAN_Z_DISTRESS
+    from universe import forensic_engine
     _mark_job_started(job_label("forensic_scores_job"))
     try:
         log_sched_notification("Scheduler", "Forensic Accounting Scores started...")
@@ -1832,56 +1801,12 @@ def run_forensic_scores_job():
         now_ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
         for ticker in tickers:
-            safe_ticker = safe_ticker_filename(ticker)
-            if not safe_ticker:
-                continue
-            cache_path = FORENSIC_DIR / f"{safe_ticker}.json"
-            if not cache_path.exists():
-                continue
             try:
-                with open(cache_path, 'r') as f:
-                    data = json.load(f)
-
-                bs  = pd.DataFrame.from_dict(data.get('balance_sheet', {}))
-                fin = pd.DataFrame.from_dict(data.get('financials', {}))
-                cf  = pd.DataFrame.from_dict(data.get('cashflow', {}))
-
-                if not bs.empty:
-                    bs.columns  = pd.to_datetime(bs.columns)
-                    bs  = bs.sort_index(axis=1, ascending=False)
-                if not fin.empty:
-                    fin.columns = pd.to_datetime(fin.columns)
-                    fin = fin.sort_index(axis=1, ascending=False)
-                if not cf.empty:
-                    cf.columns  = pd.to_datetime(cf.columns)
-                    cf  = cf.sort_index(axis=1, ascending=False)
-
-                info = _fetch_info(ticker)
-                piotroski = calculate_piotroski_f_score(bs, fin, cf)
-                altman    = calculate_altman_z_score(info, bs, fin)
-                beneish   = calculate_beneish_m_score(bs, fin, cf)
-
-                company_name = ticker
-                conn = None
-                try:
-                    conn = get_connection()
-                    cursor = conn.cursor()
-                    cursor.execute(
-                        "UPDATE stock_signals SET piotroski_f_score=?, altman_z_score=?, beneish_m_score=?, forensic_last_updated=? WHERE ticker=?",
-                        (piotroski, altman, beneish, now_ts, ticker),
-                    )
-                    if cursor.rowcount == 0:
-                        cursor.execute(
-                            "INSERT OR IGNORE INTO stock_signals (ticker, piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated, score_method) VALUES (?,?,?,?,?,'FORENSIC')",
-                            (ticker, piotroski, altman, beneish, now_ts),
-                        )
-                    conn.commit()
-                    row = conn.execute("SELECT company_name FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()
-                    if row and row[0]:
-                        company_name = row[0]
-                finally:
-                    if conn:
-                        conn.close()
+                result = forensic_engine.score_ticker(ticker, now_ts)
+                if result is None:
+                    continue
+                company_name = result["company_name"]
+                piotroski, altman, beneish = result["piotroski"], result["altman"], result["beneish"]
 
                 scored += 1
 

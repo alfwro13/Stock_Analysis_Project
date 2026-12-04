@@ -310,11 +310,11 @@ class TestRunForensicScoresJobAltmanThreshold:
         engine.get_all_tickers.return_value = list(z_by_ticker)
         try:
             with patch("scheduling.scheduler_jobs.DataEngine", return_value=engine), \
-                 patch("config.FORENSIC_DIR", tmp_path), \
+                 patch("universe.forensic_engine.FORENSIC_DIR", tmp_path), \
                  patch("universe.universe_fundamentals_engine._fetch_info", side_effect=lambda t: {"ticker": t}), \
-                 patch("fundamentals_helpers.calculate_piotroski_f_score", return_value=6), \
-                 patch("fundamentals_helpers.calculate_beneish_m_score", return_value=-2.5), \
-                 patch("fundamentals_helpers.calculate_altman_z_score",
+                 patch("universe.forensic_engine.calculate_piotroski_f_score", return_value=6), \
+                 patch("universe.forensic_engine.calculate_beneish_m_score", return_value=-2.5), \
+                 patch("universe.forensic_engine.calculate_altman_z_score",
                        side_effect=lambda info, bs, fin: z_by_ticker[info["ticker"]]), \
                  patch("scheduling.scheduler_jobs.notify") as mock_notify, \
                  patch("scheduling.scheduler_jobs.record_job_run"), \

@@ -2,14 +2,18 @@ import os
 import time
 import random
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 import pandas as pd
 from typing import Set, List, Dict, Any, Optional, Sequence
 
 from config import HISTORICAL_DIR, INTRADAY_DIR, FUNDAMENTALS_DIR, load_config
-from constants import UNIVERSE_HISTORY_MIN_BATCH_SECONDS, UNIVERSE_HISTORY_MIN_WRITTEN, UNIVERSE_HISTORY_SETTLE_SECONDS
+from constants import (
+    CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS, SINGLE_TICKER_REFRESH_BUDGET_SECONDS, SINGLE_TICKER_REFRESH_WAITS,
+    UNIVERSE_HISTORY_MIN_BATCH_SECONDS, UNIVERSE_HISTORY_MIN_WRITTEN, UNIVERSE_HISTORY_SETTLE_SECONDS,
+)
 from db.database import (
-    get_watchlist_tickers, get_all_account_tickers, get_mutual_fund_tickers, get_registry_spot_future_tickers,
+    get_connection, get_watchlist_tickers, get_all_account_tickers, get_mutual_fund_tickers, get_registry_spot_future_tickers,
     get_stock_signal_tickers,
 )
 from daily_history_writer import fetch_daily_history, history_exchange, persist_daily_history, prepare_daily_history, write_daily_history
@@ -263,54 +267,9 @@ class DataEngine:
                 time.sleep(random.uniform(0.5, 2.0))
 
     def fetch_and_save_data(self, ticker: str) -> bool:
-        """Legacy single-ticker fetcher used by manual UI refresh."""
-        logger.info('Processing Data for single ticker %s...', ticker)
-        safe_ticker = safe_ticker_filename(ticker)
-        if not safe_ticker:
-            logger.error("Refusing to fetch unsafe ticker %r.", ticker)
-            return False
-        intraday_root = os.path.realpath(INTRADAY_DIR)
-        intraday_path = os.path.realpath(os.path.join(intraday_root, f"{safe_ticker}_intraday.parquet"))
-        history_root = os.path.realpath(HISTORICAL_DIR)
-        history_path = os.path.realpath(os.path.join(history_root, f"{safe_ticker}.parquet"))
-        if (
-            not intraday_path.startswith(intraday_root + os.sep)
-            or not history_path.startswith(history_root + os.sep)
-        ):
-            logger.error("Refusing cache path outside configured root for ticker %r.", ticker)
-            return False
-        try:
-            persisted = False
-
-            df_live = pd.DataFrame()
-            if ticker not in get_mutual_fund_tickers([ticker]):
-                _intraday = yahoo_engine.get_intraday([ticker], period="1d", interval="5m")
-                df_intraday = _intraday.get(ticker, pd.DataFrame())
-                if not df_intraday.empty:
-                    self._strip_tz(df_intraday)
-                    write_parquet_atomic(df_intraday, intraday_path)
-                    persisted = True
-                    df_live = df_intraday
-
-            _daily = yahoo_engine.get_price_history([ticker], period="2y", interval="1d", repair=True)
-            df_daily = _daily.get(ticker, pd.DataFrame())
-            if not df_daily.empty:
-                self._strip_tz(df_daily)
-                df_daily = prepare_daily_history(ticker, df_daily, df_live)
-                if not df_daily.empty:
-                    write_daily_history(df_daily, history_path)
-                    persisted = True
-
-            save_fundamentals_dump(ticker, yahoo_engine.get_ticker_info(ticker))
-
-            if not persisted:
-                logger.warning('No price data returned for %s — nothing persisted.', ticker)
-                return False
-
-            return True
-        except Exception as e:
-            logger.error('Pipeline failed for %s: %s', ticker, str(e))
-            return False
+        """Single-ticker intraday, daily history and fundamentals dump, each under its on-demand refresh key; True when prices were stored."""
+        steps = fetch_single_ticker_data(ticker)
+        return steps.get("prices", ("failed",))[0] == "done" or steps.get("intraday", ("failed",))[0] == "done"
 
     def update_all_data(self) -> None:
         self.fetch_market_baseline()
@@ -326,6 +285,199 @@ class DataEngine:
         self.drip_feed_fundamentals(tickers)
 
         logger.info("Massive data pipeline ingestion completed successfully.")
+
+
+def _single_ticker_paths(ticker: str) -> Optional[tuple]:
+    safe_ticker = safe_ticker_filename(ticker)
+    if not safe_ticker:
+        return None
+    intraday_root = os.path.realpath(INTRADAY_DIR)
+    intraday_path = os.path.realpath(os.path.join(intraday_root, f"{safe_ticker}_intraday.parquet"))
+    history_root = os.path.realpath(HISTORICAL_DIR)
+    history_path = os.path.realpath(os.path.join(history_root, f"{safe_ticker}.parquet"))
+    if not intraday_path.startswith(intraday_root + os.sep) or not history_path.startswith(history_root + os.sep):
+        return None
+    return intraday_path, history_path
+
+
+def _keyed_outcome(key: str, refresh, waits: int) -> tuple:
+    from cache_refresh_helpers import await_cache_refresh_outcome
+
+    result, still_running = await_cache_refresh_outcome(key, refresh, waits=waits)
+    if still_running:
+        return None, ("failed", "still running")
+    if result is None or result is False:
+        return None, ("failed", "fetch failed")
+    return result, ("done", None)
+
+
+def fetch_single_ticker_data(ticker: str, waits: int = 1) -> dict:
+    """{step: (result, reason)} for intraday, prices and fundamentals; each Yahoo call joins a fetch already running under its key instead of fetching twice."""
+    paths = _single_ticker_paths(ticker)
+    if paths is None:
+        logger.error("Refusing to fetch unsafe ticker %r.", ticker)
+        return {"intraday": ("failed", "invalid ticker"), "prices": ("failed", "invalid ticker"), "fundamentals": ("failed", "invalid ticker")}
+    intraday_path, history_path = paths
+    steps = {}
+
+    df_live = pd.DataFrame()
+    if ticker in get_mutual_fund_tickers([ticker]):
+        steps["intraday"] = ("skipped", "mutual fund")
+    else:
+        def refresh_intraday():
+            df = yahoo_engine.get_intraday([ticker], period="1d", interval="5m").get(ticker)
+            if df is None or df.empty:
+                return None
+            df = DataEngine._strip_tz(df.copy())
+            write_parquet_atomic(df, intraday_path)
+            return df
+
+        live, steps["intraday"] = _keyed_outcome("intraday:1d:5m:" + ticker, refresh_intraday, waits)
+        if isinstance(live, pd.DataFrame):
+            df_live = live
+
+    def refresh_daily():
+        df = yahoo_engine.get_price_history([ticker], period="2y", interval="1d", repair=True).get(ticker)
+        if df is None or df.empty:
+            return None
+        df = prepare_daily_history(ticker, DataEngine._strip_tz(df.copy()), df_live)
+        if df.empty:
+            return None
+        write_daily_history(df, history_path)
+        return True
+
+    _, steps["prices"] = _keyed_outcome("daily:" + ticker, refresh_daily, waits)
+    _, steps["fundamentals"] = _keyed_outcome(
+        "fundamentals:" + ticker, lambda: save_fundamentals_dump(ticker, yahoo_engine.get_ticker_info(ticker)), waits)
+    if steps["prices"][0] != "done" and steps["intraday"][0] != "done":
+        logger.warning("No price data stored for %s.", ticker)
+    return steps
+
+
+REFRESH_STEP_LABELS = {
+    "profile": "Profile", "intraday": "Intraday prices", "prices": "Daily prices", "fundamentals": "Fundamentals",
+    "quant_scan": "Quant Scan row", "analysis": "Signals", "fx": "FX rate", "ml": "ML Confidence",
+    "tail_risk": "Tail Risk (VaR)", "sentiment": "Sentiment", "quote": "Live quote", "news": "News Feed",
+    "forensic": "Forensic Accounting Scores", "reverse_dcf": "Reverse DCF",
+}
+
+
+class _RefreshSteps:
+    def __init__(self):
+        self.started = time.monotonic()
+        self.steps: list = []
+
+    def add(self, step: str, result: str, reason: Optional[str] = None) -> None:
+        self.steps.append({"step": step, "label": REFRESH_STEP_LABELS[step], "result": result, "reason": reason})
+
+    def run(self, step: str, action) -> None:
+        """action() returns (result, reason); a step not started inside the time budget is skipped."""
+        if time.monotonic() - self.started > SINGLE_TICKER_REFRESH_BUDGET_SECONDS:
+            self.add(step, "skipped", "time limit reached")
+            return
+        try:
+            self.add(step, *action())
+        except Exception:
+            logger.exception("Refresh Values step %s failed", step)
+            self.add(step, "failed", "error")
+
+
+def refresh_single_ticker(ticker: str) -> list:
+    """Refresh Values for one ticker (Stock Detail button, MCP): every step's {step, label, result, reason}, result done, skipped or failed."""
+    from accounts.accounts_engine import native_currencies
+    from huggingface_engine import update_all_sentiment
+    from markets.market_pulse_write import fetch_and_save_pulse
+    from ml.ml_backfill_engine import download_spy_benchmark
+    from ml.ml_inference_engine import update_daily_ml_predictions
+    from news.news_feed_engine import fetch_ticker_news
+    from portfolio_service import refresh_fx_rates
+    from quant_engine import scan_ticker
+    from risk_engine import update_all_tail_risks
+    from universe import forensic_engine
+    from universe.reverse_dcf_engine import run_reverse_dcf
+
+    log = _RefreshSteps()
+    if ticker in profile_engine.load_blacklist():
+        log.add("profile", "skipped", "blacklisted")
+        return log.steps
+
+    log.run("profile", lambda: _keyed_outcome("profile:" + ticker, lambda: profile_engine.update_single_profile(ticker), 1)[1])
+    for step, outcome in fetch_single_ticker_data(ticker, waits=SINGLE_TICKER_REFRESH_WAITS).items():
+        log.add(step, *outcome)
+
+    paths = _single_ticker_paths(ticker)
+    has_history = paths is not None and os.path.exists(paths[1])
+
+    def quant_row():
+        if not has_history:
+            return "skipped", "no price history"
+        spy_df = download_spy_benchmark()
+        conn = None
+        try:
+            conn = get_connection()
+            outcome = scan_ticker(conn.cursor(), ticker, spy_df, read_only=True)
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+        return ("done", None) if outcome == "written" else ("skipped", "too little price history")
+
+    def analysis():
+        if not has_history:
+            return "skipped", "no price history"
+        QuantEngine().analyze_ticker(ticker)
+        return "done", None
+
+    def fx():
+        try:
+            refresh_fx_rates(native_currencies([ticker]).values())
+        except RuntimeError:
+            return "failed", "FX rate unavailable"
+        return "done", None
+
+    def ml():
+        unscored = update_daily_ml_predictions([ticker])
+        if unscored is None:
+            return "failed", "ML inference did not run"
+        return ("skipped", "no recent feature row") if ticker in unscored else ("done", None)
+
+    def tail_risk():
+        if not has_history:
+            return "skipped", "no price history"
+        update_all_tail_risks([ticker])
+        return "done", None
+
+    def sentiment():
+        update_all_sentiment([ticker])
+        return "done", None
+
+    def quote():
+        fetched = fetch_and_save_pulse([ticker], wait_seconds=CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS)
+        return ("done", None) if fetched else ("skipped", "queued behind a running quote fetch")
+
+    def news():
+        return _keyed_outcome("news:" + ticker, lambda: fetch_ticker_news(ticker), 1)[1]
+
+    def forensic():
+        if ticker in forensic_engine.non_equity_tickers():
+            return "skipped", "not an equity"
+        now_utc = datetime.now(timezone.utc)
+        if not forensic_engine.statements_are_fresh(ticker, now_utc):
+            _keyed_outcome("forensic:" + ticker, lambda: forensic_engine.fetch_statements(ticker, now_utc), 1)
+        if forensic_engine.score_ticker(ticker, now_utc.strftime("%Y-%m-%d %H:%M:%S")) is None:
+            return "skipped", "no annual statements"
+        return "done", None
+
+    def reverse_dcf():
+        summary = run_reverse_dcf([ticker])
+        return ("done", None) if summary["written"] else ("skipped", "no current fundamentals")
+
+    for step, action in (
+        ("quant_scan", quant_row), ("analysis", analysis), ("fx", fx), ("ml", ml), ("tail_risk", tail_risk),
+        ("sentiment", sentiment), ("quote", quote), ("news", news), ("forensic", forensic), ("reverse_dcf", reverse_dcf),
+    ):
+        log.run(step, action)
+    return log.steps
 
 
 def fetch_and_save_single_ticker(ticker: str) -> bool:

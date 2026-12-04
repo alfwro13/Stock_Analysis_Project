@@ -1949,3 +1949,210 @@ def test_universe_history_strike_failure_does_not_fail_the_step(tmp_path, caplog
             engine.bulk_download_historical([], universe=["AAA", "BBB"])
 
     assert "Counting unwritten universe history tickers failed: locked" in caplog.text
+
+
+# ── Refresh Values (single ticker) ────────────────────────────────────────────
+
+class TestAwaitCacheRefreshOutcome:
+    def _refresh(self, gate, calls):
+        def refresh():
+            calls.append(1)
+            gate.wait(5)
+            return "fresh"
+        return refresh
+
+    def test_second_wait_rejoins_the_same_fetch_and_returns_its_result(self):
+        import threading
+        from cache_refresh_helpers import await_cache_refresh_outcome
+
+        gate, calls = threading.Event(), []
+        timer = threading.Timer(0.45, gate.set)
+        timer.start()
+        try:
+            with patch("cache_refresh_helpers.CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS", 0.3):
+                outcome = await_cache_refresh_outcome("test:ZZAWAITA", self._refresh(gate, calls), waits=2)
+        finally:
+            gate.set()
+            timer.cancel()
+        assert outcome == ("fresh", False)
+        assert len(calls) == 1
+
+    def test_still_running_after_every_wait_reports_it_without_a_second_fetch(self):
+        import threading
+        from cache_refresh_helpers import await_cache_refresh_outcome
+
+        gate, calls = threading.Event(), []
+        try:
+            with patch("cache_refresh_helpers.CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS", 0.2):
+                outcome = await_cache_refresh_outcome("test:ZZAWAITB", self._refresh(gate, calls), waits=2)
+        finally:
+            gate.set()
+        assert outcome == (None, True)
+        assert len(calls) == 1
+
+    def test_await_cache_refresh_still_returns_only_the_result(self):
+        from cache_refresh_helpers import await_cache_refresh
+
+        assert await_cache_refresh("test:ZZAWAITC", lambda: "value") == "value"
+
+
+@pytest.mark.usefixtures("offline_yahoo")
+def test_fetch_single_ticker_data_joins_a_daily_fetch_already_running(tmp_path):
+    import threading
+    from cache_refresh_helpers import submit_cache_refresh
+    from data_engine import fetch_single_ticker_data
+
+    gate = threading.Event()
+    submit_cache_refresh("daily:ZZJOIN", lambda: gate.wait(5) or True)
+    timer = threading.Timer(0.2, gate.set)
+    timer.start()
+    try:
+        with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("data_engine.INTRADAY_DIR", tmp_path), \
+             patch("data_engine.get_mutual_fund_tickers", return_value=["ZZJOIN"]), \
+             patch("data_engine.save_fundamentals_dump", return_value=True), \
+             patch("data_engine.yahoo_engine.get_ticker_info", return_value={"quoteType": "EQUITY"}), \
+             patch("data_engine.yahoo_engine.get_price_history") as daily:
+            steps = fetch_single_ticker_data("ZZJOIN", waits=1)
+    finally:
+        gate.set()
+        timer.cancel()
+    daily.assert_not_called()
+    assert steps["prices"] == ("done", None)
+    assert steps["intraday"] == ("skipped", "mutual fund")
+    assert steps["fundamentals"] == ("done", None)
+
+
+class TestRefreshSingleTicker:
+    TICKER = "ZZREFR"
+
+    @staticmethod
+    def _seed_history(tmp_path, ticker):
+        import numpy as np
+        import pandas as pd
+
+        idx = pd.date_range("2024-01-01", periods=260, freq="B")
+        price = np.linspace(100.0, 130.0, 260)
+        df = pd.DataFrame({"Open": price * 0.99, "High": price * 1.01, "Low": price * 0.98, "Close": price,
+                           "Volume": np.full(260, 1_000_000.0)}, index=idx)
+        df.to_parquet(tmp_path / f"{ticker}.parquet")
+        return df
+
+    @staticmethod
+    def _quant_rows(ticker):
+        from db.database import get_connection
+
+        conn = None
+        try:
+            conn = get_connection()
+            return conn.execute("SELECT COUNT(*) FROM quant_signals WHERE ticker=?", (ticker,)).fetchone()[0]
+        finally:
+            if conn:
+                conn.close()
+
+    def _run(self, tmp_path, *, history=True, budget=None, blacklist=(), events=None, ml=None, tail=None, fetch_steps=None):
+        from contextlib import ExitStack
+        from unittest.mock import MagicMock
+        import pandas as pd
+        from data_engine import refresh_single_ticker
+
+        events = events if events is not None else []
+        fetched = fetch_steps or {"intraday": ("done", None), "prices": ("done", None), "fundamentals": ("done", None)}
+        spy = None
+        if history:
+            prices = self._seed_history(tmp_path, self.TICKER)["Close"]
+            spy = pd.DataFrame({"spy_ret_5d": prices.pct_change(5), "spy_ret_20d": prices.pct_change(20)})
+        with ExitStack() as stack:
+            def enter(target, **kwargs):
+                return stack.enter_context(patch(target, **kwargs))
+
+            enter("data_engine.HISTORICAL_DIR", new=tmp_path)
+            enter("daily_history_writer.HISTORICAL_DIR", new=tmp_path)
+            if budget is not None:
+                enter("data_engine.SINGLE_TICKER_REFRESH_BUDGET_SECONDS", new=budget)
+            enter("universe.profile_engine.load_blacklist", return_value=list(blacklist))
+            enter("universe.profile_engine.update_single_profile", return_value=True)
+            enter("data_engine.fetch_single_ticker_data", return_value=fetched)
+            enter("ml.ml_backfill_engine.download_spy_benchmark", return_value=spy)
+            enter("data_engine.QuantEngine", new=MagicMock())
+            enter("accounts.accounts_engine.native_currencies", return_value={self.TICKER: "USD"})
+            enter("portfolio_service.refresh_fx_rates")
+            enter("ml.ml_inference_engine.update_daily_ml_predictions", side_effect=ml or (lambda t: events.append("ml") or []))
+            enter("risk_engine.update_all_tail_risks", side_effect=tail or (lambda t: events.append("tail_risk")))
+            enter("huggingface_engine.update_all_sentiment")
+            enter("markets.market_pulse_write.fetch_and_save_pulse", return_value=True)
+            enter("news.news_feed_engine.fetch_ticker_news", return_value=2)
+            enter("universe.forensic_engine.non_equity_tickers", return_value={self.TICKER})
+            enter("universe.reverse_dcf_engine.run_reverse_dcf", return_value={"written": 1, "stale": 0, "ok": 1})
+            return refresh_single_ticker(self.TICKER)
+
+    @pytest.mark.restore_tables("quant_signals")
+    @pytest.mark.usefixtures("offline_yahoo")
+    def test_new_ticker_gets_its_quant_signals_row_before_ml_and_tail_risk_run(self, tmp_path):
+        assert self._quant_rows(self.TICKER) == 0
+        seen = {}
+
+        def ml(tickers):
+            seen["ml"] = self._quant_rows(self.TICKER)
+            return []
+
+        def tail(tickers):
+            seen["tail_risk"] = self._quant_rows(self.TICKER)
+
+        steps = self._run(tmp_path, ml=ml, tail=tail)
+        assert seen == {"ml": 1, "tail_risk": 1}
+        by_step = {s["step"]: s for s in steps}
+        assert by_step["quant_scan"]["result"] == "done"
+        assert by_step["ml"]["result"] == "done"
+
+    @pytest.mark.restore_tables("quant_signals")
+    @pytest.mark.usefixtures("offline_yahoo")
+    def test_every_step_appears_once_in_label_order_with_a_known_result(self, tmp_path):
+        from data_engine import REFRESH_STEP_LABELS
+
+        steps = self._run(tmp_path)
+        assert [s["step"] for s in steps] == list(REFRESH_STEP_LABELS)
+        for s in steps:
+            assert set(s) == {"step", "label", "result", "reason"}
+            assert s["label"] == REFRESH_STEP_LABELS[s["step"]]
+            assert s["result"] in {"done", "skipped", "failed"}
+        by_step = {s["step"]: s for s in steps}
+        assert by_step["forensic"] == {"step": "forensic", "label": "Forensic Accounting Scores", "result": "skipped", "reason": "not an equity"}
+        assert by_step["reverse_dcf"]["result"] == "done"
+
+    @pytest.mark.restore_tables("quant_signals")
+    @pytest.mark.usefixtures("offline_yahoo")
+    def test_steps_without_price_history_are_skipped(self, tmp_path):
+        steps = self._run(tmp_path, history=False)
+        by_step = {s["step"]: s for s in steps}
+        for step in ("quant_scan", "analysis", "tail_risk"):
+            assert (by_step[step]["result"], by_step[step]["reason"]) == ("skipped", "no price history")
+
+    @pytest.mark.restore_tables("quant_signals")
+    @pytest.mark.usefixtures("offline_yahoo")
+    def test_time_budget_skips_every_step_not_yet_started(self, tmp_path):
+        events = []
+        steps = self._run(tmp_path, budget=-1, events=events)
+        by_step = {s["step"]: s for s in steps}
+        for step in ("profile", "quant_scan", "analysis", "fx", "ml", "tail_risk", "sentiment", "quote", "news", "forensic", "reverse_dcf"):
+            assert (by_step[step]["result"], by_step[step]["reason"]) == ("skipped", "time limit reached")
+        assert events == []
+
+    @pytest.mark.restore_tables("quant_signals")
+    @pytest.mark.usefixtures("offline_yahoo")
+    def test_a_failing_step_is_reported_failed_and_the_rest_still_run(self, tmp_path):
+        def ml(tickers):
+            raise ValueError("boom")
+
+        events = []
+        steps = self._run(tmp_path, ml=ml, events=events)
+        by_step = {s["step"]: s for s in steps}
+        assert (by_step["ml"]["result"], by_step["ml"]["reason"]) == ("failed", "error")
+        assert by_step["tail_risk"]["result"] == "done"
+        assert events == ["tail_risk"]
+
+    @pytest.mark.usefixtures("offline_yahoo")
+    def test_blacklisted_ticker_returns_only_a_skipped_profile_step(self, tmp_path):
+        events = []
+        steps = self._run(tmp_path, blacklist=[self.TICKER], events=events)
+        assert steps == [{"step": "profile", "label": "Profile", "result": "skipped", "reason": "blacklisted"}]
+        assert events == []

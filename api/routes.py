@@ -58,7 +58,7 @@ from ai_prompts.ai_regime_engine import AIRegimePromptEngine
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine
 from news.news_feed_engine import fetch_articles, run_news_feed_job
 from alerts.intraday_bottom_engine import USER_ACTIVATED_BY, IntradayBottomEngine
-from data_engine import DataEngine, load_or_fetch_intraday_history
+from data_engine import DataEngine, load_or_fetch_intraday_history, refresh_single_ticker
 import glossary_learn_engine
 from utils import INVALID_TICKER_MESSAGE, normalize_ticker, measure_request_stage, is_excluded_from_yahoo_fetch, is_valid_ticker, safe_ticker_filename
 from pages.page_helpers import intraday_chart_revision
@@ -70,9 +70,8 @@ from universe.universe_engine import update_market_universe
 from reports.reports_engine import get_screener_rows, get_sector_trends, get_mean_reversion_setups, get_leaders_laggards, get_dividend_harvest_setups, get_quality_compounders, get_garp_tenbaggers, get_quality_on_sale
 from options_engine import fetch_options_chain, calculate_payoff_matrix
 from ml.ml_backfill_engine import run_historical_backfill
-from ml.ml_inference_engine import update_daily_ml_predictions
 from risk_engine import update_all_tail_risks
-from universe.profile_engine import get_profiler_queue_breakdown, update_single_profile
+from universe.profile_engine import get_profiler_queue_breakdown
 from tools.network_engine import GLOBAL_IPV6_STATUS
 from yahoo_engine import yahoo_engine
 from price_repair_engine import PriceRepairError, check_daily_bar, repair_daily_bar, remove_daily_bar, yahoo_bar_status, BAR_FIELDS
@@ -172,31 +171,23 @@ def api_fx_refresh(req: FxRefreshRequest):
 
 
 @api_router.post("/data/refresh-single")
-def api_data_refresh_single(req: TickerRequest):
+@limiter.limit("6/minute")
+def api_data_refresh_single(request: Request, req: TickerRequest):
+    ticker = normalize_ticker(req.ticker)
+    if not is_valid_ticker(ticker):
+        return JSONResponse(status_code=422, content={"status": "error", "message": INVALID_TICKER_MESSAGE})
+    if is_excluded_from_yahoo_fetch(ticker):
+        return JSONResponse(status_code=422, content={
+            "status": "error", "message": "This instrument is not sourced from Yahoo Finance and cannot be refreshed here.",
+        })
     try:
-        update_single_profile(req.ticker)
-        data_engine = DataEngine()
-        quant_engine = QuantEngine()
-        if not data_engine.fetch_and_save_data(req.ticker):
-            return JSONResponse(status_code=500, content={"status": "error", "message": "Data fetch failed."})
-        quant_engine.analyze_ticker(req.ticker)
-        from accounts.accounts_engine import native_currencies
-        from portfolio_service import refresh_fx_rates
-        fx_error = None
-        try:
-            refresh_fx_rates(native_currencies([req.ticker]).values())
-        except RuntimeError as e:
-            fx_error = e
-        target_list = [req.ticker]
-        update_daily_ml_predictions(target_list)
-        update_all_tail_risks(target_list)
-        update_all_sentiment(target_list)
-        if fx_error:
-            raise fx_error
-        return JSONResponse(content={"status": "success"})
+        steps = refresh_single_ticker(ticker)
     except Exception as e:
-        logger.exception("refresh-single failed for %s", req.ticker)
+        logger.exception("refresh-single failed for %s", ticker)
         return _error_500(e)
+    failed = sum(1 for step in steps if step["result"] == "failed")
+    message = f"Refresh finished; {failed} step(s) failed." if failed else "Refresh complete."
+    return {"status": "success", "message": message, "steps": steps}
 
 
 class DailyBarRepairRequest(FiniteModel):

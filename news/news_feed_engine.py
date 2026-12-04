@@ -199,12 +199,109 @@ def _score_unscoredrows(conn) -> None:
     logger.info("News Feed: sentiment scored %s/%s articles.", len(scored_rows), len(rows))
 
 
+def _news_settings() -> tuple:
+    cfg = load_config().get("SCHEDULING", {}).get("NEWS_FEED", {})
+    max_age_days = int(cfg.get("MAX_AGE_DAYS", 7))
+    return int(cfg.get("MAX_PER_TICKER", 5)), max_age_days, time.time() - max_age_days * 86400
+
+
+def _insert_article(row: tuple) -> bool:
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.execute(
+            """INSERT OR IGNORE INTO news_articles
+               (article_id, ticker, company_name, source_list, headline, summary,
+                url, publisher, published_at, is_premium, fetched_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)""",
+            row,
+        )
+        conn.commit()
+        return cursor.rowcount == 1
+    finally:
+        if conn:
+            conn.close()
+
+
+def _save_full_text(article_id: str, full_text: str) -> None:
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(
+            "UPDATE news_articles SET full_text = ?, body_fetched = 1 WHERE article_id = ?",
+            (full_text, article_id),
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def _save_ticker_news(ticker: str, source_list: str, max_per_ticker: int, cutoff_ts: float) -> Optional[int]:
+    """Stores up to max_per_ticker new Yahoo articles for one ticker; None when the Yahoo call failed."""
+    news_items = yahoo_engine.get_news(ticker)
+    if news_items is None:
+        return None
+    company_name = _get_company_name(ticker)
+    inserted = 0
+    for item in news_items:
+        if inserted >= max_per_ticker:
+            break
+
+        content = item.get("content") or {}
+
+        finance_data = content.get("finance") or {}
+        premium_data = finance_data.get("premiumFinance") or {}
+        if premium_data.get("isPremiumNews", False):
+            continue
+
+        published_at = news_item_published_at(item)
+        if published_at == 0.0 or published_at < cutoff_ts:
+            continue
+
+        headline, summary, publisher = news_item_text(item)
+        headline = headline or "N/A"
+
+        url_info = content.get("canonicalUrl") or content.get("clickThroughUrl")
+        url = url_info.get("url", item.get("link", "")) if url_info else item.get("link", "")
+
+        article_id = _make_article_id(item, ticker, published_at)
+        if not _insert_article((article_id, ticker, company_name, source_list, headline, summary,
+                                url, publisher, int(published_at), int(time.time()))):
+            continue
+        inserted += 1
+        full_text = _fetch_full_text(url)
+        if full_text:
+            _save_full_text(article_id, full_text)
+        logger.info("News Feed: new article for %s (body=%s): %s", ticker, 'yes' if full_text else 'no', headline[:60])
+    return inserted
+
+
+def _score_new_articles() -> None:
+    conn = None
+    try:
+        conn = get_connection()
+        _score_unscoredrows(conn)
+    finally:
+        if conn:
+            conn.close()
+
+
+def fetch_ticker_news(ticker: str) -> Optional[int]:
+    """News Feed for one ticker (Refresh Values): stores and scores its new Yahoo articles; None when the Yahoo call failed."""
+    from news.gfetcher.pipeline import MARKET_SOURCE_LIST
+
+    max_per_ticker, _, cutoff_ts = _news_settings()
+    source_list = _build_ticker_source_map().get(ticker.upper(), MARKET_SOURCE_LIST)
+    inserted = _save_ticker_news(ticker, source_list, max_per_ticker, cutoff_ts)
+    if inserted:
+        _score_new_articles()
+    return inserted
+
+
 def run_news_feed_job() -> int:
     """Fetch news for all portfolio+watchlist tickers, full-text extract via trafilatura, store in news_articles; returns new row count."""
-    cfg = load_config().get("SCHEDULING", {}).get("NEWS_FEED", {})
-    max_per_ticker = int(cfg.get("MAX_PER_TICKER", 5))
-    max_age_days = int(cfg.get("MAX_AGE_DAYS", 7))
-    cutoff_ts = time.time() - max_age_days * 86400
+    max_per_ticker, max_age_days, cutoff_ts = _news_settings()
 
     ticker_map = _build_ticker_source_map()
     if not ticker_map:
@@ -213,67 +310,14 @@ def run_news_feed_job() -> int:
 
     logger.info("News Feed: fetching news for %s tickers (cutoff=%sd, max=%s/ticker)", len(ticker_map), max_age_days, max_per_ticker)
 
-    conn = get_connection()
-    cursor = conn.cursor()
     total_inserted = 0
-
+    conn = None
     try:
         for ticker, source_list in sorted(ticker_map.items()):
-            news_items = yahoo_engine.get_news(ticker) or []
+            total_inserted += _save_ticker_news(ticker, source_list, max_per_ticker, cutoff_ts) or 0
 
-            company_name = _get_company_name(ticker)
-            inserted_this_ticker = 0
-
-            for item in news_items:
-                if inserted_this_ticker >= max_per_ticker:
-                    break
-
-                content = item.get("content") or {}
-
-                finance_data = content.get("finance") or {}
-                premium_data = finance_data.get("premiumFinance") or {}
-                if premium_data.get("isPremiumNews", False):
-                    continue
-
-                published_at = news_item_published_at(item)
-                if published_at == 0.0 or published_at < cutoff_ts:
-                    continue
-
-                headline, summary, publisher = news_item_text(item)
-                headline = headline or "N/A"
-
-                url_info = content.get("canonicalUrl") or content.get("clickThroughUrl")
-                url = url_info.get("url", item.get("link", "")) if url_info else item.get("link", "")
-
-                article_id = _make_article_id(item, ticker, published_at)
-                fetched_at = int(time.time())
-
-                cursor.execute(
-                    """INSERT OR IGNORE INTO news_articles
-                       (article_id, ticker, company_name, source_list, headline, summary,
-                        url, publisher, published_at, is_premium, fetched_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)""",
-                    (article_id, ticker, company_name, source_list,
-                     headline, summary, url, publisher, int(published_at), fetched_at),
-                )
-                new_row = cursor.rowcount == 1
-                conn.commit()
-
-                if new_row:
-                    total_inserted += 1
-                    inserted_this_ticker += 1
-
-                    full_text = _fetch_full_text(url)
-                    if full_text:
-                        cursor.execute(
-                            """UPDATE news_articles
-                               SET full_text = ?, body_fetched = 1
-                               WHERE article_id = ?""",
-                            (full_text, article_id),
-                        )
-                        conn.commit()
-                    logger.info("News Feed: new article for %s (body=%s): %s", ticker, 'yes' if full_text else 'no', headline[:60])
-
+        conn = get_connection()
+        cursor = conn.cursor()
         cursor.execute(
             "DELETE FROM news_articles WHERE published_at < ?", (int(cutoff_ts),)
         )
@@ -287,7 +331,8 @@ def run_news_feed_job() -> int:
     except Exception as e:
         logger.error("News Feed job failed: %s", e)
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
     log_conn = None
     try:

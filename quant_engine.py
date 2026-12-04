@@ -19,6 +19,109 @@ def _latest(row, column):
     return None if pd.isna(row[column]) else float(row[column])
 
 
+def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
+    """Upserts one ticker's quant_signals row for its newest bar; the caller commits. Returns written, no_history or short_history."""
+    df = load_or_fetch_daily_history(ticker, read_only=read_only)
+    if df is None or df.empty:
+        logger.log(logging.DEBUG if read_only else logging.WARNING, "No OHLCV data returned for %s. Skipping.", ticker)
+        return "no_history"
+
+    df = df.dropna(subset=['Close', 'Volume'])
+
+    if len(df) < QUANT_SCAN_MIN_BARS:
+        return "short_history"
+
+    latest = compute_quant_indicator_frame(df, spy_df).iloc[-1]
+
+    last_date = df.index[-1].strftime('%Y-%m-%d')
+    c_price = float(df['Close'].iloc[-1])
+    c_vol = int(df['Volume'].iloc[-1])
+
+    c_rsi            = _latest(latest, 'rsi_14')
+    c_macd           = _latest(latest, 'macd')
+    c_signal         = _latest(latest, 'macd_signal')
+    c_hist           = _latest(latest, 'macd_hist')
+    c_sma50          = _latest(latest, 'sma_50')
+    c_sma200         = _latest(latest, 'sma_200')
+    c_atr_pct        = _latest(latest, 'atr_pct')
+    c_week52_pct     = _latest(latest, 'week52_pct')
+    c_mom_1m         = _latest(latest, 'mom_1m')
+    c_mom_3m         = _latest(latest, 'mom_3m')
+    c_mom_6m         = _latest(latest, 'mom_6m')
+    c_mom_12m_skip1m = _latest(latest, 'mom_12m_skip1m')
+    c_hist_vol_20    = _latest(latest, 'hist_vol_20')
+    c_rel_strength_5d  = _latest(latest, 'rel_strength_5d')
+    c_rel_strength_20d = _latest(latest, 'rel_strength_20d')
+    vol_surge     = bool(latest['volume_surge'])
+    bullish_cross = bool(latest['bullish_cross'])
+
+    vp = compute_volume_profile(df)
+    c_vp_poc        = vp["poc"]
+    c_vp_val        = vp["val"]
+    c_vp_vah        = vp["vah"]
+    c_vp_entry_zone = vp["entry_zone"]
+    c_vp_exit_zone  = vp["exit_zone"]
+
+    kc = compute_keltner_channel(df["High"], df["Low"], df["Close"])
+    c_kc_z_score = kc["z_score"]
+
+    trend_200d_up = c_sma200 is not None and c_price > c_sma200
+    c_kc_entry_signal = int(
+        c_kc_z_score is not None and -3.0 < c_kc_z_score < -2.0 and trend_200d_up
+    )
+    c_kc_exit_signal = int(
+        c_kc_z_score is not None and c_kc_z_score > 3.0
+        and c_rsi is not None and c_rsi > 75
+    )
+
+    cursor.execute('''
+        INSERT INTO quant_signals
+        (ticker, date, close_price, volume, rsi_14, macd, macd_signal, macd_hist,
+         sma_50, sma_200, volume_surge, bullish_cross, atr_pct, week52_pct,
+         vp_poc, vp_val, vp_vah, vp_entry_zone, vp_exit_zone,
+         kc_z_score, kc_entry_signal, kc_exit_signal,
+         mom_1m, mom_3m, mom_6m, mom_12m_skip1m,
+         hist_vol_20, rel_strength_5d, rel_strength_20d)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(ticker, date) DO UPDATE SET
+            close_price=excluded.close_price,
+            volume=excluded.volume,
+            rsi_14=excluded.rsi_14,
+            macd=excluded.macd,
+            macd_signal=excluded.macd_signal,
+            macd_hist=excluded.macd_hist,
+            sma_50=excluded.sma_50,
+            sma_200=excluded.sma_200,
+            volume_surge=excluded.volume_surge,
+            bullish_cross=excluded.bullish_cross,
+            atr_pct=excluded.atr_pct,
+            week52_pct=excluded.week52_pct,
+            vp_poc=excluded.vp_poc,
+            vp_val=excluded.vp_val,
+            vp_vah=excluded.vp_vah,
+            vp_entry_zone=excluded.vp_entry_zone,
+            vp_exit_zone=excluded.vp_exit_zone,
+            kc_z_score=excluded.kc_z_score,
+            kc_entry_signal=excluded.kc_entry_signal,
+            kc_exit_signal=excluded.kc_exit_signal,
+            mom_1m=excluded.mom_1m,
+            mom_3m=excluded.mom_3m,
+            mom_6m=excluded.mom_6m,
+            mom_12m_skip1m=excluded.mom_12m_skip1m,
+            hist_vol_20=excluded.hist_vol_20,
+            rel_strength_5d=excluded.rel_strength_5d,
+            rel_strength_20d=excluded.rel_strength_20d
+    ''', (
+        ticker, last_date, c_price, c_vol, c_rsi, c_macd, c_signal, c_hist,
+        c_sma50, c_sma200, vol_surge, bullish_cross, c_atr_pct, c_week52_pct,
+        c_vp_poc, c_vp_val, c_vp_vah, c_vp_entry_zone, c_vp_exit_zone,
+        c_kc_z_score, c_kc_entry_signal, c_kc_exit_signal,
+        c_mom_1m, c_mom_3m, c_mom_6m, c_mom_12m_skip1m,
+        c_hist_vol_20, c_rel_strength_5d, c_rel_strength_20d,
+    ))
+    return "written"
+
+
 # GUI name: "Daily Quant Screener (Portfolio & Watchlist)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_only: bool = False) -> None:
@@ -75,111 +178,13 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
             logger.log(logging.DEBUG if read_only else logging.INFO, "Processing %s (%d/%d) [%s]...", ticker, i + 1, total_tickers, scan_type)
             
             try:
-                # 2 years guarantees an accurate 200-day SMA baseline
-                df = load_or_fetch_daily_history(ticker, read_only=read_only)
-                if df is None:
-                    df = pd.DataFrame()
-
-                if df.empty:
-                    logger.log(logging.DEBUG if read_only else logging.WARNING, "No OHLCV data returned for %s. Skipping.", ticker)
+                outcome = scan_ticker(cursor, ticker, spy_df, read_only)
+                if outcome == "no_history":
                     no_history += 1
                     continue
-
-                df.dropna(subset=['Close', 'Volume'], inplace=True)
-
-                if len(df) < QUANT_SCAN_MIN_BARS:
+                if outcome == "short_history":
                     short_history.append(ticker)
                     continue
-
-                latest = compute_quant_indicator_frame(df, spy_df).iloc[-1]
-
-                last_date = df.index[-1].strftime('%Y-%m-%d')
-                c_price = float(df['Close'].iloc[-1])
-                c_vol = int(df['Volume'].iloc[-1])
-
-                c_rsi            = _latest(latest, 'rsi_14')
-                c_macd           = _latest(latest, 'macd')
-                c_signal         = _latest(latest, 'macd_signal')
-                c_hist           = _latest(latest, 'macd_hist')
-                c_sma50          = _latest(latest, 'sma_50')
-                c_sma200         = _latest(latest, 'sma_200')
-                c_atr_pct        = _latest(latest, 'atr_pct')
-                c_week52_pct     = _latest(latest, 'week52_pct')
-                c_mom_1m         = _latest(latest, 'mom_1m')
-                c_mom_3m         = _latest(latest, 'mom_3m')
-                c_mom_6m         = _latest(latest, 'mom_6m')
-                c_mom_12m_skip1m = _latest(latest, 'mom_12m_skip1m')
-                c_hist_vol_20    = _latest(latest, 'hist_vol_20')
-                c_rel_strength_5d  = _latest(latest, 'rel_strength_5d')
-                c_rel_strength_20d = _latest(latest, 'rel_strength_20d')
-                vol_surge     = bool(latest['volume_surge'])
-                bullish_cross = bool(latest['bullish_cross'])
-
-                vp = compute_volume_profile(df)
-                c_vp_poc        = vp["poc"]
-                c_vp_val        = vp["val"]
-                c_vp_vah        = vp["vah"]
-                c_vp_entry_zone = vp["entry_zone"]
-                c_vp_exit_zone  = vp["exit_zone"]
-
-                kc = compute_keltner_channel(df["High"], df["Low"], df["Close"])
-                c_kc_z_score = kc["z_score"]
-
-                trend_200d_up = c_sma200 is not None and c_price > c_sma200
-                c_kc_entry_signal = int(
-                    c_kc_z_score is not None and -3.0 < c_kc_z_score < -2.0 and trend_200d_up
-                )
-                c_kc_exit_signal = int(
-                    c_kc_z_score is not None and c_kc_z_score > 3.0
-                    and c_rsi is not None and c_rsi > 75
-                )
-
-                cursor.execute('''
-                    INSERT INTO quant_signals
-                    (ticker, date, close_price, volume, rsi_14, macd, macd_signal, macd_hist,
-                     sma_50, sma_200, volume_surge, bullish_cross, atr_pct, week52_pct,
-                     vp_poc, vp_val, vp_vah, vp_entry_zone, vp_exit_zone,
-                     kc_z_score, kc_entry_signal, kc_exit_signal,
-                     mom_1m, mom_3m, mom_6m, mom_12m_skip1m,
-                     hist_vol_20, rel_strength_5d, rel_strength_20d)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(ticker, date) DO UPDATE SET
-                        close_price=excluded.close_price,
-                        volume=excluded.volume,
-                        rsi_14=excluded.rsi_14,
-                        macd=excluded.macd,
-                        macd_signal=excluded.macd_signal,
-                        macd_hist=excluded.macd_hist,
-                        sma_50=excluded.sma_50,
-                        sma_200=excluded.sma_200,
-                        volume_surge=excluded.volume_surge,
-                        bullish_cross=excluded.bullish_cross,
-                        atr_pct=excluded.atr_pct,
-                        week52_pct=excluded.week52_pct,
-                        vp_poc=excluded.vp_poc,
-                        vp_val=excluded.vp_val,
-                        vp_vah=excluded.vp_vah,
-                        vp_entry_zone=excluded.vp_entry_zone,
-                        vp_exit_zone=excluded.vp_exit_zone,
-                        kc_z_score=excluded.kc_z_score,
-                        kc_entry_signal=excluded.kc_entry_signal,
-                        kc_exit_signal=excluded.kc_exit_signal,
-                        mom_1m=excluded.mom_1m,
-                        mom_3m=excluded.mom_3m,
-                        mom_6m=excluded.mom_6m,
-                        mom_12m_skip1m=excluded.mom_12m_skip1m,
-                        hist_vol_20=excluded.hist_vol_20,
-                        rel_strength_5d=excluded.rel_strength_5d,
-                        rel_strength_20d=excluded.rel_strength_20d
-                ''', (
-                    ticker, last_date, c_price, c_vol, c_rsi, c_macd, c_signal, c_hist,
-                    c_sma50, c_sma200, vol_surge, bullish_cross, c_atr_pct, c_week52_pct,
-                    c_vp_poc, c_vp_val, c_vp_vah, c_vp_entry_zone, c_vp_exit_zone,
-                    c_kc_z_score, c_kc_entry_signal, c_kc_exit_signal,
-                    c_mom_1m, c_mom_3m, c_mom_6m, c_mom_12m_skip1m,
-                    c_hist_vol_20, c_rel_strength_5d, c_rel_strength_20d,
-                ))
-
                 cursor.execute("UPDATE quant_scan_states SET last_processed_ticker = ? WHERE scan_date = ? AND scan_type = ?", (ticker, today_str, scan_type))
                 conn.commit()
 

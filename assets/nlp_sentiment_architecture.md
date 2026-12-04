@@ -126,7 +126,7 @@ When Yahoo news requests fail after HTTP 5xx retries, hit a rate limit, or encou
 
 ### 3.2 News Feed Article Scoring (`_score_unscoredrows` in `news/news_feed_engine.py`)
 
-When `run_news_feed_job()` inserts new articles, a second scoring pass runs against the `news_articles` table for any rows where `sentiment_score IS NULL`:
+When the News Feed job (or the Stock Detail refresh, through `fetch_ticker_news`) inserts new articles, a second scoring pass runs against the `news_articles` table for any rows where `sentiment_score IS NULL`:
 
 ```
 news_articles (unscored rows)
