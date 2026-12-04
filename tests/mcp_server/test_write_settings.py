@@ -384,7 +384,7 @@ class TestSchemaAndPage:
         html = client.get("/settings").text
         for element in ('id="mcp-write-panel"', 'id="MCP_WRITES_ENABLED"', "toggleMcpWrites(this)", "MCP Write Access"):
             assert element in html
-        assert html.count("<abbr title=\"Lets this") == 4
+        assert html.count("<abbr title=\"Lets this") == 6
 
     def test_the_card_renders_the_four_limit_inputs_with_saved_values_and_bounds(self, client):
         saved = _limits(changes_per_day=33, adds_per_day=4, dip_radar_monitors=2, dip_radar_days=7)

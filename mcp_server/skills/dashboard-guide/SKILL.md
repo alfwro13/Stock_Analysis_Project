@@ -34,7 +34,9 @@ The dashboard holds the operator's own accounts, Watchlist, signals and market d
 | How are the dips I asked you to watch? Follow up on Dip Radar | Load the watch-for-a-bottom skill and follow its Follow-up playbook. In short: `get_dip_radar` (every running monitor with its score and reasons, plus the MCP-started ones that ended or fired in the last 2 days), then `get_ticker_snapshot` for each ticker that shows a bottom |
 | What changed recently? | `get_changes` (1 to 30 days) |
 | What is coming up? | `get_calendar` |
-| Tell me about one ticker | `get_ticker_snapshot` |
+| Tell me about one ticker | `get_ticker_snapshot`; for a company name, `find_ticker` first. A ticker the dashboard does not track, or whose data is behind: `research_tickers`, then `get_ticker_snapshot` |
+| Research a company outside my lists, or an idea from the news | `find_ticker` (name to ticker), `research_tickers` (at most the per-call limit), then `get_ticker_snapshot` for each once its research is done |
+| Brief me on my Watchlist | `get_watchlist`; for rows whose data is behind (stale signals, no ML Confidence, old fundamentals), `research_tickers` on the few that matter, then `get_ticker_snapshot` |
 | My policy blocks most ideas: what should I change? | Load the policy-review skill and follow it |
 
 The market reports are `quality_compounders`, `garp_tenbaggers`, `quality_on_sale`, `sector_trends`, `relative_strength_leaders`, `mean_reversion` and `dividend_harvest`. They cover the whole market universe, not only the Watchlist.
@@ -45,7 +47,11 @@ The operator can also pick a ready-made prompt (Deploy cash, Diversify account, 
 
 - Signals, composite score, ML Confidence and Reverse DCF exist for the whole market universe as well as the Portfolio and Watchlist.
 - Forensic scores, per-ticker news and live quotes mostly cover Portfolio and Watchlist tickers. A null there for another ticker is expected, not a fault.
-- A ticker outside the market universe returns "Unknown ticker". Say so; do not guess its figures.
+- A ticker outside the market universe returns "Unknown ticker" until it is researched. Check it with `find_ticker`, then call `research_tickers` when research is enabled for this connection; otherwise say so and do not guess its figures.
+
+## Research on demand
+
+`research_tickers` fetches fresh Yahoo Finance data for up to the per-call limit of tickers and runs the dashboard's engines on them, so `get_ticker_snapshot` can answer for them. It writes only shared data caches, never the Watchlist, Position Targets, settings or the policy. A ticker takes about a minute and they run one at a time, so the call returns at once. When your client supports MCP Tasks you get a task to poll; otherwise each ticker is listed as queued, and the `research` part of `get_ticker_snapshot` shows when it is done. Research only tickers the question needs: the hourly and daily limits are shared, and a ticker researched in the last 30 minutes is skipped because its data is current. Researching a ticker does not add it to the Watchlist; ask the operator before `change_watchlist`.
 
 ## Reading the answers
 

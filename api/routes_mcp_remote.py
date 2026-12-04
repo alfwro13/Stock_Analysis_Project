@@ -101,7 +101,7 @@ def get_mcp_remote(request: Request):
             {
                 "id": row["id"], "client_id": row["client_id"], "connected_display": time_engine.fmt_stored_utc(row["created_at"]), "expires_display": time_engine.fmt_stored_utc(row["expires_at"]),
                 "last_used_display": time_engine.fmt_stored_utc(row["last_used_at"]), "last_address": row["last_address"],
-                "write_allowed": bool(row["write_allowed"]), "talk_allowed": bool(row["talk_allowed"]), "name": row["name"],
+                "write_allowed": bool(row["write_allowed"]), "talk_allowed": bool(row["talk_allowed"]), "research_allowed": bool(row["research_allowed"]), "name": row["name"],
             }
             for row in oauth.connected_apps()
         ],
@@ -220,6 +220,17 @@ def set_mcp_remote_grant_talk(request: Request, body: McpRemoteToggle, grant_id:
     if not oauth.set_grant_talk_allowed(grant_id, body.enabled):
         raise HTTPException(status_code=404, detail="That app is no longer connected.")
     audit.record_action(f"talk-{'on' if body.enabled else 'off'}", request.client.host if request.client else None, grant_id)
+    return {"status": "success", "enabled": body.enabled}
+
+
+@mcp_remote_router.post("/mcp-remote/grants/{grant_id}/research")
+@limiter.limit("20/minute")
+def set_mcp_remote_grant_research(request: Request, body: McpRemoteToggle, grant_id: int = _GRANT_ID):
+    if body.enabled:
+        require_step_up(request)
+    if not oauth.set_grant_research_allowed(grant_id, body.enabled):
+        raise HTTPException(status_code=404, detail="That app is no longer connected.")
+    audit.record_action(f"research-{'on' if body.enabled else 'off'}", request.client.host if request.client else None, grant_id)
     return {"status": "success", "enabled": body.enabled}
 
 

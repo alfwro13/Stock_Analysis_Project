@@ -59,6 +59,7 @@ KIND_GROUPS = {
     "target": ("target_set",),
     "dip_radar": ("dip_radar_start", "dip_radar_stop"),
     "talk": ("talk_message",),
+    "research": ("research_ticker",),
     "undo": ("undo_watchlist_add", "undo_watchlist_remove", "undo_target_set", "undo_dip_radar_start", "undo_dip_radar_stop"),
 }
 _ADD_KINDS = ("watchlist_add", "undo_watchlist_remove")

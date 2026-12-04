@@ -2,6 +2,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from .skills import Skills
+from .tasks import Tasks
 
 MCP_PATH = "/mcp"
 
@@ -28,12 +29,15 @@ server = MCPServer(
         "If a value still looks wrong after one retry or a cross-check with another tool, call report_data_issue (it writes only the "
         "MCP problem log) and tell the user; a missing entry, a pending feature or a freshness status is logged already, so do not "
         "report those. "
-        "send_talk_message posts to the operator's Nextcloud Talk only when the user's own message, or a scheduled task the user set up, asks for something to be sent there."
+        "send_talk_message posts to the operator's Nextcloud Talk only when the user's own message, or a scheduled task the user set up, asks for something to be sent there. "
+        "For a ticker outside the Portfolio, Watchlist and universe, or one whose data is behind, find_ticker turns a name into a ticker and "
+        "research_tickers fetches its data on demand (it writes only shared data caches; limits in Settings); research only tickers the question needs."
     ),
-    extensions=[Skills()],
+    extensions=[Skills(), Tasks()],
 )
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 DATA_REPORT = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 TALK_MESSAGE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
+RESEARCH = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)

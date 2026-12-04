@@ -885,7 +885,7 @@ class YahooEngine:
         return None
 
     def search_ticker(self, query: str, max_results: int = 8) -> list[dict]:
-        """Company-name or ticker autocomplete for the watchlist add-ticker UI, cached 1 h."""
+        """Company-name or ticker search (Watchlist add, navbar Search, MCP find_ticker), cached 1 h."""
         key = f"ticker_search:{query.lower()}:{max_results}"
         cached = self._get(key)
         if cached is not None:
@@ -898,6 +898,7 @@ class YahooEngine:
                     "ticker": q.get("symbol"),
                     "company_name": q.get("longname") or q.get("shortname"),
                     "quote_type": q.get("quoteType"),
+                    "exchange": q.get("exchDisp") or q.get("exchange"),
                 }
                 for q in quotes if q.get("symbol")
             ]

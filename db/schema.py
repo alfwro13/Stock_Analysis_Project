@@ -1588,7 +1588,8 @@ def init_db() -> None:
                 created_at   TEXT NOT NULL,
                 last_used_at TEXT,
                 write_allowed INTEGER NOT NULL DEFAULT 0,
-                talk_allowed INTEGER NOT NULL DEFAULT 0
+                talk_allowed INTEGER NOT NULL DEFAULT 0,
+                research_allowed INTEGER NOT NULL DEFAULT 0
             )
         ''')
 
@@ -1701,6 +1702,7 @@ def init_db() -> None:
                 revoked_at   TEXT,
                 write_allowed INTEGER NOT NULL DEFAULT 0,
                 talk_allowed INTEGER NOT NULL DEFAULT 0,
+                research_allowed INTEGER NOT NULL DEFAULT 0,
                 name         TEXT
             )
         ''')
@@ -2212,7 +2214,7 @@ def migrate_db(conn, cursor) -> None:
     for table in ("mcp_api_keys", "mcp_oauth_grants"):
         cursor.execute(f"PRAGMA table_info({table})")
         existing_columns = [info['name'] for info in cursor.fetchall()]
-        for flag_column in ('write_allowed', 'talk_allowed'):
+        for flag_column in ('write_allowed', 'talk_allowed', 'research_allowed'):
             if flag_column not in existing_columns:
                 try:
                     logger.info("[MIGRATION] Adding column: %s to %s...", flag_column, table)

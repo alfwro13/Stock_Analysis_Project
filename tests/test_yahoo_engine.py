@@ -1621,8 +1621,9 @@ class TestSearchTicker:
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         fake_quotes = [
-            {"symbol": "AAPL", "longname": "Apple Inc.", "quoteType": "EQUITY"},
-            {"symbol": "AAPL.TO", "shortname": "Apple Inc CDR", "quoteType": "EQUITY"},
+            {"symbol": "AAPL", "longname": "Apple Inc.", "quoteType": "EQUITY", "exchange": "NMS", "exchDisp": "NASDAQ"},
+            {"symbol": "AAPL.TO", "shortname": "Apple Inc CDR", "quoteType": "EQUITY", "exchange": "NEO"},
+            {"symbol": "AAPL.X", "shortname": "No exchange", "quoteType": "EQUITY"},
         ]
 
         with patch("yahoo_engine.yf.Search") as mock_search_cls:
@@ -1630,8 +1631,9 @@ class TestSearchTicker:
             result = self.eng.search_ticker("Apple")
 
         assert result == [
-            {"ticker": "AAPL", "company_name": "Apple Inc.", "quote_type": "EQUITY"},
-            {"ticker": "AAPL.TO", "company_name": "Apple Inc CDR", "quote_type": "EQUITY"},
+            {"ticker": "AAPL", "company_name": "Apple Inc.", "quote_type": "EQUITY", "exchange": "NASDAQ"},
+            {"ticker": "AAPL.TO", "company_name": "Apple Inc CDR", "quote_type": "EQUITY", "exchange": "NEO"},
+            {"ticker": "AAPL.X", "company_name": "No exchange", "quote_type": "EQUITY", "exchange": None},
         ]
 
     @patch("yahoo_engine.yahoo_connection_boundary")

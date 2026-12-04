@@ -180,12 +180,40 @@ def newest_access_expiries(now: str) -> List[str]:
             conn.close()
 
 
+def grant_research_allowed(grant_id: int, now: str) -> bool:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute(
+            "SELECT research_allowed FROM mcp_oauth_grants WHERE id = ? AND revoked_at IS NULL AND expires_at > ?", (grant_id, now)
+        ).fetchone()
+        return bool(row and row["research_allowed"])
+    finally:
+        if conn:
+            conn.close()
+
+
+def set_grant_research_allowed(grant_id: int, allowed: bool, now: str) -> bool:
+    conn = None
+    try:
+        conn = get_connection()
+        changed = conn.execute(
+            "UPDATE mcp_oauth_grants SET research_allowed = ? WHERE id = ? AND revoked_at IS NULL AND expires_at > ?",
+            (1 if allowed else 0, grant_id, now),
+        ).rowcount
+        conn.commit()
+        return changed > 0
+    finally:
+        if conn:
+            conn.close()
+
+
 def list_active_grants(now: str, limit: int) -> List[dict]:
     conn = None
     try:
         conn = get_connection()
         rows = conn.execute(
-            "SELECT id, client_id, created_at, expires_at, last_used_at, last_address, write_allowed, talk_allowed, name FROM mcp_oauth_grants "
+            "SELECT id, client_id, created_at, expires_at, last_used_at, last_address, write_allowed, talk_allowed, research_allowed, name FROM mcp_oauth_grants "
             "WHERE revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC, id DESC LIMIT ?",
             (now, limit),
         ).fetchall()

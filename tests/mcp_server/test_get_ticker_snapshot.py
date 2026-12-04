@@ -6,6 +6,9 @@ from unittest.mock import patch
 
 import pytest
 
+from db import mcp_write_log as log
+from db.helpers import sentiment_max_age_days
+from mcp_server import caller, research
 from mcp_server.freshness import pending as real_pending
 from mcp_server.tools import get_ticker_snapshot
 from pages import page_data_stock
@@ -14,7 +17,7 @@ from db.account_store import add_watchlist_item, get_watchlist_account, upsert_h
 
 from .helpers import ACCOUNT_TABLES, EXPECTED_TOOLS, call, error_text, table_counts, tool_data
 
-pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log")
 
 HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN = "ZZSNAPH", "ZZSNAPW", "ZZSNAPQ", "ZZSNAPN", "ZZSNAPT"
 _TICKERS = (HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN)
@@ -94,8 +97,8 @@ def book(fundamentals_dir):
             conn.execute(
                 "INSERT OR REPLACE INTO quant_signals (ticker, date, close_price, volume, rsi_14, macd, macd_signal, macd_hist, sma_50, sma_200, "
                 "volume_surge, bullish_cross, ml_confidence_score, ml_scored_at, mom_1m, mom_3m, mom_6m, mom_12m_skip1m, atr_pct, hist_vol_20, "
-                "rel_strength_5d, rel_strength_20d, price_q10, price_q90, quantile_scored_at) "
-                "VALUES (?, ?, ?, 1000, 55.0, 1.2, 1.0, 0.2, 110.0, 100.0, 1, 0, 72.5, datetime('now'), 0.04, 0.08, 0.12, 0.2, 0.02, 0.25, 0.01, 0.03, 100.0, 140.0, datetime('now'))",
+                "rel_strength_5d, rel_strength_20d, price_q10, price_q90, quantile_scored_at, var_95, cvar_95, sentiment_score, sentiment_scored_at) "
+                "VALUES (?, ?, ?, 1000, 55.0, 1.2, 1.0, 0.2, 110.0, 100.0, 1, 0, 72.5, datetime('now'), 0.04, 0.08, 0.12, 0.2, 0.02, 0.25, 0.01, 0.03, 100.0, 140.0, datetime('now'), 0.031, 0.045, 0.35, datetime('now'))",
                 (ticker, _day(1), close),
             )
         conn.execute(
@@ -601,6 +604,10 @@ class TestArguments:
         assert message.startswith("Unknown ticker.") and "ZZNOSUCH" not in message
         yahoo.get_quote_snapshot.assert_not_called()
 
+    def test_unknown_ticker_text_points_to_find_ticker_and_research_tickers(self, mcp_client, book, yahoo):
+        message = error_text(call(mcp_client, "get_ticker_snapshot", {"ticker": "ZZNOSUCH"}))
+        assert "find_ticker" in message and "research_tickers" in message
+
     @pytest.mark.parametrize("bad", ["", "   ", "../etc/passwd", "AAA BBB", "A;B", "AAPL\nX", "ü"])
     def test_malformed_ticker_is_refused_before_any_lookup(self, mcp_client, bad, yahoo):
         message = error_text(call(mcp_client, "get_ticker_snapshot", {"ticker": bad}))
@@ -723,3 +730,98 @@ class TestNewFeaturePending:
         data = _snapshot(mcp_client)
         assert data["data"]["reverse_dcf"] is not None
         assert "freshness" in data["data"]["reverse_dcf"]
+
+
+class TestTailRiskAndSentiment:
+    def test_both_parts_carry_their_values_and_dates(self, mcp_client, book):
+        data = _snapshot(mcp_client)
+        body = data["data"]
+        assert (body["tail_risk"]["var_95"], body["tail_risk"]["cvar_95"], body["tail_risk"]["as_of"]) == (0.031, 0.045, _day(1) + "T00:00:00Z")
+        assert body["sentiment"]["score"] == 0.35 and body["sentiment"]["as_of"] is not None
+        assert body["tail_risk"]["stale"] is False and body["sentiment"]["stale"] is False
+        assert data["missing"] == []
+        assert "var_95" in data["units"]["tail_risk"] and "score" in data["units"]["sentiment"]
+
+    def test_a_universe_only_ticker_gets_both_parts(self, mcp_client, book, yahoo):
+        yahoo.get_quote_snapshot.side_effect = None
+        yahoo.get_quote_snapshot.return_value = _SNAPSHOT
+        body = _snapshot(mcp_client, UNIVERSE)["data"]
+        assert body["tail_risk"]["var_95"] == 0.031 and body["sentiment"]["score"] == 0.35
+
+    def test_a_held_ticker_scanned_a_week_ago_is_stale_but_a_universe_ticker_is_not(self, mcp_client, book, yahoo):
+        yahoo.get_quote_snapshot.side_effect = None
+        yahoo.get_quote_snapshot.return_value = _SNAPSHOT
+        for ticker in (HELD, UNIVERSE):
+            _update_quant(ticker, f"date = '{_day(7)}'")
+        assert _snapshot(mcp_client, HELD)["data"]["tail_risk"]["stale"] is True
+        assert _snapshot(mcp_client, UNIVERSE)["data"]["tail_risk"]["stale"] is False
+
+    def test_a_score_older_than_the_sentiment_window_is_null_with_a_missing_line(self, mcp_client, book):
+        _update_quant(HELD, f"sentiment_scored_at = '{_stamp(_utc(days_ago=sentiment_max_age_days() + 5))}'")
+        data = _snapshot(mcp_client)
+        assert data["data"]["sentiment"] is None and data["data"]["tail_risk"] is not None
+        assert data["missing"] == [f"No news sentiment scored in the last {sentiment_max_age_days()} days: sentiment is null"]
+        assert data["incomplete"] is True
+
+    def test_a_score_without_a_scoring_time_is_null_not_shown(self, mcp_client, book):
+        _update_quant(HELD, "sentiment_scored_at = NULL")
+        data = _snapshot(mcp_client)
+        assert data["data"]["sentiment"] is None and len(data["missing"]) == 1
+
+    def test_no_var_gives_a_null_part_and_names_it(self, mcp_client, book):
+        _update_quant(HELD, "var_95 = NULL, cvar_95 = NULL")
+        data = _snapshot(mcp_client)
+        assert data["data"]["tail_risk"] is None
+        assert data["missing"] == ["No tail risk (VaR) has been computed for this ticker yet: tail_risk is null"]
+
+    def test_a_ticker_outside_the_universe_has_neither_part_and_no_line(self, mcp_client, book, yahoo):
+        yahoo.get_quote_snapshot.side_effect = None
+        yahoo.get_quote_snapshot.return_value = _SNAPSHOT
+        data = _snapshot(mcp_client, EMPTY_HELD)
+        assert data["data"]["tail_risk"] is None and data["data"]["sentiment"] is None
+        assert not any("tail risk" in line or "sentiment" in line for line in data["missing"])
+
+
+class TestResearchPart:
+    def test_a_ticker_never_researched_has_a_null_research_part(self, mcp_client, book):
+        assert _snapshot(mcp_client)["data"]["research"] is None
+
+    def test_a_logged_run_shows_its_status_time_and_step_counts(self, mcp_client, book):
+        stamp = _stamp(_utc())
+        log.insert({
+            "id": "RSNAPDONE1", "kind": "research_ticker", "credential_kind": "key", "credential_id": 1, "ticker": HELD, "expected": "{}", "proposed": "{}",
+            "summary": "Research", "status": "executed", "created_at": stamp, "expires_at": stamp, "executed_at": stamp,
+            "new_state": json.dumps({"steps": [{"result": "done"}, {"result": "done"}, {"result": "skipped"}, {"result": "failed"}]}),
+        })
+        part = _snapshot(mcp_client)["data"]["research"]
+        assert part["status"] == "done" and part["researched_at"] and part["steps"] == {"done": 2, "skipped": 1, "failed": 1}
+
+    def test_a_run_in_flight_makes_an_unknown_ticker_servable(self, mcp_client, book, yahoo, monkeypatch):
+        yahoo.get_quote_snapshot.side_effect = None
+        yahoo.get_quote_snapshot.return_value = None
+        item = research.Item("ZZSNAPR", "running")
+        monkeypatch.setattr(research, "_runs", {"r": research.Run("r", caller.Caller("key", 1, "x"), [item], 0.0, 0.0)})
+        data = _snapshot(mcp_client, "ZZSNAPR")
+        body = data["data"]
+        assert body["coverage"] == "none" and body["ticker"] == "ZZSNAPR"
+        assert body["research"] == {"status": "running", "researched_at": None, "steps": None}
+        assert body["tail_risk"] is None and body["sentiment"] is None
+
+    def test_a_queued_ticker_reports_queued(self, mcp_client, book, yahoo, monkeypatch):
+        yahoo.get_quote_snapshot.side_effect = None
+        yahoo.get_quote_snapshot.return_value = None
+        item = research.Item("ZZSNAPR", "queued")
+        monkeypatch.setattr(research, "_runs", {"r": research.Run("r", caller.Caller("key", 1, "x"), [item], 0.0, 0.0)})
+        assert _snapshot(mcp_client, "ZZSNAPR")["data"]["research"]["status"] == "queued"
+
+    def test_a_finished_run_without_data_is_still_served_not_unknown(self, mcp_client, book, yahoo):
+        yahoo.get_quote_snapshot.side_effect = None
+        yahoo.get_quote_snapshot.return_value = None
+        stamp = _stamp(_utc())
+        log.insert({
+            "id": "RSNAPFAIL1", "kind": "research_ticker", "credential_kind": "key", "credential_id": 1, "ticker": "ZZSNAPR", "expected": "{}", "proposed": "{}",
+            "summary": "Research", "status": "failed", "created_at": stamp, "expires_at": stamp, "failure_reason": "nothing_refreshed",
+            "new_state": json.dumps({"steps": [{"result": "failed"}]}),
+        })
+        body = _snapshot(mcp_client, "ZZSNAPR")["data"]
+        assert body["coverage"] == "none" and body["research"]["status"] == "failed" and body["research"]["reason"] == "nothing_refreshed"

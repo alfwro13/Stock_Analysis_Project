@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from mcp_server import transport
 
-from .helpers import CHANGE_TOOL_ARGUMENTS, CHANGE_TOOLS, EXPECTED_TOOLS, NOT_READ_ONLY_TOOLS, REPORT_ARGUMENTS, TALK_ARGUMENTS, TALK_NOT_ENABLED, call, error_text, rpc, table_counts, tool_data
+from .helpers import CHANGE_TOOL_ARGUMENTS, CHANGE_TOOLS, EXPECTED_TOOLS, NOT_READ_ONLY_TOOLS, REPORT_ARGUMENTS, RESEARCH_NOT_ENABLED, TALK_ARGUMENTS, TALK_NOT_ENABLED, call, error_text, rpc, table_counts, tool_data
 
 
 class TestHostHandling:
@@ -112,6 +112,12 @@ class TestReadOnlyGuarantee:
                 continue
             if tool["name"] == "send_talk_message":
                 assert error_text(call(mcp_client, "send_talk_message", TALK_ARGUMENTS)) == TALK_NOT_ENABLED
+                continue
+            if tool["name"] == "research_tickers":
+                assert error_text(call(mcp_client, "research_tickers", {"tickers": ["ZZMCP"]})) == RESEARCH_NOT_ENABLED
+                continue
+            if tool["name"] == "find_ticker":
+                tool_data(call(mcp_client, "find_ticker", {"query": "ZZMCP"}))
                 continue
             if tool["name"] == "report_data_issue":
                 assert tool_data(call(mcp_client, "report_data_issue", REPORT_ARGUMENTS))["data"]["logged"] is True
