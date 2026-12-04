@@ -24,11 +24,34 @@ def add_key(name: str, key_hash: str, created_at: str) -> Optional[int]:
             conn.close()
 
 
+def key_research_allowed(key_id: int) -> bool:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT research_allowed FROM mcp_api_keys WHERE id = ?", (key_id,)).fetchone()
+        return bool(row and row["research_allowed"])
+    finally:
+        if conn:
+            conn.close()
+
+
+def set_key_research_allowed(key_id: int, allowed: bool) -> bool:
+    conn = None
+    try:
+        conn = get_connection()
+        changed = conn.execute("UPDATE mcp_api_keys SET research_allowed = ? WHERE id = ?", (1 if allowed else 0, key_id)).rowcount
+        conn.commit()
+        return changed > 0
+    finally:
+        if conn:
+            conn.close()
+
+
 def list_keys() -> List[dict]:
     conn = None
     try:
         conn = get_connection()
-        rows = conn.execute("SELECT id, name, created_at, last_used_at, write_allowed, talk_allowed FROM mcp_api_keys ORDER BY id").fetchall()
+        rows = conn.execute("SELECT id, name, created_at, last_used_at, write_allowed, talk_allowed, research_allowed FROM mcp_api_keys ORDER BY id").fetchall()
         return [dict(r) for r in rows]
     finally:
         if conn:

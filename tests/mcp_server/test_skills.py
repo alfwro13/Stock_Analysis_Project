@@ -12,7 +12,7 @@ from mcp_server.tools.get_market_report import ReportArg
 
 from .helpers import EXPECTED_TOOLS, rpc, table_counts
 
-ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds", "change_id"}
+ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds", "change_id", "research"}
 SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "policy-review", "watch-for-a-bottom"}
 DECISION_SKILLS = {"what-to-buy", "policy-review", "watch-for-a-bottom"}
 DIP_RADAR_FIELDS = {"action", "days", "days_max", "dip_radar", "ended", "last_fired_at", "mcp_may_start", "mcp_monitors_max", "mcp_monitors_running", "started_by"}

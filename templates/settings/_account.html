@@ -277,8 +277,8 @@
                 <h5 class="settings-panel-header">Connected Apps</h5>
                 <p class="settings-desc">Each row is one approved connection. Revoking it signs that app out at once; it must be approved again to reconnect.</p>
                 <table class="table table-hover w-100">
-                    <thead><tr><th>App</th><th><abbr title="Your name for this connection, shown next to its number in notifications, Recent Changes, Problems and Dip Radar alerts. Set it when you approve the request or with Rename.">Name</abbr></th><th>Client</th><th>Connected</th><th>Expires</th><th>Last used</th><th>Last address</th><th><abbr title="Lets this app propose Watchlist and Position Target changes that you then approve in the chat. It also needs the MCP Write Access switch.">Changes</abbr></th><th><abbr title="Lets this app post messages to your Nextcloud Talk as the MCP Bot. It also needs the Let the assistant send Talk messages switch.">Talk</abbr></th><th></th></tr></thead>
-                    <tbody id="mcp-remote-apps-body"><tr><td colspan="10" class="text-muted">Loading…</td></tr></tbody>
+                    <thead><tr><th>App</th><th><abbr title="Your name for this connection, shown next to its number in notifications, Recent Changes, Problems and Dip Radar alerts. Set it when you approve the request or with Rename.">Name</abbr></th><th>Client</th><th>Connected</th><th>Expires</th><th>Last used</th><th>Last address</th><th><abbr title="Lets this app propose Watchlist and Position Target changes that you then approve in the chat. It also needs the MCP Write Access switch.">Changes</abbr></th><th><abbr title="Lets this app post messages to your Nextcloud Talk as the MCP Bot. It also needs the Let the assistant send Talk messages switch.">Talk</abbr></th><th><abbr title="Lets this app research tickers: fetch fresh data and run the dashboard's engines for any ticker. It also needs the Let the assistant research tickers switch.">Research</abbr></th><th></th></tr></thead>
+                    <tbody id="mcp-remote-apps-body"><tr><td colspan="11" class="text-muted">Loading…</td></tr></tbody>
                 </table>
                 <div class="flex-gap-10">
                     <button type="button" class="btn btn-danger mt-0 btn-nowrap" onclick="revokeAllMcpRemoteAccess()">⛔ Revoke All Remote Access</button>
@@ -341,8 +341,8 @@
                     </div>
                 </div>
                 <table class="table table-hover w-100">
-                    <thead><tr><th>Name</th><th>Created</th><th>Last used</th><th><abbr title="Lets this key propose Watchlist and Position Target changes that you then approve in the chat. It also needs the MCP Write Access switch.">Changes</abbr></th><th><abbr title="Lets this key post messages to your Nextcloud Talk as the MCP Bot. It also needs the Let the assistant send Talk messages switch.">Talk</abbr></th><th></th></tr></thead>
-                    <tbody id="mcp-keys-body"><tr><td colspan="6" class="text-muted">Loading…</td></tr></tbody>
+                    <thead><tr><th>Name</th><th>Created</th><th>Last used</th><th><abbr title="Lets this key propose Watchlist and Position Target changes that you then approve in the chat. It also needs the MCP Write Access switch.">Changes</abbr></th><th><abbr title="Lets this key post messages to your Nextcloud Talk as the MCP Bot. It also needs the Let the assistant send Talk messages switch.">Talk</abbr></th><th><abbr title="Lets this key research tickers: fetch fresh data and run the dashboard's engines for any ticker. It also needs the Let the assistant research tickers switch.">Research</abbr></th><th></th></tr></thead>
+                    <tbody id="mcp-keys-body"><tr><td colspan="7" class="text-muted">Loading…</td></tr></tbody>
                 </table>
                 <div class="flex-gap-10">
                     <input type="text" id="mcp_key_name" class="form-control flex-1" maxlength="{{ mcp_key_name_max }}" placeholder="Key name, e.g. dev box 1" aria-label="MCP key name"{% if not config.MCP_LAN_ENABLED %} disabled{% endif %}>
@@ -427,6 +427,7 @@
                             <option value="target">Position Target</option>
                             <option value="dip_radar">Dip Radar</option>
                             <option value="talk">Talk messages</option>
+                            <option value="research">Research</option>
                             <option value="undo">Undo</option>
                         </select>
                     </div>
@@ -503,6 +504,31 @@
                 </div>
                 <button type="button" class="btn btn-primary" onclick="saveMcpReportLimit()">💾 Save Limit</button>
                 <div id="mcp-reports-limit-msg"></div>
+            </div>
+
+            <div class="settings-panel mt-20" id="mcp-research-panel" data-search-keywords="mcp research, research tickers, assistant research, research_tickers, ticker research limits">
+                <h4 class="settings-panel-header text-blue">MCP Research</h4>
+                <p class="settings-desc">Lets the connected assistant research tickers that are not in your Portfolio or Watchlist. Research fetches fresh Yahoo data and runs the dashboard's engines for any ticker, writing only shared caches, never the Watchlist, targets, settings or ledger. A key or a connected app can research only when this switch and its own <strong>Research</strong> box are both on; both are off until you turn them on. Each researched ticker is logged under <strong>Recent Changes</strong> (type Research) and cannot be undone.</p>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="MCP_RESEARCH_ENABLED" {% if config.MCP_RESEARCH_ENABLED %}checked{% endif %} onchange="toggleMcpResearch(this)">
+                    <label for="MCP_RESEARCH_ENABLED">Let the assistant research tickers</label>
+                </div>
+                <div id="mcp-research-enabled-msg"></div>
+                {% set research_limit_fields = [
+                    ('tickers_per_call', 'Tickers per call', 'The most tickers the assistant may research in one request.'),
+                    ('tickers_per_hour', 'Tickers per connection per hour', 'Tickers one key or connected app may research in a rolling hour. Cannot be below Tickers per call.'),
+                    ('tickers_per_day', 'Tickers per day (all connections)', 'Tickers all keys and apps together may research per UTC day. Cannot be below Tickers per connection per hour.'),
+                ] %}
+                {% for key, label, tip in research_limit_fields %}
+                <div class="form-group">
+                    <label for="mcp_research_limit_{{ key }}"><abbr title="{{ tip }}">{{ label }}</abbr> ({{ mcp_research_limit_bounds[key][0] }}–{{ mcp_research_limit_bounds[key][1] }})</label>
+                    <input type="number" id="mcp_research_limit_{{ key }}" class="form-control" data-research-limit-key="{{ key }}" min="{{ mcp_research_limit_bounds[key][0] }}" max="{{ mcp_research_limit_bounds[key][1] }}" step="1" value="{{ config.MCP_RESEARCH_LIMITS[key] }}">
+                </div>
+                {% endfor %}
+                <p class="settings-desc">A limit set to 0 blocks research. Changes take effect at once; raising any limit needs your password.</p>
+                <button type="button" class="btn btn-primary" onclick="saveMcpResearchLimits()">💾 Save Limits</button>
+                <div id="mcp-research-limits-msg"></div>
+                <p class="settings-desc" id="mcp-research-usage">Today: – tickers · last hour: –</p>
             </div>
         </details>
 

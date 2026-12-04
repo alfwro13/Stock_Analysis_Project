@@ -52,7 +52,9 @@ def _quant_only_stock(ticker, q_data):
         "ml_scored_at": q_data.get("ml_scored_at") if ml_fresh else None,
         "var_95": q_data.get("var_95"),
         "cvar_95": q_data.get("cvar_95"),
+        "tail_risk_date": q_data.get("date") if q_data.get("var_95") is not None else None,
         "sentiment_score": q_data.get("sentiment_score"),
+        "sentiment_scored_at": q_data.get("sentiment_scored_at"),
         "yield_correlation": None,
         "trailing_pe": None,
         "debt_to_equity": None,
@@ -133,7 +135,9 @@ def _unknown_stock(ticker):
         "ml_scored_at": None,
         "var_95": None,
         "cvar_95": None,
+        "tail_risk_date": None,
         "sentiment_score": None,
+        "sentiment_scored_at": None,
         "yield_correlation": None,
         "trailing_pe": None,
         "debt_to_equity": None,
@@ -191,9 +195,15 @@ def load_stock_row(ticker):
                    (SELECT cvar_95 FROM quant_signals
                     WHERE ticker = s.ticker AND cvar_95 IS NOT NULL
                     ORDER BY date DESC LIMIT 1) AS cvar_95,
+                   (SELECT date FROM quant_signals
+                    WHERE ticker = s.ticker AND var_95 IS NOT NULL
+                    ORDER BY date DESC LIMIT 1) AS tail_risk_date,
                    (SELECT sentiment_score FROM quant_signals
                     WHERE ticker = s.ticker AND sentiment_score IS NOT NULL AND sentiment_scored_at >= ?
                     ORDER BY date DESC LIMIT 1) AS sentiment_score,
+                   (SELECT sentiment_scored_at FROM quant_signals
+                    WHERE ticker = s.ticker AND sentiment_score IS NOT NULL AND sentiment_scored_at >= ?
+                    ORDER BY date DESC LIMIT 1) AS sentiment_scored_at,
                    q.atr_pct, q.volume, q.volume_surge, q.bullish_cross,
                    q.macd, q.macd_signal, q.macd_hist,
                    q.sma_50, q.sma_200,
@@ -225,7 +235,7 @@ def load_stock_row(ticker):
                 AND q.date = (SELECT MAX(date) FROM quant_signals WHERE ticker = s.ticker)
             LEFT JOIN trap_monitor_results trap ON s.ticker = trap.ticker
             WHERE s.ticker = ?
-        ''', (fresh_since, fresh_since, sentiment_fresh_since(), fresh_since, fresh_since, fresh_since, ticker))
+        ''', (fresh_since, fresh_since, sentiment_fresh_since(), sentiment_fresh_since(), fresh_since, fresh_since, fresh_since, ticker))
         stock_data = cursor.fetchone()
 
         if stock_data:

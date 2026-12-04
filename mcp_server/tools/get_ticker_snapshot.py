@@ -9,7 +9,7 @@ from constants import MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, QUA
 from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
-from db.helpers import get_next_earnings_dates, parse_utc_epoch
+from db.helpers import get_next_earnings_dates, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
 from fundamentals_helpers import REVERSE_DCF_VERDICTS
 from markets.market_pulse_write import upsert_live_price
 from markets.market_session_helpers import extended_quote_from_snapshot, regular_change_from_snapshot
@@ -20,7 +20,7 @@ from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import cached_fundamentals_extra, is_excluded_from_yahoo_fetch, is_iso_date, is_missing_sector, upcoming_iso_date
 from yahoo_engine import yahoo_engine
 
-from .. import freshness
+from .. import freshness, research
 from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_utc
 from ..prices import extended_part, cached_price
 from ..scope import valid_ticker
@@ -37,6 +37,7 @@ _MISSING_ML_BAND = (
     f"No ML price band from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days: ml.price_q10 and ml.price_q90 are null; "
     f"the band needs a Quant Scan row, which needs {QUANT_SCAN_MIN_BARS} daily bars"
 )
+_WEEKLY_STALE_AFTER_SECONDS = 9 * 86400
 _FORENSIC_OUT_OF_SCOPE = (
     "Forensic scores are computed only for held, watched and account-traded tickers, and this one is none of these: "
     "forensic_scores values are null by design, not a fault"
@@ -61,6 +62,9 @@ _UNITS = {
         f"Price Band in price.currency, scored separately at price_band_as_of; each value is null once it was scored more than "
         f"{ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days ago. as_of is the older of the two times"
     ),
+    "tail_risk": "var_95 and cvar_95 are one-day 95% historical Value at Risk and Conditional VaR (expected loss beyond VaR) as positive fractions of the price (0.03 = a 3% one-day loss); as_of is the date of the quant scan row they were computed on. Held and watched tickers get them daily, other universe tickers weekly",
+    "sentiment": "score is the FinBERT news sentiment averaged over recent headlines, from -1 (negative) to +1 (positive); 0 is neutral. as_of is when it was scored; null when no fresh headlines were scored in the sentiment window",
+    "research": "the newest on-demand research_tickers run for this ticker: status queued, running, done, failed or interrupted (the app restarted while it ran); researched_at is when it finished; steps counts the refresh steps by result. Null when this ticker was never researched on demand",
     "position": "held: in any Trading or Ghostfolio account; total_shares across them",
     "position_targets": "one row per Trading account holding the ticker, plus the Watchlist when it is watched; low_limit (buy) and high_limit (sell) are prices in price.currency, null when unset; shares is null for the Watchlist",
     "next_earnings": "date is YYYY-MM-DD from the nightly Quant Scan / weekly Universe Fundamentals sync; null when unknown or when Yahoo has not published a date after the last report (a past date is never returned)",
@@ -76,12 +80,29 @@ def _resolve(ticker: str) -> tuple:
         row, _ = load_stock_row(candidate)
         asset = holdings.get(candidate)
         watched = candidate in watchlist
-        if row["overall_signal"] != UNKNOWN_SIGNAL or asset or watched:
+        if row["overall_signal"] != UNKNOWN_SIGNAL or asset or watched or research.ticker_research(candidate):
             return candidate, row, asset, watched
     raise ToolError(
         "Unknown ticker. get_ticker_snapshot serves tickers the dashboard already tracks: "
-        "a Portfolio or Watchlist holding, or a stock in its universe scan."
+        "a Portfolio or Watchlist holding, or a stock in its universe scan. "
+        "Use find_ticker to check the ticker, then research_tickers to fetch its data."
     )
+
+
+def _risk_parts(row: dict, followed: bool, missing: list) -> tuple:
+    """Tail risk and sentiment are scanned daily for held and watched tickers, weekly for the rest of the universe."""
+    stale_after = NIGHTLY_STALE_AFTER_SECONDS if followed else _WEEKLY_STALE_AFTER_SECONDS
+    tail_risk = sentiment = None
+    if row["tail_risk_date"] is None:
+        missing.append("No tail risk (VaR) has been computed for this ticker yet: tail_risk is null")
+    else:
+        tail_risk = dated_part(date_epoch(row["tail_risk_date"]), {"var_95": row["var_95"], "cvar_95": row["cvar_95"]}, stale_after=stale_after)
+    scored_at = row["sentiment_scored_at"]
+    if row["sentiment_score"] is None or scored_at is None or scored_at < sentiment_fresh_since():
+        missing.append(f"No news sentiment scored in the last {sentiment_max_age_days()} days: sentiment is null")
+    else:
+        sentiment = dated_part(parse_utc_epoch(scored_at), {"score": row["sentiment_score"]}, stale_after=stale_after)
+    return tail_risk, sentiment
 
 
 def _oldest(*epochs) -> Optional[float]:
@@ -197,7 +218,7 @@ def _reverse_dcf(row: dict) -> dict:
 
 @server.tool(name="get_ticker_snapshot", annotations=READ_ONLY)
 def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
-    """One-stop view of a ticker the dashboard already tracks (held, watched or in its universe scan): regular-session price with extended hours kept apart, trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML confidence, Position Targets per account and next earnings. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing. When no cached price exists the tool makes one live Yahoo quote request and stores nothing."""
+    """One-stop view of a ticker the dashboard tracks (held, watched, in its universe scan, or researched with research_tickers): regular-session price with extended hours kept apart, trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML confidence, tail risk (VaR), news sentiment, Position Targets per account, next earnings, and the progress or result of its on-demand research. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing. When no cached price exists the tool makes one live Yahoo quote request and saves it to the shared quote cache."""
     ticker, row, asset, watched = _resolve(ticker)
     missing: list[str] = []
     epochs: list = []
@@ -214,8 +235,9 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
 
     signals_epoch = parse_utc_epoch(row["last_updated"]) or None
     quant_epoch = date_epoch(row["quant_date"])
-    trend = technicals = ml = valuation = fundamentals = forensic = reverse_dcf = None
+    trend = technicals = ml = valuation = fundamentals = forensic = reverse_dcf = tail_risk = sentiment = None
     if in_universe:
+        tail_risk, sentiment = _risk_parts(row, bool(asset) or watched, missing)
         technical_epoch = _oldest(signals_epoch if covered else None, quant_epoch)
         trend = dated_part(technical_epoch, _trend(row))
         technicals = dated_part(technical_epoch, _technicals(row, covered))
@@ -286,6 +308,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             "country": row["country"] if covered else None, "quote_type": row["quote_type"] if covered else None,
             "price": price, "extended_hours": extended, "trend": trend, "technicals": technicals,
             "valuation": valuation, "fundamentals": fundamentals, "reverse_dcf": reverse_dcf, "forensic_scores": forensic, "ml": ml,
+            "tail_risk": tail_risk, "sentiment": sentiment, "research": research.ticker_research(ticker),
             "position": {"held": bool(asset), "in_watchlist": watched, "total_shares": asset["global_shares"] if asset else None},
             "position_targets": _position_targets(ticker, asset, watched),
             "next_earnings": next_earnings,

@@ -1,5 +1,6 @@
 import os
 import logging
+from datetime import timedelta
 from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Request, Response
@@ -7,8 +8,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 
 from api.deps import FiniteModel, enforce_login_lockout, limiter, record_password_attempt, refuse_writes_during_restore, require_step_up, _error_500
-from config import BASE_DIR, load_config, update_config_atomic, validate_mcp_reports_per_hour, validate_mcp_talk_messages_per_hour, validate_mcp_write_limits
+from config import BASE_DIR, load_config, update_config_atomic, validate_mcp_reports_per_hour, validate_mcp_research_limits, validate_mcp_talk_messages_per_hour, validate_mcp_write_limits
 from constants import INVESTMENT_POLICY_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_RESOLUTION_MAX_CHARS, MCP_PROBLEM_ROWS
+from db import mcp_write_log
 from db.database import get_connection
 from mcp_server import audit, keys as mcp_keys, problems as mcp_problems, writes as mcp_writes
 from mcp_server.auth import lan_enabled
@@ -345,6 +347,58 @@ def set_mcp_key_talk(request: Request, key_id: int, body: McpLanToggle):
     if not mcp_keys.set_talk_allowed(key_id, body.enabled):
         raise HTTPException(status_code=404, detail="No such MCP key.")
     audit.record_action(f"talk-{'on' if body.enabled else 'off'}: key #{key_id}", request.client.host if request.client else None)
+    return {"status": "success", "enabled": body.enabled}
+
+
+@auth_router.post("/mcp-research/enabled")
+@limiter.limit("10/minute")
+def set_mcp_research_enabled(request: Request, body: McpLanToggle):
+    if body.enabled:
+        require_step_up(request)
+    update_config_atomic({"MCP_RESEARCH_ENABLED": body.enabled})
+    return {"status": "success", "enabled": body.enabled}
+
+
+class McpResearchLimits(BaseModel):
+    tickers_per_call: StrictInt
+    tickers_per_hour: StrictInt
+    tickers_per_day: StrictInt
+
+
+@auth_router.post("/mcp-research/limits")
+@limiter.limit("10/minute")
+def set_mcp_research_limits(request: Request, body: McpResearchLimits):
+    try:
+        research_limits = validate_mcp_research_limits(body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    current = load_config()["MCP_RESEARCH_LIMITS"]
+    if any(research_limits[key] > current[key] for key in research_limits):
+        require_step_up(request)
+    update_config_atomic({"MCP_RESEARCH_LIMITS": research_limits})
+    audit.record_action("research-limits changed", request.client.host if request.client else None)
+    return {"status": "success", "limits": research_limits}
+
+
+@auth_router.get("/mcp-research/usage")
+@limiter.limit("60/minute")
+def get_mcp_research_usage(request: Request):
+    now = mcp_writes._now()
+    return {
+        "status": "success",
+        "today": mcp_write_log.research_count(mcp_writes._day_start(now)),
+        "last_hour": mcp_write_log.research_count(mcp_writes._stamp(now - timedelta(hours=1))),
+    }
+
+
+@auth_router.post("/mcp-keys/{key_id}/research")
+@limiter.limit("20/minute")
+def set_mcp_key_research(request: Request, key_id: int, body: McpLanToggle):
+    if body.enabled:
+        require_step_up(request)
+    if not mcp_keys.set_research_allowed(key_id, body.enabled):
+        raise HTTPException(status_code=404, detail="No such MCP key.")
+    audit.record_action(f"research-{'on' if body.enabled else 'off'}: key #{key_id}", request.client.host if request.client else None)
     return {"status": "success", "enabled": body.enabled}
 
 

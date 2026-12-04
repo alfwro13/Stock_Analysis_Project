@@ -91,6 +91,16 @@ class TestReadRoute:
     def test_the_settings_page_offers_the_talk_filter(self, client):
         assert '<option value="talk">Talk messages</option>' in client.get("/settings").text
 
+    def test_the_research_filter_lists_only_research_rows_without_an_undo(self, client, auth_cookies):
+        seed("RSR", kind="research_ticker")
+        seed("ADD", kind="watchlist_add")
+        assert ids(listed(client, auth_cookies, "?kind=research")) == ["RSR"]
+        assert ids(listed(client, auth_cookies, "?kind=watchlist")) == ["ADD"]
+        assert {c["id"]: c for c in listed(client, auth_cookies, "?kind=research")["changes"]}["RSR"]["undoable"] is False
+
+    def test_the_settings_page_offers_the_research_filter(self, client):
+        assert '<option value="research">Research</option>' in client.get("/settings").text
+
     def test_connection_filter_and_its_options(self, client, auth_cookies):
         seed("KEYROW", credential=("key", 1))
         seed("GRANT", credential=("oauth", 4))

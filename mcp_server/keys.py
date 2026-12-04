@@ -104,6 +104,7 @@ def list_keys() -> List[dict]:
         {
             "id": row["id"], "name": row["name"], "created_at": time_engine.fmt_stored_utc(row["created_at"]),
             "last_used_at": time_engine.fmt_stored_utc(row["last_used_at"]), "write_allowed": bool(row["write_allowed"]), "talk_allowed": bool(row["talk_allowed"]),
+            "research_allowed": bool(row["research_allowed"]),
         }
         for row in db_mcp_keys.list_keys()
     ]
@@ -153,3 +154,11 @@ def talk_allowed(key_id: int) -> bool:
 
 def set_talk_allowed(key_id: int, allowed: bool) -> bool:
     return db_mcp_keys.set_key_talk_allowed(key_id, allowed)
+
+
+def research_allowed(key_id: int) -> bool:
+    return db_mcp_keys.key_research_allowed(key_id)
+
+
+def set_research_allowed(key_id: int, allowed: bool) -> bool:
+    return db_mcp_keys.set_key_research_allowed(key_id, allowed)

@@ -124,7 +124,7 @@ def counts(credential_kind: str, credential_id: int, day_start: str) -> Tuple[in
         conn = get_connection()
         executed = conn.execute(
             "SELECT COUNT(*), COALESCE(SUM(kind IN ('watchlist_add', 'undo_watchlist_remove')), 0) FROM mcp_write_log "
-            "WHERE credential_kind = ? AND credential_id = ? AND executed_at >= ? AND kind != 'talk_message'",
+            "WHERE credential_kind = ? AND credential_id = ? AND executed_at >= ? AND kind NOT IN ('talk_message', 'research_ticker')",
             (credential_kind, credential_id, day_start),
         ).fetchone()
         return executed[0], executed[1]
@@ -143,6 +143,22 @@ def count_since(credential_kind: str, credential_id: int, kind: str, since: str)
             "AND status IN ('executing', 'executed') AND created_at >= ?",
             (credential_kind, credential_id, kind, since),
         ).fetchone()[0]
+    finally:
+        if conn:
+            conn.close()
+
+
+def research_count(since: str, credential: Optional[Tuple[str, int]] = None) -> int:
+    """Researched tickers since the stamp, one connection (kind, id) or all; refused rows do not count."""
+    conn = None
+    try:
+        conn = get_connection()
+        sql = "SELECT COUNT(*) FROM mcp_write_log WHERE kind = 'research_ticker' AND status != 'refused' AND created_at >= ?"
+        params: list = [since]
+        if credential is not None:
+            sql += " AND credential_kind = ? AND credential_id = ?"
+            params += [credential[0], credential[1]]
+        return conn.execute(sql, params).fetchone()[0]
     finally:
         if conn:
             conn.close()
@@ -170,6 +186,22 @@ def dip_radar_start(ticker: str, before_utc: str) -> Optional[dict]:
             "AND status IN ('executed', 'undone') AND json_extract(previous_state, '$.active') = 0 AND created_at <= ? "
             "ORDER BY created_at DESC, rowid DESC LIMIT 1",
             (ticker, before_utc),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
+def latest_research(ticker: str) -> Optional[dict]:
+    """The newest research_tickers row of a ticker (any connection, any status but refused)."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute(
+            "SELECT * FROM mcp_write_log WHERE kind = 'research_ticker' AND ticker = ? AND status != 'refused' "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (ticker,),
         ).fetchone()
         return dict(row) if row else None
     finally:
