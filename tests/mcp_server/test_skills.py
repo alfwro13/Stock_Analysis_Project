@@ -12,9 +12,9 @@ from mcp_server.tools.get_market_report import ReportArg
 
 from .helpers import EXPECTED_TOOLS, rpc, table_counts
 
-ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds", "change_id", "research"}
-SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "policy-review", "watch-for-a-bottom"}
-DECISION_SKILLS = {"what-to-buy", "policy-review", "watch-for-a-bottom"}
+ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds", "change_id", "research", "buy", "sell"}
+SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "sell-or-trim", "news-buy-ideas", "policy-review", "watch-for-a-bottom"}
+DECISION_SKILLS = {"what-to-buy", "sell-or-trim", "news-buy-ideas", "policy-review", "watch-for-a-bottom"}
 DIP_RADAR_FIELDS = {"action", "days", "days_max", "dip_radar", "ended", "last_fired_at", "mcp_may_start", "mcp_monitors_max", "mcp_monitors_running", "started_by"}
 MODERN_PROTOCOL = "2026-07-28"
 
@@ -63,7 +63,7 @@ class TestSkillFiles:
 
     def test_instructions_name_the_playbooks_and_suggest_dip_radar(self):
         from mcp_server.server import server
-        assert "(what-to-buy, policy-review, watch-for-a-bottom)" in server.instructions
+        assert "(what-to-buy, sell-or-trim, news-buy-ideas, policy-review, watch-for-a-bottom)" in server.instructions
         assert "suggest watching it with Dip Radar before buying (skill watch-for-a-bottom)" in server.instructions
         assert "Claude" not in server.instructions
 

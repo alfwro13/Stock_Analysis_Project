@@ -17,6 +17,8 @@ The dashboard holds the operator's own accounts, Watchlist, signals and market d
 
 - investing-principles: the standing principles every buy, sell, trim or sizing recommendation is checked against. Load it whenever you will recommend a trade.
 - what-to-buy: the full playbook for "what should I buy?" and "where should my cash go?".
+- sell-or-trim: the full playbook for "should I sell or trim anything?", taking profits and getting back within a cap, with the tax wrapper and where the proceeds go.
+- news-buy-ideas: turning market-wide and list news into researched buy ideas, each judged as supported by the data, priced in or hype.
 - policy-review: testing the investment policy and proposing edits.
 - watch-for-a-bottom: what to watch with Dip Radar during a dip, suggesting a monitor yourself when a ticker worth owning is still falling, and the follow-up verdict (good time to buy, wait or drop it).
 
@@ -25,9 +27,10 @@ The dashboard holds the operator's own accounts, Watchlist, signals and market d
 | Question | Tools, in order |
 |---|---|
 | What should I buy now? | Load the what-to-buy skill and follow it. In short: `get_market_regime`, `get_accounts` (cash per account), `get_holdings`, `find_candidates` with each goal (`add_to_watchlist`, `diversify`, `lower_heat`), `screen_universe`, two or three `get_market_report` reports, `get_ticker_snapshot` on a shortlist of at most five, then `pretrade_check` (ask the operator for the amount first) |
-| Should I sell or trim anything? | `get_holdings` (signals, Position Targets, week change), `get_heat_index`, `get_xray` (concentration), `get_alerts`, `get_ticker_snapshot` for the positions in question |
+| Should I sell or trim anything? | Load the sell-or-trim skill and follow it. In short: `get_accounts` (wrappers), `get_holdings` (signals, Position Targets, week change), `get_xray` (caps), `get_heat_index`, `get_alerts`, `get_market_regime`, `get_ticker_snapshot` and `get_news` for the positions in question, then `pretrade_check` with side `sell` |
 | Is my portfolio too risky? | `get_heat_index`, `get_xray`, `get_market_regime`, `get_holdings` |
 | Is anything worth buying on this dip? | Load the watch-for-a-bottom skill and follow its Start playbook. In short: `get_dip_radar` (free slots), `get_changes` (big moves against each ticker's normal move), `get_watchlist`, `get_ticker_snapshot` (fundamentals, forensic scores, ML Confidence, Reverse DCF; the quality grade and composite score come from `screen_universe` or `find_candidates` rows), `get_market_regime`, `get_news` for the ticker |
+| What in the news suggests a buy? | Load the news-buy-ideas skill and follow it. In short: `get_news` (`MARKET`, then the lists), `get_article` for the strongest stories, `find_ticker` for each company named, `research_tickers` on at most five, `get_ticker_snapshot`, then `pretrade_check` (ask the operator for the amount first) |
 | What in the news matters? | `get_news` (one ticker, or `MARKET` for market-wide news), `get_article` for one article's text, then `get_ticker_snapshot` for any company named |
 | What should I add to my Watchlist? | `find_candidates` with goal `add_to_watchlist`, `screen_universe`, `get_market_report`, `get_ticker_snapshot` |
 | Watch a ticker for a bottom, or is it a good time to buy a ticker that is still falling? | Load the watch-for-a-bottom skill. In short: the read tools that show it is falling and whether it is worth owning (`get_ticker_snapshot`, `get_changes`, `get_news`, `get_market_regime`), then `change_dip_radar` to watch it for a bottom; `change_watchlist` first for a ticker the operator does not follow yet |
@@ -41,7 +44,7 @@ The dashboard holds the operator's own accounts, Watchlist, signals and market d
 
 The market reports are `quality_compounders`, `garp_tenbaggers`, `quality_on_sale`, `sector_trends`, `relative_strength_leaders`, `mean_reversion` and `dividend_harvest`. They cover the whole market universe, not only the Watchlist.
 
-The operator can also pick a ready-made prompt (Deploy cash, Diversify account, Lower my Heat Index, What should I add to my watchlist?, Review my portfolio, Pre-trade check, Watch for a bottom, Follow up on Dip Radar). The table above follows the same steps, so a plain question gets the same depth.
+The operator can also pick a ready-made prompt (Deploy cash, Diversify account, Lower my Heat Index, What should I add to my watchlist?, Review my portfolio, Pre-trade check, Should I sell or trim?, Buy ideas from the news, Watch for a bottom, Follow up on Dip Radar). The table above follows the same steps, so a plain question gets the same depth.
 
 ## What the data covers
 
