@@ -232,9 +232,7 @@ def _scope() -> list:
     return sorted(scope if scope is not None else {normalize_ticker(t) for t in DataEngine().get_all_tickers()})
 
 
-def run_reverse_dcf(tickers: Optional[list] = None) -> dict:
-    """Recompute every ticker with a dump; a dump past FUNDAMENTALS_MAX_AGE_DAYS leaves its stored row untouched, and rows for tickers out of scope are deleted."""
-    scope = tickers if tickers is not None else _scope()
+def _load_infos(scope) -> tuple:
     infos, stale = {}, []
     for ticker in scope:
         path = contained_ticker_path(FUNDAMENTALS_DIR, ticker, ".json")
@@ -244,8 +242,15 @@ def run_reverse_dcf(tickers: Optional[list] = None) -> dict:
             stale.append(ticker)
             continue
         infos[ticker] = load_fundamentals_dump(ticker)
+    return infos, stale
 
-    sector_margins = sector_target_margins(infos)
+
+def run_reverse_dcf(tickers: Optional[list] = None) -> dict:
+    """Recompute every ticker with a dump; a dump past FUNDAMENTALS_MAX_AGE_DAYS leaves its stored row untouched, and rows for tickers out of scope are deleted. Given tickers, only their rows are written, against sector medians over the whole scope."""
+    infos, stale = _load_infos(tickers if tickers is not None else _scope())
+    sector_infos = infos if tickers is None else {**_load_infos(_scope())[0], **infos}
+
+    sector_margins = sector_target_margins(sector_infos)
     rates: dict = {}
     factors: dict = {}
 

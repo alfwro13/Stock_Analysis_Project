@@ -927,41 +927,70 @@ def test_post_market_pulse_with_mocked_fetch(client):
 
 # ── Data refresh single (mocked DataEngine) ──────────────────────────────────
 
+_REFRESH_STEPS = [
+    {"step": "profile", "label": "Profile", "result": "done", "reason": None},
+    {"step": "ml", "label": "ML Confidence", "result": "failed", "reason": "ML inference did not run"},
+]
+
+
 @pytest.mark.api
-def test_post_data_refresh_single_with_mock(client):
-    """POST /api/data/refresh-single must not crash (heavy deps mocked)."""
-    with patch("api.routes.update_single_profile"), \
-         patch("api.routes.DataEngine") as MockDE, \
-         patch("api.routes.QuantEngine") as MockQE, \
-         patch("api.routes.update_daily_ml_predictions"), \
-         patch("api.routes.update_all_tail_risks"), \
-         patch("api.routes.update_all_sentiment"):
-        instance = MockDE.return_value
-        instance.fetch_and_save_data.return_value = True
+def test_post_data_refresh_single_returns_the_step_results(client):
+    with patch("api.routes.refresh_single_ticker", return_value=_REFRESH_STEPS) as refresh:
+        resp = client.post("/api/data/refresh-single", json={"ticker": "aapl"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "success"
+    assert body["message"] == "Refresh finished; 1 step(s) failed."
+    assert body["steps"] == _REFRESH_STEPS
+    refresh.assert_called_once_with("AAPL")
+
+
+@pytest.mark.api
+def test_post_data_refresh_single_reports_a_clean_run(client):
+    steps = [dict(_REFRESH_STEPS[0])]
+    with patch("api.routes.refresh_single_ticker", return_value=steps):
         resp = client.post("/api/data/refresh-single", json={"ticker": "AAPL"})
-    assert resp.status_code in (200, 400, 404, 422), (
-        f"Unexpected status {resp.status_code} for single refresh"
-    )
+    assert resp.json()["message"] == "Refresh complete."
 
 
 @pytest.mark.api
-def test_refresh_single_completes_analysis_before_reporting_fx_failure(client, monkeypatch):
-    calls = []
-    def failed(currencies):
-        raise RuntimeError("FX refresh failed for USDGBP=X; last-good cached data retained.")
-    monkeypatch.setattr("portfolio_service.refresh_fx_rates", failed)
-    monkeypatch.setattr("accounts.accounts_engine.native_currencies", lambda tickers: {"AAPL": "USD"})
-    with patch("api.routes.update_single_profile"), \
-         patch("api.routes.DataEngine") as MockDE, \
-         patch("api.routes.QuantEngine"), \
-         patch("api.routes.update_daily_ml_predictions", side_effect=lambda tickers: calls.append("ml")), \
-         patch("api.routes.update_all_tail_risks", side_effect=lambda tickers: calls.append("tail_risk")), \
-         patch("api.routes.update_all_sentiment", side_effect=lambda tickers: calls.append("sentiment")):
-        MockDE.return_value.fetch_and_save_data.return_value = True
+@pytest.mark.parametrize("ticker", ["../etc", "A B", "AAPL;DROP"])
+def test_post_data_refresh_single_rejects_an_invalid_ticker(client, ticker):
+    with patch("api.routes.refresh_single_ticker") as refresh:
+        resp = client.post("/api/data/refresh-single", json={"ticker": ticker})
+    assert resp.status_code == 422
+    assert resp.json()["status"] == "error"
+    refresh.assert_not_called()
+
+
+@pytest.mark.api
+def test_post_data_refresh_single_rejects_a_ticker_not_sourced_from_yahoo(client):
+    with patch("api.routes.refresh_single_ticker") as refresh:
+        resp = client.post("/api/data/refresh-single", json={"ticker": "TBILL-1"})
+    assert resp.status_code == 422
+    assert resp.json()["status"] == "error"
+    refresh.assert_not_called()
+
+
+@pytest.mark.api
+def test_post_data_refresh_single_hides_the_exception_text(client):
+    with patch("api.routes.refresh_single_ticker", side_effect=RuntimeError("secret detail")):
         resp = client.post("/api/data/refresh-single", json={"ticker": "AAPL"})
     assert resp.status_code == 500
-    assert resp.json()["status"] == "error"
-    assert calls == ["ml", "tail_risk", "sentiment"]
+    assert resp.json() == {"status": "error", "message": "An internal error occurred. Check server logs for details."}
+
+
+@pytest.mark.api
+def test_post_data_refresh_single_is_limited_to_six_calls_a_minute(client):
+    from api.deps import limiter
+
+    limiter.reset()
+    try:
+        with patch("api.routes.refresh_single_ticker", return_value=[]):
+            codes = [client.post("/api/data/refresh-single", json={"ticker": "AAPL"}).status_code for _ in range(7)]
+    finally:
+        limiter.reset()
+    assert codes == [200] * 6 + [429]
 
 
 # ── Safety net: no POST trigger returns 500 ──────────────────────────────────

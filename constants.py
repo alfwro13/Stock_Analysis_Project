@@ -89,6 +89,8 @@ GRACEFUL_SHUTDOWN_SECONDS = 30  # open requests uvicorn waits for on a restart b
 DEPENDENCY_INSTALL_RESUME_RETRIES = 10     # pip --resume-retries: re-attempts for an interrupted wheel download
 
 CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS = 30  # longest a request or job thread waits on an awaited cache refresh; an unbounded wait on a stuck Yahoo call exhausts the web worker pool (rule 10)
+SINGLE_TICKER_REFRESH_WAITS = 2  # Refresh Values waits this many CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS periods on a running price fetch before continuing on stored data
+SINGLE_TICKER_REFRESH_BUDGET_SECONDS = 75  # Refresh Values starts no further step after this, so the synchronous request ends inside the reverse proxy's 90 s read timeout
 
 UNIVERSE_HISTORY_MIN_BATCH_SECONDS = 25  # a 250-ticker universe-history batch takes at least this long (about 10 tickers/s); unthrottled, yfinance's thread pool ran at about 23/s and Yahoo answered 429 about 150 s into the step
 UNIVERSE_HISTORY_SETTLE_SECONDS = 60     # pause after the 429 cooldown before the next universe-history batch; the limit outlasted a bare 60 s cooldown
@@ -278,7 +280,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.257" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.258" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

@@ -1,0 +1,115 @@
+"""Forensic engine: annual statements file freshness and the stock_signals score write."""
+import json
+import os
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+import pandas as pd
+import pytest
+
+from db.database import get_connection
+from universe import forensic_engine as eng
+
+pytestmark = [pytest.mark.restore_tables("stock_signals", "asset_profiles"), pytest.mark.usefixtures("offline_yahoo")]
+
+NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def forensic_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(eng, "FORENSIC_DIR", tmp_path)
+    return tmp_path
+
+
+def _write_statements(directory, ticker, age_days=0):
+    path = directory / f"{ticker}.json"
+    path.write_text(json.dumps({"balance_sheet": {"2025-12-31": {"Total Assets": 10.0}}, "financials": {}, "cashflow": {}}))
+    mtime = NOW.timestamp() - age_days * 86400
+    os.utime(path, (mtime, mtime))
+
+
+def _signals(ticker):
+    conn = get_connection()
+    try:
+        return conn.execute(
+            "SELECT piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated, company_name FROM stock_signals WHERE ticker=?",
+            (ticker,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+
+def _score(ticker, ts="2026-12-04 12:00:00"):
+    with patch("universe.universe_fundamentals_engine._fetch_info", return_value={}), \
+         patch.object(eng, "calculate_piotroski_f_score", return_value=7), \
+         patch.object(eng, "calculate_altman_z_score", return_value=3.2), \
+         patch.object(eng, "calculate_beneish_m_score", return_value=-2.5):
+        return eng.score_ticker(ticker, ts)
+
+
+class TestScoreTicker:
+    def test_returns_none_without_a_statements_file(self, forensic_dir):
+        assert _score("ZZFORNOFILE") is None
+        assert _signals("ZZFORNOFILE") is None
+
+    def test_writes_the_three_scores_for_a_new_ticker(self, forensic_dir):
+        _write_statements(forensic_dir, "ZZFORNEW")
+        result = _score("ZZFORNEW")
+        assert result == {"company_name": "ZZFORNEW", "piotroski": 7, "altman": 3.2, "beneish": -2.5}
+        row = _signals("ZZFORNEW")
+        assert (row["piotroski_f_score"], row["altman_z_score"], row["beneish_m_score"]) == (7, 3.2, -2.5)
+        assert row["forensic_last_updated"] == "2026-12-04 12:00:00"
+
+    def test_updates_an_existing_row_and_returns_its_company_name(self, forensic_dir):
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO stock_signals (ticker, company_name, piotroski_f_score) VALUES ('ZZFOREX', 'Example Corp', 1)")
+            conn.commit()
+        finally:
+            conn.close()
+        _write_statements(forensic_dir, "ZZFOREX")
+        assert _score("ZZFOREX")["company_name"] == "Example Corp"
+        assert _signals("ZZFOREX")["piotroski_f_score"] == 7
+
+
+class TestStatementsAreFresh:
+    def test_recent_file_is_fresh(self, forensic_dir):
+        _write_statements(forensic_dir, "ZZFORFRESH", age_days=2)
+        assert eng.statements_are_fresh("ZZFORFRESH", NOW) is True
+
+    def test_old_or_missing_file_is_not_fresh(self, forensic_dir):
+        _write_statements(forensic_dir, "ZZFOROLD", age_days=eng.FORENSIC_STATEMENTS_FRESH_DAYS + 1)
+        assert eng.statements_are_fresh("ZZFOROLD", NOW) is False
+        assert eng.statements_are_fresh("ZZFORMISSING", NOW) is False
+
+
+class TestFetchStatements:
+    def _frame(self):
+        return pd.DataFrame({pd.Timestamp("2025-12-31"): {"Total Assets": 10.0}})
+
+    def test_writes_the_statements_file(self, forensic_dir):
+        with patch.object(eng.yahoo_engine, "get_annual_financials", return_value=(self._frame(), None, None)):
+            assert eng.fetch_statements("ZZFORFETCH", NOW) is True
+        data = json.loads((forensic_dir / "ZZFORFETCH.json").read_text())
+        assert data["ticker"] == "ZZFORFETCH" and data["fetched_utc"] == "2026-12-04 12:00:00"
+        assert data["financials"] == {} and data["balance_sheet"]
+
+    def test_missing_balance_sheet_keeps_the_stored_file(self, forensic_dir):
+        _write_statements(forensic_dir, "ZZFORKEEP")
+        before = (forensic_dir / "ZZFORKEEP.json").read_text()
+        with patch.object(eng.yahoo_engine, "get_annual_financials", return_value=(None, None, None)):
+            assert eng.fetch_statements("ZZFORKEEP", NOW) is False
+        assert (forensic_dir / "ZZFORKEEP.json").read_text() == before
+
+
+class TestNonEquityTickers:
+    def test_lists_non_equity_profiles_only(self):
+        conn = get_connection()
+        try:
+            conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, quote_type) VALUES ('ZZFORETF', 'ETF')")
+            conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, quote_type) VALUES ('ZZFOREQ', 'EQUITY')")
+            conn.commit()
+        finally:
+            conn.close()
+        found = eng.non_equity_tickers()
+        assert "ZZFORETF" in found and "ZZFOREQ" not in found

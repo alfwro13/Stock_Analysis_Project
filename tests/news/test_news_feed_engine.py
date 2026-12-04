@@ -402,3 +402,50 @@ class TestFeedTextMigration:
             assert stored("zzmig-3")[0] == "Edited $1. 5 after"
         finally:
             conn.close()
+
+
+# ── fetch_ticker_news ─────────────────────────────────────────────────────────
+
+class TestFetchTickerNews:
+    def _item(self, uuid, age_seconds=3600):
+        return {"uuid": uuid, "providerPublishTime": int(time.time()) - age_seconds,
+                "content": {"title": f"Headline {uuid}", "summary": "Body", "provider": {"displayName": "Wire"}}}
+
+    def _fetch(self, ticker, items, source_map):
+        with (
+            patch("news.news_feed_engine.yahoo_engine.get_news", return_value=items),
+            patch("news.news_feed_engine._build_ticker_source_map", return_value=source_map),
+            patch("news.news_feed_engine._fetch_full_text", return_value=""),
+            patch("news.news_feed_engine._score_new_articles") as scored,
+        ):
+            return news.news_feed_engine.fetch_ticker_news(ticker), scored
+
+    def _rows(self, ticker):
+        conn = database.get_connection()
+        try:
+            return conn.execute("SELECT article_id, source_list FROM news_articles WHERE ticker = ? ORDER BY article_id", (ticker,)).fetchall()
+        finally:
+            conn.close()
+
+    def test_new_articles_are_stored_with_the_ticker_source_list_and_scored(self):
+        inserted, scored = self._fetch("ZZNEWSA", [self._item("zznews-a1"), self._item("zznews-a2")], {"ZZNEWSA": "both"})
+        assert inserted == 2
+        assert [(r["article_id"], r["source_list"]) for r in self._rows("ZZNEWSA")] == [("zznews-a1", "both"), ("zznews-a2", "both")]
+        scored.assert_called_once_with()
+
+    def test_ticker_neither_held_nor_watched_is_labelled_market(self):
+        inserted, _ = self._fetch("ZZNEWSB", [self._item("zznews-b1")], {})
+        assert inserted == 1
+        assert self._rows("ZZNEWSB")[0]["source_list"] == "market"
+
+    def test_stale_and_already_stored_articles_are_not_counted(self):
+        self._fetch("ZZNEWSC", [self._item("zznews-c1")], {})
+        inserted, scored = self._fetch("ZZNEWSC", [self._item("zznews-c1"), self._item("zznews-c2", age_seconds=30 * 86400)], {})
+        assert inserted == 0
+        scored.assert_not_called()
+
+    def test_failed_yahoo_call_returns_none_and_stores_nothing(self):
+        inserted, scored = self._fetch("ZZNEWSD", None, {})
+        assert inserted is None
+        assert self._rows("ZZNEWSD") == []
+        scored.assert_not_called()

@@ -67,14 +67,21 @@ def submit_cache_refresh(key, refresh, *, force=False):
 
 
 def await_cache_refresh(key, refresh, *, force=False):
+    return await_cache_refresh_outcome(key, refresh, force=force)[0]
+
+
+def await_cache_refresh_outcome(key, refresh, *, force=False, waits=1):
+    """(result, still_running); each further wait re-joins the same running refresh instead of starting another fetch."""
     future = submit_cache_refresh(key, refresh, force=force)
     if future is None:
-        return None
-    try:
-        return future.result(timeout=CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS)
-    except FutureTimeoutError:
-        logger.warning("Cache refresh %s still running after %ds; continuing without its result.", key, CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS)
-        return None
+        return None, False
+    for _ in range(waits):
+        try:
+            return future.result(timeout=CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS), False
+        except FutureTimeoutError:
+            logger.warning("Cache refresh %s still running after %ds.", key, CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS)
+    logger.warning("Cache refresh %s still running; continuing without its result.", key)
+    return None, True
 
 
 def request_cache_refresh(key, refresh):
