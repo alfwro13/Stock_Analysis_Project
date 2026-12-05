@@ -27,7 +27,7 @@ def fetch_articles(
     source: str = "all", ticker: Optional[str] = None, limit: int = 50, offset: int = 0, include_full_text: bool = True,
     feed: str = "all", row_id: Optional[int] = None,
 ) -> tuple[list, int]:
-    """Newest-first `news_articles` rows and the total matching count, for the News page/API (`GET /api/news-feed`) and the MCP Server's `get_news` and `get_article`; `include_full_text=False` never selects the article body, `feed` is `yahoo`, `google` or `all`, `row_id` picks one row by its `id`."""
+    """Newest-first `news_articles` rows and the total matching count, for the News page/API (`GET /api/news-feed`), the MCP Server's `get_news` and `get_article` and the NLP Market Sentiment Engine's Google News backup; `include_full_text=False` never selects the article body, `feed` is `yahoo`, `google` or `all`, `row_id` picks one row by its `id`."""
     columns = [c for c in _FEED_COLUMNS if include_full_text or c != "full_text"]
     clauses = []
     params: list = []

@@ -8,7 +8,7 @@ The subsystem is split across two modules with distinct responsibilities:
 
 | Module | Responsibility |
 |---|---|
-| `news/huggingface_engine.py` | Model lifecycle, text scoring, news fetching, DB writes, central bank NLP |
+| `news/huggingface_engine.py` | Model lifecycle, text scoring, news fetching (Yahoo, with stored Google News as backup), DB writes, central bank NLP |
 | `news/sentiment_engine.py` | Macro charts (Fear & Greed, VIX, yield spreads), Plotly HTML cache, Nextcloud alert dispatch |
 
 This separation ensures the model singleton, HuggingFace credentials, and NLP I/O are isolated from the charting and visualisation layer.
@@ -25,7 +25,8 @@ Every Plotly chart on `/market-sentiment` (the five built in `news/sentiment_eng
 |---|---|---|
 | `_get_finbert_analyzer()` | `() → Optional[pipeline]` | Thread-safe singleton loader |
 | `_score_text()` | `(analyzer, text) → float` | Score one string, returns `[-1, 1]` |
-| `fetch_and_score_news()` | `(ticker, analyzer, max_age_days, repeated=frozenset()) → Optional[float]` | Fetch + score the ticker's headlines no older than `max_age_days`; `None` when it has none, `SentimentUnavailableError` when the fetch or every scoring failed |
+| `fetch_and_score_news()` | `(ticker, analyzer, max_age_days, repeated=frozenset()) → Optional[float]` | Fetch + score the ticker's Yahoo headlines no older than `max_age_days`; `None` when it has none, `SentimentUnavailableError` when the fetch or every scoring failed |
+| `score_google_news()` | `(ticker, analyzer, max_age_days, repeated=frozenset()) → Optional[float]` | Score the ticker's stored Google News Fetcher articles that name it and are no older than `max_age_days`; `None` when there are none, `SentimentUnavailableError` when every scoring failed |
 | `update_all_sentiment()` | `(tickers: List[str]) → None` | Batch score all portfolio/watchlist tickers + macro set |
 | `run_central_bank_nlp_alert()` | `(event_name, currency) → bool` | Central bank tone detection + Nextcloud dispatch |
 
@@ -73,7 +74,7 @@ Until the pinned snapshot is cached the sentiment analyzer is unavailable (`_get
 | `negative` | `-prob` (-1 to 0) |
 | `neutral` | `0.0` |
 
-The resulting continuous float is stored in `quant_signals.sentiment_score`, with the UTC time it was scored in `quant_signals.sentiment_scored_at`. A ticker with no headlines inside the age limit has `sentiment_score = NULL` (never `0.0`): a neutral 0.000 means FinBERT scored real headlines as neutral.
+The resulting continuous float is stored in `quant_signals.sentiment_score`, with the UTC time it was scored in `quant_signals.sentiment_scored_at`. A ticker with no headline inside the age limit, from Yahoo or from the stored Google News (§3.1), has `sentiment_score = NULL` (never `0.0`): a neutral 0.000 means FinBERT scored real headlines as neutral.
 
 ### 2.4 UI Badge Mapping
 
@@ -108,19 +109,32 @@ at most NLP_NEWS_FETCH_LIMIT remaining headlines are scored
 _score_text() per headline+summary+publisher
   (the summary is left out when the publisher repeats it under several different headlines)
         ↓
-Compound average score  (None when no headline is left)
+Compound average score
+        │
+        │  no Yahoo score (no headline left, or the fetch or every scoring failed)
+        ↓
+score_google_news(ticker)              ← stored Google News Fetcher rows (see below)
+  same age limit, article names the ticker, one per headline,
+  at most NLP_NEWS_FETCH_LIMIT, same text and average
         ↓
 UPDATE quant_signals SET sentiment_score = ?, sentiment_scored_at = ?
    (upsert via INSERT ... ON CONFLICT only when there is a score and the ticker has no row)
 ```
 
-**Three outcomes per ticker.** A score is written with its `sentiment_scored_at`. No headline inside the age limit writes `NULL` to both columns. A failed fetch (`get_news()` returned `None`) or a scan where every fresh headline failed to score leaves the stored value untouched, so an outage never overwrites a good score.
+**Outcomes per ticker**, in this order:
 
-**News source.** `yahoo_engine.get_news()` reads Yahoo's per-ticker RSS headline feed through the same impersonating session as every other Yahoo call (plain `requests` is answered with HTTP 429 whatever its User-Agent). yfinance's `Ticker.news` is not used: it POSTs to `finance.yahoo.com/xhr/ncp`, which Yahoo has retired (HTTP 404) and which yfinance reports as an empty list, so every scan would silently score every ticker `0.0`. The headlines are returned in the nested `content` shape (`title`, `summary`, `pubDate`, `provider`, `canonicalUrl`) that `news.news_feed_engine`, `crash_engine` and this engine already read. Only when the RSS feed itself answers with a non-200 status or unparseable XML does `get_news()` fall back to `yf.Search(...).news`, keeping only items whose `relatedTickers` include the ticker; an empty Search answer after an RSS failure is treated as unavailable, not as "no headlines". A 200 answer with no items is authoritative: `get_news()` returns `[]` and caches it for 4 hours. Instruments Yahoo has no headlines for (several LSE ETFs) therefore have a `NULL` score.
+1. A Yahoo score is written with its `sentiment_scored_at`; Google News is not read.
+2. Otherwise a Google News score is written the same way.
+3. Otherwise, if either source failed (`get_news()` returned `None`, or every fresh text of a source failed to score), the stored value is left untouched, so an outage never overwrites a good score.
+4. Otherwise neither source has a fresh headline and both columns are written `NULL`.
+
+**Google News backup.** `score_google_news()` reads the ticker's newest `NLP_GOOGLE_ROWS_SCANNED` (100) `news_articles` rows with `feed_source = 'google'` through `news.news_feed_engine.fetch_articles()`. It keeps those published inside the same age limit whose headline or summary names the ticker (`news.news_feed_engine.mentions_ticker()`), because Google's quote pages also carry general market stories, and counts a headline once (compared without case or punctuation). At most `NLP_NEWS_FETCH_LIMIT` of them are scored on headline, summary and publisher. Google articles are never mixed with Yahoo headlines in one average. With the Google News Fetcher off no new Google rows arrive, and once the stored ones are older than the age limit the score rests on Yahoo alone. The fetcher's **Retain Articles (Days)** should be at least **Max Headline Age (Days)**, or articles are pruned while they are inside the scoring window. See `assets/google_news_fetcher.md`.
+
+**Yahoo news source.** `yahoo_engine.get_news()` reads Yahoo's per-ticker RSS headline feed through the same impersonating session as every other Yahoo call (plain `requests` is answered with HTTP 429 whatever its User-Agent). yfinance's `Ticker.news` is not used: it POSTs to `finance.yahoo.com/xhr/ncp`, which Yahoo has retired (HTTP 404) and which yfinance reports as an empty list, so every scan would silently score every ticker `0.0`. The headlines are returned in the nested `content` shape (`title`, `summary`, `pubDate`, `provider`, `canonicalUrl`) that `news.news_feed_engine`, `crash_engine` and this engine already read. Only when the RSS feed itself answers with a non-200 status or unparseable XML does `get_news()` fall back to `yf.Search(...).news`, keeping only items whose `relatedTickers` include the ticker; an empty Search answer after an RSS failure is treated as unavailable, not as "no headlines". A 200 answer with no items is authoritative: `get_news()` returns `[]` and caches it for 4 hours. An instrument Yahoo has no headlines for (several LSE ETFs) takes its score from Google News; when no stored article names it either, which is common for those ETFs, its score is `NULL`.
 
 When Yahoo news requests fail after HTTP 5xx retries, hit a rate limit, or encounter a transport error, `yahoo_engine.get_news()` returns `None` for that ticker (no Search fallback) and logs a one-line warning with the error. Unexpected news-fetch errors retain their traceback.
 
-**Degraded-scan alert.** When fewer than `NLP_SENTIMENT_MIN_COVERAGE` (50%) of a scan's tickers get a score, the scan raises one `sentiment_scan_degraded` notification ("NLP Sentiment Scan Degraded", routed through `notification_engine.notify`, Settings → Notification Settings) giving the scored, no-headline and unavailable counts. It is sent once per degraded stretch and re-arms after the first healthy scan; the flag is in memory, so a restart during an outage may repeat it once.
+**Degraded-scan alert.** The alert judges Yahoo's coverage alone, so the Google News backup never hides a broken Yahoo feed. When fewer than `NLP_SENTIMENT_MIN_COVERAGE` (50%) of a scan's tickers get a score from Yahoo headlines, the scan raises one `sentiment_scan_degraded` notification ("NLP Sentiment Scan Degraded", routed through `notification_engine.notify`, Settings → Notification Settings) giving the Yahoo-scored count, the tickers with no Yahoo headline inside the age limit, those whose Yahoo headlines could not be fetched or scored, and the number Google News covered. It is sent once per degraded stretch and re-arms after the first healthy scan; the flag is in memory, so a restart during an outage may repeat it once.
 
 **Readers bound the score's age.** Every reader shows the most recent non-NULL score, carried forward past newer rows that carry none, and accepts only a score whose `sentiment_scored_at` is within `MAX_NEWS_AGE_DAYS` (`db.helpers.sentiment_fresh_since()`), so a ticker whose headlines dry up shows no score instead of its last real one. Market Pulse, the Index detail page, the AI prompt's "FinBERT News Sentiment" line and the Crash/Moonshot alert metadata read it through `db.helpers.get_latest_sentiment_scores()`; the Portfolio/Watchlist rows, Stock Detail and the Screener apply the same rule inside their own queries. A weekend leaves Friday morning's headlines at the 3-day limit on Monday morning; raise **Max Headline Age (Days)** in Settings → NLP Market Sentiment Engine if that is too tight.
 
@@ -146,7 +160,7 @@ Labels are coarser (`positive` / `negative` / `neutral`) using ±0.15 as the thr
 
 ### 3.3 Central Bank NLP Alert (`run_central_bank_nlp_alert`)
 
-Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro_calendar` every 30 minutes on weekdays 12:00–21:00 UTC for same-day High-impact events (FOMC, BoE).
+Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro_calendar` every 30 minutes on weekdays 12:00–21:00 UTC for same-day High-impact events (FOMC, BoE). It reads Yahoo headlines only.
 
 **Ticker proxy per currency:**
 
@@ -212,7 +226,7 @@ Yield metrics rely entirely on quantitative rate-of-change math and bypass the N
 
 `tests/test_yahoo_engine.py::TestGetNews` covers the no-traceback log for expected Yahoo/network failures and traceback logging for unexpected exceptions.
 
-`tests/news/test_huggingface_engine.py` — 46 tests, fully offline (no model loaded, no network, no DB).
+`tests/news/test_huggingface_engine.py` — 54 tests, fully offline (no model loaded, no network, no DB).
 
 | Class | Tests |
 |---|---|
@@ -220,4 +234,6 @@ Yield metrics rely entirely on quantitative rate-of-change math and bypass the N
 | `TestScoreText` | Positive / negative / neutral mapping, truncation at `NLP_TEXT_TRUNCATE_CHARS` |
 | `TestFetchAndScoreNews` | Empty / null news, `NLP_NEWS_FETCH_LIMIT` cap, blank-item skipping, nested vs flat Yahoo payloads, per-item error resilience |
 | `TestUpdateAllSentiment` | Macro ticker injection, early-exit on no analyzer, UPDATE vs upsert path, connection always closed |
+| `TestGoogleBackup` | Google News used only when Yahoo gives no score, stored score kept after a failure, degraded alert judging Yahoo coverage alone |
+| `TestScoreGoogleNews` | Age limit, ticker-mention filter, headline de-duplication, `None` when no article names the ticker |
 | `TestRunCentralBankNlpAlert` | Unsupported currency, no news, keyword filter, HAWKISH/DOVISH/NEUTRAL tone, correct ticker proxy per currency, Nextcloud dispatch + DB INSERT |

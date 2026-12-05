@@ -12,6 +12,9 @@ Coverage:
   TestUpdateAllSentiment   — macro ticker injection, early-exit on no analyzer,
                              UPDATE path, upsert path (rowcount == 0), NULL write for no
                              headlines, untouched row when unavailable, degraded-scan alert
+  TestGoogleBackup         — Google News only without a Yahoo score, stored score kept
+                             after a failure, degraded alert on Yahoo coverage alone
+  TestScoreGoogleNews      — age limit, ticker-mention filter, headline de-duplication
   TestRunCentralBankNlpAlert — unsupported currency, no news, keyword filter,
                                HAWKISH / DOVISH / NEUTRAL tone classification,
                                Nextcloud dispatch + DB logging on success
@@ -20,6 +23,7 @@ Coverage:
 import os
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, call, patch
@@ -34,6 +38,7 @@ from news.huggingface_engine import (
     _get_finbert_analyzer,
     _score_text,
     fetch_and_score_news,
+    score_google_news,
     run_central_bank_nlp_alert,
     update_all_sentiment,
 )
@@ -308,10 +313,11 @@ class TestUpdateAllSentiment:
         conn.cursor.return_value = cursor
         return conn, cursor
 
-    def _run(self, tickers, fetch, rowcount: int = 1):
+    def _run(self, tickers, fetch, rowcount: int = 1, google=lambda *a: None):
         conn, cursor = self._make_conn(rowcount)
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
              patch("news.huggingface_engine.fetch_and_score_news", side_effect=fetch), \
+             patch("news.huggingface_engine.score_google_news", side_effect=google), \
              patch("news.huggingface_engine.get_connection", return_value=conn), \
              patch("news.huggingface_engine.notify") as mock_notify, \
              patch("news.huggingface_engine.time") as mock_time:
@@ -395,6 +401,79 @@ class TestUpdateAllSentiment:
         huggingface_engine._scan_degraded_alerted = False
         _, _, mock_notify = self._run(["AAPL", "MSFT"], lambda *a: 0.3)
         mock_notify.assert_not_called()
+
+
+def _unavailable(*a):
+    raise SentimentUnavailableError("AAPL")
+
+
+def _updates(cursor):
+    return {c.args[1][2]: c.args[1][0] for c in cursor.execute.call_args_list if "UPDATE quant_signals" in c.args[0]}
+
+
+class TestGoogleBackup:
+    @pytest.fixture(autouse=True)
+    def _rearm(self):
+        huggingface_engine._scan_degraded_alerted = False
+        yield
+        huggingface_engine._scan_degraded_alerted = False
+
+    def _run(self, fetch, google):
+        return TestUpdateAllSentiment()._run(["AAPL"], fetch, google=google)
+
+    @pytest.mark.parametrize("yahoo", [lambda *a: None, _unavailable])
+    def test_google_scores_a_ticker_yahoo_gives_nothing_or_fails_for(self, yahoo):
+        _, cursor, _ = self._run(yahoo, lambda *a: 0.4)
+        assert _updates(cursor)["AAPL"] == 0.4
+
+    def test_google_is_not_read_when_yahoo_scores(self):
+        google = MagicMock()
+        _, cursor, _ = self._run(lambda *a: 0.2, google)
+        google.assert_not_called()
+        assert _updates(cursor)["AAPL"] == 0.2
+
+    def test_failed_yahoo_without_google_leaves_the_stored_score(self):
+        _, cursor, _ = self._run(_unavailable, lambda *a: None)
+        assert _updates(cursor) == {}
+
+    def test_google_scoring_failure_leaves_the_stored_score(self):
+        _, cursor, _ = self._run(lambda *a: None, _unavailable)
+        assert _updates(cursor) == {}
+
+    def test_degraded_alert_still_fires_when_google_covers_every_ticker(self):
+        _, _, mock_notify = self._run(_unavailable, lambda *a: 0.4)
+        message = mock_notify.call_args.args[2]
+        assert "Yahoo headlines for only 0 of 7 tickers" in message
+        assert "Google News stood in for 7" in message
+
+
+def _google_row(headline, days_ago=0.1, summary=None, company="Apple Inc."):
+    return {"headline": headline, "summary": summary, "publisher": "Reuters", "company_name": company,
+            "published_at": time.time() - days_ago * 86400}
+
+
+class TestScoreGoogleNews:
+    def _score(self, rows, analyzer=None):
+        analyzer = analyzer or _mock_analyzer("positive", 0.8)
+        with patch("news.huggingface_engine.fetch_articles", return_value=(rows, len(rows))) as mock_fetch:
+            score = score_google_news("AAPL", analyzer, MAX_AGE_DAYS)
+        assert mock_fetch.call_args.kwargs["feed"] == "google"
+        return score, analyzer
+
+    def test_scores_only_fresh_articles_that_name_the_ticker_once_each(self):
+        score, analyzer = self._score([
+            _google_row("Apple beats forecasts"),
+            _google_row("Apple beats forecasts!"),
+            _google_row("FTSE closes higher"),
+            _google_row("Apple last month", days_ago=MAX_AGE_DAYS + 1),
+        ])
+        assert score == pytest.approx(0.8)
+        assert [c.args[0] for c in analyzer.call_args_list] == ["Apple beats forecasts. . Reuters"]
+
+    def test_none_when_no_article_names_the_ticker(self):
+        score, analyzer = self._score([_google_row("FTSE closes higher")])
+        assert score is None
+        analyzer.assert_not_called()
 
 
 # ─── TestRunCentralBankNlpAlert ──────────────────────────────────────────────
