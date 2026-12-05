@@ -24,7 +24,7 @@ from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, trading_day
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Predicted Movers". Canonical scheduled-job names live in scheduling.scheduler_engine.JOB_GRAPH.
+# GUI name: "Predicted Movers". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 SORT_GAINERS = "gainers"
 SORT_LOSERS = "losers"
