@@ -157,6 +157,35 @@ def _alert_if_scan_degraded(yahoo_scored: int, total: int, no_headlines: int, fa
         _scan_degraded_alerted = False
 
 
+def _store_sentiment(ticker: str, score: Optional[float]) -> None:
+    """Opens its own connection per write, so a scan that runs for hours holds none across its Yahoo calls, scoring and sleeps and a backup restore can drain."""
+    scored_at = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S') if score is not None else None
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE quant_signals
+            SET sentiment_score = ?, sentiment_scored_at = ?
+            WHERE ticker = ? AND date = (SELECT MAX(date) FROM quant_signals WHERE ticker = ?)
+        """, (score, scored_at, ticker, ticker))
+
+        # Upsert macro tickers / new assets if the UPDATE matched no existing rows
+        if cursor.rowcount == 0 and score is not None:
+            today_str = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+            cursor.execute("""
+                INSERT INTO quant_signals (ticker, date, sentiment_score, sentiment_scored_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(ticker, date) DO UPDATE SET
+                    sentiment_score = excluded.sentiment_score,
+                    sentiment_scored_at = excluded.sentiment_scored_at
+            """, (ticker, today_str, score, scored_at))
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
 def update_all_sentiment(tickers: List[str]) -> None:
     """Score FinBERT sentiment for all tickers and upsert into quant_signals, from Yahoo headlines or else stored Google News; NULL when neither has a fresh headline."""
     macro_tickers = ["^GSPC", "^NDX", "^FTSE", "^FTMC", "GBPUSD=X", "DX-Y.NYB"]
@@ -177,70 +206,43 @@ def update_all_sentiment(tickers: List[str]) -> None:
     repeated = get_repeated_news_summaries()
     yahoo_scored = yahoo_empty = yahoo_failed = from_google = cleared = unavailable = 0
 
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-
-        for i, ticker in enumerate(combined_tickers):
+    for ticker in combined_tickers:
+        try:
+            failed = False
+            source = "Yahoo"
             try:
-                failed = False
-                source = "Yahoo"
+                score = fetch_and_score_news(ticker, analyzer, max_age_days, repeated)
+            except SentimentUnavailableError:
+                score, failed = None, True
+
+            if score is not None:
+                yahoo_scored += 1
+            else:
+                yahoo_failed += failed
+                yahoo_empty += not failed
+                source = "Google News"
                 try:
-                    score = fetch_and_score_news(ticker, analyzer, max_age_days, repeated)
+                    score = score_google_news(ticker, analyzer, max_age_days, repeated)
                 except SentimentUnavailableError:
                     score, failed = None, True
-
                 if score is not None:
-                    yahoo_scored += 1
-                else:
-                    yahoo_failed += failed
-                    yahoo_empty += not failed
-                    source = "Google News"
-                    try:
-                        score = score_google_news(ticker, analyzer, max_age_days, repeated)
-                    except SentimentUnavailableError:
-                        score, failed = None, True
-                    if score is not None:
-                        from_google += 1
-                    elif failed:
-                        unavailable += 1
-                        logger.warning("[%s] Sentiment unavailable; stored score left unchanged.", ticker)
-                        continue
+                    from_google += 1
+                elif failed:
+                    unavailable += 1
+                    logger.warning("[%s] Sentiment unavailable; stored score left unchanged.", ticker)
+                    continue
 
-                scored_at = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S') if score is not None else None
-                cursor.execute("""
-                    UPDATE quant_signals
-                    SET sentiment_score = ?, sentiment_scored_at = ?
-                    WHERE ticker = ? AND date = (SELECT MAX(date) FROM quant_signals WHERE ticker = ?)
-                """, (score, scored_at, ticker, ticker))
+            _store_sentiment(ticker, score)
+            if score is None:
+                cleared += 1
+                logger.info("[%s] No headlines within %d days; sentiment cleared.", ticker, max_age_days)
+            else:
+                logger.info("[%s] Processed Sentiment (%s): %+.3f", ticker, source, score)
 
-                # Upsert macro tickers / new assets if the UPDATE matched no existing rows
-                if cursor.rowcount == 0 and score is not None:
-                    today_str = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-                    cursor.execute("""
-                        INSERT INTO quant_signals (ticker, date, sentiment_score, sentiment_scored_at)
-                        VALUES (?, ?, ?, ?)
-                        ON CONFLICT(ticker, date) DO UPDATE SET
-                            sentiment_score = excluded.sentiment_score,
-                            sentiment_scored_at = excluded.sentiment_scored_at
-                    """, (ticker, today_str, score, scored_at))
-
-                conn.commit()
-                if score is None:
-                    cleared += 1
-                    logger.info("[%s] No headlines within %d days; sentiment cleared.", ticker, max_age_days)
-                else:
-                    logger.info("[%s] Processed Sentiment (%s): %+.3f", ticker, source, score)
-
-            except Exception as e:
-                logger.error("Failed to process sentiment for %s: %s", ticker, e)
-                conn.rollback()
-            finally:
-                time.sleep(random.uniform(0.5, 1.5))
-    finally:
-        if conn:
-            conn.close()
+        except Exception as e:
+            logger.error("Failed to process sentiment for %s: %s", ticker, e)
+        finally:
+            time.sleep(random.uniform(0.5, 1.5))
 
     logger.info(
         "FinBERT NLP Analysis completed: %d scored from Yahoo, %d from Google News, %d without headlines, %d unavailable.",

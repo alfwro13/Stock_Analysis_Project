@@ -46,7 +46,7 @@ from constants import (
     NLP_CB_TONE_THRESHOLD, NLP_FINBERT_REVISION, NLP_NEWS_FETCH_LIMIT, NLP_TEXT_TRUNCATE_CHARS,
 )
 
-pytestmark = pytest.mark.restore_tables("system_notifications")
+pytestmark = pytest.mark.restore_tables("system_notifications", "quant_signals")
 
 MAX_AGE_DAYS = 3
 
@@ -379,9 +379,40 @@ class TestUpdateAllSentiment:
         assert "AAPL" not in written
         assert "MSFT" in written
 
-    def test_connection_always_closed(self):
+    def test_connection_closed_after_each_ticker_write(self):
         conn, _, _ = self._run(["AAPL"], lambda *a: 0.0)
-        conn.close.assert_called_once()
+        assert conn.close.call_count == len(MACRO_TICKERS) + 1
+
+    def test_no_connection_is_held_while_a_ticker_is_fetched_and_scored(self):
+        """A backup restore drains the database gate, so the scan must hold no connection between per-ticker writes."""
+        import db.connection as db_connection
+
+        baseline = db_connection._live_connections
+        live_during_fetch = []
+
+        def _fetch(ticker, *a):
+            live_during_fetch.append(db_connection._live_connections)
+            return 0.25
+
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.fetch_and_score_news", side_effect=_fetch), \
+             patch("news.huggingface_engine.score_google_news", return_value=None), \
+             patch("news.huggingface_engine.notify"), \
+             patch("news.huggingface_engine.time") as mock_time:
+            mock_time.sleep = MagicMock()
+            update_all_sentiment(["SCANCONN.L"])
+
+        assert len(live_during_fetch) == len(MACRO_TICKERS) + 1
+        assert set(live_during_fetch) == {baseline}
+        assert db_connection._live_connections == baseline
+        conn = huggingface_engine.get_connection()
+        try:
+            rows = conn.execute(
+                "SELECT sentiment_score FROM quant_signals WHERE ticker = ?", ("SCANCONN.L",)
+            ).fetchall()
+        finally:
+            conn.close()
+        assert [r[0] for r in rows] == [0.25]
 
     def test_degraded_scan_alerts_once_and_rearms_after_a_healthy_scan(self):
         huggingface_engine._scan_degraded_alerted = False
