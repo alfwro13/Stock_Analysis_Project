@@ -145,7 +145,7 @@ _SAVE_TO_DB_DEFAULTS = dict(
     price=100.0, ma5=None, ma10=None, ma21=None, ma50=None, ma200=None,
     trend_50d="Neutral", trend_200d="Neutral", rsi=None, stop_loss=None,
     fifty_two_week_low=None, fifty_two_week_high=None,
-    trailing_pe=None, forward_pe=None, peg_ratio=None, peter_lynch_peg=None, price_to_book=None,
+    trailing_pe=None, forward_pe=None, peter_lynch_peg=None, price_to_book=None,
     price_to_sales=None, free_cash_flow=None, market_cap=None,
     profit_margin=None, roe=None, revenue_growth=None, debt_to_equity=None, current_ratio=None,
     operating_cash_flow=None,
@@ -367,34 +367,6 @@ class TestOverAgeFundamentalsDump:
         finally:
             conn.close()
         assert tuple(row) == ("Test Co", "GBp", None, None)
-
-
-def test_the_scan_stores_trailing_peg_and_ignores_peg_ratio(tmp_path):
-    ticker = "TST_QS_PEG"
-    info = {"shortName": "Test Co", "currency": "USD", "quoteType": "EQUITY", "pegRatio": 28.19, "trailingPegRatio": 2.16}
-    (tmp_path / f"{ticker}.json").write_text(json.dumps(info))
-    index = pd.date_range("2024-01-01", periods=260, freq="B")
-    close = pd.Series(range(260), index=index) * 0.1 + 100.0
-    frame = pd.DataFrame({"Open": close, "High": close + 1, "Low": close - 1, "Close": close, "Volume": 1_000_000.0})
-
-    engine = QuantEngine()
-    with patch("quant_signals.FUNDAMENTALS_DIR", tmp_path), patch.object(engine, "load_parquet", return_value=frame):
-        engine.analyze_ticker(ticker)
-    (tmp_path / f"{ticker}.json").write_text(json.dumps({k: v for k, v in info.items() if k != "trailingPegRatio"}))
-    with patch("quant_signals.FUNDAMENTALS_DIR", tmp_path), patch.object(engine, "load_parquet", return_value=frame):
-        first = _peg(ticker)
-        engine.analyze_ticker(ticker)
-
-    assert first == 2.16
-    assert _peg(ticker) is None
-
-
-def _peg(ticker):
-    conn = _db.get_connection()
-    try:
-        return conn.execute("SELECT peg_ratio FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()["peg_ratio"]
-    finally:
-        conn.close()
 
 
 @pytest.mark.parametrize("days_ahead", [None, 20])

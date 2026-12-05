@@ -436,13 +436,21 @@ class TestComputeQualityGrade:
     by universe/universe_fundamentals_engine.py/quant_signals.py, not an arbitrary ratio."""
 
     def _row(self, roe=None, debt=None, pe=None, peg=None):
-        return {'roe': roe, 'debt_to_equity': debt, 'trailing_pe': pe, 'peg_ratio': peg}
+        return {'roe': roe, 'debt_to_equity': debt, 'trailing_pe': pe, 'peter_lynch_peg': peg}
 
     def test_grade_a_full(self):
         assert compute_quality_grade(self._row(roe=0.20, debt=30, pe=20)) == 'A'
 
-    def test_grade_a_via_peg(self):
-        assert compute_quality_grade(self._row(roe=0.20, debt=30, peg=1.2)) == 'A'
+    def test_grade_a_via_peter_lynch_peg_at_or_below_the_fair_value_line(self):
+        assert compute_quality_grade(self._row(roe=0.20, debt=30, pe=30, peg=0.9)) == 'A'
+        assert compute_quality_grade(self._row(roe=0.20, debt=30, pe=30, peg=1.0)) == 'A'
+
+    def test_peter_lynch_peg_above_one_does_not_make_grade_a(self):
+        assert compute_quality_grade(self._row(roe=0.20, debt=30, pe=30, peg=1.2)) == 'B'
+
+    def test_non_positive_peter_lynch_peg_does_not_make_grade_a(self):
+        assert compute_quality_grade(self._row(roe=0.20, debt=30, pe=30, peg=0)) == 'B'
+        assert compute_quality_grade(self._row(roe=0.20, debt=30, pe=30, peg=-0.5)) == 'B'
 
     def test_grade_b(self):
         assert compute_quality_grade(self._row(roe=0.12, debt=80, pe=30)) == 'B'

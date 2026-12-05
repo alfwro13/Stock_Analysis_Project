@@ -445,7 +445,6 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
 
     trailing_pe    = info.get('trailingPE')
     forward_pe     = info.get('forwardPE')
-    peg_ratio      = info.get('trailingPegRatio')
     price_to_book, price_to_sales = currency_safe_price_ratios(info, currency)
     free_cash_flow = info.get('freeCashflow')
     market_cap     = info.get('marketCap')
@@ -495,7 +494,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 ticker, last_updated, company_name, sector, country, currency, quote_type,
                 current_price,
                 fifty_two_week_low, fifty_two_week_high,
-                trailing_pe, forward_pe, peg_ratio, peter_lynch_peg, price_to_book,
+                trailing_pe, forward_pe, peter_lynch_peg, price_to_book,
                 price_to_sales, free_cash_flow, market_cap,
                 profit_margin, roe, revenue_growth, debt_to_equity, current_ratio,
                 operating_cash_flow, dividend_yield, ex_dividend_date,
@@ -507,7 +506,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 ?, ?, ?, ?, ?, ?, ?,
                 ?,
                 ?, ?,
-                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?, ?, ?,
                 ?, ?, ?,
@@ -521,7 +520,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 country=excluded.country, currency=excluded.currency, quote_type=excluded.quote_type,
                 current_price=COALESCE(stock_signals.current_price, excluded.current_price),
                 fifty_two_week_low=excluded.fifty_two_week_low, fifty_two_week_high=excluded.fifty_two_week_high,
-                trailing_pe=excluded.trailing_pe, forward_pe=excluded.forward_pe, peg_ratio=excluded.peg_ratio,
+                trailing_pe=excluded.trailing_pe, forward_pe=excluded.forward_pe,
                 peter_lynch_peg=excluded.peter_lynch_peg, price_to_book=excluded.price_to_book,
                 price_to_sales=excluded.price_to_sales, free_cash_flow=excluded.free_cash_flow,
                 market_cap=excluded.market_cap,
@@ -540,7 +539,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
             ticker, timestamp, company_name, sector, country, currency, quote_type,
             _clean(current_price),
             _clean(fifty_two_week_low), _clean(fifty_two_week_high),
-            _clean(trailing_pe), _clean(forward_pe), _clean(peg_ratio), _clean(peter_lynch_peg), _clean(price_to_book),
+            _clean(trailing_pe), _clean(forward_pe), _clean(peter_lynch_peg), _clean(price_to_book),
             _clean(price_to_sales), _clean(free_cash_flow), _clean(market_cap),
             _clean(profit_margin), _clean(roe), _clean(revenue_growth), _clean(debt_to_equity), _clean(current_ratio),
             _clean(operating_cash_flow), _clean(dividend_yield), ex_dividend_date,

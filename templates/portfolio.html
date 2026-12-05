@@ -160,7 +160,6 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
             <th data-col-key="global_pnl"><abbr title="Unrealized P&amp;L across all accounts (in base currency)">Global P&amp;L</abbr></th>
             <th data-col-key="trend_50d">50D</th>
             <th data-col-key="trend_200d">200D</th>
-            <th data-col-key="peg_ratio"><abbr title="Yahoo's trailing PEG Ratio: trailing P/E divided by expected earnings growth.">PEG</abbr></th>
             <th data-col-key="pl_peg"><abbr title="Peter Lynch Fair Value">PL PEG</abbr></th>
             <th data-col-key="stop_loss">Stop-Loss</th>
             <th data-col-key="entry_zone"><abbr title="Volume Profile entry zone: the nearest High Volume Node or Value Area Low below the current price — a candidate limit-order buy level.">Entry Zone</abbr></th>
@@ -274,7 +273,6 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
             </td>
             <td data-sort="{{ 1 if item.trend_50d == 'UP' else 0 }}"><span class="{% if item.trend_50d == 'UP' %}trend-up{% else %}trend-down{% endif %}">{{ item.trend_50d }}</span></td>
             <td data-sort="{{ 1 if item.trend_200d == 'UP' else 0 }}"><span class="{% if item.trend_200d == 'UP' %}trend-up{% else %}trend-down{% endif %}">{{ item.trend_200d }}</span></td>
-            <td data-sort="{{ item.peg_ratio if item.peg_ratio is not none else 999 }}" class="num-cell">{% if item.peg_ratio is not none %}{{ "{:,.2f}".format(item.peg_ratio) }}{% else %}N/A{% endif %}</td>
             <td data-sort="{{ item.peter_lynch_peg if item.peter_lynch_peg is not none else 999 }}" class="num-cell">{% if item.peter_lynch_peg is not none %}{{ "{:,.2f}".format(item.peter_lynch_peg) }}{% else %}N/A{% endif %}</td>
             <td data-sort="{{ item.atr_stop_loss if item.atr_stop_loss is not none else -999 }}" class="text-warning num-cell">
                 {% if item.atr_stop_loss is not none %}

@@ -54,7 +54,7 @@
                 <td style="font-family:monospace;font-size:12px;">${fmt(r.sma_ext_pct, 1)}%</td>
                 <td style="font-family:monospace;font-size:12px;">${fmt(r.rsi_avg_20d, 1)}</td>
                 <td style="font-family:monospace;font-size:12px;">${fmt(r.ps_ratio, 1)}×</td>
-                <td style="font-family:monospace;font-size:12px;">${fmt(r.peg_ratio, 2)}</td>
+                <td style="font-family:monospace;font-size:12px;">${fmt(r.peter_lynch_peg, 2)}</td>
                 <td style="font-size:11px;color:#666;">${escapeHtml(r.scan_date || '')}</td>
             </tr>`).join('');
     }

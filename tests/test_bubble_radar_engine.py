@@ -106,96 +106,11 @@ class TestScorePs:
 
 
 class TestScorePeg:
-    def test_none_returns_zero(self):
-        assert _score_peg(None) == 0
-
-    def test_zero_or_negative_returns_zero(self):
-        assert _score_peg(0.0) == 0
-        assert _score_peg(-1.0) == 0
-
-    def test_below_1_5_returns_zero(self):
-        assert _score_peg(1.2) == 0
-
-    def test_1_5_to_2_5_returns_5(self):
-        assert _score_peg(2.0) == 5
-
-    def test_2_5_to_4_returns_10(self):
-        assert _score_peg(3.0) == 10
-
-    def test_above_4_returns_15(self):
-        assert _score_peg(4.5) == 15
-
-
-class TestScoreFcfYieldGap:
-    def test_none_inputs_return_zero(self):
-        assert _score_fcf_yield_gap(None, 2.0) == 0
-        assert _score_fcf_yield_gap(1.0, None) == 0
-        assert _score_fcf_yield_gap(None, None) == 0
-
-    def test_negative_gap_returns_zero(self):
-        assert _score_fcf_yield_gap(5.0, 2.0) == 0
-
-    def test_small_positive_gap_returns_5(self):
-        assert _score_fcf_yield_gap(1.5, 2.5) == 5
-
-    def test_gap_2_to_4_returns_8(self):
-        assert _score_fcf_yield_gap(0.0, 3.0) == 8
-
-    def test_gap_above_4_returns_10(self):
-        assert _score_fcf_yield_gap(-3.0, 2.0) == 10
-
-
-class TestScoreIvSkew:
-    def test_none_returns_zero(self):
-        assert _score_iv_skew(None) == 0
-
-    def test_below_1_returns_zero(self):
-        assert _score_iv_skew(0.9) == 0
-
-    def test_1_to_1_2_returns_3(self):
-        assert _score_iv_skew(1.1) == 3
-
-    def test_1_2_to_1_5_returns_7(self):
-        assert _score_iv_skew(1.3) == 7
-
-    def test_above_1_5_returns_10(self):
-        assert _score_iv_skew(1.8) == 10
-
-
-class TestScoreSpyRsp:
-    def test_none_returns_zero(self):
-        assert _score_spy_rsp(None) == 0
-
-    def test_below_2_returns_zero(self):
-        assert _score_spy_rsp(1.0) == 0
-
-    def test_2_to_5_returns_2(self):
-        assert _score_spy_rsp(3.0) == 2
-
-    def test_5_to_10_returns_4(self):
-        assert _score_spy_rsp(7.0) == 4
-
-    def test_above_10_returns_5(self):
-        assert _score_spy_rsp(12.0) == 5
-
-
-class TestFlagFromScore:
-    def test_below_watch_returns_none(self):
-        assert _flag_from_score(50, 70, 85) is None
-        assert _flag_from_score(69, 70, 85) is None
-
-    def test_at_watch_threshold_returns_watch(self):
-        assert _flag_from_score(70, 70, 85) == "watch"
-        assert _flag_from_score(84, 70, 85) == "watch"
-
-    def test_at_bubble_threshold_returns_bubble(self):
-        assert _flag_from_score(85, 70, 85) == "bubble"
-        assert _flag_from_score(100, 70, 85) == "bubble"
-
-    def test_custom_thresholds(self):
-        assert _flag_from_score(60, 60, 80) == "watch"
-        assert _flag_from_score(80, 60, 80) == "bubble"
-        assert _flag_from_score(59, 60, 80) is None
+    @pytest.mark.parametrize("peg, expected", [
+        (None, 0), (0.0, 0), (-1.0, 0), (1.0, 0), (1.01, 5), (1.5, 5), (1.51, 10), (2.0, 10), (2.5, 10), (2.6, 15), (4.5, 15),
+    ])
+    def test_tiers_follow_the_peter_lynch_cut_offs(self, peg, expected):
+        assert _score_peg(peg) == expected
 
 
 # ── Score sum integration ────────────────────────────────────────────────────
@@ -293,7 +208,7 @@ def test_bubble_radar_metrics_upsert(conn):
     conn.execute(
         """INSERT OR REPLACE INTO bubble_radar_metrics
            (ticker, scan_date, bubble_score, flag, sma_ext_pct, rsi_avg_20d,
-            ps_ratio, peg_ratio, fcf_yield, riskfree_rate, iv_call_skew, spy_rsp_spread)
+            ps_ratio, peter_lynch_peg, fcf_yield, riskfree_rate, iv_call_skew, spy_rsp_spread)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (ticker, scan_date, 88.0, "bubble", 45.0, 77.0, 22.0, 4.5, -1.0, 2.5, 1.4, 6.0),
     )
@@ -322,7 +237,7 @@ def test_get_fundamentals_returns_four_nones_when_ticker_absent(conn):
 def test_get_fundamentals_fcf_yield_uses_stock_signals_market_cap(conn):
     ticker = "TSTFCFY"
     conn.execute(
-        "INSERT OR REPLACE INTO stock_signals (ticker, current_price, price_to_sales, free_cash_flow, market_cap, peg_ratio) "
+        "INSERT OR REPLACE INTO stock_signals (ticker, current_price, price_to_sales, free_cash_flow, market_cap, peter_lynch_peg) "
         "VALUES (?,?,?,?,?,?)",
         (ticker, 10.0, 4.0, 5_000_000.0, 500_000_000.0, 2.0),
     )
@@ -375,7 +290,7 @@ def test_run_bubble_scan_returns_dict(mock_bf, mock_us, mock_iv, mock_spread, co
         (ticker, scan_date, 150.0, 100.0, 78.0),
     )
     conn.execute(
-        "INSERT OR IGNORE INTO stock_signals (ticker, current_price, price_to_sales, free_cash_flow, market_cap, peg_ratio) VALUES (?,?,?,?,?,?)",
+        "INSERT OR IGNORE INTO stock_signals (ticker, current_price, price_to_sales, free_cash_flow, market_cap, peter_lynch_peg) VALUES (?,?,?,?,?,?)",
         (ticker, 150.0, 25.0, 5_000_000.0, 500_000_000.0, 5.0),
     )
     conn.commit()

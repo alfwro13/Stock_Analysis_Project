@@ -156,10 +156,6 @@
             <span class="data-value">{% if stock.forward_pe %}{{ stock.forward_pe|round(2) }}{% else %}N/A{% endif %}</span>
         </div>
         <div class="data-row">
-            <span class="data-label"><abbr title="Yahoo's trailing PEG: trailing P/E divided by expected earnings growth. < 1.0 is considered cheap.">PEG Ratio:</abbr></span>
-            <span class="data-value">{% if stock.peg_ratio %}{{ stock.peg_ratio|round(2) }}{% else %}N/A{% endif %}</span>
-        </div>
-        <div class="data-row">
             <span class="data-label"><abbr title="Custom Calculation: P/E divided by Actual Earnings Growth.">Peter Lynch PEG:</abbr></span>
             <span class="data-value">{% if stock.peter_lynch_peg %}{{ stock.peter_lynch_peg|round(2) }}{% else %}N/A{% endif %}</span>
         </div>
