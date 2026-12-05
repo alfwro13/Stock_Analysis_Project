@@ -970,6 +970,7 @@ table.dataTable tbody tr td { color: #ccc; }
 .profiler-breakdown { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .profiler-tile { background: #252525; border: 1px solid #333; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .profiler-tile-label { font-size: var(--font-size-badge); text-transform: uppercase; letter-spacing: 0.5px; color: #888; }
+.ft-eu-ticker-input { min-width: 140px; font-size: var(--font-size-secondary); }
 .profiler-tile-value { font-size: var(--font-size-metric); font-weight: 600; color: #e0e0e0; font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) {
   .profiler-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }

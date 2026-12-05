@@ -1543,6 +1543,68 @@ class TestSearchByIsin:
         assert self.eng.search_by_isin("XX0000000003") is None
 
 
+# ─── TestIsinListings ────────────────────────────────────────────────────────
+
+class TestIsinListings:
+
+    def setup_method(self):
+        self.eng = YahooEngine()
+
+    def _mock_session(self, json_body, raise_for_status=None):
+        fake_resp = MagicMock()
+        fake_resp.json.return_value = json_body
+        if raise_for_status is not None:
+            fake_resp.raise_for_status.side_effect = raise_for_status
+        fake_session = MagicMock()
+        fake_session.get.return_value = fake_resp
+        mock_ctx = MagicMock()
+        mock_ctx.__enter__ = lambda s: fake_session
+        mock_ctx.__exit__ = MagicMock(return_value=False)
+        return mock_ctx, fake_session
+
+    @patch("yahoo_engine.yahoo_connection_boundary")
+    def test_returns_every_quote_with_its_exchange_code(self, mock_ctx):
+        mock_ctx.return_value, session = self._mock_session({"quotes": [
+            {"symbol": "ELEC.PA", "exchange": "PAR", "quoteType": "EQUITY"},
+            {"symbol": "ELEC.F", "exchange": "FRA", "quoteType": "EQUITY"},
+            {"symbol": "ELEC.XX", "quoteType": "EQUITY"},
+            {"exchange": "PAR"},
+        ]})
+        assert self.eng.isin_listings("FR0000031023") == [
+            {"symbol": "ELEC.PA", "exchange": "PAR", "quote_type": "EQUITY"},
+            {"symbol": "ELEC.F", "exchange": "FRA", "quote_type": "EQUITY"},
+            {"symbol": "ELEC.XX", "exchange": None, "quote_type": "EQUITY"},
+        ]
+        assert "q=FR0000031023" in session.get.call_args.args[0]
+
+    @patch("yahoo_engine.yahoo_connection_boundary")
+    def test_no_quotes_is_an_empty_list(self, mock_ctx):
+        mock_ctx.return_value, _ = self._mock_session({"quotes": []})
+        assert self.eng.isin_listings("FI0009000202") == []
+
+    @patch("yahoo_engine.yahoo_connection_boundary")
+    def test_http_error_raises_and_is_not_cached(self, mock_ctx):
+        mock_ctx.return_value, _ = self._mock_session({}, raise_for_status=RuntimeError("HTTP 429"))
+        with pytest.raises(RuntimeError, match="429"):
+            self.eng.isin_listings("XX0000000010")
+        mock_ctx.return_value, _ = self._mock_session({"quotes": [{"symbol": "A.PA", "exchange": "PAR"}]})
+        assert self.eng.isin_listings("XX0000000010")[0]["symbol"] == "A.PA"
+
+    @patch("yahoo_engine.yahoo_connection_boundary")
+    def test_connection_error_raises(self, mock_ctx):
+        mock_ctx.side_effect = RuntimeError("connection refused")
+        with pytest.raises(RuntimeError):
+            self.eng.isin_listings("XX0000000011")
+
+    @patch("yahoo_engine.yahoo_connection_boundary")
+    def test_caches_result_including_an_empty_one(self, mock_ctx):
+        mock_ctx.return_value, _ = self._mock_session({"quotes": []})
+        assert self.eng.isin_listings("XX0000000012") == []
+        mock_ctx.reset_mock()
+        assert self.eng.isin_listings("XX0000000012") == []
+        mock_ctx.assert_not_called()
+
+
 # ─── TestGetAnnualFinancials ──────────────────────────────────────────────────
 
 class TestGetAnnualFinancials:

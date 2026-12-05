@@ -369,7 +369,7 @@ class TestFreetradeEnrichmentRunners:
 
     def test_run_freetrade_enrichment_warns_on_early_stop_and_clears_the_flag(self):
         scheduler_jobs._freetrade_enrichment_running = True
-        summary = {"queued": 10, "enriched": 3, "failed": 0, "stopped": "Freetrade answered HTTP 429"}
+        summary = {"queued": 10, "enriched": 3, "resolved": 2, "unresolved": 0, "missing": 0, "failed": 0, "stopped": "Freetrade answered HTTP 429"}
         with patch("scheduling.scheduler_jobs.enrich_freetrade_instruments", return_value=summary) as enrich, \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
              patch("scheduling.scheduler_jobs.record_job_run") as record:
@@ -377,12 +377,12 @@ class TestFreetradeEnrichmentRunners:
 
         enrich.assert_called_once_with({"A": ("US", "A")})
         assert notify.call_args.args[0] == "Warning"
-        assert "HTTP 429" in notify.call_args.args[1] and "3 of 10" in notify.call_args.args[1]
+        assert "HTTP 429" in notify.call_args.args[1] and "3 and resolving 2 EU instruments of 10" in notify.call_args.args[1]
         record.assert_called_once_with("freetrade_enrichment_source")
         assert scheduler_jobs.freetrade_enrichment_running() is False
 
     def test_run_freetrade_enrichment_is_quiet_on_a_clean_run(self):
-        summary = {"queued": 2, "enriched": 2, "failed": 0, "stopped": None}
+        summary = {"queued": 2, "enriched": 2, "resolved": 0, "unresolved": 0, "missing": 0, "failed": 0, "stopped": None}
         with patch("scheduling.scheduler_jobs.enrich_freetrade_instruments", return_value=summary), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
              patch("scheduling.scheduler_jobs.record_job_run") as record:
@@ -390,6 +390,17 @@ class TestFreetradeEnrichmentRunners:
 
         notify.assert_not_called()
         record.assert_called_once_with("freetrade_enrichment_source")
+
+    def test_run_freetrade_enrichment_tells_the_operator_about_unresolved_eu_instruments(self):
+        summary = {"queued": 4, "enriched": 1, "resolved": 0, "unresolved": 3, "missing": 0, "failed": 0, "stopped": None}
+        with patch("scheduling.scheduler_jobs.enrich_freetrade_instruments", return_value=summary), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
+             patch("scheduling.scheduler_jobs.record_job_run"):
+            scheduler_jobs.run_freetrade_enrichment()
+
+        notify.assert_called_once()
+        assert notify.call_args.args[0] == "Info"
+        assert "3 EU instruments" in notify.call_args.args[1]
 
     def test_run_freetrade_enrichment_reports_an_exception_and_still_clears_the_flag(self):
         scheduler_jobs._freetrade_enrichment_running = True

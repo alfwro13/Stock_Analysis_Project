@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 import pytest
 
-pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "macro_regimes", "market_pulse_cache", "market_regimes", "scheduler_run_history", "stock_signals", "system_notifications", "treasury_auction_results", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "freetrade_eu_listings", "macro_regimes", "market_pulse_cache", "market_regimes", "scheduler_run_history", "stock_signals", "system_notifications", "treasury_auction_results", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 
 
@@ -560,6 +560,38 @@ def test_get_universe_freetrade_enrichment_status_returns_200(client):
     assert data["status"] == "success"
     assert {"eligible_count", "pending_count", "days_to_clear", "refresh_days"} <= set(data["breakdown"])
     assert isinstance(data["running"], bool)
+    assert {"page_missing_count", "eu_pending_count", "eu_resolved_count", "eu_manual_count", "eu_unresolved_count"} <= set(data["breakdown"])
+
+
+@pytest.mark.api
+def test_get_universe_freetrade_eu_listings_returns_the_review_list_and_counts(client):
+    """GET /api/universe/freetrade-eu-listings lists unresolved and hand-mapped EU entries with the per-status counts."""
+    from db.database import get_connection
+
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO freetrade_eu_listings (country, symbol, status, isin, venue_mic, currency, reason) "
+            "VALUES ('DE', 'ZZAPIEUd', 'unresolved', 'BE0003604155', 'XETR', 'EUR', 'Yahoo lists none.')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    resp = client.get("/api/universe/freetrade-eu-listings")
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
+    data = _json(resp)
+    assert data["status"] == "success"
+    row = next(l for l in data["listings"] if l["symbol"] == "ZZAPIEUd")
+    assert (row["country"], row["status"], row["venue"], row["reason"]) == ("DE", "unresolved", "Xetra", "Yahoo lists none.")
+    assert data["counts"]["unresolved"] >= 1 and {"pending", "resolved", "manual", "page_missing"} <= set(data["counts"])
+
+
+@pytest.mark.api
+def test_get_universe_freetrade_eu_listings_hides_a_failure(client):
+    with patch("api.routes_triggers.eu_listings_for_review", side_effect=RuntimeError("secret detail")):
+        resp = client.get("/api/universe/freetrade-eu-listings")
+    assert resp.status_code == 500
+    assert "secret detail" not in resp.text
 
 
 @pytest.mark.api

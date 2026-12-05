@@ -42,7 +42,7 @@ The system executes this through a streamlined resolution architecture:
 2. **US Fast-Path Bypass:** US instruments do not suffer from internal naming layout variances. The engine maps internal dots (.) to hyphens (-) and passes them directly to the database layer as US Equities.  
 3. **Mutual Fund ISIN Resolution:** Because UK Mutual Funds lack standardized ticker codes on external financial platforms, a GB symbol shaped like an ISIN (International Securities Identification Number) is queried against Yahoo Finance's internal search API to capture its proprietary local identifier (e.g., translating GB00BP9QDL57 to 0P0001SMTP.L). Answers are cached in `data/isin_ticker_cache.json`.  
 4. **UK Equities Standardization:** Other GB instruments are London Stock Exchange equities (LSE) and get the Yahoo Finance .L suffix; a share-class dot becomes a hyphen exactly as for US symbols (Freetrade's `BT.A` resolves to `BT-A.L`, the symbol the index scrape and LSE scraper already write).  
-5. **Strict Market Rejection:** To protect the database from low-quality, untracked, or highly fragmented European ticker data, the engine ignores the countries listed in `constants.FREETRADE_IGNORED_COUNTRIES` (AT, BE, DE, FI, FR, IT, NL, PT, SE) and skips any other country that is neither US nor GB, logging those with a warning.  
+5. **EU Instruments:** The sitemap's instruments from FR, DE, IT, FI, NL, BE, AT, PT and SE are kept as entries in `freetrade_eu_listings` (status `pending`) instead of being flagged from their symbol. Freetrade Data Enrichment resolves them (section 7); the sync flags nothing for them itself. An entry from any other country that is neither US, GB nor one of these is skipped, and the run logs a warning naming those countries.  
 6. **Completeness Guard:** If the sitemap lists fewer covered instruments than `constants.FREETRADE_SITEMAP_MIN_SHARE` (80%) of the currently flagged count, the run fails with an error and changes nothing, so a truncated or changed sitemap cannot wipe the flags.  
 7. **Schedule:** The scheduled Freetrade Broker Integration job follows the Frequency setting (Mon-Fri, Weekends Only or Every Day).
 
@@ -68,11 +68,11 @@ The sitemap carries a country, not an exchange code: US maps to the US exchange 
 
 ### **Strict Country Circuit Breaker Rule**
 
-Sitemap entries from the countries in `constants.FREETRADE_IGNORED_COUNTRIES` are skipped silently. An entry from any other country that is neither US nor GB is also skipped, and the run logs a warning naming those countries so a newly added Freetrade market is noticed.
+Sitemap entries from FR, DE, IT, FI, NL, BE, AT, PT and SE become EU entries awaiting an exact match (section 7). An entry from any other country that is neither US nor GB is skipped, and the run logs a warning naming those countries so a newly added Freetrade market is noticed.
 
 ## **🛡️ 3\. The Automated Blacklist Architecture**
 
-Even within the standard US and UK markets, some newly listed assets or niche funds might not immediately populate on Yahoo Finance.
+Even within the covered US, UK and EU markets, some newly listed assets or niche funds might not immediately populate on Yahoo Finance.
 
 To eliminate data dead-weight and prevent loop locking, the platform runs a self-healing, automated **Blacklist Architecture** linking the profile\_engine.py and freetrade\_engine.py modules:
 
@@ -162,7 +162,20 @@ Freetrade Data Enrichment is an optional step of the Freetrade Broker Integratio
 * **Pace:** one instrument at a time, 20-40 seconds apart (`FREETRADE_ENRICH_PAUSE_SECONDS`), up to Batch Size (`SCHEDULING.FREETRADE_SYNC.BATCH_SIZE`, default 300) per run.  
 * **Background thread:** the run uses its own thread outside Active Jobs, so it never holds back Restart or the git-pull auto-restart. A restart stops it and the next run carries on.  
 * **Queue:** Portfolio and Watchlist tickers first, then never-enriched instruments, then the oldest. An instrument is due when it was never enriched or was enriched more than 90 days ago (`FREETRADE_ENRICH_REFRESH_DAYS`). When `db.schema.migrate_db()` adds the `freetrade_enriched_at` column it stamps every row already flagged `is_freetrade`, so their stored name, subtitle and KIID link count as enriched and fall due 90 days later.  
-* **Early stop:** HTTP 403 or 429, or 5 consecutive failed pages (`FREETRADE_ENRICH_MAX_FAILURES`), end the run and send a Warning notification.  
+* **Early stop:** HTTP 403 or 429, or 5 consecutive failed pages (`FREETRADE_ENRICH_MAX_FAILURES`), end the run and send a Warning notification. A page without an instrument record counts as a failed page, so a changed page layout stops the run.  
+* **Missing pages:** a page answering 404, or carrying no instrument record, is stamped (`market_universe.freetrade_page_missing_at`, `freetrade_eu_listings.page_missing_at`) and not fetched again for `FREETRADE_PAGE_MISSING_RETRY_DAYS` (7) days. The stamp clears on the next good read.  
 * **Writes:** `company_name` only when empty; `freetrade_url` (KIID link), `isin`, subtitle and `quote_type` from Freetrade; `freetrade_enriched_at` records the UTC time (`NULL` = never enriched).  
-* **Settings panel:** four tiles (Eligible, Enriched, Stale (>90d), Pending Now) plus status lines, like the Fundamentals Data Profiler, and a **Run Enrichment Now** button (`POST /api/trigger-freetrade-enrichment`; `GET /api/universe/freetrade-enrichment-status`). A manual run is refused while a run or the Freetrade sync is going.  
+* **Settings panel:** tiles (Eligible, Enriched, Stale (>90d), Pending Now, Page Missing, EU Pending, EU Mapped, EU Unresolved) plus status lines, like the Fundamentals Data Profiler, and a **Run Enrichment Now** button (`POST /api/trigger-freetrade-enrichment`; `GET /api/universe/freetrade-enrichment-status`). A manual run is refused while a run or the Freetrade sync is going.  
 * **Workflow Monitor:** shown as a non-job node, Freetrade Data Enrichment.
+
+### **EU instruments**
+
+The 779 EU instruments of the sitemap (FR, DE, IT, FI, NL, BE, AT, PT, SE) are entries in `freetrade_eu_listings` (`country`, `symbol` primary key; `status` `pending`, `resolved`, `unresolved` or `manual`). Enrichment fetches each pending entry's Freetrade page after the Portfolio and Watchlist instruments and before the rest of the queue, and flags it only on an exact match. Nothing is guessed from symbol strings or names.
+
+* **Page facts:** the page's ISIN, venue and currency. The venue is the page's exchange id, else the trailing venue letter of the sitemap symbol (`p`, `d`, `m`, `h`, `a`, `b`, `v`, `u`).  
+* **Yahoo match:** Yahoo's ISIN search must list exactly one symbol on that venue's Yahoo exchange, and that symbol's Yahoo quote must confirm the exchange, the currency and a price.  
+* **Venues:** Euronext Paris (`.PA`), Euronext Amsterdam (`.AS`), Euronext Brussels (`.BR`), Euronext Lisbon (`.LS`), Xetra (`.DE`), Borsa Italiana (`.MI`), Nasdaq Helsinki (`.HE`), Nasdaq Stockholm (`.ST`) and Wiener Börse (`.VI`). A flagged EU ticker carries one `market_universe.exchange` label per venue.  
+* **No exact match:** the entry becomes `unresolved` with a reason and is never retried automatically. When Yahoo has no symbol on the venue Freetrade trades on (for example an instrument traded on Xetra that Yahoo lists only on Euronext Brussels), it stays unresolved. A failed Yahoo call leaves the entry `pending`.  
+* **Manual mapping:** **Settings → Market Universe Pipeline → Freetrade Broker Integration → EU instruments to map** lists unresolved and manual entries. The operator enters a Yahoo ticker that is on a covered EU venue, has a Yahoo quote and matches the page currency (`POST /api/universe/freetrade-eu-mapping`), which flags it and sets the status `manual`. Clearing a manual mapping returns the entry to automatic matching.  
+* **Notification:** a run that leaves unresolved EU entries reports their number.  
+* **Downstream:** the exchange hours and holiday calendars cover all nine suffixes (Paris, Amsterdam, Brussels and Lisbon share the Euronext bucket). The ML per-exchange label groups them by those buckets; an exchange with fewer than `ML_EXCHANGE_MIN_TICKERS` tickers is ranked against the whole date. The universe history step fetches about 780 more tickers.
