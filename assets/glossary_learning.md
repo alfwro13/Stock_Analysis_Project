@@ -16,16 +16,16 @@ strong ones, without any scores or gamification beyond visible progress.
 
 | Concern | File |
 |---|---|
-| Card content (git-tracked, one entry per glossary term-box) | `learn_cards_seed.py` |
+| Card content (git-tracked, one entry per glossary term-box) | `learn/learn_cards_seed.py` |
 | DB tables + idempotent seeding | `db/schema.py` (`learn_cards`, `learn_term_state`, `_seed_learn_cards()`) |
-| Leitner-box math, session builder, overview | `glossary_learn_engine.py` |
+| Leitner-box math, session builder, overview | `learn/glossary_learn_engine.py` |
 | API endpoints | `api/routes.py` (`/api/learn/overview`, `/api/learn/session`, `/api/learn/answer`, `/api/learn/preference`) |
 | Page route | `pages/page_routes.py` (`GET /glossary/learn`) |
 | Study UI | `templates/learn.html` + `static/js/learn.js` |
 
 Card content lives in a git-tracked Python module (not `data/`, which is gitignored) so it
 survives deployments and is upserted into `learn_cards` on every `init_db()` run — editing a
-card's question/answer/distractors in `learn_cards_seed.py` and restarting the app is enough to
+card's question/answer/distractors in `learn/learn_cards_seed.py` and restarting the app is enough to
 update it. `learn_term_state` (per-term progress) is never touched by re-seeding.
 
 ## Leitner-box spec
@@ -57,7 +57,7 @@ All timestamps are UTC (`datetime.now(timezone.utc)`), matching the app-wide tim
 ## Course structure
 
 Terms are grouped into 32 levels matching the glossary's own accordion sections
-(`learn_cards_seed.LEVELS`), ordered from foundational to advanced: Market Fundamentals →
+(`learn.learn_cards_seed.LEVELS`), ordered from foundational to advanced: Market Fundamentals →
 Candlestick Anatomy → Technical Analysis → Company Valuation → Trading Strategies →
 Investor Psychology → AI & Risk Metrics → … → System Methodology. A level unlocks once at least
 80% of the previous level's terms have been studied at least once, so the course can't jump
@@ -65,7 +65,7 @@ straight to advanced engine terminology before the fundamentals are covered.
 
 ## Session composition
 
-`glossary_learn_engine.build_session(size=10, section_id=None, include_locked=False)`:
+`learn.glossary_learn_engine.build_session(size=10, section_id=None, include_locked=False)`:
 1. Due reviews first (`due_at <= now`), oldest debt first.
 2. Remaining slots filled with unstudied terms from the lowest unlocked, incomplete level — or,
    with `include_locked=True`, from the lowest incomplete level regardless of lock status (still in
@@ -95,7 +95,7 @@ on page load.
 levels once the due reviews and current unlocked level(s) run out — `build_session(include_locked=True)`,
 requested via `POST /api/learn/session?study_all=true` (`static/js/learn.js`:
 `learnStartSessionFromDashboard()`). Unlike Unlock All, this does change session composition, but
-still walks `learn_cards_seed.LEVELS` in the same course order — it only removes the stop-at-the-
+still walks `learn.learn_cards_seed.LEVELS` in the same course order — it only removes the stop-at-the-
 lock-boundary condition, it does not reorder or randomize across levels. Persisted the same way, via
 `UI_PREFERENCES.GLOSSARY_LEARN_STUDY_ALL`.
 
@@ -112,7 +112,7 @@ so the pattern being asked about is visible while answering, not only afterward.
 
 ## `explanation` / `candle_html` fields
 
-Both are populated once, in `learn_cards_seed.py`, by copying the source-of-truth content
+Both are populated once, in `learn/learn_cards_seed.py`, by copying the source-of-truth content
 straight out of the matching `templates/glossary/_*.html` term-box (its `<p>` paragraphs for
 `explanation`; its `<div class="candle-display">…</div>` block for `candle_html`, on the handful
 of candlestick cards that have one) — there is no runtime HTML scraping or templating, and no
@@ -126,7 +126,7 @@ nullable and only set for cards with a matching candle visual.
 
 When a new `<div class="term-box">` is added to any `templates/glossary/_*.html` partial:
 
-1. Add a matching entry to `learn_cards_seed.CARDS` — `term_key` (unique slug), `section_id`
+1. Add a matching entry to `learn.learn_cards_seed.CARDS` — `term_key` (unique slug), `section_id`
    (an existing `LEVELS` entry, or a new one added to `LEVELS` if it's a new section),
    `term_title` (must exactly match the term-box's `<span class="term-title">` text, including
    punctuation — entity-decoded and whitespace-normalized for comparison), `question`, `answer`,
@@ -134,7 +134,7 @@ When a new `<div class="term-box">` is added to any `templates/glossary/_*.html`
    see "`explanation` / `candle_html` fields" above). Add `candle_html` too if the term-box has a
    `.candle-display` block.
 2. Restart the app — `_seed_learn_cards()` upserts the new card on the next `init_db()` run.
-3. `tests/test_glossary_learn_seed.py`'s coverage tests enforce this 1:1 — a term-box with no
+3. `tests/learn/test_glossary_learn_seed.py`'s coverage tests enforce this 1:1 — a term-box with no
    seed card (or a seed card with no matching term-box) fails the suite, so forgetting this step
    is caught by `./run_tests.sh`, not silently shipped.
 

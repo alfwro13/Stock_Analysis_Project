@@ -2220,7 +2220,7 @@ def test_post_learn_session_with_section_id_scopes_to_that_section(client):
     data = resp.json()
     assert data.get("status") == "success"
 
-    import learn_cards_seed
+    from learn import learn_cards_seed
     expected_total = sum(1 for c in learn_cards_seed.CARDS if c["section_id"] == "candlesticks")
     assert len(data["cards"]) == expected_total
 
@@ -2493,7 +2493,7 @@ def test_post_learn_session_with_study_all_includes_locked_levels(client):
         conn.execute("DELETE FROM learn_term_state")
         conn.commit()
 
-        import glossary_learn_engine
+        from learn import glossary_learn_engine
         overview_result = glossary_learn_engine.overview()
         level1_total = next(
             lvl["total"] for lvl in overview_result["levels"] if lvl["section_id"] == "market-fundamentals"

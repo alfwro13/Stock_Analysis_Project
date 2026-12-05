@@ -2,7 +2,7 @@
 
 Each entry mirrors one glossary term-box (templates/glossary/_*.html). term_title
 must match the glossary <span class="term-title"> text exactly (entity-decoded,
-whitespace-normalized) -- tests/test_glossary_learn_seed.py enforces this.
+whitespace-normalized) -- tests/learn/test_glossary_learn_seed.py enforces this.
 
 `explanation` is the term-box's own prose (HTML), reused verbatim so the Learn
 quiz can show the real material instead of a bare answer string; `candle_html`
@@ -51,7 +51,6 @@ LEVELS = [
 ]
 
 CARDS = [
-    # --- market-fundamentals ---
     {
         "term_key": "stocks-and-shares",
         "section_id": "market-fundamentals",
@@ -468,7 +467,6 @@ CARDS = [
 <p>Risk tolerance sits on a spectrum, from <strong>risk-averse</strong> (capital preservation first — cash, short-dated bonds) through <strong>conservative</strong> and <strong>moderate</strong> (a blended stock/bond split, often used as a default balanced allocation) to <strong>aggressive</strong> and <strong>speculative</strong> (equity-heavy or concentrated positions accepting large swings for higher expected return). A longer time horizon, stable income, and a solid emergency fund generally support sitting further along the aggressive end, since there's less chance of being forced to sell at a bad moment.</p>
 <p>A simple practical check some investors use: picture your current allocation losing a third of its value in a matter of weeks — if that scenario would make you sell everything (crystallising the loss) rather than sit tight, your actual risk tolerance is lower than your portfolio currently assumes, regardless of what a questionnaire might have said beforehand.</p>""",
     },
-    # --- candlesticks ---
     {
         "term_key": "reading-a-candlestick-basics",
         "section_id": "candlesticks",
@@ -690,7 +688,6 @@ CARDS = [
                     <div class="candle-explanation">Day 2 opens below Day 1's close (weakness) but fights back above Day 1's midpoint — buyers are clearly defending the low. A weaker signal than Engulfing but still meaningful buyer interest.</div>
                 </div>""",
     },
-    # --- technicals ---
     {
         "term_key": "moving-averages",
         "section_id": "technicals",
@@ -903,7 +900,6 @@ CARDS = [
 <p><strong>Continuation patterns</strong> signal a pause within an ongoing trend before it resumes. A <strong>triangle</strong> forms as the trading range narrows — an <strong>ascending triangle</strong> (flat resistance, rising support) leans bullish, a <strong>descending triangle</strong> (falling resistance, flat support) leans bearish, and a <strong>symmetrical triangle</strong> (both lines converging) is directionally neutral until it breaks. A <strong>flag</strong> or <strong>pennant</strong> is a brief, tight consolidation right after a sharp move (the "pole"), usually resolving in the same direction the pole was heading. A <strong>Cup and Handle</strong> is a longer, U-shaped consolidation (the cup) followed by a shallow pullback (the handle) before a bullish breakout.</p>
 <p>Across all of these, the same two confirmation rules that apply to candlestick patterns apply here too: volume should expand on the actual breakout (confirming real participation, not a false move), and the pattern is more trustworthy at a well-established support/resistance level or after a sustained trend than in the middle of a directionless range.</p>""",
     },
-    # --- fundamentals ---
     {
         "term_key": "what-is-fundamental-valuation",
         "section_id": "fundamentals",
@@ -1113,7 +1109,6 @@ CARDS = [
 <p>Four common sources of moat: <strong>network effects</strong> (the product gets more valuable as more people use it — a card payment network, a marketplace); <strong>switching costs</strong> (leaving is expensive or disruptive enough that customers stay even when a cheaper option exists — enterprise software, a bank you've used for years); <strong>cost advantages</strong> (structurally lower costs from scale or a proprietary process let the company underprice rivals and still be profitable); and <strong>intangible assets</strong> (a strong brand, patents, or a regulatory licence that a competitor can't simply replicate).</p>
 <p>A company with a genuine moat can sustain a high ROIC (see the Profitability & Efficiency Ratios box above) for far longer than one without — which is exactly why moat and ROIC tend to be discussed together: ROIC is the measurable symptom, the moat is the underlying cause.</p>""",
     },
-    # --- strategies ---
     {
         "term_key": "macd-reversal",
         "section_id": "strategies",
@@ -1521,7 +1516,6 @@ CARDS = [
 <p>The concept, popularised by William O'Neil and his CANSLIM method, is straightforward: if you're going to own individual stocks rather than just the index, you want stocks that are outperforming the market — not just rising because a rising tide is lifting all boats. A Market Leader rises faster than the index in bull markets and falls less (or continues rising) when the market corrects. That relative strength reflects genuine investor demand and institutional accumulation.</p>
 <p>Practically: during a market rally, owning market leaders means your portfolio outperforms. During a correction, market leaders often signal their strength by refusing to fall as much as the broad market. When even market leaders start declining at the rate of the index, it is often an early warning that the rally is faltering.</p>""",
     },
-    # --- behavioral-finance ---
     {
         "term_key": "cognitive-biases-investing",
         "section_id": "behavioral-finance",
@@ -1552,7 +1546,6 @@ CARDS = [
 <p>A full speculative <strong>mania</strong> tends to follow a recognisable arc: a genuine development creates real opportunity (displacement), attracts increasing capital as early gains prove out (boom), then draws in the general public purely because prices are rising (euphoria) — at which point the buying is driven by the price action itself rather than anything fundamental, right before the reversal.</p>
 <p>Because sentiment extremes are measurable, they double as <strong>contrarian indicators</strong>: survey-based gauges (like the CNN Fear &amp; Greed Index this app's Market Sentiment page already tracks), volatility-based gauges (the VIX), and positioning data (elevated margin debt, skewed put/call ratios) all tend to cluster at genuine price extremes. This doesn't mean sentiment extremes mark the exact top or bottom — only that when nearly everyone already agrees on a direction, there are very few investors left to push the price further that way.</p>""",
     },
-    # --- machine-learning ---
     {
         "term_key": "ml-confidence-score",
         "section_id": "machine-learning",
@@ -1825,7 +1818,6 @@ CARDS = [
 <p>A result of 0.73 means 730 out of 1,000 simulated futures reached or exceeded your target — a 73% success rate. Whether 73% is "good enough" is entirely personal. Some investors accept 60% (they're comfortable with the risk and have other income sources). Others want 90%+ before they feel secure. Increasing probability of success requires either a lower target, a longer timeline, more savings contributions, or a higher-return (but higher-risk) portfolio — there is no free lunch.</p>
 <p>One important nuance: this metric assumes you do nothing for the entire horizon (no rebalancing, no additional contributions, no withdrawals other than a set rate). In reality, active management of the portfolio — rebalancing, adding contributions during downturns — meaningfully improves real-world outcomes beyond what the simulation shows. The simulation is a conservative baseline.</p>""",
     },
-    # --- earnings-vol ---
     {
         "term_key": "what-happens-at-earnings",
         "section_id": "earnings-vol",
@@ -1898,7 +1890,6 @@ CARDS = [
         "explanation": """<p>The Historical Average Move above is <strong>unsigned</strong> — it tells you how big past earnings reactions have been, but not which direction. Post-Earnings Drift is the <strong>signed</strong> (directional) version, tracked at three horizons: 1, 5, and 20 trading days after the pre-earnings close. For each horizon, the engine looks at the ticker's last (up to) 4 earnings events and reports the average signed % change and how many of those events were positive — e.g. "3 of 4 up, average +2.1%" at 1 day, "+4.3%" at 20 days.</p>
 <p>This is a purely historical, ticker-specific baseline — it says nothing about <em>why</em> a stock tends to drift a certain way after its earnings, only that it has. The dashboard also logs an explicit prediction shortly before each upcoming earnings date, projecting the pre-earnings close forward using this same signed historical average, and tracks whether the actual price move matched the predicted direction at each horizon once enough time has passed (see the Earnings Volatility Accuracy page). As with the Edge Score above, this is based on a small sample (up to 4 past events) and is a starting point for research, not a guarantee.</p>""",
     },
-    # --- dip-radar ---
     {
         "term_key": "intraday-mean-reversion",
         "section_id": "dip-radar",
@@ -1988,7 +1979,6 @@ CARDS = [
 <p>This design is intentional. Running continuous intraday scans on thousands of tickers simultaneously would generate enormous alert volumes — most of them noise. By requiring manual activation per ticker, the system becomes a precision tool: you identify stocks you want to watch for intraday entry opportunities (perhaps because overnight analysis identified them as interesting setups), activate Dip Radar on them, and then the system monitors for the specific combination of exhaustion signals while you are away from the screen.</p>
 <p>The deduplication system (the <code>alert_state</code> table) ensures that once an alert fires at a high score level, the same ticker does not generate repeated alerts for the same signal event — it is armed once per session, fires once when the threshold is crossed, then disarms for that session. This prevents alert fatigue from a single sustained dip generating dozens of notifications.</p>""",
     },
-    # --- bubble-radar ---
     {
         "term_key": "what-bubble-radar-detects",
         "section_id": "bubble-radar",
@@ -2104,7 +2094,6 @@ CARDS = [
 <p><strong>Bubble Risk</strong> (red flag) means the composite score has crossed the upper threshold and multiple independent metrics are simultaneously in extreme territory. This is the "the lights are flashing" state — not a sell signal, but a strong prompt to ask whether you have an exit strategy and whether your current position size reflects the elevated risk.</p>
 <p>Both thresholds are configurable in Settings because investors have different risk tolerances and time horizons. A long-term, diversified investor might set higher thresholds than a more active trader who is more sensitive to short-term valuation extremes.</p>""",
     },
-    # --- pairs-spread-monitor ---
     {
         "term_key": "what-pairs-spread-monitor-detects",
         "section_id": "pairs-spread-monitor",
@@ -2161,7 +2150,6 @@ CARDS = [
         "explanation": """<p>By default the monitor scans your <strong>Portfolio + Watchlist</strong> — a small, fast scan that runs automatically on a schedule and fires alerts. A <strong>Universe</strong> scope is also available, scanning the full market universe (thousands of tickers) for correlated pairs you don't currently hold or watch.</p>
 <p>Universe is <strong>on-demand only</strong> — triggered manually from the report page, never run automatically. A full-universe correlation scan is expensive (many more tickers means many more candidate pairs to check), and firing alerts off a scan the operator didn't ask for and may not repeat again soon would defeat the point of the alert dedup/cooldown model, which assumes a recurring scan cadence. Universe results are shown on the page but never trigger a notification.</p>""",
     },
-    # --- pillar-confluence ---
     {
         "term_key": "what-pillar-confluence-detects",
         "section_id": "pillar-confluence",
@@ -2230,7 +2218,6 @@ CARDS = [
         ],
         "explanation": """<p>Bullish confluence: at least 2 of the 3 pillars vote "up" and none votes "down". Bearish confluence is the mirror case. A ticker with, say, one bullish and one bearish pillar never reaches confluence regardless of the third pillar's vote — genuine disagreement blocks the flag by design.</p>""",
     },
-    # --- regime-weighted-score ---
     {
         "term_key": "what-conviction-score-measures",
         "section_id": "regime-weighted-score",
@@ -2271,7 +2258,6 @@ CARDS = [
         ],
         "explanation": """<p>When the Price HMM is in its <strong>High Volatility</strong> state and that state's fitted average daily return is below a configurable floor (default 0% per day) or unknown, or whenever the Isolation Forest's market-wide stress score crosses a configurable threshold, the score is suppressed entirely rather than reweighted — it shows as "No signal," never a number. None of the four inputs were validated to mean anything during a genuine market crash, and a High Volatility state with a positive average return is scored with its own weights instead, and the market-stress score itself is non-directional (high = unusual, not bullish or bearish), so it can't be folded into a weighted blend the way the other four can. A hard veto is more honest here than fabricating a reweighted number from inputs whose real-world meaning has broken down.</p>""",
     },
-    # --- buy-recommendation ---
     {
         "term_key": "what-buy-recommendation-combines",
         "section_id": "buy-recommendation",
@@ -2324,7 +2310,6 @@ CARDS = [
         ],
         "explanation": """<p>This gate deliberately reuses the app's existing <strong>fixed-fractional, ATR-based</strong> stop-loss math rather than a Kelly Criterion calculation. This app already chose fixed-fractional sizing over Kelly for Position Sizing — Kelly's theoretically "optimal" bet size is aggressive enough that it assumes your edge estimate is exactly correct, which real-world edge estimates rarely are. The Recommendation Risk/Reward Gate reuses that same rationale rather than reopening it.</p>""",
     },
-    # --- predicted-movers ---
     {
         "term_key": "what-predicted-movers-detects",
         "section_id": "predicted-movers",
@@ -2436,7 +2421,6 @@ CARDS = [
         "explanation": """<p>The Stable Shortlist is judged only on snapshots recorded from now on. For each snapshot, the app follows every tracked name for 10 trading sessions from its saved reference close, then compares the members' average return with the average return of the other names that snapshot tracked.</p>
 <p>Weekly snapshots overlap — each follow-up window is 10 sessions long but a new snapshot starts every 5 — so the results are not independent trades. The ML list also shows how often its predicted direction was right and how often the final price landed inside the Q10–Q90 band. History is never rebuilt backwards, because that would use today's model on past dates.</p>""",
     },
-    # --- sector-relative-momentum ---
     {
         "term_key": "what-sector-relative-momentum-measures",
         "section_id": "sector-relative-momentum",
@@ -2493,7 +2477,6 @@ CARDS = [
         "explanation": """<p>The existing <strong>Relative Strength 5D / 20D</strong> columns subtract the S&amp;P 500 (SPY) return from the stock's return, so they say whether a stock is beating the <em>market</em>. <strong>Sector-Relative Momentum</strong> instead compares the stock with the stocks in its own sector and currency, so it says whether it is beating its <em>peers</em>.</p>
 <p>The two answer different questions: a technology stock can lag the market while still leading a weak technology sector, or beat the market while trailing its own sector. Neither is the same as the Relative Strength Leaders report, which screens for stocks above their 50-day average ranked by RSI and MACD rather than by relative return.</p>""",
     },
-    # --- ticker-notes ---
     {
         "term_key": "ticker-notes",
         "section_id": "ticker-notes",
@@ -2509,7 +2492,6 @@ CARDS = [
 <p>Every note is permanently timestamped and kept as its own entry — adding a new note never overwrites an earlier one, so a ticker's notes build up into a running research log over time. Notes can be edited or deleted later from either the Stock Detail page or the Ticker Notes report.</p>
 <p>Once a ticker has at least one note, a <strong>Notes</strong> section appears on its Stock Detail page, above System Verdict, listing every note newest first. The <strong>Ticker Notes</strong> report (Reports → Ticker Notes) lists every ticker with a saved note across the whole app — expand a row to see that ticker's full note history.</p>""",
     },
-    # --- forensic-screener ---
     {
         "term_key": "why-forensic-accounting-matters",
         "section_id": "forensic-screener",
@@ -2572,7 +2554,6 @@ CARDS = [
 <p>It uses eight indices, each measuring a specific ratio that has been found to deviate systematically from normal when companies are manipulating their reported earnings:</p>
 <p>The model requires two consecutive annual reporting periods and therefore cannot be applied to newly listed companies or ETFs. The detection rate on confirmed manipulators is approximately 76% — not perfect, but powerful as a screening tool.</p>""",
     },
-    # --- fx-drag ---
     {
         "term_key": "currency-problem-uk-investors",
         "section_id": "fx-drag",
@@ -2649,7 +2630,6 @@ CARDS = [
 <p>Every Buy transaction records the price in the asset's native currency (USD) alongside its own exchange rate to your base currency (GBP). From these two values, the app can reverse-engineer the implied GBP/USD exchange rate at the time of purchase — without needing a separate historical FX database. If you bought Apple at $180 with a stored exchange rate of 0.8, the implied buy-rate was £1 = $1.25.</p>
 <p>This means Lifetime Mode shows you the true FX effect on your actual investment — not a hypothetical position opened at some arbitrary date, but your real cost basis. For long-held positions spanning multiple purchases at different exchange rates, the buy-rate is computed as a weighted average across all Buy transactions, across every built-in account.</p>""",
     },
-    # --- performance-analytics ---
     {
         "term_key": "what-portfolio-tearsheet-does",
         "section_id": "performance-analytics",
@@ -2722,7 +2702,6 @@ CARDS = [
         ],
         "explanation": """<p>The <strong>Underwater Chart</strong> plots the drawdown curve directly — every dip below the water line and how long it took to recover. The <strong>Cumulative Growth</strong> chart indexes the portfolio and its benchmark to a common starting value of 100, making relative performance easy to read regardless of the portfolio's actual size. The <strong>Monthly Returns Heatmap</strong> lays out every calendar month's compounded return in a year × month grid — the tearsheet's signature view for spotting seasonal patterns or a handful of outsized months driving overall performance. A <strong>Daily Return Distribution</strong> histogram, with the mean and 5th-percentile (VaR 95%) marked, rounds out the picture of what a "typical" day actually looked like.</p>""",
     },
-    # --- portfolio-optimizer ---
     {
         "term_key": "what-portfolio-optimizer-does",
         "section_id": "portfolio-optimizer",
@@ -2891,7 +2870,6 @@ CARDS = [
         "explanation": """<p>One line per mix showing what 100 invested at the start of the period would have grown to if that mix's weights had been held every day over the same past days the Optimizer learned from. It puts your portfolio, the Steadiest Mix, the Best Reward-for-Risk Mix, the Equal Weight Mix and any chosen Strategy on one picture, so you can see which would have gone furthest and which would have had the bumpiest ride.</p>
 <p>The optimized mixes were fitted on these very days, so their lines flatter themselves; the chart compares mixes on shared history and is not a forecast. Cash held back by a Cash Reserve earns the risk-free rate. For a rule replayed with costs and next-close trading, use the Strategy Backtester.</p>""",
     },
-    # --- strategy-backtester ---
     {
         "term_key": "what-strategy-backtester-does",
         "section_id": "strategy-backtester",
@@ -3044,7 +3022,6 @@ CARDS = [
         ],
         "explanation": """<p>A run is marked <strong>Incomplete</strong> when a ticker had no closing price on a day its market was open and not on a known holiday. The backtester never invents a price: the previous price is carried only so the portfolio can still be valued, and no trade is ever made using a carried price.</p>""",
     },
-    # --- stress-tester ---
     {
         "term_key": "what-stress-tester-does",
         "section_id": "stress-tester",
@@ -3104,7 +3081,6 @@ CARDS = [
 <p>Two reasons make that impossible for most portfolios: First, the app only holds 2 years of daily price history per ticker — the GFC, Dot-com, COVID, and 2022 shock are all outside that window for different reasons. Second, many holdings in a modern portfolio — newer ETFs, recently-listed stocks, companies that merged or were acquired — simply did not exist or traded very differently during those historical crises. There is no "actual 2008 price" for a stock that IPO'd in 2021.</p>
 <p>The beta-shock parametric model works for <em>any</em> holding regardless of listing date, is transparent about its assumptions, and can be applied consistently across the whole portfolio. Its limitation is that it assumes beta and sector relationships are stable across market regimes — a stock with β=1.5 in calm markets may behave very differently in a genuine crisis when correlations spike and liquidity dries up. Treat the stress test results as directionally informative order-of-magnitude estimates, not precise predictions.</p>""",
     },
-    # --- etf-predictor ---
     {
         "term_key": "etf-price-predictor-what-it-solves",
         "section_id": "etf-predictor",
@@ -3180,7 +3156,6 @@ CARDS = [
 <p>If you configure Apple at 25%, Microsoft at 20%, NVIDIA at 15%, and others, but these sum to only 75%, the system normalises them to 100% (dividing each by 0.75) so that the weighted returns sum to a meaningful basket return. You always see the normalised weights used in the prediction.</p>
 <p>Weights at the time of each prediction are saved as a snapshot with the prediction record. This means that if you later edit the basket configuration, historical accuracy calculations are not corrupted — each past prediction is evaluated against the weights that were actually in effect when it was made.</p>""",
     },
-    # --- sovereign-debt-auction ---
     {
         "term_key": "sovereign-debt-auction-monitor",
         "section_id": "sovereign-debt-auction",
@@ -3316,7 +3291,6 @@ CARDS = [
 <p>The 6-auction window is deliberately short. Using 12 or 24 auctions would make the baseline too slow to reflect current market conditions. Using only 2 or 3 would make it too volatile and noisy. Six auctions (typically covering 3–6 months for most maturities) provides a balance between recency and statistical stability.</p>
 <p>Reopened auctions are pooled with the original issue — a "29-year 10-month" reopening counts as a 30-year. Inflation-linked (TIPS) and floating-rate (FRN) auctions each get their own baseline, because their demand is not comparable with ordinary fixed-rate auctions.</p>""",
     },
-    # --- accounts ---
     {
         "term_key": "built-in-accounts-what-it-solves",
         "section_id": "accounts",
@@ -3612,7 +3586,6 @@ CARDS = [
         "explanation": """<p>The <strong>"Export to CSV"</strong> link on each account card downloads its entire transaction ledger with column headers that deliberately mirror the Import from CSV format, so the file doubles as a practical backup — easy to read against a brokerage statement and close to ready for re-import. <code>Fee</code> stands in for the import format's separate <code>Stamp Duty</code> and <code>Dividend Withheld Tax Amount</code> columns, since the ledger doesn't track those separately — re-importing an export as-is will fail the importer's required-column check until those headers are restored by hand. <strong>Fee</strong> and <strong>Transfer</strong> rows have no equivalent in the GIA <code>Type</code> vocabulary and are written as <code>FEE</code>/<code>TRANSFER</code>, which the importer skips on re-import exactly like it already skips <code>INTERNAL_TRANSFER</code>.</p>
 <p>The <strong>Position</strong> column reads <code>closed</code> only once a ticker has been <strong>fully exited</strong> — every share sold, none remaining — and is left blank otherwise, including while a position is only partially sold down. It's also populated on a ticker's Dividend rows, not just its Buy/Sell rows, so a dividend received before a position was later closed out still shows the right status with hindsight.</p>""",
     },
-    # --- backup-recovery ---
     {
         "term_key": "automated-backup",
         "section_id": "backup-recovery",
@@ -3642,7 +3615,6 @@ CARDS = [
         "explanation": """<p>The Recovery panel lists every archive found at the currently configured destination in a dropdown, newest first. Selecting one and clicking <strong>Restore</strong> extracts it back into place — overwriting the live database, data files, and models with whatever that archive contains (only the components that were included when it was created). This is destructive and requires confirmation; restart the service afterward so every in-memory cache (Yahoo Finance cache, ML model, scheduler state) reloads from the restored files rather than continuing to serve what was in memory before the restore.</p>
 <p><strong>Before anything is written</strong>, the archive's SHA-256 is compared with the one recorded when the backup was made, every member is checked to be a plain file or folder under <code>data/</code> or <code>models/</code>, and the database inside is integrity-checked; any failure refuses the restore with nothing changed. An archive with no recorded hash (made before checksums were added, or on a rebuilt host) restores only after you tick <strong>Trust this archive</strong> — a recorded hash that does not match is always refused. A restore is also refused while any job is running, and scheduled jobs are held back until it finishes, so nothing is still writing to the database file being replaced.</p>""",
     },
-    # --- security-access ---
     {
         "term_key": "embed-token",
         "section_id": "security-access",
@@ -3675,7 +3647,6 @@ CARDS = [
 <p>Each answer and each dated part also carries a <code>freshness</code> verdict: <code>current</code> (includes the latest market data), <code>market_closed</code> (also current: the market is shut today, a weekend or holiday, so nothing newer exists until its next session) or <code>behind</code> (older than it should be, a missed session or scheduled run). Only <code>behind</code> is a problem; the age in seconds alone is not. A new or reset feature, such as Reverse DCF or ML Confidence, is listed under <code>pending_features</code> with the job that fills it and its next run until that job has run once: the assistant is told to say it is coming, not broken.</p>
 <p>You can give the assistant your own rules by writing them in <code>data/investment_policy.md</code>. The assistant reads that file (with the <code>get_investment_policy</code> tool) before it analyses anything and measures its suggestions against it. If the file is missing, empty or too long, the assistant is told to say so instead of inventing a policy. The assistant only reads the file; you edit it yourself.</p>""",
     },
-    # --- mcp-server ---
     {
         "term_key": "mcp-server-tools",
         "section_id": "mcp-server",
@@ -3853,7 +3824,6 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "explanation": """<p>The <strong>MCP Log Viewer</strong> is a page (<code>/mcp-log-viewer</code>) that lists the problems the MCP Server returned to the assistant, and the data the assistant reported as wrong, so you can see what went wrong in an answer that the assistant may only have mentioned in passing. It has the layout of the Log Viewer: chips for the four kinds, <strong>Tool error</strong> (a tool failed), <strong>Behind</strong> (the data was behind its schedule, with the reason), <strong>Missing</strong> (a value was unavailable) and <strong>Assistant report</strong> (the assistant's own unverified note that a value looks wrong), status chips (<strong>Open</strong> by default, <strong>Fixed</strong>, <strong>Clarified</strong>, <strong>Dismissed</strong>), a Tool and a Connection filter, a text search, a Refresh button and an Auto-refresh (30 s) box. Open it with the <strong>🧾 MCP Log Viewer</strong> button next to <strong>Open Log Viewer</strong> on the Notifications page or in Settings → MCP Server, where the same list is the <strong>Problems</strong> table.</p>
 <p>The same problem from the same connection and tool within one hour is one row with a count (hover the count for the first-seen time), and rows are kept for 90 days. A feature whose data has not started yet is not a problem and is not logged. Apart from an assistant report, only our own fixed wording is stored: never an argument you or the assistant typed, a key or any data from the answer. Each row can be marked fixed, clarified or dismissed with a short note, and a row you have marked is not reopened by a repeat.</p>""",
     },
-    # --- workflow-monitor ---
     {
         "term_key": "workflow-monitor-term",
         "section_id": "workflow-monitor",
@@ -3936,7 +3906,6 @@ The connector changes nothing without my yes: never claim to have placed a trade
         ],
         "explanation": """<p>The Fundamentals Freshness table in Settings → System Diagnostics shows how old the stored Yahoo fundamentals dumps are for the tickers the nightly fundamentals refresh would fetch. Rows are Portfolio &amp; Watchlist, Index universe (others), Other scan scope and Total. <strong>Current</strong> is a dump up to 6 days old, <strong>Due</strong> is up to 10 days (normal over a weekend), <strong>Overdue</strong> is up to 21 days (a refresh failed), <strong>Expired</strong> is older (its figures are hidden from every reader) and <strong>No dump</strong> has no file. The status is red when any dump is Expired, or when the first two rows have a missing dump; amber when any is Overdue; otherwise green. A missing dump in Other scan scope is by design and does not change its status. An expandable list below names the tickers needing attention, oldest first, and the last refresh result shows how many dumps were due, how many were refreshed and whether the run stopped early after Yahoo rate limits. Blacklisted, ignored and Yahoo-excluded tickers are left out. File age shows when a dump was written, not whether Yahoo's figures changed, and a few symbols Yahoo never answers can keep the status red. After every refresh run, the Fundamentals Refresh Degraded alert warns once when 10 or more Portfolio, Watchlist or index dumps are Overdue, Expired or missing, naming up to 10 tickers oldest first, and re-arms when the count falls below 10. A pipeline that does not run sends no alert.</p>""",
     },
-    # --- notification-routing ---
     {
         "term_key": "notification-settings-term",
         "section_id": "notification-routing",
@@ -4010,7 +3979,6 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "explanation": """<p>A broad-market benchmark alone cannot tell a company-specific crash from a sector sell-off: while the S&amp;P 500 is flat, a whole industry such as semiconductors can be falling together. A Crash Alert's context report therefore also compares the crashing ticker with the other holdings scanned in the same cycle that share its industry (its sector when the industry is unknown), using each holding's move since the previous daily close, the same reference the crash trigger uses.</p>
 <p>The report says how many of those peers are also down and their median move, and it only calls the event isolated when the peers are not selling off too. With fewer than two peers that have a live move, or no industry or sector on record, the alert says peer context is unavailable instead of claiming the crash is isolated. The volume line of the same report quotes today's volume so far and its full-session pace against the 20-day average, not a stored daily bar.</p>""",
     },
-    # --- methodology ---
     {
         "term_key": "quantamental-dual-lens",
         "section_id": "methodology",
