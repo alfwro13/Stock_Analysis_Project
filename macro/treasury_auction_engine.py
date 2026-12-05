@@ -107,13 +107,9 @@ def fetch_auctions(start: str, end: str) -> list[dict]:
         "endDate": f"{end}T00:00:00",
         "dateFieldName": "competitiveAuctionCloseDate",
     }
-    try:
-        resp = requests.get(_API_BASE, params=params, timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
-    except (requests.RequestException, ValueError) as e:
-        logger.error("Treasury auction API request failed: %s", e)
-        return []
+    resp = requests.get(_API_BASE, params=params, timeout=30)
+    resp.raise_for_status()
+    data = resp.json()
     return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
 
 
@@ -211,10 +207,31 @@ def _refresh_weak_flags(conn, today: str) -> None:
         conn.commit()
 
 
+def _newest_auction_date(conn) -> Optional[str]:
+    return conn.execute("SELECT MAX(auction_date) FROM treasury_auction_results").fetchone()[0]
+
+
+def _is_feed_stale(newest: Optional[str], today: date) -> bool:
+    return newest is None or (today - date.fromisoformat(newest)).days > _STALE_FEED_DAYS
+
+
+def feed_status() -> dict:
+    """Newest stored auction date and whether it is past the stale-feed limit, by the rule the stale warning uses."""
+    conn = None
+    try:
+        conn = get_connection()
+        newest = _newest_auction_date(conn)
+    finally:
+        if conn:
+            conn.close()
+    return {"newest": newest, "stale": _is_feed_stale(newest, time_engine.exchange_local_date(_AUCTION_EXCHANGE)),
+            "stale_after_days": _STALE_FEED_DAYS}
+
+
 def _check_feed_staleness(conn, today: date) -> None:
     """Warns once per stale stretch (alert_state presence row, re-armed when a fresh auction lands)."""
-    newest = conn.execute("SELECT MAX(auction_date) FROM treasury_auction_results").fetchone()[0]
-    stale = newest is None or (today - date.fromisoformat(newest)).days > _STALE_FEED_DAYS
+    newest = _newest_auction_date(conn)
+    stale = _is_feed_stale(newest, today)
     warned = conn.execute(
         "SELECT 1 FROM alert_state WHERE engine = ? AND ticker = ?", (_STALE_FEED_SOURCE, _STALE_FEED_KEY)
     ).fetchone() is not None
@@ -234,9 +251,9 @@ def _check_feed_staleness(conn, today: date) -> None:
         return
     newest_text = f"the newest stored auction is {newest}" if newest else "no auction is stored"
     msg = (
-        f"Sovereign Debt Auction Monitor runs without errors, but {newest_text}, while Treasury auctions every week. "
-        "The TreasuryDirect auction feed has probably stopped publishing results, so weak-auction alerts and the "
-        "market regime's auction health have no new data. Details: /treasury-auctions"
+        f"Sovereign Debt Auction Monitor: {newest_text}, while Treasury auctions every week. Either the TreasuryDirect "
+        "auction feed has stopped publishing results or the fetch keeps failing (see the job's run history), so "
+        "weak-auction alerts and the market regime's auction health have no new data. Details: /treasury-auctions"
     )
     notify(_STALE_FEED_SOURCE, "Warning", msg, level="warning")
     logger.warning("Treasury auction feed stale: %s", newest_text)
@@ -251,11 +268,16 @@ def _check_feed_staleness(conn, today: date) -> None:
 def check_auction_results() -> int:
     """Upsert every resulted auction since the newest stored one, then re-derive the weak flags. Returns new-row count."""
     today = time_engine.exchange_local_date(_AUCTION_EXCHANGE)
-    records = [
-        r for r in fetch_auctions(_window_start(today), today.isoformat())
-        if _safe_float(r.get("bidToCoverRatio")) is not None
-    ]
-    if not records:
+    fetch_error = None
+    try:
+        fetched = fetch_auctions(_window_start(today), today.isoformat())
+    except (requests.RequestException, ValueError) as e:
+        # Re-raised after the stored rows are re-checked: the run must report an error, not an empty window,
+        # while the stale-feed warning still fires during a long outage.
+        fetch_error = e
+        fetched = []
+    records = [r for r in fetched if _safe_float(r.get("bidToCoverRatio")) is not None]
+    if not records and fetch_error is None:
         logger.info("No resulted Treasury auctions found in the catch-up window.")
     records.sort(key=_auction_date)
 
@@ -302,11 +324,11 @@ def check_auction_results() -> int:
 
         _refresh_weak_flags(conn, today.isoformat())
         _check_feed_staleness(conn, today)
-    except Exception as e:
-        logger.error("Treasury auction results check failed: %s", e)
     finally:
         if conn:
             conn.close()
 
+    if fetch_error is not None:
+        raise fetch_error
     logger.info("Treasury auction check complete: %d new result(s) stored.", new_count)
     return new_count

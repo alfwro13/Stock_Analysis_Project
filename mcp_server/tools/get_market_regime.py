@@ -3,6 +3,7 @@ from typing import Any
 from db.helpers import get_ticker_registry
 from markets.market_pulse import get_all_cached_pulse, get_pulse_index_tickers
 from macro.regime_engine import crash_veto_stress_threshold, current_hmm_regime, latest_turbulence_classes, macro_conditions_snapshot, market_stress_snapshot
+from macro.treasury_auction_engine import feed_status as auction_feed_status
 
 from ..envelope import date_epoch, dated_part, envelope, iso_utc
 from ..server import READ_ONLY, server
@@ -21,18 +22,26 @@ _REGIME_UNITS = {
     "macro_threat.*.yield_pct": "percent: the sovereign yield behind the level (us 10Y, us 30Y, uk gilt)",
     "macro_threat.us.dollar_index": "index points: the US Dollar Index (DXY); context only, it does not feed the threat level",
     "macro_threat.uk.gbp_usd": "US dollars per pound (GBP/USD); context only, it does not feed the threat level",
-    "treasury_auctions.healthy": "false when any of the recent auctions fired a weak-demand alert; null when there were no auctions in the last 30 days (not the same as healthy)",
+    "treasury_auctions.healthy": "false when any of the recent auctions fired a weak-demand alert; the part is null when no auction result is stored for the last 30 days (not the same as healthy: Treasury auctions every week, so the auction feed is behind)",
     "treasury_auctions.recent": "up to the 6 latest auctions of the last 30 days; bid_to_cover is a ratio, tail_bp basis points",
     "fear_greed.value": "0-100: CNN-style Fear & Greed index. Extreme Fear below 25, Fear below 45, Neutral below 56, Greed below 76, Extreme Greed otherwise",
     "market_pulse.tiles": "the Market Pulse tiles in registry order, each in its own instrument units (index points, a rate, a price, a yield in percent); change_pct is percent since the previous regular close",
     "market_pulse.tiles.change_bp": "yield tiles only (registry type Rate): change since the previous close in basis points, 1 bp = 0.01 percentage point; unlike change_pct, which is relative to the yield (0.30 on a 5.0% yield is 1.5 bp)",
     "market_pulse.tiles.extended": "pre- or post-market move, kept apart from price and change_pct; null outside extended hours. as_of is the UTC time of the tick itself (Yahoo's preMarketTime / postMarketTime), null when Yahoo sent none",
-    "<part>.as_of": "dated parts: the data date (YYYY-MM-DD); Market Pulse: UTC time of the oldest tile price. stale is true when a dated part is older than 5 days (a missed nightly run; market stress, macro threat levels and Fear & Greed are judged against their own job's schedule instead) or a Market Pulse tile is past its refresh interval; treasury_auctions never ages (auctions are irregular, as_of is the latest one)",
+    "<part>.as_of": "dated parts: the data date (YYYY-MM-DD); Market Pulse: UTC time of the oldest tile price. stale is true when a dated part is older than 5 days (a missed nightly run; market stress, macro threat levels and Fear & Greed are judged against their own job's schedule instead) or a Market Pulse tile is past its refresh interval; treasury_auctions is stale when its newest stored auction is past the Sovereign Debt Auction Monitor's stale-feed limit (as_of is the latest auction)",
 }
 _MISSING_REGIME = "Market Regime (HMM) has not been computed yet"
 _MISSING_STRESS = "Market Stress score has not been computed yet"
 _MISSING_MACRO = "Macro threat levels have not been computed yet"
-_MISSING_AUCTIONS = "Treasury auction health is unknown: no auctions in the last 30 days"
+_NO_AUCTIONS_STORED = "Treasury auction health is unknown: no Treasury auction result is stored"
+_MISSING_AUCTIONS = (
+    "Treasury auction health is unknown: no auction result is stored for the last 30 days (the newest is from {newest}); "
+    "Treasury auctions every week, so the auction feed is behind"
+)
+_AUCTIONS_BEHIND = (
+    "Older than expected: the newest stored Treasury auction is from {newest}, more than {days} days ago, "
+    "while Treasury auctions every week; the auction feed is behind."
+)
 _MISSING_FEAR_GREED = "Fear & Greed is unavailable: no CNN Fear & Greed value has been fetched and stored yet"
 _NO_TILES = "No Market Pulse tile has a cached quote yet"
 
@@ -90,12 +99,15 @@ def _macro_parts(macro, missing, epochs):
         }, as_of=macro["as_of"], job_id="quant_analysis_job")
 
     auctions = macro["treasury_auction"]
+    feed = auction_feed_status()
     if auctions["healthy"] is None:
-        missing.append(_MISSING_AUCTIONS)
+        missing.append(_MISSING_AUCTIONS.format(newest=feed["newest"]) if feed["newest"] else _NO_AUCTIONS_STORED)
         treasury = None
     else:
+        behind = _AUCTIONS_BEHIND.format(newest=feed["newest"], days=feed["stale_after_days"]) if feed["stale"] else None
         treasury = dated_part(
             None, {"healthy": auctions["healthy"], "recent": auctions["recent"]}, as_of=auctions["recent"][0]["auction_date"], ages=False,
+            behind_reason=behind,
         )
 
     fear_greed = macro["fear_greed"]

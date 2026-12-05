@@ -139,6 +139,11 @@ class TestDatedPart:
         assert part["freshness"]["status"] == "behind"
         assert part["freshness"]["reason"] == "Older than expected: the data is from 2033-05-15, past its 48-hour limit."
 
+    def test_a_behind_reason_marks_the_part_behind_whatever_its_age(self):
+        part = self.part(10, ages=False, behind_reason="Older than expected: the feed is behind.")
+        assert part["stale"] is True and part["freshness"]["status"] == "behind"
+        assert part["freshness"]["reason"] == "Older than expected: the feed is behind."
+
     def test_part_that_does_not_age_is_never_stale(self):
         assert self.part(100 * 86400, ages=False)["stale"] is False
 

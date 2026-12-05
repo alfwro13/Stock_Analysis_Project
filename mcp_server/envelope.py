@@ -50,16 +50,17 @@ def date_epoch(day: Optional[str]) -> Optional[float]:
     return datetime.strptime(day[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
 
 
-def dated_part(epoch: Optional[float], payload: dict, *, as_of: Optional[str] = None, stale_after: int = NIGHTLY_STALE_AFTER_SECONDS, ages: bool = True, job_id: Optional[str] = None) -> dict:
-    """A tool part with its own as_of, stale and freshness; with job_id its age is judged against that job's own schedule, else against stale_after."""
+def dated_part(epoch: Optional[float], payload: dict, *, as_of: Optional[str] = None, stale_after: int = NIGHTLY_STALE_AFTER_SECONDS, ages: bool = True, job_id: Optional[str] = None, behind_reason: Optional[str] = None) -> dict:
+    """A tool part with its own as_of, stale and freshness; with job_id its age is judged against that job's own schedule, else against stale_after; a behind_reason marks it behind outright."""
     if as_of is None and epoch is not None:
         as_of = iso_utc(epoch)
-    behind = None
-    if ages and epoch is not None and job_id:
+    behind = True if behind_reason else None
+    if behind is None and ages and epoch is not None and job_id:
         behind = freshness.schedule_behind(job_id, epoch, date_only=as_of is not None and len(as_of) == 10)
     if behind is None:
         behind = ages and epoch is not None and time.time() - epoch > stale_after
-    verdict = _verdict(behind, _session_context(), _part_behind_reason(as_of, stale_after, job_id) if behind else None, _next_update(job_id))
+    reason = behind_reason or (_part_behind_reason(as_of, stale_after, job_id) if behind else None)
+    verdict = _verdict(behind, _session_context(), reason, _next_update(job_id))
     return {"as_of": as_of, "stale": behind, "freshness": verdict, **payload}
 
 
