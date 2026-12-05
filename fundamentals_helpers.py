@@ -306,7 +306,7 @@ def calculate_beneish_m_score(bs, fin, cf) -> Optional[float]:
 
 
 def compute_quality_grade(row: dict) -> str:
-    """A/B/C/D grade from ROE, debt/equity, PE/PEG: D=loss-making or over-leveraged, A=high-quality compounder.
+    """A/B/C/D grade from ROE, debt/equity, P/E or Peter Lynch PEG: D=loss-making or over-leveraged, A=high-quality compounder.
 
     roe is a Yahoo-style fraction (0.15 = 15%); debt_to_equity is Yahoo's own percentage-like
     scale (debtToEquity≈30 means 30% D/E, per universe/universe_fundamentals_engine.py) — these must match
@@ -315,14 +315,14 @@ def compute_quality_grade(row: dict) -> str:
     roe  = row.get('roe')
     debt = row.get('debt_to_equity')
     pe   = row.get('trailing_pe')
-    peg  = row.get('peg_ratio')
+    peg  = row.get('peter_lynch_peg')
 
     if (roe is not None and roe < 0) or (debt is not None and debt > 200):
         return 'D'
 
     a_roe  = roe is not None and roe > 0.15
     a_debt = debt is None or debt < 50
-    a_val  = (pe is not None and pe < 25) or (peg is not None and peg < 1.5)
+    a_val  = (pe is not None and pe < 25) or (peg is not None and 0 < peg <= GARP_MAX_PEG)
     if a_roe and a_debt and a_val:
         return 'A'
 

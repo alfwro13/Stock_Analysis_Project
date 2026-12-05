@@ -234,7 +234,7 @@ class TestUpdateSingleProfile:
             _clear_strikes(ticker)
 
     def test_none_and_identityless_payloads_count_as_empty_answers(self, tmp_path):
-        """None (Yahoo's 404) and a payload with no identity field (`{'trailingPegRatio': None}`) strike the same way."""
+        """None (Yahoo's 404) and a payload with no identity field (`{'quoteType': None}`) strike the same way."""
         from universe import profile_engine
         bl = tmp_path / "freetrade_blacklist.json"
         bl.write_text("[]")
@@ -244,7 +244,7 @@ class TestUpdateSingleProfile:
                  patch("universe.profile_engine.yahoo_engine") as mock_ye:
                 mock_ye.get_ticker_info.return_value = None
                 profile_engine.update_single_profile(ticker)
-                mock_ye.get_ticker_info.return_value = {"trailingPegRatio": None}
+                mock_ye.get_ticker_info.return_value = {"quoteType": None}
                 profile_engine.update_single_profile(ticker)
             assert _get_strikes(ticker) == 2
         finally:

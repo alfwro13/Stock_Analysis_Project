@@ -12,7 +12,6 @@ No network access required.
 """
 
 import json
-import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -26,7 +25,6 @@ import pytest
 from db import database as _db
 from db import schema as db_schema
 import time_engine
-from constants import FUNDAMENTALS_MAX_AGE_DAYS
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -1198,54 +1196,37 @@ def test_migrate_db_removes_exchange_test_symbols_from_the_universe_tables_and_k
 
 
 @pytest.mark.db
-def test_migrate_db_replaces_peg_ratio_with_the_trailing_peg_from_fresh_dumps_once(tmp_path):
-    def dump(ticker, payload, days_old=0):
-        path = tmp_path / f"{ticker}.json"
-        path.write_text(json.dumps(payload))
-        written = (datetime.now(timezone.utc) - timedelta(days=days_old)).timestamp()
-        os.utime(path, (written, written))
-
-    dump("ZZPEGOK", {"quoteType": "EQUITY", "pegRatio": 28.19, "trailingPegRatio": 2.16})
-    dump("ZZPEGNULL", {"quoteType": "EQUITY", "pegRatio": 26.44, "trailingPegRatio": None})
-    dump("ZZPEGNAN", {"quoteType": "EQUITY", "trailingPegRatio": float("nan")})
-    dump("ZZPEGOLD", {"quoteType": "EQUITY", "trailingPegRatio": 1.67}, days_old=FUNDAMENTALS_MAX_AGE_DAYS + 1)
-    tickers = ("ZZPEGOK", "ZZPEGNULL", "ZZPEGNAN", "ZZPEGOLD", "ZZPEGNODUMP")
+def test_migrate_db_drops_the_retired_yahoo_peg_column_and_keeps_the_other_data():
     conn = _conn()
     try:
-        conn.execute("DELETE FROM data_migrations WHERE name = 'peg_ratio_trailing_peg'")
-        for ticker in tickers:
-            conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, peg_ratio) VALUES (?, 62.54)", (ticker,))
-        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, peg_ratio) VALUES ('ZZPEGEMPTY', NULL)")
+        conn.execute("ALTER TABLE stock_signals ADD COLUMN peg_ratio REAL")
+        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, peg_ratio, peter_lynch_peg) VALUES ('ZZPEGDROP', 62.54, 0.9)")
         conn.commit()
-        cursor = conn.cursor()
-        with patch.object(db_schema, "FUNDAMENTALS_DIR", tmp_path):
-            db_schema.migrate_db(conn, cursor)
-        stored = {r["ticker"]: r["peg_ratio"] for r in conn.execute("SELECT ticker, peg_ratio FROM stock_signals WHERE ticker LIKE 'ZZPEG%'")}
-        assert stored == {"ZZPEGOK": 2.16, "ZZPEGNULL": None, "ZZPEGNAN": None, "ZZPEGOLD": None, "ZZPEGNODUMP": None, "ZZPEGEMPTY": None}
-
-        conn.execute("UPDATE stock_signals SET peg_ratio = 5.0 WHERE ticker = 'ZZPEGOK'")
-        conn.commit()
-        with patch.object(db_schema, "FUNDAMENTALS_DIR", tmp_path):
-            db_schema.migrate_db(conn, cursor)
-        assert conn.execute("SELECT peg_ratio FROM stock_signals WHERE ticker = 'ZZPEGOK'").fetchone()[0] == 5.0
+        db_schema.migrate_db(conn, conn.cursor())
+        columns = [r[1] for r in conn.execute("PRAGMA table_info(stock_signals)")]
+        assert "peg_ratio" not in columns
+        assert conn.execute("SELECT peter_lynch_peg FROM stock_signals WHERE ticker = 'ZZPEGDROP'").fetchone()[0] == 0.9
+        db_schema.migrate_db(conn, conn.cursor())
     finally:
-        conn.execute("DELETE FROM stock_signals WHERE ticker LIKE 'ZZPEG%'")
+        conn.execute("DELETE FROM stock_signals WHERE ticker = 'ZZPEGDROP'")
         conn.commit()
         conn.close()
 
 
 @pytest.mark.db
-def test_migrate_db_peg_ratio_refill_survives_a_missing_dumps_directory(tmp_path):
+def test_migrate_db_replaces_the_bubble_radar_yahoo_peg_with_an_empty_peter_lynch_peg():
     conn = _conn()
     try:
-        conn.execute("DELETE FROM data_migrations WHERE name = 'peg_ratio_trailing_peg'")
-        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, peg_ratio) VALUES ('ZZPEGGONE', 9.9)")
+        conn.execute("ALTER TABLE bubble_radar_metrics DROP COLUMN peter_lynch_peg")
+        conn.execute("ALTER TABLE bubble_radar_metrics ADD COLUMN peg_ratio REAL")
+        conn.execute("INSERT OR REPLACE INTO bubble_radar_metrics (ticker, scan_date, bubble_score, peg_ratio) VALUES ('ZZPEGBUB', '2026-01-01', 40.0, 3.1)")
         conn.commit()
-        with patch.object(db_schema, "FUNDAMENTALS_DIR", tmp_path / "absent"):
-            db_schema.migrate_db(conn, conn.cursor())
-        assert conn.execute("SELECT peg_ratio FROM stock_signals WHERE ticker = 'ZZPEGGONE'").fetchone()[0] is None
-        assert conn.execute("SELECT 1 FROM data_migrations WHERE name = 'peg_ratio_trailing_peg'").fetchone() is not None
+        db_schema.migrate_db(conn, conn.cursor())
+        columns = [r[1] for r in conn.execute("PRAGMA table_info(bubble_radar_metrics)")]
+        assert "peg_ratio" not in columns and "peter_lynch_peg" in columns
+        row = conn.execute("SELECT bubble_score, peter_lynch_peg FROM bubble_radar_metrics WHERE ticker = 'ZZPEGBUB'").fetchone()
+        assert (row[0], row[1]) == (40.0, None)
     finally:
-        conn.execute("DELETE FROM stock_signals WHERE ticker = 'ZZPEGGONE'")
+        conn.execute("DELETE FROM bubble_radar_metrics WHERE ticker = 'ZZPEGBUB'")
         conn.commit()
         conn.close()

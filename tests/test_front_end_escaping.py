@@ -266,7 +266,7 @@ const context = {
         fetched.push(url);
         const body = url.endsWith('/data')
             ? {results: [{ticker: payload, company_name: payload, flag: 'bubble', bubble_score: 70,
-                sma_ext_pct: 1, rsi_avg_20d: 1, ps_ratio: 1, peg_ratio: 1, scan_date: payload}]}
+                sma_ext_pct: 1, rsi_avg_20d: 1, ps_ratio: 1, peter_lynch_peg: 1, scan_date: payload}]}
             : {result: {flag: 'watch', bubble_score: 50, scan_date: payload,
                 metric_scores: {a: {label: payload, value: 1, score: 2}}}};
         return {json: async () => body};

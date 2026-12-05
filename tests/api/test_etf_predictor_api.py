@@ -324,7 +324,7 @@ def test_etf_run_and_fill_actuals_queue_the_tracked_manual_job(client):
 def test_validate_marks_a_ticker_without_price_data_invalid_even_when_info_answers_a_stub(client):
     """Yahoo's .info answers a one-key dict for a symbol it does not list (SES.PA), which is truthy."""
     with patch("etf_predictor_engine.find_tickers_without_data", return_value=["SES.PA"]), \
-         patch("api.routes_analysis.yahoo_engine.get_ticker_info", return_value={"trailingPegRatio": None}):
+         patch("api.routes_analysis.yahoo_engine.get_ticker_info", return_value={"quoteType": None}):
         resp = client.post("/api/etf-predictors/validate", json={
             "etf_ticker": "TST.L",
             "constituents": [{"ticker": "SES.PA", "weight": 60.0}, {"ticker": "AAPL", "weight": 40.0}],

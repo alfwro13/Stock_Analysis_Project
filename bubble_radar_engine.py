@@ -14,11 +14,13 @@ _METRIC_LABELS = {
     "sma_ext_pct":    "SMA-200 Extension %",
     "rsi_avg_20d":    "RSI 20-Day Average",
     "ps_ratio":       "Price/Sales Ratio",
-    "peg_ratio":      "PEG Ratio",
+    "peter_lynch_peg": "Peter Lynch PEG",
     "fcf_yield":      "FCF Yield vs Real 10Y",
     "iv_call_skew":   "IV Call Skew",
     "spy_rsp_spread": "SPY vs RSP Spread (20d)",
 }
+
+_PEG_TIERS = ((2.5, 15), (1.5, 10), (1.0, 5))
 
 
 def _score_sma_ext(pct: Optional[float]) -> int:
@@ -64,12 +66,9 @@ def _score_ps(ps: Optional[float]) -> int:
 def _score_peg(peg: Optional[float]) -> int:
     if peg is None or peg <= 0:
         return 0
-    if peg > 4.0:
-        return 15
-    if peg > 2.5:
-        return 10
-    if peg > 1.5:
-        return 5
+    for threshold, points in _PEG_TIERS:
+        if peg > threshold:
+            return points
     return 0
 
 
@@ -132,7 +131,7 @@ def _get_quant_signals(ticker: str, conn) -> tuple[Optional[float], Optional[flo
 def _get_fundamentals(ticker: str, conn) -> tuple[Optional[float], Optional[float], Optional[float], Optional[float]]:
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT price_to_sales, free_cash_flow, market_cap, peg_ratio, current_price FROM stock_signals WHERE ticker=?",
+        "SELECT price_to_sales, free_cash_flow, market_cap, peter_lynch_peg, current_price FROM stock_signals WHERE ticker=?",
         (ticker,),
     )
     row = cursor.fetchone()
@@ -140,7 +139,7 @@ def _get_fundamentals(ticker: str, conn) -> tuple[Optional[float], Optional[floa
         return None, None, None, None
     ps = row["price_to_sales"]
     fcf = row["free_cash_flow"]
-    peg = row["peg_ratio"]
+    peg = row["peter_lynch_peg"]
     price = row["current_price"]
 
     fcf_yield_pct: Optional[float] = None
@@ -349,7 +348,7 @@ def run_bubble_scan(tickers: list[str]) -> dict:
             conn.execute(
                 """INSERT OR REPLACE INTO bubble_radar_metrics
                    (ticker, scan_date, bubble_score, flag, sma_ext_pct, rsi_avg_20d,
-                    ps_ratio, peg_ratio, fcf_yield, riskfree_rate, iv_call_skew, spy_rsp_spread)
+                    ps_ratio, peter_lynch_peg, fcf_yield, riskfree_rate, iv_call_skew, spy_rsp_spread)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                 row,
             )
@@ -372,7 +371,7 @@ def get_bubble_radar_data() -> list[dict]:
         cursor = conn.cursor()
         cursor.execute(
             """SELECT b.ticker, b.scan_date, b.bubble_score, b.flag,
-                      b.sma_ext_pct, b.rsi_avg_20d, b.ps_ratio, b.peg_ratio,
+                      b.sma_ext_pct, b.rsi_avg_20d, b.ps_ratio, b.peter_lynch_peg,
                       b.fcf_yield, b.riskfree_rate, b.iv_call_skew, b.spy_rsp_spread,
                       s.company_name, s.sector
                FROM bubble_radar_metrics b
@@ -413,7 +412,7 @@ def get_bubble_ticker_detail(ticker: str) -> Optional[dict]:
             "sma_ext_pct":    {"label": _METRIC_LABELS["sma_ext_pct"],    "value": data.get("sma_ext_pct"),    "score": _score_sma_ext(data.get("sma_ext_pct"))},
             "rsi_avg_20d":    {"label": _METRIC_LABELS["rsi_avg_20d"],    "value": data.get("rsi_avg_20d"),    "score": _score_rsi(data.get("rsi_avg_20d"))},
             "ps_ratio":       {"label": _METRIC_LABELS["ps_ratio"],       "value": data.get("ps_ratio"),       "score": _score_ps(data.get("ps_ratio"))},
-            "peg_ratio":      {"label": _METRIC_LABELS["peg_ratio"],      "value": data.get("peg_ratio"),      "score": _score_peg(data.get("peg_ratio"))},
+            "peter_lynch_peg": {"label": _METRIC_LABELS["peter_lynch_peg"], "value": data.get("peter_lynch_peg"), "score": _score_peg(data.get("peter_lynch_peg"))},
             "fcf_yield":      {"label": _METRIC_LABELS["fcf_yield"],      "value": data.get("fcf_yield"),      "score": _score_fcf_yield_gap(data.get("fcf_yield"), data.get("riskfree_rate"))},
             "iv_call_skew":   {"label": _METRIC_LABELS["iv_call_skew"],   "value": data.get("iv_call_skew"),   "score": _score_iv_skew(data.get("iv_call_skew"))},
             "spy_rsp_spread": {"label": _METRIC_LABELS["spy_rsp_spread"], "value": data.get("spy_rsp_spread"), "score": _score_spy_rsp(data.get("spy_rsp_spread"))},

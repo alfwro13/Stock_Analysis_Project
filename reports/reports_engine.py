@@ -69,7 +69,7 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
             q.week52_pct,
             qs_sent.sentiment_score,
             s.composite_score, s.overall_signal,
-            s.roe, s.peg_ratio, s.trailing_pe, s.debt_to_equity, s.expense_ratio,
+            s.roe, s.peter_lynch_peg, s.trailing_pe, s.debt_to_equity, s.expense_ratio,
             s.next_earnings_date,
             rd.implied_fcf_cagr, rd.expectation_gap, rd.verdict AS dcf_verdict, rd.implied_revenue_cagr, rd.na_reason AS dcf_na_reason,
             m.is_freetrade, m.freetrade_subtitle, m.freetrade_url,

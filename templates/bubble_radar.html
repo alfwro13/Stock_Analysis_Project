@@ -6,7 +6,7 @@
 <h1 class="mb-1">&#127968; Bubble Radar</h1>
 <p class="text-muted mb-3">
     Detects valuation euphoria across your portfolio and watchlist — flags tickers exhibiting stretched
-    <abbr title="Price/Sales ratio, PEG ratio, and FCF yield vs the risk-free rate (US real 10-year yield).">fundamentals</abbr>,
+    <abbr title="Price/Sales ratio, Peter Lynch PEG, and FCF yield vs the risk-free rate (US real 10-year yield).">fundamentals</abbr>,
     <abbr title="% deviation above the 200-day Simple Moving Average and 20-day average RSI.">technical overextension</abbr>,
     <abbr title="Ratio of OTM call IV to OTM put IV — above 1.0 indicates call mania (upside lottery bidding).">options call skew</abbr>,
     and narrow <abbr title="S&P 500 (cap-weighted) 20-day return minus Equal-Weight S&P 500 return. Positive spread means AI/mega-cap names are dragging the index while the average stock lags.">market breadth</abbr>.
@@ -33,11 +33,11 @@
             <tr>
                 <th>Ticker</th>
                 <th><abbr title="Watch (≥{{ config.SCHEDULING.BUBBLE_RADAR.WATCH_THRESHOLD }}) or Bubble Risk (≥{{ config.SCHEDULING.BUBBLE_RADAR.FLAG_THRESHOLD }}).">Flag</abbr></th>
-                <th><abbr title="Composite Bubble Risk Score 0–100, derived from 7 metrics: SMA Extension, RSI, P/S, PEG, FCF Yield gap, IV Call Skew, and SPY–RSP breadth spread.">Score</abbr></th>
+                <th><abbr title="Composite Bubble Risk Score 0–100, derived from 7 metrics: SMA Extension, RSI, P/S, Peter Lynch PEG, FCF Yield gap, IV Call Skew, and SPY–RSP breadth spread.">Score</abbr></th>
                 <th><abbr title="% above or below the 200-day Simple Moving Average. Values above 25% indicate significant overextension.">SMA-200 Ext%</abbr></th>
                 <th><abbr title="Average RSI over the last 20 trading days. Sustained readings above 70–75 indicate prolonged overbought conditions.">RSI Avg (20d)</abbr></th>
                 <th><abbr title="Price-to-Sales (trailing 12 months). High P/S ratios indicate investors are pricing in aggressive future growth.">P/S</abbr></th>
-                <th><abbr title="PEG Ratio — P/E divided by earnings growth rate. Values above 2.5 suggest the stock is outrunning its earnings trajectory.">PEG</abbr></th>
+                <th><abbr title="Peter Lynch PEG — forward P/E divided by earnings growth plus dividend yield. Values above 1.5 suggest the price is running ahead of earnings growth.">PL PEG</abbr></th>
                 <th>Last Scan</th>
             </tr>
         </thead>

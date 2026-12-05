@@ -3308,7 +3308,7 @@ Returns all tickers with an active bubble flag (`flag IN ('watch', 'bubble')`) f
       "sma_ext_pct": 38.2,
       "rsi_avg_20d": 76.1,
       "ps_ratio": 24.3,
-      "peg_ratio": 3.1,
+      "peter_lynch_peg": 3.1,
       "fcf_yield": 1.2,
       "riskfree_rate": 2.1,
       "iv_call_skew": 1.31,
@@ -3337,7 +3337,7 @@ Returns the latest Bubble Risk Score row plus a per-metric breakdown for a singl
       "sma_ext": { "label": "SMA-200 Extension", "value": 38.2, "score": 17 },
       "rsi":     { "label": "RSI (20d avg)",      "value": 76.1, "score": 15 },
       "ps":      { "label": "Price/Sales",         "value": 24.3, "score": 12 },
-      "peg":     { "label": "PEG Ratio",           "value": 3.1,  "score": 15 },
+      "peg":     { "label": "Peter Lynch PEG",     "value": 3.1,  "score": 15 },
       "fcf_yield":{ "label": "FCF Yield Gap",      "value": -0.9, "score": 10 },
       "iv_skew": { "label": "IV Call Skew",        "value": 1.31, "score": 8  },
       "spy_rsp": { "label": "SPY–RSP Spread",      "value": 4.8,  "score": 0  }

@@ -74,12 +74,12 @@ def book(fundamentals_dir):
     try:
         conn.execute(
             "INSERT OR REPLACE INTO stock_signals (ticker, last_updated, company_name, sector, currency, country, quote_type, current_price, "
-            "trend_50d, trend_200d, rsi_14, atr_stop_loss, fifty_two_week_low, fifty_two_week_high, trailing_pe, forward_pe, peg_ratio, "
+            "trend_50d, trend_200d, rsi_14, atr_stop_loss, fifty_two_week_low, fifty_two_week_high, trailing_pe, forward_pe, "
             "peter_lynch_peg, price_to_book, price_to_sales, free_cash_flow, profit_margin, roe, revenue_growth, debt_to_equity, current_ratio, "
             "operating_cash_flow, dividend_yield, ex_dividend_date, target_price, analyst_rating, next_earnings_date, short_interest, "
             "institutional_ownership, beta, overall_signal, composite_score, piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated) "
             "VALUES (?, ?, 'Held Corp', 'Technology', 'GBp', 'United Kingdom', 'EQUITY', 120.0, 'UP', 'UP', 55.0, 95.0, 80.0, 140.0, 18.0, 15.0, "
-            "1.2, 1.1, 3.0, 2.5, 5e8, 0.21, 0.15, 0.08, 30.0, 1.8, 7e8, 0.03, '2026-09-01', 150.0, 'buy', ?, 0.02, 0.6, 1.1, 'BUY', 70, "
+            "1.1, 3.0, 2.5, 5e8, 0.21, 0.15, 0.08, 30.0, 1.8, 7e8, 0.03, '2026-09-01', 150.0, 'buy', ?, 0.02, 0.6, 1.1, 'BUY', 70, "
             "8, 3.4, -2.5, ?)",
             (HELD, _stamp(_utc(seconds_ago=3600)), _day(-20), _stamp(_utc(days_ago=10))),
         )
