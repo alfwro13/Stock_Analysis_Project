@@ -1,4 +1,5 @@
 """mcp_audit_log: what /mcp writes per request, what it never stores, and the single writer queue that keeps the event loop free."""
+import json
 import logging
 import re
 import threading
@@ -59,6 +60,56 @@ class TestDescribeRequest:
         assert audit.describe_request(body) in {(None, None), ("batch", None)}
 
 
+class TestDescribeClient:
+    META_VERSION = "io.modelcontextprotocol/protocolVersion"
+    META_CAPS = "io.modelcontextprotocol/clientCapabilities"
+
+    @staticmethod
+    def body(method="tools/call", **params):
+        return json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+
+    def test_modern_meta_gives_version_and_form_flag(self):
+        body = self.body(_meta={self.META_VERSION: "2026-07-28", self.META_CAPS: {"elicitation": {"form": {}}}})
+        assert audit.describe_client(body, "2025-06-18") == ("2026-07-28", 1)
+
+    def test_initialize_params_are_read_when_there_is_no_meta(self):
+        body = self.body("initialize", protocolVersion="2025-06-18", capabilities={"elicitation": {}})
+        assert audit.describe_client(body, None) == ("2025-06-18", 1)
+
+    def test_header_only_has_no_form_flag(self):
+        assert audit.describe_client(self.body(name="x"), "2026-07-28") == ("2026-07-28", None)
+
+    def test_no_version_anywhere_is_none(self):
+        assert audit.describe_client(self.body(name="x"), None) == (None, None)
+
+    def test_an_unknown_version_text_is_stored_as_unknown(self):
+        assert audit.describe_client(self.body(_meta={self.META_VERSION: "SecretVersion-1"}), None) == ("unknown", None)
+        assert audit.describe_client(self.body(name="x"), "9999-01-01") == ("unknown", None)
+
+    def test_url_only_is_zero_and_bare_empty_is_one(self):
+        url = self.body(_meta={self.META_VERSION: "2026-07-28", self.META_CAPS: {"elicitation": {"url": {}}}})
+        bare = self.body(_meta={self.META_VERSION: "2026-07-28", self.META_CAPS: {"elicitation": {}}})
+        assert audit.describe_client(url, None)[1] == 0 and audit.describe_client(bare, None)[1] == 1
+
+    def test_capabilities_without_elicitation_are_zero(self):
+        assert audit.describe_client(self.body(_meta={self.META_VERSION: "2026-07-28", self.META_CAPS: {}}), None) == ("2026-07-28", 0)
+
+    def test_no_capabilities_state_is_null(self):
+        assert audit.describe_client(self.body(_meta={self.META_VERSION: "2026-07-28"}), None) == ("2026-07-28", None)
+
+    @pytest.mark.parametrize("body", [b"", b"not json", b"null", b'{"params": 5}', b'{"params": {"_meta": 3}}', b"[" * 100000])
+    def test_malformed_bodies_give_the_header_version_and_no_flag(self, body):
+        assert audit.describe_client(body, "2026-07-28") == ("2026-07-28", None)
+        assert audit.describe_client(body, None) == (None, None)
+
+    @pytest.mark.parametrize("body", [b"[]", b'[{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}]', b"5", b'"text"'])
+    def test_a_body_that_is_not_an_object_is_described_without_raising(self, body):
+        assert audit.describe_client(body, "2026-07-28") == ("2026-07-28", None)
+
+    def test_non_text_version_is_unknown_and_non_object_capabilities_are_null(self):
+        assert audit.describe_client(self.body(_meta={self.META_VERSION: 7, self.META_CAPS: "yes"}), None) == ("unknown", None)
+
+
 class TestRows:
     def test_a_tool_call_is_one_row(self, mcp_client):
         before = datetime.now(timezone.utc).replace(microsecond=0)
@@ -74,6 +125,21 @@ class TestRows:
         assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", row["logged_at"])
         stamp = datetime.strptime(row["logged_at"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
         assert 0 <= (stamp - before).total_seconds() < 60
+
+    def test_a_modern_tool_call_stores_the_protocol_version_and_form_flag(self, mcp_client):
+        meta = {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": {"name": "pytest", "version": "1"},
+            "io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}},
+        }
+        headers = {"MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "get_accounts"}
+        assert rpc(mcp_client, "tools/call", {"name": "get_accounts", "arguments": {}, "_meta": meta}, headers=headers).status_code == 200
+        row = only_row()
+        assert (row["protocol_version"], row["form_elicitation"]) == ("2026-07-28", 1)
+
+    def test_a_plain_tool_call_stores_no_protocol_version_or_form_flag(self, mcp_client):
+        call(mcp_client, "get_accounts")
+        row = only_row()
+        assert (row["protocol_version"], row["form_elicitation"]) == (None, None)
 
     def test_list_prompt_and_resource_requests_are_named(self, mcp_client):
         rpc(mcp_client, "tools/list")

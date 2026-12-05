@@ -1,10 +1,34 @@
-from mcp.server.mcpserver import MCPServer
-from mcp.types import ToolAnnotations
+import os
 
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.request_state import RequestStateSecurity
+from mcp.types import ToolAnnotations
+from mcp_types.version import is_version_at_least
+
+from . import caller
 from .skills import Skills
 from .tasks import Tasks
 
 MCP_PATH = "/mcp"
+
+FORM_PROTOCOL_VERSION = "2026-07-28"
+
+
+def _state_principal(_ctx) -> str | None:
+    """Ties a form's sealed retry state to the key or grant that started the call (the SDK default binds only SDK-verified tokens)."""
+    who = caller.current.get()
+    return f"{who.kind}:{who.credential_id}" if who is not None else None
+
+
+def can_ask_form(ctx: Context) -> bool:
+    """Forms only ride the stateless retry of protocol 2026-07-28+; older clients get the tool's usual error text."""
+    version = ctx.protocol_version
+    if version is None or not is_version_at_least(version, FORM_PROTOCOL_VERSION):
+        return False
+    capabilities = ctx.client_capabilities
+    elicitation = capabilities.elicitation if capabilities is not None else None
+    return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
+
 
 server = MCPServer(
     "MCP Server",
@@ -34,6 +58,7 @@ server = MCPServer(
         "research_tickers fetches its data on demand (it writes only shared data caches; limits in Settings); research only tickers the question needs."
     ),
     extensions=[Skills(), Tasks()],
+    request_state_security=RequestStateSecurity(keys=[os.urandom(32)], bind_principal=_state_principal),
 )
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)

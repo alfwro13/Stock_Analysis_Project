@@ -1,26 +1,53 @@
 from typing import Annotated, Any, Literal, Optional
 
+from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
-from pydantic import Field
+from pydantic import BaseModel, Field, create_model
 
 from config import BASE_CURRENCY
-from constants import MCP_PRETRADE_AMOUNT_MAX
+from constants import ACCOUNT_NAME_MAX_CHARS, MCP_PRETRADE_AMOUNT_MAX
 from db.helpers import parse_utc_epoch
 from fundamentals_helpers import REVERSE_DCF_VERDICTS, VERDICT_LOW_HURDLE, VERDICT_PERFECTION, VERDICT_STRETCHED
 from pages.page_helpers import get_portfolio_heat_row
 from portfolio_service import persisted_fx_reads
 from risk_orchestrator_engine import evaluate_pretrade_check
 from universe.reverse_dcf_engine import get_reverse_dcf_values
-from utils import normalize_ticker
+from utils import clean_display_text, normalize_ticker
 from xray_engine import XRayScopeUnavailable
 
 from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, envelope
-from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope, valid_ticker
-from ..server import READ_ONLY, server
+from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope, trading_accounts, valid_ticker
+from ..server import READ_ONLY, can_ask_form, server
 from .get_heat_index import heat_summary
 from .get_ticker_snapshot import TickerArg
 
 AmountArg = Annotated[float, Field(gt=0, le=MCP_PRETRADE_AMOUNT_MAX, allow_inf_nan=False)]
+
+_ALL_ACCOUNTS_TITLE = "All accounts"
+_FORM_CLOSED = "The user closed the form without answering; ask in chat whether they still want the check."
+
+
+def _account_field(accounts: list) -> tuple:
+    choices = [{"const": ACCOUNT_ALL, "title": _ALL_ACCOUNTS_TITLE}] + [
+        {"const": scope_id, "title": clean_display_text(name, ACCOUNT_NAME_MAX_CHARS) or scope_id} for scope_id, name in accounts
+    ]
+    return (str, Field(title="Account", json_schema_extra={"oneOf": choices}))
+
+
+def _ask_buy_inputs(side: str, amount: Optional[float], account: Optional[str], ctx: Context) -> Optional[Elicit]:
+    """Asks for a buy's missing amount, and for the account when none was named and there is more than one Trading account."""
+    if side != "buy" or not can_ask_form(ctx):
+        return None
+    fields = {}
+    if amount is None:
+        fields["amount"] = (AmountArg, Field(title=f"Amount to add ({BASE_CURRENCY})"))
+    accounts = trading_accounts() if account is None else []
+    if len(accounts) > 1:
+        fields["account"] = _account_field(accounts)
+    if not fields:
+        return None
+    return Elicit("Pre-trade check: which amount and account should the Heat Index what-if use?", create_model("BuyInputs", **fields))
+
 
 _UNITS = {
     "amount/proposed_value": "BASE_CURRENCY (base_currency): the value of the position to add",
@@ -112,11 +139,17 @@ def _buy_check(ticker: str, scope: str, amount: float) -> dict[str, Any]:
 
 @server.tool(name="pretrade_check", annotations=READ_ONLY)
 def pretrade_check(
-    ticker: TickerArg, side: Literal["buy", "sell"], amount: Optional[AmountArg] = None, account: AccountArg = ACCOUNT_ALL,
+    ticker: TickerArg, side: Literal["buy", "sell"], amount: Optional[AmountArg] = None, account: Optional[AccountArg] = None,
+    asked: Annotated[ElicitationResult[BaseModel], Resolve(_ask_buy_inputs)] = None,
 ) -> dict[str, Any]:
-    """Advisory what-if for adding amount (in the base currency) of ticker to account ("all" or a scope_id from get_accounts): approve, warn or reject from the Portfolio Heat Index tier after the addition (an addition that lowers an already-Red score is warn), with the score before and after, the VaR, correlation and drawdown behind it and a smaller size that would help. side buy requires amount; side sell gives no verdict, only the account's current Heat Index. Nothing is stored and no data is fetched: a ticker without cached price history gets no verdict."""
+    """Advisory what-if for adding amount (in the base currency) of ticker to account ("all", the default, or a scope_id from get_accounts): approve, warn or reject from the Portfolio Heat Index tier after the addition (an addition that lowers an already-Red score is warn), with the score before and after, the VaR, correlation and drawdown behind it and a smaller size that would help. side buy requires amount; a client that supports forms is asked for a missing amount, and for the account when none is named and there are several. side sell gives no verdict, only the account's current Heat Index. Nothing is stored and no data is fetched: a ticker without cached price history gets no verdict."""
+    if asked.action != "accept":
+        raise ToolError(_FORM_CLOSED)
+    if asked.data is not None:
+        amount = getattr(asked.data, "amount", amount)
+        account = getattr(asked.data, "account", account)
     ticker = normalize_ticker(valid_ticker(ticker))
-    scope = resolve_scope(account, allow_ghostfolio=True)
+    scope = resolve_scope(account or ACCOUNT_ALL, allow_ghostfolio=True)
     if side == "sell":
         return _sell_context(ticker, scope)
     if amount is None:

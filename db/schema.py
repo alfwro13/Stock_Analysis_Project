@@ -1623,7 +1623,9 @@ def init_db() -> None:
                 mcp_name        TEXT,
                 status          INTEGER NOT NULL,
                 duration_ms     INTEGER,
-                response_bytes  INTEGER
+                response_bytes  INTEGER,
+                protocol_version TEXT,
+                form_elicitation INTEGER
             )
         ''')
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcp_audit_log_logged_at ON mcp_audit_log (logged_at)")
@@ -2240,6 +2242,16 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed on intraday_volume_coverage.dispersion: %s", e)
+
+    cursor.execute("PRAGMA table_info(mcp_audit_log)")
+    audit_columns = [info['name'] for info in cursor.fetchall()]
+    for audit_column, audit_type in (('protocol_version', 'TEXT'), ('form_elicitation', 'INTEGER')):
+        if audit_column not in audit_columns:
+            try:
+                logger.info("[MIGRATION] Adding column: %s to mcp_audit_log...", audit_column)
+                cursor.execute(f"ALTER TABLE mcp_audit_log ADD COLUMN {audit_column} {audit_type}")
+            except Exception as e:
+                logger.error("[MIGRATION ERROR] Failed on mcp_audit_log.%s: %s", audit_column, e)
 
     for table in ("mcp_api_keys", "mcp_oauth_grants"):
         cursor.execute(f"PRAGMA table_info({table})")
