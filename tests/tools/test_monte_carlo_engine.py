@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from unittest.mock import patch
-from monte_carlo_engine import run_simulation, _classify_asset_class, _load_corr_and_vols
+from tools.monte_carlo_engine import run_simulation, _classify_asset_class, _load_corr_and_vols
 
 
 HORIZON = 10
@@ -101,7 +101,7 @@ class TestMultiAssetPath:
 
     def test_multi_asset_output_shape(self):
         with patch("xray_engine.assemble_xray_report", return_value={"holdings": self._HOLDINGS}):
-            with patch("monte_carlo_engine._load_corr_and_vols", side_effect=self._fake_load):
+            with patch("tools.monte_carlo_engine._load_corr_and_vols", side_effect=self._fake_load):
                 result = run_simulation(
                     portfolio_value=50_000.0,
                     monthly_contribution=0.0,
@@ -117,7 +117,7 @@ class TestMultiAssetPath:
 
     def test_multi_asset_prob_success_in_range(self):
         with patch("xray_engine.assemble_xray_report", return_value={"holdings": self._HOLDINGS}):
-            with patch("monte_carlo_engine._load_corr_and_vols", side_effect=self._fake_load):
+            with patch("tools.monte_carlo_engine._load_corr_and_vols", side_effect=self._fake_load):
                 result = run_simulation(
                     portfolio_value=50_000.0,
                     monthly_contribution=0.0,
@@ -133,7 +133,7 @@ class TestMultiAssetPath:
         bad_corr = {"tickers": ["VWRL"], "matrix": np.array([[-1.0]])}
         holdings = [{"symbol": "VWRL", "weight": 1.0, "asset_class": "EQUITY", "currency": "USD"}]
         with patch("xray_engine.assemble_xray_report", return_value={"holdings": holdings}):
-            with patch("monte_carlo_engine._load_corr_and_vols", return_value=(bad_corr, {"VWRL": 0.20})):
+            with patch("tools.monte_carlo_engine._load_corr_and_vols", return_value=(bad_corr, {"VWRL": 0.20})):
                 result = run_simulation(
                     portfolio_value=10_000.0,
                     monthly_contribution=0.0,
@@ -151,7 +151,7 @@ class TestMultiAssetPath:
         corr = {"tickers": ["VWRL"], "matrix": np.eye(1)}
         holdings = [{"symbol": "VWRL", "weight": 1.0, "asset_class": "EQUITY", "currency": "USD"}]
         with patch("xray_engine.assemble_xray_report", return_value={"holdings": holdings}):
-            with patch("monte_carlo_engine._load_corr_and_vols", return_value=(corr, {})):
+            with patch("tools.monte_carlo_engine._load_corr_and_vols", return_value=(corr, {})):
                 result = run_simulation(
                     portfolio_value=10_000.0,
                     monthly_contribution=0.0,

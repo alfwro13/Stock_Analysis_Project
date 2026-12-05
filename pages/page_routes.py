@@ -28,7 +28,7 @@ from visuals.ai import (
     create_ai_contagion_performance_chart,
     create_ai_contagion_correlation_heatmap,
 )
-from fx_drag_engine import portfolio_lifetime_fx_breakdown
+from tools.fx_drag_engine import portfolio_lifetime_fx_breakdown
 from constants import (
     MCP_WRITE_CHANGES_ROWS,
     MCP_REPORTS_PER_HOUR_BOUNDS,

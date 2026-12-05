@@ -1,7 +1,5 @@
 """
-tests/test_options_payoff.py
-
-Pure-math tests for calculate_payoff_matrix() in options_engine.py.
+Pure-math tests for calculate_payoff_matrix() in tools/options_engine.py.
 No network calls; the function is fully self-contained.
 
 Grid: 500 price points spanning [current_price * 0.70, current_price * 1.30].
@@ -9,17 +7,13 @@ GRID_STEP ≈ 0.12 for current_price=100.  Zero-crossing assertions use a
 tolerance of 2 × GRID_STEP so they don't depend on exact grid alignment.
 """
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from typing import List, Optional, Dict
 
 import numpy as np
 import pytest
 
-from options_engine import calculate_payoff_matrix
+from tools.options_engine import calculate_payoff_matrix
 
 
 # ---------------------------------------------------------------------------

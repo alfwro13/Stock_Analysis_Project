@@ -1199,7 +1199,7 @@ def run_bubble_radar_job():
 
 
 def run_pairs_spread_monitor_job():
-    from pairs_spread_engine import PairsSpreadEngine, SCOPE_PORTFOLIO_WATCHLIST
+    from tools.pairs_spread_engine import PairsSpreadEngine, SCOPE_PORTFOLIO_WATCHLIST
     config = load_config()
     _mark_job_started(job_label("pairs_spread_monitor_job"))
     conn = None
@@ -1451,7 +1451,7 @@ def run_pairs_spread_universe_scan():
     scan is too expensive to run automatically every night, and firing alerts off a scan the
     operator didn't ask for and may not repeat would defeat the dedup/cooldown model, which
     assumes a recurring scan cadence."""
-    from pairs_spread_engine import PairsSpreadEngine, SCOPE_UNIVERSE
+    from tools.pairs_spread_engine import PairsSpreadEngine, SCOPE_UNIVERSE
     config = load_config()
     _mark_job_started(job_label("pairs_spread_universe_source"))
     try:

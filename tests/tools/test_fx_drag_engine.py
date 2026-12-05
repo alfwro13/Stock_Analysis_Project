@@ -1,11 +1,8 @@
 """
-tests/test_fx_drag_engine.py
-
-Unit tests for fx_drag_engine.py. Uses synthetic Parquet data written to a
+Unit tests for tools/fx_drag_engine.py. Uses synthetic Parquet data written to a
 temp directory — no live network calls, no real SQLite reads.
 """
 
-import sys
 from pathlib import Path
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -13,9 +10,8 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import fx_drag_engine
+from tools import fx_drag_engine
 
 
 def _make_price_series(start_price: float, end_price: float, n_days: int = 30) -> pd.Series:
@@ -41,7 +37,7 @@ class TestComputeFxBreakdown:
 
         with (
             patch.object(fx_drag_engine, "HISTORICAL_DIR", tmp_path),
-            patch("fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
+            patch("tools.fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
         ):
             result = fx_drag_engine.compute_fx_breakdown("AAPL", period_days=20)
 
@@ -57,7 +53,7 @@ class TestComputeFxBreakdown:
 
         with (
             patch.object(fx_drag_engine, "HISTORICAL_DIR", tmp_path),
-            patch("fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
+            patch("tools.fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
         ):
             result = fx_drag_engine.compute_fx_breakdown("MSFT", period_days=20)
 
@@ -73,7 +69,7 @@ class TestComputeFxBreakdown:
 
         with (
             patch.object(fx_drag_engine, "HISTORICAL_DIR", tmp_path),
-            patch("fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
+            patch("tools.fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
         ):
             result = fx_drag_engine.compute_fx_breakdown("GOOG", period_days=20)
 
@@ -87,7 +83,7 @@ class TestComputeFxBreakdown:
         gbpusd = _make_price_series(1.27, 1.27)
         with (
             patch.object(fx_drag_engine, "HISTORICAL_DIR", tmp_path),
-            patch("fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
+            patch("tools.fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
         ):
             result = fx_drag_engine.compute_fx_breakdown("NONEXISTENT", period_days=20)
 
@@ -103,7 +99,7 @@ class TestComputeFxBreakdown:
         gbpusd = _make_price_series(1.27, 1.27, 10)
         with (
             patch.object(fx_drag_engine, "HISTORICAL_DIR", tmp_path),
-            patch("fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
+            patch("tools.fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
         ):
             result = fx_drag_engine.compute_fx_breakdown("NVDA", period_days=30)
 
@@ -113,7 +109,7 @@ class TestComputeFxBreakdown:
         _make_parquet(tmp_path, "TSLA", start_price=100.0, end_price=110.0)
         with (
             patch.object(fx_drag_engine, "HISTORICAL_DIR", tmp_path),
-            patch("fx_drag_engine._load_usdgbp_series", return_value=pd.Series(dtype=float)),
+            patch("tools.fx_drag_engine._load_usdgbp_series", return_value=pd.Series(dtype=float)),
         ):
             result = fx_drag_engine.compute_fx_breakdown("TSLA", period_days=20)
 
@@ -125,7 +121,7 @@ class TestComputeFxBreakdown:
 
         with (
             patch.object(fx_drag_engine, "HISTORICAL_DIR", tmp_path),
-            patch("fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
+            patch("tools.fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
         ):
             result = fx_drag_engine.compute_fx_breakdown("AMD", period_days=20)
 
@@ -139,7 +135,7 @@ class TestComputeFxBreakdown:
 
         with (
             patch.object(fx_drag_engine, "HISTORICAL_DIR", tmp_path),
-            patch("fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
+            patch("tools.fx_drag_engine._load_usdgbp_series", return_value=1 / gbpusd),
         ):
             result = fx_drag_engine.compute_fx_breakdown("META", period_days=20)
 
@@ -290,7 +286,7 @@ def test_fx_older_than_three_days_before_the_price_bar_is_unavailable(tmp_path):
     usdgbp = pd.Series(0.8, index=prices.index[prices.index <= prices.index[-1] - pd.Timedelta(days=6)])
     with (
         patch.object(fx_drag_engine, "HISTORICAL_DIR", tmp_path),
-        patch("fx_drag_engine._load_usdgbp_series", return_value=usdgbp),
+        patch("tools.fx_drag_engine._load_usdgbp_series", return_value=usdgbp),
     ):
         assert fx_drag_engine.compute_fx_breakdown("STALE", period_days=20) is None
 
@@ -301,7 +297,7 @@ def test_fx_rates_are_taken_on_the_price_bar_dates_and_shown_as_gbpusd(tmp_path)
     usdgbp = pd.Series([0.80] * (len(prices) - 1) + [0.76], index=prices.index)
     with (
         patch.object(fx_drag_engine, "HISTORICAL_DIR", tmp_path),
-        patch("fx_drag_engine._load_usdgbp_series", return_value=usdgbp),
+        patch("tools.fx_drag_engine._load_usdgbp_series", return_value=usdgbp),
     ):
         result = fx_drag_engine.compute_fx_breakdown("DATED", period_days=60)
     assert result["gbpusd_ref"] == pytest.approx(1.25)
@@ -316,7 +312,7 @@ class TestPortfolioBreakdowns:
             patch.object(fx_drag_engine, "HISTORICAL_DIR", tmp_path),
             patch("accounts.accounts_engine.get_combined_holdings", return_value=holdings),
             patch.object(fx_drag_engine, "_get_usd_tickers_from_db", return_value={"AAPL"}),
-            patch("fx_drag_engine._load_usdgbp_series", return_value=usdgbp),
+            patch("tools.fx_drag_engine._load_usdgbp_series", return_value=usdgbp),
             patch.object(fx_drag_engine, "_lifetime_buy_stats", return_value=(100.0, 1.25, 1, "2024-01-02")),
         ):
             return fn(*args)
