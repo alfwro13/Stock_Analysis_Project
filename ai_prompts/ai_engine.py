@@ -12,7 +12,7 @@ import ta
 from constants import MACRO_HIGH_IMPACT, ML_CONFIDENCE_BASE_RATE, PREDICTION_HORIZON_DAYS
 from config import HISTORICAL_DIR
 from db.database import get_connection
-from db.helpers import get_upcoming_macro_events, macro_event_value, ml_fresh_since, sentiment_fresh_since
+from db.helpers import get_latest_sentiment_scores, get_upcoming_macro_events, macro_event_value, ml_fresh_since
 from portfolio_service import get_rate_to_base
 from time_engine import now_local, parse_stored_utc
 from macro.regime_engine import get_latest_regime
@@ -558,13 +558,12 @@ class AIPromptEngine:
                     SELECT s.*,
                            CASE WHEN q.ml_scored_at >= ? THEN q.ml_confidence_score END AS ml_confidence_score,
                            q.var_95,
-                           q.cvar_95,
-                           CASE WHEN q.sentiment_scored_at >= ? THEN q.sentiment_score END AS sentiment_score
+                           q.cvar_95
                     FROM stock_signals s
                     LEFT JOIN quant_signals q ON s.ticker = q.ticker
                         AND q.date = (SELECT MAX(date) FROM quant_signals WHERE ticker = s.ticker)
                     WHERE s.ticker = ?
-                """, (ml_fresh_since(), sentiment_fresh_since(), ticker))
+                """, (ml_fresh_since(), ticker))
                 stock_row = cursor.fetchone()
         except Exception as e:
             logger.error("[AI ENGINE] Core record query failed for %s: %s", ticker, e)
@@ -574,6 +573,11 @@ class AIPromptEngine:
             return None
 
         stock_data: Dict[str, Any] = dict(stock_row)
+        try:
+            stock_data['sentiment_score'] = get_latest_sentiment_scores([ticker]).get(ticker)
+        except Exception as e:
+            logger.error("[AI ENGINE] Sentiment query failed for %s: %s", ticker, e)
+            stock_data['sentiment_score'] = None
 
         # 2. Fetch Auxiliary Context (each independently fault-tolerant)
         portfolio_data = self._get_portfolio_context(ticker)
@@ -715,7 +719,7 @@ ATR Stop-Loss: {atr_stop_str} {stock_currency}
 ML Confidence (chance the {PREDICTION_HORIZON_DAYS}-day return beats the median of stocks on the same exchange; base rate {ML_CONFIDENCE_BASE_RATE:.0f}%): {ml_conf_str}
 Parametric VaR (95%): {var_str}
 Conditional Log-Return CVaR (95% Tail Risk): {cvar_str}
-VADER Media Sentiment: {sentiment_str}
+FinBERT News Sentiment: {sentiment_str}
 
 --- FUNDAMENTALS & RISK ---
 Wall Street Analyst Rating: {stock_data.get('analyst_rating', 'Unknown')}

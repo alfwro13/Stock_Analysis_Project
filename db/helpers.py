@@ -26,6 +26,26 @@ def sentiment_fresh_since() -> str:
     return (datetime.now(timezone.utc) - timedelta(days=sentiment_max_age_days())).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def get_latest_sentiment_scores(tickers: list) -> dict:
+    """{ticker: newest `quant_signals.sentiment_score` inside the sentiment_fresh_since() window}, from whichever row holds it: a newer row without a score must not hide it."""
+    if not tickers:
+        return {}
+    conn = None
+    try:
+        conn = get_connection()
+        placeholders = ",".join("?" * len(tickers))
+        rows = conn.execute(
+            f"""SELECT ticker, sentiment_score FROM quant_signals
+                WHERE ticker IN ({placeholders}) AND sentiment_score IS NOT NULL AND sentiment_scored_at >= ?
+                ORDER BY date""",
+            [*tickers, sentiment_fresh_since()],
+        ).fetchall()
+        return {row["ticker"]: row["sentiment_score"] for row in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
 @lru_cache(maxsize=4)
 def ml_fresh_cutoff_date(today: _Date) -> _Date:
     """Oldest date still within ML_FEATURE_MAX_AGE_TRADING_DAYS trading days of *today*; a feature row dated before it is too old to score."""
