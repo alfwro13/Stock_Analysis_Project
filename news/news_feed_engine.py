@@ -161,7 +161,7 @@ def _score_unscoredrows(conn) -> None:
     try:
         from news.huggingface_engine import _get_finbert_analyzer, _score_text
     except ImportError:
-        logger.warning("News Feed: sentiment_engine not available, skipping sentiment scoring.")
+        logger.warning("News Feed: huggingface_engine not available, skipping sentiment scoring.")
         return
 
     analyzer = _get_finbert_analyzer()

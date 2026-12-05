@@ -212,7 +212,7 @@ Yield metrics rely entirely on quantitative rate-of-change math and bypass the N
 
 `tests/test_yahoo_engine.py::TestGetNews` covers the no-traceback log for expected Yahoo/network failures and traceback logging for unexpected exceptions.
 
-`tests/news/test_huggingface_engine.py` — 43 tests, fully offline (no model loaded, no network, no DB).
+`tests/news/test_huggingface_engine.py` — 46 tests, fully offline (no model loaded, no network, no DB).
 
 | Class | Tests |
 |---|---|

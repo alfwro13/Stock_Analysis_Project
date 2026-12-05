@@ -31,7 +31,7 @@ from config import (
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Market Sentiment (Fear & Greed)". Canonical scheduled-job names live in scheduling.scheduler_engine.JOB_GRAPH.
+# GUI name: "Market Sentiment (Fear & Greed)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 _CACHE_LOCK = threading.Lock()
 _IS_REFRESHING = False
