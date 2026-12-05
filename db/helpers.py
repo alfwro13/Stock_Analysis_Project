@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import List, Optional
 
 from config import load_config
-from constants import ML_FEATURE_MAX_AGE_TRADING_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
+from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
 from time_engine import now_local, parse_stored_utc, trading_days_since
 from utils import ignored_tickers_set, is_valid_ticker
@@ -574,6 +574,23 @@ def get_upcoming_macro_events(start: str, end: str) -> dict:
         return {"events": [dict(row) for row in rows], "latest_event_date": latest}
     finally:
         if conn:
+            conn.close()
+
+
+def max_todays_high_impact_volatility_warning(conn=None) -> Optional[float]:
+    """Largest ai_volatility_warning among today's (UTC date) unpassed High-impact macro events, else None."""
+    own = conn is None
+    try:
+        if own:
+            conn = get_connection()
+        row = conn.execute(
+            "SELECT MAX(ai_volatility_warning) FROM macro_calendar "
+            "WHERE date(event_date) = date('now') AND is_event_passed = 0 AND impact = ?",
+            (MACRO_HIGH_IMPACT,),
+        ).fetchone()
+        return float(row[0]) if row and row[0] is not None else None
+    finally:
+        if own and conn:
             conn.close()
 
 

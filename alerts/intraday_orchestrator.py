@@ -14,8 +14,8 @@ import time_engine
 from markets import markets_engine
 from utils import cached_fundamentals_extra, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
-from db.helpers import get_intraday_volume_coverage, ml_fresh_since, save_intraday_volume_coverage, sentiment_fresh_since
-from constants import INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS, MACRO_HIGH_IMPACT
+from db.helpers import get_intraday_volume_coverage, max_todays_high_impact_volatility_warning, ml_fresh_since, save_intraday_volume_coverage, sentiment_fresh_since
+from constants import INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
 from db.account_store import get_all_holding_price_limits, get_accounts
 from alerts.crash_engine import CrashEngine
@@ -745,17 +745,8 @@ class IntradayOrchestrator:
                 peer_changes.setdefault(group, {})[t] = pct
 
         try:
-            cursor = conn.cursor()
-            cursor.execute('''
-                SELECT MAX(ai_volatility_warning) as max_warning
-                FROM macro_calendar
-                WHERE date(event_date) = date('now')
-                AND is_event_passed = 0
-                AND impact = ?
-            ''', (MACRO_HIGH_IMPACT,))
-            ai_warning_row = cursor.fetchone()
-
-            if ai_warning_row and ai_warning_row['max_warning'] is not None and float(ai_warning_row['max_warning']) > _AI_DEFENSE_THRESHOLD:
+            max_warning = max_todays_high_impact_volatility_warning(conn)
+            if max_warning is not None and max_warning > _AI_DEFENSE_THRESHOLD:
                 logger.info("AI Volatility Defense active: tightening flash crash threshold to %.1f%%.", _AI_DEFENSE_CAP)
                 # Cap is applied post-beta so beta scaling can't widen it back out and defeat the override.
                 self.crash_engine.ai_threshold_cap = _AI_DEFENSE_CAP
