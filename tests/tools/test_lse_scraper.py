@@ -1,9 +1,5 @@
 """Tests for tools/lse_scraper.clean_company_name."""
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "tools"))
-from lse_scraper import clean_company_name
+from tools.lse_scraper import clean_company_name
 
 
 class TestCleanCompanyName:

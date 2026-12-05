@@ -5,16 +5,12 @@ No real network calls; curl_cffi Session is mocked throughout.
 """
 import json
 import logging
-import sys
 import threading
 import time
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch, call
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "tools"))
 
 import tools.network_engine as ne
 
