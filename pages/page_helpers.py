@@ -5,7 +5,7 @@ from typing import Dict, Any, Optional
 
 from config import HISTORICAL_DIR, INTRADAY_DIR, load_config
 from db.database import get_connection
-from position_sizing import get_position_sizing_config
+from risk.position_sizing import get_position_sizing_config
 from helpers.portfolio_service import get_rate_to_base, get_fx_cache_status
 from utils import cached_fundamentals_extra, safe_http_url, safe_ticker_filename
 from helpers.fundamentals_helpers import (
@@ -17,7 +17,7 @@ from helpers.fundamentals_helpers import (
     is_dividend_harvest_candidate,
 )
 from alerts.bull_bear_trap_engine import phase_label as _trap_phase_label
-from bubble_radar_engine import flag_label as _bubble_flag_label
+from risk.bubble_radar_engine import flag_label as _bubble_flag_label
 from patterns.pattern_detection_engine import DETECTORS
 
 logger = logging.getLogger(__name__)

@@ -1,6 +1,4 @@
 """
-tests/test_xray_engine.py  — X-ray Engine Unit & Integration Tests
-
 Covers:
   • _compute_beta, _compute_vol, native_max_drawdown, _get_instrument_type (pure)
   • Bug 1: Portfolio beta normalized by covered-weight sum, not raw sum
@@ -16,19 +14,15 @@ Covers:
 
 import json
 import logging
-import sys
-from pathlib import Path
 from unittest.mock import MagicMock, patch, call
 import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from db import database as db
 from db.database import create_account, add_transaction
 from db.account_store import soft_delete_account
-from xray_engine import (
+from risk.xray_engine import (
     XRayRiskComputer,
     GhostfolioXRayClient,
     native_max_drawdown,
@@ -164,8 +158,8 @@ def _patch_report(holdings, total, config=None, risk_free_rate=None):
     mock_inst.get_holdings.return_value = (holdings, total)
 
     patches = [
-        patch("xray_engine.GhostfolioXRayClient", mock_client_cls),
-        patch("xray_engine.load_config", return_value=_config),
+        patch("risk.xray_engine.GhostfolioXRayClient", mock_client_cls),
+        patch("risk.xray_engine.load_config", return_value=_config),
     ]
     return patches, mock_inst
 
@@ -399,7 +393,7 @@ class TestNonPSDHandling:
         _seed_div_cache([(T1, 0.0, 0.0), (T2, 0.0, 0.0)])
 
         patches, _ = _patch_report(holdings, total)
-        with patches[0], patches[1], caplog.at_level(logging.DEBUG, logger="xray_engine"):
+        with patches[0], patches[1], caplog.at_level(logging.DEBUG, logger="risk.xray_engine"):
             assemble_xray_report("all")
 
         assert any("variance" in r.message.lower() or "non-psd" in r.message.lower()
@@ -483,8 +477,8 @@ class TestDBErrorHandling:
         patches, _ = _patch_report(holdings, total)
 
         with patches[0], patches[1]:
-            with patch("xray_engine.get_connection", side_effect=RuntimeError("db locked")):
-                with caplog.at_level(logging.ERROR, logger="xray_engine"):
+            with patch("risk.xray_engine.get_connection", side_effect=RuntimeError("db locked")):
+                with caplog.at_level(logging.ERROR, logger="risk.xray_engine"):
                     with pytest.raises(RuntimeError, match="db locked"):
                         assemble_xray_report("all")
 
@@ -658,12 +652,12 @@ class TestNewFeatures:
 
 class TestTooltips:
     def test_existing_tooltips_present(self):
-        from xray_engine import XRAY_TOOLTIPS
+        from risk.xray_engine import XRAY_TOOLTIPS
         for key in ("beta", "vol", "var", "hhi", "avg_correlation"):
             assert key in XRAY_TOOLTIPS
 
     def test_new_feature_tooltips_present(self):
-        from xray_engine import XRAY_TOOLTIPS
+        from risk.xray_engine import XRAY_TOOLTIPS
         for key in ("historical_var", "cvar", "tracking_error",
                     "sharpe_ratio", "calmar_ratio", "skewness", "fx_exposure",
                     "marginal_risk_contribution"):
@@ -1112,7 +1106,7 @@ class TestRecommendationsInReport:
 # 12. _psd_fix_corr — direct unit tests
 # ─────────────────────────────────────────────────────────────────────────────
 
-from xray_engine import _psd_fix_corr
+from risk.xray_engine import _psd_fix_corr
 import numpy as np
 
 pytestmark = pytest.mark.restore_tables("account_transactions", "asset_profiles", "stock_signals", "treasury_bills", "xray_correlation_matrix", "xray_dividend_cache", "xray_returns_cache", "xray_risk_cache")
@@ -1202,7 +1196,7 @@ class TestBuiltinAccountXrayScope:
         add_transaction(aid, "Buy", "2026-01-05", ticker=T1, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         symbols = {h["symbol"] for h in result["holdings"]}
@@ -1217,8 +1211,8 @@ class TestBuiltinAccountXrayScope:
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
         mock_client_cls = MagicMock()
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
-             patch("xray_engine.GhostfolioXRayClient", mock_client_cls):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
+             patch("risk.xray_engine.GhostfolioXRayClient", mock_client_cls):
             assemble_xray_report(f"acct:{aid}")
 
         mock_client_cls.assert_not_called()
@@ -1230,7 +1224,7 @@ class TestBuiltinAccountXrayScope:
         add_transaction(aid, "Buy", "2026-01-05", ticker=T1, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         sectors = {s["name"] for s in result["sector_allocation"]}
@@ -1246,7 +1240,7 @@ class TestBuiltinAccountXrayScope:
         add_transaction(aid, "Buy", "2026-01-05", ticker=T_NORETURNS, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         assert result["risk_metrics"]["historical_var_95_1d"] is None
@@ -1268,7 +1262,7 @@ class TestBuiltinAccountXrayScope:
         add_transaction(aid, "Buy", "2026-01-05", ticker=T1, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         assert result["risk_metrics"]["historical_var_95_1d"] is not None
@@ -1276,7 +1270,7 @@ class TestBuiltinAccountXrayScope:
 
     def test_empty_builtin_account_raises_runtime_error(self):
         aid = create_account("XrayEmptyBuiltinAcc", "GBP")
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             with pytest.raises(RuntimeError):
                 assemble_xray_report(f"acct:{aid}")
 
@@ -1310,7 +1304,7 @@ class TestBuiltinAccountXrayScope:
         add_transaction(aid, "Buy", "2026-01-05", ticker=T2, currency="GBP",
                          quantity=10, unit_price=40, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report("all")
 
         symbols = {h["symbol"] for h in result["holdings"]}
@@ -1332,7 +1326,7 @@ class TestRunXrayPrecomputeExcludesSyntheticTickers:
                          quantity=10, unit_price=80, exchange_rate=1.0)
         tbe.buy_treasury_bill(aid, "2026-01-05", 1000.0, 996.16, "2026-02-02")
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
              patch.object(XRayRiskComputer, "compute_and_cache", return_value=True) as mock_compute:
             run_xray_precompute()
 
@@ -1350,7 +1344,7 @@ class TestRunXrayPrecomputeExcludesSyntheticTickers:
         add_transaction(aid, "Buy", "2026-01-05", ticker="ZZIGNORED", currency="GBP",
                          quantity=5, unit_price=10, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config({"IGNORED_TICKERS": ["ZZIGNORED"]})), \
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config({"IGNORED_TICKERS": ["ZZIGNORED"]})), \
              patch.object(XRayRiskComputer, "compute_and_cache", return_value=True) as mock_compute:
             run_xray_precompute()
 
@@ -1376,7 +1370,7 @@ class TestTreasuryBillXrayClassification:
                          quantity=10, unit_price=80, exchange_rate=1.0)
         bill = tbe.buy_treasury_bill(aid, "2026-01-05", 1000.0, 996.16, "2026-02-02")
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         tbill_holding = next(h for h in result["holdings"] if h["symbol"] == bill["ticker"])
@@ -1394,7 +1388,7 @@ class TestTreasuryBillXrayClassification:
                          quantity=10, unit_price=80, exchange_rate=1.0)
         bill = tbe.buy_treasury_bill(aid, "2026-01-05", 1000.0, 996.16, "2026-02-02")
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         assert not any(bill["ticker"] in w for w in result["data_warnings"])
@@ -1405,7 +1399,7 @@ class TestTreasuryBillXrayClassification:
         aid = create_account("XrayTBillBucketAcc", "GBP")
         tbe.buy_treasury_bill(aid, "2026-01-05", 1000.0, 996.16, "2026-02-02")
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         sectors = {s["name"] for s in result["sector_allocation"]}
@@ -1446,7 +1440,7 @@ class TestFundSectorGeoLookThrough:
         add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         sectors = {s["name"]: s["weight"] for s in result["sector_allocation"]}
@@ -1470,7 +1464,7 @@ class TestFundSectorGeoLookThrough:
         add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         regions = {g["name"]: g["weight"] for g in result["geographic_allocation"]}
@@ -1493,7 +1487,7 @@ class TestFundSectorGeoLookThrough:
         add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         countries = {c["name"]: c for c in result["country_allocation"]}
@@ -1511,7 +1505,7 @@ class TestFundSectorGeoLookThrough:
         add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         assert result["country_allocation"] == [
@@ -1534,7 +1528,7 @@ class TestFundSectorGeoLookThrough:
         add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         regions = {g["name"]: g["weight"] for g in result["geographic_allocation"]}
@@ -1559,7 +1553,7 @@ class TestFundSectorGeoLookThrough:
         add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         countries = {c["name"]: c["weight"] for c in result["country_allocation"]}
@@ -1570,7 +1564,7 @@ class TestFundSectorGeoLookThrough:
         assert "Australia" not in countries
 
     def test_suffix_country_covers_every_registered_suffix_and_ignores_the_rest(self):
-        from xray_engine import _SUFFIX_TO_COUNTRY, _COUNTRY_NAME_TO_CODE_CONTINENT, _suffix_country
+        from risk.xray_engine import _SUFFIX_TO_COUNTRY, _COUNTRY_NAME_TO_CODE_CONTINENT, _suffix_country
         from time_engine import ticker_exchange_or_none
         assert _suffix_country("005930.KQ") == "South Korea" and _suffix_country("d05.si") == "Singapore"
         assert _suffix_country("AAPL") is None and _suffix_country("A.B.XX") is None and _suffix_country(None) is None
@@ -1585,7 +1579,7 @@ class TestFundSectorGeoLookThrough:
         add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         sectors = {s["name"] for s in result["sector_allocation"]}
@@ -1603,7 +1597,7 @@ class TestFundSectorGeoLookThrough:
         add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         sectors = {s["name"]: s["weight"] for s in result["sector_allocation"]}
@@ -1611,7 +1605,7 @@ class TestFundSectorGeoLookThrough:
 
 
 class TestGetScopeReturnSeries:
-    """Direct coverage of the function performance_analytics_engine.py will call —
+    """Direct coverage of the function risk/performance_analytics_engine.py will call —
     verifying it returns real DatetimeIndex pd.Series, not the old .tolist() shape."""
 
     def test_returns_datetime_indexed_series_when_sufficient_data(self):
@@ -1661,8 +1655,8 @@ class TestCandidateCorrelations:
 
     def _run(self, holdings, total, candidate_returns, tickers):
         frame = pd.DataFrame(candidate_returns, index=pd.to_datetime(self.DATES)) if candidate_returns else pd.DataFrame()
-        with patch("xray_engine.resolve_scope_holdings", return_value=(holdings, total)), \
-                patch("xray_engine.fetch_close_returns_from_parquet", return_value=frame) as loader:
+        with patch("risk.xray_engine.resolve_scope_holdings", return_value=(holdings, total)), \
+                patch("risk.xray_engine.fetch_close_returns_from_parquet", return_value=frame) as loader:
             return candidate_correlations("all", tickers), loader
 
     def test_a_candidate_that_tracks_one_holding_is_most_correlated_with_it(self):
@@ -1687,8 +1681,8 @@ class TestCandidateCorrelations:
         holdings, total, _, _, rng = self._book()
         short = pd.Series(rng.normal(0, 0.01, 20), index=pd.to_datetime(self.DATES[:20]))
         frame = pd.DataFrame({"ZZSHORT": short}).reindex(pd.to_datetime(self.DATES))
-        with patch("xray_engine.resolve_scope_holdings", return_value=(holdings, total)), \
-                patch("xray_engine.fetch_close_returns_from_parquet", return_value=frame):
+        with patch("risk.xray_engine.resolve_scope_holdings", return_value=(holdings, total)), \
+                patch("risk.xray_engine.fetch_close_returns_from_parquet", return_value=frame):
             result = candidate_correlations("all", ["ZZSHORT"])
         assert result["ZZSHORT"] == {"corr_to_portfolio": None, "max_holding_corr": None, "max_holding_corr_with": None, "history_days": 20}
 
@@ -1796,10 +1790,10 @@ class TestCandidateCorrelationsEqualsPairLoop:
         held = _messy_frame(seed + 50, 252, 6, "H").drop(columns=["HNAN"])
         portfolio = held.fillna(0).mean(axis=1).rename("portfolio")
         tickers = list(candidates_frame.columns) + ["MISSINGFILE"]
-        with patch("xray_engine.resolve_scope_holdings", return_value=([{"symbol": "H0", "weight": 1.0}], 1.0)), \
-                patch("xray_engine.get_scope_return_series", return_value=(portfolio, None, [])), \
-                patch("xray_engine.get_scope_returns_matrix", return_value=(held, [])), \
-                patch("xray_engine.fetch_close_returns_from_parquet", return_value=candidates_frame):
+        with patch("risk.xray_engine.resolve_scope_holdings", return_value=([{"symbol": "H0", "weight": 1.0}], 1.0)), \
+                patch("risk.xray_engine.get_scope_return_series", return_value=(portfolio, None, [])), \
+                patch("risk.xray_engine.get_scope_returns_matrix", return_value=(held, [])), \
+                patch("risk.xray_engine.fetch_close_returns_from_parquet", return_value=candidates_frame):
             result = candidate_correlations("all", tickers)
         assert result == _reference_candidate_correlations(candidates_frame, portfolio, held, tickers)
 
@@ -1809,10 +1803,10 @@ class TestCandidateCorrelationsEqualsPairLoop:
         held = pd.DataFrame({"HB": base, "HA": base, "HC": base}, index=pd.bdate_range("2025-01-01", periods=100))
         candidates_frame = pd.DataFrame({"X": base * 0.5 + rng.normal(0, 0.002, 100)}, index=held.index)
         portfolio = held.mean(axis=1).rename("portfolio")
-        with patch("xray_engine.resolve_scope_holdings", return_value=([], 1.0)), \
-                patch("xray_engine.get_scope_return_series", return_value=(portfolio, None, [])), \
-                patch("xray_engine.get_scope_returns_matrix", return_value=(held, [])), \
-                patch("xray_engine.fetch_close_returns_from_parquet", return_value=candidates_frame):
+        with patch("risk.xray_engine.resolve_scope_holdings", return_value=([], 1.0)), \
+                patch("risk.xray_engine.get_scope_return_series", return_value=(portfolio, None, [])), \
+                patch("risk.xray_engine.get_scope_returns_matrix", return_value=(held, [])), \
+                patch("risk.xray_engine.fetch_close_returns_from_parquet", return_value=candidates_frame):
             result = candidate_correlations("all", ["X"])
         assert result == _reference_candidate_correlations(candidates_frame, portfolio, held, ["X"])
         assert result["X"]["max_holding_corr_with"] == "HC"
@@ -1829,7 +1823,7 @@ class TestResolveScopeHoldings:
         add_transaction(aid, "Buy", "2026-01-05", ticker=T1, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             holdings, total_value = resolve_scope_holdings(f"acct:{aid}")
 
         assert total_value == 1000.0
@@ -1843,7 +1837,7 @@ class TestResolveScopeHoldings:
         add_transaction(aid, "Buy", "2026-01-05", ticker=T2, currency="GBP",
                          quantity=10, unit_price=40, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             holdings, total_value = resolve_scope_holdings("all")
 
         symbols = {h["symbol"] for h in holdings}
@@ -1852,33 +1846,33 @@ class TestResolveScopeHoldings:
 
     def test_empty_scope_raises_runtime_error(self):
         aid = create_account("ResolveScopeEmptyAcc", "GBP")
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             with pytest.raises(RuntimeError, match="No holdings found"):
                 resolve_scope_holdings(f"acct:{aid}")
 
     @pytest.mark.parametrize("scope", ["", "ALL", "typo", "acct:", "acct:abc", "acct:-1", "acct:1.5", "acct:١", "acct:999999", "gf:nope"])
     def test_unrecognised_scope_is_refused_not_treated_as_all(self, scope):
-        from xray_engine import XRayScopeUnavailable
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
-             patch("xray_engine._builtin_account_holdings") as builtin:
+        from risk.xray_engine import XRayScopeUnavailable
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
+             patch("risk.xray_engine._builtin_account_holdings") as builtin:
             with pytest.raises(XRayScopeUnavailable) as excinfo:
                 resolve_scope_holdings(scope)
         assert excinfo.value.code == "unknown_scope"
         builtin.assert_not_called()
 
     def test_soft_deleted_account_scope_is_refused(self):
-        from xray_engine import XRayScopeUnavailable
+        from risk.xray_engine import XRayScopeUnavailable
         aid = create_account("ResolveScopeDeletedAcc", "GBP")
         soft_delete_account(aid)
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             with pytest.raises(XRayScopeUnavailable) as excinfo:
                 resolve_scope_holdings(f"acct:{aid}")
         assert excinfo.value.code == "unknown_scope"
 
     def test_active_ghostfolio_id_is_a_known_scope(self):
         config = {**_builtin_config(), "GHOSTFOLIO_ACCOUNTS": {"active": ["gf-uuid-1"], "discovered": []}}
-        with patch("xray_engine.load_config", return_value=config), \
-             patch("xray_engine.GhostfolioXRayClient") as client_cls:
+        with patch("risk.xray_engine.load_config", return_value=config), \
+             patch("risk.xray_engine.GhostfolioXRayClient") as client_cls:
             client_cls.return_value.is_configured = True
             client_cls.return_value.authenticate.return_value = True
             client_cls.return_value.get_holdings.return_value = ([], 0.0)
@@ -1904,7 +1898,7 @@ class TestResolveScopeHoldings:
         dates = [f"2025-{(i//21)+1:02d}-{(i%21)+1:02d}" for i in range(252)]
         _seed_returns_cache({T1: t1_rets, BENCHMARK_SYMBOL: bench_rets}, dates)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = assemble_xray_report(f"acct:{aid}")
 
         assert result["risk_metrics"]["max_drawdown"] is not None
@@ -1935,7 +1929,7 @@ class TestSimulateScopeWithHypotheticalHolding:
         _seed_risk_cache([(T1, 0.9, 0.20, "2026-06-03")])
         _seed_corr_matrix([T1], [[1.0]])
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO, 5000.0)
 
         assert result["var_95_1d"] is not None
@@ -1955,8 +1949,8 @@ class TestSimulateScopeWithHypotheticalHolding:
 
         rng = np.random.default_rng(22)
         fake_closes = pd.DataFrame({T_HYPO_LIVE: 100 + np.cumsum(rng.normal(0, 1, 40))})
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
-             patch("xray_engine.fetch_close_returns_from_parquet",
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
+             patch("risk.xray_engine.fetch_close_returns_from_parquet",
                    return_value=fake_closes.pct_change().dropna()):
             result = simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO_LIVE, 1000.0)
 
@@ -1971,8 +1965,8 @@ class TestSimulateScopeWithHypotheticalHolding:
         _seed_risk_cache([(T1, 0.9, 0.20, "2026-06-03")])
         _seed_corr_matrix([T1], [[1.0]])
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
-             patch("xray_engine.load_daily_close", return_value=None) as load_close:
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
+             patch("risk.xray_engine.load_daily_close", return_value=None) as load_close:
             result = simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO_LIVE, 1000.0, read_only=True)
 
         assert result["var_95_1d"] is None and result["data_warnings"]
@@ -1993,7 +1987,7 @@ class TestSimulateScopeWithHypotheticalHolding:
         add_transaction(aid, "Buy", "2026-01-05", ticker=T1, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO, 1000.0)
 
         assert result["var_95_1d"] is None
@@ -2009,8 +2003,8 @@ class TestSimulateScopeWithHypotheticalHolding:
         _seed_risk_cache([(T1, 0.9, 0.20, "2026-06-03")])
         _seed_corr_matrix([T1], [[1.0]])
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
-             patch("xray_engine.fetch_close_returns_from_parquet", return_value=pd.DataFrame()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
+             patch("risk.xray_engine.fetch_close_returns_from_parquet", return_value=pd.DataFrame()):
             result = simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_NORETURNS, 1000.0)
 
         assert result["var_95_1d"] is None
@@ -2019,7 +2013,7 @@ class TestSimulateScopeWithHypotheticalHolding:
 
     def test_raises_for_empty_scope(self):
         aid = create_account("SimEmptyScopeAcc", "GBP")
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             with pytest.raises(RuntimeError):
                 simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO, 1000.0)
 
@@ -2059,7 +2053,7 @@ class TestSimulateScopeWithHypotheticalHolding:
         conn.commit()
         conn.close()
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO, 5000.0)
 
         assert result["max_pairwise_correlation"] is None
@@ -2084,7 +2078,7 @@ class TestSimulateScopeWithHypotheticalHolding:
         conn.close()
         expected = round(float(np.corrcoef(t1, hypo)[0, 1]), 3)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO, 5000.0)
 
         assert expected > 0.1
@@ -2102,8 +2096,8 @@ class TestSimulateScopeWithHypotheticalHolding:
         expected = round(max(float(np.corrcoef(t1, hypo)[0, 1]), float(np.corrcoef(t2, hypo)[0, 1])), 3)
         parquet = pd.DataFrame({T_HYPO_LIVE: hypo}, index=pd.to_datetime(dates))
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
-             patch("xray_engine.fetch_close_returns_from_parquet", return_value=parquet):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
+             patch("risk.xray_engine.fetch_close_returns_from_parquet", return_value=parquet):
             result = simulate_scope_with_hypothetical_holding(f"acct:{aid}", T_HYPO_LIVE, 5000.0)
 
         assert result["max_pairwise_correlation"] not in (None, 0.0)
@@ -2111,7 +2105,7 @@ class TestSimulateScopeWithHypotheticalHolding:
         assert not any("No correlation of" in w for w in result["data_warnings"])
 
     def test_pretrade_check_withholds_verdict_when_correlation_unmeasurable(self):
-        from risk_orchestrator_engine import evaluate_pretrade_check
+        from risk.risk_orchestrator_engine import evaluate_pretrade_check
         rng = np.random.default_rng(33)
         aid, dates = self._seed_two_holding_scope(
             "SimPretradeAcc",
@@ -2131,12 +2125,11 @@ class TestSimulateScopeWithHypotheticalHolding:
         conn.commit()
         conn.close()
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             result = evaluate_pretrade_check(f"acct:{aid}", T_HYPO, 5000.0, config=_builtin_config(), read_only=True)
 
         assert "correlation" in result["unavailable_inputs"]
         assert result["verdict"] is None
-
 
 
 class TestUnmeasuredPairCorrelation:
@@ -2210,14 +2203,14 @@ class TestUnmeasuredPairCorrelation:
 
 class TestGhostfolioXRayClientTls:
     def test_session_keeps_certificate_verification_on(self):
-        with patch("xray_engine.GHOSTFOLIO_URL", "https://ghost.example"), \
-             patch("xray_engine.GHOSTFOLIO_TOKEN", "tok"):
+        with patch("risk.xray_engine.GHOSTFOLIO_URL", "https://ghost.example"), \
+             patch("risk.xray_engine.GHOSTFOLIO_TOKEN", "tok"):
             client = GhostfolioXRayClient()
         assert client._session.verify is True
 
 
 def test_scope_unavailable_text_comes_from_the_fixed_message_table():
-    from xray_engine import XRAY_SCOPE_MESSAGES, XRayScopeUnavailable
+    from risk.xray_engine import XRAY_SCOPE_MESSAGES, XRayScopeUnavailable
     for code, message in XRAY_SCOPE_MESSAGES.items():
         error = XRayScopeUnavailable(code)
         assert error.code == code and str(error) == message

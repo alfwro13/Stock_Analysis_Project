@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from constants import MCP_CANDIDATE_DEFAULT_MIN_SCORE, MCP_DISCOVERY_MAX_ROWS
-from xray_engine import XRayScopeUnavailable
+from risk.xray_engine import XRayScopeUnavailable
 
 from . import discovery_seed as seed
 from .helpers import call, error_text, rpc, table_counts, tool_data

@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from config import load_config
-from xray_engine import (
+from risk.xray_engine import (
     annualized_return,
     get_scope_return_series,
     native_max_drawdown,

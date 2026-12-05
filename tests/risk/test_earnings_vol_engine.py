@@ -1,19 +1,15 @@
 # Guards against re-introducing a live yahoo_engine.get_ticker_info/get_earnings_dates
 # call per ticker for date detection — next_earnings_date must come from stock_signals.
 import sqlite3
-import sys
 from datetime import date, timedelta
-from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from db import helpers as db_helpers
-from earnings_vol_engine import (
+from risk.earnings_vol_engine import (
     _earnings_history_gap,
     _get_past_earnings_events,
     backfill_earnings_drift_outcomes,
@@ -32,7 +28,7 @@ pytestmark = pytest.mark.restore_tables("system_notifications")
 def _no_real_sleep():
     """run_earnings_vol_scan() sleeps 2.5-5s between tickers to stay under Yahoo's rate limits
     in production — no reason to actually wait that long across dozens of test invocations."""
-    with patch("earnings_vol_engine.time.sleep"):
+    with patch("risk.earnings_vol_engine.time.sleep"):
         yield
 
 
@@ -206,7 +202,7 @@ def _fake_hist(n=40):
 
 
 def _run(db_path, tickers):
-    with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+    with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
          patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
         return run_earnings_vol_scan(tickers)
 
@@ -216,11 +212,11 @@ class TestCachedEarningsDateFilter:
     def test_outside_window_skipped_with_no_yahoo_calls(self, db_path):
         far_date = (date.today() + timedelta(days=30)).strftime("%Y-%m-%d")
         _seed(db_path, "MSFT", far_date)
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.yahoo_engine.get_ticker_info") as mock_info, \
-             patch("earnings_vol_engine.yahoo_engine.get_earnings_dates") as mock_dates, \
-             patch("earnings_vol_engine.yahoo_engine.get_options_expirations") as mock_exp:
+             patch("risk.earnings_vol_engine.yahoo_engine.get_ticker_info") as mock_info, \
+             patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates") as mock_dates, \
+             patch("risk.earnings_vol_engine.yahoo_engine.get_options_expirations") as mock_exp:
             run_earnings_vol_scan(["MSFT"])
         mock_info.assert_not_called()
         mock_dates.assert_not_called()
@@ -235,7 +231,7 @@ class TestCachedEarningsDateFilter:
 
     def test_null_date_skipped(self, db_path):
         _seed(db_path, "TSLA", None)
-        with patch("earnings_vol_engine.yahoo_engine.get_ticker_info") as mock_info:
+        with patch("risk.earnings_vol_engine.yahoo_engine.get_ticker_info") as mock_info:
             _run(db_path, ["TSLA"])
         mock_info.assert_not_called()
         assert len(_read_all(db_path, "SELECT * FROM earnings_volatility")) == 0
@@ -252,23 +248,23 @@ class TestCachedEarningsDateFilter:
     def test_in_window_never_calls_get_ticker_info(self, db_path):
         in_window = (date.today() + timedelta(days=5)).strftime("%Y-%m-%d")
         _seed(db_path, "AAPL", in_window)
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.yahoo_engine.get_ticker_info") as mock_info, \
-             patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             patch("earnings_vol_engine.yahoo_engine.get_options_expirations", return_value=None):
+             patch("risk.earnings_vol_engine.yahoo_engine.get_ticker_info") as mock_info, \
+             patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None), \
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+             patch("risk.earnings_vol_engine.yahoo_engine.get_options_expirations", return_value=None):
             run_earnings_vol_scan(["AAPL"])
         mock_info.assert_not_called()
 
     def test_fetch_failure_returns_ticker_in_failed_list(self, db_path):
         in_window = (date.today() + timedelta(days=5)).strftime("%Y-%m-%d")
         _seed(db_path, "AAPL", in_window)
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             patch("earnings_vol_engine.yahoo_engine.get_options_expirations", return_value=None):
+             patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None), \
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+             patch("risk.earnings_vol_engine.yahoo_engine.get_options_expirations", return_value=None):
             failed = run_earnings_vol_scan(["AAPL"])
         assert failed == {"AAPL": "Yahoo returned no earnings dates"}
 
@@ -276,12 +272,12 @@ class TestCachedEarningsDateFilter:
         in_window = (date.today() + timedelta(days=5)).strftime("%Y-%m-%d")
         _seed(db_path, "FGP.L", in_window)
         future_only = _fake_earnings_dates([pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=30)])
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=future_only), \
-             patch("earnings_vol_engine.yahoo_engine.get_options_expirations", return_value=None), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             caplog.at_level("INFO", logger="earnings_vol_engine"):
+             patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=future_only), \
+             patch("risk.earnings_vol_engine.yahoo_engine.get_options_expirations", return_value=None), \
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+             caplog.at_level("INFO", logger="risk.earnings_vol_engine"):
             failed = run_earnings_vol_scan(["FGP.L"])
         assert failed == {}
         assert "have no usable earnings history" in caplog.text
@@ -301,11 +297,11 @@ class TestCachedEarningsDateFilter:
         _seed(db_path, "ET", in_window)
         future_only = _fake_earnings_dates([pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=30)])
         expiry = (date.today() + timedelta(days=6)).strftime("%Y-%m-%d")
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=future_only), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             patch("earnings_vol_engine.get_implied_straddle_move", return_value=(6.0, 500, expiry)):
+             patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=future_only), \
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(6.0, 500, expiry)):
             run_earnings_vol_scan(["ET"])
         row = _read_all(db_path, "SELECT * FROM earnings_volatility")[0]
         assert row["implied_move_pct"] is not None
@@ -323,10 +319,10 @@ class TestCachedEarningsDateFilter:
         )
         conn.commit()
         conn.close()
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()):
+             patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None), \
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()):
             failed = run_earnings_vol_scan(["AAPL"])
         assert failed == {"AAPL": "Yahoo returned no earnings dates"}
         row = _read_all(db_path, "SELECT * FROM earnings_volatility")[0]
@@ -336,20 +332,20 @@ class TestCachedEarningsDateFilter:
     def test_failed_warning_lists_ticker_and_reason(self, db_path, caplog):
         in_window = (date.today() + timedelta(days=5)).strftime("%Y-%m-%d")
         _seed(db_path, "AAPL", in_window)
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             caplog.at_level("WARNING", logger="earnings_vol_engine"):
+             patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None), \
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+             caplog.at_level("WARNING", logger="risk.earnings_vol_engine"):
             run_earnings_vol_scan(["AAPL"])
         assert "AAPL: Yahoo returned no earnings dates" in caplog.text
 
     def test_short_price_history_reason(self, db_path):
         in_window = (date.today() + timedelta(days=5)).strftime("%Y-%m-%d")
         _seed(db_path, "NEWB", in_window)
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist(12)):
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist(12)):
             failed = run_earnings_vol_scan(["NEWB"])
         assert failed == {"NEWB": "fewer than 20 daily bars of price history (12)"}
 
@@ -358,19 +354,19 @@ class TestCachedEarningsDateFilter:
         _seed(db_path, "FLAT", in_window)
         flat = _fake_hist()
         flat["Close"] = 50.0
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=flat):
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=flat):
             failed = run_earnings_vol_scan(["FLAT"])
         assert failed == {"FLAT": "price history has no measurable volatility"}
 
     def test_exception_reason_names_the_exception_class(self, db_path):
         in_window = (date.today() + timedelta(days=5)).strftime("%Y-%m-%d")
         _seed(db_path, "BOOM", in_window)
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             patch("earnings_vol_engine.get_historical_earnings_drift", side_effect=KeyError("x")):
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+             patch("risk.earnings_vol_engine.get_historical_earnings_drift", side_effect=KeyError("x")):
             failed = run_earnings_vol_scan(["BOOM"])
         assert failed == {"BOOM": "KeyError while analysing"}
 
@@ -390,11 +386,11 @@ class TestCachedEarningsDateFilter:
             5: {"avg_pct": 1.0, "avg_abs_pct": 1.0, "up_count": 2, "sample_size": 4},
             20: {"avg_pct": 1.0, "avg_abs_pct": 1.0, "up_count": 2, "sample_size": 4},
         }
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             patch("earnings_vol_engine.get_historical_earnings_drift", return_value=fake_drift), \
-             patch("earnings_vol_engine.get_implied_straddle_move", return_value=(None, 0, None)):
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+             patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value=fake_drift), \
+             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(None, 0, None)):
             failed = run_earnings_vol_scan(["OK1"])
         assert failed == {}
 
@@ -409,12 +405,12 @@ class TestCachedEarningsDateFilter:
             20: {"avg_pct": -1.5, "avg_abs_pct": 6.0, "up_count": 1, "sample_size": 3},
         }
 
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.yahoo_engine.get_ticker_info") as mock_info, \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             patch("earnings_vol_engine.get_historical_earnings_drift", return_value=fake_drift), \
-             patch("earnings_vol_engine.get_implied_straddle_move", return_value=(6.5, 500, expiry_str)):
+             patch("risk.earnings_vol_engine.yahoo_engine.get_ticker_info") as mock_info, \
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+             patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value=fake_drift), \
+             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(6.5, 500, expiry_str)):
             run_earnings_vol_scan(["NVDA"])
 
         mock_info.assert_not_called()
@@ -445,11 +441,11 @@ class TestCachedEarningsDateFilter:
             20: {"avg_pct": None, "avg_abs_pct": None, "up_count": 0, "sample_size": 0},
         }
 
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             patch("earnings_vol_engine.get_historical_earnings_drift", return_value=fake_drift), \
-             patch("earnings_vol_engine.get_implied_straddle_move", return_value=(None, 0, None)):
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+             patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value=fake_drift), \
+             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(None, 0, None)):
             run_earnings_vol_scan(["ILLQ"])
 
         rows = _read_all(db_path, "SELECT * FROM earnings_volatility")
@@ -466,8 +462,8 @@ class TestGetPastEarningsEvents:
     def test_offsets_relative_to_pre_close_are_exact(self):
         hist = _fake_hist_linear()
         dates = _fake_earnings_dates(["2024-01-10"])
-        with patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=dates), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=hist):
+        with patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=dates), \
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=hist):
             events = _get_past_earnings_events("TEST", offsets=[-5, 0, 1, 5, 20])
         assert len(events) == 1
         e = events[0]
@@ -481,23 +477,23 @@ class TestGetPastEarningsEvents:
         assert e["closes"][-5] - e["pre_close"] == pytest.approx(-5.0)
 
     def test_no_earnings_dates_returns_empty(self):
-        with patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None):
+        with patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None):
             assert _get_past_earnings_events("TEST", offsets=[1]) == []
 
 
 class TestEarningsHistoryGap:
     def test_no_answer_is_retryable(self):
-        with patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None):
+        with patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None):
             assert _earnings_history_gap("TEST") == ("Yahoo returned no earnings dates", True)
 
     def test_only_future_dates_is_not_retryable(self):
         future = _fake_earnings_dates([pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=20)])
-        with patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=future):
+        with patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=future):
             assert _earnings_history_gap("TEST") == ("Yahoo lists no past earnings dates", False)
 
     def test_past_dates_without_price_history_names_the_newest(self):
         stale = _fake_earnings_dates(["2022-07-28", "2022-11-03"])
-        with patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=stale):
+        with patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=stale):
             reason, retryable = _earnings_history_gap("TEST")
         assert reason == "newest past earnings date 2022-11-03 has no stored price history around it"
         assert retryable is False
@@ -515,8 +511,8 @@ class TestGetHistoricalEarningsMoveUnchanged:
     def test_matches_manual_pre_post_close_calculation(self):
         hist = _fake_hist_linear()
         dates = _fake_earnings_dates(["2024-01-10"])
-        with patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=dates), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=hist):
+        with patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=dates), \
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=hist):
             events = _get_past_earnings_events("TEST", offsets=[1])
             move = get_historical_earnings_move("TEST")
         pre_close = events[0]["pre_close"]
@@ -525,7 +521,7 @@ class TestGetHistoricalEarningsMoveUnchanged:
         assert move == pytest.approx(expected)
 
     def test_no_history_returns_none(self):
-        with patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None):
+        with patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None):
             assert get_historical_earnings_move("TEST") is None
 
 
@@ -533,8 +529,8 @@ class TestGetHistoricalEarningsDrift:
     def test_single_event_signed_stats(self):
         hist = _fake_hist_linear()
         dates = _fake_earnings_dates(["2024-01-10"])
-        with patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=dates), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=hist):
+        with patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=dates), \
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=hist):
             drift = get_historical_earnings_drift("TEST", horizons=(1, 5, 20))
         assert drift[1]["sample_size"] == 1
         assert drift[1]["up_count"] == 1  # linear series is monotonically increasing
@@ -546,15 +542,15 @@ class TestGetHistoricalEarningsDrift:
         hist = _fake_hist_linear(start="2023-12-01", end="2024-02-01")
         recent_date = hist.index[-3].strftime("%Y-%m-%d")  # only 2 trading days of history after it
         dates = _fake_earnings_dates([recent_date])
-        with patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=dates), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=hist):
+        with patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=dates), \
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=hist):
             drift = get_historical_earnings_drift("TEST", horizons=(1, 5, 20))
         assert drift[1]["sample_size"] == 1
         assert drift[20]["sample_size"] == 0
         assert drift[20]["avg_pct"] is None
 
     def test_no_history_returns_all_none(self):
-        with patch("earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None):
+        with patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=None):
             drift = get_historical_earnings_drift("TEST", horizons=(1, 5, 20))
         for h in (1, 5, 20):
             assert drift[h] == {"avg_pct": None, "avg_abs_pct": None, "up_count": 0, "sample_size": 0}
@@ -570,10 +566,10 @@ class TestLogNearEarningsPredictions:
     def test_logs_row_for_ticker_with_earnings_within_window(self, db_path):
         e_date = (date.today() + timedelta(days=2)).strftime("%Y-%m-%d")
         _seed(db_path, "LOGX", e_date)
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             patch("earnings_vol_engine.get_historical_earnings_drift", return_value=self._drift):
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+             patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value=self._drift):
             logged = log_near_earnings_predictions(["LOGX"])
         assert logged == 1
         rows = _read_all(db_path, "SELECT * FROM earnings_drift_predictions WHERE ticker='LOGX'")
@@ -585,7 +581,7 @@ class TestLogNearEarningsPredictions:
     def test_outside_window_ticker_not_logged(self, db_path):
         far_date = (date.today() + timedelta(days=30)).strftime("%Y-%m-%d")
         _seed(db_path, "LOGFAR", far_date)
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
             logged = log_near_earnings_predictions(["LOGFAR"])
         assert logged == 0
@@ -594,19 +590,19 @@ class TestLogNearEarningsPredictions:
         e_date = (date.today() + timedelta(days=2)).strftime("%Y-%m-%d")
         _seed(db_path, "LOGREF", e_date)
         hist1 = _fake_hist()
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=hist1), \
-             patch("earnings_vol_engine.get_historical_earnings_drift", return_value=self._drift):
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=hist1), \
+             patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value=self._drift):
             log_near_earnings_predictions(["LOGREF"])
         first_close = _read_all(db_path, "SELECT pre_earnings_close FROM earnings_drift_predictions WHERE ticker='LOGREF'")[0]["pre_earnings_close"]
 
         hist2 = hist1.copy()
         hist2["Close"] = hist2["Close"] + 500.0
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=hist2), \
-             patch("earnings_vol_engine.get_historical_earnings_drift", return_value=self._drift):
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=hist2), \
+             patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value=self._drift):
             logged2 = log_near_earnings_predictions(["LOGREF"])
 
         assert logged2 == 1
@@ -617,10 +613,10 @@ class TestLogNearEarningsPredictions:
     def test_resolved_row_not_clobbered_by_later_run(self, db_path):
         e_date = (date.today() + timedelta(days=2)).strftime("%Y-%m-%d")
         _seed(db_path, "LOGRES", e_date)
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             patch("earnings_vol_engine.get_historical_earnings_drift", return_value=self._drift):
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+             patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value=self._drift):
             log_near_earnings_predictions(["LOGRES"])
 
         conn = sqlite3.connect(str(db_path))
@@ -630,10 +626,10 @@ class TestLogNearEarningsPredictions:
 
         hist2 = _fake_hist().copy()
         hist2["Close"] = hist2["Close"] + 500.0
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("earnings_vol_engine.load_or_fetch_daily_history", return_value=hist2), \
-             patch("earnings_vol_engine.get_historical_earnings_drift", return_value=self._drift):
+             patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=hist2), \
+             patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value=self._drift):
             log_near_earnings_predictions(["LOGRES"])
 
         row = _read_all(db_path, "SELECT pre_earnings_close FROM earnings_drift_predictions WHERE ticker='LOGRES'")[0]
@@ -654,7 +650,7 @@ class TestBackfillEarningsDriftOutcomes:
         _seed_quant_signal_row(db_path, "BFX", d1, 103.0)
         _seed_quant_signal_row(db_path, "BFX", d5, 108.0)
 
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
             resolved = backfill_earnings_drift_outcomes()
 
@@ -671,7 +667,7 @@ class TestBackfillEarningsDriftOutcomes:
         row_id = _seed_prediction(db_path, "BFY", past, 100.0, 2.0, d1)
         _seed_quant_signal_row(db_path, "BFY", d1, 90.0)  # predicted up, actual down
 
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
             backfill_earnings_drift_outcomes()
 
@@ -687,7 +683,7 @@ class TestBackfillEarningsDriftOutcomes:
         _seed_quant_signal_row(db_path, "BFZ1", d1a, 105.0)
         _seed_quant_signal_row(db_path, "BFZ2", d1b, 105.0)
 
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
             resolved = backfill_earnings_drift_outcomes()
 
@@ -698,7 +694,7 @@ class TestBackfillEarningsDriftOutcomes:
         future = "2099-12-31"
         row_id = _seed_prediction(db_path, "BFPEND", past, 100.0, 2.0, future)
 
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
             resolved = backfill_earnings_drift_outcomes()
 
@@ -720,7 +716,7 @@ class TestGetEarningsDriftAccuracySummary:
         d1 = (date.today() - timedelta(days=9)).strftime("%Y-%m-%d")
         _seed_prediction(db_path, "ACCX", past, 100.0, 2.0, d1)
         _seed_quant_signal_row(db_path, "ACCX", d1, 105.0)
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
             backfill_earnings_drift_outcomes()
             with patch("db.helpers.get_company_names", return_value={"ACCX": "Test Co"}):
@@ -740,7 +736,7 @@ class TestGetEarningsDriftAccuracySummary:
         _seed_quant_signal_row(db_path, "EVX", d1, 103.0)
         _seed_quant_signal_row(db_path, "EVX", d5, 108.0)
 
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
             backfill_earnings_drift_outcomes()
             with patch("db.helpers.get_company_names", return_value={}):
@@ -785,7 +781,7 @@ class TestGetEarningsDriftEvents:
         _seed_prediction(db_path, "DHX", past, 200.0, 1.0, d1)
         _seed_quant_signal_row(db_path, "DHX", d1, 202.0)
 
-        with patch("earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
             backfill_earnings_drift_outcomes()
             events = db_helpers.get_earnings_drift_events()

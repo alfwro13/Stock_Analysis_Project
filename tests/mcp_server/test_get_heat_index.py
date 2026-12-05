@@ -53,7 +53,7 @@ class TestGetHeatIndex:
         return tool_data(call(mcp_client, "get_heat_index"))
 
     def test_envelope_units_and_score(self, mcp_client, heat_tables):
-        from risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
+        from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
         persist_heat_index(dict(_HEAT_ROW))
         persist_ticker_contributions([_contribution("ZZH1", 80.0, "RED")])
         data = self._heat(mcp_client)
@@ -69,7 +69,7 @@ class TestGetHeatIndex:
         assert data["missing"] == [] and data["stale"] is False
 
     def test_top_contributors_are_the_hottest_five_in_order(self, mcp_client, heat_tables):
-        from risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
+        from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
         persist_heat_index(dict(_HEAT_ROW))
         persist_ticker_contributions([_contribution(f"ZZH{i}", float(i * 10)) for i in range(1, 8)])
         contributors = self._heat(mcp_client)["data"]["top_risk_contributors"]
@@ -84,7 +84,7 @@ class TestGetHeatIndex:
         assert any("has not been computed yet" in item for item in data["missing"])
 
     def test_next_scan_time_is_the_schedulers_next_run(self, mcp_client, heat_tables):
-        from risk_orchestrator_engine import persist_heat_index
+        from risk.risk_orchestrator_engine import persist_heat_index
         persist_heat_index(dict(_HEAT_ROW))
         with patch.object(get_heat_index_tool, "next_run_epoch", return_value=1_700_000_000.0) as scheduled:
             data = self._heat(mcp_client)
@@ -93,7 +93,7 @@ class TestGetHeatIndex:
         assert "previous scan" in data["units"]["next_scan_at"]
 
     def test_unavailable_input_is_flagged_not_shown_as_zero(self, mcp_client, heat_tables):
-        from risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
+        from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
         persist_heat_index({**_HEAT_ROW, "phi_score": None, "tier": None, "var_pct_of_equity": None, "var_tier": None})
         persist_ticker_contributions([_contribution("ZZH1", 10.0)])
         data = self._heat(mcp_client)
@@ -103,7 +103,7 @@ class TestGetHeatIndex:
         assert data["missing"] == ["Heat Index VaR input is not available, so the score and tier are withheld"]
 
     def test_contributor_without_a_score_is_flagged_and_listed_last(self, mcp_client, heat_tables):
-        from risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
+        from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
         persist_heat_index(dict(_HEAT_ROW))
         persist_ticker_contributions([_contribution("ZZH1", None, None), _contribution("ZZH2", 10.0, "GREEN")])
         data = self._heat(mcp_client)
@@ -112,14 +112,14 @@ class TestGetHeatIndex:
         assert any("no Risk Contribution score" in item for item in data["missing"])
 
     def test_score_without_contributors_is_marked(self, mcp_client, heat_tables):
-        from risk_orchestrator_engine import persist_heat_index
+        from risk.risk_orchestrator_engine import persist_heat_index
         persist_heat_index(dict(_HEAT_ROW))
         data = self._heat(mcp_client)
         assert data["data"]["top_risk_contributors"] == []
         assert data["missing"] == ["No per-position Risk Contribution rows exist yet"]
 
     def test_as_of_is_the_older_of_the_two_writes(self, mcp_client, heat_tables):
-        from risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
+        from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
         persist_heat_index(dict(_HEAT_ROW))
         persist_ticker_contributions([_contribution("ZZH1", 10.0)])
         conn = get_connection()
@@ -131,7 +131,7 @@ class TestGetHeatIndex:
         assert self._heat(mcp_client)["as_of"] == "2026-10-14T19:05:00Z"
 
     def test_a_missed_nightly_run_turns_stale_only_after_several_days(self, mcp_client, heat_tables):
-        from risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
+        from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
         persist_heat_index(dict(_HEAT_ROW))
         persist_ticker_contributions([_contribution("ZZH1", 10.0)])
         conn = get_connection()
@@ -150,7 +150,7 @@ class TestGetHeatIndex:
 
     @pytest.mark.parametrize("due, behind", [("2026-10-15 01:00:00", True), ("2026-10-14 19:00:00", False)])
     def test_a_scheduled_nightly_run_due_after_the_stamp_is_behind(self, mcp_client, heat_tables, due, behind):
-        from risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
+        from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
         persist_heat_index(dict(_HEAT_ROW))
         persist_ticker_contributions([_contribution("ZZH1", 10.0)])
         conn = get_connection()
@@ -166,14 +166,14 @@ class TestGetHeatIndex:
             assert get_heat_index_tool.get_heat_index()["stale"] is behind
 
     def test_takes_no_arguments_and_reads_the_all_scope_only(self, mcp_client, heat_tables):
-        from risk_orchestrator_engine import persist_heat_index
+        from risk.risk_orchestrator_engine import persist_heat_index
         persist_heat_index({**_HEAT_ROW, "scope": "acct:1", "scope_label": "Other", "phi_score": 99.0, "tier": "RED"})
         assert self._heat(mcp_client)["data"]["heat_index"] is None
         tool = next(t for t in rpc(mcp_client, "tools/list").json()["result"]["tools"] if t["name"] == "get_heat_index")
         assert tool["inputSchema"].get("properties", {}) == {}
 
     def test_leaves_the_database_unchanged(self, mcp_client, heat_tables):
-        from risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
+        from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
         persist_heat_index(dict(_HEAT_ROW))
         persist_ticker_contributions([_contribution("ZZH1", 10.0)])
         before = table_counts()

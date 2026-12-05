@@ -1782,7 +1782,7 @@ def list_scope_accounts_with_values() -> Tuple[List[Dict], float]:
     each with its current value — shared by the Monte Carlo and Portfolio Tearsheet account
     pickers. Local xray_engine import avoids a circular import (xray_engine imports from
     this module)."""
-    from xray_engine import GhostfolioXRayClient, resolve_scope_holdings
+    from risk.xray_engine import GhostfolioXRayClient, resolve_scope_holdings
 
     config = load_config()
     gf_accounts = config.get("GHOSTFOLIO_ACCOUNTS", {})

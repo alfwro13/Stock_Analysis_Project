@@ -26,7 +26,7 @@ from score_analysis import (
 )
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_missing_sector, upcoming_iso_date
-from xray_engine import BENCHMARK_SYMBOL
+from risk.xray_engine import BENCHMARK_SYMBOL
 
 from .. import freshness
 from ..discovery import CompositeScore, list_flags

@@ -11,7 +11,7 @@ from reports.reports_engine import (
     get_quality_compounders, get_quality_on_sale, get_screener_rows,
 )
 from utils import is_missing_sector
-from xray_engine import XRayScopeUnavailable, assemble_xray_report, candidate_correlations
+from risk.xray_engine import XRayScopeUnavailable, assemble_xray_report, candidate_correlations
 
 from ..discovery import CompositeScore, LimitArg, cached_report_data, identity, page, scoped_rows
 from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope

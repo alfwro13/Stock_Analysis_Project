@@ -211,7 +211,7 @@ def train_alert_referee(request: Request, background_tasks: BackgroundTasks, eng
 @limiter.limit("20/minute")
 def get_bubble_radar_data(request: Request):
     """Returns all currently-flagged tickers with their latest bubble metrics."""
-    from bubble_radar_engine import get_bubble_radar_data
+    from risk.bubble_radar_engine import get_bubble_radar_data
     data = get_bubble_radar_data()
     return JSONResponse(content={"status": "success", "results": data})
 
@@ -220,7 +220,7 @@ def get_bubble_radar_data(request: Request):
 @limiter.limit("20/minute")
 def get_bubble_radar_ticker(request: Request, ticker: str):
     """Returns the latest bubble metrics and per-metric score breakdown for a single ticker."""
-    from bubble_radar_engine import get_bubble_ticker_detail
+    from risk.bubble_radar_engine import get_bubble_ticker_detail
     data = get_bubble_ticker_detail(ticker)
     if data is None:
         return JSONResponse(content={"status": "success", "result": None})
@@ -231,7 +231,7 @@ def get_bubble_radar_ticker(request: Request, ticker: str):
 @limiter.limit("10/minute")
 def get_bubble_radar_history(request: Request):
     """Returns historical bubble flag events with outcome tracking."""
-    from bubble_radar_engine import get_bubble_radar_history
+    from risk.bubble_radar_engine import get_bubble_radar_history
     data = get_bubble_radar_history()
     return JSONResponse(content={"status": "success", "results": data})
 
@@ -272,7 +272,7 @@ def run_risk_orchestrator(request: Request, background_tasks: BackgroundTasks):
 @limiter.limit("30/minute")
 def get_risk_orchestrator_status(request: Request):
     """Returns every scope's latest Portfolio Heat Index plus all per-ticker risk contributions."""
-    from risk_orchestrator_engine import get_ticker_risk_contributions
+    from risk.risk_orchestrator_engine import get_ticker_risk_contributions
 
     conn = None
     try:
@@ -303,7 +303,7 @@ def get_risk_orchestrator_pretrade_check(
     """Pillar A pre-trade gatekeeper: advisory approve/warn/reject what-if verdict for adding
     `value` (BASE_CURRENCY) of `ticker` to `scope`, using the same VaR/correlation/drawdown
     thresholds as the Portfolio Heat Index. Every call is logged to pretrade_check_log."""
-    from risk_orchestrator_engine import evaluate_pretrade_check
+    from risk.risk_orchestrator_engine import evaluate_pretrade_check
     from db.helpers import log_pretrade_check
 
     ticker = normalize_ticker(ticker)
@@ -643,7 +643,7 @@ def run_stable_shortlist_scan(request: Request, background_tasks: BackgroundTask
 def get_earnings_drift_accuracy_data(request: Request):
     """Returns per-ticker + overall direction-match hit rates at 1/5/20 trading days for logged post-earnings drift predictions."""
     try:
-        from earnings_vol_engine import get_earnings_drift_accuracy_summary
+        from risk.earnings_vol_engine import get_earnings_drift_accuracy_summary
         data = get_earnings_drift_accuracy_summary()
         return JSONResponse(content={"status": "success", **data})
     except Exception as e:
@@ -900,7 +900,7 @@ class StressTestRequest(FiniteModel):
 def get_stress_test_scenarios(request: Request):
     """Returns the list of available stress-test scenarios."""
     try:
-        from stress_engine import SCENARIOS
+        from risk.stress_engine import SCENARIOS
         out = {}
         for key, sc in SCENARIOS.items():
             out[key] = {k: v for k, v in sc.items() if v is not None}
@@ -915,7 +915,7 @@ def get_stress_test_scenarios(request: Request):
 def run_stress_test(request: Request, body: StressTestRequest):
     """Applies a beta-adjusted scenario shock to the portfolio and returns a monetary impact report."""
     try:
-        from stress_engine import run_stress_test as _run
+        from risk.stress_engine import run_stress_test as _run
         result = _run(
             account_id=body.account_id,
             scenario_id=body.scenario_id,

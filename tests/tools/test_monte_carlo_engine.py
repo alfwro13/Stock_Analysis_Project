@@ -100,7 +100,7 @@ class TestMultiAssetPath:
         return corr, vols
 
     def test_multi_asset_output_shape(self):
-        with patch("xray_engine.assemble_xray_report", return_value={"holdings": self._HOLDINGS}):
+        with patch("risk.xray_engine.assemble_xray_report", return_value={"holdings": self._HOLDINGS}):
             with patch("tools.monte_carlo_engine._load_corr_and_vols", side_effect=self._fake_load):
                 result = run_simulation(
                     portfolio_value=50_000.0,
@@ -116,7 +116,7 @@ class TestMultiAssetPath:
             assert len(result["percentiles"][key]) == 6
 
     def test_multi_asset_prob_success_in_range(self):
-        with patch("xray_engine.assemble_xray_report", return_value={"holdings": self._HOLDINGS}):
+        with patch("risk.xray_engine.assemble_xray_report", return_value={"holdings": self._HOLDINGS}):
             with patch("tools.monte_carlo_engine._load_corr_and_vols", side_effect=self._fake_load):
                 result = run_simulation(
                     portfolio_value=50_000.0,
@@ -132,7 +132,7 @@ class TestMultiAssetPath:
     def test_cholesky_fallback_on_non_psd_matrix(self):
         bad_corr = {"tickers": ["VWRL"], "matrix": np.array([[-1.0]])}
         holdings = [{"symbol": "VWRL", "weight": 1.0, "asset_class": "EQUITY", "currency": "USD"}]
-        with patch("xray_engine.assemble_xray_report", return_value={"holdings": holdings}):
+        with patch("risk.xray_engine.assemble_xray_report", return_value={"holdings": holdings}):
             with patch("tools.monte_carlo_engine._load_corr_and_vols", return_value=(bad_corr, {"VWRL": 0.20})):
                 result = run_simulation(
                     portfolio_value=10_000.0,
@@ -150,7 +150,7 @@ class TestMultiAssetPath:
         """Ticker absent from vol_map falls back to DEFAULT_VOL (0.20)."""
         corr = {"tickers": ["VWRL"], "matrix": np.eye(1)}
         holdings = [{"symbol": "VWRL", "weight": 1.0, "asset_class": "EQUITY", "currency": "USD"}]
-        with patch("xray_engine.assemble_xray_report", return_value={"holdings": holdings}):
+        with patch("risk.xray_engine.assemble_xray_report", return_value={"holdings": holdings}):
             with patch("tools.monte_carlo_engine._load_corr_and_vols", return_value=(corr, {})):
                 result = run_simulation(
                     portfolio_value=10_000.0,

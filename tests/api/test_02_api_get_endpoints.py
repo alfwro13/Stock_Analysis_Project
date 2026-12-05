@@ -948,7 +948,7 @@ def test_pretrade_check_returns_200_and_logs_verdict(client):
         "hypothetical_weight": 0.05, "new_portfolio_total_value": 21000.0,
         "suggested_reduced_value": None, "data_warnings": [],
     }
-    with patch("risk_orchestrator_engine.evaluate_pretrade_check", return_value=fake_result):
+    with patch("risk.risk_orchestrator_engine.evaluate_pretrade_check", return_value=fake_result):
         resp = client.get("/api/risk-orchestrator/pretrade-check?ticker=AAPL&value=1000&scope=all")
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
     data = _json(resp)
@@ -981,7 +981,7 @@ def test_pretrade_check_heat_lowering_buy_while_red_logs_warn(client):
         "hypothetical_weight": 0.05, "new_portfolio_total_value": 21000.0,
         "suggested_reduced_value": None, "data_warnings": [],
     }
-    with patch("risk_orchestrator_engine.evaluate_pretrade_check", return_value=fake_result):
+    with patch("risk.risk_orchestrator_engine.evaluate_pretrade_check", return_value=fake_result):
         resp = client.get("/api/risk-orchestrator/pretrade-check?ticker=ZZRW&value=1000&scope=all")
     assert resp.status_code == 200
     check = _json(resp)["check"]
@@ -1010,7 +1010,7 @@ def test_pretrade_check_without_verdict_returns_null_and_logs_unavailable(client
         "suggested_reduced_value": None, "unavailable_inputs": ["VaR", "correlation"],
         "data_warnings": ["No usable return history for ZZNV (need at least 10 daily observations)."],
     }
-    with patch("risk_orchestrator_engine.evaluate_pretrade_check", return_value=fake_result):
+    with patch("risk.risk_orchestrator_engine.evaluate_pretrade_check", return_value=fake_result):
         resp = client.get("/api/risk-orchestrator/pretrade-check?ticker=ZZNV&value=1000&scope=all")
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
     data = _json(resp)
@@ -1042,7 +1042,7 @@ def test_pretrade_check_missing_params_returns_422(client):
 @pytest.mark.api
 def test_pretrade_check_empty_scope_returns_400_not_500(client):
     """An empty/unreachable scope (RuntimeError from the engine) must surface as 400, not crash."""
-    with patch("risk_orchestrator_engine.evaluate_pretrade_check",
+    with patch("risk.risk_orchestrator_engine.evaluate_pretrade_check",
                side_effect=RuntimeError("No holdings found for this scope.")):
         resp = client.get("/api/risk-orchestrator/pretrade-check?ticker=AAPL&value=1000&scope=all")
     assert resp.status_code == 400, f"Expected 400, got {resp.status_code}"
@@ -1668,7 +1668,7 @@ def test_portfolio_optimizer_candidates_returns_held_and_watchlist(client):
     wl = get_watchlist_account()
     add_watchlist_item(wl["id"], "POCWATCH", company_name="POC Watch Co")
     try:
-        with patch("xray_engine.load_config", return_value={"GHOSTFOLIO_ACCOUNTS": {"active": []}}):
+        with patch("risk.xray_engine.load_config", return_value={"GHOSTFOLIO_ACCOUNTS": {"active": []}}):
             resp = client.get(f"/api/portfolio-optimizer/candidates?account_id=acct:{account_id}")
 
         assert resp.status_code == 200
@@ -1794,7 +1794,7 @@ def test_fx_status_rejects_invalid_currencies(client, currencies):
 
 @pytest.mark.api
 def test_xray_returns_only_the_fixed_scope_message(client):
-    from xray_engine import XRayScopeUnavailable
+    from risk.xray_engine import XRayScopeUnavailable
     with patch("api.routes.assemble_xray_report", side_effect=XRayScopeUnavailable("no_holdings")):
         resp = client.get("/api/xray?account_id=all")
     assert resp.status_code == 503

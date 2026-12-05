@@ -45,8 +45,8 @@ from db.helpers import add_ticker_note, update_ticker_note, delete_ticker_note, 
 from accounts.accounts_engine import add_watchlist_ticker, list_scope_accounts_with_values, queue_ticker_data
 from scheduling.scheduler_engine import run_update_pipeline, run_ghostfolio_sync, run_freetrade_sync, reload_scheduler, run_sentiment_scan, run_index_scraper, run_fundamentals_profiler, run_universe_deep_sync_job, get_all_job_last_runs, run_xray_risk_cache_job, run_anomaly_training_job, record_job_run, run_maintenance_engine, run_manual_job, build_workflow_graph, detect_workflow_conflicts, CONFIG_KEY_TO_JOB
 from ops.maintenance_engine import MaintenanceEngine
-from xray_engine import XRAY_SCOPE_MESSAGES, XRayScopeUnavailable, assemble_xray_report
-from performance_analytics_engine import assemble_performance_report
+from risk.xray_engine import XRAY_SCOPE_MESSAGES, XRayScopeUnavailable, assemble_xray_report
+from risk.performance_analytics_engine import assemble_performance_report
 from tools.fx_drag_engine import portfolio_fx_breakdown, portfolio_lifetime_fx_breakdown
 from markets.market_pulse_write import fetch_and_save_pulse
 from news.sentiment_engine import run_nextcloud_alert
@@ -65,12 +65,12 @@ from pages.page_helpers import intraday_chart_revision
 from helpers.cache_refresh_helpers import await_cache_refresh
 from quant_signals import QuantEngine
 from quant_engine import run_daily_quant_scan
-from earnings_vol_engine import run_earnings_vol_scan
+from risk.earnings_vol_engine import run_earnings_vol_scan
 from universe.universe_engine import update_market_universe
 from reports.reports_engine import get_screener_rows, get_sector_trends, get_mean_reversion_setups, get_leaders_laggards, get_dividend_harvest_setups, get_quality_compounders, get_garp_tenbaggers, get_quality_on_sale
 from tools.options_engine import fetch_options_chain, calculate_payoff_matrix
 from ml.ml_backfill_engine import run_historical_backfill
-from risk_engine import update_all_tail_risks
+from risk.risk_engine import update_all_tail_risks
 from universe.profile_engine import get_profiler_queue_breakdown
 from tools.network_engine import GLOBAL_IPV6_STATUS
 from yahoo_engine import yahoo_engine

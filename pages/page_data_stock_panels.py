@@ -350,7 +350,7 @@ def is_dip_monitored(ticker):
 
 def bubble_detail(ticker):
     try:
-        from bubble_radar_engine import get_bubble_ticker_detail
+        from risk.bubble_radar_engine import get_bubble_ticker_detail
         return get_bubble_ticker_detail(ticker)
     except Exception:
         return None

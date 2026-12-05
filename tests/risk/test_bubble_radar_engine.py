@@ -1,6 +1,4 @@
 """
-tests/test_bubble_radar_engine.py — Bubble Radar Engine Tests
-
 Covers:
   • Scoring functions — known metric values → expected point totals
   • _flag_from_score() — threshold boundary conditions
@@ -9,17 +7,13 @@ Covers:
   • API endpoints: GET/POST /api/bubble-radar/*
 """
 
-import sys
 from datetime import datetime, timezone, timedelta
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from db import database as db
-from bubble_radar_engine import (
+from risk.bubble_radar_engine import (
     _score_sma_ext,
     _score_rsi,
     _score_ps,
@@ -278,10 +272,10 @@ def test_compute_iv_skew_returns_none_on_error(mock_fetch):
 
 # ── run_bubble_scan integration ───────────────────────────────────────────────
 
-@patch("bubble_radar_engine._get_spy_rsp_spread", return_value=None)
-@patch("bubble_radar_engine._compute_iv_skew", return_value=None)
-@patch("bubble_radar_engine._is_us_ticker", return_value=False)
-@patch("bubble_radar_engine._backfill_outcomes")
+@patch("risk.bubble_radar_engine._get_spy_rsp_spread", return_value=None)
+@patch("risk.bubble_radar_engine._compute_iv_skew", return_value=None)
+@patch("risk.bubble_radar_engine._is_us_ticker", return_value=False)
+@patch("risk.bubble_radar_engine._backfill_outcomes")
 def test_run_bubble_scan_returns_dict(mock_bf, mock_us, mock_iv, mock_spread, conn):
     ticker = "SCANTST"
     scan_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -295,7 +289,7 @@ def test_run_bubble_scan_returns_dict(mock_bf, mock_us, mock_iv, mock_spread, co
     )
     conn.commit()
 
-    with patch("bubble_radar_engine.load_config", return_value={
+    with patch("risk.bubble_radar_engine.load_config", return_value={
         "SCHEDULING": {"BUBBLE_RADAR": {"WATCH_THRESHOLD": 70, "FLAG_THRESHOLD": 85}}
     }):
         results = run_bubble_scan([ticker])

@@ -68,13 +68,13 @@ Five columns that need their own JOIN:
 
 - `xray_beta` / `xray_annualized_vol` — from `xray_risk_cache`, joined on
   `(ticker, benchmark)` where `benchmark` is pinned to the fixed
-  `xray_engine.BENCHMARK_SYMBOL` constant (`"SWDA.L"`) — passed as a bound SQL
+  `risk.xray_engine.BENCHMARK_SYMBOL` constant (`"SWDA.L"`) — passed as a bound SQL
   parameter, never hardcoded inline, so the query stays correct if that constant
   ever changes. Refreshed by the always-on nightly X-ray job (Mon–Fri 19:00).
 - `xray_dividend_yield` — from `xray_dividend_cache.dividend_yield_pct`, read via a
   correlated `ORDER BY last_updated DESC LIMIT 1` subquery (not a plain JOIN) since
   the table's real key is `(ticker, data_source)` and `data_source` varies per
-  holding — this mirrors the exact pattern `ai_prompts/ai_engine.py`/`xray_engine.py` already
+  holding — this mirrors the exact pattern `ai_prompts/ai_engine.py`/`risk/xray_engine.py` already
   use to read this table. **Different scale from the existing `dividend_yield`
   column**: this one comes from Ghostfolio already in percentage form (`2.5` = 2.5%,
   `fmt: "pct_raw"`), while `stock_signals.dividend_yield` (Yahoo-sourced) is a
@@ -83,7 +83,7 @@ Five columns that need their own JOIN:
   for most Watchlist-only tickers.
 - `earnings_edge_score` / `earnings_implied_move` — from `earnings_volatility`,
   a plain `ticker`-keyed JOIN. Both are **sparse by design**: the weekly scan
-  (`earnings_vol_engine.py`, Saturday 10:00) only writes a row for tickers with
+  (`risk/earnings_vol_engine.py`, Saturday 10:00) only writes a row for tickers with
   earnings within ~14 days, so most rows are NULL most of the time.
   A stored row only counts while its `next_earnings_date` equals `stock_signals.next_earnings_date`
   and is today (local date) or later (`db.helpers.CURRENT_EARNINGS_VOL_SQL`); otherwise both

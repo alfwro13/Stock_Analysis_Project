@@ -1,6 +1,4 @@
 """
-tests/test_risk_orchestrator_engine.py — Risk Orchestrator (Portfolio Heat Index) tests
-
 Covers:
   • _sub_score() / _tier_for() — normalization and tier-bucketing boundary conditions
   • persist_heat_index() / persist_ticker_contributions() — DB round-trip
@@ -9,18 +7,14 @@ Covers:
 """
 
 import json
-import sys
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from scheduling import scheduler_jobs
 from constants import RISK_DIGEST_TALK_TOP_MOVERS
 from db.database import get_connection
-from risk_orchestrator_engine import (
+from risk.risk_orchestrator_engine import (
     _sub_score,
     _tier_for,
     _heat_inputs,
@@ -215,7 +209,7 @@ class TestGetTickerRiskContributions:
 @pytest.mark.db
 class TestRunScan:
     def test_skips_scopes_with_no_holdings(self):
-        with patch("risk_orchestrator_engine.assemble_xray_report", side_effect=RuntimeError("no holdings")), \
+        with patch("risk.risk_orchestrator_engine.assemble_xray_report", side_effect=RuntimeError("no holdings")), \
              patch("accounts.accounts_engine.list_scope_accounts_with_values", return_value=([], 0.0)):
             result = run_scan()
         assert result["scopes_computed"] == 0
@@ -298,7 +292,7 @@ class TestFireRiskOrchestratorCriticalAlerts:
 
 class TestRunRiskOrchestratorJobRunner:
     def test_calls_engine_run_scan_and_notifies_success(self):
-        with patch("risk_orchestrator_engine.run_scan",
+        with patch("risk.risk_orchestrator_engine.run_scan",
                    return_value={"scopes_computed": 2, "scopes_skipped": 0, "scopes_unavailable": 0, "tickers_scored": 5}) as mock_scan, \
              patch("scheduling.scheduler_jobs.log_sched_notification") as mock_notify, \
              patch("scheduling.scheduler_jobs._mark_job_started"), \
@@ -311,7 +305,7 @@ class TestRunRiskOrchestratorJobRunner:
         assert len(success_calls) == 1
 
     def test_reports_scopes_without_a_score_apart_from_scored_ones(self):
-        with patch("risk_orchestrator_engine.run_scan", return_value={
+        with patch("risk.risk_orchestrator_engine.run_scan", return_value={
                  "scopes_computed": 3, "scopes_skipped": 0, "scopes_unavailable": 1, "tickers_scored": 5}), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as mock_notify, \
              patch("scheduling.scheduler_jobs._mark_job_started"), \
@@ -323,7 +317,7 @@ class TestRunRiskOrchestratorJobRunner:
         assert "2 scope(s) scored" in text and "1 scope(s) have no score" in text
 
     def test_logs_error_on_failure(self):
-        with patch("risk_orchestrator_engine.run_scan", side_effect=Exception("boom")), \
+        with patch("risk.risk_orchestrator_engine.run_scan", side_effect=Exception("boom")), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as mock_notify, \
              patch("scheduling.scheduler_jobs._mark_job_started"), \
              patch("scheduling.scheduler_jobs._mark_job_done"), \
@@ -415,7 +409,7 @@ class TestBuildDailyDigest:
         finally:
             conn.close()
 
-        with patch("risk_orchestrator_engine.get_portfolio_watchlist_tickers", return_value=["AAA"]):
+        with patch("risk.risk_orchestrator_engine.get_portfolio_watchlist_tickers", return_value=["AAA"]):
             digest = build_daily_digest()
         assert digest["scope_count"] == 1
         assert digest["rising_stop_count"] == 1
@@ -440,7 +434,7 @@ class TestBuildDailyDigest:
         finally:
             conn.close()
 
-        with patch("risk_orchestrator_engine.get_portfolio_watchlist_tickers", return_value=tickers):
+        with patch("risk.risk_orchestrator_engine.get_portfolio_watchlist_tickers", return_value=tickers):
             digest = build_daily_digest()
 
         assert digest["rising_stop_count"] == 40
@@ -465,7 +459,7 @@ class TestBuildDailyDigest:
             conn.commit()
         finally:
             conn.close()
-        with patch("risk_orchestrator_engine.get_portfolio_watchlist_tickers", return_value=["AAA"]):
+        with patch("risk.risk_orchestrator_engine.get_portfolio_watchlist_tickers", return_value=["AAA"]):
             digest = build_daily_digest()
         assert digest["talk_message"] == digest["message"]
 
@@ -488,7 +482,7 @@ class TestBuildDailyDigest:
 
 class TestRunRiskOrchestratorDigestJobRunner:
     def test_dispatches_notification_when_message_present(self):
-        with patch("risk_orchestrator_engine.build_daily_digest",
+        with patch("risk.risk_orchestrator_engine.build_daily_digest",
                    return_value={"message": "brief", "talk_message": "short", "scope_count": 1, "rising_stop_count": 0}), \
              patch("scheduling.scheduler_jobs.notify") as mock_notify, \
              patch("scheduling.scheduler_jobs.log_sched_notification"), \
@@ -500,7 +494,7 @@ class TestRunRiskOrchestratorDigestJobRunner:
         mock_notify.assert_called_once_with("risk_orchestrator_digest", "Info", "brief", nextcloud_text="short")
 
     def test_skips_notification_when_no_data(self):
-        with patch("risk_orchestrator_engine.build_daily_digest",
+        with patch("risk.risk_orchestrator_engine.build_daily_digest",
                    return_value={"message": None, "talk_message": None, "scope_count": 0, "rising_stop_count": 0}), \
              patch("scheduling.scheduler_jobs.notify") as mock_notify, \
              patch("scheduling.scheduler_jobs.log_sched_notification"), \
@@ -512,7 +506,7 @@ class TestRunRiskOrchestratorDigestJobRunner:
         mock_notify.assert_not_called()
 
     def test_logs_error_on_failure(self):
-        with patch("risk_orchestrator_engine.build_daily_digest", side_effect=Exception("boom")), \
+        with patch("risk.risk_orchestrator_engine.build_daily_digest", side_effect=Exception("boom")), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as mock_log, \
              patch("scheduling.scheduler_jobs._mark_job_started"), \
              patch("scheduling.scheduler_jobs._mark_job_done"), \
@@ -529,7 +523,7 @@ _RISK_METRICS = {"var_95_1d": 100.0, "max_pairwise_correlation": 0.3, "max_drawd
 class TestComputePortfolioHeat:
     def _heat(self, **overrides):
         report = {"risk_metrics": {**_RISK_METRICS, **overrides}, "portfolio_total_value": 10000.0, "holdings": []}
-        with patch("risk_orchestrator_engine.assemble_xray_report", return_value=report):
+        with patch("risk.risk_orchestrator_engine.assemble_xray_report", return_value=report):
             return compute_portfolio_heat("all", "All Accounts", _ro_config())
 
     def test_all_inputs_present_scores_and_tiers_every_input(self):
@@ -614,7 +608,7 @@ class TestUnavailableScoresRoundTrip:
     def test_scan_stores_the_unavailable_scope_and_counts_it(self):
         report = {"risk_metrics": {**_RISK_METRICS, "max_pairwise_correlation": None}, "portfolio_total_value": 10000.0,
                   "holdings": []}
-        with patch("risk_orchestrator_engine.assemble_xray_report", return_value=report), \
+        with patch("risk.risk_orchestrator_engine.assemble_xray_report", return_value=report), \
              patch("accounts.accounts_engine.list_scope_accounts_with_values", return_value=([], 0.0)):
             result = run_scan()
         assert result["scopes_computed"] == 1 and result["scopes_unavailable"] == 1
@@ -693,9 +687,9 @@ class TestEvaluatePretradeCheck:
     (separately-tested) VaR/correlation simulation in xray_engine."""
 
     def test_approve_when_all_metrics_green(self):
-        with patch("risk_orchestrator_engine.assemble_xray_report",
+        with patch("risk.risk_orchestrator_engine.assemble_xray_report",
                    return_value={"risk_metrics": {"max_drawdown": -0.01}}), \
-             patch("risk_orchestrator_engine.simulate_scope_with_hypothetical_holding",
+             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding",
                    return_value={
                        "var_95_1d": 100.0, "var_pct_of_equity": 0.5, "portfolio_vol": 0.1,
                        "avg_pairwise_correlation": 0.1, "max_pairwise_correlation": 0.1,
@@ -729,8 +723,8 @@ class TestEvaluatePretradeCheck:
         def _by_size(scope, ticker, value, read_only=False):
             return healthy_before if value == 0.0 else sim
 
-        with patch("risk_orchestrator_engine.assemble_xray_report", return_value={"risk_metrics": risk_metrics}), \
-             patch("risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_by_size) as simulate:
+        with patch("risk.risk_orchestrator_engine.assemble_xray_report", return_value={"risk_metrics": risk_metrics}), \
+             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_by_size) as simulate:
             result = evaluate_pretrade_check("all", "AAPL", 1000.0, config=_ro_config())
 
         assert result["unavailable_inputs"] == missing
@@ -754,9 +748,9 @@ class TestEvaluatePretradeCheck:
                 "data_warnings": [],
             }
 
-        with patch("risk_orchestrator_engine.assemble_xray_report",
+        with patch("risk.risk_orchestrator_engine.assemble_xray_report",
                    return_value={"risk_metrics": {"max_drawdown": -0.20}}), \
-             patch("risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_sim):
+             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_sim):
             result = evaluate_pretrade_check("all", "AAPL", 5000.0, config=_ro_config())
 
         assert result["verdict"] == "reject"
@@ -778,9 +772,9 @@ class TestEvaluatePretradeCheck:
         # simulate() ignores `value` entirely — reducing the size can never help, so the
         # binary search must correctly report "no smaller size fixes this" rather than
         # fabricating a number.
-        with patch("risk_orchestrator_engine.assemble_xray_report",
+        with patch("risk.risk_orchestrator_engine.assemble_xray_report",
                    return_value={"risk_metrics": {"max_drawdown": -0.20}}), \
-             patch("risk_orchestrator_engine.simulate_scope_with_hypothetical_holding",
+             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding",
                    return_value={
                        "var_95_1d": 900.0, "var_pct_of_equity": 4.5, "portfolio_vol": 0.3,
                        "avg_pairwise_correlation": 0.8, "max_pairwise_correlation": 0.8,
@@ -805,9 +799,9 @@ class TestEvaluatePretradeCheck:
 
         config = _ro_config()
         config["SCHEDULING"]["RISK_ORCHESTRATOR"]["WEIGHTS"] = {"VAR": 1.0, "CORRELATION": 0.0, "DRAWDOWN": 0.0}
-        with patch("risk_orchestrator_engine.assemble_xray_report",
+        with patch("risk.risk_orchestrator_engine.assemble_xray_report",
                    return_value={"risk_metrics": {"max_drawdown": 0.0}}), \
-             patch("risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_sim):
+             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_sim):
             result = evaluate_pretrade_check("all", "AAPL", 1000.0, config=config)
 
         assert result["verdict"] == "warn"
@@ -824,9 +818,9 @@ class TestEvaluatePretradeCheck:
                 "portfolio_total_value": 25000.0, "hypothetical_weight": 0.2, "data_warnings": [],
             }
 
-        with patch("risk_orchestrator_engine.assemble_xray_report",
+        with patch("risk.risk_orchestrator_engine.assemble_xray_report",
                    return_value={"risk_metrics": {"max_drawdown": -0.20}}), \
-             patch("risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_sim):
+             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_sim):
             evaluate_pretrade_check("all", "AAPL", 5000.0, config=_ro_config(), read_only=True)
             assert len(seen) > 1 and all(seen)
             seen.clear()
@@ -834,7 +828,7 @@ class TestEvaluatePretradeCheck:
             assert len(seen) > 1 and not any(seen)
 
     def test_propagates_runtime_error_for_empty_scope(self):
-        with patch("risk_orchestrator_engine.assemble_xray_report", side_effect=RuntimeError("no holdings")):
+        with patch("risk.risk_orchestrator_engine.assemble_xray_report", side_effect=RuntimeError("no holdings")):
             with pytest.raises(RuntimeError):
                 evaluate_pretrade_check("all", "AAPL", 1000.0, config=_ro_config())
 
@@ -864,8 +858,8 @@ def _pretrade(before, after, drawdown=-0.2, baseline=None):
         calls.append(value)
         return _sim(*before) if value == 0.0 else _sim(*after)
 
-    with patch("risk_orchestrator_engine.assemble_xray_report", return_value=baseline or _baseline_report(drawdown)), \
-         patch("risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_by_size):
+    with patch("risk.risk_orchestrator_engine.assemble_xray_report", return_value=baseline or _baseline_report(drawdown)), \
+         patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_by_size):
         result = evaluate_pretrade_check("all", "AAPL", 1000.0, config=_ro_config())
     result["_sim_values"] = calls
     return result
@@ -942,7 +936,7 @@ class TestHeatInputs:
 
     def test_compute_portfolio_heat_output_for_a_fixture_report(self):
         report = {"risk_metrics": {"var_95_1d": 300.0, "max_pairwise_correlation": 0.6, "max_drawdown": -0.07}, "portfolio_total_value": 10000.0, "holdings": []}
-        with patch("risk_orchestrator_engine.assemble_xray_report", return_value=report):
+        with patch("risk.risk_orchestrator_engine.assemble_xray_report", return_value=report):
             result = compute_portfolio_heat("all", "All Accounts", _ro_config())
         assert (result["var_pct_of_equity"], result["max_correlation"], result["drawdown_pct"]) == (3.0, 0.6, 7.0)
         assert (result["var_tier"], result["correlation_tier"], result["drawdown_tier"]) == (TIER_RED, TIER_YELLOW, TIER_YELLOW)

@@ -5,7 +5,7 @@ from typing import Dict, List, Optional, Any
 
 from config import load_config, GHOSTFOLIO_URL, GHOSTFOLIO_TOKEN
 from db.database import get_connection
-from xray_engine import GhostfolioXRayClient, _builtin_account_holdings
+from risk.xray_engine import GhostfolioXRayClient, _builtin_account_holdings
 from helpers.fundamentals_helpers import get_instrument_type
 
 logger = logging.getLogger(__name__)

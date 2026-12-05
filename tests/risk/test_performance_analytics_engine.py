@@ -1,10 +1,8 @@
 """
-tests/test_performance_analytics_engine.py — Portfolio Tearsheet engine tests
-
 Covers:
   • Per-metric pure helpers against synthetic pd.Series with analytically-known answers
   • assemble_performance_report() integration, seeding xray_returns_cache the same way
-    tests/test_xray_engine.py does (via database.create_account/add_transaction)
+    tests/risk/test_xray_engine.py does (via database.create_account/add_transaction)
 """
 
 import json
@@ -16,8 +14,8 @@ import pytest
 
 from db import database as db
 from db.database import create_account, add_transaction
-from xray_engine import BENCHMARK_SYMBOL, annualized_return, native_max_drawdown
-from performance_analytics_engine import (
+from risk.xray_engine import BENCHMARK_SYMBOL, annualized_return, native_max_drawdown
+from risk.performance_analytics_engine import (
     assemble_performance_report,
     compute_return_metrics,
     NOT_ENOUGH_DATA_WARNING,
@@ -242,8 +240,8 @@ class TestAssemblePerformanceReport:
         add_transaction(aid, "Buy", "2026-01-05", ticker=T1, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
-             patch("performance_analytics_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
+             patch("risk.performance_analytics_engine.load_config", return_value=_builtin_config()):
             report = assemble_performance_report(f"acct:{aid}")
 
         assert report["status"] == "success"
@@ -252,7 +250,7 @@ class TestAssemblePerformanceReport:
 
     def test_empty_scope_returns_error_status(self):
         aid = create_account("PaeEmptyAcc", "GBP")
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             report = assemble_performance_report(f"acct:{aid}")
         assert report["status"] == "error"
 
@@ -269,8 +267,8 @@ class TestAssemblePerformanceReport:
         dates = [f"2025-{(i // 21) + 1:02d}-{(i % 21) + 1:02d}" for i in range(252)]
         _seed_returns_cache({T1: t1_rets, BENCHMARK_SYMBOL: bench_rets}, dates)
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
-             patch("performance_analytics_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
+             patch("risk.performance_analytics_engine.load_config", return_value=_builtin_config()):
             report = assemble_performance_report(f"acct:{aid}")
 
         assert report["status"] == "success"

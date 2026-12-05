@@ -5,7 +5,7 @@ import pytest
 
 from db.database import get_connection
 from mcp_server.tools import pretrade_check as pretrade_tool
-from xray_engine import XRayScopeUnavailable
+from risk.xray_engine import XRayScopeUnavailable
 
 from .helpers import call, error_text, table_counts, tool_data
 
@@ -31,7 +31,7 @@ def _check(client, **arguments):
 
 @pytest.fixture
 def heat_row():
-    from risk_orchestrator_engine import persist_heat_index
+    from risk.risk_orchestrator_engine import persist_heat_index
     conn = get_connection()
     try:
         saved = [dict(r) for r in conn.execute("SELECT * FROM portfolio_heat_index")]
@@ -254,7 +254,7 @@ class TestSell:
 class TestReadOnly:
     def test_real_engine_buy_check_leaves_the_database_unchanged_and_logs_nothing(self, mcp_client, holdings_book):
         before = table_counts()
-        with patch("xray_engine.load_daily_close", return_value=None) as loader:
+        with patch("risk.xray_engine.load_daily_close", return_value=None) as loader:
             response = call(mcp_client, "pretrade_check", {"ticker": "ZZPTNEW", "side": "buy", "amount": 500, "account": f"acct:{holdings_book['first']}"})
         assert response.status_code == 200
         assert table_counts() == before

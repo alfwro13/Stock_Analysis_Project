@@ -5,7 +5,7 @@ import pytest
 
 from db.database import get_connection
 from mcp_server.tools import get_xray as get_xray_tool
-from xray_engine import XRayScopeUnavailable
+from risk.xray_engine import XRayScopeUnavailable
 
 from .helpers import call, error_text, table_counts, tool_data
 
@@ -61,9 +61,9 @@ class TestGetXray:
         return tool_data(call(mcp_client, "get_xray", {"account": account}))
 
     def _patched_targets(self):
-        import xray_engine
+        from risk import xray_engine
         real = xray_engine.load_config
-        return patch("xray_engine.load_config", side_effect=lambda: {**real(), "XRAY_TARGETS": {"concentration_targets": {"max_single_position_pct": 50.0}}})
+        return patch("risk.xray_engine.load_config", side_effect=lambda: {**real(), "XRAY_TARGETS": {"concentration_targets": {"max_single_position_pct": 50.0}}})
 
     def test_envelope_units_and_summary_for_one_account(self, mcp_client, holdings_book):
         with self._patched_targets():

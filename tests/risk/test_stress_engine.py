@@ -1,6 +1,4 @@
 """
-tests/test_stress_engine.py — STRESS ENGINE
-
 Covers:
  - _primary_sector       : sector selection from holdings data
  - _get_betas            : DB look-up via xray_risk_cache
@@ -11,7 +9,7 @@ import pytest
 from unittest.mock import patch
 
 from db import database as _db_module
-from stress_engine import _primary_sector, _get_betas, run_stress_test, SCENARIOS
+from risk.stress_engine import _primary_sector, _get_betas, run_stress_test, SCENARIOS
 
 pytestmark = [pytest.mark.stress, pytest.mark.restore_tables("xray_risk_cache")]
 
@@ -30,7 +28,6 @@ def _make_holding(symbol: str, value: float, sectors=None, name: str = "Co", wei
         "asset_class": "Equity",
         "asset_sub_class": "",
     }
-
 
 
 def _seed_beta(ticker: str, beta: float) -> None:
@@ -156,8 +153,8 @@ class TestRunStressTestGuards:
         # run_stress_test no longer resolves accounts itself — it delegates entirely to
         # xray_engine.resolve_scope_holdings (shared with Monte Carlo), so any RuntimeError
         # from that resolver (empty scope, Ghostfolio down, etc.) must propagate unchanged.
-        with patch("stress_engine.load_config", return_value=_CONFIG), \
-             patch("stress_engine.resolve_scope_holdings", side_effect=RuntimeError("No holdings found for this scope.")):
+        with patch("risk.stress_engine.load_config", return_value=_CONFIG), \
+             patch("risk.stress_engine.resolve_scope_holdings", side_effect=RuntimeError("No holdings found for this scope.")):
             with pytest.raises(RuntimeError, match="No holdings found"):
                 run_stress_test("all", "covid_2020")
 
@@ -172,8 +169,8 @@ class TestRunStressTestCalculation:
         _clear_betas()
 
     def _run(self, holdings, total_value=10_000.0, scenario="covid_2020", custom_drop=None):
-        with patch("stress_engine.load_config", return_value=_CONFIG), \
-             patch("stress_engine.resolve_scope_holdings", return_value=(holdings, total_value)):
+        with patch("risk.stress_engine.load_config", return_value=_CONFIG), \
+             patch("risk.stress_engine.resolve_scope_holdings", return_value=(holdings, total_value)):
             return run_stress_test("all", scenario, custom_drop=custom_drop)
 
     def test_result_has_required_keys(self):
@@ -245,8 +242,8 @@ class TestRunStressTestCalculation:
 
     def test_account_id_passed_through_to_resolve_scope_holdings(self):
         h = [_make_holding("AAPL", 1000.0)]
-        with patch("stress_engine.load_config", return_value=_CONFIG), \
-             patch("stress_engine.resolve_scope_holdings", return_value=(h, 1000.0)) as mock_resolve:
+        with patch("risk.stress_engine.load_config", return_value=_CONFIG), \
+             patch("risk.stress_engine.resolve_scope_holdings", return_value=(h, 1000.0)) as mock_resolve:
             run_stress_test("acct:5", "gfc_2008")
         mock_resolve.assert_called_once_with("acct:5")
 

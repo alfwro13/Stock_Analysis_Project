@@ -23,7 +23,7 @@ from backtesting.stable_shortlist_engine import SIGNAL_ML, SIGNAL_QUANT
 from backtesting.stable_shortlist_reads import get_shortlist
 from backtesting.strategy_backtest_engine import InsufficientHistory
 from utils import is_excluded_from_yahoo_fetch, normalize_currency_bucket, safe_ticker_filename, write_parquet_atomic
-from xray_engine import resolve_scope_holdings
+from risk.xray_engine import resolve_scope_holdings
 from yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)

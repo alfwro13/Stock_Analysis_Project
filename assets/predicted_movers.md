@@ -123,7 +123,7 @@ same-day rerun of `ml_inference_job` is a safe no-op. Each row is tagged with it
 AGENTS.md's catch-up-loop discipline: a missed scheduler run must not permanently strand a
 day's prediction unresolved. For each unresolved row, resolves the actual outcome via
 `SELECT close_price FROM quant_signals WHERE ticker=? AND date>=? ORDER BY date ASC LIMIT 1`
-(mirrors `bubble_radar_engine._backfill_outcomes()`'s resolution idiom — reads `quant_signals`
+(mirrors `risk.bubble_radar_engine._backfill_outcomes()`'s resolution idiom — reads `quant_signals`
 directly rather than parquet, since these tickers are already tracked there).
 
 **Scoring timeline:** a prediction logged today cannot be graded until ~10 trading days later.

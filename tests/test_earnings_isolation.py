@@ -2,7 +2,7 @@
 tests/test_earnings_isolation.py
 
 Tests for the earnings-volatility variance-isolation formula in
-earnings_vol_engine.py (the block inside run_earnings_vol_scan that computes
+risk/earnings_vol_engine.py (the block inside run_earnings_vol_scan that computes
 `isolated_implied_move`).
 
 The formula is currently inline in a function that couples to yfinance and
@@ -19,7 +19,7 @@ written here instead.
 # These tests act as a regression guard: if someone reverts the fix,
 # the clamping and consistency tests will catch it.
 
-Reference formula (earnings_vol_engine.py, post-fix):
+Reference formula (risk/earnings_vol_engine.py, post-fix):
     daily_hv          = historical_hv / sqrt(252)
     total_implied_pct = implied_move_pct / 100.0
     non_earn_pct      = daily_hv * sqrt(non_earnings_days)

@@ -11,7 +11,7 @@ from db.database import get_connection
 from db.helpers import get_portfolio_watchlist_tickers, get_ticker_currency_map, get_universe_tickers
 from helpers.price_history_helpers import load_daily_close
 from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, normalize_currency_bucket
-from xray_engine import fetch_close_returns_from_parquet
+from risk.xray_engine import fetch_close_returns_from_parquet
 
 logger = logging.getLogger(__name__)
 

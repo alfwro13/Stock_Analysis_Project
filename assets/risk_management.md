@@ -13,7 +13,7 @@ This feature populates the **VaR (95%)** and **CVaR (95%)** columns in your Port
 
 ### ⚙️ 2. What It Does & What It Says
 
-The `risk_engine.py` script automatically downloads 1 year of daily historical prices for the asset. It converts these prices into continuous logarithmic returns, calculates the mean ($\mu$) and standard deviation ($\sigma$), and applies a z-score to find the absolute tail-end of the bell curve.
+The `risk/risk_engine.py` script automatically downloads 1 year of daily historical prices for the asset. It converts these prices into continuous logarithmic returns, calculates the mean ($\mu$) and standard deviation ($\sigma$), and applies a z-score to find the absolute tail-end of the bell curve.
 
 **How to Interpret the UI Columns:**
 * **VaR (95%) = `4.50%`**: This says, *"Based on the last year of volatility, we are 95% confident that this stock will not drop more than 4.50% in a single day."*
@@ -39,7 +39,7 @@ Executing this heavy data fetch across 4,000+ US Equities would:
 
 Because tail-risk is integrated directly into the core Quantitative Engine, calculating VaR and CVaR requires running a Daily Quant Scan.
 
-Multi-ticker Tail Risk (VaR) Scans (the Daily Quant Screener (Portfolio & Watchlist), the weekend universe routine, scans resumed on startup and the manual quant-scan trigger) run `risk_engine.update_all_tail_risks` in a child process (`job_process.run_child_job`), because a universe-wide scan can grow the web process by several GiB; in a child that memory returns to the OS and a memory kill cannot take the web server down. A failed or killed child is reported as a `Tail Risk (VaR) Scan failed: <reason>` Error notification (`scheduling.scheduler_jobs.run_tail_risk_scan`) and the rest of the job continues. Single-ticker refreshes run the calculation in the web process.
+Multi-ticker Tail Risk (VaR) Scans (the Daily Quant Screener (Portfolio & Watchlist), the weekend universe routine, scans resumed on startup and the manual quant-scan trigger) run `risk.risk_engine.update_all_tail_risks` in a child process (`job_process.run_child_job`), because a universe-wide scan can grow the web process by several GiB; in a child that memory returns to the OS and a memory kill cannot take the web server down. A failed or killed child is reported as a `Tail Risk (VaR) Scan failed: <reason>` Error notification (`scheduling.scheduler_jobs.run_tail_risk_scan`) and the rest of the job continues. Single-ticker refreshes run the calculation in the web process.
 
 #### Option A: Run via the Web GUI (Recommended)
 If you have just added a new stock to your Ghostfolio or Watchlist and want to populate its risk metrics immediately:
@@ -56,7 +56,7 @@ If you are managing the server via SSH and want to forcefully trigger the risk c
 
 ```bash
 # This triggers the core engine to read your portfolio/watchlist JSONs, 
-# fetch the historical data, and run the risk_engine.py mathematics.
+# fetch the historical data, and run the risk/risk_engine.py mathematics.
 python3 quant_engine.py
 ```
 ### Option C: API Trigger (For Integrations)

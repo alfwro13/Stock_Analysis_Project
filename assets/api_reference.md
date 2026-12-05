@@ -3744,7 +3744,7 @@ Runs the stress simulation for the requested scenario and portfolio scope.
 | `scenario_id` | string | required | One of `gfc_2008`, `dotcom_2000`, `covid_2020`, `inflation_2022`, `custom` |
 | `custom_drop` | float \| null | `null` | Required when `scenario_id == "custom"`. Decimal e.g. `-0.30` for a 30% crash |
 
-Holdings for the requested scope are resolved via `xray_engine.resolve_scope_holdings()` — the same helper used by `assemble_xray_report()` and the Monte Carlo accounts endpoint — so this works whether Ghostfolio is enabled, disabled, or absent.
+Holdings for the requested scope are resolved via `risk.xray_engine.resolve_scope_holdings()` — the same helper used by `assemble_xray_report()` and the Monte Carlo accounts endpoint — so this works whether Ghostfolio is enabled, disabled, or absent.
 
 **Response**
 
@@ -3782,7 +3782,7 @@ Returns HTTP 400 if `scenario_id` is unknown or `custom_drop` is missing for a c
 
 ## 20a. Portfolio X-ray
 
-Risk/diagnostics view for the Portfolio page, combining holdings from Ghostfolio and/or built-in Trading accounts with SQLite-cached risk stats (beta, volatility, correlation, VaR). Implemented in `xray_engine.py`; risk cache populated by the nightly `xray_risk_cache_job` scheduler job (19:00).
+Risk/diagnostics view for the Portfolio page, combining holdings from Ghostfolio and/or built-in Trading accounts with SQLite-cached risk stats (beta, volatility, correlation, VaR). Implemented in `risk/xray_engine.py`; risk cache populated by the nightly `xray_risk_cache_job` scheduler job (19:00).
 
 ### `GET /api/xray`
 
@@ -3798,9 +3798,9 @@ Returns the full X-ray report JSON for the given account scope.
 
 Historical VaR, CVaR, Sharpe/Calmar ratio, tracking error and skewness are derived at request time from per-ticker cached daily returns (`xray_returns_cache`), weighted by the current scope's holdings — this works for any scope (Ghostfolio, built-in, or combined). They are `null` with an entry in `data_warnings` only when fewer than 30 overlapping cached trading days exist across the in-scope tickers (e.g. newly-added holdings, before the next nightly risk cache run). Sector and country/continent breakdowns for built-in holdings come from `asset_profiles` as a single 100%-weight bucket per holding; an ETF or fund is decomposed from its cached sector weightings and top-10 holdings' countries. The response carries `geographic_allocation` (by continent) and `country_allocation` (`[{name, code, continent, weight}]` by country, descending; weights are fractions of invested capital and a holding with no known country is the `Unknown` entry).
 
-Any other `account_id` (a typo, a different case such as `ALL`, a malformed or non-existent or soft-deleted `acct:` id, a Ghostfolio id that is not active) returns `404` with `{"error": "Unknown account scope. ..."}`; it is never treated as `all`. The text is fixed and does not echo the id. The same check runs in `xray_engine.resolve_scope_holdings()`, so every consumer of the scope convention (Portfolio Tearsheet, Portfolio Optimizer, Stress Test, Strategy Backtester, Heat Index) refuses an unknown id with that message too.
+Any other `account_id` (a typo, a different case such as `ALL`, a malformed or non-existent or soft-deleted `acct:` id, a Ghostfolio id that is not active) returns `404` with `{"error": "Unknown account scope. ..."}`; it is never treated as `all`. The text is fixed and does not echo the id. The same check runs in `risk.xray_engine.resolve_scope_holdings()`, so every consumer of the scope convention (Portfolio Tearsheet, Portfolio Optimizer, Stress Test, Strategy Backtester, Heat Index) refuses an unknown id with that message too.
 
-Returns `503` with `{"error": "..."}` for the three other scope conditions `xray_engine.XRayScopeUnavailable` carries (Ghostfolio not configured, Ghostfolio authentication failed, no holdings in the scope); the text is fixed. Any other failure returns `500` with `Internal error — check server logs.` and the detail goes to the log.
+Returns `503` with `{"error": "..."}` for the three other scope conditions `risk.xray_engine.XRayScopeUnavailable` carries (Ghostfolio not configured, Ghostfolio authentication failed, no holdings in the scope); the text is fixed. Any other failure returns `500` with `Internal error — check server logs.` and the detail goes to the log.
 
 Rate limit: 10/minute.
 
@@ -4105,7 +4105,7 @@ Triggers an immediate background run of the **Sovereign Debt Auction Monitor** (
 
 ### `GET /api/monte-carlo/accounts`
 
-Returns per-account portfolio values for every active Ghostfolio account (if Ghostfolio is configured) plus every built-in Trading account, using `xray_engine.resolve_scope_holdings()` for the built-in tiles — so this populates correctly with Ghostfolio disabled. Used to populate the account-selector bar on the Monte Carlo page.
+Returns per-account portfolio values for every active Ghostfolio account (if Ghostfolio is configured) plus every built-in Trading account, using `risk.xray_engine.resolve_scope_holdings()` for the built-in tiles — so this populates correctly with Ghostfolio disabled. Used to populate the account-selector bar on the Monte Carlo page.
 
 **Auth:** Required (session cookie).
 
@@ -4203,7 +4203,7 @@ Returns the same account-tile list and total as `GET /api/monte-carlo/accounts` 
 
 ### `GET /api/performance-analytics/report`
 
-Returns the **Portfolio Tearsheet** report for an account scope — native (non-quantstats) risk-adjusted return ratios, drawdown duration analytics, distribution/tail stats, win/loss stats, and the 4 chart payloads. Pure computation from `xray_engine.get_scope_return_series()` — no DB writes, no scheduled job.
+Returns the **Portfolio Tearsheet** report for an account scope — native (non-quantstats) risk-adjusted return ratios, drawdown duration analytics, distribution/tail stats, win/loss stats, and the 4 chart payloads. Pure computation from `risk.xray_engine.get_scope_return_series()` — no DB writes, no scheduled job.
 
 **Auth:** Required (session cookie).
 
@@ -4306,7 +4306,7 @@ Returns the candidate-ticker checklist for an account scope: every held ticker (
 }
 ```
 
-`history_days` is the number of daily returns in the ticker's last year of cached price history (up to ~251), read with `xray_engine.fetch_close_returns_from_parquet(..., cache_only=True)` so this endpoint never triggers a Yahoo fetch; `0` when no history is cached. The page shows it in the checklist and unticks tickers below the **Min Days of History** box.
+`history_days` is the number of daily returns in the ticker's last year of cached price history (up to ~251), read with `risk.xray_engine.fetch_close_returns_from_parquet(..., cache_only=True)` so this endpoint never triggers a Yahoo fetch; `0` when no history is cached. The page shows it in the checklist and unticks tickers below the **Min Days of History** box.
 
 **Response (scope has no holdings):** `{"status": "error", "message": "No holdings found for this scope..."}`.
 
@@ -4314,7 +4314,7 @@ Returns the candidate-ticker checklist for an account scope: every held ticker (
 
 ### `POST /api/portfolio-optimizer/run`
 
-Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns suggested Min-Variance, Max-Sharpe and Equal Weight weights plus an efficient-frontier curve. Two allocation modes: `unconstrained` (the API default; closed-form, weights may be negative) and `long_only` (`scipy.optimize.minimize(method="SLSQP")` with `0 ≤ w ≤ max_weight` and `Σw = 1 − cash_reserve`; the page selects this mode by default). Pure computation via `backtesting.portfolio_optimizer_engine.optimize_portfolio()` — no `cvxpy` dependency, no DB writes, no scheduled job. Each ticker's daily returns are converted to `BASE_CURRENCY` by compounding them with the dated FX move (`{currency}{BASE}=X` daily close on or before each date, at most 3 days old; never a live or 1.0 fallback). A ticker whose quote currency is unknown or whose FX history is not cached yet is left out with a named `data_warnings` entry (the missing rate history is fetched in the background; try again shortly). Held tickers use `xray_returns_cache`; any candidate never held (e.g. a Watchlist-only ticker) falls back to a direct parquet read (`xray_engine.fetch_close_returns_from_parquet`).
+Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns suggested Min-Variance, Max-Sharpe and Equal Weight weights plus an efficient-frontier curve. Two allocation modes: `unconstrained` (the API default; closed-form, weights may be negative) and `long_only` (`scipy.optimize.minimize(method="SLSQP")` with `0 ≤ w ≤ max_weight` and `Σw = 1 − cash_reserve`; the page selects this mode by default). Pure computation via `backtesting.portfolio_optimizer_engine.optimize_portfolio()` — no `cvxpy` dependency, no DB writes, no scheduled job. Each ticker's daily returns are converted to `BASE_CURRENCY` by compounding them with the dated FX move (`{currency}{BASE}=X` daily close on or before each date, at most 3 days old; never a live or 1.0 fallback). A ticker whose quote currency is unknown or whose FX history is not cached yet is left out with a named `data_warnings` entry (the missing rate history is fetched in the background; try again shortly). Held tickers use `xray_returns_cache`; any candidate never held (e.g. a Watchlist-only ticker) falls back to a direct parquet read (`risk.xray_engine.fetch_close_returns_from_parquet`).
 
 **Auth:** Required (session cookie).
 
@@ -5571,7 +5571,7 @@ Triggers the Stable Shortlist job in the background: it resolves any finished ou
 
 ## 28. Earnings Volatility Accuracy
 
-Track record for the post-earnings drift predictions logged by `earnings_vol_engine.log_near_earnings_predictions()` (piggybacked onto the daily `overnight_quant_scan_job`) and resolved by `backfill_earnings_drift_outcomes()`. See `assets/earnings_volatility.md` for the full algorithm and scheduling detail.
+Track record for the post-earnings drift predictions logged by `risk.earnings_vol_engine.log_near_earnings_predictions()` (piggybacked onto the daily `overnight_quant_scan_job`) and resolved by `backfill_earnings_drift_outcomes()`. See `assets/earnings_volatility.md` for the full algorithm and scheduling detail.
 
 ### `GET /earnings-volatility/accuracy`
 
@@ -5816,7 +5816,7 @@ frontend logic.
 Synthesizes portfolio VaR, max pairwise correlation, and max drawdown into a single 0-100
 Portfolio Heat Index (PHI) per account scope (`"all"` or `"acct:{id}"`), plus a per-ticker
 Risk Contribution tier for the combined `"all"` scope. Computed daily by the
-`risk_orchestrator_job` scheduler job (`risk_orchestrator_engine.py`); scoring math is
+`risk_orchestrator_job` scheduler job (`risk/risk_orchestrator_engine.py`); scoring math is
 otherwise read-only — see `assets/risk_orchestrator.md`.
 
 ### `POST /api/risk-orchestrator/run`

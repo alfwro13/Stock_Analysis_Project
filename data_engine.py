@@ -392,7 +392,7 @@ def refresh_single_ticker(ticker: str) -> list:
     from news.news_feed_engine import fetch_ticker_news
     from helpers.portfolio_service import refresh_fx_rates
     from quant_engine import scan_ticker
-    from risk_engine import update_all_tail_risks
+    from risk.risk_engine import update_all_tail_risks
     from universe import forensic_engine
     from universe.reverse_dcf_engine import run_reverse_dcf
 

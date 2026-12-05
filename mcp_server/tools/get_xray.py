@@ -3,7 +3,7 @@ from typing import Any
 from mcp.server.mcpserver.exceptions import ToolError
 
 from helpers.portfolio_service import persisted_fx_reads
-from xray_engine import XRayScopeUnavailable, assemble_xray_report
+from risk.xray_engine import XRayScopeUnavailable, assemble_xray_report
 
 from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, envelope
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope

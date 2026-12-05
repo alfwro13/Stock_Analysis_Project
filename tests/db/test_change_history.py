@@ -10,7 +10,7 @@ from accounts import accounts_engine, portfolio_metrics_engine
 from constants import CHANGE_HISTORY_RETENTION_DAYS
 from db import account_store, change_history, schema as db_schema
 from db.database import get_connection
-from risk_orchestrator_engine import persist_heat_index
+from risk.risk_orchestrator_engine import persist_heat_index
 
 pytestmark = pytest.mark.restore_tables(
     "portfolio_heat_index", "portfolio_heat_index_history", "buy_recommendation_history", "watchlist_target_changes",
@@ -62,7 +62,7 @@ class TestHeatIndexHistory:
 
     def test_a_later_day_adds_a_row(self):
         persist_heat_index(heat())
-        with patch("risk_orchestrator_engine.home_exchange_local_date", return_value=datetime(2030, 1, 2).date()):
+        with patch("risk.risk_orchestrator_engine.home_exchange_local_date", return_value=datetime(2030, 1, 2).date()):
             persist_heat_index(heat(phi=11.0))
         assert "2030-01-02" in [r["snapshot_date"] for r in rows("SELECT snapshot_date FROM portfolio_heat_index_history WHERE scope = 'zz:all'")]
         assert len(rows("SELECT 1 FROM portfolio_heat_index_history WHERE scope = 'zz:all'")) == 2

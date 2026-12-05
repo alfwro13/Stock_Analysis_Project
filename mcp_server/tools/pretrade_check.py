@@ -10,10 +10,10 @@ from db.helpers import parse_utc_epoch
 from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS, VERDICT_LOW_HURDLE, VERDICT_PERFECTION, VERDICT_STRETCHED
 from pages.page_helpers import get_portfolio_heat_row
 from helpers.portfolio_service import persisted_fx_reads
-from risk_orchestrator_engine import evaluate_pretrade_check
+from risk.risk_orchestrator_engine import evaluate_pretrade_check
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import clean_display_text, normalize_ticker
-from xray_engine import XRayScopeUnavailable
+from risk.xray_engine import XRayScopeUnavailable
 
 from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, envelope
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope, trading_accounts, valid_ticker
