@@ -1,6 +1,4 @@
 """
-tests/test_xray_engine.py  — X-ray Engine Unit & Integration Tests
-
 Covers:
   • _compute_beta, _compute_vol, native_max_drawdown, _get_instrument_type (pure)
   • Bug 1: Portfolio beta normalized by covered-weight sum, not raw sum
@@ -20,7 +18,6 @@ from unittest.mock import MagicMock, patch, call
 import numpy as np
 import pandas as pd
 import pytest
-
 
 from db import database as db
 from db.database import create_account, add_transaction

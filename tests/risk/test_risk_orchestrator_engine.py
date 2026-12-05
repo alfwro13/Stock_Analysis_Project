@@ -1,6 +1,4 @@
 """
-tests/test_risk_orchestrator_engine.py — Risk Orchestrator (Portfolio Heat Index) tests
-
 Covers:
   • _sub_score() / _tier_for() — normalization and tier-bucketing boundary conditions
   • persist_heat_index() / persist_ticker_contributions() — DB round-trip
@@ -12,7 +10,6 @@ import json
 from unittest.mock import MagicMock, patch
 
 import pytest
-
 
 from scheduling import scheduler_jobs
 from constants import RISK_DIGEST_TALK_TOP_MOVERS

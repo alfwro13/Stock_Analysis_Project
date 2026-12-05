@@ -1,6 +1,4 @@
 """
-tests/test_stress_engine.py — STRESS ENGINE
-
 Covers:
  - _primary_sector       : sector selection from holdings data
  - _get_betas            : DB look-up via xray_risk_cache

@@ -1,6 +1,4 @@
 """
-tests/test_risk_engine.py
-
 Tests for the VaR/CVaR math in risk/risk_engine.py.
 
 calculate_tail_risk() is tightly coupled to yfinance.download and get_connection,
@@ -20,7 +18,6 @@ Documented formula (risk/risk_engine.py lines 44–64):
     tail      = log_returns[log_returns <= threshold]
     cvar_95   = max(1 - exp(mean(tail)), 0.0)   if tail non-empty else var_95
 """
-
 
 from typing import Tuple
 import logging

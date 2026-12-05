@@ -1,6 +1,4 @@
 """
-tests/test_bubble_radar_engine.py — Bubble Radar Engine Tests
-
 Covers:
   • Scoring functions — known metric values → expected point totals
   • _flag_from_score() — threshold boundary conditions
@@ -13,7 +11,6 @@ from datetime import datetime, timezone, timedelta
 from unittest.mock import patch, MagicMock
 
 import pytest
-
 
 from db import database as db
 from risk.bubble_radar_engine import (

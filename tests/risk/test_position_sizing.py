@@ -1,6 +1,4 @@
 """
-tests/test_position_sizing.py
-
 Pure-math tests for calculate_position_size() in risk/position_sizing.py.
 No network calls; the function is self-contained.
 
@@ -18,7 +16,6 @@ Discrepancy note — spec arithmetic:
 """
 
 from unittest.mock import patch
-
 
 from typing import Optional
 

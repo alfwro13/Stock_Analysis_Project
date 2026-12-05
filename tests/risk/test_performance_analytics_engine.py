@@ -1,6 +1,4 @@
 """
-tests/test_performance_analytics_engine.py — Portfolio Tearsheet engine tests
-
 Covers:
   • Per-metric pure helpers against synthetic pd.Series with analytically-known answers
   • assemble_performance_report() integration, seeding xray_returns_cache the same way

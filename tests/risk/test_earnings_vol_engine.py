@@ -8,7 +8,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-
 from db import helpers as db_helpers
 from risk.earnings_vol_engine import (
     _earnings_history_gap,

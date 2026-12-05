@@ -1,4 +1,4 @@
-# GUI name: "Bubble Radar". Canonical scheduled-job name lives in scheduling.scheduler_engine.JOB_GRAPH.
+# GUI name: "Bubble Radar". Canonical scheduled-job name lives in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
 from datetime import datetime, timezone, timedelta
 from typing import Optional
