@@ -12,6 +12,8 @@ Covers:
   • check_auction_results — alert fires on weak bid-to-cover, silent for older auctions
   • check_auction_results — alert dedup (alert_fired flag prevents re-alert)
   • check_auction_results — flags re-derived for stored rows, even when the API returns nothing
+  • check_auction_results — fetch and DB errors propagate; stored rows are still re-checked on a fetch error
+  • feed_status — newest stored auction and the stale flag
   • _check_feed_staleness — one warning per stale stretch, re-armed by a fresh auction
   • migrate_db — empty placeholder rows trigger a rebuild of the table
 """
@@ -37,6 +39,7 @@ from macro.treasury_auction_engine import (
     format_weakness_message,
     _get_baseline,
     check_auction_results,
+    feed_status,
 )
 
 
@@ -378,16 +381,18 @@ class TestFetchAuctions:
         with patch("macro.treasury_auction_engine.requests.get", return_value=response):
             assert fetch_auctions("2026-06-18", "2026-06-21") == [_api_row()]
 
-    def test_request_failure_returns_empty_list(self):
+    def test_request_failure_propagates(self):
         import requests as _requests
         with patch("macro.treasury_auction_engine.requests.get", side_effect=_requests.ConnectionError("down")):
-            assert fetch_auctions("2026-06-18", "2026-06-21") == []
+            with pytest.raises(_requests.ConnectionError):
+                fetch_auctions("2026-06-18", "2026-06-21")
 
-    def test_invalid_json_returns_empty_list(self):
+    def test_invalid_json_propagates(self):
         response = MagicMock()
         response.json.side_effect = ValueError("not json")
         with patch("macro.treasury_auction_engine.requests.get", return_value=response):
-            assert fetch_auctions("2026-06-18", "2026-06-21") == []
+            with pytest.raises(ValueError):
+                fetch_auctions("2026-06-18", "2026-06-21")
 
 
 class TestWindowStart:
@@ -740,6 +745,124 @@ class TestFeedStaleness:
         assert self._state() is None
 
         assert len(self._run(today=date(2026, 7, 20))) == 1
+
+
+class TestFetchFailure:
+    _TODAY = date(2026, 6, 21)
+    _SOURCE = "treasury_auction_feed_stale"
+
+    def setup_method(self):
+        _clear_table()
+
+    def teardown_method(self):
+        _clear_table()
+
+    def _seed(self, auction_date, alert_fired=0, btc=2.6):
+        conn = db.get_connection()
+        try:
+            conn.execute(
+                """INSERT INTO treasury_auction_results
+                   (cusip, maturity_label, auction_date, bid_to_cover, alert_fired)
+                   VALUES ('TAEFAIL', '10Y', ?, ?, ?)""",
+                (auction_date, btc, alert_fired),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _run_failing(self, error):
+        with (
+            patch("macro.treasury_auction_engine.fetch_auctions", side_effect=error),
+            patch("macro.treasury_auction_engine.time_engine.exchange_local_date", return_value=self._TODAY),
+            patch("macro.treasury_auction_engine.notify") as mock_notify,
+        ):
+            with pytest.raises(type(error)):
+                check_auction_results()
+        return [c for c in mock_notify.call_args_list if c[0][0] == self._SOURCE]
+
+    def test_connection_error_is_reraised_and_stale_feed_still_warns(self):
+        import requests as _requests
+        self._seed("2026-06-01")
+        calls = self._run_failing(_requests.ConnectionError("down"))
+
+        assert len(calls) == 1
+        assert "2026-06-01" in calls[0][0][2]
+
+    def test_bad_json_is_reraised(self):
+        self._run_failing(ValueError("not json"))
+
+    def test_fetch_failure_upserts_nothing(self):
+        import requests as _requests
+        self._run_failing(_requests.ConnectionError("down"))
+
+        conn = db.get_connection()
+        try:
+            assert conn.execute("SELECT COUNT(*) FROM treasury_auction_results").fetchone()[0] == 0
+        finally:
+            conn.close()
+
+    def test_fetch_failure_still_rederives_weak_flags_for_stored_rows(self):
+        import requests as _requests
+        self._seed("2026-06-20", alert_fired=0, btc=1.5)
+        with patch("macro.treasury_auction_engine._refresh_weak_flags") as refresh:
+            self._run_failing(_requests.ConnectionError("down"))
+
+        refresh.assert_called_once()
+        assert refresh.call_args.args[1] == self._TODAY.isoformat()
+
+    def test_database_error_propagates(self):
+        import sqlite3
+        with (
+            patch("macro.treasury_auction_engine.fetch_auctions", return_value=[_api_row()]),
+            patch("macro.treasury_auction_engine.time_engine.exchange_local_date", return_value=self._TODAY),
+            patch("macro.treasury_auction_engine.get_connection", side_effect=sqlite3.OperationalError("database is locked")),
+            patch("macro.treasury_auction_engine.notify"),
+        ):
+            with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+                check_auction_results()
+
+
+class TestFeedStatus:
+    _TODAY = date(2026, 6, 21)
+
+    def setup_method(self):
+        _clear_table()
+
+    def teardown_method(self):
+        _clear_table()
+
+    def _seed(self, *dates):
+        conn = db.get_connection()
+        try:
+            for i, d in enumerate(dates):
+                conn.execute(
+                    """INSERT INTO treasury_auction_results
+                       (cusip, maturity_label, auction_date, bid_to_cover, alert_fired)
+                       VALUES (?, '10Y', ?, 2.6, 0)""",
+                    (f"TAEFS{i}", d),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _status(self):
+        with patch("macro.treasury_auction_engine.time_engine.exchange_local_date", return_value=self._TODAY):
+            return feed_status()
+
+    def test_fresh_feed(self):
+        self._seed("2026-06-10", "2026-06-20")
+        assert self._status() == {"newest": "2026-06-20", "stale": False, "stale_after_days": 7}
+
+    def test_exactly_seven_days_is_not_stale(self):
+        self._seed("2026-06-14")
+        assert self._status()["stale"] is False
+
+    def test_stale_feed(self):
+        self._seed("2026-06-13")
+        assert self._status() == {"newest": "2026-06-13", "stale": True, "stale_after_days": 7}
+
+    def test_empty_table_is_stale_with_no_newest(self):
+        assert self._status() == {"newest": None, "stale": True, "stale_after_days": 7}
 
 
 # ── Migration ────────────────────────────────────────────────────────────────

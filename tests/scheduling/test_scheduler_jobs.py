@@ -463,3 +463,28 @@ class TestRunExtendedHoursQuoteRefresh:
             scheduler_jobs.run_extended_hours_quote_refresh()
         names = [c[0] for c in order.mock_calls]
         assert names.index("sweep") < names.index("held") < names.index("fetch")
+
+
+class TestRunTreasuryAuctionCheck:
+    def _run(self, **engine_kwargs):
+        with patch.object(scheduler_jobs, "check_auction_results", **engine_kwargs), \
+             patch.object(scheduler_jobs, "log_sched_notification") as log, \
+             patch.object(scheduler_jobs, "_mark_job_started"), \
+             patch.object(scheduler_jobs, "_mark_job_done"), \
+             patch.object(scheduler_jobs, "record_job_run") as record:
+            scheduler_jobs.run_treasury_auction_check("am")
+        return log, record
+
+    def test_success_is_logged_with_the_new_count(self):
+        log, record = self._run(return_value=2)
+        kinds = [c.args[0] for c in log.call_args_list]
+        assert "Success" in kinds and "Error" not in kinds
+        assert "2 new result(s)" in log.call_args_list[-1].args[1]
+        record.assert_called_once_with("macro_auction_job_am")
+
+    def test_a_failing_check_logs_an_error_and_no_success(self):
+        import requests
+        log, record = self._run(side_effect=requests.ConnectionError("down"))
+        kinds = [c.args[0] for c in log.call_args_list]
+        assert "Error" in kinds and "Success" not in kinds
+        record.assert_called_once_with("macro_auction_job_am")

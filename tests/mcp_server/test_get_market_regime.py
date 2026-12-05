@@ -14,6 +14,7 @@ from .helpers import call, table_counts, tool_data
 _TABLES = ("market_regimes", "macro_regimes", "treasury_auction_results", "price_hmm_states")
 _PULSE = {"ZZMRA": "Test Index A", "ZZMRB": "Test Index B"}
 _NO_FEAR_GREED = {"value": None, "label": None, "as_of": None}
+_FRESH_FEED = {"newest": None, "stale": False, "stale_after_days": 7}
 
 
 def _day(days_ago=0):
@@ -185,7 +186,7 @@ class TestGetMarketRegime:
         assert body["data"] == {key: None for key in ("market_regime", "market_stress", "macro_threat", "treasury_auctions", "fear_greed", "market_pulse")}
         assert body["as_of"] is None and body["incomplete"] is True
         assert tool._MISSING_REGIME in body["missing"] and tool._MISSING_STRESS in body["missing"]
-        assert tool._MISSING_MACRO in body["missing"] and tool._MISSING_AUCTIONS in body["missing"]
+        assert tool._MISSING_MACRO in body["missing"] and tool._NO_AUCTIONS_STORED in body["missing"]
         assert tool._MISSING_FEAR_GREED in body["missing"] and tool._NO_TILES in body["missing"]
         assert [m for m in body["missing"] if m.startswith("Market Pulse ZZMR")] == [f"Market Pulse {t}: no cached quote" for t in _PULSE]
 
@@ -253,11 +254,36 @@ class TestGetMarketRegime:
         _hmm(_day())
         assert "market_regime.turbulence_as_of" in self._regime(mcp_client)["units"]
 
-    def test_weak_auction_makes_treasury_unhealthy_and_never_ages(self, mcp_client):
+    def test_weak_auction_makes_treasury_unhealthy_and_does_not_age_by_itself(self, mcp_client):
         _auction("ZZMRC2", _day(25), 1)
-        treasury = self._regime(mcp_client)["data"]["treasury_auctions"]
+        with patch("mcp_server.tools.get_market_regime.auction_feed_status", return_value=_FRESH_FEED):
+            treasury = self._regime(mcp_client)["data"]["treasury_auctions"]
         assert treasury["healthy"] is False and treasury["stale"] is False
         assert treasury["recent"][0]["maturity_label"] == "10Y"
+
+    def test_recent_auctions_with_a_stale_feed_make_the_part_behind(self, mcp_client):
+        _auction("ZZMRC3", _day(10), 0)
+        newest = _day(10)
+        feed = {"newest": newest, "stale": True, "stale_after_days": 7}
+        with patch("mcp_server.tools.get_market_regime.auction_feed_status", return_value=feed):
+            treasury = self._regime(mcp_client)["data"]["treasury_auctions"]
+        assert treasury["stale"] is True
+        assert treasury["freshness"]["status"] == "behind"
+        assert newest in treasury["freshness"]["reason"]
+
+    def test_recent_auctions_with_a_fresh_feed_are_not_stale(self, mcp_client):
+        _auction("ZZMRC4", _day(2), 0)
+        with patch("mcp_server.tools.get_market_regime.auction_feed_status", return_value=_FRESH_FEED):
+            treasury = self._regime(mcp_client)["data"]["treasury_auctions"]
+        assert treasury["stale"] is False
+        assert treasury["freshness"]["status"] != "behind"
+
+    def test_empty_window_with_an_older_stored_auction_names_its_date(self, mcp_client):
+        _auction("ZZMRC5", _day(60), 0)
+        body = self._regime(mcp_client)
+        assert body["data"]["treasury_auctions"] is None
+        assert tool._MISSING_AUCTIONS.format(newest=_day(60)) in body["missing"]
+        assert tool._NO_AUCTIONS_STORED not in body["missing"]
 
     def test_crash_veto_threshold_follows_settings(self, mcp_client):
         _stress(_day())
