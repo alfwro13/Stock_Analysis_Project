@@ -206,8 +206,8 @@ class TestScoreUnscoredRows:
 
         conn = database.get_connection()
         try:
-            with patch("huggingface_engine._get_finbert_analyzer", return_value=object()), \
-                 patch("huggingface_engine._score_text", side_effect=score_text):
+            with patch("news.huggingface_engine._get_finbert_analyzer", return_value=object()), \
+                 patch("news.huggingface_engine._score_text", side_effect=score_text):
                 news.news_feed_engine._score_unscoredrows(conn)
             rows = conn.execute(
                 "SELECT sentiment_score, sentiment_label FROM news_articles WHERE ticker = 'LOCKTEST'"
@@ -226,8 +226,8 @@ class TestScoreUnscoredRows:
 
         conn = database.get_connection()
         try:
-            with patch("huggingface_engine._get_finbert_analyzer", return_value=object()), \
-                 patch("huggingface_engine._score_text", side_effect=score_text):
+            with patch("news.huggingface_engine._get_finbert_analyzer", return_value=object()), \
+                 patch("news.huggingface_engine._score_text", side_effect=score_text):
                 news.news_feed_engine._score_unscoredrows(conn)
             rows = conn.execute(
                 "SELECT article_id, sentiment_score FROM news_articles WHERE ticker = 'LOCKTEST' ORDER BY article_id"
@@ -339,8 +339,8 @@ class TestRepeatedSummaries:
             conn.execute("UPDATE news_articles SET sentiment_score = NULL, sentiment_label = NULL WHERE ticker = 'ZZREP1'")
             conn.commit()
             seen = []
-            with patch("huggingface_engine._get_finbert_analyzer", return_value=object()), \
-                 patch("huggingface_engine._score_text", side_effect=lambda analyzer, text: seen.append(text) or 0.0):
+            with patch("news.huggingface_engine._get_finbert_analyzer", return_value=object()), \
+                 patch("news.huggingface_engine._score_text", side_effect=lambda analyzer, text: seen.append(text) or 0.0):
                 news.news_feed_engine._score_unscoredrows(conn)
         finally:
             conn.close()

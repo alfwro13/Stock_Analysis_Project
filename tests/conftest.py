@@ -199,7 +199,7 @@ def _block_live_yahoo_requests():
 
 def _wait_for_sentiment_refresh_worker():
     """A page request can start a background chart refresh that calls Yahoo; it finishes inside the test that started it, so the live-request check and any Yahoo stub still apply to it."""
-    module = sys.modules.get("sentiment_engine")
+    module = sys.modules.get("news.sentiment_engine")
     deadline = time.monotonic() + 10
     while module is not None and module._IS_REFRESHING and time.monotonic() < deadline:
         time.sleep(0.02)

@@ -2078,7 +2078,7 @@ class TestRefreshSingleTicker:
             enter("portfolio_service.refresh_fx_rates")
             enter("ml.ml_inference_engine.update_daily_ml_predictions", side_effect=ml or (lambda t: events.append("ml") or []))
             enter("risk_engine.update_all_tail_risks", side_effect=tail or (lambda t: events.append("tail_risk")))
-            enter("huggingface_engine.update_all_sentiment")
+            enter("news.huggingface_engine.update_all_sentiment")
             enter("markets.market_pulse_write.fetch_and_save_pulse", return_value=True)
             enter("news.news_feed_engine.fetch_ticker_news", return_value=2)
             enter("universe.forensic_engine.non_equity_tickers", return_value={self.TICKER})

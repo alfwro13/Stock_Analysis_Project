@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 pytestmark = pytest.mark.restore_tables("fear_greed_history")
 
-import sentiment_engine
-from sentiment_engine import (
+from news import sentiment_engine
+from news.sentiment_engine import (
     generate_ftse_gbp_figure,
     generate_sentiment_figure,
     generate_uk_yield_equity_figure,
@@ -29,14 +29,14 @@ from sentiment_engine import (
 class TestFetchParquetData:
     def test_missing_file_returns_empty(self, tmp_path):
         from config import HISTORICAL_DIR
-        with patch("sentiment_engine.HISTORICAL_DIR", tmp_path):
+        with patch("news.sentiment_engine.HISTORICAL_DIR", tmp_path):
             result = fetch_parquet_data("NONEXISTENT.parquet", "2025-01-01")
         assert result.empty
 
     def test_correct_column_rename(self, tmp_path):
         df = pd.DataFrame({"Close": [100.0, 200.0]}, index=pd.to_datetime(["2025-03-01", "2025-04-01"]))
         (tmp_path / "FTSE_BASELINE.parquet").write_bytes(df.to_parquet())
-        with patch("sentiment_engine.HISTORICAL_DIR", tmp_path):
+        with patch("news.sentiment_engine.HISTORICAL_DIR", tmp_path):
             result = fetch_parquet_data("FTSE_BASELINE.parquet", "2025-01-01")
         assert "FTSE_Close" in result.columns
         assert "Close" not in result.columns
@@ -47,7 +47,7 @@ class TestFetchParquetData:
             index=pd.to_datetime(["2025-01-01", "2025-06-01", "2025-12-01"])
         )
         (tmp_path / "FTSE_BASELINE.parquet").write_bytes(df.to_parquet())
-        with patch("sentiment_engine.HISTORICAL_DIR", tmp_path):
+        with patch("news.sentiment_engine.HISTORICAL_DIR", tmp_path):
             result = fetch_parquet_data("FTSE_BASELINE.parquet", "2025-06-01")
         # Only rows on or after start_date survive
         assert len(result) == 2
@@ -56,7 +56,7 @@ class TestFetchParquetData:
     def test_prefix_extracted_from_filename(self, tmp_path):
         df = pd.DataFrame({"Close": [1.5]}, index=pd.to_datetime(["2025-01-01"]))
         (tmp_path / "GBPUSD_BASELINE.parquet").write_bytes(df.to_parquet())
-        with patch("sentiment_engine.HISTORICAL_DIR", tmp_path):
+        with patch("news.sentiment_engine.HISTORICAL_DIR", tmp_path):
             result = fetch_parquet_data("GBPUSD_BASELINE.parquet", "2024-01-01")
         assert "GBPUSD_Close" in result.columns
 
@@ -72,20 +72,20 @@ class TestFetchStockData:
         return df
 
     def test_returns_empty_when_yahoo_returns_empty(self):
-        with patch("sentiment_engine.yahoo_engine") as mock_ye:
+        with patch("news.sentiment_engine.yahoo_engine") as mock_ye:
             mock_ye.get_price_history.return_value = {"SPY": pd.DataFrame()}
             result = fetch_stock_data("SPY", "2025-01-01")
         assert result.empty
 
     def test_returns_empty_when_ticker_absent(self):
-        with patch("sentiment_engine.yahoo_engine") as mock_ye:
+        with patch("news.sentiment_engine.yahoo_engine") as mock_ye:
             mock_ye.get_price_history.return_value = {}
             result = fetch_stock_data("SPY", "2025-01-01")
         assert result.empty
 
     def test_column_renamed_to_ticker_close(self):
         df = self._make_spy_df(["2025-06-01", "2025-06-02"], [500.0, 510.0])
-        with patch("sentiment_engine.yahoo_engine") as mock_ye:
+        with patch("news.sentiment_engine.yahoo_engine") as mock_ye:
             mock_ye.get_price_history.return_value = {"SPY": df}
             result = fetch_stock_data("SPY", "2025-01-01")
         assert "SPY_Close" in result.columns
@@ -96,7 +96,7 @@ class TestFetchStockData:
             ["2025-01-01", "2025-06-01", "2025-12-01"],
             [400.0, 500.0, 600.0],
         )
-        with patch("sentiment_engine.yahoo_engine") as mock_ye:
+        with patch("news.sentiment_engine.yahoo_engine") as mock_ye:
             mock_ye.get_price_history.return_value = {"SPY": df}
             result = fetch_stock_data("SPY", "2025-06-01")
         assert len(result) == 2
@@ -169,7 +169,7 @@ class TestGetLatestFearGreed:
     @pytest.fixture(autouse=True)
     def _empty_table(self):
         _fg_clear()
-        with patch("sentiment_engine._check_and_trigger_async_refresh"):
+        with patch("news.sentiment_engine._check_and_trigger_async_refresh"):
             yield
 
     def test_empty_table_returns_all_none(self):
@@ -217,21 +217,21 @@ class TestFetchFearGreedPersistence:
 
     def test_rows_written_and_frame_returned(self):
         payload = _cnn_payload([("2026-06-29", 41.5), ("2026-06-30", 63.0)])
-        with patch("sentiment_engine.requests.get", return_value=_fake_response(payload)):
+        with patch("news.sentiment_engine.requests.get", return_value=_fake_response(payload)):
             df = sentiment_engine.fetch_fear_greed_data("2026-06-01")
         assert list(df['Fear_Greed_Index']) == [41.5, 63.0]
         assert [(d, v) for d, v, _ in _fg_rows()] == [("2026-06-29", 41.5), ("2026-06-30", 63.0)]
 
     def test_same_date_twice_keeps_last(self):
         payload = _cnn_payload([("2026-06-30", 50.0), ("2026-06-30", 55.0)])
-        with patch("sentiment_engine.requests.get", return_value=_fake_response(payload)):
+        with patch("news.sentiment_engine.requests.get", return_value=_fake_response(payload)):
             sentiment_engine.fetch_fear_greed_data("2026-06-01")
         assert [(d, v) for d, v, _ in _fg_rows()] == [("2026-06-30", 55.0)]
 
     def test_refetch_updates_value_and_fetched_at(self):
         _fg_insert("2026-06-30", 40.0)
         payload = _cnn_payload([("2026-06-30", 70.0)])
-        with patch("sentiment_engine.requests.get", return_value=_fake_response(payload)):
+        with patch("news.sentiment_engine.requests.get", return_value=_fake_response(payload)):
             sentiment_engine.fetch_fear_greed_data("2026-06-01")
         rows = _fg_rows()
         assert len(rows) == 1
@@ -240,14 +240,14 @@ class TestFetchFearGreedPersistence:
 
     def test_request_exception_leaves_rows_untouched(self):
         _fg_insert("2026-06-30", 40.0)
-        with patch("sentiment_engine.requests.get", side_effect=RuntimeError("boom")):
+        with patch("news.sentiment_engine.requests.get", side_effect=RuntimeError("boom")):
             df = sentiment_engine.fetch_fear_greed_data("2026-06-01")
         assert df.empty
         assert _fg_rows() == [("2026-06-30", 40.0, "2026-06-30 00:00:00")]
 
     def test_bad_json_leaves_rows_untouched(self):
         _fg_insert("2026-06-30", 40.0)
-        with patch("sentiment_engine.requests.get", return_value=_fake_response({"unexpected": 1})):
+        with patch("news.sentiment_engine.requests.get", return_value=_fake_response({"unexpected": 1})):
             df = sentiment_engine.fetch_fear_greed_data("2026-06-01")
         assert df.empty
         assert _fg_rows() == [("2026-06-30", 40.0, "2026-06-30 00:00:00")]
@@ -279,7 +279,7 @@ class TestChartLayoutConvention:
 
     def test_vix_spy_figure(self):
         df = _frame(SPY_Close=(500, 520), VIX_Close=(15, 25))
-        with patch("sentiment_engine.get_vix_spy_data", return_value=df):
+        with patch("news.sentiment_engine.get_vix_spy_data", return_value=df):
             fig = generate_vix_spy_figure()
         _assert_rule_18_layout(fig.layout)
 
