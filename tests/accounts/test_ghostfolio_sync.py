@@ -651,7 +651,7 @@ class TestTlsVerificationStaysOn:
         import urllib3
 
         from accounts import ghostfolio_sync  # noqa: F401
-        import xray_engine  # noqa: F401
+        from risk import xray_engine  # noqa: F401
         ignored = [
             f for f in warnings.filters
             if f[0] == "ignore" and f[2] is urllib3.exceptions.InsecureRequestWarning

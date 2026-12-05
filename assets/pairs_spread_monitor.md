@@ -40,7 +40,7 @@ exist in both scopes' result sets without a primary-key collision.
    bucket are ever paired; a ticker with no `stock_signals` row (not yet scanned) is dropped
    from the universe entirely.
 2. **Correlation filter** — within each currency bucket, daily-return correlation is computed
-   via `xray_engine.fetch_close_returns_from_parquet()` (the same parquet-backed helper
+   via `risk.xray_engine.fetch_close_returns_from_parquet()` (the same parquet-backed helper
    `xray_risk_cache_job` uses — reused rather than re-derived, per the shared-helper rule) over
    the trailing 252-day window, then `.corr(min_periods=60)` — vectorized across the whole
    bucket in one call. A pair survives only if `abs(correlation) >= CORRELATION_THRESHOLD`

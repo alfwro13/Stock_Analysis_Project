@@ -1636,7 +1636,7 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
     backing tables, using the fixed X-ray benchmark (xray_engine.BENCHMARK_SYMBOL)."""
     from db import database as _db
     from db.account_store import get_watchlist_account, add_watchlist_item
-    from xray_engine import BENCHMARK_SYMBOL
+    from risk.xray_engine import BENCHMARK_SYMBOL
 
     conn = _db.get_connection()
     try:
@@ -2952,7 +2952,7 @@ def test_page_buy_recommendations_reuse_existing_scores(client, url):
     try:
         with patch("score_analysis.evaluate_pillar_confluence_batch", return_value=confluence) as pillars, \
              patch("score_analysis.compute_regime_weighted_score_batch", return_value=regime) as scores, \
-             patch("position_sizing.passes_risk_reward_gate_batch", return_value={}), \
+             patch("risk.position_sizing.passes_risk_reward_gate_batch", return_value={}), \
              patch("helpers.cache_refresh_helpers.request_cache_refresh"):
             response = client.get(url)
         assert response.status_code == 200

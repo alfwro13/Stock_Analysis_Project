@@ -29,7 +29,7 @@ from ops.backup_engine import RESTORE_BUSY_MESSAGE, RestoreBusy, get_backup_stat
 from accounts.ghostfolio_sync import GhostfolioSyncEngine
 from data_engine import DataEngine
 from quant_engine import run_daily_quant_scan
-from earnings_vol_engine import run_earnings_vol_scan
+from risk.earnings_vol_engine import run_earnings_vol_scan
 from universe.universe_engine import update_market_universe
 from utils import INVALID_TICKER_MESSAGE, is_valid_ticker
 from ml.ml_backfill_engine import run_historical_backfill

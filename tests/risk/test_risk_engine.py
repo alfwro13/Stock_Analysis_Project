@@ -1,7 +1,7 @@
 """
 tests/test_risk_engine.py
 
-Tests for the VaR/CVaR math in risk_engine.py.
+Tests for the VaR/CVaR math in risk/risk_engine.py.
 
 calculate_tail_risk() is tightly coupled to yfinance.download and get_connection,
 so the math cannot be tested in isolation without mocking.  A reference
@@ -10,21 +10,17 @@ known hand-computed inputs.  An integration-style test then patches both I/O
 dependencies and verifies the live function produces the same values.
 
 # NOTE: Extracting a pure compute_var_cvar(log_returns: np.ndarray) helper
-# from risk_engine.py would eliminate the need for mocking entirely and make
+# from risk/risk_engine.py would eliminate the need for mocking entirely and make
 # this test file significantly cleaner.  That refactor is deferred per project
 # standards (no source changes in this task).
 
-Documented formula (risk_engine.py lines 44–64):
+Documented formula (risk/risk_engine.py lines 44–64):
     threshold = percentile(log_returns, 5)
     var_95    = max(1 - exp(threshold), 0.0)
     tail      = log_returns[log_returns <= threshold]
     cvar_95   = max(1 - exp(mean(tail)), 0.0)   if tail non-empty else var_95
 """
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from typing import Tuple
 import logging
@@ -34,7 +30,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from risk_engine import calculate_tail_risk, update_all_tail_risks
+from risk.risk_engine import calculate_tail_risk, update_all_tail_risks
 
 
 # ---------------------------------------------------------------------------
@@ -141,8 +137,8 @@ class TestCalculateTailRiskIntegration:
     _RETURNS = np.concatenate([np.full(10, -0.30), np.full(89, 0.05)])
     _PRICES  = _build_price_series(_RETURNS)
 
-    @patch("risk_engine.get_connection")
-    @patch("risk_engine.load_or_fetch_daily_history")
+    @patch("risk.risk_engine.get_connection")
+    @patch("risk.risk_engine.load_or_fetch_daily_history")
     def test_writes_correct_var_cvar(
         self, mock_get_history: MagicMock, mock_get_conn: MagicMock
     ) -> None:
@@ -178,8 +174,8 @@ class TestCalculateTailRiskIntegration:
             f"cvar_95 mismatch: got {written_cvar:.6f}, expected {expected_cvar:.6f}"
         )
 
-    @patch("risk_engine.get_connection")
-    @patch("risk_engine.load_or_fetch_daily_history")
+    @patch("risk.risk_engine.get_connection")
+    @patch("risk.risk_engine.load_or_fetch_daily_history")
     def test_empty_dataframe_does_not_write(
         self, mock_get_history: MagicMock, mock_get_conn: MagicMock
     ) -> None:
@@ -197,18 +193,18 @@ class TestCalculateTailRiskIntegration:
 class TestShortHistory:
     """A ticker whose Yahoo history is a few bars is reported once per scan at INFO, never as a per-ticker warning."""
 
-    @patch("risk_engine.load_or_fetch_daily_history")
+    @patch("risk.risk_engine.load_or_fetch_daily_history")
     def test_short_history_returns_true_without_warning(self, mock_get_history, caplog) -> None:
         mock_get_history.return_value = pd.DataFrame({"Close": np.linspace(100, 110, 17)})
-        with caplog.at_level(logging.DEBUG, logger="risk_engine"):
+        with caplog.at_level(logging.DEBUG, logger="risk.risk_engine"):
             assert calculate_tail_risk("EBSV.XD") is True
         assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
-    @patch("risk_engine.time.sleep")
-    @patch("risk_engine.load_or_fetch_daily_history")
+    @patch("risk.risk_engine.time.sleep")
+    @patch("risk.risk_engine.load_or_fetch_daily_history")
     def test_scan_logs_one_info_line_naming_short_tickers(self, mock_get_history, _sleep, caplog) -> None:
         mock_get_history.side_effect = lambda t: pd.DataFrame({"Close": np.linspace(100, 110, 17)})
-        with caplog.at_level(logging.DEBUG, logger="risk_engine"):
+        with caplog.at_level(logging.DEBUG, logger="risk.risk_engine"):
             update_all_tail_risks(["EBSV.XD", "^KS200"])
         short_lines = [r for r in caplog.records if "Tail risk skipped" in r.getMessage()]
         assert len(short_lines) == 1

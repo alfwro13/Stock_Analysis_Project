@@ -187,7 +187,7 @@ def test_real_child_command_imports_the_engine_and_maps_the_steps_to_its_exit_co
 
 def test_real_child_command_receives_its_request_through_stdin(fast_poll):
     stubbed = (
-        "import sys, risk_engine as r, job_process as m\n"
+        "import sys, risk.risk_engine as r, job_process as m\n"
         "r.update_all_tail_risks = lambda tickers, scan_type=None: sys.exit(0 if (tickers, scan_type) == (['A', 'B'], 'x') else 9)\n"
         "sys.exit(m.child_main())\n"
     )
@@ -199,7 +199,7 @@ def test_tail_risk_entry_passes_tickers_and_scan_type_and_exits_zero():
     with _stdin("tail_risk_scan", tickers=["AAPL", "VOD.L"], scan_type="tail_risk_daily"), \
             patch.object(proc, "open", mock_open(), create=True), \
             patch.object(proc.logging, "basicConfig"), \
-            patch("risk_engine.update_all_tail_risks") as scan:
+            patch("risk.risk_engine.update_all_tail_risks") as scan:
         assert proc.child_main() == 0
 
     scan.assert_called_once_with(["AAPL", "VOD.L"], scan_type="tail_risk_daily")
@@ -286,7 +286,7 @@ def test_child_main_restores_the_job_source_from_the_request():
             patch.object(proc, "open", mock_open(), create=True), \
             patch.object(proc.logging, "basicConfig"), \
             patch.object(proc, "set_job_source", side_effect=seen.append), \
-            patch("risk_engine.update_all_tail_risks"):
+            patch("risk.risk_engine.update_all_tail_risks"):
         assert proc.child_main() == 0
     assert seen == ["scheduled"]
 

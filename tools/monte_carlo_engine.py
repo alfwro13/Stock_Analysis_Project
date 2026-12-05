@@ -4,7 +4,7 @@ import logging
 import numpy as np
 
 from db.database import get_connection
-from xray_engine import _psd_fix_corr
+from risk.xray_engine import _psd_fix_corr
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ def run_simulation(
     overrides = drift_overrides or {}
 
     try:
-        from xray_engine import assemble_xray_report
+        from risk.xray_engine import assemble_xray_report
         xray = assemble_xray_report("all")
         holdings = [h for h in xray.get("holdings", []) if (h.get("weight") or 0) > 0]
     except Exception as e:

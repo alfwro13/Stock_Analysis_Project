@@ -1,6 +1,6 @@
 # 📅 Earnings Volatility, Post-Earnings Drift & Options Arbitrage
 
-The Quantamental Dashboard includes a dedicated engine (`earnings_vol_engine.py`) that analyses what tends to happen to a stock's price around its earnings reports — both for a long-term holder ("where has this stock historically gone after earnings, and where might it go this time?") and for an options trader (statistical mispricings in the options market leading into the report).
+The Quantamental Dashboard includes a dedicated engine (`risk/earnings_vol_engine.py`) that analyses what tends to happen to a stock's price around its earnings reports — both for a long-term holder ("where has this stock historically gone after earnings, and where might it go this time?") and for an options trader (statistical mispricings in the options market leading into the report).
 
 This feature powers the **Earnings Volatility** page and the **Earnings Volatility Accuracy** page on your dashboard.
 
@@ -86,7 +86,7 @@ If you are managing the server via SSH, activate your virtual environment and ru
 ```bash
 # This triggers the engine to read your portfolio/watchlist JSONs, 
 # fetch the live options chains, and execute the arbitrage math.
-python3 earnings_vol_engine.py
+python3 risk/earnings_vol_engine.py
 ```
 
 ### Option C: API Trigger (For Integrations)

@@ -1,7 +1,7 @@
 """
 tests/test_position_sizing.py
 
-Pure-math tests for calculate_position_size() in position_sizing.py.
+Pure-math tests for calculate_position_size() in risk/position_sizing.py.
 No network calls; the function is self-contained.
 
 Canonical formula (from docstring):
@@ -14,21 +14,18 @@ Discrepancy note — spec arithmetic:
     The task brief states "floor(100 / (8 * 1.27)) = floor(9.84) = 10".
     The correct arithmetic is floor(9.842) = 9.  The code produces 9, which
     is the mathematically correct answer.  The FX conversion IS applied in the
-    denominator (line 112 of position_sizing.py), so no xfail is needed.
+    denominator (line 112 of risk/position_sizing.py), so no xfail is needed.
 """
 
-import sys
-from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from typing import Optional
 
 import pytest
 
 from db import database as _db_module
-from position_sizing import calculate_position_size, passes_risk_reward_gate, passes_risk_reward_gate_batch
+from risk.position_sizing import calculate_position_size, passes_risk_reward_gate, passes_risk_reward_gate_batch
 
 
 # ---------------------------------------------------------------------------

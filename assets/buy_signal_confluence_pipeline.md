@@ -28,7 +28,7 @@ rather than hard requirements — see each part's own section for exactly how it
 
 **Engines:** `score_analysis.py` owns Parts A and B, the as-of variants Part C's historical
 backfill uses, and the combined Buy Recommendation logic (Part D's own risk/reward math lives
-in `position_sizing.py`, since that module already owns the ATR stop-loss math it needs).
+in `risk/position_sizing.py`, since that module already owns the ATR stop-loss math it needs).
 `alerts/alert_referee_engine.py` owns Part C, generalizing the pre-existing Trap Monitor referee pilot
 to a second engine. Parts A, B and D are read-only over already-persisted engine outputs with no
 new DB tables or scheduler jobs; Part C is the one exception, adding 5 columns to
@@ -261,7 +261,7 @@ fixed-fractional ATR sizing rather than Kelly sizing (see the Position Sizing gl
 entry) because Kelly's "optimal" sizing is too aggressive when the edge estimate isn't reliable;
 the same rationale applies here.
 
-`position_sizing.passes_risk_reward_gate(ticker)` / `passes_risk_reward_gate_batch(tickers)`
+`risk.position_sizing.passes_risk_reward_gate(ticker)` / `passes_risk_reward_gate_batch(tickers)`
 return `None` (no signal) when a required input is missing, otherwise `{"entry_price",
 "stop_price", "take_profit", "take_profit_source", "risk_reward", "min_risk_reward", "passes"}`.
 

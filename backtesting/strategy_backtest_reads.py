@@ -15,7 +15,7 @@ from backtesting.strategy_backtest_runs import (
     get_run_row,
     run_dir,
 )
-from xray_engine import native_max_drawdown
+from risk.xray_engine import native_max_drawdown
 
 
 def _basket_label(basket: dict) -> str:

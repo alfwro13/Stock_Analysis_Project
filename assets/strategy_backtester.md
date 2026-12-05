@@ -59,7 +59,7 @@ If a rolling strategy cannot produce a valid mix on its **first** decision it is
 - **Cash.** Earns the configured annual rate (default 0%), compounded per session (`(1 + r)^(1/252)`).
 - **Gross vs net.** Each strategy is simulated twice with the same rules, once with costs and once with zero costs.
 - **Benchmark.** A single buy-and-hold purchase through the same execution and cost path; it enters on the first session it has a real close on or after the strategies' first execution.
-- **Metrics.** Total, gross and annualised return, volatility, Sharpe, and the Portfolio Tearsheet metrics (`performance_analytics_engine.compute_return_metrics()`: Sortino, Calmar, Omega, drawdown analytics, distribution and win/loss statistics) are computed from the daily equity series with at least 30 observations. Turnover per year is one-way (`Σ traded/2/portfolio value` per rebalance after the first purchase, divided by years).
+- **Metrics.** Total, gross and annualised return, volatility, Sharpe, and the Portfolio Tearsheet metrics (`risk.performance_analytics_engine.compute_return_metrics()`: Sortino, Calmar, Omega, drawdown analytics, distribution and win/loss statistics) are computed from the daily equity series with at least 30 observations. Turnover per year is one-way (`Σ traded/2/portfolio value` per rebalance after the first purchase, divided by years).
 
 ## 4. Prices, calendars and missing data
 

@@ -24,7 +24,7 @@ from backtesting import strategy_backtest_reads as sbq
 from backtesting import strategy_backtest_runs as sbr
 from db.database import add_transaction, create_account
 from backtesting.strategy_backtest_engine import InsufficientHistory
-from xray_engine import resolve_scope_holdings
+from risk.xray_engine import resolve_scope_holdings
 
 pytestmark = [pytest.mark.restore_tables("account_transactions", "market_pulse_cache", "stock_signals", "system_notifications", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
@@ -89,7 +89,7 @@ def account():
     for ticker, qty, price in ((SBT_A, 10, 80), (SBT_B, 5, 50), (SBT_C, 20, 20), (SBT_USD, 3, 100)):
         add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP", quantity=qty,
                         unit_price=price, exchange_rate=1.0)
-    with patch("xray_engine.load_config", return_value=_builtin_config()):
+    with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
         yield f"acct:{aid}"
 
 

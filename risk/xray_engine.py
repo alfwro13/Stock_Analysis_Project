@@ -623,7 +623,7 @@ def get_scope_return_series(
 ) -> Tuple[Optional[pd.Series], Optional[pd.Series], List[str]]:
     """Weighted daily-return series (portfolio, benchmark) for an already-resolved scope,
     derived from xray_returns_cache. Single source of truth for assemble_xray_report() and
-    performance_analytics_engine.py — None/None if fewer than 30 overlapping cached days."""
+    risk/performance_analytics_engine.py — None/None if fewer than 30 overlapping cached days."""
     portfolio_symbols = [h["symbol"] for h in holdings if h.get("weight", 0) > 0]
     if not portfolio_symbols:
         return None, None, []

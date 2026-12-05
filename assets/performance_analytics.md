@@ -4,11 +4,11 @@
 
 A native performance-analytics report covering the metric set of the [quantstats](https://github.com/ranaroussi/quantstats) Python library — risk-adjusted return ratios, drawdown duration analysis, distribution/tail stats, and win/loss statistics — computed entirely from the app's own cached daily return history, with **no external dependency and no HTML report generator**.
 
-quantstats itself was evaluated and rejected as a dependency: its `__init__.py` unconditionally imports `plots`/`reports`, dragging in `seaborn`/`tabulate` purely to satisfy an import chain for functionality never used, and its report generator renders static matplotlib images incompatible with this app's Bootstrap5 + Plotly.js front end. Instead, the ~18 metrics that are genuine gaps versus what `xray_engine.py` already computes were reimplemented natively in `performance_analytics_engine.py`, in this codebase's own style.
+quantstats itself was evaluated and rejected as a dependency: its `__init__.py` unconditionally imports `plots`/`reports`, dragging in `seaborn`/`tabulate` purely to satisfy an import chain for functionality never used, and its report generator renders static matplotlib images incompatible with this app's Bootstrap5 + Plotly.js front end. Instead, the ~18 metrics that are genuine gaps versus what `risk/xray_engine.py` already computes were reimplemented natively in `risk/performance_analytics_engine.py`, in this codebase's own style.
 
 ## Engine
 
-**`performance_analytics_engine.py`** — pure computation, on-demand only, no scheduled job, no DB writes. Mirrors `tools.monte_carlo_engine.run_simulation()`'s shape (one call in, one JSON-serialisable dict out).
+**`risk/performance_analytics_engine.py`** — pure computation, on-demand only, no scheduled job, no DB writes. Mirrors `tools.monte_carlo_engine.run_simulation()`'s shape (one call in, one JSON-serialisable dict out).
 
 Key functions:
 
@@ -23,7 +23,7 @@ Key functions:
 | `_monthly_returns`, `_monthly_heatmap_matrix` | Calendar-month compounded returns, reshaped into a year × month grid for the heatmap chart |
 | `_underwater_chart_data`, `_cumulative_growth_chart_data`, `_histogram_chart_data` | Chart-payload shaping |
 
-It depends on three functions in `xray_engine.py`, shared with `assemble_xray_report()`:
+It depends on three functions in `risk/xray_engine.py`, shared with `assemble_xray_report()`:
 
 | Function | Purpose |
 |----------|---------|
@@ -98,7 +98,7 @@ All four are rendered client-side with Plotly (`static/js/performance_analytics.
 | Data | Source |
 |------|--------|
 | Per-ticker daily returns | `xray_returns_cache` (populated by the nightly X-ray risk cache job) |
-| Holdings/weights | `xray_engine.resolve_scope_holdings(account_id)` — Ghostfolio (optional) + built-in Trading accounts |
+| Holdings/weights | `risk.xray_engine.resolve_scope_holdings(account_id)` — Ghostfolio (optional) + built-in Trading accounts |
 | Risk-free rate | `config.json` → `RISK_FREE_RATE` |
 
 This feature has no database table and no scheduled job of its own — it reads an existing cache and computes everything at request time.

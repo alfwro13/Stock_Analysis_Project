@@ -595,7 +595,7 @@ def test_post_settings_with_position_sizing_min_risk_reward(client, step_up_head
     """POST /api/settings with POSITION_SIZING.MIN_RISK_REWARD must persist and round-trip via
     load_config — regression for a bug where PositionSizingConfig had no MIN_RISK_REWARD field,
     so the Position Sizing Defaults card's Min Risk/Reward input was silently dropped on every
-    save and position_sizing.py's Risk/Reward Gate always ran on the hardcoded 1.5 default."""
+    save and risk/position_sizing.py's Risk/Reward Gate always ran on the hardcoded 1.5 default."""
     import config as _config
     payload = {
         "POSITION_SIZING": {
@@ -1528,7 +1528,7 @@ def test_stress_test_run_rejects_unknown_scenario(client):
 @pytest.mark.api
 def test_stress_test_run_valid_scenario(client):
     """POST /api/stress-test/run with a known scenario must return 200 or 400 (not 500)."""
-    from stress_engine import SCENARIOS
+    from risk.stress_engine import SCENARIOS
     scenario_id = next(iter(SCENARIOS))
     resp = client.post("/api/stress-test/run", json={"scenario_id": scenario_id, "account_id": "all"})
     assert resp.status_code in (200, 400), f"Must not 500, got {resp.status_code}: {resp.text}"
@@ -1597,7 +1597,7 @@ def test_portfolio_optimizer_run_full_report(client):
     import numpy as np
     import pandas as pd
     from db import database as _db
-    from xray_engine import BENCHMARK_SYMBOL
+    from risk.xray_engine import BENCHMARK_SYMBOL
 
     conn = _db.get_connection()
     try:
@@ -1626,7 +1626,7 @@ def test_portfolio_optimizer_run_full_report(client):
     _db.add_transaction(account_id, "Buy", "2026-01-05", ticker="POAT2", currency="GBP",
                          quantity=5, unit_price=50, exchange_rate=1.0)
 
-    with patch("xray_engine.load_config", return_value={"GHOSTFOLIO_ACCOUNTS": {"active": []}, "RISK_FREE_RATE": 0.045}), \
+    with patch("risk.xray_engine.load_config", return_value={"GHOSTFOLIO_ACCOUNTS": {"active": []}, "RISK_FREE_RATE": 0.045}), \
          patch("backtesting.portfolio_optimizer_engine.load_config", return_value={"RISK_FREE_RATE": 0.045}):
         resp = client.post("/api/portfolio-optimizer/run", json={"account_id": f"acct:{account_id}"})
 
@@ -1647,7 +1647,7 @@ def test_portfolio_optimizer_run_long_only_respects_cap(client):
     import numpy as np
     import pandas as pd
     from db import database as _db
-    from xray_engine import BENCHMARK_SYMBOL
+    from risk.xray_engine import BENCHMARK_SYMBOL
 
     tickers = ("POAL1", "POAL2", "POAL3", "POAL4")
     conn = _db.get_connection()
@@ -1675,7 +1675,7 @@ def test_portfolio_optimizer_run_long_only_respects_cap(client):
         _db.add_transaction(account_id, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
                              quantity=10, unit_price=80, exchange_rate=1.0)
 
-    with patch("xray_engine.load_config", return_value={"GHOSTFOLIO_ACCOUNTS": {"active": []}, "RISK_FREE_RATE": 0.045}), \
+    with patch("risk.xray_engine.load_config", return_value={"GHOSTFOLIO_ACCOUNTS": {"active": []}, "RISK_FREE_RATE": 0.045}), \
          patch("backtesting.portfolio_optimizer_engine.load_config", return_value={"RISK_FREE_RATE": 0.045}):
         resp = client.post("/api/portfolio-optimizer/run", json={
             "account_id": f"acct:{account_id}", "include_tickers": list(tickers),

@@ -8,7 +8,7 @@ from mcp.shared.exceptions import MCPError
 import constants
 from mcp_server import scope
 from mcp_server.prompts.shared import valid_ticker as prompt_ticker
-from xray_engine import XRayScopeUnavailable
+from risk.xray_engine import XRayScopeUnavailable
 
 from .helpers import call, error_text
 

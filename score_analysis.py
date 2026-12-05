@@ -565,7 +565,7 @@ def evaluate_buy_recommendation_batch(
     regime_score_by_ticker: Optional[dict] = None,
 ) -> dict[str, Optional[dict]]:
     """Reuse request-local results when supplied; the regime score is context rather than a gate."""
-    from position_sizing import passes_risk_reward_gate_batch
+    from risk.position_sizing import passes_risk_reward_gate_batch
 
     tickers = list(dict.fromkeys(tickers))
     results: dict[str, Optional[dict]] = {t: None for t in tickers}

@@ -44,7 +44,7 @@ def _train_global_models() -> bool:
 
 
 def _scan_tail_risk(tickers: list, scan_type: str | None) -> bool:
-    from risk_engine import update_all_tail_risks
+    from risk.risk_engine import update_all_tail_risks
 
     update_all_tail_risks(tickers, scan_type=scan_type)
     return True

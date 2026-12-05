@@ -12,7 +12,7 @@ from db.database import get_connection
 from db.account_store import get_watchlist_tickers
 from backtesting.fx_conversion_helpers import BaseCurrencyConverter, cached_fx_close
 from utils import normalize_currency_bucket
-from xray_engine import (
+from risk.xray_engine import (
     fetch_close_returns_from_parquet,
     get_scope_returns_matrix,
     resolve_scope_holdings,

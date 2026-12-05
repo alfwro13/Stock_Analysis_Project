@@ -17,7 +17,7 @@ from db.database import get_account, get_connection, get_ml_inference_tickers, g
 from db.helpers import get_ticker_currency_map
 from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
-from earnings_vol_engine import backfill_earnings_drift_outcomes, format_failure_reasons, log_near_earnings_predictions, run_earnings_vol_scan
+from risk.earnings_vol_engine import backfill_earnings_drift_outcomes, format_failure_reasons, log_near_earnings_predictions, run_earnings_vol_scan
 from markets.market_pulse_write import clear_stale_extended_quotes, fetch_and_save_pulse
 from markets.market_session_helpers import is_quote_settled
 from accounts.freetrade_engine import enrich_freetrade_instruments, sync_freetrade_universe
@@ -41,7 +41,7 @@ from macro.treasury_auction_engine import check_auction_results
 from accounts.treasury_bill_engine import sweep_matured_bills
 from universe.universe_deep_sync_engine import run_universe_deep_sync
 from universe.universe_engine import update_market_universe
-from xray_engine import run_xray_precompute
+from risk.xray_engine import run_xray_precompute
 from scheduling.scheduler_manifest import job_label
 from utils import safe_ticker_filename
 
@@ -1132,7 +1132,7 @@ def _fire_risk_orchestrator_critical_alerts(scopes: list) -> None:
 
 
 def run_risk_orchestrator_job():
-    from risk_orchestrator_engine import run_scan, get_critical_scopes
+    from risk.risk_orchestrator_engine import run_scan, get_critical_scopes
     _mark_job_started(job_label("risk_orchestrator_job"))
     try:
         log_sched_notification("Scheduler", "Started Risk Orchestrator Scan...")
@@ -1156,7 +1156,7 @@ def run_risk_orchestrator_job():
 
 
 def run_risk_orchestrator_digest_job():
-    from risk_orchestrator_engine import build_daily_digest
+    from risk.risk_orchestrator_engine import build_daily_digest
     _mark_job_started(job_label("risk_orchestrator_digest_job"))
     try:
         digest = build_daily_digest()
@@ -1178,7 +1178,7 @@ def run_risk_orchestrator_digest_job():
 
 
 def run_bubble_radar_job():
-    from bubble_radar_engine import run_bubble_scan
+    from risk.bubble_radar_engine import run_bubble_scan
     _mark_job_started(job_label("bubble_radar_job"))
     try:
         log_sched_notification("Scheduler", "Started Bubble Radar Scan...")

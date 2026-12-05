@@ -8,7 +8,7 @@ Covers:
   • The two-tier returns-matrix read (xray_returns_cache + parquet fallback for
     never-held/Watchlist-only tickers)
   • optimize_portfolio()/list_candidates() integration, seeding data the same way
-    tests/test_performance_analytics_engine.py does
+    tests/risk/test_performance_analytics_engine.py does
 """
 
 import json
@@ -22,7 +22,7 @@ import pytest
 from db import database as db
 from db.database import create_account, add_transaction
 from db.account_store import get_watchlist_account, add_watchlist_item, remove_watchlist_ticker
-from xray_engine import BENCHMARK_SYMBOL
+from risk.xray_engine import BENCHMARK_SYMBOL
 from backtesting.portfolio_optimizer_engine import (
     MIN_TICKERS_WARNING,
     MODE_LONG_ONLY,
@@ -290,7 +290,7 @@ class TestReturnsMatrixCurrencyConversion:
 class TestOptimizePortfolio:
     def test_empty_scope_returns_error(self):
         aid = create_account("PoeEmptyAcc", "GBP")
-        with patch("xray_engine.load_config", return_value=_builtin_config()):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
             report = optimize_portfolio(f"acct:{aid}")
         assert report["status"] == "error"
 
@@ -299,7 +299,7 @@ class TestOptimizePortfolio:
         aid = create_account("PoeOneTickerAcc", "GBP")
         add_transaction(aid, "Buy", "2026-01-05", ticker=T1, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
              patch("backtesting.portfolio_optimizer_engine.load_config", return_value=_builtin_config()):
             report = optimize_portfolio(f"acct:{aid}")
         assert report["status"] == "success"
@@ -314,7 +314,7 @@ class TestOptimizePortfolio:
                          quantity=10, unit_price=80, exchange_rate=1.0)
         add_transaction(aid, "Buy", "2026-01-05", ticker=T2, currency="GBP",
                          quantity=5, unit_price=50, exchange_rate=1.0)
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
              patch("backtesting.portfolio_optimizer_engine.load_config", return_value=_builtin_config()):
             report = optimize_portfolio(f"acct:{aid}")
         assert report["status"] == "success"
@@ -337,7 +337,7 @@ class TestOptimizePortfolio:
             dates,
         )
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
              patch("backtesting.portfolio_optimizer_engine.load_config", return_value=_builtin_config()):
             report = optimize_portfolio(f"acct:{aid}")
 
@@ -369,7 +369,7 @@ class TestOptimizePortfolio:
             dates,
         )
 
-        with patch("xray_engine.load_config", return_value=_builtin_config()), \
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
              patch("backtesting.portfolio_optimizer_engine.load_config", return_value=_builtin_config()):
             report = optimize_portfolio(f"acct:{aid}", include_tickers=[T1, T3])
 
@@ -389,7 +389,7 @@ class TestOptimizePortfolio:
         watchlist_account = get_watchlist_account()
         add_watchlist_item(watchlist_account["id"], T2, company_name="Company Two")
         try:
-            with patch("xray_engine.load_config", return_value=_builtin_config()):
+            with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
                 result = list_candidates(f"acct:{aid}")
 
             assert result["status"] == "success"
@@ -570,7 +570,7 @@ def _seed_long_only_account(name, tickers, seed=21, n_days=252):
 
 
 def _run(aid, **kwargs):
-    with patch("xray_engine.load_config", return_value=_builtin_config()), \
+    with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
          patch("backtesting.portfolio_optimizer_engine.load_config", return_value=_builtin_config()):
         return optimize_portfolio(f"acct:{aid}", **kwargs)
 
