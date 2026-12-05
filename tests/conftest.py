@@ -95,6 +95,13 @@ _db_schema_module.WATCHLIST_PATH = TEST_DB_PATH.with_suffix(".watchlist.json")
 _db_schema_module.HISTORICAL_DIR = TEST_DB_PATH.with_suffix(".historical")
 # migrate_db() deletes the persisted macro models once; it must never touch the real models/ in a test run.
 _db_schema_module.MODELS_DIR = TEST_DB_PATH.with_suffix(".models")
+# Referee training tests save and delete models; they must never touch the real models/ in a test run.
+from alerts import alert_referee_engine as _referee_module  # noqa: E402
+_referee_models_dir = TEST_DB_PATH.with_suffix(".referee_models")
+_referee_models_dir.mkdir(exist_ok=True)
+_referee_module._MODEL_PATHS.update(
+    {engine: _referee_models_dir / path.name for engine, path in _referee_module._MODEL_PATHS.items()}
+)
 
 # ── 3. Initialise the schema in the temp DB ───────────────────────────────────
 _db_module.init_db()
