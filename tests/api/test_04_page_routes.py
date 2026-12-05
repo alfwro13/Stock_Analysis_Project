@@ -2629,11 +2629,15 @@ def test_event_loop_lag_lists_busy_threads_not_waiting_ones():
 
 
 def test_event_loop_lag_sampler_accounts_gc_pause_and_unregisters_callback(monkeypatch):
+    """The fake clock answers only this thread: the session client's lag watcher also reads main.perf_counter and would use up the ticks."""
     import gc
+    import threading
     import main
 
     ticks = iter([10.0, 10.04, 20.0, 20.01])
-    monkeypatch.setattr(main, "perf_counter", lambda: next(ticks))
+    real_clock = main.perf_counter
+    test_thread = threading.get_ident()
+    monkeypatch.setattr(main, "perf_counter", lambda: next(ticks) if threading.get_ident() == test_thread else real_clock())
     sampler = main._EventLoopLagSampler(loop_thread_id=0)
     sampler.start()
     try:
