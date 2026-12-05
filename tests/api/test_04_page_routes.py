@@ -2547,12 +2547,19 @@ def test_intraday_timing_measures_stubbed_upstream(client):
     assert value >= 20
 
 
-def test_event_loop_lag_probe_reports_blocked_loop(caplog):
+def test_event_loop_lag_probe_reports_blocked_loop():
+    """Captures on the main logger, not with caplog: the first import of main runs basicConfig(force=True), which drops caplog's root handler when this test runs alone."""
     import asyncio
     import logging
     import time
     from db.connection import _retry_on_locked
     from main import _watch_event_loop_lag
+
+    records = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record):
+            records.append(record.getMessage())
 
     async def exercise():
         task = asyncio.create_task(_watch_event_loop_lag())
@@ -2565,14 +2572,20 @@ def test_event_loop_lag_probe_reports_blocked_loop(caplog):
         except asyncio.CancelledError:
             pass
 
-    with caplog.at_level(logging.WARNING, logger="main"):
+    handler = _Capture(level=logging.WARNING)
+    target = logging.getLogger("main")
+    target.addHandler(handler)
+    try:
         asyncio.run(exercise())
-    assert "event_loop_lag lag_ms=" in caplog.text
-    assert "suspected_blocker=db/connection.py:_retry_on_locked:" in caplog.text
-    assert "callers=tests/api/test_04_page_routes.py:exercise:" in caplog.text
-    assert "loop_frame=db/connection.py:_retry_on_locked:" in caplog.text
-    assert "gc_ms=" in caplog.text
-    assert "busy_threads=" in caplog.text
+    finally:
+        target.removeHandler(handler)
+    text = "\n".join(records)
+    assert "event_loop_lag lag_ms=" in text
+    assert "suspected_blocker=db/connection.py:_retry_on_locked:" in text
+    assert "callers=tests/api/test_04_page_routes.py:exercise:" in text
+    assert "loop_frame=db/connection.py:_retry_on_locked:" in text
+    assert "gc_ms=" in text
+    assert "busy_threads=" in text
 
 
 def _spin_until(stop):
