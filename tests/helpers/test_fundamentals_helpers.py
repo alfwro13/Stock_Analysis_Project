@@ -1,6 +1,4 @@
 """
-tests/test_fundamentals_helpers.py  ── FUNDAMENTALS HELPERS
-
 Covers calculate_peter_lynch_peg() for all guard paths, PE selection logic,
 decimal-to-percentage scaling, and denominator overflow protection.
 

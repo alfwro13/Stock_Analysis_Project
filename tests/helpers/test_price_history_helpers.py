@@ -1,6 +1,4 @@
 """
-tests/test_price_history_helpers.py
-
 Unit tests for helpers/price_history_helpers.py — the calendar-cutoff period-return anchor logic
 powering the Portfolio page's Change Period buttons. All parquet reads are mocked.
 """

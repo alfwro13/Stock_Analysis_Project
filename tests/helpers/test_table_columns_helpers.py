@@ -1,6 +1,4 @@
 """
-tests/test_table_columns_helpers.py  ── COLUMN REGISTRY & FORMATTING
-
 helpers/table_columns_helpers.py is the single source of truth for every optional column
 offered by the Portfolio/Watchlist column picker. These tests guard the structural
 invariants the templates and column_picker.js rely on (unique keys, stable index
