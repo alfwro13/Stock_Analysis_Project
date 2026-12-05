@@ -337,3 +337,4 @@ INTRADAY_VOLUME_CURVES = {
 INTRADAY_VOLUME_MIN_SHARE = 0.05  # below this share of the day's volume the projection is mostly noise (LSE opening bars are often empty), so no volume verdict is given yet
 INTRADAY_VOLUME_COVERAGE_SESSIONS = 20  # completed sessions compared to learn each ticker's 5m-bars-to-daily-bar volume ratio
 INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS = 10  # fewer matched sessions leave the ratio NULL and the volume verdict unset
+INTRADAY_VOLUME_COVERAGE_MAX_CV = 0.4  # per-session ratio spread above this leaves the ratio NULL: the ticker's 5m bars do not track its daily volume

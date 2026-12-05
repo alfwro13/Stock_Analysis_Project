@@ -463,6 +463,7 @@ def init_db() -> None:
                 ticker TEXT PRIMARY KEY,
                 coverage REAL,
                 sessions INTEGER NOT NULL,
+                dispersion REAL,
                 computed_at TEXT NOT NULL
             )
         ''')
@@ -2208,6 +2209,17 @@ def migrate_db(conn, cursor) -> None:
                 cursor.execute(f"ALTER TABLE profile_empty_strikes ADD COLUMN {strike_col} {strike_type}")
             except Exception as e:
                 logger.error("[MIGRATION ERROR] Failed on profile_empty_strikes.%s: %s", strike_col, e)
+
+    try:
+        cursor.execute("PRAGMA table_info(intraday_volume_coverage)")
+        if 'dispersion' not in {info['name'] for info in cursor.fetchall()}:
+            logger.info("[MIGRATION] Adding column dispersion to intraday_volume_coverage and clearing pooled-ratio rows for relearning")
+            cursor.execute("ALTER TABLE intraday_volume_coverage ADD COLUMN dispersion REAL")
+            cursor.execute("DELETE FROM intraday_volume_coverage")
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed on intraday_volume_coverage.dispersion: %s", e)
 
     for table in ("mcp_api_keys", "mcp_oauth_grants"):
         cursor.execute(f"PRAGMA table_info({table})")

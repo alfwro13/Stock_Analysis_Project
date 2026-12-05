@@ -15,7 +15,7 @@ from markets import markets_engine
 from utils import cached_fundamentals_extra, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import get_intraday_volume_coverage, ml_fresh_since, save_intraday_volume_coverage, sentiment_fresh_since
-from constants import INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS, MACRO_HIGH_IMPACT
+from constants import INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS, MACRO_HIGH_IMPACT
 from accounts import accounts_engine
 from db.account_store import get_all_holding_price_limits, get_accounts
 from alerts.crash_engine import CrashEngine
@@ -381,8 +381,8 @@ class IntradayOrchestrator:
                 df5 = bars.get(t)
                 if df5 is None or df5.empty or 'Volume' not in df5.columns:
                     continue
-                coverage, sessions = self._coverage_from_bars(t, df5, exchanges[t])
-                rows.append((t, coverage, sessions))
+                coverage, sessions, dispersion = self._coverage_from_bars(t, df5, exchanges[t])
+                rows.append((t, coverage, sessions, dispersion))
                 stored[t] = (coverage, None)
             if rows:
                 save_intraday_volume_coverage(rows, set(tickers))
@@ -390,11 +390,11 @@ class IntradayOrchestrator:
 
     @staticmethod
     def _coverage_from_bars(ticker: str, df5: pd.DataFrame, exchange: str) -> tuple:
-        """(coverage, matched sessions) over the latest completed sessions present in both the 5m bars and the daily parquet."""
+        """(median per-session bars/daily ratio or None when too few or too dispersed, matched sessions, ratio std/mean) over the latest sessions in both the 5m bars and the daily parquet."""
         safe_ticker = safe_ticker_filename(ticker)
         hist_path = HISTORICAL_DIR / f"{safe_ticker}.parquet" if safe_ticker else None
         if hist_path is None or not hist_path.exists():
-            return None, 0
+            return None, 0, None
         daily = pd.read_parquet(hist_path, columns=['Volume'])['Volume']
         daily.index = pd.DatetimeIndex(daily.index).date
         index = pd.DatetimeIndex(df5.index)
@@ -406,8 +406,11 @@ class IntradayOrchestrator:
         matched = pd.concat([totals.rename('bars'), daily.rename('daily')], axis=1, join='inner')
         matched = matched[(matched['bars'] > 0) & (matched['daily'] > 0)].tail(INTRADAY_VOLUME_COVERAGE_SESSIONS)
         if len(matched) < INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS:
-            return None, len(matched)
-        return float(matched['bars'].sum() / matched['daily'].sum()), len(matched)
+            return None, len(matched), None
+        ratios = matched['bars'] / matched['daily']
+        dispersion = float(ratios.std(ddof=0) / ratios.mean())
+        coverage = float(ratios.median()) if dispersion <= INTRADAY_VOLUME_COVERAGE_MAX_CV else None
+        return coverage, len(matched), dispersion
 
     @staticmethod
     def _projected_volume(
@@ -877,11 +880,14 @@ class IntradayOrchestrator:
                     df_intraday.index[-1], volume_coverage.get(ticker),
                 )
 
+                coverage = volume_coverage.get(ticker)
+                crash_session_volume = session_volume / coverage if session_volume is not None and coverage and coverage > 0 else None
+
                 # evaluate() first so reason string is available for fingerprinting; returns None when no condition met.
                 if crash_enabled:
                     crash_alert = self.crash_engine.evaluate(
                         ticker, current_price, df_combined, asset_meta, df_hist, session_open,
-                        session_volume, projected_volume,
+                        crash_session_volume, projected_volume,
                     )
                     if crash_alert and not self._evaluate_alert_gate(
                         "Crash", ticker, current_price, crash_alert.get("reason", ""), conn
