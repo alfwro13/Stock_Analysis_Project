@@ -26,7 +26,7 @@ from constants import (
 
 logger = logging.getLogger(__name__)
 
-# GUI name: "Quantamental Analysis Engine". Canonical scheduled-job names live in scheduling.scheduler_engine.JOB_GRAPH.
+# GUI name: "Quantamental Analysis Engine". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 _PARTIAL_SKIP_WARNED: set = set()
 

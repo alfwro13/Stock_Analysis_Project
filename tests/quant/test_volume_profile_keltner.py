@@ -1,6 +1,4 @@
 """
-tests/test_volume_profile_keltner.py
-
 Unit tests for compute_volume_profile() and compute_keltner_channel() in quant/indicators.py.
 No network calls — all data is synthetic.
 """

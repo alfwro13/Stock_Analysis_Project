@@ -1,5 +1,5 @@
 """
-tests/test_sector_relative_momentum_engine.py -- Sector-Relative Momentum
+Sector-Relative Momentum
 
   score_cohort()                 -- leave-one-out peer return, ranks, percentile, ties, minimum peers
   run_sector_relative_momentum() -- cohorts (sector x currency), unavailable reasons, idempotency, retention

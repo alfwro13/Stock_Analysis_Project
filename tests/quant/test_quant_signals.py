@@ -1,6 +1,4 @@
 """
-tests/test_quant_signals.py
-
 Unit tests for quant_signals.QuantEngine.run_all() business logic.
 """
 

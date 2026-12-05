@@ -1,5 +1,5 @@
 """
-tests/test_indicators_volatility.py — compute_true_range / compute_bollinger_bands /
+compute_true_range / compute_bollinger_bands /
 compute_keltner_channel_series (quant/indicators.py), added for the Volatility Squeeze and NR4/NR7
 Narrow Range Pattern Detection families.
 """

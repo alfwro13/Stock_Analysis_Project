@@ -1,6 +1,4 @@
 """
-tests/test_quant_engine.py
-
 Unit tests for run_daily_quant_scan() business logic in quant/quant_engine.py.
 All Yahoo Finance calls are mocked; uses the real in-memory SQLite DB from conftest.
 """
