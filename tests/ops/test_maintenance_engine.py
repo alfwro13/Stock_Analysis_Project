@@ -1,6 +1,4 @@
 """
-tests/test_maintenance_engine.py — MAINTENANCE ENGINE
-
 Covers:
   - prune_database_logs: UTC cutoff, rows deleted correctly, conn closed on success
   - prune_pulse_cache: removes records older than 24h AND orphaned; spares active
