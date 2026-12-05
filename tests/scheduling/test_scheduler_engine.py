@@ -1,7 +1,9 @@
 """Tests for scheduling.scheduler_engine pure-function helpers and DB utilities."""
+import re
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -585,6 +587,7 @@ from scheduling.scheduler_engine import (
     _job_status,
     _on_job_event,
 )
+from scheduling.scheduler_monitor import _derive_edges
 import config as _config_module
 from apscheduler.events import EVENT_JOB_EXECUTED
 
@@ -850,6 +853,28 @@ class TestBuildWorkflowGraph:
         assert node["label"] == "Account Auto Top-up — ManifestTopupAcc"
         pairs = {(e["from"], e["to"]) for e in graph["edges"]}
         assert (job_id, "trading_accounts_node") in pairs
+
+
+class TestWorkflowGraphMermaidLimits:
+    """The job graph must stay well inside the Mermaid limits set in workflow_monitor.js.
+
+    Past either limit Mermaid draws an error instead of the graph, so this fails at half of each.
+    """
+
+    def test_manifest_graph_is_below_half_of_the_mermaid_limits(self):
+        js = (Path(__file__).resolve().parents[2] / "static/js/workflow_monitor.js").read_text()
+        max_edges = int(re.search(r"\bmaxEdges:\s*(\d+)", js).group(1))
+        max_text = int(re.search(r"\bmaxTextSize:\s*(\d+)", js).group(1))
+        nodes = [
+            {"id": job_id, "produces": meta.get("produces", []), "consumes": meta.get("consumes", [])}
+            for job_id, meta in JOB_GRAPH.items()
+        ]
+        pairs = {(e["from"], e["to"]) for e in _derive_edges(nodes)}
+        lines = [f'  {job_id}["{meta["label"]}"]:::disabled' for job_id, meta in JOB_GRAPH.items()]
+        lines += [f"  {source} --> {target}" for source, target in pairs]
+
+        assert len(pairs) < max_edges / 2
+        assert len("\n".join(lines)) < max_text / 2
 
 
 class TestWorkflowConflicts:

@@ -2,7 +2,8 @@ let _workflowLoaded = false;
 let _workflowRenderSeq = 0;
 
 if (window.mermaid) {
-    mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "loose", layout: "dagre", flowchart: { useMaxWidth: false, wrappingWidth: 200 } });
+    // Mermaid defaults to 500 edges / 50000 characters, which the job graph outgrows; both can only be set here.
+    mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "loose", layout: "dagre", maxEdges: 20000, maxTextSize: 2000000, flowchart: { useMaxWidth: false, wrappingWidth: 200 } });
 }
 
 function _wfSanitizeLabel(text) {
@@ -15,9 +16,7 @@ function _wfBuildMermaid(nodes, edges) {
     nodes.forEach(n => {
         lines.push(`  ${n.id}["${_wfSanitizeLabel(n.label)}"]:::${n.status}`);
     });
-    edges.forEach(e => {
-        lines.push(`  ${e.from} --> ${e.to}`);
-    });
+    new Set(edges.map(e => `  ${e.from} --> ${e.to}`)).forEach(line => lines.push(line));
     lines.push("classDef green fill:#1b5e20,stroke:#43a047,color:#e8f5e9;");
     lines.push("classDef amber fill:#8a6d00,stroke:#ffb300,color:#fff8e1;");
     lines.push("classDef red fill:#7f1d1d,stroke:#ef5350,color:#ffebee;");
