@@ -162,11 +162,16 @@ class _EventLoopLagSampler:
                     return
             frames = sys._current_frames()
             loop_frame = frames.get(self._loop_thread_id)
-            sample = {
-                "stack": self._project_frames(loop_frame, 12),
-                "loop_frame": _frame_label(loop_frame, self._project_root) if loop_frame is not None else "unavailable",
-                "busy": self._busy_threads(frames),
-            }
+            try:
+                sample = {
+                    "stack": self._project_frames(loop_frame, 12),
+                    "loop_frame": _frame_label(loop_frame, self._project_root) if loop_frame is not None else "unavailable",
+                    "busy": self._busy_threads(frames),
+                }
+            finally:
+                # A held frame keeps its locals alive after the function returns, including a cursor with an unfinished statement, which pins the SQLite write lock.
+                frames.clear()
+                del loop_frame
             with self._condition:
                 if generation == self._generation:
                     self._sample = sample

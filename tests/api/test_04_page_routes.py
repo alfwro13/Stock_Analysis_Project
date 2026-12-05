@@ -2650,6 +2650,55 @@ def test_event_loop_lag_sampler_accounts_gc_pause_and_unregisters_callback(monke
     assert sampler._on_gc not in gc.callbacks
 
 
+@pytest.mark.parametrize("sampled_as", ["loop thread", "other thread"])
+def test_event_loop_lag_sampler_keeps_no_sampled_frames(sampled_as):
+    """A kept frame would keep the locals of an already-returned function alive until the next sample."""
+    import gc
+    import threading
+    import time
+    import weakref
+    import main
+
+    class _Local:
+        pass
+
+    inside, release = threading.Event(), threading.Event()
+    refs = []
+
+    def _hold_a_local():
+        local = _Local()
+        refs.append(weakref.ref(local))
+        inside.set()
+        release.wait(5)
+
+    worker = threading.Thread(target=_hold_a_local, name="sampled-worker")
+    worker.start()
+    sampler = main._EventLoopLagSampler(loop_thread_id=worker.ident if sampled_as == "loop thread" else -1)
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        assert inside.wait(5)
+        sampler.start()
+        generation = sampler.arm(main.perf_counter() - 1)
+        deadline = time.monotonic() + 5
+        while sampler.sample(generation) is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert sampler.sample(generation) is not None
+        release.set()
+        worker.join(5)
+        # The app's own sampler may hold a snapshot for the moment it takes to build its sample.
+        deadline = time.monotonic() + 0.5
+        while refs[0]() is not None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert refs[0]() is None
+    finally:
+        release.set()
+        worker.join(5)
+        sampler.stop()
+        if gc_was_enabled:
+            gc.enable()
+
+
 def _fake_frame(filename, func="work", line=7, back=None):
     from types import SimpleNamespace
     return SimpleNamespace(f_code=SimpleNamespace(co_filename=filename, co_name=func), f_lineno=line, f_back=back)

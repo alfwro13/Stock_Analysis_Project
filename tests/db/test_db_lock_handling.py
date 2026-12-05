@@ -4,6 +4,7 @@ tests/db/test_db_lock_handling.py — "database is locked" handling in db/connec
 Covers the open-write registry that names the holder of the write lock in the log, the
 deferred-write queue that retries a write which lost the lock, and the writers that use it
 (in-app notifications, FX quotes, Workflow Monitor run records, Pattern Detection results).
+Also covers the write lock surviving a connection: unfinished statements at commit or close.
 The queue's worker thread is replaced by direct calls to _run_due_deferred() so no thread
 outlives a test.
 """
@@ -11,6 +12,7 @@ outlives a test.
 import gc
 import logging
 import sqlite3
+import sys
 from unittest.mock import patch
 
 import pytest
@@ -507,6 +509,101 @@ class TestPatternDetectionSave:
             assert self._saved()["phase"] == "FORMING"
         finally:
             self._cleanup()
+
+
+@pytest.fixture
+def file_db(tmp_path, monkeypatch):
+    path = tmp_path / "lock.db"
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL").close()
+        conn.execute("CREATE TABLE t (a INTEGER)")
+        conn.commit()
+    finally:
+        conn.close()
+    monkeypatch.setattr(_db, "DB_PATH", path)
+    return path
+
+
+def _write_from_another_connection(path):
+    conn = sqlite3.connect(path, timeout=0.1)
+    try:
+        conn.execute("INSERT INTO t VALUES (99)")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.db
+class TestLeakedWriteLock:
+    def test_close_with_an_unfinished_write_statement_releases_the_lock(self, file_db):
+        conn = _db.get_connection()
+        key = id(conn)
+        try:
+            cursor = conn.execute("INSERT INTO t VALUES (1), (2) RETURNING a")
+            assert cursor.fetchone() is not None
+            with pytest.raises(sqlite3.OperationalError, match="statements in progress"):
+                conn.commit()
+            assert key in _conn._open_writes
+        finally:
+            conn.close()
+        assert key not in _conn._open_writes
+        _write_from_another_connection(file_db)
+
+    def test_failed_rollback_on_close_is_logged_and_stays_tracked(self, file_db, monkeypatch, caplog):
+        class RollbackFails(sqlite3.Connection):
+            def rollback(self):
+                raise sqlite3.OperationalError("disk I/O error")
+
+        # RollbackFails sits after _RetryingConnection in the MRO, so close()'s super().rollback() reaches it.
+        class Failing(_conn._RetryingConnection, RollbackFails):
+            pass
+
+        monkeypatch.setattr(_db, "_RetryingConnection", Failing)
+        gc.collect()
+        live_before = _conn._live_connections
+        conn = _db.get_connection()
+        key = id(conn)
+        try:
+            conn.execute("INSERT INTO t VALUES (1)")
+            with caplog.at_level(logging.ERROR, logger="db.connection"):
+                conn.close()
+                conn.close()
+            errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+            assert len(errors) == 1
+            assert "rollback on close failed" in errors[0] and "disk I/O error" in errors[0]
+            assert "INSERT INTO t" in errors[0]
+            assert key in _conn._open_writes
+            assert _conn._live_connections == live_before
+            with pytest.raises(sqlite3.ProgrammingError):
+                conn.execute("SELECT 1")
+        finally:
+            _conn._open_writes.pop(key, None)
+
+    @pytest.mark.parametrize("pragma", ["journal_mode", "synchronous", "temp_store", "mmap_size"])
+    def test_frames_held_during_a_connection_pragma_do_not_block_the_commit(self, file_db, monkeypatch, pragma):
+        """A sys._current_frames() snapshot taken right after a PRAGMA executes keeps its cursor referenced."""
+        held = []
+        real_execute = _conn._RetryingCursor.execute
+
+        def execute(cursor, sql, parameters=()):
+            result = real_execute(cursor, sql, parameters)
+            if sql.startswith(f"PRAGMA {pragma}"):
+                held.append(sys._current_frames())
+            return result
+
+        monkeypatch.setattr(_conn._RetryingCursor, "execute", execute)
+        conn = None
+        try:
+            conn = _db.get_connection()
+            assert len(held) == 1
+            conn.execute("INSERT INTO t VALUES (1)")
+            conn.commit()
+            _write_from_another_connection(file_db)
+        finally:
+            held.clear()
+            if conn:
+                conn.close()
 
 
 class TestSwapGate:

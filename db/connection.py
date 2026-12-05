@@ -169,7 +169,18 @@ class _RetryingConnection(sqlite3.Connection):
             self._release_write()
 
     def close(self):
-        self._release_write()
+        # An unfinished statement keeps a closed connection and its open transaction alive, so close() alone can leave the write lock held until a restart.
+        try:
+            if self.in_transaction:
+                super().rollback()
+            self._release_write()
+        except sqlite3.ProgrammingError:
+            pass
+        except sqlite3.Error as e:
+            logger.error(
+                "SQLite rollback on close failed, the write lock may stay held: %s; open write transactions: %s",
+                e, _describe_open_writes(),
+            )
         super().close()
         if self._slot is not None:
             self._slot()
