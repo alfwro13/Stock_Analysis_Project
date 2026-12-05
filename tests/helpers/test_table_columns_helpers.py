@@ -1,20 +1,16 @@
 """
 tests/test_table_columns_helpers.py  ── COLUMN REGISTRY & FORMATTING
 
-table_columns_helpers.py is the single source of truth for every optional column
+helpers/table_columns_helpers.py is the single source of truth for every optional column
 offered by the Portfolio/Watchlist column picker. These tests guard the structural
 invariants the templates and column_picker.js rely on (unique keys, stable index
 ordering) plus the per-fmt-type formatting logic.
 """
 
-import sys
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import table_columns_helpers as tch
+from helpers import table_columns_helpers as tch
 
 
 # ── Registry structure ───────────────────────────────────────────────────────

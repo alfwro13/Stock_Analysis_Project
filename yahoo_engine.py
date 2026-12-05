@@ -801,7 +801,7 @@ class YahooEngine:
     def get_cached_fx_rate(self, pair: str, *, refresh=True, max_age=None) -> dict:
         from config import load_config
         from db.helpers import get_cached_fx_quote
-        from cache_refresh_helpers import request_cache_refresh
+        from helpers.cache_refresh_helpers import request_cache_refresh
 
         policy = load_config()["PERFORMANCE"]
         quote = get_cached_fx_quote(pair)
@@ -820,7 +820,7 @@ class YahooEngine:
         }
 
     def get_fx_rate(self, pair: str, *, force=False) -> Optional[float]:
-        from cache_refresh_helpers import await_cache_refresh
+        from helpers.cache_refresh_helpers import await_cache_refresh
 
         key = f"fx_rate:{pair}"
         if not force:

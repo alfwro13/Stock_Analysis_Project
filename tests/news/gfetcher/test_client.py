@@ -9,7 +9,7 @@ import requests
 from db.database import get_connection
 from news.gfetcher import client, store
 from news.gfetcher.client import IPV4, IPV6, Route
-from outbound_fetch_helpers import FetchRedirected, FetchRefused
+from helpers.outbound_fetch_helpers import FetchRedirected, FetchRefused
 from tools.network_engine import NetworkRouting
 
 from .helpers import TABLES, FakeGoogle, http_error, quote_page

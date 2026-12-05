@@ -1,9 +1,9 @@
 from config import BASE_CURRENCY
 from utils import normalize_ticker, measure_request_stage, upcoming_iso_date
-from fundamentals_helpers import compute_quality_grade
-from portfolio_service import get_rate_to_base
-from price_history_helpers import pct_from_anchor
-import table_columns_helpers
+from helpers.fundamentals_helpers import compute_quality_grade
+from helpers.portfolio_service import get_rate_to_base
+from helpers.price_history_helpers import pct_from_anchor
+from helpers import table_columns_helpers
 from pages.page_helpers import compute_badge_tags, get_pattern_tags_by_ticker
 
 

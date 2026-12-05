@@ -10,7 +10,7 @@ from urllib.parse import quote
 import requests
 
 from constants import GFETCHER_MIN_DELAY_SECONDS
-from outbound_fetch_helpers import FetchRedirected, FetchRefused, fetch_body
+from helpers.outbound_fetch_helpers import FetchRedirected, FetchRefused, fetch_body
 from tools.network_engine import network_routing
 
 from . import store

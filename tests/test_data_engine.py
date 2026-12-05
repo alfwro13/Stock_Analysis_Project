@@ -815,7 +815,7 @@ def _settled_close_hours_ago(hours):
 def test_cache_only_missing_history_schedules_without_fetch(tmp_path):
     from data_engine import load_or_fetch_daily_history
 
-    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), patch("data_engine.yahoo_engine.get_price_history") as network, patch("cache_refresh_helpers.request_cache_refresh") as refresh:
+    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), patch("data_engine.yahoo_engine.get_price_history") as network, patch("helpers.cache_refresh_helpers.request_cache_refresh") as refresh:
         assert load_or_fetch_daily_history("ZZCOLD", cache_only=True) is None
     network.assert_not_called()
     refresh.assert_called_once()
@@ -833,7 +833,7 @@ def test_cache_only_stale_history_returns_last_good_after_failed_refresh(tmp_pat
     df = pd.DataFrame({"Close": [100.0]}, index=pd.to_datetime(["2026-01-01"]))
     df.to_parquet(path)
     os.utime(path, (time.time() - 86400, time.time() - 86400))
-    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), patch("data_engine.yahoo_engine.get_price_history", return_value={}), patch("cache_refresh_helpers.request_cache_refresh") as refresh, \
+    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), patch("data_engine.yahoo_engine.get_price_history", return_value={}), patch("helpers.cache_refresh_helpers.request_cache_refresh") as refresh, \
          patch("time_engine.last_settled_session_close_utc", return_value=_settled_close_hours_ago(1)):
         result = load_or_fetch_daily_history("ZZSTALE", cache_only=True)
         assert result["Close"].iloc[-1] == 100.0
@@ -845,7 +845,7 @@ def test_cache_only_stale_history_returns_last_good_after_failed_refresh(tmp_pat
 def test_cache_only_history_never_refreshes_excluded_tickers(tmp_path, ticker):
     from data_engine import load_or_fetch_daily_history
 
-    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), patch("config.load_config", return_value={"IGNORED_TICKERS": ["GBP"]}), patch("cache_refresh_helpers.request_cache_refresh") as refresh:
+    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), patch("config.load_config", return_value={"IGNORED_TICKERS": ["GBP"]}), patch("helpers.cache_refresh_helpers.request_cache_refresh") as refresh:
         assert load_or_fetch_daily_history(ticker, cache_only=True) is None
     refresh.assert_not_called()
 
@@ -887,7 +887,7 @@ def test_cache_only_fresh_history_does_not_schedule_refresh(tmp_path):
     from data_engine import load_or_fetch_daily_history
 
     pd.DataFrame({"Close": [10.0]}, index=pd.to_datetime(["2026-01-01"])).to_parquet(tmp_path / "ZZFRESH.parquet")
-    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), patch("cache_refresh_helpers.request_cache_refresh") as refresh:
+    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), patch("helpers.cache_refresh_helpers.request_cache_refresh") as refresh:
         assert load_or_fetch_daily_history("ZZFRESH", cache_only=True)["Close"].iloc[-1] == 10.0
     refresh.assert_not_called()
 
@@ -909,7 +909,7 @@ def test_stale_daily_refresh_bypasses_partial_yahoo_memory_cache(tmp_path):
     settled.iloc[-1, 0] = 12.0
     def history(tickers, **kwargs):
         return {ticker: settled if kwargs.get("force_refresh") else old}
-    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), patch("data_engine.yahoo_engine.get_price_history", side_effect=history) as fetch, patch("time_engine.is_market_open", return_value=False), patch("cache_refresh_helpers.request_cache_refresh") as refresh, \
+    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), patch("data_engine.yahoo_engine.get_price_history", side_effect=history) as fetch, patch("time_engine.is_market_open", return_value=False), patch("helpers.cache_refresh_helpers.request_cache_refresh") as refresh, \
          patch("time_engine.last_settled_session_close_utc", return_value=_settled_close_hours_ago(1)):
         assert load_or_fetch_daily_history(ticker, cache_only=True)["Close"].iloc[-1] == 11.0
         assert refresh.call_args.args[1]()["Close"].iloc[-1] == 12.0
@@ -926,7 +926,7 @@ def test_cache_only_history_rejects_symlink_outside_cache_root(tmp_path):
     outside = tmp_path / "outside.parquet"
     pd.DataFrame({"Close": [99.0]}).to_parquet(outside)
     (cache_root / "ZZLINK.parquet").symlink_to(outside)
-    with patch("data_engine.HISTORICAL_DIR", cache_root), patch("daily_history_writer.HISTORICAL_DIR", cache_root), patch("cache_refresh_helpers.request_cache_refresh") as refresh:
+    with patch("data_engine.HISTORICAL_DIR", cache_root), patch("daily_history_writer.HISTORICAL_DIR", cache_root), patch("helpers.cache_refresh_helpers.request_cache_refresh") as refresh:
         assert load_or_fetch_daily_history("ZZLINK", cache_only=True) is None
     refresh.assert_not_called()
 
@@ -1069,7 +1069,7 @@ def test_cache_only_history_refreshes_only_when_latest_session_missing(tmp_path,
     os.utime(path, (mtime, mtime))
     with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), \
          patch("time_engine.last_settled_session_close_utc", return_value=settled), \
-         patch("cache_refresh_helpers.request_cache_refresh") as refresh:
+         patch("helpers.cache_refresh_helpers.request_cache_refresh") as refresh:
         assert load_or_fetch_daily_history("ZZSESSION", cache_only=True)["Close"].iloc[-1] == 10.0
     assert refresh.call_count == expected_refreshes
 
@@ -1102,7 +1102,7 @@ def test_navigation_history_refresh_applies_saved_repairs_and_bar_cleaning(tmp_p
 
 def test_awaited_refresh_is_not_starved_by_full_background_queue():
     from threading import Event
-    import cache_refresh_helpers as refresh_helpers
+    from helpers import cache_refresh_helpers as refresh_helpers
 
     release = Event()
     def stalled():
@@ -1127,7 +1127,7 @@ def test_awaited_refresh_is_not_starved_by_full_background_queue():
 
 def test_awaited_refresh_promotes_queued_background_job():
     from threading import Event
-    import cache_refresh_helpers as refresh_helpers
+    from helpers import cache_refresh_helpers as refresh_helpers
 
     release = Event()
     ran = []
@@ -1148,14 +1148,14 @@ def test_awaited_refresh_promotes_queued_background_job():
 
 
 def test_await_cache_refresh_returns_the_result():
-    import cache_refresh_helpers as refresh_helpers
+    from helpers import cache_refresh_helpers as refresh_helpers
 
     assert refresh_helpers.await_cache_refresh("zz-await-ok", lambda: 3.5) == 3.5
 
 
 def test_await_cache_refresh_gives_up_on_a_stuck_refresh(monkeypatch):
     from threading import Event
-    import cache_refresh_helpers as refresh_helpers
+    from helpers import cache_refresh_helpers as refresh_helpers
 
     release = Event()
     monkeypatch.setattr(refresh_helpers, "CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS", 0.2)
@@ -1420,8 +1420,8 @@ def test_read_only_history_returns_stale_file_without_queueing_a_refresh(tmp_pat
     pd.DataFrame({"Close": [100.0]}, index=pd.to_datetime(["2026-01-01"])).to_parquet(path)
     os.utime(path, (time.time() - 86400, time.time() - 86400))
     with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), \
-         patch("cache_refresh_helpers.request_cache_refresh") as background, \
-         patch("cache_refresh_helpers.submit_cache_refresh") as awaited, \
+         patch("helpers.cache_refresh_helpers.request_cache_refresh") as background, \
+         patch("helpers.cache_refresh_helpers.submit_cache_refresh") as awaited, \
          patch("time_engine.last_settled_session_close_utc", return_value=_settled_close_hours_ago(1)):
         assert load_or_fetch_daily_history("ZZSTALE", cache_only=True, read_only=True)["Close"].iloc[-1] == 100.0
         assert load_or_fetch_daily_history("ZZMISSING", read_only=True) is None
@@ -1481,7 +1481,7 @@ def test_history_staleness_check_uses_the_registry_exchange(tmp_path):
 
     with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), \
          patch("time_engine.last_settled_session_close_utc", return_value=_settled_close_hours_ago(1)) as settled, \
-         patch("cache_refresh_helpers.request_cache_refresh"):
+         patch("helpers.cache_refresh_helpers.request_cache_refresh"):
         daily_history_cache_revision("^N225", refresh_stale=True)
         daily_history_cache_revision("AAPL", refresh_stale=True)
     assert [call.args[0] for call in settled.call_args_list] == ["TSE", "NYSE"]
@@ -1613,7 +1613,7 @@ def test_history_staleness_uses_the_reported_window_end(tmp_path, reported_sessi
     with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), \
          patch("time_engine.last_reported_session_end_utc", return_value=_settled_close_hours_ago(1)) as window, \
          patch("time_engine.last_settled_session_close_utc") as exchange_close, \
-         patch("cache_refresh_helpers.request_cache_refresh") as refresh:
+         patch("helpers.cache_refresh_helpers.request_cache_refresh") as refresh:
         daily_history_cache_revision("GBPUSD=X", refresh_stale=True)
     window.assert_called_once_with("Europe/London", "23:59")
     exchange_close.assert_not_called()
@@ -1963,13 +1963,13 @@ class TestAwaitCacheRefreshOutcome:
 
     def test_second_wait_rejoins_the_same_fetch_and_returns_its_result(self):
         import threading
-        from cache_refresh_helpers import await_cache_refresh_outcome
+        from helpers.cache_refresh_helpers import await_cache_refresh_outcome
 
         gate, calls = threading.Event(), []
         timer = threading.Timer(0.45, gate.set)
         timer.start()
         try:
-            with patch("cache_refresh_helpers.CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS", 0.3):
+            with patch("helpers.cache_refresh_helpers.CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS", 0.3):
                 outcome = await_cache_refresh_outcome("test:ZZAWAITA", self._refresh(gate, calls), waits=2)
         finally:
             gate.set()
@@ -1979,11 +1979,11 @@ class TestAwaitCacheRefreshOutcome:
 
     def test_still_running_after_every_wait_reports_it_without_a_second_fetch(self):
         import threading
-        from cache_refresh_helpers import await_cache_refresh_outcome
+        from helpers.cache_refresh_helpers import await_cache_refresh_outcome
 
         gate, calls = threading.Event(), []
         try:
-            with patch("cache_refresh_helpers.CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS", 0.2):
+            with patch("helpers.cache_refresh_helpers.CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS", 0.2):
                 outcome = await_cache_refresh_outcome("test:ZZAWAITB", self._refresh(gate, calls), waits=2)
         finally:
             gate.set()
@@ -1991,7 +1991,7 @@ class TestAwaitCacheRefreshOutcome:
         assert len(calls) == 1
 
     def test_await_cache_refresh_still_returns_only_the_result(self):
-        from cache_refresh_helpers import await_cache_refresh
+        from helpers.cache_refresh_helpers import await_cache_refresh
 
         assert await_cache_refresh("test:ZZAWAITC", lambda: "value") == "value"
 
@@ -1999,7 +1999,7 @@ class TestAwaitCacheRefreshOutcome:
 @pytest.mark.usefixtures("offline_yahoo")
 def test_fetch_single_ticker_data_joins_a_daily_fetch_already_running(tmp_path):
     import threading
-    from cache_refresh_helpers import submit_cache_refresh
+    from helpers.cache_refresh_helpers import submit_cache_refresh
     from data_engine import fetch_single_ticker_data
 
     gate = threading.Event()
@@ -2075,7 +2075,7 @@ class TestRefreshSingleTicker:
             enter("ml.ml_backfill_engine.download_spy_benchmark", return_value=spy)
             enter("data_engine.QuantEngine", new=MagicMock())
             enter("accounts.accounts_engine.native_currencies", return_value={self.TICKER: "USD"})
-            enter("portfolio_service.refresh_fx_rates")
+            enter("helpers.portfolio_service.refresh_fx_rates")
             enter("ml.ml_inference_engine.update_daily_ml_predictions", side_effect=ml or (lambda t: events.append("ml") or []))
             enter("risk_engine.update_all_tail_risks", side_effect=tail or (lambda t: events.append("tail_risk")))
             enter("news.huggingface_engine.update_all_sentiment")

@@ -6,7 +6,7 @@ from typing import Optional
 
 import requests
 
-from outbound_fetch_helpers import FetchRefused, fetch_body, preserved_warning_filters
+from helpers.outbound_fetch_helpers import FetchRefused, fetch_body, preserved_warning_filters
 
 from .client import HEADERS
 

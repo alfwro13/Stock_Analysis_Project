@@ -22,7 +22,7 @@ from db import database
 from db import schema as _db_schema
 from db import connection as _conn
 import news.news_feed_engine
-import outbound_fetch_helpers
+from helpers import outbound_fetch_helpers
 from news.news_feed_engine import (
     _make_article_id,
     _build_ticker_source_map,

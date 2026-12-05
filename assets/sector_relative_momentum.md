@@ -6,14 +6,14 @@ Page route: `GET /sector-relative-momentum` (Reports hub card)
 Engine: `sector_relative_momentum_engine.py`
 Scheduler job: `sector_relative_momentum_job` (Settings → Sector-Relative Momentum card; default Mon–Fri 19:20 local, enabled)
 DB table: `sector_relative_momentum_results`
-Shared helper: `price_history_helpers.session_window_returns()`
+Shared helper: `helpers.price_history_helpers.session_window_returns()`
 Endpoints: `GET /api/sector-relative-momentum/results`, `POST /api/sector-relative-momentum/run` (see `assets/api_reference.md` §31)
 
 ---
 
 ## 1. Peer pool and cohorts
 
-- **Peer pool:** every `stock_signals` row whose `quote_type` classifies as an Equity (`fundamentals_helpers.get_instrument_type`), with a known sector and quote currency, not on the Ignored Tickers list. ETFs, funds and indices are never ranked and never counted as peers.
+- **Peer pool:** every `stock_signals` row whose `quote_type` classifies as an Equity (`helpers.fundamentals_helpers.get_instrument_type`), with a known sector and quote currency, not on the Ignored Tickers list. ETFs, funds and indices are never ranked and never counted as peers.
 - **Reference pool is independent of the rows displayed.** Peers always come from the whole pool, so adding a ticker to the Watchlist never changes anyone else's score. Portfolio + Watchlist is only a display filter on top.
 - **Cohort = sector x currency.** The sector is Yahoo's sector from `stock_signals.sector`; `Unclassified`, `Unknown`, `None` and blank count as missing. The currency is the quote currency with LSE pence and pounds (GBp/GBX/GBP) collapsed into one `GBP` bucket (`utils.normalize_currency_bucket`), so returns are comparable without FX conversion and LSE and US calendars are never mixed.
 - **Minimum 5 other peers.** A cohort of fewer than 6 eligible members scores nobody; each member is reported as `small_cohort` with its peer count.
@@ -29,7 +29,7 @@ For each cohort and window (63 or 126 sessions):
 5. **Relative return** `relative_return_pp = 100 x (R_i - R_peers)` — percentage points.
 6. **Rank and percentile.** Rank 1 is the strongest, ties broken by ticker. Percentile is `(average ascending rank - 1) / (n - 1) x 100`, so ties share a percentile and 100 is strongest.
 
-The job fetches no price data and queues no refresh. `_load_close()` reads the stored closes through the shared `price_history_helpers.load_daily_close(read_only=True)`; a ticker with no parquet is `no_history`. The files come from the Quantamental Analysis Engine (the nightly Update Pipeline): its last step refreshes the daily history of every `stock_signals` ticker outside the Portfolio/Watchlist/Accounts/Markets set in one run (see section 5), so every cohort is read from the same night's download. Queued single-ticker refreshes are not relied on: they are throttled to a fraction of the pool per day and a partial refresh would leave stale tickers out of their cohorts.
+The job fetches no price data and queues no refresh. `_load_close()` reads the stored closes through the shared `helpers.price_history_helpers.load_daily_close(read_only=True)`; a ticker with no parquet is `no_history`. The files come from the Quantamental Analysis Engine (the nightly Update Pipeline): its last step refreshes the daily history of every `stock_signals` ticker outside the Portfolio/Watchlist/Accounts/Markets set in one run (see section 5), so every cohort is read from the same night's download. Queued single-ticker refreshes are not relied on: they are throttled to a fraction of the pool per day and a partial refresh would leave stale tickers out of their cohorts.
 
 ## 3. Storage and freshness
 

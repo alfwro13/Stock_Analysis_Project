@@ -6,7 +6,7 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
 from ai_prompts.ai_engine import AIPromptEngine
-from portfolio_service import persisted_fx_reads
+from helpers.portfolio_service import persisted_fx_reads
 
 from ..server import server
 from ..tools.get_ticker_snapshot import TickerArg

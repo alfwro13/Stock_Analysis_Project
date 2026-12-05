@@ -128,7 +128,7 @@ class TestGetAccounts:
         assert row == {"account_id": None, "name": "GF Main", "account_type": "Ghostfolio", "scope_id": "uuid-1", "equity_value": 123.45}
 
     def test_fx_is_read_from_the_persisted_quote(self, mcp_client):
-        from portfolio_service import _persisted_fx_reads
+        from helpers.portfolio_service import _persisted_fx_reads
         seen = []
 
         def spy():

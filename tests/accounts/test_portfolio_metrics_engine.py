@@ -818,7 +818,7 @@ def test_refresh_portfolio_totals_does_nothing_while_the_answer_is_current(count
 
 @pytest.mark.db
 def test_refresh_portfolio_totals_reads_the_persisted_fx_quote(monkeypatch):
-    from portfolio_service import _persisted_fx_reads
+    from helpers.portfolio_service import _persisted_fx_reads
 
     seen = []
 
@@ -902,7 +902,7 @@ def test_home_assistant_figures_do_not_open_more_connections_for_more_holdings()
     import time
     from config import BASE_CURRENCY
     from db.helpers import upsert_fx_quote
-    from portfolio_service import persisted_fx_reads
+    from helpers.portfolio_service import persisted_fx_reads
 
     currency = "CHF" if BASE_CURRENCY != "CHF" else "EUR"
     pair = f"{currency}{BASE_CURRENCY}=X"

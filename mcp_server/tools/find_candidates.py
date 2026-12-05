@@ -4,8 +4,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from constants import MCP_CANDIDATE_DEFAULT_MIN_SCORE, MCP_CANDIDATE_POOL_ROWS, MCP_DISCOVERY_DEFAULT_ROWS
 from db.helpers import get_latest_quant_date
-from fundamentals_helpers import REVERSE_DCF_VERDICTS
-from portfolio_service import persisted_fx_reads
+from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
+from helpers.portfolio_service import persisted_fx_reads
 from reports.reports_engine import (
     get_dividend_harvest_setups, get_garp_tenbaggers, get_leaders_laggards, get_mean_reversion_setups,
     get_quality_compounders, get_quality_on_sale, get_screener_rows,

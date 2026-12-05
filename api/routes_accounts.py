@@ -57,7 +57,7 @@ from db.database import (
 from markets.market_pulse_write import fetch_and_save_pulse
 from markets.markets_engine import registry_lookup_tickers
 from notifications.notification_engine import notify
-from portfolio_service import persisted_fx_reads
+from helpers.portfolio_service import persisted_fx_reads
 from scheduling.scheduler_engine import (
     get_all_job_last_runs, register_account_scraper_job, register_account_topup_job,
     run_account_value_snapshot, run_manual_job, run_treasury_bill_maturity_sweep,
@@ -1028,7 +1028,7 @@ def _run_refresh_now(tickers: list) -> None:
     try:
         fetch_and_save_pulse(tickers)
         from accounts.accounts_engine import native_currencies
-        from portfolio_service import refresh_fx_rates
+        from helpers.portfolio_service import refresh_fx_rates
         fx_error = None
         try:
             refresh_fx_rates(native_currencies(tickers).values())

@@ -2342,7 +2342,7 @@ def test_post_ui_preferences_views_persists_portfolio_scope(client):
 @pytest.mark.api
 def test_ui_preferences_columns_accept_the_largest_registry_column_list(client):
     from constants import TABLE_COLUMN_KEYS_MAX
-    from table_columns_helpers import all_columns_for_page
+    from helpers.table_columns_helpers import all_columns_for_page
     assert max(len(all_columns_for_page(p)) for p in ("portfolio", "watchlist")) <= TABLE_COLUMN_KEYS_MAX
     with patch("api.routes.update_config_atomic"):
         resp = client.post("/api/ui-preferences/columns", json={
@@ -2513,7 +2513,7 @@ def test_post_learn_session_with_study_all_includes_locked_levels(client):
 @pytest.mark.api
 @pytest.mark.parametrize("scope", ["portfolio", "watchlist"])
 def test_post_column_order_persists_normalized_order(client, scope):
-    from table_columns_helpers import normalize_column_order
+    from helpers.table_columns_helpers import normalize_column_order
     with patch("api.routes.update_config_atomic") as update:
         response = client.post("/api/ui-preferences/columns", json={
             "scope": scope, "column_order": ["score", "price", "score", "unknown"]})
@@ -2524,7 +2524,7 @@ def test_post_column_order_persists_normalized_order(client, scope):
 @pytest.mark.api
 @pytest.mark.parametrize("scope", ["portfolio", "watchlist"])
 def test_post_view_preserves_order_visibility_and_filter(client, scope):
-    from table_columns_helpers import normalize_column_order
+    from helpers.table_columns_helpers import normalize_column_order
     view = {"name": "Ordered", "columns": ["ticker", "score", "price"],
             "column_order": ["score", "price"],
             "filter": {"logic": "AND", "conditions": [{"key": "score", "operator": "gt", "value": "60"}]}}

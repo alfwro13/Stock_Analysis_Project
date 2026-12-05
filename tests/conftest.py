@@ -342,12 +342,12 @@ def _block_yahoo_session_lookup():
 
 @pytest.fixture(autouse=True)
 def _block_navigation_cache_refresh():
-    import cache_refresh_helpers
+    from helpers import cache_refresh_helpers
 
     with cache_refresh_helpers._lock:
         cache_refresh_helpers._retry_after.clear()
     try:
-        with patch("cache_refresh_helpers.request_cache_refresh"):
+        with patch("helpers.cache_refresh_helpers.request_cache_refresh"):
             yield
     finally:
         with cache_refresh_helpers._lock:
@@ -364,8 +364,8 @@ def _isolate_regime_caches(tmp_path):
 
 @pytest.fixture(autouse=True)
 def _block_explicit_fx_refresh():
-    from portfolio_service import refresh_fx_rates
-    with patch("portfolio_service.refresh_fx_rates"):
+    from helpers.portfolio_service import refresh_fx_rates
+    with patch("helpers.portfolio_service.refresh_fx_rates"):
         yield refresh_fx_rates
 
 

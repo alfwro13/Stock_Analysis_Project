@@ -1643,7 +1643,7 @@ def test_scraper_test_endpoint_refuses_a_loopback_target_without_connecting(clie
     from db import database as _db
     account_id = _create_account(client, account_type="House")
     try:
-        with patch("outbound_fetch_helpers._get_pinned") as pinned:
+        with patch("helpers.outbound_fetch_helpers._get_pinned") as pinned:
             resp = client.post(f"/api/accounts/{account_id}/scraper/test", json={
                 "url": "https://127.0.0.1:8090/api/settings", "selector": "#gf-price",
             })
@@ -3047,13 +3047,13 @@ def test_refresh_now_awaits_fx_and_reports_fx_failure(client, monkeypatch):
     monkeypatch.setattr("accounts.accounts_engine.native_currencies", lambda tickers: {"ZZFX": "USD"})
     def refresh(currencies):
         completed.extend(currencies)
-    monkeypatch.setattr("portfolio_service.refresh_fx_rates", refresh)
+    monkeypatch.setattr("helpers.portfolio_service.refresh_fx_rates", refresh)
     response = client.post("/api/accounts/refresh-now")
     assert response.status_code == 200
     assert completed == ["USD"]
     def failed(currencies):
         raise RuntimeError("FX refresh failed; cached data retained")
-    monkeypatch.setattr("portfolio_service.refresh_fx_rates", failed)
+    monkeypatch.setattr("helpers.portfolio_service.refresh_fx_rates", failed)
     response = client.post("/api/accounts/refresh-now")
     assert response.status_code == 500
     assert response.json()["status"] == "error"

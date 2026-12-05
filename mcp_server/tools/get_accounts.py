@@ -3,7 +3,7 @@ from typing import Any
 from accounts import portfolio_metrics_engine
 from accounts.accounts_engine import list_scope_accounts_with_values
 from db.account_store import get_performance_cache
-from portfolio_service import persisted_fx_reads
+from helpers.portfolio_service import persisted_fx_reads
 from time_engine import last_settled_session_close_utc
 
 from ..envelope import ENVELOPE_EXCHANGES, envelope, iso_utc

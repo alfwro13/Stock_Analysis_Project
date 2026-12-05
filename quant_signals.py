@@ -12,7 +12,7 @@ import ta
 
 from config import HISTORICAL_DIR, FUNDAMENTALS_DIR
 from db.database import get_connection, get_universe_tickers, log_score_event
-from fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction
+from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
 )

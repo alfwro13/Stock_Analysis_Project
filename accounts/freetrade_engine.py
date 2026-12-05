@@ -19,7 +19,7 @@ from constants import (
     FREETRADE_ENRICH_MAX_FAILURES, FREETRADE_ENRICH_PAUSE_SECONDS, FREETRADE_ENRICH_REFRESH_DAYS,
     FREETRADE_PAGE_MISSING_RETRY_DAYS, FREETRADE_SITEMAP_MIN_SHARE,
 )
-from outbound_fetch_helpers import fetch_body
+from helpers.outbound_fetch_helpers import fetch_body
 from accounts.freetrade_eu import (
     EU_COUNTRIES, FLAG_SQL, STATUS_MANUAL, STATUS_PENDING, STATUS_RESOLVED, STATUS_UNRESOLVED,
     due_listings, flagged_listings, listing_counts, page_missing_cutoff, register_listings, resolve_listing,

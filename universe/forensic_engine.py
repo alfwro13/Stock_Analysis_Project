@@ -8,7 +8,7 @@ import pandas as pd
 
 from config import FORENSIC_DIR
 from db.database import get_connection
-from fundamentals_helpers import calculate_altman_z_score, calculate_beneish_m_score, calculate_piotroski_f_score
+from helpers.fundamentals_helpers import calculate_altman_z_score, calculate_beneish_m_score, calculate_piotroski_f_score
 from utils import safe_ticker_filename
 from yahoo_engine import yahoo_engine
 

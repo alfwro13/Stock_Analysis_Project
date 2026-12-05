@@ -18,7 +18,7 @@ Views and an Advanced Filter builder:
 5. A **sticky table header** that stays pinned under the navbar while scrolling, using the
    page's own scrollbar — no inner table scroll container.
 
-## Column registry — `table_columns_helpers.py`
+## Column registry — `helpers/table_columns_helpers.py`
 
 Single source of truth for every column on both pages:
 
@@ -135,7 +135,7 @@ using its own native keys instead.
 
 `resolve_views(config_data, page)` returns the saved `UI_PREFERENCES.{SCOPE}_VIEWS`
 list if non-empty, otherwise falls back to the 3 built-in defaults
-(`table_columns_helpers.py`, ≤24 columns each — kept well under DataTables'
+(`helpers/table_columns_helpers.py`, ≤24 columns each — kept well under DataTables'
 practical usability ceiling for a focused view):
 
 - **Fundamentals & Quality** — valuation ratios, quality/forensic scores, sector,
@@ -192,7 +192,7 @@ Position Target set — impossible to express under AND alone, since a single ti
 has both a low and a high target set simultaneously.
 
 **Column metadata drives the operator set.** Every column (`PORTFOLIO_CORE_COLUMNS` /
-`WATCHLIST_CORE_COLUMNS` / `OPTIONAL_COLUMNS`, all from `table_columns_helpers.py`)
+`WATCHLIST_CORE_COLUMNS` / `OPTIONAL_COLUMNS`, all from `helpers/table_columns_helpers.py`)
 carries a `fmt`, including core columns, although
 `build_optional_column_cells()`/`_format_value()` only run over `OPTIONAL_COLUMNS`.
 `advanced_filter.js`'s `FMT_FAMILY` map collapses the existing `fmt` vocabulary down to

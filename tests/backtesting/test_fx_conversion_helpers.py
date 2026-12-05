@@ -41,7 +41,7 @@ def _clear_fx_close_cache():
 
 @pytest.fixture(autouse=True)
 def _gbp_base():
-    with patch("portfolio_service.BASE_CURRENCY", "GBP"):
+    with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
         yield
 
 

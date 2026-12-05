@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-import fundamentals_helpers as fh
+from helpers import fundamentals_helpers as fh
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
 from db.database import get_connection
 from universe import reverse_dcf_engine as eng
@@ -137,19 +137,19 @@ class TestCurrency:
     def test_gbp_quote_with_usd_financials_is_converted(self):
         rates = {"GBP": 1.0, "USD": 0.8}
         info = _info(currency="GBp", financialCurrency="USD", marketCap=1000.0)
-        with patch("portfolio_service.get_rate_to_base", side_effect=rates.get):
+        with patch("helpers.portfolio_service.get_rate_to_base", side_effect=rates.get):
             row = _evaluate(info, fx=eng._currency_factor)
         assert row["market_cap"] == pytest.approx(1250.0)
         assert row["currency"] == "USD"
 
     def test_currency_factor_none_when_a_rate_is_missing(self):
-        with patch("portfolio_service.get_rate_to_base", side_effect={"GBP": 1.0}.get):
+        with patch("helpers.portfolio_service.get_rate_to_base", side_effect={"GBP": 1.0}.get):
             assert eng._currency_factor("GBP", "USD") is None
-        with patch("portfolio_service.get_rate_to_base", side_effect={"GBP": 1.0, "USD": 0}.get):
+        with patch("helpers.portfolio_service.get_rate_to_base", side_effect={"GBP": 1.0, "USD": 0}.get):
             assert eng._currency_factor("GBP", "USD") is None
 
     def test_currency_factor_same_bucket_needs_no_rate(self):
-        with patch("portfolio_service.get_rate_to_base", side_effect=AssertionError):
+        with patch("helpers.portfolio_service.get_rate_to_base", side_effect=AssertionError):
             assert eng._currency_factor("USD", "USD") == 1.0
 
     def test_fx_unavailable(self):
@@ -254,23 +254,23 @@ class TestRiskFreeRate:
 
     @pytest.mark.parametrize("currency,series", [("GBP", "UK_GILT_BASELINE"), ("GBp", "UK_GILT_BASELINE"), ("USD", "TNX_BASELINE")])
     def test_recent_series_percent_to_fraction(self, currency, series):
-        with patch("price_history_helpers.load_daily_close", return_value=self._close(4.25, 2)) as loader:
+        with patch("helpers.price_history_helpers.load_daily_close", return_value=self._close(4.25, 2)) as loader:
             assert eng.risk_free_rate(currency) == (pytest.approx(0.0425), series)
         assert loader.call_args.args[0] == series
 
     def test_stale_series_falls_back_to_config(self):
-        with patch("price_history_helpers.load_daily_close", return_value=self._close(4.25, 11)), \
+        with patch("helpers.price_history_helpers.load_daily_close", return_value=self._close(4.25, 11)), \
              patch.object(eng, "load_config", return_value={"RISK_FREE_RATE": 0.031}):
             assert eng.risk_free_rate("USD") == (0.031, "config")
 
     def test_missing_series_falls_back_to_config(self):
-        with patch("price_history_helpers.load_daily_close", return_value=None), \
+        with patch("helpers.price_history_helpers.load_daily_close", return_value=None), \
              patch.object(eng, "load_config", return_value={"RISK_FREE_RATE": 0.031}):
             assert eng.risk_free_rate("GBP") == (0.031, "config")
 
     @pytest.mark.parametrize("currency", ["EUR", None])
     def test_other_currencies_use_config_without_loading(self, currency):
-        with patch("price_history_helpers.load_daily_close", side_effect=AssertionError), \
+        with patch("helpers.price_history_helpers.load_daily_close", side_effect=AssertionError), \
              patch.object(eng, "load_config", return_value={"RISK_FREE_RATE": 0.031}):
             assert eng.risk_free_rate(currency) == (0.031, "config")
 

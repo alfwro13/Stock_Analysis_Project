@@ -1223,7 +1223,7 @@ class TestGetFxRate:
 
     def test_returns_none_when_the_fetch_does_not_finish_in_time(self, monkeypatch):
         import threading
-        import cache_refresh_helpers as refresh_helpers
+        from helpers import cache_refresh_helpers as refresh_helpers
 
         release = threading.Event()
         monkeypatch.setattr(refresh_helpers, "CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS", 0.2)
@@ -1892,7 +1892,7 @@ def test_fx_cache_survives_engine_restart_and_reuses_inverse():
 def test_fx_failed_refresh_retains_quote_and_backs_off(monkeypatch):
     import time
     from db.helpers import upsert_fx_quote
-    import cache_refresh_helpers as refresh_helpers
+    from helpers import cache_refresh_helpers as refresh_helpers
 
     engine = YahooEngine()
     upsert_fx_quote("NOKSEK=X", 0.95, time.time() - 3600)
@@ -1911,7 +1911,7 @@ def test_simultaneous_cached_fx_readers_share_blocked_refresh(monkeypatch):
     import time
     from concurrent.futures import ThreadPoolExecutor
     from db.helpers import upsert_fx_quote
-    import cache_refresh_helpers as refresh_helpers
+    from helpers import cache_refresh_helpers as refresh_helpers
 
     engine = YahooEngine()
     started, release = threading.Event(), threading.Event()

@@ -84,7 +84,7 @@ class DataEngine:
     @staticmethod
     def in_scope_fx_pairs(tickers: List[str]) -> List[str]:
         from accounts.accounts_engine import in_scope_currencies
-        from portfolio_service import fx_pair
+        from helpers.portfolio_service import fx_pair
 
         pairs = {fx_pair(currency) for currency in in_scope_currencies(tickers)}
         return sorted(pairs - {None} - set(tickers))
@@ -301,7 +301,7 @@ def _single_ticker_paths(ticker: str) -> Optional[tuple]:
 
 
 def _keyed_outcome(key: str, refresh, waits: int) -> tuple:
-    from cache_refresh_helpers import await_cache_refresh_outcome
+    from helpers.cache_refresh_helpers import await_cache_refresh_outcome
 
     result, still_running = await_cache_refresh_outcome(key, refresh, waits=waits)
     if still_running:
@@ -390,7 +390,7 @@ def refresh_single_ticker(ticker: str) -> list:
     from ml.ml_backfill_engine import download_spy_benchmark
     from ml.ml_inference_engine import update_daily_ml_predictions
     from news.news_feed_engine import fetch_ticker_news
-    from portfolio_service import refresh_fx_rates
+    from helpers.portfolio_service import refresh_fx_rates
     from quant_engine import scan_ticker
     from risk_engine import update_all_tail_risks
     from universe import forensic_engine
@@ -508,7 +508,7 @@ def daily_history_is_stale(ticker: str) -> bool:
 
 
 def daily_history_cache_revision(ticker: str, *, refresh_stale: bool = False):
-    from cache_refresh_helpers import request_cache_refresh
+    from helpers.cache_refresh_helpers import request_cache_refresh
 
     safe_ticker = safe_ticker_filename(ticker)
     if not safe_ticker:
@@ -530,7 +530,7 @@ def daily_history_cache_revision(ticker: str, *, refresh_stale: bool = False):
 
 def load_or_fetch_daily_history(ticker: str, *, cache_only: bool = False, read_only: bool = False, columns: Optional[list] = None) -> Optional[pd.DataFrame]:
     """read_only returns what is on disk and never fetches or queues a refresh: for batch readers over a universe-wide ticker set, whose inputs a scheduled step refreshes. columns limits the parquet read; a fetch on a missing file still returns every column."""
-    from cache_refresh_helpers import await_cache_refresh
+    from helpers.cache_refresh_helpers import await_cache_refresh
 
     safe_ticker = safe_ticker_filename(ticker)
     if not safe_ticker:
@@ -551,7 +551,7 @@ def load_or_fetch_daily_history(ticker: str, *, cache_only: bool = False, read_o
         return df
     if cache_only:
         if df is None:
-            from cache_refresh_helpers import request_cache_refresh
+            from helpers.cache_refresh_helpers import request_cache_refresh
             if not is_excluded_from_yahoo_fetch(ticker):
                 request_cache_refresh("daily:" + ticker, lambda: fetch_daily_history(ticker, force_refresh=True))
         else:
@@ -567,7 +567,7 @@ def load_or_fetch_daily_history(ticker: str, *, cache_only: bool = False, read_o
 
 
 def load_or_fetch_intraday_history(ticker: str):
-    from cache_refresh_helpers import await_cache_refresh
+    from helpers.cache_refresh_helpers import await_cache_refresh
 
     safe_ticker = safe_ticker_filename(ticker)
     if not safe_ticker or is_excluded_from_yahoo_fetch(ticker):

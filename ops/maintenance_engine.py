@@ -15,7 +15,7 @@ from db.database import (
 from db.helpers import add_ticker_note, get_ticker_notes, prune_fundamentals_refresh_runs, prune_nextcloud_talk_stats
 from accounts.ghostfolio_sync import purge_ghostfolio_files
 from accounts.accounts_engine import get_combined_holdings, resolve_watchlist_metadata, in_scope_currencies
-from portfolio_service import fx_pair
+from helpers.portfolio_service import fx_pair
 from markets.market_pulse import get_index_tickers
 from alerts.ai_contagion_engine import AI_ECOSYSTEM_TICKERS
 from db import change_history as db_change_history, mcp_audit as db_mcp_audit, mcp_problems as db_mcp_problems, mcp_write_log as db_mcp_write_log

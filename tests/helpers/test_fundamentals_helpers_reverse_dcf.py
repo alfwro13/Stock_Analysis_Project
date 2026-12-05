@@ -1,7 +1,7 @@
 """Reverse DCF math helpers in fundamentals_helpers."""
 import pytest
 
-import fundamentals_helpers as fh
+from helpers import fundamentals_helpers as fh
 
 DISCOUNT, TERMINAL = 0.09, 0.025
 

@@ -10,7 +10,7 @@ from config import load_config
 from yahoo_engine import yahoo_engine, news_item_published_at, news_item_text
 from db.database import get_connection, get_watchlist_tickers
 from db.helpers import article_summary, get_repeated_news_summaries
-from outbound_fetch_helpers import fetch_body, preserved_warning_filters
+from helpers.outbound_fetch_helpers import fetch_body, preserved_warning_filters
 
 logger = logging.getLogger(__name__)
 

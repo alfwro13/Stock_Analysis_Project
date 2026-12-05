@@ -5,7 +5,7 @@ from io import BytesIO
 from datetime import datetime, timezone
 
 from db.database import get_connection, log_notification
-from outbound_fetch_helpers import fetch_body
+from helpers.outbound_fetch_helpers import fetch_body
 from utils import is_valid_ticker
 
 logger = logging.getLogger(__name__)

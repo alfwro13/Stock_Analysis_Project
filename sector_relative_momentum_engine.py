@@ -10,8 +10,8 @@ import pandas as pd
 from config import load_config
 from db.database import get_connection
 from db.helpers import get_company_names, get_portfolio_watchlist_tickers
-from fundamentals_helpers import get_instrument_type
-from price_history_helpers import load_daily_close, session_window_returns
+from helpers.fundamentals_helpers import get_instrument_type
+from helpers.price_history_helpers import load_daily_close, session_window_returns
 from time_engine import parse_stored_utc
 from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, is_missing_sector, normalize_currency_bucket
 

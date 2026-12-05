@@ -10,7 +10,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from accounts.accounts_engine import add_watchlist_ticker, is_unresolved_ticker, native_currencies, queue_ticker_data
 from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, IntradayBottomEngine
 from accounts.portfolio_metrics_engine import PositionTargetError, position_target_ticker, set_holding_price_limit, set_position_target
-from cache_refresh_helpers import request_cache_refresh
+from helpers.cache_refresh_helpers import request_cache_refresh
 from config import load_config
 from constants import ACCOUNT_NAME_MAX_CHARS, MCP_TARGET_BAND, MCP_WRITE_CHANGES_ROWS, MCP_WRITE_ID_LENGTH
 from db import mcp_write_log as log
