@@ -1,5 +1,6 @@
 # GUI name: "Market Reports". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
+import time
 from typing import List, Dict, Any
 from db.database import get_connection
 import time_engine
@@ -18,15 +19,24 @@ from fundamentals_helpers import (
 
 logger = logging.getLogger(__name__)
 
+_quant_signals_marked_at = None
+
+
+def mark_quant_signals_written() -> None:
+    """Called by Repair Data, which writes quant_signals outside any scheduled job, so no job run time in a report cache key moves for it."""
+    global _quant_signals_marked_at
+    _quant_signals_marked_at = time.monotonic_ns()
+
+
 def report_data_stamp() -> tuple:
-    """Newest write time of each table the screener and reports read beside quant_signals (which has no date index, so its jobs' run times stand in for it): a change means cached report results are out of date."""
+    """Newest write time of each table the screener and reports read beside quant_signals (which has no date index, so its jobs' run times and the last Repair Data write stand in for it): a change means cached report results are out of date."""
     conn = None
     try:
         conn = get_connection()
         return tuple(conn.execute(
             "SELECT (SELECT MAX(last_updated) FROM stock_signals), (SELECT MAX(computed_at) FROM reverse_dcf), "
             "(SELECT MAX(last_updated) FROM market_universe), (SELECT MAX(last_verified_date) FROM asset_profiles)"
-        ).fetchone())
+        ).fetchone()) + (_quant_signals_marked_at,)
     finally:
         if conn:
             conn.close()

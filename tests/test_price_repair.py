@@ -334,6 +334,14 @@ class TestRefreshDownstream:
             result = refresh_downstream("LCJP.L", "2026-10-05", self._history_frame())
         assert result == {"history_rows_rebuilt": None, "portfolio_caches": "queued"}
 
+    @pytest.mark.parametrize("rebuild", [{"return_value": 3}, {"side_effect": RuntimeError("boom")}])
+    def test_quant_signals_are_marked_written_whether_or_not_the_rebuild_raised(self, rebuild):
+        with patch("ml.ml_backfill_engine.rebuild_quant_history", **rebuild), \
+             patch("price_repair_engine.mark_quant_signals_written") as mark, \
+             patch("db.helpers.get_portfolio_watchlist_tickers", return_value=[]):
+            refresh_downstream("LCJP.L", "2026-10-05", self._history_frame())
+        mark.assert_called_once_with()
+
     def test_queued_refresh_runs_xray_then_risk_scan_then_account_performance(self):
         from price_repair_engine import _refresh_portfolio_caches
 

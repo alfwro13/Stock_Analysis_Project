@@ -43,7 +43,7 @@ def report(client, **changes):
 class TestTool:
     def test_a_report_is_stored_as_an_open_assistant_report_row(self, mcp_client, limit):
         data = tool_data(report(mcp_client, ticker="aapl", field="pe_ratio"))
-        assert data["data"] == {"logged": True, "reports_left_this_hour": MCP_REPORTS_PER_HOUR_DEFAULT - 1}
+        assert data["data"] == {"logged": True, "merged": False, "times_reported": 1, "reports_left_this_hour": MCP_REPORTS_PER_HOUR_DEFAULT - 1}
         (row,) = rows()
         assert (row["kind"], row["tool"], row["ticker"], row["field"], row["status"]) == ("assistant_report", "get_holdings", "AAPL", "pe_ratio", "open")
         assert row["text"] == "price 0 | Why: get_ticker_snapshot shows 101.5"
@@ -152,11 +152,12 @@ class TestLimit:
 
 
 class TestMerge:
-    def test_a_repeat_on_the_same_tool_ticker_and_field_merges_whatever_the_text(self, mcp_client, limit):
+    def test_a_repeat_on_the_same_tool_ticker_and_field_merges_and_keeps_the_newest_text(self, mcp_client, limit):
         tool_data(report(mcp_client, ticker="AAPL", field="pe", observed="one"))
-        tool_data(report(mcp_client, ticker="aapl", field="pe", observed="two", why="another reason"))
+        second = tool_data(report(mcp_client, ticker="aapl", field="pe", observed="two", why="another reason"))
         (row,) = rows()
-        assert row["count"] == 2 and row["text"].startswith("one")
+        assert row["count"] == 2 and row["text"] == "two | Why: another reason"
+        assert second["data"]["merged"] is True and second["data"]["times_reported"] == 2
 
     @pytest.mark.parametrize("changes", [{"ticker": "MSFT"}, {"field": "eps"}, {"tool": "get_news"}])
     def test_any_difference_in_tool_ticker_or_field_is_a_new_row(self, mcp_client, limit, changes):

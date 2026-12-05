@@ -200,7 +200,17 @@ class TestThroughTheTransport:
 
 class TestDatabaseMerge:
     def record(self, at, text="Gap", credential=("key", 1), tool="get_accounts", kind="missing", window=3600):
-        mcp_problems.record(credential[0], credential[1], tool, kind, text, at, window)
+        return mcp_problems.record(credential[0], credential[1], tool, kind, text, at, window)
+
+    def test_record_returns_the_rows_running_count(self):
+        assert [self.record(NOW + timedelta(minutes=m)) for m in (0, 1, 2)] == [1, 2, 3]
+        assert self.record(NOW + timedelta(hours=5)) == 1
+
+    def test_a_merge_without_text_matching_takes_the_newest_text(self):
+        mcp_problems.record("key", 1, "get_accounts", "missing", "old", NOW, 3600, merge_on_text=False)
+        assert mcp_problems.record("key", 1, "get_accounts", "missing", "new", NOW + timedelta(minutes=1), 3600, merge_on_text=False) == 2
+        (row,) = rows()
+        assert row["text"] == "new"
 
     def test_the_same_problem_inside_the_window_is_one_row(self):
         self.record(NOW)

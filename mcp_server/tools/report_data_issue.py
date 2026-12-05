@@ -11,6 +11,8 @@ from .get_ticker_snapshot import TickerArg
 
 _UNITS = {
     "logged": "true when the report was stored in the MCP problem log for the operator to triage",
+    "merged": "true when an open report from this connection on the same tool, ticker and field, sent within the last hour, was replaced by this one's text; the operator sees one row with the newest text",
+    "times_reported": "how many reports that row holds, this one included",
     "reports_left_this_hour": "reports this connection may still send in the rolling hour",
 }
 
