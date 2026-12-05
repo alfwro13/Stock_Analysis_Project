@@ -157,14 +157,14 @@ and what should I test?" without grepping the whole codebase first.
 
 ## Vendored Mermaid
 
-`static/vendor/mermaid/mermaid-12.2.0.min.js` is the unmodified Mermaid **12.2.0**
-`dist/mermaid.min.js` from the npm package (MIT license). It is loaded
+`static/vendor/mermaid/mermaid-<version>.min.js` is the unmodified
+`dist/mermaid.min.js` from the Mermaid npm package (MIT license). It is loaded
 only by the Settings page, where `static/js/workflow_monitor.js` draws the Workflow
 Monitor flow-chart. It is committed to git like every other front-end library;
 the application does not download it at startup.
 
 **Tracking new releases:** `package.json` at the repository root records the
-vendored version (`"mermaid": "12.2.0"`, an exact pin). Nothing is installed from
+vendored version (`"mermaid"`, an exact pin). Nothing is installed from
 it, and it has no lockfile. `.github/dependabot.yml` has an `npm` ecosystem, so
 Dependabot opens a weekly PR when Mermaid releases and GitHub raises security
 alerts for Mermaid advisories. That PR only changes the version in `package.json`,
@@ -195,8 +195,9 @@ graph tab: `static/js/workflow_tab.js` parses Mermaid's generated node element
 ids (`<diagram id>-flowchart-<job id>-<n>`), which a major upgrade can change.
 Mermaid also changes defaults between majors (12.x switched the layout from
 `dagre` to `elk`), which is why `workflow_monitor.js` pins `layout: "dagre"` and
-`flowchart.wrappingWidth`: re-check the defaults of any new major against what is
-pinned. After a deploy, hard-reload: the graph tab loads `workflow_tab.js` without
+`flowchart.wrappingWidth`, and raises `maxEdges` and `maxTextSize` because the job
+graph exceeds Mermaid's defaults: re-check the defaults of any new major against
+what is set there. After a deploy, hard-reload: the graph tab loads `workflow_tab.js` without
 a version query.
 
 ## Vendored column reordering

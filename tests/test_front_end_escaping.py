@@ -439,6 +439,12 @@ const context = {
 load(context, process.argv.slice(1));
 (async () => {
     assert.equal(mermaidConfigs[0].layout, 'dagre', 'Mermaid 12 defaults to elk: right-angle edges, uniform boxes');
+    assert.equal(mermaidConfigs[0].maxEdges, 20000, 'the Mermaid default of 500 edges is below the job graph');
+    assert.equal(mermaidConfigs[0].maxTextSize, 2000000, 'the Mermaid default of 50000 characters is too small');
+    const graph = context._wfBuildMermaid([], [
+        {from: 'a', to: 'b', via: 'x'}, {from: 'a', to: 'b', via: 'y'}, {from: 'b', to: 'c', via: 'x'},
+    ]);
+    assert.deepEqual(graph.split('\n').filter(line => line.includes('-->')), ['  a --> b', '  b --> c']);
     context._wfRenderConflicts([{severity: payload, type: payload + '_x', message: payload + ' failed'}]);
     const conflicts = els['workflow-conflicts'].innerHTML;
     assert.ok(!conflicts.includes('<img'), conflicts);
