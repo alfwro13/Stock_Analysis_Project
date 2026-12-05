@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 from db import database as _db_module, schema as _db_schema
-from score_analysis import (
+from quant.score_analysis import (
     _regime_as_of,
     _available_from,
     _compute_return,
@@ -163,7 +163,7 @@ def _seed_ml_confidence(ticker, date_, score, scored_at=None):
 
 def _d(days_ago):
     """A date string `days_ago` days before today — keeps pillar-confluence test dates inside
-    the technical pillar's rolling cutoff (score_analysis._technical_signals_batch) regardless
+    the technical pillar's rolling cutoff (quant.score_analysis._technical_signals_batch) regardless
     of when the suite actually runs, rather than hardcoding dates that age out over time."""
     return (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime("%Y-%m-%d")
 
@@ -262,7 +262,7 @@ class TestEvaluatePillarConfluence:
 
     @staticmethod
     def _ml_votes(ticker, as_of=None):
-        from score_analysis import _ml_signals_batch
+        from quant.score_analysis import _ml_signals_batch
         conn = _db_module.get_connection()
         try:
             return _ml_signals_batch([ticker], conn, as_of=as_of)[ticker]
@@ -777,7 +777,7 @@ _FAILING_RR = {**_PASSING_RR, "risk_reward": 0.5, "passes": False}
 
 class TestEvaluateBuyRecommendation:
     def test_bullish_confluence_and_passing_gate_is_recommended(self):
-        with patch("score_analysis.evaluate_pillar_confluence_batch", return_value={"BR1": _BULLISH_CONFLUENCE}), \
+        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value={"BR1": _BULLISH_CONFLUENCE}), \
              patch("risk.position_sizing.passes_risk_reward_gate_batch", return_value={"BR1": _PASSING_RR}):
             result = evaluate_buy_recommendation("BR1")
         assert result is not None
@@ -788,28 +788,28 @@ class TestEvaluateBuyRecommendation:
     def test_bullish_confluence_but_failing_gate_is_not_recommended_but_not_none(self):
         """A bullish setup that fails the R:R gate still returns a result (so the UI can show
         why), just with recommended=False — only a genuine non-candidate maps to None."""
-        with patch("score_analysis.evaluate_pillar_confluence_batch", return_value={"BR2": _BULLISH_CONFLUENCE}), \
+        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value={"BR2": _BULLISH_CONFLUENCE}), \
              patch("risk.position_sizing.passes_risk_reward_gate_batch", return_value={"BR2": _FAILING_RR}):
             result = evaluate_buy_recommendation("BR2")
         assert result is not None
         assert result["recommended"] is False
 
     def test_bearish_confluence_never_calls_rr_gate_and_returns_none(self):
-        with patch("score_analysis.evaluate_pillar_confluence_batch", return_value={"BR3": _BEARISH_CONFLUENCE}), \
+        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value={"BR3": _BEARISH_CONFLUENCE}), \
              patch("risk.position_sizing.passes_risk_reward_gate_batch") as mock_rr:
             result = evaluate_buy_recommendation("BR3")
         assert result is None
         mock_rr.assert_not_called()
 
     def test_no_confluence_returns_none(self):
-        with patch("score_analysis.evaluate_pillar_confluence_batch", return_value={"BR4": _NO_CONFLUENCE}), \
+        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value={"BR4": _NO_CONFLUENCE}), \
              patch("risk.position_sizing.passes_risk_reward_gate_batch") as mock_rr:
             result = evaluate_buy_recommendation("BR4")
         assert result is None
         mock_rr.assert_not_called()
 
     def test_bullish_confluence_but_rr_gate_has_no_signal_returns_none(self):
-        with patch("score_analysis.evaluate_pillar_confluence_batch", return_value={"BR5": _BULLISH_CONFLUENCE}), \
+        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value={"BR5": _BULLISH_CONFLUENCE}), \
              patch("risk.position_sizing.passes_risk_reward_gate_batch", return_value={"BR5": None}):
             result = evaluate_buy_recommendation("BR5")
         assert result is None
@@ -818,9 +818,9 @@ class TestEvaluateBuyRecommendation:
         assert evaluate_buy_recommendation_batch([]) == {}
 
     def test_batch_matches_single_ticker_result(self):
-        with patch("score_analysis.evaluate_pillar_confluence_batch", return_value={"BR6": _BULLISH_CONFLUENCE}), \
+        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value={"BR6": _BULLISH_CONFLUENCE}), \
              patch("risk.position_sizing.passes_risk_reward_gate_batch", return_value={"BR6": _PASSING_RR}), \
-             patch("score_analysis.compute_regime_weighted_score_batch", return_value={"BR6": None}):
+             patch("quant.score_analysis.compute_regime_weighted_score_batch", return_value={"BR6": None}):
             batch_result = evaluate_buy_recommendation_batch(["BR6"])
             single_result = evaluate_buy_recommendation("BR6")
         assert batch_result["BR6"] == single_result
@@ -843,8 +843,8 @@ class TestBuyRecommendationLabel:
 def test_buy_recommendation_reuses_request_results_exactly(rr):
     confluence = {"UP": _BULLISH_CONFLUENCE, "DOWN": _BEARISH_CONFLUENCE}
     regime = {"UP": {"score": 78.5, "regime": "Bull"}, "DOWN": None}
-    with patch("score_analysis.evaluate_pillar_confluence_batch", return_value=confluence) as pillars, \
-         patch("score_analysis.compute_regime_weighted_score_batch", return_value=regime) as scores, \
+    with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value=confluence) as pillars, \
+         patch("quant.score_analysis.compute_regime_weighted_score_batch", return_value=regime) as scores, \
          patch("risk.position_sizing.passes_risk_reward_gate_batch", return_value={"UP": rr}):
         expected = evaluate_buy_recommendation_batch(["UP", "DOWN"])
         pillars.reset_mock()
@@ -858,8 +858,8 @@ def test_buy_recommendation_reuses_request_results_exactly(rr):
 
 
 def test_buy_recommendation_empty_supplied_maps_do_not_recompute():
-    with patch("score_analysis.evaluate_pillar_confluence_batch") as pillars, \
-         patch("score_analysis.compute_regime_weighted_score_batch") as scores:
+    with patch("quant.score_analysis.evaluate_pillar_confluence_batch") as pillars, \
+         patch("quant.score_analysis.compute_regime_weighted_score_batch") as scores:
         assert evaluate_buy_recommendation_batch(["UP"], confluence_by_ticker={}, regime_score_by_ticker={}) == {"UP": None}
     pillars.assert_not_called()
     scores.assert_not_called()
@@ -868,7 +868,7 @@ def test_buy_recommendation_empty_supplied_maps_do_not_recompute():
 @pytest.mark.parametrize("as_of", [None, "2020-08-01"])
 def test_sparse_observation_queries_return_only_five_per_ticker(as_of):
     import sqlite3
-    from score_analysis import _ml_signals_batch, _statistical_signals_batch
+    from quant.score_analysis import _ml_signals_batch, _statistical_signals_batch
 
     conn = None
     try:
@@ -917,7 +917,7 @@ def test_sparse_observation_queries_return_only_five_per_ticker(as_of):
 
 def test_trading_and_technical_queries_keep_ticker_specific_as_of_windows():
     import sqlite3
-    from score_analysis import _trading_windows_batch, _pattern_signals_batch, _trap_signals_batch
+    from quant.score_analysis import _trading_windows_batch, _pattern_signals_batch, _trap_signals_batch
 
     conn = None
     try:

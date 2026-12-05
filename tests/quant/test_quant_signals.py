@@ -1,27 +1,21 @@
 """
-tests/test_quant_signals.py
-
 Unit tests for quant_signals.QuantEngine.run_all() business logic.
 """
 
 import json
 import logging
 import os
-import sys
 import time
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
 from db import database as _db
-import quant_signals
-from quant_signals import QuantEngine
+from quant import quant_signals
+from quant.quant_signals import QuantEngine
 
 pytestmark = pytest.mark.restore_tables("asset_profiles", "atr_stop_history", "macro_calendar", "quant_signals", "score_history", "stock_signals")
 
@@ -29,7 +23,7 @@ pytestmark = pytest.mark.restore_tables("asset_profiles", "atr_stop_history", "m
 @pytest.fixture(autouse=True)
 def _no_scan_scope():
     """An empty Market Universe disables the scope filter; the scope tests patch their own."""
-    with patch("quant_signals.get_universe_tickers", return_value=[]):
+    with patch("quant.quant_signals.get_universe_tickers", return_value=[]):
         yield
 
 
@@ -41,7 +35,7 @@ def test_run_all_skips_tbill_synthetic_tickers(tmp_path):
     (tmp_path / "SP500_BASELINE.parquet").touch()
 
     engine = QuantEngine()
-    with patch("quant_signals.HISTORICAL_DIR", tmp_path), \
+    with patch("quant.quant_signals.HISTORICAL_DIR", tmp_path), \
          patch.object(engine, "analyze_ticker") as mock_analyze:
         engine.run_all()
 
@@ -56,7 +50,7 @@ def test_run_all_only_and_exclude_split_the_scan_for_the_universe_history_pool(t
     pool = {"CCEP.L", "IHG.L"}
 
     engine = QuantEngine()
-    with patch("quant_signals.HISTORICAL_DIR", tmp_path), \
+    with patch("quant.quant_signals.HISTORICAL_DIR", tmp_path), \
          patch.object(engine, "_history_kind", return_value="bars"), \
          patch.object(engine, "analyze_ticker") as mock_analyze:
         engine.run_all(exclude=frozenset(pool))
@@ -91,9 +85,9 @@ def test_run_all_skips_non_bar_files_and_empty_history(tmp_path, caplog):
     _write_history(tmp_path, "PFC.L", [float("nan")] * 3)
 
     engine = QuantEngine()
-    with patch("quant_signals.HISTORICAL_DIR", tmp_path), \
+    with patch("quant.quant_signals.HISTORICAL_DIR", tmp_path), \
          patch.object(engine, "analyze_ticker") as mock_analyze, \
-         caplog.at_level("INFO", logger="quant_signals"):
+         caplog.at_level("INFO", logger="quant.quant_signals"):
         engine.run_all()
 
     assert {c.args[0] for c in mock_analyze.call_args_list} == {"AAPL"}
@@ -110,12 +104,12 @@ def test_run_all_skips_leftover_files_outside_every_ticker_scope_and_names_them_
         _write_history(tmp_path, name, [1.0, 2.0, 3.0])
 
     engine = QuantEngine()
-    with patch("quant_signals.HISTORICAL_DIR", tmp_path), \
-         patch("quant_signals.get_universe_tickers", return_value=["aapl"]) as universe, \
+    with patch("quant.quant_signals.HISTORICAL_DIR", tmp_path), \
+         patch("quant.quant_signals.get_universe_tickers", return_value=["aapl"]) as universe, \
          patch("universe.profile_engine.protected_tickers", return_value={"HELD"}), \
          patch("data_engine.DataEngine") as data_engine, \
          patch.object(engine, "analyze_ticker") as mock_analyze, \
-         caplog.at_level("INFO", logger="quant_signals"):
+         caplog.at_level("INFO", logger="quant.quant_signals"):
         data_engine.return_value.get_all_tickers.return_value = ["NIGHTLY"]
         data_engine.in_scope_fx_pairs.return_value = ["USDGBP=X"]
         engine.run_all()
@@ -133,7 +127,7 @@ def test_run_all_still_analyses_a_file_it_cannot_read(tmp_path):
     (tmp_path / "BROKEN.parquet").write_bytes(b"not parquet")
 
     engine = QuantEngine()
-    with patch("quant_signals.HISTORICAL_DIR", tmp_path), \
+    with patch("quant.quant_signals.HISTORICAL_DIR", tmp_path), \
          patch.object(engine, "analyze_ticker") as mock_analyze:
         engine.run_all()
 
@@ -311,14 +305,14 @@ class TestLoadFundamentalsProfileFallback:
         conn.close()
 
     def test_missing_fundamentals_json_falls_back_to_asset_profiles(self, tmp_path):
-        with patch("quant_signals.FUNDAMENTALS_DIR", tmp_path):
+        with patch("quant.quant_signals.FUNDAMENTALS_DIR", tmp_path):
             info = QuantEngine().load_fundamentals(self.TICKER)
         assert info["currency"] == "GBP"
         assert info["quoteType"] == "ETF"
         assert info["shortName"] == "Profile Fallback ETF"
 
     def test_missing_fundamentals_and_no_profile_returns_empty(self, tmp_path):
-        with patch("quant_signals.FUNDAMENTALS_DIR", tmp_path):
+        with patch("quant.quant_signals.FUNDAMENTALS_DIR", tmp_path):
             assert QuantEngine().load_fundamentals("ZZNOPROFILE.L") == {}
 
 
@@ -335,12 +329,12 @@ class TestOverAgeFundamentalsDump:
 
     def test_a_dump_inside_the_age_limit_is_served_whole(self, tmp_path):
         self._dump(tmp_path, FUNDAMENTALS_MAX_AGE_DAYS - 1)
-        with patch("quant_signals.FUNDAMENTALS_DIR", tmp_path):
+        with patch("quant.quant_signals.FUNDAMENTALS_DIR", tmp_path):
             assert QuantEngine().load_fundamentals(self.TICKER) == {**self.IDENTITY, **self.FIGURES}
 
     def test_an_over_age_dump_keeps_identity_and_drops_figures(self, tmp_path):
         self._dump(tmp_path, FUNDAMENTALS_MAX_AGE_DAYS + 1)
-        with patch("quant_signals.FUNDAMENTALS_DIR", tmp_path):
+        with patch("quant.quant_signals.FUNDAMENTALS_DIR", tmp_path):
             assert QuantEngine().load_fundamentals(self.TICKER) == self.IDENTITY
 
     def test_the_scan_stores_null_figures_for_an_over_age_dump(self, tmp_path):
@@ -356,7 +350,7 @@ class TestOverAgeFundamentalsDump:
         frame = pd.DataFrame({"Open": close, "High": close + 1, "Low": close - 1, "Close": close, "Volume": 1_000_000.0})
 
         engine = QuantEngine()
-        with patch("quant_signals.FUNDAMENTALS_DIR", tmp_path), patch.object(engine, "load_parquet", return_value=frame):
+        with patch("quant.quant_signals.FUNDAMENTALS_DIR", tmp_path), patch.object(engine, "load_parquet", return_value=frame):
             engine.analyze_ticker(self.TICKER)
 
         conn = _db.get_connection()
@@ -388,7 +382,7 @@ def test_the_scan_stores_the_earnings_date_yahoo_gives_or_null(tmp_path, days_ah
     frame = pd.DataFrame({"Open": close, "High": close + 1, "Low": close - 1, "Close": close, "Volume": 1_000_000.0})
 
     engine = QuantEngine()
-    with patch("quant_signals.FUNDAMENTALS_DIR", tmp_path), patch.object(engine, "load_parquet", return_value=frame):
+    with patch("quant.quant_signals.FUNDAMENTALS_DIR", tmp_path), patch.object(engine, "load_parquet", return_value=frame):
         engine.analyze_ticker(ticker)
 
     conn = _db.get_connection()
@@ -410,7 +404,7 @@ def test_quant_cache_readers_reject_symlinks_outside_cache_roots(tmp_path):
     outside_json.write_text('{"currency": "USD"}')
     (history_root / "ZZLINK.parquet").symlink_to(outside_parquet)
     (fundamentals_root / "ZZLINK.json").symlink_to(outside_json)
-    with patch("quant_signals.HISTORICAL_DIR", history_root), patch("quant_signals.FUNDAMENTALS_DIR", fundamentals_root):
+    with patch("quant.quant_signals.HISTORICAL_DIR", history_root), patch("quant.quant_signals.FUNDAMENTALS_DIR", fundamentals_root):
         engine = QuantEngine()
         assert engine.load_parquet("ZZLINK") is None
         assert engine.load_fundamentals("ZZLINK") == {}
@@ -464,14 +458,13 @@ class TestPartialSkipWarning:
     def test_warns_once_per_ticker_then_demotes_to_debug(self, caplog):
         quant_signals._PARTIAL_SKIP_WARNED.discard("ZZPSKIP.L")
         try:
-            with caplog.at_level(logging.DEBUG, logger="quant_signals"):
+            with caplog.at_level(logging.DEBUG, logger="quant.quant_signals"):
                 quant_signals._log_partial_skip("ZZPSKIP.L")
                 quant_signals._log_partial_skip("ZZPSKIP.L")
             levels = [r.levelno for r in caplog.records if "ZZPSKIP.L" in r.getMessage()]
             assert levels == [logging.WARNING, logging.DEBUG]
         finally:
             quant_signals._PARTIAL_SKIP_WARNED.discard("ZZPSKIP.L")
-
 
 
 class TestPreemptiveVolatilityDefense:
@@ -493,7 +486,7 @@ class TestPreemptiveVolatilityDefense:
         engine = QuantEngine()
         try:
             with patch.object(engine, "load_parquet", return_value=frame), patch.object(engine, "load_fundamentals", return_value={}), \
-                    patch.object(engine, "save_to_db") as save, patch("quant_signals.log_score_event"):
+                    patch.object(engine, "save_to_db") as save, patch("quant.quant_signals.log_score_event"):
                 engine.analyze_ticker("ZZDEF")
         finally:
             engine.close()

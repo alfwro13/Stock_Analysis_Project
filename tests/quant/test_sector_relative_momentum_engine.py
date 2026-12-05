@@ -1,5 +1,5 @@
 """
-tests/test_sector_relative_momentum_engine.py -- Sector-Relative Momentum
+Sector-Relative Momentum
 
   score_cohort()                 -- leave-one-out peer return, ranks, percentile, ties, minimum peers
   run_sector_relative_momentum() -- cohorts (sector x currency), unavailable reasons, idempotency, retention
@@ -7,18 +7,14 @@ tests/test_sector_relative_momentum_engine.py -- Sector-Relative Momentum
   run_sector_relative_momentum_job() -- the scheduler runner itself
 """
 
-import sys
-from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from db import database as db
-import sector_relative_momentum_engine as srm
+from quant import sector_relative_momentum_engine as srm
 
 pytestmark = pytest.mark.restore_tables("sector_relative_momentum_results")
 
@@ -361,7 +357,7 @@ class TestReaders:
 class TestRunner:
     def test_runner_invokes_engine_and_records_the_run(self):
         from scheduling import scheduler_jobs
-        with patch("sector_relative_momentum_engine.run_sector_relative_momentum",
+        with patch("quant.sector_relative_momentum_engine.run_sector_relative_momentum",
                    return_value={"scored": 3, "cohorts": 1, "stored": 6}) as run, \
              patch("scheduling.scheduler_jobs.record_job_run") as record, \
              patch("scheduling.scheduler_jobs.log_sched_notification") as log:
@@ -372,7 +368,7 @@ class TestRunner:
 
     def test_runner_logs_error_and_still_records_the_run(self):
         from scheduling import scheduler_jobs
-        with patch("sector_relative_momentum_engine.run_sector_relative_momentum", side_effect=RuntimeError("boom")), \
+        with patch("quant.sector_relative_momentum_engine.run_sector_relative_momentum", side_effect=RuntimeError("boom")), \
              patch("scheduling.scheduler_jobs.record_job_run") as record, \
              patch("scheduling.scheduler_jobs.log_sched_notification") as log:
             scheduler_jobs.run_sector_relative_momentum_job()

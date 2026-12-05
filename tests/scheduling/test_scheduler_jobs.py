@@ -50,7 +50,7 @@ class TestRunMlInferenceWiresPredictedMovers:
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
              patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
              patch("ml.predicted_movers_engine.log_predictions", side_effect=lambda: order.append("log") or 0), \
-             patch("score_analysis.snapshot_buy_recommendations", side_effect=lambda: order.append("snapshot") or 4) as snapshot, \
+             patch("quant.score_analysis.snapshot_buy_recommendations", side_effect=lambda: order.append("snapshot") or 4) as snapshot, \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_ml_inference()
         snapshot.assert_called_once_with()
@@ -59,7 +59,7 @@ class TestRunMlInferenceWiresPredictedMovers:
 
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=[]), \
              patch("scheduling.scheduler_jobs.DataEngine") as engine_cls, \
-             patch("score_analysis.snapshot_buy_recommendations", side_effect=RuntimeError("secret detail")), \
+             patch("quant.score_analysis.snapshot_buy_recommendations", side_effect=RuntimeError("secret detail")), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
              patch("scheduling.scheduler_jobs.logger") as log:
             engine_cls.return_value.get_all_tickers.return_value = []

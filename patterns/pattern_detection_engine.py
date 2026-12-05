@@ -28,7 +28,7 @@ from db.database import (
     replaying_deferred_write,
     write_or_defer,
 )
-from indicators import compute_rsi, compute_volume_sma
+from quant.indicators import compute_rsi, compute_volume_sma
 from notifications.notification_engine import notify
 from utils import safe_ticker_filename
 
@@ -256,7 +256,7 @@ class PatternDetectionEngine:
             # actually being logged this scan (log_pattern_detection() is already selective,
             # unlike trap_phase_history's unconditional daily insert), via the same score_analysis
             # batch functions Idea A/B themselves use.
-            from score_analysis import evaluate_pillar_confluence_batch, compute_regime_weighted_score_batch
+            from quant.score_analysis import evaluate_pillar_confluence_batch, compute_regime_weighted_score_batch
             tickers_to_log = [row["ticker"] for row in to_log]
             confluence_by_ticker = evaluate_pillar_confluence_batch(tickers_to_log)
             regime_score_by_ticker = compute_regime_weighted_score_batch(tickers_to_log)

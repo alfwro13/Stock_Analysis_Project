@@ -349,7 +349,7 @@ class AIPromptEngine:
             return "Sector unknown; peer comparison unavailable."
 
         try:
-            from sector_relative_momentum_engine import DEFAULT_WINDOW, STATUS_LABELS, get_cohort_standing
+            from quant.sector_relative_momentum_engine import DEFAULT_WINDOW, STATUS_LABELS, get_cohort_standing
 
             standing = get_cohort_standing(ticker, DEFAULT_WINDOW)
             row = standing["row"] if standing else None

@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from indicators import compute_rsi, compute_volume_sma
+from quant.indicators import compute_rsi, compute_volume_sma
 from patterns.parabolic_stretch_engine import (
     _find_latest_stretch,
     phase_label,

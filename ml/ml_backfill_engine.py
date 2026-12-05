@@ -6,7 +6,7 @@ from typing import List, Optional, Tuple
 import pandas as pd
 
 from data_engine import DataEngine, load_or_fetch_daily_history
-from indicators import QUANT_HISTORY_COLUMNS, compute_quant_indicator_frame
+from quant.indicators import QUANT_HISTORY_COLUMNS, compute_quant_indicator_frame
 from db.database import get_connection, log_notification
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,7 @@ def download_spy_benchmark() -> Optional[pd.DataFrame]:
     """
     Loads SPY OHLCV data for relative strength calculations.
     Called once before the main ticker loop. Returns None on failure.
-    Shared with quant_engine.py's daily scan — the canonical source for rel_strength_5d/20d.
+    Shared with quant/quant_engine.py's daily scan — the canonical source for rel_strength_5d/20d.
     """
     try:
         spy = load_or_fetch_daily_history("SPY")

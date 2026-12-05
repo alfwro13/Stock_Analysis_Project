@@ -22,7 +22,7 @@ from yahoo_engine import yahoo_engine
 from markets.market_session_helpers import reported_session
 from universe import profile_engine
 from notifications.notification_engine import notify
-from quant_signals import QuantEngine
+from quant.quant_signals import QuantEngine
 from tools.network_engine import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
 import time_engine
 
@@ -391,7 +391,7 @@ def refresh_single_ticker(ticker: str) -> list:
     from ml.ml_inference_engine import update_daily_ml_predictions
     from news.news_feed_engine import fetch_ticker_news
     from helpers.portfolio_service import refresh_fx_rates
-    from quant_engine import scan_ticker
+    from quant.quant_engine import scan_ticker
     from risk.risk_engine import update_all_tail_risks
     from universe import forensic_engine
     from universe.reverse_dcf_engine import run_reverse_dcf

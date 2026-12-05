@@ -744,8 +744,8 @@ def test_css_version_is_nonempty_string():
 
 @pytest.mark.config
 def test_indicators_module_exports_required_functions():
-    """indicators.py must export all the canonical indicator functions."""
-    import indicators
+    """quant/indicators.py must export all the canonical indicator functions."""
+    from quant import indicators
     required_functions = [
         "compute_rsi",
         "compute_macd",
@@ -757,7 +757,7 @@ def test_indicators_module_exports_required_functions():
     ]
     for fn_name in required_functions:
         assert hasattr(indicators, fn_name), (
-            f"indicators.py is missing '{fn_name}' — "
+            f"quant/indicators.py is missing '{fn_name}' — "
             "this will break any engine that calls it"
         )
         assert callable(getattr(indicators, fn_name)), (

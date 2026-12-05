@@ -152,9 +152,9 @@ def _seed_stress_dates(*dates):
 
 
 def _backfill_with_stubs():
-    with patch("score_analysis.evaluate_pillar_confluence_as_of",
+    with patch("quant.score_analysis.evaluate_pillar_confluence_as_of",
                return_value={"bullish_pillars": [], "bearish_pillars": [], "confluence": False, "direction": None}), \
-         patch("score_analysis.compute_regime_weighted_score_as_of", return_value=None):
+         patch("quant.score_analysis.compute_regime_weighted_score_as_of", return_value=None):
         return are.backfill_historical_confluence_features()
 
 
@@ -209,9 +209,9 @@ class TestBackfillHistoricalConfluenceFeatures:
     def test_reconstructs_features_for_unbackfilled_rows(self):
         _seed_trap_row("BF1", 1, confluence_features_ts=None, pillar_technical=None,
                         pillar_statistical=None, pillar_ml=None, regime_weighted_score=None)
-        with patch("score_analysis.evaluate_pillar_confluence_as_of",
+        with patch("quant.score_analysis.evaluate_pillar_confluence_as_of",
                    return_value={"bullish_pillars": ["technical", "ml"], "bearish_pillars": [], "confluence": True, "direction": "bullish"}), \
-             patch("score_analysis.compute_regime_weighted_score_as_of", return_value={"score": 72.5, "regime": "Bull", "components": {}}):
+             patch("quant.score_analysis.compute_regime_weighted_score_as_of", return_value={"score": 72.5, "regime": "Bull", "components": {}}):
             result = are.backfill_historical_confluence_features()
 
         assert result["updated"] == 1
@@ -231,9 +231,9 @@ class TestBackfillHistoricalConfluenceFeatures:
 
     def test_is_idempotent(self):
         _seed_trap_row("BF2", 1, confluence_features_ts=None)
-        with patch("score_analysis.evaluate_pillar_confluence_as_of",
+        with patch("quant.score_analysis.evaluate_pillar_confluence_as_of",
                    return_value={"bullish_pillars": [], "bearish_pillars": [], "confluence": False, "direction": None}), \
-             patch("score_analysis.compute_regime_weighted_score_as_of", return_value=None):
+             patch("quant.score_analysis.compute_regime_weighted_score_as_of", return_value=None):
             first = are.backfill_historical_confluence_features()
             second = are.backfill_historical_confluence_features()
         assert first["updated"] == 1
@@ -242,9 +242,9 @@ class TestBackfillHistoricalConfluenceFeatures:
     def test_covers_both_trap_and_pattern_tables(self):
         _seed_trap_row("BF3", 1, confluence_features_ts=None)
         _seed_pattern_row("BF4", direction_correct_14d=1, confluence_features_ts=None)
-        with patch("score_analysis.evaluate_pillar_confluence_as_of",
+        with patch("quant.score_analysis.evaluate_pillar_confluence_as_of",
                    return_value={"bullish_pillars": [], "bearish_pillars": [], "confluence": False, "direction": None}), \
-             patch("score_analysis.compute_regime_weighted_score_as_of", return_value=None):
+             patch("quant.score_analysis.compute_regime_weighted_score_as_of", return_value=None):
             result = are.backfill_historical_confluence_features()
         assert result["updated"] == 2
 

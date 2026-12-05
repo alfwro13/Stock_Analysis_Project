@@ -742,7 +742,7 @@ def test_post_watchlist_add_with_mock(client):
         patch("accounts.accounts_engine.resolve_watchlist_metadata", return_value=fake_meta),
         patch("universe.profile_engine.update_single_profile"),
         patch("data_engine.fetch_and_save_single_ticker"),
-        patch("quant_signals.QuantEngine"),
+        patch("quant.quant_signals.QuantEngine"),
     ):
         resp = client.post("/api/watchlist/add", json={"ticker": "AAPL"})
     assert resp.status_code == 200
@@ -762,7 +762,7 @@ def test_post_watchlist_add_unknown_ticker_triggers_yahoo_fetch(client):
         patch("accounts.accounts_engine.resolve_watchlist_metadata", return_value=fake_meta),
         patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
-        patch("quant_signals.QuantEngine"),
+        patch("quant.quant_signals.QuantEngine"),
     ):
         resp = client.post("/api/watchlist/add", json={"ticker": "ZZZNOTREAL3"})
     assert resp.status_code == 200
@@ -793,7 +793,7 @@ def test_post_watchlist_add_known_ticker_skips_yahoo_fetch(client):
         patch("accounts.accounts_engine.has_cached_fundamentals", return_value=True),
         patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
-        patch("quant_signals.QuantEngine"),
+        patch("quant.quant_signals.QuantEngine"),
     ):
         resp = client.post("/api/watchlist/add", json={"ticker": "AAPL"})
     assert resp.status_code == 200
@@ -821,7 +821,7 @@ def test_post_watchlist_add_known_ticker_without_fundamentals_dump_fetches_it(cl
         patch("accounts.accounts_engine.has_cached_fundamentals", return_value=False),
         patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
-        patch("quant_signals.QuantEngine"),
+        patch("quant.quant_signals.QuantEngine"),
     ):
         resp = client.post("/api/watchlist/add", json={"ticker": "ZZNODUMP"})
     assert resp.status_code == 200
@@ -845,7 +845,7 @@ def test_post_watchlist_add_ticker_excluded_from_yahoo_is_added_without_a_fetch(
         patch("accounts.accounts_engine.is_excluded_from_yahoo_fetch", return_value=True),
         patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
-        patch("quant_signals.QuantEngine") as mock_engine,
+        patch("quant.quant_signals.QuantEngine") as mock_engine,
     ):
         resp = client.post("/api/watchlist/add", json={"ticker": "ZZEXCLUDED"})
     assert resp.status_code == 200
@@ -881,7 +881,7 @@ def test_post_watchlist_add_missing_stock_signals_row_triggers_analyze(client):
         patch("accounts.accounts_engine.has_cached_fundamentals", return_value=True),
         patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
-        patch("quant_signals.QuantEngine", return_value=mock_engine),
+        patch("quant.quant_signals.QuantEngine", return_value=mock_engine),
     ):
         resp = client.post("/api/watchlist/add", json={"ticker": "ZZANALYZEME"})
     assert resp.status_code == 200
@@ -920,7 +920,7 @@ def test_post_watchlist_add_existing_stock_signals_row_skips_analyze(client):
         patch("accounts.accounts_engine.resolve_watchlist_metadata", return_value=fake_meta),
         patch("universe.profile_engine.update_single_profile"),
         patch("data_engine.fetch_and_save_single_ticker"),
-        patch("quant_signals.QuantEngine", return_value=mock_engine),
+        patch("quant.quant_signals.QuantEngine", return_value=mock_engine),
     ):
         resp = client.post("/api/watchlist/add", json={"ticker": "AAPL"})
     assert resp.status_code == 200

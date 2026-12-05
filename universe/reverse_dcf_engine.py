@@ -226,7 +226,7 @@ def _revenue_fallback(row: dict, history: dict, market_cap: float, ttm_revenue: 
 
 def _scope() -> list:
     from data_engine import DataEngine
-    from quant_signals import QuantEngine
+    from quant.quant_signals import QuantEngine
 
     scope = QuantEngine._scan_scope()
     return sorted(scope if scope is not None else {normalize_ticker(t) for t in DataEngine().get_all_tickers()})

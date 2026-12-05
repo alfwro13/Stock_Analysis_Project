@@ -1,19 +1,15 @@
 """
-tests/test_indicators_volatility.py — compute_true_range / compute_bollinger_bands /
-compute_keltner_channel_series (indicators.py), added for the Volatility Squeeze and NR4/NR7
+compute_true_range / compute_bollinger_bands /
+compute_keltner_channel_series (quant/indicators.py), added for the Volatility Squeeze and NR4/NR7
 Narrow Range Pattern Detection families.
 """
 
-import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-from indicators import compute_true_range, compute_bollinger_bands, compute_keltner_channel_series
+from quant.indicators import compute_true_range, compute_bollinger_bands, compute_keltner_channel_series
 
 
 def _make_ohlcv(n: int = 100, seed: int = 42) -> pd.DataFrame:

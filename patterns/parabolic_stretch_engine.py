@@ -5,7 +5,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from indicators import compute_smas
+from quant.indicators import compute_smas
 
 # GUI name: "Pattern Detection" (Parabolic Stretch / Rubber Band family). Canonical scheduled-job
 # names live in scheduling.scheduler_manifest.JOB_GRAPH; the registry contract lives in patterns/pattern_detection_engine.py.

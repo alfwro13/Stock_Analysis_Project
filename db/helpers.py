@@ -520,7 +520,7 @@ def article_summary(publisher: Optional[str], summary: Optional[str], repeated: 
 
 def get_next_earnings_dates(tickers: List[str]) -> dict:
     """{ticker: {"company_name", "next_earnings_date"}} from stock_signals for `tickers` — the
-    single shared read of the value written nightly by the Quant Scan (quant_signals.py) and
+    single shared read of the value written nightly by the Quant Scan (quant/quant_signals.py) and
     weekly by the Universe Fundamentals sync, both from Yahoo's earningsTimestamp field. Callers
     checking "does this ticker have earnings soon" must use this instead of re-deriving the date
     via a live yahoo_engine.get_ticker_info()/get_earnings_dates() call."""
@@ -1239,7 +1239,7 @@ def log_earnings_drift_prediction(
     predicted_pct_20d: Optional[float], target_date_20d: str,
 ) -> None:
     """Logs (or, while unresolved, refreshes) a post-earnings drift prediction. Uses ON CONFLICT
-    DO UPDATE rather than INSERT OR REPLACE (mirrors quant_signals.py's own reasoning for the
+    DO UPDATE rather than INSERT OR REPLACE (mirrors quant/quant_signals.py's own reasoning for the
     same choice) so a daily re-run in the days before earnings can re-anchor pre_earnings_close
     to a fresher close without a bare REPLACE resetting id/actual_* columns — and the WHERE guard
     ensures a row that has already started resolving is never clobbered by a stale re-run."""

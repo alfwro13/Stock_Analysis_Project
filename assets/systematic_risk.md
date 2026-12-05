@@ -75,7 +75,7 @@ if m_spike >= _MACRO_YIELD_SURGE_PCT:   # 1.5%
 
 `_MACRO_YIELD_SURGE_PCT = 1.5` (a module-level constant in `alerts/intraday_orchestrator.py`). The alert is dispatched through the unified notification router (`notify()`, source `Macro`) rather than a direct Nextcloud call, and is deduplicated/cooldown-gated via `_evaluate_alert_gate()` like the other intraday condition-severity alerts (see AGENTS.md rule 19).
 
-### **C. 60-Day Rolling Asset-Yield Correlation — `quant_signals.py`**
+### **C. 60-Day Rolling Asset-Yield Correlation — `quant/quant_signals.py`**
 
 To determine if an individual stock is sensitive to interest rate fluctuations, the nightly Quant Scan (`QuantEngine.analyze_ticker()`) calculates the rolling Pearson correlation coefficient between the daily returns of the asset and the daily returns of a sovereign-yield benchmark over a 60-day window:
 

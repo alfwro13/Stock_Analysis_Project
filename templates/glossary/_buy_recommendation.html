@@ -17,7 +17,7 @@
             <div class="term-box">
                 <span class="term-title">The Recommendation Risk/Reward Gate</span>
                 <p>A bullish setup with a poor reward-to-risk trade-off isn't worth flagging even if the signals agree. The gate computes <strong>Entry</strong> (current price), <strong>Stop</strong> (the same ATR-based stop-loss this app's Position Sizing tool already uses), and <strong>Take-Profit</strong> (see below), then requires <code>(Take-Profit − Entry) / (Entry − Stop) &gt;= Min. Risk/Reward Ratio</code> — a configurable minimum (default 1.5) editable in Settings → Position Sizing Defaults. A ticker with bullish confluence but a Risk/Reward ratio below the minimum shows as "No" with the computed ratio, not a silent omission — the operator can see exactly why it didn't qualify.</p>
-                <div class="rule">Gate: bullish Pillar Confluence AND Risk/Reward &gt;= Min. Risk/Reward Ratio. See <code>risk.position_sizing.passes_risk_reward_gate()</code> and <code>score_analysis.evaluate_buy_recommendation()</code>.</div>
+                <div class="rule">Gate: bullish Pillar Confluence AND Risk/Reward &gt;= Min. Risk/Reward Ratio. See <code>risk.position_sizing.passes_risk_reward_gate()</code> and <code>quant.score_analysis.evaluate_buy_recommendation()</code>.</div>
             </div>
 
             <div class="term-box">

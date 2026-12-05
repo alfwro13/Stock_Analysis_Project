@@ -193,7 +193,7 @@ def detect_pole(
 
 
 def candle_body_wick_metrics(open_: float, high: float, low: float, close: float) -> dict:
-    """Body/wick decomposition for a single OHLC bar — shared by quant_signals.py's
+    """Body/wick decomposition for a single OHLC bar — shared by quant/quant_signals.py's
     Quantamental scoring and patterns/candlestick_trigger_engine.py's Pattern Detection family so the
     two never drift apart on what counts as a body vs. a wick."""
     body = abs(open_ - close)

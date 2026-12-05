@@ -1,22 +1,12 @@
 """
-tests/test_candlestick_patterns.py
-
-Unit tests for get_candlestick_patterns() in quant_signals.py.
+Unit tests for get_candlestick_patterns() in quant/quant_signals.py.
 All tests use hand-crafted OHLC candles with known anatomy so the
 expected result is deterministic without any network or DB access.
 """
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import pytest
 import pandas as pd
 
-import numpy as np
-
-from quant_signals import get_candlestick_patterns, QuantEngine
+from quant.quant_signals import get_candlestick_patterns, QuantEngine
 
 
 def _candle(open_: float, high: float, low: float, close: float) -> pd.Series:

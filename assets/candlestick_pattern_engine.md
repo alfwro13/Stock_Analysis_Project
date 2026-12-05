@@ -1,6 +1,6 @@
 ## Candlestick Pattern Recognition Engine
 
-The candlestick engine is a rule-based structural analyser that evaluates the last three daily OHLC candles on every ticker refresh cycle. It is implemented in `quant_signals.py → get_candlestick_patterns(prev2, prev1, curr)` and runs as part of the `QuantEngine.analyze_ticker()` pipeline. Patterns are **not mutually exclusive at the tier level** — a single day can score multiple confluent signals (e.g., a Bullish Engulfing that is also a Hammer). The only mutually exclusive block is the Tier 3 single-candle section, where Hammer, Shooting Star, and Doji compete in a priority chain.
+The candlestick engine is a rule-based structural analyser that evaluates the last three daily OHLC candles on every ticker refresh cycle. It is implemented in `quant/quant_signals.py → get_candlestick_patterns(prev2, prev1, curr)` and runs as part of the `QuantEngine.analyze_ticker()` pipeline. Patterns are **not mutually exclusive at the tier level** — a single day can score multiple confluent signals (e.g., a Bullish Engulfing that is also a Hammer). The only mutually exclusive block is the Tier 3 single-candle section, where Hammer, Shooting Star, and Doji compete in a priority chain.
 
 ---
 
@@ -204,7 +204,7 @@ The maximum theoretical contribution from candlestick patterns alone in one sess
 
 ### Test Coverage
 
-All 11 patterns have dedicated unit tests in `tests/test_candlestick_patterns.py`. Tests use hand-crafted `pd.Series` OHLC candles with known geometry so results are fully deterministic without any network or database access. Coverage includes:
+All 11 patterns have dedicated unit tests in `tests/quant/test_candlestick_patterns.py`. Tests use hand-crafted `pd.Series` OHLC candles with known geometry so results are fully deterministic without any network or database access. Coverage includes:
 
 - Positive detection for every pattern
 - Score value assertions for all new patterns

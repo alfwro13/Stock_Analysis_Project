@@ -5,7 +5,7 @@ from typing import Optional
 import pandas as pd
 import ta
 import textwrap
-from quant_signals import get_candlestick_patterns
+from quant.quant_signals import get_candlestick_patterns
 from visuals.macro import apply_sentiment_chart_layout
 import time_engine
 

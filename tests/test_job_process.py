@@ -307,7 +307,7 @@ def test_update_universe_entry_runs_the_five_steps_in_order_with_the_pool():
     with _stdin(UNIVERSE_JOB), patch.object(proc, "open", mock_open(), create=True), \
             patch.object(proc.logging, "basicConfig"), \
             patch("data_engine.DataEngine", return_value=engine), \
-            patch("quant_signals.QuantEngine", return_value=quant), \
+            patch("quant.quant_signals.QuantEngine", return_value=quant), \
             patch("universe.universe_fundamentals_engine.refresh_due_fundamentals",
                   side_effect=lambda: order.append("fundamentals")), \
             patch("universe.reverse_dcf_engine.run_reverse_dcf",

@@ -17,7 +17,7 @@ from reports.reports_engine import (
     get_dividend_harvest_setups, get_garp_tenbaggers, get_leaders_laggards, get_mean_reversion_setups,
     get_quality_compounders, get_quality_on_sale, get_sector_trends,
 )
-from sector_relative_momentum_engine import (
+from quant.sector_relative_momentum_engine import (
     DEFAULT_WINDOW, SCOPE_UNIVERSE as RELATIVE_MOMENTUM_UNIVERSE, STATUS_OK, get_report_rows,
 )
 from utils import clean_display_text

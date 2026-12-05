@@ -115,7 +115,7 @@ Based on Jegadeesh & Titman (1993) *"Returns to Buying Winners and Selling Loser
 | `mom_6m` | `pct_change(126)` | Medium-term momentum |
 | `mom_12m_skip1m` | `pct_change(252) - pct_change(21)` | Skip-1-month momentum. The most recent month is subtracted to remove the short-term mean-reversal effect documented by Jegadeesh & Titman. Raw 12-month momentum is contaminated by the last month's return which tends to reverse at short horizons |
 
-**Computation strategy:** All momentum features are computed during `run_historical_backfill()` from the full 504-day yfinance download *before* the `dropna()` call. This ensures the 252-day lookback has sufficient history. Values are stored in the `quant_signals` table and read directly at training and inference — no historical lookback is required at inference time. The weekly backfill, the Daily Quant Screener (latest row only) and Repair Data (from a repaired bar forward) all derive these `quant_signals` indicator columns from the single shared builder `indicators.compute_quant_indicator_frame()`, so the formulas cannot drift between writers.
+**Computation strategy:** All momentum features are computed during `run_historical_backfill()` from the full 504-day yfinance download *before* the `dropna()` call. This ensures the 252-day lookback has sufficient history. Values are stored in the `quant_signals` table and read directly at training and inference — no historical lookback is required at inference time. The weekly backfill, the Daily Quant Screener (latest row only) and Repair Data (from a repaired bar forward) all derive these `quant_signals` indicator columns from the single shared builder `quant.indicators.compute_quant_indicator_frame()`, so the formulas cannot drift between writers.
 
 ### 4.3 Volatility Regime Features (2)
 
@@ -383,7 +383,7 @@ Std:              11.56
 
 **Change:** Added 2 relative strength features: `rel_strength_5d`, `rel_strength_20d`  
 **Scientific basis:** Cross-sectional momentum — stocks outperforming the market index tend to continue outperforming (Jegadeesh & Titman, 1993; Carhart, 1997 *"On Persistence in Mutual Fund Performance"*, Journal of Finance 52(1), pp. 57–82). Relative strength strips out the market beta component, isolating idiosyncratic price leadership from stocks simply rising with the tide.  
-**Implementation note:** SPY downloaded once via `download_spy_benchmark()` (`ml/ml_backfill_engine.py`, shared with `quant_engine.py`'s daily scan) before the main ticker loop. UK stock caveat documented — SPY used as universal benchmark; FTSE-relative strength would be marginally more accurate for `.L` tickers.
+**Implementation note:** SPY downloaded once via `download_spy_benchmark()` (`ml/ml_backfill_engine.py`, shared with `quant/quant_engine.py`'s daily scan) before the main ticker loop. UK stock caveat documented — SPY used as universal benchmark; FTSE-relative strength would be marginally more accurate for `.L` tickers.
 
 **Result:**
 ```
@@ -480,7 +480,7 @@ Std:              11.62
 
 ### 8.1 Data Source
 All data sourced from Yahoo Finance via `yfinance`. Known limitations:
-- **Dividend yield units:** Yahoo's `dividendYield` is a percent for every listing (2.21 means 2.21%); `helpers.fundamentals_helpers.dividend_yield_fraction()` stores it as a fraction in both writers (`quant_signals.py`, `universe/universe_fundamentals_engine.py`).
+- **Dividend yield units:** Yahoo's `dividendYield` is a percent for every listing (2.21 means 2.21%); `helpers.fundamentals_helpers.dividend_yield_fraction()` stores it as a fraction in both writers (`quant/quant_signals.py`, `universe/universe_fundamentals_engine.py`).
 - **Mixed-currency valuation ratios:** when `financialCurrency` differs from the quote currency (a US ADR with TWD, EUR or KRW financials), Yahoo's `priceToBook` and `priceToSalesTrailing12Months` mix the two currencies. `helpers.fundamentals_helpers.currency_safe_price_ratios()` rebuilds them from the currency-free identities P/B = trailing P/E x ROE and P/S = trailing P/E x profit margin, and stores NULL for a ratio whose inputs are missing or not positive.
 - **Missing fundamentals:** ETFs, futures, and some international stocks have NULL fundamental data. Handled via cross-sectional median imputation.
 - **Earnings dates unreliability:** yfinance earnings dates are unreliable for some tickers. Not currently used in ML features.
@@ -570,8 +570,8 @@ The shared `ml/model_compatibility_engine.py` loader checks the sidecar before u
 | Table | Column | Description |
 |---|---|---|
 | `quant_signals` | `ml_confidence_score` | Score 0–100. Updated daily by inference |
-| `quant_signals` | `mom_1m` through `mom_12m_skip1m`, `atr_pct` | Momentum/volatility features, written by the daily quant scan (`quant_engine.py`) and re-derived over the full 2-year window by the weekly backfill |
-| `quant_signals` | `hist_vol_20`, `rel_strength_5d`, `rel_strength_20d` | Written by the daily quant scan (`quant_engine.py`) as well as the weekly backfill, so `score_quantile_predictions()`'s same-date "all features non-null" query succeeds every day (`ml.ml_backfill_engine.download_spy_benchmark()` aligns the cached SPY history to the ticker's dates with a `method='ffill'` reindex). `rel_strength_5d`/`20d` still require SPY data (`None` on failure — `ml.ml_backfill_engine.download_spy_benchmark()`, shared by both the daily scan and the weekly backfill); `hist_vol_20` has no SPY dependency and always populates |
+| `quant_signals` | `mom_1m` through `mom_12m_skip1m`, `atr_pct` | Momentum/volatility features, written by the daily quant scan (`quant/quant_engine.py`) and re-derived over the full 2-year window by the weekly backfill |
+| `quant_signals` | `hist_vol_20`, `rel_strength_5d`, `rel_strength_20d` | Written by the daily quant scan (`quant/quant_engine.py`) as well as the weekly backfill, so `score_quantile_predictions()`'s same-date "all features non-null" query succeeds every day (`ml.ml_backfill_engine.download_spy_benchmark()` aligns the cached SPY history to the ticker's dates with a `method='ffill'` reindex). `rel_strength_5d`/`20d` still require SPY data (`None` on failure — `ml.ml_backfill_engine.download_spy_benchmark()`, shared by both the daily scan and the weekly backfill); `hist_vol_20` has no SPY dependency and always populates |
 
 ### UI Colour Thresholds
 

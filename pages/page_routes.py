@@ -755,7 +755,7 @@ async def ai_contagion_page(request: Request):
 
 @page_router.get("/score-history", response_class=HTMLResponse)
 def score_history_page(request: Request, filter: str = "all", ref: str = ""):
-    from score_analysis import get_score_analysis
+    from quant.score_analysis import get_score_analysis
     valid_filters = {"all", "portfolio", "watchlist"}
     active_filter = filter if filter in valid_filters else "all"
     data = get_score_analysis(active_filter)

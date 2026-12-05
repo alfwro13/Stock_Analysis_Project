@@ -7,7 +7,7 @@ from typing import List
 import pandas as pd
 from constants import QUANT_SCAN_MIN_BARS
 from data_engine import load_or_fetch_daily_history
-from indicators import compute_keltner_channel, compute_quant_indicator_frame, compute_volume_profile
+from quant.indicators import compute_keltner_channel, compute_quant_indicator_frame, compute_volume_profile
 from ml.ml_backfill_engine import download_spy_benchmark
 
 from db.database import get_connection, log_notification

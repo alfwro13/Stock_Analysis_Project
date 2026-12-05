@@ -19,7 +19,7 @@ from db.helpers import get_mutual_fund_tickers, get_next_earnings_dates, parse_u
 from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
 from markets.market_pulse import get_all_cached_pulse
 from pages.page_data_signal_rows import fetch_watchlist_signal_rows
-from score_analysis import (
+from quant.score_analysis import (
     compute_regime_weighted_score_batch,
     evaluate_buy_recommendation_batch,
     evaluate_pillar_confluence_batch,

@@ -3,7 +3,7 @@
 Sector-Relative Momentum answers "is this stock beating its own sector?". For every equity it compares the stock's cumulative return over the last 63 or 126 trading sessions with the median return of its sector peers, and ranks the stock inside that peer group. It measures strength against **peers**, not against the market — that is what `rel_strength_5d` / `rel_strength_20d` (ticker return minus SPY return) already do. It is not a forecast and not a conviction score.
 
 Page route: `GET /sector-relative-momentum` (Reports hub card)
-Engine: `sector_relative_momentum_engine.py`
+Engine: `quant/sector_relative_momentum_engine.py`
 Scheduler job: `sector_relative_momentum_job` (Settings → Sector-Relative Momentum card; default Mon–Fri 19:20 local, enabled)
 DB table: `sector_relative_momentum_results`
 Shared helper: `helpers.price_history_helpers.session_window_returns()`

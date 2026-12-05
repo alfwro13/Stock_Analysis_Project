@@ -28,7 +28,7 @@ from ops.maintenance_engine import MaintenanceEngine
 from ops.backup_engine import RESTORE_BUSY_MESSAGE, RestoreBusy, get_backup_status, restore_backup, run_backup
 from accounts.ghostfolio_sync import GhostfolioSyncEngine
 from data_engine import DataEngine
-from quant_engine import run_daily_quant_scan
+from quant.quant_engine import run_daily_quant_scan
 from risk.earnings_vol_engine import run_earnings_vol_scan
 from universe.universe_engine import update_market_universe
 from utils import INVALID_TICKER_MESSAGE, is_valid_ticker

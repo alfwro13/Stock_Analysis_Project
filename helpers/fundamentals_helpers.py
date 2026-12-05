@@ -1,4 +1,4 @@
-"""Pure fundamental-metric helpers; no I/O, no DB — imported by both quant_signals.py and universe/universe_fundamentals_engine.py."""
+"""Pure fundamental-metric helpers; no I/O, no DB — imported by both quant/quant_signals.py and universe/universe_fundamentals_engine.py."""
 import logging
 import math
 from datetime import datetime

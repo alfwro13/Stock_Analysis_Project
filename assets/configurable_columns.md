@@ -105,7 +105,7 @@ See the Reverse DCF term in the Glossary.
 Four columns in the `Sector-Relative Momentum` category, on both pages, one pair per window:
 `sector_rel_mom_63` / `sector_rel_mom_126` (relative return in percentage points, `fmt: "ratio2"`)
 and `sector_rel_rank_63` / `sector_rel_rank_126` (1 = strongest in the cohort, `fmt: "int"`).
-Values come from `sector_relative_momentum_engine.get_column_values()`, one batched read of the
+Values come from `quant.sector_relative_momentum_engine.get_column_values()`, one batched read of the
 latest `sector_relative_momentum_results` row per ticker, merged into each row dict by
 `pages.page_data_portfolio.enrich_signal_row()` (used by both pages) before `build_optional_column_cells()`.
 Only scored rows contribute a value; a ticker that is unavailable (not an equity, no sector, fewer

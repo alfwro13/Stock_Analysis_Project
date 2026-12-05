@@ -33,8 +33,8 @@ from accounts.portfolio_metrics_engine import queue_portfolio_totals_refresh
 from ml.ml_backfill_engine import run_historical_backfill
 from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
 from job_process import ChildJobFailed, run_child_job
-from quant_engine import run_daily_quant_scan
-from quant_signals import QuantEngine
+from quant.quant_engine import run_daily_quant_scan
+from quant.quant_signals import QuantEngine
 from news.sentiment_engine import run_nextcloud_alert
 from ops.system_check_engine import run_system_checks
 from macro.treasury_auction_engine import check_auction_results
@@ -634,7 +634,7 @@ def run_ml_inference():
             logged = log_predictions()
             logger.info("Predicted Movers: logged %d new predictions, resolved %d outcomes.", logged, resolved)
         try:
-            from score_analysis import snapshot_buy_recommendations
+            from quant.score_analysis import snapshot_buy_recommendations
             logger.info("Buy Recommendation history: recorded %d tickers.", snapshot_buy_recommendations())
         except Exception as e:
             logger.error("Buy Recommendation history snapshot failed: %s", type(e).__name__)
@@ -1251,7 +1251,7 @@ def run_pairs_spread_monitor_job():
 
 
 def run_sector_relative_momentum_job():
-    from sector_relative_momentum_engine import run_sector_relative_momentum
+    from quant.sector_relative_momentum_engine import run_sector_relative_momentum
     _mark_job_started(job_label("sector_relative_momentum_job"))
     try:
         summary = run_sector_relative_momentum()

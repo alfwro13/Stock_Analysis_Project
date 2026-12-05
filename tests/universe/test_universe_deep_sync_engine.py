@@ -111,7 +111,7 @@ def _run_with_mocked_stages(tickers, stage_exceptions=None):
     with (
         patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync",
               side_effect=lambda *a, **kw: _maybe_raise(fund_exc)),
-        patch("quant_engine.run_daily_quant_scan",
+        patch("quant.quant_engine.run_daily_quant_scan",
               side_effect=lambda *a, **kw: _maybe_raise(tech_exc)),
         patch("ml.ml_backfill_engine.run_historical_backfill",
               side_effect=lambda *a, **kw: _maybe_raise(mom_exc)),
@@ -237,7 +237,7 @@ class TestDeepSyncStageCheckpointing:
 
         with (
             patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync") as mock_s1,
-            patch("quant_engine.run_daily_quant_scan"),
+            patch("quant.quant_engine.run_daily_quant_scan"),
             patch("ml.ml_backfill_engine.run_historical_backfill"),
             patch("ml.ml_inference_engine.update_daily_ml_predictions"),
         ):
@@ -251,7 +251,7 @@ class TestDeepSyncStageCheckpointing:
 
         with (
             patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync"),
-            patch("quant_engine.run_daily_quant_scan") as mock_s3,
+            patch("quant.quant_engine.run_daily_quant_scan") as mock_s3,
             patch("ml.ml_backfill_engine.run_historical_backfill"),
             patch("ml.ml_inference_engine.update_daily_ml_predictions"),
         ):
@@ -265,7 +265,7 @@ class TestDeepSyncStageCheckpointing:
 
         with (
             patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync"),
-            patch("quant_engine.run_daily_quant_scan"),
+            patch("quant.quant_engine.run_daily_quant_scan"),
             patch("ml.ml_backfill_engine.run_historical_backfill") as mock_s4,
             patch("ml.ml_inference_engine.update_daily_ml_predictions"),
         ):
@@ -279,7 +279,7 @@ class TestDeepSyncStageCheckpointing:
 
         with (
             patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync"),
-            patch("quant_engine.run_daily_quant_scan"),
+            patch("quant.quant_engine.run_daily_quant_scan"),
             patch("ml.ml_backfill_engine.run_historical_backfill"),
             patch("ml.ml_inference_engine.update_daily_ml_predictions") as mock_s5,
         ):
@@ -292,7 +292,7 @@ class TestDeepSyncStageCheckpointing:
 
         with (
             patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync"),
-            patch("quant_engine.run_daily_quant_scan"),
+            patch("quant.quant_engine.run_daily_quant_scan"),
             patch("ml.ml_backfill_engine.run_historical_backfill"),
             patch("ml.ml_inference_engine.update_daily_ml_predictions"),
         ):
@@ -326,7 +326,7 @@ class TestDeepSyncStageCheckpointing:
 
         with (
             patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync") as mock_s1,
-            patch("quant_engine.run_daily_quant_scan") as mock_s2,
+            patch("quant.quant_engine.run_daily_quant_scan") as mock_s2,
             patch("ml.ml_backfill_engine.run_historical_backfill") as mock_s3,
             patch("ml.ml_inference_engine.update_daily_ml_predictions") as mock_s4,
         ):
@@ -343,7 +343,7 @@ class TestDeepSyncStage4Verdict:
         _insert_tickers(["AAA", "BBB", "CCC"])
         with (
             patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync"),
-            patch("quant_engine.run_daily_quant_scan"),
+            patch("quant.quant_engine.run_daily_quant_scan"),
             patch("ml.ml_backfill_engine.run_historical_backfill"),
             patch("ml.ml_inference_engine.update_daily_ml_predictions", return_value=ml_result),
         ):

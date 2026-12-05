@@ -1,25 +1,21 @@
 """
-Equivalence test for the indicators.py refactor (audit item 3.8).
+Equivalence test for the quant/indicators.py refactor (audit item 3.8).
 
 For every indicator formerly computed inline, verify that the output of the
-canonical indicators.py function is numerically identical to the old inline
+canonical quant/indicators.py function is numerically identical to the old inline
 expression, evaluated on the same sample DataFrame.
 
-Run with:  python -m pytest tests/test_indicators_equivalence.py -v
-       or: python tests/test_indicators_equivalence.py
+Run with:  python -m pytest tests/quant/test_indicators_equivalence.py -v
+       or: python -m tests.quant.test_indicators_equivalence
 """
-import sys
-from pathlib import Path
 
-# Make the project root importable when the file is run directly
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import numpy as np
 import pandas as pd
 import pytest
 import ta
 
-from indicators import (
+from quant.indicators import (
     compute_rsi,
     compute_macd,
     compute_smas,
@@ -206,10 +202,10 @@ def test_keltner_z_score_positive_above_ema(df):
         assert (r["z_score"] > 0) == (expected_sign > 0) or r["z_score"] == 0.0
 
 
-# ── quant_engine.py scalar extraction: squeeze() is a no-op on a plain Series ──
+# ── quant/quant_engine.py scalar extraction: squeeze() is a no-op on a plain Series ──
 
 def test_squeeze_on_series_is_noop(df):
-    """quant_engine.py calls .squeeze() before passing close_s to indicators."""
+    """quant/quant_engine.py calls .squeeze() before passing close_s to indicators."""
     close_squeezed = df["Close"].squeeze()
     pd.testing.assert_series_equal(
         compute_rsi(close_squeezed),
@@ -237,7 +233,7 @@ class TestQuantIndicatorFrame:
         )
 
     def test_matches_the_canonical_single_indicator_functions(self):
-        from indicators import compute_quant_indicator_frame
+        from quant.indicators import compute_quant_indicator_frame
 
         df = self._frame()
         out = compute_quant_indicator_frame(df)
@@ -251,7 +247,7 @@ class TestQuantIndicatorFrame:
             out["atr_pct"], compute_atr(df["High"], df["Low"], df["Close"]) / df["Close"], check_names=False)
 
     def test_close_only_series_matches_the_full_builder_on_the_close_derived_columns(self):
-        from indicators import CLOSE_ONLY_INDICATORS, compute_close_only_indicators, compute_quant_indicator_frame
+        from quant.indicators import CLOSE_ONLY_INDICATORS, compute_close_only_indicators, compute_quant_indicator_frame
 
         close = self._frame()["Close"]
         out = compute_close_only_indicators(close)
@@ -262,7 +258,7 @@ class TestQuantIndicatorFrame:
         assert out["rsi_14"].notna().iloc[-1]
 
     def test_short_history_is_nan_not_an_error(self):
-        from indicators import compute_quant_indicator_frame
+        from quant.indicators import compute_quant_indicator_frame
 
         out = compute_quant_indicator_frame(self._frame(n=60))
         assert out["sma_200"].isna().all()
@@ -271,7 +267,7 @@ class TestQuantIndicatorFrame:
         assert out["rsi_14"].notna().iloc[-1]
 
     def test_relative_strength_needs_spy_and_tolerates_one_day_lag(self):
-        from indicators import compute_quant_indicator_frame
+        from quant.indicators import compute_quant_indicator_frame
 
         df = self._frame()
         assert compute_quant_indicator_frame(df)["rel_strength_5d"].isna().all()
@@ -283,7 +279,7 @@ class TestQuantIndicatorFrame:
         assert pd.notna(out["rel_strength_20d"].iloc[-1])
 
     def test_flat_price_leaves_week52_position_undefined(self):
-        from indicators import compute_quant_indicator_frame
+        from quant.indicators import compute_quant_indicator_frame
 
         df = self._frame()
         df[["Open", "High", "Low", "Close"]] = 50.0

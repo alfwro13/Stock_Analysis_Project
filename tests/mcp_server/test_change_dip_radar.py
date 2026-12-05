@@ -580,7 +580,7 @@ class TestUndoGate:
         config_state["MCP_WRITES_ENABLED"] = True
         with patch("accounts.accounts_engine.resolve_watchlist_metadata", return_value={"company_name": "Zz Dip Inc.", "currency": "USD", "quote_type": "EQUITY", "exchange": "NYSE"}), \
              patch("mcp_server.writes.request_cache_refresh"), patch("universe.profile_engine.update_single_profile"), \
-             patch("data_engine.fetch_and_save_single_ticker"), patch("quant_signals.QuantEngine"):
+             patch("data_engine.fetch_and_save_single_ticker"), patch("quant.quant_signals.QuantEngine"):
             added = tool_data(call(mcp_client, "change_watchlist", {"action": "add", "ticker": "ZZDIPW"}))["data"]
             config_state["MCP_WRITES_ENABLED"] = False
             assert error_text(call(mcp_client, "undo_change", {"change_id": added["change_id"]})) == writes.NOT_ENABLED

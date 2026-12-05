@@ -604,7 +604,7 @@ def test_create_transaction_known_ticker_without_signals_row_triggers_analyze(cl
     with (
         patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
-        patch("quant_signals.QuantEngine", return_value=mock_engine),
+        patch("quant.quant_signals.QuantEngine", return_value=mock_engine),
     ):
         resp = client.post(f"/api/accounts/{account_id}/transactions", json={
             "txn_type": "Buy", "txn_date": "2026-01-15", "ticker": "ZZBUYANALYZE",
@@ -631,7 +631,7 @@ def test_create_transaction_synthetic_ticker_never_reaches_yahoo(client):
     with (
         patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
-        patch("quant_signals.QuantEngine", return_value=mock_engine),
+        patch("quant.quant_signals.QuantEngine", return_value=mock_engine),
     ):
         resp = client.post(f"/api/accounts/{account_id}/transactions", json={
             "txn_type": "Buy", "txn_date": "2026-01-15", "ticker": "TBILL-999",
@@ -1349,7 +1349,7 @@ def test_watchlist_items_add_list_and_bulk_delete(client):
         }),
         patch("universe.profile_engine.update_single_profile"),
         patch("data_engine.fetch_and_save_single_ticker"),
-        patch("quant_signals.QuantEngine"),
+        patch("quant.quant_signals.QuantEngine"),
     ):
         resp = client.post(f"/api/accounts/{wl_id}/watchlist-items", json={"ticker": "AAPL"})
     assert resp.status_code == 200
@@ -1382,7 +1382,7 @@ def test_watchlist_item_readd_is_idempotent(client):
         }),
         patch("universe.profile_engine.update_single_profile"),
         patch("data_engine.fetch_and_save_single_ticker"),
-        patch("quant_signals.QuantEngine"),
+        patch("quant.quant_signals.QuantEngine"),
     ):
         first = _json(client.post(f"/api/accounts/{wl_id}/watchlist-items", json={"ticker": "MSFT"}))
         second = _json(client.post(f"/api/accounts/{wl_id}/watchlist-items", json={"ticker": "MSFT"}))
@@ -1417,7 +1417,7 @@ def test_add_watchlist_item_unknown_ticker_triggers_yahoo_fetch(client):
         }),
         patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
-        patch("quant_signals.QuantEngine"),
+        patch("quant.quant_signals.QuantEngine"),
     ):
         resp = client.post(f"/api/accounts/{wl_id}/watchlist-items", json={"ticker": "ZZZNOTREAL4"})
     assert resp.status_code == 200
@@ -1454,7 +1454,7 @@ def test_add_watchlist_item_missing_stock_signals_row_triggers_analyze(client):
         }),
         patch("universe.profile_engine.update_single_profile") as mock_profile,
         patch("data_engine.fetch_and_save_single_ticker") as mock_fetch,
-        patch("quant_signals.QuantEngine", return_value=mock_engine),
+        patch("quant.quant_signals.QuantEngine", return_value=mock_engine),
     ):
         resp = client.post(f"/api/accounts/{wl_id}/watchlist-items", json={"ticker": "ZZANALYZEME2"})
     assert resp.status_code == 200
@@ -1496,7 +1496,7 @@ def test_add_watchlist_item_existing_stock_signals_row_skips_analyze(client):
         }),
         patch("universe.profile_engine.update_single_profile"),
         patch("data_engine.fetch_and_save_single_ticker"),
-        patch("quant_signals.QuantEngine", return_value=mock_engine),
+        patch("quant.quant_signals.QuantEngine", return_value=mock_engine),
     ):
         resp = client.post(f"/api/accounts/{wl_id}/watchlist-items", json={"ticker": "AAPL"})
     assert resp.status_code == 200
