@@ -57,7 +57,7 @@ If you are managing the server via SSH and want to forcefully trigger the risk c
 ```bash
 # This triggers the core engine to read your portfolio/watchlist JSONs, 
 # fetch the historical data, and run the risk/risk_engine.py mathematics.
-python3 quant_engine.py
+python3 -m quant.quant_engine
 ```
 ### Option C: API Trigger (For Integrations)
 You can trigger the update via a simple POST request if you are integrating this dashboard with Home Assistant, Node-RED, or external cron jobs:

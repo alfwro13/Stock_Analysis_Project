@@ -1,19 +1,16 @@
 """
 tests/test_volume_profile_keltner.py
 
-Unit tests for compute_volume_profile() and compute_keltner_channel() in indicators.py.
+Unit tests for compute_volume_profile() and compute_keltner_channel() in quant/indicators.py.
 No network calls — all data is synthetic.
 """
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from indicators import compute_volume_profile, compute_keltner_channel, compute_atr
+from quant.indicators import compute_volume_profile, compute_keltner_channel, compute_atr
 
 
 _RNG = np.random.default_rng(99)
@@ -144,7 +141,7 @@ class TestComputeKeltnerChannel:
 
 
 class TestKeltnerEntryExitSignals:
-    """Tests for kc_entry_signal and kc_exit_signal derivation logic in quant_engine.py."""
+    """Tests for kc_entry_signal and kc_exit_signal derivation logic in quant/quant_engine.py."""
 
     def _derive_signals(self, kc_z_score, trend_200d_up, rsi):
         kc_entry = int(

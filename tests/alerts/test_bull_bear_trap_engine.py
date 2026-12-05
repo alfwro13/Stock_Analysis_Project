@@ -341,8 +341,8 @@ class TestSaveResults:
         confluence = {"TSTT8": {"bullish_pillars": ["technical", "ml"], "bearish_pillars": [], "direction": "bullish"}}
         regime_score = {"TSTT8": {"score": 77.0, "regime": "Bull", "components": {}}}
         rows = [self._row("TSTT8")]
-        with patch("score_analysis.evaluate_pillar_confluence_batch", return_value=confluence), \
-             patch("score_analysis.compute_regime_weighted_score_batch", return_value=regime_score):
+        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value=confluence), \
+             patch("quant.score_analysis.compute_regime_weighted_score_batch", return_value=regime_score):
             self.engine._save_results(rows)
         conn = db.get_connection()
         try:
@@ -369,8 +369,8 @@ class TestSaveResults:
         since scheduling.scheduler_jobs.run_trap_monitor_job() uses it to gate the Confluence referee's
         shadow evaluation to once per ticker per day."""
         empty_confluence = {"TSTT9": {"bullish_pillars": [], "bearish_pillars": [], "direction": None}}
-        with patch("score_analysis.evaluate_pillar_confluence_batch", return_value=empty_confluence), \
-             patch("score_analysis.compute_regime_weighted_score_batch", return_value={"TSTT9": None}):
+        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value=empty_confluence), \
+             patch("quant.score_analysis.compute_regime_weighted_score_batch", return_value={"TSTT9": None}):
             self.engine._save_results([self._row("TSTT9")])
             second_rows = [self._row("TSTT9")]
             self.engine._save_results(second_rows)

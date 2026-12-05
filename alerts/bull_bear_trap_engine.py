@@ -471,7 +471,7 @@ class TrapEngine:
         # confluence_direction/pillar/regime values this attaches onto each row,
         # run_trap_monitor_job()'s shadow-evaluation call (scheduling/scheduler_jobs.py) without it having
         # to recompute the same batch a second time.
-        from score_analysis import evaluate_pillar_confluence_batch, compute_regime_weighted_score_batch
+        from quant.score_analysis import evaluate_pillar_confluence_batch, compute_regime_weighted_score_batch
         tickers_this_scan = [row["ticker"] for row in results]
         confluence_by_ticker = evaluate_pillar_confluence_batch(tickers_this_scan)
         regime_score_by_ticker = compute_regime_weighted_score_batch(tickers_this_scan)

@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from indicators import compute_rsi, compute_volume_sma
+from quant.indicators import compute_rsi, compute_volume_sma
 from patterns.volatility_squeeze_engine import (
     _find_latest_squeeze_run,
     phase_label,

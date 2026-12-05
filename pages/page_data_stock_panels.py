@@ -20,7 +20,7 @@ from visuals.ticker_charts import (
 from universe.reverse_dcf_engine import ANCHOR_FCF, VERDICT_CLASSES, get_reverse_dcf
 from helpers.portfolio_service import get_rate_from_base, get_fx_cache_status
 from tools.fx_drag_engine import compute_fx_breakdown
-from quant_signals import get_candlestick_patterns
+from quant.quant_signals import get_candlestick_patterns
 from pages.page_helpers import intraday_chart_revision, _build_position_sizing_context, calculate_pnl
 
 logger = logging.getLogger(__name__)
@@ -370,7 +370,7 @@ def ticker_risk_row(ticker):
 
 
 def score_panels(ticker):
-    from score_analysis import compute_regime_weighted_score, evaluate_buy_recommendation_batch, evaluate_pillar_confluence
+    from quant.score_analysis import compute_regime_weighted_score, evaluate_buy_recommendation_batch, evaluate_pillar_confluence
 
     pillar_confluence = evaluate_pillar_confluence(ticker)
     regime_weighted = compute_regime_weighted_score(ticker)

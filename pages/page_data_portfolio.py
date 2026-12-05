@@ -33,12 +33,12 @@ def portfolio_account_options(config_data):
 
 
 def load_signal_enrichments(tickers):
-    from score_analysis import (
+    from quant.score_analysis import (
         compute_regime_weighted_score_batch,
         evaluate_buy_recommendation_batch,
         evaluate_pillar_confluence_batch,
     )
-    from sector_relative_momentum_engine import get_column_values as get_sector_momentum_values
+    from quant.sector_relative_momentum_engine import get_column_values as get_sector_momentum_values
     from backtesting.stable_shortlist_reads import get_column_values as get_shortlist_values
     from universe.reverse_dcf_engine import get_column_values as get_reverse_dcf_values
 
@@ -59,7 +59,7 @@ def load_signal_enrichments(tickers):
 
 
 def enrich_signal_row(row_dict, enrichments):
-    from score_analysis import buy_recommendation_label, pillar_confluence_label
+    from quant.score_analysis import buy_recommendation_label, pillar_confluence_label
 
     ticker = row_dict['ticker']
     # Mutual funds often have no shortName from yfinance; the query already fell back through asset_profiles → market_universe

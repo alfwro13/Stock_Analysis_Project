@@ -23,7 +23,7 @@
             <div class="term-box">
                 <span class="term-title">Crash Veto</span>
                 <p>When the Price HMM is in its <strong>High Volatility</strong> state and that state's fitted average daily return is below a configurable floor (default 0% per day) or unknown, or whenever the Isolation Forest's market-wide stress score crosses a configurable threshold, the score is suppressed entirely rather than reweighted — it shows as "No signal," never a number. None of the four inputs were validated to mean anything during a genuine market crash, and a High Volatility state with a positive average return is scored with its own weights instead, and the market-stress score itself is non-directional (high = unusual, not bullish or bearish), so it can't be folded into a weighted blend the way the other four can. A hard veto is more honest here than fabricating a reweighted number from inputs whose real-world meaning has broken down.</p>
-                <div class="rule">Also shows "No signal" whenever a ticker is missing its composite Quant Score or ML confidence entirely (never scanned, or never run through ML inference yet) — a missing required input, not a veto condition, but the same "no signal" outcome either way. See <code>score_analysis.compute_regime_weighted_score()</code>.</div>
+                <div class="rule">Also shows "No signal" whenever a ticker is missing its composite Quant Score or ML confidence entirely (never scanned, or never run through ML inference yet) — a missing required input, not a veto condition, but the same "no signal" outcome either way. See <code>quant.score_analysis.compute_regime_weighted_score()</code>.</div>
             </div>
 
         </div>

@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from indicators import compute_rsi, compute_volume_sma
+from quant.indicators import compute_rsi, compute_volume_sma
 from patterns.double_top_bottom_engine import (
     _detect_and_build,
     phase_label,

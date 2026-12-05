@@ -2186,7 +2186,7 @@ CARDS = [
         "question": "What has to change in the Pillar Confluence code when a new swing-pattern family is added to Pattern Detection?",
         "answer": "Nothing — it's picked up automatically through the shared DETECTORS registry",
         "distractors": [
-            "A new hardcoded entry has to be added to score_analysis.py's pillar logic",
+            "A new hardcoded entry has to be added to quant/score_analysis.py's pillar logic",
             "Pillar Confluence has to be manually retrained on the new pattern",
             "A new database migration is required for every new pattern family",
         ],

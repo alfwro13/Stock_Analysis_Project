@@ -1,20 +1,16 @@
 """
 tests/test_quant_engine.py
 
-Unit tests for run_daily_quant_scan() business logic in quant_engine.py.
+Unit tests for run_daily_quant_scan() business logic in quant/quant_engine.py.
 All Yahoo Finance calls are mocked; uses the real in-memory SQLite DB from conftest.
 """
 
-import sys
 from datetime import datetime, timezone
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import numpy as np
 import pandas as pd
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from db import database
 
@@ -63,11 +59,11 @@ def _get_state(scan_type: str = "test"):
 class TestEmptyTickerList:
 
     def test_empty_list_returns_without_error(self):
-        from quant_engine import run_daily_quant_scan
+        from quant.quant_engine import run_daily_quant_scan
         run_daily_quant_scan([], scan_type="empty_test")
 
     def test_empty_list_creates_no_scan_state(self):
-        from quant_engine import run_daily_quant_scan
+        from quant.quant_engine import run_daily_quant_scan
         run_daily_quant_scan([], scan_type="empty_test2")
         conn = database.get_connection()
         row = conn.execute(
@@ -92,9 +88,9 @@ class TestCompletedScanBypass:
         conn.commit()
         conn.close()
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.time"):
             run_daily_quant_scan(["AAPL", "MSFT"], scan_type=scan_type)
             mock_fetch.assert_not_called()
 
@@ -106,9 +102,9 @@ class TestNewScanCreatesState:
         scan_type = "newstate_test"
         fake_data = {"AAPL": _fake_ohlcv()}
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.time"):
             mock_fetch.return_value = fake_data["AAPL"]
             run_daily_quant_scan(["AAPL"], scan_type=scan_type)
 
@@ -120,9 +116,9 @@ class TestNewScanCreatesState:
         scan_type = "complete_test"
         fake_data = {"AAPL": _fake_ohlcv()}
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.time"):
             mock_fetch.return_value = fake_data["AAPL"]
             run_daily_quant_scan(["AAPL"], scan_type=scan_type)
 
@@ -134,9 +130,9 @@ class TestNewScanCreatesState:
         scan_type = "signal_test"
         fake_data = {"AAPL": _fake_ohlcv()}
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.time"):
             mock_fetch.return_value = fake_data["AAPL"]
             run_daily_quant_scan(["AAPL"], scan_type=scan_type)
 
@@ -169,9 +165,9 @@ class TestResumability:
             "NVDA": _fake_ohlcv(),
         }
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.time"):
             mock_fetch.side_effect = lambda ticker: fake_data.get(ticker, pd.DataFrame())
             run_daily_quant_scan(["AAPL", "MSFT", "NVDA"], scan_type=scan_type)
 
@@ -185,9 +181,9 @@ class TestResumability:
         scan_type = "short_data_test"
         short_df = _fake_ohlcv(n=50)  # too few rows
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.time"):
             mock_fetch.return_value = short_df
             run_daily_quant_scan(["TINY"], scan_type=scan_type)
 
@@ -201,21 +197,21 @@ class TestResumability:
     def test_the_skip_threshold_is_the_shared_constant(self, caplog):
         import logging
         from constants import QUANT_SCAN_MIN_BARS
-        from quant_engine import run_daily_quant_scan
+        from quant.quant_engine import run_daily_quant_scan
         assert QUANT_SCAN_MIN_BARS == 200
-        with patch("quant_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv(n=QUANT_SCAN_MIN_BARS - 1)), \
-             patch("quant_engine.download_spy_benchmark", return_value=None), \
-             patch("quant_engine.time"), caplog.at_level(logging.INFO, logger="quant_engine"):
+        with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv(n=QUANT_SCAN_MIN_BARS - 1)), \
+             patch("quant.quant_engine.download_spy_benchmark", return_value=None), \
+             patch("quant.quant_engine.time"), caplog.at_level(logging.INFO, logger="quant.quant_engine"):
             run_daily_quant_scan(["ZZSHORTC"], scan_type="short_threshold_test")
         assert any(f"fewer than {QUANT_SCAN_MIN_BARS} daily bars" in r.getMessage() and "ZZSHORTC" in r.getMessage() for r in caplog.records)
 
     def test_short_history_tickers_logged_in_one_summary_line(self, caplog):
         """Short-history tickers produce no per-ticker warning, only one INFO summary naming them all."""
         import logging
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv(n=50)), \
-             patch("quant_engine.download_spy_benchmark", return_value=None), \
-             patch("quant_engine.time"), caplog.at_level(logging.INFO, logger="quant_engine"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv(n=50)), \
+             patch("quant.quant_engine.download_spy_benchmark", return_value=None), \
+             patch("quant.quant_engine.time"), caplog.at_level(logging.INFO, logger="quant.quant_engine"):
             run_daily_quant_scan(["ZZSHORTA", "ZZSHORTB"], scan_type="short_summary_test")
 
         assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
@@ -233,9 +229,9 @@ class TestMomentumFieldsPersisted:
         scan_type = "mom_200_test"
         fake_data = {"MU": _fake_ohlcv(n=210)}
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.time"):
             mock_fetch.return_value = fake_data["MU"]
             run_daily_quant_scan(["MU"], scan_type=scan_type)
 
@@ -255,9 +251,9 @@ class TestMomentumFieldsPersisted:
         scan_type = "mom_260_test"
         fake_data = {"AAPL": _fake_ohlcv(n=260)}
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.time"):
             mock_fetch.return_value = fake_data["AAPL"]
             run_daily_quant_scan(["AAPL"], scan_type=scan_type)
 
@@ -287,9 +283,9 @@ class TestMomentumFieldsPersisted:
         conn.commit()
         conn.close()
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.time"):
             mock_fetch.return_value = fake_data["NVDA"]
             run_daily_quant_scan(["NVDA"], scan_type=scan_type)
 
@@ -313,10 +309,10 @@ class TestRelStrengthAndHistVol:
         ticker = "ZZHISTVOL"
         fake_data = {ticker: _fake_ohlcv(n=210)}
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.download_spy_benchmark", return_value=None), \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.download_spy_benchmark", return_value=None), \
+             patch("quant.quant_engine.time"):
             mock_fetch.return_value = fake_data[ticker]
             run_daily_quant_scan([ticker], scan_type=scan_type)
 
@@ -341,10 +337,10 @@ class TestRelStrengthAndHistVol:
         spy_df["spy_ret_5d"] = spy_df["Close"].pct_change(5)
         spy_df["spy_ret_20d"] = spy_df["Close"].pct_change(20)
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.download_spy_benchmark", return_value=spy_df), \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.download_spy_benchmark", return_value=spy_df), \
+             patch("quant.quant_engine.time"):
             mock_fetch.return_value = ticker_df
             run_daily_quant_scan([ticker], scan_type=scan_type)
 
@@ -369,10 +365,10 @@ class TestRelStrengthAndHistVol:
         spy_df["spy_ret_5d"] = spy_df["Close"].pct_change(5)
         spy_df["spy_ret_20d"] = spy_df["Close"].pct_change(20)
 
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history") as mock_fetch, \
-             patch("quant_engine.download_spy_benchmark", return_value=spy_df), \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history") as mock_fetch, \
+             patch("quant.quant_engine.download_spy_benchmark", return_value=spy_df), \
+             patch("quant.quant_engine.time"):
             mock_fetch.return_value = ticker_df
             run_daily_quant_scan([ticker], scan_type=scan_type)
 
@@ -418,12 +414,12 @@ class TestScreenerAndBackfillAgree:
 
     def test_latest_row_matches_between_screener_and_rebuild(self):
         from ml.ml_backfill_engine import rebuild_quant_history
-        from quant_engine import run_daily_quant_scan
+        from quant.quant_engine import run_daily_quant_scan
 
         df, spy = self._noisy_ohlcv(), self._spy(self._noisy_ohlcv())
-        with patch("quant_engine.load_or_fetch_daily_history", return_value=df.copy()), \
-             patch("quant_engine.download_spy_benchmark", return_value=spy), \
-             patch("quant_engine.time"):
+        with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=df.copy()), \
+             patch("quant.quant_engine.download_spy_benchmark", return_value=spy), \
+             patch("quant.quant_engine.time"):
             run_daily_quant_scan(["ZZAGREESCAN"], scan_type="agree_test")
         with patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=spy):
             rebuild_quant_history("ZZAGREEBACK", df, "2024-01-01")

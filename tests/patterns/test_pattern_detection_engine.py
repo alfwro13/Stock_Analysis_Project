@@ -169,8 +169,8 @@ class TestSaveResults:
     def test_save_results_populates_confluence_columns(self):
         confluence = {"PDTST4B": {"bullish_pillars": ["statistical"], "bearish_pillars": [], "direction": "bullish"}}
         regime_score = {"PDTST4B": {"score": 61.0, "regime": "Chop", "components": {}}}
-        with patch("score_analysis.evaluate_pillar_confluence_batch", return_value=confluence), \
-             patch("score_analysis.compute_regime_weighted_score_batch", return_value=regime_score):
+        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value=confluence), \
+             patch("quant.score_analysis.compute_regime_weighted_score_batch", return_value=regime_score):
             self.engine._save_results([self._row("PDTST4B")])
         conn = db.get_connection()
         try:

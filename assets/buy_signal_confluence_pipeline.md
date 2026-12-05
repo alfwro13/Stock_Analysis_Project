@@ -26,7 +26,7 @@ rather than hard requirements — see each part's own section for exactly how it
 | C | Cross-Engine Alert Referee | Part A + Part B's combined signal, trained on Trap Monitor's and Pattern Detection's own resolved history |
 | D | Recommendation Risk/Reward Gate | Part A's bullish call, ATR stop-loss math, confirmed pattern targets / ML Quantile Regression |
 
-**Engines:** `score_analysis.py` owns Parts A and B, the as-of variants Part C's historical
+**Engines:** `quant/score_analysis.py` owns Parts A and B, the as-of variants Part C's historical
 backfill uses, and the combined Buy Recommendation logic (Part D's own risk/reward math lives
 in `risk/position_sizing.py`, since that module already owns the ATR stop-loss math it needs).
 `alerts/alert_referee_engine.py` owns Part C, generalizing the pre-existing Trap Monitor referee pilot
@@ -44,7 +44,7 @@ Flags a ticker when at least two of three independent signal "pillars" agree on 
 within a 5-trading-day rolling window, with none of the three disagreeing. Adds no new signal
 of its own — it only checks whether signals this app already computes corroborate each other.
 
-`score_analysis.evaluate_pillar_confluence(ticker)` / `evaluate_pillar_confluence_batch(tickers)`
+`quant.score_analysis.evaluate_pillar_confluence(ticker)` / `evaluate_pillar_confluence_batch(tickers)`
 return `{"bullish_pillars": [...], "bearish_pillars": [...], "confluence": bool, "direction":
 "bullish"|"bearish"|None}`.
 
@@ -61,7 +61,7 @@ return `{"bullish_pillars": [...], "bearish_pillars": [...], "confluence": bool,
 - **ML** — `quant_signals.ml_confidence_score` above/below the base rate of 50 (`constants.ML_CONFIDENCE_BASE_RATE`): the pillar votes up above it and down below it. A live window votes only while its newest score is fresh (`ml_scored_at >= db.helpers.ml_fresh_since()`); a window reconstructed `as_of` a past date does not apply that limit.
 
 **Per-pillar voting.** A pillar only casts a vote when every signal it saw in the window points
-the same way (`score_analysis._pillar_vote()`) — if a pillar's own signals conflict with each
+the same way (`quant.score_analysis._pillar_vote()`) — if a pillar's own signals conflict with each
 other (e.g. one confirmed pattern says up, another says down), that pillar abstains rather than
 forcing a side. Bullish confluence: ≥2 pillars vote "up" and none votes "down". Bearish
 confluence is the mirror case. A ticker with one bullish and one bearish pillar never reaches
@@ -72,7 +72,7 @@ the nightly quant scan runs), not from `pattern_detection_history`'s own `scan_d
 `patterns.pattern_detection_engine.PatternDetectionEngine.run_scan()` deliberately skips logging a
 history row when a pattern instance is unchanged from the previous scan, so that table's own
 distinct dates are sparse and can silently span far more than 5 trading days for a quiet
-ticker. `score_analysis._trading_windows_batch()` computes the shared window once per batch;
+ticker. `quant.score_analysis._trading_windows_batch()` computes the shared window once per batch;
 `_pattern_signals_batch()`/`_trap_signals_batch()` filter against it. Earnings Volatility only
 scans a ticker within ~14 days of its next earnings date, so its own "last 5 scans" (from
 `earnings_volatility_history`, which keeps every scan alongside the latest-only `earnings_volatility`
@@ -99,13 +99,13 @@ A 0-100 blend of four existing per-ticker signals, weighted by the current marke
 rather than a single fixed weight vector — patterns and mean-reversion setups matter more in
 a range-bound (Chop) market, trend-following scores matter more in a trending (Bull) market.
 
-`score_analysis.compute_regime_weighted_score(ticker)` /
+`quant.score_analysis.compute_regime_weighted_score(ticker)` /
 `compute_regime_weighted_score_batch(tickers)` return `{"score": float, "regime": str,
 "components": {...}}` or `None` ("no signal").
 
 **Inputs**, each normalized to 0-100 before weighting:
 - `stock_signals.composite_score` (clamped to -100..+100, so rescaled with `(composite + 100) / 2`
-  by `score_analysis._composite_to_100()`: -100 -> 0, 0 -> 50, +100 -> 100). The `components`
+  by `quant.score_analysis._composite_to_100()`: -100 -> 0, 0 -> 50, +100 -> 100). The `components`
   entry carries the rescaled value, so a flat composite of 0 contributes 50 points x its weight.
 - `stock_signals.ml_confidence` — `ml.ml_inference_engine.update_daily_ml_predictions()` mirrors
   `quant_signals.ml_confidence_score` onto it in the same `UPDATE` pass, every time the daily
@@ -186,7 +186,7 @@ Monitor's own RSI/EMA/volume-ratio features:
 each gained 5 columns (`pillar_technical`, `pillar_statistical`, `pillar_ml`,
 `regime_weighted_score`, `confluence_features_ts`), populated at scan time by
 `bull_bear_trap_engine.TrapEngine._save_results()` / `pattern_detection_engine
-.PatternDetectionEngine._save_results()` via `score_analysis.evaluate_pillar_confluence_batch()`/
+.PatternDetectionEngine._save_results()` via `quant.score_analysis.evaluate_pillar_confluence_batch()`/
 `compute_regime_weighted_score_batch()` — the same functions Part A/B themselves call, so no
 new signal logic exists anywhere. `confluence_features_ts` (a timestamp, not a boolean) is the
 "has this row been through Confluence-feature computation" marker, needed because the 3 pillar
@@ -198,7 +198,7 @@ computed."
 reconstructs these columns for rows logged before this shipped
 (`confluence_features_ts IS NULL`; a `migrate_db()` step clears the marker on rows whose stored
 `regime_weighted_score` was computed on a different formula, which queues them for the next training
-run's recompute), using `score_analysis.evaluate_pillar_confluence_as_of(ticker,
+run's recompute), using `quant.score_analysis.evaluate_pillar_confluence_as_of(ticker,
 scan_date)` / `compute_regime_weighted_score_as_of(ticker, scan_date)` — as-of variants of Part
 A/B's own batch functions (an optional `as_of` cutoff threaded through `_trading_windows_batch()`/
 `_pattern_signals_batch()`/`_trap_signals_batch()`/`_statistical_signals_batch()`/
@@ -284,7 +284,7 @@ return `None` (no signal) when a required input is missing, otherwise `{"entry_p
   is true when `risk_reward >= MIN_RISK_REWARD` (a new key in the existing `POSITION_SIZING`
   config block, default 1.5, editable in Settings → Position Sizing Defaults — no new panel).
 
-**Buy Recommendation itself** (`score_analysis.evaluate_buy_recommendation(ticker)` /
+**Buy Recommendation itself** (`quant.score_analysis.evaluate_buy_recommendation(ticker)` /
 `evaluate_buy_recommendation_batch(tickers)`) combines Part A and Part D:
 `recommended = (Part A's Pillar Confluence direction == "bullish") AND (Part D's gate passes)`.
 Part B's Regime-Weighted Conviction Score is attached to the result as context only — it's

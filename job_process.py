@@ -52,7 +52,7 @@ def _scan_tail_risk(tickers: list, scan_type: str | None) -> bool:
 
 def _update_universe() -> bool:
     from data_engine import DataEngine
-    from quant_signals import QuantEngine
+    from quant.quant_signals import QuantEngine
     from universe.reverse_dcf_engine import run_reverse_dcf
     from universe.universe_fundamentals_engine import refresh_due_fundamentals
 

@@ -125,7 +125,7 @@ def run_universe_deep_sync() -> None:
         logger.info("[Stage 2/4] Technicals scan skipped (already completed today).")
     else:
         try:
-            from quant_engine import run_daily_quant_scan
+            from quant.quant_engine import run_daily_quant_scan
             # Distinct scan_type isolates this pipeline's resumability state from the daily scan (which uses 'daily').
             run_daily_quant_scan(target_tickers, scan_type='universe_deep_sync')
             stage_status["technicals"] = "OK"

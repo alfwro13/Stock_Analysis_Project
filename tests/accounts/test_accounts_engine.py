@@ -2376,7 +2376,7 @@ def test_add_watchlist_ticker_stores_the_resolved_metadata_and_refuses_an_unsafe
 def test_queue_ticker_data_queues_only_what_is_missing_and_nothing_for_an_excluded_ticker(monkeypatch):
     from unittest.mock import patch
     queued = []
-    with patch("universe.profile_engine.update_single_profile") as profile, patch("data_engine.fetch_and_save_single_ticker") as fetch, patch("quant_signals.QuantEngine") as engine:
+    with patch("universe.profile_engine.update_single_profile") as profile, patch("data_engine.fetch_and_save_single_ticker") as fetch, patch("quant.quant_signals.QuantEngine") as engine:
         monkeypatch.setattr(accounts_engine, "_ticker_known", lambda ticker: False)
         monkeypatch.setattr(accounts_engine, "_has_stock_signals_row", lambda ticker: True)
         monkeypatch.setattr(accounts_engine, "has_cached_fundamentals", lambda ticker: False)

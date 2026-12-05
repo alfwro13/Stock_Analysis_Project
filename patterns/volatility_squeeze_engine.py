@@ -5,7 +5,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from indicators import compute_bollinger_bands, compute_keltner_channel_series
+from quant.indicators import compute_bollinger_bands, compute_keltner_channel_series
 
 # GUI name: "Pattern Detection" (Volatility Squeeze family). Canonical scheduled-job names live
 # in scheduling.scheduler_manifest.JOB_GRAPH; the registry contract lives in patterns/pattern_detection_engine.py.

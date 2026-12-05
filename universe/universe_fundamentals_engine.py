@@ -82,7 +82,7 @@ def refresh_due_fundamentals() -> None:
     """Refetches every due dump ahead of the universe Quant Scan; never raises, and a ticker that fails stays due for the next run."""
     started_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     try:
-        from quant_signals import QuantEngine
+        from quant.quant_signals import QuantEngine
         scope = QuantEngine._scan_scope()
         due = _due_fundamentals_tickers(scope) if scope else []
     except Exception:
@@ -160,7 +160,7 @@ def _freshness_status(counts: dict, missing_counts: bool) -> str:
 
 def _freshness_snapshot() -> tuple:
     """(scope, rows, attention): dump-age buckets for the tickers the refresh would fetch, grouped like its own due list (other-scope tickers get no missing dump fetched, so their No dump is neutral); attention is every flagged ticker, oldest first."""
-    from quant_signals import QuantEngine
+    from quant.quant_signals import QuantEngine
     scope = QuantEngine._scan_scope()
     blacklist = load_blacklist()
     ignored = ignored_tickers_set()

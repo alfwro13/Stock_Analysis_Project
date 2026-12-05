@@ -174,7 +174,7 @@ def fetches(monkeypatch):
     ran = []
     monkeypatch.setattr("accounts.accounts_engine.resolve_watchlist_metadata", lambda ticker: dict(META))
     monkeypatch.setattr("mcp_server.writes.request_cache_refresh", lambda key, refresh: ran.append(key) or refresh())
-    with patch("universe.profile_engine.update_single_profile"), patch("data_engine.fetch_and_save_single_ticker"), patch("quant_signals.QuantEngine"):
+    with patch("universe.profile_engine.update_single_profile"), patch("data_engine.fetch_and_save_single_ticker"), patch("quant.quant_signals.QuantEngine"):
         yield ran
 
 

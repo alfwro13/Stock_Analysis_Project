@@ -578,7 +578,7 @@ class TestFundamentalsFreshness:
             with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), \
                  patch.object(engine, "get_portfolio_watchlist_tickers", side_effect=lambda: sources.pw), \
                  patch.object(engine, "_get_universe_target_tickers", side_effect=lambda **_: sources.index), \
-                 patch("quant_signals.QuantEngine._scan_scope", side_effect=lambda: sources.scope), \
+                 patch("quant.quant_signals.QuantEngine._scan_scope", side_effect=lambda: sources.scope), \
                  patch.object(engine, "load_blacklist", side_effect=lambda: sources.blacklist), \
                  patch.object(engine, "ignored_tickers_set", side_effect=lambda: sources.ignored):
                 return engine.fundamentals_freshness()
@@ -729,7 +729,7 @@ class TestCheckFundamentalsRefreshDegraded:
             with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), \
                  patch.object(engine, "get_portfolio_watchlist_tickers", side_effect=lambda: sources.pw), \
                  patch.object(engine, "_get_universe_target_tickers", side_effect=lambda **_: sources.index), \
-                 patch("quant_signals.QuantEngine._scan_scope", side_effect=lambda: sources.scope), \
+                 patch("quant.quant_signals.QuantEngine._scan_scope", side_effect=lambda: sources.scope), \
                  patch.object(engine, "load_blacklist", return_value=set()), \
                  patch.object(engine, "ignored_tickers_set", return_value=set()), \
                  patch.object(engine, "notify") as notify:
@@ -842,7 +842,7 @@ class TestRefreshDueFundamentals:
 
         parent = MagicMock()
         state = {"trips": 7}
-        with patch("quant_signals.QuantEngine._scan_scope", return_value={"AAA"}) as scope, \
+        with patch("quant.quant_signals.QuantEngine._scan_scope", return_value={"AAA"}) as scope, \
              patch.object(engine, "_due_fundamentals_tickers", return_value=["AAA", "BBB", "CCC", "DDD"]) as due, \
              patch.object(engine, "_fetch_info") as fetch, \
              patch.object(engine, "yahoo_rate_limit_trips", side_effect=lambda: state["trips"]), \
@@ -859,7 +859,7 @@ class TestRefreshDueFundamentals:
         _write_aged_dump(tmp_path, "AGED", {"quoteType": "EQUITY", "beta": 1.0}, FUNDAMENTALS_MAX_AGE_DAYS + 1)
         young = _write_aged_dump(tmp_path, "YOUNG", {"quoteType": "EQUITY", "beta": 1.0}, 1)
         fresh = {"quoteType": "EQUITY", "beta": 2.0}
-        with patch("quant_signals.QuantEngine._scan_scope", return_value={"AGED", "YOUNG", "NODUMP"}), \
+        with patch("quant.quant_signals.QuantEngine._scan_scope", return_value={"AGED", "YOUNG", "NODUMP"}), \
              patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), patch("config.FUNDAMENTALS_DIR", tmp_path), \
              patch.object(engine, "_get_universe_target_tickers", return_value=["NODUMP"]), \
              patch.object(engine, "load_blacklist", return_value=set()), \

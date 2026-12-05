@@ -67,7 +67,7 @@ def queue_ticker_data(ticker: str, enqueue: Callable[..., None]) -> None:
         return
     from data_engine import fetch_and_save_single_ticker
     from universe.profile_engine import update_single_profile
-    from quant_signals import QuantEngine
+    from quant.quant_signals import QuantEngine
 
     if not _ticker_known(ticker):
         enqueue(update_single_profile, ticker)

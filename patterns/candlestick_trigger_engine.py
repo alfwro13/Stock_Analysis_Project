@@ -4,7 +4,7 @@ from typing import Optional
 
 import pandas as pd
 
-from indicators import compute_bollinger_bands
+from quant.indicators import compute_bollinger_bands
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
 )

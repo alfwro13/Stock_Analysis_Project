@@ -63,8 +63,8 @@ from learn import glossary_learn_engine
 from utils import INVALID_TICKER_MESSAGE, normalize_ticker, measure_request_stage, is_excluded_from_yahoo_fetch, is_valid_ticker, safe_ticker_filename
 from pages.page_helpers import intraday_chart_revision
 from helpers.cache_refresh_helpers import await_cache_refresh
-from quant_signals import QuantEngine
-from quant_engine import run_daily_quant_scan
+from quant.quant_signals import QuantEngine
+from quant.quant_engine import run_daily_quant_scan
 from risk.earnings_vol_engine import run_earnings_vol_scan
 from universe.universe_engine import update_market_universe
 from reports.reports_engine import get_screener_rows, get_sector_trends, get_mean_reversion_setups, get_leaders_laggards, get_dividend_harvest_setups, get_quality_compounders, get_garp_tenbaggers, get_quality_on_sale
@@ -81,7 +81,7 @@ from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
 from macro.macro_ai_engine import MacroAIEngine
 from visuals.ticker_charts import create_intraday_chart, intraday_market_tz, EXCHANGE_DELAYS
-from quant_signals import get_candlestick_patterns
+from quant.quant_signals import get_candlestick_patterns
 from tools.monte_carlo_engine import run_simulation as _run_mc_simulation
 from backtesting.portfolio_optimizer_engine import list_candidates as _po_list_candidates, optimize_portfolio as _po_optimize_portfolio
 from backtesting.strategy_backtest_strategies import STRATEGIES as _BACKTEST_STRATEGIES

@@ -201,7 +201,7 @@ def backfill_historical_confluence_features() -> dict:
     no parquet access needed, since pillar votes and regime are themselves just windowed queries
     over other tables. Idempotent — already-backfilled rows (confluence_features_ts NOT NULL)
     are excluded from the candidate query, so a safe no-op once caught up."""
-    from score_analysis import compute_regime_weighted_score_as_of, evaluate_pillar_confluence_as_of
+    from quant.score_analysis import compute_regime_weighted_score_as_of, evaluate_pillar_confluence_as_of
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     conn = None

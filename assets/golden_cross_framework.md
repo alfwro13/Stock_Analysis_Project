@@ -4,7 +4,7 @@ While VCP looks for tight chart structures, the **Golden Cross** framework acts 
 
 Your codebase implements this momentum architecture across two distinct modules:
 
-### A. The MACD Bullish Cross Indicator (`quant_engine.py`)
+### A. The MACD Bullish Cross Indicator (`quant/quant_engine.py`)
 
 Your script utilizes the Moving Average Convergence Divergence (MACD) oscillator to track structural trend reversals. Rather than checking for a general positive value, the script uses a strict **2-day lookback validation trigger** to isolate the exact day a crossover occurs:
 
@@ -24,7 +24,7 @@ if len(macd_indicator.macd()) >= 2 and not pd.isna(macd_indicator.macd().iloc[-2
 - **System Action:** If this condition evaluates to true, the database sets the `bullish_cross` flag to `1`. This surfaces directly in the **Market Screener** (`/market-screener`) as a filterable `Bullish Cross` column.
     
 
-### B. Moving Average Convergence Verification (`quant_signals.py`)
+### B. Moving Average Convergence Verification (`quant/quant_signals.py`)
 
 To ensure shorter-term crossovers aren't whipsawed by bad price action, your core scoring model applies a strict trend convergence verification filter. It demands clean structural separation across multiple trend indicators:
 

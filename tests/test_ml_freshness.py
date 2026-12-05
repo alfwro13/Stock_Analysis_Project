@@ -350,17 +350,17 @@ class TestUniverseRefreshIsReadOnly:
         )
 
     def test_reads_parquet_only_and_never_sleeps(self):
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history", return_value=self._ohlcv()) as load, \
-             patch("quant_engine.time") as clock:
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=self._ohlcv()) as load, \
+             patch("quant.quant_engine.time") as clock:
             run_daily_quant_scan(["MLFRESH_1"], scan_type="read_only_test", read_only=True)
         load.assert_called_once_with("MLFRESH_1", read_only=True)
         clock.sleep.assert_not_called()
 
     def test_a_ticker_without_history_is_skipped_quietly(self):
-        from quant_engine import run_daily_quant_scan
-        with patch("quant_engine.load_or_fetch_daily_history", return_value=None), \
-             patch("quant_engine.time"):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=None), \
+             patch("quant.quant_engine.time"):
             run_daily_quant_scan(["MLFRESH_2"], scan_type="read_only_missing_test", read_only=True)
         conn = _conn()
         try:

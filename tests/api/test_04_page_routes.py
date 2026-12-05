@@ -2950,8 +2950,8 @@ def test_page_buy_recommendations_reuse_existing_scores(client, url):
         if conn:
             conn.close()
     try:
-        with patch("score_analysis.evaluate_pillar_confluence_batch", return_value=confluence) as pillars, \
-             patch("score_analysis.compute_regime_weighted_score_batch", return_value=regime) as scores, \
+        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value=confluence) as pillars, \
+             patch("quant.score_analysis.compute_regime_weighted_score_batch", return_value=regime) as scores, \
              patch("risk.position_sizing.passes_risk_reward_gate_batch", return_value={}), \
              patch("helpers.cache_refresh_helpers.request_cache_refresh"):
             response = client.get(url)

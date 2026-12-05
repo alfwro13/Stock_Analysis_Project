@@ -565,7 +565,7 @@ async def get_sector_relative_momentum_results(
 ):
     """Returns each ticker's latest sector-relative momentum row for `scope` and `window` (trading sessions), scored rows first, with an unavailable reason for the rest."""
     try:
-        from sector_relative_momentum_engine import WINDOWS, get_report_rows
+        from quant.sector_relative_momentum_engine import WINDOWS, get_report_rows
         results = await run_in_threadpool(get_report_rows, scope, int(window))
         return JSONResponse(content={"status": "success", "window": int(window), "windows": list(WINDOWS), "results": results})
     except Exception as e:

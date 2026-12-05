@@ -2,7 +2,7 @@
 
 Synthesizes three independent risk signals — VaR, correlation, and drawdown —
 into a single 0-100 Portfolio Heat Index (PHI) per account scope, plus a per-ticker Risk
-Contribution tier. Mirrors `quant_signals.py`'s composite "System Verdict" score, but risk-
+Contribution tier. Mirrors `quant/quant_signals.py`'s composite "System Verdict" score, but risk-
 focused and portfolio-scoped rather than per-ticker-technicals-scoped.
 
 Page routes: `GET /portfolio-heat-index` (Reports hub), plus compact widgets on `/portfolio`
@@ -158,7 +158,7 @@ scheduler job (default Mon-Fri 19:25 local, ten minutes after `risk_orchestrator
 
 **"Since the last rollup" without depending on the rollup having run.** `stock_signals.atr_stop_loss`
 is latest-value-only, so a separate table, `atr_stop_history` (`ticker`, `date`, `atr_stop_loss`,
-composite PK), is written alongside it in `quant_signals.py`'s `save_to_db()` on every quant scan.
+composite PK), is written alongside it in `quant/quant_signals.py`'s `save_to_db()` on every quant scan.
 `risk.risk_orchestrator_engine._tickers_with_rising_stop()` compares the two most recent **distinct
 dates present in the table** (not "yesterday" by wall-clock date, and not "the last time this job
 ran") — so a missed scan or a missed digest run never permanently hides a stop move; the next
