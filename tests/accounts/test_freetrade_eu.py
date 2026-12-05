@@ -217,16 +217,24 @@ class TestSetManualMapping:
     @pytest.mark.parametrize("ticker", ["KESKOB.L", "KESKOB", "AAPL", "bad ticker.HE"])
     def test_ticker_off_the_covered_venues_is_refused_before_asking_yahoo(self, ticker):
         _insert("FI", "KESKBh")
-        with pytest.raises(eu.MappingError, match="covered EU venue"):
+        with pytest.raises(eu.MappingError, match="bad_ticker"):
             eu.set_manual_mapping("FI", "KESKBh", ticker)
         self.info.assert_not_called()
         assert _listing_row("FI", "KESKBh")["status"] == "pending"
+
+    def test_a_failed_yahoo_call_raises_yahoo_check_failed_and_changes_nothing(self):
+        _insert("FI", "KESKBh")
+        self.info.side_effect = RuntimeError("timeout")
+        with pytest.raises(eu.YahooCheckFailed):
+            eu.set_manual_mapping("FI", "KESKBh", "KESKOB.HE")
+        assert _listing_row("FI", "KESKBh")["status"] == "pending"
+        assert _universe("KESKOB.HE") is None
 
     @pytest.mark.parametrize("info", [None, _info(regularMarketPrice=None)])
     def test_ticker_without_a_yahoo_quote_is_refused(self, info):
         _insert("FI", "KESKBh")
         self.info.return_value = info
-        with pytest.raises(eu.MappingError, match="no quote"):
+        with pytest.raises(eu.MappingError, match="no_quote"):
             eu.set_manual_mapping("FI", "KESKBh", "KESKOB.HE")
         assert _listing_row("FI", "KESKBh")["status"] == "pending"
         assert _universe("KESKOB.HE") is None
@@ -234,7 +242,7 @@ class TestSetManualMapping:
     def test_currency_other_than_the_pages_is_refused(self):
         _insert("FI", "KESKBh", currency="EUR")
         self.info.return_value = _info(exchange="HEL", currency="SEK")
-        with pytest.raises(eu.MappingError, match="SEK.*EUR"):
+        with pytest.raises(eu.MappingError, match="currency_mismatch"):
             eu.set_manual_mapping("FI", "KESKBh", "KESKOB.HE")
         assert _listing_row("FI", "KESKBh")["status"] == "pending"
 

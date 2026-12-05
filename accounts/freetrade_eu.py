@@ -41,7 +41,7 @@ FLAG_SQL = """
 """
 
 
-def _utc_now() -> str:
+def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
@@ -137,8 +137,23 @@ def listing_counts(cursor) -> Dict[str, int]:
     return counts
 
 
+MAPPING_MESSAGES = {
+    "bad_ticker": "Enter a Yahoo ticker on a covered EU venue (" + ", ".join(v.suffix for v in EU_VENUES.values()) + ").",
+    "no_quote": "Yahoo has no quote for this ticker.",
+    "currency_mismatch": "Yahoo quotes this ticker in another currency than the one Freetrade trades the instrument in.",
+}
+
+
 class MappingError(ValueError):
-    """A manual Freetrade mapping the operator must correct; its text is shown to them."""
+    """A manual Freetrade mapping the operator must correct; key is a MAPPING_MESSAGES entry."""
+
+    def __init__(self, key: str):
+        super().__init__(key)
+        self.key = key
+
+
+class YahooCheckFailed(RuntimeError):
+    """Yahoo could not be asked about a manually entered ticker."""
 
 
 def eu_listings_for_review() -> Dict:
@@ -191,13 +206,16 @@ def set_manual_mapping(country: str, symbol: str, ticker: Optional[str]) -> Dict
         ticker = normalize_ticker(ticker)
         venue = venue_for_ticker(ticker)
         if not is_valid_ticker(ticker) or venue is None:
-            raise MappingError("Enter a Yahoo ticker on a covered EU venue (" + ", ".join(v.suffix for v in EU_VENUES.values()) + ").")
-        info = yahoo_engine.get_ticker_info(ticker, raise_errors=True)
+            raise MappingError("bad_ticker")
+        try:
+            info = yahoo_engine.get_ticker_info(ticker, raise_errors=True)
+        except Exception as e:
+            raise YahooCheckFailed(ticker) from e
         if not info or info.get("regularMarketPrice") is None:
-            raise MappingError(f"Yahoo has no quote for {ticker}.")
+            raise MappingError("no_quote")
         yahoo_currency = str(info.get("currency") or "").upper()
         if row["currency"] and yahoo_currency != row["currency"].upper():
-            raise MappingError(f"Yahoo quotes {ticker} in {info.get('currency')}; Freetrade trades this instrument in {row['currency']}.")
+            raise MappingError("currency_mismatch")
 
     previous = row["ticker"] if row["status"] in FLAGGED_STATUSES else None
     conn = None
@@ -206,7 +224,7 @@ def set_manual_mapping(country: str, symbol: str, ticker: Optional[str]) -> Dict
         if ticker:
             conn.execute(
                 "UPDATE freetrade_eu_listings SET status = ?, ticker = ?, reason = NULL, checked_at = ? WHERE country = ? AND symbol = ?",
-                (STATUS_MANUAL, ticker, _utc_now(), country, symbol),
+                (STATUS_MANUAL, ticker, utc_now(), country, symbol),
             )
             conn.execute(FLAG_SQL, (ticker, venue.label, "EQUITY"))
         else:

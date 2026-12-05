@@ -23,7 +23,7 @@ from outbound_fetch_helpers import fetch_body
 from accounts.freetrade_eu import (
     EU_COUNTRIES, FLAG_SQL, STATUS_MANUAL, STATUS_PENDING, STATUS_RESOLVED, STATUS_UNRESOLVED,
     due_listings, flagged_listings, listing_counts, page_missing_cutoff, register_listings, resolve_listing,
-    sitemap_venue, venue_for_ticker,
+    sitemap_venue, utc_now, venue_for_ticker,
 )
 from utils import is_currency_code
 from yahoo_engine import yahoo_engine
@@ -249,10 +249,6 @@ def parse_instrument_page(page: str) -> Optional[Dict]:
     }
 
 
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-
-
 def _write_enrichment(conn, ticker: str, details: Dict, enriched_at: str) -> None:
     conn.execute(
         """
@@ -270,7 +266,7 @@ def _write_enrichment(conn, ticker: str, details: Dict, enriched_at: str) -> Non
 
 
 def _save_enrichment(ticker: str, details: Dict) -> None:
-    enriched_at = _utc_now()
+    enriched_at = utc_now()
 
     def write() -> None:
         conn = None
@@ -287,7 +283,7 @@ def _save_enrichment(ticker: str, details: Dict) -> None:
 
 def _save_listing_result(country: str, symbol: str, details: Dict, status: str, ticker: Optional[str], reason: Optional[str]) -> None:
     """Stores an EU entry's resolution; a resolved, non-blacklisted ticker is flagged and enriched from the same page."""
-    checked_at = _utc_now()
+    checked_at = utc_now()
     flag = status == STATUS_RESOLVED and ticker not in load_blacklist()
 
     def write() -> None:
@@ -316,7 +312,7 @@ def _save_listing_result(country: str, symbol: str, details: Dict, status: str, 
 
 
 def _stamp_page_missing(ticker: Optional[str], country: str, symbol: str) -> None:
-    missing_at = _utc_now()
+    missing_at = utc_now()
 
     def write() -> None:
         conn = None

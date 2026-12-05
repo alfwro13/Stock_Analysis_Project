@@ -326,7 +326,7 @@ def test_freetrade_eu_mapping_answers_404_for_an_unknown_entry(client):
 @pytest.mark.parametrize("ticker,info,fragment", [
     ("ZZAPIK.L", None, "covered EU venue"),
     ("ZZAPIK.HE", {"regularMarketPrice": None, "currency": "EUR"}, "no quote"),
-    ("ZZAPIK.HE", {"regularMarketPrice": 1.0, "currency": "SEK"}, "SEK"),
+    ("ZZAPIK.HE", {"regularMarketPrice": 1.0, "currency": "SEK"}, "another currency"),
 ])
 def test_freetrade_eu_mapping_answers_422_with_the_reason_and_stores_nothing(client, ticker, info, fragment):
     _seed_eu_listing("ZZAPIKh", currency="EUR")
@@ -345,6 +345,16 @@ def test_freetrade_eu_mapping_answers_503_with_fixed_text_when_yahoo_fails(clien
     assert resp.status_code == 503
     assert "secret detail" not in resp.text
     assert tuple(_eu_status("ZZAPIKh")) == ("pending", None)
+
+
+@pytest.mark.api
+def test_freetrade_eu_mapping_answers_500_not_503_when_the_failure_is_not_yahoo(client):
+    """A database failure is not reported as Yahoo being unreachable."""
+    _seed_eu_listing("ZZAPIKh")
+    with patch("api.routes_triggers.set_manual_mapping", side_effect=RuntimeError("database is locked")):
+        resp = client.post("/api/universe/freetrade-eu-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": "ZZAPIK.HE"})
+    assert resp.status_code == 500
+    assert "database is locked" not in resp.text
 
 
 @pytest.mark.api
