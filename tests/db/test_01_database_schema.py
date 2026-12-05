@@ -848,6 +848,23 @@ def test_seed_learn_cards_is_populated_and_idempotent():
 
 
 @pytest.mark.db
+@pytest.mark.restore_tables("intraday_volume_coverage")
+def test_migrate_db_adds_coverage_dispersion_column_and_clears_pooled_ratio_rows():
+    conn = _conn()
+    try:
+        conn.execute("DROP TABLE intraday_volume_coverage")
+        conn.execute("CREATE TABLE intraday_volume_coverage (ticker TEXT PRIMARY KEY, coverage REAL, sessions INTEGER NOT NULL, computed_at TEXT NOT NULL)")
+        conn.execute("INSERT INTO intraday_volume_coverage VALUES ('MIGCOV', 0.8, 20, '2026-01-01 00:00:00')")
+        conn.commit()
+        cursor = conn.cursor()
+        db_schema.migrate_db(conn, cursor)
+        columns = {r["name"] for r in conn.execute("PRAGMA table_info(intraday_volume_coverage)").fetchall()}
+        assert "dispersion" in columns
+        assert conn.execute("SELECT COUNT(*) AS n FROM intraday_volume_coverage").fetchone()["n"] == 0
+    finally:
+        conn.close()
+
+
 def test_migrate_db_copies_head_shoulders_results_into_pattern_detection_results():
     conn = _conn()
     try:

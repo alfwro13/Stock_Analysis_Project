@@ -308,7 +308,7 @@ class TestQuoteSettlementGating:
              patch.object(IntradayOrchestrator, "_projected_volume", return_value=12345.0) as mock_projected:
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True)
         session_volume, projected_volume = mock_evaluate.call_args.args[-2:]
-        assert session_volume == 5000.0
+        assert session_volume == pytest.approx(5000.0 / 0.9)
         assert projected_volume == 12345.0
         assert mock_projected.call_args.args[1] == "NYSE"
         assert mock_projected.call_args.args[4] == 0.9
@@ -317,7 +317,7 @@ class TestQuoteSettlementGating:
     def test_crash_evaluate_gets_no_projection_without_coverage(self, tmp_path):
         with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None) as mock_evaluate:
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True)
-        assert mock_evaluate.call_args.args[-2:] == (5000.0, None)
+        assert mock_evaluate.call_args.args[-2:] == (None, None)
 
     @pytest.mark.db
     def test_anomaly_is_not_scored_while_projected_volume_is_none(self, tmp_path):
@@ -398,26 +398,48 @@ class TestVolumeCoverageFromBars:
         self._write_daily(tmp_path, "AAPL", past + [today], 600.0)
         df5 = pd.concat([self._bars(past), self._bars([today], (50000.0,))])
         with patch("alerts.intraday_orchestrator.HISTORICAL_DIR", tmp_path):
-            coverage, sessions = IntradayOrchestrator._coverage_from_bars("AAPL", df5, "NYSE")
+            coverage, sessions, dispersion = IntradayOrchestrator._coverage_from_bars("AAPL", df5, "NYSE")
         assert coverage == pytest.approx(0.5)
         assert sessions == 12
+        assert dispersion == pytest.approx(0.0)
 
     def test_only_the_latest_twenty_sessions_are_compared(self, tmp_path):
         past = self._past_days(25)
         self._write_daily(tmp_path, "AAPL", past, 600.0)
         with patch("alerts.intraday_orchestrator.HISTORICAL_DIR", tmp_path):
-            _, sessions = IntradayOrchestrator._coverage_from_bars("AAPL", self._bars(past), "NYSE")
+            _, sessions, _ = IntradayOrchestrator._coverage_from_bars("AAPL", self._bars(past), "NYSE")
         assert sessions == 20
 
     def test_fewer_than_ten_matched_sessions_leave_the_ratio_null(self, tmp_path):
         past = self._past_days(9)
         self._write_daily(tmp_path, "AAPL", past, 600.0)
         with patch("alerts.intraday_orchestrator.HISTORICAL_DIR", tmp_path):
-            assert IntradayOrchestrator._coverage_from_bars("AAPL", self._bars(past), "NYSE") == (None, 9)
+            assert IntradayOrchestrator._coverage_from_bars("AAPL", self._bars(past), "NYSE") == (None, 9, None)
 
     def test_missing_daily_parquet_leaves_the_ratio_null(self, tmp_path):
         with patch("alerts.intraday_orchestrator.HISTORICAL_DIR", tmp_path):
-            assert IntradayOrchestrator._coverage_from_bars("NOFILE", self._bars(self._past_days(12)), "NYSE") == (None, 0)
+            assert IntradayOrchestrator._coverage_from_bars("NOFILE", self._bars(self._past_days(12)), "NYSE") == (None, 0, None)
+
+    def test_stable_series_uses_the_median_ratio(self, tmp_path):
+        past = self._past_days(15)
+        self._write_daily(tmp_path, "AAPL", past, 600.0)
+        bars = pd.concat([self._bars([d], (100.0 + i, 200.0 + i)) for i, d in enumerate(past)])
+        with patch("alerts.intraday_orchestrator.HISTORICAL_DIR", tmp_path):
+            coverage, sessions, dispersion = IntradayOrchestrator._coverage_from_bars("AAPL", bars, "NYSE")
+        assert coverage == pytest.approx((300.0 + 2 * 7) / 600.0)
+        assert sessions == 15
+        assert 0 < dispersion < 0.1
+
+    def test_spiky_series_leaves_the_ratio_null_but_reports_dispersion(self, tmp_path):
+        past = self._past_days(20)
+        self._write_daily(tmp_path, "AAPL", past, 600.0)
+        spike = (3000.0, 6000.0)
+        bars = pd.concat([self._bars([d], spike if i % 5 == 0 else (300.0, 300.0)) for i, d in enumerate(past)])
+        with patch("alerts.intraday_orchestrator.HISTORICAL_DIR", tmp_path):
+            coverage, sessions, dispersion = IntradayOrchestrator._coverage_from_bars("AAPL", bars, "NYSE")
+        assert coverage is None
+        assert sessions == 20
+        assert dispersion > 0.4
 
 
 class TestVolumeCoverageRefresh:
@@ -426,7 +448,7 @@ class TestVolumeCoverageRefresh:
 
     @staticmethod
     def _store(ticker, coverage, computed_at):
-        save_intraday_volume_coverage([(ticker, coverage, 20)], {ticker})
+        save_intraday_volume_coverage([(ticker, coverage, 20, 0.1)], {ticker})
         conn = get_connection()
         try:
             conn.execute("UPDATE intraday_volume_coverage SET computed_at = ? WHERE ticker = ?", (computed_at, ticker))
@@ -447,7 +469,7 @@ class TestVolumeCoverageRefresh:
         self._store("VCR_OLD", 0.1, "2000-01-01 00:00:00")
         df5 = pd.DataFrame({"Volume": [1.0]}, index=pd.DatetimeIndex(["2026-01-02 15:00"]))
         with patch("alerts.intraday_orchestrator.yahoo_engine.get_intraday", return_value={"VCR_OLD": df5, "VCR_NEW": df5}) as fetch, \
-             patch.object(IntradayOrchestrator, "_coverage_from_bars", side_effect=[(0.7, 15), (None, 3)]) as cov:
+             patch.object(IntradayOrchestrator, "_coverage_from_bars", side_effect=[(0.7, 15, 0.1), (None, 3, None)]) as cov:
             result = self._orch()._volume_coverage(["VCR_OLD", "VCR_NEW"], {"VCR_OLD": {"currency": "USD"}, "VCR_NEW": {"currency": "USD"}})
         fetch.assert_called_once_with(["VCR_OLD", "VCR_NEW"], period="1mo", interval="5m")
         assert cov.call_count == 2

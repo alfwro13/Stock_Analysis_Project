@@ -709,13 +709,19 @@ def test_resolve_live_price_floor_keeps_the_live_price_when_the_fallback_is_not_
 @pytest.mark.db
 @pytest.mark.restore_tables("intraday_volume_coverage")
 def test_save_intraday_volume_coverage_upserts_and_drops_unscanned_tickers():
-    db_helpers.save_intraday_volume_coverage([("IVC_A", 0.8, 20), ("IVC_B", None, 4), ("IVC_GONE", 0.5, 20)], {"IVC_A", "IVC_B", "IVC_GONE"})
-    db_helpers.save_intraday_volume_coverage([("IVC_A", 0.9, 18)], {"IVC_A", "IVC_B"})
+    db_helpers.save_intraday_volume_coverage([("IVC_A", 0.8, 20, 0.1), ("IVC_B", None, 4, None), ("IVC_GONE", 0.5, 20, 0.2)], {"IVC_A", "IVC_B", "IVC_GONE"})
+    db_helpers.save_intraday_volume_coverage([("IVC_A", 0.9, 18, 0.15)], {"IVC_A", "IVC_B"})
     got = db_helpers.get_intraday_volume_coverage(["IVC_A", "IVC_B", "IVC_GONE", "IVC_NONE"])
     assert got["IVC_A"][0] == 0.9
     assert got["IVC_B"][0] is None
     assert "IVC_GONE" not in got and "IVC_NONE" not in got
     assert got["IVC_A"][1].tzinfo is not None
+    conn = db_helpers.get_connection()
+    try:
+        stored = conn.execute("SELECT ticker, dispersion FROM intraday_volume_coverage WHERE ticker IN ('IVC_A', 'IVC_B')").fetchall()
+    finally:
+        conn.close()
+    assert {r["ticker"]: r["dispersion"] for r in stored} == {"IVC_A": 0.15, "IVC_B": None}
 
 
 def test_get_intraday_volume_coverage_empty_list_returns_empty_dict():

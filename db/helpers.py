@@ -1902,7 +1902,7 @@ def get_intraday_volume_coverage(tickers: List[str]) -> dict:
 
 
 def save_intraday_volume_coverage(rows: List[tuple], keep_tickers: set) -> None:
-    """Upsert (ticker, coverage, sessions) rows and drop rows for tickers no longer scanned."""
+    """Upsert (ticker, coverage, sessions, dispersion) rows and drop rows for tickers no longer scanned."""
     computed_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
     def write() -> None:
@@ -1910,10 +1910,10 @@ def save_intraday_volume_coverage(rows: List[tuple], keep_tickers: set) -> None:
         try:
             conn = get_connection()
             conn.executemany(
-                "INSERT INTO intraday_volume_coverage (ticker, coverage, sessions, computed_at) VALUES (?, ?, ?, ?) "
+                "INSERT INTO intraday_volume_coverage (ticker, coverage, sessions, dispersion, computed_at) VALUES (?, ?, ?, ?, ?) "
                 "ON CONFLICT(ticker) DO UPDATE SET coverage = excluded.coverage, sessions = excluded.sessions, "
-                "computed_at = excluded.computed_at",
-                [(t, c, n, computed_at) for t, c, n in rows],
+                "dispersion = excluded.dispersion, computed_at = excluded.computed_at",
+                [(t, c, n, d, computed_at) for t, c, n, d in rows],
             )
             if keep_tickers:
                 placeholders = ",".join("?" * len(keep_tickers))
