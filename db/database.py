@@ -24,10 +24,11 @@ def get_connection() -> sqlite3.Connection:
         raise
     conn._slot = weakref.finalize(conn, _release_connection_slot)
     conn._slot.atexit = False
-    conn.execute('PRAGMA journal_mode=WAL;')   # concurrent reads + writes
-    conn.execute('PRAGMA synchronous=NORMAL;')  # significant write-perf gain in WAL mode
-    conn.execute('PRAGMA temp_store=MEMORY;')   # keeps temp tables in RAM; avoids disk I/O under heavy scans
-    conn.execute('PRAGMA mmap_size=134217728;') # 128 MB memory-map; cuts read latency for warm pages
+    # Each cursor is closed at once: a row-returning PRAGMA left unfinished blocks this connection's commit.
+    conn.execute('PRAGMA journal_mode=WAL;').close()   # concurrent reads + writes
+    conn.execute('PRAGMA synchronous=NORMAL;').close()  # significant write-perf gain in WAL mode
+    conn.execute('PRAGMA temp_store=MEMORY;').close()   # keeps temp tables in RAM; avoids disk I/O under heavy scans
+    conn.execute('PRAGMA mmap_size=134217728;').close() # 128 MB memory-map; cuts read latency for warm pages
     conn.row_factory = sqlite3.Row
     return conn
 
