@@ -1520,6 +1520,67 @@ class TestIsExtendedSession:
             assert market_session_helpers.is_extended_session(exchange) is expected
 
 
+class TestClearStaleExtendedQuotes:
+    OPEN = datetime(2026, 12, 4, 14, 30, tzinfo=timezone.utc)
+
+    def _seed(self, ticker, quote_time, last_updated=None):
+        conn = _conn()
+        conn.execute(
+            "INSERT OR REPLACE INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated, "
+            "extended_price, extended_change_pts, extended_change_pct, extended_session, extended_quote_time) "
+            "VALUES (?, ?, 100.0, 1.0, 1.0, 1, ?, ?, ?, ?, ?, ?)",
+            (ticker, ticker, last_updated or self.OPEN.timestamp(),
+             *((101.0, 1.0, 1.0, "pre", quote_time) if quote_time is not None or last_updated else (None,) * 5)))
+        conn.commit()
+        conn.close()
+
+    def test_rows_ticked_before_the_open_are_cleared_and_the_rest_kept(self):
+        open_ts = self.OPEN.timestamp()
+        self._seed("_SWEEP_OLD", open_ts - 3600)
+        self._seed("_SWEEP_NEW", open_ts + 60)
+        self._seed("_SWEEP_NONE", None)
+        self._seed("_SWEEP_NOTIME_OLD", None, last_updated=open_ts - 3600)
+        self._seed("_SWEEP_NOTIME_NEW", None, last_updated=open_ts + 60)
+        with patch("markets.market_pulse_write.last_session_open_utc", return_value=self.OPEN) as opened:
+            assert _mw.clear_stale_extended_quotes() == 2
+        assert opened.call_count == 1
+        for ticker in ("_SWEEP_OLD", "_SWEEP_NOTIME_OLD"):
+            row = _read_cache(ticker)
+            assert row["price"] == 100.0
+            assert (row["extended_price"], row["extended_change_pts"], row["extended_change_pct"],
+                    row["extended_session"], row["extended_quote_time"]) == (None,) * 5
+        assert _read_cache("_SWEEP_NEW")["extended_price"] == 101.0
+        assert _read_cache("_SWEEP_NOTIME_NEW")["extended_session"] == "pre"
+        assert _read_cache("_SWEEP_NONE")["extended_price"] is None
+
+    def test_a_second_sweep_has_nothing_to_clear(self):
+        self._seed("_SWEEP_OLD", self.OPEN.timestamp() - 3600)
+        with patch("markets.market_pulse_write.last_session_open_utc", return_value=self.OPEN):
+            assert _mw.clear_stale_extended_quotes() == 1
+            assert _mw.clear_stale_extended_quotes() == 0
+
+    def test_a_tick_written_after_the_scan_read_the_row_is_kept(self):
+        self._seed("_SWEEP_OLD", self.OPEN.timestamp() - 3600)
+
+        def open_then_fresh_tick(_exchange):
+            self._seed("_SWEEP_OLD", self.OPEN.timestamp() + 60)
+            return self.OPEN
+
+        with patch("markets.market_pulse_write.last_session_open_utc", side_effect=open_then_fresh_tick):
+            _mw.clear_stale_extended_quotes()
+        assert _read_cache("_SWEEP_OLD")["extended_price"] == 101.0
+
+    def test_each_row_is_judged_on_its_own_exchange(self):
+        old = self.OPEN.timestamp() - 3600
+        self._seed("_SWEEP_OLD", old)
+        self._seed("_SWEEP_NEW.L", old)
+        opens = {"NYSE": self.OPEN, "LSE": self.OPEN - timedelta(days=1)}
+        with patch("markets.market_pulse_write.last_session_open_utc", side_effect=lambda ex: opens[ex]):
+            assert _mw.clear_stale_extended_quotes() == 1
+        assert _read_cache("_SWEEP_OLD")["extended_price"] is None
+        assert _read_cache("_SWEEP_NEW.L")["extended_price"] == 101.0
+
+
 class TestUpsertLivePriceMarketState:
     """A shared price carries no Yahoo session state, so the label of an earlier fetch is cleared; an exchange's session proxy keeps it."""
 

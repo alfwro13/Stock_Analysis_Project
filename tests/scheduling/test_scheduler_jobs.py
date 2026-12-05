@@ -439,3 +439,16 @@ class TestFreetradeEnrichmentRunners:
 
         start.assert_not_called()
         assert notify.call_args.args[0] == "Error"
+
+
+class TestRunExtendedHoursQuoteRefresh:
+    def test_the_stale_quote_sweep_runs_before_the_held_ticker_refresh(self):
+        order = MagicMock()
+        with patch.object(scheduler_jobs, "clear_stale_extended_quotes", order.sweep), \
+             patch.object(scheduler_jobs, "held_tickers_lightweight", order.held), \
+             patch.object(scheduler_jobs, "tickers_needing_refresh", return_value=["AAPL"]), \
+             patch.object(scheduler_jobs, "fetch_and_save_pulse", order.fetch), \
+             patch.object(scheduler_jobs, "record_job_run"):
+            scheduler_jobs.run_extended_hours_quote_refresh()
+        names = [c[0] for c in order.mock_calls]
+        assert names.index("sweep") < names.index("held") < names.index("fetch")

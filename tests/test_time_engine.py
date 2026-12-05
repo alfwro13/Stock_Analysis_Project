@@ -13,6 +13,7 @@ from time_engine import (
     market_window_utc,
     is_market_open,
     is_trading_session,
+    last_session_open_utc,
     last_settled_session_close_utc,
     last_reported_session_end_utc,
     local_hm_from_epoch,
@@ -783,6 +784,28 @@ class TestLastSettledSessionClose:
         with patch("time_engine.datetime", _fake_datetime(datetime(2026, 7, 18, 12, 0, tzinfo=timezone.utc))), \
              patch("time_engine._get_exchange_calendar", return_value=None):
             assert last_settled_session_close_utc("LSE") == datetime(2026, 7, 17, 15, 45, tzinfo=timezone.utc)
+
+
+class TestLastSessionOpen:
+    @pytest.mark.parametrize("now,expected", [
+        (datetime(2026, 12, 4, 14, 29, tzinfo=timezone.utc), datetime(2026, 12, 3, 14, 30, tzinfo=timezone.utc)),
+        (datetime(2026, 12, 4, 14, 30, tzinfo=timezone.utc), datetime(2026, 12, 4, 14, 30, tzinfo=timezone.utc)),
+        (datetime(2026, 12, 4, 20, 0, tzinfo=timezone.utc), datetime(2026, 12, 4, 14, 30, tzinfo=timezone.utc)),
+        (datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc), datetime(2026, 12, 4, 14, 30, tzinfo=timezone.utc)),
+        (datetime(2026, 11, 27, 8, 0, tzinfo=timezone.utc), datetime(2026, 11, 25, 14, 30, tzinfo=timezone.utc)),
+    ], ids=["before-open", "at-open-minute", "after-open", "monday-morning", "after-thanksgiving"])
+    def test_nyse_open_of_the_latest_started_session(self, now, expected):
+        with patch("time_engine.datetime", _fake_datetime(now)):
+            assert last_session_open_utc("NYSE") == expected
+
+    def test_lse_open(self):
+        with patch("time_engine.datetime", _fake_datetime(datetime(2026, 12, 4, 9, 0, tzinfo=timezone.utc))):
+            assert last_session_open_utc("LSE") == datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc)
+
+    def test_static_hours_fallback_skips_weekend(self):
+        with patch("time_engine.datetime", _fake_datetime(datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc))), \
+             patch("time_engine._get_exchange_calendar", return_value=None):
+            assert last_session_open_utc("LSE") == datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc)
 
 
 class TestReportedSession:

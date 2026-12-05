@@ -24,7 +24,7 @@ from markets.market_session_helpers import (
     reported_session,
     resolve_ticker_exchange,
 )
-from time_engine import is_trading_session, reported_bar_still_forming, reported_window_open, ticker_exchange
+from time_engine import is_trading_session, last_session_open_utc, reported_bar_still_forming, reported_window_open, ticker_exchange
 from utils import is_daily_bar_still_forming
 from yahoo_engine import yahoo_engine
 
@@ -88,6 +88,41 @@ def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn:
         logger.error("[MARKET PULSE] Failed to upsert live price for %s: %s", ticker, e)
     finally:
         if owns_conn and conn:
+            conn.close()
+
+
+def clear_stale_extended_quotes() -> int:
+    """Rows that are not refreshed after a new regular session opens would otherwise serve the previous session's pre/post quote beside today's regular quote; a tick without its own time is judged by the row's last_updated."""
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT ticker, COALESCE(extended_quote_time, last_updated) AS quote_time FROM market_pulse_cache "
+            "WHERE extended_quote_time IS NOT NULL OR extended_session IS NOT NULL OR extended_price IS NOT NULL")
+        rows = cursor.fetchall()
+        registry = cached_registry_exchange_map()
+        opens: dict = {}
+        stale = []
+        for row in rows:
+            exchange = resolve_ticker_exchange(row["ticker"], registry_exchange_map=registry, suffix_only=True)
+            if exchange not in opens:
+                opens[exchange] = last_session_open_utc(exchange).timestamp()
+            if row["quote_time"] < opens[exchange]:
+                stale.append((row["ticker"], row["quote_time"]))
+        if not stale:
+            return 0
+        cursor.executemany(
+            "UPDATE market_pulse_cache SET extended_price = NULL, extended_change_pts = NULL, extended_change_pct = NULL, "
+            "extended_session = NULL, extended_quote_time = NULL WHERE ticker = ? AND COALESCE(extended_quote_time, last_updated) = ?", stale)
+        conn.commit()
+        logger.info("[MARKET PULSE] Cleared the previous session's extended quote on %d row(s)", len(stale))
+        return len(stale)
+    except Exception as e:
+        logger.error("[MARKET PULSE] Failed to clear stale extended quotes: %s", e)
+        return 0
+    finally:
+        if conn:
             conn.close()
 
 

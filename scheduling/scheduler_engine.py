@@ -1169,7 +1169,7 @@ def reload_scheduler():
             replace_existing=True,
             misfire_grace_time=60,
         )
-        logger.info("Extended-Hours Quote Refresh scheduled mon-fri 08:00–23:59 UTC every 10 min.")
+        logger.info("Extended-Hours Quote Refresh scheduled mon-fri 08:04–23:54 UTC every 10 min.")
     except Exception as e:
         logger.error("Failed to schedule Extended-Hours Quote Refresh: %s", e)
 
