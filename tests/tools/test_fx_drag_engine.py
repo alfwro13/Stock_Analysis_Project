@@ -4,7 +4,6 @@ temp directory — no live network calls, no real SQLite reads.
 """
 
 from pathlib import Path
-from datetime import date, timedelta
 from unittest.mock import patch
 
 import pandas as pd

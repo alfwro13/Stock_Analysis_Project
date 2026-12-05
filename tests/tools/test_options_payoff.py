@@ -8,7 +8,7 @@ tolerance of 2 × GRID_STEP so they don't depend on exact grid alignment.
 """
 
 
-from typing import List, Optional, Dict
+from typing import Optional, Dict
 
 import numpy as np
 import pytest
