@@ -134,7 +134,7 @@ When a new `<div class="term-box">` is added to any `templates/glossary/_*.html`
    see "`explanation` / `candle_html` fields" above). Add `candle_html` too if the term-box has a
    `.candle-display` block.
 2. Restart the app — `_seed_learn_cards()` upserts the new card on the next `init_db()` run.
-3. `tests/test_glossary_learn_seed.py`'s coverage tests enforce this 1:1 — a term-box with no
+3. `tests/learn/test_glossary_learn_seed.py`'s coverage tests enforce this 1:1 — a term-box with no
    seed card (or a seed card with no matching term-box) fails the suite, so forgetting this step
    is caught by `./run_tests.sh`, not silently shipped.
 
