@@ -16,6 +16,7 @@ from config import DATA_DIR, HISTORICAL_DIR
 from constants import DAILY_BAR_COLUMNS
 from db.database import get_connection
 from quant_signals import QuantEngine
+from reports.reports_engine import mark_quant_signals_written
 from utils import normalize_ticker, safe_ticker_filename, write_parquet_atomic
 from yahoo_engine import yahoo_engine
 
@@ -173,6 +174,7 @@ def refresh_downstream(ticker, from_date, history):
     except Exception:
         logger.exception("Indicator history rebuild failed for %s from %s", ticker, from_date)
         history_rows = None
+    mark_quant_signals_written()
     if ticker not in get_portfolio_watchlist_tickers():
         caches = "not_in_scope"
     elif request_cache_refresh(f"price-repair:{ticker}", _refresh_portfolio_caches) is None:

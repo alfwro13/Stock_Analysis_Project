@@ -7,8 +7,8 @@ _STORED_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 def record(credential_kind: str, credential_id: int, tool: str, kind: str, text: str, now: datetime, merge_window_seconds: int,
-           ticker: Optional[str] = None, field: Optional[str] = None, merge_on_text: bool = True) -> None:
-    """Counts the problem into the newest identical open row seen inside the merge window, else inserts a new row; a triaged row is never reopened."""
+           ticker: Optional[str] = None, field: Optional[str] = None, merge_on_text: bool = True) -> int:
+    """Counts the problem into the newest matching open row seen inside the merge window (taking the newest text), else inserts a new row; a triaged row is never reopened. Returns the row's count."""
     stamp = now.strftime(_STORED_FORMAT)
     since = (now - timedelta(seconds=merge_window_seconds)).strftime(_STORED_FORMAT)
     match = "credential_kind = ? AND credential_id = ? AND tool = ? AND kind = ? AND ticker IS ? AND field IS ? AND status = 'open' AND last_seen >= ?"
@@ -20,8 +20,11 @@ def record(credential_kind: str, credential_id: int, tool: str, kind: str, text:
     try:
         conn = get_connection()
         row = conn.execute(f"SELECT id FROM mcp_problem_log WHERE {match} ORDER BY last_seen DESC, id DESC LIMIT 1", params).fetchone()
+        count = 1
         if row:
-            conn.execute("UPDATE mcp_problem_log SET count = count + 1, last_seen = ? WHERE id = ?", (stamp, row[0]))
+            count = conn.execute(
+                "UPDATE mcp_problem_log SET count = count + 1, last_seen = ?, text = ? WHERE id = ? RETURNING count", (stamp, text, row[0]),
+            ).fetchone()[0]
         else:
             conn.execute(
                 "INSERT INTO mcp_problem_log (first_seen, last_seen, count, credential_kind, credential_id, tool, kind, text, ticker, field) "
@@ -29,6 +32,7 @@ def record(credential_kind: str, credential_id: int, tool: str, kind: str, text:
                 (stamp, stamp, credential_kind, credential_id, tool, kind, text, ticker, field),
             )
         conn.commit()
+        return count
     finally:
         if conn:
             conn.close()

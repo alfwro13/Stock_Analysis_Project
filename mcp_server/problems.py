@@ -118,7 +118,7 @@ def _report_limit_text(limit: int) -> str:
 
 
 def report(tool: str, ticker: Optional[str], field: Optional[str], observed: str, why: str) -> dict:
-    """Stores the assistant's report of suspected wrong data as an open assistant_report row; the text is the model's, so it is clipped to one line and never trusted."""
+    """Stores the assistant's report of suspected wrong data as an open assistant_report row, or merges a repeat on the same tool, ticker and field into the open row (whose text becomes the newest report); the text is the model's, so it is clipped to one line and never trusted."""
     who = caller.current.get()
     if who is None:
         raise ToolError(REPORT_NO_CONNECTION)
@@ -137,11 +137,11 @@ def report(tool: str, ticker: Optional[str], field: Optional[str], observed: str
     used = db_mcp_problems.count_since(who.kind, who.credential_id, ASSISTANT_REPORT, now - timedelta(hours=1))
     if used >= limit:
         raise ToolError(_report_limit_text(limit))
-    db_mcp_problems.record(
+    times = db_mcp_problems.record(
         who.kind, who.credential_id, tool, ASSISTANT_REPORT, f"{observed_text} | Why: {why_text}", now, MCP_PROBLEM_MERGE_SECONDS,
         ticker=ticker.upper() if ticker else None, field=clean_display_text(field, MCP_REPORT_FIELD_MAX_CHARS), merge_on_text=False,
     )
-    return {"logged": True, "reports_left_this_hour": max(limit - used - 1, 0)}
+    return {"logged": True, "merged": times > 1, "times_reported": times, "reports_left_this_hour": max(limit - used - 1, 0)}
 
 
 def set_status(problem_id: int, status: str, resolution: Optional[str]) -> bool:

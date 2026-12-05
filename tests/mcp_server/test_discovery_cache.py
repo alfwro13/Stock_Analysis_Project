@@ -51,6 +51,19 @@ def test_a_changed_data_stamp_reloads(clock):
     assert len(calls) == 2
 
 
+def test_marking_quant_signals_written_reloads(clock, monkeypatch):
+    from reports import reports_engine
+    monkeypatch.setattr(discovery, "report_data_stamp", reports_engine.report_data_stamp)
+    monkeypatch.setattr(reports_engine, "_quant_signals_marked_at", None)
+    loader, calls = _counting_loader()
+    discovery.cached_report_data("x", loader)
+    discovery.cached_report_data("x", loader)
+    assert len(calls) == 1
+    reports_engine.mark_quant_signals_written()
+    discovery.cached_report_data("x", loader)
+    assert len(calls) == 2
+
+
 def test_a_new_producer_last_run_reloads(clock):
     producer = discovery._REPORT_PRODUCERS[0]
     loader, calls = _counting_loader()
