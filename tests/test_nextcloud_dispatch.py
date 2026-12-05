@@ -66,7 +66,7 @@ def _block_real_nextcloud_send():
 
 @pytest.fixture(autouse=True)
 def _reset_talk_state():
-    import notification_engine as ne
+    from notifications import notification_engine as ne
     ne._pending_talk.clear()
     ne._health_warning["last"] = None
     yield
@@ -196,7 +196,7 @@ class TestMcpSenderCredentials:
 
     @staticmethod
     def _creds(env):
-        import nextcloud_talk
+        from notifications import nextcloud_talk
         with patch.dict(os.environ, {**NC_ENV, **{k: "" for k in MCP_KEYS}, **env}):
             return nextcloud_talk._credentials({}, nextcloud_talk.MCP_SENDER)
 
@@ -214,25 +214,25 @@ class TestMcpSenderCredentials:
             "https://cloud.example.com", "abc123", "mcpbot", "mcpsecret")
 
     def test_nothing_set_equals_the_notification_credentials(self):
-        import nextcloud_talk
+        from notifications import nextcloud_talk
         creds = self._creds({})
         with patch.dict(os.environ, NC_ENV):
             assert creds == nextcloud_talk._credentials({})
 
     def test_notification_sender_ignores_the_mcp_keys(self):
-        import nextcloud_talk
+        from notifications import nextcloud_talk
         with patch.dict(os.environ, {**NC_ENV, **MCP_ENV}):
             assert nextcloud_talk._credentials({}) == ("https://cloud.example.com", "abc123", "bot", "secret")
 
     def test_send_posts_with_the_mcp_account_and_conversation(self):
-        import nextcloud_talk
+        from notifications import nextcloud_talk
         with patch.dict(os.environ, {**NC_ENV, **MCP_ENV}), patch("requests.post") as post:
             assert nextcloud_talk.send_text_message("hi", {}, sender=nextcloud_talk.MCP_SENDER) is True
         assert post.call_args.kwargs["auth"] == ("mcpbot", "mcpsecret")
         assert post.call_args.args[0].endswith("/chat/mcptoken")
 
     def test_credentials_missing_reports_only_empty_fallbacks(self):
-        import nextcloud_talk
+        from notifications import nextcloud_talk
         with patch.dict(os.environ, {**NC_ENV, **{k: "" for k in MCP_KEYS}, "NEXTCLOUD_BOT_USERNAME": ""}):
             assert nextcloud_talk.credentials_missing(nextcloud_talk.MCP_SENDER) == ["NEXTCLOUD_BOT_USERNAME"]
         with patch.dict(os.environ, {**NC_ENV, **MCP_ENV, "NEXTCLOUD_BOT_USERNAME": ""}):
@@ -254,7 +254,7 @@ class TestSendTextMessageCredentials:
                 mock_resp.raise_for_status.return_value = None
                 mock_post.return_value = mock_resp
 
-                from nextcloud_talk import send_text_message
+                from notifications.nextcloud_talk import send_text_message
                 result = send_text_message("hello", {})
 
         assert result is True, (
@@ -270,7 +270,7 @@ class TestSendTextMessageCredentials:
             # Also clear any values that may have leaked from the process env
             for k in NC_ENV:
                 os.environ.pop(k, None)
-            from nextcloud_talk import send_text_message
+            from notifications.nextcloud_talk import send_text_message
             result = send_text_message("hello", {})
 
         assert result is False
@@ -289,7 +289,7 @@ class TestSendTextMessageCredentials:
                 mock_resp.raise_for_status.return_value = None
                 mock_post.return_value = mock_resp
 
-                from nextcloud_talk import send_text_message
+                from notifications.nextcloud_talk import send_text_message
                 send_text_message("hello", config_with_wrong_url)
 
         call_kwargs = mock_post.call_args
@@ -305,7 +305,7 @@ class TestSendTextMessageCredentials:
         os.environ.pop("NEXTCLOUD_APP_PASSWORD", None)
         with patch.dict(os.environ, partial_env, clear=False):
             with patch("requests.post") as mock_post:
-                from nextcloud_talk import send_text_message
+                from notifications.nextcloud_talk import send_text_message
                 result = send_text_message("hello", {})
 
         assert result is False
@@ -317,7 +317,7 @@ class TestSendTextMessageCredentials:
         with patch.dict(os.environ, NC_ENV, clear=False):
             with patch("requests.post") as mock_post:
                 mock_post.side_effect = requests.exceptions.ConnectionError("unreachable")
-                from nextcloud_talk import send_text_message
+                from notifications.nextcloud_talk import send_text_message
                 result = send_text_message("hello", {})
 
         assert result is False
@@ -349,7 +349,7 @@ class TestDispatchAlerts:
 
         @contextmanager
         def _cm():
-            with patch("notification_engine.load_config", return_value=TEST_CONFIG):
+            with patch("notifications.notification_engine.load_config", return_value=TEST_CONFIG):
                 kw = {}
                 if exc is not None:
                     kw["side_effect"] = exc
@@ -357,12 +357,12 @@ class TestDispatchAlerts:
                     kw["side_effect"] = side_effect
                 else:
                     kw["return_value"] = result
-                with patch("notification_engine.nextcloud_talk.send_text_message", **kw):
+                with patch("notifications.notification_engine.nextcloud_talk.send_text_message", **kw):
                     yield
         return _cm()
 
     def test_successful_send_records_alert_and_writes_feed(self, orch, db_conn):
-        import notification_engine as ne
+        from notifications import notification_engine as ne
         with self._patch(result=True):
             orch._dispatch_alerts(
                 "Crash", _make_alert_tuple(), db_conn, _msg_builder, _feed_builder
@@ -373,7 +373,7 @@ class TestDispatchAlerts:
         assert ne._pending_talk == []
 
     def test_failed_send_records_alert_once_and_queues_the_talk_message(self, orch, db_conn):
-        import notification_engine as ne
+        from notifications import notification_engine as ne
         with self._patch(result=False):
             orch._dispatch_alerts(
                 "Crash", _make_alert_tuple(), db_conn, _msg_builder, _feed_builder
@@ -396,7 +396,7 @@ class TestDispatchAlerts:
         assert suppressed, "The second scan must find the condition already fired."
 
     def test_exception_during_send_records_alert_and_queues_the_message(self, orch, db_conn):
-        import notification_engine as ne
+        from notifications import notification_engine as ne
         with self._patch(exc=RuntimeError("boom")):
             orch._dispatch_alerts(
                 "Crash", _make_alert_tuple(), db_conn, _msg_builder, _feed_builder
@@ -406,7 +406,7 @@ class TestDispatchAlerts:
         assert len(ne._pending_talk) == 1
 
     def test_unconfigured_talk_records_alert_and_queues_nothing(self, orch, db_conn):
-        import notification_engine as ne
+        from notifications import notification_engine as ne
         clean = {k: v for k, v in os.environ.items() if k not in NC_ENV}
         with patch.dict(os.environ, clean, clear=True), self._patch(result=False):
             orch._dispatch_alerts(
@@ -479,7 +479,7 @@ class TestSendTextMessageStats:
     def test_success_is_counted_and_state_is_ok(self):
         with patch.dict(os.environ, NC_ENV, clear=False), patch("requests.post") as mock_post:
             mock_post.return_value = MagicMock()
-            from nextcloud_talk import send_text_message
+            from notifications.nextcloud_talk import send_text_message
             assert send_text_message("hello", {}) is True
 
         today = self._today()
@@ -495,8 +495,8 @@ class TestSendTextMessageStats:
         mock_resp = MagicMock()
         mock_resp.raise_for_status.side_effect = error
         with patch.dict(os.environ, NC_ENV, clear=False), patch("requests.post", return_value=mock_resp):
-            from nextcloud_talk import send_text_message
-            with caplog.at_level("ERROR", logger="nextcloud_talk"):
+            from notifications.nextcloud_talk import send_text_message
+            with caplog.at_level("ERROR", logger="notifications.nextcloud_talk"):
                 assert send_text_message("hello", {}) is False
 
         today = self._today()
@@ -507,7 +507,7 @@ class TestSendTextMessageStats:
 
     def test_failure_dict_receives_the_http_status_or_none(self):
         import requests
-        from nextcloud_talk import send_text_message
+        from notifications.nextcloud_talk import send_text_message
         rejected = MagicMock()
         rejected.raise_for_status.side_effect = requests.exceptions.HTTPError("x", response=MagicMock(status_code=413))
         with patch.dict(os.environ, NC_ENV, clear=False):
@@ -523,7 +523,7 @@ class TestSendTextMessageStats:
     def test_connection_error_is_counted_by_exception_class(self):
         import requests
         with patch.dict(os.environ, NC_ENV, clear=False), patch("requests.post", side_effect=requests.exceptions.ConnectionError("unreachable")):
-            from nextcloud_talk import send_text_message
+            from notifications.nextcloud_talk import send_text_message
             send_text_message("hello", {})
 
         assert self._today()["last_error"] == "ConnectionError"
@@ -531,7 +531,7 @@ class TestSendTextMessageStats:
     def test_missing_configuration_is_not_an_attempt(self):
         clean = {k: v for k, v in os.environ.items() if k not in NC_ENV}
         with patch.dict(os.environ, clean, clear=True):
-            from nextcloud_talk import send_text_message
+            from notifications.nextcloud_talk import send_text_message
             assert send_text_message("hello", {}) is False
 
         assert self._today() == {"sent": 0, "failed": 0, "state": "idle", "last_error": None}
@@ -539,7 +539,7 @@ class TestSendTextMessageStats:
     def test_a_success_after_a_failure_turns_the_state_back_to_ok(self):
         import requests
         with patch.dict(os.environ, NC_ENV, clear=False):
-            from nextcloud_talk import send_text_message
+            from notifications.nextcloud_talk import send_text_message
             with patch("requests.post", side_effect=requests.exceptions.ConnectionError("down")):
                 send_text_message("hello", {})
             conn = _conn()

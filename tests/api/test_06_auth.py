@@ -846,7 +846,7 @@ class TestStepUpRoutes:
             assert os.environ["NEXTCLOUD_MCP_BOT_USERNAME"] == ""
 
     def test_nextcloud_test_message_defaults_to_the_notification_sender(self, client, step_up_headers):
-        with patch("notification_engine.send_test_message", return_value=True) as send, \
+        with patch("notifications.notification_engine.send_test_message", return_value=True) as send, \
              patch.dict(os.environ, {"NEXTCLOUD_URL": "http://nc.test", "NEXTCLOUD_CONVERSATION_TOKEN": "t",
                                      "NEXTCLOUD_BOT_USERNAME": "b", "NEXTCLOUD_APP_PASSWORD": "p"}):
             resp = client.post("/api/test-nextcloud-message", headers=step_up_headers)
@@ -862,7 +862,7 @@ class TestStepUpRoutes:
     def test_nextcloud_test_message_for_the_mcp_sender(self, client, step_up_headers, mcp_pair, suffix):
         env = {"NEXTCLOUD_URL": "http://nc.test", "NEXTCLOUD_CONVERSATION_TOKEN": "t",
                "NEXTCLOUD_BOT_USERNAME": "b", "NEXTCLOUD_APP_PASSWORD": "p", **mcp_pair}
-        with patch("notification_engine.send_test_message", return_value=True) as send, patch.dict(os.environ, env):
+        with patch("notifications.notification_engine.send_test_message", return_value=True) as send, patch.dict(os.environ, env):
             resp = client.post("/api/test-nextcloud-message", json={"sender": "mcp"}, headers=step_up_headers)
         assert resp.status_code == 200
         send.assert_called_once_with("mcp")
@@ -872,7 +872,7 @@ class TestStepUpRoutes:
         assert client.post("/api/test-nextcloud-message", json={"sender": "x"}, headers=step_up_headers).status_code == 422
         env = {"NEXTCLOUD_URL": "http://nc.test", "NEXTCLOUD_CONVERSATION_TOKEN": "",
                "NEXTCLOUD_BOT_USERNAME": "b", "NEXTCLOUD_APP_PASSWORD": "p", "NEXTCLOUD_MCP_CONVERSATION_TOKEN": ""}
-        with patch("notification_engine.send_test_message") as send, patch.dict(os.environ, env):
+        with patch("notifications.notification_engine.send_test_message") as send, patch.dict(os.environ, env):
             resp = client.post("/api/test-nextcloud-message", json={"sender": "mcp"}, headers=step_up_headers)
         assert resp.status_code == 400
         assert "NEXTCLOUD_CONVERSATION_TOKEN" in resp.json()["message"]
@@ -1151,7 +1151,7 @@ class TestResetDelivery:
         from api.routes_auth import _send_reset_notification
         with (
             patch.dict(os.environ, {"SMTP_HOST": "", "NEXTCLOUD_URL": "https://cloud.example"}),
-            patch("nextcloud_talk.send_text_message", return_value=True) as send,
+            patch("notifications.nextcloud_talk.send_text_message", return_value=True) as send,
         ):
             assert _send_reset_notification("http://host:8090/reset-password?token=abc") is True
         assert "reset-password?token=abc" in send.call_args[0][0]
@@ -1160,7 +1160,7 @@ class TestResetDelivery:
         from api.routes_auth import _send_reset_notification
         with (
             patch.dict(os.environ, {"SMTP_HOST": "", "NEXTCLOUD_URL": "https://cloud.example"}),
-            patch("nextcloud_talk.send_text_message", return_value=False),
+            patch("notifications.nextcloud_talk.send_text_message", return_value=False),
         ):
             assert _send_reset_notification("http://host:8090/reset-password?token=abc") is False
 
@@ -1406,7 +1406,7 @@ class TestLoginLockout:
         assert "wrong-guess" not in record.getMessage()
 
     def test_notification_fires_once_when_the_lockout_starts(self, test_username):
-        with patch("notification_engine.notify") as notify, _fresh_client() as c:
+        with patch("notifications.notification_engine.notify") as notify, _fresh_client() as c:
             for _ in range(8):
                 from db.database import get_connection
                 conn = get_connection()
@@ -1419,7 +1419,7 @@ class TestLoginLockout:
         assert "5 consecutive" in alerts[0].args[2]
 
     def test_failed_login_alert_is_a_registered_notification_source(self):
-        from notification_engine import NOTIFICATION_SOURCES
+        from notifications.notification_engine import NOTIFICATION_SOURCES
         meta = NOTIFICATION_SOURCES["failed_login_alert"]
         assert meta["label"] == "Failed Login Alert"
         assert meta["default"] == {"log_file": True, "in_app": True, "nextcloud_talk": True}

@@ -147,8 +147,8 @@ A once-daily digest notification — the app's first true digest-style notificat
 to every other `NOTIFICATION_SOURCES` entry which fires once per discrete event. Composed by
 `risk_orchestrator_engine.build_daily_digest()`, dispatched by the `risk_orchestrator_digest_job`
 scheduler job (default Mon-Fri 19:25 local, ten minutes after `risk_orchestrator_job` itself) via
-`notification_engine.notify("risk_orchestrator_digest", ...)` — never a direct
-`nextcloud_talk.send_text_message()` call, per AGENTS.md rule 9.
+`notifications.notification_engine.notify("risk_orchestrator_digest", ...)` — never a direct
+`notifications.nextcloud_talk.send_text_message()` call, per AGENTS.md rule 9.
 
 **Content.** Reads only already-persisted data — it does not recompute anything:
 - Current PHI (score + tier) and VaR% of equity per account scope, from `portfolio_heat_index`.
@@ -175,7 +175,7 @@ schedule.
 ## 8. Critical Escalations (Pillar C2)
 
 Instant Nextcloud/in-app alerts for three computed severity conditions, each dispatched through
-`notification_engine.notify()` and deduplicated via the shared `IntradayOrchestrator._evaluate_alert_gate()`
+`notifications.notification_engine.notify()` and deduplicated via the shared `IntradayOrchestrator._evaluate_alert_gate()`
 worsened/recovered/cooldown model (AGENTS.md rule 19) — **not** the static-threshold daily gate
 HoldingLimit/AI Contagion use, since PHI/correlation/stop-distance are all computed severity
 scores that can worsen or recover, not fixed user-set thresholds:

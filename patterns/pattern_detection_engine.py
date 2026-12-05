@@ -29,7 +29,7 @@ from db.database import (
     write_or_defer,
 )
 from indicators import compute_rsi, compute_volume_sma
-from notification_engine import notify
+from notifications.notification_engine import notify
 from utils import safe_ticker_filename
 
 logger = logging.getLogger(__name__)

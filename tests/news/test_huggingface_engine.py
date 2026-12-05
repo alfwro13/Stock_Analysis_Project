@@ -524,7 +524,7 @@ class TestRunCentralBankNlpAlert:
             patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()),
             patch("news.huggingface_engine.yahoo_engine") ,
             patch("news.huggingface_engine._score_text", return_value=avg_score),
-            patch("notification_engine.nextcloud_talk.send_text_message"),
+            patch("notifications.notification_engine.nextcloud_talk.send_text_message"),
             patch("news.huggingface_engine.get_connection", return_value=mock_conn),
             patch("news.huggingface_engine.load_config", return_value={}),
         )
@@ -565,7 +565,7 @@ class TestRunCentralBankNlpAlert:
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
              patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
              patch("news.huggingface_engine._score_text", return_value=0.0), \
-             patch("notification_engine.nextcloud_talk.send_text_message"), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message"), \
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
@@ -581,7 +581,7 @@ class TestRunCentralBankNlpAlert:
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
              patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
              patch("news.huggingface_engine._score_text", return_value=hawkish_score), \
-             patch("notification_engine.nextcloud_talk.send_text_message",
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message",
                    side_effect=lambda msg, cfg, failure=None, sender=None: dispatched.append(msg)), \
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
@@ -599,7 +599,7 @@ class TestRunCentralBankNlpAlert:
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
              patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
              patch("news.huggingface_engine._score_text", return_value=dovish_score), \
-             patch("notification_engine.nextcloud_talk.send_text_message",
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message",
                    side_effect=lambda msg, cfg, failure=None, sender=None: dispatched.append(msg)), \
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
@@ -617,7 +617,7 @@ class TestRunCentralBankNlpAlert:
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
              patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
              patch("news.huggingface_engine._score_text", return_value=neutral_score), \
-             patch("notification_engine.nextcloud_talk.send_text_message",
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message",
                    side_effect=lambda msg, cfg, failure=None, sender=None: dispatched.append(msg)), \
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
@@ -636,8 +636,8 @@ class TestRunCentralBankNlpAlert:
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
              patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
              patch("news.huggingface_engine._score_text", return_value=0.0), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as mock_send, \
-             patch("notification_engine.load_config", return_value={}), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True) as mock_send, \
+             patch("notifications.notification_engine.load_config", return_value={}), \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
             result = run_central_bank_nlp_alert("BoE Decision", "GBP")
@@ -660,7 +660,7 @@ class TestRunCentralBankNlpAlert:
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
              patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
              patch("news.huggingface_engine._score_text", return_value=0.0), \
-             patch("notification_engine.nextcloud_talk.send_text_message"), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message"), \
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
@@ -674,7 +674,7 @@ class TestRunCentralBankNlpAlert:
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
              patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
              patch("news.huggingface_engine._score_text", return_value=0.0), \
-             patch("notification_engine.nextcloud_talk.send_text_message"), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message"), \
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news

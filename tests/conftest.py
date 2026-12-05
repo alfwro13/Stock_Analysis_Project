@@ -30,7 +30,7 @@ the accounts case above — is unconditional on wall-clock market hours, so an u
 (no cache rows yet) would trigger a real fetch on every single run, not just during real market
 hours.
 
-Every test also gets `nextcloud_talk.send_text_message` mocked out by default (see the autouse
+Every test also gets `notifications.nextcloud_talk.send_text_message` mocked out by default (see the autouse
 `_block_real_nextcloud_send` fixture below) — a safety net on top of the per-test-file convention
 of explicitly patching it, after a test class (`TestQuoteSettlementGating` in
 test_intraday_orchestrator.py) that exercised real Crash/Moonshot alert dispatch end-to-end
@@ -238,7 +238,7 @@ def _block_real_nextcloud_send():
     message, regardless of whether it remembered to mock the send path itself. A test asserting
     on send/dispatch behavior uses its own local `with patch(...)`, which shadows this one for
     the duration of its `with` block, so this only guards the tests that forgot to."""
-    with patch("notification_engine.nextcloud_talk.send_text_message", return_value=True):
+    with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True):
         yield
 
 

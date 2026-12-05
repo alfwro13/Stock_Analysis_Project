@@ -132,7 +132,7 @@ def notify_requirements_drift() -> None:
         return
     detail = "\n".join(mismatches)
     logger.warning("requirements.lock drift detected: %s", detail)
-    from notification_engine import notify
+    from notifications.notification_engine import notify
     notify(
         "system_update_status",
         "Warning",

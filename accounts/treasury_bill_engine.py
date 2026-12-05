@@ -11,7 +11,7 @@ from db.account_store import (
     get_treasury_bills_pending_ytm_confirmation, get_open_treasury_bills_due,
     mark_treasury_bill_matured, update_transaction,
 )
-from notification_engine import notify
+from notifications.notification_engine import notify
 
 logger = logging.getLogger(__name__)
 

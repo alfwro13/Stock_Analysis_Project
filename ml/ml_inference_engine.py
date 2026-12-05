@@ -14,7 +14,7 @@ from ml.ml_features import (
     CONTINUOUS_FEATURES, INFERENCE_WINDOW_QUERY, build_model_features,
     inference_cross_section, load_feature_stats, newest_row_per_ticker,
 )
-from notification_engine import notify
+from notifications.notification_engine import notify
 
 logger = logging.getLogger(__name__)
 

@@ -97,7 +97,7 @@ JOB_GRAPH: dict[str, dict] = {
 
     # Notifications — every job's status row and every alert reaches system_notifications through notify(), so the
     # log is one producer node rather than a produces entry on each alert job.
-    "notifications_source":          {"label": "Notifications",                                  "category": "manual",      "engine": "notification_engine.py",        "produces": ["system_notifications", "nextcloud_talk_stats"],                   "consumes": [],                                                                   "non_job": True, "settings_anchor": None},
+    "notifications_source":          {"label": "Notifications",                                  "category": "manual",      "engine": "notifications/notification_engine.py",        "produces": ["system_notifications", "nextcloud_talk_stats"],                   "consumes": [],                                                                   "non_job": True, "settings_anchor": None},
 
     # Home Assistant "Refresh Data" button — not a scheduled job; an on-demand HTTP trigger that
     # rides the same market_pulse_cache/account_performance_cache artifacts as the intraday scan.

@@ -14,7 +14,7 @@ from db.database import (
     get_recent_prediction_errors,
     log_etf_prediction,
 )
-from notification_engine import notify
+from notifications.notification_engine import notify
 from price_history_helpers import load_daily_close
 from utils import normalize_currency_bucket
 from yahoo_engine import yahoo_engine

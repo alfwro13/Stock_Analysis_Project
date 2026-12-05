@@ -21,7 +21,7 @@ from markets.gilt_engine import GiltDataService
 from yahoo_engine import yahoo_engine
 from markets.market_session_helpers import reported_session
 from universe import profile_engine
-from notification_engine import notify
+from notifications.notification_engine import notify
 from quant_signals import QuantEngine
 from tools.network_engine import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
 import time_engine

@@ -12,7 +12,7 @@ from typing import Optional
 from curl_cffi import requests as cffi_requests
 
 from config import load_config, DATA_DIR
-from notification_engine import notify, current_job_source
+from notifications.notification_engine import notify, current_job_source
 
 _IPV6_FAULT_FLAG = DATA_DIR / "ipv6_fault.flag"
 

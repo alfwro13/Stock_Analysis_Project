@@ -15,7 +15,7 @@ from yahoo_engine import yahoo_engine
 from db.database import get_connection, log_notification
 from db.helpers import get_latest_fundamentals_refresh_run, get_portfolio_watchlist_tickers, record_fundamentals_refresh_run
 from fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction
-from notification_engine import notify
+from notifications.notification_engine import notify
 from universe.profile_engine import load_blacklist
 from time_engine import fmt_stored_utc, parse_stored_utc
 from tools.network_engine import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips

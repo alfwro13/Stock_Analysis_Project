@@ -4,11 +4,11 @@ from datetime import timedelta
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-import nextcloud_talk
+from notifications import nextcloud_talk
 from config import load_config
 from constants import MCP_TALK_LOG_SUMMARY_CHARS, MCP_TALK_MESSAGE_MAX_CHARS
 from db import mcp_write_log as log
-from notification_engine import notify
+from notifications.notification_engine import notify
 from utils import clean_display_text
 
 from . import caller as caller_context, keys, oauth, writes

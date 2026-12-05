@@ -34,7 +34,7 @@ def settings(monkeypatch):
 def talk(monkeypatch, settings):
     """The key behind mcp_client may send Talk messages; notify() is recorded and returns True (sent)."""
     keys.set_talk_allowed(keys.match(MCP_KEY), True)
-    monkeypatch.setattr("nextcloud_talk.is_configured", lambda config, sender="notification": True)
+    monkeypatch.setattr("notifications.nextcloud_talk.is_configured", lambda config, sender="notification": True)
     sent = _Sent()
 
     def fake_notify(source, message_type, text, **kwargs):
@@ -138,13 +138,13 @@ class TestValidation:
         assert str(refused.value) == talk_messages.TALK_TOO_LONG
 
     def test_talk_not_set_up_is_refused_and_nothing_is_logged(self, mcp_client, talk, monkeypatch):
-        monkeypatch.setattr("nextcloud_talk.is_configured", lambda config, sender="notification": False)
+        monkeypatch.setattr("notifications.nextcloud_talk.is_configured", lambda config, sender="notification": False)
         assert error_text(send(mcp_client)) == talk_messages.TALK_NOT_CONFIGURED
         assert talk == [] and rows() == []
 
     def test_the_mcp_sender_is_the_one_checked_for_configuration(self, mcp_client, talk, monkeypatch):
         seen = []
-        monkeypatch.setattr("nextcloud_talk.is_configured", lambda config, sender="notification": seen.append(sender) or True)
+        monkeypatch.setattr("notifications.nextcloud_talk.is_configured", lambda config, sender="notification": seen.append(sender) or True)
         tool_data(send(mcp_client))
         assert seen == ["mcp"]
 

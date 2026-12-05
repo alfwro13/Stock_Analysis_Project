@@ -1,4 +1,4 @@
-# GUI name: "Notification Settings". Canonical scheduled-job names live in scheduling.scheduler_engine.JOB_GRAPH.
+# GUI name: "Notification Settings". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
 import threading
 import time
@@ -15,7 +15,7 @@ from constants import (
     NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS,
 )
 from db.database import log_notification as _db_log_notification, AUTO_READ_MESSAGE_TYPES, defer_write, get_nextcloud_talk_today, insert_notification, is_lock_error
-import nextcloud_talk
+from notifications import nextcloud_talk
 
 logger = logging.getLogger(__name__)
 

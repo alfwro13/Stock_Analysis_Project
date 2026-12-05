@@ -245,8 +245,8 @@ class TestRunInsiderAlertFiltering:
         with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
              patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=cfg), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
+             patch("notifications.notification_engine.load_config", return_value=cfg), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True), \
              patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             ok, msg = run_insider_alert()
 
@@ -264,8 +264,8 @@ class TestRunInsiderAlertFiltering:
         with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
              patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=cfg), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
+             patch("notifications.notification_engine.load_config", return_value=cfg), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True), \
              patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             ok, msg = run_insider_alert()
 
@@ -312,8 +312,8 @@ class TestRunInsiderAlertFiltering:
         with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'BADFEED': {'ticker': 'BADFEED'}, 'GOOD': {'ticker': 'GOOD'}}), \
              patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=cfg), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
+             patch("notifications.notification_engine.load_config", return_value=cfg), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True), \
              patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", side_effect=get_transactions_factory):
             ok, _ = run_insider_alert()
 
@@ -330,8 +330,8 @@ class TestRunInsiderAlertFiltering:
         with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
              patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=cfg), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=False), \
+             patch("notifications.notification_engine.load_config", return_value=cfg), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False), \
              patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             ok, msg = run_insider_alert()
 
@@ -365,8 +365,8 @@ class TestRunInsiderAlertQuantamentalAlignment:
         with patch("alerts.insider_engine.load_config", return_value=self._base_cfg()), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
              patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=self._base_cfg()), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
+             patch("notifications.notification_engine.load_config", return_value=self._base_cfg()), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True), \
              patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             run_insider_alert()
 
@@ -388,8 +388,8 @@ class TestRunInsiderAlertQuantamentalAlignment:
         with patch("alerts.insider_engine.load_config", return_value=self._base_cfg()), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
              patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=self._base_cfg()), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
+             patch("notifications.notification_engine.load_config", return_value=self._base_cfg()), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True), \
              patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             run_insider_alert()
 
@@ -411,8 +411,8 @@ class TestRunInsiderAlertQuantamentalAlignment:
         with patch("alerts.insider_engine.load_config", return_value=self._base_cfg()), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
              patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=self._base_cfg()), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
+             patch("notifications.notification_engine.load_config", return_value=self._base_cfg()), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True), \
              patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             run_insider_alert()
 
@@ -476,8 +476,8 @@ class TestRunInsiderAlertConnectionLifecycle:
         with patch("alerts.insider_engine.load_config", return_value=cfg), \
              patch("accounts.accounts_engine.get_combined_holdings", return_value={'AAPL': {'ticker': 'AAPL'}}), \
              patch("alerts.insider_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=cfg), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True), \
+             patch("notifications.notification_engine.load_config", return_value=cfg), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True), \
              patch("alerts.insider_engine.yahoo_engine.get_insider_transactions", return_value=buy_df):
             ok, _ = run_insider_alert()
 

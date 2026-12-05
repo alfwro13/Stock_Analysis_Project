@@ -21,7 +21,7 @@ from tools.network_engine import (
     TRANSIENT_MAX_RETRIES, _RateLimitedError, _TransientHTTPError, _TransientNetworkError,
     suppress_yf_delisted_noise, transient_backoff_seconds, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
 )
-from notification_engine import notify
+from notifications.notification_engine import notify
 from utils import measure_request_stage, publisher_from_url, repair_feed_summary
 
 logger = logging.getLogger(__name__)

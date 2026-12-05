@@ -21,7 +21,7 @@ import pytest
 from db import database as _db
 from db import connection as _conn
 from db import helpers as db_helpers
-import notification_engine
+from notifications import notification_engine
 from scheduling import scheduler_engine
 from patterns.pattern_detection_engine import PatternDetectionEngine
 
@@ -321,7 +321,7 @@ class TestInAppNotifications:
                 raise _LOCKED
 
         monkeypatch.setattr(notification_engine, "effective_routing", lambda source, config: {"log_file": False, "in_app": True, "nextcloud_talk": False})
-        with caplog.at_level(logging.ERROR, logger="notification_engine"):
+        with caplog.at_level(logging.ERROR, logger="notifications.notification_engine"):
             notification_engine._route("scheduler_status", "Error", "LR07 commit failure", None, "error", CommitFails(), {})
         assert deferred_queue == []
         assert any("in-app write failed" in r.getMessage() for r in caplog.records)

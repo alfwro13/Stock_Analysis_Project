@@ -1,15 +1,12 @@
-"""tests/test_notification_engine.py — unified notification router."""
+"""Unified notification router."""
 
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import notification_engine as ne
+from notifications import notification_engine as ne
 from db import database as _db
 
 
@@ -90,7 +87,7 @@ class TestEffectiveRouting:
 
     def test_notify_still_delivers_when_the_stored_entry_is_malformed(self):
         cfg = {"NOTIFICATION_ROUTING": {"network_fault": "off"}}
-        with patch("notification_engine.load_config", return_value=cfg):
+        with patch("notifications.notification_engine.load_config", return_value=cfg):
             ne.notify("network_fault", "Net", f"still delivered {MARKER}")
         assert len(_read(MARKER)) == 1
 
@@ -141,7 +138,7 @@ class TestTalkRetry:
     @pytest.fixture
     def clock(self):
         now = [1000.0]
-        with patch("notification_engine.time", SimpleNamespace(monotonic=lambda: now[0])):
+        with patch("notifications.notification_engine.time", SimpleNamespace(monotonic=lambda: now[0])):
             yield now
 
     @staticmethod
@@ -149,30 +146,30 @@ class TestTalkRetry:
         return {"NOTIFICATION_ROUTING": {"network_fault": {"log_file": False, "in_app": True, "nextcloud_talk": True}}}
 
     def _notify(self, text):
-        with patch("notification_engine.load_config", return_value=self._cfg()):
+        with patch("notifications.notification_engine.load_config", return_value=self._cfg()):
             ne.notify("network_fault", "Net", f"{text} {MARKER}")
 
     def test_failed_send_returns_true_writes_in_app_once_and_queues(self, clock):
-        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             self._notify("a")
         assert len(_read(MARKER)) == 1
         assert [m["source"] for m in ne._pending_talk] == ["network_fault"]
 
     def test_send_that_raises_is_queued_like_a_failed_send(self, clock):
-        with patch("notification_engine.nextcloud_talk.send_text_message", side_effect=RuntimeError("boom")):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", side_effect=RuntimeError("boom")):
             self._notify("a")
         assert len(ne._pending_talk) == 1
 
     def test_unconfigured_talk_queues_nothing_and_raises_no_warning(self, clock, monkeypatch):
         for key in NC_ENV:
             monkeypatch.delenv(key)
-        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             self._notify("a")
         assert ne._pending_talk == []
         assert _read(HEALTH_TEXT) == []
 
     def test_retry_waits_for_the_minimum_interval(self, clock):
-        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False) as send:
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False) as send:
             self._notify("a")
             clock[0] += ne.NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS - 1
             self._notify("b")
@@ -180,11 +177,11 @@ class TestTalkRetry:
         assert [m["retries"] for m in ne._pending_talk] == [0, 0]
 
     def test_successful_retry_resends_the_text_without_a_second_in_app_row(self, clock):
-        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             self._notify("a")
         clock[0] += ne.NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS
-        with patch("notification_engine.load_config", return_value={}), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
+        with patch("notifications.notification_engine.load_config", return_value={}), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
             ne.notify("maintenance_job", "Info", f"unrelated {MARKER}")
         send.assert_called_once()
         assert send.call_args[0][0] == f"a {MARKER}"
@@ -192,45 +189,45 @@ class TestTalkRetry:
         assert len([r for r in _read(MARKER) if r["message_text"].startswith("a ")]) == 1
 
     def test_message_is_dropped_after_the_maximum_retries(self, clock):
-        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False) as send:
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False) as send:
             self._notify("a")
             for _ in range(ne.NEXTCLOUD_TALK_MAX_RETRIES + 2):
                 clock[0] += ne.NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS
-                with patch("notification_engine.load_config", return_value={}):
+                with patch("notifications.notification_engine.load_config", return_value={}):
                     ne.notify("maintenance_job", "Info", f"tick {MARKER}")
         assert send.call_count == 1 + ne.NEXTCLOUD_TALK_MAX_RETRIES
         assert ne._pending_talk == []
 
     def test_stale_message_is_dropped_without_a_send(self, clock):
-        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             self._notify("a")
         clock[0] += ne.NEXTCLOUD_TALK_RETRY_MAX_AGE_SECONDS + 1
-        with patch("notification_engine.load_config", return_value={}), \
-             patch("notification_engine.nextcloud_talk.send_text_message") as send:
+        with patch("notifications.notification_engine.load_config", return_value={}), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message") as send:
             ne.notify("maintenance_job", "Info", f"tick {MARKER}")
         send.assert_not_called()
         assert ne._pending_talk == []
 
     def test_a_down_server_costs_one_send_per_drain_not_one_per_queued_message(self, clock):
-        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             for name in "abc":
                 self._notify(name)
         clock[0] += ne.NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS
-        with patch("notification_engine.load_config", return_value={}), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=False) as send:
+        with patch("notifications.notification_engine.load_config", return_value={}), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False) as send:
             ne.notify("maintenance_job", "Info", f"tick {MARKER}")
         assert send.call_count == 1
         assert sorted(m["retries"] for m in ne._pending_talk) == [0, 0, 1]
 
     def test_health_warning_is_raised_once_per_cooldown(self, clock):
-        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             self._notify("a")
             self._notify("b")
         warnings = _read(HEALTH_TEXT)
         assert len(warnings) == 1
         assert warnings[0]["message_type"] == "Warning"
         clock[0] += ne.NEXTCLOUD_TALK_HEALTH_WARNING_COOLDOWN_SECONDS
-        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             self._notify("c")
         assert len(_read(HEALTH_TEXT)) == 2
 
@@ -248,23 +245,23 @@ class TestTalkRetry:
 
     @pytest.mark.parametrize("status", [400, 401, 403, 404, 413])
     def test_a_4xx_rejection_is_not_queued_for_retry(self, clock, status):
-        with patch("notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(status)):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(status)):
             self._notify("a")
         assert ne._pending_talk == []
         assert len(_read(MARKER)) == 1
 
     @pytest.mark.parametrize("status", [408, 429, 500, 502, 503, None])
     def test_a_retryable_failure_is_queued(self, clock, status):
-        with patch("notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(status)):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(status)):
             self._notify("a")
         assert len(ne._pending_talk) == 1
 
     def test_a_queued_message_rejected_on_retry_is_dropped_without_further_sends(self, clock):
-        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             self._notify("a")
         clock[0] += ne.NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS
-        with patch("notification_engine.load_config", return_value={}), \
-             patch("notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(413)) as send:
+        with patch("notifications.notification_engine.load_config", return_value={}), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(413)) as send:
             ne.notify("maintenance_job", "Info", f"tick {MARKER}")
             clock[0] += ne.NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS
             ne.notify("maintenance_job", "Info", f"tick {MARKER}")
@@ -272,26 +269,26 @@ class TestTalkRetry:
         assert ne._pending_talk == []
 
     def test_notify_passes_the_sender_through_to_talk(self, clock):
-        with patch("notification_engine.load_config", return_value=self._cfg()), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
+        with patch("notifications.notification_engine.load_config", return_value=self._cfg()), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
             ne.notify("network_fault", "Net", f"m {MARKER}", sender="mcp")
             ne.notify("network_fault", "Net", f"n {MARKER}")
         assert [c.kwargs["sender"] for c in send.call_args_list] == ["mcp", "notification"]
 
     def test_a_queued_retry_keeps_the_sender(self, clock):
-        with patch("notification_engine.load_config", return_value=self._cfg()), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+        with patch("notifications.notification_engine.load_config", return_value=self._cfg()), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             ne.notify("network_fault", "Net", f"m {MARKER}", sender="mcp")
         assert ne._pending_talk[0]["sender"] == "mcp"
         clock[0] += ne.NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS
-        with patch("notification_engine.load_config", return_value={}), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
+        with patch("notifications.notification_engine.load_config", return_value={}), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
             ne._retry_pending_talk({})
         assert send.call_args.kwargs["sender"] == "mcp"
         assert ne._pending_talk == []
 
     def test_mcp_test_message_uses_its_own_text_and_sender(self):
-        with patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
             ne.send_test_message("mcp")
             ne.send_test_message()
         assert "MCP bot" in send.call_args_list[0].args[0]
@@ -300,7 +297,7 @@ class TestTalkRetry:
         assert send.call_args_list[1].kwargs["sender"] == "notification"
 
     def test_health_warning_for_413_blames_the_message_length_not_the_token(self, clock):
-        with patch("notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(413)):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(413)):
             self._notify("a")
         text = _read(HEALTH_TEXT)[0]["message_text"]
         assert "(HTTP 413)" in text and "length limit" in text
@@ -309,13 +306,13 @@ class TestTalkRetry:
 
     @pytest.mark.parametrize("status", [401, 403, 404])
     def test_health_warning_for_access_errors_names_the_token_and_participation(self, clock, status):
-        with patch("notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(status)):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(status)):
             self._notify("a")
         text = _read(HEALTH_TEXT)[0]["message_text"]
         assert f"(HTTP {status})" in text and "conversation token" in text and "participant" in text
 
     def test_health_warning_for_an_outage_says_the_message_is_retried(self, clock):
-        with patch("notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(503)):
+        with patch("notifications.notification_engine.nextcloud_talk.send_text_message", side_effect=self._answers(503)):
             self._notify("a")
         text = _read(HEALTH_TEXT)[0]["message_text"]
         assert "(HTTP 503)" in text and "reachable" in text
@@ -323,8 +320,8 @@ class TestTalkRetry:
         assert "participant" not in text
 
     def test_health_warning_survives_a_failing_stats_read(self, clock):
-        with patch("notification_engine.get_nextcloud_talk_today", side_effect=RuntimeError("locked")), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+        with patch("notifications.notification_engine.get_nextcloud_talk_today", side_effect=RuntimeError("locked")), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             self._notify("a")
         assert len(_read(HEALTH_TEXT)) == 1
 
@@ -336,57 +333,57 @@ class TestNotifyChannels:
         return {"NOTIFICATION_ROUTING": {"network_fault": base}}
 
     def test_in_app_write_when_enabled(self):
-        with patch("notification_engine.load_config", return_value=self._routing(in_app=True)):
+        with patch("notifications.notification_engine.load_config", return_value=self._routing(in_app=True)):
             ne.notify("network_fault", "Net", f"hello {MARKER}")
         rows = _read(MARKER)
         assert len(rows) == 1
         assert rows[0]["message_type"] == "Net"
 
     def test_no_in_app_write_when_disabled(self):
-        with patch("notification_engine.load_config", return_value=self._routing(in_app=False)):
+        with patch("notifications.notification_engine.load_config", return_value=self._routing(in_app=False)):
             ne.notify("network_fault", "Net", f"silent {MARKER}")
         assert _read(MARKER) == []
 
     def test_nextcloud_called_only_when_enabled(self):
-        with patch("notification_engine.load_config", return_value=self._routing(nextcloud_talk=True)), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
+        with patch("notifications.notification_engine.load_config", return_value=self._routing(nextcloud_talk=True)), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
             ne.notify("network_fault", "Net", f"x {MARKER}", nextcloud_text="rich")
         send.assert_called_once()
         assert send.call_args[0][0] == "rich"
 
     def test_notify_returns_the_talk_outcome(self):
-        with patch("notification_engine.load_config", return_value=self._routing(nextcloud_talk=True)):
-            with patch("notification_engine.nextcloud_talk.send_text_message", return_value=True):
+        with patch("notifications.notification_engine.load_config", return_value=self._routing(nextcloud_talk=True)):
+            with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True):
                 assert ne.notify("network_fault", "Net", f"sent {MARKER}") == "sent"
-            with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False), \
-                 patch("notification_engine.nextcloud_talk.is_configured", return_value=True), patch.object(ne, "_pending_talk", []) as queue:
+            with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False), \
+                 patch("notifications.notification_engine.nextcloud_talk.is_configured", return_value=True), patch.object(ne, "_pending_talk", []) as queue:
                 assert ne.notify("network_fault", "Net", f"queued {MARKER}") == "queued"
                 assert len(queue) == 1
-            with patch("notification_engine.nextcloud_talk.send_text_message", return_value=False), \
-                 patch("notification_engine.nextcloud_talk.is_configured", return_value=False), patch.object(ne, "_pending_talk", []) as queue:
+            with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False), \
+                 patch("notifications.notification_engine.nextcloud_talk.is_configured", return_value=False), patch.object(ne, "_pending_talk", []) as queue:
                 assert ne.notify("network_fault", "Net", f"unset {MARKER}") == "not_configured"
                 assert queue == []
-            with patch("notification_engine.nextcloud_talk.send_text_message", side_effect=lambda t, c, failure=None, sender="x": failure.update(status=403) and False), \
-                 patch("notification_engine.nextcloud_talk.is_configured", return_value=True), patch.object(ne, "_pending_talk", []) as queue:
+            with patch("notifications.notification_engine.nextcloud_talk.send_text_message", side_effect=lambda t, c, failure=None, sender="x": failure.update(status=403) and False), \
+                 patch("notifications.notification_engine.nextcloud_talk.is_configured", return_value=True), patch.object(ne, "_pending_talk", []) as queue:
                 assert ne.notify("network_fault", "Net", f"refused {MARKER}") == "rejected"
                 assert queue == []
-        with patch("notification_engine.load_config", return_value=self._routing(in_app=True)):
+        with patch("notifications.notification_engine.load_config", return_value=self._routing(in_app=True)):
             assert ne.notify("network_fault", "Net", f"no talk {MARKER}") is None
 
     def test_the_talk_message_source_is_sent_as_the_given_sender(self):
-        with patch("notification_engine.load_config", return_value={}), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
+        with patch("notifications.notification_engine.load_config", return_value={}), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True) as send:
             assert ne.notify("mcp_talk_message", "MCP Talk Message", f"hello {MARKER}", sender="mcp") == "sent"
         assert send.call_args.kwargs["sender"] == "mcp"
 
     def test_nextcloud_not_called_when_disabled(self):
-        with patch("notification_engine.load_config", return_value=self._routing(in_app=True)), \
-             patch("notification_engine.nextcloud_talk.send_text_message") as send:
+        with patch("notifications.notification_engine.load_config", return_value=self._routing(in_app=True)), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message") as send:
             ne.notify("network_fault", "Net", f"y {MARKER}")
         send.assert_not_called()
 
     def test_info_success_scheduler_auto_marked_read_via_db_log_path(self):
-        with patch("notification_engine.load_config", return_value=self._routing(in_app=True)):
+        with patch("notifications.notification_engine.load_config", return_value=self._routing(in_app=True)):
             ne.notify("network_fault", "Info", f"info {MARKER}")
             ne.notify("network_fault", "Success", f"success {MARKER}")
             ne.notify("network_fault", "Scheduler", f"scheduler {MARKER}")
@@ -410,7 +407,7 @@ class TestNotifyChannels:
     def test_info_success_scheduler_auto_marked_read_via_conn_path(self):
         conn = _db.get_connection()
         try:
-            with patch("notification_engine.load_config", return_value=self._routing(in_app=True)):
+            with patch("notifications.notification_engine.load_config", return_value=self._routing(in_app=True)):
                 ne.notify("network_fault", "Info", f"connpath {MARKER}", conn=conn)
                 ne.notify("network_fault", "Error", f"connpath {MARKER}", conn=conn)
             rows = {
@@ -477,10 +474,10 @@ class TestRegistryIntegrity:
         import re
         pattern = re.compile(r'\bnotify\(\s*("\w+"|[A-Z_]+),\s*("[^"]+"|[A-Z_]+)')
         constant = re.compile(r'^([A-Z_]+) = "([^"]+)"$', re.MULTILINE)
-        root = Path(__file__).parent.parent
+        root = Path(__file__).parent.parent.parent
         mismatches = []
         paths = [*root.glob("*.py"), *(root / "tools").glob("*.py"), *(root / "api").glob("*.py"), *(root / "db").glob("*.py"),
-                 *(root / "accounts").glob("*.py"), *(root / "patterns").glob("*.py"), *(root / "visuals").glob("*.py"), *(root / "pages").glob("*.py"), *(root / "backtesting").glob("*.py"), *(root / "ai_prompts").glob("*.py"), *(root / "macro").glob("*.py"), *(root / "universe").glob("*.py"), *(root / "ml").glob("*.py"), *(root / "alerts").glob("*.py"), *(root / "markets").glob("*.py"), *(root / "scheduling").glob("*.py"), *(root / "reports").glob("*.py"), *(root / "learn").glob("*.py"), *(root / "mcp_server").rglob("*.py"), *(root / "news").rglob("*.py")]
+                 *(root / "accounts").glob("*.py"), *(root / "patterns").glob("*.py"), *(root / "visuals").glob("*.py"), *(root / "pages").glob("*.py"), *(root / "backtesting").glob("*.py"), *(root / "ai_prompts").glob("*.py"), *(root / "macro").glob("*.py"), *(root / "universe").glob("*.py"), *(root / "ml").glob("*.py"), *(root / "alerts").glob("*.py"), *(root / "markets").glob("*.py"), *(root / "scheduling").glob("*.py"), *(root / "reports").glob("*.py"), *(root / "learn").glob("*.py"), *(root / "notifications").glob("*.py"), *(root / "mcp_server").rglob("*.py"), *(root / "news").rglob("*.py")]
         for path in paths:
             text = path.read_text(encoding="utf-8")
             constants = dict(constant.findall(text))

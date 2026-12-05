@@ -5,7 +5,7 @@ import pytest
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from db import mcp_oauth as db_mcp_oauth
-import notification_engine as ne
+from notifications import notification_engine as ne
 from scheduling import scheduler_engine
 from scheduling import scheduler_jobs
 from constants import MCP_AUTH_FAILURES_MAX, MCP_NOTIFY_COOLDOWN_SECONDS, MCP_OAUTH_PAIRING_MINUTES, MCP_OAUTH_REFRESH_RETRY_GRACE_SECONDS
