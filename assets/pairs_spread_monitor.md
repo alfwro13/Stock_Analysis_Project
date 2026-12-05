@@ -6,7 +6,7 @@ Crash/Moonshot) evaluates one ticker at a time; this is the only engine that eva
 *relationship* between two tickers.
 
 Page route: `GET /pairs-spread` (linked from the Reports hub, `/reports`)
-Engine: `pairs_spread_engine.py`
+Engine: `tools/pairs_spread_engine.py`
 Scheduler job: `pairs_spread_monitor_job` (Portfolio + Watchlist scope only)
 DB table: `pairs_spread_results`
 

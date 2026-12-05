@@ -394,7 +394,7 @@ def run_pairs_spread_universe(request: Request, background_tasks: BackgroundTask
 def get_pairs_spread_chart(request: Request, ticker_a: str, ticker_b: str):
     """Returns aligned normalized price series for both tickers plus correlation/z-score, recomputed on demand from parquet."""
     try:
-        from pairs_spread_engine import build_chart_series
+        from tools.pairs_spread_engine import build_chart_series
         data = build_chart_series(normalize_ticker(ticker_a), normalize_ticker(ticker_b))
         if data is None:
             return JSONResponse(content={"status": "error", "message": "Not enough overlapping price history for this pair."}, status_code=404)

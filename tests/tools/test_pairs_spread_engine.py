@@ -1,5 +1,5 @@
 """
-tests/test_pairs_spread_engine.py — Pairs Spread Monitor Tests
+Pairs Spread Monitor Tests
 
 Covers:
   • utils.normalize_currency_bucket() — GBp/GBP collapse to one bucket
@@ -12,19 +12,15 @@ Covers:
   • run_pairs_spread_universe_scan() — never dispatches alerts regardless of z-score
 """
 
-import sys
-from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from db import database as db
 from utils import normalize_currency_bucket
-from pairs_spread_engine import (
+from tools.pairs_spread_engine import (
     PairsSpreadEngine,
     SCOPE_PORTFOLIO_WATCHLIST,
     SCOPE_UNIVERSE,
@@ -167,7 +163,7 @@ class TestBuildChartSeries:
 class TestGetUniverse:
     def test_portfolio_watchlist_scope_delegates_to_shared_helper(self):
         engine = PairsSpreadEngine({})
-        with patch("pairs_spread_engine.get_portfolio_watchlist_tickers",
+        with patch("tools.pairs_spread_engine.get_portfolio_watchlist_tickers",
                    return_value=[T_A, T_B]) as mock_helper:
             universe = engine._get_universe(SCOPE_PORTFOLIO_WATCHLIST)
         mock_helper.assert_called_once_with()
@@ -175,8 +171,8 @@ class TestGetUniverse:
 
     def test_universe_scope_uses_market_universe_not_holdings(self):
         engine = PairsSpreadEngine({})
-        with patch("pairs_spread_engine.get_universe_tickers", return_value=[T_A, T_B]), \
-             patch("pairs_spread_engine.get_portfolio_watchlist_tickers",
+        with patch("tools.pairs_spread_engine.get_universe_tickers", return_value=[T_A, T_B]), \
+             patch("tools.pairs_spread_engine.get_portfolio_watchlist_tickers",
                    return_value=[T_C, T_D]):
             universe = engine._get_universe(SCOPE_UNIVERSE)
         assert universe == sorted([T_A, T_B])
@@ -202,7 +198,7 @@ class TestRunScan:
         return _loader
 
     def _run(self, engine, loader, scope=SCOPE_PORTFOLIO_WATCHLIST):
-        with patch("pairs_spread_engine.get_portfolio_watchlist_tickers",
+        with patch("tools.pairs_spread_engine.get_portfolio_watchlist_tickers",
                    return_value=sorted([T_A, T_B, T_C, T_D])), \
              patch("price_history_helpers.load_or_fetch_daily_history", side_effect=loader):
             return engine.run_scan(scope=scope)
@@ -253,7 +249,7 @@ class TestRunScan:
         assert row["cheap_ticker"] != row["rich_ticker"]
 
         # A universe scan must not clear the portfolio_watchlist scope's rows.
-        with patch("pairs_spread_engine.get_universe_tickers", return_value=[]):
+        with patch("tools.pairs_spread_engine.get_universe_tickers", return_value=[]):
             engine.run_scan(scope=SCOPE_UNIVERSE)
 
         conn = db.get_connection()
@@ -267,7 +263,7 @@ class TestRunScan:
         assert still_there > 0, "Universe scan must not clear portfolio_watchlist scope's rows"
 
         # Empty universe on the next portfolio_watchlist scan must clear its own stale rows.
-        with patch("pairs_spread_engine.get_portfolio_watchlist_tickers", return_value=[]):
+        with patch("tools.pairs_spread_engine.get_portfolio_watchlist_tickers", return_value=[]):
             engine.run_scan(scope=SCOPE_PORTFOLIO_WATCHLIST)
 
         conn = db.get_connection()
@@ -302,7 +298,7 @@ class TestRunPairsSpreadMonitorJob:
         finally:
             conn.close()
 
-        with patch("pairs_spread_engine.PairsSpreadEngine.run_scan",
+        with patch("tools.pairs_spread_engine.PairsSpreadEngine.run_scan",
                    return_value=[self._row(T_A, T_B, 3.0)]), \
              patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pairs_spread_monitor_job()
@@ -318,7 +314,7 @@ class TestRunPairsSpreadMonitorJob:
         finally:
             conn.close()
 
-        with patch("pairs_spread_engine.PairsSpreadEngine.run_scan",
+        with patch("tools.pairs_spread_engine.PairsSpreadEngine.run_scan",
                    return_value=[self._row(T_A, T_B, 0.5)]), \
              patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pairs_spread_monitor_job()
@@ -327,7 +323,7 @@ class TestRunPairsSpreadMonitorJob:
 
     def test_no_results_does_not_call_notify(self):
         from scheduling import scheduler_jobs
-        with patch("pairs_spread_engine.PairsSpreadEngine.run_scan", return_value=[]), \
+        with patch("tools.pairs_spread_engine.PairsSpreadEngine.run_scan", return_value=[]), \
              patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pairs_spread_monitor_job()
 
@@ -335,7 +331,7 @@ class TestRunPairsSpreadMonitorJob:
 
     def test_run_scan_called_with_portfolio_watchlist_scope(self):
         from scheduling import scheduler_jobs
-        with patch("pairs_spread_engine.PairsSpreadEngine.run_scan", return_value=[]) as mock_scan, \
+        with patch("tools.pairs_spread_engine.PairsSpreadEngine.run_scan", return_value=[]) as mock_scan, \
              patch("scheduling.scheduler_jobs.notify", return_value=True):
             scheduler_jobs.run_pairs_spread_monitor_job()
         mock_scan.assert_called_once_with(scope=SCOPE_PORTFOLIO_WATCHLIST)
@@ -344,7 +340,7 @@ class TestRunPairsSpreadMonitorJob:
 class TestRunPairsSpreadUniverseScan:
     def test_never_calls_notify_even_above_threshold(self):
         from scheduling import scheduler_jobs
-        with patch("pairs_spread_engine.PairsSpreadEngine.run_scan",
+        with patch("tools.pairs_spread_engine.PairsSpreadEngine.run_scan",
                    return_value=[TestRunPairsSpreadMonitorJob._row(T_A, T_B, 5.0, scope=SCOPE_UNIVERSE)]), \
              patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pairs_spread_universe_scan()
@@ -353,6 +349,6 @@ class TestRunPairsSpreadUniverseScan:
 
     def test_run_scan_called_with_universe_scope(self):
         from scheduling import scheduler_jobs
-        with patch("pairs_spread_engine.PairsSpreadEngine.run_scan", return_value=[]) as mock_scan:
+        with patch("tools.pairs_spread_engine.PairsSpreadEngine.run_scan", return_value=[]) as mock_scan:
             scheduler_jobs.run_pairs_spread_universe_scan()
         mock_scan.assert_called_once_with(scope=SCOPE_UNIVERSE)

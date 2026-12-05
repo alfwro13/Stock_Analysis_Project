@@ -8,7 +8,7 @@ quantstats itself was evaluated and rejected as a dependency: its `__init__.py` 
 
 ## Engine
 
-**`performance_analytics_engine.py`** — pure computation, on-demand only, no scheduled job, no DB writes. Mirrors `monte_carlo_engine.run_simulation()`'s shape (one call in, one JSON-serialisable dict out).
+**`performance_analytics_engine.py`** — pure computation, on-demand only, no scheduled job, no DB writes. Mirrors `tools.monte_carlo_engine.run_simulation()`'s shape (one call in, one JSON-serialisable dict out).
 
 Key functions:
 

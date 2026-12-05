@@ -260,7 +260,7 @@ def test_compute_iv_skew_returns_none_without_price():
     assert _compute_iv_skew("AAPL", 0) is None
 
 
-@patch("options_engine.fetch_front_month_chain")
+@patch("tools.options_engine.fetch_front_month_chain")
 def test_compute_iv_skew_uses_front_month_chain(mock_fetch):
     mock_fetch.return_value = {
         "calls": [{"strike": 110.0, "impliedVolatility": 0.6}],
@@ -271,7 +271,7 @@ def test_compute_iv_skew_uses_front_month_chain(mock_fetch):
     assert result == pytest.approx(0.6 / 0.4, rel=1e-3)
 
 
-@patch("options_engine.fetch_front_month_chain", return_value={"error": "no data"})
+@patch("tools.options_engine.fetch_front_month_chain", return_value={"error": "no data"})
 def test_compute_iv_skew_returns_none_on_error(mock_fetch):
     assert _compute_iv_skew("AAPL", 100.0) is None
 

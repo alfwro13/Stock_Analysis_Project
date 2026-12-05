@@ -47,7 +47,7 @@ from scheduling.scheduler_engine import run_update_pipeline, run_ghostfolio_sync
 from maintenance_engine import MaintenanceEngine
 from xray_engine import XRAY_SCOPE_MESSAGES, XRayScopeUnavailable, assemble_xray_report
 from performance_analytics_engine import assemble_performance_report
-from fx_drag_engine import portfolio_fx_breakdown, portfolio_lifetime_fx_breakdown
+from tools.fx_drag_engine import portfolio_fx_breakdown, portfolio_lifetime_fx_breakdown
 from markets.market_pulse_write import fetch_and_save_pulse
 from news.sentiment_engine import run_nextcloud_alert
 from news.huggingface_engine import update_all_sentiment
@@ -68,7 +68,7 @@ from quant_engine import run_daily_quant_scan
 from earnings_vol_engine import run_earnings_vol_scan
 from universe.universe_engine import update_market_universe
 from reports.reports_engine import get_screener_rows, get_sector_trends, get_mean_reversion_setups, get_leaders_laggards, get_dividend_harvest_setups, get_quality_compounders, get_garp_tenbaggers, get_quality_on_sale
-from options_engine import fetch_options_chain, calculate_payoff_matrix
+from tools.options_engine import fetch_options_chain, calculate_payoff_matrix
 from ml.ml_backfill_engine import run_historical_backfill
 from risk_engine import update_all_tail_risks
 from universe.profile_engine import get_profiler_queue_breakdown
@@ -82,7 +82,7 @@ from macro.macro_data_engine import update_macro_indicators
 from macro.macro_ai_engine import MacroAIEngine
 from visuals.ticker_charts import create_intraday_chart, intraday_market_tz, EXCHANGE_DELAYS
 from quant_signals import get_candlestick_patterns
-from monte_carlo_engine import run_simulation as _run_mc_simulation
+from tools.monte_carlo_engine import run_simulation as _run_mc_simulation
 from backtesting.portfolio_optimizer_engine import list_candidates as _po_list_candidates, optimize_portfolio as _po_optimize_portfolio
 from backtesting.strategy_backtest_strategies import STRATEGIES as _BACKTEST_STRATEGIES
 

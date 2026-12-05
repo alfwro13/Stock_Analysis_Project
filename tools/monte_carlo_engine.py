@@ -3,7 +3,6 @@ import logging
 
 import numpy as np
 
-from config import load_config
 from db.database import get_connection
 from xray_engine import _psd_fix_corr
 

@@ -11,7 +11,7 @@ This separates real stock-level alpha from "currency illusion" — the distortio
 
 ## Engine
 
-**`fx_drag_engine.py`** — on-demand only, no scheduled job.
+**`tools/fx_drag_engine.py`** — on-demand only, no scheduled job.
 
 Key functions:
 

@@ -193,7 +193,7 @@ def _compute_iv_skew(ticker: str, current_price: Optional[float]) -> Optional[fl
     if not current_price:
         return None
     try:
-        from options_engine import fetch_front_month_chain
+        from tools.options_engine import fetch_front_month_chain
         chain = fetch_front_month_chain(ticker)
         if "error" in chain:
             return None

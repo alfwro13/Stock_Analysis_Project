@@ -7,7 +7,7 @@ from config import BASE_CURRENCY
 from db import database  # noqa: F401 — must import before accounts_engine to avoid a circular import
 from db.account_store import get_accounts, get_transactions
 from accounts.accounts_engine import get_combined_holdings
-from fx_drag_engine import _get_usd_tickers_from_db, _lifetime_buy_stats
+from tools.fx_drag_engine import _get_usd_tickers_from_db, _lifetime_buy_stats
 
 print(f"BASE_CURRENCY = {BASE_CURRENCY!r} (Lifetime mode requires this to be 'GBP')")
 

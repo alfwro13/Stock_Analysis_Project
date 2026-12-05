@@ -204,7 +204,7 @@ def compute_return_metrics(returns: pd.Series, rf: float) -> Tuple[float, Dict, 
 
 def assemble_performance_report(account_id: str) -> Dict:
     """Native quantstats-parity performance report for a scope — pure computation, no DB
-    writes, mirrors monte_carlo_engine.run_simulation()'s shape."""
+    writes, mirrors tools.monte_carlo_engine.run_simulation()'s shape."""
     try:
         holdings, total_value = resolve_scope_holdings(account_id)
     except RuntimeError as e:
