@@ -1530,7 +1530,7 @@ def test_watchlist_page_renders_new_analytics_and_removed_sections(client):
 def test_portfolio_and_watchlist_thead_th_count_matches_column_registry(client):
     """Regression guard against PORTFOLIO_CORE_COLUMNS/WATCHLIST_CORE_COLUMNS (hand-maintained,
     must mirror the templates' hardcoded <thead> order) drifting from the real rendered markup."""
-    import table_columns_helpers as tch
+    from helpers import table_columns_helpers as tch
 
     for page, url in (("portfolio", "/portfolio"), ("watchlist", "/watchlist")):
         resp = client.get(url)
@@ -2505,7 +2505,7 @@ def test_request_timing_logs_fast_requests_at_info_only_when_they_have_counts(cl
         count_request_event("anchor_hit")
         return {}
 
-    with caplog.at_level(logging.INFO, logger="main"), patch("price_history_helpers.get_period_anchor_closes", counted_anchors):
+    with caplog.at_level(logging.INFO, logger="main"), patch("helpers.price_history_helpers.get_period_anchor_closes", counted_anchors):
         assert client.get("/watchlist").status_code == 200
         assert client.get("/api/accounts/other-accounts-list").status_code == 200
     timing = [record for record in caplog.records if "request_timing" in record.getMessage()]
@@ -2771,7 +2771,7 @@ def _stub_connection(rows=None, row=None):
     "method,path,patch_target,stub_result",
     [
         ("post", "/api/intraday-chart/refresh", "api.routes.yahoo_engine.get_intraday", {}),
-        ("get", "/portfolio", "price_history_helpers.get_period_anchor_closes", {}),
+        ("get", "/portfolio", "helpers.price_history_helpers.get_period_anchor_closes", {}),
         ("get", "/api/accounts/portfolio-totals", "api.routes_accounts.cached_portfolio_totals", {}),
         ("get", "/api/markets", "markets.markets_engine.assemble_markets_payload", {"regions": []}),
         ("get", "/api/system/market-status", "ops.system_check_engine.run_system_checks", []),
@@ -2953,7 +2953,7 @@ def test_page_buy_recommendations_reuse_existing_scores(client, url):
         with patch("score_analysis.evaluate_pillar_confluence_batch", return_value=confluence) as pillars, \
              patch("score_analysis.compute_regime_weighted_score_batch", return_value=regime) as scores, \
              patch("position_sizing.passes_risk_reward_gate_batch", return_value={}), \
-             patch("cache_refresh_helpers.request_cache_refresh"):
+             patch("helpers.cache_refresh_helpers.request_cache_refresh"):
             response = client.get(url)
         assert response.status_code == 200
         assert pillars.call_count == 1

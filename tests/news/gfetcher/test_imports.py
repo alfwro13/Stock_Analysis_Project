@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from outbound_fetch_helpers import preserved_warning_filters
+from helpers.outbound_fetch_helpers import preserved_warning_filters
 
 ROOT = Path(__file__).resolve().parents[3]
 NEWS = ROOT / "news"
@@ -44,7 +44,7 @@ print("silenced" if silenced() else "on")
 _SITES = {
     "plain-import": "import trafilatura",
     "helper": """
-        from outbound_fetch_helpers import preserved_warning_filters
+        from helpers.outbound_fetch_helpers import preserved_warning_filters
         with preserved_warning_filters("trafilatura"):
             import trafilatura
     """,

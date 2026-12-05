@@ -1,6 +1,4 @@
 """
-tests/test_fundamentals_helpers.py  ── FUNDAMENTALS HELPERS
-
 Covers calculate_peter_lynch_peg() for all guard paths, PE selection logic,
 decimal-to-percentage scaling, and denominator overflow protection.
 
@@ -8,15 +6,11 @@ Also covers the three forensic score functions: calculate_piotroski_f_score,
 calculate_altman_z_score, and calculate_beneish_m_score.
 """
 
-import sys
-from pathlib import Path
 
 import pytest
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-from fundamentals_helpers import (
+from helpers.fundamentals_helpers import (
     calculate_peter_lynch_peg,
     currency_safe_price_ratios,
     dividend_yield_fraction,

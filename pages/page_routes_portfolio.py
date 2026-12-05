@@ -7,10 +7,10 @@ from db.database import get_watchlist_tickers
 from macro.macro_data_engine import yield_gdp_link
 from markets.market_pulse import get_all_cached_pulse
 from utils import ignored_tickers_set, measure_request_stage, time_request_call
-from portfolio_service import get_fx_cache_status
-import table_columns_helpers
+from helpers.portfolio_service import get_fx_cache_status
+from helpers import table_columns_helpers
 from constants import ACCOUNT_NAME_MAX_CHARS, CSS_VERSION, ML_CONFIDENCE_BASE_RATE, ML_CONFIDENCE_HIGH, ML_CONFIDENCE_LOW
-from fundamentals_helpers import ALTMAN_Z_DISTRESS
+from helpers.fundamentals_helpers import ALTMAN_Z_DISTRESS
 from pages.page_helpers import (
     _build_position_sizing_context,
     get_unread_count,
@@ -45,7 +45,7 @@ def portfolio_page(request: Request, background_tasks: BackgroundTasks, account_
     from accounts.accounts_engine import current_price_map, get_combined_holdings
     from api.routes_accounts import maybe_trigger_price_refresh
     from db.account_store import get_all_holding_price_limits
-    from price_history_helpers import get_period_anchor_closes, CHANGE_PERIODS
+    from helpers.price_history_helpers import get_period_anchor_closes, CHANGE_PERIODS
 
     config_data = load_config()
     with measure_request_stage("holdings"):
@@ -199,7 +199,7 @@ def house_account_detail_page(request: Request, account_id: int):
 def watchlist_page(request: Request, embed: bool = False, embed_token: str = ""):
     from xray_engine import BENCHMARK_SYMBOL
     from db.account_store import get_all_holding_price_limits, get_watchlist_account
-    from price_history_helpers import get_period_anchor_closes, CHANGE_PERIODS
+    from helpers.price_history_helpers import get_period_anchor_closes, CHANGE_PERIODS
 
     watchlist_tickers = list(dict.fromkeys(get_watchlist_tickers()))
 

@@ -1,23 +1,17 @@
 """
-tests/test_price_history_helpers.py
-
-Unit tests for price_history_helpers.py — the calendar-cutoff period-return anchor logic
+Unit tests for helpers/price_history_helpers.py — the calendar-cutoff period-return anchor logic
 powering the Portfolio page's Change Period buttons. All parquet reads are mocked.
 """
 
-import sys
 from datetime import date, datetime, timezone
-from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 import time_engine
-from price_history_helpers import (
+from helpers.price_history_helpers import (
     _anchor_closes_for_ticker,
     _calendar_offset,
     get_period_anchor_closes,
@@ -48,7 +42,7 @@ def test_calendar_offset_plain_month_back():
 def test_5d_anchor_is_five_trading_sessions_back_not_calendar():
     df = _fake_ohlcv("2024-05-01", "2024-07-05")
     today = date(2024, 7, 6)
-    with patch("price_history_helpers.load_or_fetch_daily_history", return_value=df):
+    with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=df):
         anchors = _anchor_closes_for_ticker("TEST", today)
     assert anchors["5d"] == pytest.approx(df["Close"].iloc[-6])
 
@@ -57,7 +51,7 @@ def test_ytd_anchor_snaps_to_last_close_before_weekend_boundary():
     # 2023-12-31 (the YTD cutoff for "today" in 2024) is a Sunday — must snap to Friday 2023-12-29.
     df = _fake_ohlcv("2023-11-01", "2024-07-05")
     today = date(2024, 7, 6)
-    with patch("price_history_helpers.load_or_fetch_daily_history", return_value=df):
+    with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=df):
         anchors = _anchor_closes_for_ticker("TEST", today)
     expected_row = df.loc[df.index.date <= date(2023, 12, 31)].iloc[-1]
     assert expected_row.name.date() == date(2023, 12, 29)
@@ -67,7 +61,7 @@ def test_ytd_anchor_snaps_to_last_close_before_weekend_boundary():
 def test_1m_6m_1y_snap_to_nearest_prior_close_on_gap():
     df = _fake_ohlcv("2022-06-01", "2024-07-05")
     today = date(2024, 7, 6)
-    with patch("price_history_helpers.load_or_fetch_daily_history", return_value=df):
+    with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=df):
         anchors = _anchor_closes_for_ticker("TEST", today)
     for key, months_back in (("1m", 1), ("6m", 6), ("1y", 12)):
         cutoff = _calendar_offset(today, months_back)
@@ -78,7 +72,7 @@ def test_1m_6m_1y_snap_to_nearest_prior_close_on_gap():
 def test_insufficient_history_returns_none_per_period_independently():
     df = _fake_ohlcv("2024-06-25", "2024-07-05")  # a handful of days only
     today = date(2024, 7, 6)
-    with patch("price_history_helpers.load_or_fetch_daily_history", return_value=df):
+    with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=df):
         anchors = _anchor_closes_for_ticker("TEST", today)
     assert anchors["6m"] is None
     assert anchors["ytd"] is None
@@ -87,7 +81,7 @@ def test_insufficient_history_returns_none_per_period_independently():
 
 def test_missing_parquet_returns_all_none_without_raising():
     today = date(2024, 7, 6)
-    with patch("price_history_helpers.load_or_fetch_daily_history", return_value=None):
+    with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=None):
         anchors = _anchor_closes_for_ticker("MISSING", today)
     assert all(v is None for v in anchors.values())
 
@@ -96,7 +90,7 @@ def test_tbill_synthetic_ticker_skips_fetch_and_returns_all_none():
     """TBILL-{txn_id} has no Yahoo Finance listing (see AGENTS.md's Treasury Bill section) —
     must never reach load_or_fetch_daily_history, which would hit Yahoo and log a 404."""
     today = date(2024, 7, 6)
-    with patch("price_history_helpers.load_or_fetch_daily_history") as mock_loader:
+    with patch("helpers.price_history_helpers.load_or_fetch_daily_history") as mock_loader:
         anchors = _anchor_closes_for_ticker("TBILL-606", today)
     mock_loader.assert_not_called()
     assert all(v is None for v in anchors.values())
@@ -110,8 +104,8 @@ def test_get_period_anchor_closes_batches_multiple_tickers():
     def fake_loader(ticker, **kwargs):
         return {"AAA": df_a, "BBB": df_b}.get(ticker)
 
-    with patch("price_history_helpers.load_or_fetch_daily_history", side_effect=fake_loader), \
-         patch("price_history_helpers.datetime") as mock_datetime:
+    with patch("helpers.price_history_helpers.load_or_fetch_daily_history", side_effect=fake_loader), \
+         patch("helpers.price_history_helpers.datetime") as mock_datetime:
         mock_datetime.now.return_value = fixed_now
         result = get_period_anchor_closes(["AAA", "BBB"])
 
@@ -132,7 +126,7 @@ def test_pct_from_anchor_ratio_and_none_passthrough():
 def anchor_files(tmp_path, monkeypatch):
     import daily_history_writer
     import data_engine
-    import price_history_helpers
+    from helpers import price_history_helpers
 
     monkeypatch.setattr(data_engine, "HISTORICAL_DIR", tmp_path)
     monkeypatch.setattr(daily_history_writer, "HISTORICAL_DIR", tmp_path)
@@ -178,7 +172,7 @@ def test_cache_only_anchor_miss_still_queues_a_refresh_for_a_stale_file(anchor_f
     path = anchor_files / "TEST.parquet"
     _fake_ohlcv("2022-06-01", "2024-07-05").to_parquet(path)
     os.utime(path, (time.time() - 30 * 86400, time.time() - 30 * 86400))
-    with patch("cache_refresh_helpers.request_cache_refresh") as queued:
+    with patch("helpers.cache_refresh_helpers.request_cache_refresh") as queued:
         anchors = _anchor_closes_for_ticker("TEST", date(2024, 7, 6), cache_only=True)
     assert anchors["5d"] is not None
     queued.assert_called_once()
@@ -222,14 +216,14 @@ def test_anchor_cache_invalidates_on_replace_edit_delete_and_recreate(anchor_fil
     (df * 3).to_parquet(path)
     assert _anchor_closes_for_ticker("TEST", today, cache_only=True)["5d"] == initial["5d"] * 3
     path.unlink()
-    with patch("cache_refresh_helpers.request_cache_refresh"):
+    with patch("helpers.cache_refresh_helpers.request_cache_refresh"):
         assert all(value is None for value in _anchor_closes_for_ticker("TEST", today, cache_only=True).values())
     df.to_parquet(path)
     assert _anchor_closes_for_ticker("TEST", today, cache_only=True) == initial
 
 
 def test_anchor_cache_date_rollover_prunes_old_entries(anchor_files):
-    import price_history_helpers
+    from helpers import price_history_helpers
 
     df = _fake_ohlcv("2022-06-01", "2024-07-05")
     for ticker in ("AAA", "BBB"):
@@ -249,7 +243,7 @@ def test_stale_anchor_cache_hit_still_requests_coordinated_refresh(anchor_files)
     df.to_parquet(path)
     os.utime(path, (1, 1))
     today = date(2024, 7, 6)
-    with patch("cache_refresh_helpers.request_cache_refresh") as refresh, \
+    with patch("helpers.cache_refresh_helpers.request_cache_refresh") as refresh, \
          patch("data_engine.pd.read_parquet", wraps=pd.read_parquet) as read:
         initial = _anchor_closes_for_ticker("TEST", today, cache_only=True)
         refresh.reset_mock()
@@ -263,7 +257,7 @@ def test_stale_anchor_cache_hit_still_requests_coordinated_refresh(anchor_files)
 
 
 def test_anchor_cache_is_bounded(anchor_files, monkeypatch):
-    import price_history_helpers
+    from helpers import price_history_helpers
 
     monkeypatch.setattr(price_history_helpers, "_ANCHOR_CACHE_LIMIT", 2)
     df = _fake_ohlcv("2022-06-01", "2024-07-05")
@@ -280,7 +274,7 @@ def test_anchor_revision_rejects_unsafe_and_symlink_escape(anchor_files):
     outside.mkdir()
     _fake_ohlcv("2024-01-01", "2024-07-05").to_parquet(outside / "TEST.parquet")
     (anchor_files / "TEST.parquet").symlink_to(outside / "TEST.parquet")
-    with patch("cache_refresh_helpers.request_cache_refresh") as refresh, \
+    with patch("helpers.cache_refresh_helpers.request_cache_refresh") as refresh, \
          patch("data_engine.os.stat", wraps=__import__("os").stat) as stat:
         assert daily_history_cache_revision("../TEST", refresh_stale=True) is None
         assert daily_history_cache_revision("TEST", refresh_stale=True) is None
@@ -289,7 +283,7 @@ def test_anchor_revision_rejects_unsafe_and_symlink_escape(anchor_files):
 
 
 def test_anchor_cache_does_not_publish_during_source_change(anchor_files):
-    import price_history_helpers
+    from helpers import price_history_helpers
 
     df = _fake_ohlcv("2022-06-01", "2024-07-05")
     path = anchor_files / "TEST.parquet"
@@ -299,7 +293,7 @@ def test_anchor_cache_does_not_publish_during_source_change(anchor_files):
         (df * 2).to_parquet(path)
         return df
 
-    with patch("price_history_helpers.load_or_fetch_daily_history", side_effect=changed_source):
+    with patch("helpers.price_history_helpers.load_or_fetch_daily_history", side_effect=changed_source):
         initial = _anchor_closes_for_ticker("TEST", date(2024, 7, 6), cache_only=True)
     assert "TEST" not in price_history_helpers._anchor_cache
     assert _anchor_closes_for_ticker("TEST", date(2024, 7, 6), cache_only=True)["5d"] == initial["5d"] * 2
@@ -327,7 +321,7 @@ def test_cached_anchors_are_independent_across_concurrent_readers(anchor_files):
     df.to_parquet(anchor_files / "TEST.parquet")
     today = date(2024, 7, 6)
     expected = _anchor_closes_for_ticker("TEST", today, cache_only=True)
-    with patch("price_history_helpers.load_or_fetch_daily_history", side_effect=AssertionError("cached read should not reload")):
+    with patch("helpers.price_history_helpers.load_or_fetch_daily_history", side_effect=AssertionError("cached read should not reload")):
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(lambda _: _anchor_closes_for_ticker("TEST", today, cache_only=True), range(20)))
     assert all(result == expected for result in results)
@@ -343,7 +337,7 @@ class TestSessionWindowReturns:
         return pd.DataFrame({k: pd.Series(v, index=idx[:len(v)]) if len(v) < n else pd.Series(v, index=idx) for k, v in columns.items()})
 
     def test_cumulative_return_over_window_endpoints(self):
-        from price_history_helpers import session_window_returns
+        from helpers.price_history_helpers import session_window_returns
         closes = self._closes(A=[100, 105, 110, 121], B=[50, 50, 55, 50])
         start, as_of, returns = session_window_returns(closes, 3)
         assert start == closes.index[0] and as_of == closes.index[-1]
@@ -351,38 +345,38 @@ class TestSessionWindowReturns:
         assert returns["B"] == pytest.approx(0.0)
 
     def test_window_uses_last_n_sessions_only(self):
-        from price_history_helpers import session_window_returns
+        from helpers.price_history_helpers import session_window_returns
         closes = self._closes(A=[1, 100, 110, 121])
         start, _, returns = session_window_returns(closes, 2)
         assert start == closes.index[1]
         assert returns["A"] == pytest.approx(0.21)
 
     def test_too_short_history_returns_none(self):
-        from price_history_helpers import session_window_returns
+        from helpers.price_history_helpers import session_window_returns
         assert session_window_returns(self._closes(A=[100, 101, 102]), 3) is None
 
     def test_date_traded_by_minority_is_not_on_the_calendar(self):
-        from price_history_helpers import session_window_returns
+        from helpers.price_history_helpers import session_window_returns
         closes = self._closes(A=[100, 110, 121, 133.1], B=[100, 110, 121, np.nan], C=[100, 110, 121, np.nan], D=[100, 110, 121, np.nan])
         _, as_of, returns = session_window_returns(closes, 2)
         assert as_of == closes.index[2]
         assert returns["A"] == pytest.approx(0.21)
 
     def test_column_missing_an_endpoint_is_dropped(self):
-        from price_history_helpers import session_window_returns
+        from helpers.price_history_helpers import session_window_returns
         closes = self._closes(A=[100, 110, 121], B=[100, 110, np.nan], C=[100, 105, 110])
         _, _, returns = session_window_returns(closes, 2)
         assert set(returns.index) == {"A", "C"}
 
     def test_sparse_column_below_coverage_is_dropped(self):
-        from price_history_helpers import session_window_returns
+        from helpers.price_history_helpers import session_window_returns
         values = [100.0] + [np.nan] * 8 + [110.0]
         closes = self._closes(A=list(np.linspace(100, 110, 10)), B=values)
         _, _, returns = session_window_returns(closes, 9)
         assert list(returns.index) == ["A"]
 
     def test_non_positive_close_is_treated_as_missing(self):
-        from price_history_helpers import session_window_returns
+        from helpers.price_history_helpers import session_window_returns
         closes = self._closes(A=[100, 110, 121], B=[100, 0, 121])
         _, _, returns = session_window_returns(closes, 2, min_coverage=1.0)
         assert list(returns.index) == ["A"]
@@ -414,20 +408,20 @@ class TestLoadDailyClose:
         return pd.DataFrame({"Close": [1.0, 2.0, 3.0, 4.0, 5.0]}, index=index)
 
     def test_passes_cache_only_and_trims_tail(self):
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=self._frame()) as load:
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame()) as load:
             close = load_daily_close("AAA", cache_only=True, tail=2)
         load.assert_called_once_with("AAA", cache_only=True, read_only=False)
         assert list(close) == [4.0, 5.0]
 
     def test_passes_read_only(self):
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=self._frame()) as load:
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame()) as load:
             load_daily_close("AAA", read_only=True)
         load.assert_called_once_with("AAA", cache_only=False, read_only=True)
 
     def test_missing_history_or_close_column_returns_none(self):
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=None):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=None):
             assert load_daily_close("AAA") is None
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=self._frame().rename(columns={"Close": "Open"})):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame().rename(columns={"Close": "Open"})):
             assert load_daily_close("AAA") is None
 
 
@@ -437,22 +431,22 @@ class TestPreviousSettledClose:
 
     def test_excludes_the_live_dates_own_bar(self):
         frame = self._frame(["2026-11-23", "2026-11-24", "2026-11-25"], [100.0, 101.0, 90.0])
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=frame) as load:
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame) as load:
             assert previous_settled_close("AAA", date(2026, 11, 25)) == 101.0
         load.assert_called_once_with("AAA", cache_only=False, read_only=True)
 
     def test_last_bar_before_the_live_date_when_the_live_bar_is_not_stored(self):
         frame = self._frame(["2026-11-20", "2026-11-23"], [100.0, 102.0])
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=frame):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame):
             assert previous_settled_close("AAA", date(2026, 11, 25)) == 102.0
 
     def test_none_when_every_bar_is_on_or_after_the_live_date(self):
         frame = self._frame(["2026-11-25"], [90.0])
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=frame):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame):
             assert previous_settled_close("AAA", date(2026, 11, 25)) is None
 
     def test_none_without_a_loader_result(self):
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=None):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=None):
             assert previous_settled_close("AAA", date(2026, 11, 25)) is None
 
 
@@ -462,33 +456,33 @@ class TestLastSessionChange:
         return pd.DataFrame({"Close": closes}, index=index)
 
     def test_change_between_the_last_two_stored_closes_when_the_last_close_is_the_price(self):
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([100.0, 80.0, 90.0])) as load:
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([100.0, 80.0, 90.0])) as load:
             change = last_session_change("AAA", 90.0)
         load.assert_called_once_with("AAA", cache_only=False, read_only=True)
         assert change == (10.0, 12.5)
 
     def test_a_fall_is_negative(self):
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([200.0, 150.0])):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([200.0, 150.0])):
             assert last_session_change("AAA", 150.0) == (-50.0, -25.0)
 
     def test_sessions_counts_back_from_the_last_stored_close(self):
         closes = [100.0, 110.0, 120.0, 130.0, 140.0, 150.0, 160.0]
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=self._frame(closes)):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame(closes)):
             assert last_session_change("AAA", 160.0, sessions=5) == (50.0, 45.454545)
             assert last_session_change("AAA", 160.0, sessions=6) == (60.0, 60.0)
 
     def test_none_when_the_history_is_shorter_than_the_sessions_asked_for(self):
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([100.0, 110.0, 120.0])):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([100.0, 110.0, 120.0])):
             assert last_session_change("AAA", 120.0, sessions=5) is None
 
     def test_none_when_the_last_stored_close_is_not_the_price(self):
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([100.0, 90.0])):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([100.0, 90.0])):
             assert last_session_change("AAA", 95.0) is None
 
     def test_none_with_one_bar_no_history_or_a_zero_previous_close(self):
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([90.0])):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([90.0])):
             assert last_session_change("AAA", 90.0) is None
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=None):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=None):
             assert last_session_change("AAA", 90.0) is None
-        with patch("price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([0.0, 90.0])):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([0.0, 90.0])):
             assert last_session_change("AAA", 90.0) is None

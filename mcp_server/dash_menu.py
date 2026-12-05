@@ -2,7 +2,7 @@ from typing import Optional
 
 from config import load_config
 from constants import MCP_DASH_MENU_MAX_ITEMS, MCP_DASH_MENU_QUESTION_MAX_CHARS
-from portfolio_service import persisted_fx_reads
+from helpers.portfolio_service import persisted_fx_reads
 from utils import clean_display_text
 
 from .server import server

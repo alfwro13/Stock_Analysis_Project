@@ -13,7 +13,7 @@ from constants import MACRO_HIGH_IMPACT, ML_CONFIDENCE_BASE_RATE, PREDICTION_HOR
 from config import HISTORICAL_DIR
 from db.database import get_connection
 from db.helpers import get_latest_sentiment_scores, get_upcoming_macro_events, macro_event_value, ml_fresh_since
-from portfolio_service import get_rate_to_base
+from helpers.portfolio_service import get_rate_to_base
 from time_engine import now_local, parse_stored_utc
 from macro.regime_engine import get_latest_regime
 from utils import contained_ticker_path, is_iso_date, upcoming_iso_date

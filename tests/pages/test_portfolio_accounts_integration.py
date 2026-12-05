@@ -175,7 +175,7 @@ def test_change_period_cookie_reflects_anchor_close_not_1d(client, monkeypatch):
     _seed_market_pulse("ZZCHG6M", 120.0)  # live price used as the numerator for every period
 
     monkeypatch.setattr(
-        "price_history_helpers.get_period_anchor_closes",
+        "helpers.price_history_helpers.get_period_anchor_closes",
         lambda tickers, **kwargs: {t: {"5d": None, "1m": None, "6m": 80.0, "ytd": None, "1y": None} for t in tickers},
     )
 
@@ -208,7 +208,7 @@ def test_ignored_ticker_excluded_from_period_anchor_fetch(client, monkeypatch):
     def _fake_anchor_closes(tickers, **kwargs):
         captured["tickers"] = tickers
         return {t: {"5d": None, "1m": None, "6m": None, "ytd": None, "1y": None} for t in tickers}
-    monkeypatch.setattr("price_history_helpers.get_period_anchor_closes", _fake_anchor_closes)
+    monkeypatch.setattr("helpers.price_history_helpers.get_period_anchor_closes", _fake_anchor_closes)
 
     resp = client.get(f"/portfolio?account_id=acct:{aid}")
     assert resp.status_code == 200
@@ -225,7 +225,7 @@ def test_change_period_missing_history_renders_na(client, monkeypatch):
     _seed_market_pulse("ZZCHGNA", 120.0)
 
     monkeypatch.setattr(
-        "price_history_helpers.get_period_anchor_closes",
+        "helpers.price_history_helpers.get_period_anchor_closes",
         lambda tickers, **kwargs: {t: {"5d": None, "1m": None, "6m": None, "ytd": None, "1y": None} for t in tickers},
     )
 
@@ -399,7 +399,7 @@ def test_watchlist_scope_limits_sql_and_fx_to_watchlist_tickers(client, monkeypa
         add_watchlist_item(wl["id"], ticker, currency=currency, quote_type="EQUITY")
     add_watchlist_item(wl["id"], "ZZPERF3NOSIGNAL", currency="CNY", quote_type="EQUITY")
 
-    monkeypatch.setattr("price_history_helpers.get_period_anchor_closes", lambda tickers, **kwargs: {})
+    monkeypatch.setattr("helpers.price_history_helpers.get_period_anchor_closes", lambda tickers, **kwargs: {})
     rates = {"GBP": 1.0, "USD": 0.8, "EUR": 0.9}
     original_fetch = page_routes_portfolio.fetch_watchlist_signal_rows
     original_status = page_routes_portfolio.get_fx_cache_status
@@ -476,7 +476,7 @@ def test_portfolio_scope_limits_sql_and_fx_to_displayed_holdings(client, tmp_pat
     monkeypatch.setattr(accounts_engine, "PORTFOLIO_PATH", portfolio_path)
     monkeypatch.setattr(accounts_engine, "load_config", lambda: config)
     monkeypatch.setattr(page_routes_portfolio, "load_config", lambda: config)
-    monkeypatch.setattr("price_history_helpers.get_period_anchor_closes", lambda tickers, **kwargs: {})
+    monkeypatch.setattr("helpers.price_history_helpers.get_period_anchor_closes", lambda tickers, **kwargs: {})
 
     rates = {"GBP": 1.0, "GBp": 0.01, "USD": 0.8, "EUR": 0.9}
     original_fetch = page_routes_portfolio.fetch_portfolio_signal_rows
@@ -530,7 +530,7 @@ def test_portfolio_scope_limits_sql_and_fx_to_displayed_holdings(client, tmp_pat
 def test_cached_navigation_completes_while_upstream_is_blocked(client, tmp_path, monkeypatch):
     import threading
     from concurrent.futures import ThreadPoolExecutor
-    import cache_refresh_helpers as refresh_helpers
+    from helpers import cache_refresh_helpers as refresh_helpers
     import daily_history_writer
     import data_engine
     from db.helpers import upsert_fx_quote

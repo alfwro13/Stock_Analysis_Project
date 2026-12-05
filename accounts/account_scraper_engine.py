@@ -16,7 +16,7 @@ from db.database import (
     add_price_history, get_account, get_latest_price, get_price_as_of, get_price_history,
     get_scraper_headers,
 )
-from outbound_fetch_helpers import FetchRefused, fetch_body, parse_https_url
+from helpers.outbound_fetch_helpers import FetchRefused, fetch_body, parse_https_url
 
 logger = logging.getLogger(__name__)
 

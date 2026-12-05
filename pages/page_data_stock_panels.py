@@ -18,7 +18,7 @@ from visuals.ticker_charts import (
     create_reverse_dcf_chart,
 )
 from universe.reverse_dcf_engine import ANCHOR_FCF, VERDICT_CLASSES, get_reverse_dcf
-from portfolio_service import get_rate_from_base, get_fx_cache_status
+from helpers.portfolio_service import get_rate_from_base, get_fx_cache_status
 from tools.fx_drag_engine import compute_fx_breakdown
 from quant_signals import get_candlestick_patterns
 from pages.page_helpers import intraday_chart_revision, _build_position_sizing_context, calculate_pnl

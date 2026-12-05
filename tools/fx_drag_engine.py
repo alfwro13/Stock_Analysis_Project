@@ -9,7 +9,7 @@ from config import HISTORICAL_DIR, BASE_CURRENCY
 from db.database import get_connection
 from db.account_store import get_accounts, get_transactions
 from backtesting.fx_conversion_helpers import cached_fx_close, fx_level_on
-from portfolio_service import fx_pair
+from helpers.portfolio_service import fx_pair
 from utils import contained_ticker_path
 
 logger = logging.getLogger(__name__)

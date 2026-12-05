@@ -6,7 +6,7 @@ from db.database import get_connection
 import time_engine
 from db.helpers import ml_fresh_since, sentiment_fresh_since
 from utils import is_iso_date, upcoming_iso_date
-from fundamentals_helpers import (
+from helpers.fundamentals_helpers import (
     compute_quality_grade, get_earnings_days,
     QUALITY_COMPOUNDER_MIN_ROE, QUALITY_COMPOUNDER_MAX_DEBT_TO_EQUITY, QUALITY_COMPOUNDER_MIN_MARGIN,
     QUALITY_COMPOUNDER_MIN_GROWTH, QUALITY_COMPOUNDER_MIN_CURRENT_RATIO, QUALITY_COMPOUNDER_MIN_SCORE,

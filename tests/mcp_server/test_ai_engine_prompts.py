@@ -7,7 +7,7 @@ from db.database import get_connection
 from mcp_server.prompts.market_regime import REGIME_MODES
 from mcp_server.prompts.shared import policy_step
 from mcp_server.prompts.stock_analysis import STOCK_MODES
-from portfolio_service import persisted_fx_reads
+from helpers.portfolio_service import persisted_fx_reads
 
 from .helpers import AI_ENGINE_PROMPTS, REGIME_PROMPTS, get_prompt, prompt_error, prompt_text, rpc, table_counts
 

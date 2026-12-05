@@ -6,7 +6,7 @@ import pytest
 import requests
 
 from news.gfetcher import article_text
-from outbound_fetch_helpers import FetchRefused
+from helpers.outbound_fetch_helpers import FetchRefused
 
 from .helpers import article_html, http_error
 

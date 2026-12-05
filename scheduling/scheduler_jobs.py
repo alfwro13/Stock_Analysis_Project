@@ -1794,7 +1794,7 @@ def run_forensic_quarterly_fetch_job():
 
 def run_forensic_scores_job():
     # GUI name: "Forensic Accounting Scores". Canonical scheduled-job name lives in scheduling.scheduler_manifest.JOB_GRAPH.
-    from fundamentals_helpers import ALTMAN_Z_DISTRESS
+    from helpers.fundamentals_helpers import ALTMAN_Z_DISTRESS
     from universe import forensic_engine
     _mark_job_started(job_label("forensic_scores_job"))
     try:

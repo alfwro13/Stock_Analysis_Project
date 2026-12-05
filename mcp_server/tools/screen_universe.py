@@ -4,7 +4,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_TEXT_MAX_CHARS
-from fundamentals_helpers import REVERSE_DCF_VERDICTS
+from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
 from reports.reports_engine import get_screener_rows
 
 from ..discovery import CompositeScore, LimitArg, Score, ScopeArg, identity, page, scoped_rows

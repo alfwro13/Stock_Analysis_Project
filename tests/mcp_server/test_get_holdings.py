@@ -194,7 +194,7 @@ class TestGetHoldings:
         assert not any("Ghostfolio" in item for item in scoped["missing"])
 
     def test_fx_is_read_from_the_persisted_quote(self, mcp_client):
-        from portfolio_service import _persisted_fx_reads
+        from helpers.portfolio_service import _persisted_fx_reads
         seen = []
 
         def spy():

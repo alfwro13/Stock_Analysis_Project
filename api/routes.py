@@ -24,7 +24,7 @@ from constants import (
 )
 from pydantic import BaseModel, Field, field_validator
 
-from table_columns_helpers import normalize_column_order
+from helpers.table_columns_helpers import normalize_column_order
 from log_config import configure_file_logging, effective_log_dir
 from config import (
     load_config,
@@ -62,7 +62,7 @@ from data_engine import DataEngine, load_or_fetch_intraday_history, refresh_sing
 from learn import glossary_learn_engine
 from utils import INVALID_TICKER_MESSAGE, normalize_ticker, measure_request_stage, is_excluded_from_yahoo_fetch, is_valid_ticker, safe_ticker_filename
 from pages.page_helpers import intraday_chart_revision
-from cache_refresh_helpers import await_cache_refresh
+from helpers.cache_refresh_helpers import await_cache_refresh
 from quant_signals import QuantEngine
 from quant_engine import run_daily_quant_scan
 from earnings_vol_engine import run_earnings_vol_scan
@@ -153,7 +153,7 @@ class FxRefreshRequest(BaseModel):
 
 @api_router.get("/fx/status")
 def api_fx_status(currencies: str = Query(max_length=127, pattern=r"^(?:[A-Z]{3}|GBp)(?:,(?:[A-Z]{3}|GBp))*$")):
-    from portfolio_service import get_fx_cache_status
+    from helpers.portfolio_service import get_fx_cache_status
 
     return {"status": "success", "message": "FX cache status.",
             "quotes": get_fx_cache_status(currencies.split(","), include_fresh=True)}
@@ -161,7 +161,7 @@ def api_fx_status(currencies: str = Query(max_length=127, pattern=r"^(?:[A-Z]{3}
 
 @api_router.post("/fx/refresh")
 def api_fx_refresh(req: FxRefreshRequest):
-    from portfolio_service import fx_pair, get_fx_cache_status
+    from helpers.portfolio_service import fx_pair, get_fx_cache_status
 
     pair = fx_pair(req.currency)
     refreshed = pair is None or yahoo_engine.get_fx_rate(pair, force=True) is not None

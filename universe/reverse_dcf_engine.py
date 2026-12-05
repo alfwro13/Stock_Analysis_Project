@@ -7,7 +7,7 @@ import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
-import fundamentals_helpers as fh
+from helpers import fundamentals_helpers as fh
 from config import FORENSIC_DIR, FUNDAMENTALS_DIR, load_config
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
 from db.database import get_connection
@@ -65,7 +65,7 @@ _COLUMNS = (
 
 def risk_free_rate(currency: Optional[str]) -> tuple:
     """(annual rate as a fraction, source): the stored 10-year gilt for GBP or US Treasury for USD while recent, else the configured RISK_FREE_RATE."""
-    from price_history_helpers import load_daily_close
+    from helpers.price_history_helpers import load_daily_close
 
     series_name = RATE_SOURCES.get(normalize_currency_bucket(currency) or "")
     if series_name:
@@ -78,7 +78,7 @@ def risk_free_rate(currency: Optional[str]) -> tuple:
 
 
 def _currency_factor(quote_bucket: str, financial_bucket: str) -> Optional[float]:
-    from portfolio_service import get_rate_to_base
+    from helpers.portfolio_service import get_rate_to_base
 
     if quote_bucket == financial_bucket:
         return 1.0

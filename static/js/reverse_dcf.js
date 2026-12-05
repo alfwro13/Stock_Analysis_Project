@@ -1,4 +1,4 @@
-// Mirrors fundamentals_helpers.reverse_dcf_value for live slider recomputes.
+// Mirrors helpers.fundamentals_helpers.reverse_dcf_value for live slider recomputes.
 (function () {
     'use strict';
     var YEARS = 10, GROWTH_MIN = -0.5, GROWTH_MAX = 1.5, MIN_SPREAD = 0.01;

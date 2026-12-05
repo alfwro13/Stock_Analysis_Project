@@ -1,27 +1,23 @@
-import sys
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
 class TestGetRateToBase:
     """Tests for the Native→Base conversion helper."""
 
     def _call(self, stock_currency: str, base: str = "GBP", live_rate: float | None = 1.25):
-        with patch("portfolio_service.BASE_CURRENCY", base):
+        with patch("helpers.portfolio_service.BASE_CURRENCY", base):
             if live_rate is not None:
-                with patch("portfolio_service.yahoo_engine") as mock_yf:
+                with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                     mock_yf.get_fx_rate.return_value = live_rate
-                    from portfolio_service import get_rate_to_base
+                    from helpers.portfolio_service import get_rate_to_base
                     return get_rate_to_base(stock_currency)
             else:
-                with patch("portfolio_service.yahoo_engine") as mock_yf:
+                with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                     mock_yf.get_fx_rate.return_value = None
                     mock_yf.get_cached_fx_rate.return_value = {"rate": None}
-                    from portfolio_service import get_rate_to_base
+                    from helpers.portfolio_service import get_rate_to_base
                     return get_rate_to_base(stock_currency)
 
     def test_same_currency_as_base_returns_1(self):
@@ -37,54 +33,54 @@ class TestGetRateToBase:
         assert result == 1.0
 
     def test_none_currency_returns_1(self):
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"):
-            with patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
+            with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                 mock_yf.get_fx_rate.return_value = 1.25
-                from portfolio_service import get_rate_to_base
+                from helpers.portfolio_service import get_rate_to_base
                 result = get_rate_to_base(None)
         assert result == 1.0
 
     def test_gbp_pence_to_non_gbp_base_converts_via_gbp(self):
         # GBp → USD = 0.01 * GBPUSD rate (previously returned 1.0 — bug)
-        with patch("portfolio_service.BASE_CURRENCY", "USD"):
-            with patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "USD"):
+            with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                 mock_yf.get_fx_rate.return_value = 1.27
-                from portfolio_service import get_rate_to_base
+                from helpers.portfolio_service import get_rate_to_base
                 result = get_rate_to_base("GBp")
         assert result == pytest.approx(0.01 * 1.27)
         mock_yf.get_fx_rate.assert_called_once_with("GBPUSD=X")
 
     def test_foreign_currency_calls_fx_rate(self):
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"):
-            with patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
+            with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                 mock_yf.get_fx_rate.return_value = 0.79
-                from portfolio_service import get_rate_to_base
+                from helpers.portfolio_service import get_rate_to_base
                 result = get_rate_to_base("USD")
         assert result == pytest.approx(0.79)
 
     def test_yahoo_returns_none_prefers_persisted_quote(self):
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"):
-            with patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
+            with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                 mock_yf.get_fx_rate.return_value = None
                 mock_yf.get_cached_fx_rate.return_value = {"rate": 0.91}
-                from portfolio_service import get_rate_to_base
+                from helpers.portfolio_service import get_rate_to_base
                 result = get_rate_to_base("CHF")
         assert result == pytest.approx(0.91)
         mock_yf.get_cached_fx_rate.assert_called_once_with("CHFGBP=X", refresh=False)
 
     def test_no_live_or_usable_persisted_quote_is_unavailable_not_1_0(self):
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"):
-            with patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
+            with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                 mock_yf.get_fx_rate.return_value = None
                 mock_yf.get_cached_fx_rate.return_value = {"rate": None}
-                from portfolio_service import get_rate_to_base
+                from helpers.portfolio_service import get_rate_to_base
                 result = get_rate_to_base("SEK")
         assert result is None
 
     def test_a_previously_seen_rate_is_not_remembered_in_process(self):
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"):
-            with patch("portfolio_service.yahoo_engine") as mock_yf:
-                from portfolio_service import get_rate_to_base
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
+            with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
+                from helpers.portfolio_service import get_rate_to_base
                 mock_yf.get_fx_rate.return_value = 0.86
                 assert get_rate_to_base("EUR") == pytest.approx(0.86)
                 mock_yf.get_fx_rate.return_value = None
@@ -92,11 +88,11 @@ class TestGetRateToBase:
                 assert get_rate_to_base("EUR") is None
 
     def test_pence_with_non_gbp_base_is_unavailable_when_gbp_rate_is(self):
-        with patch("portfolio_service.BASE_CURRENCY", "USD"):
-            with patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "USD"):
+            with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                 mock_yf.get_fx_rate.return_value = None
                 mock_yf.get_cached_fx_rate.return_value = {"rate": None}
-                from portfolio_service import get_rate_to_base
+                from helpers.portfolio_service import get_rate_to_base
                 assert get_rate_to_base("GBp") is None
 
 
@@ -104,33 +100,33 @@ class TestGetRateFromBase:
     """Tests for the Base→Native conversion helper."""
 
     def test_same_currency_as_base_returns_1(self):
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"):
-            with patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
+            with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                 mock_yf.get_fx_rate.return_value = 1.0
-                from portfolio_service import get_rate_from_base
+                from helpers.portfolio_service import get_rate_from_base
                 assert get_rate_from_base("GBP") == 1.0
 
     def test_gbp_pence_returns_1(self):
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"):
-            with patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
+            with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                 mock_yf.get_fx_rate.return_value = 1.0
-                from portfolio_service import get_rate_from_base
+                from helpers.portfolio_service import get_rate_from_base
                 assert get_rate_from_base("GBp") == 1.0
 
     def test_foreign_currency_calls_inverse_pair(self):
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"):
-            with patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
+            with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                 mock_yf.get_fx_rate.return_value = 1.27
-                from portfolio_service import get_rate_from_base
+                from helpers.portfolio_service import get_rate_from_base
                 result = get_rate_from_base("USD")
         assert result == pytest.approx(1.27)
         mock_yf.get_fx_rate.assert_called_once_with("GBPUSD=X")
 
     def test_empty_currency_returns_1(self):
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"):
-            with patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
+            with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                 mock_yf.get_fx_rate.return_value = 1.0
-                from portfolio_service import get_rate_from_base
+                from helpers.portfolio_service import get_rate_from_base
                 assert get_rate_from_base("") == 1.0
 
 
@@ -139,7 +135,7 @@ if __name__ == "__main__":
 
 
 def test_navigation_missing_fx_returns_none_and_preserves_pence():
-    import portfolio_service
+    from helpers import portfolio_service
 
     with patch.object(portfolio_service.yahoo_engine, "get_cached_fx_rate", return_value={"rate": None}), patch.object(portfolio_service.yahoo_engine, "get_fx_rate", side_effect=AssertionError("navigation network")):
         assert portfolio_service.get_rate_to_base("USD", cache_only=True) is None
@@ -152,7 +148,7 @@ def test_navigation_missing_fx_returns_none_and_preserves_pence():
 
 
 def test_explicit_fx_refresh_reports_failure(_block_explicit_fx_refresh):
-    import portfolio_service
+    from helpers import portfolio_service
 
     with patch.object(portfolio_service.yahoo_engine, "get_fx_rate", return_value=None):
         with pytest.raises(RuntimeError, match="last-good cached data retained"):
@@ -160,7 +156,7 @@ def test_explicit_fx_refresh_reports_failure(_block_explicit_fx_refresh):
 
 
 def test_explicit_fx_refresh_attempts_every_pair_before_reporting(_block_explicit_fx_refresh):
-    import portfolio_service
+    from helpers import portfolio_service
 
     with patch.object(portfolio_service, "BASE_CURRENCY", "GBP"), \
          patch.object(portfolio_service.yahoo_engine, "get_fx_rate", side_effect=lambda pair, force: None if pair == "EURGBP=X" else 0.8) as fetch:
@@ -171,7 +167,7 @@ def test_explicit_fx_refresh_attempts_every_pair_before_reporting(_block_explici
 
 @pytest.mark.parametrize("currency", ["GBP", "GBp"])
 def test_cached_from_non_gbp_base_uses_actual_gbp_pair(currency):
-    import portfolio_service
+    from helpers import portfolio_service
 
     with patch.object(portfolio_service, "BASE_CURRENCY", "USD"), patch.object(portfolio_service.yahoo_engine, "get_cached_fx_rate", return_value={"rate": 0.8}) as quote:
         assert portfolio_service.get_rate_from_base(currency, cache_only=True) == 0.8
@@ -179,7 +175,7 @@ def test_cached_from_non_gbp_base_uses_actual_gbp_pair(currency):
 
 
 def test_fx_status_includes_fresh_quotes_only_when_requested(monkeypatch):
-    import portfolio_service
+    from helpers import portfolio_service
     import time_engine
     from datetime import datetime, timezone
 
@@ -206,22 +202,22 @@ def test_fx_status_includes_fresh_quotes_only_when_requested(monkeypatch):
     (None, True, None),
 ])
 def test_fx_pair_buckets_pence_with_pounds(currency, from_base, expected):
-    import portfolio_service
-    with patch("portfolio_service.BASE_CURRENCY", "GBP"):
+    from helpers import portfolio_service
+    with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
         assert portfolio_service.fx_pair(currency, from_base=from_base) == expected
 
 
 def test_fx_pair_pence_against_non_gbp_base_uses_gbp_pair():
-    import portfolio_service
-    with patch("portfolio_service.BASE_CURRENCY", "USD"):
+    from helpers import portfolio_service
+    with patch("helpers.portfolio_service.BASE_CURRENCY", "USD"):
         assert portfolio_service.fx_pair("GBX") == "GBPUSD=X"
         assert portfolio_service.fx_pair("GBp", from_base=True) == "USDGBP=X"
 
 
 class TestPersistedFxReads:
     def _rate(self, quote, live=1.5):
-        from portfolio_service import get_rate_to_base, persisted_fx_reads
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"), patch("portfolio_service.yahoo_engine") as mock_yf:
+        from helpers.portfolio_service import get_rate_to_base, persisted_fx_reads
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"), patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
             mock_yf.get_cached_fx_rate.return_value = quote
             mock_yf.get_fx_rate.return_value = live
             with persisted_fx_reads():
@@ -240,16 +236,16 @@ class TestPersistedFxReads:
         mock_yf.get_fx_rate.assert_called_once_with("USDGBP=X")
 
     def test_context_is_restored_afterwards(self):
-        from portfolio_service import get_rate_to_base
+        from helpers.portfolio_service import get_rate_to_base
         self._rate({"rate": 1.1, "updated_at": 1.0})
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"), patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"), patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
             mock_yf.get_fx_rate.return_value = 1.5
             assert get_rate_to_base("USD") == pytest.approx(1.5)
             mock_yf.get_cached_fx_rate.assert_not_called()
 
     def test_a_pair_is_resolved_once_per_block(self):
-        from portfolio_service import get_rate_to_base, persisted_fx_reads
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"), patch("portfolio_service.yahoo_engine") as mock_yf:
+        from helpers.portfolio_service import get_rate_to_base, persisted_fx_reads
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"), patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
             mock_yf.get_cached_fx_rate.return_value = {"rate": 1.1, "updated_at": 1.0}
             with persisted_fx_reads():
                 rates = [get_rate_to_base("USD") for _ in range(5)]
@@ -257,9 +253,9 @@ class TestPersistedFxReads:
         assert mock_yf.get_cached_fx_rate.call_count == 1
 
     def test_each_pair_is_resolved_separately(self):
-        from portfolio_service import get_rate_to_base, persisted_fx_reads
+        from helpers.portfolio_service import get_rate_to_base, persisted_fx_reads
         quotes = {"USDGBP=X": 1.1, "EURGBP=X": 0.85}
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"), patch("portfolio_service.yahoo_engine") as mock_yf:
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"), patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
             mock_yf.get_cached_fx_rate.side_effect = lambda pair, **kwargs: {"rate": quotes[pair], "updated_at": 1.0}
             with persisted_fx_reads():
                 assert get_rate_to_base("USD") == pytest.approx(1.1)
@@ -268,8 +264,8 @@ class TestPersistedFxReads:
         assert mock_yf.get_cached_fx_rate.call_count == 2
 
     def test_an_unavailable_rate_is_remembered_for_the_block(self):
-        from portfolio_service import get_rate_to_base, persisted_fx_reads
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"), patch("portfolio_service.yahoo_engine") as mock_yf:
+        from helpers.portfolio_service import get_rate_to_base, persisted_fx_reads
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"), patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
             mock_yf.get_cached_fx_rate.return_value = {"rate": None, "updated_at": None}
             mock_yf.get_fx_rate.return_value = None
             with persisted_fx_reads():
@@ -278,8 +274,8 @@ class TestPersistedFxReads:
         mock_yf.get_fx_rate.assert_called_once_with("USDGBP=X")
 
     def test_a_new_block_resolves_the_rate_again(self):
-        from portfolio_service import get_rate_to_base, persisted_fx_reads
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"), patch("portfolio_service.yahoo_engine") as mock_yf:
+        from helpers.portfolio_service import get_rate_to_base, persisted_fx_reads
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"), patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
             mock_yf.get_cached_fx_rate.return_value = {"rate": 1.1, "updated_at": 1.0}
             with persisted_fx_reads():
                 get_rate_to_base("USD")
@@ -288,8 +284,8 @@ class TestPersistedFxReads:
         assert mock_yf.get_cached_fx_rate.call_count == 2
 
     def test_nothing_is_remembered_outside_a_block(self):
-        from portfolio_service import get_rate_to_base
-        with patch("portfolio_service.BASE_CURRENCY", "GBP"), patch("portfolio_service.yahoo_engine") as mock_yf:
+        from helpers.portfolio_service import get_rate_to_base
+        with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"), patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
             mock_yf.get_fx_rate.return_value = 1.5
             get_rate_to_base("USD")
             get_rate_to_base("USD")
