@@ -161,11 +161,62 @@ async function loadMcpResearchUsage() {
     line.textContent = 'Today: ' + data.today + ' tickers · last hour: ' + data.last_hour;
 }
 
+async function loadDashMenu() {
+    const box = document.getElementById('dash_menu_text');
+    if (!box) return;
+    setStatus('dash-menu-load-msg', 'info', 'Loading…');
+    let data;
+    try {
+        const res = await fetch('/api/mcp-dash-menu');
+        if (!res.ok) throw new Error('bad status');
+        data = await res.json();
+    } catch (e) {
+        setStatus('dash-menu-load-msg', 'error', 'Could not load the Dash Menu.');
+        return;
+    }
+    document.getElementById('dash-menu-load-msg').replaceChildren();
+    box.value = data.text || '';
+    const list = document.getElementById('dash-menu-playbooks');
+    list.replaceChildren();
+    for (const pb of data.playbooks || []) {
+        const li = document.createElement('li');
+        const name = document.createElement('code');
+        name.textContent = pb.name;
+        li.appendChild(name);
+        li.appendChild(document.createTextNode(' (' + pb.kind + ') ' + pb.title));
+        list.appendChild(li);
+    }
+}
+
+async function saveDashMenu() {
+    const text = document.getElementById('dash_menu_text').value;
+    setStatus('dash-menu-save-msg', 'info', 'Saving…');
+    let res;
+    try {
+        res = await fetch('/api/mcp-dash-menu', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+    } catch (e) {
+        setStatus('dash-menu-save-msg', 'error', 'Failed to save: the dashboard did not answer.');
+        return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+        document.getElementById('dash_menu_text').value = data.text || '';
+        setStatus('dash-menu-save-msg', 'success', 'Menu saved. The assistant shows it the next time you say "Dash menu".');
+    } else {
+        setStatus('dash-menu-save-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save the menu.');
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     const card = document.getElementById('mcp-server-card');
     if (!card) return;
-    card.addEventListener('toggle', () => { if (card.open) loadMcpResearchUsage(); });
-    if (card.open) loadMcpResearchUsage();
+    let dashMenuLoaded = false;
+    const lazyLoad = () => {
+        loadMcpResearchUsage();
+        if (!dashMenuLoaded) { dashMenuLoaded = true; loadDashMenu(); }
+    };
+    card.addEventListener('toggle', () => { if (card.open) lazyLoad(); });
+    if (card.open) lazyLoad();
 });
 
 async function saveMcpWriteLimits() {

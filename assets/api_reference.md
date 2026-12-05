@@ -97,6 +97,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Saved Views | 20 per page; name 100 characters; 50 filter conditions; filter `key`/`operator` 64 and `value`/`value2` 200 characters | `POST /api/ui-preferences/views` |
 | Investment policy text | 50,000 characters (`INVESTMENT_POLICY_MAX_CHARS`, `422`); the MCP Server refuses a longer file on disk too | `PUT /api/investment-policy` |
 | MCP Position Target price | `low_limit` / `high_limit` of the MCP tool `change_position_target`: above 0 and at most 10,000,000 (`MCP_TARGET_PRICE_MAX`), in the ticker's quote currency; refused otherwise | `/mcp` |
+| MCP Dash Menu text | `MCP_DASH_MENU_TEXT_MAX_CHARS` (4,000) characters (`422`); at most `MCP_DASH_MENU_MAX_ITEMS` (10) questions of at most `MCP_DASH_MENU_QUESTION_MAX_CHARS` (120) characters each, an over-limit line is refused whole (`400`), never cut | `POST /api/mcp-dash-menu` |
 | MCP research tickers | `tickers` of the MCP tool `research_tickers`: 1 to 10 tickers per call (the saved `tickers_per_call` limit, 0 to 10, applies; an error answer from the tool, not an HTTP status); `MCP_RESEARCH_LIMITS` `tickers_per_hour` 0 to 60, `tickers_per_day` 0 to 200 | `research_tickers` over `/mcp`, `POST /api/mcp-research/limits` |
 | MCP find_ticker query | `query` at most `TICKER_SEARCH_MAX_CHARS` characters; at most 10 matches (`MCP_FIND_TICKER_MAX_RESULTS`) | `find_ticker` over `/mcp` |
 | MCP Recent Changes rows | 50 rows per response (`MCP_WRITE_CHANGES_ROWS`) | `GET /api/mcp-writes/changes` |
@@ -2169,6 +2170,36 @@ The last 50 `mcp_audit_log` rows, newest first, for the Recent Activity table of
     { "time_display": "2026-10-21 14:30 BST", "credential": "App #3", "address": "160.79.104.5", "method": "tools/call", "name": "get_holdings", "status_code": 200, "duration_ms": 41 }
   ]
 }
+```
+
+---
+
+### `GET /api/mcp-dash-menu`
+
+The saved Dash menu and the playbooks it may use, for the Settings → MCP Server → Dash Menu panel. Session required; the API key and the MCP key are refused. `text` is the menu in the textarea format (one `Question | playbook` line per question); `playbooks` lists every skill on the MCP Server and every MCP prompt that needs no argument with its `kind` (`skill` or `prompt`) and display `title`. Limited to 60 requests per minute.
+
+```json
+{ "status": "success", "text": "Review my portfolio | review_portfolio\nWhat should I buy next? | what-to-buy", "playbooks": [ { "name": "review_portfolio", "kind": "prompt", "title": "Review my portfolio" }, { "name": "what-to-buy", "kind": "skill", "title": "what-to-buy" } ] }
+```
+
+---
+
+### `POST /api/mcp-dash-menu`
+
+Replaces the Dash menu (`MCP_DASH_MENU` in `config.json`). Body `{ "text": "..." }`; `text` is required, a string of at most `MCP_DASH_MENU_TEXT_MAX_CHARS` (4,000) characters, a longer or non-string value is `422`. Each non-empty line is `Question | playbook`, the playbook optional. A line with an empty question, a question over `MCP_DASH_MENU_QUESTION_MAX_CHARS` (120) characters or with characters that cannot be shown, an unknown playbook, or more than `MCP_DASH_MENU_MAX_ITEMS` (10) questions is refused whole with `400` and a fixed message naming the line; nothing is cut or saved. Session cookie and CSRF token required; **no password step-up** (operator decision); `X-API-Key` and the MCP key are refused. The assistant sees the new menu on its next `get_dash_menu` call, with no restart. Writes one `mcp_audit_log` row (`mcp_name` `dash-menu changed`). Limited to 10 requests per minute.
+
+```json
+{ "status": "success", "text": "Review my portfolio | review_portfolio" }
+```
+
+---
+
+### `GET /api/mcp-dash-menu/ai-prompt`
+
+Builds the prompt that the Dash Menu panel's AI button copies for an external AI chat: the current menu, the playbook catalogue with descriptions, the line format and limits, and the operator's accounts and holdings (ticker and company name per account, and the Watchlist count), asking for a better menu to paste back. Session required. Limited to 20 requests per minute.
+
+```json
+{ "status": "success", "prompt": "You are helping me tune the Dash menu of my self-hosted portfolio dashboard. ..." }
 ```
 
 ---

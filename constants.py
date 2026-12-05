@@ -199,6 +199,9 @@ MCP_REPORTS_PER_HOUR_DEFAULT = 10              # config.json MCP_REPORTS_PER_HOU
 MCP_REPORTS_PER_HOUR_BOUNDS = (0, 60)          # (min, max) a saved MCP_REPORTS_PER_HOUR may take; 0 blocks reports
 MCP_TALK_MESSAGE_MAX_CHARS  = 32000            # send_talk_message: longest message (Nextcloud Talk's own limit); longer is refused, never cut
 MCP_TALK_MESSAGES_PER_HOUR_DEFAULT = 5         # config.json MCP_TALK_MESSAGES_PER_HOUR: send_talk_message calls per key or grant per rolling hour
+MCP_DASH_MENU_MAX_ITEMS     = 10               # config.json MCP_DASH_MENU: most questions in the Dash menu; more are refused, never cut
+MCP_DASH_MENU_QUESTION_MAX_CHARS = 120        # MCP_DASH_MENU: longest question; longer is refused, never cut
+MCP_DASH_MENU_TEXT_MAX_CHARS = 4000           # POST /api/mcp-dash-menu body: the whole textarea
 MCP_TALK_MESSAGES_PER_HOUR_BOUNDS = (0, 60)    # (min, max) a saved MCP_TALK_MESSAGES_PER_HOUR may take; 0 blocks Talk messages
 MCP_TALK_LOG_SUMMARY_CHARS  = 200              # stored length of a Talk message's one-line summary in mcp_write_log
 MCP_RESEARCH_TICKER_PAUSE_SECONDS = 15         # research_tickers: pause between two researched tickers, so on-demand research never hits Yahoo in bursts
@@ -296,7 +299,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.262" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.263" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

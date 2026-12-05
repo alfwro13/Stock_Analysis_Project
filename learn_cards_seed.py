@@ -3764,6 +3764,19 @@ The connector changes nothing without my yes: never claim to have placed a trade
 </ul>""",
     },
     {
+        "term_key": "mcp-server-dash-menu",
+        "section_id": "mcp-server",
+        "term_title": "Dash Menu",
+        "question": "What does the Dash Menu hold?",
+        "answer": "Your own ready-made questions, each with an optional playbook, shown when you say Dash menu",
+        "distractors": [
+            "A list of the dashboard's pages that the assistant can open",
+            "The MCP keys of every connected assistant",
+            "A menu of trades the assistant places for you",
+        ],
+        "explanation": r"""<p>The <strong>Dash Menu</strong> is a short list of ready-made questions that you keep in Settings → MCP Server → Dash Menu, one line per question in the form <code>Question | playbook</code> (the playbook is optional; at most 10 lines of at most 120 characters, and a line with an unknown playbook or over a limit is refused, never cut). A playbook is any skill on the MCP Server or any prompt that needs no argument. When you say "Dash menu", the assistant calls <code>get_dash_menu</code>: an app that can show a form offers the menu as a pick list, any other shows a numbered list and waits for your number. The assistant then answers the question you picked with its playbook, loading the skill or following the prompt's steps; a question without a playbook is answered the usual way. The panel's AI button copies a prompt for an external AI chat that holds your current menu, the available playbooks, the format rules and your accounts and holdings (ticker and company name per account, and the Watchlist count), and asks for a better menu that you paste back. The menu starts with nine questions you can edit freely.</p>""",
+    },
+    {
         "term_key": "mcp-server-claude-code",
         "section_id": "mcp-server",
         "term_title": "Connecting Claude Code to the MCP Server",

@@ -38,6 +38,7 @@ server = MCPServer(
         "this server's skill dashboard-guide (skill://dashboard-guide/SKILL.md) when your client supports MCP skills: it maps "
         "each question to the tools that answer it, in order; also load its skill investing-principles before recommending or sizing "
         "a trade, and the playbook skill it names for the question (what-to-buy, sell-or-trim, news-buy-ideas, policy-review, watch-for-a-bottom). "
+        "When the user says \"Dash menu\", call get_dash_menu (skill dash-menu) and answer the question they pick with its playbook. "
         "Every tool response carries as_of (when the data was "
         "produced), market_state, session, units, freshness, pending_features, and stale, incomplete and missing markers. "
         "Judge data age by freshness.status, never by age_seconds: market_closed means a market is shut today (weekend or holiday) and "
