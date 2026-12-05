@@ -5,7 +5,7 @@ from typing import List, Dict, Any, Optional
 from config import load_config
 from constants import QUOTE_CLOSE_GRACE_SECONDS
 from db.database import get_connection, get_ticker_registry
-from db.helpers import get_mutual_fund_tickers, parse_utc_epoch, resolve_live_price, sentiment_fresh_since
+from db.helpers import get_latest_sentiment_scores, get_mutual_fund_tickers, parse_utc_epoch, resolve_live_price
 from markets.market_session_helpers import (
     MARKET_STATUS_PROXY,
     build_registry_exchange_map,
@@ -347,25 +347,7 @@ def get_cached_pulse_from_db(asset_tickers: List[str], refresh_rate: int) -> Dic
             )
             rows = cursor.fetchall()
 
-            query = f"""
-                SELECT ticker, sentiment_score
-                FROM quant_signals
-                WHERE ticker IN ({placeholders})
-                AND sentiment_score IS NOT NULL
-                AND sentiment_scored_at >= ?
-                AND date = (
-                    SELECT MAX(date) FROM quant_signals qs
-                    WHERE qs.ticker = quant_signals.ticker
-                        AND qs.sentiment_score IS NOT NULL
-                        AND qs.sentiment_scored_at >= ?
-                )
-            """
-            fresh_since = sentiment_fresh_since()
-            cursor.execute(query, [*all_tickers, fresh_since, fresh_since])
-            sentiment_rows = cursor.fetchall()
-
-            for s_row in sentiment_rows:
-                sentiment_scores[s_row['ticker']] = s_row['sentiment_score']
+            sentiment_scores = get_latest_sentiment_scores(all_tickers)
 
         if requested_assets:
             placeholders = ','.join('?' for _ in requested_assets)

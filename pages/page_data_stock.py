@@ -53,8 +53,8 @@ def _quant_only_stock(ticker, q_data):
         "var_95": q_data.get("var_95"),
         "cvar_95": q_data.get("cvar_95"),
         "tail_risk_date": q_data.get("date") if q_data.get("var_95") is not None else None,
-        "sentiment_score": q_data.get("sentiment_score"),
-        "sentiment_scored_at": q_data.get("sentiment_scored_at"),
+        "sentiment_score": q_data.get("fresh_sentiment_score"),
+        "sentiment_scored_at": q_data.get("fresh_sentiment_scored_at"),
         "yield_correlation": None,
         "trailing_pe": None,
         "debt_to_equity": None,
@@ -265,13 +265,19 @@ def load_stock_row(ticker):
                        COALESCE(p.currency, 'USD') as currency,
                        COALESCE(p.quote_type, 'EQUITY') as quote_type,
                        p.business_summary,
-                       m.industry, m.index_membership
+                       m.industry, m.index_membership,
+                       (SELECT sentiment_score FROM quant_signals
+                        WHERE ticker = q.ticker AND sentiment_score IS NOT NULL AND sentiment_scored_at >= ?
+                        ORDER BY date DESC LIMIT 1) AS fresh_sentiment_score,
+                       (SELECT sentiment_scored_at FROM quant_signals
+                        WHERE ticker = q.ticker AND sentiment_score IS NOT NULL AND sentiment_scored_at >= ?
+                        ORDER BY date DESC LIMIT 1) AS fresh_sentiment_scored_at
                 FROM quant_signals q
                 LEFT JOIN market_universe m ON q.ticker = m.ticker
                 LEFT JOIN asset_profiles p ON q.ticker = p.ticker
                 LEFT JOIN company_name_overrides cno ON q.ticker = cno.ticker
                 WHERE q.ticker = ? ORDER BY q.date DESC LIMIT 1
-            ''', (ticker,))
+            ''', (sentiment_fresh_since(), sentiment_fresh_since(), ticker))
             q_data = cursor.fetchone()
             stock_data = _quant_only_stock(ticker, dict(q_data)) if q_data else _unknown_stock(ticker)
 

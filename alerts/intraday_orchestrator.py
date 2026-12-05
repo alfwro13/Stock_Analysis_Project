@@ -14,7 +14,7 @@ import time_engine
 from markets import markets_engine
 from utils import cached_fundamentals_extra, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
-from db.helpers import get_intraday_volume_coverage, max_todays_high_impact_volatility_warning, ml_fresh_since, save_intraday_volume_coverage, sentiment_fresh_since
+from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores, max_todays_high_impact_volatility_warning, ml_fresh_since, save_intraday_volume_coverage
 from constants import INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
 from db.account_store import get_all_holding_price_limits, get_accounts
@@ -88,7 +88,7 @@ class IntradayOrchestrator:
             return []
 
     def get_asset_metadata(self, tickers: List[str]) -> Dict[str, Dict[str, Any]]:
-        """Fetches currency, ATR stop loss, company name, ML, and Risk metrics in a single bulk SQLite query."""
+        """Fetches currency, ATR stop loss, company name, ML, and Risk metrics in bulk SQLite queries."""
         if not tickers:
             return {}
 
@@ -103,7 +103,6 @@ class IntradayOrchestrator:
                        s.quote_type, s.top_holdings, s.sector, ap.industry,
                        CASE WHEN q.ml_scored_at >= ? THEN q.ml_confidence_score END AS ml_confidence_score,
                        q.var_95, q.cvar_95,
-                       CASE WHEN q.sentiment_scored_at >= ? THEN q.sentiment_score END AS sentiment_score,
                        q.rsi_14, q.sma_50, q.hist_vol_20
                 FROM stock_signals s
                 LEFT JOIN asset_profiles ap ON ap.ticker = s.ticker
@@ -111,10 +110,12 @@ class IntradayOrchestrator:
                     AND q.date = (SELECT MAX(date) FROM quant_signals WHERE ticker = s.ticker)
                 WHERE s.ticker IN ({placeholders})
             """
-            cursor.execute(query, [ml_fresh_since(), sentiment_fresh_since(), *tickers])
+            cursor.execute(query, [ml_fresh_since(), *tickers])
 
+            rows = cursor.fetchall()
+            sentiment = get_latest_sentiment_scores(tickers)
             metadata = {}
-            for row in cursor.fetchall():
+            for row in rows:
                 metadata[row['ticker']] = {
                     'company_name': row['company_name'],
                     'currency': row['currency'],
@@ -128,7 +129,7 @@ class IntradayOrchestrator:
                     'ml_confidence_score': row['ml_confidence_score'],
                     'var_95': row['var_95'],
                     'cvar_95': row['cvar_95'],
-                    'sentiment_score': row['sentiment_score'],
+                    'sentiment_score': sentiment.get(row['ticker']),
                     'rsi_14': row['rsi_14'],
                     'sma_50': row['sma_50'],
                     'hist_vol_20': row['hist_vol_20'],

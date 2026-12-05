@@ -7,7 +7,8 @@ Yahoo retired the news endpoint behind Ticker.news on 2026-10-02 and the scan st
   - sentiment_max_age_days()/sentiment_fresh_since() derive the cutoff from SENTIMENT_ENGINE.MAX_NEWS_AGE_DAYS
   - the four readers that carry the latest non-NULL score forward (Portfolio/Watchlist rows, Stock Detail,
     Market Pulse, Screener) stop showing a score once it is older than the cutoff
-  - the three readers of the latest row's score (AI prompt, Crash/Moonshot alert metadata, Index detail) do too
+  - the AI prompt, Crash/Moonshot alert metadata and Index detail do too, and all of them keep showing a fresh
+    score when a newer row without one has been written after it
 """
 
 import sqlite3
@@ -192,8 +193,8 @@ class TestRowLevelReadersBoundScoreAge:
         fresh = engine.generate_prompt("SENTFRESH_1", "Quantamental Deep-Dive")
         old = engine.generate_prompt("SENTFRESH_2", "Quantamental Deep-Dive")
 
-        assert "VADER Media Sentiment: 0.432" in fresh
-        assert "VADER Media Sentiment: N/A" in old
+        assert "FinBERT News Sentiment: 0.432" in fresh
+        assert "FinBERT News Sentiment: N/A" in old
 
     def test_index_detail_shows_a_recent_score_and_hides_an_old_one(self, client):
         conn = _conn()
@@ -207,3 +208,47 @@ class TestRowLevelReadersBoundScoreAge:
         conn.commit()
         conn.close()
         assert "(0.432)" not in client.get("/index/^GSPC").text
+
+    def test_the_newest_of_several_fresh_scores_wins(self):
+        conn = _conn()
+        _seed_quant(conn, "SENTFRESH_1", "2099-01-02", 0.2, _utc(1))
+        _seed_quant(conn, "SENTFRESH_1", "2099-01-01", 0.9, _utc(1))
+        conn.commit()
+        conn.close()
+
+        assert db_helpers.get_latest_sentiment_scores(["SENTFRESH_1", "SENTFRESH_2"]) == {"SENTFRESH_1": pytest.approx(0.2)}
+        assert db_helpers.get_latest_sentiment_scores([]) == {}
+
+    def test_a_newer_row_without_a_score_does_not_hide_a_fresh_one(self, client):
+        self._seed("SENTFRESH_1", _utc(1))
+        conn = _conn()
+        _seed_quant(conn, "SENTFRESH_1", "2099-01-02", None, None)
+        _seed_quant(conn, "^GSPC", "2099-01-01", 0.4321, _utc(1))
+        _seed_quant(conn, "^GSPC", "2099-01-02", None, None)
+        conn.commit()
+        conn.close()
+
+        meta = IntradayOrchestrator().get_asset_metadata(["SENTFRESH_1"])
+        prompt = ai_engine.AIPromptEngine().generate_prompt("SENTFRESH_1", "Quantamental Deep-Dive")
+        pulse = _mp.get_cached_pulse_from_db(["SENTFRESH_1"], refresh_rate=60)
+
+        assert meta["SENTFRESH_1"]["sentiment_score"] == pytest.approx(0.4321)
+        assert "FinBERT News Sentiment: 0.432" in prompt
+        assert pulse["assets"][0]["sentiment_score"] == pytest.approx(0.4321)
+        assert "(0.432)" in client.get("/index/^GSPC").text
+
+    def test_stock_detail_without_a_stock_signals_row_applies_the_same_rule(self):
+        conn = _conn()
+        _seed_quant(conn, "SENTFRESH_1", "2099-01-01", 0.4321, _utc(1))
+        _seed_quant(conn, "SENTFRESH_1", "2099-01-02", None, None)
+        _seed_quant(conn, "SENTFRESH_2", "2099-01-01", 0.4321, _utc(10))
+        conn.commit()
+        conn.close()
+
+        fresh, _ = page_data_stock.load_stock_row("SENTFRESH_1")
+        old, _ = page_data_stock.load_stock_row("SENTFRESH_2")
+
+        assert fresh["sentiment_score"] == pytest.approx(0.4321)
+        assert fresh["sentiment_scored_at"] is not None
+        assert old["sentiment_score"] is None
+
