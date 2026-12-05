@@ -3472,7 +3472,7 @@ def migrate_db(conn, cursor) -> None:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'stored_bar_artifacts'")
         if cursor.fetchone() is None:
             conn.commit()
-            from price_repair_engine import clean_stored_bar_artifacts
+            from ops.price_repair_engine import clean_stored_bar_artifacts
             rewritten = clean_stored_bar_artifacts(HISTORICAL_DIR)
             cursor.execute("INSERT INTO data_migrations (name) VALUES ('stored_bar_artifacts')")
             conn.commit()

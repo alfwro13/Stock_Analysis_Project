@@ -2774,7 +2774,7 @@ def _stub_connection(rows=None, row=None):
         ("get", "/portfolio", "price_history_helpers.get_period_anchor_closes", {}),
         ("get", "/api/accounts/portfolio-totals", "api.routes_accounts.cached_portfolio_totals", {}),
         ("get", "/api/markets", "markets.markets_engine.assemble_markets_payload", {"regions": []}),
-        ("get", "/api/system/market-status", "system_check_engine.run_system_checks", []),
+        ("get", "/api/system/market-status", "ops.system_check_engine.run_system_checks", []),
         ("get", "/api/universe/profiler-status", "api.routes_triggers.get_profiler_queue_breakdown", {"pending_count": 3}),
         ("get", "/index/%5EGSPC", "pages.page_routes_macro.intraday_chart_revision", ""),
         ("get", "/market-sentiment", "pages.page_routes_macro.get_latest_regime", {}),

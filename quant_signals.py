@@ -920,7 +920,7 @@ class QuantEngine:
     @staticmethod
     def _scan_scope() -> Optional[set]:
         """Every ticker a feature reads a score for; a stored file outside it is a leftover that must not seed stock_signals again. None (nothing is skipped) when the Market Universe is unreadable or empty."""
-        from data_engine import DataEngine  # data_engine -> daily_history_writer -> price_repair_engine imports this module
+        from data_engine import DataEngine  # data_engine -> daily_history_writer -> ops.price_repair_engine imports this module
         from universe.profile_engine import protected_tickers
 
         universe = {normalize_ticker(t) for t in get_universe_tickers(include_non_freetrade=True)}

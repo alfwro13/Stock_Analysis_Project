@@ -1090,7 +1090,7 @@ def test_navigation_history_refresh_applies_saved_repairs_and_bar_cleaning(tmp_p
     with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), \
          patch("data_engine.yahoo_engine.get_price_history", return_value={"ZZREPAIR": downloaded}), \
          patch("time_engine.is_market_open", return_value=False), \
-         patch("price_repair_engine._saved_repairs", return_value=repairs):
+         patch("ops.price_repair_engine._saved_repairs", return_value=repairs):
         fetched = fetch_daily_history("ZZREPAIR", force_refresh=True)
 
     saved = pd.read_parquet(tmp_path / "ZZREPAIR.parquet")

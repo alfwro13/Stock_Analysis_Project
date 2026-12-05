@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
 from api.deps import FiniteModel, limiter, reject_non_finite, require_step_up, restore_busy_response, _error_500
-from backup_engine import check_local_backup_path, check_nfs_path, check_nfs_server
+from ops.backup_engine import check_local_backup_path, check_nfs_path, check_nfs_server
 
 from config import (
     BASE_DIR, DATA_DIR, DB_PATH, FUNDAMENTALS_DIR, HISTORICAL_DIR,
@@ -1212,7 +1212,7 @@ def get_fundamentals_freshness():
 
 @system_router.get("/system/checks")
 def get_system_checks(request: Request):
-    from system_check_engine import run_system_checks
+    from ops.system_check_engine import run_system_checks
     issues = run_system_checks()
     return JSONResponse(content={"status": "success", "issues": issues})
 
@@ -1233,7 +1233,7 @@ def _yahoo_ok() -> bool:
 
 @system_router.get("/system/market-status")
 def api_market_status(background_tasks: BackgroundTasks):
-    from system_check_engine import run_system_checks
+    from ops.system_check_engine import run_system_checks
     issues = run_system_checks()
     # Home Assistant's coordinator polls this endpoint unconditionally every cycle regardless of
     # market hours (see AGENTS.md "Always-on polling") — it's the only endpoint every HA install

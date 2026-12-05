@@ -8,7 +8,7 @@ import pytest
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.schedulers.base import STATE_PAUSED, STATE_RUNNING
 
-import backup_engine
+from ops import backup_engine
 from scheduling import scheduler_engine
 from db import connection as _conn
 from db.database import database_swap_gate, get_connection
@@ -257,7 +257,7 @@ class TestSettingsFieldValidation:
 @pytest.mark.db
 class TestRunBackup:
     def test_creates_archive_with_all_components_no_db_duplication(self, app_tree):
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             result = backup_engine.run_backup(trigger_type="manual")
 
         assert result["status"] == "success"
@@ -272,7 +272,7 @@ class TestRunBackup:
 
     def test_data_component_archives_the_investment_policy_file(self, app_tree):
         (app_tree / "data" / "investment_policy.md").write_text("# Policy\n", encoding="utf-8")
-        with patch("backup_engine.load_config", return_value=_cfg(INCLUDE_MODELS=False, INCLUDE_DATABASE=False)):
+        with patch("ops.backup_engine.load_config", return_value=_cfg(INCLUDE_MODELS=False, INCLUDE_DATABASE=False)):
             result = backup_engine.run_backup(trigger_type="manual")
 
         assert result["status"] == "success"
@@ -281,20 +281,20 @@ class TestRunBackup:
 
     def test_skips_when_no_components_selected(self, app_tree):
         cfg = _cfg(INCLUDE_DATA=False, INCLUDE_MODELS=False, INCLUDE_DATABASE=False)
-        with patch("backup_engine.load_config", return_value=cfg):
+        with patch("ops.backup_engine.load_config", return_value=cfg):
             result = backup_engine.run_backup(trigger_type="manual")
         assert result["status"] == "skipped"
         assert not (app_tree / "backups").exists() or list((app_tree / "backups").glob("*.tar.gz")) == []
 
     def test_nfs_without_server_or_path_returns_error(self, app_tree):
         cfg = _cfg(LOCATION="nfs", NFS_SERVER="", NFS_PATH="")
-        with patch("backup_engine.load_config", return_value=cfg):
+        with patch("ops.backup_engine.load_config", return_value=cfg):
             result = backup_engine.run_backup(trigger_type="manual")
         assert result["status"] == "error"
         assert "NFS" in result["message"]
 
     def test_records_history_row_with_archive_sha256(self, app_tree):
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             result = backup_engine.run_backup(trigger_type="manual")
 
         conn = None
@@ -315,7 +315,7 @@ class TestRunBackup:
         wal = app_tree / "data" / "analysis.db-wal"
         assert wal.exists() and wal.stat().st_size > 0, "fixture must leave a committed row only in the WAL"
 
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             result = backup_engine.run_backup(trigger_type="manual")
 
         assert result["status"] == "success"
@@ -336,7 +336,7 @@ class TestRunBackup:
         assert verdict == "ok"
 
     def test_data_component_alone_never_archives_the_database_or_its_sidecars(self, app_tree, live_wal_db):
-        with patch("backup_engine.load_config", return_value=_cfg(INCLUDE_MODELS=False, INCLUDE_DATABASE=False)):
+        with patch("ops.backup_engine.load_config", return_value=_cfg(INCLUDE_MODELS=False, INCLUDE_DATABASE=False)):
             result = backup_engine.run_backup(trigger_type="manual")
 
         assert result["status"] == "success"
@@ -346,15 +346,15 @@ class TestRunBackup:
         assert not [n for n in names if "analysis.db" in n]
 
     def test_work_folder_is_removed_after_a_successful_run(self, app_tree):
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             result = backup_engine.run_backup(trigger_type="manual")
 
         assert result["status"] == "success"
         assert list(app_tree.glob(".backup_*")) == []
 
     def test_snapshot_failure_records_an_error_and_leaves_no_archive_or_work_folder(self, app_tree):
-        with patch("backup_engine.load_config", return_value=_cfg()), \
-                patch("backup_engine._snapshot_database", side_effect=sqlite3.OperationalError("disk I/O error")):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), \
+                patch("ops.backup_engine._snapshot_database", side_effect=sqlite3.OperationalError("disk I/O error")):
             result = backup_engine.run_backup(trigger_type="manual")
 
         assert result["status"] == "error"
@@ -399,7 +399,7 @@ class TestRetentionAndListing:
         (backup_dir / "backup_x.tar.gz").write_text("x")
         (backup_dir / "backup_20260301_000000.tar.gz").symlink_to(backup_dir / "backup_20260201_000000.tar.gz")
 
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             backups = backup_engine.list_backups()
 
         assert [b["filename"] for b in backups] == ["backup_20260201_000000.tar.gz", "backup_20260101_000000.tar.gz"]
@@ -412,7 +412,7 @@ class TestRetentionAndListing:
         (backup_dir / "backup_20260102_000000.tar.gz").write_text("x")
         _insert_history("backup_20260102_000000.tar.gz", "ab" * 32)
 
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             flags = {b["filename"]: b["hash_recorded"] for b in backup_engine.list_backups()}
 
         assert flags == {"backup_20260102_000000.tar.gz": True, "backup_20260101_000000.tar.gz": False}
@@ -421,7 +421,7 @@ class TestRetentionAndListing:
 @pytest.mark.db
 class TestGetBackupStatus:
     def test_aggregates_last_backup_and_stored_files(self, app_tree):
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             backup_engine.run_backup(trigger_type="manual")
             status = backup_engine.get_backup_status()
 
@@ -430,7 +430,7 @@ class TestGetBackupStatus:
         assert status["stored_size_bytes"] > 0
 
     def test_adopted_rows_are_not_reported_as_the_last_backup(self, app_tree):
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             result = backup_engine.run_backup(trigger_type="manual")
             _insert_history("backup_20200101_000000.tar.gz", "cd" * 32, trigger="adopted")
             status = backup_engine.get_backup_status()
@@ -457,7 +457,7 @@ class TestRestoreBackup:
             backup_engine.restore_backup(name)
 
     def test_round_trip_restores_files_and_database(self, app_tree):
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             result = backup_engine.run_backup(trigger_type="manual")
             assert result["status"] == "success"
 
@@ -478,7 +478,7 @@ class TestRestoreBackup:
         assert list((app_tree / "data").glob(".restore_*")) == []
 
     def test_missing_file_returns_error_dict(self, app_tree):
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             result = backup_engine.restore_backup("backup_20200101_000000.tar.gz")
         assert result["status"] == "error"
 
@@ -487,7 +487,7 @@ class TestRestoreBackup:
         backup_dir.mkdir()
         target = _craft_archive(app_tree, "backup_20200101_000001.tar.gz", [("data/x.txt", "file", "x")])
         (backup_dir / "backup_20200101_000002.tar.gz").symlink_to(target)
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             result = backup_engine.restore_backup("backup_20200101_000002.tar.gz")
         assert result["status"] == "error"
 
@@ -496,7 +496,7 @@ class TestRestoreBackup:
             app_tree, "backup_20200101_000003.tar.gz", [("data/restored.txt", "file", "x")], register_hash=False,
         )
         _insert_history(path.name, "00" * 32)
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             with pytest.raises(backup_engine.RestoreRefused, match="does not match"):
                 backup_engine.restore_backup(path.name, trust_unhashed=True)
         assert not (app_tree / "data" / "restored.txt").exists()
@@ -505,7 +505,7 @@ class TestRestoreBackup:
         path = _craft_archive(
             app_tree, "backup_20200101_000004.tar.gz", [("data/restored.txt", "file", "x")], register_hash=False,
         )
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             with pytest.raises(backup_engine.RestoreRefused, match="No SHA-256"):
                 backup_engine.restore_backup(path.name)
         assert not (app_tree / "data" / "restored.txt").exists()
@@ -516,7 +516,7 @@ class TestRestoreBackup:
             [("data", "dir", None), ("data/restored.txt", "file", "x"), ("data/analysis.db", "file", _db_bytes(app_tree))],
             register_hash=False,
         )
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             result = backup_engine.restore_backup(path.name, trust_unhashed=True)
             assert result["status"] == "success"
             assert (app_tree / "data" / "restored.txt").read_text() == "x"
@@ -538,8 +538,8 @@ class TestRestoreBackup:
         )
         open_connection = get_connection()
         try:
-            with patch("backup_engine.load_config", return_value=_cfg()), \
-                 patch("backup_engine.database_swap_gate", side_effect=lambda: database_swap_gate(drain_timeout=0.1)):
+            with patch("ops.backup_engine.load_config", return_value=_cfg()), \
+                 patch("ops.backup_engine.database_swap_gate", side_effect=lambda: database_swap_gate(drain_timeout=0.1)):
                 with pytest.raises(backup_engine.RestoreBusy, match="database connections open"):
                     backup_engine.restore_backup(path.name)
         finally:
@@ -560,7 +560,7 @@ class TestRestoreBackup:
             seen.append(_conn._swap_gate_closed)
             real_swap(staged)
 
-        with patch("backup_engine.load_config", return_value=_cfg()), patch("backup_engine._swap_database", side_effect=_swap):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), patch("ops.backup_engine._swap_database", side_effect=_swap):
             assert backup_engine.restore_backup(path.name)["status"] == "success"
         assert seen == [True]
         assert not _conn._swap_gate_closed
@@ -570,8 +570,8 @@ class TestRestoreBackup:
             app_tree, "backup_20200102_100003.tar.gz",
             [("data", "dir", None), ("data/analysis.db", "file", _db_bytes(app_tree))],
         )
-        with patch("backup_engine.load_config", return_value=_cfg()), \
-             patch("backup_engine._swap_database", side_effect=OSError("disk gone")):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), \
+             patch("ops.backup_engine._swap_database", side_effect=OSError("disk gone")):
             assert backup_engine.restore_backup(path.name)["status"] == "error"
         assert not _conn._swap_gate_closed
         get_connection().close()
@@ -580,7 +580,7 @@ class TestRestoreBackup:
         path = _craft_archive(
             app_tree, "backup_20200101_000006.tar.gz", [("data/restored.txt", "file", "x")], register_hash=False,
         )
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             backup_engine.restore_backup(path.name, trust_unhashed=True)
         assert _history_hash(path.name) == _sha(path)
 
@@ -595,7 +595,7 @@ class TestRestoreBackup:
             "backup_20200102_000007.tar.gz": [("data", "file", "not-a-directory")],
             "backup_20200102_000008.tar.gz": [("data/ok.txt", "file", "ok"), ("models_evil/x.txt", "file", "x")],
         }
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             for name, members in cases.items():
                 _craft_archive(app_tree, name, members)
                 with pytest.raises(backup_engine.RestoreRefused):
@@ -611,7 +611,7 @@ class TestRestoreBackup:
             app_tree, "backup_20200103_000001.tar.gz",
             [("data/historical/AAPL.parquet", "file", "from-archive"), ("data/analysis.db", "file", b"not a sqlite file" * 50)],
         )
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             with pytest.raises(backup_engine.RestoreRefused, match="integrity"):
                 backup_engine.restore_backup("backup_20200103_000001.tar.gz")
         assert (app_tree / "data" / "historical" / "AAPL.parquet").read_text() == "fake-parquet"
@@ -630,7 +630,7 @@ class TestRestoreBackup:
                 ("data/analysis.db-shm", "file", "archived-shm"),
             ],
         )
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             result = backup_engine.restore_backup("backup_20200104_000001.tar.gz")
 
         assert result["status"] == "success"
@@ -644,7 +644,7 @@ class TestRestoreBackup:
             app_tree, "backup_20200104_000002.tar.gz",
             [("data/historical/AAPL.parquet", "file", "from-archive"), ("data/analysis.db-wal", "file", "archived-wal")],
         )
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             backup_engine.restore_backup("backup_20200104_000002.tar.gz")
 
         assert (app_tree / "data" / "historical" / "AAPL.parquet").read_text() == "from-archive"
@@ -658,7 +658,7 @@ class TestRestoreBackup:
             app_tree, "backup_20200105_000001.tar.gz",
             [("data/analysis.db", "file", _db_bytes(app_tree, with_sha256=archive_has_sha_column))],
         )
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             backup_engine.restore_backup("backup_20200105_000001.tar.gz")
 
         conn = sqlite3.connect(app_tree / "data" / "analysis.db")
@@ -673,7 +673,7 @@ class TestRestoreBackup:
         _craft_archive(
             app_tree, "backup_20200106_000001.tar.gz", [("data/analysis.db", "file", _db_bytes(app_tree))],
         )
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             backup_engine.restore_backup("backup_20200106_000001.tar.gz")
             backup_engine.restore_backup("backup_20200106_000001.tar.gz")
 
@@ -693,7 +693,7 @@ class TestRestoreBackup:
         _craft_archive(
             app_tree, "backup_20200107_000001.tar.gz", [("data/x.txt", "file", "x")], register_hash=False,
         )
-        with patch("backup_engine.load_config", return_value=_cfg()):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
             resp = client.post(
                 "/api/backup/restore",
                 json={"filename": "backup_20200107_000001.tar.gz"},
@@ -757,7 +757,7 @@ class TestRestoreRevokesRemoteAccess:
 
     def _restore(self, app_tree, name, db_bytes):
         _craft_archive(app_tree, name, [("data/analysis.db", "file", db_bytes)])
-        with patch("backup_engine.load_config", return_value=_cfg()), patch("mcp_server.audit.record_action") as record:
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), patch("mcp_server.audit.record_action") as record:
             result = backup_engine.restore_backup(name)
         return result, record
 
@@ -799,7 +799,7 @@ class TestRestoreRevokesRemoteAccess:
         oauth._cache["cached-token-hash"] = (1, 9e12)
         try:
             _craft_archive(app_tree, "backup_20200201_000005.tar.gz", [("data/restored.txt", "file", "x")])
-            with patch("backup_engine.load_config", return_value=_cfg()), patch("mcp_server.audit.record_action") as record:
+            with patch("ops.backup_engine.load_config", return_value=_cfg()), patch("mcp_server.audit.record_action") as record:
                 assert backup_engine.restore_backup("backup_20200201_000005.tar.gz")["status"] == "success"
             record.assert_not_called()
             assert "cached-token-hash" in oauth._cache

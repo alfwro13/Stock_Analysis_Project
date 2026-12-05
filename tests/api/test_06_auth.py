@@ -1456,7 +1456,7 @@ class TestPasswordPolicy:
         assert all(e == e.lower() and len(e) >= MIN_LENGTH_POLICY for e in entries)
 
     def test_cli_reset_applies_the_policy_and_revokes_sessions(self, monkeypatch, capsys):
-        import reset_admin_password
+        from ops import reset_admin_password
         answers = iter(["elevenchars", "password123456", "Correct-Horse-Battery-9", "Correct-Horse-Battery-9"])
         monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
         with patch("dotenv.set_key") as set_key, patch("auth.clear_login_failures") as clear:

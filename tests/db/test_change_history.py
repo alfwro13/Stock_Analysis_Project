@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-import maintenance_engine
+from ops import maintenance_engine
 import score_analysis
 from accounts import accounts_engine, portfolio_metrics_engine
 from constants import CHANGE_HISTORY_RETENTION_DAYS

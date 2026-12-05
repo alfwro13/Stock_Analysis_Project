@@ -12,7 +12,7 @@ import pytest
 import daily_history_writer as writer
 from db import schema as db_schema
 from db.database import get_connection
-from price_repair_engine import clean_stored_bar_artifacts
+from ops.price_repair_engine import clean_stored_bar_artifacts
 
 pytestmark = pytest.mark.restore_tables("quant_signals", "data_migrations")
 
@@ -260,7 +260,7 @@ class TestMigrationRunsOnce:
         try:
             conn.execute("DELETE FROM data_migrations WHERE name = 'stored_bar_artifacts'")
             conn.commit()
-            with patch("db.schema.HISTORICAL_DIR", tmp_path), patch("price_repair_engine.clean_stored_bar_artifacts", side_effect=RuntimeError("boom")):
+            with patch("db.schema.HISTORICAL_DIR", tmp_path), patch("ops.price_repair_engine.clean_stored_bar_artifacts", side_effect=RuntimeError("boom")):
                 db_schema.migrate_db(conn, conn.cursor())
             assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = 'stored_bar_artifacts'").fetchone()[0] == 0
         finally:
