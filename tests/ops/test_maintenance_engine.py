@@ -1,6 +1,4 @@
 """
-tests/test_maintenance_engine.py — MAINTENANCE ENGINE
-
 Covers:
   - prune_database_logs: UTC cutoff, rows deleted correctly, conn closed on success
   - prune_pulse_cache: removes records older than 24h AND orphaned; spares active
@@ -10,7 +8,6 @@ Covers:
   - dry_run: returns correct would_delete / would_keep buckets without deleting
 """
 
-import sys
 import time
 import tempfile
 import json
@@ -20,10 +17,8 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from db import database as _db
-from maintenance_engine import MaintenanceEngine
+from ops.maintenance_engine import MaintenanceEngine
 from constants import PENSION_BENCHMARK_WATCHLIST_NOTE, PENSION_BENCHMARK_WATCHLIST_TICKERS
 from db.account_store import get_watchlist_account, get_watchlist_items, remove_watchlist_ticker
 from db.helpers import add_ticker_note, delete_ticker_note, get_ticker_notes
@@ -96,7 +91,7 @@ def test_pension_benchmarks_and_notes_are_restored_without_duplicates():
     unrelated_id = add_ticker_note("URTH", "Personal research note")
     try:
         eng = _engine()
-        with patch("maintenance_engine.resolve_watchlist_metadata", return_value={}):
+        with patch("ops.maintenance_engine.resolve_watchlist_metadata", return_value={}):
             eng.ensure_pension_benchmarks_on_watchlist()
             eng.ensure_pension_benchmarks_on_watchlist()
 
@@ -276,7 +271,7 @@ class TestPruneMcpAuditLog:
 
     def test_a_database_error_is_logged_and_does_not_stop_maintenance(self):
         eng = _engine()
-        with patch("maintenance_engine.db_mcp_audit.prune_older_than", side_effect=RuntimeError("locked")):
+        with patch("ops.maintenance_engine.db_mcp_audit.prune_older_than", side_effect=RuntimeError("locked")):
             eng.prune_mcp_audit_log()
         assert eng.metrics["mcp_audit_deleted"] == 0
 
@@ -333,7 +328,7 @@ class TestPruneMcpWriteLog:
 
     def test_a_database_error_is_logged_and_does_not_stop_maintenance(self):
         eng = _engine()
-        with patch("maintenance_engine.db_mcp_write_log.prune_older_than", side_effect=RuntimeError("locked")):
+        with patch("ops.maintenance_engine.db_mcp_write_log.prune_older_than", side_effect=RuntimeError("locked")):
             eng.prune_mcp_write_log()
         assert eng.metrics["mcp_write_log_deleted"] == 0
 
@@ -390,7 +385,7 @@ class TestPruneMcpProblemLog:
 
     def test_a_database_error_is_logged_and_does_not_stop_maintenance(self):
         eng = _engine()
-        with patch("maintenance_engine.db_mcp_problems.prune_older_than", side_effect=RuntimeError("locked")):
+        with patch("ops.maintenance_engine.db_mcp_problems.prune_older_than", side_effect=RuntimeError("locked")):
             eng.prune_mcp_problem_log()
         assert eng.metrics["mcp_problem_log_deleted"] == 0
 
@@ -437,7 +432,7 @@ class TestPruneNextcloudTalkStats:
         assert remaining == [self._day(89), self._day(0)]
 
     def test_a_database_error_is_logged_and_does_not_stop_maintenance(self):
-        with patch("maintenance_engine.prune_nextcloud_talk_stats", side_effect=RuntimeError("locked")):
+        with patch("ops.maintenance_engine.prune_nextcloud_talk_stats", side_effect=RuntimeError("locked")):
             _engine().prune_nextcloud_talk_stats()
 
 
@@ -476,7 +471,7 @@ class TestPruneFundamentalsRefreshRuns:
         assert remaining == [recent]
 
     def test_a_database_error_is_logged_and_does_not_stop_maintenance(self):
-        with patch("maintenance_engine.prune_fundamentals_refresh_runs", side_effect=RuntimeError("locked")):
+        with patch("ops.maintenance_engine.prune_fundamentals_refresh_runs", side_effect=RuntimeError("locked")):
             _engine().prune_fundamentals_refresh_runs()
 
 
@@ -523,8 +518,8 @@ class TestPrunePulseCache:
     def test_active_tickers_include_index_and_ai_ecosystem_constants(self):
         eng = _engine()
         with (
-            patch("maintenance_engine.get_combined_holdings", return_value={}),
-            patch("maintenance_engine.get_watchlist_tickers", return_value=[]),
+            patch("ops.maintenance_engine.get_combined_holdings", return_value={}),
+            patch("ops.maintenance_engine.get_watchlist_tickers", return_value=[]),
         ):
             active = eng._get_pulse_active_tickers()
         assert "^GSPC" in active
@@ -536,8 +531,8 @@ class TestGetActiveTickers:
     def test_includes_combined_holdings_without_portfolio_json(self):
         eng = _engine()
         with (
-            patch("maintenance_engine.get_combined_holdings", return_value={"ZZHELD": {"ticker": "ZZHELD"}}),
-            patch("maintenance_engine.get_watchlist_tickers", return_value=["ZZWATCH"]),
+            patch("ops.maintenance_engine.get_combined_holdings", return_value={"ZZHELD": {"ticker": "ZZHELD"}}),
+            patch("ops.maintenance_engine.get_watchlist_tickers", return_value=["ZZWATCH"]),
         ):
             active = eng._get_active_tickers()
         assert {"ZZHELD", "ZZWATCH"} <= active
@@ -545,8 +540,8 @@ class TestGetActiveTickers:
     def test_holdings_failure_still_returns_watchlist_and_db_tickers(self):
         eng = _engine()
         with (
-            patch("maintenance_engine.get_combined_holdings", side_effect=RuntimeError("boom")),
-            patch("maintenance_engine.get_watchlist_tickers", return_value=["ZZWATCH"]),
+            patch("ops.maintenance_engine.get_combined_holdings", side_effect=RuntimeError("boom")),
+            patch("ops.maintenance_engine.get_watchlist_tickers", return_value=["ZZWATCH"]),
         ):
             active = eng._get_active_tickers()
         assert "ZZWATCH" in active
@@ -574,9 +569,9 @@ class TestGarbageCollectFiles:
         # Safety guard requires at least one active ticker; ORPHAN is NOT in the set.
         with (
             patch.object(eng, "_get_active_tickers", return_value={"SOMETHING_ELSE"}),
-            patch("maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
+            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
         ):
             eng.garbage_collect_files()
 
@@ -588,9 +583,9 @@ class TestGarbageCollectFiles:
         eng = _engine()
         with (
             patch.object(eng, "_get_active_tickers", return_value={"ACTIVE"}),
-            patch("maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
+            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
         ):
             eng.garbage_collect_files()
 
@@ -603,9 +598,9 @@ class TestGarbageCollectFiles:
         eng.days_to_keep_files = 60
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
-            patch("maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
+            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
         ):
             eng.garbage_collect_files()
 
@@ -617,9 +612,9 @@ class TestGarbageCollectFiles:
         eng = _engine()
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
-            patch("maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
+            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
         ):
             eng.garbage_collect_files()
 
@@ -631,9 +626,9 @@ class TestGarbageCollectFiles:
         eng = _engine()
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
-            patch("maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
+            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
         ):
             # _get_active_tickers returns empty set — safety guard fires
             with patch.object(eng, "_get_active_tickers", return_value=set()):
@@ -652,9 +647,9 @@ class TestDryRun:
         eng = _engine()
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
-            patch("maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
+            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
         ):
             result = eng.dry_run()
 
@@ -667,9 +662,9 @@ class TestDryRun:
         eng.days_to_keep_files = 60
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
-            patch("maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
+            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
         ):
             result = eng.dry_run()
 
@@ -683,9 +678,9 @@ class TestDryRun:
         eng = _engine()
         with (
             patch.object(eng, "_get_active_tickers", return_value={"ACTIVE"}),
-            patch("maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
+            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
         ):
             result = eng.dry_run()
 
@@ -697,9 +692,9 @@ class TestDryRun:
         eng = _engine()
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
-            patch("maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
+            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
         ):
             result = eng.dry_run()
 
@@ -726,16 +721,16 @@ class TestEnforceGhostfolioDisabled:
 
     def test_purges_files_when_disabled(self):
         eng = _engine()
-        with patch("maintenance_engine.load_config", return_value={"GHOSTFOLIO_ENABLED": False}), \
-             patch("maintenance_engine.purge_ghostfolio_files", return_value=2) as mock_purge:
+        with patch("ops.maintenance_engine.load_config", return_value={"GHOSTFOLIO_ENABLED": False}), \
+             patch("ops.maintenance_engine.purge_ghostfolio_files", return_value=2) as mock_purge:
             eng.enforce_ghostfolio_disabled()
         mock_purge.assert_called_once()
         assert eng.metrics["ghostfolio_files_purged"] == 2
 
     def test_leaves_files_when_enabled(self):
         eng = _engine()
-        with patch("maintenance_engine.load_config", return_value={"GHOSTFOLIO_ENABLED": True}), \
-             patch("maintenance_engine.purge_ghostfolio_files") as mock_purge:
+        with patch("ops.maintenance_engine.load_config", return_value={"GHOSTFOLIO_ENABLED": True}), \
+             patch("ops.maintenance_engine.purge_ghostfolio_files") as mock_purge:
             eng.enforce_ghostfolio_disabled()
         mock_purge.assert_not_called()
         assert eng.metrics["ghostfolio_files_purged"] == 0
@@ -753,6 +748,6 @@ def test_pulse_pruning_retains_usable_persisted_fx():
 
 def test_pulse_retention_includes_configured_fx_pairs():
     eng = _engine()
-    with patch("maintenance_engine.get_combined_holdings", return_value={}), patch("maintenance_engine.get_watchlist_tickers", return_value=[]):
+    with patch("ops.maintenance_engine.get_combined_holdings", return_value={}), patch("ops.maintenance_engine.get_watchlist_tickers", return_value=[]):
         active = eng._get_pulse_active_tickers()
     assert {"GBPUSD=X", "USDGBP=X", "GBPEUR=X", "EURGBP=X"} <= active

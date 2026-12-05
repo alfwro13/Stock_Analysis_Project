@@ -2,7 +2,7 @@
 Admin utility: reset the dashboard password directly from the console.
 
 Usage:
-    python reset_admin_password.py
+    python -m ops.reset_admin_password
 
 The script prompts for a new password, hashes it, and writes DASHBOARD_PASSWORD_HASH
 to the .env file.  It also bumps SESSION_EPOCH (signing out every browser) and clears
@@ -13,7 +13,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 

@@ -6,12 +6,12 @@ import pandas as pd
 import pytest
 
 from db.database import get_connection
-from price_repair_engine import PriceRepairError, apply_saved_repairs, check_daily_bar, refresh_downstream, repair_daily_bar, remove_daily_bar, _fingerprint, _history_path
+from ops.price_repair_engine import PriceRepairError, apply_saved_repairs, check_daily_bar, refresh_downstream, repair_daily_bar, remove_daily_bar, _fingerprint, _history_path
 
 
 @pytest.fixture(autouse=True)
 def stub_downstream_refresh(monkeypatch):
-    monkeypatch.setattr("price_repair_engine.refresh_downstream",
+    monkeypatch.setattr("ops.price_repair_engine.refresh_downstream",
                         lambda *args, **kwargs: {"history_rows_rebuilt": 0, "portfolio_caches": "not_in_scope"})
 
 
@@ -48,16 +48,16 @@ def test_check_and_manual_repair_updates_stored_and_direct_prices(tmp_path):
     finally:
         conn.close()
 
-    with patch("price_repair_engine.HISTORICAL_DIR", tmp_path), \
-         patch("price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
-         patch("price_repair_engine.yahoo_engine.get_price_history", return_value={}):
+    with patch("ops.price_repair_engine.HISTORICAL_DIR", tmp_path), \
+         patch("ops.price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
+         patch("ops.price_repair_engine.yahoo_engine.get_price_history", return_value={}):
         check = check_daily_bar("LCJP.L", "2026-10-05")
         assert check["stored"]["Close"] == 4331.41
         assert check["yahoo"] is None
         assert not check["yahoo_usable"]
         assert "no bar" in check["yahoo_note"]
         assert check["previous"]["Close"] == 20.4
-        with patch("price_repair_engine.QuantEngine.analyze_ticker"):
+        with patch("ops.price_repair_engine.QuantEngine.analyze_ticker"):
             repair_daily_bar("LCJP.L", "2026-10-05", check["fingerprint"],
                              {"Open": 20.7, "High": 20.9, "Low": 20.6, "Close": 20.78, "Volume": 34950})
         assert pd.read_parquet(path).iloc[-1]["Close"] == 20.78
@@ -77,8 +77,8 @@ def test_repair_rejects_stale_check_and_invalid_ohlcv(tmp_path):
     path = tmp_path / "LCJP.L.parquet"
     _history(path)
     replacement = {"Open": 20.7, "High": 20.9, "Low": 20.6, "Close": 20.78, "Volume": 34950}
-    with patch("price_repair_engine.HISTORICAL_DIR", tmp_path), \
-         patch("price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"):
+    with patch("ops.price_repair_engine.HISTORICAL_DIR", tmp_path), \
+         patch("ops.price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"):
         try:
             repair_daily_bar("LCJP.L", "2026-10-05", "0" * 64, replacement)
         except PriceRepairError as exc:
@@ -98,8 +98,8 @@ def test_repair_rejects_stale_check_and_invalid_ohlcv(tmp_path):
 def test_manual_repair_rejects_wild_neighbor_outlier(tmp_path):
     path = tmp_path / "LCJP.L.parquet"
     _history(path)
-    with patch("price_repair_engine.HISTORICAL_DIR", tmp_path), \
-         patch("price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"):
+    with patch("ops.price_repair_engine.HISTORICAL_DIR", tmp_path), \
+         patch("ops.price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"):
         fingerprint = _fingerprint(str(path))
         try:
             repair_daily_bar("LCJP.L", "2026-10-05", fingerprint,
@@ -127,8 +127,8 @@ def test_remove_interior_bar_clears_direct_records_and_saved_override(tmp_path):
         conn.close()
     repairs = tmp_path / "price_repairs.json"
     repairs.write_text('{"LCJP.L":{"2026-10-05":{"Open":21,"High":21,"Low":21,"Close":21,"Volume":0}}}')
-    with patch("price_repair_engine.HISTORICAL_DIR", tmp_path), patch("price_repair_engine.REPAIRS_PATH", repairs), \
-         patch("price_repair_engine.QuantEngine.analyze_ticker"):
+    with patch("ops.price_repair_engine.HISTORICAL_DIR", tmp_path), patch("ops.price_repair_engine.REPAIRS_PATH", repairs), \
+         patch("ops.price_repair_engine.QuantEngine.analyze_ticker"):
         remove_daily_bar("LCJP.L", "2026-10-05", _fingerprint(str(path)))
         assert list(pd.read_parquet(path).index.strftime("%Y-%m-%d")) == ["2026-10-02", "2026-10-06"]
         assert json.loads(repairs.read_text())["LCJP.L"]["_removed_dates"] == ["2026-10-05"]
@@ -161,9 +161,9 @@ def test_remove_latest_bar_is_supported_and_updates_current_price(tmp_path):
         conn.commit()
     finally:
         conn.close()
-    with patch("price_repair_engine.HISTORICAL_DIR", tmp_path), \
-         patch("price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
-         patch("price_repair_engine.QuantEngine.analyze_ticker"):
+    with patch("ops.price_repair_engine.HISTORICAL_DIR", tmp_path), \
+         patch("ops.price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
+         patch("ops.price_repair_engine.QuantEngine.analyze_ticker"):
         remove_daily_bar(ticker, "2026-10-05", _fingerprint(str(path)))
         remaining = pd.read_parquet(path)
         assert list(remaining.index.strftime("%Y-%m-%d")) == ["2026-10-02"]
@@ -186,9 +186,9 @@ def test_remove_latest_bar_is_supported_and_updates_current_price(tmp_path):
 def test_check_flags_yahoo_bar_that_matches_extreme_zero_volume_bar(tmp_path):
     path = tmp_path / "LCJP.L.parquet"
     history = _history(path)
-    with patch("price_repair_engine.HISTORICAL_DIR", tmp_path), \
-         patch("price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
-         patch("price_repair_engine.yahoo_engine.get_price_history", return_value={
+    with patch("ops.price_repair_engine.HISTORICAL_DIR", tmp_path), \
+         patch("ops.price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
+         patch("ops.price_repair_engine.yahoo_engine.get_price_history", return_value={
              "LCJP.L": history,
          }):
         check = check_daily_bar("LCJP.L", "2026-10-05")
@@ -203,9 +203,9 @@ def test_price_repair_api_check_and_rejects_stale_write(tmp_path):
 
     path = tmp_path / "LCJP.L.parquet"
     _history(path)
-    with patch("price_repair_engine.HISTORICAL_DIR", tmp_path), \
-         patch("price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
-         patch("price_repair_engine.yahoo_engine.get_price_history", return_value={}):
+    with patch("ops.price_repair_engine.HISTORICAL_DIR", tmp_path), \
+         patch("ops.price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
+         patch("ops.price_repair_engine.yahoo_engine.get_price_history", return_value={}):
         check = api_price_repair_check("LCJP.L")["check"]
         assert check["date"] == "2026-10-05"
         assert check["yahoo"] is None
@@ -238,9 +238,9 @@ def test_repair_rolls_back_file_and_saved_override_on_database_failure(tmp_path)
         conn.close()
 
     try:
-        with patch("price_repair_engine.HISTORICAL_DIR", tmp_path), \
-             patch("price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
-             patch("price_repair_engine.yahoo_engine.get_price_history", return_value={}):
+        with patch("ops.price_repair_engine.HISTORICAL_DIR", tmp_path), \
+             patch("ops.price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
+             patch("ops.price_repair_engine.yahoo_engine.get_price_history", return_value={}):
             check = check_daily_bar("LCJP.L", "2026-10-05")
             try:
                 repair_daily_bar("LCJP.L", "2026-10-05", check["fingerprint"],
@@ -269,10 +269,10 @@ def test_repair_passes_repaired_frame_and_date_to_downstream_refresh(tmp_path, m
         calls.append((ticker, from_date, float(history.iloc[-1]["Close"])))
         return {"history_rows_rebuilt": 3, "portfolio_caches": "queued"}
 
-    monkeypatch.setattr("price_repair_engine.refresh_downstream", record)
-    with patch("price_repair_engine.HISTORICAL_DIR", tmp_path), \
-         patch("price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
-         patch("price_repair_engine.QuantEngine.analyze_ticker"):
+    monkeypatch.setattr("ops.price_repair_engine.refresh_downstream", record)
+    with patch("ops.price_repair_engine.HISTORICAL_DIR", tmp_path), \
+         patch("ops.price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
+         patch("ops.price_repair_engine.QuantEngine.analyze_ticker"):
         result = repair_daily_bar("LCJP.L", "2026-10-05", _fingerprint(str(path)),
                                   {"Open": 20.7, "High": 20.9, "Low": 20.6, "Close": 20.78, "Volume": 34950})
     assert calls == [("LCJP.L", "2026-10-05", 20.78)]
@@ -287,11 +287,11 @@ def test_remove_passes_remaining_frame_to_downstream_refresh(tmp_path, monkeypat
         index=pd.to_datetime(["2026-10-02", "2026-10-05", "2026-10-06"]),
     ).to_parquet(path)
     calls = []
-    monkeypatch.setattr("price_repair_engine.refresh_downstream",
+    monkeypatch.setattr("ops.price_repair_engine.refresh_downstream",
                         lambda ticker, from_date, history: calls.append((ticker, from_date, len(history))) or {})
-    with patch("price_repair_engine.HISTORICAL_DIR", tmp_path), \
-         patch("price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
-         patch("price_repair_engine.QuantEngine.analyze_ticker"):
+    with patch("ops.price_repair_engine.HISTORICAL_DIR", tmp_path), \
+         patch("ops.price_repair_engine.REPAIRS_PATH", tmp_path / "price_repairs.json"), \
+         patch("ops.price_repair_engine.QuantEngine.analyze_ticker"):
         remove_daily_bar("LCJP.L", "2026-10-05", _fingerprint(str(path)))
     assert calls == [("LCJP.L", "2026-10-05", 2)]
 
@@ -305,7 +305,7 @@ class TestRefreshDownstream:
     def test_in_scope_ticker_rebuilds_history_and_queues_portfolio_caches(self):
         with patch("ml.ml_backfill_engine.rebuild_quant_history", return_value=42) as rebuild, \
              patch("db.helpers.get_portfolio_watchlist_tickers", return_value=["LCJP.L"]), \
-             patch("price_repair_engine.request_cache_refresh", return_value=MagicMock()) as queue:
+             patch("ops.price_repair_engine.request_cache_refresh", return_value=MagicMock()) as queue:
             result = refresh_downstream("LCJP.L", "2026-10-05", self._history_frame())
         assert result == {"history_rows_rebuilt": 42, "portfolio_caches": "queued"}
         assert rebuild.call_args.args[0] == "LCJP.L"
@@ -315,7 +315,7 @@ class TestRefreshDownstream:
     def test_ticker_outside_portfolio_and_watchlist_queues_nothing(self):
         with patch("ml.ml_backfill_engine.rebuild_quant_history", return_value=5), \
              patch("db.helpers.get_portfolio_watchlist_tickers", return_value=["AAPL"]), \
-             patch("price_repair_engine.request_cache_refresh") as queue:
+             patch("ops.price_repair_engine.request_cache_refresh") as queue:
             result = refresh_downstream("LCJP.L", "2026-10-05", self._history_frame())
         assert result == {"history_rows_rebuilt": 5, "portfolio_caches": "not_in_scope"}
         queue.assert_not_called()
@@ -323,27 +323,27 @@ class TestRefreshDownstream:
     def test_refused_refresh_request_is_reported_as_unavailable(self):
         with patch("ml.ml_backfill_engine.rebuild_quant_history", return_value=5), \
              patch("db.helpers.get_portfolio_watchlist_tickers", return_value=["LCJP.L"]), \
-             patch("price_repair_engine.request_cache_refresh", return_value=None):
+             patch("ops.price_repair_engine.request_cache_refresh", return_value=None):
             result = refresh_downstream("LCJP.L", "2026-10-05", self._history_frame())
         assert result["portfolio_caches"] == "unavailable"
 
     def test_history_rebuild_failure_is_reported_and_does_not_block_cache_refresh(self):
         with patch("ml.ml_backfill_engine.rebuild_quant_history", side_effect=RuntimeError("boom")), \
              patch("db.helpers.get_portfolio_watchlist_tickers", return_value=["LCJP.L"]), \
-             patch("price_repair_engine.request_cache_refresh", return_value=MagicMock()):
+             patch("ops.price_repair_engine.request_cache_refresh", return_value=MagicMock()):
             result = refresh_downstream("LCJP.L", "2026-10-05", self._history_frame())
         assert result == {"history_rows_rebuilt": None, "portfolio_caches": "queued"}
 
     @pytest.mark.parametrize("rebuild", [{"return_value": 3}, {"side_effect": RuntimeError("boom")}])
     def test_quant_signals_are_marked_written_whether_or_not_the_rebuild_raised(self, rebuild):
         with patch("ml.ml_backfill_engine.rebuild_quant_history", **rebuild), \
-             patch("price_repair_engine.mark_quant_signals_written") as mark, \
+             patch("ops.price_repair_engine.mark_quant_signals_written") as mark, \
              patch("db.helpers.get_portfolio_watchlist_tickers", return_value=[]):
             refresh_downstream("LCJP.L", "2026-10-05", self._history_frame())
         mark.assert_called_once_with()
 
     def test_queued_refresh_runs_xray_then_risk_scan_then_account_performance(self):
-        from price_repair_engine import _refresh_portfolio_caches
+        from ops.price_repair_engine import _refresh_portfolio_caches
 
         order = []
         with patch("xray_engine.run_xray_precompute", side_effect=lambda: order.append("xray") or True), \

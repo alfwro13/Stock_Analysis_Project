@@ -44,7 +44,7 @@ from db.database import (
 from db.helpers import add_ticker_note, update_ticker_note, delete_ticker_note, get_all_ticker_notes_grouped, get_company_names, get_latest_quant_date
 from accounts.accounts_engine import add_watchlist_ticker, list_scope_accounts_with_values, queue_ticker_data
 from scheduling.scheduler_engine import run_update_pipeline, run_ghostfolio_sync, run_freetrade_sync, reload_scheduler, run_sentiment_scan, run_index_scraper, run_fundamentals_profiler, run_universe_deep_sync_job, get_all_job_last_runs, run_xray_risk_cache_job, run_anomaly_training_job, record_job_run, run_maintenance_engine, run_manual_job, build_workflow_graph, detect_workflow_conflicts, CONFIG_KEY_TO_JOB
-from maintenance_engine import MaintenanceEngine
+from ops.maintenance_engine import MaintenanceEngine
 from xray_engine import XRAY_SCOPE_MESSAGES, XRayScopeUnavailable, assemble_xray_report
 from performance_analytics_engine import assemble_performance_report
 from tools.fx_drag_engine import portfolio_fx_breakdown, portfolio_lifetime_fx_breakdown
@@ -74,7 +74,7 @@ from risk_engine import update_all_tail_risks
 from universe.profile_engine import get_profiler_queue_breakdown
 from tools.network_engine import GLOBAL_IPV6_STATUS
 from yahoo_engine import yahoo_engine
-from price_repair_engine import PriceRepairError, check_daily_bar, repair_daily_bar, remove_daily_bar, yahoo_bar_status, BAR_FIELDS
+from ops.price_repair_engine import PriceRepairError, check_daily_bar, repair_daily_bar, remove_daily_bar, yahoo_bar_status, BAR_FIELDS
 # Import curl_cffi for resilient IPv6 socket testing
 from curl_cffi import requests as cffi_requests
 from macro.macro_calendar_engine import update_macro_calendar

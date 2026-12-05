@@ -166,7 +166,7 @@ To configure email-based self-service password reset:
 **Sensitive Settings actions ask for your password.** Saving settings or credentials, pulling updates, restarting, restoring a backup and rotating secrets prompt for the dashboard password once; that unlocks them for 5 minutes. The API key works only on the endpoints the Home Assistant integration calls; every other route and page refuses it, so it cannot reach these actions or the Settings page. The MCP Server uses its own named keys, created in **Settings → MCP Server**, that work only on `/mcp`; neither the Home Assistant key nor an MCP key works on the other's routes.
 3. The **Forgot password?** link on the login page initiates the flow. Reset links expire after 1 hour, a new request invalidates older links, and the reply never reveals whether the email matched. Link requests are limited to 3 per hour.
 
-If you are locked out entirely, see `assets/system_recovery_and_architecture.md` — *Password Reset Procedures* for the recovery methods, including a console script (`python reset_admin_password.py`). There is no unauthenticated browser reset page.
+If you are locked out entirely, see `assets/system_recovery_and_architecture.md` — *Password Reset Procedures* for the recovery methods, including a console script (`python -m ops.reset_admin_password`). There is no unauthenticated browser reset page.
 
 **File permissions:** on every start the app restricts its project folder to its own user (`0700`), keeps `.env` and `config.json` at `0600`, and removes group/other write access under `data/` and `models/`. Set `UMask=0077` in the service file below (and leave out `Group=`) so files created later stay private; after changing the unit, run `sudo systemctl daemon-reload` and restart.
 

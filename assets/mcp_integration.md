@@ -73,7 +73,7 @@ Table `mcp_audit_log` (`assets/db_schema_and_architecture.md`) records one row p
 - **Retention:** 90 days (`MCP_AUDIT_RETENTION_DAYS`), pruned by the weekly Database & File Maintenance job (`MaintenanceEngine.prune_mcp_audit_log()`), which reports the count in its notification. In the Workflow Monitor the MCP Server node produces the `mcp_audit_log` artifact and the maintenance node consumes it.
 - **Not built yet:** no Settings view of the log; it is read with SQL.
 
-Tests: `tests/mcp_server/test_audit_log.py`, `test_rate_limits.py`, `TestPruneMcpAuditLog` in `tests/test_maintenance_engine.py`.
+Tests: `tests/mcp_server/test_audit_log.py`, `test_rate_limits.py`, `TestPruneMcpAuditLog` in `tests/ops/test_maintenance_engine.py`.
 
 ## Problem log and MCP Log Viewer
 
@@ -101,7 +101,7 @@ The audit log records that a call happened; the table `mcp_problem_log` (`assets
 
 **Retention:** 90 days (`MCP_AUDIT_RETENTION_DAYS`), pruned by the weekly Database & File Maintenance job (`MaintenanceEngine.prune_mcp_problem_log()`), which reports the count as **Old MCP Problem Log Entries Trimmed**. In the Workflow Monitor the MCP Server node produces `mcp_problem_log` and the maintenance node consumes it.
 
-Tests: `tests/mcp_server/test_problems.py`, `TestPruneMcpProblemLog` in `tests/test_maintenance_engine.py`.
+Tests: `tests/mcp_server/test_problems.py`, `TestPruneMcpProblemLog` in `tests/ops/test_maintenance_engine.py`.
 
 ## Public hostname guard
 
@@ -203,7 +203,7 @@ Below the panels, **Problems** lists what the MCP Server returned to the assista
 
 Revoking and Revoke All work while Remote Access is off, and with `MCP_REMOTE_ENABLED` off the public host answers `404` on `/mcp`, both OAuth metadata documents, `/oauth/authorize`, `/oauth/approve`, `/oauth/approve-status`, `/oauth/token` and `/oauth/revoke` (`tests/mcp_server/test_grant_management.py` walks the route table, so a new OAuth route cannot miss it). Turning Local/LAN Access off changes none of this.
 
-**Backup & Recovery restore.** A restore that brings back `data/analysis.db` also revokes remote access, because an older backup would otherwise resurrect grants that were revoked since. The step runs on the staged copy of the database before any live file changes (so a failure leaves the app untouched): every grant gets `revoked_at`, the pairing window is closed and the connection requests are deleted; the client is kept. After the swap the in-memory token cache is dropped, so a token cached before the restore dies at once, and the `restore: <n> grants revoked` row is written. An archive from before the OAuth tables skips the database step; an archive without the database changes nothing. Pinned in `tests/test_backup_engine.py` (`TestRestoreRevokesRemoteAccess`).
+**Backup & Recovery restore.** A restore that brings back `data/analysis.db` also revokes remote access, because an older backup would otherwise resurrect grants that were revoked since. The step runs on the staged copy of the database before any live file changes (so a failure leaves the app untouched): every grant gets `revoked_at`, the pairing window is closed and the connection requests are deleted; the client is kept. After the swap the in-memory token cache is dropped, so a token cached before the restore dies at once, and the `restore: <n> grants revoked` row is written. An archive from before the OAuth tables skips the database step; an archive without the database changes nothing. Pinned in `tests/ops/test_backup_engine.py` (`TestRestoreRevokesRemoteAccess`).
 
 **Diagnostics.** Settings → System Diagnostics shows **MCP Remote Access** (connected apps, pending requests, pairing window open or closed) and **MCP Server Requests (24 h)** (requests logged, and how many were refused with `401`, `403` or `429`), from the `mcp` block of `GET /api/system/metrics`.
 
@@ -544,7 +544,7 @@ The policy tells the assistant what your rules are, so its analysis and suggesti
 - **Too long.** A file over `INVESTMENT_POLICY_MAX_CHARS` (50,000 characters, `constants.py`, request-limits block) is refused whole with `POLICY NOT LOADED` rather than cut, because a cut could drop a never-do rule at the end. A file at exactly the limit is served.
 - **Unreadable.** A file that is not valid UTF-8, or cannot be opened, also answers `POLICY NOT LOADED` (the cause goes to the server log) and the assistant is told not to guess.
 - **Read-only.** The resource only reads. It never creates or changes the file, and it writes nothing to the database. The only write path is the Settings editor. The file is read on every request, so an edit shows up on the next read without a restart.
-- **Backed up.** `data/` is inside the Backup & Recovery archive (the Data component, on by default; only `analysis.db` and its sidecars are left out of it), so the policy is backed up and restored with the rest of `data/`. `tests/test_backup_engine.py` pins this.
+- **Backed up.** `data/` is inside the Backup & Recovery archive (the Data component, on by default; only `analysis.db` and its sidecars are left out of it), so the policy is backed up and restored with the rest of `data/`. `tests/ops/test_backup_engine.py` pins this.
 - **Workflow Monitor.** Shown as the manual node **MCP Investment Policy** feeding the MCP Server (see below).
 
 #### Settings editor (MCP Investment Policy card)

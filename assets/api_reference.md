@@ -1460,7 +1460,7 @@ Invalid values are rejected with 422.
 
 `NOTIFICATION_ROUTING` is keyed by notification source: a scheduled job id (its start/success/error status) or an alert source key (e.g. `crash_alert`, `moonshot_alert`, `earnings_alert`, `trap_monitor_alert`, `dip_radar_alert`, `dip_radar_mcp_alert`, `cb_nlp_alert`, `network_fault`). Each value selects the delivery channels — `log_file`, `in_app`, `nextcloud_talk`. Any source omitted from this object falls back to its built-in default routing. This drives the **Notification Settings** panel in Settings and is consumed by `notifications.notification_engine.notify()`.
 
-`GHOSTFOLIO_ENABLED` (default `false`) is the master switch for the **Ghostfolio Integration** card. Setting it to `false` has side effects beyond the usual deep-merge: `save_settings()` synchronously deletes `data/portfolio.json` and `data/watchlist.json`, clears `GHOSTFOLIO_ACCOUNTS.discovered`/`active`, and forces `SCHEDULING.GHOSTFOLIO_SYNC.ENABLED` to `false` regardless of what was submitted for it. `accounts.accounts_engine.get_combined_holdings()` (the Portfolio page's Global Values) and `GhostfolioSyncEngine.run_full_sync()` both also check this flag directly, so a stray manual sync or a restored `portfolio.json` cannot resurrect Ghostfolio data while disabled. The nightly **Database & File Maintenance** job (`maintenance_engine.enforce_ghostfolio_disabled`) re-deletes both files as a backstop, and **System Configuration Check** (`system_check_engine.py`) raises a `ghostfolio_files_not_purged` warning if they still exist between maintenance runs.
+`GHOSTFOLIO_ENABLED` (default `false`) is the master switch for the **Ghostfolio Integration** card. Setting it to `false` has side effects beyond the usual deep-merge: `save_settings()` synchronously deletes `data/portfolio.json` and `data/watchlist.json`, clears `GHOSTFOLIO_ACCOUNTS.discovered`/`active`, and forces `SCHEDULING.GHOSTFOLIO_SYNC.ENABLED` to `false` regardless of what was submitted for it. `accounts.accounts_engine.get_combined_holdings()` (the Portfolio page's Global Values) and `GhostfolioSyncEngine.run_full_sync()` both also check this flag directly, so a stray manual sync or a restored `portfolio.json` cannot resurrect Ghostfolio data while disabled. The nightly **Database & File Maintenance** job (`ops.maintenance_engine.enforce_ghostfolio_disabled`) re-deletes both files as a backstop, and **System Configuration Check** (`ops/system_check_engine.py`) raises a `ghostfolio_files_not_purged` warning if they still exist between maintenance runs.
 
 **Response**
 
@@ -1655,7 +1655,7 @@ Signs in with the dashboard username and password and sets the `session` cookie.
 
 The cookie holds a signed token carrying the username, issue time, remember-me flag and the **session epoch** (`SESSION_EPOCH` in `.env`). It is valid for 24 hours, or 30 days with `remember_me`, and only while its epoch equals the current one: a password change or reset and `POST /api/logout-everywhere` raise the epoch, which signs out every browser at once. A token issued before the epoch existed counts as epoch `0`.
 
-**Account-wide lockout.** Every wrong password counts against one persisted counter (`login_throttle`), shared by this route, `POST /api/step-up` and `POST /api/change-password`, whatever the client address. The first 4 consecutive failures are free; from the 5th the account refuses all three routes, even for the correct password, for 30 s, then 60 s, 120 s and so on, capped at 15 minutes. A correct password, a password change or reset, or `python reset_admin_password.py` clears the counter; the lockout survives a restart. `X-API-Key` access is not affected. Each failure is logged at `WARNING` (route, count, client address, whether the username matched; never the attempted password), and the 5th consecutive failure sends one **Failed Login Alert** through the notification router.
+**Account-wide lockout.** Every wrong password counts against one persisted counter (`login_throttle`), shared by this route, `POST /api/step-up` and `POST /api/change-password`, whatever the client address. The first 4 consecutive failures are free; from the 5th the account refuses all three routes, even for the correct password, for 30 s, then 60 s, 120 s and so on, capped at 15 minutes. A correct password, a password change or reset, or `python -m ops.reset_admin_password` clears the counter; the lockout survives a restart. `X-API-Key` access is not affected. Each failure is logged at `WARNING` (route, count, client address, whether the username matched; never the attempted password), and the 5th consecutive failure sends one **Failed Login Alert** through the notification router.
 
 **Error responses**
 
@@ -1755,7 +1755,7 @@ The change raises the session epoch, so every other signed-in browser is signed 
 }
 ```
 
-**Validation:** the new password must be at least 12 characters and must not be on the common-password list (`tools/common_passwords.txt`, matched case-insensitively). The same rule applies to `POST /api/reset-password` and `python reset_admin_password.py`; it is checked only when a password is set, so an existing shorter password keeps working until it is changed.
+**Validation:** the new password must be at least 12 characters and must not be on the common-password list (`tools/common_passwords.txt`, matched case-insensitively). The same rule applies to `POST /api/reset-password` and `python -m ops.reset_admin_password`; it is checked only when a password is set, so an existing shorter password keeps working until it is changed.
 
 **Error responses**
 
@@ -2288,7 +2288,7 @@ The reply is always the same `200 OK` message, sent immediately: whether the ema
 1. SMTP email — if `SMTP_HOST` and `ACCOUNT_EMAIL` are set in `.env`
 2. Nextcloud Talk — if SMTP is not configured or failed and `NEXTCLOUD_URL` is configured (sent directly, not through the notification router, so the link is never written to the log file or in-app notifications)
 
-If neither channel works, a warning without the link is logged and no link is issued anywhere; recover with `python reset_admin_password.py` instead.
+If neither channel works, a warning without the link is logged and no link is issued anywhere; recover with `python -m ops.reset_admin_password` instead.
 
 **Rate limit:** 3 requests per hour per client address (in memory; resets on restart). Behind nginx every request shares the proxy address, so this is effectively account-wide. Exceeding it returns `429`.
 

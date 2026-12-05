@@ -9,7 +9,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from accounts.account_reminders_engine import create_due_reminder, reminder_job_display_name
 from accounts.accounts_engine import held_tickers_lightweight, refresh_all_trading_performance_caches, resnapshot_account, snapshot_all_accounts, tickers_needing_refresh
-from backup_engine import run_backup
+from ops.backup_engine import run_backup
 from config import load_config
 from constants import MACRO_HIGH_IMPACT
 from data_engine import DataEngine
@@ -27,7 +27,7 @@ from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, IntradayBottomEngine
 from alerts.intraday_orchestrator import IntradayOrchestrator
 from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
-from maintenance_engine import MaintenanceEngine
+from ops.maintenance_engine import MaintenanceEngine
 from notifications.notification_engine import clear_job_source, notify, set_job_source
 from accounts.portfolio_metrics_engine import queue_portfolio_totals_refresh
 from ml.ml_backfill_engine import run_historical_backfill
@@ -36,7 +36,7 @@ from job_process import ChildJobFailed, run_child_job
 from quant_engine import run_daily_quant_scan
 from quant_signals import QuantEngine
 from news.sentiment_engine import run_nextcloud_alert
-from system_check_engine import run_system_checks
+from ops.system_check_engine import run_system_checks
 from macro.treasury_auction_engine import check_auction_results
 from accounts.treasury_bill_engine import sweep_matured_bills
 from universe.universe_deep_sync_engine import run_universe_deep_sync

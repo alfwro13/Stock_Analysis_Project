@@ -407,11 +407,11 @@ def test_get_market_status_yahoo_ok_false_when_all_calls_errored(client):
 
 @pytest.mark.api
 def test_get_market_status_system_ok_reflects_issue_count(client):
-    with patch("system_check_engine.run_system_checks", return_value=[]):
+    with patch("ops.system_check_engine.run_system_checks", return_value=[]):
         resp = client.get("/api/system/market-status")
     assert _json(resp)["system_ok"] is True
 
-    with patch("system_check_engine.run_system_checks", return_value=[{"key": "x", "level": "warning", "message": "m"}]):
+    with patch("ops.system_check_engine.run_system_checks", return_value=[{"key": "x", "level": "warning", "message": "m"}]):
         resp = client.get("/api/system/market-status")
     assert _json(resp)["system_ok"] is False
 

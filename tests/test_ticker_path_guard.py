@@ -43,7 +43,7 @@ def test_universe_fundamentals_fetch_info_refuses_an_unsafe_ticker_without_a_loo
 
 @pytest.mark.config
 def test_price_repair_history_path_uses_the_shared_ticker_pattern():
-    from price_repair_engine import PriceRepairError, _history_path
+    from ops.price_repair_engine import PriceRepairError, _history_path
 
     for bad in ("../X", "/X/Y", "A B", "A" * 65):
         with pytest.raises(PriceRepairError):
