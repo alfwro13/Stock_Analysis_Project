@@ -377,8 +377,8 @@ class TestInferenceRunnersRefreshTheUniverseFirst:
              patch("scheduling.scheduler_jobs.update_daily_ml_predictions", side_effect=lambda t: calls.append("score") or ["AAPL"]), \
              patch("scheduling.scheduler_jobs.alert_unscored_holdings", side_effect=lambda u: calls.append(("alert", u))), \
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
-             patch("predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
-             patch("predicted_movers_engine.log_predictions", return_value=0), \
+             patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
+             patch("ml.predicted_movers_engine.log_predictions", return_value=0), \
              patch("scheduling.scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_ml_inference()
         assert calls == [("scan", (["AAPL"],), {"scan_type": "universe_refresh", "read_only": True}), "score", ("alert", ["AAPL"])]

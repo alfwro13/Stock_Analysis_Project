@@ -1,5 +1,5 @@
 """
-tests/test_predicted_movers_engine.py — Predicted Movers Tests
+Predicted Movers Tests
 
 Covers:
   • utils.trading_days_forward()      — ~10-trading-day-forward business-day offset
@@ -13,18 +13,14 @@ Covers:
                                       — split, overlap goes to Portfolio, ignored-ticker filtering
 """
 
-import sys
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from db import database as db
 from db import helpers as db_helpers
 from constants import PREDICTION_HORIZON_DAYS
-from predicted_movers_engine import (
+from ml.predicted_movers_engine import (
     SCOPE_PORTFOLIO,
     SCOPE_UNIVERSE,
     SCOPE_WATCHLIST,
@@ -96,17 +92,17 @@ class TestTargetDate:
 
 class TestGetLeaderboard:
     def test_empty_scope_returns_empty_list(self):
-        with patch("predicted_movers_engine.get_portfolio_tickers", return_value=[]):
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=[]):
             assert get_leaderboard(scope=SCOPE_PORTFOLIO) == []
 
     def test_portfolio_and_watchlist_scopes_read_their_own_lists(self):
         _seed_quant_signal(T_A, "2024-01-02", 100.0, 90.0, 92.0)
         _seed_quant_signal(T_B, "2024-01-02", 100.0, 108.0, 112.0)
         prices = {T_A: (100.0, "USD"), T_B: (100.0, "USD")}
-        with patch("predicted_movers_engine.get_portfolio_tickers", return_value=[T_A]), \
-             patch("predicted_movers_engine.get_watchlist_only_tickers", return_value=[T_B]), \
-             patch("predicted_movers_engine.current_price_map", return_value=prices), \
-             patch("predicted_movers_engine.get_company_names", return_value={}):
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=[T_A]), \
+             patch("ml.predicted_movers_engine.get_watchlist_only_tickers", return_value=[T_B]), \
+             patch("ml.predicted_movers_engine.current_price_map", return_value=prices), \
+             patch("ml.predicted_movers_engine.get_company_names", return_value={}):
             held = get_leaderboard(scope=SCOPE_PORTFOLIO)
             watched = get_leaderboard(scope=SCOPE_WATCHLIST)
         assert [r["ticker"] for r in held] == [T_A]
@@ -117,19 +113,19 @@ class TestGetLeaderboard:
 
     def test_universe_scope_reads_the_universe(self):
         _seed_quant_signal(T_A, "2024-01-02", 100.0, 90.0, 92.0)
-        with patch("predicted_movers_engine.get_universe_tickers", return_value=[T_A]), \
-             patch("predicted_movers_engine.current_price_map", return_value={T_A: (100.0, "USD")}), \
-             patch("predicted_movers_engine.get_company_names", return_value={}):
+        with patch("ml.predicted_movers_engine.get_universe_tickers", return_value=[T_A]), \
+             patch("ml.predicted_movers_engine.current_price_map", return_value={T_A: (100.0, "USD")}), \
+             patch("ml.predicted_movers_engine.get_company_names", return_value={}):
             results = get_leaderboard(scope=SCOPE_UNIVERSE)
         assert [r["ticker"] for r in results] == [T_A]
 
     def test_sort_modes_order_correctly(self):
         _seed_quant_signal(T_A, "2024-01-02", 100.0, 90.0, 92.0)   # predicted mid 91 → -9%
         _seed_quant_signal(T_B, "2024-01-02", 100.0, 108.0, 112.0)  # predicted mid 110 → +10%
-        with patch("predicted_movers_engine.get_portfolio_tickers", return_value=[T_A, T_B]), \
-             patch("predicted_movers_engine.current_price_map",
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=[T_A, T_B]), \
+             patch("ml.predicted_movers_engine.current_price_map",
                    return_value={T_A: (100.0, "USD"), T_B: (100.0, "USD")}), \
-             patch("predicted_movers_engine.get_company_names", return_value={}):
+             patch("ml.predicted_movers_engine.get_company_names", return_value={}):
             gainers = get_leaderboard(scope=SCOPE_PORTFOLIO, sort_mode=SORT_GAINERS)
             losers = get_leaderboard(scope=SCOPE_PORTFOLIO, sort_mode=SORT_LOSERS)
             movers = get_leaderboard(scope=SCOPE_PORTFOLIO, sort_mode=SORT_MOVERS)
@@ -140,9 +136,9 @@ class TestGetLeaderboard:
 
     def test_predicted_move_is_measured_from_the_band_close_not_the_current_price(self):
         _seed_quant_signal(T_A, "2024-01-02", 100.0, 95.0, 105.0)
-        with patch("predicted_movers_engine.get_portfolio_tickers", return_value=[T_A]), \
-             patch("predicted_movers_engine.current_price_map", return_value={T_A: (106.0, "USD")}), \
-             patch("predicted_movers_engine.get_company_names", return_value={}):
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=[T_A]), \
+             patch("ml.predicted_movers_engine.current_price_map", return_value={T_A: (106.0, "USD")}), \
+             patch("ml.predicted_movers_engine.get_company_names", return_value={}):
             results = get_leaderboard(scope=SCOPE_PORTFOLIO)
         assert results[0]["predicted_move_pct"] == pytest.approx(0.0)
         assert results[0]["current_price"] == 106.0
@@ -150,17 +146,17 @@ class TestGetLeaderboard:
     def test_non_positive_band_close_drops_row(self):
         _seed_quant_signal(T_A, "2024-01-02", 0.0, 95.0, 105.0)
         _seed_quant_signal(T_B, "2024-01-02", None, 95.0, 105.0)
-        with patch("predicted_movers_engine.get_portfolio_tickers", return_value=[T_A, T_B]), \
-             patch("predicted_movers_engine.current_price_map",
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=[T_A, T_B]), \
+             patch("ml.predicted_movers_engine.current_price_map",
                    return_value={T_A: (100.0, "USD"), T_B: (100.0, "USD")}), \
-             patch("predicted_movers_engine.get_company_names", return_value={}):
+             patch("ml.predicted_movers_engine.get_company_names", return_value={}):
             assert get_leaderboard(scope=SCOPE_PORTFOLIO) == []
 
     def test_missing_current_price_drops_row(self):
         _seed_quant_signal(T_C, "2024-01-02", 100.0, 95.0, 105.0)
-        with patch("predicted_movers_engine.get_portfolio_tickers", return_value=[T_C]), \
-             patch("predicted_movers_engine.current_price_map", return_value={}), \
-             patch("predicted_movers_engine.get_company_names", return_value={}):
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=[T_C]), \
+             patch("ml.predicted_movers_engine.current_price_map", return_value={}), \
+             patch("ml.predicted_movers_engine.get_company_names", return_value={}):
             results = get_leaderboard(scope=SCOPE_PORTFOLIO)
         assert results == []
 
@@ -168,8 +164,8 @@ class TestGetLeaderboard:
 class TestLogPredictions:
     def test_inserts_one_row_per_ticker(self):
         _seed_quant_signal("PM_LOG1", "2024-02-01", 50.0, 45.0, 55.0)
-        with patch("predicted_movers_engine.get_portfolio_tickers", return_value=["PM_LOG1"]), \
-             patch("predicted_movers_engine.get_watchlist_only_tickers", return_value=[]):
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=["PM_LOG1"]), \
+             patch("ml.predicted_movers_engine.get_watchlist_only_tickers", return_value=[]):
             inserted = log_predictions()
         assert inserted == 1
         conn = db.get_connection()
@@ -185,8 +181,8 @@ class TestLogPredictions:
 
     def test_same_day_rerun_is_idempotent(self):
         _seed_quant_signal("PM_LOG2", "2024-02-05", 50.0, 45.0, 55.0)
-        with patch("predicted_movers_engine.get_portfolio_tickers", return_value=["PM_LOG2"]), \
-             patch("predicted_movers_engine.get_watchlist_only_tickers", return_value=[]):
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=["PM_LOG2"]), \
+             patch("ml.predicted_movers_engine.get_watchlist_only_tickers", return_value=[]):
             first = log_predictions()
             second = log_predictions()
         assert first == 1
@@ -210,16 +206,16 @@ class TestLogPredictions:
             conn.commit()
         finally:
             conn.close()
-        with patch("predicted_movers_engine.get_portfolio_tickers", return_value=["PM_LOG3"]), \
-             patch("predicted_movers_engine.get_watchlist_only_tickers", return_value=[]):
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=["PM_LOG3"]), \
+             patch("ml.predicted_movers_engine.get_watchlist_only_tickers", return_value=[]):
             inserted = log_predictions()
         assert inserted == 0
 
     def test_tags_each_row_with_its_list(self):
         _seed_quant_signal("PM_LOG4", "2024-02-07", 50.0, 45.0, 55.0)
         _seed_quant_signal("PM_LOG5", "2024-02-07", 50.0, 45.0, 55.0)
-        with patch("predicted_movers_engine.get_portfolio_tickers", return_value=["PM_LOG4"]), \
-             patch("predicted_movers_engine.get_watchlist_only_tickers", return_value=["PM_LOG5"]):
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=["PM_LOG4"]), \
+             patch("ml.predicted_movers_engine.get_watchlist_only_tickers", return_value=["PM_LOG5"]):
             assert log_predictions() == 2
         conn = db.get_connection()
         try:
@@ -304,7 +300,7 @@ class TestGetAccuracySummary:
                 conn.commit()
             finally:
                 conn.close()
-        with patch("predicted_movers_engine.get_company_names", return_value={}):
+        with patch("ml.predicted_movers_engine.get_company_names", return_value={}):
             held = get_accuracy_summary(SCOPE_PORTFOLIO)
             watched = get_accuracy_summary(SCOPE_WATCHLIST)
         held_rows = [r for r in held["by_ticker"] if r["ticker"].startswith("PM_SC")]
@@ -315,7 +311,7 @@ class TestGetAccuracySummary:
         assert watched_rows[0]["direction_accuracy"] == 0.0
 
     def test_empty_table_returns_shape(self):
-        with patch("predicted_movers_engine.get_predicted_movers_accuracy",
+        with patch("ml.predicted_movers_engine.get_predicted_movers_accuracy",
                    return_value={"by_ticker": [], "overall": {}}):
             data = get_accuracy_summary()
         assert data == {"by_ticker": [], "overall": {}}
@@ -327,8 +323,8 @@ class TestGetAccuracySummary:
             "overall": {"total": 1, "resolved": 1, "pending": 0,
                         "direction_accuracy": 100.0, "within_band_accuracy": 100.0},
         }
-        with patch("predicted_movers_engine.get_predicted_movers_accuracy", return_value=fake_accuracy), \
-             patch("predicted_movers_engine.get_company_names", return_value={"PM_ACC1": "Test Co"}):
+        with patch("ml.predicted_movers_engine.get_predicted_movers_accuracy", return_value=fake_accuracy), \
+             patch("ml.predicted_movers_engine.get_company_names", return_value={"PM_ACC1": "Test Co"}):
             data = get_accuracy_summary()
         assert data["by_ticker"][0]["company_name"] == "Test Co"
 

@@ -2,7 +2,7 @@
 Runner-level tests for scheduling.scheduler_jobs.
 
 Covers:
-  • run_ml_inference() — wires predicted_movers_engine.log_predictions() and
+  • run_ml_inference() — wires ml.predicted_movers_engine.log_predictions() and
                           backfill_actual_outcomes() into the existing job, in order,
                           only when there are tickers to process.
   • run_overnight_quant_scan() — wires earnings_vol_engine.log_near_earnings_predictions()
@@ -30,9 +30,9 @@ class TestRunMlInferenceWiresPredictedMovers:
              patch("scheduling.scheduler_jobs.update_daily_ml_predictions"), \
              patch("scheduling.scheduler_jobs.alert_unscored_holdings"), \
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
-             patch("predicted_movers_engine.backfill_actual_outcomes",
+             patch("ml.predicted_movers_engine.backfill_actual_outcomes",
                    side_effect=lambda: call_order.append("backfill") or 0) as mock_backfill, \
-             patch("predicted_movers_engine.log_predictions",
+             patch("ml.predicted_movers_engine.log_predictions",
                    side_effect=lambda: call_order.append("log") or 0) as mock_log, \
              patch("scheduling.scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_ml_inference()
@@ -48,8 +48,8 @@ class TestRunMlInferenceWiresPredictedMovers:
              patch("scheduling.scheduler_jobs.update_daily_ml_predictions"), \
              patch("scheduling.scheduler_jobs.alert_unscored_holdings"), \
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
-             patch("predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
-             patch("predicted_movers_engine.log_predictions", side_effect=lambda: order.append("log") or 0), \
+             patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
+             patch("ml.predicted_movers_engine.log_predictions", side_effect=lambda: order.append("log") or 0), \
              patch("score_analysis.snapshot_buy_recommendations", side_effect=lambda: order.append("snapshot") or 4) as snapshot, \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_ml_inference()
@@ -70,8 +70,8 @@ class TestRunMlInferenceWiresPredictedMovers:
     def test_skips_predicted_movers_when_no_tickers(self):
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=[]), \
              patch("scheduling.scheduler_jobs.DataEngine") as mock_engine_cls, \
-             patch("predicted_movers_engine.backfill_actual_outcomes") as mock_backfill, \
-             patch("predicted_movers_engine.log_predictions") as mock_log, \
+             patch("ml.predicted_movers_engine.backfill_actual_outcomes") as mock_backfill, \
+             patch("ml.predicted_movers_engine.log_predictions") as mock_log, \
              patch("scheduling.scheduler_jobs.log_sched_notification"):
             mock_engine_cls.return_value.get_all_tickers.return_value = []
             scheduler_jobs.run_ml_inference()

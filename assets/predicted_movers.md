@@ -9,7 +9,7 @@ slow-moving lists — see `assets/stable_shortlist.md`).
 
 Page routes: `GET /predicted-movers` (leaderboard + shortlist tabs), `GET /predicted-movers/accuracy`
 (linked from the Reports hub, `/reports`, via the leaderboard page)
-Engine: `predicted_movers_engine.py`
+Engine: `ml/predicted_movers_engine.py`
 Scheduler job: none dedicated — piggybacks on the existing `ml_inference_job`
 DB tables: `predicted_movers_history` (`stable_shortlist_snapshots` / `stable_shortlist_members` for the shortlists)
 
@@ -30,7 +30,7 @@ horizon has elapsed — piggyback directly on `run_ml_inference()`, called right
 
 ```python
 score_quantile_predictions(tickers)
-from predicted_movers_engine import backfill_actual_outcomes, log_predictions
+from ml.predicted_movers_engine import backfill_actual_outcomes, log_predictions
 resolved = backfill_actual_outcomes()
 logged = log_predictions()
 ```

@@ -12,7 +12,7 @@ from fundamentals_helpers import (
     QUALITY_COMPOUNDER_MIN_SCORE, QUALITY_ON_SALE_MAX_DEBT_TO_EQUITY, QUALITY_ON_SALE_MAX_PE,
     QUALITY_ON_SALE_MAX_PRICE_VS_52W_LOW, QUALITY_ON_SALE_MIN_MARGIN, QUALITY_ON_SALE_MIN_ROE, QUALITY_ON_SALE_MIN_SCORE,
 )
-from predicted_movers_engine import SCOPE_UNIVERSE as PREDICTED_UNIVERSE, get_leaderboard
+from ml.predicted_movers_engine import SCOPE_UNIVERSE as PREDICTED_UNIVERSE, get_leaderboard
 from reports.reports_engine import (
     get_dividend_harvest_setups, get_garp_tenbaggers, get_leaders_laggards, get_mean_reversion_setups,
     get_quality_compounders, get_quality_on_sale, get_sector_trends,

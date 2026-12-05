@@ -93,7 +93,7 @@ class TestTickerExchange:
 class TestTickerExchangeFromSuffix:
     """Suffix-only variant — never falls back to HOME_EXCHANGE; used where crediting an
     unrecognised ticker to the operator's home exchange would be wrong (e.g. ETF constituent
-    exchange inference in etf_predictor_engine.py)."""
+    exchange inference in ml/etf_predictor_engine.py)."""
 
     def test_dot_l_suffix_returns_lse(self):
         assert ticker_exchange_from_suffix("SMGB.L") == "LSE"

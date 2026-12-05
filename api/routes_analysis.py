@@ -548,7 +548,7 @@ def get_predicted_movers_leaderboard(
 ):
     """Returns tickers ranked by ML-predicted 10-trading-day forward % move (quantile band midpoint vs the close the band was built on) for `scope`, sorted by `sort`."""
     try:
-        from predicted_movers_engine import get_leaderboard
+        from ml.predicted_movers_engine import get_leaderboard
         results = get_leaderboard(scope=scope, sort_mode=sort, limit=limit)
         return JSONResponse(content={"status": "success", "results": results})
     except Exception as e:
@@ -597,7 +597,7 @@ def get_predicted_movers_accuracy_data(
 ):
     """Returns per-ticker + overall direction-match and within-band-match hit rates for the predictions logged for `scope`."""
     try:
-        from predicted_movers_engine import get_accuracy_summary
+        from ml.predicted_movers_engine import get_accuracy_summary
         data = get_accuracy_summary(scope)
         return JSONResponse(content={"status": "success", **data})
     except Exception as e:
@@ -960,7 +960,7 @@ def _normalise_constituents(items: List[EtfConstituentItem]) -> List[dict]:
 @limiter.limit("10/minute")
 def validate_etf_predictor_config(request: Request, body: EtfValidateBody):
     try:
-        from etf_predictor_engine import _ticker_exchange_explicit, find_tickers_without_data, find_unknown_exchange_tickers
+        from ml.etf_predictor_engine import _ticker_exchange_explicit, find_tickers_without_data, find_unknown_exchange_tickers
         import time_engine as _te
 
         etf_ticker = body.etf_ticker.upper().strip()
@@ -1036,7 +1036,7 @@ def _invalid_etf_ticker_response(etf_ticker: str, constituents: Optional[List[di
 
 
 def _etf_no_data_warnings(etf_ticker: str, constituents: Optional[List[dict]]) -> List[str]:
-    from etf_predictor_engine import find_tickers_without_data
+    from ml.etf_predictor_engine import find_tickers_without_data
     missing = find_tickers_without_data([etf_ticker.upper().strip()] + [c["ticker"] for c in constituents or []])
     if not missing:
         return []

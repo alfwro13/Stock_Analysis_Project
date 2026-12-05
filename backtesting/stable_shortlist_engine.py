@@ -19,7 +19,7 @@ from db.helpers import (
     get_sectors,
     get_watchlist_only_tickers,
 )
-from predicted_movers_engine import SCOPE_PORTFOLIO, SCOPE_WATCHLIST
+from ml.predicted_movers_engine import SCOPE_PORTFOLIO, SCOPE_WATCHLIST
 from utils import is_missing_sector, trading_days_forward
 
 logger = logging.getLogger(__name__)

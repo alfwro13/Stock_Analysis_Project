@@ -113,7 +113,7 @@ def _refresh_globals() -> None:
 
 _refresh_globals()
 
-# Module-level suffix → exchange map (public for etf_predictor_engine)
+# Module-level suffix → exchange map (public for ml.etf_predictor_engine)
 _SUFFIX_TO_EXCHANGE: dict[str, str] = _build_suffix_lookup()
 
 

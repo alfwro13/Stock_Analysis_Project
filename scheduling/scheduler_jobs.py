@@ -629,7 +629,7 @@ def run_ml_inference():
             run_daily_quant_scan(tickers, scan_type='universe_refresh', read_only=True)
             alert_unscored_holdings(update_daily_ml_predictions(tickers))
             score_quantile_predictions(tickers)
-            from predicted_movers_engine import backfill_actual_outcomes, log_predictions
+            from ml.predicted_movers_engine import backfill_actual_outcomes, log_predictions
             resolved = backfill_actual_outcomes()
             logged = log_predictions()
             logger.info("Predicted Movers: logged %d new predictions, resolved %d outcomes.", logged, resolved)
@@ -776,7 +776,7 @@ def run_anomaly_training_job():
     _mark_job_started(job_label("anomaly_training_job"))
     try:
         log_sched_notification("Scheduler", "Started Anomaly Training job...")
-        from anomaly_engine import AnomalyEngine
+        from ml.anomaly_engine import AnomalyEngine
         from config import HISTORICAL_DIR
         all_tickers = DataEngine().get_all_tickers()
         engine = AnomalyEngine()
@@ -1483,7 +1483,7 @@ def run_etf_predictor_job(config_id: int, fill_actuals: bool = False) -> None:
     _mark_job_started(job_name, job_id)
     log_sched_notification("Scheduler", f"Started {job_name} ({job_type})...")
     try:
-        from etf_predictor_engine import fill_actuals_for_config, run_prediction
+        from ml.etf_predictor_engine import fill_actuals_for_config, run_prediction
         if fill_actuals:
             fill_actuals_for_config(config_id)
             result = run_prediction(config_id)
@@ -1516,7 +1516,7 @@ def run_etf_predictor_fill_actuals_job(config_id: int) -> None:
     job_name = job_label(job_id)
     _mark_job_started(job_name, job_id)
     try:
-        from etf_predictor_engine import fill_actuals_for_config
+        from ml.etf_predictor_engine import fill_actuals_for_config
         fill_actuals_for_config(config_id)
         log_sched_notification("Success", f"ETF predictor [{config_id}] actuals filled.")
     except Exception as e:
@@ -1877,7 +1877,7 @@ def run_etf_actual_fill_job() -> None:
     """Always-on: fills actuals for all active ETF predictor configs."""
     log_sched_notification("Scheduler", "Started ETF Predictor actual-fill job...")
     try:
-        from etf_predictor_engine import fill_all_actuals
+        from ml.etf_predictor_engine import fill_all_actuals
         fill_all_actuals()
         log_sched_notification("Success", "ETF Predictor actual-fill complete.")
     except Exception as e:

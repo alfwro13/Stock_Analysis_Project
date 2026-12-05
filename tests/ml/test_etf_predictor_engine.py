@@ -1,16 +1,12 @@
 """Tests for ETF predictor engine pure functions."""
-import sys
 import pytest
 import pandas as pd
 import numpy as np
-from pathlib import Path
 from datetime import date, datetime, timezone
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from db import database as _db
-from etf_predictor_engine import (
+from ml.etf_predictor_engine import (
     detect_fx_pair,
     fetch_shared_prediction_data,
     fill_actuals_for_config,
@@ -360,7 +356,7 @@ class TestComputeIntradayReturns:
             {"AAPL": [100.0, 100.0]},
             index=pd.to_datetime(["2025-12-30", "2025-12-31"]),
         )
-        with patch("etf_predictor_engine.datetime", _fake_datetime(fixed_now)):
+        with patch("ml.etf_predictor_engine.datetime", _fake_datetime(fixed_now)):
             returns, signal_source = _compute_intraday_returns(
                 intraday, ["AAPL"], "LSE", ["NYSE"],
                 ref_date=date(2026, 1, 5), daily_df=daily_df,
@@ -381,7 +377,7 @@ class TestComputeIntradayReturns:
             {"AAPL": [100.0, 100.0]},
             index=pd.to_datetime(["2025-12-30", "2025-12-31"]),
         )
-        with patch("etf_predictor_engine.datetime", _fake_datetime(fixed_now)):
+        with patch("ml.etf_predictor_engine.datetime", _fake_datetime(fixed_now)):
             returns, signal_source = _compute_intraday_returns(
                 intraday, ["AAPL"], "LSE", ["NYSE"],
                 ref_date=date(2026, 1, 5), daily_df=daily_df,
@@ -401,7 +397,7 @@ class TestComputeIntradayReturns:
             {"AAPL": [100.0, 100.0]},
             index=pd.to_datetime(["2025-12-30", "2025-12-31"]),
         )
-        with patch("etf_predictor_engine.datetime", _fake_datetime(fixed_now)):
+        with patch("ml.etf_predictor_engine.datetime", _fake_datetime(fixed_now)):
             returns, signal_source = _compute_intraday_returns(
                 intraday, ["AAPL"], "LSE", ["NYSE"],
                 ref_date=date(2026, 1, 5), daily_df=daily_df,
@@ -425,14 +421,14 @@ def _history_row(predicted_change_pct, actual_change_pct, holdings_price=None, r
 
 class TestComputeBiasCorrectedPrediction:
     def test_returns_none_below_history_threshold(self):
-        with patch("etf_predictor_engine.get_recent_prediction_errors", return_value=[_history_row(1.0, 2.0)]):
+        with patch("ml.etf_predictor_engine.get_recent_prediction_errors", return_value=[_history_row(1.0, 2.0)]):
             result = _compute_bias_corrected_prediction(1, "next_open", 1.0, 100.0)
         assert result is None
 
     def test_shifts_prediction_by_mean_signed_error(self):
         # predicted always 1% low vs actual → mean signed error = +1.0 → correction adds 1%
         history = [_history_row(1.0, 2.0) for _ in range(_MIN_HISTORY_FOR_CALIBRATION)]
-        with patch("etf_predictor_engine.get_recent_prediction_errors", return_value=history):
+        with patch("ml.etf_predictor_engine.get_recent_prediction_errors", return_value=history):
             result = _compute_bias_corrected_prediction(1, "next_open", 1.0, 100.0)
         assert result is not None
         assert abs(result["change_pct"] - 2.0) < 0.01
@@ -454,7 +450,7 @@ class TestComputeBlendedPrediction:
     def test_even_split_without_enough_history(self):
         holdings = {"predicted_price": 102.0, "predicted_change_pct": 2.0}
         regression = {"predicted_price": 100.0, "predicted_change_pct": 0.0}
-        with patch("etf_predictor_engine.get_recent_prediction_errors", return_value=[]):
+        with patch("ml.etf_predictor_engine.get_recent_prediction_errors", return_value=[]):
             result = _compute_blended_prediction(1, "next_open", holdings, regression, 100.0)
         assert abs(result["change_pct"] - 1.0) < 0.01  # (2.0 + 0.0) / 2
 
@@ -466,7 +462,7 @@ class TestComputeBlendedPrediction:
             _history_row(2.0, 2.0, holdings_price=102.0, regression_price=90.0, actual_open=102.0)
             for _ in range(_MIN_HISTORY_FOR_CALIBRATION)
         ]
-        with patch("etf_predictor_engine.get_recent_prediction_errors", return_value=history):
+        with patch("ml.etf_predictor_engine.get_recent_prediction_errors", return_value=history):
             result = _compute_blended_prediction(1, "next_open", holdings, regression, 100.0)
         # Holdings (near-zero MAE) should dominate the blend, pulling the result close to 2.0%
         assert result["change_pct"] > 1.5
@@ -532,9 +528,9 @@ class TestFillActualsForConfig:
         idx = pd.to_datetime(["2020-01-03", "2020-01-04"])
         df = pd.DataFrame({"Open": [100.0, 101.0], "Close": [100.5, 101.5]}, index=idx)
 
-        with patch("etf_predictor_engine.detect_etf_info", return_value={"exchange": "LSE", "currency": "GBP", "name": "FBAK.L"}), \
-             patch("etf_predictor_engine.yahoo_engine.get_price_history", return_value={"FBAK.L": df}), \
-             patch("etf_predictor_engine.time_engine.is_market_open", return_value=False):
+        with patch("ml.etf_predictor_engine.detect_etf_info", return_value={"exchange": "LSE", "currency": "GBP", "name": "FBAK.L"}), \
+             patch("ml.etf_predictor_engine.yahoo_engine.get_price_history", return_value={"FBAK.L": df}), \
+             patch("ml.etf_predictor_engine.time_engine.is_market_open", return_value=False):
             fill_actuals_for_config(cid)
 
         # A single missed post-job on 01-03 must not strand it once a later run catches up.
@@ -549,9 +545,9 @@ class TestFillActualsForConfig:
         idx = pd.to_datetime([today_str])
         df = pd.DataFrame({"Open": [100.0], "Close": [102.0]}, index=idx)
 
-        with patch("etf_predictor_engine.detect_etf_info", return_value={"exchange": "LSE", "currency": "GBP", "name": "FBAK.L"}), \
-             patch("etf_predictor_engine.yahoo_engine.get_price_history", return_value={"FBAK.L": df}), \
-             patch("etf_predictor_engine.time_engine.is_market_open", return_value=True):
+        with patch("ml.etf_predictor_engine.detect_etf_info", return_value={"exchange": "LSE", "currency": "GBP", "name": "FBAK.L"}), \
+             patch("ml.etf_predictor_engine.yahoo_engine.get_price_history", return_value={"FBAK.L": df}), \
+             patch("ml.etf_predictor_engine.time_engine.is_market_open", return_value=True):
             fill_actuals_for_config(cid)
 
         # Exchange still open → today's Close is a partial/in-progress bar, must stay unfilled.
@@ -565,9 +561,9 @@ class TestFillActualsForConfig:
         idx = pd.to_datetime([today_str])
         df = pd.DataFrame({"Open": [100.0], "Close": [102.0]}, index=idx)
 
-        with patch("etf_predictor_engine.detect_etf_info", return_value={"exchange": "LSE", "currency": "GBP", "name": "FBAK.L"}), \
-             patch("etf_predictor_engine.yahoo_engine.get_price_history", return_value={"FBAK.L": df}), \
-             patch("etf_predictor_engine.time_engine.is_market_open", return_value=False):
+        with patch("ml.etf_predictor_engine.detect_etf_info", return_value={"exchange": "LSE", "currency": "GBP", "name": "FBAK.L"}), \
+             patch("ml.etf_predictor_engine.yahoo_engine.get_price_history", return_value={"FBAK.L": df}), \
+             patch("ml.etf_predictor_engine.time_engine.is_market_open", return_value=False):
             fill_actuals_for_config(cid)
 
         assert _actual_open(cid, today_str, "us_open_impact") == pytest.approx(102.0)
@@ -598,9 +594,9 @@ class TestSharedPrefetchAvoidsDuplicateFetch:
         config = _db.get_etf_predictor_config(cid)
         daily = self._daily_df()
 
-        with patch("etf_predictor_engine.detect_fx_pair", return_value=None), \
-             patch("etf_predictor_engine._fetch_constituent_closes", return_value=daily) as mock_daily, \
-             patch("etf_predictor_engine._fetch_intraday_data", return_value={}) as mock_intraday:
+        with patch("ml.etf_predictor_engine.detect_fx_pair", return_value=None), \
+             patch("ml.etf_predictor_engine._fetch_constituent_closes", return_value=daily) as mock_daily, \
+             patch("ml.etf_predictor_engine._fetch_intraday_data", return_value={}) as mock_intraday:
             df, intraday = fetch_shared_prediction_data(config)
 
         mock_daily.assert_called_once()
@@ -612,9 +608,9 @@ class TestSharedPrefetchAvoidsDuplicateFetch:
         cid = _make_config()
         daily = self._daily_df()
 
-        with patch("etf_predictor_engine.detect_fx_pair", return_value=None), \
-             patch("etf_predictor_engine._fetch_constituent_closes") as mock_daily, \
-             patch("etf_predictor_engine._fetch_intraday_data") as mock_intraday:
+        with patch("ml.etf_predictor_engine.detect_fx_pair", return_value=None), \
+             patch("ml.etf_predictor_engine._fetch_constituent_closes") as mock_daily, \
+             patch("ml.etf_predictor_engine._fetch_intraday_data") as mock_intraday:
             run_prediction(cid, daily_df=daily, intraday_data={})
 
         mock_daily.assert_not_called()
@@ -625,7 +621,7 @@ class TestSharedPrefetchAvoidsDuplicateFetch:
         config = _db.get_etf_predictor_config(cid)
         daily = self._daily_df()
 
-        with patch("etf_predictor_engine.yahoo_engine.get_price_history") as mock_fetch:
+        with patch("ml.etf_predictor_engine.yahoo_engine.get_price_history") as mock_fetch:
             result = get_etf_correlation_data(config, days=5, daily_df=daily)
 
         mock_fetch.assert_not_called()
@@ -636,8 +632,8 @@ class TestSharedPrefetchAvoidsDuplicateFetch:
         config = _db.get_etf_predictor_config(cid)
         daily = self._daily_df()
 
-        with patch("etf_predictor_engine.yahoo_engine.get_intraday") as mock_intraday, \
-             patch("etf_predictor_engine.yahoo_engine.get_price_history") as mock_daily:
+        with patch("ml.etf_predictor_engine.yahoo_engine.get_intraday") as mock_intraday, \
+             patch("ml.etf_predictor_engine.yahoo_engine.get_price_history") as mock_daily:
             result = get_etf_intraday_overlay_data(config, intraday_data={}, daily_df=daily)
 
         mock_intraday.assert_not_called()
@@ -651,7 +647,7 @@ class TestGetEtfRecentCloses:
         return pd.DataFrame({"FBAK.L": [100.0 + i for i in range(30)], "A": [50.0] * 30}, index=idx)
 
     def test_uses_daily_df_without_touching_parquet(self):
-        with patch("etf_predictor_engine.load_daily_close") as mock_load:
+        with patch("ml.etf_predictor_engine.load_daily_close") as mock_load:
             closes = get_etf_recent_closes("FBAK.L", self._daily(), n=25)
 
         mock_load.assert_not_called()
@@ -660,7 +656,7 @@ class TestGetEtfRecentCloses:
 
     def test_falls_back_to_cached_parquet_when_daily_df_missing(self):
         fallback = pd.Series([1.0, 2.0])
-        with patch("etf_predictor_engine.load_daily_close", return_value=fallback) as mock_load:
+        with patch("ml.etf_predictor_engine.load_daily_close", return_value=fallback) as mock_load:
             closes = get_etf_recent_closes("FBAK.L", None, n=25)
 
         mock_load.assert_called_once_with("FBAK.L", cache_only=True, tail=25)
@@ -668,7 +664,7 @@ class TestGetEtfRecentCloses:
 
     def test_falls_back_when_etf_column_absent_or_empty(self):
         daily = self._daily().drop(columns="FBAK.L")
-        with patch("etf_predictor_engine.load_daily_close", return_value=None) as mock_load:
+        with patch("ml.etf_predictor_engine.load_daily_close", return_value=None) as mock_load:
             assert get_etf_recent_closes("FBAK.L", daily) is None
         mock_load.assert_called_once()
 
@@ -680,21 +676,21 @@ def _closes(values):
 class TestFindTickersWithoutData:
     def test_returns_tickers_yahoo_gave_no_closes_for(self):
         frames = {"A": _closes([1.0, 2.0]), "B": _closes([float("nan"), float("nan")])}
-        with patch("etf_predictor_engine.yahoo_engine.get_price_history", return_value=frames) as mock_fetch:
+        with patch("ml.etf_predictor_engine.yahoo_engine.get_price_history", return_value=frames) as mock_fetch:
             assert find_tickers_without_data(["A", "B", "SES.PA", "A"]) == ["B", "SES.PA"]
 
         mock_fetch.assert_called_once_with(["A", "B", "SES.PA"], period="65d", interval="1d")
 
     def test_all_present_returns_empty_list(self):
-        with patch("etf_predictor_engine.yahoo_engine.get_price_history", return_value={"A": _closes([1.0])}):
+        with patch("ml.etf_predictor_engine.yahoo_engine.get_price_history", return_value={"A": _closes([1.0])}):
             assert find_tickers_without_data(["A"]) == []
 
     def test_no_answer_at_all_is_inconclusive_not_every_ticker_missing(self):
-        with patch("etf_predictor_engine.yahoo_engine.get_price_history", return_value={}):
+        with patch("ml.etf_predictor_engine.yahoo_engine.get_price_history", return_value={}):
             assert find_tickers_without_data(["A", "B"]) is None
 
     def test_empty_input_makes_no_yahoo_call(self):
-        with patch("etf_predictor_engine.yahoo_engine.get_price_history") as mock_fetch:
+        with patch("ml.etf_predictor_engine.yahoo_engine.get_price_history") as mock_fetch:
             assert find_tickers_without_data([]) == []
 
         mock_fetch.assert_not_called()
@@ -731,8 +727,8 @@ class TestConstituentWithoutDataWarning:
     @pytest.mark.parametrize("with_missing_column", [True, False])
     def test_run_logs_one_warning_naming_the_ticker_and_its_weight(self, caplog, with_missing_column):
         cid = self._config()
-        with patch("etf_predictor_engine.detect_fx_pair", return_value=None), \
-             caplog.at_level("WARNING", logger="etf_predictor_engine"):
+        with patch("ml.etf_predictor_engine.detect_fx_pair", return_value=None), \
+             caplog.at_level("WARNING", logger="ml.etf_predictor_engine"):
             result = run_prediction(cid, daily_df=self._daily(with_missing_column), intraday_data={})
 
         warnings = [r.getMessage() for r in caplog.records if "no price data for constituent" in r.getMessage()]
@@ -745,16 +741,16 @@ class TestConstituentWithoutDataWarning:
         cid = self._config()
         daily = self._daily()
         daily["SES.PA"] = 40.0
-        with patch("etf_predictor_engine.detect_fx_pair", return_value=None), \
-             caplog.at_level("WARNING", logger="etf_predictor_engine"):
+        with patch("ml.etf_predictor_engine.detect_fx_pair", return_value=None), \
+             caplog.at_level("WARNING", logger="ml.etf_predictor_engine"):
             run_prediction(cid, daily_df=daily, intraday_data={})
 
         assert not [r for r in caplog.records if "no price data for constituent" in r.getMessage()]
 
     def test_no_warning_when_the_whole_daily_fetch_came_back_empty(self, caplog):
         cid = self._config()
-        with patch("etf_predictor_engine.detect_fx_pair", return_value=None), \
-             caplog.at_level("WARNING", logger="etf_predictor_engine"):
+        with patch("ml.etf_predictor_engine.detect_fx_pair", return_value=None), \
+             caplog.at_level("WARNING", logger="ml.etf_predictor_engine"):
             run_prediction(cid, daily_df=pd.DataFrame(), intraday_data={})
 
         assert not [r for r in caplog.records if "no price data for constituent" in r.getMessage()]
