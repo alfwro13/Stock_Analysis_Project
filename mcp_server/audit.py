@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Callable, Optional, Tuple
 
+from mcp_types import CLIENT_CAPABILITIES_META_KEY, PROTOCOL_VERSION_META_KEY
+from mcp_types.version import KNOWN_PROTOCOL_VERSIONS
 from db import mcp_audit as db_mcp_audit
 from constants import MCP_ACTIVITY_ROWS, MCP_AUDIT_ADDRESS_MAX_CHARS, MCP_AUDIT_QUEUE_MAX, MCP_AUDIT_TEXT_MAX_CHARS, MCP_AUDIT_UNAUTH_ROWS_PER_MINUTE
 from utils import clean_display_text
@@ -41,6 +43,36 @@ def describe_request(body: bytes) -> Tuple[Optional[str], Optional[str]]:
     field = _NAMED_METHODS.get(method)
     name = params.get(field) if field and isinstance(params, dict) else None
     return method, name if isinstance(name, str) else None
+
+
+def _known_version(value) -> Optional[str]:
+    if value is None:
+        return None
+    return value if value in KNOWN_PROTOCOL_VERSIONS else "unknown"
+
+
+def describe_client(body: bytes, header_version: Optional[str]) -> Tuple[Optional[str], Optional[int]]:
+    """Protocol version (a known version or 'unknown') and whether the request declares form elicitation (null when it states no capabilities)."""
+    try:
+        message = json.loads(body)
+    except (ValueError, RecursionError):
+        message = None
+    if not isinstance(message, dict):
+        message = None
+    params = message.get("params") if message is not None else None
+    params = params if isinstance(params, dict) else {}
+    meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+    if PROTOCOL_VERSION_META_KEY in meta or CLIENT_CAPABILITIES_META_KEY in meta:
+        version, capabilities = meta.get(PROTOCOL_VERSION_META_KEY), meta.get(CLIENT_CAPABILITIES_META_KEY)
+    elif message is not None and message.get("method") == "initialize":
+        version, capabilities = params.get("protocolVersion"), params.get("capabilities")
+    else:
+        version, capabilities = header_version, None
+    if not isinstance(capabilities, dict):
+        return _known_version(version), None
+    elicitation = capabilities.get("elicitation")
+    form = isinstance(elicitation, dict) and ("form" in elicitation or "url" not in elicitation)
+    return _known_version(version), int(form)
 
 
 def _run(task: Callable, args: tuple) -> None:
@@ -128,7 +160,7 @@ def _store(entry: dict) -> None:
 
 def record(
     key_id: Optional[int], address: str, method: Optional[str], name: Optional[str], status: int, duration_ms: int, response_bytes: int,
-    grant_id: Optional[int] = None,
+    grant_id: Optional[int] = None, protocol_version: Optional[str] = None, form_elicitation: Optional[int] = None,
 ) -> None:
     _store({
         "logged_at": datetime.now(timezone.utc).strftime(_STORED_FORMAT),
@@ -140,6 +172,8 @@ def record(
         "status": status,
         "duration_ms": duration_ms,
         "response_bytes": response_bytes,
+        "protocol_version": protocol_version,
+        "form_elicitation": form_elicitation,
     })
 
 

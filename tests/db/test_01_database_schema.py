@@ -865,6 +865,28 @@ def test_migrate_db_adds_coverage_dispersion_column_and_clears_pooled_ratio_rows
         conn.close()
 
 
+@pytest.mark.db
+@pytest.mark.restore_tables("mcp_audit_log")
+def test_migrate_db_adds_the_mcp_audit_log_client_columns_and_keeps_rows():
+    conn = _conn()
+    try:
+        conn.execute("DROP TABLE mcp_audit_log")
+        conn.execute(
+            "CREATE TABLE mcp_audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, logged_at TEXT NOT NULL, credential_kind TEXT, key_id INTEGER, "
+            "client_address TEXT, mcp_method TEXT, mcp_name TEXT, status INTEGER NOT NULL, duration_ms INTEGER, response_bytes INTEGER)"
+        )
+        conn.execute("INSERT INTO mcp_audit_log (logged_at, status) VALUES ('2026-01-01 00:00:00', 200)")
+        conn.commit()
+        db_schema.migrate_db(conn, conn.cursor())
+        db_schema.migrate_db(conn, conn.cursor())
+        columns = {r["name"]: r["type"] for r in conn.execute("PRAGMA table_info(mcp_audit_log)").fetchall()}
+        assert columns["protocol_version"] == "TEXT" and columns["form_elicitation"] == "INTEGER"
+        row = conn.execute("SELECT protocol_version, form_elicitation FROM mcp_audit_log").fetchone()
+        assert (row["protocol_version"], row["form_elicitation"]) == (None, None)
+    finally:
+        conn.close()
+
+
 def test_migrate_db_copies_head_shoulders_results_into_pattern_detection_results():
     conn = _conn()
     try:

@@ -12,9 +12,10 @@ def add_entry(entry: dict) -> None:
         conn = get_connection()
         conn.execute(
             "INSERT INTO mcp_audit_log (logged_at, credential_kind, key_id, client_address, mcp_method, mcp_name, "
-            "status, duration_ms, response_bytes) VALUES "
-            "(:logged_at, :credential_kind, :key_id, :client_address, :mcp_method, :mcp_name, :status, :duration_ms, :response_bytes)",
-            entry,
+            "status, duration_ms, response_bytes, protocol_version, form_elicitation) VALUES "
+            "(:logged_at, :credential_kind, :key_id, :client_address, :mcp_method, :mcp_name, :status, :duration_ms, :response_bytes, "
+            ":protocol_version, :form_elicitation)",
+            {"protocol_version": None, "form_elicitation": None, **entry},
         )
         conn.commit()
     finally:

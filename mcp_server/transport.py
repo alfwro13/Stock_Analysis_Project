@@ -3,6 +3,7 @@ import time
 from collections import deque
 
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, Response
 
 from constants import MCP_PROBLEM_BODY_MAX_BYTES, MCP_REQUEST_MAX_BYTES
@@ -62,6 +63,7 @@ class _Endpoint:
         limit_key = ("grant", grant_id) if grant_id is not None else key_id
         outcome = {"status": 500, "bytes": 0}
         method = name = None
+        client = {"version": None, "form": None}
         answer = {"keep": False, "chunks": [], "size": 0}
 
         async def traced_send(message):
@@ -79,7 +81,10 @@ class _Endpoint:
             await send(message)
 
         def log_call():
-            audit.record(key_id, address, method, name, outcome["status"], int((time.monotonic() - started) * 1000), outcome["bytes"], grant_id)
+            audit.record(
+                key_id, address, method, name, outcome["status"], int((time.monotonic() - started) * 1000), outcome["bytes"], grant_id,
+                client["version"], client["form"],
+            )
 
         retry_after = limits.acquire(limit_key)
         if retry_after:
@@ -99,6 +104,7 @@ class _Endpoint:
                     await JSONResponse({"detail": "The request body is too large"}, status_code=413)(scope, receive, traced_send)
                     return
                 method, name = audit.describe_request(body)
+                client["version"], client["form"] = audit.describe_client(body, Headers(scope=scope).get("mcp-protocol-version"))
                 answer["keep"] = method == "tools/call" and who is not None and bool(name)
             await self._respond(scope, receive, traced_send)
         finally:

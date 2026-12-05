@@ -17,8 +17,12 @@ def ghostfolio_scope_ids() -> list:
     return list(load_config().get("GHOSTFOLIO_ACCOUNTS", {}).get("active", []))
 
 
+def trading_accounts() -> list:
+    return [(f"acct:{a['id']}", a["name"]) for a in get_db_accounts() if a["account_type"] == "Trading"]
+
+
 def resolve_scope(account: str, *, allow_ghostfolio: bool) -> str:
-    trading = [f"acct:{a['id']}" for a in get_db_accounts() if a["account_type"] == "Trading"]
+    trading = [scope_id for scope_id, _ in trading_accounts()]
     ghostfolio = ghostfolio_scope_ids()
     if account == ACCOUNT_ALL or account in trading:
         return account
