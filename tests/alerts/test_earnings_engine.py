@@ -121,8 +121,8 @@ class TestDailyAlertType:
              patch("accounts.accounts_engine.get_combined_holdings", return_value=_combined(tickers)), \
              patch("alerts.earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=cfg), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True):
+             patch("notifications.notification_engine.load_config", return_value=cfg), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True):
             return run_earnings_alert()
 
     def test_today_earnings_fires(self, db_path):
@@ -186,8 +186,8 @@ class TestOnceAlertType:
              patch("accounts.accounts_engine.get_combined_holdings", return_value=_combined(tickers)), \
              patch("alerts.earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=cfg), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True):
+             patch("notifications.notification_engine.load_config", return_value=cfg), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True):
             return run_earnings_alert()
 
     def test_fires_exactly_on_days_ahead_day(self, db_path):
@@ -215,8 +215,8 @@ class TestReturnValues:
              patch("accounts.accounts_engine.get_combined_holdings", return_value=_combined(["AAPL"])), \
              patch("alerts.earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=cfg), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=True):
+             patch("notifications.notification_engine.load_config", return_value=cfg), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True):
             ok, msg = run_earnings_alert()
         assert ok is True
         assert "1" in msg
@@ -229,8 +229,8 @@ class TestReturnValues:
              patch("accounts.accounts_engine.get_combined_holdings", return_value=_combined(["AAPL"])), \
              patch("alerts.earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("notification_engine.load_config", return_value=cfg), \
-             patch("notification_engine.nextcloud_talk.send_text_message", return_value=False):
+             patch("notifications.notification_engine.load_config", return_value=cfg), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             ok, msg = run_earnings_alert()
         assert ok is True
         rows = _read_all(db_path, "SELECT * FROM system_notifications")

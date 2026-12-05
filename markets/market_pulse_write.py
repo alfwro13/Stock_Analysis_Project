@@ -8,7 +8,7 @@ from typing import Any, List, NamedTuple, Optional
 
 import pandas as pd
 
-import notification_engine
+from notifications import notification_engine
 from config import HISTORICAL_DIR
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import upsert_fx_quote

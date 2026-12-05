@@ -82,7 +82,7 @@ def reset_password_page(request: Request):
 @page_router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request):
     from scheduling.scheduler_engine import CONFIG_KEY_TO_JOB, job_label
-    from notification_engine import build_routing_panel
+    from notifications.notification_engine import build_routing_panel
     config_data = load_config()
     auction_sched = config_data.get("SCHEDULING", {}).get("MACRO_AUCTIONS", {})
     auction_am_input = auction_sched.get("AM_TIME", time_engine.fmt_et_time_value("13:15"))

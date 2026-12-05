@@ -486,7 +486,7 @@ class TestRemoteGrant:
 
 class TestRegistryAndRetention:
     def test_the_notification_source_has_its_canonical_label_and_is_served_to_clients(self):
-        import notification_engine as ne
+        from notifications import notification_engine as ne
         meta = ne.NOTIFICATION_SOURCES["mcp_write_alert"]
         assert meta["label"] == "MCP Write Access" and meta["job_id"] == "mcp_server_source"
         assert meta["alert_type"] == "MCP Write Access" and "MCP Write Access" in ne.ALERT_MESSAGE_TYPES

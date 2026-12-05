@@ -567,7 +567,7 @@ def _send_reset_notification(reset_url: str) -> bool:
             logger.warning("SMTP send failed: %s", e)
 
     if os.environ.get("NEXTCLOUD_URL"):
-        from nextcloud_talk import send_text_message
+        from notifications.nextcloud_talk import send_text_message
         if send_text_message(f"Password reset link (expires 1h):\n{reset_url}", {}):
             logger.info("Password reset link sent via Nextcloud Talk")
             return True
@@ -709,8 +709,8 @@ class TestNextcloudMessageRequest(BaseModel):
 
 @auth_router.post("/test-nextcloud-message", dependencies=[Depends(require_step_up)])
 def test_nextcloud_message(body: Optional[TestNextcloudMessageRequest] = None):
-    import nextcloud_talk
-    from notification_engine import send_test_message
+    from notifications import nextcloud_talk
+    from notifications.notification_engine import send_test_message
     sender = body.sender if body else nextcloud_talk.NOTIFICATION_SENDER
     missing = nextcloud_talk.credentials_missing(sender)
     if missing:

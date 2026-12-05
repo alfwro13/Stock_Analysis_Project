@@ -951,7 +951,7 @@ def test_notify_requirements_drift_sends_notification_on_mismatch(monkeypatch):
     import utils
     monkeypatch.setattr(utils, "check_requirements_drift", lambda: ["pytest: installed 1.0, requirements.lock pins ==2.0"])
     calls = []
-    monkeypatch.setattr("notification_engine.notify", lambda *a, **kw: calls.append((a, kw)))
+    monkeypatch.setattr("notifications.notification_engine.notify", lambda *a, **kw: calls.append((a, kw)))
     utils.notify_requirements_drift()
     assert len(calls) == 1
     assert calls[0][0][0] == "system_update_status"
@@ -1038,7 +1038,7 @@ def test_notify_requirements_drift_noop_when_no_mismatch(monkeypatch):
     import utils
     monkeypatch.setattr(utils, "check_requirements_drift", lambda: [])
     calls = []
-    monkeypatch.setattr("notification_engine.notify", lambda *a, **kw: calls.append((a, kw)))
+    monkeypatch.setattr("notifications.notification_engine.notify", lambda *a, **kw: calls.append((a, kw)))
     utils.notify_requirements_drift()
     assert calls == []
 

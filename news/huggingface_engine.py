@@ -10,7 +10,7 @@ from typing import Any, Iterable, List, Optional
 from transformers import pipeline
 
 from yahoo_engine import yahoo_engine, news_item_published_at, news_item_text
-from notification_engine import notify
+from notifications.notification_engine import notify
 from news.news_feed_engine import fetch_articles, mentions_ticker
 from db.database import get_connection
 from db.helpers import article_summary, get_repeated_news_summaries, sentiment_max_age_days

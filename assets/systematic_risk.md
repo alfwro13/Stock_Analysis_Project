@@ -70,7 +70,7 @@ It compares the current intraday price to the session's opening price:
 ```
 m_spike = ((m_curr - m_open) / m_open) * 100.0
 if m_spike >= _MACRO_YIELD_SURGE_PCT:   # 1.5%
-    ...fire "SYSTEMIC MACRO ALERT" via notification_engine.notify()...
+    ...fire "SYSTEMIC MACRO ALERT" via notifications.notification_engine.notify()...
 ```
 
 `_MACRO_YIELD_SURGE_PCT = 1.5` (a module-level constant in `alerts/intraday_orchestrator.py`). The alert is dispatched through the unified notification router (`notify()`, source `Macro`) rather than a direct Nextcloud call, and is deduplicated/cooldown-gated via `_evaluate_alert_gate()` like the other intraday condition-severity alerts (see AGENTS.md rule 19).
@@ -152,7 +152,7 @@ These thresholds are calibrated to the post-2022 rate environment and are intent
 
 ### A. Intraday Yield Shock Warning (`alerts/intraday_orchestrator.py`)
 
-See Section 2B. This is the only real-time (5-minute) reaction to sovereign yields — a `^TYX` intraday spike of ≥1.5% versus the session open fires a Nextcloud alert (via `notification_engine.notify()`) warning that "the cost of capital is experiencing a violent intraday shock."
+See Section 2B. This is the only real-time (5-minute) reaction to sovereign yields — a `^TYX` intraday spike of ≥1.5% versus the session open fires a Nextcloud alert (via `notifications.notification_engine.notify()`) warning that "the cost of capital is experiencing a violent intraday shock."
 
 ### B. The Stock Detail Warning Badge (`templates/stock_detail.html`)
 

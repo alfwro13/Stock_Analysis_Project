@@ -26,7 +26,7 @@ from accounts.portfolio_metrics_engine import (
     invalidate_portfolio_totals_cache, other_accounts_list, queue_portfolio_totals_refresh,
     PositionTargetError, set_position_target,
 )
-import notification_engine
+from notifications import notification_engine
 from db.account_reminders import get_reminders
 from db.helpers import local_ticker_scopes, search_local_tickers
 from api.deps import FiniteModel, job_busy_response, limiter, refuse_writes_during_restore, _error_500
@@ -56,7 +56,7 @@ from db.database import (
 )
 from markets.market_pulse_write import fetch_and_save_pulse
 from markets.markets_engine import registry_lookup_tickers
-from notification_engine import notify
+from notifications.notification_engine import notify
 from portfolio_service import persisted_fx_reads
 from scheduling.scheduler_engine import (
     get_all_job_last_runs, register_account_scraper_job, register_account_topup_job,

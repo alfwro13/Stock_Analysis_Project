@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 from constants import MCP_AUTH_FAILURES_MAX, MCP_AUTH_LOCKOUT_SECONDS, MCP_CHANGE_NOTIFY_MAX_HOLD_SECONDS, MCP_CHANGE_NOTIFY_QUIET_SECONDS, MCP_NOTIFY_COOLDOWN_SECONDS
-from notification_engine import notify
+from notifications.notification_engine import notify
 from utils import clean_display_text
 
 from . import limits

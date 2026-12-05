@@ -446,7 +446,7 @@ class IntradayBottomEngine:
         return f"{MCP_ALERT_MARKER} ({keys.connection_labels([credential])[credential]})"
 
     def _fire_alert(self, result: dict) -> None:
-        from notification_engine import notify
+        from notifications.notification_engine import notify
         ticker = result["ticker"]
         price = result["current_price"]
         score = result["reversal_score"]

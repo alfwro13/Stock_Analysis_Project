@@ -88,7 +88,7 @@ slowly-changing reference data into every table that references a ticker.
 `run_pairs_spread_monitor_job()` (`scheduling/scheduler_jobs.py`) runs a `SCOPE_PORTFOLIO_WATCHLIST` scan,
 then for every pair with `abs(zscore) >= ZSCORE_THRESHOLD` (config, default 2.0) calls
 `IntradayOrchestrator._evaluate_alert_gate("PairsSpreadMonitor", pair_key, abs(zscore), reason, conn)`
-before dispatching via `notification_engine.notify("pairs_spread_alert", ...)`.
+before dispatching via `notifications.notification_engine.notify("pairs_spread_alert", ...)`.
 
 - **Composite key:** `alert_state`'s primary key is `(engine, ticker)`, so a pair-scoped
   condition uses the scope-prefixed `pair_key` (`"{scope}:{ticker_a}:{ticker_b}"`) in the

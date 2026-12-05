@@ -61,8 +61,8 @@ def ml_fresh_since() -> str:
 
 
 def get_recent_alert_notifications(since: str, limit: int, text_contains: Optional[str] = None) -> list:
-    """Newest-first `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notification_engine.ALERT_MESSAGE_TYPES`, so job-status rows (raw exception text) never match; `text_contains` is a coarse literal substring pre-filter (SQLite LIKE, ASCII case-insensitive); a read failure raises."""
-    from notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
+    """Newest-first `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notifications.notification_engine.ALERT_MESSAGE_TYPES`, so job-status rows (raw exception text) never match; `text_contains` is a coarse literal substring pre-filter (SQLite LIKE, ASCII case-insensitive); a read failure raises."""
+    from notifications.notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
 
     clause, params = "", []
     if text_contains:
@@ -84,8 +84,8 @@ def get_recent_alert_notifications(since: str, limit: int, text_contains: Option
 
 
 def count_alert_notifications_by_type(since: str) -> dict:
-    """{message_type: count} of `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notification_engine.ALERT_MESSAGE_TYPES`; a read failure raises."""
-    from notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
+    """{message_type: count} of `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notifications.notification_engine.ALERT_MESSAGE_TYPES`; a read failure raises."""
+    from notifications.notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
 
     conn = None
     try:
@@ -140,8 +140,8 @@ def get_news_counts_since(tickers: list, since_epoch: float) -> tuple:
 
 
 def get_alert_notification(notification_id: int) -> Optional[dict]:
-    """The `system_notifications` row with this id when its type is in `notification_engine.ALERT_MESSAGE_TYPES`, else None; a read failure raises."""
-    from notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
+    """The `system_notifications` row with this id when its type is in `notifications.notification_engine.ALERT_MESSAGE_TYPES`, else None; a read failure raises."""
+    from notifications.notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
 
     conn = None
     try:

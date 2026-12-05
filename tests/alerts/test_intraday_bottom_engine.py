@@ -490,7 +490,7 @@ class TestFireAlertRouting:
 
     def _fire(self, activated_by):
         IntradayBottomEngine().start_monitor("ZZFIRE", _day(3), activated_by)
-        with patch("notification_engine.notify") as notify:
+        with patch("notifications.notification_engine.notify") as notify:
             IntradayBottomEngine()._fire_alert(self.RESULT)
         return notify
 
@@ -529,7 +529,7 @@ class TestFireAlertRouting:
         assert _armed("ZZFIRE") == 0
 
     def test_the_two_sources_share_the_alert_type_and_the_mcp_one_sends_to_talk(self):
-        import notification_engine as ne
+        from notifications import notification_engine as ne
 
         assert ne.NOTIFICATION_SOURCES["dip_radar_mcp_alert"]["alert_type"] == "DipRadar" == ne.NOTIFICATION_SOURCES["dip_radar_alert"]["alert_type"]
         assert ne.NOTIFICATION_SOURCES["dip_radar_mcp_alert"]["default"] == ne.NOTIFICATION_SOURCES["mcp_write_alert"]["default"]

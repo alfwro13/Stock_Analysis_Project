@@ -244,7 +244,7 @@ def record_login_failure(context: str, client: str, known_user: bool) -> int:
         context, count, client, known_user, lock_seconds,
     )
     if count == LOGIN_FAILURE_THRESHOLD:
-        from notification_engine import notify
+        from notifications.notification_engine import notify
         notify(
             "failed_login_alert", "Warning",
             f"{count} consecutive failed dashboard password attempts (last: {context} from {client}). "

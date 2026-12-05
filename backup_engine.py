@@ -15,7 +15,7 @@ from urllib.parse import quote
 from db import mcp_oauth as db_mcp_oauth
 from config import BASE_DIR, DATA_DIR, DB_PATH, load_config
 from db.database import DatabaseInUse, database_swap_gate, get_connection
-from notification_engine import notify
+from notifications.notification_engine import notify
 
 logger = logging.getLogger(__name__)
 

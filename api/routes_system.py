@@ -39,7 +39,7 @@ from markets.market_pulse_write import fetch_and_save_pulse
 from markets.market_session_helpers import is_exchange_open
 from markets import markets_engine
 import memory_helpers
-from notification_engine import notify, validate_routing_map
+from notifications.notification_engine import notify, validate_routing_map
 from scheduling.scheduler_engine import (
     build_schedule_timeline, build_workflow_graph, detect_workflow_conflicts, get_all_job_last_runs,
     get_job_run_history, timeline_days, timeline_window_start, job_label, reload_scheduler, run_xray_risk_cache_job,

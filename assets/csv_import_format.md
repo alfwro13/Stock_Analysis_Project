@@ -159,7 +159,7 @@ worth reporting) is returned individually in the response's `skipped_rows` list,
 giving the row's `date`, `ticker`, and a human-readable `reason` (unresolved ticker, no
 ticker in file, a ticker that is not a valid ticker symbol, unparseable date, a currency that is not a 3-letter code, a non-finite number, no exchange rate available for a foreign-currency cash row's date, unrecognized row type, already imported, or a database
 error) — enough detail to find the exact row in the source file. If any rows were skipped,
-the same detail is also dispatched through `notification_engine.notify()` so it remains
+the same detail is also dispatched through `notifications.notification_engine.notify()` so it remains
 visible in the in-app Notifications panel after the import modal is closed, rather than only
 in the one-off response. The notification quotes each raw date and ticker value and cuts it at
 40 characters, so a stray newline or markup in a file cell cannot add lines to the message or

@@ -20,7 +20,7 @@ import matplotlib.pyplot as plt
 
 from db.connection import write_or_defer
 from db.database import get_connection
-from nextcloud_talk import upload_file_webdav, share_file_to_talk, send_text_message
+from notifications.nextcloud_talk import upload_file_webdav, share_file_to_talk, send_text_message
 from constants import (
     SENTIMENT_CHART_FIGSIZE, SENTIMENT_CHART_DPI, SENTIMENT_VISUAL_CACHE_TTL_SECONDS,
 )

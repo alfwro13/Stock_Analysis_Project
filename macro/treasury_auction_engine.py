@@ -6,7 +6,7 @@ from typing import Optional
 
 import time_engine
 from db.database import get_connection
-from notification_engine import notify
+from notifications.notification_engine import notify
 
 logger = logging.getLogger(__name__)
 

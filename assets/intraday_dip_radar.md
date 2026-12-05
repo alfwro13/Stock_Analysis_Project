@@ -211,7 +211,7 @@ Written to `system_notifications` via `log_notification()` from `db/database.py`
 Appears in the notification bell (orange `DipRadar` badge) and is visible on all pages.
 
 ### Nextcloud Talk (optional)
-Dispatched through `notification_engine.notify()` (source key `dip_radar_alert` for a monitor you started, `dip_radar_mcp_alert` for one started over MCP) when the alert is still armed (not already disarmed by a prior firing this session) and the source's Nextcloud Talk channel is enabled. Nextcloud is off by default for `dip_radar_alert` and on by default for `dip_radar_mcp_alert`; the text of an MCP monitor's alert ends with ` | MCP monitor (<connection>)`.
+Dispatched through `notifications.notification_engine.notify()` (source key `dip_radar_alert` for a monitor you started, `dip_radar_mcp_alert` for one started over MCP) when the alert is still armed (not already disarmed by a prior firing this session) and the source's Nextcloud Talk channel is enabled. Nextcloud is off by default for `dip_radar_alert` and on by default for `dip_radar_mcp_alert`; the text of an MCP monitor's alert ends with ` | MCP monitor (<connection>)`.
 
 ```
 🎯 Dip Radar | AAPL @ 185.42 | Score: 75/100
