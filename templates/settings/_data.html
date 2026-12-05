@@ -348,7 +348,7 @@
                             <input type="number" id="GFETCHER_MAX_PER" class="form-control" value="{{ gf.MAX_PER_TICKER | default(10) }}" min="1" max="{{ gfetcher_limits.max_per_ticker }}">
                         </div>
                         <div class="form-group flex-1">
-                            <label>Retain Articles (Days)</label>
+                            <label><abbr title="How long Google articles are kept. Keep it at least as long as the NLP Market Sentiment Engine's Max Headline Age, which scores from these articles when Yahoo has no headlines.">Retain Articles (Days)</abbr></label>
                             <input type="number" id="GFETCHER_MAX_AGE" class="form-control" value="{{ gf.MAX_AGE_DAYS | default(7) }}" min="1" max="30">
                         </div>
                     </div>

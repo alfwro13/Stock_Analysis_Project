@@ -302,6 +302,7 @@ NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finber
 NLP_FINBERT_REVISION       = "0bc2ac10dda6929bcb1f77ccc43c7ec5c424f031"  # ProsusAI/finbert main; pinned so a Hub-side change never swaps the weights (SEC 22/27)
 NLP_TEXT_TRUNCATE_CHARS    = 5000  # perf guard only — tokeniser truncation=True handles semantic cut
 NLP_NEWS_FETCH_LIMIT       = 15    # headlines scored per ticker in the routine scan
+NLP_GOOGLE_ROWS_SCANNED    = 100   # newest stored Google rows per ticker searched when Yahoo gives no score
 NLP_CB_NEWS_FETCH_LIMIT    = 20    # headlines scored for central bank NLP alerts
 NLP_CB_TONE_THRESHOLD      = 0.15  # |score| above which tone is hawkish/dovish vs neutral
 NEWS_REPEATED_SUMMARY_MIN_HEADLINES = 3  # a publisher summary shared by this many different headlines is a site-wide teaser, not a description of the article

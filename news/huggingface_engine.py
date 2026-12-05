@@ -1,22 +1,24 @@
 import os
+import re
 import time
 import random
 import logging
 import threading
 from datetime import datetime, timezone
-from typing import List, Any, Optional
+from typing import Any, Iterable, List, Optional
 
 from transformers import pipeline
 
 from yahoo_engine import yahoo_engine, news_item_published_at, news_item_text
 from notification_engine import notify
+from news.news_feed_engine import fetch_articles, mentions_ticker
 from db.database import get_connection
 from db.helpers import article_summary, get_repeated_news_summaries, sentiment_max_age_days
 from config import load_config
 from constants import (
     NLP_FINBERT_MAX_TOKENS, NLP_FINBERT_REVISION, NLP_TEXT_TRUNCATE_CHARS,
     NLP_NEWS_FETCH_LIMIT, NLP_CB_NEWS_FETCH_LIMIT, NLP_CB_TONE_THRESHOLD,
-    NLP_SENTIMENT_MIN_COVERAGE,
+    NLP_SENTIMENT_MIN_COVERAGE, NLP_GOOGLE_ROWS_SCANNED,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,46 +85,72 @@ def _score_text(analyzer, text: str) -> float:
     return 0.0
 
 
+def _headline_text(title: str, summary: Optional[str], publisher: str, repeated: frozenset) -> str:
+    return f"{title}. {article_summary(publisher, summary, repeated) or ''}. {publisher}"
+
+
+def _mean_score(ticker: str, analyzer: Any, texts: Iterable[str]) -> Optional[float]:
+    """Mean compound score of the first NLP_NEWS_FETCH_LIMIT texts that score; None when there is no text."""
+    scores = []
+    usable = 0
+    for text in texts:
+        if len(scores) >= NLP_NEWS_FETCH_LIMIT:
+            break
+        if not text.strip(". "):
+            continue
+
+        usable += 1
+        try:
+            scores.append(_score_text(analyzer, text))
+        except Exception as e:
+            logger.debug("FinBERT failed to score string for %s: %s", ticker, e)
+
+    if usable and not scores:
+        raise SentimentUnavailableError(ticker)
+    return sum(scores) / len(scores) if scores else None
+
+
 def fetch_and_score_news(ticker: str, analyzer: Any, max_age_days: int, repeated: frozenset = frozenset()) -> Optional[float]:
-    """Mean FinBERT compound score [-1, 1] of the ticker's headlines no older than max_age_days; None when it has none."""
+    """Mean FinBERT compound score [-1, 1] of the ticker's Yahoo headlines no older than max_age_days; None when it has none."""
     news = yahoo_engine.get_news(ticker)
     if news is None:
         raise SentimentUnavailableError(ticker)
 
     cutoff = time.time() - max_age_days * 86400
-    scores = []
-    fresh = 0
-    for item in news:
-        if len(scores) >= NLP_NEWS_FETCH_LIMIT:
-            break
-        if news_item_published_at(item) < cutoff:
+    return _mean_score(ticker, analyzer, (
+        _headline_text(*news_item_text(item), repeated) for item in news if news_item_published_at(item) >= cutoff
+    ))
+
+
+def score_google_news(ticker: str, analyzer: Any, max_age_days: int, repeated: frozenset = frozenset()) -> Optional[float]:
+    """Backup for a ticker Yahoo gives no score: the same mean over its stored Google News Fetcher articles that name it (their pages also carry general market stories); None when there are none."""
+    rows, _ = fetch_articles(ticker=ticker, feed="google", include_full_text=False, limit=NLP_GOOGLE_ROWS_SCANNED)
+    cutoff = time.time() - max_age_days * 86400
+    seen = set()
+    texts = []
+    for row in rows:
+        title, publisher = row["headline"] or "", row["publisher"] or ""
+        key = " ".join(re.findall(r"\w+", title.lower()))
+        if (row["published_at"] or 0) < cutoff or key in seen:
             continue
-        title, summary, publisher = news_item_text(item)
-        text_to_analyze = f"{title}. {article_summary(publisher, summary, repeated) or ''}. {publisher}"
-        if not text_to_analyze.strip(". "):
+        if not mentions_ticker(ticker, row["company_name"], title, article_summary(publisher, row["summary"], repeated)):
             continue
-
-        fresh += 1
-        try:
-            scores.append(_score_text(analyzer, text_to_analyze))
-        except Exception as e:
-            logger.debug("FinBERT failed to score string for %s: %s", ticker, e)
-
-    if fresh and not scores:
-        raise SentimentUnavailableError(ticker)
-    return sum(scores) / len(scores) if scores else None
+        seen.add(key)
+        texts.append(_headline_text(title, row["summary"], publisher, repeated))
+    return _mean_score(ticker, analyzer, texts)
 
 
-def _alert_if_scan_degraded(scored: int, total: int, no_headlines: int, unavailable: int) -> None:
+def _alert_if_scan_degraded(yahoo_scored: int, total: int, no_headlines: int, failed: int, from_google: int) -> None:
+    """Judges Yahoo's coverage alone, so the Google backup never hides a broken Yahoo feed."""
     global _scan_degraded_alerted
-    if total and scored / total < NLP_SENTIMENT_MIN_COVERAGE:
+    if total and yahoo_scored / total < NLP_SENTIMENT_MIN_COVERAGE:
         if not _scan_degraded_alerted:
             _scan_degraded_alerted = True
             notify(
                 "sentiment_scan_degraded", "Warning",
-                f"NLP Sentiment Scan scored only {scored} of {total} tickers "
-                f"({no_headlines} had no headlines within the age limit, {unavailable} could not be fetched). "
-                "Yahoo's news feed may have changed.",
+                f"NLP Sentiment Scan got Yahoo headlines for only {yahoo_scored} of {total} tickers "
+                f"({no_headlines} had none within the age limit, {failed} could not be fetched or scored). "
+                f"Google News stood in for {from_google}. Yahoo's news feed may have changed.",
                 level="warning",
             )
     else:
@@ -130,7 +158,7 @@ def _alert_if_scan_degraded(scored: int, total: int, no_headlines: int, unavaila
 
 
 def update_all_sentiment(tickers: List[str]) -> None:
-    """Score FinBERT sentiment for all tickers and upsert into quant_signals; NULL when a ticker has no fresh headlines."""
+    """Score FinBERT sentiment for all tickers and upsert into quant_signals, from Yahoo headlines or else stored Google News; NULL when neither has a fresh headline."""
     macro_tickers = ["^GSPC", "^NDX", "^FTSE", "^FTMC", "GBPUSD=X", "DX-Y.NYB"]
     combined_tickers = list(set((tickers if tickers else []) + macro_tickers))
 
@@ -147,7 +175,7 @@ def update_all_sentiment(tickers: List[str]) -> None:
 
     max_age_days = sentiment_max_age_days()
     repeated = get_repeated_news_summaries()
-    scored = no_headlines = unavailable = 0
+    yahoo_scored = yahoo_empty = yahoo_failed = from_google = cleared = unavailable = 0
 
     conn = None
     try:
@@ -156,12 +184,29 @@ def update_all_sentiment(tickers: List[str]) -> None:
 
         for i, ticker in enumerate(combined_tickers):
             try:
+                failed = False
+                source = "Yahoo"
                 try:
                     score = fetch_and_score_news(ticker, analyzer, max_age_days, repeated)
                 except SentimentUnavailableError:
-                    unavailable += 1
-                    logger.warning("[%s] Sentiment unavailable; stored score left unchanged.", ticker)
-                    continue
+                    score, failed = None, True
+
+                if score is not None:
+                    yahoo_scored += 1
+                else:
+                    yahoo_failed += failed
+                    yahoo_empty += not failed
+                    source = "Google News"
+                    try:
+                        score = score_google_news(ticker, analyzer, max_age_days, repeated)
+                    except SentimentUnavailableError:
+                        score, failed = None, True
+                    if score is not None:
+                        from_google += 1
+                    elif failed:
+                        unavailable += 1
+                        logger.warning("[%s] Sentiment unavailable; stored score left unchanged.", ticker)
+                        continue
 
                 scored_at = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S') if score is not None else None
                 cursor.execute("""
@@ -183,11 +228,10 @@ def update_all_sentiment(tickers: List[str]) -> None:
 
                 conn.commit()
                 if score is None:
-                    no_headlines += 1
+                    cleared += 1
                     logger.info("[%s] No headlines within %d days; sentiment cleared.", ticker, max_age_days)
                 else:
-                    scored += 1
-                    logger.info("[%s] Processed Sentiment: %+.3f", ticker, score)
+                    logger.info("[%s] Processed Sentiment (%s): %+.3f", ticker, source, score)
 
             except Exception as e:
                 logger.error("Failed to process sentiment for %s: %s", ticker, e)
@@ -199,10 +243,10 @@ def update_all_sentiment(tickers: List[str]) -> None:
             conn.close()
 
     logger.info(
-        "FinBERT NLP Analysis completed: %d scored, %d without headlines, %d unavailable.",
-        scored, no_headlines, unavailable,
+        "FinBERT NLP Analysis completed: %d scored from Yahoo, %d from Google News, %d without headlines, %d unavailable.",
+        yahoo_scored, from_google, cleared, unavailable,
     )
-    _alert_if_scan_degraded(scored, len(combined_tickers), no_headlines, unavailable)
+    _alert_if_scan_degraded(yahoo_scored, len(combined_tickers), yahoo_empty, yahoo_failed, from_google)
 
 
 # Triggered by run_central_bank_nlp_check() in scheduling/scheduler_jobs.py, which polls macro_calendar for same-day central bank events.
