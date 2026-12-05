@@ -36,8 +36,9 @@ A long-lived connection (held open across network work) makes the drain time out
 
 #### `market_universe`
 * **Purpose:** The master tracker of all ~4,000+ available equities, ETFs, and Mutual Funds.
-* **Key Columns:** `ticker` (PK), `company_name`, `sector`, `industry`, `country`, `exchange`, `is_freetrade`, `freetrade_url` (KIID link), `isin`, `freetrade_enriched_at`, `last_updated`.
-* **Freetrade columns:** the Freetrade sync sets `is_freetrade`. Freetrade Data Enrichment writes `isin`, `freetrade_url`, subtitle and `quote_type`, fills `company_name` only when empty, and stamps `freetrade_enriched_at` (UTC; `NULL` = never enriched).
+* **Key Columns:** `ticker` (PK), `company_name`, `sector`, `industry`, `country`, `exchange`, `is_freetrade`, `freetrade_url` (KIID link), `isin`, `freetrade_enriched_at`, `freetrade_page_missing_at`, `last_updated`.
+* **Freetrade columns:** the Freetrade sync sets `is_freetrade`. Freetrade Data Enrichment writes `isin`, `freetrade_url`, subtitle and `quote_type`, fills `company_name` only when empty, and stamps `freetrade_enriched_at` (UTC; `NULL` = never enriched). `freetrade_page_missing_at` (UTC) marks a Freetrade page that answered 404 or had no instrument record; the page is not fetched again for `FREETRADE_PAGE_MISSING_RETRY_DAYS` days and the stamp clears on the next good read.
+* **`freetrade_eu_listings`:** one row per EU instrument of Freetrade's sitemap (FR, DE, IT, FI, NL, BE, AT, PT, SE). Key `(country, symbol)`; `status` is `pending`, `resolved`, `unresolved` or `manual`; `ticker` (the flagged Yahoo ticker), `isin`, `venue_mic`, `currency`, `company_name`, `reason` (why unresolved), `checked_at`, `page_missing_at`. Written by the Freetrade sync (new entries, pending), Freetrade Data Enrichment (resolution) and `POST /api/universe/freetrade-eu-mapping` (manual mapping).
 
 #### `asset_profiles`
 * **Purpose:** Static, slow-moving corporate metadata. Stored separately (3NF normalization) to prevent querying Yahoo Finance for static data.

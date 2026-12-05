@@ -26,7 +26,7 @@ from accounts import freetrade_engine as ft
 from accounts.freetrade_engine import resolve_ticker
 from db.database import get_connection
 
-pytestmark = pytest.mark.restore_tables("market_universe")
+pytestmark = pytest.mark.restore_tables("market_universe", "freetrade_eu_listings")
 
 FT_CONFIG = {
     "US_MICS": ["XNAS", "XNYS", "BATS"],
@@ -173,6 +173,34 @@ def _stamp(days):
     return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _listing(country, symbol, status="pending", **cols):
+    cols = {"status": status, **cols}
+    conn = get_connection()
+    try:
+        names = ", ".join(["country", "symbol", *cols])
+        marks = ", ".join("?" * (len(cols) + 2))
+        conn.execute(f"INSERT OR REPLACE INTO freetrade_eu_listings ({names}) VALUES ({marks})", (country, symbol, *cols.values()))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _listing_row(country, symbol):
+    conn = get_connection()
+    try:
+        return conn.execute("SELECT * FROM freetrade_eu_listings WHERE country = ? AND symbol = ?", (country, symbol)).fetchone()
+    finally:
+        conn.close()
+
+
+def _listing_keys():
+    conn = get_connection()
+    try:
+        return {(r[0], r[1]) for r in conn.execute("SELECT country, symbol FROM freetrade_eu_listings")}
+    finally:
+        conn.close()
+
+
 @pytest.fixture
 def sync_env():
     with patch("accounts.freetrade_engine.load_isin_cache", return_value={}), \
@@ -205,7 +233,8 @@ class TestSitemapMic:
         ("GB", "SHEL", "XLON"),
         ("GB", "GB00B3X7QG63", "MUTUAL_FUND_EXCHANGE"),
         ("US", "GB00B3X7QG63", "XNAS"),
-        ("DE", "SAP", None),
+        ("DE", "SAPd", None),
+        ("FR", "ELECp", None),
     ])
     def test_mapping(self, country, symbol, mic):
         assert ft.sitemap_mic(country, symbol) == mic
@@ -301,6 +330,61 @@ class TestSyncFreetradeUniverse:
         assert _row("ZZFTFUND.L")["quote_type"] == "MUTUALFUND"
 
 
+@pytest.mark.usefixtures("sync_env")
+@patch("accounts.freetrade_engine.FREETRADE_SITEMAP_MIN_SHARE", 0.0)
+class TestSyncEuListings:
+
+    def test_eu_entries_are_registered_pending_and_have_no_page_of_their_own(self):
+        xml = _sitemap(("US", "ZZFTUS"), ("FR", "ELECp"), ("SE", "WALLB"), ("DE", "LOTBb"))
+        result = _run_sync(xml)
+        assert {k for k in _listing_keys() if k[1] in ("ELECp", "WALLB", "LOTBb")} == {("FR", "ELECp"), ("SE", "WALLB"), ("DE", "LOTBb")}
+        assert _listing_row("FR", "ELECp")["status"] == "pending"
+        assert result["pages"] == {"ZZFTUS": ("US", "ZZFTUS")}
+        assert result["listed"] == 1
+
+    def test_registering_again_keeps_the_stored_resolution(self):
+        _listing("FR", "ELECp", "resolved", ticker="ELEC.PA")
+        _run_sync(_sitemap(("US", "ZZFTUS"), ("FR", "ELECp")))
+        assert _listing_row("FR", "ELECp")["status"] == "resolved"
+
+    def test_a_full_run_prunes_entries_the_sitemap_no_longer_lists(self):
+        _listing("DE", "GONEd")
+        _listing("FR", "KEEPp")
+        _run_sync(_sitemap(("US", "ZZFTUS"), ("FR", "KEEPp")))
+        assert ("DE", "GONEd") not in _listing_keys()
+        assert ("FR", "KEEPp") in _listing_keys()
+
+    def test_a_country_or_limit_run_does_not_prune(self):
+        _listing("DE", "GONEd")
+        _run_sync(_sitemap(("US", "ZZFTUS"), ("FR", "KEEPp")), country="US")
+        _run_sync(_sitemap(("US", "ZZFTUS"), ("FR", "KEEPp")), limit=1)
+        assert ("DE", "GONEd") in _listing_keys()
+
+    def test_resolved_and_manual_entries_are_flagged_with_the_venue_label_and_get_a_page(self):
+        _seed("ZZFTOLD", is_freetrade=1)
+        _listing("FR", "ELECp", "resolved", ticker="ELEC.PA")
+        _listing("FI", "KESKBh", "manual", ticker="KESKOB.HE")
+        _listing("SE", "WALLB", "unresolved", reason="No venue.")
+        _listing("DE", "LOTBb", "pending")
+        result = _run_sync(_sitemap(("US", "ZZFTUS"), ("FR", "ELECp"), ("FI", "KESKBh"), ("SE", "WALLB"), ("DE", "LOTBb")))
+        assert _row("ZZFTOLD")["is_freetrade"] == 0
+        assert (_row("ELEC.PA")["is_freetrade"], _row("ELEC.PA")["exchange"], _row("ELEC.PA")["quote_type"]) == (1, "Euronext Paris", "EQUITY")
+        assert (_row("KESKOB.HE")["is_freetrade"], _row("KESKOB.HE")["exchange"]) == (1, "Nasdaq Helsinki")
+        assert result["pages"] == {"ZZFTUS": ("US", "ZZFTUS"), "ELEC.PA": ("FR", "ELECp"), "KESKOB.HE": ("FI", "KESKBh")}
+        assert result["listed"] == 3
+
+    def test_a_blacklisted_resolved_ticker_is_not_flagged(self):
+        _listing("FR", "ELECp", "resolved", ticker="ELEC.PA")
+        with patch("accounts.freetrade_engine.load_blacklist", return_value={"ELEC.PA"}):
+            result = _run_sync(_sitemap(("US", "ZZFTUS"), ("FR", "ELECp")))
+        assert _row("ELEC.PA") is None
+        assert "ELEC.PA" not in result["pages"]
+
+    def test_a_sitemap_of_only_pending_eu_entries_has_nothing_to_flag_and_raises(self):
+        with pytest.raises(RuntimeError, match="no instruments"):
+            _run_sync(_sitemap(("FR", "ELECp")))
+
+
 def _chunk(text):
     return f'self.__next_f.push([1,{json.dumps(text)}])'
 
@@ -311,7 +395,8 @@ def _page(*chunks):
 
 def _record(**over):
     rec = {"__typename": "UnauthenticatedInstrument", "id": "US0378331005", "name": {"long": "  Apple Inc  "},
-           "subtitle": "Tech giant", "kiid": "https://example.com/kiid.pdf", "assetClass": "EQUITY"}
+           "subtitle": "Tech giant", "kiid": "https://example.com/kiid.pdf", "assetClass": "EQUITY",
+           "currency": "USD", "exchange": {"id": "XNAS"}}
     rec.update(over)
     return rec
 
@@ -325,7 +410,8 @@ class TestParseInstrumentPage:
     def test_reads_the_record(self):
         details = ft.parse_instrument_page(_page('0:"x"\n', _instrument_text(_record())))
         assert details == {"isin": "US0378331005", "company_name": "Apple Inc", "subtitle": "Tech giant",
-                           "kiid_url": "https://example.com/kiid.pdf", "quote_type": "EQUITY"}
+                           "kiid_url": "https://example.com/kiid.pdf", "quote_type": "EQUITY",
+                           "venue_mic": "XNAS", "currency": "USD"}
 
     def test_record_split_across_two_chunks(self):
         text = _instrument_text(_record(subtitle="Split subtitle"))
@@ -347,6 +433,16 @@ class TestParseInstrumentPage:
         details = ft.parse_instrument_page(_page(_instrument_text(_record(id="nope"))))
         assert details["isin"] is None
 
+    @pytest.mark.parametrize("over,venue,currency", [
+        ({"currency": "UNKNOWN", "exchange": None}, None, None),
+        ({"currency": "EUR", "exchange": {"id": "XPAR"}}, "XPAR", "EUR"),
+        ({"currency": None, "exchange": {"id": "X PAR"}}, None, None),
+        ({"currency": "GBp", "exchange": {}}, None, "GBp"),
+    ])
+    def test_venue_and_currency_are_read_only_when_well_formed(self, over, venue, currency):
+        details = ft.parse_instrument_page(_page(_instrument_text(_record(**over))))
+        assert (details["venue_mic"], details["currency"]) == (venue, currency)
+
     def test_page_without_record_is_none(self):
         assert ft.parse_instrument_page(_page('0:"nothing here"\n')) is None
         assert ft.parse_instrument_page("<html></html>") is None
@@ -354,9 +450,15 @@ class TestParseInstrumentPage:
 
 def _details(**over):
     d = {"isin": "US0378331005", "company_name": "Apple Inc", "subtitle": "Tech", "kiid_url": "https://example.com/k.pdf",
-         "quote_type": "EQUITY"}
+         "quote_type": "EQUITY", "venue_mic": "XNAS", "currency": "USD"}
     d.update(over)
     return d
+
+
+def _summary(**over):
+    base = {"queued": 0, "enriched": 0, "resolved": 0, "unresolved": 0, "missing": 0, "failed": 0, "stopped": None}
+    base.update(over)
+    return base
 
 
 def _http_error(status):
@@ -386,6 +488,47 @@ class TestEnrichmentQueue:
         assert queue == ["ZZEQHELD", "ZZEQNEVER", "ZZEQOLDER", "ZZEQOLD"]
 
 
+    def test_a_missing_page_is_left_out_for_the_retry_days_then_queued_after_everything_else(self):
+        _seed("ZZEQNEVER", freetrade_enriched_at=None)
+        _seed("ZZEQOLD", freetrade_enriched_at=_stamp(200))
+        _seed("ZZEQEXPIRED", freetrade_enriched_at=None, freetrade_page_missing_at=_stamp(ft.FREETRADE_PAGE_MISSING_RETRY_DAYS + 3))
+        _seed("ZZEQRECENT", freetrade_enriched_at=None, freetrade_page_missing_at=_stamp(1))
+        with patch("accounts.freetrade_engine.get_portfolio_watchlist_tickers", return_value=[]):
+            queue = [t for t in ft.enrichment_queue() if t.startswith("ZZEQ")]
+        assert queue == ["ZZEQNEVER", "ZZEQOLD", "ZZEQEXPIRED"]
+
+
+class TestWorkQueue:
+
+    def _pages(self, *tickers):
+        return {t: ("US", t) for t in tickers}
+
+    def test_order_is_priority_then_eu_entries_then_the_rest(self):
+        _seed("ZZWQHELD", freetrade_enriched_at=_stamp(100))
+        _seed("ZZWQREST", freetrade_enriched_at=None)
+        _listing("FR", "ZZWQ1p")
+        _listing("DE", "ZZWQ2d")
+        with patch("accounts.freetrade_engine.get_portfolio_watchlist_tickers", return_value=["ZZWQHELD"]):
+            queue = ft._work_queue(self._pages("ZZWQHELD", "ZZWQREST"), 10)
+        assert queue == [("ZZWQHELD", "US", "ZZWQHELD"), (None, "DE", "ZZWQ2d"), (None, "FR", "ZZWQ1p"), ("ZZWQREST", "US", "ZZWQREST")]
+
+    def test_eu_entries_in_back_off_are_left_out_and_expired_ones_come_last(self):
+        _listing("FR", "ZZWQNEWp")
+        _listing("DE", "ZZWQRECd", page_missing_at=_stamp(1))
+        _listing("IT", "ZZWQEXPm", page_missing_at=_stamp(ft.FREETRADE_PAGE_MISSING_RETRY_DAYS + 2))
+        _listing("NL", "ZZWQDONEa", "unresolved", reason="x")
+        with patch("accounts.freetrade_engine.get_portfolio_watchlist_tickers", return_value=[]):
+            queue = ft._work_queue({}, 10)
+        assert queue == [(None, "FR", "ZZWQNEWp"), (None, "IT", "ZZWQEXPm")]
+
+    def test_batch_size_caps_the_combined_queue(self):
+        _seed("ZZWQB1", freetrade_enriched_at=None)
+        _listing("FR", "ZZWQB2p")
+        with patch("accounts.freetrade_engine.get_portfolio_watchlist_tickers", return_value=[]):
+            assert ft._work_queue(self._pages("ZZWQB1"), 1) == [(None, "FR", "ZZWQB2p")]
+            assert ft._work_queue(self._pages("ZZWQB1"), 0) == []
+
+
 class TestEnrichFreetradeInstruments:
 
     def test_writes_details_with_coalesce_and_stamp(self, no_priority):
@@ -397,7 +540,7 @@ class TestEnrichFreetradeInstruments:
              patch("accounts.freetrade_engine.parse_instrument_page", side_effect=[
                  _details(quote_type=None), _details(isin="GB00B3X7QG63")]):
             summary = ft.enrich_freetrade_instruments(pages, batch_size=10)
-        assert summary == {"queued": 2, "enriched": 2, "failed": 0, "stopped": None}
+        assert summary == _summary(queued=2, enriched=2)
         one, two = _row("ZZENR1"), _row("ZZENR2")
         assert (one["company_name"], one["quote_type"]) == ("Existing Name", "ETF")
         assert (two["company_name"], two["quote_type"]) == ("Apple Inc", "EQUITY")
@@ -418,7 +561,7 @@ class TestEnrichFreetradeInstruments:
         assert fetch.call_count == 1
         assert _row("ZZENS1")["freetrade_enriched_at"] is None
 
-    def test_404_is_skipped_and_not_a_failure(self, no_priority):
+    def test_404_is_stamped_missing_and_not_a_failure(self, no_priority):
         _seed("ZZEN404")
         _seed("ZZEN200")
         pages = {"ZZEN404": ("US", "ZZEN404"), "ZZEN200": ("US", "ZZEN200")}
@@ -426,7 +569,35 @@ class TestEnrichFreetradeInstruments:
              patch("accounts.freetrade_engine.fetch_body", side_effect=[_http_error(404), "page"]), \
              patch("accounts.freetrade_engine.parse_instrument_page", return_value=_details()):
             summary = ft.enrich_freetrade_instruments(pages, batch_size=10)
-        assert summary == {"queued": 2, "enriched": 1, "failed": 0, "stopped": None}
+        assert summary == _summary(queued=2, enriched=1, missing=1)
+        assert _row("ZZEN404")["freetrade_page_missing_at"] >= _stamp(0)[:10]
+        assert _row("ZZEN404")["freetrade_enriched_at"] is None
+        assert _row("ZZEN200")["freetrade_page_missing_at"] is None
+
+    def test_a_page_without_a_record_is_stamped_missing_and_still_counts_as_a_failure(self, no_priority):
+        _seed("ZZENNR")
+        with patch("accounts.freetrade_engine.enrichment_queue", return_value=["ZZENNR"]), \
+             patch("accounts.freetrade_engine.fetch_body", return_value="page"), \
+             patch("accounts.freetrade_engine.parse_instrument_page", return_value=None):
+            summary = ft.enrich_freetrade_instruments({"ZZENNR": ("US", "ZZENNR")}, batch_size=10)
+        assert summary == _summary(queued=1, failed=1)
+        assert _row("ZZENNR")["freetrade_page_missing_at"] >= _stamp(0)[:10]
+
+    def test_a_failed_fetch_is_not_stamped_missing(self, no_priority):
+        _seed("ZZENNET")
+        with patch("accounts.freetrade_engine.enrichment_queue", return_value=["ZZENNET"]), \
+             patch("accounts.freetrade_engine.fetch_body", side_effect=_http_error(500)):
+            summary = ft.enrich_freetrade_instruments({"ZZENNET": ("US", "ZZENNET")}, batch_size=10)
+        assert summary["failed"] == 1
+        assert _row("ZZENNET")["freetrade_page_missing_at"] is None
+
+    def test_a_good_page_clears_an_earlier_missing_stamp(self, no_priority):
+        _seed("ZZENBACK", freetrade_page_missing_at=_stamp(30))
+        with patch("accounts.freetrade_engine.enrichment_queue", return_value=["ZZENBACK"]), \
+             patch("accounts.freetrade_engine.fetch_body", return_value="page"), \
+             patch("accounts.freetrade_engine.parse_instrument_page", return_value=_details()):
+            ft.enrich_freetrade_instruments({"ZZENBACK": ("US", "ZZENBACK")}, batch_size=10)
+        assert _row("ZZENBACK")["freetrade_page_missing_at"] is None
 
     def test_consecutive_failures_stop_the_run(self, no_priority):
         tickers = [f"ZZENF{i}" for i in range(8)]
@@ -448,7 +619,7 @@ class TestEnrichFreetradeInstruments:
              patch("accounts.freetrade_engine.fetch_body", return_value="page"), \
              patch("accounts.freetrade_engine.parse_instrument_page", side_effect=results):
             summary = ft.enrich_freetrade_instruments(pages, batch_size=10)
-        assert summary == {"queued": 8, "enriched": 1, "failed": 7, "stopped": None}
+        assert summary == _summary(queued=8, enriched=1, failed=7)
 
     def test_tickers_missing_from_the_page_map_are_skipped(self, no_priority):
         _seed("ZZENM1")
@@ -476,6 +647,109 @@ class TestEnrichFreetradeInstruments:
              patch("accounts.freetrade_engine.parse_instrument_page", return_value=_details()):
             ft.enrich_freetrade_instruments({"ZZENQ": ("GB", "A/B")}, batch_size=1)
         assert fetch.call_args.args[0] == "https://web.freetrade.io/universe/GB/A%2FB"
+
+
+EU_DETAILS = dict(isin="FR0000031023", company_name="Elec SA", subtitle="Utilities", kiid_url=None, quote_type="EQUITY",
+                  venue_mic="XPAR", currency="EUR")
+ELEC_INFO = {"regularMarketPrice": 10.0, "exchange": "PAR", "currency": "EUR"}
+
+
+@pytest.fixture
+def eu_env(no_priority):
+    with patch("accounts.freetrade_engine.load_blacklist", return_value=set()), \
+         patch("accounts.freetrade_engine.fetch_body", return_value="page") as fetch:
+        yield fetch
+
+
+class TestEnrichEuListings:
+
+    def _enrich(self, details=EU_DETAILS, batch_size=10):
+        with patch("accounts.freetrade_engine.parse_instrument_page", return_value=dict(details)):
+            return ft.enrich_freetrade_instruments({}, batch_size=batch_size)
+
+    def test_a_resolved_entry_is_stored_flagged_and_enriched_from_its_page(self, eu_env):
+        _listing("FR", "ELECp")
+        with patch("accounts.freetrade_eu.yahoo_engine.isin_listings", return_value=[
+                {"symbol": "ELEC.PA", "exchange": "PAR", "quote_type": "EQUITY"}]), \
+             patch("accounts.freetrade_eu.yahoo_engine.get_ticker_info", return_value=ELEC_INFO):
+            summary = self._enrich()
+        assert summary == _summary(queued=1, resolved=1)
+        assert eu_env.call_args.args[0] == "https://web.freetrade.io/universe/FR/ELECp"
+        listing = _listing_row("FR", "ELECp")
+        assert (listing["status"], listing["ticker"], listing["isin"], listing["venue_mic"], listing["currency"], listing["reason"]) == (
+            "resolved", "ELEC.PA", "FR0000031023", "XPAR", "EUR", None)
+        row = _row("ELEC.PA")
+        assert (row["is_freetrade"], row["exchange"], row["isin"], row["company_name"], row["quote_type"]) == (
+            1, "Euronext Paris", "FR0000031023", "Elec SA", "EQUITY")
+        assert row["freetrade_enriched_at"] >= _stamp(0)[:10]
+
+    def test_a_blacklisted_resolved_ticker_is_recorded_but_not_flagged(self, eu_env):
+        _listing("FR", "ELECp")
+        with patch("accounts.freetrade_engine.load_blacklist", return_value={"ELEC.PA"}), \
+             patch("accounts.freetrade_eu.yahoo_engine.isin_listings", return_value=[
+                 {"symbol": "ELEC.PA", "exchange": "PAR", "quote_type": "EQUITY"}]), \
+             patch("accounts.freetrade_eu.yahoo_engine.get_ticker_info", return_value=ELEC_INFO):
+            self._enrich()
+        assert _listing_row("FR", "ELECp")["status"] == "resolved"
+        assert _row("ELEC.PA") is None
+
+    def test_an_unresolved_entry_keeps_its_reason_and_is_never_queued_again(self, eu_env):
+        _listing("DE", "LOTBb")
+        details = dict(EU_DETAILS, isin="BE0003604155", venue_mic="XETR")
+        with patch("accounts.freetrade_eu.yahoo_engine.isin_listings", return_value=[
+                {"symbol": "LOTB.BR", "exchange": "BRU", "quote_type": "EQUITY"}]):
+            summary = self._enrich(details)
+            again = self._enrich(details)
+        assert summary == _summary(queued=1, unresolved=1)
+        assert again == _summary()
+        assert eu_env.call_count == 1
+        listing = _listing_row("DE", "LOTBb")
+        assert listing["status"] == "unresolved" and listing["ticker"] is None
+        assert "Xetra" in listing["reason"] and "BE0003604155" in listing["reason"]
+        assert listing["venue_mic"] == "XETR" and listing["checked_at"]
+        assert _row("LOTB.BR") is None
+
+    def test_a_page_without_a_venue_falls_back_to_the_sitemap_letter_and_is_stored_with_it(self, eu_env):
+        _listing("SE", "WALLB")
+        self._enrich(dict(EU_DETAILS, venue_mic=None, currency=None))
+        listing = _listing_row("SE", "WALLB")
+        assert listing["status"] == "unresolved" and listing["venue_mic"] is None
+        _listing("FR", "ELECp")
+        with patch("accounts.freetrade_eu.yahoo_engine.isin_listings", return_value=[]):
+            self._enrich(dict(EU_DETAILS, venue_mic=None))
+        assert _listing_row("FR", "ELECp")["venue_mic"] == "XPAR"
+
+    def test_a_yahoo_failure_leaves_the_entry_pending_and_does_not_end_the_run(self, eu_env):
+        for i in range(ft.FREETRADE_ENRICH_MAX_FAILURES + 1):
+            _listing("FR", f"ZZEUY{i}p")
+        with patch("accounts.freetrade_eu.yahoo_engine.isin_listings", side_effect=RuntimeError("HTTP 429")):
+            summary = self._enrich()
+        assert summary == _summary(queued=6, failed=6)
+        assert all(_listing_row("FR", f"ZZEUY{i}p")["status"] == "pending" for i in range(6))
+        assert _listing_row("FR", "ZZEUY0p")["checked_at"] is None
+
+    def test_a_404_page_stamps_the_entry_and_leaves_it_pending(self, eu_env):
+        _listing("FR", "GONEp")
+        eu_env.side_effect = _http_error(404)
+        summary = ft.enrich_freetrade_instruments({}, batch_size=10)
+        assert summary == _summary(queued=1, missing=1)
+        listing = _listing_row("FR", "GONEp")
+        assert listing["status"] == "pending" and listing["page_missing_at"] >= _stamp(0)[:10]
+        assert ft._work_queue({}, 10) == []
+
+    def test_a_page_without_a_record_stamps_the_entry_and_counts_as_a_failure(self, eu_env):
+        _listing("FR", "NORECp")
+        with patch("accounts.freetrade_engine.parse_instrument_page", return_value=None):
+            summary = ft.enrich_freetrade_instruments({}, batch_size=10)
+        assert summary == _summary(queued=1, failed=1)
+        assert _listing_row("FR", "NORECp")["page_missing_at"] >= _stamp(0)[:10]
+
+    def test_a_blocked_run_stops_before_touching_the_entry(self, eu_env):
+        _listing("FR", "ELECp")
+        eu_env.side_effect = _http_error(429)
+        summary = ft.enrich_freetrade_instruments({}, batch_size=10)
+        assert "429" in summary["stopped"]
+        assert _listing_row("FR", "ELECp")["page_missing_at"] is None
 
 
 class TestEnrichmentBreakdown:
@@ -507,6 +781,25 @@ class TestEnrichmentBreakdown:
         assert b["batch_size"] == 2 and b["runs_to_clear"] == 2
         assert b["days_to_clear"] == 3
         assert b["refresh_days"] == ft.FREETRADE_ENRICH_REFRESH_DAYS
+
+    def test_page_missing_and_eu_counts(self):
+        self._seed_mix()
+        _seed("ZZEB6", freetrade_enriched_at=None, freetrade_page_missing_at=_stamp(1))
+        _listing("FR", "ZZEBAp")
+        _listing("DE", "ZZEBBd", page_missing_at=_stamp(1))
+        _listing("IT", "ZZEBCm", page_missing_at=_stamp(ft.FREETRADE_PAGE_MISSING_RETRY_DAYS + 2))
+        _listing("NL", "ZZEBDa", "resolved", ticker="ZZEBD.AS")
+        _listing("BE", "ZZEBEb", "manual", ticker="ZZEBE.BR")
+        _listing("SE", "ZZEBFs", "unresolved", reason="x")
+        _listing("SE", "ZZEBGs", "unresolved", reason="x")
+        with patch("accounts.freetrade_engine.load_config", return_value=self._cfg()):
+            b = ft.enrichment_breakdown()
+        assert b["eligible_count"] == 6
+        assert b["pending_count"] == 4 + 2
+        assert b["page_missing_count"] == 2
+        assert (b["eu_pending_count"], b["eu_resolved_count"], b["eu_manual_count"], b["eu_unresolved_count"]) == (3, 1, 1, 2)
+        assert b["page_missing_retry_days"] == ft.FREETRADE_PAGE_MISSING_RETRY_DAYS
+        assert b["runs_to_clear"] == 3
 
     def test_days_to_clear_follows_the_frequency(self):
         self._seed_mix()

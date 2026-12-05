@@ -374,7 +374,14 @@ def run_freetrade_enrichment(pages=None):
             log_sched_notification(
                 "Warning",
                 f"Freetrade Data Enrichment stopped early ({summary['stopped']}) after enriching "
-                f"{summary['enriched']} of {summary['queued']} instruments; the rest wait for the next run.",
+                f"{summary['enriched']} and resolving {summary['resolved']} EU instruments of {summary['queued']}; "
+                "the rest wait for the next run.",
+            )
+        if summary["unresolved"]:
+            log_sched_notification(
+                "Info",
+                f"Freetrade Data Enrichment found no exact Yahoo match for {summary['unresolved']} EU instruments; they are not "
+                "flagged as tradable until you map them in Settings → Freetrade Broker Integration.",
             )
     except Exception as e:
         logger.error("Freetrade Data Enrichment failed: %s", e)

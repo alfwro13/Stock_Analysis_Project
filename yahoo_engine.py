@@ -884,6 +884,22 @@ class YahooEngine:
             logger.debug("ISIN search failed for %s", isin, exc_info=True)
         return None
 
+    def isin_listings(self, isin: str) -> list[dict]:
+        """Every listing Yahoo's search returns for an ISIN (symbol, exchange code, quote type); raises on a failed call so an empty list always means Yahoo knows no listing."""
+        key = f"isin_listings:{isin}"
+        cached = self._get(key)
+        if cached is not None:
+            return cached
+        url = f"https://query2.finance.yahoo.com/v1/finance/search?q={isin}&quotesCount=20&newsCount=0"
+        resp = _yahoo_call(f"ISIN listings: {isin}", lambda session: session.get(url, timeout=10), locked=False)
+        resp.raise_for_status()
+        listings = [
+            {"symbol": q["symbol"], "exchange": q.get("exchange"), "quote_type": q.get("quoteType")}
+            for q in resp.json().get("quotes", []) if q.get("symbol")
+        ]
+        self._set(key, listings, _TTLS["isin_search"])
+        return listings
+
     def search_ticker(self, query: str, max_results: int = 8) -> list[dict]:
         """Company-name or ticker search (Watchlist add, navbar Search, MCP find_ticker), cached 1 h."""
         key = f"ticker_search:{query.lower()}:{max_results}"

@@ -4,9 +4,9 @@
                 <p class="settings-desc">Manage all data ingestion sources, Freetrade filtering, Wikipedia index scraping, and fundamental downloading.</p>
 
                 {% set ft_sync = config.SCHEDULING.FREETRADE_SYNC if config.SCHEDULING.FREETRADE_SYNC else {} %}
-                <div class="settings-panel border-left-cyan" data-search-keywords="freetrade, sitemap, tradable, enrichment, kiid, subtitle">
+                <div class="settings-panel border-left-cyan" data-search-keywords="freetrade, sitemap, tradable, enrichment, kiid, subtitle, eu, europe, mapping, isin">
                     <h4 class="settings-panel-header text-cyan">🌐 Freetrade Broker Integration</h4>
-                    <p class="settings-desc-sm">The sync reads Freetrade's public sitemap (web.freetrade.io/sitemap.xml) for every instrument it lists on the US and UK markets and flags them as tradable.</p>
+                    <p class="settings-desc-sm">The sync reads Freetrade's public sitemap (web.freetrade.io/sitemap.xml) for every instrument it lists on the US, UK and EU markets and flags them as tradable. EU instruments (Paris, Amsterdam, Brussels, Lisbon, Xetra, Milan, Helsinki, Stockholm, Vienna) are flagged only when Yahoo lists exactly one symbol for their ISIN on that venue with the same exchange and currency.</p>
                     <div class="checkbox-group mb-10">
                         <input type="checkbox" id="FREETRADE_ONLY_MODE" {% if config.UI_PREFERENCES.FREETRADE_ONLY_MODE %}checked{% endif %}>
                         <label for="FREETRADE_ONLY_MODE" class="text-cyan font-bold">Enable Freetrade Filter (Restricts analysis/scanning to tradable assets)</label>
@@ -34,7 +34,7 @@
 
                     <div class="checkbox-group mt-15 mb-10">
                         <input type="checkbox" id="FREETRADE_ENRICH_ENABLED" {% if ft_sync.ENRICH_ENABLED %}checked{% endif %}>
-                        <label for="FREETRADE_ENRICH_ENABLED">Enable <abbr title="After each sync, fetches due instruments' public Freetrade pages one at a time, 20-40 seconds apart, for their name, subtitle, KIID link, ISIN and asset class. It runs quietly in the background and never holds back a restart.">Freetrade Data Enrichment</abbr></label>
+                        <label for="FREETRADE_ENRICH_ENABLED">Enable <abbr title="After each sync, fetches due instruments' public Freetrade pages one at a time, 20-40 seconds apart, for their name, subtitle, KIID link, ISIN and asset class, and matches EU instruments to Yahoo symbols by ISIN. It runs quietly in the background and never holds back a restart.">Freetrade Data Enrichment</abbr></label>
                     </div>
                     <div class="flex-gap-15 align-end flex-wrap mb-15">
                         <div class="form-group mb-0">
@@ -60,10 +60,48 @@
                             <span class="profiler-tile-label">Pending Now</span>
                             <span class="profiler-tile-value" id="ft-enrich-pending-badge">…</span>
                         </div>
+                        <div class="profiler-tile">
+                            <span class="profiler-tile-label">Page Missing</span>
+                            <span class="profiler-tile-value" id="ft-enrich-page-missing-badge">…</span>
+                        </div>
+                        <div class="profiler-tile">
+                            <span class="profiler-tile-label">EU Pending</span>
+                            <span class="profiler-tile-value" id="ft-enrich-eu-pending-badge">…</span>
+                        </div>
+                        <div class="profiler-tile">
+                            <span class="profiler-tile-label">EU Mapped</span>
+                            <span class="profiler-tile-value text-green" id="ft-enrich-eu-mapped-badge">…</span>
+                        </div>
+                        <div class="profiler-tile">
+                            <span class="profiler-tile-label">EU Unresolved</span>
+                            <span class="profiler-tile-value" id="ft-enrich-eu-unresolved-badge">…</span>
+                        </div>
                     </div>
                     <p class="settings-desc-sm" id="ft-enrich-status-hint">Calculating enrichment queue…</p>
                     <p class="settings-desc-sm" id="ft-enrich-run-hint"></p>
                     <div id="ft-enrich-status-msg" class="mt-10"></div>
+
+                    <h5 class="mt-15">EU instruments to map</h5>
+                    <p class="settings-desc-sm">Unresolved instruments have no exact Yahoo match. Enter the Yahoo ticker (for example KESKOB.HE) and press Save to flag one as tradable; Clear returns a manual mapping to automatic matching.</p>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover w-100" id="ft-eu-table">
+                            <thead>
+                                <tr>
+                                    <th>Freetrade</th>
+                                    <th>Name</th>
+                                    <th>ISIN</th>
+                                    <th>Venue</th>
+                                    <th>Currency</th>
+                                    <th>Status / reason</th>
+                                    <th>Yahoo ticker</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="ft-eu-tbody"></tbody>
+                        </table>
+                    </div>
+                    <p class="settings-desc-sm" id="ft-eu-empty">Loading EU instruments…</p>
+                    <div id="ft-eu-status-msg" class="mt-10"></div>
                 </div>
 
                 {% set sync_indices = config.SCHEDULING.SYNC_INDICES if config.SCHEDULING.SYNC_INDICES else {} %}

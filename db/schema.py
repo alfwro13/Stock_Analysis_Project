@@ -660,7 +660,27 @@ def init_db() -> None:
                 last_updated TEXT,
                 quote_type TEXT,
                 isin TEXT,
-                freetrade_enriched_at TEXT
+                freetrade_enriched_at TEXT,
+                freetrade_page_missing_at TEXT
+            )
+        ''')
+
+        # One row per EU sitemap entry; status pending -> resolved | unresolved | manual. An unresolved entry is
+        # never retried automatically: only an exact ISIN match on the Freetrade venue, or the operator's own mapping, flags it.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS freetrade_eu_listings (
+                country TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                ticker TEXT,
+                isin TEXT,
+                venue_mic TEXT,
+                currency TEXT,
+                company_name TEXT,
+                reason TEXT,
+                checked_at TEXT,
+                page_missing_at TEXT,
+                PRIMARY KEY (country, symbol)
             )
         ''')
 
@@ -2456,7 +2476,8 @@ def migrate_db(conn, cursor) -> None:
         'freetrade_url': 'TEXT',
         'quote_type': 'TEXT',
         'isin': 'TEXT',
-        'freetrade_enriched_at': 'TEXT'
+        'freetrade_enriched_at': 'TEXT',
+        'freetrade_page_missing_at': 'TEXT'
     }
 
     for col_name, data_type in required_universe_columns.items():

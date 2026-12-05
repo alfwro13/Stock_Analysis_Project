@@ -60,6 +60,18 @@ async function fetchFreetradeEnrichmentStatus() {
         staleEl.classList.add(stale > 0 ? 'text-orange' : 'text-muted');
         pendingEl.classList.remove('text-orange', 'text-green');
         pendingEl.classList.add(pending > 0 ? 'text-orange' : 'text-green');
+        const pageMissing = b.page_missing_count || 0;
+        const euUnresolved = b.eu_unresolved_count || 0;
+        const pageMissingEl = document.getElementById('ft-enrich-page-missing-badge');
+        const euUnresolvedEl = document.getElementById('ft-enrich-eu-unresolved-badge');
+        pageMissingEl.innerText = pageMissing.toLocaleString();
+        euUnresolvedEl.innerText = euUnresolved.toLocaleString();
+        document.getElementById('ft-enrich-eu-pending-badge').innerText = (b.eu_pending_count || 0).toLocaleString();
+        document.getElementById('ft-enrich-eu-mapped-badge').innerText = ((b.eu_resolved_count || 0) + (b.eu_manual_count || 0)).toLocaleString();
+        pageMissingEl.classList.remove('text-orange', 'text-muted');
+        pageMissingEl.classList.add(pageMissing > 0 ? 'text-orange' : 'text-muted');
+        euUnresolvedEl.classList.remove('text-orange', 'text-muted');
+        euUnresolvedEl.classList.add(euUnresolved > 0 ? 'text-orange' : 'text-muted');
 
         if (eligible === 0) {
             hintEl.innerText = "No Freetrade instruments yet — run the sync first.";
@@ -79,12 +91,114 @@ async function fetchFreetradeEnrichmentStatus() {
                 ? `Queue clears in about ${runs} runs of ${batch} (≈ ${b.days_to_clear.toLocaleString()} days on the current schedule).`
                 : `Queue clears in about ${runs} runs of ${batch}; scheduled enrichment is off.`);
         }
+        if (pageMissing > 0) {
+            parts.push(`${pageMissing.toLocaleString()} instruments have no Freetrade page and are retried after ${b.page_missing_retry_days} days.`);
+        }
         document.getElementById('ft-enrich-run-hint').innerText = parts.join(' ');
     } catch (e) {
         console.error("Failed to fetch Freetrade enrichment status", e);
         hintEl.innerText = "Failed to fetch Freetrade enrichment status.";
     }
 }
+
+function ftEuCell(row, text) {
+    const td = document.createElement('td');
+    td.textContent = text == null ? '' : String(text);
+    row.appendChild(td);
+    return td;
+}
+
+async function fetchFreetradeEuListings() {
+    const tbody = document.getElementById('ft-eu-tbody');
+    const emptyEl = document.getElementById('ft-eu-empty');
+    if (!tbody) return;
+    try {
+        const response = await fetch('/api/universe/freetrade-eu-listings');
+        const data = await response.json();
+        if (!response.ok || data.status !== 'success') {
+            emptyEl.textContent = "Failed to fetch EU instruments.";
+            emptyEl.classList.remove('d-none');
+            return;
+        }
+        const listings = data.listings || [];
+        tbody.replaceChildren();
+        listings.forEach(item => {
+            const tr = document.createElement('tr');
+            tr.dataset.country = item.country;
+            tr.dataset.symbol = item.symbol;
+            ftEuCell(tr, `${item.country || ''} / ${item.symbol || ''}`);
+            ftEuCell(tr, item.company_name);
+            ftEuCell(tr, item.isin);
+            ftEuCell(tr, item.venue);
+            ftEuCell(tr, item.currency);
+            const isManual = item.status === 'manual';
+            ftEuCell(tr, isManual ? 'Manual mapping' : `Unresolved${item.reason ? ': ' + item.reason : ''}`);
+            const inputTd = document.createElement('td');
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'form-control form-control-sm ft-eu-ticker-input';
+            input.placeholder = 'e.g. KESKOB.HE';
+            input.maxLength = 32;
+            input.value = isManual && item.ticker ? item.ticker : '';
+            inputTd.appendChild(input);
+            tr.appendChild(inputTd);
+            const actionTd = document.createElement('td');
+            const save = document.createElement('button');
+            save.type = 'button';
+            save.className = 'btn btn-primary btn-sm mt-0';
+            save.dataset.ftEuAction = 'save';
+            save.textContent = 'Save';
+            actionTd.appendChild(save);
+            if (isManual) {
+                const clear = document.createElement('button');
+                clear.type = 'button';
+                clear.className = 'btn btn-secondary btn-sm mt-0 ms-1';
+                clear.dataset.ftEuAction = 'clear';
+                clear.textContent = 'Clear';
+                actionTd.appendChild(clear);
+            }
+            tr.appendChild(actionTd);
+            tbody.appendChild(tr);
+        });
+        emptyEl.textContent = "No EU instruments need mapping.";
+        emptyEl.classList.toggle('d-none', listings.length > 0);
+    } catch (e) {
+        console.error("Failed to fetch Freetrade EU listings", e);
+        emptyEl.textContent = "Failed to fetch EU instruments.";
+        emptyEl.classList.remove('d-none');
+    }
+}
+
+async function saveFreetradeEuMapping(row, clear) {
+    const input = row.querySelector('.ft-eu-ticker-input');
+    const ticker = clear ? null : input.value.trim();
+    if (!clear && !ticker) {
+        setStatus('ft-eu-status-msg', 'warning', "Enter a Yahoo ticker first, or use Clear on a manual mapping.");
+        return;
+    }
+    row.querySelectorAll('button').forEach(btn => { btn.disabled = true; });
+    try {
+        const response = await fetch('/api/universe/freetrade-eu-mapping', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ country: row.dataset.country, symbol: row.dataset.symbol, ticker: ticker })
+        });
+        const result = await response.json();
+        const ok = response.ok && result.status === 'success';
+        setStatus('ft-eu-status-msg', ok ? 'success' : 'error', result.message || (ok ? "Mapping saved." : "Failed to save the mapping."));
+    } catch (e) {
+        setStatus('ft-eu-status-msg', 'error', "Failed to save the mapping. Check your network or server logs.");
+    }
+    fetchFreetradeEuListings();
+    fetchFreetradeEnrichmentStatus();
+}
+
+document.addEventListener('click', event => {
+    const btn = event.target.closest('[data-ft-eu-action]');
+    if (!btn) return;
+    const row = btn.closest('tr');
+    if (row) saveFreetradeEuMapping(row, btn.dataset.ftEuAction === 'clear');
+});
 
 async function scanImportDirectory() {
     const container = document.getElementById('csvSelectContainer');
@@ -583,4 +697,5 @@ document.addEventListener('DOMContentLoaded', () => {
     setInterval(fetchProfilerQueueStatus, 30000);
     fetchFreetradeEnrichmentStatus();
     setInterval(fetchFreetradeEnrichmentStatus, 30000);
+    fetchFreetradeEuListings();
 });
