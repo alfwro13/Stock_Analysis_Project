@@ -741,3 +741,34 @@ def test_record_data_migration_stores_once_and_keeps_the_first_applied_at():
     conn.close()
     db_helpers.record_data_migration(name)
     assert db_helpers.data_migration_applied_at(name) == "2020-01-01 00:00:00"
+
+
+@pytest.mark.restore_tables("macro_calendar")
+def test_max_todays_high_impact_volatility_warning_filters_impact_day_and_passed():
+    conn = _db.get_connection()
+    try:
+        conn.execute("DELETE FROM macro_calendar")
+        assert db_helpers.max_todays_high_impact_volatility_warning(conn) is None
+        today = conn.execute("SELECT datetime('now')").fetchone()[0]
+        tomorrow = conn.execute("SELECT datetime('now', '+1 day')").fetchone()[0]
+        rows = [
+            ("vd_high", today, "High", 3.1, 0),
+            ("vd_medium", today, "Medium", 9.9, 0),
+            ("vd_passed", today, "High", 8.0, 1),
+            ("vd_tomorrow", tomorrow, "High", 7.0, 0),
+        ]
+        for event_id, when, impact, warning, passed in rows:
+            conn.execute(
+                "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, ai_volatility_warning, is_event_passed) "
+                "VALUES (?, ?, 'USD', ?, ?, ?, ?)",
+                (event_id, when, impact, event_id, warning, passed),
+            )
+        conn.commit()
+        assert db_helpers.max_todays_high_impact_volatility_warning(conn) == 3.1
+        assert db_helpers.max_todays_high_impact_volatility_warning() == 3.1
+
+        conn.execute("UPDATE macro_calendar SET ai_volatility_warning = NULL WHERE event_id = 'vd_high'")
+        conn.commit()
+        assert db_helpers.max_todays_high_impact_volatility_warning(conn) is None
+    finally:
+        conn.close()
