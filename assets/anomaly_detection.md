@@ -1,7 +1,7 @@
 # Isolation Forest Anomaly Detection — Technical Documentation
 
 **Project:** Stock Analysis Quantitative Trading Terminal  
-**Engine:** `anomaly_engine.py`  
+**Engine:** `ml/anomaly_engine.py`  
 **Model Files:** `data/anomaly_models/{ticker}.joblib`  
 
 ---
@@ -33,7 +33,7 @@ The anomaly detection engine is an **unsupervised early-warning layer** that sit
 |--------|---------------------|
 | `alerts/crash_engine.py` | *Has a threshold already been breached?* (reactive, rule-based) |
 | `ml/ml_training_engine.py` / `ml/ml_inference_engine.py` | *Will this stock beat its exchange's median return over the next 10 days?* (predictive, supervised) |
-| `anomaly_engine.py` | *Is the stock behaving in a statistically unusual way right now?* (early warning, unsupervised) |
+| `ml/anomaly_engine.py` | *Is the stock behaving in a statistically unusual way right now?* (early warning, unsupervised) |
 
 The key design principle is multi-dimensional detection. Traditional risk engines fire on a single threshold — for example, "volume > 1.5× rolling mean". The anomaly engine detects compound states that are individually unremarkable but statistically unusual in combination: a volume spike alongside an RSI divergence alongside an SMA break, for instance. These compound signals frequently precede significant price moves before any single-dimension threshold is reached.
 
@@ -352,7 +352,7 @@ data/anomaly_models/
   ...
 ```
 
-Each `.joblib` contains `{'model': IsolationForest, 'score_min': float, 'score_max': float, 'trained_at': str}`. `{ticker}.joblib.trained-at.json` repeats `trained_at` as plain JSON; `GET /api/system/metrics` reads it through `anomaly_engine.read_trained_at()` to count stale models (older than 7 days) without unpickling any model. A model with no readable sidecar, such as one trained before the sidecar existed, counts as stale until the next training run.
+Each `.joblib` contains `{'model': IsolationForest, 'score_min': float, 'score_max': float, 'trained_at': str}`. `{ticker}.joblib.trained-at.json` repeats `trained_at` as plain JSON; `GET /api/system/metrics` reads it through `ml.anomaly_engine.read_trained_at()` to count stale models (older than 7 days) without unpickling any model. A model with no readable sidecar, such as one trained before the sidecar existed, counts as stale until the next training run.
 
 **Alert state (shared with Crash and Moonshot):**
 

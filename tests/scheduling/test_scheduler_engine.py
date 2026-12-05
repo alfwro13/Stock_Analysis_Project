@@ -1361,7 +1361,7 @@ class TestFormerlyUntrackedManualTriggers:
             return {"status": "success", "predicted_price": 10.0, "predicted_change_pct": 1.0,
                     "signal_source": "basket", "next_open_date": "2026-10-16", "etf_info": {"name": "TST"}}
 
-        with patch("etf_predictor_engine.run_prediction", _fake_prediction):
+        with patch("ml.etf_predictor_engine.run_prediction", _fake_prediction):
             run_manual_job("etf_predictor_41_pre_job", _sched_module.run_etf_predictor_job, 41, False)
 
         assert "ETF Price Predictor #41 (pre-open)" in seen["active"]
@@ -1375,8 +1375,8 @@ class TestFormerlyUntrackedManualTriggers:
         def _fake_fill(config_id):
             seen["running"] = is_job_running("etf_predictor_42_post_job")
 
-        with patch("etf_predictor_engine.fill_actuals_for_config", _fake_fill), \
-             patch("etf_predictor_engine.run_prediction") as run_prediction:
+        with patch("ml.etf_predictor_engine.fill_actuals_for_config", _fake_fill), \
+             patch("ml.etf_predictor_engine.run_prediction") as run_prediction:
             run_manual_job("etf_predictor_42_post_job", _sched_module.run_etf_predictor_fill_actuals_job, 42)
 
         run_prediction.assert_not_called()
@@ -1384,7 +1384,7 @@ class TestFormerlyUntrackedManualTriggers:
         assert get_job_run_history("etf_predictor_42_post_job")[0]["status"] == "success"
 
     def test_etf_fill_actuals_failure_is_recorded_as_error(self):
-        with patch("etf_predictor_engine.fill_actuals_for_config", side_effect=RuntimeError("no rows")):
+        with patch("ml.etf_predictor_engine.fill_actuals_for_config", side_effect=RuntimeError("no rows")):
             run_manual_job("etf_predictor_43_post_job", _sched_module.run_etf_predictor_fill_actuals_job, 43)
         row = get_job_run_history("etf_predictor_43_post_job")[0]
         assert row["status"] == "error"

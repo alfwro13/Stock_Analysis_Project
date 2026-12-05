@@ -52,7 +52,7 @@ def etf_predictor_index_page(request: Request):
 @page_router_etf.get("/etf-predictor/{config_id}", response_class=HTMLResponse)
 async def etf_predictor_detail_page(request: Request, config_id: int):
     from db.database import get_etf_predictor_config
-    from etf_predictor_engine import (
+    from ml.etf_predictor_engine import (
         detect_etf_info, run_prediction, fetch_shared_prediction_data,
         get_etf_correlation_data, get_etf_intraday_overlay_data, get_etf_recent_closes,
     )

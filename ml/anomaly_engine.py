@@ -1,4 +1,3 @@
-# anomaly_engine.py
 from __future__ import annotations
 
 import json
@@ -76,10 +75,6 @@ class AnomalyEngine:
         self.models_dir = ANOMALY_MODELS_DIR
         self._model_cache: dict[str, dict] = {}
 
-    # ------------------------------------------------------------------
-    # Private helpers
-    # ------------------------------------------------------------------
-
     def _build_features(self, df: pd.DataFrame, beta: float) -> pd.DataFrame:
         """Compute the 6 Isolation Forest feature columns from an OHLCV DataFrame."""
         df = df[['Open', 'High', 'Low', 'Close', 'Volume']].copy()
@@ -107,10 +102,6 @@ class AnomalyEngine:
             self._validate_payload(payload, ticker)
             self._model_cache[ticker] = payload
         return self._model_cache[ticker]
-
-    # ------------------------------------------------------------------
-    # Training
-    # ------------------------------------------------------------------
 
     def _discard_model(self, ticker: str) -> None:
         """Delete a ticker's saved model so an untrainable ticker never leaves an outdated artifact behind."""
@@ -211,10 +202,6 @@ class AnomalyEngine:
         self._model_cache[ticker] = payload  # keep cache current
         logger.debug("Saved anomaly model for %s (%d rows) → %s", ticker, len(feature_df), out_path)
 
-    # ------------------------------------------------------------------
-    # Historical backfill
-    # ------------------------------------------------------------------
-
     def backfill_all(self, tickers: list[str], parquet_dir: Path) -> None:
         """
         Score every existing quant_signals row for tickers that have a trained model
@@ -298,10 +285,6 @@ class AnomalyEngine:
             rows,
         )
         return cursor.rowcount
-
-    # ------------------------------------------------------------------
-    # Scoring
-    # ------------------------------------------------------------------
 
     def score(self, ticker: str, feature_vector: list[float]) -> dict | None:
         """

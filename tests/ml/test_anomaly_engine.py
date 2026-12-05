@@ -1,22 +1,17 @@
-# tests/test_anomaly_engine.py
 """
 Unit tests for AnomalyEngine: training, scoring, normalisation, graceful fallbacks,
 and the backfill DB-write path.
 """
-import sys
 import os
-from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from db import database as db
 from db import connection as _conn
-from anomaly_engine import AnomalyEngine, read_trained_at
+from ml.anomaly_engine import AnomalyEngine, read_trained_at
 
 pytestmark = pytest.mark.restore_tables("quant_signals")
 
@@ -395,7 +390,7 @@ class TestBackfillAll:
 
         def spy(ticker, *args, **kwargs):
             held_before_ticker.append(
-                [e["caller"] for e in list(_conn._open_writes.values()) if e["caller"].startswith("anomaly_engine.py")]
+                [e["caller"] for e in list(_conn._open_writes.values()) if e["caller"].startswith("ml/anomaly_engine.py")]
             )
             return original(ticker, *args, **kwargs)
 
@@ -442,7 +437,7 @@ class TestUnsafeTicker:
         _make_ohlcv().to_parquet(tmp_path / "X.parquet")
         (tmp_path / "X.joblib").write_bytes(b"not a model")
         engine = _engine(models)
-        with patch("anomaly_engine.load_sklearn_artifact") as load:
+        with patch("ml.anomaly_engine.load_sklearn_artifact") as load:
             engine.backfill_all(["../X"], tmp_path / "parquet")
         load.assert_not_called()
 

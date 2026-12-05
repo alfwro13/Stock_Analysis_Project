@@ -1098,7 +1098,7 @@ def get_system_metrics():
         hmm_states = get_cnt("SELECT COUNT(*) FROM market_regimes WHERE ai_hmm_state IS NOT NULL")
         rf_states = get_cnt("SELECT COUNT(*) FROM macro_calendar WHERE ai_consensus_miss_prob IS NOT NULL")
 
-        from anomaly_engine import read_trained_at
+        from ml.anomaly_engine import read_trained_at
         from config import ANOMALY_MODELS_DIR
         _stale_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
         anomaly_model_cnt = 0

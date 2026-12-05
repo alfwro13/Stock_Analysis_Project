@@ -2170,7 +2170,7 @@ def test_etf_predictor_detail_renders_bias_and_blend_tiles(client, monkeypatch):
     """GET /etf-predictor/{id} must render the new Bias-Corrected/Blend tiles without a Jinja crash."""
     from db import database as _db
     import pandas as pd
-    import etf_predictor_engine
+    from ml import etf_predictor_engine
 
     config_id = _db.create_etf_predictor_config(
         name="Page Test ETF", etf_ticker="PTEST.L",
@@ -2242,7 +2242,7 @@ def test_etf_predictor_detail_prediction_chart_survives_correlation_failure(clie
     """A raising get_etf_correlation_data must not blank the prediction chart or the page."""
     from db import database as _db
     import pandas as pd
-    import etf_predictor_engine
+    from ml import etf_predictor_engine
 
     config_id = _db.create_etf_predictor_config(
         name="Corr Fail ETF", etf_ticker="CFAIL.L",

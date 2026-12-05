@@ -206,7 +206,7 @@ def log_near_earnings_predictions(ticker_list: Optional[List[str]] = None, days_
 def backfill_earnings_drift_outcomes() -> int:
     """Resolves every earnings_drift_predictions row with at least one horizon whose target_date
     has passed, per horizon independently, via the same 'first quant_signals close on/after
-    target_date' lookup used by predicted_movers_engine.backfill_actual_outcomes(). Scans the
+    target_date' lookup used by ml.predicted_movers_engine.backfill_actual_outcomes(). Scans the
     whole unresolved set each run (catch-up discipline), not just the newest."""
     from db.helpers import batch_update_earnings_drift_actuals, get_unresolved_earnings_drift
 

@@ -323,7 +323,7 @@ class TestQuoteSettlementGating:
     def test_anomaly_is_not_scored_while_projected_volume_is_none(self, tmp_path):
         with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None), \
              patch.object(IntradayOrchestrator, "_projected_volume", return_value=None), \
-             patch("anomaly_engine.AnomalyEngine.score", return_value=None) as mock_score:
+             patch("ml.anomaly_engine.AnomalyEngine.score", return_value=None) as mock_score:
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True, anomaly=True)
         mock_score.assert_not_called()
 
@@ -331,7 +331,7 @@ class TestQuoteSettlementGating:
     def test_anomaly_volume_feature_is_projected_volume_over_20d_mean(self, tmp_path):
         with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None), \
              patch.object(IntradayOrchestrator, "_projected_volume", return_value=25000.0), \
-             patch("anomaly_engine.AnomalyEngine.score", return_value=None) as mock_score:
+             patch("ml.anomaly_engine.AnomalyEngine.score", return_value=None) as mock_score:
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True, anomaly=True)
         mock_score.assert_called_once()
         assert mock_score.call_args.args[0] == "AAPL"

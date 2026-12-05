@@ -75,7 +75,7 @@ predictions, so replaying today's model on past dates would use information that
 (a missed run strands nothing, per the catch-up rule). For each tracked row whose `target_date`
 (≈10 trading days after the signal date) has passed, the outcome is the first `quant_signals` close on
 or after it (`db.helpers.get_first_close_on_or_after()`, shared with
-`predicted_movers_engine.backfill_actual_outcomes()`), giving `forward_return_pct` from the frozen
+`ml.predicted_movers_engine.backfill_actual_outcomes()`), giving `forward_return_pct` from the frozen
 reference close. ML rows also get `direction_correct` and `within_band_correct`.
 
 The page compares each snapshot's **members' equal-weight average return** with the average of the
