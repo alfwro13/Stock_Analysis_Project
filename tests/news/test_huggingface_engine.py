@@ -1,6 +1,4 @@
 """
-tests/test_huggingface_engine.py  ── HUGGINGFACE ENGINE UNIT TESTS
-
 All tests are fully offline — no real model loading, no network I/O, no DB.
 
 Coverage:
@@ -28,10 +26,10 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-import huggingface_engine
-from huggingface_engine import (
+from news import huggingface_engine
+from news.huggingface_engine import (
     SentimentUnavailableError,
     _get_finbert_analyzer,
     _score_text,
@@ -81,7 +79,7 @@ def _news_item(title: str = "Markets rally", summary: str = "Stocks up",
 class TestGetFinbertAnalyzer:
     def test_returns_singleton_on_repeated_calls(self):
         mock_pipe = MagicMock()
-        with patch("huggingface_engine.pipeline", return_value=mock_pipe) as p:
+        with patch("news.huggingface_engine.pipeline", return_value=mock_pipe) as p:
             first = _get_finbert_analyzer()
             second = _get_finbert_analyzer()
         assert first is second
@@ -89,7 +87,7 @@ class TestGetFinbertAnalyzer:
 
     def test_prefers_local_cache(self):
         mock_pipe = MagicMock()
-        with patch("huggingface_engine.pipeline", return_value=mock_pipe) as p:
+        with patch("news.huggingface_engine.pipeline", return_value=mock_pipe) as p:
             _get_finbert_analyzer()
         first_call_kwargs = p.call_args_list[0][1]
         assert first_call_kwargs.get("local_files_only") is True
@@ -101,7 +99,7 @@ class TestGetFinbertAnalyzer:
                 raise OSError("cache miss")
             return mock_pipe
 
-        with patch("huggingface_engine.pipeline", side_effect=_side_effect) as p:
+        with patch("news.huggingface_engine.pipeline", side_effect=_side_effect) as p:
             result = _get_finbert_analyzer()
 
         assert result is mock_pipe
@@ -116,7 +114,7 @@ class TestGetFinbertAnalyzer:
                 raise OSError("cache miss")
             return MagicMock()
 
-        with patch("huggingface_engine.pipeline", side_effect=_side_effect) as p:
+        with patch("news.huggingface_engine.pipeline", side_effect=_side_effect) as p:
             _get_finbert_analyzer()
 
         assert p.call_count == 2
@@ -130,26 +128,26 @@ class TestGetFinbertAnalyzer:
                 raise OSError("cache miss")
             return MagicMock()
 
-        with patch("huggingface_engine.pipeline", side_effect=_side_effect) as p:
+        with patch("news.huggingface_engine.pipeline", side_effect=_side_effect) as p:
             _get_finbert_analyzer()
 
         assert p.call_count == 2
         assert all(c[1].get("model_kwargs") == {"use_safetensors": True} for c in p.call_args_list)
 
     def test_returns_none_when_pipeline_raises(self):
-        with patch("huggingface_engine.pipeline", side_effect=RuntimeError("OOM")):
+        with patch("news.huggingface_engine.pipeline", side_effect=RuntimeError("OOM")):
             result = _get_finbert_analyzer()
         assert result is None
 
     def test_injects_hf_token_when_set(self, monkeypatch):
         monkeypatch.setenv("HF_TOKEN", "hf_testtoken123")
-        with patch("huggingface_engine.pipeline", return_value=MagicMock()):
+        with patch("news.huggingface_engine.pipeline", return_value=MagicMock()):
             _get_finbert_analyzer()
         assert os.environ.get("HF_TOKEN") == "hf_testtoken123"
 
     def test_skips_hf_token_injection_when_not_set(self, monkeypatch):
         monkeypatch.delenv("HF_TOKEN", raising=False)
-        with patch("huggingface_engine.pipeline", return_value=MagicMock()):
+        with patch("news.huggingface_engine.pipeline", return_value=MagicMock()):
             _get_finbert_analyzer()
         # Should not crash and HF_TOKEN should remain absent
         assert os.environ.get("HF_TOKEN", "") == ""
@@ -189,7 +187,7 @@ class TestScoreText:
 class TestFetchAndScoreNews:
     def test_returns_none_for_empty_news_list(self):
         analyzer = _mock_analyzer("positive", 0.9)
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = []
             result = fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
         assert result is None
@@ -197,7 +195,7 @@ class TestFetchAndScoreNews:
 
     def test_raises_when_news_fetch_failed(self):
         analyzer = _mock_analyzer("positive", 0.9)
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = None
             with pytest.raises(SentimentUnavailableError):
                 fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
@@ -213,7 +211,7 @@ class TestFetchAndScoreNews:
 
         analyzer = MagicMock(side_effect=_side_effect)
         news = [_news_item(f"Headline {i}") for i in range(2)]
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = news
             result = fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
         assert result == pytest.approx(0.2)
@@ -221,14 +219,14 @@ class TestFetchAndScoreNews:
     def test_a_repeated_publisher_summary_is_left_out_of_the_scored_text(self):
         analyzer = _mock_analyzer("positive", 0.9)
         news = [_news_item("Own AMD stock?", summary="Today's big story: teaser", publisher="trefis.com")]
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = news
             fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS, frozenset({("trefis.com", "Today's big story: teaser")}))
         assert "teaser" not in analyzer.call_args[0][0] and "Own AMD stock?" in analyzer.call_args[0][0]
 
     def test_a_summary_not_in_the_repeated_set_is_scored_with_the_headline(self):
         analyzer = _mock_analyzer("positive", 0.9)
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = [_news_item("Own AMD stock?", summary="Specific text", publisher="trefis.com")]
             fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS, frozenset({("trefis.com", "Other text")}))
         assert "Specific text" in analyzer.call_args[0][0]
@@ -236,7 +234,7 @@ class TestFetchAndScoreNews:
     def test_headlines_older_than_the_age_limit_are_ignored(self):
         analyzer = _mock_analyzer("positive", 0.9)
         news = [_news_item("Old", days_ago=MAX_AGE_DAYS + 1), _news_item("Fresh", days_ago=MAX_AGE_DAYS - 1)]
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = news
             result = fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
         assert result == pytest.approx(0.9)
@@ -245,7 +243,7 @@ class TestFetchAndScoreNews:
     def test_returns_none_when_every_headline_is_stale(self):
         analyzer = _mock_analyzer("positive", 0.9)
         news = [_news_item(days_ago=MAX_AGE_DAYS + 5)]
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = news
             result = fetch_and_score_news("NWG.L", analyzer, MAX_AGE_DAYS)
         assert result is None
@@ -254,14 +252,14 @@ class TestFetchAndScoreNews:
     def test_headline_without_a_timestamp_is_not_counted(self):
         analyzer = _mock_analyzer("positive", 0.9)
         undated = {"content": {"title": "Undated", "summary": "x", "provider": {"displayName": "AP"}}}
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = [undated]
             assert fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS) is None
 
     def test_respects_nlp_news_fetch_limit(self):
         analyzer = _mock_analyzer("positive", 0.5)
         news = [_news_item(f"Headline {i}") for i in range(NLP_NEWS_FETCH_LIMIT + 10)]
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = news
             fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
         assert analyzer.call_count == NLP_NEWS_FETCH_LIMIT
@@ -269,7 +267,7 @@ class TestFetchAndScoreNews:
     def test_skips_blank_items(self):
         analyzer = _mock_analyzer("positive", 0.9)
         blank = {"content": {"title": "", "summary": "", "pubDate": _pub_date(), "provider": {"displayName": ""}}}
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = [blank]
             result = fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
         assert result is None
@@ -279,7 +277,7 @@ class TestFetchAndScoreNews:
         analyzer = _mock_analyzer("positive", 0.7)
         flat_item = {"title": "Flat headline", "summary": "Flat summary", "publisher": "BBC",
                      "providerPublishTime": int(datetime.now(timezone.utc).timestamp()) - 3600}
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = [flat_item]
             result = fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
         assert result == pytest.approx(0.7)
@@ -287,7 +285,7 @@ class TestFetchAndScoreNews:
     def test_raises_when_every_fresh_headline_fails_to_score(self):
         analyzer = MagicMock(side_effect=RuntimeError("model error"))
         news = [_news_item()]
-        with patch("huggingface_engine.yahoo_engine") as mock_yf:
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = news
             with pytest.raises(SentimentUnavailableError):
                 fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
@@ -312,18 +310,18 @@ class TestUpdateAllSentiment:
 
     def _run(self, tickers, fetch, rowcount: int = 1):
         conn, cursor = self._make_conn(rowcount)
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("huggingface_engine.fetch_and_score_news", side_effect=fetch), \
-             patch("huggingface_engine.get_connection", return_value=conn), \
-             patch("huggingface_engine.notify") as mock_notify, \
-             patch("huggingface_engine.time") as mock_time:
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.fetch_and_score_news", side_effect=fetch), \
+             patch("news.huggingface_engine.get_connection", return_value=conn), \
+             patch("news.huggingface_engine.notify") as mock_notify, \
+             patch("news.huggingface_engine.time") as mock_time:
             mock_time.sleep = MagicMock()
             update_all_sentiment(tickers)
         return conn, cursor, mock_notify
 
     def test_aborts_when_analyzer_unavailable(self):
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=None), \
-             patch("huggingface_engine.get_connection") as mock_conn:
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=None), \
+             patch("news.huggingface_engine.get_connection") as mock_conn:
             update_all_sentiment(["AAPL"])
         mock_conn.assert_not_called()
 
@@ -413,39 +411,39 @@ class TestRunCentralBankNlpAlert:
         mock_conn.cursor.return_value = mock_cursor
 
         return (
-            patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()),
-            patch("huggingface_engine.yahoo_engine") ,
-            patch("huggingface_engine._score_text", return_value=avg_score),
+            patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()),
+            patch("news.huggingface_engine.yahoo_engine") ,
+            patch("news.huggingface_engine._score_text", return_value=avg_score),
             patch("notification_engine.nextcloud_talk.send_text_message"),
-            patch("huggingface_engine.get_connection", return_value=mock_conn),
-            patch("huggingface_engine.load_config", return_value={}),
+            patch("news.huggingface_engine.get_connection", return_value=mock_conn),
+            patch("news.huggingface_engine.load_config", return_value={}),
         )
 
     def test_returns_false_for_unsupported_currency(self):
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("huggingface_engine.load_config", return_value={}):
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.load_config", return_value={}):
             result = run_central_bank_nlp_alert("ECB Meeting", "EUR")
         assert result is False
 
     def test_returns_false_when_no_news(self):
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("huggingface_engine.load_config", return_value={}):
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = []
             result = run_central_bank_nlp_alert("FOMC Decision", "USD")
         assert result is False
 
     def test_returns_false_when_analyzer_unavailable(self):
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=None), \
-             patch("huggingface_engine.load_config", return_value={}):
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=None), \
+             patch("news.huggingface_engine.load_config", return_value={}):
             result = run_central_bank_nlp_alert("FOMC Decision", "USD")
         assert result is False
 
     def test_filters_out_irrelevant_headlines(self):
         irrelevant = [_cb_news("Taylor Swift tour dates", "Pop star announces shows")]
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("huggingface_engine.load_config", return_value={}):
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = irrelevant
             result = run_central_bank_nlp_alert("FOMC Decision", "USD")
         assert result is False
@@ -454,12 +452,12 @@ class TestRunCentralBankNlpAlert:
         news = [_cb_news("Fed holds interest rate steady", "Federal Reserve keeps rate")]
         mock_conn = MagicMock()
         mock_conn.cursor.return_value = MagicMock()
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("huggingface_engine._score_text", return_value=0.0), \
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine._score_text", return_value=0.0), \
              patch("notification_engine.nextcloud_talk.send_text_message"), \
-             patch("huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("huggingface_engine.load_config", return_value={}):
+             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
+             patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
             result = run_central_bank_nlp_alert("FOMC Decision", "USD")
         assert result is True
@@ -470,13 +468,13 @@ class TestRunCentralBankNlpAlert:
         mock_conn = MagicMock()
         mock_conn.cursor.return_value = MagicMock()
         dispatched = []
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("huggingface_engine._score_text", return_value=hawkish_score), \
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine._score_text", return_value=hawkish_score), \
              patch("notification_engine.nextcloud_talk.send_text_message",
                    side_effect=lambda msg, cfg, failure=None, sender=None: dispatched.append(msg)), \
-             patch("huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("huggingface_engine.load_config", return_value={}):
+             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
+             patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
             result = run_central_bank_nlp_alert("FOMC Decision", "USD")
         assert result is True
@@ -488,13 +486,13 @@ class TestRunCentralBankNlpAlert:
         mock_conn = MagicMock()
         mock_conn.cursor.return_value = MagicMock()
         dispatched = []
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("huggingface_engine._score_text", return_value=dovish_score), \
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine._score_text", return_value=dovish_score), \
              patch("notification_engine.nextcloud_talk.send_text_message",
                    side_effect=lambda msg, cfg, failure=None, sender=None: dispatched.append(msg)), \
-             patch("huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("huggingface_engine.load_config", return_value={}):
+             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
+             patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
             result = run_central_bank_nlp_alert("FOMC Decision", "USD")
         assert result is True
@@ -506,13 +504,13 @@ class TestRunCentralBankNlpAlert:
         mock_conn = MagicMock()
         mock_conn.cursor.return_value = MagicMock()
         dispatched = []
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("huggingface_engine._score_text", return_value=neutral_score), \
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine._score_text", return_value=neutral_score), \
              patch("notification_engine.nextcloud_talk.send_text_message",
                    side_effect=lambda msg, cfg, failure=None, sender=None: dispatched.append(msg)), \
-             patch("huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("huggingface_engine.load_config", return_value={}):
+             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
+             patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
             result = run_central_bank_nlp_alert("FOMC Decision", "USD")
         assert result is True
@@ -525,12 +523,12 @@ class TestRunCentralBankNlpAlert:
         conn.execute("DELETE FROM system_notifications WHERE message_type = 'Macro NLP'")
         conn.commit()
         conn.close()
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("huggingface_engine._score_text", return_value=0.0), \
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine._score_text", return_value=0.0), \
              patch("notification_engine.nextcloud_talk.send_text_message", return_value=True) as mock_send, \
              patch("notification_engine.load_config", return_value={}), \
-             patch("huggingface_engine.load_config", return_value={}):
+             patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
             result = run_central_bank_nlp_alert("BoE Decision", "GBP")
 
@@ -549,12 +547,12 @@ class TestRunCentralBankNlpAlert:
         news = [_cb_news("Rate hike expected by Fed", "Federal Reserve decision")]
         mock_conn = MagicMock()
         mock_conn.cursor.return_value = MagicMock()
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("huggingface_engine._score_text", return_value=0.0), \
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine._score_text", return_value=0.0), \
              patch("notification_engine.nextcloud_talk.send_text_message"), \
-             patch("huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("huggingface_engine.load_config", return_value={}):
+             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
+             patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
             run_central_bank_nlp_alert("FOMC Decision", "USD")
         mock_yf.get_news.assert_called_once_with("^TNX")
@@ -563,12 +561,12 @@ class TestRunCentralBankNlpAlert:
         news = [_cb_news("Bank of England rate hold", "BoE inflation target")]
         mock_conn = MagicMock()
         mock_conn.cursor.return_value = MagicMock()
-        with patch("huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("huggingface_engine._score_text", return_value=0.0), \
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine._score_text", return_value=0.0), \
              patch("notification_engine.nextcloud_talk.send_text_message"), \
-             patch("huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("huggingface_engine.load_config", return_value={}):
+             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
+             patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
             run_central_bank_nlp_alert("BoE Decision", "GBP")
         mock_yf.get_news.assert_called_once_with("^FTSE")

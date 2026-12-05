@@ -104,7 +104,7 @@ and what should I test?" without grepping the whole codebase first.
 | `idna` | Not imported directly; host-name encoding under `requests`. Floor `>=3.15` clears published advisories | Non-ASCII host names in scraper and news URLs |
 | `ta` | Technical indicators (RSI, MACD, SMA, OBV) in `indicators.py`, `quant_signals.py`, `anomaly_engine.py`, `alerts/bull_bear_trap_engine.py`, `alerts/crash_engine.py`, `alerts/moonshot_engine.py` | Indicator formula changes would silently shift scores — no dedicated regression test compares indicator values against a fixed expected output beyond `tests/test_indicators_equivalence.py` |
 | `exchange_calendars` | Holiday-aware trading-day calendar, used only inside `time_engine.py` per AGENTS.md rule 12 | New/changed exchange calendar codes (`time_engine._EXCHANGE_CALENDAR_CODES`) |
-| `fake-useragent` | Random User-Agent header generation in `sentiment_engine.py` | API surface (`UserAgent()` constructor / `.random` property) — verified compatible through 2.2.0 |
+| `fake-useragent` | Random User-Agent header generation in `news/sentiment_engine.py` | API surface (`UserAgent()` constructor / `.random` property) — verified compatible through 2.2.0 |
 | `python-slugify` | URL-safe label slugging in `accounts/ghostfolio_sync.py` | Minimal risk — pure string transform |
 | `lxml` | HTML parsing backend, used directly (`accounts/account_scraper_engine.py`'s and the Google News Fetcher's (`news/gfetcher/parse.py`) `lxml.html`) and as `trafilatura`'s/`BeautifulSoup`'s parser | Parsing edge cases on malformed HTML |
 | `cssselect` | CSS-selector support for `lxml.html` (Account Price Scraper, Google News Fetcher news cards) | Selector syntax edge cases |
@@ -116,7 +116,7 @@ and what should I test?" without grepping the whole codebase first.
 | Package | Used for | What could break |
 |---|---|---|
 | `plotly` | All interactive charts (`visuals/*.py`, client-side JS) | `fig.to_html()` output format — see AGENTS.md rule 18's server-rendered-chart caveats |
-| `matplotlib` | Static Fear & Greed chart image (`sentiment_engine.py`), sent as a file attachment via Nextcloud | Rendering/backend changes for headless (non-GUI) image generation |
+| `matplotlib` | Static Fear & Greed chart image (`news/sentiment_engine.py`), sent as a file attachment via Nextcloud | Rendering/backend changes for headless (non-GUI) image generation |
 | `pillow` | Not imported directly; `matplotlib`'s image backend. Floor `>=12.3` clears published advisories | Rendering of the Fear & Greed PNG |
 | `Jinja2` | Template engine for every page in `templates/` | Template syntax changes (rare — Jinja2 is very stable) |
 | `markdown` | Renders markdown to HTML for a Learn/glossary surface (`pages/page_routes.py`) | Markdown syntax edge cases |
@@ -138,7 +138,7 @@ and what should I test?" without grepping the whole codebase first.
 | `hmmlearn` | GaussianHMM regime classification (`macro/regime_engine.py`, `macro/macro_ai_engine.py`) | Model API stability — this package has historically had breaking API changes across majors; pin conservatively |
 | `scipy` | Statistical/optimization routines underpinning `scikit-learn`/`hmmlearn` and used directly in risk calculations; `scipy.optimize.minimize(method="SLSQP")` solves the Portfolio Optimizer's Long-Only mode and, through `backtesting.portfolio_optimizer_engine.long_only_allocations()`, the Strategy Backtester's rolling Steadiest/Best Reward-for-Risk strategies | Rarely breaking on its own; mostly a transitive-compatibility concern with scikit-learn/hmmlearn pins. After an upgrade, run `tests/test_portfolio_optimizer_engine.py` and `tests/test_strategy_backtest_engine.py` — their hand-computed Long-Only answers and look-ahead checks catch SLSQP behaviour changes |
 | `joblib` | Serializes/deserializes every `models/*.joblib` artifact | **Pickle-compatibility risk**: a joblib major upgrade can fail to deserialize models trained under an older version — always retrain (Settings → Machine Learning & AI Engine) after a joblib major-version bump, don't assume old `.joblib` files still load |
-| `transformers` | FinBERT sentiment pipeline (`huggingface_engine.py`) — the only sanctioned NLP path per AGENTS.md rule 4 | `pipeline()` call signature, tokenizer defaults. The floor in `requirements.txt` (`>=5.22.1`) matches the 5.x series the project is tested on |
+| `transformers` | FinBERT sentiment pipeline (`news/huggingface_engine.py`) — the only sanctioned NLP path per AGENTS.md rule 4 | `pipeline()` call signature, tokenizer defaults. The floor in `requirements.txt` (`>=5.22.1`) matches the 5.x series the project is tested on |
 | `torch` | Backend tensor library required by `transformers`'s pipeline; never imported directly by app code. Floor `>=2.14.1` is well above 2.6, the first release that closes the `torch.load` code-execution bug (CVE-2025-32434) | CUDA/CPU wheel selection, not usually an app-code compatibility risk |
 
 ## Testing (dev-only, not shipped)

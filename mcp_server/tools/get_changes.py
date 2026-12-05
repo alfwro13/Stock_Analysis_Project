@@ -20,7 +20,7 @@ from db.helpers import (
 )
 from pages.page_helpers import get_portfolio_heat_row
 from price_history_helpers import load_daily_close, pct_from_anchor
-from sentiment_engine import bucket_fear_greed
+from news.sentiment_engine import bucket_fear_greed
 from time_engine import home_exchange_day_start_utc, home_exchange_local_date
 from utils import clean_display_text, is_synthetic_ticker
 

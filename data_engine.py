@@ -385,7 +385,7 @@ class _RefreshSteps:
 def refresh_single_ticker(ticker: str) -> list:
     """Refresh Values for one ticker (Stock Detail button, MCP): every step's {step, label, result, reason}, result done, skipped or failed."""
     from accounts.accounts_engine import native_currencies
-    from huggingface_engine import update_all_sentiment
+    from news.huggingface_engine import update_all_sentiment
     from markets.market_pulse_write import fetch_and_save_pulse
     from ml.ml_backfill_engine import download_spy_benchmark
     from ml.ml_inference_engine import update_daily_ml_predictions

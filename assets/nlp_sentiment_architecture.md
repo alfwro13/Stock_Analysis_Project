@@ -8,16 +8,16 @@ The subsystem is split across two modules with distinct responsibilities:
 
 | Module | Responsibility |
 |---|---|
-| `huggingface_engine.py` | Model lifecycle, text scoring, news fetching, DB writes, central bank NLP |
-| `sentiment_engine.py` | Macro charts (Fear & Greed, VIX, yield spreads), Plotly HTML cache, Nextcloud alert dispatch |
+| `news/huggingface_engine.py` | Model lifecycle, text scoring, news fetching, DB writes, central bank NLP |
+| `news/sentiment_engine.py` | Macro charts (Fear & Greed, VIX, yield spreads), Plotly HTML cache, Nextcloud alert dispatch |
 
 This separation ensures the model singleton, HuggingFace credentials, and NLP I/O are isolated from the charting and visualisation layer.
 
-Every Plotly chart on `/market-sentiment` (the five built in `sentiment_engine.py`, the seven macro charts and the two Yield vs Nominal GDP charts in `visuals/macro.py`) takes its layout from `visuals.macro.apply_sentiment_chart_layout()`: centred title, legend below the plot, `margin.b` 70, y-axis automargin and one desktop height (`SENTIMENT_CHART_HEIGHT`, 420). `static/js/market_sentiment.js` relayouts them to 400 px under 768 px wide (AGENTS.md rule 18).
+Every Plotly chart on `/market-sentiment` (the five built in `news/sentiment_engine.py`, the seven macro charts and the two Yield vs Nominal GDP charts in `visuals/macro.py`) takes its layout from `visuals.macro.apply_sentiment_chart_layout()`: centred title, legend below the plot, `margin.b` 70, y-axis automargin and one desktop height (`SENTIMENT_CHART_HEIGHT`, 420). `static/js/market_sentiment.js` relayouts them to 400 px under 768 px wide (AGENTS.md rule 18).
 
 ---
 
-## 2. Module: `huggingface_engine.py`
+## 2. Module: `news/huggingface_engine.py`
 
 ### 2.1 Public API
 
@@ -131,7 +131,7 @@ When the News Feed job (or the Stock Detail refresh, through `fetch_ticker_news`
 ```
 news_articles (unscored rows)
         ↓
-huggingface_engine._get_finbert_analyzer()   ← shared singleton
+news.huggingface_engine._get_finbert_analyzer()   ← shared singleton
         ↓
 _score_text(analyzer, headline + " " + summary)   ← headline alone when the summary is a repeated one
         ↓
@@ -212,7 +212,7 @@ Yield metrics rely entirely on quantitative rate-of-change math and bypass the N
 
 `tests/test_yahoo_engine.py::TestGetNews` covers the no-traceback log for expected Yahoo/network failures and traceback logging for unexpected exceptions.
 
-`tests/test_huggingface_engine.py` — 43 tests, fully offline (no model loaded, no network, no DB).
+`tests/news/test_huggingface_engine.py` — 43 tests, fully offline (no model loaded, no network, no DB).
 
 | Class | Tests |
 |---|---|

@@ -22,7 +22,7 @@ from markets.market_pulse_write import clear_stale_extended_quotes, fetch_and_sa
 from markets.market_session_helpers import is_quote_settled
 from accounts.freetrade_engine import enrich_freetrade_instruments, sync_freetrade_universe
 from accounts.ghostfolio_sync import GhostfolioSyncEngine
-from huggingface_engine import update_all_sentiment, run_central_bank_nlp_alert
+from news.huggingface_engine import update_all_sentiment, run_central_bank_nlp_alert
 from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, IntradayBottomEngine
 from alerts.intraday_orchestrator import IntradayOrchestrator
 from macro.macro_calendar_engine import update_macro_calendar
@@ -35,7 +35,7 @@ from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_pred
 from job_process import ChildJobFailed, run_child_job
 from quant_engine import run_daily_quant_scan
 from quant_signals import QuantEngine
-from sentiment_engine import run_nextcloud_alert
+from news.sentiment_engine import run_nextcloud_alert
 from system_check_engine import run_system_checks
 from macro.treasury_auction_engine import check_auction_results
 from accounts.treasury_bill_engine import sweep_matured_bills

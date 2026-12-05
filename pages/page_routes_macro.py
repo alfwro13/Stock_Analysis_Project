@@ -15,7 +15,7 @@ from db.helpers import get_upcoming_macro_events, macro_event_value, sentiment_f
 from db.database import get_connection, get_auction_summary, get_ticker_registry_row, get_ticker_registry_row_by_future
 from macro.macro_data_engine import get_uk_cpi_yoy_series, get_nominal_gdp_yoy_series, yield_gdp_link
 from macro.regime_engine import get_latest_regime
-from sentiment_engine import (
+from news.sentiment_engine import (
     fetch_parquet_data,
     get_sentiment_html,
     get_vix_spy_html,

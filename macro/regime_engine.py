@@ -12,7 +12,7 @@ from db.database import get_connection, get_auction_summary
 from ml.model_compatibility_engine import dump_sklearn_artifact
 from config import HISTORICAL_DIR
 from markets.gilt_engine import GiltDataService
-from sentiment_engine import get_latest_fear_greed
+from news.sentiment_engine import get_latest_fear_greed
 from utils import write_parquet_atomic
 from yahoo_engine import yahoo_engine
 from constants import (

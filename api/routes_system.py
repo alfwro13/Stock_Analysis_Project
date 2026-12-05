@@ -45,7 +45,7 @@ from scheduling.scheduler_engine import (
     get_job_run_history, timeline_days, timeline_window_start, job_label, reload_scheduler, run_xray_risk_cache_job,
     CONFIG_KEY_TO_JOB, _resolve_manifest,
 )
-from sentiment_engine import run_nextcloud_alert
+from news.sentiment_engine import run_nextcloud_alert
 from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
 from tools.network_engine import GLOBAL_IPV6_STATUS, network_routing

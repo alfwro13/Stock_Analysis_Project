@@ -159,7 +159,7 @@ def _label_from_score(score: float) -> str:
 
 def _score_unscoredrows(conn) -> None:
     try:
-        from huggingface_engine import _get_finbert_analyzer, _score_text
+        from news.huggingface_engine import _get_finbert_analyzer, _score_text
     except ImportError:
         logger.warning("News Feed: sentiment_engine not available, skipping sentiment scoring.")
         return

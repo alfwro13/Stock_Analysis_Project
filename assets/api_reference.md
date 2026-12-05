@@ -902,7 +902,7 @@ presentation mapping is left to the caller. `treasury_auction.healthy` reuses th
 last 6 auctions in the past 30 days flagged weak?" window as the `/market-sentiment` page's own
 banner (`db.database.get_auction_summary()`) — `null` when there are no auctions in that window (not
 `true`, which would misleadingly claim "healthy" when there's simply no data to judge). `fear_greed`
-is the newest day stored in `fear_greed_history` (`sentiment_engine.get_latest_fear_greed()`), so it
+is the newest day stored in `fear_greed_history` (`news.sentiment_engine.get_latest_fear_greed()`), so it
 survives a restart; `as_of` is that CNN date. It is `null` only until the first CNN fetch has been stored.
 Every CNN fetch (the `/market-sentiment` chart refresh and the Market Sentiment (Fear & Greed) job)
 upserts the daily series. A request starts the chart refresh when its cache is older than
