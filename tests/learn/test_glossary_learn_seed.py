@@ -1,18 +1,15 @@
-"""tests/test_glossary_learn_seed.py -- integrity of learn_cards_seed.py and its
+"""Integrity of learn/learn_cards_seed.py and its
 1:1 coverage against every glossary term-box (templates/glossary/_*.html)."""
 
 import html
 import re
-import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+from learn import learn_cards_seed
 
-import learn_cards_seed
-
-GLOSSARY_DIR = Path(__file__).parent.parent / "templates" / "glossary"
+GLOSSARY_DIR = Path(__file__).parent.parent.parent / "templates" / "glossary"
 
 TERM_TITLE_RE = re.compile(r'<span class="term-title">(.*?)</span>', re.DOTALL)
 TERM_BOX_RE = re.compile(

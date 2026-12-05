@@ -5,7 +5,7 @@ import logging
 from db.database import get_connection
 from config import BASE_CURRENCY, BASE_DIR, DATA_DIR, FUNDAMENTALS_DIR, HISTORICAL_DIR, WATCHLIST_PATH
 import time_engine
-import learn_cards_seed
+from learn import learn_cards_seed
 from utils import contained_ticker_path, is_valid_ticker, publisher_from_url, repair_feed_summary
 
 logger = logging.getLogger(__name__)

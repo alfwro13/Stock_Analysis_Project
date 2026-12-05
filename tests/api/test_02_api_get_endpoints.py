@@ -1713,7 +1713,8 @@ def test_get_learn_overview_returns_200(client):
     data = _json(resp)
     assert data.get("status") == "success"
     assert isinstance(data.get("levels"), list)
-    assert len(data["levels"]) == len(__import__("learn_cards_seed").LEVELS)
+    from learn import learn_cards_seed
+    assert len(data["levels"]) == len(learn_cards_seed.LEVELS)
     assert "due_count" in data
     assert "weak_terms" in data
     assert "total_learned" in data

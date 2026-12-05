@@ -818,7 +818,7 @@ def test_learn_term_state_has_required_columns():
 
 @pytest.mark.db
 def test_seed_learn_cards_is_populated_and_idempotent():
-    import learn_cards_seed
+    from learn import learn_cards_seed
     conn = _conn()
     try:
         count = conn.execute("SELECT COUNT(*) AS n FROM learn_cards").fetchone()["n"]

@@ -480,7 +480,7 @@ class TestRegistryIntegrity:
         root = Path(__file__).parent.parent
         mismatches = []
         paths = [*root.glob("*.py"), *(root / "tools").glob("*.py"), *(root / "api").glob("*.py"), *(root / "db").glob("*.py"),
-                 *(root / "accounts").glob("*.py"), *(root / "patterns").glob("*.py"), *(root / "visuals").glob("*.py"), *(root / "pages").glob("*.py"), *(root / "backtesting").glob("*.py"), *(root / "ai_prompts").glob("*.py"), *(root / "macro").glob("*.py"), *(root / "universe").glob("*.py"), *(root / "ml").glob("*.py"), *(root / "alerts").glob("*.py"), *(root / "markets").glob("*.py"), *(root / "scheduling").glob("*.py"), *(root / "reports").glob("*.py"), *(root / "mcp_server").rglob("*.py"), *(root / "news").rglob("*.py")]
+                 *(root / "accounts").glob("*.py"), *(root / "patterns").glob("*.py"), *(root / "visuals").glob("*.py"), *(root / "pages").glob("*.py"), *(root / "backtesting").glob("*.py"), *(root / "ai_prompts").glob("*.py"), *(root / "macro").glob("*.py"), *(root / "universe").glob("*.py"), *(root / "ml").glob("*.py"), *(root / "alerts").glob("*.py"), *(root / "markets").glob("*.py"), *(root / "scheduling").glob("*.py"), *(root / "reports").glob("*.py"), *(root / "learn").glob("*.py"), *(root / "mcp_server").rglob("*.py"), *(root / "news").rglob("*.py")]
         for path in paths:
             text = path.read_text(encoding="utf-8")
             constants = dict(constant.findall(text))

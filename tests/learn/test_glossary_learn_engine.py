@@ -1,14 +1,10 @@
-"""tests/test_glossary_learn_engine.py -- Leitner-box SRS math and session building."""
+"""Leitner-box SRS math and session building."""
 
-import sys
-from pathlib import Path
 from datetime import datetime, timezone
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import glossary_learn_engine as engine
+from learn import glossary_learn_engine as engine
 from db import database as _db
 from db import schema as db_schema
 
@@ -188,7 +184,7 @@ def test_build_session_with_section_id_returns_only_that_sections_cards():
         conn.execute("DELETE FROM learn_term_state")
         conn.commit()
 
-        import learn_cards_seed
+        from learn import learn_cards_seed
         expected_total = sum(1 for c in learn_cards_seed.CARDS if c["section_id"] == "candlesticks")
 
         session = engine.build_session(size=30, now=NOW, section_id="candlesticks")
