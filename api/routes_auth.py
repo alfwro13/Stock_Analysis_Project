@@ -7,12 +7,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Qu
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 
+from ai_prompts.ai_dash_menu_engine import generate_prompt as dash_menu_ai_prompt
 from api.deps import FiniteModel, enforce_login_lockout, limiter, record_password_attempt, refuse_writes_during_restore, require_step_up, _error_500
 from config import BASE_DIR, load_config, update_config_atomic, validate_mcp_reports_per_hour, validate_mcp_research_limits, validate_mcp_talk_messages_per_hour, validate_mcp_write_limits
-from constants import INVESTMENT_POLICY_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_RESOLUTION_MAX_CHARS, MCP_PROBLEM_ROWS
+from constants import INVESTMENT_POLICY_MAX_CHARS, MCP_DASH_MENU_TEXT_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_RESOLUTION_MAX_CHARS, MCP_PROBLEM_ROWS
 from db import mcp_write_log
 from db.database import get_connection
-from mcp_server import audit, keys as mcp_keys, problems as mcp_problems, writes as mcp_writes
+from mcp_server import audit, dash_menu, keys as mcp_keys, problems as mcp_problems, writes as mcp_writes
 from mcp_server.auth import lan_enabled
 from mcp_server.resources import investment_policy
 from utils import clean_display_text, write_text_atomic
@@ -411,6 +412,39 @@ def set_mcp_key_writes(request: Request, key_id: int, body: McpLanToggle):
         raise HTTPException(status_code=404, detail="No such MCP key.")
     audit.record_action(f"writes-{'on' if body.enabled else 'off'}: key #{key_id}", request.client.host if request.client else None)
     return {"status": "success", "enabled": body.enabled}
+
+
+class DashMenuBody(BaseModel):
+    text: str = Field(max_length=MCP_DASH_MENU_TEXT_MAX_CHARS)
+
+
+@auth_router.get("/mcp-dash-menu")
+@limiter.limit("60/minute")
+def get_dash_menu(request: Request):
+    catalogue = dash_menu.playbooks()
+    return {
+        "status": "success",
+        "text": dash_menu.menu_text(dash_menu.stored_menu()),
+        "playbooks": [{"name": name, "kind": entry["kind"], "title": entry["title"]} for name, entry in sorted(catalogue.items())],
+    }
+
+
+@auth_router.post("/mcp-dash-menu")
+@limiter.limit("10/minute")
+def save_dash_menu(request: Request, body: DashMenuBody):
+    try:
+        entries = dash_menu.parse_menu(body.text)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    update_config_atomic({"MCP_DASH_MENU": entries})
+    audit.record_action("dash-menu changed", request.client.host if request.client else None)
+    return {"status": "success", "text": dash_menu.menu_text(entries)}
+
+
+@auth_router.get("/mcp-dash-menu/ai-prompt")
+@limiter.limit("20/minute")
+def get_dash_menu_ai_prompt(request: Request):
+    return {"status": "success", "prompt": dash_menu_ai_prompt()}
 
 
 @auth_router.get("/investment-policy")

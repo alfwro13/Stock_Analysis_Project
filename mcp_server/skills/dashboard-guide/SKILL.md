@@ -20,6 +20,7 @@ The dashboard holds the operator's own accounts, Watchlist, signals and market d
 - sell-or-trim: the full playbook for "should I sell or trim anything?", taking profits and getting back within a cap, with the tax wrapper and where the proceeds go.
 - news-buy-ideas: turning market-wide and list news into researched buy ideas, each judged as supported by the data, priced in or hype.
 - policy-review: testing the investment policy and proposing edits.
+- dash-menu: the operator's menu of ready-made questions, when the user says "Dash menu".
 - watch-for-a-bottom: what to watch with Dip Radar during a dip, suggesting a monitor yourself when a ticker worth owning is still falling, and the follow-up verdict (good time to buy, wait or drop it).
 
 ## Which tools answer which question

@@ -530,6 +530,24 @@
                 <div id="mcp-research-limits-msg"></div>
                 <p class="settings-desc" id="mcp-research-usage">Today: – tickers · last hour: –</p>
             </div>
+
+            <div class="settings-panel mt-20" id="mcp-dash-menu-panel" data-search-keywords="dash menu, questions, menu, quick questions, playbooks">
+                <h4 class="settings-panel-header text-blue">Dash Menu</h4>
+                <p class="settings-desc">When you say "Dash menu" to your assistant, it shows these questions (as buttons where its app supports forms, otherwise as a numbered list) and runs the one you pick together with its playbook. Write one question per line as <code>Question | playbook</code>; the playbook is optional. At most 10 lines of 120 characters each.</p>
+                <div id="dash-menu-load-msg"></div>
+                <div class="form-group">
+                    <label for="dash_menu_text">Menu questions</label>
+                    <textarea id="dash_menu_text" class="form-control font-monospace" rows="8" maxlength="4000" spellcheck="false"></textarea>
+                </div>
+                <div class="flex-gap-10">
+                    <button type="button" class="btn btn-primary mt-0" onclick="saveDashMenu()">💾 Save Menu</button>
+                    <button type="button" id="dash-menu-ai-btn" class="ai-btn" onclick="fetchAndCopyAIPrompt('/api/mcp-dash-menu/ai-prompt', 'Dash Menu', this)">&#10024; AI</button>
+                    <abbr title="Copies a prompt for an external AI that includes your current menu, the list of playbooks and your accounts and holdings, so it can suggest better questions.">What does AI copy?</abbr>
+                </div>
+                <div id="dash-menu-save-msg"></div>
+                <h5 class="mt-20">Available playbooks</h5>
+                <ul class="settings-desc" id="dash-menu-playbooks"></ul>
+            </div>
         </details>
 
         <details class="settings-card" id="investment-policy-card" data-search-keywords="mcp investment policy, investment policy, mcp, claude, assistant, rules, limits, never-do list">

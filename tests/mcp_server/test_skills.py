@@ -13,9 +13,10 @@ from mcp_server.tools.get_market_report import ReportArg
 from .helpers import EXPECTED_TOOLS, rpc, table_counts
 
 ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds", "change_id", "research", "buy", "sell"}
-SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "sell-or-trim", "news-buy-ideas", "policy-review", "watch-for-a-bottom"}
+SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "sell-or-trim", "news-buy-ideas", "policy-review", "watch-for-a-bottom", "dash-menu"}
 DECISION_SKILLS = {"what-to-buy", "sell-or-trim", "news-buy-ideas", "policy-review", "watch-for-a-bottom"}
 DIP_RADAR_FIELDS = {"action", "days", "days_max", "dip_radar", "ended", "last_fired_at", "mcp_may_start", "mcp_monitors_max", "mcp_monitors_running", "started_by"}
+DASH_MENU_FIELDS = {"menu", "picked", "closed"}
 MODERN_PROTOCOL = "2026-07-28"
 
 
@@ -46,7 +47,7 @@ class TestSkillFiles:
 
     @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
     def test_every_cited_name_exists(self, skill_dir):
-        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS
+        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS | DASH_MENU_FIELDS
         text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
         cited = set(re.findall(r"`([a-z_]+)`", text))
         assert cited - allowed == set()
