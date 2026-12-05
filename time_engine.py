@@ -438,6 +438,27 @@ def last_settled_session_close_utc(exchange: Optional[str] = None) -> datetime:
         day -= timedelta(days=1)
 
 
+def last_session_open_utc(exchange: Optional[str] = None) -> datetime:
+    """Tz-aware UTC open of the latest regular session of *exchange* that has already opened (previous_open is exclusive, so one minute is added to count the open minute itself)."""
+    if exchange is None:
+        exchange = _load_config().get("HOME_EXCHANGE", _FALLBACK_EXCHANGE)
+    info = EXCHANGE_HOURS.get(exchange, EXCHANGE_HOURS[_FALLBACK_EXCHANGE])
+    now = datetime.now(timezone.utc)
+    calendar = _get_exchange_calendar(exchange)
+    if calendar is not None:
+        try:
+            return calendar.previous_open(pd.Timestamp(now).floor("min") + pd.Timedelta(minutes=1)).to_pydatetime()
+        except Exception as exc:
+            logger.error("Failed to resolve previous session open for %s: %s", exchange, exc)
+    tz = ZoneInfo(info["tz"])
+    day = now.astimezone(tz).date()
+    while True:
+        open_utc = datetime.combine(day, _parse_hm(info["open"]), tzinfo=tz).astimezone(timezone.utc)
+        if day.weekday() < 5 and open_utc <= now:
+            return open_utc
+        day -= timedelta(days=1)
+
+
 def local_hm_from_epoch(epoch: float, tz_name: str) -> str:
     return datetime.fromtimestamp(epoch, tz=ZoneInfo(tz_name)).strftime("%H:%M")
 
