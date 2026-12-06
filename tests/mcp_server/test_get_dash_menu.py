@@ -103,12 +103,21 @@ class TestFormClient:
     def test_the_menu_is_a_pick_list(self, mcp_client, menu):
         params, state = first_round(mcp_client)
         assert params["mode"] == "form" and state
-        options = params["requestedSchema"]["properties"]["question"]["oneOf"]
-        assert options == [{"const": str(n), "title": e["question"]} for n, e in enumerate(MENU, start=1)]
+        question = params["requestedSchema"]["properties"]["question"]
+        assert question["enum"] == [f"{n}. {e['question']}" for n, e in enumerate(MENU, start=1)]
+        assert "oneOf" not in question
+
+    def test_a_repeated_question_picks_its_own_entry(self, mcp_client):
+        repeated = [{"question": "Same", "playbook": None}, {"question": "Same", "playbook": "what_changed"}]
+        with patch("mcp_server.dash_menu.load_config", return_value={"MCP_DASH_MENU": repeated}):
+            _, state = first_round(mcp_client)
+            responses = {FORM_KEY: {"action": "accept", "content": {"question": "2. Same"}}}
+            data = modern(mcp_client, {}, input_responses=responses, request_state=state).json()["result"]["structuredContent"]["data"]
+        assert data["picked"]["number"] == 2 and data["picked"]["playbook"]["kind"] == "prompt"
 
     def test_accept_returns_the_picked_question(self, mcp_client, menu):
         _, state = first_round(mcp_client)
-        responses = {FORM_KEY: {"action": "accept", "content": {"question": "2"}}}
+        responses = {FORM_KEY: {"action": "accept", "content": {"question": "2. What changed?"}}}
         result = modern(mcp_client, {}, input_responses=responses, request_state=state).json()["result"]
         assert result["isError"] is False and "inputRequests" not in result
         data = result["structuredContent"]["data"]
