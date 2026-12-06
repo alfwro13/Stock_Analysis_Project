@@ -100,7 +100,7 @@ def fix_unit_flips(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
     return fixed
 
 
-def trim_listing_break(df: pd.DataFrame) -> pd.DataFrame:
+def trim_listing_break(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
     """A symbol reissued to another company keeps the earlier company's bars, then a run of zero-volume prints, then a jump of more than LISTING_BREAK_RATIO to the first traded bar; the bars before that jump cannot be compared with the new listing's, so they are dropped."""
     if len(df) < 2 or "Volume" not in df.columns:
         return df
@@ -115,6 +115,7 @@ def trim_listing_break(df: pd.DataFrame) -> pd.DataFrame:
         while zero_bars < i and volume[i - 1 - zero_bars] == 0:
             zero_bars += 1
         if zero_bars >= LISTING_BREAK_MIN_ZERO_VOLUME_BARS:
+            logger.info("Listing break for %s: dropped %s daily bars before %s.", ticker, i, df.index[i].date())
             return df.iloc[i:]
     return df
 
@@ -127,7 +128,7 @@ def prepare_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.Da
         if col in df.columns:
             mask = (df[col] == 0) & (df["Close"] > 0)
             df.loc[mask, col] = df.loc[mask, "Close"]
-    df = trim_listing_break(fix_unit_flips(ticker, df))
+    df = trim_listing_break(ticker, fix_unit_flips(ticker, df))
     _learn_reported_session(ticker)
     session = reported_session(ticker)
     if session is not None:
@@ -149,13 +150,21 @@ def write_daily_history(df: pd.DataFrame, path) -> pd.DataFrame:
         stored = pd.read_parquet(path)
     except (OSError, ValueError):
         stored = None
+    ticker = os.path.basename(path)[:-len(".parquet")]
     if stored is not None and not stored.empty and not df.empty:
         window_start = df.index[-1] - pd.DateOffset(years=HISTORY_YEARS)
         uncovered = len(stored[(stored.index >= window_start) & (stored.index < df.index[0])])
         if uncovered >= len(df):
             merged = pd.concat([stored[~stored.index.isin(df.index)], df]).sort_index()
-            df = trim_listing_break(merged[merged.index >= merged.index[-1] - pd.DateOffset(years=HISTORY_YEARS)])
-            logger.info("Kept %s stored daily bars for %s: Yahoo returned only its newest bar(s).", uncovered, os.path.basename(path)[:-len(".parquet")])
+            df = trim_listing_break(ticker, merged[merged.index >= merged.index[-1] - pd.DateOffset(years=HISTORY_YEARS)])
+            logger.info("Kept %s stored daily bars for %s: Yahoo returned only its newest bar(s).", uncovered, ticker)
+        stored_in_window = stored[stored.index >= df.index[-1] - pd.DateOffset(years=HISTORY_YEARS)]
+        if len(df) < len(stored_in_window):
+            logger.warning(
+                "Daily history for %s shrank from %s to %s bars in the %s-year window (first bar %s -> %s).",
+                ticker, len(stored_in_window), len(df), HISTORY_YEARS,
+                stored_in_window.index[0].date(), df.index[0].date(),
+            )
     write_parquet_atomic(df, path)
     return df
 

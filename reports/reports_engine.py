@@ -4,7 +4,7 @@ import time
 from typing import List, Dict, Any
 from db.database import get_connection
 import time_engine
-from db.helpers import ml_fresh_since, sentiment_fresh_since
+from db.helpers import ml_fresh_since, report_quant_fresh_since, sentiment_fresh_since
 from utils import upcoming_iso_date, utc_today_iso
 from helpers.fundamentals_helpers import (
     compute_quality_grade, get_earnings_days,
@@ -43,7 +43,7 @@ def report_data_stamp() -> tuple:
 
 
 def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
-    """The Market Screener dataset: the newest quant_signals row of every universe ticker with its fundamentals, quality grade and days to earnings."""
+    """The Market Screener dataset: the newest quant_signals row of every universe ticker scored within REPORT_QUANT_MAX_AGE_TRADING_DAYS, with its fundamentals, quality grade and days to earnings."""
     conn = None
     try:
         conn = get_connection()
@@ -51,6 +51,7 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
         WITH latest_quant AS (
             SELECT ticker, MAX(date) AS max_date
             FROM quant_signals
+            WHERE date >= ?
             GROUP BY ticker
         ),
         latest_sentiment AS (
@@ -99,7 +100,7 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
         if freetrade_only:
             query += " WHERE m.is_freetrade = 1"
 
-        rows = conn.execute(query, (sentiment_fresh_since(), ml_fresh_since())).fetchall()
+        rows = conn.execute(query, (report_quant_fresh_since(), sentiment_fresh_since(), ml_fresh_since())).fetchall()
         today_str = time_engine.now_local().strftime('%Y-%m-%d')
         data = []
         for row in rows:
@@ -128,6 +129,7 @@ def get_sector_trends() -> List[Dict[str, Any]]:
         WITH latest AS (
             SELECT ticker, MAX(date) AS max_date
             FROM quant_signals
+            WHERE date >= ?
             GROUP BY ticker
         )
         SELECT
@@ -155,7 +157,7 @@ def get_sector_trends() -> List[Dict[str, Any]]:
         GROUP BY 1, 2
         ORDER BY 1 ASC, 4 DESC
         """
-        cursor.execute(query)
+        cursor.execute(query, (report_quant_fresh_since(),))
         rows = cursor.fetchall()
         return [dict(row) for row in rows]
     finally:
@@ -174,6 +176,7 @@ def get_mean_reversion_setups(max_rsi: float = MEAN_REVERSION_DEFAULT_MAX_RSI, m
         WITH latest AS (
             SELECT ticker, MAX(date) AS max_date
             FROM quant_signals
+            WHERE date >= ?
             GROUP BY ticker
         )
         SELECT
@@ -197,7 +200,7 @@ def get_mean_reversion_setups(max_rsi: float = MEAN_REVERSION_DEFAULT_MAX_RSI, m
         ORDER BY q.rsi_14 ASC
         LIMIT 500
         """
-        cursor.execute(query, (max_rsi,))
+        cursor.execute(query, (report_quant_fresh_since(), max_rsi))
         rows = cursor.fetchall()
         return [dict(row) for row in rows if row['distance_from_200d_pct'] >= min_sma_distance]
     finally:
@@ -216,6 +219,7 @@ def get_leaders_laggards() -> List[Dict[str, Any]]:
         WITH latest AS (
             SELECT ticker, MAX(date) AS max_date
             FROM quant_signals
+            WHERE date >= ?
             GROUP BY ticker
         )
         SELECT
@@ -246,7 +250,7 @@ def get_leaders_laggards() -> List[Dict[str, Any]]:
         ORDER BY q.rsi_14 DESC, q.macd_hist DESC
         LIMIT 500
         """
-        cursor.execute(query)
+        cursor.execute(query, (report_quant_fresh_since(),))
         rows = cursor.fetchall()
         return [dict(row) for row in rows]
     finally:
@@ -267,6 +271,7 @@ def get_dividend_harvest_setups(
         WITH latest AS (
             SELECT ticker, MAX(date) AS max_date
             FROM quant_signals
+            WHERE date >= ?
             GROUP BY ticker
         )
         SELECT
@@ -299,7 +304,7 @@ def get_dividend_harvest_setups(
         LIMIT 500
         """
 
-        cursor.execute(query, (ml_fresh_since(), min_yield, min_score, utc_today_iso()))
+        cursor.execute(query, (report_quant_fresh_since(), ml_fresh_since(), min_yield, min_score, utc_today_iso()))
         rows = cursor.fetchall()
 
         results = [dict(row) for row in rows if upcoming_iso_date(row['ex_dividend_date'])]
@@ -323,7 +328,7 @@ def get_quality_compounders() -> List[Dict[str, Any]]:
         WITH latest_price AS (
             SELECT q.ticker, q.close_price
             FROM quant_signals q
-            INNER JOIN (SELECT ticker, MAX(date) AS max_date FROM quant_signals GROUP BY ticker) l
+            INNER JOIN (SELECT ticker, MAX(date) AS max_date FROM quant_signals WHERE date >= ? GROUP BY ticker) l
                 ON q.ticker = l.ticker AND q.date = l.max_date
         )
         SELECT
@@ -361,7 +366,7 @@ def get_quality_compounders() -> List[Dict[str, Any]]:
         LIMIT 500
         """
         cursor.execute(query, (
-            QUALITY_COMPOUNDER_MIN_ROE, QUALITY_COMPOUNDER_MAX_DEBT_TO_EQUITY, QUALITY_COMPOUNDER_MIN_MARGIN,
+            report_quant_fresh_since(), QUALITY_COMPOUNDER_MIN_ROE, QUALITY_COMPOUNDER_MAX_DEBT_TO_EQUITY, QUALITY_COMPOUNDER_MIN_MARGIN,
             QUALITY_COMPOUNDER_MIN_GROWTH, QUALITY_COMPOUNDER_MIN_CURRENT_RATIO, QUALITY_COMPOUNDER_MIN_SCORE,
             QUALITY_COMPOUNDER_MIN_PE, QUALITY_COMPOUNDER_MAX_PE,
         ))
@@ -384,7 +389,7 @@ def get_quality_on_sale() -> List[Dict[str, Any]]:
         WITH latest_price AS (
             SELECT q.ticker, q.close_price
             FROM quant_signals q
-            INNER JOIN (SELECT ticker, MAX(date) AS max_date FROM quant_signals GROUP BY ticker) l
+            INNER JOIN (SELECT ticker, MAX(date) AS max_date FROM quant_signals WHERE date >= ? GROUP BY ticker) l
                 ON q.ticker = l.ticker AND q.date = l.max_date
         )
         SELECT
@@ -425,7 +430,7 @@ def get_quality_on_sale() -> List[Dict[str, Any]]:
         LIMIT 500
         """
         cursor.execute(query, (
-            QUALITY_ON_SALE_MAX_PRICE_VS_52W_LOW, QUALITY_ON_SALE_MIN_ROE, QUALITY_ON_SALE_MAX_DEBT_TO_EQUITY,
+            report_quant_fresh_since(), QUALITY_ON_SALE_MAX_PRICE_VS_52W_LOW, QUALITY_ON_SALE_MIN_ROE, QUALITY_ON_SALE_MAX_DEBT_TO_EQUITY,
             QUALITY_ON_SALE_MIN_MARGIN, QUALITY_ON_SALE_MAX_PE, QUALITY_ON_SALE_MIN_SCORE,
         ))
         rows = cursor.fetchall()
@@ -449,7 +454,7 @@ def get_garp_tenbaggers() -> List[Dict[str, Any]]:
             SELECT q.ticker, q.close_price,
                    CASE WHEN q.ml_scored_at >= ? THEN q.ml_confidence_score END AS ml_confidence_score
             FROM quant_signals q
-            INNER JOIN (SELECT ticker, MAX(date) AS max_date FROM quant_signals GROUP BY ticker) l
+            INNER JOIN (SELECT ticker, MAX(date) AS max_date FROM quant_signals WHERE date >= ? GROUP BY ticker) l
                 ON q.ticker = l.ticker AND q.date = l.max_date
         )
         SELECT
@@ -488,7 +493,7 @@ def get_garp_tenbaggers() -> List[Dict[str, Any]]:
         LIMIT 500
         """
         cursor.execute(query, (
-            ml_fresh_since(), GARP_MAX_PEG, GARP_MIN_GROWTH, GARP_MIN_ROE, GARP_MIN_FORWARD_PE, GARP_MAX_FORWARD_PE, GARP_MIN_MARKET_CAP,
+            ml_fresh_since(), report_quant_fresh_since(), GARP_MAX_PEG, GARP_MIN_GROWTH, GARP_MIN_ROE, GARP_MIN_FORWARD_PE, GARP_MAX_FORWARD_PE, GARP_MIN_MARKET_CAP,
         ))
         rows = cursor.fetchall()
         return [dict(row) for row in rows]

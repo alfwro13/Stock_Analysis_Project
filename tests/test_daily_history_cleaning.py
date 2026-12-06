@@ -93,32 +93,32 @@ class TestTrimListingBreak:
 
     def test_drops_bars_before_a_jump_that_follows_stale_zero_volume_prints(self):
         df, first = self._listing()
-        trimmed = writer.trim_listing_break(df)
+        trimmed = writer.trim_listing_break("TEST", df)
         assert len(trimmed) == len(df) - first
         assert trimmed["Close"].iloc[0] == pytest.approx(4.15)
 
     def test_a_jump_after_only_a_few_zero_volume_bars_is_kept(self):
         df, _ = self._listing(zero_bars=writer.LISTING_BREAK_MIN_ZERO_VOLUME_BARS - 1)
-        assert writer.trim_listing_break(df) is df
+        assert writer.trim_listing_break("TEST", df) is df
 
     def test_a_jump_inside_the_unit_flip_range_is_not_a_listing_break(self):
         df = pd.concat([_bars([40.0] * 10, volume=0.0), _bars([4000.0] * 10, volume=500.0, start="2026-02-02")])
-        assert writer.trim_listing_break(df) is df
+        assert writer.trim_listing_break("TEST", df) is df
 
     def test_stale_prints_without_a_jump_are_kept(self):
         df = _bars([0.0024] * 40, volume=0.0)
-        assert writer.trim_listing_break(df) is df
+        assert writer.trim_listing_break("TEST", df) is df
 
     def test_the_last_break_wins(self):
         first, _ = self._listing()
         second = _bars([900.0 + i for i in range(10)], volume=0.0, start="2026-04-06")
         third = _bars([0.9 + i / 100 for i in range(10)], volume=800.0, start="2026-04-20")
-        trimmed = writer.trim_listing_break(pd.concat([first, second, third]))
+        trimmed = writer.trim_listing_break("TEST", pd.concat([first, second, third]))
         assert trimmed["Close"].iloc[0] == pytest.approx(0.9)
 
     def test_fx_frames_with_no_volume_are_never_trimmed(self):
         df = _bars(list(np.linspace(1.2, 1.3, 40)), volume=0.0)
-        assert writer.trim_listing_break(df) is df
+        assert writer.trim_listing_break("TEST", df) is df
 
 
 class TestWriterPaths:
@@ -137,6 +137,42 @@ class TestWriterPaths:
         written = writer.write_daily_history(answer, path)
         assert len(written) == len(df) - first
         assert len(pd.read_parquet(path)) == len(df) - first
+
+
+class TestShrinkWarning:
+    def _stored(self, tmp_path, n=40):
+        path = tmp_path / "SHRK.parquet"
+        _bars(_pence(n, 100.0), start="2026-05-04").to_parquet(path)
+        return path
+
+    def test_a_shorter_frame_than_the_stored_window_logs_a_warning(self, tmp_path, caplog):
+        path = self._stored(tmp_path)
+        stored = pd.read_parquet(path)
+        with caplog.at_level("WARNING", logger=writer.logger.name):
+            writer.write_daily_history(stored.iloc[10:], path)
+        assert "Daily history for SHRK shrank from 40 to 30 bars" in caplog.text
+
+    @pytest.mark.parametrize("keep", [slice(None), slice(0, 40)])
+    def test_an_equal_frame_logs_no_warning(self, tmp_path, caplog, keep):
+        path = self._stored(tmp_path)
+        with caplog.at_level("WARNING", logger=writer.logger.name):
+            writer.write_daily_history(pd.read_parquet(path).iloc[keep], path)
+        assert "shrank" not in caplog.text
+
+    def test_a_longer_frame_logs_no_warning(self, tmp_path, caplog):
+        path = self._stored(tmp_path, 30)
+        longer = _bars(_pence(40, 100.0), start="2026-05-04")
+        with caplog.at_level("WARNING", logger=writer.logger.name):
+            writer.write_daily_history(longer, path)
+        assert "shrank" not in caplog.text
+
+    def test_bars_older_than_the_two_year_window_do_not_count(self, tmp_path, caplog):
+        path = tmp_path / "SHRK.parquet"
+        _bars(_pence(40, 100.0), start="2020-01-06").to_parquet(path)
+        newer = _bars(_pence(30, 100.0), start="2026-05-04")
+        with caplog.at_level("WARNING", logger=writer.logger.name):
+            writer.write_daily_history(newer, path)
+        assert "shrank" not in caplog.text
 
 
 REBUILT_DATE = str(pd.bdate_range("2026-01-05", periods=320)[300].date())

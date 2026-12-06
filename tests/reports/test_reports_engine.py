@@ -7,12 +7,14 @@ Focus on Python-side logic that the SQL cannot enforce:
   - A database error propagates (it is never reported as an empty screen) and the connection is closed.
 """
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from unittest.mock import patch, MagicMock
 
+from constants import REPORT_QUANT_MAX_AGE_TRADING_DAYS
 from db import database
+from db.helpers import trading_day_cutoff_date
 from reports.reports_engine import (
     get_dividend_harvest_setups,
     get_mean_reversion_setups,
@@ -38,11 +40,22 @@ def _seed_universe(conn, ticker, company="Test Co", sector="Technology"):
     )
 
 
-def _seed_quant_signal(conn, ticker, rsi=50.0, close=100.0, sma_50=90.0, sma_200=80.0):
+FIXED_TODAY = date(2026, 12, 7)
+FRESH_DATE = "2026-12-04"
+STALE_DATE = "2026-11-27"
+
+
+@pytest.fixture(autouse=True)
+def _pin_report_today():
+    with patch("reports.reports_engine.report_quant_fresh_since", lambda: trading_day_cutoff_date(FIXED_TODAY, REPORT_QUANT_MAX_AGE_TRADING_DAYS).isoformat()):
+        yield
+
+
+def _seed_quant_signal(conn, ticker, rsi=50.0, close=100.0, sma_50=90.0, sma_200=80.0, day=FRESH_DATE):
     conn.execute(
         "INSERT OR REPLACE INTO quant_signals (ticker, date, rsi_14, close_price, sma_50, sma_200) "
         "VALUES (?,?,?,?,?,?)",
-        (ticker, "2026-06-01", rsi, close, sma_50, sma_200),
+        (ticker, day, rsi, close, sma_50, sma_200),
     )
 
 
@@ -265,3 +278,66 @@ class TestScreenerReverseDcf:
         a, b = rows["TSTDCF_A"], rows["TSTDCF_B"]
         assert (a["implied_fcf_cagr"], a["expectation_gap"], a["dcf_verdict"], a["implied_revenue_cagr"]) == (0.07, 0.03, "Stretched", 0.05)
         assert all(b[k] is None for k in ("implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr", "dcf_na_reason"))
+
+
+class TestStaleQuantRowsLeaveReports:
+    """A ticker whose newest quant_signals row is older than REPORT_QUANT_MAX_AGE_TRADING_DAYS trading days drops out."""
+
+    def test_the_cutoff_is_five_trading_days_before_today(self):
+        assert trading_day_cutoff_date(FIXED_TODAY, REPORT_QUANT_MAX_AGE_TRADING_DAYS).isoformat() == "2026-11-30"
+
+    def test_screener_and_leaders_keep_the_fresh_ticker_and_drop_the_stale_one(self):
+        conn = database.get_connection()
+        try:
+            for t, day in (("TSTSTALE_FRESH", FRESH_DATE), ("TSTSTALE_OLD", STALE_DATE)):
+                _seed_universe(conn, t)
+                _seed_quant_signal(conn, t, day=day)
+            conn.commit()
+        finally:
+            conn.close()
+        screener = {r["ticker"] for r in get_screener_rows(False) if r["ticker"].startswith("TSTSTALE_")}
+        leaders = {r["ticker"] for r in get_leaders_laggards() if r["ticker"].startswith("TSTSTALE_")}
+        assert screener == leaders == {"TSTSTALE_FRESH"}
+
+    def test_a_ticker_is_judged_by_its_newest_row_not_an_older_one(self):
+        conn = database.get_connection()
+        try:
+            _seed_universe(conn, "TSTSTALE_MIX")
+            _seed_quant_signal(conn, "TSTSTALE_MIX", day=STALE_DATE)
+            _seed_quant_signal(conn, "TSTSTALE_MIX", day=FRESH_DATE)
+            conn.commit()
+        finally:
+            conn.close()
+        assert "TSTSTALE_MIX" in {r["ticker"] for r in get_leaders_laggards()}
+
+    def test_garp_binds_the_cutoff_after_the_ml_cutoff(self):
+        conn = database.get_connection()
+        try:
+            for t, day in (("TSTSTALE_GFRESH", FRESH_DATE), ("TSTSTALE_GOLD", STALE_DATE)):
+                _seed_universe(conn, t)
+                _seed_quant_signal(conn, t, close=77.0, day=day)
+                conn.execute(
+                    "INSERT OR REPLACE INTO stock_signals (ticker, quote_type, peter_lynch_peg, revenue_growth, roe, forward_pe, market_cap) "
+                    "VALUES (?, 'EQUITY', 0.5, 0.3, 0.3, 20.0, 5e9)",
+                    (t,),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+        rows = {r["ticker"]: r for r in get_garp_tenbaggers() if r["ticker"].startswith("TSTSTALE_")}
+        assert rows["TSTSTALE_GFRESH"]["close_price"] == 77.0
+        assert rows["TSTSTALE_GOLD"]["close_price"] is None
+
+    def test_quality_compounders_show_no_price_for_a_stale_row(self):
+        conn = database.get_connection()
+        try:
+            for t, day in (("TSTSTALE_QFRESH", FRESH_DATE), ("TSTSTALE_QOLD", STALE_DATE)):
+                _seed_universe(conn, t)
+                _seed_quant_signal(conn, t, close=55.0, day=day)
+                _seed_stock_signal(conn, t)
+            conn.commit()
+        finally:
+            conn.close()
+        rows = {r["ticker"]: r for r in get_quality_compounders() if r["ticker"].startswith("TSTSTALE_")}
+        assert rows["TSTSTALE_QFRESH"]["close_price"] == 55.0
+        assert rows["TSTSTALE_QOLD"]["close_price"] is None
