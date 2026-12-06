@@ -693,7 +693,7 @@ def api_ticker_search(request: Request, q: str = Query(..., max_length=TICKER_SE
     try:
         if not q or not q.strip():
             return JSONResponse(status_code=422, content={"status": "error", "message": "q is required."})
-        results = yahoo_engine.search_ticker(q.strip())
+        results = yahoo_engine.search_ticker(q.strip()) or []
         scopes = local_ticker_scopes([r["ticker"] for r in results])
         results = [{**r, "scope": scopes.get(r["ticker"].upper())} for r in results]
         return JSONResponse(content={"status": "success", "results": results})

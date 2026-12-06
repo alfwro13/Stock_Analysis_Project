@@ -1303,6 +1303,14 @@ def test_ticker_search_scope_is_null_for_untracked_ticker(client):
 
 
 @pytest.mark.api
+def test_ticker_search_answers_a_failed_yahoo_search_with_no_results(client):
+    with patch("api.routes_accounts.yahoo_engine.search_ticker", return_value=None):
+        resp = client.get("/api/ticker-search?q=new")
+    assert resp.status_code == 200
+    assert _json(resp) == {"status": "success", "results": []}
+
+
+@pytest.mark.api
 def test_ticker_search_rejects_overlong_query(client):
     assert client.get("/api/ticker-search?q=" + "a" * 101).status_code == 422
 

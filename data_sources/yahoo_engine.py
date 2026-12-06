@@ -900,13 +900,12 @@ class YahooEngine:
         self._set(key, listings, _TTLS["isin_search"])
         return listings
 
-    def search_ticker(self, query: str, max_results: int = 8) -> list[dict]:
-        """Company-name or ticker search (Watchlist add, navbar Search, MCP find_ticker), cached 1 h."""
+    def search_ticker(self, query: str, max_results: int = 8) -> Optional[list[dict]]:
+        """Company-name or ticker search (Watchlist add, navbar Search, MCP find_ticker), cached 1 h; None on failure (never cached)."""
         key = f"ticker_search:{query.lower()}:{max_results}"
         cached = self._get(key)
         if cached is not None:
             return cached
-        result: list[dict] = []
         try:
             quotes = _yahoo_call(f"Ticker Search: {query}", lambda session: yf.Search(query, max_results=max_results, session=session).quotes)
             result = [
@@ -921,6 +920,7 @@ class YahooEngine:
             self._set(key, result, _TTLS["ticker_search"])
         except Exception:
             logger.error("search_ticker failed for %s", query, exc_info=True)
+            return None
         return result
 
     def get_stats(self) -> dict:

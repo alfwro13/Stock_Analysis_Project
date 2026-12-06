@@ -1,0 +1,22 @@
+from data_sources.types import Dataset, Market
+from data_sources.yahoo import YahooAdapter
+from daily_history_writer import history_exchange
+
+US_EXCHANGES = frozenset({"NYSE"})
+
+ADAPTERS: dict = {"yahoo": YahooAdapter()}
+
+ROUTES: dict[tuple[Dataset, Market], tuple[str, ...]] = {(dataset, market): ("yahoo",) for dataset in Dataset for market in Market}
+
+
+def market_of(ticker: str) -> Market:
+    """Suffix-only classification: resolve_ticker_exchange() without suffix_only would call a plain ticker like AAPL a LSE ticker."""
+    if ticker.endswith(("=X", "=F")) or ticker.startswith(("^", "0P")):
+        return Market.OTHER
+    if "." in ticker:
+        return Market.UK if ticker.upper().endswith(".L") else Market.OTHER
+    return Market.US if history_exchange(ticker) in US_EXCHANGES else Market.OTHER
+
+
+def chain(dataset: Dataset, market: Market) -> tuple[str, ...]:
+    return ROUTES.get((dataset, market), ())

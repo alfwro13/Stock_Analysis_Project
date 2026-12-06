@@ -1715,9 +1715,10 @@ class TestSearchTicker:
             assert mock_search_cls.call_count == 1
 
     @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
-    def test_returns_empty_list_on_exception(self, mock_ctx):
+    def test_returns_none_on_exception_and_does_not_cache_it(self, mock_ctx):
         mock_ctx.side_effect = RuntimeError("network down")
-        assert self.eng.search_ticker("anything") == []
+        assert self.eng.search_ticker("anything") is None
+        assert self.eng._get("ticker_search:anything:8") is None
 
 
 # ─── TestSingleton ────────────────────────────────────────────────────────────

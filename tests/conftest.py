@@ -216,7 +216,7 @@ def offline_yahoo():
         "get_insider_transactions": None, "get_earnings_dates": None, "get_fund_holdings": None,
         "get_fund_sector_weightings": None, "get_ticker_actions": None,
         "get_annual_financials": (None, None, None), "_fetch_fx_rate": None,
-        "get_single_ticker_history": None, "search_by_isin": None, "search_ticker": [],
+        "get_single_ticker_history": None, "search_by_isin": None, "search_ticker": None,
     }
     with contextlib.ExitStack() as stack:
         for name, answer in answers.items():
@@ -389,3 +389,80 @@ def fake_inference_df():
         })
 
     return build
+
+
+class FakeSource:
+    """A router source answering from a script and recording every call; `fetch_many` exists only when bulk=True."""
+
+    def __init__(self, name: str, bulk: bool = False):
+        self.name = name
+        self.label = name
+        self.capabilities = {}
+        self.unavailable_reason = None
+        self.answers: dict = {}
+        self.calls: list = []
+        if bulk:
+            self.fetch_many = self._fetch_many
+
+    def unavailable(self):
+        return self.unavailable_reason
+
+    def answer(self, dataset, value, ticker=None):
+        """Script an authoritative answer (an empty value included); ticker=None answers every ticker."""
+        from data_sources.types import Fetched
+
+        self.answers[(dataset, ticker)] = Fetched(value=value, source=self.name, fetched_at=1.0)
+
+    def fail(self, dataset, ticker=None):
+        self.answers[(dataset, ticker)] = None
+
+    def _scripted(self, dataset, ticker):
+        key = (dataset, ticker) if (dataset, ticker) in self.answers else (dataset, None)
+        return self.answers.get(key)
+
+    def fetch(self, dataset, ticker, **params):
+        self.calls.append(("fetch", dataset, ticker, params))
+        return self._scripted(dataset, ticker)
+
+    def _fetch_many(self, dataset, tickers, **params):
+        self.calls.append(("fetch_many", dataset, list(tickers), params))
+        found = {t: self._scripted(dataset, t) for t in tickers}
+        return {t: f for t, f in found.items() if f is not None}
+
+
+class FakeSources:
+    def __init__(self):
+        self.sources: dict[str, FakeSource] = {}
+
+    def add(self, name: str, *, bulk: bool = False, routed: bool = True) -> FakeSource:
+        """Register a source declaring every dataset x market; routed=True puts it on every route, in registration order."""
+        from data_sources import registry
+        from data_sources.types import Dataset, Market
+
+        source = FakeSource(name, bulk)
+        source.capabilities = {d: frozenset(Market) for d in Dataset}
+        self.sources[name] = source
+        registry.ADAPTERS[name] = source
+        if routed:
+            for dataset in Dataset:
+                for market in Market:
+                    self.route(dataset, market, *registry.chain(dataset, market), name)
+        return source
+
+    def route(self, dataset, market, *names: str) -> None:
+        from data_sources import registry
+
+        registry.ROUTES[(dataset, market)] = tuple(dict.fromkeys(names))
+
+    def calls(self) -> list:
+        return [(n, c) for n, s in self.sources.items() for c in s.calls]
+
+
+@pytest.fixture
+def fake_sources(monkeypatch):
+    """Replaces the registry's ROUTES and ADAPTERS with empty ones for the test; add() registers fake sources."""
+    from data_sources import registry
+
+    monkeypatch.setattr(registry, "ROUTES", {})
+    monkeypatch.setattr(registry, "ADAPTERS", {})
+    return FakeSources()

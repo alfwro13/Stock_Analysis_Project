@@ -1777,6 +1777,56 @@ def init_db() -> None:
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_yahoo_api_call_log_date ON yahoo_api_call_log(date)')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS data_source_state (
+                source               TEXT PRIMARY KEY,
+                cooldown_until       TEXT,
+                reason               TEXT,
+                consecutive_refusals INTEGER NOT NULL DEFAULT 0,
+                auth_failed_at       TEXT,
+                last_success_at      TEXT
+            )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS data_source_call_stats (
+                date              TEXT NOT NULL,
+                source            TEXT NOT NULL,
+                interface         TEXT NOT NULL,
+                calls             INTEGER NOT NULL DEFAULT 0,
+                ok                INTEGER NOT NULL DEFAULT 0,
+                rate_limited      INTEGER NOT NULL DEFAULT 0,
+                failed            INTEGER NOT NULL DEFAULT 0,
+                lib_logged_errors INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (date, source, interface)
+            )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS data_source_call_log (
+                id                INTEGER PRIMARY KEY AUTOINCREMENT,
+                call_time         TEXT NOT NULL,
+                date              TEXT NOT NULL,
+                source            TEXT NOT NULL,
+                interface         TEXT NOT NULL,
+                status            TEXT NOT NULL,
+                job_id            TEXT,
+                action_context    TEXT,
+                dataset           TEXT,
+                lib_logged_errors INTEGER NOT NULL DEFAULT 0
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_data_source_call_log_date ON data_source_call_log(date)')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS data_provenance (
+                dataset    TEXT NOT NULL,
+                key        TEXT NOT NULL,
+                field      TEXT NOT NULL,
+                source     TEXT NOT NULL,
+                fetched_at TEXT NOT NULL,
+                as_of      TEXT,
+                PRIMARY KEY (dataset, key, field)
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS accounts (
                 id              INTEGER PRIMARY KEY AUTOINCREMENT,
                 name            TEXT NOT NULL,
@@ -2878,6 +2928,60 @@ def migrate_db(conn, cursor) -> None:
             conn.commit()
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to add yf_logged_errors to yahoo_api_call_log: %s", e)
+
+    try:
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS data_source_state (
+                source               TEXT PRIMARY KEY,
+                cooldown_until       TEXT,
+                reason               TEXT,
+                consecutive_refusals INTEGER NOT NULL DEFAULT 0,
+                auth_failed_at       TEXT,
+                last_success_at      TEXT
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS data_source_call_stats (
+                date              TEXT NOT NULL,
+                source            TEXT NOT NULL,
+                interface         TEXT NOT NULL,
+                calls             INTEGER NOT NULL DEFAULT 0,
+                ok                INTEGER NOT NULL DEFAULT 0,
+                rate_limited      INTEGER NOT NULL DEFAULT 0,
+                failed            INTEGER NOT NULL DEFAULT 0,
+                lib_logged_errors INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (date, source, interface)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS data_source_call_log (
+                id                INTEGER PRIMARY KEY AUTOINCREMENT,
+                call_time         TEXT NOT NULL,
+                date              TEXT NOT NULL,
+                source            TEXT NOT NULL,
+                interface         TEXT NOT NULL,
+                status            TEXT NOT NULL,
+                job_id            TEXT,
+                action_context    TEXT,
+                dataset           TEXT,
+                lib_logged_errors INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_data_source_call_log_date ON data_source_call_log(date)")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS data_provenance (
+                dataset    TEXT NOT NULL,
+                key        TEXT NOT NULL,
+                field      TEXT NOT NULL,
+                source     TEXT NOT NULL,
+                fetched_at TEXT NOT NULL,
+                as_of      TEXT,
+                PRIMARY KEY (dataset, key, field)
+            )
+        """)
+        conn.commit()
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Data Sources tables: %s", e)
 
     # account_value_history_currency (guard for pre-feature DBs)
     try:

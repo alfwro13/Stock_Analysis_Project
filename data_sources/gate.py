@@ -1,0 +1,208 @@
+import logging
+import math
+import queue
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from db import data_sources as store
+from time_engine import parse_stored_utc
+
+logger = logging.getLogger(__name__)
+
+STATUSES = ("ok", "rate_limited", "failed")
+QUEUE_MAX = 10000
+CALL_LOG_RETENTION_DAYS = 8
+PRUNE_INTERVAL_SECS = 3600.0
+SUCCESS_PERSIST_INTERVAL_SECS = 300.0
+
+_queue: "queue.Queue" = queue.Queue(maxsize=QUEUE_MAX)
+_writer_started = False
+_writer_init_lock = threading.Lock()
+_last_prune = 0.0
+_dropped = 0
+
+
+class BreakerOpenError(Exception):
+    """Raised instead of sending a request while the source's cooldown is open."""
+
+    def __init__(self, source: str):
+        super().__init__("%s cooldown open; request not sent" % source)
+        self.source = source
+
+
+def _enqueue(item: tuple) -> None:
+    global _dropped
+    _ensure_writer()
+    try:
+        _queue.put_nowait(item)
+    except queue.Full:
+        _dropped += 1
+        if _dropped % 1000 == 1:
+            logger.warning("Data source stats queue is full; %d records dropped so far", _dropped)
+
+
+def dropped_records() -> int:
+    return _dropped
+
+
+def flush(timeout: float = 10.0) -> bool:
+    """Waits until the writer has stored every queued record; False when it did not finish in time."""
+    deadline = time.monotonic() + timeout
+    while _queue.unfinished_tasks:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
+def _ensure_writer() -> None:
+    global _writer_started
+    if _writer_started:
+        return
+    with _writer_init_lock:
+        if _writer_started:
+            return
+        _writer_started = True
+    threading.Thread(target=_writer, name="data-source-writer", daemon=True).start()
+
+
+def _writer() -> None:
+    while True:
+        try:
+            item = _queue.get(timeout=60)
+        except queue.Empty:
+            continue
+        try:
+            kind, args = item[0], item[1:]
+            if kind == "call":
+                store.record_call(*args)
+                _maybe_prune_call_log()
+            elif kind == "refusal":
+                store.record_refusal(*args)
+            elif kind == "success":
+                store.record_success(*args)
+        except Exception as e:
+            logger.warning("Data source writer error: %s", e)
+        finally:
+            _queue.task_done()
+
+
+def _maybe_prune_call_log() -> None:
+    global _last_prune
+    now = time.time()
+    if now - _last_prune < PRUNE_INTERVAL_SECS:
+        return
+    _last_prune = now
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=CALL_LOG_RETENTION_DAYS)).strftime("%Y-%m-%d")
+    try:
+        store.prune_call_log(cutoff)
+    except Exception as e:
+        logger.warning("Could not prune data source call log: %s", e)
+
+
+class ProviderGate:
+    """Pacing, a timed circuit breaker and call accounting for one data source; callers never sleep under a lock the web threads need."""
+
+    def __init__(self, source: str, *, cooldown_seconds: float, min_interval_seconds: float = 0.0, persist_cooldown: bool = False):
+        self.source = source
+        self.cooldown_seconds = cooldown_seconds
+        self.min_interval_seconds = min_interval_seconds
+        self.persist_cooldown = persist_cooldown
+        self._ready = threading.Event()
+        self._ready.set()
+        self._trip_lock = threading.Lock()
+        self._trips = 0
+        self._pace_lock = threading.Lock()
+        self._next_slot = 0.0
+        self._has_refusals = False
+        self._last_success_persist: Optional[float] = None
+        if persist_cooldown:
+            self._load_state()
+
+    def _load_state(self) -> None:
+        try:
+            state = store.get_state(self.source)
+        except Exception as e:
+            logger.warning("Could not read the stored %s cooldown: %s", self.source, e)
+            return
+        if not state:
+            return
+        self._has_refusals = bool(state["consecutive_refusals"])
+        until = parse_stored_utc(state["cooldown_until"])
+        remaining = (until - datetime.now(timezone.utc)).total_seconds() if until else 0.0
+        if remaining > 0:
+            self._ready.clear()
+            self._start_reset(remaining)
+
+    def _start_reset(self, seconds: float) -> None:
+        def _reset() -> None:
+            time.sleep(seconds)
+            self._ready.set()
+            logger.info("%s cooldown complete; resuming requests.", self.source)
+
+        threading.Thread(target=_reset, name="gate-reset-%s" % self.source, daemon=True).start()
+
+    @property
+    def cooling(self) -> bool:
+        return not self._ready.is_set()
+
+    @property
+    def trips(self) -> int:
+        """How often the breaker tripped in this process; two readings tell a caller whether the work between them was limited."""
+        return self._trips
+
+    def wait_ready(self, timeout: Optional[float] = None) -> bool:
+        """Blocks until the cooldown has passed; True when requests may be sent."""
+        return self._ready.wait(timeout=timeout)
+
+    def raise_if_cooling(self) -> None:
+        if not self._ready.is_set():
+            raise BreakerOpenError(self.source)
+
+    def trip(self, reason: str, *, cooldown_seconds: Optional[float] = None) -> bool:
+        """Opens the breaker; True only for the caller that tripped it, which alone does any follow-up work."""
+        seconds = self.cooldown_seconds if cooldown_seconds is None else cooldown_seconds
+        with self._trip_lock:
+            if not self._ready.is_set():
+                return False
+            self._ready.clear()
+            self._trips += 1
+        self._has_refusals = True
+        if self.persist_cooldown:
+            until = datetime.fromtimestamp(math.ceil(time.time() + seconds), timezone.utc)
+            _enqueue(("refusal", self.source, store.utc_stamp(until), reason))
+        self._start_reset(seconds)
+        return True
+
+    def pace(self) -> None:
+        """Takes the next request slot under the lock and sleeps for it with the lock released."""
+        if self.min_interval_seconds <= 0:
+            return
+        with self._pace_lock:
+            now = time.monotonic()
+            slot = max(now, self._next_slot)
+            self._next_slot = slot + self.min_interval_seconds
+        if slot > now:
+            time.sleep(slot - now)
+
+    def record_call(self, interface: str, status: str, *, dataset: Optional[str] = None, job_id: Optional[str] = None,
+                    action_context: str = "", lib_logged_errors: int = 0) -> None:
+        if status not in STATUSES:
+            raise ValueError("status must be one of %s" % (STATUSES,))
+        if job_id is None:
+            from notifications.notification_engine import current_job_source
+            job_id = current_job_source()
+        now = datetime.now(timezone.utc)
+        _enqueue(("call", store.utc_stamp(now), self.source, interface, status, job_id, action_context, dataset, lib_logged_errors))
+        if status == "ok" and self.persist_cooldown:
+            self._persist_success(now)
+
+    def _persist_success(self, now: datetime) -> None:
+        mono = time.monotonic()
+        if not self._has_refusals and self._last_success_persist is not None and mono - self._last_success_persist < SUCCESS_PERSIST_INTERVAL_SECS:
+            return
+        self._last_success_persist = mono
+        self._has_refusals = False
+        _enqueue(("success", self.source, store.utc_stamp(now)))
