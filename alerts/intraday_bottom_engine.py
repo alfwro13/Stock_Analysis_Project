@@ -30,6 +30,7 @@ _RESULT_COLUMNS = (
     "scan_ts", "current_price", "reversal_score", "is_bottoming", "reasons_json", "rsi", "bb_lower", "vwap", "vwap_lower",
     "vwap_deviation", "vol_climax",
 )
+_prior_session_logged: Dict[str, object] = {}
 
 
 def alert_ticker(text: str) -> Optional[Tuple[str, str]]:
@@ -40,6 +41,20 @@ def alert_ticker(text: str) -> Optional[Tuple[str, str]]:
     if not ticker or " " in ticker:
         return None
     return ticker, "mcp" if MCP_ALERT_MARKER in text else "you"
+
+
+def _is_prior_session(ticker: str, data: pd.DataFrame, exchange: str) -> bool:
+    """True when the newest bar falls on an exchange-local date before today's: Yahoo answers with the last session's bars until the new one has traded."""
+    newest = data.index[-1]
+    newest = newest.tz_localize(timezone.utc) if newest.tzinfo is None else newest
+    session_date = newest.tz_convert(time_engine.exchange_tz(exchange)).date()
+    today = time_engine.exchange_local_date(exchange)
+    if session_date >= today:
+        return False
+    if _prior_session_logged.get(ticker) != today:
+        _prior_session_logged[ticker] = today
+        logger.debug("DipRadar: %s newest 1m bar is from %s, before today's session (%s) — not scanned.", ticker, session_date, today)
+    return True
 
 
 def scan_epoch(ticker: str, currency: str, scan_ts: Optional[str]) -> Optional[float]:
@@ -309,6 +324,8 @@ class IntradayBottomEngine:
             if data.empty or len(data) < 32:
                 logger.warning("DipRadar: insufficient 1m data for %s (%d bars)", ticker, len(data))
                 return None
+            if _is_prior_session(ticker, data, time_engine.ticker_exchange(ticker, currency)):
+                return None
 
             df = data.copy()
             df["VWAP"] = self._calculate_vwap(df)
@@ -502,10 +519,9 @@ class IntradayBottomEngine:
         for ticker in tickers:
             currency = currency_map.get(ticker, "")
             exchange = time_engine.ticker_exchange(ticker, currency)
-            premarket = exchange in ("NYSE",)
-            if not is_exchange_open(exchange, include_premarket=premarket):
+            if not is_exchange_open(exchange):
                 logger.debug("DipRadar: %s — %s market closed, skipping.", ticker, exchange)
-            elif not is_quote_settled(exchange, include_premarket=premarket):
+            elif not is_quote_settled(exchange):
                 logger.debug("DipRadar: %s — %s quote not yet settled since open, skipping.", ticker, exchange)
             else:
                 open_tickers.append(ticker)

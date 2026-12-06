@@ -10,6 +10,7 @@ Covers the scoring logic in analyze_ticker() and the VWAP helper:
 """
 
 import sys
+from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -22,6 +23,18 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, USER_ACTIVATED_BY, IntradayBottomEngine, _BOTTOMING_THRESHOLD, alert_ticker
 
 pytestmark = pytest.mark.restore_tables("market_pulse_cache", "intraday_monitors", "alert_state", "stock_signals", "mcp_write_log")
+
+
+SESSION_DAY = date(2026, 1, 2)
+
+
+@pytest.fixture(autouse=True)
+def _session_day():
+    """Pin today's exchange-local date to the day the helper bars are dated."""
+    import alerts.intraday_bottom_engine as module
+    module._prior_session_logged.clear()
+    with patch("time_engine.exchange_local_date", return_value=SESSION_DAY):
+        yield
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -288,6 +301,89 @@ class TestQuoteSettledGuard:
              patch.object(eng, "analyze_ticker", return_value=None):
             eng.run_scan()
         mock_intraday.assert_called_once_with(["VWRP.L"], period="1d", interval="1m")
+
+
+class TestPriorSessionBars:
+    """Before the open Yahoo answers with the last session's 1m bars; they must never be scanned or shared as a live price."""
+
+    NEXT_DAY = date(2026, 1, 5)
+
+    def _analyze(self, df, today, hist_dir=None, currency="USD"):
+        eng = _make_engine()
+        with patch("time_engine.exchange_local_date", return_value=today), \
+             patch("alerts.intraday_bottom_engine.HISTORICAL_DIR", hist_dir), \
+             patch("alerts.intraday_bottom_engine.upsert_live_price") as upsert, \
+             patch.object(eng, "_persist_result") as persist:
+            result = eng.analyze_ticker("ZZPRE", data=df, currency=currency)
+        return result, upsert, persist
+
+    @staticmethod
+    def _history(tmp_path):
+        pd.DataFrame({"Close": [99.0, 100.0]}, index=pd.to_datetime(["2025-12-31", "2026-01-02"])).to_parquet(tmp_path / "ZZPRE.parquet")
+        return tmp_path
+
+    def test_prior_session_bars_are_not_scanned_shared_or_persisted(self, tmp_path):
+        result, upsert, persist = self._analyze(_declining_df(n=50), self.NEXT_DAY, self._history(tmp_path))
+        assert result is None
+        upsert.assert_not_called()
+        persist.assert_not_called()
+
+    def test_todays_bars_are_scanned_persisted_and_shared(self, tmp_path):
+        result, upsert, persist = self._analyze(_declining_df(n=50), SESSION_DAY, self._history(tmp_path))
+        assert result is not None
+        persist.assert_called_once()
+        upsert.assert_called_once()
+
+    def test_the_bar_date_is_judged_in_the_exchange_timezone(self, tmp_path):
+        idx = pd.date_range("2026-01-05 03:00", periods=50, freq="1min", tz="UTC")
+        result, upsert, _ = self._analyze(_flat_df(n=50).set_axis(idx), self.NEXT_DAY, self._history(tmp_path))
+        assert result is None
+        upsert.assert_not_called()
+
+    def test_timezone_aware_bars_of_today_are_scanned(self):
+        idx = pd.date_range("2026-01-02 09:31", periods=50, freq="1min", tz="America/New_York")
+        result, _, persist = self._analyze(_declining_df(n=50).set_axis(idx), SESSION_DAY, None)
+        assert result is not None
+        persist.assert_called_once()
+
+    def test_the_skip_is_logged_once_per_ticker_per_day(self, caplog):
+        with caplog.at_level("DEBUG", logger="alerts.intraday_bottom_engine"):
+            for _ in range(3):
+                self._analyze(_declining_df(n=50), self.NEXT_DAY, None)
+            assert sum("not scanned" in r.getMessage() for r in caplog.records) == 1
+            self._analyze(_declining_df(n=50), date(2026, 1, 6), None)
+            assert sum("not scanned" in r.getMessage() for r in caplog.records) == 2
+
+    def test_run_scan_does_not_treat_nyse_premarket_as_open(self):
+        eng = _make_engine()
+
+        def pre_market(exchange, include_premarket=False):
+            return include_premarket
+
+        with patch.object(eng, "get_active_monitors", return_value=["ZZPRE"]), \
+             patch.object(eng, "_get_currency_map", return_value={"ZZPRE": "USD"}), \
+             patch("alerts.intraday_bottom_engine.is_exchange_open", side_effect=pre_market), \
+             patch("alerts.intraday_bottom_engine.is_quote_settled", side_effect=pre_market), \
+             patch("alerts.intraday_bottom_engine.yahoo_engine.get_intraday") as fetch:
+            assert eng.run_scan() == []
+        fetch.assert_not_called()
+
+    def test_run_scan_ignores_a_prior_session_answer_once_the_market_is_open(self):
+        eng = _make_engine()
+        with patch.object(eng, "get_active_monitors", return_value=["ZZPRE"]), \
+             patch.object(eng, "_get_currency_map", return_value={"ZZPRE": "USD"}), \
+             patch("alerts.intraday_bottom_engine.is_exchange_open", return_value=True), \
+             patch("alerts.intraday_bottom_engine.is_quote_settled", return_value=True), \
+             patch("alerts.intraday_bottom_engine.get_mutual_fund_tickers", return_value=set()), \
+             patch("alerts.intraday_bottom_engine.yahoo_engine.get_intraday", return_value={"ZZPRE": _declining_df(n=50)}), \
+             patch("time_engine.exchange_local_date", return_value=self.NEXT_DAY), \
+             patch("alerts.intraday_bottom_engine.upsert_live_price") as upsert, \
+             patch.object(eng, "_persist_result") as persist, \
+             patch.object(eng, "_fire_alert") as fire:
+            assert eng.run_scan() == []
+        upsert.assert_not_called()
+        persist.assert_not_called()
+        fire.assert_not_called()
 
 
 # ── Monitor ownership: monitor_state / start_monitor / stop_monitor / count_active / rearm_continuing ──

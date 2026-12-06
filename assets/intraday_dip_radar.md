@@ -476,7 +476,7 @@ Routing is the only persistent config for Dip Radar. All other behaviour (scan i
 ## 15. Known Limitations
 
 **1. 1-minute data availability**  
-`yfinance` returns 1-minute data reliably for the current trading session, but free-tier access may occasionally return stale or incomplete candles during periods of heavy yfinance API load. A minimum of 30 bars is required before scoring begins; if the download returns fewer, the ticker is silently skipped for that scan cycle.
+Before a session's first bar has traded (including NYSE pre-market, which the 1-minute download does not cover), Yahoo answers with the previous session's bars. Dip Radar judges the newest bar by its own timestamp in the exchange's timezone: a ticker whose newest bar is dated before today's session is not scanned that cycle, so nothing is scored, stored or shared as a live price from an earlier session, and scans start only during the regular session. `yfinance` returns 1-minute data reliably for the current trading session, but free-tier access may occasionally return stale or incomplete candles during periods of heavy yfinance API load. A minimum of 30 bars is required before scoring begins; if the download returns fewer, the ticker is silently skipped for that scan cycle.
 
 **2. Scoring uses the second-to-last candle**  
 `df.iloc[-2]` is scored rather than `df.iloc[-1]` because the most recent candle is still forming and has artificially low volume. This means there is a 1-minute lag between a true bottom forming and the system detecting it. This is a deliberate trade-off for data integrity.
