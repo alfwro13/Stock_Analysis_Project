@@ -148,7 +148,7 @@ def run():
            AND lp.close_price > 0
            AND lp.close_price <= s.fifty_two_week_low * 1.15
            AND s.roe > 0.10
-           AND s.debt_to_equity < 1.5
+           AND s.debt_to_equity < 150
            AND s.profit_margin > 0.05
          """),
         ("+ Trailing PE < 25",
@@ -166,7 +166,7 @@ def run():
            AND lp.close_price > 0
            AND lp.close_price <= s.fifty_two_week_low * 1.15
            AND s.roe > 0.10
-           AND s.debt_to_equity < 1.5
+           AND s.debt_to_equity < 150
            AND s.profit_margin > 0.05
            AND s.trailing_pe > 0 AND s.trailing_pe < 25
          """),
