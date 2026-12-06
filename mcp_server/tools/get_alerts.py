@@ -115,7 +115,7 @@ def _trap_monitor(since: str, missing: list, ticker: Optional[str]) -> tuple:
 
 @server.tool(name="get_alerts", annotations=READ_ONLY)
 def get_alerts(days: DaysArg = 7, alert_id: AlertIdArg = None, ticker: Optional[str] = None) -> dict[str, Any]:
-    """Recent alerts: those the dashboard raised in the last `days` days (default 7, at most 30), the tickers the Market Trap & Recovery Monitor currently flags with their phase. Without `ticker` the answer is a summary (capped lists) that fits the client's output limit; pass `ticker` to keep only that ticker's alerts and full rows, or `alert_id` (from a notification's id) for one alert in full. Reading only: nothing is sent or acknowledged."""
+    """Recent alerts: those the dashboard raised in the last `days` days (default 7, at most 30), and the tickers the Market Trap & Recovery Monitor currently flags with their phase. Without `ticker` the answer is a summary (capped lists) that fits the client's output limit; pass `ticker` to keep only that ticker's alerts and full rows, or `alert_id` (from a notification's id) for one alert in full. Reading only: nothing is sent or acknowledged."""
     ticker = valid_ticker(ticker) if ticker is not None else None
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     missing: list[str] = []

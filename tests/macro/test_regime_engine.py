@@ -21,7 +21,7 @@ from macro.regime_engine import (
     run_market_stress_if,
     _IF_FEATURE_COLS,
 )
-from constants import REGIME_CRASH_VOL, REGIME_VOLATILE_VOL, IF_STRESS_MIN_ROWS
+from constants import REGIME_CRASH_VOL, REGIME_VOLATILE_VOL
 
 pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("macro_indicators", "macro_regimes", "market_regimes", "price_hmm_states", "market_stress_states", "system_notifications", "data_migrations")]
 

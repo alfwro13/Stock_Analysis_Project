@@ -1,5 +1,6 @@
 """get_alerts tool: alert-only notifications, Trap Monitor phases, day and row caps, empty log, read-only."""
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 import pytest
 
