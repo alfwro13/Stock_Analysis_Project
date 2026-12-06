@@ -103,8 +103,8 @@ def _seed_stock_with_history(conn, ticker, *, older_scored_at, latest_score=None
     conn.execute(
         "INSERT OR REPLACE INTO market_universe (ticker, company_name, is_freetrade) VALUES (?, ?, 1)", (ticker, ticker),
     )
-    _seed_quant(conn, ticker, "2026-10-08", 0.61, older_scored_at)
-    _seed_quant(conn, ticker, "2026-10-09", latest_score, latest_scored_at)
+    _seed_quant(conn, ticker, _utc(1)[:10], 0.61, older_scored_at)
+    _seed_quant(conn, ticker, _utc(0)[:10], latest_score, latest_scored_at)
     conn.commit()
 
 

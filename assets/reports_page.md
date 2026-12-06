@@ -10,6 +10,8 @@ Scheduler job: none — every report is a live on-demand query
 
 The 7 screener reports are standalone pages, each with its own guide-card tile on the Reports hub (`/reports`, `templates/reports.html`). `reports/reports_engine.py`, the `/api/reports/*` endpoints and the DB schema are shared by all of them; each report function is independent, with no shared state or cross-report dependency. A report function returns `[]` only when the screen has no matches; a failed query raises, so a caller can tell the two apart (the `/api/reports/*` routes answer `500` and the report page shows its error row; the MCP `get_market_report` tool returns an error result).
 
+**Stale quant rows.** The Market Screener, every report and the MCP `screen_universe`, `find_candidates` and `get_market_report` tools leave out a ticker whose newest `quant_signals` row is more than `constants.REPORT_QUANT_MAX_AGE_TRADING_DAYS` (5) trading days old, counted with `time_engine.trading_days_since` (NYSE or the home exchange sessions). Quality Compounders and GARP Tenbaggers start from `stock_signals` fundamentals, so such a ticker stays in them with a null price, as a ticker Quant Scan never scored does. Quant Scan stops scoring a ticker with fewer than `QUANT_SCAN_MIN_BARS` daily bars or no new bars, so its last row is not current. The stored rows are kept for signal history and the ML backfill.
+
 | Report | Route | Template | JS |
 |---|---|---|---|
 | Quality Compounders | `/quality-compounders` | `templates/quality_compounders.html` | `static/js/quality_compounders.js` |

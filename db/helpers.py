@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import List, Optional
 
 from config import load_config
-from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
+from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_QUANT_MAX_AGE_TRADING_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
 from time_engine import now_local, parse_stored_utc, trading_days_since
 from utils import ignored_tickers_set, is_valid_ticker
@@ -58,13 +58,23 @@ def get_latest_sentiment_scores(tickers: list) -> dict:
             conn.close()
 
 
-@lru_cache(maxsize=4)
-def ml_fresh_cutoff_date(today: _Date) -> _Date:
-    """Oldest date still within ML_FEATURE_MAX_AGE_TRADING_DAYS trading days of *today*; a feature row dated before it is too old to score."""
+@lru_cache(maxsize=8)
+def trading_day_cutoff_date(today: _Date, max_age_trading_days: int) -> _Date:
+    """Oldest date still within *max_age_trading_days* trading days of *today*."""
     day = today
-    while trading_days_since(day, today) < ML_FEATURE_MAX_AGE_TRADING_DAYS:
+    while trading_days_since(day, today) < max_age_trading_days:
         day -= timedelta(days=1)
     return day
+
+
+def ml_fresh_cutoff_date(today: _Date) -> _Date:
+    """Oldest date still within ML_FEATURE_MAX_AGE_TRADING_DAYS trading days of *today*; a feature row dated before it is too old to score."""
+    return trading_day_cutoff_date(today, ML_FEATURE_MAX_AGE_TRADING_DAYS)
+
+
+def report_quant_fresh_since() -> str:
+    """ISO date: a ticker whose newest quant_signals row is older is left out of the screener and reports (Quant Scan stopped scoring it, e.g. under QUANT_SCAN_MIN_BARS bars)."""
+    return trading_day_cutoff_date(datetime.now(timezone.utc).date(), REPORT_QUANT_MAX_AGE_TRADING_DAYS).isoformat()
 
 
 def ml_fresh_since() -> str:

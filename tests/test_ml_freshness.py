@@ -86,6 +86,9 @@ class TestCutoffCountsTradingDays:
     def test_a_saturday_cutoff_skips_the_weekend(self):
         assert db_helpers.ml_fresh_cutoff_date(date(2026, 11, 7)) == date(2026, 11, 3)
 
+    def test_trading_day_cutoff_date_counts_the_given_number_of_trading_days(self):
+        assert db_helpers.trading_day_cutoff_date(date(2026, 11, 9), 5) == date(2026, 11, 2)
+
     def test_ml_fresh_since_is_midnight_of_the_cutoff_date(self):
         with patch("db.helpers.datetime") as clock:
             clock.now.return_value = datetime(2026, 11, 9, 1, 30, tzinfo=timezone.utc)

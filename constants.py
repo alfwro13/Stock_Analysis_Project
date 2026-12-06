@@ -318,6 +318,7 @@ NLP_SENTIMENT_MIN_COVERAGE = 0.5   # a scan scoring a smaller share of its ticke
 
 QUANT_SCAN_MIN_BARS = 200  # daily bars a ticker needs before the Quant Scan scores it (SMA-200); ML inference, signal history and hist_vol_20 follow from that row
 ML_FEATURE_MAX_AGE_TRADING_DAYS = 3  # newest quant_signals row inference accepts, and the age past which a stored ML score is not shown
+REPORT_QUANT_MAX_AGE_TRADING_DAYS = 5  # a ticker whose newest quant_signals row is older is left out of the screener and reports, so a row Quant Scan stopped refreshing is never served as current
 
 # ── Sentiment chart rendering ─────────────────────────────────────────────────
 SENTIMENT_CHART_FIGSIZE    = (12, 6)  # matplotlib figure size for Nextcloud alert chart

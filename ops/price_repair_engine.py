@@ -204,7 +204,7 @@ def clean_stored_bar_artifacts(directory):
             continue
         if not set(BAR_FIELDS) <= set(df.columns):
             continue
-        fixed = trim_listing_break(fix_unit_flips(ticker, df))
+        fixed = trim_listing_break(ticker, fix_unit_flips(ticker, df))
         if fixed is df:
             continue
         write_parquet_atomic(fixed, path)
