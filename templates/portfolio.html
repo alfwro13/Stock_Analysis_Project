@@ -271,8 +271,8 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
                 {% else %}N/A{% endif %}
                 </span>
             </td>
-            <td data-sort="{{ 1 if item.trend_50d == 'UP' else 0 }}"><span class="{% if item.trend_50d == 'UP' %}trend-up{% else %}trend-down{% endif %}">{{ item.trend_50d }}</span></td>
-            <td data-sort="{{ 1 if item.trend_200d == 'UP' else 0 }}"><span class="{% if item.trend_200d == 'UP' %}trend-up{% else %}trend-down{% endif %}">{{ item.trend_200d }}</span></td>
+            <td data-sort="{{ 1 if item.trend_50d == 'UP' else (0 if item.trend_50d == 'DOWN' else -1) }}">{% if item.trend_50d %}<span class="{% if item.trend_50d == 'UP' %}trend-up{% else %}trend-down{% endif %}">{{ item.trend_50d }}</span>{% endif %}</td>
+            <td data-sort="{{ 1 if item.trend_200d == 'UP' else (0 if item.trend_200d == 'DOWN' else -1) }}">{% if item.trend_200d %}<span class="{% if item.trend_200d == 'UP' %}trend-up{% else %}trend-down{% endif %}">{{ item.trend_200d }}</span>{% endif %}</td>
             <td data-sort="{{ item.peter_lynch_peg if item.peter_lynch_peg is not none else 999 }}" class="num-cell">{% if item.peter_lynch_peg is not none %}{{ "{:,.2f}".format(item.peter_lynch_peg) }}{% else %}N/A{% endif %}</td>
             <td data-sort="{{ item.atr_stop_loss if item.atr_stop_loss is not none else -999 }}" class="text-warning num-cell">
                 {% if item.atr_stop_loss is not none %}

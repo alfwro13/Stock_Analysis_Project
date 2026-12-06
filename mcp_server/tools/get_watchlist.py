@@ -45,7 +45,7 @@ _UNITS = {
     "freshness": "behind when any returned row (mutual funds aside) has price.stale true; freshness.reason names them",
     "held": "true when the ticker is also held in a Trading or Ghostfolio account; the Watchlist page lists held tickers too",
     "overall_signal/composite_score": "the nightly Quant Scan's System Verdict and its -100 to +100 composite score (negative is bearish)",
-    "trend_50d/trend_200d": "the direction of the 50- or 200-day average itself, UP when it is above where it stood 21 trading days earlier, else DOWN; it says nothing about the price, so for price against the average use sma_50/sma_200 from get_ticker_snapshot; null when the average or price is missing",
+    "trend_50d/trend_200d": "the direction of the 50- or 200-day average itself, UP when it is above where it stood 21 trading days earlier, else DOWN; it says nothing about the price, so for price against the average use sma_50/sma_200 from get_ticker_snapshot; null when the average or price is missing or fewer than 21 days of the average exist",
     "rsi_14": "0-100",
     "atr_pct, mom_1m, mom_3m, week52_pct": "fractions (0.05 = 5%); week52_pct is the position inside the 52-week range, 0 at the low and 1 at the high",
     "ml_confidence": ML_CONFIDENCE_UNITS,

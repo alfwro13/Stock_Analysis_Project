@@ -298,7 +298,7 @@ class TestUniverseOnlyTicker:
         assert body["coverage"] == "universe_scan_only"
         assert body["technicals"]["rsi_14"] == 55.0 and body["technicals"]["close_price"] == 12.0
         assert body["ml"]["confidence"] == 72.5 and body["ml"]["confidence_as_of"] is not None and body["ml"]["price_band_as_of"] is not None
-        assert body["trend"]["trend_50d"] == "DOWN" and body["trend"]["sma_50"] == 110.0
+        assert body["trend"]["trend_50d"] is None and body["trend"]["sma_50"] == 110.0
         assert body["valuation"] is None and body["fundamentals"] is None and body["forensic_scores"] is None and body["next_earnings"] is None
         assert body["position"]["held"] is False and body["position_targets"] == []
         assert body["quote_type"] is None and body["country"] is None
