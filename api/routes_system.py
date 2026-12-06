@@ -50,7 +50,7 @@ from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
 from tools.network_engine import GLOBAL_IPV6_STATUS, network_routing
 from utils import TICKER_FORMAT_RULE, check_requirements_drift, is_valid_ticker, pip_install_command, requirements_lock_path
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 from curl_cffi import requests as cffi_requests
 
 logger = logging.getLogger(__name__)
@@ -837,7 +837,7 @@ def test_yahoo_ipv6(request: IPv6TestRequest):
             return original_request(*args, **kwargs)
         test_session.request = timeout_request
 
-        from yahoo_engine import fetch_diagnostic_history
+        from data_sources.yahoo_engine import fetch_diagnostic_history
         df = fetch_diagnostic_history(test_session)
 
         if not df.empty:

@@ -5,7 +5,7 @@ Architecture enforcement: no Python file in the project may import yfinance
 directly except the documented exceptions listed in ALLOWED_EXCEPTIONS.
 
 This test will fail CI immediately if a future developer adds a raw yfinance
-call outside of yahoo_engine.py.
+call outside of data_sources/yahoo_engine.py.
 """
 
 import ast
@@ -17,15 +17,13 @@ import pytest
 PROJECT_ROOT = Path(__file__).parent.parent
 
 # Files that are allowed to import yfinance directly (with reason):
-#   yahoo_engine.py    — the gateway itself; it must import yfinance
-#   api/routes.py      — IPv6/network diagnostic endpoint that tests the raw session
+#   data_sources/yahoo_engine.py — the gateway itself; it must import yfinance
 #   network_engine.py  — lazy `from yfinance.data import YfData` inside a function body
 #                        to clear the singleton crumb cache after a session replacement;
-#                        can't move to yahoo_engine because yahoo_engine already imports
+#                        can't move to data_sources/yahoo_engine.py because it already imports
 #                        yahoo_connection_boundary from this module (circular import).
 ALLOWED_EXCEPTIONS = {
-    "yahoo_engine.py",
-    "api/routes.py",
+    "data_sources/yahoo_engine.py",
     "tools/network_engine.py",
 }
 
@@ -41,7 +39,7 @@ def _collect_py_files() -> list[Path]:
     if tests_dir.is_dir():
         for p in tests_dir.rglob("*.py"):
             files.append(p)
-    for package in ("tools", "api", "db", "accounts", "patterns", "visuals", "pages", "backtesting", "ai_prompts", "macro", "universe", "ml", "alerts", "markets", "scheduling", "reports", "learn", "notifications", "ops", "helpers", "risk", "quant"):
+    for package in ("tools", "api", "db", "accounts", "patterns", "visuals", "pages", "backtesting", "ai_prompts", "macro", "universe", "ml", "alerts", "markets", "scheduling", "reports", "learn", "notifications", "ops", "helpers", "risk", "quant", "data_sources"):
         package_dir = PROJECT_ROOT / package
         if package_dir.is_dir():
             files.extend(package_dir.glob("*.py"))
@@ -104,7 +102,7 @@ def pytest_generate_tests(metafunc):
 def test_no_direct_yfinance_import(py_file: Path):
     """
     Every .py file must route Yahoo Finance calls through yahoo_engine.
-    Allowed exceptions: yahoo_engine.py (the gateway) and api/routes.py (IPv6 diagnostic).
+    Allowed exceptions: data_sources/yahoo_engine.py (the gateway) and tools/network_engine.py (lazy YfData import).
     """
     relative = py_file.relative_to(PROJECT_ROOT).as_posix()
     if relative in ALLOWED_EXCEPTIONS:
@@ -114,10 +112,10 @@ def test_no_direct_yfinance_import(py_file: Path):
 
     assert not violations, (
         f"\n\n{py_file.relative_to(PROJECT_ROOT)} imports yfinance directly.\n"
-        "All Yahoo Finance calls must go through yahoo_engine.py.\n"
+        "All Yahoo Finance calls must go through data_sources/yahoo_engine.py.\n"
         "Violations found:\n"
         + "\n".join(violations)
         + "\n\n"
-        "Fix: replace 'import yfinance as yf' with 'from yahoo_engine import yahoo_engine'\n"
+        "Fix: replace 'import yfinance as yf' with 'from data_sources.yahoo_engine import yahoo_engine'\n"
         "and use yahoo_engine.get_price_history(), .get_ticker_info(), etc."
     )

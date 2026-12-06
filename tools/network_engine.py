@@ -40,7 +40,7 @@ _routing_counter = 0
 # Reused across calls instead of building a fresh curl_cffi Session (TLS/Chrome-impersonation
 # handshake) every single time — cuts per-call overhead so yahoo_engine._yf_singleton_lock (which
 # wraps the whole session-negotiate-plus-fetch call, required by yfinance's YfData being a
-# process-wide singleton, see yahoo_engine.py's module docstring on _RateLimitAwareLock) is held
+# process-wide singleton, see data_sources/yahoo_engine.py's module docstring on _RateLimitAwareLock) is held
 # for less time per call. Keyed by interface identity; never evicted — a stale/broken session
 # self-corrects via yfinance's own crumb-reset-on-401 handling using the same session object.
 # Deliberately NOT applied to the IPv6-only failover path (create_failover_session): that path's

@@ -11,7 +11,7 @@ from config import HISTORICAL_DIR
 from db.database import get_connection, get_mutual_fund_tickers
 from markets.market_pulse_write import upsert_live_price
 from markets.market_session_helpers import is_exchange_open, is_quote_settled
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 from utils import is_daily_bar_still_forming, safe_ticker_filename
 
 logger = logging.getLogger(__name__)

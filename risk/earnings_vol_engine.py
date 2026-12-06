@@ -12,7 +12,7 @@ from data_engine import load_or_fetch_daily_history
 from db.database import get_connection, log_notification
 from db.helpers import filter_equity_tickers, get_next_earnings_dates
 from utils import trading_days_forward
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 

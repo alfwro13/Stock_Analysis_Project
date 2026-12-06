@@ -11,7 +11,7 @@ from constants import (
     FUNDAMENTALS_DEGRADED_MIN_DUMPS, FUNDAMENTALS_FRESHNESS_LIST_MAX, FUNDAMENTALS_MAX_AGE_DAYS, FUNDAMENTALS_OVERDUE_DAYS, FUNDAMENTALS_REFRESH_DAYS,
     FUNDAMENTALS_REFRESH_MAX_RATE_LIMITS, FUNDAMENTALS_REFRESH_SETTLE_SECONDS,
 )
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 from db.database import get_connection, log_notification
 from db.helpers import get_latest_fundamentals_refresh_run, get_portfolio_watchlist_tickers, record_fundamentals_refresh_run
 from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction, log_price_to_book_replacements

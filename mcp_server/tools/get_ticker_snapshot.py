@@ -18,7 +18,7 @@ from scheduling.scheduler_engine import next_run_epoch
 from scheduling.scheduler_manifest import job_label
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import cached_fundamentals_extra, is_excluded_from_yahoo_fetch, is_iso_date, is_missing_sector, upcoming_iso_date
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 from .. import freshness, research
 from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_utc

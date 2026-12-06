@@ -26,7 +26,7 @@ from markets.market_session_helpers import (
 )
 from time_engine import is_trading_session, last_session_open_utc, reported_bar_still_forming, reported_window_open, ticker_exchange
 from utils import is_daily_bar_still_forming
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 

@@ -26,7 +26,7 @@ from accounts.freetrade_eu import (
     sitemap_venue, utc_now, venue_for_ticker,
 )
 from utils import is_currency_code
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 from universe.profile_engine import load_blacklist
 
 logger = logging.getLogger(__name__)

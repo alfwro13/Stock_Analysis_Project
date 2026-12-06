@@ -6,7 +6,7 @@ from pydantic import Field
 from constants import MCP_DISCOVERY_NAME_MAX_CHARS, MCP_FIND_TICKER_MAX_RESULTS, TICKER_SEARCH_MAX_CHARS
 from db.helpers import get_stock_signal_tickers, local_ticker_scopes, search_local_tickers
 from utils import clean_display_text, ignored_tickers_set, is_excluded_from_yahoo_fetch, is_valid_ticker
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 from ..envelope import envelope
 from ..server import READ_ONLY, server
 

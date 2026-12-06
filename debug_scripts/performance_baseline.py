@@ -118,9 +118,9 @@ def main():
         patch("main.resume_interrupted_scans"),
         patch("utils.notify_requirements_drift"),
         patch("api.routes_accounts.fetch_and_save_pulse"),
-        patch("yahoo_engine.yf.download", side_effect=RuntimeError("baseline offline")),
-        patch("yahoo_engine.yf.Ticker", side_effect=RuntimeError("baseline offline")),
-        patch("yahoo_engine.yahoo_engine.get_fx_rate", return_value=1.0),
+        patch("data_sources.yahoo_engine.yf.download", side_effect=RuntimeError("baseline offline")),
+        patch("data_sources.yahoo_engine.yf.Ticker", side_effect=RuntimeError("baseline offline")),
+        patch("data_sources.yahoo_engine.yahoo_engine.get_fx_rate", return_value=1.0),
     ):
         with TestClient(app, headers={"X-API-Key": os.environ["API_KEY"]}, raise_server_exceptions=False) as client:
             for label, path in routes:
@@ -129,7 +129,7 @@ def main():
                 time.sleep(0.2)
                 return 1.0
 
-            with patch("yahoo_engine.yahoo_engine.get_fx_rate", side_effect=delayed_fx):
+            with patch("data_sources.yahoo_engine.yahoo_engine.get_fx_rate", side_effect=delayed_fx):
                 summarize("portfolio_slow_fx", sample(client, "/portfolio", args.samples))
             if us:
                 parquet = Path("data/historical") / f"{us}.parquet"

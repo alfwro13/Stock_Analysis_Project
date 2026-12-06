@@ -70,7 +70,7 @@ from utils import (
     INVALID_TICKER_MESSAGE, attachment_content_disposition, is_currency_code,
     is_iso_date, is_valid_ticker, measure_request_stage, normalize_ticker,
 )
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 

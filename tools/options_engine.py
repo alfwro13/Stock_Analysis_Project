@@ -2,7 +2,7 @@ import logging
 import numpy as np
 from typing import Any, Dict, List, Optional
 
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 

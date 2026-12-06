@@ -24,7 +24,7 @@ from helpers.fundamentals_helpers import ALTMAN_Z_DISTRESS
 from macro.regime_engine import current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot
 from scheduling.scheduler_engine import run_manual_job
 from utils import INVALID_TICKER_MESSAGE, contained_ticker_path, is_valid_ticker, normalize_ticker
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 

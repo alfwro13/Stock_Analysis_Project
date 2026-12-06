@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from db.database import get_connection, write_or_defer
 from macro.macro_actuals_engine import STAMP_FORMAT, fill_released_actuals
 from time_engine import parse_stored_utc, utc_to_exchange_local
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 

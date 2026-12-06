@@ -25,7 +25,7 @@ from db.database import get_connection
 from backtesting.fx_conversion_helpers import cached_fx_close, fx_level_on
 from helpers.portfolio_service import get_rate_to_base
 from utils import csv_safe_cell, has_cached_fundamentals, is_excluded_from_yahoo_fetch, normalize_ticker, ignored_tickers_set, safe_ticker_filename
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 

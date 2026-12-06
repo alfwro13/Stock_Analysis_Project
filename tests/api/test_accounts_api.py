@@ -2569,7 +2569,7 @@ def test_ha_reads_use_persisted_fx_quote_instead_of_awaiting_yahoo(client):
     import time
     from db import database as _db
     from db.helpers import upsert_fx_quote
-    from yahoo_engine import yahoo_engine
+    from data_sources.yahoo_engine import yahoo_engine
 
     conn = None
     try:

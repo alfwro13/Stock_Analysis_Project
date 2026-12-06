@@ -11,7 +11,7 @@ from markets.market_pulse_write import upsert_live_price
 from markets.market_session_helpers import is_quote_settled
 from time_engine import session_close_utc
 from utils import safe_ticker_filename
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 

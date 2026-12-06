@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Tuple
 
 import plotly.graph_objects as go
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 from plotly.subplots import make_subplots
 from visuals.macro import apply_sentiment_chart_layout
 
