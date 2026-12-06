@@ -1302,11 +1302,6 @@ def init_db() -> None:
                 actual_price_30d      REAL,
                 actual_date_30d       TEXT,
                 direction_correct_30d INTEGER,
-                pillar_technical      TEXT,
-                pillar_statistical    TEXT,
-                pillar_ml             TEXT,
-                regime_weighted_score REAL,
-                confluence_features_ts TEXT,
                 UNIQUE(ticker, scan_date)
             )
         ''')
@@ -1404,45 +1399,9 @@ def init_db() -> None:
                 actual_price_30d      REAL,
                 actual_date_30d       TEXT,
                 direction_correct_30d INTEGER,
-                pillar_technical      TEXT,
-                pillar_statistical    TEXT,
-                pillar_ml             TEXT,
-                regime_weighted_score REAL,
-                confluence_features_ts TEXT,
                 UNIQUE(ticker, scan_date, pattern_family, pattern_type)
             )
         ''')
-
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS alert_referee_models (
-                id             INTEGER PRIMARY KEY AUTOINCREMENT,
-                engine         TEXT NOT NULL,
-                trained_at     TEXT NOT NULL,
-                sample_count   INTEGER NOT NULL,
-                positive_count INTEGER NOT NULL,
-                train_accuracy REAL,
-                veto_rate      REAL,
-                effective_mode TEXT NOT NULL,
-                model_path     TEXT NOT NULL
-            )
-        ''')
-
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS alert_referee_log (
-                id               INTEGER PRIMARY KEY AUTOINCREMENT,
-                engine           TEXT NOT NULL,
-                ticker           TEXT NOT NULL,
-                phase            TEXT,
-                direction        TEXT,
-                fire_probability REAL NOT NULL,
-                vetoed           INTEGER NOT NULL,
-                mode             TEXT NOT NULL,
-                model_id         INTEGER,
-                scan_ts          TEXT NOT NULL,
-                features_json    TEXT
-            )
-        ''')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_alert_referee_log_engine_ticker ON alert_referee_log(engine, ticker)')
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS predicted_movers_history (
@@ -3111,76 +3070,6 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to add feature columns to trap_phase_history: %s", e)
 
-    _confluence_feature_columns = [
-        ('pillar_technical', "ADD COLUMN pillar_technical TEXT"),
-        ('pillar_statistical', "ADD COLUMN pillar_statistical TEXT"),
-        ('pillar_ml', "ADD COLUMN pillar_ml TEXT"),
-        ('regime_weighted_score', "ADD COLUMN regime_weighted_score REAL"),
-        ('confluence_features_ts', "ADD COLUMN confluence_features_ts TEXT"),
-    ]
-    for table in ("trap_phase_history", "pattern_detection_history"):
-        try:
-            cursor.execute(f"PRAGMA table_info({table})")
-            existing_cols = [info['name'] for info in cursor.fetchall()]
-            for col, ddl_suffix in _confluence_feature_columns:
-                if col not in existing_cols:
-                    try:
-                        logger.info("[MIGRATION] Adding column: %s to %s...", col, table)
-                        cursor.execute(f"ALTER TABLE {table} {ddl_suffix}")
-                    except Exception as e:
-                        logger.error("[MIGRATION ERROR] Failed adding %s to %s: %s", col, table, e)
-        except Exception as e:
-            logger.error("[MIGRATION ERROR] Failed to add Cross-Engine Alert Referee columns to %s: %s", table, e)
-
-    try:
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS alert_referee_models (
-                id             INTEGER PRIMARY KEY AUTOINCREMENT,
-                engine         TEXT NOT NULL,
-                trained_at     TEXT NOT NULL,
-                sample_count   INTEGER NOT NULL,
-                positive_count INTEGER NOT NULL,
-                train_accuracy REAL,
-                veto_rate      REAL,
-                effective_mode TEXT NOT NULL,
-                model_path     TEXT NOT NULL
-            )
-        ''')
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS alert_referee_log (
-                id               INTEGER PRIMARY KEY AUTOINCREMENT,
-                engine           TEXT NOT NULL,
-                ticker           TEXT NOT NULL,
-                phase            TEXT,
-                direction        TEXT,
-                fire_probability REAL NOT NULL,
-                vetoed           INTEGER NOT NULL,
-                mode             TEXT NOT NULL,
-                model_id         INTEGER,
-                scan_ts          TEXT NOT NULL,
-                features_json    TEXT
-            )
-        ''')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_alert_referee_log_engine_ticker ON alert_referee_log(engine, ticker)')
-    except Exception as e:
-        logger.error("[MIGRATION ERROR] Failed to create alert_referee tables: %s", e)
-
-    try:
-        cursor.execute("PRAGMA table_info(alert_referee_log)")
-        existing_log_columns = [info['name'] for info in cursor.fetchall()]
-        if 'direction' not in existing_log_columns:
-            # TrapMonitor logs its phase label here (e.g. BULL_TRAP_RISK); the Cross-Engine
-            # Alert Referee (Confluence) logs its bullish/bearish direction here instead — kept
-            # as its own column rather than overloading `phase`, since the two concepts differ
-            # per engine and a shared column blurred that in the log/shadow-log UI.
-            logger.info("[MIGRATION] Adding column: direction to alert_referee_log...")
-            cursor.execute("ALTER TABLE alert_referee_log ADD COLUMN direction TEXT")
-        if 'features_json' not in existing_log_columns:
-            logger.info("[MIGRATION] Adding column: features_json to alert_referee_log...")
-            cursor.execute("ALTER TABLE alert_referee_log ADD COLUMN features_json TEXT")
-    except Exception as e:
-        logger.error("[MIGRATION ERROR] Failed to add columns to alert_referee_log: %s", e)
-
     try:
         cursor.execute("PRAGMA table_info(mcp_problem_log)")
         problem_columns = {info['name'] for info in cursor.fetchall()}
@@ -3511,58 +3400,13 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to clear the Price-Action HMM history: %s", e)
 
     try:
-        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'regime_weighted_score_composite_rescaled'")
-        if cursor.fetchone() is None:
-            conn.commit()
-            reset = 0
-            for table, training_scope in (("trap_phase_history", "phase != 'NEUTRAL'"), ("pattern_detection_history", "phase = 'CONFIRMED'")):
-                cursor.execute(
-                    f"UPDATE {table} SET confluence_features_ts = NULL WHERE regime_weighted_score IS NOT NULL AND {training_scope}"
-                )
-                reset += cursor.rowcount
-                cursor.execute(
-                    f"UPDATE {table} SET regime_weighted_score = NULL WHERE regime_weighted_score IS NOT NULL AND NOT ({training_scope})"
-                )
-            cursor.execute("INSERT INTO data_migrations (name) VALUES ('regime_weighted_score_composite_rescaled')")
-            conn.commit()
-            if reset:
-                logger.info("[MIGRATION] Queued %d trap/pattern history row(s) for a Regime-Weighted Conviction Score recompute on the rescaled composite; the next Cross-Engine Alert Referee training run backfills them.", reset)
-    except Exception as e:
-        conn.rollback()
-        logger.error("[MIGRATION ERROR] Failed to queue the Regime-Weighted Conviction Score recompute: %s", e)
-
-    try:
-        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'regime_weighted_score_hmm_history_requeue'")
-        if cursor.fetchone() is None:
-            conn.commit()
-            reset = 0
-            for table, training_scope in (("trap_phase_history", "phase != 'NEUTRAL'"), ("pattern_detection_history", "phase = 'CONFIRMED'")):
-                cursor.execute(
-                    f"UPDATE {table} SET confluence_features_ts = NULL "
-                    f"WHERE regime_weighted_score IS NULL AND confluence_features_ts IS NOT NULL AND {training_scope}"
-                )
-                reset += cursor.rowcount
-            cursor.execute("INSERT INTO data_migrations (name) VALUES ('regime_weighted_score_hmm_history_requeue')")
-            conn.commit()
-            if reset:
-                logger.info("[MIGRATION] Queued %d trap/pattern history row(s) with no Regime-Weighted Conviction Score for a recompute from the Price-Action HMM and market stress histories; the next Cross-Engine Alert Referee training run backfills them.", reset)
-    except Exception as e:
-        conn.rollback()
-        logger.error("[MIGRATION ERROR] Failed to queue the Regime-Weighted Conviction Score history recompute: %s", e)
-
-    try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'market_stress_history_from_daily_history'")
         if cursor.fetchone() is None:
             conn.commit()
-            # Clearing the history makes the Cross-Engine Alert Referee backfill defer every row until the next Market Stress run rewrites it.
             cursor.execute("DELETE FROM market_stress_states")
-            reset = 0
-            for table, training_scope in (("trap_phase_history", "phase != 'NEUTRAL'"), ("pattern_detection_history", "phase = 'CONFIRMED'")):
-                cursor.execute(f"UPDATE {table} SET confluence_features_ts = NULL WHERE confluence_features_ts IS NOT NULL AND {training_scope}")
-                reset += cursor.rowcount
             cursor.execute("INSERT INTO data_migrations (name) VALUES ('market_stress_history_from_daily_history')")
             conn.commit()
-            logger.info("[MIGRATION] Cleared the market stress history fitted on gapped inputs and queued %d trap/pattern history row(s) for a Regime-Weighted Conviction Score recompute once the next Market Stress run rewrites it.", reset)
+            logger.info("[MIGRATION] Cleared the market stress history fitted on gapped inputs; the next Market Stress run rewrites it.")
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to clear the market stress history: %s", e)
@@ -3582,24 +3426,36 @@ def migrate_db(conn, cursor) -> None:
                 )
                 cleared = cursor.rowcount
                 cursor.execute("UPDATE stock_signals SET ml_confidence = NULL WHERE ml_confidence IS NOT NULL")
-                requeued = 0
-                for table, training_scope in (("trap_phase_history", "phase != 'NEUTRAL'"), ("pattern_detection_history", "phase = 'CONFIRMED'")):
-                    cursor.execute(
-                        f"UPDATE {table} SET confluence_features_ts = NULL "
-                        f"WHERE (pillar_ml IS NOT NULL OR regime_weighted_score IS NOT NULL) AND {training_scope}"
-                    )
-                    requeued += cursor.rowcount
-                    cursor.execute(
-                        f"UPDATE {table} SET pillar_ml = NULL, regime_weighted_score = NULL "
-                        f"WHERE (pillar_ml IS NOT NULL OR regime_weighted_score IS NOT NULL) AND NOT ({training_scope})"
-                    )
                 cursor.execute("INSERT INTO data_migrations (name) VALUES (?)", (migration,))
                 conn.commit()
-                if cleared or requeued:
-                    logger.info("[MIGRATION] Cleared %d ML Confidence score(s) from the earlier %s label and queued %d trap/pattern history row(s) for a recompute; Global Model Training (Walk-Forward) retrains on the %s label.", cleared, earlier_label, requeued, current_label)
+                if cleared:
+                    logger.info("[MIGRATION] Cleared %d ML Confidence score(s) from the earlier %s label; Global Model Training (Walk-Forward) retrains on the %s label.", cleared, earlier_label, current_label)
         except Exception as e:
             conn.rollback()
             logger.error("[MIGRATION ERROR] Failed to clear ML Confidence scores from the earlier %s label: %s", earlier_label, e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'alert_referee_retired'")
+        if cursor.fetchone() is None:
+            conn.commit()
+            for table in ("alert_referee_log", "alert_referee_models"):
+                cursor.execute(f"DROP TABLE IF EXISTS {table}")
+            dropped = 0
+            for table in ("trap_phase_history", "pattern_detection_history"):
+                existing = {row[1] for row in cursor.execute(f"PRAGMA table_info({table})").fetchall()}
+                for column in ("pillar_technical", "pillar_statistical", "pillar_ml", "regime_weighted_score", "confluence_features_ts"):
+                    if column in existing:
+                        cursor.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+                        dropped += 1
+            from ml.model_compatibility_engine import remove_sklearn_artifact
+            for model_file in ("alert_referee_trapmonitor.joblib", "alert_referee_confluence.joblib"):
+                remove_sklearn_artifact(MODELS_DIR / model_file)
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('alert_referee_retired')")
+            conn.commit()
+            logger.info("[MIGRATION] Retired the Alert Confidence Referee: dropped its 2 tables, %d history column(s) and its 2 model files.", dropped)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to retire the Alert Confidence Referee: %s", e)
 
     try:
         stock_signals_columns = [row[1] for row in cursor.execute("PRAGMA table_info(stock_signals)").fetchall()]

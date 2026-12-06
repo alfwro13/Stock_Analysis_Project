@@ -182,7 +182,7 @@ def test_load_config_strips_deprecated_schedule_keys(tmp_path):
     import config as _config
     original_path = _config.SECRETS_PATH
     stale_config_path = tmp_path / "stale.json"
-    stale = {"SCHEDULING": {"UNIVERSE_FUNDAMENTALS": {"ENABLED": True}, "QUANT_ANALYSIS": {"TIME": "18:00"}}}
+    stale = {"SCHEDULING": {"UNIVERSE_FUNDAMENTALS": {"ENABLED": True}, "ALERT_REFEREE_TRAINING": {"ENABLED": True}, "ALERT_REFEREE_TRAINING_CONFLUENCE": {"ENABLED": True}, "QUANT_ANALYSIS": {"TIME": "18:00"}}}
     stale_config_path.write_text(json.dumps(stale))
     try:
         _config.SECRETS_PATH = stale_config_path
@@ -191,6 +191,8 @@ def test_load_config_strips_deprecated_schedule_keys(tmp_path):
         assert "UNIVERSE_FUNDAMENTALS" not in scheduling, (
             "Deprecated UNIVERSE_FUNDAMENTALS key must be stripped during load"
         )
+        assert "ALERT_REFEREE_TRAINING" not in scheduling
+        assert "ALERT_REFEREE_TRAINING_CONFLUENCE" not in scheduling
         assert "QUANT_ANALYSIS" in scheduling, "Valid scheduling keys must be preserved"
     finally:
         _config.SECRETS_PATH = original_path

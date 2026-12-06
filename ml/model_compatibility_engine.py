@@ -166,14 +166,6 @@ def scan_model_compatibility() -> None:
             ],
         ),
         (
-            "alert_referee_training_job",
-            [models_dir / "alert_referee_trapmonitor.joblib"],
-        ),
-        (
-            "confluence_referee_training_job",
-            [models_dir / "alert_referee_confluence.joblib"],
-        ),
-        (
             "macro_model_training_job",
             [
                 models_dir / "macro_hmm.joblib",

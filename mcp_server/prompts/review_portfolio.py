@@ -25,7 +25,7 @@ def review_portfolio(
         f'4. Call get_xray(account="{scope}") for concentration, correlation, sector, currency and continent exposure and the target breaches.\n'
         "5. Call get_heat_index() for the Portfolio Heat Index and the top risk contributors (it always covers all accounts combined).\n"
         "6. Call get_market_regime() for the market regime, stress, yield threat levels and Fear & Greed.\n"
-        "7. Call get_alerts() for the last 7 days of alerts, Trap Monitor phases and Referee confidence.\n"
+        "7. Call get_alerts() for the last 7 days of alerts, and Trap Monitor phases.\n"
         "8. Call get_news() for recent headlines, then get_news(ticker=...) for the positions that look most at risk.\n\n"
         "Then answer with these sections, in this order:\n"
         "1. Health summary: value, P/L, cash, diversification, Heat Index tier and the market backdrop, in a few lines.\n"

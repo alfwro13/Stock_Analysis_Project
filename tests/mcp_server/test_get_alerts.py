@@ -1,12 +1,10 @@
-"""get_alerts tool: alert-only notifications, Trap Monitor phases, Referee confidence, day and row caps, empty log, read-only."""
-import sqlite3
+"""get_alerts tool: alert-only notifications, Trap Monitor phases, day and row caps, empty log, read-only."""
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
 
-from alerts.alert_referee_engine import CONFLUENCE_ENGINE, TRAP_MONITOR_ENGINE, get_recent_evaluations as real_get_recent_evaluations, log_veto_evaluation
-from constants import MCP_ALERT_DETAIL_TEXT_MAX_CHARS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_DAYS, MCP_ALERTS_MAX_ROWS, MCP_ALERTS_REFEREE_SUMMARY_ROWS, MCP_ALERTS_SUMMARY_ROWS
+from constants import MCP_ALERT_DETAIL_TEXT_MAX_CHARS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_DAYS, MCP_ALERTS_MAX_ROWS, MCP_ALERTS_SUMMARY_ROWS
 from db.database import get_connection
 from db.helpers import parse_utc_epoch
 from notifications.notification_engine import ALERT_MESSAGE_TYPES
@@ -15,7 +13,7 @@ from scheduling.scheduler_engine import job_label
 from .helpers import call, emptied_tables, rpc, table_counts, tool_data
 
 _STAMP = "%Y-%m-%d %H:%M:%S"
-_TABLES = ("system_notifications", "trap_monitor_results", "alert_referee_log")
+_TABLES = ("system_notifications", "trap_monitor_results")
 NOT_ALERT_TYPES = ("Info", "Success", "Scheduler", "Warning", "Error", "Maintenance", "Network Fault", "CSV Import — Skipped Rows")
 
 
@@ -49,16 +47,6 @@ def _trap(ticker, phase, scan_ts, ema=-4.5, rsi=31.0):
         conn.close()
 
 
-def _referee(engine, ticker, phase, probability, would_veto, mode, scan_ts, direction=None, features=None):
-    conn = get_connection()
-    try:
-        log_veto_evaluation(engine, ticker, phase, probability, would_veto, mode, None, conn, direction=direction, features=features)
-        conn.execute("UPDATE alert_referee_log SET scan_ts = ? WHERE id = (SELECT MAX(id) FROM alert_referee_log)", (scan_ts,))
-        conn.commit()
-    finally:
-        conn.close()
-
-
 @pytest.fixture
 def alert_tables():
     with emptied_tables(*_TABLES):
@@ -73,9 +61,9 @@ class TestGetAlerts:
         _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=10))
         data = self._alerts(mcp_client)
         assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "dip_radar", "data"}
-        assert {"days", "summary", "notifications", "trap_monitor", "referee"} <= set(data["units"])
+        assert {"days", "summary", "notifications", "trap_monitor"} <= set(data["units"])
         assert data["data"]["days"] == 7 and data["data"]["summary"] is True
-        assert set(data["data"]) == {"days", "since", "summary", "notifications", "trap_monitor", "referee"}
+        assert set(data["data"]) == {"days", "since", "summary", "notifications", "trap_monitor"}
         assert data["as_of"] is not None and data["missing"] == []
 
     def test_notifications_are_alerts_only_newest_first_and_inside_the_window(self, mcp_client, alert_tables):
@@ -200,46 +188,6 @@ class TestGetAlerts:
         data = self._alerts(mcp_client, ticker="ZZAL1")["data"]
         assert data["summary"] is False and [r["ticker"] for r in data["trap_monitor"]["rows"]] == ["ZZAL1"]
 
-    def test_referee_is_listed_per_engine_with_the_veto_meaning(self, mcp_client, alert_tables):
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.21, True, "shadow", _ago(minutes=3))
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL2", "ACTIVE_SELLOFF", 0.84, False, "active", _ago(minutes=2))
-        _referee(CONFLUENCE_ENGINE, "ZZAL3", "bullish", 0.55, False, "shadow", _ago(minutes=1), direction="bullish")
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL4", "ACTIVE_SELLOFF", 0.1, True, "shadow", _ago(days=20))
-        referee = self._alerts(mcp_client)["data"]["referee"]
-        assert set(referee) == {TRAP_MONITOR_ENGINE, CONFLUENCE_ENGINE}
-        trap_rows = referee[TRAP_MONITOR_ENGINE]["rows"]
-        assert [(r["ticker"], r["would_veto"], r["mode"]) for r in trap_rows] == [("ZZAL2", False, "active"), ("ZZAL1", True, "shadow")]
-        assert trap_rows[1]["fire_probability"] == 0.21 and trap_rows[1]["phase"] == "BULL_TRAP_RISK"
-        assert [r["phase"] for r in referee[CONFLUENCE_ENGINE]["rows"]] == ["bullish"]
-        assert referee[TRAP_MONITOR_ENGINE]["truncated"] is False
-
-    def test_referee_rows_are_capped_per_engine(self, mcp_client, alert_tables):
-        total = MCP_ALERTS_REFEREE_SUMMARY_ROWS + 4
-        for index in range(total):
-            _referee(TRAP_MONITOR_ENGINE, f"ZZAL{index}", "BULL_TRAP_RISK", 0.5, index % 2 == 0, "shadow", _ago(minutes=index), features={"rsi": 40.0})
-        referee = self._alerts(mcp_client)["data"]["referee"]
-        part = referee[TRAP_MONITOR_ENGINE]
-        assert len(part["rows"]) == MCP_ALERTS_REFEREE_SUMMARY_ROWS and part["truncated"] is True
-        assert (part["evaluations"], part["would_veto"]) == (total, (total + 1) // 2)
-        assert all("features" not in r for r in part["rows"]) and part["rows"][0]["ticker"] == f"ZZAL{total - 1}"
-        assert referee[CONFLUENCE_ENGINE] == {"evaluations": 0, "would_veto": 0, "rows": [], "truncated": False}
-
-    def test_referee_counts_only_cover_the_window(self, mcp_client, alert_tables):
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.2, True, "shadow", _ago(hours=1))
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL2", "BULL_TRAP_RISK", 0.8, False, "shadow", _ago(hours=2))
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL3", "BULL_TRAP_RISK", 0.2, True, "shadow", _ago(days=3))
-        part = self._alerts(mcp_client, days=1)["data"]["referee"][TRAP_MONITOR_ENGINE]
-        assert (part["evaluations"], part["would_veto"]) == (2, 1)
-
-    def test_ticker_filtered_referee_keeps_features_the_full_cap_and_no_counts(self, mcp_client, alert_tables):
-        for index in range(MCP_ALERTS_MAX_ROWS + 2):
-            _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.5, False, "shadow", _ago(minutes=index), features={"rsi": 40.0})
-        data = self._alerts(mcp_client, ticker="ZZAL1")["data"]
-        part = data["referee"][TRAP_MONITOR_ENGINE]
-        assert len(part["rows"]) == MCP_ALERTS_MAX_ROWS and part["truncated"] is True
-        assert set(part) == {"rows", "truncated"} and part["rows"][0]["features"] == {"rsi": 40.0}
-        assert data["summary"] is False and "phase_counts" in data["trap_monitor"]
-
     def test_alert_id_call_is_still_a_summary_but_returns_the_alert_in_full(self, mcp_client, alert_tables):
         note_id = _notify("Crash", "ZZAL1 crashed", _ago(minutes=2))
         data = self._alerts(mcp_client, alert_id=note_id)["data"]
@@ -248,32 +196,10 @@ class TestGetAlerts:
     def test_empty_log_returns_empty_lists_not_errors(self, mcp_client, alert_tables):
         data = self._alerts(mcp_client)["data"]
         assert data["notifications"] == {"rows": [], "truncated": False}
-        assert data["referee"][TRAP_MONITOR_ENGINE] == {"evaluations": 0, "would_veto": 0, "rows": [], "truncated": False}
-
-    def test_a_failed_referee_read_is_missing_not_an_empty_list(self, mcp_client, alert_tables):
-        _notify("Crash", "ZZAL1 crashed", _ago(minutes=5))
-        _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=1))
-        _referee(CONFLUENCE_ENGINE, "ZZAL2", "bullish", 0.55, False, "shadow", _ago(minutes=1), direction="bullish")
-
-        def fail_for_trap_monitor(engine, **kwargs):
-            if engine == TRAP_MONITOR_ENGINE:
-                raise sqlite3.OperationalError("database is locked")
-            return real_get_recent_evaluations(engine, **kwargs)
-
-        with patch("mcp_server.tools.get_alerts.get_recent_evaluations", side_effect=fail_for_trap_monitor):
-            data = self._alerts(mcp_client)
-        assert data["data"]["referee"][TRAP_MONITOR_ENGINE] is None
-        assert [r["ticker"] for r in data["data"]["referee"][CONFLUENCE_ENGINE]["rows"]] == ["ZZAL2"]
-        assert data["missing"] == [f"Alert Confidence Referee log for {TRAP_MONITOR_ENGINE} could not be read"]
-        assert data["incomplete"] is True
-        assert "locked" not in str(data)
-        assert [n["text"] for n in data["data"]["notifications"]["rows"]] == ["ZZAL1 crashed"]
-        assert [r["ticker"] for r in data["data"]["trap_monitor"]["rows"]] == ["ZZAL1"]
 
     def test_reading_changes_nothing_and_leaves_alert_state_alone(self, mcp_client, alert_tables):
         _notify("Crash", "ZZAL1", _ago(minutes=1))
         _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=1))
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "ACTIVE_SELLOFF", 0.4, False, "shadow", _ago(minutes=1))
         conn = get_connection()
         try:
             state_before = [tuple(r) for r in conn.execute("SELECT * FROM alert_state ORDER BY engine, ticker")]
@@ -291,15 +217,10 @@ class TestGetAlerts:
         finally:
             conn.close()
 
-    def test_notification_and_referee_rows_carry_ids_and_features(self, mcp_client, alert_tables):
+    def test_notification_rows_carry_ids(self, mcp_client, alert_tables):
         note_id = _notify("Crash", "ZZAL1 crashed", _ago(minutes=5))
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.3, True, "shadow", _ago(minutes=1), features={"rsi": 41.0, "ema_distance": None})
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.3, True, "shadow", _ago(minutes=2))
         data = self._alerts(mcp_client, ticker="ZZAL1")["data"]
         assert data["notifications"]["rows"][0]["id"] == note_id
-        rows = data["referee"][TRAP_MONITOR_ENGINE]["rows"]
-        assert isinstance(rows[0]["id"], int)
-        assert rows[1]["features"] == {"rsi": 41.0, "ema_distance": None} and rows[0]["features"] is None
 
     def test_alert_id_returns_only_that_alert_with_the_long_text(self, mcp_client, alert_tables):
         _notify("Crash", "ZZAL9 other", _ago(minutes=1))
@@ -362,16 +283,11 @@ class TestGetAlerts:
         part = self._alerts(mcp_client, ticker="ZZAL1")["data"]["notifications"]
         assert len(part["rows"]) == MCP_ALERTS_MAX_ROWS and part["truncated"] is True
 
-    def test_ticker_filters_trap_monitor_and_referee_rows(self, mcp_client, alert_tables):
+    def test_ticker_filters_trap_monitor_rows(self, mcp_client, alert_tables):
         _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=1))
         _trap("ZZAL2", "BULL_TRAP_RISK", _ago(minutes=1))
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL1", "BULL_TRAP_RISK", 0.3, True, "shadow", _ago(minutes=1))
-        _referee(TRAP_MONITOR_ENGINE, "ZZAL1X", "BULL_TRAP_RISK", 0.3, True, "shadow", _ago(minutes=1))
-        _referee(CONFLUENCE_ENGINE, "ZZAL2", "bullish", 0.5, False, "shadow", _ago(minutes=1), direction="bullish")
         data = self._alerts(mcp_client, ticker="ZZAL1")["data"]
         assert [r["ticker"] for r in data["trap_monitor"]["rows"]] == ["ZZAL1"]
-        assert [r["ticker"] for r in data["referee"][TRAP_MONITOR_ENGINE]["rows"]] == ["ZZAL1"]
-        assert data["referee"][CONFLUENCE_ENGINE]["rows"] == []
 
     @pytest.mark.parametrize("ticker", ["", "bad ticker!", "A" * 200])
     def test_invalid_ticker_is_refused_without_echo(self, mcp_client, alert_tables, ticker):

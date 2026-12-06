@@ -331,8 +331,6 @@ class SchedulingConfig(FiniteModel):
     FORENSIC_SCORES: Optional[ScheduleItemConfig] = None
     MACRO_AUCTIONS: Optional[ScheduleItemConfig] = None
     BACKUP: Optional[ScheduleItemConfig] = None
-    ALERT_REFEREE_TRAINING: Optional[ScheduleItemConfig] = None
-    ALERT_REFEREE_TRAINING_CONFLUENCE: Optional[ScheduleItemConfig] = None
     RISK_ORCHESTRATOR: Optional[RiskOrchestratorScheduleConfig] = None
     RISK_ORCHESTRATOR_DIGEST: Optional[ScheduleItemConfig] = None
     XRAY_RISK_CACHE: Optional[ScheduleItemConfig] = None

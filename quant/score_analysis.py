@@ -171,25 +171,20 @@ def _recent_window_dates(rows: list[dict], window: int = _CONFLUENCE_WINDOW) -> 
     return {t: set(sorted(dates, reverse=True)[:window]) for t, dates in dates_by_ticker.items()}
 
 
-def _trading_windows_batch(tickers: list[str], conn, as_of: Optional[str] = None) -> dict[str, set]:
-    """The existing 30-day cutoff bounds the latest five quant scan dates, including historical calls."""
+def _trading_windows_batch(tickers: list[str], conn) -> dict[str, set]:
+    """The 30-day cutoff bounds the latest five quant scan dates."""
     if not tickers:
         return {}
-    as_of_dt = datetime.strptime(as_of, "%Y-%m-%d") if as_of else datetime.now(timezone.utc)
-    recent_cutoff = (as_of_dt - timedelta(days=30)).strftime("%Y-%m-%d")
+    recent_cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
     requested = ",".join("(?)" for _ in tickers)
     params = list(tickers) + [recent_cutoff]
-    upper_bound_sql = ""
-    if as_of:
-        upper_bound_sql = " AND date <= ?"
-        params.append(as_of)
     params.append(_CONFLUENCE_WINDOW)
     trading_dates = conn.execute(
         f"""WITH requested(ticker) AS (VALUES {requested})
             SELECT q.ticker, q.date AS scan_date FROM requested
             JOIN quant_signals q ON q.rowid IN (
                 SELECT rowid FROM quant_signals WHERE ticker = requested.ticker
-                AND date >= ?{upper_bound_sql} ORDER BY date DESC LIMIT ?
+                AND date >= ? ORDER BY date DESC LIMIT ?
             )""",
         params,
     ).fetchall()
@@ -253,36 +248,32 @@ def _trap_signals_batch(tickers: list[str], conn, trading_windows: dict[str, set
     return signals
 
 
-def _technical_signals_batch(tickers: list[str], conn, as_of: Optional[str] = None) -> dict[str, list[str]]:
+def _technical_signals_batch(tickers: list[str], conn) -> dict[str, list[str]]:
     """Idea A's Technical pillar — Pattern Detection and Trap Monitor merged into one vote per
     ticker. compute_regime_weighted_score_batch() needs the same two sources kept separate
     (they're weighted independently there), so it calls _pattern_signals_batch()/
     _trap_signals_batch() directly instead of this merged view."""
     if not tickers:
         return {}
-    trading_windows = _trading_windows_batch(tickers, conn, as_of=as_of)
+    trading_windows = _trading_windows_batch(tickers, conn)
     pattern_signals = _pattern_signals_batch(tickers, conn, trading_windows)
     trap_signals = _trap_signals_batch(tickers, conn, trading_windows)
     return {t: pattern_signals.get(t, []) + trap_signals.get(t, []) for t in tickers}
 
 
-def _statistical_signals_batch(tickers: list[str], conn, as_of: Optional[str] = None) -> dict[str, list[str]]:
+def _statistical_signals_batch(tickers: list[str], conn) -> dict[str, list[str]]:
     """Earnings runs are sparse, so limit observations before applying the edge gate."""
     signals: dict[str, list[str]] = {t: [] for t in tickers}
     if not tickers:
         return signals
     requested = ",".join("(?)" for _ in tickers)
     params: list = list(tickers)
-    as_of_sql = ""
-    if as_of:
-        as_of_sql = " AND scan_date <= ?"
-        params.append(as_of)
     params.append(_CONFLUENCE_WINDOW)
     rows = conn.execute(
         f"""WITH requested(ticker) AS (VALUES {requested})
             SELECT h.ticker, h.scan_date, h.edge_score, h.drift_avg_pct_5d FROM requested
             JOIN earnings_volatility_history h ON h.rowid IN (
-                SELECT rowid FROM earnings_volatility_history WHERE ticker = requested.ticker{as_of_sql}
+                SELECT rowid FROM earnings_volatility_history WHERE ticker = requested.ticker
                 ORDER BY scan_date DESC LIMIT ?
             ) ORDER BY h.ticker, h.scan_date DESC""",
         params,
@@ -301,29 +292,25 @@ def _statistical_signals_batch(tickers: list[str], conn, as_of: Optional[str] = 
     return signals
 
 
-def _ml_signals_batch(tickers: list[str], conn, as_of: Optional[str] = None) -> dict[str, list[str]]:
-    """Only non-NULL ML observations count toward the five-observation window; a live (not as_of) window counts only while its newest score is fresh."""
+def _ml_signals_batch(tickers: list[str], conn) -> dict[str, list[str]]:
+    """Only non-NULL ML observations count toward the five-observation window; a window counts only while its newest score is fresh."""
     signals: dict[str, list[str]] = {t: [] for t in tickers}
     if not tickers:
         return signals
     requested = ",".join("(?)" for _ in tickers)
     params: list = list(tickers)
-    as_of_sql = ""
-    if as_of:
-        as_of_sql = " AND date <= ?"
-        params.append(as_of)
     params.append(_CONFLUENCE_WINDOW)
     rows = conn.execute(
         f"""WITH requested(ticker) AS (VALUES {requested})
             SELECT h.ticker, h.date, h.ml_confidence_score, h.ml_scored_at FROM requested
             JOIN quant_signals h ON h.rowid IN (
-                SELECT rowid FROM quant_signals WHERE ticker = requested.ticker AND ml_confidence_score IS NOT NULL{as_of_sql}
+                SELECT rowid FROM quant_signals WHERE ticker = requested.ticker AND ml_confidence_score IS NOT NULL
                 ORDER BY date DESC LIMIT ?
             ) ORDER BY h.ticker, h.date DESC""",
         params,
     ).fetchall()
 
-    fresh_since = None if as_of else ml_fresh_since()
+    fresh_since = ml_fresh_since()
     stale: set[str] = set()
     newest_seen: set[str] = set()
     for row in rows:
@@ -344,14 +331,12 @@ def _ml_signals_batch(tickers: list[str], conn, as_of: Optional[str] = None) -> 
     return signals
 
 
-def evaluate_pillar_confluence_batch(tickers: list[str], as_of: Optional[str] = None) -> dict[str, dict]:
+def evaluate_pillar_confluence_batch(tickers: list[str]) -> dict[str, dict]:
     """Per-ticker Signal Pillar Confluence: bullish confluence = >=2 of {technical, statistical,
     ml} pillars vote 'up' and none votes 'down' within a 5-trading-day rolling window (bearish
     confluence is the mirror case). Each pillar's own vote requires directional agreement across
     every signal it saw in the window — see _pillar_vote(). Batched (one query per source table,
-    not per ticker) since Portfolio/Watchlist call this for every held/watched ticker at once.
-    as_of ('YYYY-MM-DD'), when given, reconstructs confluence as of that historical date rather
-    than today — used by the Cross-Engine Alert Referee's historical backfill."""
+    not per ticker) since Portfolio/Watchlist call this for every held/watched ticker at once."""
     tickers = list(dict.fromkeys(tickers))
     if not tickers:
         return {}
@@ -359,9 +344,9 @@ def evaluate_pillar_confluence_batch(tickers: list[str], as_of: Optional[str] = 
     conn = None
     try:
         conn = get_connection()
-        technical = _technical_signals_batch(tickers, conn, as_of=as_of)
-        statistical = _statistical_signals_batch(tickers, conn, as_of=as_of)
-        ml = _ml_signals_batch(tickers, conn, as_of=as_of)
+        technical = _technical_signals_batch(tickers, conn)
+        statistical = _statistical_signals_batch(tickers, conn)
+        ml = _ml_signals_batch(tickers, conn)
     except Exception as e:
         logger.error("evaluate_pillar_confluence_batch failed: %s", e)
         return {}
@@ -400,16 +385,6 @@ def evaluate_pillar_confluence(ticker: str) -> dict:
     )
 
 
-def evaluate_pillar_confluence_as_of(ticker: str, as_of_date: str) -> dict:
-    """Single-ticker Pillar Confluence reconstructed as of a historical date (YYYY-MM-DD) rather
-    than today — used by alert_referee_engine.backfill_historical_confluence_features() to score
-    an already-resolved trap_phase_history/pattern_detection_history row with the pillar votes
-    that were actually available at the time."""
-    return evaluate_pillar_confluence_batch([ticker], as_of=as_of_date).get(
-        ticker, {"bullish_pillars": [], "bearish_pillars": [], "confluence": False, "direction": None}
-    )
-
-
 def pillar_confluence_label(result: Optional[dict]) -> Optional[str]:
     if not result or not result.get("confluence"):
         return None
@@ -429,33 +404,7 @@ def _composite_to_100(composite_score: float) -> float:
     return (composite_score + COMPOSITE_SCORE_MAX) / 2
 
 
-def _regime_as_of(as_of: str) -> Optional[dict]:
-    """Regime on or before as_of ('YYYY-MM-DD') from the full-history HMM and stress tables, since market_regimes holds only the nights each job ran; META_SCORING.REGIME_WEIGHTS has no history, so today's weights apply."""
-    conn = None
-    try:
-        conn = get_connection()
-        label_row = conn.execute(
-            "SELECT label, mean_return FROM price_hmm_states WHERE date <= ? ORDER BY date DESC LIMIT 1", (as_of,)
-        ).fetchone()
-        stress_row = conn.execute(
-            "SELECT score FROM market_stress_states WHERE date <= ? ORDER BY date DESC LIMIT 1", (as_of,)
-        ).fetchone()
-        if label_row is None and stress_row is None:
-            return None
-        return {
-            "price_hmm_label": label_row["label"] if label_row else None,
-            "price_hmm_mean_return": label_row["mean_return"] if label_row else None,
-            "market_stress_score": stress_row["score"] if stress_row else None,
-        }
-    except Exception as e:
-        logger.error("_regime_as_of failed for %s: %s", as_of, e)
-        return None
-    finally:
-        if conn:
-            conn.close()
-
-
-def compute_regime_weighted_score_batch(tickers: list[str], as_of: Optional[str] = None) -> dict[str, Optional[dict]]:
+def compute_regime_weighted_score_batch(tickers: list[str]) -> dict[str, Optional[dict]]:
     """Regime-Weighted Conviction Score: a 0-100 blend of stock_signals.composite_score (-100..+100,
     rescaled to 0-100 first), stock_signals.ml_confidence, and Idea A's two Technical-pillar sources (Pattern Detection,
     Trap Monitor — kept separate here since the weight vector moves them independently, unlike
@@ -467,12 +416,7 @@ def compute_regime_weighted_score_batch(tickers: list[str], as_of: Optional[str]
     was not stored, as on rows fitted before it was recorded), the Isolation Forest market_stress_score is at or above the configured threshold,
     no regime has been computed yet, or the ticker itself is missing composite_score/ml_confidence
     (never scanned/never run through ML inference). None of these are a "bug" — a hard veto is
-    more honest than fabricating a number the underlying inputs were never validated to support.
-
-    as_of ('YYYY-MM-DD'), when given, reconstructs the score as of that historical date instead
-    of today — regime and composite_score/ml_confidence are sourced from price_hmm_states/market_stress_states/
-    quant_signals' own per-date history rather than the latest-only regime_engine/stock_signals
-    lookups. Used by the Cross-Engine Alert Referee's historical backfill."""
+    more honest than fabricating a number the underlying inputs were never validated to support."""
     from config import load_config
     from macro.regime_engine import crash_veto_mean_return_floor, crash_veto_stress_threshold, get_latest_regime
 
@@ -481,7 +425,7 @@ def compute_regime_weighted_score_batch(tickers: list[str], as_of: Optional[str]
     if not tickers:
         return results
 
-    regime_row = _regime_as_of(as_of) if as_of else get_latest_regime()
+    regime_row = get_latest_regime()
     regime = regime_row.get("price_hmm_label") if regime_row else None
     market_stress_score = regime_row.get("market_stress_score") if regime_row else None
     hmm_mean_return = regime_row.get("price_hmm_mean_return") if regime_row else None
@@ -503,24 +447,13 @@ def compute_regime_weighted_score_batch(tickers: list[str], as_of: Optional[str]
     try:
         conn = get_connection()
         placeholders = ",".join("?" * len(tickers))
-        if as_of:
-            base = {}
-            for ticker in tickers:
-                row = conn.execute(
-                    """SELECT composite_score, ml_confidence_score AS ml_confidence FROM quant_signals
-                       WHERE ticker=? AND date<=? ORDER BY date DESC LIMIT 1""",
-                    (ticker, as_of),
-                ).fetchone()
-                if row:
-                    base[ticker] = dict(row)
-        else:
-            base_rows = conn.execute(
-                f"SELECT ticker, composite_score, ml_confidence FROM stock_signals WHERE ticker IN ({placeholders})",
-                tickers,
-            ).fetchall()
-            base = {row["ticker"]: dict(row) for row in base_rows}
+        base_rows = conn.execute(
+            f"SELECT ticker, composite_score, ml_confidence FROM stock_signals WHERE ticker IN ({placeholders})",
+            tickers,
+        ).fetchall()
+        base = {row["ticker"]: dict(row) for row in base_rows}
 
-        trading_windows = _trading_windows_batch(tickers, conn, as_of=as_of)
+        trading_windows = _trading_windows_batch(tickers, conn)
         pattern_signals = _pattern_signals_batch(tickers, conn, trading_windows)
         trap_signals = _trap_signals_batch(tickers, conn, trading_windows)
     except Exception as e:
@@ -552,12 +485,6 @@ def compute_regime_weighted_score_batch(tickers: list[str], as_of: Optional[str]
 
 def compute_regime_weighted_score(ticker: str) -> Optional[dict]:
     return compute_regime_weighted_score_batch([ticker]).get(ticker)
-
-
-def compute_regime_weighted_score_as_of(ticker: str, as_of_date: str) -> Optional[dict]:
-    """Single-ticker Regime-Weighted Conviction Score reconstructed as of a historical date
-    (YYYY-MM-DD) — used by alert_referee_engine.backfill_historical_confluence_features()."""
-    return compute_regime_weighted_score_batch([ticker], as_of=as_of_date).get(ticker)
 
 
 def evaluate_buy_recommendation_batch(

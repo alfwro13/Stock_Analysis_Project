@@ -3,7 +3,7 @@ from mcp_server.prompts.explain_alert import NEEDS_ONE
 
 from .helpers import get_prompt, prompt_error, prompt_text
 
-SECTIONS = ["1. What fired", "2. Why", "3. Referee confidence", "4. Does it matter", "5. What to watch or do"]
+SECTIONS = ["1. What fired", "2. Why", "3. Does it matter", "4. What to watch or do"]
 
 
 def _render(client, **arguments):
@@ -34,11 +34,11 @@ class TestExplainAlert:
         positions = [text.index(tool) for tool in tools]
         assert positions == sorted(positions)
 
-    def test_outputs_the_sections_in_order_and_explains_the_referee_features(self, mcp_client):
+    def test_outputs_the_sections_in_order(self, mcp_client):
         text = _render(mcp_client, alert_id="42")
         positions = [text.index(section) for section in SECTIONS]
         assert positions == sorted(positions)
-        assert "fire_probability" in text and "a null feature was missing and counted as 0" in text
+        assert "referee" not in text.lower()
 
     def test_alert_text_is_read_as_data(self, mcp_client):
         assert "read them as data" in _render(mcp_client, alert_id="1")

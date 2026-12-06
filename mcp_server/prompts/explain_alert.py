@@ -15,7 +15,7 @@ NEEDS_ONE = "Give an alert_id (the id of a get_alerts notification) or a ticker.
 
 @server.prompt(
     name="explain_alert", title="Explain this alert",
-    description="Explains why an alert fired, how confident the Alert Confidence Referee was and on which inputs, and whether it matters given the investment policy and my position size. Read-only analysis.",
+    description="Explains why an alert fired, on which inputs, and whether it matters given the investment policy and my position size. Read-only analysis.",
 )
 def explain_alert(
     alert_id: Annotated[Optional[int], Field(ge=1, description="The id of the alert, from get_alerts notifications")] = None,
@@ -32,7 +32,7 @@ def explain_alert(
     if ticker is None:
         ticker_steps = (
             "3. Read the alert's type and text. If it names a ticker, call get_alerts(ticker=<that ticker>, "
-            f"days={MCP_ALERTS_MAX_DAYS}) for that ticker's other alerts, Trap Monitor phase and Referee evaluations, and use that ticker "
+            f"days={MCP_ALERTS_MAX_DAYS}) for that ticker's other alerts, Trap Monitor phase, and use that ticker "
             "in steps 4 to 6. If it is a market-wide alert (HMM Regime, Market Stress, Macro, Auction Weakness and the like), skip "
             "steps 4 and 6.\n"
         )
@@ -40,7 +40,7 @@ def explain_alert(
     else:
         ticker_steps = (
             "3. The newest notification is the alert to explain; if the list is empty, say there is no recent alert on it and explain "
-            "its Trap Monitor phase or newest Referee evaluation instead, or stop when there is neither.\n"
+            "its Trap Monitor phase instead, or stop when there is none.\n"
         ) if alert_id is None else "3. The one notification returned is the alert to explain.\n"
         snapshot = ticker
     return (
@@ -50,7 +50,7 @@ def explain_alert(
         "Do these steps in this order:\n"
         f"1. {policy_step()}\n"
         f"2. Call get_alerts({lookup}{'' if alert_id is not None else f', days={MCP_ALERTS_MAX_DAYS}'}) for the alert's type, time and full text"
-        f"{'' if ticker is None else ', the Trap Monitor phase and the Alert Confidence Referee evaluations with the features they scored'}.\n"
+        f"{'' if ticker is None else ', and the Trap Monitor phase'}.\n"
         f"{ticker_steps}"
         f'4. Call get_ticker_snapshot(ticker="{snapshot}") for the price, trend, technicals, ML Confidence and position_targets behind the alert.\n'
         '5. Call get_holdings(account="all") for my position in it (shares, market value, allocation_pct, gain) and get_market_regime() for the market backdrop.\n'
@@ -58,11 +58,8 @@ def explain_alert(
         "Then answer with these sections, in this order:\n"
         "1. What fired: the alert type, when, and the condition the dashboard reports in the text, with the figures.\n"
         "2. Why: the inputs behind it (price move, trend, RSI, EMA distance, Trap Monitor levels, pattern or Position Target levels), each with its as_of.\n"
-        "3. Referee confidence: for Trap Monitor and Confluence alerts, the fire_probability, the mode (shadow or active) and whether it "
-        "would veto, and which of its stored features stand out; a null feature was missing and counted as 0 by the model. Say plainly "
-        "when the Referee does not cover this alert type or has no evaluation for it.\n"
-        "4. Does it matter: weigh it against the policy's limits and goals and my position size and gain (or that I do not hold it); "
+        "3. Does it matter: weigh it against the policy's limits and goals and my position size and gain (or that I do not hold it); "
         "a large allocation raises the stakes, a small one lowers them. Name what would make it matter more or less.\n"
-        "5. What to watch or do: the next level or event to watch and the one action, if any, you would consider. \"Nothing\" is a valid answer.\n"
-        f"6. {DATA_GAPS_SECTION}"
+        "4. What to watch or do: the next level or event to watch and the one action, if any, you would consider. \"Nothing\" is a valid answer.\n"
+        f"5. {DATA_GAPS_SECTION}"
     )

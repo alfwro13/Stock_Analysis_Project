@@ -160,8 +160,8 @@ def test_trigger_endpoint_answers_409_busy_while_the_job_is_running(client, endp
 
 @pytest.mark.api
 @pytest.mark.parametrize("endpoint", [
-    "/api/ai-contagion/trigger", "/api/trap-monitor/run", "/api/alert-referee/train",
-    "/api/alert-referee/train?engine=Confluence", "/api/bubble-radar/run", "/api/risk-orchestrator/run",
+    "/api/ai-contagion/trigger", "/api/trap-monitor/run",
+    "/api/bubble-radar/run", "/api/risk-orchestrator/run",
     "/api/pairs-spread/run", "/api/pairs-spread/run-universe", "/api/pattern-detection/run",
     "/api/pattern-detection/backfill", "/api/market-regime/run", "/api/sector-relative-momentum/run",
     "/api/predicted-movers/shortlist/run", "/api/forensic-scores/run-fetch", "/api/forensic-scores/run-score",
@@ -556,38 +556,6 @@ def test_post_settings_still_accepts_finite_numbers_in_free_form_blocks(client, 
     saved = _config.load_config()
     assert saved["XRAY_TARGETS"]["concentration_targets"]["max_single_position_pct"] == 22.5
     assert saved["POSITION_SIZING"]["ACCOUNT_VALUE"] == 12345.5
-
-
-@pytest.mark.api
-def test_post_settings_with_alert_referee_training_confluence(client, step_up_headers):
-    """POST /api/settings with SCHEDULING.ALERT_REFEREE_TRAINING_CONFLUENCE (the Cross-Engine
-    Alert Referee's own schedule/mode/threshold block) must persist and round-trip via
-    load_config — regression for a bug where SchedulingConfig had no
-    ALERT_REFEREE_TRAINING_CONFLUENCE field at all, so the whole block (including the Enable
-    checkbox) was silently dropped by Pydantic on every save."""
-    import config as _config
-    payload = {
-        "SCHEDULING": {
-            "ALERT_REFEREE_TRAINING_CONFLUENCE": {
-                "ENABLED": True,
-                "DAYS": ["mon", "wed", "fri"],
-                "TIME": "06:15",
-                "MODE": "active",
-                "VETO_THRESHOLD": 0.4,
-                "MIN_TRAINING_SAMPLES": 150,
-            },
-        }
-    }
-    resp = client.post("/api/settings", json=payload, headers=step_up_headers)
-    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}\n{resp.text}"
-    assert _json(resp).get("status") == "success"
-    block = _config.load_config().get("SCHEDULING", {}).get("ALERT_REFEREE_TRAINING_CONFLUENCE", {})
-    assert block.get("ENABLED") is True
-    assert block.get("DAYS") == ["mon", "wed", "fri"]
-    assert block.get("TIME") == "06:15"
-    assert block.get("MODE") == "active"
-    assert block.get("VETO_THRESHOLD") == 0.4
-    assert block.get("MIN_TRAINING_SAMPLES") == 150
 
 
 @pytest.mark.api
@@ -1405,18 +1373,6 @@ def test_trap_monitor_run_returns_success(client):
     """POST /api/trap-monitor/run must return 200 {status: success} immediately."""
     with patch.object(_StarletteBackgroundTasks, "add_task", return_value=None):
         resp = client.post("/api/trap-monitor/run")
-    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
-    data = resp.json()
-    assert data.get("status") == "success", f"Expected success, got: {data}"
-
-
-# ── Alert Confidence Referee ──────────────────────────────────────────────────
-
-@pytest.mark.api
-def test_alert_referee_train_returns_success(client):
-    """POST /api/alert-referee/train must return 200 {status: success} immediately."""
-    with patch.object(_StarletteBackgroundTasks, "add_task", return_value=None):
-        resp = client.post("/api/alert-referee/train")
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
     data = resp.json()
     assert data.get("status") == "success", f"Expected success, got: {data}"

@@ -5,24 +5,21 @@ from unittest.mock import patch
 import pytest
 from db import database as _db_module, schema as _db_schema
 from quant.score_analysis import (
-    _regime_as_of,
     _available_from,
     _compute_return,
     _pillar_vote,
     buy_recommendation_label,
     compute_regime_weighted_score,
-    compute_regime_weighted_score_as_of,
     compute_regime_weighted_score_batch,
     evaluate_buy_recommendation,
     evaluate_buy_recommendation_batch,
     evaluate_pillar_confluence,
-    evaluate_pillar_confluence_as_of,
     evaluate_pillar_confluence_batch,
     get_score_analysis,
     pillar_confluence_label,
 )
 
-pytestmark = pytest.mark.restore_tables("data_migrations", "market_regimes", "market_stress_states", "pattern_detection_history", "price_hmm_states", "quant_signals", "stock_signals", "trap_phase_history")
+pytestmark = pytest.mark.restore_tables("data_migrations", "pattern_detection_history", "quant_signals", "stock_signals", "trap_phase_history")
 
 _DEFAULT_META_SCORING = {
     "REGIME_WEIGHTS": {
@@ -71,9 +68,6 @@ def _seed_stock_signals(ticker, composite_score, ml_confidence):
     conn.close()
 
 
-_AS_OF_DATE = "2020-01-15"
-
-
 @pytest.fixture(autouse=True)
 def clean_tables():
     conn = _db_module.get_connection()
@@ -83,36 +77,6 @@ def clean_tables():
     conn.execute("DELETE FROM trap_phase_history")
     conn.execute("DELETE FROM earnings_volatility_history")
     conn.execute("DELETE FROM stock_signals WHERE ticker LIKE 'RW%'")
-    conn.execute("DELETE FROM market_regimes WHERE date = ?", (_AS_OF_DATE,))
-    conn.execute("DELETE FROM price_hmm_states WHERE date <= ?", (_AS_OF_DATE,))
-    conn.execute("DELETE FROM market_stress_states WHERE date <= ?", (_AS_OF_DATE,))
-    conn.commit()
-    conn.close()
-
-
-def _seed_market_regime_as_of(date_, price_hmm_label, market_stress_score=0.1, mean_return=None):
-    conn = _db_module.get_connection()
-    if price_hmm_label is not None:
-        conn.execute(
-            "INSERT OR REPLACE INTO price_hmm_states (date, state, label, probability, mean_return) VALUES (?, 0, ?, 1.0, ?)",
-            (date_, price_hmm_label, mean_return),
-        )
-    if market_stress_score is not None:
-        conn.execute(
-            "INSERT OR REPLACE INTO market_stress_states (date, score) VALUES (?, ?)",
-            (date_, market_stress_score),
-        )
-    conn.commit()
-    conn.close()
-
-
-def _seed_quant_signal_as_of(ticker, date_, composite_score, ml_confidence_score):
-    conn = _db_module.get_connection()
-    conn.execute(
-        """INSERT OR REPLACE INTO quant_signals (ticker, date, composite_score, ml_confidence_score)
-           VALUES (?, ?, ?, ?)""",
-        (ticker, date_, composite_score, ml_confidence_score),
-    )
     conn.commit()
     conn.close()
 
@@ -261,11 +225,11 @@ class TestEvaluatePillarConfluence:
         assert "statistical" not in result["bullish_pillars"]
 
     @staticmethod
-    def _ml_votes(ticker, as_of=None):
+    def _ml_votes(ticker):
         from quant.score_analysis import _ml_signals_batch
         conn = _db_module.get_connection()
         try:
-            return _ml_signals_batch([ticker], conn, as_of=as_of)[ticker]
+            return _ml_signals_batch([ticker], conn)[ticker]
         finally:
             conn.close()
 
@@ -291,10 +255,6 @@ class TestEvaluatePillarConfluence:
         _seed_ml_confidence("FRESHML", _d(2), 20, scored_at="2020-01-01 01:30:00")
         _seed_ml_confidence("FRESHML", _d(0), 80)
         assert self._ml_votes("FRESHML") == ["up", "down"]
-
-    def test_stale_ml_score_still_votes_when_reconstructing_a_past_date(self):
-        _seed_ml_confidence("STALEASOF", _d(3), 80, scored_at="2020-01-01 01:30:00")
-        assert self._ml_votes("STALEASOF", as_of=_d(1)) == ["up"]
 
     def test_signal_outside_window_ignored(self):
         # 6 distinct trading days: the oldest (stale) row falls outside the 5-day window.
@@ -581,10 +541,6 @@ class TestComputeRegimeWeightedScore:
             result = compute_regime_weighted_score("RWD")
         assert result is None
 
-    def test_as_of_path_reads_mean_return_from_price_hmm_states(self):
-        _seed_market_regime_as_of(_AS_OF_DATE, "High Volatility", mean_return=0.07)
-        assert _regime_as_of(_AS_OF_DATE)["price_hmm_mean_return"] == 0.07
-
     def test_missing_regime_data_returns_none(self):
         _seed_stock_signals("RWE", composite_score=80, ml_confidence=60)
         p1, p2 = _patched_regime(None)
@@ -655,107 +611,6 @@ class TestComputeRegimeWeightedScore:
         assert result is not None
         # 90(80 rescaled)*.5 + 60*.5 + 50*0(missing) + 50*0(missing)
         assert result["score"] == pytest.approx(75.0)
-
-
-# ---------------------------------------------------------------------------
-# evaluate_pillar_confluence_as_of / compute_regime_weighted_score_as_of
-#
-# Used by alert_referee_engine.backfill_historical_confluence_features() to reconstruct Idea
-# A/B features for an already-resolved historical trap_phase_history/pattern_detection_history
-# row, as of that row's own scan_date rather than today.
-# ---------------------------------------------------------------------------
-
-class TestEvaluatePillarConfluenceAsOf:
-    def test_matches_live_result_when_as_of_is_today(self):
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        _seed_quant_date("ASOF1", today)
-        _seed_pattern_history("ASOF1", "flag", "bull_flag", "CONFIRMED", today)
-        _seed_ml_confidence("ASOF1", today, 80)
-        live = evaluate_pillar_confluence("ASOF1")
-        as_of = evaluate_pillar_confluence_as_of("ASOF1", today)
-        assert as_of == live
-
-    def test_excludes_signals_after_the_as_of_date(self):
-        """A pattern/quant row dated AFTER as_of_date must not leak into a historical
-        reconstruction — the whole point of as_of is to see only what existed at that time."""
-        past = _d(10)
-        future = _d(-5)  # 5 days from now, i.e. after `past`
-        _seed_quant_date("ASOF2", past)
-        _seed_quant_date("ASOF2", future)
-        _seed_pattern_history("ASOF2", "flag", "bull_flag", "CONFIRMED", future)
-        result = evaluate_pillar_confluence_as_of("ASOF2", past)
-        assert result["bullish_pillars"] == []
-
-    def test_includes_signals_on_or_before_the_as_of_date(self):
-        past = _d(10)
-        _seed_quant_date("ASOF3", past)
-        _seed_pattern_history("ASOF3", "flag", "bull_flag", "CONFIRMED", past)
-        result = evaluate_pillar_confluence_as_of("ASOF3", past)
-        assert "technical" in result["bullish_pillars"]
-
-
-class TestComputeRegimeWeightedScoreAsOf:
-    def test_reads_hmm_and_stress_histories_and_quant_signals(self):
-        _seed_market_regime_as_of(_AS_OF_DATE, "Bull")
-        _seed_quant_signal_as_of("ASOF4", _AS_OF_DATE, composite_score=80, ml_confidence_score=60)
-        with patch("config.load_config", return_value={"META_SCORING": _DEFAULT_META_SCORING}):
-            result = compute_regime_weighted_score_as_of("ASOF4", _AS_OF_DATE)
-        assert result is not None
-        assert result["regime"] == "Bull"
-        # 90(80 rescaled)*.40 + 60*.30 + 50(neutral pattern)*.20 + 50(neutral trap)*.10
-        assert result["score"] == pytest.approx(69.0)
-
-    def test_negative_composite_is_rescaled_as_of_too(self):
-        _seed_market_regime_as_of(_AS_OF_DATE, "Bull")
-        _seed_quant_signal_as_of("ASOF8", _AS_OF_DATE, composite_score=-40, ml_confidence_score=60)
-        with patch("config.load_config", return_value={"META_SCORING": _DEFAULT_META_SCORING}):
-            result = compute_regime_weighted_score_as_of("ASOF8", _AS_OF_DATE)
-        assert result["components"]["composite_score"] == pytest.approx(30.0)
-        assert result["score"] == pytest.approx(45.0)
-
-    def test_uses_most_recent_regime_on_or_before_as_of_date(self):
-        _seed_market_regime_as_of("2020-01-10", "Chop")
-        _seed_market_regime_as_of(_AS_OF_DATE, "Bull")
-        _seed_quant_signal_as_of("ASOF5", _AS_OF_DATE, composite_score=80, ml_confidence_score=60)
-        with patch("config.load_config", return_value={"META_SCORING": _DEFAULT_META_SCORING}):
-            result = compute_regime_weighted_score_as_of("ASOF5", _AS_OF_DATE)
-        assert result["regime"] == "Bull"
-        conn = _db_module.get_connection()
-
-    def test_high_volatility_negative_mean_return_as_of_returns_none(self):
-        _seed_market_regime_as_of(_AS_OF_DATE, "High Volatility", mean_return=-0.05)
-        _seed_quant_signal_as_of("ASOF6", _AS_OF_DATE, composite_score=80, ml_confidence_score=60)
-        with patch("config.load_config", return_value={"META_SCORING": _DEFAULT_META_SCORING}):
-            result = compute_regime_weighted_score_as_of("ASOF6", _AS_OF_DATE)
-        assert result is None
-
-    def test_high_volatility_positive_mean_return_as_of_is_scored(self):
-        _seed_market_regime_as_of(_AS_OF_DATE, "High Volatility", mean_return=0.02)
-        _seed_quant_signal_as_of("ASOF10", _AS_OF_DATE, composite_score=80, ml_confidence_score=60)
-        with patch("config.load_config", return_value={"META_SCORING": _DEFAULT_META_SCORING}):
-            result = compute_regime_weighted_score_as_of("ASOF10", _AS_OF_DATE)
-        assert result["regime"] == "High Volatility"
-
-    def test_high_volatility_without_stored_mean_return_as_of_returns_none(self):
-        _seed_market_regime_as_of(_AS_OF_DATE, "High Volatility", mean_return=None)
-        _seed_quant_signal_as_of("ASOF11", _AS_OF_DATE, composite_score=80, ml_confidence_score=60)
-        with patch("config.load_config", return_value={"META_SCORING": _DEFAULT_META_SCORING}):
-            result = compute_regime_weighted_score_as_of("ASOF11", _AS_OF_DATE)
-        assert result is None
-
-    def test_stress_score_at_crash_veto_threshold_returns_none(self):
-        from macro.regime_engine import crash_veto_stress_threshold
-        _seed_market_regime_as_of(_AS_OF_DATE, "Bull", market_stress_score=crash_veto_stress_threshold())
-        _seed_quant_signal_as_of("ASOF9", _AS_OF_DATE, composite_score=80, ml_confidence_score=60)
-        with patch("config.load_config", return_value={"META_SCORING": _DEFAULT_META_SCORING}):
-            result = compute_regime_weighted_score_as_of("ASOF9", _AS_OF_DATE)
-        assert result is None
-
-    def test_no_regime_row_on_or_before_as_of_returns_none(self):
-        _seed_quant_signal_as_of("ASOF7", _AS_OF_DATE, composite_score=80, ml_confidence_score=60)
-        with patch("config.load_config", return_value={"META_SCORING": _DEFAULT_META_SCORING}):
-            result = compute_regime_weighted_score_as_of("ASOF7", _AS_OF_DATE)
-        assert result is None
 
 
 # ---------------------------------------------------------------------------
@@ -865,8 +720,7 @@ def test_buy_recommendation_empty_supplied_maps_do_not_recompute():
     scores.assert_not_called()
 
 
-@pytest.mark.parametrize("as_of", [None, "2020-08-01"])
-def test_sparse_observation_queries_return_only_five_per_ticker(as_of):
+def test_sparse_observation_queries_return_only_five_per_ticker():
     import sqlite3
     from quant.score_analysis import _ml_signals_batch, _statistical_signals_batch
 
@@ -895,7 +749,7 @@ def test_sparse_observation_queries_return_only_five_per_ticker(as_of):
                 rows = conn.execute(
                     f"SELECT * FROM {table} WHERE ticker = ?{non_null} ORDER BY {date_column} DESC", (ticker,),
                 ).fetchall()
-                rows = [row for row in rows if not as_of or row[date_column] <= as_of][:5]
+                rows = rows[:5]
                 if table == "quant_signals":
                     expected[ticker] = ["up" if row["ml_confidence_score"] > 50 else "down" for row in rows]
                 else:
@@ -907,7 +761,7 @@ def test_sparse_observation_queries_return_only_five_per_ticker(as_of):
                 return sqlite3.Row(cursor, row)
 
             conn.row_factory = count_rows
-            assert function(["BOUND1", "BOUND2"], conn, as_of=as_of) == expected
+            assert function(["BOUND1", "BOUND2"], conn) == expected
             assert len(returned) == 10
             conn.row_factory = sqlite3.Row
     finally:
@@ -915,16 +769,16 @@ def test_sparse_observation_queries_return_only_five_per_ticker(as_of):
             conn.close()
 
 
-def test_trading_and_technical_queries_keep_ticker_specific_as_of_windows():
+def test_trading_and_technical_queries_keep_ticker_specific_windows():
     import sqlite3
     from quant.score_analysis import _trading_windows_batch, _pattern_signals_batch, _trap_signals_batch
 
     conn = None
     try:
         conn = _db_module.get_connection()
-        for ticker, dates in (("WINDOW1", range(1, 21)), ("WINDOW2", range(1, 21, 2))):
-            for day in dates:
-                scan_date = f"2020-01-{day:02d}"
+        for ticker, offsets in (("WINDOW1", range(0, 20)), ("WINDOW2", range(1, 20, 2)), ("WINDOW3", [200])):
+            for offset in offsets:
+                scan_date = _d(offset)
                 conn.execute("INSERT INTO quant_signals (ticker, date) VALUES (?, ?)", (ticker, scan_date))
                 conn.execute(
                     "INSERT INTO pattern_detection_history (ticker, scan_date, pattern_family, pattern_type, phase, scan_ts) VALUES (?, ?, ?, ?, ?, ?)",
@@ -939,10 +793,10 @@ def test_trading_and_technical_queries_keep_ticker_specific_as_of_windows():
             return sqlite3.Row(cursor, row)
 
         conn.row_factory = count_rows
-        windows = _trading_windows_batch(["WINDOW1", "WINDOW2"], conn, as_of="2020-01-15")
+        windows = _trading_windows_batch(["WINDOW1", "WINDOW2"], conn)
         assert windows == {
-            "WINDOW1": {f"2020-01-{day:02d}" for day in range(11, 16)},
-            "WINDOW2": {f"2020-01-{day:02d}" for day in range(7, 16, 2)},
+            "WINDOW1": {_d(offset) for offset in range(0, 5)},
+            "WINDOW2": {_d(offset) for offset in range(1, 10, 2)},
         }
         assert len(rows_read) == 10
         rows_read.clear()
@@ -951,62 +805,11 @@ def test_trading_and_technical_queries_keep_ticker_specific_as_of_windows():
         assert patterns == {"WINDOW1": ["up"] * 5, "WINDOW2": ["up"] * 5}
         assert traps == {"WINDOW1": ["up"] * 5, "WINDOW2": ["up"] * 5}
         assert len(rows_read) < 60
-        assert _trading_windows_batch(["WINDOW1"], conn, as_of="2021-01-15") == {}
+        assert _trading_windows_batch(["WINDOW3"], conn) == {}
         assert _pattern_signals_batch(["WINDOW1"], conn, {}) == {"WINDOW1": []}
         assert _trap_signals_batch(["WINDOW1"], conn, {}) == {"WINDOW1": []}
     finally:
         if conn:
-            conn.close()
-
-
-class TestRescaledCompositeMigration:
-    _NAME = "regime_weighted_score_composite_rescaled"
-
-    def _insert(self, conn):
-        ts = "2031-01-02 00:00:00"
-        for ticker, phase in (("MIGA", "BULL_TRAP"), ("MIGB", "NEUTRAL")):
-            conn.execute(
-                """INSERT INTO trap_phase_history (ticker, phase, scan_date, scan_ts, regime_weighted_score, confluence_features_ts)
-                   VALUES (?, ?, '2031-01-02', ?, 55.0, ?)""",
-                (ticker, phase, ts, ts),
-            )
-        for ticker, phase in (("MIGC", "CONFIRMED"), ("MIGD", "FORMING")):
-            conn.execute(
-                """INSERT INTO pattern_detection_history
-                   (ticker, pattern_family, pattern_type, phase, scan_date, scan_ts, regime_weighted_score, confluence_features_ts)
-                   VALUES (?, 'flag', 'bull_flag', ?, '2031-01-02', ?, 55.0, ?)""",
-                (ticker, phase, ts, ts),
-            )
-        conn.execute(
-            """INSERT INTO trap_phase_history (ticker, phase, scan_date, scan_ts, regime_weighted_score, confluence_features_ts)
-               VALUES ('MIGE', 'BULL_TRAP', '2031-01-02', ?, NULL, ?)""",
-            (ts, ts),
-        )
-        conn.commit()
-
-    def test_queues_training_rows_for_recompute_and_drops_unused_scores_once(self):
-        conn = _db_module.get_connection()
-        try:
-            conn.execute("DELETE FROM data_migrations WHERE name = ?", (self._NAME,))
-            self._insert(conn)
-            _db_schema.migrate_db(conn, conn.cursor())
-
-            def state(table, ticker):
-                row = conn.execute(f"SELECT regime_weighted_score, confluence_features_ts FROM {table} WHERE ticker = ?", (ticker,)).fetchone()
-                return row["regime_weighted_score"], row["confluence_features_ts"]
-
-            assert state("trap_phase_history", "MIGA") == (55.0, None)
-            assert state("pattern_detection_history", "MIGC") == (55.0, None)
-            assert state("trap_phase_history", "MIGB") == (None, "2031-01-02 00:00:00")
-            assert state("pattern_detection_history", "MIGD") == (None, "2031-01-02 00:00:00")
-            assert state("trap_phase_history", "MIGE") == (None, "2031-01-02 00:00:00")
-            assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = ?", (self._NAME,)).fetchone()[0] == 1
-
-            conn.execute("UPDATE trap_phase_history SET confluence_features_ts = '2031-02-01 00:00:00' WHERE ticker = 'MIGA'")
-            conn.commit()
-            _db_schema.migrate_db(conn, conn.cursor())
-            assert state("trap_phase_history", "MIGA") == (55.0, "2031-02-01 00:00:00")
-        finally:
             conn.close()
 
 
@@ -1016,146 +819,26 @@ _ML_LABEL_MIGRATIONS = (
 
 
 class TestMlConfidenceRelativeLabelMigration:
-    def _insert(self, conn):
-        ts = "2031-01-02 00:00:00"
-        conn.execute(
-            "INSERT OR REPLACE INTO quant_signals (ticker, date, ml_confidence_score, ml_scored_at) VALUES ('MLMIG', '2031-01-02', 61.0, ?)",
-            (ts,),
-        )
-        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, ml_confidence) VALUES ('MLMIG', 61.0)")
-        for ticker, phase, pillar, rws in (
-            ("MLA", "BULL_TRAP", "up", None), ("MLB", "BULL_TRAP", None, 55.0),
-            ("MLC", "NEUTRAL", "up", 55.0), ("MLD", "BULL_TRAP", None, None),
-        ):
-            conn.execute(
-                """INSERT INTO trap_phase_history (ticker, phase, scan_date, scan_ts, pillar_ml, regime_weighted_score, confluence_features_ts)
-                   VALUES (?, ?, '2031-01-02', ?, ?, ?, ?)""",
-                (ticker, phase, ts, pillar, rws, ts),
-            )
-        for ticker, phase, pillar, rws in (
-            ("MLE", "CONFIRMED", "up", None), ("MLF", "CONFIRMED", None, 55.0),
-            ("MLG", "FORMING", "up", 55.0), ("MLH", "CONFIRMED", None, None),
-        ):
-            conn.execute(
-                """INSERT INTO pattern_detection_history
-                   (ticker, pattern_family, pattern_type, phase, scan_date, scan_ts, pillar_ml, regime_weighted_score, confluence_features_ts)
-                   VALUES (?, 'flag', 'bull_flag', ?, '2031-01-02', ?, ?, ?, ?)""",
-                (ticker, phase, ts, pillar, rws, ts),
-            )
-        conn.commit()
-
-    def _state(self, conn, table, ticker):
-        row = conn.execute(f"SELECT pillar_ml, regime_weighted_score, confluence_features_ts FROM {table} WHERE ticker = ?", (ticker,)).fetchone()
-        return row["pillar_ml"], row["regime_weighted_score"], row["confluence_features_ts"]
-
     @pytest.mark.parametrize("name", _ML_LABEL_MIGRATIONS)
-    def test_clears_scores_requeues_training_rows_and_runs_once(self, name):
+    def test_clears_scores_and_runs_once(self, name):
         conn = _db_module.get_connection()
         try:
             conn.execute("DELETE FROM data_migrations WHERE name = ?", (name,))
-            self._insert(conn)
+            conn.execute(
+                "INSERT OR REPLACE INTO quant_signals (ticker, date, ml_confidence_score, ml_scored_at) VALUES ('MLMIG', '2031-01-02', 61.0, '2031-01-02 00:00:00')"
+            )
+            conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, ml_confidence) VALUES ('MLMIG', 61.0)")
+            conn.commit()
             _db_schema.migrate_db(conn, conn.cursor())
 
             quant = conn.execute("SELECT ml_confidence_score, ml_scored_at FROM quant_signals WHERE ticker = 'MLMIG'").fetchone()
             assert (quant["ml_confidence_score"], quant["ml_scored_at"]) == (None, None)
             assert conn.execute("SELECT ml_confidence FROM stock_signals WHERE ticker = 'MLMIG'").fetchone()[0] is None
-            assert conn.execute("SELECT COUNT(*) FROM quant_signals WHERE ml_confidence_score IS NOT NULL OR ml_scored_at IS NOT NULL").fetchone()[0] == 0
-
-            ts = "2031-01-02 00:00:00"
-            assert self._state(conn, "trap_phase_history", "MLA") == ("up", None, None)
-            assert self._state(conn, "trap_phase_history", "MLB") == (None, 55.0, None)
-            assert self._state(conn, "trap_phase_history", "MLC") == (None, None, ts)
-            assert self._state(conn, "trap_phase_history", "MLD") == (None, None, ts)
-            assert self._state(conn, "pattern_detection_history", "MLE") == ("up", None, None)
-            assert self._state(conn, "pattern_detection_history", "MLF") == (None, 55.0, None)
-            assert self._state(conn, "pattern_detection_history", "MLG") == (None, None, ts)
-            assert self._state(conn, "pattern_detection_history", "MLH") == (None, None, ts)
             assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = ?", (name,)).fetchone()[0] == 1
 
-            conn.execute("UPDATE trap_phase_history SET pillar_ml = 'down', confluence_features_ts = '2031-02-01 00:00:00' WHERE ticker = 'MLA'")
             conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, ml_confidence) VALUES ('MLMIG', 62.0)")
             conn.commit()
             _db_schema.migrate_db(conn, conn.cursor())
-            assert self._state(conn, "trap_phase_history", "MLA") == ("down", None, "2031-02-01 00:00:00")
             assert conn.execute("SELECT ml_confidence FROM stock_signals WHERE ticker = 'MLMIG'").fetchone()[0] == 62.0
-        finally:
-            conn.close()
-
-
-class TestRegimeAsOf:
-    def test_label_and_stress_come_from_their_own_tables_independently(self):
-        _seed_market_regime_as_of("2020-01-10", "Chop", market_stress_score=None)
-        _seed_market_regime_as_of("2020-01-12", None, market_stress_score=0.3)
-        _seed_market_regime_as_of("2020-01-20", "High Volatility", market_stress_score=0.9)
-        assert _regime_as_of(_AS_OF_DATE) == {"price_hmm_label": "Chop", "price_hmm_mean_return": None, "market_stress_score": 0.3}
-
-    def test_only_one_table_populated_leaves_the_other_none(self):
-        _seed_market_regime_as_of("2020-01-10", "Bull", market_stress_score=None)
-        assert _regime_as_of(_AS_OF_DATE) == {"price_hmm_label": "Bull", "price_hmm_mean_return": None, "market_stress_score": None}
-
-    def test_nothing_on_or_before_returns_none(self):
-        _seed_market_regime_as_of("2020-01-20", "Bull")
-        assert _regime_as_of(_AS_OF_DATE) is None
-
-    def test_market_regimes_rows_are_ignored(self):
-        conn = _db_module.get_connection()
-        conn.execute(
-            "INSERT OR REPLACE INTO market_regimes (date, price_hmm_label, market_stress_score) VALUES (?, 'High Volatility', 0.99)",
-            (_AS_OF_DATE,),
-        )
-        conn.commit()
-        conn.close()
-        assert _regime_as_of(_AS_OF_DATE) is None
-
-
-class TestHmmHistoryRequeueMigration:
-    _NAME = "regime_weighted_score_hmm_history_requeue"
-    _TS = "2031-01-02 00:00:00"
-
-    def _trap(self, conn, ticker, phase, score, ts):
-        conn.execute(
-            """INSERT INTO trap_phase_history (ticker, phase, scan_date, scan_ts, regime_weighted_score, confluence_features_ts)
-               VALUES (?, ?, '2031-01-02', ?, ?, ?)""",
-            (ticker, phase, self._TS, score, ts),
-        )
-
-    def _pattern(self, conn, ticker, phase, score, ts):
-        conn.execute(
-            """INSERT INTO pattern_detection_history
-               (ticker, pattern_family, pattern_type, phase, scan_date, scan_ts, regime_weighted_score, confluence_features_ts)
-               VALUES (?, 'flag', 'bull_flag', ?, '2031-01-02', ?, ?, ?)""",
-            (ticker, phase, self._TS, score, ts),
-        )
-
-    def test_resets_only_stamped_null_score_in_scope_rows_once(self):
-        conn = _db_module.get_connection()
-        try:
-            conn.execute("DELETE FROM data_migrations WHERE name = ?", (self._NAME,))
-            self._trap(conn, "HQA", "BULL_TRAP", None, self._TS)
-            self._trap(conn, "HQB", "BULL_TRAP", 55.0, self._TS)
-            self._trap(conn, "HQC", "NEUTRAL", None, self._TS)
-            self._trap(conn, "HQD", "BULL_TRAP", None, None)
-            self._pattern(conn, "HQE", "CONFIRMED", None, self._TS)
-            self._pattern(conn, "HQF", "CONFIRMED", 55.0, self._TS)
-            self._pattern(conn, "HQG", "FORMING", None, self._TS)
-            conn.commit()
-            _db_schema.migrate_db(conn, conn.cursor())
-
-            def ts(table, ticker):
-                return conn.execute(f"SELECT confluence_features_ts FROM {table} WHERE ticker = ?", (ticker,)).fetchone()[0]
-
-            assert ts("trap_phase_history", "HQA") is None
-            assert ts("trap_phase_history", "HQB") == self._TS
-            assert ts("trap_phase_history", "HQC") == self._TS
-            assert ts("trap_phase_history", "HQD") is None
-            assert ts("pattern_detection_history", "HQE") is None
-            assert ts("pattern_detection_history", "HQF") == self._TS
-            assert ts("pattern_detection_history", "HQG") == self._TS
-            assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = ?", (self._NAME,)).fetchone()[0] == 1
-
-            conn.execute("UPDATE trap_phase_history SET confluence_features_ts = '2031-02-01 00:00:00' WHERE ticker = 'HQA'")
-            conn.commit()
-            _db_schema.migrate_db(conn, conn.cursor())
-            assert ts("trap_phase_history", "HQA") == "2031-02-01 00:00:00"
         finally:
             conn.close()
