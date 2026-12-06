@@ -197,6 +197,11 @@ def job_scheduling_timeline(request: Request):
     return templates.TemplateResponse(request=request, name="job_scheduling_timeline.html", context={"embed": True})
 
 
+@page_router.get("/workflow-monitor/graph", response_class=HTMLResponse)
+def workflow_monitor_graph(request: Request):
+    return templates.TemplateResponse(request=request, name="workflow_monitor_graph.html", context={"embed": True})
+
+
 @page_router.get("/glossary", response_class=HTMLResponse)
 def glossary(request: Request):
     return templates.TemplateResponse(

@@ -1,6 +1,5 @@
 (function () {
     var nodeMap = {};
-    (_wfNodes || []).forEach(function (n) { nodeMap[n.id] = n; });
 
     var canvas = document.getElementById("wf-canvas");
     var wrap = document.getElementById("wf-svg-wrap");
@@ -18,9 +17,9 @@
 
     function clampScale(s) { return Math.min(4, Math.max(0.1, s)); }
 
-    window.wfZoomIn = function () { state.scale = clampScale(state.scale * 1.2); applyTransform(); };
-    window.wfZoomOut = function () { state.scale = clampScale(state.scale / 1.2); applyTransform(); };
-    window.wfFit = function () { state.scale = 1; state.tx = 0; state.ty = 0; applyTransform(); };
+    document.getElementById("wf-zoom-in").addEventListener("click", function () { state.scale = clampScale(state.scale * 1.2); applyTransform(); });
+    document.getElementById("wf-zoom-out").addEventListener("click", function () { state.scale = clampScale(state.scale / 1.2); applyTransform(); });
+    document.getElementById("wf-fit").addEventListener("click", function () { state.scale = 1; state.tx = 0; state.ty = 0; applyTransform(); });
 
     canvas.addEventListener("wheel", function (e) {
         e.preventDefault();
@@ -62,7 +61,7 @@
         return null;
     }
 
-    var statusColors = { green: "#43a047", amber: "#ffb300", red: "#ef5350", disabled: "#555", external: "#00bcd4", manual: "#ab47bc" };
+    var statusDotClass = { green: "wf-green", amber: "wf-amber", red: "wf-red", disabled: "wf-grey", external: "wf-cyan", manual: "wf-purple" };
 
     function chips(arr) {
         if (!arr || !arr.length) return '<span class="wf-pnl-val">—</span>';
@@ -72,9 +71,9 @@
     function showPanel(id) {
         var n = nodeMap[id];
         if (!n) return;
-        var color = statusColors[n.status] || "#888";
+        var dotClass = statusDotClass[n.status] || "wf-grey";
         var rows = [
-            ["Status", '<span class="wf-status-dot" style="background:' + color + '"></span>' + escapeHtml(n.status_reason || n.status)],
+            ["Status", '<span class="wf-dot wf-status-dot ' + dotClass + '"></span>' + escapeHtml(n.status_reason || n.status)],
             ["Category", escapeHtml(n.category)],
             ["Engine", escapeHtml(n.engine)],
             ["Last run", escapeHtml(n.last_run || "—")],
@@ -94,14 +93,14 @@
         panel.classList.add("open");
     }
 
-    window.wfClosePanel = function () { panel.classList.remove("open"); };
+    document.getElementById("wf-pnl-close").addEventListener("click", function () { panel.classList.remove("open"); });
 
     pnlContent.addEventListener("click", function (e) {
         var btn = e.target.closest ? e.target.closest(".wf-pnl-btn[data-anchor]") : null;
-        if (btn) wfNavigateToSettings(btn.dataset.anchor);
+        if (btn) navigateToSettings(btn.dataset.anchor);
     });
 
-    window.wfNavigateToSettings = function (anchor) {
+    function navigateToSettings(anchor) {
         if (!anchor) return;
         try {
             if (window.opener && window.opener.location.pathname === "/settings") {
@@ -111,7 +110,7 @@
             if (window.opener) { window.opener.location.href = "/settings#" + anchor; return; }
         } catch (_) {}
         window.open("/settings#" + anchor, "_blank");
-    };
+    }
 
     wrap.addEventListener("click", function (e) {
         var id = resolveNodeId(e.target);
@@ -125,9 +124,26 @@
         var id = resolveNodeId(e.target);
         if (!id) return;
         var n = nodeMap[id];
-        if (n && n.settings_anchor) wfNavigateToSettings(n.settings_anchor);
+        if (n && n.settings_anchor) navigateToSettings(n.settings_anchor);
         else showPanel(id);
     });
 
+    async function loadGraph() {
+        try {
+            var resp = await fetch("/api/workflow-monitor/status");
+            var data = await resp.json();
+            if (data.status !== "success" || !window.mermaid) throw new Error("graph unavailable");
+            var nodes = data.nodes || [];
+            var rendered = await window.mermaid.render("wfGraphTab", _wfBuildMermaid(nodes, data.edges || []));
+            nodes.forEach(function (n) { nodeMap[n.id] = n; });
+            wrap.innerHTML = rendered.svg;
+            document.getElementById("wf-ts").textContent = "Updated: " + new Date().toLocaleString();
+        } catch (e) {
+            console.error("Workflow graph failed to load", e);
+            wrap.innerHTML = '<p class="wfg-msg wfg-msg-error">Failed to load the workflow graph. Reload the page to retry.</p>';
+        }
+    }
+
     applyTransform();
+    loadGraph();
 }());

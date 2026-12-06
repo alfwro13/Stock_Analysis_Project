@@ -2336,7 +2336,7 @@ On success the session epoch is raised (every browser is signed out) and the fai
 
 ### `GET /api/workflow-monitor/status`
 
-Returns the scheduled-job dependency graph and detected scheduling conflicts for the Settings → Workflow Monitor panel. Read-only.
+Returns the scheduled-job dependency graph and detected scheduling conflicts for the Settings → Workflow Monitor panel and the full-graph page (`GET /workflow-monitor/graph`, a navbar-less tool window that fetches this endpoint itself). Read-only.
 
 **Request body:** none
 
@@ -2387,7 +2387,7 @@ Most nodes are scheduled jobs (`status` of `green`/`amber`/`red`/`disabled`). Tw
 
 ### `GET /api/workflow-monitor/timeline`
 
-Returns the data behind the Job Scheduling Timeline page (`GET /workflow-monitor/timeline`, a navbar-less tool window opened from the Workflow Monitor full-graph window or the Open Job Scheduling Timeline button on the Settings Workflow Monitor card). Session auth, read-only.
+Returns the data behind the Job Scheduling Timeline page (`GET /workflow-monitor/timeline`, a navbar-less tool window opened from the Workflow Monitor full-graph page or the Open Job Scheduling Timeline button on the Settings Workflow Monitor card). Session auth, read-only.
 
 **Query parameters**
 

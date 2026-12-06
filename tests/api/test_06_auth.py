@@ -250,7 +250,7 @@ class TestAuthMiddleware:
         assert resp.status_code == 302
         assert "/login" in resp.headers["location"]
 
-    @pytest.mark.parametrize("path", ["/api/workflow-monitor/timeline", "/workflow-monitor/timeline"])
+    @pytest.mark.parametrize("path", ["/api/workflow-monitor/timeline", "/workflow-monitor/timeline", "/workflow-monitor/graph"])
     def test_job_scheduling_timeline_requires_login(self, raw_client, path):
         resp = raw_client.get(path)
         assert resp.status_code == 302
