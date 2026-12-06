@@ -558,7 +558,7 @@ class TestForensicMissingWording:
     def test_an_in_scope_ticker_is_told_the_monthly_run_and_its_date(self, mcp_client, book):
         line = self._line(mcp_client, 1_800_000_000.0)
         assert "the monthly Forensic Accounting Scores run (next 2027-01-15) scores tickers whose quarterly statements Yahoo supplies" in line
-        assert "a ticker added after the last run gets them with the next one" in line and "never does" in line
+        assert "scored when it is added to the Watchlist or first traded" in line and "never gets them" in line
 
     def test_an_unscheduled_run_names_no_date(self, mcp_client, book):
         line = self._line(mcp_client, None)

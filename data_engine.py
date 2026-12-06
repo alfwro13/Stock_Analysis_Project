@@ -382,6 +382,28 @@ class _RefreshSteps:
             self.add(step, "failed", "error")
 
 
+def refresh_forensic_scores(ticker: str) -> tuple:
+    """(status, reason) of fetching the ticker's statements when stale and scoring it; never sends the forensic alert (that stays in the monthly job)."""
+    from universe import forensic_engine
+
+    if ticker in forensic_engine.non_equity_tickers():
+        return "skipped", "not an equity"
+    now_utc = datetime.now(timezone.utc)
+    if not forensic_engine.statements_are_fresh(ticker, now_utc):
+        _keyed_outcome("forensic:" + ticker, lambda: forensic_engine.fetch_statements(ticker, now_utc), 1)
+    if forensic_engine.score_ticker(ticker, now_utc.strftime("%Y-%m-%d %H:%M:%S")) is None:
+        return "skipped", "no annual statements"
+    return "done", None
+
+
+def score_forensics_in_background(ticker: str) -> None:
+    """Background-task entry point for a newly added ticker: a scoring failure is logged and never stops the other queued work."""
+    try:
+        refresh_forensic_scores(ticker)
+    except Exception as e:
+        logger.error("Forensic scoring of new ticker %s failed: %s", ticker, e)
+
+
 def refresh_single_ticker(ticker: str) -> list:
     """Refresh Values for one ticker (Stock Detail button, MCP): every step's {step, label, result, reason}, result done, skipped or failed."""
     from accounts.accounts_engine import native_currencies
@@ -393,7 +415,6 @@ def refresh_single_ticker(ticker: str) -> list:
     from helpers.portfolio_service import refresh_fx_rates
     from quant.quant_engine import scan_ticker
     from risk.risk_engine import update_all_tail_risks
-    from universe import forensic_engine
     from universe.reverse_dcf_engine import run_reverse_dcf
 
     log = _RefreshSteps()
@@ -459,14 +480,7 @@ def refresh_single_ticker(ticker: str) -> list:
         return _keyed_outcome("news:" + ticker, lambda: fetch_ticker_news(ticker), 1)[1]
 
     def forensic():
-        if ticker in forensic_engine.non_equity_tickers():
-            return "skipped", "not an equity"
-        now_utc = datetime.now(timezone.utc)
-        if not forensic_engine.statements_are_fresh(ticker, now_utc):
-            _keyed_outcome("forensic:" + ticker, lambda: forensic_engine.fetch_statements(ticker, now_utc), 1)
-        if forensic_engine.score_ticker(ticker, now_utc.strftime("%Y-%m-%d %H:%M:%S")) is None:
-            return "skipped", "no annual statements"
-        return "done", None
+        return refresh_forensic_scores(ticker)
 
     def reverse_dcf():
         summary = run_reverse_dcf([ticker])

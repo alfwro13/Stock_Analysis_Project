@@ -32,7 +32,7 @@ Full detail on every feature lives in the in-app Glossary and `assets/` docs —
 * **Market Regime (HMM + Market Stress IF)** — Gaussian HMM Bull/Chop/High Volatility classifier plus an Isolation Forest market-stress score.
 * **Market Trap & Recovery Monitor** — post-crash lifecycle detector (Bull Trap, Bear Trap, Capitulation, Wyckoff Accumulation) with tracked accuracy.
 * **Bubble Radar** — composite valuation-euphoria score across seven metrics with tracked prediction accuracy.
-* **Forensic Screener** — monthly Piotroski F-Score, Altman Z-Score, and Beneish M-Score across holdings.
+* **Forensic Screener** — monthly Piotroski F-Score, Altman Z-Score, and Beneish M-Score across holdings; a newly added Watchlist ticker or first purchase is scored right away.
 * **Reverse DCF** — works the valuation backwards: the free cash flow growth the current price implies over 10 years, set against the company's own history as an Expectation Gap with a plain verdict (Priced for Decline to Priced for Perfection). Shown on Stock Detail with adjustable discount-rate and terminal-growth sliders, as optional Portfolio/Watchlist columns, in the Market Screener and in the MCP tools; loss-making companies get an implied revenue growth instead, and banks, insurers, REITs and funds are not computed.
 * **Pairs Spread Monitor** — statistical-arbitrage z-score signal on correlated same-currency pairs.
 * **Sector-Relative Momentum** — ranks each stock's 63- and 126-session return against its sector peers, with a Reports page, optional Portfolio/Watchlist columns and a matching AI-prompt comparison. The nightly update refreshes price history for the whole scored universe so every peer group is measured over the same sessions.
