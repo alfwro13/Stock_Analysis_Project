@@ -41,6 +41,18 @@ def _filled(finished_at, job_id="macro_calendar_job"):
         conn.close()
 
 
+def _epoch(stamp):
+    return datetime.strptime(stamp, _STAMP).replace(tzinfo=timezone.utc).timestamp()
+
+
+def _due(monkeypatch, default, **per_job):
+    """Pins each fill job's last due run (epoch of a stamp); a job set to None is unscheduled."""
+    def last_due(job_id, now=None, lookback_days=8):
+        stamp = per_job.get(job_id, default)
+        return _epoch(stamp) if stamp else None
+    monkeypatch.setattr("scheduling.scheduler_engine.last_due_run_epoch", last_due)
+
+
 def _stamp(**delta):
     return (datetime.now(timezone.utc) - timedelta(**delta)).strftime(_STAMP)
 
@@ -188,6 +200,10 @@ def _delete_event(event_id):
 
 
 class TestMacroEvents:
+    @pytest.fixture(autouse=True)
+    def _fill_jobs_on_schedule(self, monkeypatch):
+        _due(monkeypatch, _at(-3), macro_actuals_job=None)
+
     def test_events_in_the_window_with_the_model_fields(self, mcp_client, calendar):
         rows = _calendar(mcp_client)["data"]["macro_events"]["rows"]
         assert [r["name"] for r in rows] == ["CPI y/y", "BoE Official Bank Rate", "MPC Vote"]
@@ -329,7 +345,34 @@ class TestMacroEvents:
         assert not any(m.startswith("The actual is not stored yet") for m in data["missing"])
         assert data["incomplete"] is False
 
-    def test_a_macro_actuals_fill_run_after_the_release_makes_the_awaiting_actual_a_fault(self, mcp_client, calendar):
+    def test_an_event_released_after_the_last_fill_run_is_missing_when_a_fill_job_is_behind(self, mcp_client, calendar, monkeypatch):
+        conn = get_connection()
+        try:
+            _event(conn, "zz-due", _at(-1), "Unemployment Rate")
+            conn.commit()
+        finally:
+            conn.close()
+        _filled(_at(-2))
+        _due(monkeypatch, _at(-3), macro_calendar_job=_at(-1, hours=5))
+        data = _calendar(mcp_client)
+        assert any(m.startswith("The actual is not stored yet") and f"Unemployment Rate ({_day(-1)})" in m for m in data["missing"])
+        assert not any(m.startswith("The actual is not stored yet") for m in data["expected"])
+        assert data["incomplete"] is True
+
+    def test_a_fill_job_that_never_succeeded_makes_the_awaiting_actual_missing(self, mcp_client, calendar, monkeypatch):
+        conn = get_connection()
+        try:
+            _event(conn, "zz-due", _at(-1), "Unemployment Rate")
+            conn.commit()
+        finally:
+            conn.close()
+        _filled(_at(-2))
+        _due(monkeypatch, _at(-3))
+        data = _calendar(mcp_client)
+        assert any(m.startswith("The actual is not stored yet") for m in data["missing"])
+        assert not any(m.startswith("The actual is not stored yet") for m in data["expected"])
+
+    def test_a_macro_actuals_fill_run_after_the_release_makes_the_awaiting_actual_a_fault(self, mcp_client, calendar, monkeypatch):
         conn = get_connection()
         try:
             _event(conn, "zz-due", _at(-1), "Unemployment Rate")
@@ -338,6 +381,7 @@ class TestMacroEvents:
             conn.close()
         _filled(_at(-2))
         _filled(_at(-1, hours=16), job_id="macro_actuals_job")
+        _due(monkeypatch, _at(-3))
         data = _calendar(mcp_client)
         assert any(m.startswith("The actual is not stored yet") and f"Unemployment Rate ({_day(-1)})" in m for m in data["missing"])
         assert not any(m.startswith("The actual is not stored yet") for m in data["expected"])

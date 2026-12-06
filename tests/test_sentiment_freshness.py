@@ -32,7 +32,7 @@ from alerts.intraday_orchestrator import IntradayOrchestrator
 
 pytestmark = [pytest.mark.restore_tables("market_pulse_cache", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
-TICKERS = ("SENTMIG_A", "SENTMIG_B", "SENTMIG_C", "SENTMIG_D", "SENTFRESH_1", "SENTFRESH_2", "^GSPC")
+TICKERS = ("SENTMIG_A", "SENTMIG_B", "SENTMIG_C", "SENTMIG_D", "SENTFRESH_1", "SENTFRESH_2", "SENTCHK_1", "SENTCHK_2", "^GSPC")
 
 
 def _conn():
@@ -252,3 +252,71 @@ class TestRowLevelReadersBoundScoreAge:
         assert fresh["sentiment_scored_at"] is not None
         assert old["sentiment_score"] is None
 
+
+class TestSentimentCheckedAt:
+    def _checked_at(self, ticker):
+        conn = _conn()
+        try:
+            return [r[0] for r in conn.execute("SELECT sentiment_checked_at FROM quant_signals WHERE ticker = ?", (ticker,))]
+        finally:
+            conn.close()
+
+    def _seed(self, ticker, date="2099-01-01", score=0.5, scored_at=None, checked_at=None):
+        conn = _conn()
+        conn.execute(
+            "INSERT OR REPLACE INTO quant_signals (ticker, date, sentiment_score, sentiment_scored_at, sentiment_checked_at) VALUES (?, ?, ?, ?, ?)",
+            (ticker, date, score, scored_at, checked_at),
+        )
+        conn.commit()
+        conn.close()
+
+    def test_a_score_sets_both_stamps(self):
+        from news.huggingface_engine import _store_sentiment
+        self._seed("SENTCHK_1", score=None)
+        _store_sentiment("SENTCHK_1", 0.4)
+        conn = _conn()
+        row = conn.execute("SELECT sentiment_score, sentiment_scored_at, sentiment_checked_at FROM quant_signals WHERE ticker = 'SENTCHK_1'").fetchone()
+        conn.close()
+        assert row["sentiment_score"] == pytest.approx(0.4)
+        assert row["sentiment_scored_at"] is not None and row["sentiment_checked_at"] == row["sentiment_scored_at"]
+
+    def test_a_cleared_score_still_stamps_the_check(self):
+        from news.huggingface_engine import _store_sentiment
+        self._seed("SENTCHK_1", scored_at=_utc(20))
+        _store_sentiment("SENTCHK_1", None)
+        conn = _conn()
+        row = conn.execute("SELECT sentiment_score, sentiment_scored_at, sentiment_checked_at FROM quant_signals WHERE ticker = 'SENTCHK_1'").fetchone()
+        conn.close()
+        assert row["sentiment_score"] is None and row["sentiment_scored_at"] is None
+        assert row["sentiment_checked_at"] is not None
+
+    def test_a_new_ticker_row_is_inserted_with_the_check_stamp(self):
+        from news.huggingface_engine import _store_sentiment
+        _store_sentiment("SENTCHK_2", 0.3)
+        assert self._checked_at("SENTCHK_2")[0] is not None
+
+    def test_a_failed_fetch_leaves_the_stamp_untouched(self):
+        from news.huggingface_engine import SentimentUnavailableError, update_all_sentiment
+        self._seed("SENTCHK_1", checked_at="2026-01-01 00:00:00")
+
+        def unavailable(ticker, *a):
+            raise SentimentUnavailableError(ticker)
+
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=object()), \
+             patch("news.huggingface_engine.fetch_and_score_news", side_effect=unavailable), \
+             patch("news.huggingface_engine.score_google_news", side_effect=unavailable), \
+             patch("news.huggingface_engine.time"), \
+             patch("news.huggingface_engine.notify"):
+            update_all_sentiment(["SENTCHK_1"])
+        assert self._checked_at("SENTCHK_1") == ["2026-01-01 00:00:00"]
+
+    def test_get_sentiment_checked_at_is_the_max_across_rows(self):
+        self._seed("SENTCHK_1", date="2099-01-01", checked_at="2026-02-01 00:00:00")
+        self._seed("SENTCHK_1", date="2099-01-02", checked_at="2026-03-01 00:00:00")
+        self._seed("SENTCHK_1", date="2099-01-03", checked_at=None)
+        assert db_helpers.get_sentiment_checked_at("SENTCHK_1") == "2026-03-01 00:00:00"
+
+    def test_get_sentiment_checked_at_is_none_when_never_checked(self):
+        self._seed("SENTCHK_2")
+        assert db_helpers.get_sentiment_checked_at("SENTCHK_2") is None
+        assert db_helpers.get_sentiment_checked_at("SENTCHK_NONE") is None

@@ -334,8 +334,8 @@ class TestUpdateAllSentiment:
     def test_always_includes_macro_tickers(self):
         _, cursor, _ = self._run([], lambda *a: 0.0)
 
-        # UPDATE params are (score, scored_at, ticker, ticker)
-        updated_tickers = {c.args[1][2] for c in cursor.execute.call_args_list if c.args[1:]}
+        # UPDATE params are (score, scored_at, checked_at, ticker, ticker)
+        updated_tickers = {c.args[1][3] for c in cursor.execute.call_args_list if c.args[1:]}
         assert MACRO_TICKERS.issubset(updated_tickers)
 
     def test_update_path_when_rowcount_positive(self):
@@ -347,11 +347,12 @@ class TestUpdateAllSentiment:
     def test_score_is_written_with_a_scored_at_timestamp(self):
         _, cursor, _ = self._run(["AAPL"], lambda *a: 0.5)
 
-        score, scored_at, ticker, _ = next(
-            c.args[1] for c in cursor.execute.call_args_list if c.args[1][2] == "AAPL"
+        score, scored_at, checked_at, ticker, _ = next(
+            c.args[1] for c in cursor.execute.call_args_list if c.args[1][3] == "AAPL"
         )
         assert score == 0.5
         assert datetime.strptime(scored_at, "%Y-%m-%d %H:%M:%S")
+        assert checked_at == scored_at
 
     def test_upsert_fires_when_update_matches_no_rows(self):
         _, cursor, _ = self._run(["NEW_TICKER"], lambda *a: 0.5, rowcount=0)
@@ -363,8 +364,9 @@ class TestUpdateAllSentiment:
     def test_no_headlines_clears_the_score_without_inserting(self):
         _, cursor, _ = self._run(["VWRL.L"], lambda *a: None, rowcount=0)
 
-        params = [c.args[1] for c in cursor.execute.call_args_list if c.args[1][2] == "VWRL.L"]
-        assert params == [(None, None, "VWRL.L", "VWRL.L")]
+        params = [c.args[1] for c in cursor.execute.call_args_list if c.args[1][3] == "VWRL.L"]
+        assert len(params) == 1 and params[0][:2] == (None, None) and params[0][3:] == ("VWRL.L", "VWRL.L")
+        assert datetime.strptime(params[0][2], "%Y-%m-%d %H:%M:%S")
         assert all(c.args[0].strip().upper()[:6] != "INSERT" for c in cursor.execute.call_args_list)
 
     def test_unavailable_news_leaves_the_stored_score_untouched(self):
@@ -375,7 +377,7 @@ class TestUpdateAllSentiment:
 
         _, cursor, _ = self._run(["AAPL", "MSFT"], _fetch)
 
-        written = {c.args[1][2] for c in cursor.execute.call_args_list}
+        written = {c.args[1][3] for c in cursor.execute.call_args_list}
         assert "AAPL" not in written
         assert "MSFT" in written
 
@@ -439,7 +441,7 @@ def _unavailable(*a):
 
 
 def _updates(cursor):
-    return {c.args[1][2]: c.args[1][0] for c in cursor.execute.call_args_list if "UPDATE quant_signals" in c.args[0]}
+    return {c.args[1][3]: c.args[1][0] for c in cursor.execute.call_args_list if "UPDATE quant_signals" in c.args[0]}
 
 
 class TestGoogleBackup:

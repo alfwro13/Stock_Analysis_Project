@@ -221,12 +221,12 @@ class TestScheduleBehindDateOnly:
 class TestAddedAfterLastRun:
     JOB = "forensic_scores_job"
 
-    def _success(self, finished_at):
+    def _success(self, finished_at, job_id=None, trigger="scheduled"):
         conn = get_connection()
         try:
             conn.execute(
-                "INSERT INTO scheduler_run_history (job_id, started_at, finished_at, duration_sec, trigger_source, status) VALUES (?, ?, ?, 1.0, 'scheduled', 'success')",
-                (self.JOB, finished_at, finished_at),
+                "INSERT INTO scheduler_run_history (job_id, started_at, finished_at, duration_sec, trigger_source, status) VALUES (?, ?, ?, 1.0, ?, 'success')",
+                (job_id or self.JOB, finished_at, finished_at, trigger),
             )
             conn.commit()
         finally:
@@ -241,19 +241,38 @@ class TestAddedAfterLastRun:
         finally:
             conn.close()
 
-    def test_a_job_without_a_success_has_reached_nobody_so_nothing_is_added_after_it(self):
+    @pytest.fixture
+    def daily(self, jobs, clock):
+        jobs[self.JOB] = _job(day_of_week="*", hour=8, minute=0)
+        clock(_utc(2026, 6, 1, 12))
+
+    def test_a_job_without_a_success_has_reached_nobody_so_nothing_is_added_after_it(self, daily):
         assert freshness.added_after_last_run("2026-06-01 10:00:00", self.JOB) is False
 
-    def test_a_ticker_added_after_the_last_success_is_added_after_it(self):
+    def test_a_ticker_added_after_the_last_success_is_added_after_it(self, daily):
         self._success("2026-06-01 10:00:00")
         assert freshness.added_after_last_run("2026-06-02 00:00:00", self.JOB) is True
         assert freshness.added_after_last_run("2026-06-02", self.JOB) is True
 
-    def test_a_ticker_added_before_the_last_success_is_not(self):
+    def test_a_ticker_added_before_the_last_success_is_not(self, daily):
         self._success("2026-06-01 10:00:00")
         assert freshness.added_after_last_run("2026-05-31 23:00:00", self.JOB) is False
 
-    def test_an_error_run_is_not_a_success(self):
+    def test_a_job_behind_its_schedule_does_not_reach_the_ticker_next(self, daily):
+        self._success("2026-05-30 10:00:00")
+        assert freshness.added_after_last_run("2026-06-01 11:00:00", self.JOB) is False
+
+    def test_an_unscheduled_job_is_false(self, jobs, clock):
+        clock(_utc(2026, 6, 1, 12))
+        self._success("2026-06-01 10:00:00")
+        assert freshness.added_after_last_run("2026-06-02 00:00:00", self.JOB) is False
+
+    def test_a_manual_run_after_the_due_time_keeps_the_job_on_schedule(self, daily):
+        self._success("2026-05-30 10:00:00")
+        self._success("2026-06-01 09:00:00", trigger="manual")
+        assert freshness.added_after_last_run("2026-06-01 11:00:00", self.JOB) is True
+
+    def test_an_error_run_is_not_a_success(self, daily):
         conn = get_connection()
         try:
             conn.execute(
@@ -266,9 +285,88 @@ class TestAddedAfterLastRun:
         assert freshness.added_after_last_run("2026-07-01 00:00:00", self.JOB) is False
 
     @pytest.mark.parametrize("since", [None, ""])
-    def test_an_unknown_tracking_time_is_false(self, since):
+    def test_an_unknown_tracking_time_is_false(self, daily, since):
         self._success("2026-06-01 10:00:00")
         assert freshness.added_after_last_run(since, self.JOB) is False
+
+
+class TestLastSuccessOnSchedule:
+    A, B = "forensic_scores_job", "other_job"
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, jobs, clock):
+        jobs[self.A] = _job(day_of_week="*", hour=8, minute=0)
+        jobs[self.B] = _job(day_of_week="*", hour=9, minute=0)
+        clock(_utc(2026, 6, 1, 12))
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM scheduler_run_history WHERE job_id IN (?, ?)", (self.A, self.B))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _success(self, job_id, finished_at):
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO scheduler_run_history (job_id, started_at, finished_at, duration_sec, trigger_source, status) VALUES (?, ?, ?, 1.0, 'scheduled', 'success')",
+                (job_id, finished_at, finished_at),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_the_newest_success_across_on_schedule_jobs_is_returned(self):
+        self._success(self.A, "2026-06-01 10:00:00")
+        self._success(self.B, "2026-06-01 11:00:00")
+        assert freshness.last_success_on_schedule((self.A, self.B)) == "2026-06-01 11:00:00"
+
+    def test_an_unscheduled_job_is_skipped(self):
+        self._success(self.A, "2026-06-01 10:00:00")
+        assert freshness.last_success_on_schedule((self.A, "missing_job")) == "2026-06-01 10:00:00"
+
+    def test_only_unscheduled_jobs_give_none(self):
+        assert freshness.last_success_on_schedule(("missing_job",)) is None
+
+    def test_one_job_behind_gives_none(self):
+        self._success(self.A, "2026-06-01 10:00:00")
+        self._success(self.B, "2026-05-30 10:00:00")
+        assert freshness.last_success_on_schedule((self.A, self.B)) is None
+
+
+class TestStampOnSchedule:
+    JOB = "news"
+
+    @pytest.fixture(autouse=True)
+    def _daily(self, jobs, clock):
+        jobs[self.JOB] = _job(day_of_week="*", hour=8, minute=0)
+        clock(_utc(2026, 6, 1, 12))
+
+    def test_a_stamp_after_the_last_due_run_is_on_schedule(self):
+        assert freshness.stamp_on_schedule("2026-06-01 07:30:00", self.JOB) is True
+
+    def test_a_stamp_before_the_last_due_run_is_not(self):
+        assert freshness.stamp_on_schedule("2026-06-01 06:00:00", self.JOB) is False
+
+    def test_no_stamp_is_not(self):
+        assert freshness.stamp_on_schedule(None, self.JOB) is False
+
+    def test_an_unscheduled_job_is_not(self):
+        assert freshness.stamp_on_schedule("2026-06-01 07:30:00", "missing_job") is False
+
+    def test_a_monthly_trigger_is_reached_by_the_longer_lookback(self, jobs):
+        jobs["monthly"] = _job(day=10, hour=8, minute=0)
+        assert freshness.stamp_on_schedule("2026-05-10 08:00:00", "monthly") is True
+        assert freshness.stamp_on_schedule("2026-05-10 06:00:00", "monthly") is False
+
+
+class TestScheduleBehindLookback:
+    def test_a_due_run_older_than_the_default_lookback_needs_lookback_days(self, jobs, clock):
+        jobs["monthly"] = _job(day=10, hour=8, minute=0)
+        clock(_utc(2026, 6, 25, 12))
+        assert freshness.schedule_behind("monthly", None) is None
+        assert freshness.schedule_behind("monthly", _utc(2026, 5, 1).timestamp(), lookback_days=35) is True
+        assert freshness.schedule_behind("monthly", _utc(2026, 6, 10, 9).timestamp(), lookback_days=35) is False
 
 
 class TestPending:

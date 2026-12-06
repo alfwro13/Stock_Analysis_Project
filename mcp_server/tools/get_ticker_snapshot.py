@@ -9,7 +9,7 @@ from constants import MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, QUA
 from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
-from db.helpers import get_news_counts_since, get_next_earnings_dates, get_tracked_since, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
+from db.helpers import get_next_earnings_dates, get_sentiment_checked_at, get_tracked_since, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
 from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
 from helpers.price_history_helpers import short_history_tickers
 from markets.market_pulse_write import upsert_live_price
@@ -40,6 +40,8 @@ _MISSING_ML_BAND = (
     "Daily ML Inference has not written a band for this ticker in that window"
 )
 _WEEKLY_STALE_AFTER_SECONDS = 9 * 86400
+_SENTIMENT_DAILY_JOB = "sentiment_scan_job"  # DataEngine.get_all_tickers(): held, watched and account-traded
+_SENTIMENT_WEEKLY_JOB = "universe_routine_job"
 _FORENSIC_OUT_OF_SCOPE = (
     "Forensic scores are computed only for held, watched and account-traded tickers, and this one is none of these: "
     "forensic_scores values are null by design, not a fault"
@@ -91,11 +93,6 @@ def _resolve(ticker: str) -> tuple:
     )
 
 
-def _no_news_since(ticker: str, since_epoch: float) -> bool:
-    counts, _ = get_news_counts_since([ticker], since_epoch)
-    return not counts
-
-
 def _risk_parts(row: dict, followed: bool, missing: list) -> tuple:
     """Tail risk and sentiment are scanned daily for held and watched tickers, weekly for the rest of the universe."""
     stale_after = NIGHTLY_STALE_AFTER_SECONDS if followed else _WEEKLY_STALE_AFTER_SECONDS
@@ -106,11 +103,17 @@ def _risk_parts(row: dict, followed: bool, missing: list) -> tuple:
         tail_risk = dated_part(date_epoch(row["tail_risk_date"]), {"var_95": row["var_95"], "cvar_95": row["cvar_95"]}, stale_after=stale_after)
     scored_at = row["sentiment_scored_at"]
     if row["sentiment_score"] is None or scored_at is None or scored_at < sentiment_fresh_since():
-        fresh_since = sentiment_fresh_since()
-        if _no_news_since(row["ticker"], parse_utc_epoch(fresh_since)):
-            missing.append(ExpectedGap(f"No news sentiment in the last {sentiment_max_age_days()} days because no article about this ticker was stored in that time: sentiment is null"))
+        job_id = _SENTIMENT_DAILY_JOB if row["ticker"] in DataEngine().get_all_tickers() else _SENTIMENT_WEEKLY_JOB
+        if freshness.stamp_on_schedule(get_sentiment_checked_at(row["ticker"]), job_id):
+            missing.append(ExpectedGap(
+                f"No news sentiment in the last {sentiment_max_age_days()} days because the latest sentiment check found no headline about this ticker in either news feed, "
+                f"and no {job_label(job_id)} run has been missed since: sentiment is null"
+            ))
         else:
-            missing.append(f"No news sentiment scored in the last {sentiment_max_age_days()} days: sentiment is null")
+            missing.append(
+                f"No news sentiment scored in the last {sentiment_max_age_days()} days, and no sentiment check of this ticker has completed since the last due "
+                f"{job_label(job_id)} run (a failed headline fetch or a missed run): sentiment is null"
+            )
     else:
         sentiment = dated_part(parse_utc_epoch(scored_at), {"score": row["sentiment_score"]}, stale_after=stale_after)
     return tail_risk, sentiment
