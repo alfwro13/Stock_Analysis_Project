@@ -9,7 +9,11 @@ from typing import Dict, Optional, Tuple
 
 import pandas as pd
 
+from constants import MCP_WEEK_CHANGE_SESSIONS
+from daily_history_writer import history_exchange
 from data_engine import daily_history_cache_revision, load_or_fetch_daily_history
+from markets.market_session_helpers import reported_session
+from time_engine import exchange_local_date, is_trading_session, trading_days_since
 from utils import count_request_event, is_synthetic_ticker
 
 logger = logging.getLogger(__name__)
@@ -40,6 +44,19 @@ def _anchor_cutoffs(today: date) -> Dict[str, date]:
     }
 
 
+def _live_session_anchor(ticker: str, tail: Optional[pd.Series], sessions: int) -> Optional[float]:
+    """Close `sessions` sessions before today's session, for a live price taken while `ticker`'s exchange is in its regular session and the stored bars (`tail`, ending before today's date) cover every session since that close; None otherwise, so a stale or gappy history never yields a move over another window."""
+    if tail is None or len(tail) < sessions or is_synthetic_ticker(ticker) or reported_session(ticker) is not None:
+        return None
+    exchange = history_exchange(ticker)
+    today = exchange_local_date(exchange)
+    if tail.index[-1].date() >= today or not is_trading_session(exchange):
+        return None
+    if trading_days_since(tail.index[-sessions].date(), today, (exchange,)) != sessions:
+        return None
+    return float(tail.iloc[-sessions])
+
+
 def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = False) -> Dict[str, Optional[float]]:
     anchors: Dict[str, Optional[float]] = {key: None for key in PERIOD_KEYS}
     if is_synthetic_ticker(ticker):
@@ -53,7 +70,7 @@ def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = Fa
         if revision is not None and cached is not None and cached[:2] == (today, revision):
             _anchor_cache[ticker] = cached
             count_request_event("anchor_hit")
-            return dict(cached[2])
+            return _with_live_week_anchor(ticker, dict(cached[2]), cached[3])
     count_request_event("anchor_miss")
     # cache_only: the revision call above already queued the refresh for a missing or stale file.
     df = load_or_fetch_daily_history(ticker, read_only=True, columns=["Close"]) if cache_only else load_or_fetch_daily_history(ticker, columns=["Close"])
@@ -61,6 +78,7 @@ def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = Fa
         return anchors
 
     close = df["Close"]
+    tail = normalized_close(close, MCP_WEEK_CHANGE_SESSIONS)
     if len(close) >= 6:
         anchors["5d"] = float(close.iloc[-6])
 
@@ -72,10 +90,18 @@ def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = Fa
 
     if revision is not None and daily_history_cache_revision(ticker) == revision:
         with _anchor_cache_lock:
-            _anchor_cache[ticker] = (today, revision, dict(anchors))
+            _anchor_cache[ticker] = (today, revision, dict(anchors), tail)
             _anchor_cache.move_to_end(ticker)
             while len(_anchor_cache) > _ANCHOR_CACHE_LIMIT:
                 _anchor_cache.popitem(last=False)
+    return _with_live_week_anchor(ticker, anchors, tail)
+
+
+def _with_live_week_anchor(ticker: str, anchors: Dict[str, Optional[float]], tail: Optional[pd.Series]) -> Dict[str, Optional[float]]:
+    """In session, with history ending before today, the 5-session anchor is the close 5 bars back (the 6th bar back would make the live price a 6-session move); applied after the cache so an open or close never needs a cache refill."""
+    live = _live_session_anchor(ticker, tail, MCP_WEEK_CHANGE_SESSIONS)
+    if live is not None:
+        anchors["5d"] = live
     return anchors
 
 
@@ -143,9 +169,7 @@ def previous_settled_close(ticker: str, live_date: date) -> Optional[float]:
     return float(earlier.iloc[-1])
 
 
-def last_session_change(ticker: str, price: float, sessions: int = 1) -> Optional[Tuple[float, float]]:
-    """(change per share, change %) between the last stored daily close and the one `sessions` bars earlier, only when the last stored close is `price`; None otherwise, so a price from another source never gets a change measured against a different bar."""
-    close = load_daily_close(ticker, read_only=True, tail=sessions + 1)
+def _settled_change(close: Optional[pd.Series], price: float, sessions: int) -> Optional[Tuple[float, float]]:
     if close is None or len(close) < sessions + 1 or not math.isclose(float(close.iloc[-1]), price, rel_tol=1e-4):
         return None
     previous = float(close.iloc[-sessions - 1])
@@ -153,3 +177,20 @@ def last_session_change(ticker: str, price: float, sessions: int = 1) -> Optiona
         return None
     change = float(close.iloc[-1]) - previous
     return round(change, 6), round(change / previous * 100, 6)
+
+
+def last_session_change(ticker: str, price: float, sessions: int = 1) -> Optional[Tuple[float, float]]:
+    """(change per share, change %) between the last stored daily close and the one `sessions` bars earlier, only when the last stored close is `price`; None otherwise, so a price from another source never gets a change measured against a different bar."""
+    return _settled_change(load_daily_close(ticker, read_only=True, tail=sessions + 1), price, sessions)
+
+
+def session_window_change_pct(ticker: str, price: float, sessions: int = MCP_WEEK_CHANGE_SESSIONS) -> Optional[Tuple[float, bool]]:
+    """(change %, is_live) over `sessions` sessions: the settled move when stored history ends at `price` (is_live False), else the live move from the close `sessions` sessions before today's session while the ticker's exchange is in its regular session and history ends before today (is_live True, never stored); None otherwise."""
+    close = load_daily_close(ticker, read_only=True, tail=sessions + 1)
+    settled = _settled_change(close, price, sessions)
+    if settled is not None:
+        return settled[1], False
+    anchor = _live_session_anchor(ticker, None if close is None else close.tail(sessions), sessions)
+    if anchor is None or anchor <= 0:
+        return None
+    return round(pct_from_anchor(price, anchor), 6), True
