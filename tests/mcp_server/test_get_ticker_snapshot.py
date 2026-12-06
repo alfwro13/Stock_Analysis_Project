@@ -551,7 +551,8 @@ class TestMissingMl:
         _update_quant(HELD, f"{column} = NULL")
         data = _snapshot(mcp_client)
         assert data["missing"] == [get_ticker_snapshot._MISSING_ML_BAND]
-        assert "which needs 200 daily bars" in data["missing"][0]
+        assert "Daily ML Inference has not written a band" in data["missing"][0]
+        assert "200 daily bars" not in data["missing"][0]
         assert data["incomplete"] is True
         assert data["data"]["ml"]["confidence"] == 72.5
 
@@ -589,10 +590,37 @@ class TestMissingMl:
         assert data["data"]["ml"]["price_q10"] is None and data["data"]["ml"]["price_band_as_of"] is None
         assert get_ticker_snapshot._MISSING_ML_BAND in data["missing"]
 
-    def test_no_quant_row_gives_only_the_quant_line(self, mcp_client, book):
+    def test_no_quant_row_gives_only_the_quant_line_with_the_bars_reason(self, mcp_client, book):
         data = _snapshot(mcp_client, WATCHED)
         assert _ml_missing(data) == []
-        assert any("No quant_signals row" in line for line in data["missing"])
+        assert any("No quant_signals row" in line and "200 daily bars" in line for line in data["missing"])
+
+    def test_a_newer_unbanded_row_does_not_hide_a_banded_older_row(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO quant_signals (ticker, date, close_price) VALUES (?, ?, 120.0)", (HELD, _day(0)))
+            conn.execute("UPDATE quant_signals SET quantile_scored_at = datetime('now', '-1 days') WHERE ticker = ? AND date = ?", (HELD, _day(1)))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        ml = data["data"]["ml"]
+        assert (ml["price_q10"], ml["price_q90"]) == (100.0, 140.0)
+        assert ml["price_band_as_of"] is not None
+        assert not any("ML price band" in line for line in data["missing"])
+
+    def test_a_newer_unbanded_row_beside_a_band_past_the_window_names_the_inference_gap(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO quant_signals (ticker, date, close_price) VALUES (?, ?, 120.0)", (HELD, _day(0)))
+            conn.execute("UPDATE quant_signals SET quantile_scored_at = datetime('now', '-60 days') WHERE ticker = ? AND date = ?", (HELD, _day(1)))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        assert data["data"]["ml"]["price_q10"] is None and data["data"]["ml"]["price_band_as_of"] is None
+        assert get_ticker_snapshot._MISSING_ML_BAND in data["missing"]
+        assert "Daily ML Inference has not written a band" in get_ticker_snapshot._MISSING_ML_BAND
 
     def test_a_ticker_outside_the_universe_gets_no_ml_line(self, mcp_client, book, yahoo):
         yahoo.get_quote_snapshot.side_effect = None

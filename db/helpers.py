@@ -1185,8 +1185,15 @@ def get_first_close_on_or_after(conn, ticker: str, date: str) -> Optional[dict]:
     return dict(row) if row else None
 
 
-def get_latest_quantile_bands(tickers: list) -> list:
-    """Latest quant_signals row per ticker with a price_q10/price_q90 scored inside the ml_fresh_since() window and no newer close for that ticker; the one reader of the ML Quantile Price Band for Predicted Movers, Stable Shortlist, position sizing and /earnings-volatility."""
+_NO_NEWER_CLOSE_SQL = """AND NOT EXISTS (
+                      SELECT 1 FROM quant_signals qs3
+                      WHERE qs3.ticker = qs.ticker AND qs3.date > qs.date
+                        AND qs3.close_price IS NOT NULL
+                  )"""
+
+
+def get_latest_quantile_bands(tickers: list, newest_close_only: bool = True) -> list:
+    """Latest quant_signals row per ticker with a price_q10/price_q90 scored inside the ml_fresh_since() window; the one reader of the ML Quantile Price Band. By default a ticker with a newer close is skipped (Predicted Movers, Stable Shortlist, position sizing, /earnings-volatility compare the band with the latest close); newest_close_only=False keeps it for display with its own quantile_scored_at (Stock Detail, MCP snapshot)."""
     if not tickers:
         return []
     fresh_since = ml_fresh_since()
@@ -1194,8 +1201,9 @@ def get_latest_quantile_bands(tickers: list) -> list:
     try:
         conn = get_connection()
         placeholders = ",".join("?" * len(tickers))
+        newer_close_clause = _NO_NEWER_CLOSE_SQL if newest_close_only else ""
         rows = conn.execute(
-            f"""SELECT qs.ticker, qs.date, qs.close_price, qs.price_q10, qs.price_q90
+            f"""SELECT qs.ticker, qs.date, qs.close_price, qs.price_q10, qs.price_q90, qs.quantile_scored_at
                 FROM quant_signals qs
                 WHERE qs.ticker IN ({placeholders})
                   AND qs.price_q10 IS NOT NULL AND qs.price_q90 IS NOT NULL
@@ -1206,11 +1214,7 @@ def get_latest_quantile_bands(tickers: list) -> list:
                         AND qs2.price_q10 IS NOT NULL AND qs2.price_q90 IS NOT NULL
                         AND qs2.quantile_scored_at >= ?
                   )
-                  AND NOT EXISTS (
-                      SELECT 1 FROM quant_signals qs3
-                      WHERE qs3.ticker = qs.ticker AND qs3.date > qs.date
-                        AND qs3.close_price IS NOT NULL
-                  )""",
+                  {newer_close_clause}""",
             [*tickers, fresh_since, fresh_since],
         ).fetchall()
         return [dict(r) for r in rows]
