@@ -66,7 +66,7 @@ BASE_CURRENCY = "GBP"
 SENSITIVE_KEYS: set = {"API_TOKEN", "APP_PASSWORD", "NEXTCLOUD_URL", "BOT_USERNAME", "CONVERSATION_TOKEN", "GHOSTFOLIO_URL", "FRED_API_KEY"}
 
 # Backward compat: scheduling keys removed in later releases; silently stripped on load.
-DEPRECATED_SCHEDULE_KEYS: set = {"UNIVERSE_FUNDAMENTALS"}
+DEPRECATED_SCHEDULE_KEYS: set = {"UNIVERSE_FUNDAMENTALS", "ALERT_REFEREE_TRAINING", "ALERT_REFEREE_TRAINING_CONFLUENCE"}
 
 DEFAULT_CONFIG = {
     "SERVER_URL": "http://localhost",
@@ -357,22 +357,6 @@ DEFAULT_CONFIG = {
             "SECTOR_CAP": 2,
             "MAX_SIGNAL_AGE_DAYS": 4,
             "MIN_QUANT_SCORE": 50
-        },
-        "ALERT_REFEREE_TRAINING": {
-            "ENABLED": False,
-            "DAYS": ["sun"],
-            "TIME": "05:00",
-            "MODE": "shadow",
-            "VETO_THRESHOLD": 0.3,
-            "MIN_TRAINING_SAMPLES": 200
-        },
-        "ALERT_REFEREE_TRAINING_CONFLUENCE": {
-            "ENABLED": False,
-            "DAYS": ["sun"],
-            "TIME": "05:30",
-            "MODE": "shadow",
-            "VETO_THRESHOLD": 0.3,
-            "MIN_TRAINING_SAMPLES": 200
         },
         "PATTERN_DETECTION": {
             "ENABLED": False,

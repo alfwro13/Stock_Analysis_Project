@@ -17,8 +17,8 @@ class TestWorkflowEntry:
 
     def test_alert_and_news_artifacts_are_consumed_and_produced_by_their_nodes(self):
         consumed = set(JOB_GRAPH["mcp_server_source"]["consumes"])
-        assert {"system_notifications", "trap_monitor_results", "alert_referee_log", "news_articles"} <= consumed
-        assert {"trap_monitor_results", "alert_referee_log"} <= set(JOB_GRAPH["trap_monitor_job"]["produces"])
+        assert {"system_notifications", "trap_monitor_results", "news_articles"} <= consumed
+        assert "trap_monitor_results" in JOB_GRAPH["trap_monitor_job"]["produces"]
         assert "news_articles" in JOB_GRAPH["news_feed_job"]["produces"]
 
     def test_notification_log_has_one_producer_node_and_no_job_declares_it(self):

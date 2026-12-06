@@ -23,7 +23,6 @@ import ta
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from db import database as db
-from alerts import alert_referee_engine as are
 from alerts.bull_bear_trap_engine import TrapEngine, _phase_severity, _PHASE_ORDER, fill_trap_phase_actuals, phase_label
 
 pytestmark = pytest.mark.restore_tables("scheduler_run_log", "trap_phase_history")
@@ -337,52 +336,6 @@ class TestSaveResults:
         assert abs(row["cap_vol_zscore"] - 1.1) < 1e-6
         assert abs(row["wyckoff_bb_width"] - 3.5) < 1e-6
 
-    def test_save_results_populates_confluence_columns_and_flags_new_row(self):
-        confluence = {"TSTT8": {"bullish_pillars": ["technical", "ml"], "bearish_pillars": [], "direction": "bullish"}}
-        regime_score = {"TSTT8": {"score": 77.0, "regime": "Bull", "components": {}}}
-        rows = [self._row("TSTT8")]
-        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value=confluence), \
-             patch("quant.score_analysis.compute_regime_weighted_score_batch", return_value=regime_score):
-            self.engine._save_results(rows)
-        conn = db.get_connection()
-        try:
-            saved = conn.execute(
-                "SELECT pillar_technical, pillar_statistical, pillar_ml, regime_weighted_score, confluence_features_ts "
-                "FROM trap_phase_history WHERE ticker = 'TSTT8'"
-            ).fetchone()
-        finally:
-            conn.execute("DELETE FROM trap_monitor_results WHERE ticker = 'TSTT8'")
-            conn.execute("DELETE FROM trap_phase_history WHERE ticker = 'TSTT8'")
-            conn.commit()
-            conn.close()
-        assert saved["pillar_technical"] == "up"
-        assert saved["pillar_statistical"] is None
-        assert saved["pillar_ml"] == "up"
-        assert saved["regime_weighted_score"] == 77.0
-        assert saved["confluence_features_ts"] is not None
-        assert rows[0]["confluence_direction"] == "bullish"
-        assert rows[0]["_new_trap_history_row"] is True
-
-    def test_second_scan_same_day_does_not_flag_new_row(self):
-        """trap_phase_history's UNIQUE(ticker, scan_date) means the second call for the same
-        ticker/day is a silent INSERT OR IGNORE no-op — _new_trap_history_row must reflect that,
-        since scheduling.scheduler_jobs.run_trap_monitor_job() uses it to gate the Confluence referee's
-        shadow evaluation to once per ticker per day."""
-        empty_confluence = {"TSTT9": {"bullish_pillars": [], "bearish_pillars": [], "direction": None}}
-        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value=empty_confluence), \
-             patch("quant.score_analysis.compute_regime_weighted_score_batch", return_value={"TSTT9": None}):
-            self.engine._save_results([self._row("TSTT9")])
-            second_rows = [self._row("TSTT9")]
-            self.engine._save_results(second_rows)
-        conn = db.get_connection()
-        try:
-            conn.execute("DELETE FROM trap_monitor_results WHERE ticker = 'TSTT9'")
-            conn.execute("DELETE FROM trap_phase_history WHERE ticker = 'TSTT9'")
-            conn.commit()
-        finally:
-            conn.close()
-        assert second_rows[0]["_new_trap_history_row"] is False
-
 
 # ── run_trap_monitor_job() — market-hours alert gating ────────────────────────
 
@@ -441,43 +394,6 @@ class TestRunTrapMonitorJobMarketGating:
         assert mock_open.call_args.args[0] == "NYSE"
         mock_notify.assert_not_called()
 
-    def test_confluence_shadow_eval_fires_only_on_new_history_row_with_direction(self):
-        """The Cross-Engine Alert Referee (Confluence) shadow evaluation must fire once per
-        ticker per day (gated on _new_trap_history_row, set by TrapEngine._save_results()'s
-        log_trap_phase() insert) and only when a bullish/bearish confluence direction exists."""
-        from scheduling import scheduler_jobs
-
-        conn = db.get_connection()
-        try:
-            conn.execute("DELETE FROM alert_state WHERE engine = 'TrapMonitor'")
-            conn.commit()
-        finally:
-            conn.close()
-
-        rows = [
-            {**self._row("CONF1", phase="NEUTRAL"), "_new_trap_history_row": True,
-             "confluence_direction": "bullish", "pillar_technical": "up",
-             "pillar_statistical": "up", "pillar_ml": None, "regime_weighted_score": 80.0},
-            {**self._row("CONF2", phase="NEUTRAL"), "_new_trap_history_row": False,
-             "confluence_direction": "bullish"},
-            {**self._row("CONF3", phase="NEUTRAL"), "_new_trap_history_row": True,
-             "confluence_direction": None},
-        ]
-        with patch("alerts.bull_bear_trap_engine.TrapEngine.run_scan", return_value=rows), \
-             patch("scheduling.scheduler_jobs.is_quote_settled", return_value=False), \
-             patch("scheduling.scheduler_jobs.notify"), \
-             patch("alerts.alert_referee_engine.evaluate_alert") as mock_evaluate_alert:
-            mock_evaluate_alert.return_value = are.RefereeVerdict(
-                fire_probability=None, vetoed=False, mode="off", model_available=False
-            )
-            scheduler_jobs.run_trap_monitor_job()
-
-        assert mock_evaluate_alert.call_count == 1
-        call_args = mock_evaluate_alert.call_args.args
-        assert call_args[0] == are.CONFLUENCE_ENGINE
-        assert call_args[1] == "CONF1"
-        assert call_args[2] == "bullish"
-
     def test_fires_alert_when_ticker_exchange_open(self):
         from scheduling import scheduler_jobs
 
@@ -496,47 +412,6 @@ class TestRunTrapMonitorJobMarketGating:
             scheduler_jobs.run_trap_monitor_job()
 
         mock_notify.assert_called_once()
-
-    def test_referee_veto_suppresses_alert_before_dedup_gate(self):
-        from scheduling import scheduler_jobs
-        from alerts.alert_referee_engine import RefereeVerdict
-
-        conn = db.get_connection()
-        try:
-            conn.execute("DELETE FROM alert_state WHERE engine = 'TrapMonitor'")
-            conn.commit()
-        finally:
-            conn.close()
-
-        with patch(
-            "alerts.bull_bear_trap_engine.TrapEngine.run_scan",
-            return_value=[self._row("AAPL")],
-        ), patch("scheduling.scheduler_jobs.is_quote_settled", return_value=True), \
-           patch("alerts.alert_referee_engine.evaluate_alert", return_value=RefereeVerdict(
-               fire_probability=0.1, vetoed=True, mode="active", model_available=True,
-           )) as mock_evaluate, \
-           patch("scheduling.scheduler_jobs.notify") as mock_notify:
-            scheduler_jobs.run_trap_monitor_job()
-
-        mock_evaluate.assert_called_once()
-        mock_notify.assert_not_called()
-
-    def test_every_referee_evaluation_in_one_run_shares_one_readiness_cache(self):
-        from scheduling import scheduler_jobs
-        from alerts.alert_referee_engine import RefereeVerdict
-
-        rows = [self._row(t) for t in ("RDY1", "RDY2", "RDY3")]
-        with patch("alerts.bull_bear_trap_engine.TrapEngine.run_scan", return_value=rows), \
-             patch("scheduling.scheduler_jobs.is_quote_settled", return_value=True), \
-             patch("alerts.alert_referee_engine.evaluate_alert", return_value=RefereeVerdict(
-                 fire_probability=0.1, vetoed=True, mode="active", model_available=True,
-             )) as mock_evaluate, \
-             patch("scheduling.scheduler_jobs.notify"):
-            scheduler_jobs.run_trap_monitor_job()
-
-        caches = [call.kwargs["readiness_cache"] for call in mock_evaluate.call_args_list]
-        assert len(caches) == 3
-        assert caches[0] is caches[1] is caches[2]
 
 
 # ── _load_history() — auto-fetch ──────────────────────────────────────────────
@@ -900,7 +775,7 @@ class TestTrapPhaseHistoryDB:
         assert rows[0]["phase"] == "BULL_TRAP_RISK"
         assert rows[0]["close_price"] == 100.0
 
-    def test_log_trap_phase_stores_referee_feature_columns(self):
+    def test_log_trap_phase_stores_feature_columns(self):
         db.log_trap_phase(
             "TESTFEAT1", "BULL_TRAP_RISK", "2020-02-01", 100.0, "2020-02-01 10:00:00",
             rsi=38.5, ema_distance=-4.2, bull_trap_vol_ratio=0.6, cap_vol_zscore=1.2, wyckoff_bb_width=2.5,

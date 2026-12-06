@@ -23,7 +23,7 @@ from macro.regime_engine import (
 )
 from constants import REGIME_CRASH_VOL, REGIME_VOLATILE_VOL, IF_STRESS_MIN_ROWS
 
-pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("macro_indicators", "macro_regimes", "market_regimes", "price_hmm_states", "market_stress_states", "trap_phase_history", "pattern_detection_history", "system_notifications", "data_migrations")]
+pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("macro_indicators", "macro_regimes", "market_regimes", "price_hmm_states", "market_stress_states", "system_notifications", "data_migrations")]
 
 
 def _make_spy_vix_ftse(spy_daily_std, ftse_daily_std=None, n=252):
@@ -1185,34 +1185,15 @@ class TestCrashVetoStressThreshold:
 
 class TestMarketStressHistoryMigration:
     _NAME = "market_stress_history_from_daily_history"
-    _TS = "2031-01-02 00:00:00"
 
-    def _ts(self, conn, table, ticker):
-        return conn.execute(f"SELECT confluence_features_ts FROM {table} WHERE ticker = ?", (ticker,)).fetchone()[0]
-
-    def test_clears_the_history_and_requeues_in_scope_rows_once(self):
+    def test_clears_the_history_once(self):
         conn = database.get_connection()
         try:
             conn.execute("DELETE FROM data_migrations WHERE name = ?", (self._NAME,))
             conn.execute("INSERT INTO market_stress_states (date, score) VALUES ('2031-01-02', 0.4)")
-            for ticker, phase in (("MSA", "BULL_TRAP"), ("MSB", "NEUTRAL")):
-                conn.execute(
-                    "INSERT INTO trap_phase_history (ticker, phase, scan_date, scan_ts, confluence_features_ts) VALUES (?, ?, '2031-01-02', ?, ?)",
-                    (ticker, phase, self._TS, self._TS),
-                )
-            for ticker, phase in (("MSC", "CONFIRMED"), ("MSD", "FORMING")):
-                conn.execute(
-                    "INSERT INTO pattern_detection_history (ticker, pattern_family, pattern_type, phase, scan_date, scan_ts, confluence_features_ts) "
-                    "VALUES (?, 'flag', 'bull_flag', ?, '2031-01-02', ?, ?)",
-                    (ticker, phase, self._TS, self._TS),
-                )
             conn.commit()
             db_schema.migrate_db(conn, conn.cursor())
             assert conn.execute("SELECT COUNT(*) FROM market_stress_states").fetchone()[0] == 0
-            assert self._ts(conn, "trap_phase_history", "MSA") is None
-            assert self._ts(conn, "trap_phase_history", "MSB") == self._TS
-            assert self._ts(conn, "pattern_detection_history", "MSC") is None
-            assert self._ts(conn, "pattern_detection_history", "MSD") == self._TS
             assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = ?", (self._NAME,)).fetchone()[0] == 1
 
             conn.execute("INSERT INTO market_stress_states (date, score) VALUES ('2031-01-03', 0.5)")

@@ -1,40 +1,34 @@
 # Buy-Signal Confluence Pipeline
 
-A four-stage pipeline that turns existing per-ticker signals this app already computes into one
-synthesized **🎯 Buy Recommendation**, with no new fetch and (mostly) no new tables — each stage
-reads what an earlier stage (or an already-existing engine) produced:
+A three-stage pipeline that turns existing per-ticker signals this app already computes into one
+synthesized **🎯 Buy Recommendation**, with no new fetch, no new tables and no scheduler jobs — each
+stage reads what an earlier stage (or an already-existing engine) produced:
 
 ```
-Part A                Part B                    Part C                     Part D
-Signal Pillar   →   Regime-Weighted   →   Cross-Engine Alert    →   Recommendation
-Confluence          Conviction Score       Referee (meta-veto,        Risk/Reward Gate
-(pillar vote)       (regime weighting)     shadow-only today)         (risk/reward gate)
-                                                                            ↓
-                                                                   🎯 Buy Recommendation
+Part A                Part B                    Part C
+Signal Pillar   →   Regime-Weighted   →   Recommendation
+Confluence          Conviction Score       Risk/Reward Gate
+(pillar vote)       (regime weighting)     (risk/reward gate)
+                                                  ↓
+                                         🎯 Buy Recommendation
 ```
 
-Each part is independently useful — Part A's badge, Part B's score, and Part D's gate all
-render on their own regardless of the others — but Part D's Buy Recommendation is the pipeline's
-combined output: it requires a bullish Part A confluence call that also clears the Part D gate.
-Part B's score and Part C's referee both sit alongside this combination as complementary lenses
-rather than hard requirements — see each part's own section for exactly how it participates.
+Each part is independently useful — Part A's badge, Part B's score, and Part C's gate all
+render on their own regardless of the others — but Part C's Buy Recommendation is the pipeline's
+combined output: it requires a bullish Part A confluence call that also clears the Part C gate.
+Part B's score sits alongside this combination as a complementary lens rather than a hard
+requirement — see each part's own section for exactly how it participates.
 
 | Part | Feature | Reads |
 |---|---|---|
 | A | Signal Pillar Confluence | Pattern Detection, Trap Monitor, Earnings Volatility, ML confidence |
 | B | Regime-Weighted Conviction Score | Quant Score, ML confidence, Part A's two Technical-pillar sources, Market Regime |
-| C | Cross-Engine Alert Referee | Part A + Part B's combined signal, trained on Trap Monitor's and Pattern Detection's own resolved history |
-| D | Recommendation Risk/Reward Gate | Part A's bullish call, ATR stop-loss math, confirmed pattern targets / ML Quantile Regression |
+| C | Recommendation Risk/Reward Gate | Part A's bullish call, ATR stop-loss math, confirmed pattern targets / ML Quantile Regression |
 
-**Engines:** `quant/score_analysis.py` owns Parts A and B, the as-of variants Part C's historical
-backfill uses, and the combined Buy Recommendation logic (Part D's own risk/reward math lives
-in `risk/position_sizing.py`, since that module already owns the ATR stop-loss math it needs).
-`alerts/alert_referee_engine.py` owns Part C, generalizing the pre-existing Trap Monitor referee pilot
-to a second engine. Parts A, B and D are read-only over already-persisted engine outputs with no
-new DB tables or scheduler jobs; Part C is the one exception, adding 5 columns to
-`trap_phase_history`/`pattern_detection_history` (populated at scan time, no new fetch) and one
-new scheduler job (`confluence_referee_training_job`, training only — the shadow evaluation
-itself reuses the existing `trap_monitor_job` intraday cadence rather than adding a second one).
+**Engines:** `quant/score_analysis.py` owns Parts A and B and the combined Buy Recommendation
+logic (Part C's own risk/reward math lives in `risk/position_sizing.py`, since that module
+already owns the ATR stop-loss math it needs). All parts are read-only over already-persisted
+engine outputs.
 
 ---
 
@@ -136,7 +130,7 @@ Regime is read from `macro.regime_engine.get_latest_regime()`'s `price_hmm_label
 
 **Crash veto.** Suppressed entirely — `None`, never a reweighted number — whenever:
 - `price_hmm_label == "High Volatility"` and that state's fitted `price_hmm_mean_return` is below `META_SCORING.CRASH_VETO.HMM_MEAN_RETURN_FLOOR` (default 0.0 percent per day, negative allowed) or is `NULL`, or
-- `market_regimes.market_stress_score` (the Isolation Forest market-wide stress score; `market_stress_states.score` for an as-of date) is at
+- `market_regimes.market_stress_score` (the Isolation Forest market-wide stress score) is at
   or above `META_SCORING.CRASH_VETO.MARKET_STRESS_THRESHOLD` (default 0.75), or
 - no regime has been computed yet (`get_latest_regime()` returns `None`).
 
@@ -163,96 +157,7 @@ data, not a replacement. Glossary: `templates/glossary/_regime_weighted_score.ht
 
 ---
 
-## C. Cross-Engine Alert Referee
-
-`alerts/alert_referee_engine.py`'s calibrated-probability veto (see `AGENTS.md`'s "Alert Confidence Referee" entry) covers two engines: Trap Monitor and
-`CONFLUENCE_ENGINE = "Confluence"`, which scores the combined Part A/B signal itself (Part A's
-3 pillar votes + Part B's regime-weighted score) rather than either source engine's own raw
-features. Same shared architecture as the Trap Monitor referee — `CalibratedClassifierCV`
-(isotonic) on a `RandomForestClassifier`, `_HARD_MIN_SAMPLES` hard floor, Shadow→Active gating —
-but with its own model file (`models/alert_referee_confluence.joblib`), its own training
-schedule/config (`SCHEDULING.ALERT_REFEREE_TRAINING_CONFLUENCE`, mirroring
-`ALERT_REFEREE_TRAINING`'s shape), and its own Settings card ("🔀 Cross-Engine Alert Referee",
-`_alerts.html`) with a separate readiness panel and shadow log.
-
-**Feature set (`_CONFLUENCE_FEATURE_COLUMNS`)** — deliberately compact, disjoint from Trap
-Monitor's own RSI/EMA/volume-ratio features:
-- `pillar_technical_up`/`_down`, `pillar_statistical_up`/`_down`, `pillar_ml_up`/`_down` — one-hot
-  per Part A pillar (both 0 means that pillar abstained that day).
-- `regime_weighted_score` — Part B's 0-100 score, on the rescaled-composite scale (or `NaN`→0 via the existing `fillna(0.0)`
-  pattern when Part B itself returned "no signal").
-
-**New columns, forward-populated only.** `trap_phase_history` and `pattern_detection_history`
-each gained 5 columns (`pillar_technical`, `pillar_statistical`, `pillar_ml`,
-`regime_weighted_score`, `confluence_features_ts`), populated at scan time by
-`bull_bear_trap_engine.TrapEngine._save_results()` / `pattern_detection_engine
-.PatternDetectionEngine._save_results()` via `quant.score_analysis.evaluate_pillar_confluence_batch()`/
-`compute_regime_weighted_score_batch()` — the same functions Part A/B themselves call, so no
-new signal logic exists anywhere. `confluence_features_ts` (a timestamp, not a boolean) is the
-"has this row been through Confluence-feature computation" marker, needed because the 3 pillar
-votes are each legitimately `NULL` on a row that *was* computed but abstained on every pillar —
-a bare `IS NOT NULL` check on any single pillar column can't distinguish "abstained" from "never
-computed."
-
-**Historical backfill.** `alert_referee_engine.backfill_historical_confluence_features()`
-reconstructs these columns for rows logged before this shipped
-(`confluence_features_ts IS NULL`; a `migrate_db()` step clears the marker on rows whose stored
-`regime_weighted_score` was computed on a different formula, which queues them for the next training
-run's recompute), using `quant.score_analysis.evaluate_pillar_confluence_as_of(ticker,
-scan_date)` / `compute_regime_weighted_score_as_of(ticker, scan_date)` — as-of variants of Part
-A/B's own batch functions (an optional `as_of` cutoff threaded through `_trading_windows_batch()`/
-`_pattern_signals_batch()`/`_trap_signals_batch()`/`_statistical_signals_batch()`/
-`_ml_signals_batch()`, plus a read of the HMM label from `price_hmm_states` and of the market stress score from
-`market_stress_states` (each the newest row on or before the date) and of the `quant_signals`
-history in place of `macro.regime_engine.get_latest_regime()`/`stock_signals` for the regime score) — so an already-resolved
-historical trap/pattern row gets scored with the pillar votes/regime that genuinely existed on
-its own `scan_date`, not today's. Unlike `backfill_historical_features()` (Trap Monitor's own
-RSI/EMA backfill, which re-runs `TrapEngine._analyse_ticker()` against parquet), this needs no
-engine re-run — pillar votes and regime are themselves just windowed reads over other tables.
-A row whose `scan_date` is after the newest `market_stress_states` date (or while that table is empty)
-stays queued, so a row is never stamped without the stress score that could veto it; the
-function's result carries a `deferred` count of such rows.
-`train_referee_model(CONFLUENCE_ENGINE)` runs this backfill first, same as the Trap Monitor
-trainer runs its own equivalent first.
-
-**Training rows** union three sources, since a resolved historical call from either underlying
-engine is usable data for the combined model:
-- `trap_phase_history` — one row per resolved `direction_correct_14d` (14d-only, matching Trap
-  Monitor's own trainer; trap_phase_history's `direction_correct_30d` is not used here or there).
-- `pattern_detection_history` — **two** independent training rows per pattern instance whenever
-  both horizons are resolved: one keyed on `direction_correct_14d`, one on `direction_correct_30d`
-  — same point-in-time pillar/regime features, a different-horizon label. `readiness_status()`'s
-  `current` count reflects this (a single pattern row with both horizons resolved counts as 2).
-
-**Evaluation trigger.** Rather than a new scheduled job, the Confluence shadow evaluation
-piggybacks on the existing `trap_monitor_job` (frequent intraday cadence) with a once-per-ticker-
-per-day gate: `db.helpers.log_trap_phase()` returns `True` only when it actually inserted a
-new row (blocked by `trap_phase_history`'s `UNIQUE(ticker, scan_date)` on every later call that
-day) — `TrapEngine._save_results()` surfaces this as `row["_new_trap_history_row"]`, alongside
-`row["confluence_direction"]`/`pillar_*`/`regime_weighted_score`. `scheduling.scheduler_jobs
-.run_trap_monitor_job()` calls `evaluate_alert(CONFLUENCE_ENGINE, ...)` only when
-`_new_trap_history_row` is true and a confluence direction exists — recomputing pillar
-votes/regime every 5-minute intraday tick would just re-log an identical daily-granularity
-result, the same spurious-repeat failure mode AGENTS.md's rule 19 flags for Trap
-Monitor's own alert dedup. `pattern_detection_job`'s own scan populates the training-data
-columns on its own history rows but does not independently trigger a shadow evaluation, avoiding
-duplicate same-day log rows for one ticker's confluence state.
-
-**Training schedule/config.** A separate `confluence_referee_training_job` (own `JOB_GRAPH`
-entry, own `CronTrigger` from `SCHEDULING.ALERT_REFEREE_TRAINING_CONFLUENCE.{DAYS,TIME}`,
-default Sunday 05:30 local — 30 minutes after Trap Monitor's own referee training) trains via
-`scheduling.scheduler_jobs.run_confluence_referee_training_job()`. `POST /api/alert-referee/train` and
-`GET /api/alert-referee/status`/`log` all take an `engine` query param (`TrapMonitor` default,
-or `Confluence`) rather than duplicating routes.
-
-**Expect Shadow mode for a long stretch on a new install** — same as the Trap Monitor referee — since
-the combined feature set has no scored history; `confluence_features_ts` fills only from the first evaluation forward (aside from the one-time historical backfill), so
-`readiness_status(CONFLUENCE_ENGINE)`'s `current` count starts low regardless of how much history
-`trap_phase_history`/`pattern_detection_history` holds.
-
----
-
-## D. Recommendation Risk/Reward Gate
+## C. Recommendation Risk/Reward Gate
 
 Requires a minimum reward:risk ratio, computed entirely from this app's existing ATR-based
 stop-loss math, before a ticker is labeled a **Buy Recommendation** — the pipeline's final,
@@ -285,8 +190,8 @@ return `None` (no signal) when a required input is missing, otherwise `{"entry_p
   config block, default 1.5, editable in Settings → Position Sizing Defaults — no new panel).
 
 **Buy Recommendation itself** (`quant.score_analysis.evaluate_buy_recommendation(ticker)` /
-`evaluate_buy_recommendation_batch(tickers)`) combines Part A and Part D:
-`recommended = (Part A's Pillar Confluence direction == "bullish") AND (Part D's gate passes)`.
+`evaluate_buy_recommendation_batch(tickers)`) combines Part A and Part C:
+`recommended = (Part A's Pillar Confluence direction == "bullish") AND (Part C's gate passes)`.
 Part B's Regime-Weighted Conviction Score is attached to the result as context only — it's
 documented elsewhere as deliberately never a competing Buy/Sell verdict, so it isn't part of
 this boolean either; Pillar Confluence's own bullish/bearish call is the only directional
@@ -304,7 +209,7 @@ History reads are bounded in SQL. Technical windows retain the latest five quant
 within the existing 30-calendar-day search bound; Pattern Detection and Trap Monitor read only
 candidate window dates and then apply each ticker's exact window. Earnings uses its latest five
 observations, even across sparse calendar history, before the positive-edge/drift gate. ML uses
-its latest five non-NULL observations. Historical `as_of` bounds apply before each limit.
+its latest five non-NULL observations.
 
 **Surfaced as:** a `🎯 Buy Recommendation (R:R X:1)` badge on Portfolio/Watchlist (in the same
 "Setups & Tags" cell as Pillar Confluence/Trap Monitor/Bubble Radar/Pattern Detection tags), a
