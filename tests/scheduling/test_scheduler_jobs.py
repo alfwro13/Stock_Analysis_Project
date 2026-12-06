@@ -488,3 +488,26 @@ class TestRunTreasuryAuctionCheck:
         kinds = [c.args[0] for c in log.call_args_list]
         assert "Error" in kinds and "Success" not in kinds
         record.assert_called_once_with("macro_auction_job_am")
+
+
+class TestTriggerSentimentReport:
+    def _run(self, result):
+        with patch.object(scheduler_jobs, "run_nextcloud_alert", return_value=result), \
+                patch.object(scheduler_jobs, "log_sched_notification") as notify, \
+                patch.object(scheduler_jobs, "record_job_run") as record:
+            scheduler_jobs.trigger_sentiment_report()
+        return notify, record
+
+    def test_failure_logs_error_with_job_label(self):
+        notify, record = self._run((False, "Chart rendering failed."))
+        notify.assert_called_once()
+        level, text = notify.call_args.args
+        assert level == "Error"
+        assert text.startswith(scheduler_jobs.job_label("market_sentiment_job"))
+        assert "Chart rendering failed." in text
+        record.assert_called_once_with("market_sentiment_job")
+
+    def test_success_does_not_notify(self):
+        notify, record = self._run((True, "sent"))
+        notify.assert_not_called()
+        record.assert_called_once_with("market_sentiment_job")

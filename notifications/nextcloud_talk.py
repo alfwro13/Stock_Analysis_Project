@@ -6,17 +6,15 @@ from db.database import record_nextcloud_talk_attempt
 
 logger = logging.getLogger(__name__)
 
-def __noop_logger(*args, **kwargs):
-    pass
+def _failure_reason(e: Exception) -> str:
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    return f"HTTP {status}" if status else type(e).__name__
 
-def upload_file_webdav(local_path, remote_path, nextcloud_url, bot_username, app_password, log_message=__noop_logger):
+
+def upload_file_webdav(local_path, remote_path, nextcloud_url, bot_username, app_password):
     webdav_url = f"{nextcloud_url}/remote.php/dav/files/{bot_username}/{remote_path}"
 
     try:
-        if not os.path.exists(local_path):
-            log_message(f"❌ FATAL: Local file not found: {local_path}. Cannot upload.")
-            return False
-
         with open(local_path, 'rb') as f:
             response = requests.put(
                 webdav_url,
@@ -26,15 +24,14 @@ def upload_file_webdav(local_path, remote_path, nextcloud_url, bot_username, app
                 timeout=30
             )
             response.raise_for_status()
-            log_message(f"✅ File uploaded successfully via WebDAV to /files/{bot_username}/{remote_path}")
             return True
 
     except requests.exceptions.RequestException as e:
-        log_message(f"❌ FATAL WebDAV Upload Error: {e}")
+        logger.error("WebDAV upload failed: %s", _failure_reason(e))
         return False
 
 
-def share_file_to_talk(remote_path, conversation_token, nextcloud_url, bot_username, app_password, log_message=__noop_logger):
+def share_file_to_talk(remote_path, conversation_token, nextcloud_url, bot_username, app_password):
     share_endpoint = f"{nextcloud_url}/ocs/v2.php/apps/files_sharing/api/v1/shares"
 
     share_path_clean = remote_path if remote_path.startswith('/') else f'/{remote_path}'
@@ -53,7 +50,7 @@ def share_file_to_talk(remote_path, conversation_token, nextcloud_url, bot_usern
     try:
         response = requests.post(
             share_endpoint,
-            data=share_payload,  
+            data=share_payload,
             auth=(bot_username, app_password),
             headers=headers,
             timeout=15
@@ -61,16 +58,14 @@ def share_file_to_talk(remote_path, conversation_token, nextcloud_url, bot_usern
         response.raise_for_status()
 
         response_data = response.json()
-        if response_data.get('ocs', {}).get('meta', {}).get('statuscode') == 200:
-            log_message(f"✅ File successfully shared to Talk.")
+        statuscode = response_data.get('ocs', {}).get('meta', {}).get('statuscode')
+        if statuscode == 200:
             return True
-        else:
-            message = response_data.get('ocs', {}).get('meta', {}).get('message', 'Unknown OCS share error.')
-            log_message(f"❌ File Share Failed (OCS Error): {message}")
-            return False
+        logger.error("Talk file share failed: OCS status %s", statuscode)
+        return False
 
     except requests.exceptions.RequestException as e:
-        log_message(f"❌ FATAL File Share Error: {e}")
+        logger.error("Talk file share failed: %s", _failure_reason(e))
         return False
 
 NOTIFICATION_SENDER = "notification"

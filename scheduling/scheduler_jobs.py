@@ -125,7 +125,9 @@ def resume_interrupted_scans() -> None:
 
 def trigger_sentiment_report():
     try:
-        run_nextcloud_alert()
+        success, message = run_nextcloud_alert()
+        if not success:
+            log_sched_notification("Error", f"{job_label('market_sentiment_job')} failed: {message}")
     finally:
         record_job_run('market_sentiment_job')
 

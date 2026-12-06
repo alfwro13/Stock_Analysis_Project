@@ -502,14 +502,15 @@ def run_nextcloud_alert() -> Tuple[bool, str]:
             plt.savefig(local_path, dpi=SENTIMENT_CHART_DPI, bbox_inches='tight')
             plt.close(fig)
         except Exception as e:
-            return False, f"Matplotlib Render Error: {str(e)}"
+            logger.error("Market Sentiment chart render failed: %s", e)
+            return False, "Chart rendering failed."
 
-        upload_success = upload_file_webdav(local_path, remote_path, NEXTCLOUD_URL, BOT_USERNAME, APP_PASSWORD, print)
+        upload_success = upload_file_webdav(local_path, remote_path, NEXTCLOUD_URL, BOT_USERNAME, APP_PASSWORD)
         if not upload_success:
             return False, "WebDAV Upload Failed. Check credentials or folder path."
 
         report_message = "📊 *Fear & Greed Index overlayed with S&P 500 for comparison*"
-        share_success = share_file_to_talk(remote_path, CONVERSATION_TOKEN, NEXTCLOUD_URL, BOT_USERNAME, APP_PASSWORD, print)
+        share_success = share_file_to_talk(remote_path, CONVERSATION_TOKEN, NEXTCLOUD_URL, BOT_USERNAME, APP_PASSWORD)
         if share_success:
             report_message += "\n\n🟢 File successfully shared."
         else:
@@ -530,7 +531,8 @@ def run_nextcloud_alert() -> Tuple[bool, str]:
             return False, "Failed to send final text message. Check Nextcloud credentials."
 
     except Exception as e:
-        return False, f"Unexpected System Error: {str(e)}"
+        logger.error("Market Sentiment alert failed: %s", e)
+        return False, "Unexpected error while building the alert."
     finally:
         if local_path and os.path.exists(local_path):
             os.remove(local_path)
