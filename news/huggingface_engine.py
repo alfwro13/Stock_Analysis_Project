@@ -159,27 +159,29 @@ def _alert_if_scan_degraded(yahoo_scored: int, total: int, no_headlines: int, fa
 
 def _store_sentiment(ticker: str, score: Optional[float]) -> None:
     """Opens its own connection per write, so a scan that runs for hours holds none across its Yahoo calls, scoring and sleeps and a backup restore can drain."""
-    scored_at = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S') if score is not None else None
+    checked_at = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+    scored_at = checked_at if score is not None else None
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("""
             UPDATE quant_signals
-            SET sentiment_score = ?, sentiment_scored_at = ?
+            SET sentiment_score = ?, sentiment_scored_at = ?, sentiment_checked_at = ?
             WHERE ticker = ? AND date = (SELECT MAX(date) FROM quant_signals WHERE ticker = ?)
-        """, (score, scored_at, ticker, ticker))
+        """, (score, scored_at, checked_at, ticker, ticker))
 
         # Upsert macro tickers / new assets if the UPDATE matched no existing rows
         if cursor.rowcount == 0 and score is not None:
             today_str = datetime.now(timezone.utc).strftime('%Y-%m-%d')
             cursor.execute("""
-                INSERT INTO quant_signals (ticker, date, sentiment_score, sentiment_scored_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO quant_signals (ticker, date, sentiment_score, sentiment_scored_at, sentiment_checked_at)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(ticker, date) DO UPDATE SET
                     sentiment_score = excluded.sentiment_score,
-                    sentiment_scored_at = excluded.sentiment_scored_at
-            """, (ticker, today_str, score, scored_at))
+                    sentiment_scored_at = excluded.sentiment_scored_at,
+                    sentiment_checked_at = excluded.sentiment_checked_at
+            """, (ticker, today_str, score, scored_at, checked_at))
         conn.commit()
     finally:
         if conn:

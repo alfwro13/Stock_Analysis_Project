@@ -13,6 +13,7 @@ from mcp_server import caller, research
 from mcp_server.freshness import pending as real_pending
 from mcp_server.tools import get_ticker_snapshot
 from pages import page_data_stock
+from scheduling.scheduler_manifest import job_label
 from db.database import add_transaction, create_account, get_connection
 from db.account_store import add_watchlist_item, get_watchlist_account, upsert_holding_price_limit
 
@@ -148,19 +149,6 @@ def book(fundamentals_dir):
             conn.close()
 
 
-def _news_article(ticker, days_ago):
-    published = int(time.time() - days_ago * 86400)
-    conn = get_connection()
-    try:
-        conn.execute(
-            "INSERT INTO news_articles (article_id, ticker, source_list, headline, published_at, fetched_at, feed_source) VALUES (?, ?, 'portfolio', 'h', ?, ?, 'yahoo')",
-            (f"zzsnap-{ticker}-{published}", ticker, published, published),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-
 def _job_succeeded(job_id, finished_at):
     conn = get_connection()
     try:
@@ -175,6 +163,22 @@ def _job_succeeded(job_id, finished_at):
 
 BEFORE_TRACKED = "2025-12-01 00:00:00"
 AFTER_TRACKED = "2099-01-01 00:00:00"
+DUE_BEFORE_TRACKED = datetime(2025, 11, 30, tzinfo=timezone.utc).timestamp()
+DUE_AFTER_TRACKED = datetime(2025, 12, 15, tzinfo=timezone.utc).timestamp()
+
+
+@pytest.fixture
+def due_run(monkeypatch):
+    """Sets the epoch of every job's last due run and records which jobs were asked about."""
+    asked = []
+
+    def set_due(epoch):
+        def last_due(job_id, now=None, lookback_days=8):
+            asked.append(job_id)
+            return epoch
+        monkeypatch.setattr("scheduling.scheduler_engine.last_due_run_epoch", last_due)
+        return asked
+    return set_due
 
 
 def _snapshot(client, ticker=HELD):
@@ -438,7 +442,8 @@ class TestReverseDcf:
         assert any("Reverse DCF" in item for item in data["missing"]) and data["incomplete"] is True
         assert not any("Reverse DCF" in item for item in data["expected"])
 
-    def test_a_missing_row_for_a_ticker_added_after_the_last_run_is_expected(self, mcp_client, book):
+    def test_a_missing_row_for_a_ticker_added_after_the_last_run_is_expected(self, mcp_client, book, due_run):
+        due_run(DUE_BEFORE_TRACKED)
         conn = get_connection()
         try:
             conn.execute("DELETE FROM reverse_dcf WHERE ticker = ?", (HELD,))
@@ -451,7 +456,21 @@ class TestReverseDcf:
         assert any("No Reverse DCF has been computed" in item and "it was added after the last" in item for item in data["expected"])
         assert not any("Reverse DCF" in item for item in data["missing"]) and data["incomplete"] is False
 
-    def test_a_missing_row_for_a_ticker_older_than_the_last_run_stays_missing(self, mcp_client, book):
+    def test_a_missing_row_when_the_job_is_behind_its_schedule_stays_missing(self, mcp_client, book, due_run):
+        due_run(DUE_AFTER_TRACKED)
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM reverse_dcf WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        _job_succeeded("quant_analysis_job", BEFORE_TRACKED)
+        data = _snapshot(mcp_client)
+        assert any("Reverse DCF" in item for item in data["missing"]) and not any("Reverse DCF" in item for item in data["expected"])
+        assert data["incomplete"] is True
+
+    def test_a_missing_row_for_a_ticker_older_than_the_last_run_stays_missing(self, mcp_client, book, due_run):
+        due_run(DUE_BEFORE_TRACKED)
         conn = get_connection()
         try:
             conn.execute("DELETE FROM reverse_dcf WHERE ticker = ?", (HELD,))
@@ -574,7 +593,8 @@ class TestForensicMissingWording:
         assert not any("monthly Forensic" in item for item in data["missing"] + data["expected"])
         assert "not a fault" in get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE
 
-    def test_an_in_scope_ticker_added_after_the_last_run_is_expected(self, mcp_client, book):
+    def test_an_in_scope_ticker_added_after_the_last_run_is_expected(self, mcp_client, book, due_run):
+        due_run(DUE_BEFORE_TRACKED)
         _job_succeeded("forensic_scores_job", BEFORE_TRACKED)
         _clear_forensic(HELD)
         with patch("mcp_server.tools.get_ticker_snapshot.DataEngine") as engine:
@@ -583,7 +603,18 @@ class TestForensicMissingWording:
         assert any("Forensic scores have not been computed" in item for item in data["expected"])
         assert not any("Forensic" in item for item in data["missing"]) and data["incomplete"] is False
 
-    def test_an_in_scope_ticker_older_than_the_last_run_stays_missing(self, mcp_client, book):
+    def test_an_in_scope_ticker_added_after_the_last_run_of_a_job_behind_its_schedule_stays_missing(self, mcp_client, book, due_run):
+        due_run(DUE_AFTER_TRACKED)
+        _job_succeeded("forensic_scores_job", BEFORE_TRACKED)
+        _clear_forensic(HELD)
+        with patch("mcp_server.tools.get_ticker_snapshot.DataEngine") as engine:
+            engine.return_value.get_all_tickers.return_value = [HELD]
+            data = _snapshot(mcp_client)
+        assert any("Forensic scores have not been computed" in item for item in data["missing"])
+        assert not any("Forensic" in item for item in data["expected"])
+
+    def test_an_in_scope_ticker_older_than_the_last_run_stays_missing(self, mcp_client, book, due_run):
+        due_run(DUE_BEFORE_TRACKED)
         _job_succeeded("forensic_scores_job", AFTER_TRACKED)
         _clear_forensic(HELD)
         with patch("mcp_server.tools.get_ticker_snapshot.DataEngine") as engine:
@@ -879,26 +910,69 @@ class TestTailRiskAndSentiment:
         assert _snapshot(mcp_client, HELD)["data"]["tail_risk"]["stale"] is True
         assert _snapshot(mcp_client, UNIVERSE)["data"]["tail_risk"]["stale"] is False
 
-    def test_a_score_older_than_the_sentiment_window_is_null_with_a_missing_line(self, mcp_client, book):
-        _update_quant(HELD, f"sentiment_scored_at = '{_stamp(_utc(days_ago=sentiment_max_age_days() + 5))}'")
-        _news_article(HELD, 1)
-        data = _snapshot(mcp_client)
+    @staticmethod
+    def _expire_score(checked_at=None):
+        stale = _stamp(_utc(days_ago=sentiment_max_age_days() + 5))
+        checked = f"'{checked_at}'" if checked_at else "NULL"
+        _update_quant(HELD, f"sentiment_scored_at = '{stale}', sentiment_checked_at = {checked}")
+
+    @staticmethod
+    def _snapshot_for(mcp_client, followed):
+        with patch("mcp_server.tools.get_ticker_snapshot.DataEngine") as engine:
+            engine.return_value.get_all_tickers.return_value = [HELD] if followed else []
+            return _snapshot(mcp_client)
+
+    def test_a_score_older_than_the_sentiment_window_is_null_with_a_missing_line(self, mcp_client, book, due_run):
+        due_run(DUE_BEFORE_TRACKED)
+        self._expire_score()
+        data = self._snapshot_for(mcp_client, True)
         assert data["data"]["sentiment"] is None and data["data"]["tail_risk"] is not None
-        assert data["missing"] == [f"No news sentiment scored in the last {sentiment_max_age_days()} days: sentiment is null"]
+        assert len(data["missing"]) == 1 and data["missing"][0].startswith(f"No news sentiment scored in the last {sentiment_max_age_days()} days, and no sentiment check")
+        assert "a failed headline fetch or a missed run" in data["missing"][0]
         assert data["incomplete"] is True and data["expected"] == []
 
-    def test_no_stored_article_in_the_window_makes_the_null_sentiment_expected(self, mcp_client, book):
-        _update_quant(HELD, f"sentiment_scored_at = '{_stamp(_utc(days_ago=sentiment_max_age_days() + 5))}'")
-        _news_article(HELD, sentiment_max_age_days() + 5)
-        data = _snapshot(mcp_client)
+    def test_a_check_stamped_after_the_last_due_run_makes_the_null_sentiment_expected(self, mcp_client, book, due_run):
+        due_run(DUE_BEFORE_TRACKED)
+        self._expire_score(_stamp(_utc(days_ago=1)))
+        data = self._snapshot_for(mcp_client, True)
         assert data["data"]["sentiment"] is None
         assert data["missing"] == [] and data["incomplete"] is False
-        assert data["expected"] == [f"No news sentiment in the last {sentiment_max_age_days()} days because no article about this ticker was stored in that time: sentiment is null"]
+        assert data["expected"] == [
+            f"No news sentiment in the last {sentiment_max_age_days()} days because the latest sentiment check found no headline about this ticker in either news feed, "
+            f"and no {job_label('sentiment_scan_job')} run has been missed since: sentiment is null"
+        ]
 
-    def test_a_score_without_a_scoring_time_is_null_not_shown(self, mcp_client, book):
+    def test_a_check_stamped_before_the_last_due_run_is_missing(self, mcp_client, book, due_run):
+        due_run(DUE_AFTER_TRACKED)
+        self._expire_score(BEFORE_TRACKED)
+        data = self._snapshot_for(mcp_client, True)
+        assert len(data["missing"]) == 1 and data["expected"] == []
+
+    def test_a_ticker_never_checked_is_missing(self, mcp_client, book, due_run):
+        due_run(DUE_BEFORE_TRACKED)
+        self._expire_score()
+        data = self._snapshot_for(mcp_client, True)
+        assert len(data["missing"]) == 1 and data["expected"] == []
+
+    def test_an_unscheduled_job_is_missing(self, mcp_client, book, monkeypatch):
+        monkeypatch.setattr("scheduling.scheduler_engine.last_due_run_epoch", lambda job_id, now=None, lookback_days=8: None)
+        self._expire_score(_stamp(_utc(days_ago=1)))
+        data = self._snapshot_for(mcp_client, True)
+        assert len(data["missing"]) == 1 and data["expected"] == []
+
+    @pytest.mark.parametrize("followed, job_id", [(True, "sentiment_scan_job"), (False, "universe_routine_job")])
+    def test_the_job_judged_is_the_daily_scan_for_followed_tickers_and_the_weekly_one_for_the_rest(self, mcp_client, book, due_run, followed, job_id):
+        asked = due_run(DUE_BEFORE_TRACKED)
+        self._expire_score(_stamp(_utc(days_ago=1)))
+        data = self._snapshot_for(mcp_client, followed)
+        other = "universe_routine_job" if followed else "sentiment_scan_job"
+        assert job_id in asked and other not in asked
+        assert job_label(job_id) in data["expected"][0]
+
+    def test_a_score_without_a_scoring_time_is_null_not_shown(self, mcp_client, book, due_run):
+        due_run(DUE_BEFORE_TRACKED)
         _update_quant(HELD, "sentiment_scored_at = NULL")
-        _news_article(HELD, 1)
-        data = _snapshot(mcp_client)
+        data = self._snapshot_for(mcp_client, True)
         assert data["data"]["sentiment"] is None and len(data["missing"]) == 1
 
     def test_no_var_gives_a_null_part_and_names_it(self, mcp_client, book):

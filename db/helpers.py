@@ -26,6 +26,18 @@ def sentiment_fresh_since() -> str:
     return (datetime.now(timezone.utc) - timedelta(days=sentiment_max_age_days())).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def get_sentiment_checked_at(ticker: str) -> Optional[str]:
+    """UTC stamp of the ticker's latest completed sentiment check (scored, or no fresh headline in either feed); a failed fetch never sets it. None when never checked."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT MAX(sentiment_checked_at) FROM quant_signals WHERE ticker = ?", (ticker,)).fetchone()
+        return row[0] if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
 def get_latest_sentiment_scores(tickers: list) -> dict:
     """{ticker: newest `quant_signals.sentiment_score` inside the sentiment_fresh_since() window}, from whichever row holds it: a newer row without a score must not hide it."""
     if not tickers:

@@ -2461,6 +2461,7 @@ def migrate_db(conn, cursor) -> None:
         'ml_scored_at': 'TEXT',
         'sentiment_score': 'REAL',
         'sentiment_scored_at': 'TEXT',
+        'sentiment_checked_at': 'TEXT',
         'var_95': 'REAL',
         'cvar_95': 'REAL',
         'mom_1m': 'REAL',

@@ -8,10 +8,11 @@ from config import load_config
 from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MCP_CALENDAR_MAX_DAYS, MCP_CALENDAR_MAX_ROWS
 from db.helpers import get_ex_dividend_dates, get_next_earnings_dates, get_upcoming_macro_events, parse_utc_epoch
 from macro.macro_actuals_engine import has_actual_source
-from scheduling.scheduler_engine import get_all_job_last_runs, job_label, last_success_finished_at
+from scheduling.scheduler_engine import get_all_job_last_runs, job_label
 from time_engine import exchange_tz, get_user_tz, now_local, parse_stored_utc
 from utils import is_iso_date
 
+from .. import freshness
 from ..discovery import list_flags
 from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc
 from ..server import READ_ONLY, server
@@ -110,7 +111,7 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
         if (released := parse_stored_utc(e["event_date"])) and released <= now
         and e["actual_val"] is None and e["actual_text"] is None and has_actual_source(e["currency"], e["event_name"])
     ]
-    last_fill = max(filter(None, (last_success_finished_at(job_id) for job_id in ACTUAL_FILL_JOB_IDS)), default=None)
+    last_fill = freshness.last_success_on_schedule(ACTUAL_FILL_JOB_IDS)
     for events, gap in (([n for n, at in awaiting if not last_fill or at <= last_fill], str), ([n for n, at in awaiting if last_fill and at > last_fill], ExpectedGap)):
         if events:
             missing.append(gap(f"The actual is not stored yet for released events: {', '.join(events)}; {_actuals_schedule()}"))

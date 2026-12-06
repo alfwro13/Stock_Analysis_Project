@@ -3,13 +3,14 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
-from db.helpers import data_migration_applied_at, record_data_migration
+from db.helpers import data_migration_applied_at, parse_utc_epoch, record_data_migration
 from time_engine import exchange_had_session, get_user_tz, parse_stored_utc
 
 logger = logging.getLogger(__name__)
 
 SCHEDULE_GRACE_SECONDS = 1800  # a scheduled run counts as missed only this long after it was due, so a run in progress is not behind
 LIVE_SINCE_PREFIX = "feature_live:"
+DUE_RUN_LOOKBACK_DAYS = 35  # reaches the last due run of a monthly trigger (Forensic Accounting Scores)
 
 # A feature whose data can be empty because it is new (or was cleared by a migration): its live-since mark in data_migrations and the job that fills it.
 FEATURES = {
@@ -70,23 +71,42 @@ def _last_session_on_or_before(day: date) -> date:
     return day
 
 
-def added_after_last_run(since: Optional[str], job_id: str) -> bool:
-    """True when a ticker entered the job's scope (stored UTC stamp or date) after the job's latest successful run, so the job has not reached it yet."""
+def stamp_on_schedule(stamp: Optional[str], job_id: str) -> bool:
+    """True when a stored UTC stamp is at or after the job's last due run, so no run the job's trigger made due has been missed since; False when the job is not scheduled."""
+    return schedule_behind(job_id, parse_utc_epoch(stamp) or None, lookback_days=DUE_RUN_LOOKBACK_DAYS) is False
+
+
+def last_success_on_schedule(job_ids: tuple) -> Optional[str]:
+    """Newest successful finished_at (scheduled or manual) across the scheduled jobs in job_ids when none of them has missed a due run since its own latest success; None when any has, or none is scheduled."""
     from scheduling.scheduler_engine import last_success_finished_at
 
-    last = last_success_finished_at(job_id)
+    newest = None
+    for job_id in job_ids:
+        last = last_success_finished_at(job_id)
+        behind = schedule_behind(job_id, parse_utc_epoch(last) or None, lookback_days=DUE_RUN_LOOKBACK_DAYS)
+        if behind is None:
+            continue
+        if behind:
+            return None
+        newest = max(newest or last, last)
+    return newest
+
+
+def added_after_last_run(since: Optional[str], job_id: str) -> bool:
+    """True when a ticker entered the job's scope (stored UTC stamp or date) after the job's latest successful run and the job has missed no due run since, so its next run reaches the ticker."""
+    last = last_success_on_schedule((job_id,))
     return bool(since and last and since > last)
 
 
-def schedule_behind(job_id: str, as_of: Optional[float], *, date_only: bool = False) -> Optional[bool]:
-    """Whether data stamped as_of misses a run the job's own trigger made due (its FREQUENCY, window and timezone); None when the job is not scheduled.
+def schedule_behind(job_id: str, as_of: Optional[float], *, date_only: bool = False, lookback_days: int = 8) -> Optional[bool]:
+    """Whether data stamped as_of misses a run the job's own trigger made due (its FREQUENCY, window and timezone); None when the job is not scheduled or nothing was due in lookback_days.
     date_only: as_of is a data date (00:00 UTC), so it is behind only when older than the last LSE/NYSE session on or before the due run's local date."""
     from scheduling.scheduler_engine import last_due_run_epoch
-    due = last_due_run_epoch(job_id)
+    due = last_due_run_epoch(job_id, lookback_days=lookback_days)
     if due is None:
         return None
     if time.time() - due < SCHEDULE_GRACE_SECONDS:
-        due = last_due_run_epoch(job_id, now=datetime.fromtimestamp(due - 1, timezone.utc))
+        due = last_due_run_epoch(job_id, now=datetime.fromtimestamp(due - 1, timezone.utc), lookback_days=lookback_days)
         if due is None:
             return False
     if as_of is None:
