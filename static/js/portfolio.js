@@ -481,6 +481,8 @@ function _renderXray(data, macroData) {
     var rm   = data.risk_metrics || {};
     var conc = data.concentration || {};
     var inc  = data.income || {};
+    var incomeCoverage = (inc.dividend_covered_weight !== null && inc.dividend_covered_weight !== undefined && inc.dividend_covered_weight < 0.9999)
+        ? '<small class="text-muted d-block">yield known for ' + _pct(inc.dividend_covered_weight, 0) + ' of value</small>' : '';
     var tips = data.tooltips || {};
     var cur  = data.base_currency || 'GBP';
     var sym  = ({ GBP: '£', USD: '$', EUR: '€' })[cur] || (cur + ' ');
@@ -598,9 +600,9 @@ function _renderXray(data, macroData) {
         + '<div class="xray-row-2col">'
         + '<div class="xray-income-cards">'
         + '<div class="xray-income-card"><div class="xray-income-label">' + _abbr('Weighted Dividend Yield', tips.dividend_yield) + '</div>'
-        + '<div class="xray-income-value">' + _pct(inc.weighted_dividend_yield, 2) + '</div></div>'
+        + '<div class="xray-income-value">' + _pct(inc.weighted_dividend_yield, 2) + incomeCoverage + '</div></div>'
         + '<div class="xray-income-card"><div class="xray-income-label">' + _abbr('Projected Annual Income', tips.projected_income) + '</div>'
-        + '<div class="xray-income-value">' + sym + (inc.projected_annual_income || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + '</div></div>'
+        + '<div class="xray-income-value">' + (inc.projected_annual_income === null || inc.projected_annual_income === undefined ? 'N/A' : sym + inc.projected_annual_income.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })) + incomeCoverage + '</div></div>'
         + '</div>'
         + '<div id="xray-c-pnl" class="xray-chart-el"></div>'
         + '</div></div>';

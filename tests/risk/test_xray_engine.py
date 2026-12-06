@@ -2216,3 +2216,116 @@ def test_scope_unavailable_text_comes_from_the_fixed_message_table():
         assert error.code == code and str(error) == message
     with pytest.raises(KeyError):
         XRayScopeUnavailable("free text is not a code")
+
+
+class TestDividendYieldSource:
+    """X-ray reads dividend yields from stock_signals for built-in holdings; the Ghostfolio cache only serves Ghostfolio holdings."""
+
+    @staticmethod
+    def _set_yield(ticker, value):
+        conn = db.get_connection()
+        conn.execute("UPDATE stock_signals SET dividend_yield = ? WHERE ticker = ?", (value, ticker))
+        conn.commit()
+        conn.close()
+
+    def _account(self, name, yields):
+        aid = create_account(name, "GBP")
+        for ticker, shares, y in yields:
+            _seed_stock_signal(ticker, 100.0, "GBP")
+            _seed_asset_profile(ticker, "Technology", "United States")
+            self._set_yield(ticker, y)
+            add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
+                            quantity=shares, unit_price=80, exchange_rate=1.0)
+        return aid
+
+    def test_weighted_yield_covers_known_holdings_only(self):
+        aid = self._account("XrayYieldAcc", [(T1, 60, 0.03), (T2, 20, 0.0), (T3, 20, None)])
+        _seed_div_cache([(T1, 9.0, 999.0), (T2, 9.0, 999.0), (T3, 9.0, 999.0)])
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
+            result = assemble_xray_report(f"acct:{aid}")
+
+        assert result["income"]["weighted_dividend_yield"] == pytest.approx(0.018)
+        assert result["income"]["projected_annual_income"] == pytest.approx(180.0)
+        assert result["income"]["dividend_covered_weight"] == pytest.approx(0.8)
+        by_sym = {h["symbol"]: h for h in result["holdings"]}
+        assert by_sym[T1]["dividend_yield_pct"] == pytest.approx(0.03)
+        assert by_sym[T2]["dividend_yield_pct"] == 0.0
+        assert by_sym[T2]["dividend_income"] == 0.0
+        assert by_sym[T3]["dividend_yield_pct"] is None
+        assert by_sym[T3]["dividend_income"] is None
+
+    def test_no_known_yield_gives_null_figures(self):
+        aid = self._account("XrayNoYieldAcc", [(T1, 50, None), (T2, 50, None)])
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
+            result = assemble_xray_report(f"acct:{aid}")
+
+        assert result["income"]["weighted_dividend_yield"] is None
+        assert result["income"]["projected_annual_income"] is None
+        assert result["income"]["dividend_covered_weight"] == 0.0
+        assert result["recommendations"]["income"] == []
+
+    def test_partial_coverage_is_named_in_the_finding(self):
+        aid = self._account("XrayFindingAcc", [(T1, 60, 0.03), (T3, 40, None)])
+        cfg = _builtin_config({"XRAY_TARGETS": {"income_targets": {"dividend_yield_min_pct": 3.0}}})
+        with patch("risk.xray_engine.load_config", return_value=cfg):
+            result = assemble_xray_report(f"acct:{aid}")
+
+        item = result["recommendations"]["income"][0]
+        assert item["status"] == "below"
+        assert item["current_value"] == pytest.approx(1.8)
+        assert item["covered_weight"] == pytest.approx(0.6)
+        assert "60%" in item["message"]
+
+    def test_full_coverage_finding_carries_no_coverage_note(self):
+        aid = self._account("XrayFullAcc", [(T1, 50, 0.01), (T2, 50, 0.02)])
+        cfg = _builtin_config({"XRAY_TARGETS": {"income_targets": {"dividend_yield_min_pct": 3.0}}})
+        with patch("risk.xray_engine.load_config", return_value=cfg):
+            result = assemble_xray_report(f"acct:{aid}")
+
+        item = result["recommendations"]["income"][0]
+        assert item["covered_weight"] == pytest.approx(1.0)
+        assert "known for" not in item["message"]
+
+    def _ghostfolio_report(self, enabled):
+        _seed_stock_signal(T1, 100.0, "GBP")
+        self._set_yield(T1, 0.05)
+        _seed_div_cache([(T1, 0.02, 40.0)])
+        holdings, total = _make_holdings([{"symbol": T1, "value": 2000}])
+        cfg = {"GHOSTFOLIO_ACCOUNTS": {"active": ["test-account"]}, "BASE_CURRENCY": "GBP",
+               "RISK_FREE_RATE": 0.045, "GHOSTFOLIO_ENABLED": enabled}
+        patches, _ = _patch_report(holdings, total, config=cfg)
+        with patches[0], patches[1]:
+            return assemble_xray_report("all")
+
+    def test_ghostfolio_holding_uses_cache_when_enabled(self):
+        result = self._ghostfolio_report(True)
+        assert result["income"]["weighted_dividend_yield"] == pytest.approx(0.02)
+        assert result["income"]["projected_annual_income"] == pytest.approx(40.0)
+
+    def test_cache_not_read_when_ghostfolio_disabled(self):
+        result = self._ghostfolio_report(False)
+        assert result["income"]["weighted_dividend_yield"] == pytest.approx(0.05)
+        assert result["income"]["projected_annual_income"] == pytest.approx(100.0)
+
+    def test_builtin_holding_ignores_cache_even_when_ghostfolio_enabled(self):
+        aid = self._account("XrayGhostOnAcc", [(T1, 50, 0.04)])
+        _seed_div_cache([(T1, 0.5, 5000.0)])
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config({"GHOSTFOLIO_ENABLED": True})):
+            result = assemble_xray_report(f"acct:{aid}")
+        assert result["income"]["weighted_dividend_yield"] == pytest.approx(0.04)
+        assert result["income"]["projected_annual_income"] == pytest.approx(200.0)
+
+
+class TestGetDividendYields:
+    def test_null_is_absent_and_zero_is_kept(self):
+        _seed_stock_signal(T1, 100.0, "GBP")
+        _seed_stock_signal(T2, 100.0, "GBP")
+        _seed_stock_signal(T3, 100.0, "GBP")
+        conn = db.get_connection()
+        conn.execute("UPDATE stock_signals SET dividend_yield = 0.0233 WHERE ticker = ?", (T1,))
+        conn.execute("UPDATE stock_signals SET dividend_yield = 0.0 WHERE ticker = ?", (T2,))
+        conn.commit()
+        conn.close()
+        from db.helpers import get_dividend_yields
+        assert get_dividend_yields([T1, T2, T3, "XRAY_NOROW"]) == {T1: 0.0233, T2: 0.0}
+        assert get_dividend_yields([]) == {}

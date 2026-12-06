@@ -12,6 +12,7 @@ from urllib.parse import quote
 from config import GHOSTFOLIO_URL, GHOSTFOLIO_TOKEN, load_config
 from helpers.price_history_helpers import load_daily_close
 from db.database import get_connection
+from db.helpers import get_dividend_yields
 from db.account_store import get_account
 from helpers.fundamentals_helpers import get_instrument_type as _get_instrument_type
 from accounts.accounts_engine import derive_account_holdings, market_values_for_xray, get_combined_holdings
@@ -174,14 +175,13 @@ XRAY_TOOLTIPS: Dict[str, str] = {
         "Closer to 0 = holdings move more independently (stronger diversification)."
     ),
     "dividend_yield": (
-        "Weighted Dividend Yield: the blended income yield across all holdings, "
-        "weighted by each holding's share of invested capital. "
-        "Accumulating funds and non-dividend payers contribute 0. Cash excluded."
+        "Weighted Dividend Yield: each holding's dividend yield times its share of invested capital, summed "
+        "over the holdings with a known yield; non-payers count as 0. Holdings with no stored yield add "
+        "nothing and are not counted as 0, so the covered share of value is shown beside the figure."
     ),
     "projected_income": (
-        "Projected Annual Income: estimated total dividends over the next 12 months "
-        "based on current per-holding yields and portfolio values. "
-        "Accumulating funds show 0. Cash excluded."
+        "Projected Annual Income: estimated dividends over the next 12 months, each holding's value times "
+        "its yield, summed over the holdings with a known yield. Holdings with no stored yield are left out."
     ),
     "sector_lookthrough": (
         "True Sector Exposure (look-through): ETFs are decomposed into their underlying "
@@ -908,8 +908,9 @@ def _rec_item(
     min_val: Optional[float],
     max_val: Optional[float],
     unit: str = "%",
+    covered_weight: Optional[float] = None,
 ) -> Optional[Dict]:
-    """Build a single recommendation dict, or None if no bound is defined."""
+    """Build a single recommendation dict, or None if no bound is defined; covered_weight (share of value the figure rests on) is reported and named in the message only when below 1."""
     if min_val is None and max_val is None:
         return None
 
@@ -930,7 +931,7 @@ def _rec_item(
         status = "ok"
         msg = f"The {category} contribution of your current investment ({pct_str}) meets the target"
 
-    return {
+    item = {
         "category": category,
         "current_value": round(current, 4),
         "status": status,
@@ -939,6 +940,11 @@ def _rec_item(
         "unit": unit,
         "message": msg,
     }
+    if covered_weight is not None:
+        item["covered_weight"] = round(covered_weight, 4)
+        if covered_weight < 0.9999:
+            item["message"] += f" (known for {covered_weight:.0%} of the value; holdings without a yield are not counted)"
+    return item
 
 
 def _generate_xray_recommendations(
@@ -1080,10 +1086,14 @@ def _generate_xray_recommendations(
             result["risk_metrics"].append(item)
 
     inc_t = targets.get("income_targets", {})
-    div_yield = income.get("weighted_dividend_yield", 0.0) or 0.0
-    item = _rec_item("Dividend Yield", div_yield * 100, inc_t.get("dividend_yield_min_pct"), None)
-    if item:
-        result["income"].append(item)
+    div_yield = income.get("weighted_dividend_yield")
+    if div_yield is not None:
+        item = _rec_item(
+            "Dividend Yield", div_yield * 100, inc_t.get("dividend_yield_min_pct"), None,
+            covered_weight=income.get("dividend_covered_weight", 1.0),
+        )
+        if item:
+            result["income"].append(item)
 
     return result
 
@@ -1328,6 +1338,8 @@ def resolve_scope_holdings(account_id: str) -> Tuple[List[Dict], float]:
         if not client.authenticate():
             raise XRayScopeUnavailable("ghostfolio_auth_failed")
         ghost_holdings, _ = client.get_holdings(ghost_scope_ids)
+        for h in ghost_holdings:
+            h["from_ghostfolio"] = True
 
     builtin_holdings = _builtin_account_holdings(builtin_account_id) if include_builtin else []
 
@@ -1397,6 +1409,9 @@ def assemble_xray_report(account_id: str) -> Dict:
     _raw_matrix: Optional[List] = None
     cache_date: Optional[str] = None
     div_cache: Dict[str, Dict] = {}
+    use_ghostfolio_cache = bool(load_config().get("GHOSTFOLIO_ENABLED")) and any(
+        h.get("from_ghostfolio") for h in holdings_sorted
+    )
 
     conn = None
     try:
@@ -1429,17 +1444,18 @@ def assemble_xray_report(account_id: str) -> Dict:
             corr_tickers = json.loads(corr_row["tickers_json"])
             _raw_matrix = json.loads(corr_row["matrix_json"])
 
-        div_rows = conn.execute(
-            "SELECT ticker, dividend_yield_pct, dividend_in_base_currency "
-            "FROM xray_dividend_cache"
-        ).fetchall()
-        div_cache = {
-            row["ticker"]: {
-                "yield_pct": float(row["dividend_yield_pct"] or 0),
-                "income": float(row["dividend_in_base_currency"] or 0),
+        if use_ghostfolio_cache:
+            div_rows = conn.execute(
+                "SELECT ticker, dividend_yield_pct, dividend_in_base_currency "
+                "FROM xray_dividend_cache WHERE dividend_yield_pct IS NOT NULL"
+            ).fetchall()
+            div_cache = {
+                row["ticker"]: {
+                    "yield_pct": float(row["dividend_yield_pct"]),
+                    "income": float(row["dividend_in_base_currency"] or 0),
+                }
+                for row in div_rows
             }
-            for row in div_rows
-        }
     except Exception as e:
         logger.error("X-ray DB read failed: %s", e)
         raise
@@ -1453,14 +1469,20 @@ def assemble_xray_report(account_id: str) -> Dict:
     if _raw_matrix is not None:
         corr_matrix = _psd_fix_corr(_raw_matrix)
 
+    stock_yields = get_dividend_yields([h["symbol"] for h in holdings_sorted])
     for h in holdings_sorted:
         sym = h["symbol"]
         rc = risk_cache.get(sym, {})
         h["beta"] = rc.get("beta")
         h["vol"] = rc.get("vol")
-        dc = div_cache.get(sym, {})
-        h["dividend_yield_pct"] = dc.get("yield_pct", 0.0)
-        h["dividend_income"] = dc.get("income", 0.0)
+        dc = div_cache.get(sym) if h.get("from_ghostfolio") else None
+        if dc:
+            h["dividend_yield_pct"] = dc["yield_pct"]
+            h["dividend_income"] = dc["income"]
+        else:
+            y = stock_yields.get(sym)
+            h["dividend_yield_pct"] = y
+            h["dividend_income"] = h["value"] * y if y is not None else None
 
     # Weighted portfolio/benchmark return series, derived for THIS scope from per-ticker
     # cached series (xray_returns_cache) — works for any account scope.
@@ -1550,12 +1572,10 @@ def assemble_xray_report(account_id: str) -> Dict:
         for h in holdings_sorted:
             h.setdefault("max_pairwise_correlation", None)
 
-    weighted_div_yield = round(
-        sum(h["weight"] * (h.get("dividend_yield_pct") or 0) for h in holdings_sorted), 4
-    )
-    projected_annual_income = round(
-        sum(h.get("dividend_income") or 0 for h in holdings_sorted), 2
-    )
+    yield_known = [h for h in holdings_sorted if h.get("dividend_yield_pct") is not None]
+    dividend_covered_weight = round(sum(h["weight"] for h in yield_known), 4)
+    weighted_div_yield = round(sum(h["weight"] * h["dividend_yield_pct"] for h in yield_known), 4) if yield_known else None
+    projected_annual_income = round(sum(h["dividend_income"] for h in yield_known), 2) if yield_known else None
 
     fx_map: Dict[str, float] = {}
     for h in holdings_sorted:
@@ -1676,8 +1696,8 @@ def assemble_xray_report(account_id: str) -> Dict:
             "countries": h["countries"],
             "beta": round(h["beta"], 3) if h.get("beta") is not None else None,
             "vol": round(h["vol"], 4) if h.get("vol") is not None else None,
-            "dividend_yield_pct": h.get("dividend_yield_pct", 0.0),
-            "dividend_income": h.get("dividend_income", 0.0),
+            "dividend_yield_pct": h.get("dividend_yield_pct"),
+            "dividend_income": h.get("dividend_income"),
             "marginal_risk_contribution": h.get("marginal_risk_contribution"),
             "max_pairwise_correlation": h.get("max_pairwise_correlation"),
         }
@@ -1703,7 +1723,7 @@ def assemble_xray_report(account_id: str) -> Dict:
             "top10_weight": top10_weight,
             "max_single_position": max(h["weight"] for h in holdings) if holdings else 0.0,
         },
-        income={"weighted_dividend_yield": weighted_div_yield},
+        income={"weighted_dividend_yield": weighted_div_yield, "dividend_covered_weight": dividend_covered_weight},
         targets=xray_targets,
     )
 
@@ -1746,6 +1766,7 @@ def assemble_xray_report(account_id: str) -> Dict:
         "income": {
             "weighted_dividend_yield": weighted_div_yield,
             "projected_annual_income": projected_annual_income,
+            "dividend_covered_weight": dividend_covered_weight,
         },
         "fx_exposure": fx_exposure,
         "correlation_matrix": {

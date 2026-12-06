@@ -677,6 +677,25 @@ def get_sectors(tickers: List[str]) -> dict:
             conn.close()
 
 
+def get_dividend_yields(tickers: List[str]) -> dict:
+    """{ticker: dividend yield as a fraction (0.0233 = 2.33%)} from stock_signals for `tickers`; a stored 0 (non-payer) is kept, tickers with no stored yield are absent; a read failure raises."""
+    if not tickers:
+        return {}
+    conn = None
+    try:
+        conn = get_connection()
+        placeholders = ",".join("?" * len(tickers))
+        rows = conn.execute(
+            f"SELECT ticker, dividend_yield FROM stock_signals "
+            f"WHERE ticker IN ({placeholders}) AND dividend_yield IS NOT NULL",
+            list(tickers),
+        ).fetchall()
+        return {r["ticker"]: float(r["dividend_yield"]) for r in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
 def upsert_quant_signal(
     ticker: str,
     date: str,
