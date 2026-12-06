@@ -170,6 +170,25 @@ class TestNegativeFcf:
         assert row["fcf_base"] == pytest.approx(80.0)
         assert row["implied_fcf_cagr"] == pytest.approx(0.05, abs=1e-4)
 
+    def test_normalised_base_uses_statement_revenue_not_inflated_info_revenue(self):
+        history = _history(
+            fcf=[6.42, 7.34, 3.85], revenue=[78.6, 82.7, 85.5], margins=[6.42 / 78.6, 7.34 / 82.7, 3.85 / 85.5]
+        )
+        info = _info(freeCashflow=-1.0, totalRevenue=124.5, marketCap=1000.0)
+        row = _evaluate(info, history)
+        assert row["fcf_base_type"] == "normalised_3y"
+        assert row["fcf_base"] == pytest.approx(6.42 / 78.6 * 85.5)
+
+    def test_normalised_base_falls_back_to_info_revenue_without_statement_revenue(self):
+        history = _history(margins=[0.05, 0.08, 0.10])
+        row = _evaluate(_info(freeCashflow=-30.0, totalRevenue=500.0), history)
+        assert row["fcf_base"] == pytest.approx(40.0)
+
+    def test_non_positive_statement_revenue_falls_back_to_info_revenue(self):
+        history = _history(revenue=[100.0, 90.0, 0.0], margins=[0.05, 0.08, 0.10])
+        row = _evaluate(_info(freeCashflow=-30.0, totalRevenue=500.0), history)
+        assert row["fcf_base"] == pytest.approx(40.0)
+
     def test_negative_fcf_falls_back_to_revenue_with_own_best_margin(self):
         market_cap = fh.revenue_dcf_value(1000.0, -0.03, 0.02, 0.10, DISCOUNT, TERMINAL)
         history = _history(margins=[-0.10, -0.05, 0.02])

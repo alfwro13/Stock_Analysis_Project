@@ -563,14 +563,14 @@ def statement_cagr(values: list) -> Optional[float]:
     return (values[-1] / values[0]) ** (1 / (len(values) - 1)) - 1
 
 
-def choose_fcf_base(ttm_fcf: Optional[float], ttm_revenue: Optional[float], margins: list) -> tuple:
-    """(base, 'ttm' | 'normalised_3y') or (None, None): the median of the last three yearly FCF margins x TTM revenue replaces a non-positive or lumpy TTM FCF."""
+def choose_fcf_base(ttm_fcf: Optional[float], revenue: Optional[float], margins: list) -> tuple:
+    """(base, 'ttm' | 'normalised_3y') or (None, None): the median of the last three yearly FCF margins x `revenue` replaces a non-positive or lumpy TTM FCF; `revenue` must come from the statements the margins were measured on."""
     recent = margins[-REVERSE_DCF_NORMALISED_PERIODS:]
     normalised = None
-    if ttm_revenue is not None and ttm_revenue > 0 and len(recent) == REVERSE_DCF_NORMALISED_PERIODS:
+    if revenue is not None and revenue > 0 and len(recent) == REVERSE_DCF_NORMALISED_PERIODS:
         median_margin = sorted(recent)[1]
         if median_margin > 0:
-            normalised = median_margin * ttm_revenue
+            normalised = median_margin * revenue
     if normalised is not None and (
         ttm_fcf is None or ttm_fcf <= 0 or abs(ttm_fcf - normalised) > REVERSE_DCF_LUMPY_BAND * normalised
     ):
