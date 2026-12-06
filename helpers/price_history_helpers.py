@@ -3,18 +3,18 @@ import calendar
 import logging
 import math
 from collections import OrderedDict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from threading import Lock
 from typing import Dict, Optional, Tuple
 
 import pandas as pd
 
-from constants import MCP_WEEK_CHANGE_SESSIONS
+from constants import DAILY_DIVIDEND_COLUMN, DIVIDEND_ADJUST_MAX_FRACTION, DIVIDEND_BOOKED_WINDOW_DAYS, MCP_WEEK_CHANGE_SESSIONS
 from daily_history_writer import history_exchange
 from data_engine import daily_history_cache_revision, load_or_fetch_daily_history
 from markets.market_session_helpers import reported_session
 from time_engine import exchange_had_session, exchange_local_date, is_trading_session, session_close_utc, trading_days_since
-from utils import count_request_event, is_synthetic_ticker
+from utils import count_request_event, epoch_to_iso_date, is_synthetic_ticker, load_fundamentals_dump
 
 logger = logging.getLogger(__name__)
 
@@ -201,3 +201,52 @@ def session_window_change_pct(ticker: str, price: float, sessions: int = MCP_WEE
     if anchor is None or anchor <= 0:
         return None
     return round(pct_from_anchor(price, anchor), 6), True
+
+
+def pending_dividend_adjustment(ticker: str, history: pd.DataFrame, through: date) -> Optional[Tuple[pd.Timestamp, float]]:
+    """(ex-date, factor) for the latest dividend that went ex on or before `through` but that Yahoo has not yet folded into `history`'s earlier closes, so a reader can apply the same factor Yahoo applies later; None when nothing is pending or it cannot be told."""
+    try:
+        info = load_fundamentals_dump(ticker)
+    except (OSError, ValueError):
+        logger.warning("Unreadable fundamentals dump for %s; no dividend correction applied.", ticker)
+        return None
+    if not info or history.empty:
+        return None
+    ex_iso = epoch_to_iso_date(info.get("exDividendDate")) or epoch_to_iso_date(info.get("lastDividendDate"))
+    amount = info.get("lastDividendValue")
+    if ex_iso is None or not isinstance(amount, (int, float)) or not amount > 0:
+        return None
+    ex_date = date.fromisoformat(ex_iso)
+    if ex_date > through:
+        return None
+    index = pd.DatetimeIndex(history.index).tz_localize(None).normalize()
+    ex_ts = pd.Timestamp(ex_date)
+    before = history["Close"][index < ex_ts].dropna()
+    if before.empty:
+        return None
+    if (index >= ex_ts).any():
+        if DAILY_DIVIDEND_COLUMN not in history.columns:
+            return None
+        window = (index >= ex_ts - timedelta(days=DIVIDEND_BOOKED_WINDOW_DAYS)) & (index <= ex_ts + timedelta(days=DIVIDEND_BOOKED_WINDOW_DAYS))
+        stored = history[DAILY_DIVIDEND_COLUMN][window & (index >= ex_ts)]
+        if stored.isna().any() or (history[DAILY_DIVIDEND_COLUMN][window] > 0).any():
+            return None
+    if info.get("currency") in ("GBp", "GBX"):
+        amount *= 100.0
+    fraction = amount / float(before.iloc[-1])
+    if fraction >= DIVIDEND_ADJUST_MAX_FRACTION:
+        logger.debug("Dividend of %s for %s is %.1f%% of its previous close; not applied.", amount, ticker, fraction * 100)
+        return None
+    return ex_ts, 1.0 - fraction
+
+
+def dividend_adjusted(frame: pd.DataFrame, adjustment: Optional[Tuple[pd.Timestamp, float]]) -> pd.DataFrame:
+    """`frame` with the Open/High/Low/Close of bars before the ex-date scaled by the factor from pending_dividend_adjustment(); unchanged when there is none."""
+    if adjustment is None:
+        return frame
+    ex_ts, factor = adjustment
+    frame = frame.copy()
+    rows = pd.DatetimeIndex(frame.index).tz_localize(None).normalize() < ex_ts
+    columns = [c for c in ("Open", "High", "Low", "Close") if c in frame.columns]
+    frame.loc[rows, columns] = frame.loc[rows, columns] * factor
+    return frame

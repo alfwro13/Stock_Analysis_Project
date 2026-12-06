@@ -12,7 +12,10 @@ ML_CONFIDENCE_LOW           = 45.0  # shared colour / AI Disconnect cut-off, rou
 # ── Earnings Volatility drift prediction ───────────────────────────────────────
 EARNINGS_DRIFT_HORIZONS = (1, 5, 20)  # trading days after earnings for signed drift stats + predictions
 
-DAILY_BAR_COLUMNS = ("Open", "High", "Low", "Close", "Volume")  # what prepare_daily_history() leaves in every ticker's data/historical file
+DAILY_BAR_COLUMNS = ("Open", "High", "Low", "Close", "Volume")  # the bars prepare_daily_history() leaves in every ticker's data/historical file (plus DAILY_DIVIDEND_COLUMN when the download carried it)
+DAILY_DIVIDEND_COLUMN = "Dividends"  # Yahoo's per-share dividend on its ex-date bar (0.0 otherwise), kept next to the bars when the download carried it: its presence means Yahoo has already folded that dividend into the earlier closes
+DIVIDEND_ADJUST_MAX_FRACTION = 0.15  # a not-yet-booked dividend implying a larger share of the previous close is taken as a unit or currency mix-up in the fundamentals dump and left unapplied
+DIVIDEND_BOOKED_WINDOW_DAYS = 3  # calendar days either side of the dump's ex-date in which a stored dividend counts as that dividend (the dump's UTC date can sit a day off the exchange's)
 QUANT_SCAN_ALWAYS_TICKERS = ("SPY",)  # the ML benchmark and regime proxy: its file is read by features although it is no universe listing
 
 # ── Market regime classification ───────────────────────────────────────────────

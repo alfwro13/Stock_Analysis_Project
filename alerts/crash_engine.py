@@ -12,7 +12,7 @@ from utils import clamp_beta
 from data_sources.yahoo_engine import yahoo_engine, news_item_published_at, news_item_text
 from db.database import get_ticker_registry_row_by_exchange
 from markets import market_pulse
-from helpers.price_history_helpers import pct_from_anchor, previous_settled_close
+from helpers.price_history_helpers import dividend_adjusted, pct_from_anchor, pending_dividend_adjustment, previous_settled_close
 from markets import market_session_helpers
 from markets import markets_engine
 
@@ -207,6 +207,8 @@ class CrashEngine:
         projected_volume: float | None = None,
     ) -> dict[str, Any] | None:
         # df_combined contract: 'Close' column only (df_hist[['Close']] + live tick). Adding OHLCV here requires updating alerts/intraday_orchestrator.py too.
+        if df_hist is not None:
+            df_combined = dividend_adjusted(df_combined, pending_dividend_adjustment(ticker, df_hist, df_combined.index[-1].date()))
         # Exclude the live tick from indicator calculations — partially-formed bar skews trend signals on volatile open days.
         df_settled = df_combined.iloc[:-1]
 

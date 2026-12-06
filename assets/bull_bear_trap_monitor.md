@@ -33,6 +33,8 @@ Each detector runs independently; `_derive_phase()` applies a priority hierarchy
 
 All detectors read from `data/historical/{ticker}.parquet` — no HTTP calls are made at scan time. The last 60 trading days are used as the working window.
 
+**Ex-dividend correction.** When a ticker's latest dividend (ex-date and `lastDividendValue` from its cached fundamentals dump; GBp quotes ×100) went ex on or before the scanned price and the stored history carries no `Dividends` entry near that ex-date, `helpers.price_history_helpers.pending_dividend_adjustment()` gives the factor `1 − dividend ÷ last close before the ex-date` (Yahoo's own) and `dividend_adjusted()` scales the earlier bars by it, so an ex-dividend drop is not read as a down day or a fall below the EMA. The correction is skipped when the dividend is at least `DIVIDEND_ADJUST_MAX_FRACTION` (15%) of the previous close (treated as a unit mix-up) or when it cannot be told whether Yahoo has booked it.
+
 ### 2.1 Bull Trap (Dead Cat Bounce)
 
 **Principle:** Price is recovering on anemic volume while still trading below the 20-EMA. Volume on up-days that is substantially lower than volume on down-days is the classic signature of short-covering rather than institutional buying.

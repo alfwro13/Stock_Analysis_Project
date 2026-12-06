@@ -8,8 +8,10 @@ import pandas as pd
 import ta
 
 from config import HISTORICAL_DIR
+from constants import DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN
 from data_engine import load_or_fetch_daily_history
 from db.database import get_connection, log_trap_phase, get_unresolved_trap_phases, batch_update_trap_phase_actuals
+from helpers.price_history_helpers import dividend_adjusted, pending_dividend_adjustment
 from utils import safe_ticker_filename
 
 logger = logging.getLogger(__name__)
@@ -77,9 +79,9 @@ class TrapEngine:
 
     def _analyse_ticker(self, ticker: str, df: pd.DataFrame) -> Optional[dict]:
         try:
-            df = df.copy()
             if len(df) < 22:
                 return None
+            df = dividend_adjusted(df, pending_dividend_adjustment(ticker, df, df.index[-1].date()))
 
             close = df["Close"]
             high  = df["High"]
@@ -408,7 +410,7 @@ class TrapEngine:
             logger.warning("TrapEngine: no price history for %s — skipping.", ticker)
             return None
         try:
-            df = df[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close", "Volume"])
+            df = df[[c for c in (*DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN) if c in df.columns]].dropna(subset=["Close", "Volume"])
             df = df[df["Volume"] > 0]
             return df.tail(60)
         except Exception as e:

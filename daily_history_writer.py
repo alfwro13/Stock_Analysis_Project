@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from config import HISTORICAL_DIR
+from constants import DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN
 from db.database import upsert_instrument_session
 from markets.market_session_helpers import cached_registry_exchange_map, has_reported_session, reported_session, resolve_ticker_exchange, stored_sessions
 from ops.price_repair_engine import apply_saved_repairs
@@ -120,6 +121,7 @@ def trim_listing_break(df: pd.DataFrame) -> pd.DataFrame:
 
 def prepare_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.DataFrame], *, drop_missing_volume: bool = False) -> pd.DataFrame:
     """Single cleaning path for every daily-history writer so saved repairs survive any refresh; df_live=None means no live feed was fetched, so the exchange state and the bar's own date decide whether the last bar is still forming; a ticker with a Yahoo-reported session is judged by that window alone."""
+    df = df[[c for c in (*DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN) if c in df.columns]]
     df = df.dropna(subset=["Close", "Volume"] if drop_missing_volume else ["Close"])
     for col in ("Open", "High", "Low"):
         if col in df.columns:
