@@ -6,6 +6,7 @@ Also covers the three forensic score functions: calculate_piotroski_f_score,
 calculate_altman_z_score, and calculate_beneish_m_score.
 """
 
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import pandas as pd
@@ -545,21 +546,33 @@ class TestIsMeanReversionSetup:
         assert is_mean_reversion_setup({'close_price': 110, 'sma_200': 100, 'rsi_14': 35}, max_rsi=40) is True
 
 
+def _upcoming(days):
+    return (datetime.now(timezone.utc).date() + timedelta(days=days)).isoformat()
+
+
 class TestIsDividendHarvestCandidate:
     def test_matches_thresholds(self):
-        row = {'dividend_yield': 0.03, 'composite_score': 60, 'ex_dividend_date': '2026-08-01'}
+        row = {'dividend_yield': 0.03, 'composite_score': 60, 'ex_dividend_date': _upcoming(30)}
         assert is_dividend_harvest_candidate(row) is True
 
     def test_fails_low_yield(self):
-        row = {'dividend_yield': 0.01, 'composite_score': 60, 'ex_dividend_date': '2026-08-01'}
+        row = {'dividend_yield': 0.01, 'composite_score': 60, 'ex_dividend_date': _upcoming(30)}
         assert is_dividend_harvest_candidate(row) is False
+
+    def test_fails_past_ex_div_date(self):
+        row = {'dividend_yield': 0.03, 'composite_score': 60, 'ex_dividend_date': _upcoming(-1)}
+        assert is_dividend_harvest_candidate(row) is False
+
+    def test_matches_when_ex_div_date_is_today(self):
+        row = {'dividend_yield': 0.03, 'composite_score': 60, 'ex_dividend_date': _upcoming(0)}
+        assert is_dividend_harvest_candidate(row) is True
 
     def test_fails_unknown_ex_div_date(self):
         row = {'dividend_yield': 0.03, 'composite_score': 60, 'ex_dividend_date': 'Unknown'}
         assert is_dividend_harvest_candidate(row) is False
 
     def test_custom_thresholds(self):
-        row = {'dividend_yield': 0.025, 'composite_score': 55, 'ex_dividend_date': '2026-08-01'}
+        row = {'dividend_yield': 0.025, 'composite_score': 55, 'ex_dividend_date': _upcoming(30)}
         assert is_dividend_harvest_candidate(row, min_yield=0.02, min_score=55) is True
 
 

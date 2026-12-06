@@ -473,6 +473,18 @@ def test_epoch_to_iso_date_converts_yahoo_epochs_and_passes_iso_dates_through():
 
 
 @pytest.mark.config
+def test_utc_today_iso_is_todays_utc_date():
+    from datetime import datetime, timezone
+    from utils import utc_today_iso
+
+    before = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    value = utc_today_iso()
+    after = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    assert value in (before, after)
+    assert len(value) == 10 and value[4] == "-" and value[7] == "-"
+
+
+@pytest.mark.config
 def test_next_earnings_iso_date_prefers_the_upcoming_date_and_keeps_the_last_report_otherwise():
     """`earningsTimestamp` stays on the last report until Yahoo posts the next one, which shows only in
     `earningsTimestampStart`/`End` (TSM: 2026-10-15 last, 2027-01-14 next); with no upcoming date the last one is kept."""

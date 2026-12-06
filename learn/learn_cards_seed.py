@@ -970,7 +970,7 @@ CARDS = [
             "The stock is trading at an all-time high with strong momentum",
             "The stock has failed the Beneish M-Score manipulation check",
         ],
-        "explanation": """<p>The Watchlist page tags each ticker with any Market Reports screen it currently qualifies for, so you don't need to cross-reference the Market Reports page manually. <strong>Quality Compounder</strong>: ROE &gt;15%, low debt, steady growth, reasonable P/E. <strong>Quality on Sale</strong>: within 15% of its 52-week low despite solid fundamentals. <strong>GARP Tenbagger</strong>: low PEG (&le;1.0) with strong growth, Peter Lynch style. <strong>Mean Reversion Setup</strong>: oversold RSI within a longer-term uptrend. <strong>Dividend Harvest</strong>: solid yield combined with a healthy composite score.</p>""",
+        "explanation": """<p>The Watchlist page tags each ticker with any Market Reports screen it currently qualifies for, so you don't need to cross-reference the Market Reports page manually. <strong>Quality Compounder</strong>: ROE &gt;15%, low debt, steady growth, reasonable P/E. <strong>Quality on Sale</strong>: within 15% of its 52-week low despite solid fundamentals. <strong>GARP Tenbagger</strong>: low PEG (&le;1.0) with strong growth, Peter Lynch style. <strong>Mean Reversion Setup</strong>: oversold RSI within a longer-term uptrend. <strong>Dividend Harvest</strong>: solid yield combined with a healthy composite score and an ex-dividend date that is today or later.</p>""",
     },
     {
         "term_key": "earnings-per-share-eps",

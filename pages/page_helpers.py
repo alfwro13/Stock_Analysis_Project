@@ -78,7 +78,7 @@ def compute_badge_tags(row_dict: dict) -> dict:
     if is_mean_reversion_setup(screen_row):
         report_tags.append({'name': 'Mean Reversion Setup', 'tooltip': 'Meets the Market Reports Mean Reversion screen: oversold RSI within a longer-term uptrend.'})
     if is_dividend_harvest_candidate(screen_row):
-        report_tags.append({'name': 'Dividend Harvest', 'tooltip': 'Meets the Market Reports Dividend Harvest screen: solid yield with a healthy composite score.'})
+        report_tags.append({'name': 'Dividend Harvest', 'tooltip': 'Meets the Market Reports Dividend Harvest screen: solid yield and a healthy composite score, with an ex-dividend date still to come.'})
 
     return {
         'setup_tags_list': setup_tags_list,

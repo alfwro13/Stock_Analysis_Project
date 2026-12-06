@@ -5,7 +5,7 @@ from typing import List, Dict, Any
 from db.database import get_connection
 import time_engine
 from db.helpers import ml_fresh_since, sentiment_fresh_since
-from utils import is_iso_date, upcoming_iso_date
+from utils import upcoming_iso_date, utc_today_iso
 from helpers.fundamentals_helpers import (
     compute_quality_grade, get_earnings_days,
     QUALITY_COMPOUNDER_MIN_ROE, QUALITY_COMPOUNDER_MAX_DEBT_TO_EQUITY, QUALITY_COMPOUNDER_MIN_MARGIN,
@@ -256,7 +256,7 @@ def get_leaders_laggards() -> List[Dict[str, Any]]:
 def get_dividend_harvest_setups(
     min_yield: float = DIVIDEND_HARVEST_DEFAULT_MIN_YIELD, min_score: int = DIVIDEND_HARVEST_DEFAULT_MIN_SCORE,
 ) -> List[Dict[str, Any]]:
-    """High-yield dividend stocks filtered for yield traps; LEFT JOIN on market_universe keeps portfolio-only OTC/ETF holdings."""
+    """High-yield dividend stocks filtered for yield traps, upcoming ex-dividend dates only (a past date is the last one, not the next); LEFT JOIN on market_universe keeps portfolio-only OTC/ETF holdings."""
     logger.info("Generating Dividend Harvest Report (Min Yield: %s, Min Score: %s)...", min_yield, min_score)
     conn = None
     try:
@@ -294,17 +294,15 @@ def get_dividend_harvest_setups(
         LEFT JOIN stock_signals s ON q.ticker = s.ticker
         WHERE s.dividend_yield >= ?
           AND s.composite_score >= ?
-          AND s.ex_dividend_date IS NOT NULL
-          AND s.ex_dividend_date != 'Unknown'
-          AND s.ex_dividend_date != ''
+          AND s.ex_dividend_date >= ?
         ORDER BY s.composite_score DESC
         LIMIT 500
         """
 
-        cursor.execute(query, (ml_fresh_since(), min_yield, min_score))
+        cursor.execute(query, (ml_fresh_since(), min_yield, min_score, utc_today_iso()))
         rows = cursor.fetchall()
 
-        results = [dict(row) for row in rows if is_iso_date(row['ex_dividend_date'])]
+        results = [dict(row) for row in rows if upcoming_iso_date(row['ex_dividend_date'])]
 
         # Sort ascending so the soonest ex-div date is first (most actionable)
         return sorted(results, key=lambda x: x['ex_dividend_date'])
