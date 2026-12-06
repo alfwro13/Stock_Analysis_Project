@@ -644,6 +644,7 @@ class TestShareClassPriceToBook:
 
     def test_replacements_are_logged_once_in_one_line(self, caplog):
         log_price_to_book_replacements()
+        caplog.clear()
         for ticker in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG"):
             currency_safe_price_ratios(self.BRK_B, "USD", ticker)
         with caplog.at_level("INFO", logger="helpers.fundamentals_helpers"):
