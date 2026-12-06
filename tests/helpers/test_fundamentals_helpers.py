@@ -156,6 +156,15 @@ class TestEarningsGrowthGuards:
         """Loss-making company — Lynch PEG is undefined."""
         assert calculate_peter_lynch_peg(20.0, None, -0.10, None) is None
 
+    def test_growth_at_the_ceiling_is_accepted(self):
+        """100% one-quarter growth is still used: PEG = 20 / 100."""
+        assert calculate_peter_lynch_peg(20.0, None, 1.0, None) == pytest.approx(0.2)
+
+    def test_growth_above_the_ceiling_returns_none(self):
+        """A rebound quarter (MKS.L reported 41.0 = 4,100%) is not sustained growth, so no PEG."""
+        assert calculate_peter_lynch_peg(20.0, None, 41.0, None) is None
+        assert calculate_peter_lynch_peg(20.0, None, 1.01, 0.03) is None
+
     def test_tiny_positive_growth_is_accepted(self):
         """Even 0.1% growth is valid — should not be filtered."""
         result = calculate_peter_lynch_peg(20.0, None, 0.001, None)
@@ -229,6 +238,7 @@ class TestDenominatorGuard:
     (20.0,  None,  None,  None),   # no growth
     (20.0,  None,  0.0,   None),   # zero growth
     (20.0,  None,  -0.10, None),   # negative growth
+    (20.0,  None,  25.4,  None),   # one-quarter rebound above the growth ceiling
     (20.0,  None,  0.01,  -0.05),  # neg dividend swamps growth
 ])
 def test_returns_none_for_invalid_inputs(fwd, trail, growth, div):
