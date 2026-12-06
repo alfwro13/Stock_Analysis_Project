@@ -2457,6 +2457,7 @@ def test_queue_ticker_data_queues_only_what_is_missing_and_nothing_for_an_exclud
         monkeypatch.setattr(accounts_engine, "_ticker_known", lambda ticker: False)
         monkeypatch.setattr(accounts_engine, "_has_stock_signals_row", lambda ticker: True)
         monkeypatch.setattr(accounts_engine, "has_cached_fundamentals", lambda ticker: False)
+        monkeypatch.setattr(accounts_engine, "_has_forensic_scores", lambda ticker: True)
         accounts_engine.queue_ticker_data("ZZQUEUE", lambda fn, *args: queued.append((fn, args)))
         assert queued == [(profile, ("ZZQUEUE",)), (fetch, ("ZZQUEUE",))]
         engine.return_value.analyze_ticker.assert_not_called()
@@ -2464,6 +2465,68 @@ def test_queue_ticker_data_queues_only_what_is_missing_and_nothing_for_an_exclud
         monkeypatch.setattr(accounts_engine, "is_excluded_from_yahoo_fetch", lambda ticker: True)
         accounts_engine.queue_ticker_data("ZZQUEUE", lambda fn, *args: queued.append((fn, args)))
         assert queued == []
+
+
+def _queue_forensic(monkeypatch, ticker, queued):
+    monkeypatch.setattr(accounts_engine, "_ticker_known", lambda t: True)
+    monkeypatch.setattr(accounts_engine, "has_cached_fundamentals", lambda t: True)
+    monkeypatch.setattr(accounts_engine, "_has_stock_signals_row", lambda t: True)
+    accounts_engine.queue_ticker_data(ticker, lambda fn, *args: queued.append((fn, args)))
+
+
+@pytest.mark.db
+def test_queue_ticker_data_scores_forensics_only_while_the_ticker_has_no_scores(monkeypatch):
+    import data_engine
+    from db.database import get_connection
+    conn = get_connection()
+    try:
+        conn.execute("INSERT INTO stock_signals (ticker) VALUES ('ZZFORQ')")
+        conn.commit()
+        queued = []
+        _queue_forensic(monkeypatch, "ZZFORQ", queued)
+        assert queued == [(data_engine.score_forensics_in_background, ("ZZFORQ",))]
+        conn.execute("UPDATE stock_signals SET forensic_last_updated = '2026-01-01 00:00:00' WHERE ticker = 'ZZFORQ'")
+        conn.commit()
+        queued.clear()
+        _queue_forensic(monkeypatch, "ZZFORQ", queued)
+        assert queued == []
+    finally:
+        conn.close()
+
+
+@pytest.mark.db
+def test_background_forensic_scoring_fetches_stale_statements_and_scores_without_alerting(monkeypatch):
+    import data_engine
+    from unittest.mock import patch
+    with patch("universe.forensic_engine.non_equity_tickers", return_value=set()), \
+            patch("universe.forensic_engine.statements_are_fresh", return_value=False), \
+            patch("universe.forensic_engine.fetch_statements") as fetch, \
+            patch("universe.forensic_engine.score_ticker", return_value={"piotroski": 5}) as score, \
+            patch("notifications.notification_engine.notify") as notify:
+        data_engine.score_forensics_in_background("ZZFORQ")
+    fetch.assert_called_once()
+    assert score.call_args.args[0] == "ZZFORQ"
+    notify.assert_not_called()
+    with patch("universe.forensic_engine.non_equity_tickers", return_value=set()), \
+            patch("universe.forensic_engine.statements_are_fresh", return_value=True), \
+            patch("universe.forensic_engine.fetch_statements") as fetch, \
+            patch("universe.forensic_engine.score_ticker", return_value=None):
+        data_engine.score_forensics_in_background("ZZFORQ")
+    fetch.assert_not_called()
+
+
+@pytest.mark.db
+def test_background_forensic_scoring_skips_a_non_equity_and_survives_a_scoring_failure(monkeypatch):
+    import data_engine
+    from unittest.mock import patch
+    with patch("universe.forensic_engine.non_equity_tickers", return_value={"ZZFORQ"}), \
+            patch("universe.forensic_engine.score_ticker") as score:
+        data_engine.score_forensics_in_background("ZZFORQ")
+    score.assert_not_called()
+    with patch("universe.forensic_engine.non_equity_tickers", return_value=set()), \
+            patch("universe.forensic_engine.statements_are_fresh", return_value=True), \
+            patch("universe.forensic_engine.score_ticker", side_effect=RuntimeError("boom")):
+        data_engine.score_forensics_in_background("ZZFORQ")
 
 
 @pytest.mark.db

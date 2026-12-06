@@ -47,7 +47,7 @@ def fetches(monkeypatch):
     ran = []
     monkeypatch.setattr("accounts.accounts_engine.resolve_watchlist_metadata", lambda ticker: dict(META))
     monkeypatch.setattr("mcp_server.writes.request_cache_refresh", lambda key, refresh: ran.append(key) or refresh())
-    with patch("universe.profile_engine.update_single_profile"), patch("data_engine.fetch_and_save_single_ticker"), patch("quant.quant_signals.QuantEngine"):
+    with patch("universe.profile_engine.update_single_profile"), patch("data_engine.fetch_and_save_single_ticker"), patch("data_engine.score_forensics_in_background"), patch("quant.quant_signals.QuantEngine"):
         yield ran
 
 
@@ -153,7 +153,7 @@ class TestChange:
         assert row["id"] == result["change_id"] and row["status"] == "executed" and row["executed_at"] and row["credential_kind"] == "key"
         assert json.loads(row["expected"]) == {"watched": False} and json.loads(row["proposed"]) == {"watched": True}
         assert json.loads(row["previous_state"]) == {"watched": False}
-        assert len(fetches) == 3 and all(key[0] == "mcp-watchlist-add" and key[-1] == TICKER for key in fetches)
+        assert len(fetches) == 4 and all(key[0] == "mcp-watchlist-add" and key[-1] == TICKER for key in fetches)
 
     def test_no_proposal_fields_are_returned(self, mcp_client, writes_on):
         assert not {"proposal_id", "expires_at", "current", "proposed", "instruction"} & set(change(mcp_client, "add"))

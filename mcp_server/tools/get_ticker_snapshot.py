@@ -301,7 +301,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
                 line = (
                     f"Forensic scores have not been computed for this ticker: the monthly {job_label('forensic_scores_job')} run"
                     + ("" if next_run is None else f" (next {iso_utc(next_run)[:10]})")
-                    + " scores tickers whose quarterly statements Yahoo supplies; a ticker added after the last run gets them with the next one, and one Yahoo has no balance sheet for never does"
+                    + " scores tickers whose quarterly statements Yahoo supplies; a ticker is also scored when it is added to the Watchlist or first traded, the next run retries one that scoring missed, and one Yahoo has no balance sheet for never gets them"
                 )
                 missing.append(ExpectedGap(line) if freshness.added_after_last_run(tracked_since, "forensic_scores_job") else line)
             else:

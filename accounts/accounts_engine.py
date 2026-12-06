@@ -63,10 +63,10 @@ def add_watchlist_ticker(account_id: int, ticker: str, *, source: str = "dashboa
 
 
 def queue_ticker_data(ticker: str, enqueue: Callable[..., None]) -> None:
-    """Queues the missing profile, fundamentals+price and stock_signals row; the three gates are independent because a universe-scraped ticker has a profile but no fundamentals dump, and analysing it without one writes USD/EQUITY/Unknown defaults over the profile's real values."""
+    """Queues the missing profile, fundamentals+price, stock_signals row and forensic scores; the four gates are independent because a universe-scraped ticker has a profile but no fundamentals dump, and analysing it without one writes USD/EQUITY/Unknown defaults over the profile's real values."""
     if is_excluded_from_yahoo_fetch(ticker):
         return
-    from data_engine import fetch_and_save_single_ticker
+    from data_engine import fetch_and_save_single_ticker, score_forensics_in_background
     from universe.profile_engine import update_single_profile
     from quant.quant_signals import QuantEngine
 
@@ -76,6 +76,8 @@ def queue_ticker_data(ticker: str, enqueue: Callable[..., None]) -> None:
         enqueue(fetch_and_save_single_ticker, ticker)
     if not _has_stock_signals_row(ticker):
         enqueue(QuantEngine().analyze_ticker, ticker)
+    if not _has_forensic_scores(ticker):
+        enqueue(score_forensics_in_background, ticker)
 
 
 def _ticker_known(ticker: str) -> bool:
@@ -103,6 +105,20 @@ def _has_stock_signals_row(ticker: str) -> bool:
         return row is not None
     except Exception as e:
         logger.error("_has_stock_signals_row check failed for %s: %s", ticker, e)
+        return True
+    finally:
+        if conn:
+            conn.close()
+
+
+def _has_forensic_scores(ticker: str) -> bool:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT forensic_last_updated FROM stock_signals WHERE ticker = ?", (ticker,)).fetchone()
+        return row is not None and row[0] is not None
+    except Exception as e:
+        logger.error("_has_forensic_scores check failed for %s: %s", ticker, e)
         return True
     finally:
         if conn:
