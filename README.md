@@ -121,6 +121,8 @@ The Quantamental system features an automated configuration engine. You do not n
 
 **Font Sizes:** Adjust every UI font size in Settings → Core System & Currencies → Font Sizes. Fourteen elements are individually configurable — navigation menu items, screener tables, Portfolio/Watchlist tables, form controls, action buttons, section headers, body text, H1–H3 headings, badges and tags, secondary text, metric values, and hero numbers — each via a pixel-size dropdown. Changes persist across restarts via `config.json` and take effect on the next page load (no server restart required).
 
+**Settings Auto-Collapse:** Settings → Core System & Currencies → Other holds the "Settings auto-collapse" checkbox (on by default). When on, opening a Settings section closes the one already open, so only one stays open; it does not apply while the search box has text (search opens every matching section), and clearing a non-empty search closes every section. When off, any number of sections can stay open.
+
 **Yahoo Finance Dual-Stack Routing:** The Advanced Network & Socket Binding panel in Settings exposes three routing modes for Yahoo Finance traffic:
 - **IPv4 only** (`YAHOO_USE_IPV4: true`, `YAHOO_USE_IPV6: false`): standard OS routing — the default.
 - **IPv6 only** (`YAHOO_USE_IPV4: false`, `YAHOO_USE_IPV6: true`): all requests are bound to the address in `YAHOO_IPV6_ADDRESS`. On a hard IPv6 fault, the session falls back to IPv4 for the remainder of the process lifetime and fires a Nextcloud alert.

@@ -81,6 +81,16 @@ def test_settings_workflow_monitor_card_links_to_the_job_scheduling_timeline(cli
 
 
 @pytest.mark.pages
+def test_settings_page_renders_auto_collapse_checkbox_checked_by_default(client):
+    import re
+    from config import DEFAULT_CONFIG
+    assert DEFAULT_CONFIG["UI_PREFERENCES"]["SETTINGS_AUTO_COLLAPSE"] is True
+    html = client.get("/settings").text
+    tag = re.search(r'<input[^>]*id="SETTINGS_AUTO_COLLAPSE"[^>]*>', html)
+    assert tag and "checked" in tag.group(0)
+
+
+@pytest.mark.pages
 def test_settings_page_never_renders_stored_secrets(client):
     import os
     stored = {

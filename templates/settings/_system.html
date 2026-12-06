@@ -538,6 +538,15 @@
                     <a href="/log-viewer" target="_blank" rel="noopener" class="btn btn-primary">📄 Open Log Viewer</a>
                 </div>
             </div>
+
+            <div class="settings-panel border-left-cyan">
+                <strong>🧩 Other</strong>
+                <p class="settings-desc">Settings that fit no other section.</p>
+                <label class="checkbox-label">
+                    <input type="checkbox" id="SETTINGS_AUTO_COLLAPSE" {% if config.UI_PREFERENCES.SETTINGS_AUTO_COLLAPSE %}checked{% endif %}>
+                    <abbr title="Opening a Settings section closes the one already open, so only one stays open. Does not apply while the Settings search box has text; clearing the search closes every section.">Settings auto-collapse</abbr>
+                </label>
+            </div>
         </details>
 
         <details class="settings-card">
