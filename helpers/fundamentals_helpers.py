@@ -73,6 +73,10 @@ def currency_safe_price_ratios(info: dict, quote_currency: Optional[str], ticker
     return price_to_book, price_to_sales
 
 
+# Yahoo's earningsGrowth is one quarter's YoY change; above this it is a rebound off a depressed base, not the sustained growth Lynch's PEG divides by.
+PEG_MAX_EARNINGS_GROWTH = 1.0
+
+
 def calculate_peter_lynch_peg(
     forward_pe: Optional[float],
     trailing_pe: Optional[float],
@@ -86,7 +90,7 @@ def calculate_peter_lynch_peg(
 
     if pe_for_lynch is None or pe_for_lynch <= 0:
         return None
-    if earnings_growth is None or earnings_growth <= 0:
+    if earnings_growth is None or earnings_growth <= 0 or earnings_growth > PEG_MAX_EARNINGS_GROWTH:
         return None
 
     eg_scaled: float = earnings_growth * 100.0

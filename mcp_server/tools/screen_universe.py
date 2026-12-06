@@ -35,7 +35,7 @@ _UNITS = {
     "quality_grade": "A (high-quality compounder) to D (loss-making or over-leveraged), from ROE, debt_to_equity and P/E or Peter Lynch PEG; min_quality_grade B returns A and B",
     "rsi_14": "0-100",
     "week52_pct": "fraction: position inside the 52-week range, 0 at the low and 1 at the high",
-    "peter_lynch_peg": "the dashboard's own PEG: P/E divided by earnings growth plus dividend yield; 1.0 or below is Lynch's fair-value line",
+    "peter_lynch_peg": "the dashboard's own PEG: P/E divided by earnings growth plus dividend yield, null when the latest quarter's earnings growth is above 100%; 1.0 or below is Lynch's fair-value line",
     "roe": "fraction (0.15 = 15%)",
     "debt_to_equity": "Yahoo's own percentage-like scale (30 means 30% debt to equity, not 0.30)",
     "ml_confidence_score": ML_CONFIDENCE_UNITS,
