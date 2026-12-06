@@ -1596,7 +1596,7 @@ Returns daily Yahoo Finance request counts for the past 8 days, broken down by i
 | Field | Description |
 |---|---|
 | `date` | UTC date (`YYYY-MM-DD`) |
-| `total_calls` | Total `yahoo_connection_boundary` invocations |
+| `total_calls` | Total Yahoo calls counted by the Yahoo gate (`data_source_call_stats`, source `yahoo`) |
 | `ipv4_calls` | Calls routed via IPv4 |
 | `ipv6_calls` | Calls routed via IPv6 |
 | `rate_limit_429` | Calls that received HTTP 429, including calls that returned normally because `yf.download` swallowed a per-ticker 429 (the 429 circuit breaker tripped while the call ran, so every call overlapping a trip is counted) |
@@ -1607,7 +1607,7 @@ Returns daily Yahoo Finance request counts for the past 8 days, broken down by i
 
 ### `GET /api/system/yahoo-api-stats/{date_str}`
 
-Returns a single day's Yahoo Finance requests bucketed into 15-minute local-time intervals, stacked by the scheduled job that was running when each call was made (from `yahoo_api_call_log`, retained 8 days). Feeds the detail chart opened by clicking a row in the Yahoo Finance API Usage panel. `date_str` must be `YYYY-MM-DD`; a malformed date returns `400`.
+Returns a single day's Yahoo Finance requests bucketed into 15-minute local-time intervals, stacked by the scheduled job that was running when each call was made (from `data_source_call_log`, source `yahoo`, retained 8 days). Feeds the detail chart opened by clicking a row in the Yahoo Finance API Usage panel. `date_str` must be `YYYY-MM-DD`; a malformed date returns `400`.
 
 **Response**
 

@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 import pytest
 
-pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "freetrade_eu_listings", "macro_regimes", "market_pulse_cache", "market_regimes", "scheduler_run_history", "stock_signals", "system_notifications", "treasury_auction_results", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "freetrade_eu_listings", "macro_regimes", "market_pulse_cache", "market_regimes", "scheduler_run_history", "stock_signals", "system_notifications", "treasury_auction_results", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 
 
@@ -291,8 +291,8 @@ def test_get_yahoo_api_stats_detail_reflects_call_log_rows(client):
     conn = db.get_connection()
     try:
         conn.execute(
-            "INSERT INTO yahoo_api_call_log (call_time, date, interface, status, job_id, action_context) "
-            "VALUES ('2026-07-02 09:05:00', '2026-07-02', 'ipv4', 'success', 'quant_analysis_job', 'Ticker Info: AAPL')"
+            "INSERT INTO data_source_call_log (call_time, date, source, interface, status, job_id, action_context) "
+            "VALUES ('2026-07-02 09:05:00', '2026-07-02', 'yahoo', 'ipv4', 'ok', 'quant_analysis_job', 'Ticker Info: AAPL')"
         )
         conn.commit()
     finally:

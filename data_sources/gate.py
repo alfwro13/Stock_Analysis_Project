@@ -118,7 +118,17 @@ class ProviderGate:
         self._next_slot = 0.0
         self._has_refusals = False
         self._last_success_persist: Optional[float] = None
-        if persist_cooldown:
+        self._loaded = not persist_cooldown
+        self._load_lock = threading.Lock()
+
+    def _ensure_loaded(self) -> None:
+        """Reads the stored cooldown on first use, not at construction: module-level gates are built at import, before init_db() has run."""
+        if self._loaded:
+            return
+        with self._load_lock:
+            if self._loaded:
+                return
+            self._loaded = True
             self._load_state()
 
     def _load_state(self) -> None:
@@ -137,15 +147,18 @@ class ProviderGate:
             self._start_reset(remaining)
 
     def _start_reset(self, seconds: float) -> None:
+        ready = self._ready
+
         def _reset() -> None:
             time.sleep(seconds)
-            self._ready.set()
+            ready.set()
             logger.info("%s cooldown complete; resuming requests.", self.source)
 
         threading.Thread(target=_reset, name="gate-reset-%s" % self.source, daemon=True).start()
 
     @property
     def cooling(self) -> bool:
+        self._ensure_loaded()
         return not self._ready.is_set()
 
     @property
@@ -155,15 +168,18 @@ class ProviderGate:
 
     def wait_ready(self, timeout: Optional[float] = None) -> bool:
         """Blocks until the cooldown has passed; True when requests may be sent."""
+        self._ensure_loaded()
         return self._ready.wait(timeout=timeout)
 
     def raise_if_cooling(self) -> None:
+        self._ensure_loaded()
         if not self._ready.is_set():
             raise BreakerOpenError(self.source)
 
     def trip(self, reason: str, *, cooldown_seconds: Optional[float] = None) -> bool:
         """Opens the breaker; True only for the caller that tripped it, which alone does any follow-up work."""
         seconds = self.cooldown_seconds if cooldown_seconds is None else cooldown_seconds
+        self._ensure_loaded()
         with self._trip_lock:
             if not self._ready.is_set():
                 return False

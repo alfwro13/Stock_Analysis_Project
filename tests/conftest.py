@@ -171,7 +171,7 @@ class LiveYahooRequestBlocked(Exception):
 
 def _guarded_session_request(self, method, url, *args, **kwargs):
     if _live_yahoo["active"]:
-        frames = [f for f in traceback.extract_stack() if f.filename.startswith(str(PROJECT_ROOT)) and "/tests/" not in f.filename and "/venv/" not in f.filename and Path(f.filename).name not in ("network_engine.py", "yahoo_engine.py")]
+        frames = [f for f in traceback.extract_stack() if f.filename.startswith(str(PROJECT_ROOT)) and "/tests/" not in f.filename and "/venv/" not in f.filename and Path(f.filename).name not in ("network_engine.py", "yahoo_engine.py", "yahoo_transport.py")]
         origin = "%s:%d" % (Path(frames[-1].filename).name, frames[-1].lineno) if frames else threading.current_thread().name
         _live_yahoo["calls"].append("%s [%s] from %s" % (method, getattr(self, "_retry_action_context", "") or url, origin))
         raise LiveYahooRequestBlocked("a live Yahoo request is blocked while a test runs")

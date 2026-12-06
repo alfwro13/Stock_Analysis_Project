@@ -22,7 +22,7 @@ from db.database import create_account, get_connection, get_performance_cache
 from db.helpers import get_intraday_volume_coverage, save_intraday_volume_coverage
 from alerts.intraday_orchestrator import IntradayOrchestrator, build_stock_url
 
-pytestmark = [pytest.mark.restore_tables("account_benchmark_tickers", "account_performance_cache", "alert_state", "asset_profiles", "intraday_volume_coverage", "stock_signals", "system_notifications", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("account_benchmark_tickers", "account_performance_cache", "alert_state", "asset_profiles", "intraday_volume_coverage", "stock_signals", "system_notifications", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 
 @pytest.fixture(autouse=True)

@@ -123,6 +123,23 @@ class TestPersistedCooldown:
         assert second.trip("captcha") is False
         assert second.wait_ready(timeout=10)
 
+    def test_stored_cooldown_is_read_on_first_use_not_at_construction(self, monkeypatch):
+        reads = []
+        monkeypatch.setattr(gate_module.store, "get_state", lambda source: reads.append(source))
+        gate = ProviderGate("t_lazy", cooldown_seconds=1, persist_cooldown=True)
+        assert reads == []
+        assert not gate.cooling
+        assert not gate.cooling
+        assert reads == ["t_lazy"]
+
+    def test_a_stale_reset_thread_does_not_reopen_a_newer_cooldown(self):
+        gate = ProviderGate("t_stale", cooldown_seconds=0.2)
+        old = gate._ready
+        assert gate.trip("x")
+        gate._ready = threading.Event()
+        assert old.wait(timeout=10)
+        assert not gate._ready.is_set()
+
     def test_expired_stored_cooldown_starts_open(self):
         past = (datetime.now(timezone.utc) - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
         conn = get_connection()

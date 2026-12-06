@@ -18,7 +18,7 @@ from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_saf
 from notifications.notification_engine import notify
 from universe.profile_engine import load_blacklist
 from time_engine import fmt_stored_utc, parse_stored_utc
-from tools.network_engine import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
+from data_sources.yahoo_transport import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
 from universe.universe_deep_sync_engine import _get_universe_target_tickers
 from utils import (
     contained_ticker_path, epoch_to_iso_date, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch,

@@ -64,8 +64,16 @@ def get_yahoo_api_stats(days: int = 8) -> list:
     try:
         conn = get_connection()
         rows = conn.execute("""
-            SELECT date, total_calls, ipv4_calls, ipv6_calls, rate_limit_429, other_errors, yfinance_logged_errors
-            FROM yahoo_api_stats
+            SELECT date,
+                   SUM(calls) AS total_calls,
+                   SUM(CASE WHEN interface = 'ipv4' THEN calls ELSE 0 END) AS ipv4_calls,
+                   SUM(CASE WHEN interface = 'ipv6' THEN calls ELSE 0 END) AS ipv6_calls,
+                   SUM(rate_limited) AS rate_limit_429,
+                   SUM(failed) AS other_errors,
+                   SUM(lib_logged_errors) AS yfinance_logged_errors
+            FROM data_source_call_stats
+            WHERE source = 'yahoo'
+            GROUP BY date
             ORDER BY date DESC
             LIMIT ?
         """, (days,)).fetchall()
@@ -83,10 +91,12 @@ def get_yahoo_api_call_log(date_str: str) -> list:
     try:
         conn = get_connection()
         rows = conn.execute("""
-            SELECT substr(call_time, 1, 16) AS minute_ts, job_id, status, COUNT(*) AS call_count,
-                   SUM(yf_logged_errors) AS yf_logged_errors
-            FROM yahoo_api_call_log
-            WHERE date = ?
+            SELECT substr(call_time, 1, 16) AS minute_ts, job_id,
+                   CASE status WHEN 'ok' THEN 'success' WHEN 'rate_limited' THEN '429' ELSE 'error' END AS status,
+                   COUNT(*) AS call_count,
+                   SUM(lib_logged_errors) AS yf_logged_errors
+            FROM data_source_call_log
+            WHERE source = 'yahoo' AND date = ?
             GROUP BY minute_ts, job_id, status
             ORDER BY minute_ts ASC
         """, (date_str,)).fetchall()

@@ -666,7 +666,7 @@ class TestGetTickerInfo:
             mock_tk_cls.return_value.info = {"symbol": "AAPL"}
             self.eng.get_ticker_info("AAPL")
 
-        mock_ctx.assert_called_once_with("Ticker Info: AAPL", raise_on_transient=True)
+        mock_ctx.assert_called_once_with("Ticker Info: AAPL", raise_on_transient=True, dataset="info")
 
 
 class TestYahooCallRetry:
@@ -678,7 +678,7 @@ class TestYahooCallRetry:
         attempts = []
         lock_state = []
 
-        def boundary(ctx, raise_on_transient=False):
+        def boundary(ctx, raise_on_transient=False, dataset=None):
             attempts.append(raise_on_transient)
             if len(attempts) == 1:
                 raise _TransientNetworkError("curl: (28) timed out")
@@ -698,7 +698,7 @@ class TestYahooCallRetry:
 
         flags = []
 
-        def boundary(ctx, raise_on_transient=False):
+        def boundary(ctx, raise_on_transient=False, dataset=None):
             flags.append(raise_on_transient)
             if raise_on_transient:
                 raise _TransientNetworkError("timed out")
@@ -715,7 +715,7 @@ class TestYahooCallRetry:
 
         seen = []
 
-        def boundary(ctx, raise_on_transient=False):
+        def boundary(ctx, raise_on_transient=False, dataset=None):
             seen.append(ye._yf_singleton_lock._lock.locked())
             return MagicMock(__enter__=lambda s: "session", __exit__=lambda *a: False)
 
@@ -1034,7 +1034,8 @@ class TestGetNews:
     @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_transient_news_failure_logs_one_line_without_traceback(self, mock_ctx, mock_search, error):
         from curl_cffi import requests as cffi_requests
-        from tools.network_engine import _RateLimitedError, _TransientHTTPError
+        from data_sources.yahoo_transport import _RateLimitedError
+        from tools.network_engine import _TransientHTTPError
 
         error_type = {
             "HTTP 500 from Yahoo Finance": _TransientHTTPError,
