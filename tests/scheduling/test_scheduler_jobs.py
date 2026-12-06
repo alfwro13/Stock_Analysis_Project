@@ -210,6 +210,40 @@ class TestRunMacroCalendarUpdate:
         mock_cls.assert_not_called()
 
 
+class TestRunMacroActualsFill:
+    def test_fills_actuals_only_records_the_run_and_notifies_the_count(self):
+        with patch("scheduling.scheduler_jobs.fill_released_actuals", return_value=2) as fill, \
+             patch("scheduling.scheduler_jobs.update_macro_calendar") as calendar, \
+             patch("macro.macro_ai_engine.MacroAIEngine") as ai_cls, \
+             patch("scheduling.scheduler_jobs.record_job_run") as record, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
+            scheduler_jobs.run_macro_actuals_fill()
+
+        fill.assert_called_once_with()
+        calendar.assert_not_called()
+        ai_cls.assert_not_called()
+        record.assert_called_once_with("macro_actuals_job")
+        notify.assert_called_once_with("Success", "Macro Actuals Fill stored 2 actual(s).")
+
+    def test_a_run_with_nothing_to_fill_is_quiet(self):
+        with patch("scheduling.scheduler_jobs.fill_released_actuals", return_value=0), \
+             patch("scheduling.scheduler_jobs.record_job_run") as record, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
+            scheduler_jobs.run_macro_actuals_fill()
+
+        notify.assert_not_called()
+        record.assert_called_once_with("macro_actuals_job")
+
+    def test_a_failure_is_reported_as_an_error_and_the_run_is_still_recorded(self):
+        with patch("scheduling.scheduler_jobs.fill_released_actuals", side_effect=ValueError("fred down")), \
+             patch("scheduling.scheduler_jobs.record_job_run") as record, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
+            scheduler_jobs.run_macro_actuals_fill()
+
+        assert notify.call_args.args[0] == "Error"
+        record.assert_called_once_with("macro_actuals_job")
+
+
 class TestRunMacroModelTrainingJob:
     def test_trains_all_three_models_and_closes_the_engine(self):
         engine = MagicMock()

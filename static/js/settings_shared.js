@@ -328,7 +328,10 @@ async function saveSettings(silent = false) {
                 "CALENDAR_SUNDAY_TIME": document.getElementById('MACRO_CALENDAR_SUNDAY_TIME').value,
                 "DATA_DAY": document.getElementById('MACRO_DATA_DAY').value,
                 "DATA_TIME": document.getElementById('MACRO_DATA_TIME').value,
-                "TRAINING_TIME": document.getElementById('MACRO_TRAINING_TIME').value
+                "TRAINING_TIME": document.getElementById('MACRO_TRAINING_TIME').value,
+                "ACTUALS_ENABLED": document.getElementById('MACRO_ACTUALS_ENABLED').checked,
+                "ACTUALS_AM_TIME": document.getElementById('MACRO_ACTUALS_AM_TIME').value,
+                "ACTUALS_PM_TIME": document.getElementById('MACRO_ACTUALS_PM_TIME').value
             },
             "AI_CONTAGION": {
                 "ENABLED": document.getElementById('AI_CONTAGION_SCHED_ENABLED').checked,

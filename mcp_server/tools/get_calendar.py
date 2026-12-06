@@ -9,7 +9,7 @@ from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MCP_CALENDAR_MAX_DAYS, MCP_CA
 from db.helpers import get_ex_dividend_dates, get_next_earnings_dates, get_upcoming_macro_events, parse_utc_epoch
 from macro.macro_actuals_engine import has_actual_source
 from scheduling.scheduler_engine import get_all_job_last_runs, job_label
-from time_engine import get_user_tz, now_local, parse_stored_utc
+from time_engine import exchange_tz, get_user_tz, now_local, parse_stored_utc
 from utils import is_iso_date
 
 from ..discovery import list_flags
@@ -71,7 +71,13 @@ def _actuals_schedule() -> str:
     label = job_label(MACRO_CALENDAR_JOB_ID)
     if not macro.get("ENABLED", True):
         return f"actuals are filled by the {label} job, which is not scheduled"
-    return f"actuals are filled by the daily {label} run at {macro.get('CALENDAR_TIME', '04:00')} {get_user_tz().key}"
+    text = f"actuals are filled by the daily {label} run at {macro.get('CALENDAR_TIME', '04:00')} {get_user_tz().key}"
+    if macro.get("ACTUALS_ENABLED", True):
+        text += (
+            f" and by the {job_label('macro_actuals_job')} runs on weekdays at "
+            f"{macro.get('ACTUALS_AM_TIME', '09:15')} and {macro.get('ACTUALS_PM_TIME', '11:00')} {exchange_tz('NYSE')}"
+        )
+    return text
 
 
 def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:

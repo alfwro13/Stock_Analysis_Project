@@ -516,6 +516,24 @@ def test_post_settings_with_xray_risk_cache_time_round_trips(client, step_up_hea
 
 
 @pytest.mark.api
+def test_post_settings_with_macro_actuals_fill_round_trips_and_rejects_bad_times(client, step_up_headers):
+    """SCHEDULING.MACRO_ENGINE must keep the Macro Actuals Fill switch and its two Eastern Time runs, and reject a malformed time."""
+    import config as _config
+    original = _config.load_config().get("SCHEDULING", {}).get("MACRO_ENGINE", {})
+    block = {"ACTUALS_ENABLED": False, "ACTUALS_AM_TIME": "09:30", "ACTUALS_PM_TIME": "12:05"}
+    try:
+        resp = client.post("/api/settings", json={"SCHEDULING": {"MACRO_ENGINE": block}}, headers=step_up_headers)
+        assert resp.status_code == 200, resp.text
+        saved = _config.load_config()["SCHEDULING"]["MACRO_ENGINE"]
+        assert {k: saved[k] for k in block} == block
+        bad = client.post("/api/settings", json={"SCHEDULING": {"MACRO_ENGINE": {"ACTUALS_AM_TIME": "9:15"}}}, headers=step_up_headers)
+        assert bad.status_code == 422
+    finally:
+        restore = {k: original.get(k, v) for k, v in {"ACTUALS_ENABLED": True, "ACTUALS_AM_TIME": "09:15", "ACTUALS_PM_TIME": "11:00"}.items()}
+        client.post("/api/settings", json={"SCHEDULING": {"MACRO_ENGINE": restore}}, headers=step_up_headers)
+
+
+@pytest.mark.api
 def test_post_settings_with_stable_shortlist_round_trips(client, step_up_headers):
     """POST /api/settings with SCHEDULING.STABLE_SHORTLIST must persist every field and reload the scheduler."""
     import config as _config

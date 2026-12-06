@@ -664,6 +664,33 @@ class TestWorkflowManifest:
         assert _sched_module.job_label("macro_model_training_job") == "Macroeconomic Automation Schedulers (Model Training)"
         reload_scheduler()
 
+    def test_macro_actuals_job_runs_weekdays_at_two_eastern_times(self):
+        cfg = {"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": True, "ACTUALS_ENABLED": True, "ACTUALS_AM_TIME": "09:15", "ACTUALS_PM_TIME": "11:00"}}}
+        with patch("scheduling.scheduler_engine.load_config", return_value=cfg):
+            reload_scheduler()
+            triggers = _sched_module.scheduler.get_job("macro_actuals_job").trigger.triggers
+        described = [({f.name: str(f) for f in t.fields}, str(t.timezone)) for t in triggers]
+        assert [(d["day_of_week"], d["hour"], d["minute"], tz) for d, tz in described] == [
+            ("mon-fri", "9", "15", "America/New_York"), ("mon-fri", "11", "0", "America/New_York"),
+        ]
+        assert _sched_module.job_label("macro_actuals_job") == "Macro Actuals Fill"
+        reload_scheduler()
+
+    def test_macro_actuals_job_follows_the_configured_times(self):
+        cfg = {"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": True, "ACTUALS_AM_TIME": "09:30", "ACTUALS_PM_TIME": "12:45"}}}
+        with patch("scheduling.scheduler_engine.load_config", return_value=cfg):
+            reload_scheduler()
+            triggers = _sched_module.scheduler.get_job("macro_actuals_job").trigger.triggers
+        assert [(str(t.fields[5]), str(t.fields[6])) for t in triggers] == [("9", "30"), ("12", "45")]
+        reload_scheduler()
+
+    def test_macro_actuals_job_is_not_scheduled_when_its_switch_or_the_macro_engine_is_off(self):
+        for macro in ({"ENABLED": True, "ACTUALS_ENABLED": False}, {"ENABLED": False}):
+            with patch("scheduling.scheduler_engine.load_config", return_value={"SCHEDULING": {"MACRO_ENGINE": macro}}):
+                reload_scheduler()
+                assert _sched_module.scheduler.get_job("macro_actuals_job") is None
+        reload_scheduler()
+
     def test_model_retraining_queue_reuses_the_scheduled_macro_training_job(self):
         reload_scheduler()
         job = _sched_module.scheduler.get_job("macro_model_training_job")

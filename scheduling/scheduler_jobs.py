@@ -25,6 +25,7 @@ from accounts.ghostfolio_sync import GhostfolioSyncEngine
 from news.huggingface_engine import update_all_sentiment, run_central_bank_nlp_alert
 from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, IntradayBottomEngine
 from alerts.intraday_orchestrator import IntradayOrchestrator
+from macro.macro_actuals_engine import fill_released_actuals
 from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
 from ops.maintenance_engine import MaintenanceEngine
@@ -693,6 +694,20 @@ def run_macro_calendar_update():
     finally:
         _mark_job_done(job_label("macro_calendar_job"))
         record_job_run('macro_calendar_job')
+
+def run_macro_actuals_fill():
+    """Fills the first-print actuals of released events between the daily Macro Calendar runs."""
+    _mark_job_started(job_label("macro_actuals_job"))
+    try:
+        filled = fill_released_actuals()
+        if filled:
+            log_sched_notification("Success", f"Macro Actuals Fill stored {filled} actual(s).")
+    except Exception as e:
+        logger.error("Macro Actuals Fill Failed: %s", e)
+        log_sched_notification("Error", f"Macro Actuals Fill failed: {e}")
+    finally:
+        _mark_job_done(job_label("macro_actuals_job"))
+        record_job_run('macro_actuals_job')
 
 def run_central_bank_nlp_check():
     """Polls for today's passed central bank events and dispatches FinBERT NLP alerts."""

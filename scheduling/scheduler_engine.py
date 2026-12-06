@@ -740,6 +740,20 @@ def reload_scheduler():
                 id='macro_model_training_job'
             )
             logger.info("Macro Model Training scheduled for %s at %s", data_day, training_time)
+
+            if macro_cfg.get("ACTUALS_ENABLED", True):
+                actuals_am = macro_cfg.get("ACTUALS_AM_TIME", "09:15")
+                actuals_pm = macro_cfg.get("ACTUALS_PM_TIME", "11:00")
+                actuals_tz = time_engine.exchange_tz("NYSE")
+                scheduler.add_job(
+                    run_macro_actuals_fill,
+                    OrTrigger([
+                        CronTrigger(day_of_week='mon-fri', hour=int(t[:2]), minute=int(t[3:]), timezone=actuals_tz)
+                        for t in (actuals_am, actuals_pm)
+                    ]),
+                    id='macro_actuals_job'
+                )
+                logger.info("Macro Actuals Fill scheduled mon-fri at %s and %s ET", actuals_am, actuals_pm)
         except Exception as e:
             logger.error("Failed to schedule Macro Engine Jobs: %s", e)
 
@@ -1378,7 +1392,7 @@ from scheduling.scheduler_jobs import (
     run_sentiment_scan, run_tail_risk_scan, run_overnight_quant_scan, run_weekend_earnings_scan,
     run_weekend_universe_routine, run_index_scraper, run_fundamentals_profiler,
     run_universe_deep_sync_job, run_ml_backfill, run_ml_training, run_ml_inference,
-    run_macro_calendar_update, run_central_bank_nlp_check, run_macro_data_update, run_macro_model_training_job,
+    run_macro_calendar_update, run_macro_actuals_fill, run_central_bank_nlp_check, run_macro_data_update, run_macro_model_training_job,
     run_xray_risk_cache_job, run_risk_orchestrator_job, run_risk_orchestrator_digest_job, run_anomaly_training_job, run_intraday_dip_scan,
     run_intraday_dip_reset, _build_contagion_feed_text, _build_contagion_message,
     run_ai_contagion_job, run_trap_monitor_job, run_trap_accuracy_fill_job,
