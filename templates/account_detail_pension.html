@@ -62,6 +62,13 @@
         <div class="xray-metric-value">{{ "{:,.2f}".format(summary.equity_value | default(0)).replace(",", " ") }}</div>
     </div>
     <div class="xray-metric-card">
+        <div class="xray-metric-label"><abbr title="Admin fees recorded over the last 365 days. Fee periods with no recorded fee are estimated at the fee's usual % of units held, priced at today's value, and the figure is then marked est.">1y Fee ({{ base_currency }})</abbr></div>
+        <div class="xray-metric-value">
+            {% if annual_fee.amount is not none %}{{ "{:,.2f}".format(annual_fee.amount).replace(",", " ") }}{% if annual_fee.estimated %} <span class="xray-metric-value--xs">est.</span>{% endif %}{% else %}&mdash;{% endif %}
+        </div>
+        <div class="xray-metric-label xray-metric-sublabel">{% if annual_fee.annual_rate_pct is not none %}{{ "%.2f"|format(annual_fee.annual_rate_pct) }}% / yr{% else %}Needs two recorded Admin Fees{% endif %}</div>
+    </div>
+    <div class="xray-metric-card">
         <div class="xray-metric-label"><abbr title="Change in the scraped/imported unit price over the trailing 1 month — used as a proxy for fund performance even before a full month of value-snapshot history exists.">Performance 1M</abbr></div>
         <div class="xray-metric-value {% if performance['1m'] is not none and performance['1m'] >= 0 %}prediction-change-pos{% elif performance['1m'] is not none %}prediction-change-neg{% endif %}">
             {{ "%+.2f"|format(performance['1m']) ~ '%' if performance['1m'] is not none else '—' }}

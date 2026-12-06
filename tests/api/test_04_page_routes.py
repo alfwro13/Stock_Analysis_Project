@@ -2588,6 +2588,7 @@ def test_pension_detail_page_loads_with_actions(client):
         assert "Admin Fee" in resp.text
         assert "Running Total Units" in resp.text
         assert "Pension Value" in resp.text
+        assert "1y Fee" in resp.text
     finally:
         _db.soft_delete_account(account_id)
 
