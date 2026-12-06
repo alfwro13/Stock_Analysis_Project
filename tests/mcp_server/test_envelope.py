@@ -5,14 +5,14 @@ import pytest
 
 from mcp_server import envelope as envelope_module
 from scheduling.scheduler_manifest import job_label
-from mcp_server.envelope import NIGHTLY_STALE_AFTER_SECONDS, STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_from_stored_utc
+from mcp_server.envelope import EXPECTED_UNITS, NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_from_stored_utc
 
 
 class TestEnvelope:
     def test_envelope_fields(self):
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"):
             result = envelope({"x": 1}, as_of=1_700_000_000.0, units={"u": "v"}, missing=[])
-        assert set(result) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "dip_radar", "data"}
+        assert set(result) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
         assert result["as_of"] == "2023-11-14T22:13:20Z"
         assert result["market_state"] == {"LSE": "closed", "NYSE": "closed"}
         assert result["data"] == {"x": 1}
@@ -38,6 +38,18 @@ class TestEnvelope:
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"):
             result = envelope({}, as_of=None, units={}, missing=missing)
         assert result["incomplete"] is incomplete
+
+    def test_expected_gaps_move_to_expected_and_never_make_the_answer_incomplete(self):
+        with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"):
+            result = envelope({}, as_of=None, units={}, missing=[ExpectedGap("Recent listing")])
+        assert result["expected"] == ["Recent listing"] and type(result["expected"][0]) is str
+        assert result["missing"] == [] and result["incomplete"] is False
+        assert result["units"]["expected"] == EXPECTED_UNITS
+
+    def test_expected_and_fault_gaps_are_split_and_only_the_fault_is_incomplete(self):
+        with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"):
+            result = envelope({}, as_of=None, units={}, missing=["Fault", ExpectedGap("By design")])
+        assert result["missing"] == ["Fault"] and result["expected"] == ["By design"] and result["incomplete"] is True
 
     def test_no_data_point_is_not_stale_by_age(self):
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"):

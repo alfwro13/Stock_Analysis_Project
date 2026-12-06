@@ -676,3 +676,25 @@ class TestDividendAdjusted:
     def test_none_returns_the_frame_unchanged(self):
         frame = _bars_through("2026-11-30")
         assert dividend_adjusted(frame, None) is frame
+
+
+class TestShortHistoryTickers:
+    def _bars(self, count):
+        return pd.DataFrame({"Close": np.linspace(10.0, 11.0, count)})
+
+    def test_fewer_bars_than_the_quant_scan_needs_is_short_and_enough_is_not(self):
+        from constants import QUANT_SCAN_MIN_BARS
+        from helpers.price_history_helpers import short_history_tickers
+        frames = {"NEW": self._bars(QUANT_SCAN_MIN_BARS - 1), "OLD": self._bars(QUANT_SCAN_MIN_BARS)}
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", side_effect=lambda ticker, **kwargs: frames[ticker]) as load:
+            assert short_history_tickers(["NEW", "OLD"]) == {"NEW"}
+        assert all(call.kwargs["cache_only"] is True and call.kwargs["read_only"] is True for call in load.call_args_list)
+
+    def test_a_ticker_without_stored_history_is_not_short(self):
+        from helpers.price_history_helpers import short_history_tickers
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=None):
+            assert short_history_tickers(["NONE"]) == set()
+
+    def test_no_tickers_is_empty(self):
+        from helpers.price_history_helpers import short_history_tickers
+        assert short_history_tickers([]) == set()

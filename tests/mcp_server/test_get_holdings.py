@@ -20,7 +20,7 @@ class TestGetHoldings:
 
     def test_envelope_and_units(self, mcp_client, holdings_book):
         data, _ = self._rows(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "dip_radar", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
         assert data["units"]["allocation_pct"].startswith("percent of that row's own account")
         assert data["units"]["market_price"].count("GBp means pence")
 

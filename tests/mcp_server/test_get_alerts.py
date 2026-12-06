@@ -60,7 +60,7 @@ class TestGetAlerts:
     def test_envelope_units_and_default_window(self, mcp_client, alert_tables):
         _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=10))
         data = self._alerts(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "dip_radar", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
         assert {"days", "summary", "notifications", "trap_monitor"} <= set(data["units"])
         assert data["data"]["days"] == 7 and data["data"]["summary"] is True
         assert set(data["data"]) == {"days", "since", "summary", "notifications", "trap_monitor"}
@@ -143,6 +143,7 @@ class TestGetAlerts:
         assert data["data"]["trap_monitor"]["rows"] == []
         assert data["data"]["trap_monitor"]["last_scan_at"] is not None
         assert any("before the requested window" in line for line in data["missing"]) and data["incomplete"] is True
+        assert not any("before the requested window" in line for line in data["expected"])
 
     def test_a_last_scan_that_was_the_last_scheduled_one_names_the_next_scan(self, mcp_client, alert_tables):
         scan = _ago(days=12)
@@ -150,9 +151,10 @@ class TestGetAlerts:
         due = parse_utc_epoch(scan) - 60
         with patch("mcp_server.tools.get_alerts.last_due_run_epoch", return_value=due), patch("mcp_server.tools.get_alerts.next_run_epoch", return_value=1_900_000_000.0):
             data = self._alerts(mcp_client, days=3)
-        line = next(m for m in data["missing"] if "before the requested window" in m)
+        line = next(m for m in data["expected"] if "before the requested window" in m)
         assert line.startswith(f"{job_label('trap_monitor_job')} last scanned at ") and "last scheduled scan before the window" in line
         assert "next scan is due at 2030-03-17T17:46:40Z" in line
+        assert not any("before the requested window" in m for m in data["missing"]) and data["incomplete"] is False
 
     def test_a_missed_scan_is_not_explained_by_the_schedule(self, mcp_client, alert_tables):
         scan = _ago(days=12)

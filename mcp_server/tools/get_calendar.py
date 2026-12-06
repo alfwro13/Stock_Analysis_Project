@@ -8,17 +8,18 @@ from config import load_config
 from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MCP_CALENDAR_MAX_DAYS, MCP_CALENDAR_MAX_ROWS
 from db.helpers import get_ex_dividend_dates, get_next_earnings_dates, get_upcoming_macro_events, parse_utc_epoch
 from macro.macro_actuals_engine import has_actual_source
-from scheduling.scheduler_engine import get_all_job_last_runs, job_label
+from scheduling.scheduler_engine import get_all_job_last_runs, job_label, last_success_finished_at
 from time_engine import exchange_tz, get_user_tz, now_local, parse_stored_utc
 from utils import is_iso_date
 
 from ..discovery import list_flags
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, dated_part, envelope, iso_from_stored_utc, iso_utc
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc
 from ..server import READ_ONLY, server
 
 DaysArg = Annotated[int, Field(ge=1, le=MCP_CALENDAR_MAX_DAYS)]
 
 MACRO_CALENDAR_JOB_ID = "macro_calendar_job"
+ACTUAL_FILL_JOB_IDS = (MACRO_CALENDAR_JOB_ID, "macro_actuals_job")
 MACRO_STALE_AFTER_SECONDS = 2 * 86400  # the Macro Calendar update runs daily
 
 _STAMP = "%Y-%m-%d %H:%M:%S"
@@ -74,7 +75,7 @@ def _actuals_schedule() -> str:
     text = f"actuals are filled by the daily {label} run at {macro.get('CALENDAR_TIME', '04:00')} {get_user_tz().key}"
     if macro.get("ACTUALS_ENABLED", True):
         text += (
-            f" and by the {job_label('macro_actuals_job')} runs on weekdays at "
+            f" and by the {job_label(ACTUAL_FILL_JOB_IDS[1])} runs on weekdays at "
             f"{macro.get('ACTUALS_AM_TIME', '09:15')} and {macro.get('ACTUALS_PM_TIME', '11:00')} {exchange_tz('NYSE')}"
         )
     return text
@@ -97,18 +98,22 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
             line = f"The macro calendar feed covers the week ending Saturday {covered_to}; releases after that are not published yet"
             if covered_to < datetime.now(timezone.utc).strftime("%Y-%m-%d"):
                 line += ", because the feed has not switched to the new week; the Macro Calendar job stores it on its Sunday evening run or its next daily run"
+            else:
+                line = ExpectedGap(line)
             if now_local().weekday() >= 5:
                 note = line
             else:
                 missing.append(line)
     now = datetime.now(timezone.utc)
     awaiting = [
-        f"{e['event_name']} ({e['event_date'][:10]})" for e in result["events"]
+        (f"{e['event_name']} ({e['event_date'][:10]})", e["event_date"]) for e in result["events"]
         if (released := parse_stored_utc(e["event_date"])) and released <= now
         and e["actual_val"] is None and e["actual_text"] is None and has_actual_source(e["currency"], e["event_name"])
     ]
-    if awaiting:
-        missing.append(f"The actual is not stored yet for released events: {', '.join(awaiting)}; {_actuals_schedule()}")
+    last_fill = max(filter(None, (last_success_finished_at(job_id) for job_id in ACTUAL_FILL_JOB_IDS)), default=None)
+    for events, gap in (([n for n, at in awaiting if not last_fill or at <= last_fill], str), ([n for n, at in awaiting if last_fill and at > last_fill], ExpectedGap)):
+        if events:
+            missing.append(gap(f"The actual is not stored yet for released events: {', '.join(events)}; {_actuals_schedule()}"))
     rows = [
         {
             "at": iso_from_stored_utc(e["event_date"]), "currency": e["currency"], "impact": e["impact"], "name": e["event_name"],
