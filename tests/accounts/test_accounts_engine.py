@@ -1337,6 +1337,83 @@ def test_scraped_price_performance_computes_pct_change_from_unit_price():
     assert result["1y"] == 50.0   # (1.50 - 1.00) / 1.00 * 100
 
 
+def _pension_with_fees(name: str, fee_days_ago: list, fraction: float = 0.01):
+    """Pension with an opening Pay In 600 days ago and one Admin Fee per entry, each removing
+    `fraction` of the units held just before it, at unit price 1.0."""
+    from datetime import datetime, timedelta, timezone
+    today = datetime.now(timezone.utc).date()
+    aid = create_account(name, "GBP", account_type="Pension")
+    accounts_engine.record_pension_contribution(
+        aid, (today - timedelta(days=600)).isoformat(), 10000.0, unit_price=1.0)
+    held = 10000.0
+    for days_ago in sorted(fee_days_ago, reverse=True):
+        removed = held * fraction
+        accounts_engine.record_pension_fee(
+            aid, (today - timedelta(days=days_ago)).isoformat(), units_removed=removed, unit_price=1.0)
+        held -= removed
+    return aid
+
+
+@pytest.mark.db
+def test_pension_annual_fee_needs_two_fees():
+    no_fee = _pension_with_fees("PensionFeeNoneAcc", [])
+    one_fee = _pension_with_fees("PensionFeeOneAcc", [10])
+    empty = {"amount": None, "estimated": None, "annual_rate_pct": None}
+    assert accounts_engine.pension_annual_fee(no_fee, 5000.0) == empty
+    assert accounts_engine.pension_annual_fee(one_fee, 5000.0) == empty
+
+
+@pytest.mark.db
+def test_pension_annual_fee_estimates_missing_periods_under_a_year():
+    aid = _pension_with_fees("PensionFeeShortAcc", [95, 65, 35, 5])
+    value = 5000.0
+    result = accounts_engine.pension_annual_fee(aid, value)
+
+    fees_per_year = 365 / 30
+    expected_estimate = (round(fees_per_year) - 4) * 0.01 * value
+    assert result["estimated"] == pytest.approx(expected_estimate, abs=0.01)
+    assert result["estimated"] > 0
+    actual = sum(
+        t["quantity"] * t["unit_price"] for t in accounts_engine.get_transactions(aid) if t["txn_type"] == "Sell"
+    )
+    assert result["amount"] == pytest.approx(actual + expected_estimate, abs=0.02)
+    assert result["annual_rate_pct"] == pytest.approx(0.01 * fees_per_year * 100, abs=0.001)
+
+
+@pytest.mark.db
+def test_pension_annual_fee_has_no_estimate_when_a_year_of_fees_is_recorded():
+    aid = _pension_with_fees("PensionFeeFullAcc", [5 + 25 * i for i in range(15)])
+    result = accounts_engine.pension_annual_fee(aid, 5000.0)
+    assert result["estimated"] == 0
+    actual = sum(
+        t["quantity"] * t["unit_price"] for t in accounts_engine.get_transactions(aid) if t["txn_type"] == "Sell"
+    )
+    assert result["amount"] == pytest.approx(actual, abs=0.02)
+    assert result["annual_rate_pct"] == pytest.approx(0.01 * 365 / 25 * 100, abs=0.001)
+
+
+@pytest.mark.db
+def test_pension_annual_fee_excludes_fees_older_than_a_year_from_amount_but_not_rate():
+    aid = _pension_with_fees("PensionFeeOldAcc", [455, 425, 395, 365 + 5, 35, 5])
+    result = accounts_engine.pension_annual_fee(aid, 5000.0)
+    recent = [
+        t for t in accounts_engine.get_transactions(aid)
+        if t["txn_type"] == "Sell" and t["txn_date"][:10] >= _days_ago_str(36)
+    ]
+    assert len(recent) == 2
+    actual_recent = sum(t["quantity"] * t["unit_price"] for t in recent)
+    fees_per_year = 365 / 30
+    estimate = (round(fees_per_year) - 2) * 0.01 * 5000.0
+    assert result["estimated"] == pytest.approx(estimate, abs=0.01)
+    assert result["amount"] == pytest.approx(actual_recent + estimate, abs=0.02)
+    assert result["annual_rate_pct"] == pytest.approx(0.01 * fees_per_year * 100, abs=0.001)
+
+
+def _days_ago_str(days: int) -> str:
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc).date() - timedelta(days=days)).isoformat()
+
+
 @pytest.mark.db
 def test_pension_activities_running_units_tracks_buys_and_sells():
     aid = create_account("PensionActivitiesAcc", "GBP", account_type="Pension")

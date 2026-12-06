@@ -57,8 +57,8 @@ def trading_account_context(acc, chart_period_cookie):
 def pension_account_context(acc):
     from accounts.account_reminders_engine import labelled_pending_reminders
     from accounts.accounts_engine import (
-        account_summary, pension_activities, pension_benchmark_overlay, pension_display_label,
-        scraped_price_performance,
+        account_summary, pension_activities, pension_annual_fee, pension_benchmark_overlay,
+        pension_display_label, scraped_price_performance,
     )
     from db.database import get_price_history, get_value_history
     from visuals.ticker_charts import create_pension_unit_price_chart, create_pension_value_chart
@@ -81,10 +81,12 @@ def pension_account_context(acc):
     else:
         value_chart_html = "<p class='text-muted'>No value history yet — check back after the next nightly snapshot.</p>"
 
+    summary = account_summary(account_id)
     return {
         "account": acc,
         "ticker_label": pension_display_label(acc),
-        "summary": account_summary(account_id),
+        "summary": summary,
+        "annual_fee": pension_annual_fee(account_id, summary.get("equity_value")),
         "performance": scraped_price_performance(account_id),
         "activities": pension_activities(account_id),
         "pending_reminders": labelled_pending_reminders(account_id),
