@@ -1751,32 +1751,6 @@ def init_db() -> None:
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_grant ON mcp_oauth_tokens (grant_id)")
 
         cursor.execute('''
-            CREATE TABLE IF NOT EXISTS yahoo_api_stats (
-                date                  TEXT PRIMARY KEY,
-                total_calls           INTEGER NOT NULL DEFAULT 0,
-                ipv4_calls            INTEGER NOT NULL DEFAULT 0,
-                ipv6_calls            INTEGER NOT NULL DEFAULT 0,
-                rate_limit_429        INTEGER NOT NULL DEFAULT 0,
-                other_errors          INTEGER NOT NULL DEFAULT 0,
-                yfinance_logged_errors INTEGER NOT NULL DEFAULT 0
-            )
-        ''')
-
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS yahoo_api_call_log (
-                id               INTEGER PRIMARY KEY AUTOINCREMENT,
-                call_time        TEXT NOT NULL,
-                date             TEXT NOT NULL,
-                interface        TEXT NOT NULL,
-                status           TEXT NOT NULL,
-                job_id           TEXT,
-                action_context   TEXT,
-                yf_logged_errors INTEGER NOT NULL DEFAULT 0
-            )
-        ''')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_yahoo_api_call_log_date ON yahoo_api_call_log(date)')
-
-        cursor.execute('''
             CREATE TABLE IF NOT EXISTS data_source_state (
                 source               TEXT PRIMARY KEY,
                 cooldown_until       TEXT,
@@ -2150,6 +2124,57 @@ def _tag_predicted_movers_history_scope() -> None:
     finally:
         if conn:
             conn.close()
+
+
+def _migrate_yahoo_call_stats(conn, cursor) -> None:
+    """Moves the retired Yahoo call tables into the Data Sources tables (source 'yahoo') and drops them, all or nothing."""
+    existing = {row[0] for row in cursor.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('yahoo_api_stats', 'yahoo_api_call_log')"
+    ).fetchall()}
+    if not existing:
+        return
+    try:
+        conn.commit()
+        cursor.execute("BEGIN IMMEDIATE")
+        if "yahoo_api_stats" in existing:
+            old_columns = {row[1] for row in cursor.execute("PRAGMA table_info(yahoo_api_stats)").fetchall()}
+            lib_errors = "yfinance_logged_errors" if "yfinance_logged_errors" in old_columns else "0"
+            for date, total, ipv4, ipv6, rate_limited, failed, lib in cursor.execute(
+                f"SELECT date, total_calls, ipv4_calls, ipv6_calls, rate_limit_429, other_errors, {lib_errors} FROM yahoo_api_stats"
+            ).fetchall():
+                ipv4 += max(total - ipv4 - ipv6, 0)
+                carrier = "ipv6" if ipv6 > ipv4 else "ipv4"
+                for interface, calls in (("ipv4", ipv4), ("ipv6", ipv6)):
+                    if calls <= 0 and not (interface == carrier and (rate_limited or failed or lib)):
+                        continue
+                    limited, bad, logged = (rate_limited, failed, lib) if interface == carrier else (0, 0, 0)
+                    cursor.execute(
+                        "INSERT INTO data_source_call_stats "
+                        "(date, source, interface, calls, ok, rate_limited, failed, lib_logged_errors) "
+                        "VALUES (?, 'yahoo', ?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(date, source, interface) DO UPDATE SET "
+                        "calls = calls + excluded.calls, ok = ok + excluded.ok, "
+                        "rate_limited = rate_limited + excluded.rate_limited, failed = failed + excluded.failed, "
+                        "lib_logged_errors = lib_logged_errors + excluded.lib_logged_errors",
+                        (date, interface, calls, calls - limited - bad, limited, bad, logged),
+                    )
+            cursor.execute("DROP TABLE yahoo_api_stats")
+        if "yahoo_api_call_log" in existing:
+            old_columns = {row[1] for row in cursor.execute("PRAGMA table_info(yahoo_api_call_log)").fetchall()}
+            lib_errors = "yf_logged_errors" if "yf_logged_errors" in old_columns else "0"
+            cursor.execute(
+                "INSERT INTO data_source_call_log "
+                "(call_time, date, source, interface, status, job_id, action_context, dataset, lib_logged_errors) "
+                "SELECT call_time, date, 'yahoo', interface, "
+                "CASE status WHEN 'success' THEN 'ok' WHEN '429' THEN 'rate_limited' ELSE 'failed' END, "
+                f"job_id, action_context, NULL, {lib_errors} FROM yahoo_api_call_log ORDER BY id"
+            )
+            cursor.execute("DROP TABLE yahoo_api_call_log")
+        conn.commit()
+        logger.info("[MIGRATION] Moved the Yahoo API call tables into the Data Sources tables.")
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Yahoo API call tables: %s", e)
 
 
 def migrate_db(conn, cursor) -> None:
@@ -2877,60 +2902,6 @@ def migrate_db(conn, cursor) -> None:
 
     try:
         cursor.execute("""
-            CREATE TABLE IF NOT EXISTS yahoo_api_stats (
-                date                   TEXT PRIMARY KEY,
-                total_calls            INTEGER NOT NULL DEFAULT 0,
-                ipv4_calls             INTEGER NOT NULL DEFAULT 0,
-                ipv6_calls             INTEGER NOT NULL DEFAULT 0,
-                rate_limit_429         INTEGER NOT NULL DEFAULT 0,
-                other_errors           INTEGER NOT NULL DEFAULT 0,
-                yfinance_logged_errors INTEGER NOT NULL DEFAULT 0
-            )
-        """)
-        conn.commit()
-    except Exception as e:
-        logger.debug("yahoo_api_stats migration: %s", e)
-
-    try:
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS yahoo_api_call_log (
-                id               INTEGER PRIMARY KEY AUTOINCREMENT,
-                call_time        TEXT NOT NULL,
-                date             TEXT NOT NULL,
-                interface        TEXT NOT NULL,
-                status           TEXT NOT NULL,
-                job_id           TEXT,
-                action_context   TEXT,
-                yf_logged_errors INTEGER NOT NULL DEFAULT 0
-            )
-        """)
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_yahoo_api_call_log_date ON yahoo_api_call_log(date)")
-        conn.commit()
-    except Exception as e:
-        logger.debug("yahoo_api_call_log migration: %s", e)
-
-    try:
-        cursor.execute("PRAGMA table_info(yahoo_api_stats)")
-        existing_yahoo_stats_columns = [info['name'] for info in cursor.fetchall()]
-        if 'yfinance_logged_errors' not in existing_yahoo_stats_columns:
-            logger.info("[MIGRATION] Adding column: yfinance_logged_errors to yahoo_api_stats...")
-            cursor.execute("ALTER TABLE yahoo_api_stats ADD COLUMN yfinance_logged_errors INTEGER NOT NULL DEFAULT 0")
-            conn.commit()
-    except Exception as e:
-        logger.error("[MIGRATION ERROR] Failed to add yfinance_logged_errors to yahoo_api_stats: %s", e)
-
-    try:
-        cursor.execute("PRAGMA table_info(yahoo_api_call_log)")
-        existing_yahoo_call_log_columns = [info['name'] for info in cursor.fetchall()]
-        if 'yf_logged_errors' not in existing_yahoo_call_log_columns:
-            logger.info("[MIGRATION] Adding column: yf_logged_errors to yahoo_api_call_log...")
-            cursor.execute("ALTER TABLE yahoo_api_call_log ADD COLUMN yf_logged_errors INTEGER NOT NULL DEFAULT 0")
-            conn.commit()
-    except Exception as e:
-        logger.error("[MIGRATION ERROR] Failed to add yf_logged_errors to yahoo_api_call_log: %s", e)
-
-    try:
-        cursor.execute("""
             CREATE TABLE IF NOT EXISTS data_source_state (
                 source               TEXT PRIMARY KEY,
                 cooldown_until       TEXT,
@@ -2982,6 +2953,8 @@ def migrate_db(conn, cursor) -> None:
         conn.commit()
     except Exception as e:
         logger.error("[MIGRATION ERROR] Data Sources tables: %s", e)
+
+    _migrate_yahoo_call_stats(conn, cursor)
 
     # account_value_history_currency (guard for pre-feature DBs)
     try:

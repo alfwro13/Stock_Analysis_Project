@@ -22,7 +22,7 @@ from unittest.mock import patch, MagicMock, AsyncMock
 import pytest
 from starlette.background import BackgroundTasks as _StarletteBackgroundTasks
 
-pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "alert_state", "asset_profiles", "freetrade_eu_listings", "market_pulse_cache", "market_universe", "quant_scan_states", "stock_signals", "system_notifications", "xray_returns_cache", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "alert_state", "asset_profiles", "freetrade_eu_listings", "market_pulse_cache", "market_universe", "quant_scan_states", "stock_signals", "system_notifications", "xray_returns_cache", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 
 

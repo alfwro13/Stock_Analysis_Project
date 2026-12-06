@@ -17,10 +17,11 @@ from yfinance import cache as yf_cache
 from curl_cffi import requests as cffi_requests
 import pandas as pd
 
-from tools.network_engine import (
-    TRANSIENT_MAX_RETRIES, _RateLimitedError, _TransientHTTPError, _TransientNetworkError,
-    suppress_yf_delisted_noise, transient_backoff_seconds, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
+from data_sources.types import Dataset
+from data_sources.yahoo_transport import (
+    _RateLimitedError, suppress_yf_delisted_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
 )
+from tools.network_engine import TRANSIENT_MAX_RETRIES, _TransientHTTPError, _TransientNetworkError, transient_backoff_seconds
 from notifications.notification_engine import notify
 from utils import measure_request_stage, publisher_from_url, repair_feed_summary
 
@@ -68,19 +69,19 @@ class _RateLimitAwareLock:
 
 # Prevents concurrent writes to the yfinance process-global YfData singleton; without this,
 # parallel callers corrupt the session/crumb and trigger an infinite 401 re-fetch loop. Held for
-# the full session-negotiate-plus-fetch call (tools.network_engine.yahoo_connection_boundary
+# the full session-negotiate-plus-fetch call (data_sources.yahoo_transport.yahoo_connection_boundary
 # reuses one curl_cffi Session per interface rather than building a fresh one per call, to keep
 # this held for less time on average). A retryable network error never sleeps under it: _yahoo_call
 # releases it, backs off and reruns the call.
 _yf_singleton_lock = _RateLimitAwareLock()
 
-def _yahoo_call(action_context: str, fetch, *, locked: bool = True):
+def _yahoo_call(action_context: str, fetch, *, locked: bool = True, dataset: Optional[str] = None):
     """Runs fetch(session) under the singleton lock; a retryable network error backs off with the lock released and reruns the whole call, and the last attempt returns whatever yfinance produced."""
     for attempt in range(TRANSIENT_MAX_RETRIES + 1):
         last = attempt == TRANSIENT_MAX_RETRIES
         try:
             with _yf_singleton_lock if locked else contextlib.nullcontext():
-                with yahoo_connection_boundary(action_context, raise_on_transient=not last) as session:
+                with yahoo_connection_boundary(action_context, raise_on_transient=not last, dataset=dataset) as session:
                     return fetch(session)
         except _TransientNetworkError as e:
             sleep_time = transient_backoff_seconds(attempt)
@@ -329,6 +330,7 @@ class YahooEngine:
                         group_by="ticker", auto_adjust=True, progress=False,
                         session=session, repair=repair,
                     ),
+                    dataset=Dataset.DAILY_BARS.value,
                 )
                 if not df_bulk.empty:
                     is_single = len(missing) == 1
@@ -459,7 +461,7 @@ class YahooEngine:
                             result[t] = df
                     return still_missing
 
-                missing = _yahoo_call(f"Intraday {period}/{interval}", fetch_missing)
+                missing = _yahoo_call(f"Intraday {period}/{interval}", fetch_missing, dataset=Dataset.INTRADAY_BARS.value)
                 if not missing:
                     return {t: df for t, df in result.items() if df is not None}
             except Exception:
@@ -543,7 +545,7 @@ class YahooEngine:
         if cached is not None:
             return cached
         try:
-            info = _yahoo_call(f"Ticker Info: {ticker}", lambda session: yf.Ticker(ticker, session=session).info)
+            info = _yahoo_call(f"Ticker Info: {ticker}", lambda session: yf.Ticker(ticker, session=session).info, dataset=Dataset.INFO.value)
             if info:
                 self._set(key, info, _TTLS["info"])
                 return info
@@ -560,7 +562,7 @@ class YahooEngine:
         if cached is not None:
             return cached
         try:
-            info = _yahoo_call(f"Quote Snapshot: {ticker}", lambda session: yf.Ticker(ticker, session=session).info)
+            info = _yahoo_call(f"Quote Snapshot: {ticker}", lambda session: yf.Ticker(ticker, session=session).info, dataset=Dataset.QUOTE_SNAPSHOT.value)
             if not info or info.get("regularMarketPrice") is None:
                 return None
             snapshot = {
@@ -628,7 +630,7 @@ class YahooEngine:
         if cached is not None:
             return cached
         try:
-            chain = _yahoo_call(f"Options Chain: {ticker} {expiry}", lambda session: yf.Ticker(ticker, session=session).option_chain(expiry))
+            chain = _yahoo_call(f"Options Chain: {ticker} {expiry}", lambda session: yf.Ticker(ticker, session=session).option_chain(expiry), dataset=Dataset.OPTIONS_CHAIN.value)
             result = (chain.calls, chain.puts)
             self._set(key, result, _TTLS["options_chain"])
             return result
@@ -649,7 +651,7 @@ class YahooEngine:
                     news = self._fetch_search_news(session, ticker)
                 return news
 
-            news = _yahoo_call(f"News: {ticker}", fetch_news)
+            news = _yahoo_call(f"News: {ticker}", fetch_news, dataset=Dataset.NEWS.value)
         except (_TransientHTTPError, _RateLimitedError, cffi_requests.RequestsError) as e:
             logger.warning("get_news failed for %s: %s", ticker, e)
             return None
@@ -694,7 +696,7 @@ class YahooEngine:
                 except Exception:
                     return tk.get_insider_transactions()
 
-            df = _yahoo_call(f"Insider Transactions: {ticker}", fetch_insider)
+            df = _yahoo_call(f"Insider Transactions: {ticker}", fetch_insider, dataset=Dataset.INSIDER_TX.value)
             if df is not None and not df.empty:
                 self._set(key, df, _TTLS["insider_transactions"])
                 return df
@@ -709,7 +711,7 @@ class YahooEngine:
         if cached is not None:
             return cached
         try:
-            df = _yahoo_call(f"Earnings Dates: {ticker}", lambda session: yf.Ticker(ticker, session=session).get_earnings_dates(limit=limit))
+            df = _yahoo_call(f"Earnings Dates: {ticker}", lambda session: yf.Ticker(ticker, session=session).get_earnings_dates(limit=limit), dataset=Dataset.EARNINGS_DATES.value)
             if df is not None and not df.empty:
                 self._set(key, df, _TTLS["earnings_dates"])
                 return df
@@ -786,7 +788,7 @@ class YahooEngine:
                 tk = yf.Ticker(ticker, session=session)
                 return tk.balance_sheet, tk.income_stmt, tk.cash_flow
 
-            bs, fin, cf = _yahoo_call(f"Annual Financials: {ticker}", fetch_financials)
+            bs, fin, cf = _yahoo_call(f"Annual Financials: {ticker}", fetch_financials, dataset=Dataset.STATEMENTS.value)
             result = (
                 bs  if bs  is not None and not bs.empty  else None,
                 fin if fin is not None and not fin.empty else None,
@@ -834,7 +836,7 @@ class YahooEngine:
         from db.helpers import upsert_fx_quote
 
         try:
-            df = _yahoo_call(f"FX Rate: {pair}", lambda session: yf.Ticker(pair, session=session).history(period="1d"))
+            df = _yahoo_call(f"FX Rate: {pair}", lambda session: yf.Ticker(pair, session=session).history(period="1d"), dataset=Dataset.FX_RATE.value)
             if not df.empty:
                 rate = float(df["Close"].iloc[-1])
                 if not math.isfinite(rate) or rate <= 0:
@@ -854,7 +856,7 @@ class YahooEngine:
         if cached is not None:
             return cached
         try:
-            df = _yahoo_call(f"Single History: {ticker}", lambda session: yf.Ticker(ticker, session=session).history(period=period))
+            df = _yahoo_call(f"Single History: {ticker}", lambda session: yf.Ticker(ticker, session=session).history(period=period), dataset=Dataset.DAILY_BARS.value)
             if df is not None and not df.empty:
                 if df.index.tz is not None:
                     df.index = df.index.tz_convert(None)

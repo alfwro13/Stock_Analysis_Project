@@ -18,13 +18,13 @@ PROJECT_ROOT = Path(__file__).parent.parent
 
 # Files that are allowed to import yfinance directly (with reason):
 #   data_sources/yahoo_engine.py — the gateway itself; it must import yfinance
-#   network_engine.py  — lazy `from yfinance.data import YfData` inside a function body
+#   data_sources/yahoo_transport.py — lazy `from yfinance.data import YfData` inside a function body
 #                        to clear the singleton crumb cache after a session replacement;
 #                        can't move to data_sources/yahoo_engine.py because it already imports
 #                        yahoo_connection_boundary from this module (circular import).
 ALLOWED_EXCEPTIONS = {
     "data_sources/yahoo_engine.py",
-    "tools/network_engine.py",
+    "data_sources/yahoo_transport.py",
 }
 
 
@@ -102,7 +102,7 @@ def pytest_generate_tests(metafunc):
 def test_no_direct_yfinance_import(py_file: Path):
     """
     Every .py file must route Yahoo Finance calls through yahoo_engine.
-    Allowed exceptions: data_sources/yahoo_engine.py (the gateway) and tools/network_engine.py (lazy YfData import).
+    Allowed exceptions: data_sources/yahoo_engine.py (the gateway) and data_sources/yahoo_transport.py (lazy YfData import).
     """
     relative = py_file.relative_to(PROJECT_ROOT).as_posix()
     if relative in ALLOWED_EXCEPTIONS:

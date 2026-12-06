@@ -23,7 +23,7 @@ from markets.market_session_helpers import reported_session
 from universe import profile_engine
 from notifications.notification_engine import notify
 from quant.quant_signals import QuantEngine
-from tools.network_engine import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
+from data_sources.yahoo_transport import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
 import time_engine
 
 from utils import normalize_ticker, ignored_tickers_set, is_excluded_from_yahoo_fetch, safe_ticker_filename, save_fundamentals_dump, write_parquet_atomic  # noqa: F401 — normalize_ticker re-exported for callers

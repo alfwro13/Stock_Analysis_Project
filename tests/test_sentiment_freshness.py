@@ -30,7 +30,7 @@ from pages import page_data_signal_rows
 from pages import page_data_stock
 from alerts.intraday_orchestrator import IntradayOrchestrator
 
-pytestmark = [pytest.mark.restore_tables("market_pulse_cache", "yahoo_api_call_log", "yahoo_api_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("market_pulse_cache", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 TICKERS = ("SENTMIG_A", "SENTMIG_B", "SENTMIG_C", "SENTMIG_D", "SENTFRESH_1", "SENTFRESH_2", "^GSPC")
 
