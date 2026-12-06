@@ -3243,7 +3243,7 @@ def _seed_sma_ticker(ticker, price, sma_50, sma_200):
         conn.close()
 
 
-@pytest.mark.restore_tables("quant_signals")
+@pytest.mark.restore_tables("quant_signals", "stock_signals")
 def test_stock_detail_labels_price_against_sma_not_the_stored_slope():
     from pages import page_data_stock
     _seed_sma_ticker("ZZSMAABOVE", 100.0, 90.0, 120.0)
@@ -3252,7 +3252,7 @@ def test_stock_detail_labels_price_against_sma_not_the_stored_slope():
     assert row["trend_50d"] == "DOWN"
 
 
-@pytest.mark.restore_tables("quant_signals")
+@pytest.mark.restore_tables("quant_signals", "stock_signals")
 def test_stock_detail_above_sma_is_null_when_the_sma_is_missing():
     from pages import page_data_stock
     _seed_sma_ticker("ZZSMANULL", 100.0, None, None)
@@ -3263,7 +3263,7 @@ def test_stock_detail_above_sma_is_null_when_the_sma_is_missing():
 
 
 @pytest.mark.pages
-@pytest.mark.restore_tables("quant_signals")
+@pytest.mark.restore_tables("quant_signals", "stock_signals")
 def test_stock_detail_page_renders_above_and_below_labels(client):
     _seed_sma_ticker("ZZSMAPAGE", 100.0, 90.0, 120.0)
     text = _stock_page_text(client, "ZZSMAPAGE")
@@ -3271,7 +3271,7 @@ def test_stock_detail_page_renders_above_and_below_labels(client):
 
 
 @pytest.mark.pages
-@pytest.mark.restore_tables("quant_signals")
+@pytest.mark.restore_tables("quant_signals", "stock_signals")
 def test_stock_detail_page_renders_neither_label_when_price_vs_sma_is_unknown(client):
     _seed_sma_ticker("ZZSMAPAGE2", 100.0, None, None)
     text = _stock_page_text(client, "ZZSMAPAGE2")
