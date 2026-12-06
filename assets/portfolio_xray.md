@@ -65,6 +65,8 @@ Dotted threshold lines at 10% and 20% are drawn on the chart. This makes over-co
 
 Two income cards (weighted dividend yield + projected annual income) sit alongside a bar chart of every holding's unrealised gross P&L in base currency. Winners are teal; losers are red. Percentages are overlaid on each bar.
 
+Each holding's dividend yield is the stored `stock_signals.dividend_yield` (a fraction), the same value the Portfolio Dividend Yield column shows. The weighted yield is the sum of weight × yield over the holdings with a known yield, a non-payer (yield 0) counting as 0; projected annual income is the sum of value × yield over the same holdings, in the base currency. A holding with no stored yield is unknown, not 0: it adds nothing to either figure and is left out of the covered share of value (`income.dividend_covered_weight`), which the cards show whenever it is below 100%. With no known yield both figures are `null` (shown as N/A). The Dividend Yield target finding names the covered share in its message and `covered_weight`; with no known yield it is not evaluated. The Ghostfolio dividend cache (`xray_dividend_cache`) is read only when `GHOSTFOLIO_ENABLED` is on and only for holdings that come from Ghostfolio; a Ghostfolio holding without a cache row falls back to `stock_signals`.
+
 ---
 
 ## 🗄️ 3. Data Architecture — Two Tiers
@@ -94,7 +96,7 @@ The expensive calculations — beta, annualised volatility, and the pairwise cor
 |---|---|
 | `xray_risk_cache` | Per-ticker beta vs SWDA.L and annualised volatility |
 | `xray_correlation_matrix` | Full N×N raw pairwise correlation matrix as a JSON blob; pairs with fewer than 30 shared trading days are `null` |
-| `xray_dividend_cache` | Per-holding dividend yield and projected income |
+| `xray_dividend_cache` | Per-holding dividend yield and projected income of Ghostfolio holdings (written only when Ghostfolio is configured; built-in Accounts holdings use `stock_signals.dividend_yield`) |
 
 **Benchmark:** `SWDA.L` (iShares MSCI World ETF, London Stock Exchange). It is always fetched independently from Yahoo Finance regardless of whether it is a holding. The portfolio is GBP-denominated and globally diversified, making a global equity benchmark more appropriate than a US-only index.  
 **Lookback window:** 252 trading days (1 year).
@@ -126,7 +128,7 @@ The job:
 2. Fetches 1-year daily adjusted returns for every ticker **plus** the SWDA.L benchmark from Yahoo Finance.
 3. Computes beta and annualised volatility per ticker and writes to `xray_risk_cache`.
 4. Computes the raw pairwise correlation matrix (`null` for pairs with fewer than 30 shared trading days) and writes it to `xray_correlation_matrix`. Average and max pairwise correlation, scope-wide and per holding, use measured pairs only; a holding with no measured pair has a `null` max pairwise correlation, and a data warning names the unmeasured pairs. VaR and portfolio volatility need a full matrix, so unmeasured pairs count as 0 there, with that warning.
-5. Authenticates with Ghostfolio and fetches per-holding dividend yield, writing to `xray_dividend_cache`.
+5. When Ghostfolio is configured, authenticates with it and fetches per-holding dividend yield, writing to `xray_dividend_cache`.
 
 **First-run / immediate population:** Go to **Settings → 🤖 Background Automation Schedulers → 🔮 Portfolio X-ray Risk Cache** and click **▶️ Run Now**. This queues the job immediately. The job may take 30–60 seconds depending on portfolio size and Yahoo Finance response times. Check System Notifications for the completion message.
 

@@ -301,7 +301,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Key Columns:** `benchmark` (PK), `last_updated`, `tickers_json`, `matrix_json`.
 
 #### `xray_dividend_cache`
-* **Purpose:** Per-holding dividend yield cache to avoid blocking the page load with live Ghostfolio calls.
+* **Purpose:** Per-holding dividend yield cache of Ghostfolio holdings, to avoid blocking the page load with live Ghostfolio calls. The X-ray report reads it only when `GHOSTFOLIO_ENABLED` is on and only for Ghostfolio holdings; built-in Accounts holdings take `stock_signals.dividend_yield` through `db.helpers.get_dividend_yields()`.
 * **Key Columns:** `ticker`, `data_source` (composite PK), `last_updated`, `dividend_yield_pct`, `dividend_in_base_currency`.
 
 #### `xray_portfolio_returns_cache`

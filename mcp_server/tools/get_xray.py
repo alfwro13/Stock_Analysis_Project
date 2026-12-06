@@ -24,6 +24,9 @@ _XRAY_UNITS = {
     "geographic_exposure": "by continent (look-through); see country_exposure for countries",
     "country_exposure": "by country (look-through): a stock counts fully toward its Yahoo country, an ETF or fund is split by the countries of its top-10 holdings rescaled to 100% (a holding's country comes from its stored profile, else from its exchange suffix); 'Unknown' is invested capital with no known country; code is ISO 3166-1 alpha-2 ('' when not mapped)",
     "currency_exposure": "weight by the currency each position is recorded in",
+    "income.weighted_dividend_yield": "fraction (0.02 = 2%): sum of weight x dividend yield over the holdings with a known yield, a non-payer counting as 0; null when no holding has a yield",
+    "income.projected_annual_income": "BASE_CURRENCY per year: sum of value x dividend yield over the holdings with a known yield; null when none is known",
+    "income.dividend_covered_weight": "fraction of invested capital whose dividend yield is known; the yield and income figures leave the rest out",
     "findings": "breaches of the X-Ray Allocation Targets set in Settings, first findings_cap of findings_total in report order; targets_checked counts every target evaluated",
     "risk_cache_date": "UTC date of the nightly risk cache the beta, volatility and correlation come from (as_of is that date at 00:00 UTC)",
 }
@@ -40,6 +43,7 @@ def _xray_findings(recommendations: dict) -> tuple[int, list]:
                     "section": section, "target": item["category"], "status": item["status"],
                     "current_value": item["current_value"], "min": item["min"], "max": item["max"],
                     "unit": item["unit"], "message": item["message"],
+                    **({"covered_weight": item["covered_weight"]} if "covered_weight" in item else {}),
                 })
     return checked, findings
 
@@ -65,6 +69,14 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
     unknown_country = next((c["weight"] for c in report["country_allocation"] if c["name"] == "Unknown"), 0.0)
     if unknown_country > 0:
         missing.append(f"country_exposure.Unknown: {unknown_country:.1%} of invested capital has no known country")
+    income = report["income"]
+    if income["weighted_dividend_yield"] is None:
+        missing.append("income.weighted_dividend_yield: no holding has a stored dividend yield")
+    elif income["dividend_covered_weight"] < 0.9999:
+        missing.append(
+            f"income.dividend_covered_weight: dividend yield known for {income['dividend_covered_weight']:.1%} "
+            "of invested capital; the yield and income figures leave the rest out"
+        )
     data = {
         "scope_id": report["account_id"],
         "portfolio_total_value": report["portfolio_total_value"],
@@ -91,6 +103,7 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
             {key: c[key] for key in ("name", "code", "weight")} for c in report["country_allocation"][:XRAY_TOP_EXPOSURES]
         ],
         "currency_exposure": report["fx_exposure"][:XRAY_TOP_EXPOSURES],
+        "income": {key: income[key] for key in ("weighted_dividend_yield", "projected_annual_income", "dividend_covered_weight")},
         "targets_checked": checked,
         "findings_total": len(findings),
         "findings_cap": XRAY_MAX_FINDINGS,

@@ -51,6 +51,7 @@ def _fake_report(**overrides):
             ],
         },
         "data_warnings": ["one warning"],
+        "income": {"weighted_dividend_yield": 0.018, "projected_annual_income": 180.0, "dividend_covered_weight": 1.0},
     }
     report.update(overrides)
     return report
@@ -156,6 +157,30 @@ class TestGetXray:
         assert [f["target"] for f in body["findings"]][:2] == ["S0", "S1"]
         assert all(f["status"] in ("exceeds", "below") for f in body["findings"])
         assert body["data_warnings"] == ["one warning"]
+
+    def test_income_block_and_full_coverage_has_no_missing_line(self):
+        body, missing = get_xray_tool._xray_summary(_fake_report())
+        assert body["income"] == {"weighted_dividend_yield": 0.018, "projected_annual_income": 180.0, "dividend_covered_weight": 1.0}
+        assert not any(line.startswith("income.") for line in missing)
+
+    def test_partial_dividend_coverage_is_listed_as_missing(self):
+        income = {"weighted_dividend_yield": 0.01, "projected_annual_income": 100.0, "dividend_covered_weight": 0.55}
+        body, missing = get_xray_tool._xray_summary(_fake_report(income=income))
+        assert body["income"]["dividend_covered_weight"] == 0.55
+        assert any(line.startswith("income.dividend_covered_weight:") and "55.0%" in line for line in missing)
+
+    def test_unknown_dividend_yield_is_null_and_listed_as_missing(self):
+        income = {"weighted_dividend_yield": None, "projected_annual_income": None, "dividend_covered_weight": 0.0}
+        body, missing = get_xray_tool._xray_summary(_fake_report(income=income))
+        assert body["income"]["weighted_dividend_yield"] is None
+        assert body["income"]["projected_annual_income"] is None
+        assert any(line.startswith("income.weighted_dividend_yield:") for line in missing)
+
+    def test_dividend_finding_carries_covered_weight(self):
+        recs = {"income": [{"category": "Dividend Yield", "status": "below", "current_value": 1.0, "min": 3.0, "max": None,
+                            "unit": "%", "message": "low", "covered_weight": 0.6}]}
+        body, _ = get_xray_tool._xray_summary(_fake_report(recommendations=recs))
+        assert body["findings"][0]["covered_weight"] == 0.6
 
     def test_country_exposure_is_capped_and_carries_only_name_code_weight(self):
         body, _ = get_xray_tool._xray_summary(_fake_report())
