@@ -173,6 +173,7 @@ async function saveSettings(silent = false) {
             "MARKET_PULSE_DYNAMIC": document.getElementById('MARKET_PULSE_DYNAMIC').checked,
             "MARKET_PULSE_DESKTOP_COUNT": parseInt(document.getElementById('MARKET_PULSE_DESKTOP_COUNT').value) || 10,
             "MARKET_PULSE_MOBILE_COUNT": parseInt(document.getElementById('MARKET_PULSE_MOBILE_COUNT').value) || 8,
+            "SETTINGS_AUTO_COLLAPSE": document.getElementById('SETTINGS_AUTO_COLLAPSE').checked,
             "FONT_SIZE_NAV": parseInt(document.getElementById('FONT_SIZE_NAV').value) || 16,
             "FONT_SIZE_TABLE": parseInt(document.getElementById('FONT_SIZE_TABLE').value) || 12,
             "FONT_SIZE_DT_TABLE": parseInt(document.getElementById('FONT_SIZE_DT_TABLE').value) || 12,
@@ -793,10 +794,24 @@ async function saveSettings(silent = false) {
     const clearBtn = document.getElementById('settingsSearchClear');
     const cards = document.querySelectorAll('details.settings-card');
     const noResults = document.getElementById('noSettingsResults');
+    const autoCollapse = document.getElementById('SETTINGS_AUTO_COLLAPSE');
+    let lastQuery = '';
+
+    cards.forEach(card => card.addEventListener('toggle', () => {
+        if (!card.open || !autoCollapse.checked || searchInput.value.trim() !== '') return;
+        cards.forEach(other => {
+            if (other !== card) other.removeAttribute('open');
+        });
+    }));
 
     searchInput.addEventListener('input', function() {
         const query = this.value.toLowerCase().trim();
         let found = 0;
+
+        if (query === '' && lastQuery !== '' && autoCollapse.checked) {
+            cards.forEach(card => card.removeAttribute('open'));
+        }
+        lastQuery = query;
 
         if (clearBtn) clearBtn.style.display = this.value ? 'block' : 'none';
 

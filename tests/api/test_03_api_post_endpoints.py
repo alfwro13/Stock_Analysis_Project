@@ -426,6 +426,23 @@ def test_post_settings_with_valid_payload(client, step_up_headers):
 
 
 @pytest.mark.api
+@pytest.mark.parametrize("value", [False, True])
+def test_post_settings_persists_settings_auto_collapse(client, step_up_headers, value):
+    """POST /api/settings must persist UI_PREFERENCES.SETTINGS_AUTO_COLLAPSE for both bool values."""
+    import config as _config
+    resp = client.post("/api/settings", json={"UI_PREFERENCES": {"SETTINGS_AUTO_COLLAPSE": value}}, headers=step_up_headers)
+    assert resp.status_code == 200, resp.text
+    assert _json(resp).get("status") == "success"
+    assert _config.load_config()["UI_PREFERENCES"]["SETTINGS_AUTO_COLLAPSE"] is value
+
+
+@pytest.mark.api
+def test_post_settings_rejects_non_bool_settings_auto_collapse(client, step_up_headers):
+    resp = client.post("/api/settings", json={"UI_PREFERENCES": {"SETTINGS_AUTO_COLLAPSE": "maybe"}}, headers=step_up_headers)
+    assert resp.status_code == 422
+
+
+@pytest.mark.api
 def test_post_settings_with_account_currencies(client, step_up_headers):
     """POST /api/settings with ACCOUNT_CURRENCIES must persist and round-trip via load_config."""
     import config as _config

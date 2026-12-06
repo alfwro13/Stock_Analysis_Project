@@ -1425,6 +1425,7 @@ Invalid values are rejected with 422.
     "LIVE_DETAILS": false,
     "REFRESH_RATE": 30,
     "FREETRADE_ONLY_MODE": false,
+    "SETTINGS_AUTO_COLLAPSE": true,
     "FONT_SIZE_NAV": 16,
     "FONT_SIZE_TABLE": 14,
     "FONT_SIZE_FORM": 14,

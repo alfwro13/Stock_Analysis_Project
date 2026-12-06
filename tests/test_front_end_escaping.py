@@ -722,3 +722,88 @@ load(context, process.argv.slice(1));
 
 def test_markets_registry_editor_escapes_rows_and_uses_delegated_handlers():
     _s5_2_run_node(_S5_9_SETTINGS_MARKETS_SCRIPT, _s5_2_js('utils.js'), _s5_2_js('settings_markets.js'))
+
+
+_SETTINGS_AUTO_COLLAPSE_SCRIPT = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(process.argv[1], 'utf8');
+const start = source.indexOf("(function() {\n    const searchInput = document.getElementById('settingsSearch')");
+assert.ok(start >= 0, 'settings search IIFE not found');
+
+function makeCard(open) {
+    const listeners = {};
+    const card = {
+        open, style: {}, innerText: 'card', attrs: {},
+        addEventListener(name, fn) { listeners[name] = fn; },
+        removeAttribute(name) { if (name === 'open') this.open = false; },
+        setAttribute(name) { if (name === 'open') this.open = true; },
+        hasAttribute() { return false; },
+        querySelectorAll() { return []; },
+        fireToggle() { listeners.toggle(); },
+    };
+    return card;
+}
+
+function run({checked, query, openStates}) {
+    const cards = openStates.map(makeCard);
+    const search = {value: query, listeners: {}, addEventListener(n, fn) { this.listeners[n] = fn; }};
+    const elements = {
+        settingsSearch: search, settingsSearchClear: null,
+        noSettingsResults: {style: {}}, SETTINGS_AUTO_COLLAPSE: {checked},
+    };
+    const context = {
+        document: {
+            getElementById: id => elements[id],
+            querySelectorAll: () => cards,
+        },
+        Event: function() {},
+    };
+    vm.createContext(context);
+    vm.runInContext(source.slice(start), context);
+    return {cards, search};
+}
+
+function typeQuery(search, value) {
+    search.value = value;
+    search.listeners.input.call(search);
+}
+
+let r = run({checked: true, query: '', openStates: [true, false, false]});
+r.cards[1].open = true; r.cards[1].fireToggle();
+assert.deepEqual(r.cards.map(c => c.open), [false, true, false], 'opening a card closes the others');
+
+r = run({checked: true, query: 'abc', openStates: [true, false]});
+r.cards[1].open = true; r.cards[1].fireToggle();
+assert.deepEqual(r.cards.map(c => c.open), [true, true], 'no collapse while the search has text');
+
+r = run({checked: true, query: '   ', openStates: [true, false]});
+r.cards[1].open = true; r.cards[1].fireToggle();
+assert.deepEqual(r.cards.map(c => c.open), [false, true], 'whitespace-only search counts as empty');
+
+r = run({checked: false, query: '', openStates: [true, false]});
+r.cards[1].open = true; r.cards[1].fireToggle();
+assert.deepEqual(r.cards.map(c => c.open), [true, true], 'no collapse when unchecked');
+
+r = run({checked: true, query: '', openStates: [false, false]});
+typeQuery(r.search, 'x');
+r.cards.forEach(c => { c.open = true; });
+typeQuery(r.search, '');
+assert.deepEqual(r.cards.map(c => c.open), [false, false], 'clearing a non-empty search closes all');
+
+r = run({checked: false, query: '', openStates: [false, false]});
+typeQuery(r.search, 'x');
+r.cards.forEach(c => { c.open = true; });
+typeQuery(r.search, '');
+assert.deepEqual(r.cards.map(c => c.open), [true, true], 'clearing the search keeps cards open when unchecked');
+
+r = run({checked: true, query: '', openStates: [true, true]});
+typeQuery(r.search, '');
+assert.deepEqual(r.cards.map(c => c.open), [true, true], 'an empty-to-empty input event does not collapse');
+"""
+
+
+def test_settings_auto_collapse_closes_other_cards():
+    _s5_2_run_node(_SETTINGS_AUTO_COLLAPSE_SCRIPT, _s5_2_js('settings_shared.js'))
