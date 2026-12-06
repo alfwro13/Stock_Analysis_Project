@@ -13,6 +13,7 @@ import pandas as pd
 from helpers.fundamentals_helpers import (
     calculate_peter_lynch_peg,
     currency_safe_price_ratios,
+    log_price_to_book_replacements,
     dividend_yield_fraction,
     calculate_piotroski_f_score,
     calculate_altman_z_score,
@@ -611,3 +612,44 @@ class TestCurrencySafePriceRatios:
     def test_non_finite_input_gives_none(self):
         info = {**self.TSM, "returnOnEquity": float("nan")}
         assert currency_safe_price_ratios(info, "USD")[0] is None
+
+
+class TestShareClassPriceToBook:
+    BRK_B = {
+        "priceToBook": 0.00108, "priceToSalesTrailing12Months": 2.9,
+        "trailingPE": 16.29, "returnOnEquity": 0.1057, "financialCurrency": "USD",
+    }
+
+    def test_share_class_mismatch_is_rebuilt_from_pe_and_roe(self):
+        price_to_book, price_to_sales = currency_safe_price_ratios(self.BRK_B, "USD", "BRK-B")
+        assert price_to_book == pytest.approx(16.29 * 0.1057)
+        assert price_to_sales == 2.9
+
+    def test_normal_value_is_kept(self):
+        info = {**self.BRK_B, "priceToBook": 1.9}
+        assert currency_safe_price_ratios(info, "USD")[0] == 1.9
+
+    def test_negative_value_is_kept(self):
+        info = {**self.BRK_B, "priceToBook": -12.0}
+        assert currency_safe_price_ratios(info, "USD")[0] == -12.0
+
+    def test_missing_roe_or_pe_keeps_yahoo_value(self):
+        assert currency_safe_price_ratios({**self.BRK_B, "returnOnEquity": None}, "USD")[0] == 0.00108
+        assert currency_safe_price_ratios({**self.BRK_B, "trailingPE": None}, "USD")[0] == 0.00108
+        assert currency_safe_price_ratios({**self.BRK_B, "returnOnEquity": -0.1}, "USD")[0] == 0.00108
+
+    def test_high_but_consistent_tiny_equity_value_is_kept(self):
+        info = {**self.BRK_B, "priceToBook": 433.0, "trailingPE": 30.0, "returnOnEquity": 4.0}
+        assert currency_safe_price_ratios(info, "USD")[0] == 433.0
+
+    def test_replacements_are_logged_once_in_one_line(self, caplog):
+        log_price_to_book_replacements()
+        caplog.clear()
+        for ticker in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG"):
+            currency_safe_price_ratios(self.BRK_B, "USD", ticker)
+        with caplog.at_level("INFO", logger="helpers.fundamentals_helpers"):
+            log_price_to_book_replacements()
+            log_price_to_book_replacements()
+        lines = [r.getMessage() for r in caplog.records if "price_to_book rebuilt" in r.getMessage()]
+        assert len(lines) == 1
+        assert "7 ticker(s)" in lines[0] and "EEE" in lines[0] and "FFF" not in lines[0]

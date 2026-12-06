@@ -105,6 +105,7 @@ FUNDAMENTALS_REFRESH_SETTLE_SECONDS = 60  # pause after the 429 cooldown before 
 FUNDAMENTALS_REFRESH_MAX_RATE_LIMITS = 2  # the fundamentals refresh stops for the night at this many 429 trips
 FUNDAMENTALS_REFRESH_RUNS_RETENTION_DAYS = 90  # fundamentals_refresh_runs rows older than this are pruned by the maintenance job
 FUNDAMENTALS_FRESHNESS_LIST_MAX = 200  # the Fundamentals Freshness attention list shows at most this many tickers, oldest first
+PRICE_TO_BOOK_MISMATCH_FACTOR = 20  # Yahoo's priceToBook this many times off trailing P/E x ROE means book value and price are for different share classes (BRK-B); real outliers such as tiny-equity MTD stay within a few times
 QUOTE_CHANGE_TOLERANCE_PCT = 0.5  # a Yahoo regularMarketChange within this many percent of regularMarketPreviousClose (of its size) from the negative of it is the glitch that sent -19.92 for a 19.92 previous close; any other disagreement is left to Yahoo's fields, because regularMarketPreviousClose is sometimes a session stale (^AXJO, ^HSI, DX-Y.NYB)
 
 QUOTE_CLOSE_GRACE_SECONDS = 900  # a cached quote taken this close before its exchange's close still counts as that session's last one: the intraday scan runs every 10 minutes and stops at the close, so its final quote is up to 10 minutes short of it
