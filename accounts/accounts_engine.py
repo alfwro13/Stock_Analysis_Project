@@ -6,6 +6,7 @@ import logging
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from statistics import median
 from typing import Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
@@ -1636,6 +1637,51 @@ def scraped_price_performance(account_id: int) -> dict:
             continue
         result[key] = round((latest_price - as_of_row["price"]) / as_of_row["price"] * 100, 2)
     return result
+
+
+_PENSION_FEE_RATE_SAMPLE = 12
+
+
+def pension_annual_fee(account_id: int, current_value_base: Optional[float]) -> dict:
+    """1y Fee: admin fees recorded over the trailing 365 days plus an estimate for the fee periods
+    the ledger lacks. Providers charge a fixed % of units held per period, so missing periods are
+    priced at the median recent per-fee unit fraction on today's value, at the recorded cadence."""
+    from accounts.account_scraper_engine import pension_ticker
+
+    empty = {"amount": None, "estimated": None, "annual_rate_pct": None}
+    ticker = pension_ticker(account_id)
+    units = 0.0
+    fees = []
+    for txn in get_transactions(account_id):
+        if txn["ticker"] != ticker:
+            continue
+        qty = txn["quantity"] or 0.0
+        if txn["txn_type"] == "Buy":
+            units += qty
+        elif txn["txn_type"] == "Sell":
+            if units > _EPS:
+                fees.append((txn["txn_date"], qty / units, transaction_total_base(txn)))
+            units -= qty
+    if len(fees) < 2:
+        return empty
+
+    recent = fees[-_PENSION_FEE_RATE_SAMPLE:]
+    fee_dates = [datetime.strptime(d[:10], "%Y-%m-%d").date() for d, _f, _t in recent]
+    gap_days = median((b - a).days for a, b in zip(fee_dates, fee_dates[1:]))
+    if gap_days <= 0:
+        return empty
+    fraction = median(f for _d, f, _t in recent)
+    fees_per_year = 365 / gap_days
+
+    window_start = (datetime.now(timezone.utc).date() - timedelta(days=365)).isoformat()
+    in_window = [t for d, _f, t in fees if d > window_start]
+    missing_fees = max(0, round(fees_per_year) - len(in_window))
+    estimated = missing_fees * fraction * current_value_base if current_value_base else 0.0
+    return {
+        "amount": round(sum(in_window) + estimated, 2),
+        "estimated": round(estimated, 2),
+        "annual_rate_pct": round(fraction * fees_per_year * 100, 3),
+    }
 
 
 def pension_benchmark_overlay(account_id: int, value_df: pd.DataFrame) -> Dict[str, pd.Series]:
