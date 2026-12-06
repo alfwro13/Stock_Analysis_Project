@@ -156,7 +156,8 @@ class TestThroughTheTransport:
     def test_a_validation_error_never_stores_the_argument_value(self, mcp_client):
         assert call(mcp_client, "get_news", {"limit": "SECRET-LIMIT"}).json()["result"]["isError"] is True
         (row,) = rows()
-        assert (row["kind"], row["text"]) == ("tool_error", "Invalid arguments")
+        assert (row["kind"], row["text"]) == ("tool_error", "Invalid arguments: limit must be a whole number from 1 to 50.")
+        assert "SECRET-LIMIT" not in json.dumps(row)
 
     def test_a_missing_entry_is_recorded(self, mcp_client, monkeypatch):
         monkeypatch.setattr("mcp_server.freshness.pending", lambda key: None)

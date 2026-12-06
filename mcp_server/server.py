@@ -1,9 +1,11 @@
 import os
 
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.request_state import RequestStateSecurity
 from mcp.types import ToolAnnotations
 from mcp_types.version import is_version_at_least
+from pydantic import ValidationError
 
 from . import caller
 from .skills import Skills
@@ -30,7 +32,79 @@ def can_ask_form(ctx: Context) -> bool:
     return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
 
 
-server = MCPServer(
+INVALID_ARGUMENTS = "Invalid arguments"
+_ANY_TYPE = "a value of the type in the tool's input schema"
+_TYPE_WORDS = {"integer": "a whole number", "number": "a number", "string": "text", "boolean": "true or false", "array": "a list"}
+
+
+def _bounds(schema: dict) -> str:
+    low, above, high = schema.get("minimum"), schema.get("exclusiveMinimum"), schema.get("maximum")
+    if low is not None and high is not None:
+        return f"from {low} to {high}"
+    if above is not None and high is not None:
+        return f"above {above} and at most {high}"
+    if low is not None:
+        return f"at least {low}"
+    if above is not None:
+        return f"above {above}"
+    return f"at most {high}" if high is not None else ""
+
+
+def _size(schema: dict, unit: str) -> str:
+    low = schema.get("minLength", schema.get("minItems"))
+    high = schema.get("maxLength", schema.get("maxItems"))
+    if low is not None and high is not None:
+        return f"of {low} to {high} {unit}"
+    if high is not None:
+        return f"of at most {high} {unit}"
+    return f"of at least {low} {unit}" if low is not None else ""
+
+
+def _describe(schema: dict) -> str:
+    """The rule a schema sets, in words built only from the tool's own input schema, never from the rejected value or pydantic's text."""
+    options = [option for option in schema.get("anyOf", [schema]) if option.get("type") != "null"]
+    if len(options) != 1:
+        return _ANY_TYPE
+    option = options[0]
+    if "enum" in option:
+        return "one of " + ", ".join(str(value) for value in option["enum"])
+    kind = option.get("type")
+    words = _TYPE_WORDS.get(kind, _ANY_TYPE)
+    if kind == "array":
+        words = " ".join(part for part in (words, _size(option, "items")) if part)
+        item = option.get("items")
+        return f"{words}, each {_describe(item)}" if isinstance(item, dict) else words
+    detail = _size(option, "characters") if kind == "string" else _bounds(option)
+    return " ".join(part for part in (words, detail) if part)
+
+
+def argument_error_text(input_schema: dict, error: ValidationError) -> str:
+    """Per-field text for rejected tool arguments: the SDK's own text echoes the caller's values and library wording (rule 23)."""
+    properties = input_schema.get("properties", {})
+    errors = error.errors()
+    parts = []
+    for field in dict.fromkeys(err["loc"][0] for err in errors if err["loc"]):
+        if field not in properties:
+            continue
+        if any(err["type"] == "missing" and err["loc"] == (field,) for err in errors):
+            parts.append(f"{field} is required")
+        else:
+            parts.append(f"{field} must be {_describe(properties[field])}")
+    return f"{INVALID_ARGUMENTS}: {'; '.join(parts)}." if parts else f"{INVALID_ARGUMENTS}."
+
+
+class _Server(MCPServer):
+    async def call_tool(self, name, arguments, context=None):
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as exc:
+            if isinstance(exc, UnexpectedToolError) or not isinstance(exc.__cause__, ValidationError):
+                raise
+            tool = self._tool_manager.get_tool(name)
+            raise ToolError(f"Error executing tool {name}: {argument_error_text(tool.parameters, exc.__cause__)}") from exc.__cause__
+
+
+server = _Server(
     "MCP Server",
     instructions=(
         "Read-only view of the Quantamental Dashboard, except for a Watchlist add or remove and a Position Target change (and the undo of each), made only when the user's own message asks for one, Dip Radar monitors you may start, extend or stop yourself on Portfolio and Watchlist tickers within the operator's limits, and report_data_issue, which logs suspected wrong data for the operator. "

@@ -16,7 +16,7 @@ from utils import clean_display_text, is_valid_ticker
 
 from . import audit, caller, keys
 from .envelope import iso_from_stored_utc
-from .server import server
+from .server import INVALID_ARGUMENTS, server
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,6 @@ REPORT_UNKNOWN_TOOL = "tool must be the name of a tool in tools/list"
 REPORT_BAD_TICKER = "ticker is not a valid ticker symbol"
 REPORT_EMPTY = "observed and why must each say something"
 REPORT_NO_CONNECTION = "Reports need a named MCP key or a Remote Access grant"
-INVALID_ARGUMENTS = "Invalid arguments"
 UNEXPECTED_ERROR = "Unexpected error"
 UNKNOWN_TOOL = "Unknown tool"
 UNKNOWN_TOOL_NAME = "(unknown tool)"  # stored instead of a name the caller chose, which the server does not register
