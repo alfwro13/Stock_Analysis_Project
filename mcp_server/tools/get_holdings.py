@@ -3,10 +3,8 @@ from typing import Any, Optional
 from accounts import portfolio_metrics_engine
 from accounts.accounts_engine import oldest_quote_epoch
 from constants import MCP_WEEK_CHANGE_SESSIONS, MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
-from db.helpers import get_mutual_fund_tickers
 from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
-from markets.market_pulse import QuoteSessionJudge
-from helpers.price_history_helpers import last_session_change
+from helpers.price_history_helpers import session_window_change_pct
 from helpers.portfolio_service import persisted_fx_reads
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_synthetic_ticker
@@ -25,7 +23,8 @@ _HOLDING_UNITS = {
     "allocation_pct": "percent of that row's own account equity (an account's rows add up to 100), not of the whole portfolio; get_xray has portfolio-wide weights",
     "day_change": "change since the previous close, per share, in market_price_currency",
     "day_change_pct": "percent change since the previous close (regular session only)",
-    "week_change_pct": f"percent change over the last {MCP_WEEK_CHANGE_SESSIONS} trading sessions, from the stored daily close that many sessions before the last stored close to that close; null (named in missing) while the stored daily history does not end at market_price, for example during a session or before the nightly history update",
+    "week_change_pct": f"percent change over the last {MCP_WEEK_CHANGE_SESSIONS} trading sessions: from the daily close that many sessions back to the last stored close when stored history ends at market_price (week_change_is_live false), or, while the ticker's market is in its regular session and the stored history ends before today, from the stored close {MCP_WEEK_CHANGE_SESSIONS} sessions before today's session to the live market_price (week_change_is_live true, never stored, moves with the quote); null (named in missing) otherwise, for example before the nightly history update",
+    "week_change_is_live": "true when week_change_pct is measured to the live in-session market_price, false when it is measured to the last stored daily close; null when week_change_pct is null",
     "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended-hours only; never mixed into market_price or day_change; null outside the pre- or post-market window and always null for LSE tickers",
     "extended_hours_as_of": "UTC time of the pre- or post-market tick itself (Yahoo's preMarketTime / postMarketTime), not of the dashboard's last fetch; null when the row has no extended-hours tick or Yahoo sent no time",
     "implied_fcf_cagr/expectation_gap/dcf_verdict": "Reverse DCF from the stored run (an equity-based reverse DCF at the cost of equity, not an enterprise-value/WACC model): implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's own historical growth, in fraction points; dcf_verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; all three are null when no Reverse DCF is stored or it could not be computed (get_ticker_snapshot gives the status)",
@@ -35,7 +34,7 @@ _HOLDING_UNITS = {
 }
 
 
-def _holding_row(h: dict, week_change_pct: Optional[float], dcf: Optional[dict]) -> dict:
+def _holding_row(h: dict, week: Optional[tuple], dcf: Optional[dict]) -> dict:
     dcf = dcf or {}
     unpriced = h["priced_at_cost"]
     return {
@@ -50,7 +49,7 @@ def _holding_row(h: dict, week_change_pct: Optional[float], dcf: Optional[dict])
         "allocation_pct": None if unpriced else h["allocation_pct"],
         "accumulated_dividends": h["accumulated_dividends"],
         "day_change": h["market_change_24h"], "day_change_pct": h["market_change_pct_24h"],
-        "week_change_pct": week_change_pct,
+        "week_change_pct": None if week is None else week[0], "week_change_is_live": None if week is None else week[1],
         "pre_market_change_pct": h["pre_market_change_pct"], "post_market_change_pct": h["post_market_change_pct"],
         "extended_hours_as_of": None if h["extended_quote_time"] is None else iso_utc(h["extended_quote_time"]),
         "position_targets": {"low_limit": h["low_limit"], "high_limit": h["high_limit"]},
@@ -82,19 +81,11 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
     week = {}
     for ticker in sorted({r["ticker"] for r in rows if r["market_price"] and not is_synthetic_ticker(r["ticker"])}):
         price = next(r["market_price"] for r in rows if r["ticker"] == ticker and r["market_price"])
-        change = last_session_change(ticker, price, MCP_WEEK_CHANGE_SESSIONS)
-        week[ticker] = None if change is None else round(change[1], 4)
-    no_week = sorted(ticker for ticker, pct in week.items() if pct is None)
+        change = session_window_change_pct(ticker, price, MCP_WEEK_CHANGE_SESSIONS)
+        week[ticker] = None if change is None else (round(change[0], 4), change[1])
+    no_week = sorted(ticker for ticker, change in week.items() if change is None)
     if no_week:
-        currencies = {r["ticker"]: r["market_price_currency"] for r in rows}
-        judge, funds = QuoteSessionJudge(no_week), get_mutual_fund_tickers(no_week)
-        # A fund's price is a daily NAV, never a live price, so the in-session reason cannot apply to it
-        in_session = [t for t in no_week if t not in funds and judge.session(t, currencies.get(t))[0]]
-        other = [t for t in no_week if t not in in_session]
-        if in_session:
-            missing.append(f"{len(in_session)} ticker(s) have no week_change_pct while their market is open: market_price is the live price and the last stored daily close is the previous session's, so the move fills in after the nightly history update: " + ", ".join(in_session))
-        if other:
-            missing.append(f"{len(other)} ticker(s) have no week_change_pct because the stored daily history does not end at market_price or is shorter than {MCP_WEEK_CHANGE_SESSIONS + 1} sessions: " + ", ".join(other))
+        missing.append(f"{len(no_week)} ticker(s) have no week_change_pct because the stored daily history does not end at market_price and no live in-session move could be measured from it (history missing a session, or shorter than {MCP_WEEK_CHANGE_SESSIONS + 1} sessions): " + ", ".join(no_week))
     if scope == ACCOUNT_ALL and ghostfolio_scope_ids():
         missing.append("Ghostfolio accounts are not covered by get_holdings; get_xray includes them")
     reverse_dcf = get_reverse_dcf_values(sorted({r["ticker"] for r in rows}))

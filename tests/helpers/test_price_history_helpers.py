@@ -20,6 +20,7 @@ from helpers.price_history_helpers import (
     normalized_close,
     pct_from_anchor,
     previous_settled_close,
+    session_window_change_pct,
 )
 
 
@@ -486,3 +487,70 @@ class TestLastSessionChange:
             assert last_session_change("AAA", 90.0) is None
         with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame([0.0, 90.0])):
             assert last_session_change("AAA", 90.0) is None
+
+
+class TestLiveSessionWeekChange:
+    """In session the stored history ends yesterday, so the 5-session move is measured from close[-5], not close[-6]."""
+
+    SESSION_DAY = date(2026, 11, 23)
+
+    def _frame(self, end="2026-11-20", periods=10):
+        index = pd.bdate_range(end=end, periods=periods)
+        return pd.DataFrame({"Close": [100.0 + 10 * i for i in range(periods)]}, index=index)
+
+    def _clock(self, in_session=True, today=None):
+        return (
+            patch("helpers.price_history_helpers.exchange_local_date", return_value=today or self.SESSION_DAY),
+            patch("helpers.price_history_helpers.is_trading_session", return_value=in_session),
+        )
+
+    def _change(self, frame, price, in_session=True, today=None):
+        day, session = self._clock(in_session, today)
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame), day, session:
+            return session_window_change_pct("AAA", price)
+
+    def test_in_session_with_history_ending_yesterday_measures_from_the_close_five_bars_back(self):
+        frame = self._frame()
+        assert frame["Close"].iloc[-5] == 150.0
+        assert self._change(frame, 165.0) == (10.0, True)
+
+    def test_settled_history_ending_at_the_price_keeps_the_stored_five_session_move_and_is_not_live(self):
+        frame = self._frame()
+        assert self._change(frame, 190.0) == (round((190.0 - 140.0) / 140.0 * 100, 6), False)
+        assert self._change(frame, 190.0, in_session=False) == (round((190.0 - 140.0) / 140.0 * 100, 6), False)
+
+    def test_none_when_the_market_is_not_in_its_regular_session(self):
+        assert self._change(self._frame(), 165.0, in_session=False) is None
+
+    def test_none_when_the_history_is_shorter_than_the_window(self):
+        assert self._change(self._frame(periods=4), 165.0) is None
+
+    def test_none_when_a_session_is_missing_from_the_history(self):
+        frame = self._frame().drop(pd.Timestamp("2026-11-18"))
+        assert self._change(frame, 165.0) is None
+
+    def test_none_when_the_history_already_holds_todays_bar(self):
+        assert self._change(self._frame(end="2026-11-23"), 165.0) is None
+
+    def test_none_for_a_ticker_with_a_yahoo_reported_session(self):
+        day, session = self._clock()
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame()), day, session, \
+             patch("helpers.price_history_helpers.reported_session", return_value=("America/New_York", "17:00")):
+            assert session_window_change_pct("AAA", 165.0) is None
+
+    def test_none_without_history(self):
+        day, session = self._clock()
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=None), day, session:
+            assert session_window_change_pct("AAA", 165.0) is None
+
+    def test_portfolio_five_day_anchor_is_the_same_close_in_session_and_the_sixth_bar_back_otherwise(self, anchor_files):
+        frame = self._frame()
+        today = self.SESSION_DAY
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame):
+            day, session = self._clock(in_session=True)
+            with day, session:
+                assert _anchor_closes_for_ticker("AAA", today)["5d"] == 150.0
+                assert _anchor_closes_for_ticker("AAA", today, cache_only=True)["5d"] == 150.0
+            day, session = self._clock(in_session=False)
+            with day, session:
+                assert _anchor_closes_for_ticker("AAA", today)["5d"] == 140.0

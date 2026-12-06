@@ -13,16 +13,6 @@ from .helpers import call, table_counts, tool_data
 pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "reverse_dcf", "holding_price_limits")
 
 
-def _session_judge(open_tickers):
-    class Judge:
-        def __init__(self, tickers):
-            pass
-
-        def session(self, ticker, currency):
-            return (ticker in open_tickers, None)
-    return Judge
-
-
 class TestGetHoldings:
     def _rows(self, mcp_client, account="all"):
         data = tool_data(call(mcp_client, "get_holdings", {"account": account}))
@@ -71,38 +61,30 @@ class TestGetHoldings:
         units = data["units"]["implied_fcf_cagr/expectation_gap/dcf_verdict"]
         assert "0.07 = 7%" in units and "fraction points" in units and "equity-based" in units and "Priced for Perfection" in units
 
-    def test_week_change_is_the_five_session_move_to_the_last_stored_close(self, mcp_client, holdings_book):
+    def test_week_change_is_the_five_session_move_with_a_live_flag(self, mcp_client, holdings_book):
         def change(ticker, price, sessions):
             assert sessions == 5
-            return (10.0, 12.3456789) if ticker == "ZZMCPA" else None
-        with patch("mcp_server.tools.get_holdings.last_session_change", side_effect=change), \
-             patch("mcp_server.tools.get_holdings.QuoteSessionJudge", _session_judge(set())):
+            return (12.3456789, False) if ticker == "ZZMCPA" else (-3.21, True) if ticker == "ZZMCPU" else None
+        with patch("mcp_server.tools.get_holdings.session_window_change_pct", side_effect=change):
             data, rows = self._rows(mcp_client)
-        assert rows[(holdings_book["first"], "ZZMCPA")]["week_change_pct"] == 12.3457
-        assert rows[(holdings_book["second"], "ZZMCPA")]["week_change_pct"] == 12.3457
-        assert rows[(holdings_book["first"], "ZZMCPB")]["week_change_pct"] is None
+        for account in ("first", "second"):
+            row = rows[(holdings_book[account], "ZZMCPA")]
+            assert (row["week_change_pct"], row["week_change_is_live"]) == (12.3457, False)
+        unpriced = rows[(holdings_book["first"], "ZZMCPB")]
+        assert (unpriced["week_change_pct"], unpriced["week_change_is_live"]) == (None, None)
         line = next(m for m in data["missing"] if "week_change_pct" in m)
         assert "ZZMCPB" in line and "ZZMCPA" not in line
-        assert "week_change_pct" in data["units"]
+        assert "week_change_pct" in data["units"] and "week_change_is_live" in data["units"]
 
-    def test_week_change_missing_line_splits_open_market_tickers_from_the_rest(self, mcp_client, holdings_book):
-        with patch("mcp_server.tools.get_holdings.last_session_change", return_value=None), \
-             patch("mcp_server.tools.get_holdings.QuoteSessionJudge", _session_judge({"ZZMCPA", "ZZMCPU", "ZZMCPP"})), \
-             patch("mcp_server.tools.get_holdings.get_mutual_fund_tickers", return_value={"ZZMCPP"}):
+    def test_week_change_missing_line_names_only_tickers_without_a_value(self, mcp_client, holdings_book):
+        with patch("mcp_server.tools.get_holdings.session_window_change_pct", return_value=None):
             data, _ = self._rows(mcp_client)
         lines = [m for m in data["missing"] if "week_change_pct" in m]
-        open_line = next(m for m in lines if "while their market is open" in m)
-        other_line = next(m for m in lines if "does not end at market_price" in m)
-        assert open_line.endswith(": ZZMCPA, ZZMCPU") and "fills in after the nightly history update" in open_line
-        assert other_line.startswith("2 ticker(s)") and other_line.endswith(": ZZMCPB, ZZMCPP")
-        assert len(lines) == 2
-
-    def test_week_change_missing_line_has_no_open_market_part_when_every_market_is_closed(self, mcp_client, holdings_book):
-        with patch("mcp_server.tools.get_holdings.last_session_change", return_value=None), \
-             patch("mcp_server.tools.get_holdings.QuoteSessionJudge", _session_judge(set())):
+        assert len(lines) == 1 and "while their market is open" not in lines[0]
+        assert lines[0].startswith("4 ticker(s)") and lines[0].endswith(": ZZMCPA, ZZMCPB, ZZMCPP, ZZMCPU")
+        with patch("mcp_server.tools.get_holdings.session_window_change_pct", return_value=(1.0, True)):
             data, _ = self._rows(mcp_client)
-        lines = [m for m in data["missing"] if "week_change_pct" in m]
-        assert len(lines) == 1 and "does not end at market_price" in lines[0] and "while their market is open" not in lines[0]
+        assert not any("week_change_pct" in m for m in data["missing"])
 
     def test_extended_hours_move_is_a_separate_field_never_merged_into_the_price(self, mcp_client, holdings_book):
         _, rows = self._rows(mcp_client, f"acct:{holdings_book['first']}")
