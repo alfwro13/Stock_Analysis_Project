@@ -76,7 +76,7 @@ Dip Radar monitors need no request: when a Portfolio or Watchlist ticker worth o
 
 ## Suspected wrong data
 
-If a value still looks wrong after one retry or a cross-check with another tool, call `report_data_issue` and tell the operator. Missing entries, pending features and freshness statuses are logged already; do not report those.
+If a value still looks wrong after one retry or a cross-check with another tool, call `report_data_issue` and tell the operator. Missing entries, pending features and freshness statuses are logged already, and expected entries are correct by design; do not report those.
 
 ## Shape of a recommendation
 

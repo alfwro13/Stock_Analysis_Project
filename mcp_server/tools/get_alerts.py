@@ -17,7 +17,7 @@ from scheduling.scheduler_engine import job_label, last_due_run_epoch, next_run_
 from time_engine import parse_stored_utc
 from utils import clean_display_text
 
-from ..envelope import envelope, iso_from_stored_utc, iso_utc
+from ..envelope import ExpectedGap, envelope, iso_from_stored_utc, iso_utc
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
 
@@ -94,7 +94,8 @@ def _trap_monitor(since: str, missing: list, ticker: Optional[str]) -> tuple:
         missing.append("Market Trap & Recovery Monitor has produced no results yet")
     elif last_scan < since:
         line = f"{job_label(TRAP_MONITOR_JOB_ID)} last scanned at {iso_from_stored_utc(last_scan)}, before the requested window"
-        missing.append(line + _trap_schedule_note(since, last_scan))
+        note = _trap_schedule_note(since, last_scan)
+        missing.append(ExpectedGap(line + note) if note else line)
     flagged = sorted(
         (r for r in results if r["phase"] in ALERT_PHASES and r["scan_ts"] and r["scan_ts"] >= since and (not ticker or r["ticker"] == ticker)),
         key=lambda r: ALERT_PHASES.index(r["phase"]),

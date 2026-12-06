@@ -21,12 +21,24 @@ def _day(days_from_now=0):
     return (datetime.now(timezone.utc) + timedelta(days=days_from_now)).strftime("%Y-%m-%d")
 
 
-pytestmark = pytest.mark.restore_tables("watchlist_target_changes")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "scheduler_run_history")
 
 
 def _at(days_from_now=0, hours=14):
     base = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     return (base + timedelta(days=days_from_now, hours=hours)).strftime(_STAMP)
+
+
+def _filled(finished_at, job_id="macro_calendar_job"):
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO scheduler_run_history (job_id, started_at, finished_at, duration_sec, trigger_source, status) VALUES (?, ?, ?, 1.0, 'scheduled', 'success')",
+            (job_id, finished_at, finished_at),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def _stamp(**delta):
@@ -100,7 +112,7 @@ def _calendar(client, **arguments):
 class TestTickerDates:
     def test_envelope_and_window(self, mcp_client, calendar):
         data = _calendar(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "dip_radar", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
         assert (data["data"]["days"], data["data"]["from"], data["data"]["to"]) == (7, _day(0), _day(7))
 
     def test_earnings_inside_the_window_soonest_first_with_the_list(self, mcp_client, calendar):
@@ -222,7 +234,8 @@ class TestMacroEvents:
         _delete_event("zz-late")
         data = _calendar(mcp_client, days=30)
         covered_to = data["data"]["macro_events"]["covered_to"]
-        assert any(f"week ending Saturday {covered_to}" in m for m in data["missing"]) and data["incomplete"] is True
+        assert any(f"week ending Saturday {covered_to}" in m for m in data["expected"])
+        assert not any("feed covers" in m for m in data["missing"])
 
     def test_a_feed_week_that_has_ended_says_the_new_week_is_stored_on_the_next_run(self, mcp_client, calendar):
         for event_id in ("zz-cpi", "zz-boe", "zz-mpc", "zz-late", "zz-past"):
@@ -240,7 +253,7 @@ class TestMacroEvents:
     def test_a_window_inside_the_current_feed_week_gets_no_new_week_note(self, mcp_client, calendar):
         _delete_event("zz-late")
         data = _calendar(mcp_client, days=30)
-        line = next(m for m in data["missing"] if "feed covers" in m)
+        line = next(m for m in data["expected"] if "feed covers" in m)
         assert "has not switched" not in line
 
     def test_covered_to_is_the_saturday_ending_the_feed_week_of_the_newest_event(self, mcp_client, calendar):
@@ -283,11 +296,66 @@ class TestMacroEvents:
             conn.commit()
         finally:
             conn.close()
+        _filled(_stamp(hours=1))
         data = _calendar(mcp_client)
         line = next(m for m in data["missing"] if m.startswith("The actual is not stored yet"))
         assert f"Unemployment Rate ({_day(-1)})" in line
         assert "Warsh" not in line and "CPI m/m" not in line and "Core CPI" not in line
         assert data["incomplete"] is True
+
+    def test_a_released_event_with_no_successful_fill_run_is_missing_not_expected(self, mcp_client, calendar):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM scheduler_run_history WHERE job_id = 'macro_calendar_job'")
+            _event(conn, "zz-due", _at(-1), "Unemployment Rate")
+            conn.commit()
+        finally:
+            conn.close()
+        data = _calendar(mcp_client)
+        assert any(m.startswith("The actual is not stored yet") for m in data["missing"])
+        assert not any(m.startswith("The actual is not stored yet") for m in data["expected"])
+        assert data["incomplete"] is True
+
+    def test_an_event_released_after_the_last_fill_run_is_expected_not_missing(self, mcp_client, calendar):
+        conn = get_connection()
+        try:
+            _event(conn, "zz-due", _at(-1), "Unemployment Rate")
+            conn.commit()
+        finally:
+            conn.close()
+        _filled(_at(-2))
+        data = _calendar(mcp_client)
+        assert any(m.startswith("The actual is not stored yet") and f"Unemployment Rate ({_day(-1)})" in m for m in data["expected"])
+        assert not any(m.startswith("The actual is not stored yet") for m in data["missing"])
+        assert data["incomplete"] is False
+
+    def test_a_macro_actuals_fill_run_after_the_release_makes_the_awaiting_actual_a_fault(self, mcp_client, calendar):
+        conn = get_connection()
+        try:
+            _event(conn, "zz-due", _at(-1), "Unemployment Rate")
+            conn.commit()
+        finally:
+            conn.close()
+        _filled(_at(-2))
+        _filled(_at(-1, hours=16), job_id="macro_actuals_job")
+        data = _calendar(mcp_client)
+        assert any(m.startswith("The actual is not stored yet") and f"Unemployment Rate ({_day(-1)})" in m for m in data["missing"])
+        assert not any(m.startswith("The actual is not stored yet") for m in data["expected"])
+
+    def test_released_events_are_split_by_the_last_fill_run(self, mcp_client, calendar):
+        conn = get_connection()
+        try:
+            _event(conn, "zz-old", _at(-2), "Unemployment Rate")
+            _event(conn, "zz-new", _at(-1), "Core CPI m/m")
+            conn.commit()
+        finally:
+            conn.close()
+        _filled(_at(-2, 20))
+        data = _calendar(mcp_client)
+        fault = next(m for m in data["missing"] if m.startswith("The actual is not stored yet"))
+        expected = next(m for m in data["expected"] if m.startswith("The actual is not stored yet"))
+        assert "Unemployment Rate" in fault and "Core CPI" not in fault
+        assert "Core CPI m/m" in expected and "Unemployment Rate" not in expected
 
     def test_the_missing_actual_line_says_when_the_daily_run_fills_it(self, mcp_client, calendar):
         conn = get_connection()
@@ -296,6 +364,7 @@ class TestMacroEvents:
             conn.commit()
         finally:
             conn.close()
+        _filled(_stamp(hours=1))
         config = {"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": True, "CALENDAR_TIME": "05:30"}}}
         with patch("mcp_server.tools.get_calendar.load_config", return_value=config), patch("mcp_server.tools.get_calendar.get_user_tz", return_value=ZoneInfo("Europe/London")):
             line = next(m for m in _calendar(mcp_client)["missing"] if m.startswith("The actual is not stored yet"))
@@ -321,6 +390,7 @@ class TestMacroEvents:
             conn.commit()
         finally:
             conn.close()
+        _filled(_stamp(hours=1))
         with patch("mcp_server.tools.get_calendar.load_config", return_value={"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": False}}}):
             line = next(m for m in _calendar(mcp_client)["missing"] if m.startswith("The actual is not stored yet"))
         assert "which is not scheduled" in line
@@ -399,10 +469,27 @@ class TestWeekendFeedWeek:
         assert not any("feed covers" in m for m in data["missing"])
         assert data["incomplete"] is False and data["missing"] == []
 
-    def test_on_a_wednesday_the_line_stays_in_missing_without_a_note(self, mcp_client, calendar):
+    def _stale_feed(self, mcp_client):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM macro_calendar")
+            _event(conn, "zz-old-feed", _at(-12), "Fed Chairman Warsh Speaks")
+            conn.commit()
+        finally:
+            conn.close()
+        return _calendar(mcp_client, days=30)
+
+    def test_on_a_wednesday_a_feed_that_has_not_switched_stays_in_missing_without_a_note(self, mcp_client, calendar):
+        data = self._stale_feed(mcp_client)
+        line = next(m for m in data["missing"] if "feed covers the week ending Saturday" in m)
+        assert "the feed has not switched to the new week" in line and data["incomplete"] is True
+        assert "note" not in data["data"]["macro_events"] and not any("feed covers" in m for m in data["expected"])
+
+    def test_on_a_wednesday_a_current_feed_week_is_expected_not_missing(self, mcp_client, calendar):
         data = self._feed_ended_week(mcp_client)
-        assert any("feed covers the week ending Saturday" in m for m in data["missing"]) and data["incomplete"] is True
-        assert "note" not in data["data"]["macro_events"]
+        assert any("feed covers the week ending Saturday" in m and "has not switched" not in m for m in data["expected"])
+        assert not any("feed covers" in m for m in data["missing"])
+        assert data["incomplete"] is False and "note" not in data["data"]["macro_events"]
 
     def test_a_weekend_inside_the_feed_week_has_no_note(self, mcp_client, calendar, monkeypatch):
         monkeypatch.setattr("mcp_server.tools.get_calendar.now_local", lambda: datetime(2026, 11, 28, 12, 0))

@@ -33,6 +33,15 @@ FRESHNESS_UNITS = (
     "session.markets: trading_day true means the market holds a session today, opened or not; "
     "last_session is the latest closed session; next_session is the next session after today, never today"
 )
+EXPECTED_UNITS = (
+    "missing lists gaps that may be faults (incomplete is true exactly when it is non-empty); expected lists null values that are "
+    "correct by design (a recent listing without enough history, a ticker outside a feature's scope, data that arrives with a later "
+    "scheduled run): mention one when it bears on the answer, never report it as a problem"
+)
+
+
+class ExpectedGap(str):
+    """A missing-data line that is correct by design: envelope() lists it under expected, so the problem log never stores it."""
 
 
 def iso_utc(epoch: float) -> str:
@@ -150,6 +159,8 @@ def envelope(
     session = _session_context()
     verdict = _verdict(behind, session, behind_reason, _next_update(job_id))
     pending = [entry for entry in (freshness.pending(key) for key in features) if entry]
+    expected = [str(line) for line in missing if isinstance(line, ExpectedGap)]
+    missing = [line for line in missing if not isinstance(line, ExpectedGap)]
     return sanitize_floats({
         "as_of": None if as_of is None else iso_utc(as_of),
         "age_seconds": age_seconds,
@@ -158,10 +169,11 @@ def envelope(
         "freshness": verdict,
         "pending_features": pending,
         "base_currency": BASE_CURRENCY,
-        "units": {**units, "freshness": FRESHNESS_UNITS},
+        "units": {**units, "freshness": FRESHNESS_UNITS, "expected": EXPECTED_UNITS},
         "stale": verdict["status"] == "behind",
         "incomplete": bool(missing),
         "missing": missing,
+        "expected": expected,
         "dip_radar": _dip_radar_block(),
         "data": data,
     })

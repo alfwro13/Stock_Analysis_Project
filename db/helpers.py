@@ -139,6 +139,30 @@ def get_news_counts_since(tickers: list, since_epoch: float) -> tuple:
             conn.close()
 
 
+def get_tracked_since(tickers: list) -> dict:
+    """{ticker: UTC stamp or date}: the earliest Watchlist add or account transaction per ticker, the time it entered the held-and-watched jobs' scope."""
+    if not tickers:
+        return {}
+    by_upper = {t.upper(): t for t in tickers}
+    upper = list(by_upper)
+    conn = None
+    try:
+        conn = get_connection()
+        marks = ",".join("?" * len(upper))
+        rows = conn.execute(
+            f"""SELECT ticker, MIN(since) FROM (
+                   SELECT UPPER(ticker) AS ticker, added_at AS since FROM watchlist_items WHERE UPPER(ticker) IN ({marks})
+                   UNION ALL
+                   SELECT UPPER(ticker), txn_date FROM account_transactions WHERE UPPER(ticker) IN ({marks})
+               ) WHERE since IS NOT NULL GROUP BY ticker""",
+            (*upper, *upper),
+        ).fetchall()
+        return {by_upper[r[0]]: r[1] for r in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
 def get_alert_notification(notification_id: int) -> Optional[dict]:
     """The `system_notifications` row with this id when its type is in `notifications.notification_engine.ALERT_MESSAGE_TYPES`, else None; a read failure raises."""
     from notifications.notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module

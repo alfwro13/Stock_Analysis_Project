@@ -79,6 +79,11 @@ class TestParse:
         body = enveloped("market_closed", missing=["No price for A", "No price for B", "No price for A"])
         assert problems.parse(body, "get_holdings") == [("missing", "No price for A"), ("missing", "No price for B")]
 
+    def test_expected_entries_are_never_a_problem(self):
+        envelope = {"freshness": {"status": "current", "reason": None}, "missing": ["Gap"], "expected": ["Recent listing"], "data": {}}
+        body = answer({"content": [{"type": "text", "text": "ignored"}], "structuredContent": envelope, "isError": False})
+        assert problems.parse(body, "get_holdings") == [("missing", "Gap")]
+
     def test_the_envelope_is_read_from_the_text_when_there_is_no_structured_content(self):
         body = enveloped("behind", "Old", missing=["Gap"], structured=False)
         assert problems.parse(body, "get_holdings") == [("behind", "Old"), ("missing", "Gap")]

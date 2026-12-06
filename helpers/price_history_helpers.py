@@ -9,7 +9,7 @@ from typing import Dict, Optional, Tuple
 
 import pandas as pd
 
-from constants import DAILY_DIVIDEND_COLUMN, DIVIDEND_ADJUST_MAX_FRACTION, DIVIDEND_BOOKED_WINDOW_DAYS, MCP_WEEK_CHANGE_SESSIONS
+from constants import DAILY_DIVIDEND_COLUMN, DIVIDEND_ADJUST_MAX_FRACTION, DIVIDEND_BOOKED_WINDOW_DAYS, MCP_WEEK_CHANGE_SESSIONS, QUANT_SCAN_MIN_BARS
 from daily_history_writer import history_exchange
 from data_engine import daily_history_cache_revision, load_or_fetch_daily_history
 from markets.market_session_helpers import reported_session
@@ -163,6 +163,16 @@ def load_daily_close(ticker: str, *, cache_only: bool = False, read_only: bool =
     if df is None or "Close" not in df.columns:
         return None
     return normalized_close(df["Close"], tail)
+
+
+def short_history_tickers(tickers: list) -> set:
+    """Tickers whose stored daily history has fewer bars than the Quant Scan needs (a recent listing); a ticker with no stored history is not one."""
+    short = set()
+    for ticker in tickers:
+        df = load_or_fetch_daily_history(ticker, cache_only=True, read_only=True, columns=["Close"])
+        if df is not None and len(df) < QUANT_SCAN_MIN_BARS:
+            short.add(ticker)
+    return short
 
 
 def previous_settled_close(ticker: str, live_date: date) -> Optional[float]:

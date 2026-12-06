@@ -772,3 +772,65 @@ def test_max_todays_high_impact_volatility_warning_filters_impact_day_and_passed
         assert db_helpers.max_todays_high_impact_volatility_warning(conn) is None
     finally:
         conn.close()
+
+
+# ── get_tracked_since ─────────────────────────────────────────────────────────
+
+class TestGetTrackedSince:
+    TICKERS = ("ZZTRKW", "ZZTRKT", "ZZTRKB", "ZZTRKN")
+
+    @pytest.fixture
+    def accounts(self):
+        from db.account_store import get_watchlist_account
+        account = _db.create_account("TrackedSinceAcc", "GBP", initial_cash=0.0)
+        book = get_watchlist_account()
+        try:
+            yield account, book["id"]
+        finally:
+            conn = _conn()
+            try:
+                conn.execute("DELETE FROM account_transactions WHERE account_id = ?", (account,))
+                conn.execute("DELETE FROM accounts WHERE id = ?", (account,))
+                conn.executemany("DELETE FROM watchlist_items WHERE ticker = ?", [(t,) for t in self.TICKERS])
+                conn.commit()
+            finally:
+                conn.close()
+
+    @staticmethod
+    def _watch(book_id, ticker, added_at):
+        conn = _conn()
+        try:
+            conn.execute("INSERT INTO watchlist_items (account_id, ticker, added_at) VALUES (?, ?, ?)", (book_id, ticker, added_at))
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _buy(account, ticker, day):
+        _db.add_transaction(account, "Buy", day, ticker=ticker, currency="GBP", quantity=1, unit_price=10, exchange_rate=1.0)
+
+    def test_no_tickers_is_empty(self):
+        assert db_helpers.get_tracked_since([]) == {}
+
+    def test_a_watchlist_add_gives_its_added_at(self, accounts):
+        self._watch(accounts[1], "ZZTRKW", "2026-03-04 10:00:00")
+        assert db_helpers.get_tracked_since(["ZZTRKW"]) == {"ZZTRKW": "2026-03-04 10:00:00"}
+
+    def test_a_transaction_gives_its_date(self, accounts):
+        self._buy(accounts[0], "ZZTRKT", "2026-02-01")
+        assert db_helpers.get_tracked_since(["ZZTRKT"]) == {"ZZTRKT": "2026-02-01"}
+
+    def test_the_earliest_of_both_sources_wins_in_either_order(self, accounts):
+        self._watch(accounts[1], "ZZTRKB", "2026-03-04 10:00:00")
+        self._buy(accounts[0], "ZZTRKB", "2026-05-01")
+        assert db_helpers.get_tracked_since(["ZZTRKB"]) == {"ZZTRKB": "2026-03-04 10:00:00"}
+        self._buy(accounts[0], "ZZTRKB", "2026-01-15")
+        assert db_helpers.get_tracked_since(["ZZTRKB"]) == {"ZZTRKB": "2026-01-15"}
+
+    def test_a_lowercase_request_matches_and_keeps_the_given_spelling(self, accounts):
+        self._buy(accounts[0], "ZZTRKC", "2026-02-01")
+        assert db_helpers.get_tracked_since(["zztrkc"]) == {"zztrkc": "2026-02-01"}
+
+    def test_a_ticker_never_watched_or_traded_is_absent(self, accounts):
+        self._buy(accounts[0], "ZZTRKT", "2026-02-01")
+        assert db_helpers.get_tracked_since(["ZZTRKT", "ZZTRKN"]) == {"ZZTRKT": "2026-02-01"}

@@ -70,6 +70,14 @@ def _last_session_on_or_before(day: date) -> date:
     return day
 
 
+def added_after_last_run(since: Optional[str], job_id: str) -> bool:
+    """True when a ticker entered the job's scope (stored UTC stamp or date) after the job's latest successful run, so the job has not reached it yet."""
+    from scheduling.scheduler_engine import last_success_finished_at
+
+    last = last_success_finished_at(job_id)
+    return bool(since and last and since > last)
+
+
 def schedule_behind(job_id: str, as_of: Optional[float], *, date_only: bool = False) -> Optional[bool]:
     """Whether data stamped as_of misses a run the job's own trigger made due (its FREQUENCY, window and timezone); None when the job is not scheduled.
     date_only: as_of is a data date (00:00 UTC), so it is behind only when older than the last LSE/NYSE session on or before the due run's local date."""

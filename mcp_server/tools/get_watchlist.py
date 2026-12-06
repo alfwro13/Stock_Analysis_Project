@@ -17,6 +17,7 @@ from db.database import get_watchlist_tickers
 from db.account_store import get_all_holding_price_limits, get_watchlist_account
 from db.helpers import get_mutual_fund_tickers, get_next_earnings_dates, parse_utc_epoch
 from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
+from helpers.price_history_helpers import short_history_tickers
 from markets.market_pulse import get_all_cached_pulse
 from pages.page_data_signal_rows import fetch_watchlist_signal_rows
 from quant.score_analysis import (
@@ -30,7 +31,7 @@ from risk.xray_engine import BENCHMARK_SYMBOL
 
 from .. import freshness
 from ..discovery import CompositeScore, list_flags
-from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, envelope, iso_utc
+from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, envelope, iso_utc
 from ..server import READ_ONLY, server
 from ..prices import cached_price, refresh_behind_quotes
 
@@ -223,10 +224,14 @@ def get_watchlist(
     if no_change:
         missing.append(f"{len(no_change)} Watchlist ticker(s) have no day change, so price.day_change and day_change_pct are null: " + ", ".join(no_change))
     if no_ml and not freshness.pending("ml_confidence"):
-        missing.append(
-            f"{len(no_ml)} Watchlist ticker(s) have no ML Confidence score from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days, "
-            f"so ml_confidence is null and regime_weighted_score, which needs it, is null too (Daily ML Inference scores only tickers the Quant Scan has scored, which needs {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none): " + ", ".join(no_ml)
-        )
+        short = short_history_tickers(no_ml)
+        for group, gap in (([t for t in no_ml if t not in short], str), ([t for t in no_ml if t in short], ExpectedGap)):
+            if group:
+                missing.append(gap(
+                    f"{len(group)} Watchlist ticker(s) have no ML Confidence score from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days, "
+                    f"so ml_confidence is null and regime_weighted_score, which needs it, is null too (Daily ML Inference scores only tickers the Quant Scan has scored, which needs {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none)"
+                    + ("; these have fewer stored bars" if gap is ExpectedGap else "") + ": " + ", ".join(group)
+                ))
     known = [e for e in epochs if e is not None]
     next_offset = offset + len(entries) if offset + len(entries) < total else None
     return envelope(

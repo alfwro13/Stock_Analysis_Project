@@ -20,12 +20,12 @@ from db.helpers import (
     get_recent_alert_notifications,
 )
 from pages.page_helpers import get_portfolio_heat_row
-from helpers.price_history_helpers import load_daily_close, pct_from_anchor
+from helpers.price_history_helpers import load_daily_close, pct_from_anchor, short_history_tickers
 from news.sentiment_engine import bucket_fear_greed
 from time_engine import home_exchange_day_start_utc, home_exchange_local_date
 from utils import clean_display_text, is_synthetic_ticker
 
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc
 from ..freshness import pending
 from ..server import READ_ONLY, server
 
@@ -110,11 +110,19 @@ def _alerts(window: _Window, missing: list) -> dict:
     return dated_part(None, {"total": sum(counts.values()), "counts": counts, "rows": rows, "truncated": len(fetched) > MCP_ALERTS_MAX_ROWS}, as_of=rows[0]["at"] if rows else None, ages=False)
 
 
+def _split_short(tickers: list, missing: list, text) -> None:
+    """Recent listings (fewer stored bars than the Quant Scan needs) are an expected gap; the other tickers a possible fault."""
+    short = short_history_tickers(tickers)
+    for group, gap in (([t for t in tickers if t not in short], str), ([t for t in tickers if t in short], ExpectedGap)):
+        if group:
+            missing.append(gap(text(_named(group), gap is ExpectedGap)))
+
+
 def _signal_flips(window: _Window, missing: list) -> dict:
     series = history_window("score_history", window.since, window.tickers)
     absent = [t for t in window.tickers if t not in series]
     if series and absent:
-        missing.append(f"No Signal history for {_named(absent)}, so their signal change is null; the Quant Scan scores a ticker only once it has {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none")
+        _split_short(absent, missing, lambda names, short: f"No Signal history for {names}, so their signal change is null; the Quant Scan scores a ticker only once it has {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none" + ("; these have fewer stored bars" if short else ""))
     comparable = _history_notes("Signal", series, window, "tickers", missing)
     flips, moves = [], []
     for ticker, entry in comparable.items():
@@ -194,7 +202,7 @@ def _big_moves(window: _Window, missing: list) -> dict:
         missing.append(f"Daily close history starts after {window.since} for {_named(late)}, so their move covers fewer than {window.days} days")
     no_vol = [r["ticker"] for r in rows if r["normal_move_pct"] is None]
     if no_vol:
-        missing.append(f"No hist_vol_20 for {_named(no_vol)}, so their normal move and sigma are null and they are never flagged as big; hist_vol_20 comes from the Quant Scan, which scores a ticker only once it has {QUANT_SCAN_MIN_BARS} daily bars")
+        _split_short(no_vol, missing, lambda names, short: f"No hist_vol_20 for {names}, so their normal move and sigma are null and they are never flagged as big; hist_vol_20 comes from the Quant Scan, which scores a ticker only once it has {QUANT_SCAN_MIN_BARS} daily bars" + ("; these have fewer stored bars" if short else ""))
     ordered = sorted(rows, key=lambda r: (-abs(r["move_pct"]), r["ticker"]))
     clean = lambda r: {k: v for k, v in r.items() if k != "_big"}  # noqa: E731
     last_date = max((r["to_date"] for r in rows), default=None)
@@ -337,7 +345,7 @@ def _news(window: _Window, missing: list) -> dict:
         missing.append("No news articles are stored, so the counts are unavailable")
     elif window.days > _news_retention_days():
         kept = _news_retention_days()
-        missing.append(f"News is kept for {kept} days (oldest stored article {iso_utc(oldest)[:10]}), so its counts cover {kept} days")
+        missing.append(ExpectedGap(f"News is kept for {kept} days (oldest stored article {iso_utc(oldest)[:10]}), so its counts cover {kept} days"))
     rows = [{"ticker": c["ticker"], "articles": c["articles"], "newest_at": iso_utc(c["newest_at"])} for c in counts[:MCP_CHANGES_NEWS_TICKERS]]
     payload = {"articles": sum(c["articles"] for c in counts), "tickers_with_news": len(counts), "tickers": rows}
     return dated_part(None, payload, as_of=max((r["newest_at"] for r in rows), default=None), ages=False)

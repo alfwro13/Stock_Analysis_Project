@@ -184,6 +184,19 @@ class TestSignalFlips:
         assert any("single stored point for ZZCHB" in line for line in answer["missing"])
         assert any("No Signal history for" in line and "ZZCHC" in line and "only once it has 200 daily bars" in line for line in answer["missing"])
 
+    def test_a_short_history_ticker_without_signal_history_is_expected_and_the_others_a_missing_line(self, mcp_client, book):
+        score("ZZCHA", 8, 40, "Hold")
+        score("ZZCHA", 0, 71, "Buy")
+        with patch("mcp_server.tools.get_changes.short_history_tickers", return_value={"ZZCHC"}):
+            answer = changes(mcp_client)
+        expected = [line for line in answer["expected"] if "No Signal history for" in line]
+        assert len(expected) == 1 and "ZZCHC" in expected[0] and expected[0].endswith("; these have fewer stored bars")
+        assert not any("No Signal history for" in line and "ZZCHC" in line for line in answer["missing"])
+        with patch("mcp_server.tools.get_changes.short_history_tickers", return_value=set()):
+            answer = changes(mcp_client)
+        assert any("No Signal history for" in line and "ZZCHC" in line for line in answer["missing"])
+        assert not any("No Signal history for" in line for line in answer["expected"])
+
 
 class TestBuyRecommendationFlips:
     def test_a_flip_carries_both_ends_and_a_confluence_change_is_listed(self, mcp_client, book):
@@ -241,6 +254,20 @@ class TestBigMoves:
         assert moves["rows"] == [] and moves["top_movers"][0]["ticker"] == "ZZCHC"
         assert moves["top_movers"][0]["normal_move_pct"] is None and moves["top_movers"][0]["sigma"] is None
         assert any("No hist_vol_20 for ZZCHC" in line and "only once it has 200 daily bars" in line for line in answer["missing"])
+
+    def test_a_short_history_ticker_without_volatility_is_expected_and_the_others_a_missing_line(self, mcp_client, book):
+        series = {"ZZCHC": closes(100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 150.0)}
+        with patch("mcp_server.tools.get_changes.load_daily_close", self._series(series)), \
+             patch("mcp_server.tools.get_changes.short_history_tickers", return_value={"ZZCHC"}):
+            answer = changes(mcp_client)
+        expected = [line for line in answer["expected"] if "No hist_vol_20 for" in line]
+        assert len(expected) == 1 and "ZZCHC" in expected[0] and expected[0].endswith("; these have fewer stored bars")
+        assert not any("No hist_vol_20 for" in line for line in answer["missing"])
+        with patch("mcp_server.tools.get_changes.load_daily_close", self._series(series)), \
+             patch("mcp_server.tools.get_changes.short_history_tickers", return_value=set()):
+            answer = changes(mcp_client)
+        assert any("No hist_vol_20 for ZZCHC" in line for line in answer["missing"])
+        assert not any("No hist_vol_20 for" in line for line in answer["expected"])
 
     def test_a_short_price_history_starts_inside_the_window_and_is_named(self, mcp_client, book):
         vol("ZZCHA", 0.20)
@@ -503,13 +530,14 @@ class TestNews:
         self._article(1, "ZZCHA", 3)
         with patch("mcp_server.tools.get_changes.load_config", return_value={"SCHEDULING": {"NEWS_FEED": {"MAX_AGE_DAYS": 7}, "GFETCHER": {"MAX_AGE_DAYS": 7}}}):
             answer = changes(mcp_client, days=10)
-        assert any(f"News is kept for 7 days (oldest stored article {day(3)}), so its counts cover 7 days" in line for line in answer["missing"])
+        assert any(f"News is kept for 7 days (oldest stored article {day(3)}), so its counts cover 7 days" in line for line in answer["expected"])
+        assert not any(line.startswith("News is kept") for line in answer["missing"])
 
     def test_retention_is_read_from_the_settings_and_the_shorter_feed_counts(self, mcp_client, book):
         self._article(1, "ZZCHA", 2)
         with patch("mcp_server.tools.get_changes.load_config", return_value={"SCHEDULING": {"NEWS_FEED": {"MAX_AGE_DAYS": 14}, "GFETCHER": {"MAX_AGE_DAYS": 5}}}):
             answer = changes(mcp_client, days=6)
-        assert any("News is kept for 5 days" in line and "cover 5 days" in line for line in answer["missing"])
+        assert any("News is kept for 5 days" in line and "cover 5 days" in line for line in answer["expected"])
 
     def test_a_window_within_the_retention_has_no_news_line(self, mcp_client, book):
         self._article(1, "ZZCHA", 3)

@@ -218,6 +218,59 @@ class TestScheduleBehindDateOnly:
         assert freshness.schedule_behind("quant", self._date(2026, 11, 25), date_only=True) is True
 
 
+class TestAddedAfterLastRun:
+    JOB = "forensic_scores_job"
+
+    def _success(self, finished_at):
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO scheduler_run_history (job_id, started_at, finished_at, duration_sec, trigger_source, status) VALUES (?, ?, ?, 1.0, 'scheduled', 'success')",
+                (self.JOB, finished_at, finished_at),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    @pytest.fixture(autouse=True)
+    def _clean(self):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM scheduler_run_history WHERE job_id = ?", (self.JOB,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_a_job_without_a_success_has_reached_nobody_so_nothing_is_added_after_it(self):
+        assert freshness.added_after_last_run("2026-06-01 10:00:00", self.JOB) is False
+
+    def test_a_ticker_added_after_the_last_success_is_added_after_it(self):
+        self._success("2026-06-01 10:00:00")
+        assert freshness.added_after_last_run("2026-06-02 00:00:00", self.JOB) is True
+        assert freshness.added_after_last_run("2026-06-02", self.JOB) is True
+
+    def test_a_ticker_added_before_the_last_success_is_not(self):
+        self._success("2026-06-01 10:00:00")
+        assert freshness.added_after_last_run("2026-05-31 23:00:00", self.JOB) is False
+
+    def test_an_error_run_is_not_a_success(self):
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO scheduler_run_history (job_id, started_at, finished_at, duration_sec, trigger_source, status) VALUES (?, '2026-06-01 10:00:00', '2026-06-01 10:00:00', 1.0, 'scheduled', 'error')",
+                (self.JOB,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        assert freshness.added_after_last_run("2026-07-01 00:00:00", self.JOB) is False
+
+    @pytest.mark.parametrize("since", [None, ""])
+    def test_an_unknown_tracking_time_is_false(self, since):
+        self._success("2026-06-01 10:00:00")
+        assert freshness.added_after_last_run(since, self.JOB) is False
+
+
 class TestPending:
     FEATURE = "reverse_dcf"
     MARK = "feature_live:reverse_dcf"

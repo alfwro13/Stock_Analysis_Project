@@ -262,7 +262,7 @@ class TestQuoteRefresh:
 class TestRows:
     def test_envelope_and_every_watchlist_ticker_with_held_flagged(self, mcp_client, watchlist):
         data = _watchlist(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "dip_radar", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
         assert data["data"]["count"] == len(data["data"]["tickers"])
         assert {t["ticker"] for t in data["data"]["tickers"]} >= set(_TICKERS)
         assert _row(data, HELD)["held"] is True
@@ -420,6 +420,22 @@ class TestMissingMlConfidence:
         assert "needs 200 daily bars" in line
         assert sum("no ML Confidence score" in item for item in data["missing"]) == 1
         assert data["incomplete"] is True
+
+    def test_short_history_tickers_are_an_expected_line_and_the_others_stay_missing(self, mcp_client, watchlist):
+        with patch("mcp_server.tools.get_watchlist.short_history_tickers", return_value={WATCHED}):
+            data = _watchlist(mcp_client)
+        fault = self._ml_line(data)
+        expected = next(line for line in data["expected"] if "no ML Confidence score" in line)
+        assert expected.split(": ", 1)[0].endswith("; these have fewer stored bars") and expected.split(": ", 1)[1].split(", ") == [WATCHED]
+        named = fault.split(": ", 1)[1].split(", ")
+        assert WATCHED not in named and {STALE, BARE} <= set(named) and "fewer stored bars" not in fault
+        assert data["incomplete"] is True
+
+    def test_only_short_history_tickers_leave_the_answer_complete_of_that_gap(self, mcp_client, watchlist):
+        with patch("mcp_server.tools.get_watchlist.short_history_tickers", side_effect=lambda tickers: set(tickers)):
+            data = _watchlist(mcp_client)
+        assert self._ml_line(data) is None
+        assert sum("no ML Confidence score" in item for item in data["expected"]) == 1
 
     def test_while_ml_confidence_is_pending_the_line_is_suppressed_and_the_feature_listed(self, mcp_client, watchlist, monkeypatch):
         entry = {"feature": "ML Confidence", "reason": "new. Not a fault.", "next_update": None}

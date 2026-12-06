@@ -9,8 +9,9 @@ from constants import MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, QUA
 from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
-from db.helpers import get_next_earnings_dates, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
+from db.helpers import get_news_counts_since, get_next_earnings_dates, get_tracked_since, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
 from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
+from helpers.price_history_helpers import short_history_tickers
 from markets.market_pulse_write import upsert_live_price
 from markets.market_session_helpers import extended_quote_from_snapshot, regular_change_from_snapshot
 from pages.page_data_stock import QUANT_ONLY_SIGNAL, UNKNOWN_SIGNAL, load_stock_row
@@ -22,7 +23,7 @@ from data_sources import router
 from data_sources.types import Dataset
 
 from .. import freshness, research
-from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_utc
+from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc
 from ..prices import extended_part, cached_price
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
@@ -90,6 +91,11 @@ def _resolve(ticker: str) -> tuple:
     )
 
 
+def _no_news_since(ticker: str, since_epoch: float) -> bool:
+    counts, _ = get_news_counts_since([ticker], since_epoch)
+    return not counts
+
+
 def _risk_parts(row: dict, followed: bool, missing: list) -> tuple:
     """Tail risk and sentiment are scanned daily for held and watched tickers, weekly for the rest of the universe."""
     stale_after = NIGHTLY_STALE_AFTER_SECONDS if followed else _WEEKLY_STALE_AFTER_SECONDS
@@ -100,7 +106,11 @@ def _risk_parts(row: dict, followed: bool, missing: list) -> tuple:
         tail_risk = dated_part(date_epoch(row["tail_risk_date"]), {"var_95": row["var_95"], "cvar_95": row["cvar_95"]}, stale_after=stale_after)
     scored_at = row["sentiment_scored_at"]
     if row["sentiment_score"] is None or scored_at is None or scored_at < sentiment_fresh_since():
-        missing.append(f"No news sentiment scored in the last {sentiment_max_age_days()} days: sentiment is null")
+        fresh_since = sentiment_fresh_since()
+        if _no_news_since(row["ticker"], parse_utc_epoch(fresh_since)):
+            missing.append(ExpectedGap(f"No news sentiment in the last {sentiment_max_age_days()} days because no article about this ticker was stored in that time: sentiment is null"))
+        else:
+            missing.append(f"No news sentiment scored in the last {sentiment_max_age_days()} days: sentiment is null")
     else:
         sentiment = dated_part(parse_utc_epoch(scored_at), {"score": row["sentiment_score"]}, stale_after=stale_after)
     return tail_risk, sentiment
@@ -254,7 +264,8 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         })
         epochs.extend((technical_epoch, ml_epoch))
         if quant_epoch is None:
-            missing.append(f"No quant_signals row: technicals and ML values are null; the Quant Scan scores a ticker only with {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none")
+            line = f"No quant_signals row: technicals and ML values are null; the Quant Scan scores a ticker only with {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none"
+            missing.append(ExpectedGap(line + "; this ticker has fewer stored bars") if short_history_tickers([ticker]) else line)
         else:
             if row["ml_confidence_score"] is None and not freshness.pending("ml_confidence"):
                 missing.append(_MISSING_ML_CONFIDENCE)
@@ -263,6 +274,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
     else:
         missing.append("No stock_signals or quant_signals data yet: trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML values and earnings are null")
     if covered:
+        tracked_since = get_tracked_since([ticker]).get(ticker)
         valuation = dated_part(signals_epoch, _valuation(row))
         fundamentals = dated_part(signals_epoch, _fundamentals(row))
         forensic_epoch = parse_utc_epoch(row["forensic_last_updated"]) or None
@@ -275,7 +287,10 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         dcf_row = get_reverse_dcf_values([ticker]).get(ticker)
         if dcf_row is None:
             if not freshness.pending("reverse_dcf"):
-                missing.append("No Reverse DCF has been computed for this ticker yet: reverse_dcf is null")
+                line = "No Reverse DCF has been computed for this ticker yet: reverse_dcf is null"
+                if freshness.added_after_last_run(tracked_since, "quant_analysis_job"):
+                    line = ExpectedGap(line + f"; it was added after the last {job_label('quant_analysis_job')} run, which computes it")
+                missing.append(line)
         else:
             dcf_epoch = parse_utc_epoch(dcf_row["computed_at"]) or None
             reverse_dcf = dated_part(dcf_epoch, _reverse_dcf(dcf_row), job_id="quant_analysis_job")
@@ -283,13 +298,14 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         if row["quote_type"] == "EQUITY" and forensic_epoch is None:
             if ticker in DataEngine().get_all_tickers():
                 next_run = next_run_epoch("forensic_scores_job")
-                missing.append(
+                line = (
                     f"Forensic scores have not been computed for this ticker: the monthly {job_label('forensic_scores_job')} run"
                     + ("" if next_run is None else f" (next {iso_utc(next_run)[:10]})")
                     + " scores tickers whose quarterly statements Yahoo supplies; a ticker added after the last run gets them with the next one, and one Yahoo has no balance sheet for never does"
                 )
+                missing.append(ExpectedGap(line) if freshness.added_after_last_run(tracked_since, "forensic_scores_job") else line)
             else:
-                missing.append(_FORENSIC_OUT_OF_SCOPE)
+                missing.append(ExpectedGap(_FORENSIC_OUT_OF_SCOPE))
     elif in_universe:
         missing.append("Universe scan only (no stock_signals row): valuation, fundamentals, reverse DCF, forensic scores and earnings are null")
 

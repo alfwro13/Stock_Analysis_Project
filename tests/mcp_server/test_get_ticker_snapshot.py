@@ -18,7 +18,7 @@ from db.account_store import add_watchlist_item, get_watchlist_account, upsert_h
 
 from .helpers import ACCOUNT_TABLES, EXPECTED_TOOLS, call, error_text, table_counts, tool_data
 
-pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance", "scheduler_run_history", "news_articles")
 
 HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN = "ZZSNAPH", "ZZSNAPW", "ZZSNAPQ", "ZZSNAPN", "ZZSNAPT"
 _TICKERS = (HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN)
@@ -148,6 +148,35 @@ def book(fundamentals_dir):
             conn.close()
 
 
+def _news_article(ticker, days_ago):
+    published = int(time.time() - days_ago * 86400)
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO news_articles (article_id, ticker, source_list, headline, published_at, fetched_at, feed_source) VALUES (?, ?, 'portfolio', 'h', ?, ?, 'yahoo')",
+            (f"zzsnap-{ticker}-{published}", ticker, published, published),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _job_succeeded(job_id, finished_at):
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO scheduler_run_history (job_id, started_at, finished_at, duration_sec, trigger_source, status) VALUES (?, ?, ?, 1.0, 'scheduled', 'success')",
+            (job_id, finished_at, finished_at),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+BEFORE_TRACKED = "2025-12-01 00:00:00"
+AFTER_TRACKED = "2099-01-01 00:00:00"
+
+
 def _snapshot(client, ticker=HELD):
     return tool_data(call(client, "get_ticker_snapshot", {"ticker": ticker}))
 
@@ -155,7 +184,7 @@ def _snapshot(client, ticker=HELD):
 class TestHeldTicker:
     def test_envelope_and_coverage(self, mcp_client, book):
         data = _snapshot(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "dip_radar", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
         body = data["data"]
         assert (body["ticker"], body["name"], body["coverage"]) == (HELD, "Held Corp", "full")
         assert (body["sector"], body["country"], body["quote_type"]) == ("Technology", "United Kingdom", "EQUITY")
@@ -407,6 +436,31 @@ class TestReverseDcf:
         data = _snapshot(mcp_client)
         assert data["data"]["reverse_dcf"] is None
         assert any("Reverse DCF" in item for item in data["missing"]) and data["incomplete"] is True
+        assert not any("Reverse DCF" in item for item in data["expected"])
+
+    def test_a_missing_row_for_a_ticker_added_after_the_last_run_is_expected(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM reverse_dcf WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        _job_succeeded("quant_analysis_job", BEFORE_TRACKED)
+        data = _snapshot(mcp_client)
+        assert data["data"]["reverse_dcf"] is None
+        assert any("No Reverse DCF has been computed" in item and "it was added after the last" in item for item in data["expected"])
+        assert not any("Reverse DCF" in item for item in data["missing"]) and data["incomplete"] is False
+
+    def test_a_missing_row_for_a_ticker_older_than_the_last_run_stays_missing(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM reverse_dcf WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        _job_succeeded("quant_analysis_job", AFTER_TRACKED)
+        data = _snapshot(mcp_client)
+        assert any("Reverse DCF" in item for item in data["missing"]) and not any("Reverse DCF" in item for item in data["expected"])
 
     def test_a_universe_only_ticker_has_no_block(self, mcp_client, book, yahoo):
         yahoo.get_quote_snapshot.side_effect = None
@@ -498,7 +552,7 @@ class TestForensicMissingWording:
              patch("mcp_server.tools.get_ticker_snapshot.next_run_epoch", return_value=next_run):
             engine.return_value.get_all_tickers.return_value = [HELD]
             data = _snapshot(mcp_client)
-        assert get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE not in data["missing"]
+        assert get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE not in data["missing"] + data["expected"]
         return next(item for item in data["missing"] if "Forensic" in item)
 
     def test_an_in_scope_ticker_is_told_the_monthly_run_and_its_date(self, mcp_client, book):
@@ -515,9 +569,28 @@ class TestForensicMissingWording:
         with patch("mcp_server.tools.get_ticker_snapshot.DataEngine") as engine:
             engine.return_value.get_all_tickers.return_value = []
             data = _snapshot(mcp_client)
-        assert get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE in data["missing"]
-        assert not any("monthly Forensic" in item for item in data["missing"])
+        assert get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE in data["expected"]
+        assert get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE not in data["missing"]
+        assert not any("monthly Forensic" in item for item in data["missing"] + data["expected"])
         assert "not a fault" in get_ticker_snapshot._FORENSIC_OUT_OF_SCOPE
+
+    def test_an_in_scope_ticker_added_after_the_last_run_is_expected(self, mcp_client, book):
+        _job_succeeded("forensic_scores_job", BEFORE_TRACKED)
+        _clear_forensic(HELD)
+        with patch("mcp_server.tools.get_ticker_snapshot.DataEngine") as engine:
+            engine.return_value.get_all_tickers.return_value = [HELD]
+            data = _snapshot(mcp_client)
+        assert any("Forensic scores have not been computed" in item for item in data["expected"])
+        assert not any("Forensic" in item for item in data["missing"]) and data["incomplete"] is False
+
+    def test_an_in_scope_ticker_older_than_the_last_run_stays_missing(self, mcp_client, book):
+        _job_succeeded("forensic_scores_job", AFTER_TRACKED)
+        _clear_forensic(HELD)
+        with patch("mcp_server.tools.get_ticker_snapshot.DataEngine") as engine:
+            engine.return_value.get_all_tickers.return_value = [HELD]
+            data = _snapshot(mcp_client)
+        assert any("Forensic scores have not been computed" in item for item in data["missing"])
+        assert not any("Forensic" in item for item in data["expected"])
 
 
 def _ml_missing(data):
@@ -595,6 +668,14 @@ class TestMissingMl:
         data = _snapshot(mcp_client, WATCHED)
         assert _ml_missing(data) == []
         assert any("No quant_signals row" in line and "200 daily bars" in line for line in data["missing"])
+        assert not any("No quant_signals row" in line for line in data["expected"])
+
+    def test_no_quant_row_on_a_short_history_ticker_is_expected(self, mcp_client, book):
+        with patch("mcp_server.tools.get_ticker_snapshot.short_history_tickers", return_value={WATCHED}) as short:
+            data = _snapshot(mcp_client, WATCHED)
+        short.assert_called_once_with([WATCHED])
+        assert any("No quant_signals row" in line and line.endswith("; this ticker has fewer stored bars") for line in data["expected"])
+        assert not any("No quant_signals row" in line for line in data["missing"])
 
     def test_a_newer_unbanded_row_does_not_hide_a_banded_older_row(self, mcp_client, book):
         conn = get_connection()
@@ -800,13 +881,23 @@ class TestTailRiskAndSentiment:
 
     def test_a_score_older_than_the_sentiment_window_is_null_with_a_missing_line(self, mcp_client, book):
         _update_quant(HELD, f"sentiment_scored_at = '{_stamp(_utc(days_ago=sentiment_max_age_days() + 5))}'")
+        _news_article(HELD, 1)
         data = _snapshot(mcp_client)
         assert data["data"]["sentiment"] is None and data["data"]["tail_risk"] is not None
         assert data["missing"] == [f"No news sentiment scored in the last {sentiment_max_age_days()} days: sentiment is null"]
-        assert data["incomplete"] is True
+        assert data["incomplete"] is True and data["expected"] == []
+
+    def test_no_stored_article_in_the_window_makes_the_null_sentiment_expected(self, mcp_client, book):
+        _update_quant(HELD, f"sentiment_scored_at = '{_stamp(_utc(days_ago=sentiment_max_age_days() + 5))}'")
+        _news_article(HELD, sentiment_max_age_days() + 5)
+        data = _snapshot(mcp_client)
+        assert data["data"]["sentiment"] is None
+        assert data["missing"] == [] and data["incomplete"] is False
+        assert data["expected"] == [f"No news sentiment in the last {sentiment_max_age_days()} days because no article about this ticker was stored in that time: sentiment is null"]
 
     def test_a_score_without_a_scoring_time_is_null_not_shown(self, mcp_client, book):
         _update_quant(HELD, "sentiment_scored_at = NULL")
+        _news_article(HELD, 1)
         data = _snapshot(mcp_client)
         assert data["data"]["sentiment"] is None and len(data["missing"]) == 1
 
