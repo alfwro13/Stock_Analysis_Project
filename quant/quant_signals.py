@@ -12,7 +12,7 @@ import ta
 
 from config import HISTORICAL_DIR, FUNDAMENTALS_DIR
 from db.database import get_connection, get_universe_tickers, log_score_event
-from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction
+from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction, log_price_to_book_replacements
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
 )
@@ -566,7 +566,7 @@ class QuantEngine:
 
             trailing_pe = info.get('trailingPE', None)
             forward_pe = info.get('forwardPE', None)
-            price_to_book, price_to_sales = currency_safe_price_ratios(info, currency)
+            price_to_book, price_to_sales = currency_safe_price_ratios(info, currency, ticker)
             free_cash_flow = info.get('freeCashflow', None)
             market_cap = info.get('marketCap', None)
             profit_margin = info.get('profitMargins', None)
@@ -959,6 +959,7 @@ class QuantEngine:
             if skipped[kind]:
                 logger.info("Quant scan skipped %d file(s) whose stored history %s: %s",
                             len(skipped[kind]), reason, ", ".join(sorted(skipped[kind])))
+        log_price_to_book_replacements()
         logger.info("Analysis Complete. Master Database is fully updated.")
 
 if __name__ == "__main__":

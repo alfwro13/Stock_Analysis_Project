@@ -14,7 +14,7 @@ from constants import (
 from yahoo_engine import yahoo_engine
 from db.database import get_connection, log_notification
 from db.helpers import get_latest_fundamentals_refresh_run, get_portfolio_watchlist_tickers, record_fundamentals_refresh_run
-from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction
+from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction, log_price_to_book_replacements
 from notifications.notification_engine import notify
 from universe.profile_engine import load_blacklist
 from time_engine import fmt_stored_utc, parse_stored_utc
@@ -445,7 +445,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
 
     trailing_pe    = info.get('trailingPE')
     forward_pe     = info.get('forwardPE')
-    price_to_book, price_to_sales = currency_safe_price_ratios(info, currency)
+    price_to_book, price_to_sales = currency_safe_price_ratios(info, currency, ticker)
     free_cash_flow = info.get('freeCashflow')
     market_cap     = info.get('marketCap')
     profit_margin  = info.get('profitMargins')
@@ -694,3 +694,4 @@ def run_universe_fundamentals_sync(batch_size: int = 50, freetrade_firewall: boo
         f"Written: {processed} | Errors: {errors}."
     )
     logger.info("Universe Fundamentals Sync batch done — written=%s, errors=%s.", processed, errors)
+    log_price_to_book_replacements()

@@ -1,6 +1,7 @@
 """Pure fundamental-metric helpers; no I/O, no DB — imported by both quant/quant_signals.py and universe/universe_fundamentals_engine.py."""
 import logging
 import math
+import threading
 from datetime import datetime
 from typing import Optional
 
@@ -9,6 +10,8 @@ try:
     _PANDAS_AVAILABLE = True
 except ImportError:
     _PANDAS_AVAILABLE = False
+
+from constants import PRICE_TO_BOOK_MISMATCH_FACTOR
 
 logger = logging.getLogger(__name__)
 
@@ -19,20 +22,48 @@ def dividend_yield_fraction(info: dict) -> Optional[float]:
     return raw / 100.0 if raw is not None else None
 
 
-def currency_safe_price_ratios(info: dict, quote_currency: Optional[str]) -> tuple:
-    """(price_to_book, price_to_sales); when financialCurrency differs from the quote currency Yahoo mixes the two, so both are rebuilt from the currency-free identities P/B = P/E x ROE and P/S = P/E x profit margin (None when an input is missing or not positive)."""
+_price_to_book_replacements: list = []
+_replacements_lock = threading.Lock()
+
+
+def _positive(value) -> bool:
+    return isinstance(value, (int, float)) and math.isfinite(value) and value > 0
+
+
+def _share_class_safe_price_to_book(info: dict, ticker: Optional[str]):
+    """Yahoo's priceToBook, or trailing P/E x ROE when the two differ by more than PRICE_TO_BOOK_MISMATCH_FACTOR (book value per Class A share against a Class B price)."""
+    price_to_book = info.get('priceToBook')
+    trailing_pe = info.get('trailingPE')
+    roe = info.get('returnOnEquity')
+    if not (_positive(price_to_book) and _positive(trailing_pe) and _positive(roe)):
+        return price_to_book
+    rebuilt = trailing_pe * roe
+    if max(price_to_book / rebuilt, rebuilt / price_to_book) <= PRICE_TO_BOOK_MISMATCH_FACTOR:
+        return price_to_book
+    with _replacements_lock:
+        _price_to_book_replacements.append(ticker or info.get('symbol') or '?')
+    return rebuilt
+
+
+def log_price_to_book_replacements() -> None:
+    """Writes one INFO line for the price_to_book values rebuilt since the last call, then resets the tally."""
+    with _replacements_lock:
+        tickers = list(_price_to_book_replacements)
+        _price_to_book_replacements.clear()
+    if tickers:
+        logger.info("price_to_book rebuilt as trailing P/E x ROE for %d ticker(s) (share-class mismatch): %s",
+                    len(tickers), ", ".join(tickers[:5]))
+
+
+def currency_safe_price_ratios(info: dict, quote_currency: Optional[str], ticker: Optional[str] = None) -> tuple:
+    """(price_to_book, price_to_sales); when financialCurrency differs from the quote currency Yahoo mixes the two, so both are rebuilt from the currency-free identities P/B = P/E x ROE and P/S = P/E x profit margin (None when an input is missing or not positive); otherwise price_to_book is rebuilt only on a share-class mismatch."""
     from utils import normalize_currency_bucket
 
-    price_to_book = info.get('priceToBook')
     price_to_sales = info.get('priceToSalesTrailing12Months')
     financial_currency = info.get('financialCurrency')
-    if not financial_currency or not quote_currency:
-        return price_to_book, price_to_sales
-    if normalize_currency_bucket(financial_currency) == normalize_currency_bucket(quote_currency):
-        return price_to_book, price_to_sales
-
-    def _positive(value) -> bool:
-        return isinstance(value, (int, float)) and math.isfinite(value) and value > 0
+    if not financial_currency or not quote_currency or \
+            normalize_currency_bucket(financial_currency) == normalize_currency_bucket(quote_currency):
+        return _share_class_safe_price_to_book(info, ticker), price_to_sales
 
     trailing_pe = info.get('trailingPE')
     roe = info.get('returnOnEquity')
