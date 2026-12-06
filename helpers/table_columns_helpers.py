@@ -1,5 +1,6 @@
 from typing import Optional
 
+from config import load_config
 from pages.page_helpers import _fmt_currency, _fmt_volume, _fmt_price
 
 PORTFOLIO_CORE_COLUMNS = [
@@ -157,7 +158,7 @@ OPTIONAL_COLUMNS = [
     # Risk (X-ray) — from xray_risk_cache/xray_dividend_cache, refreshed by the nightly X-ray job
     {"key": "xray_beta", "label": "Beta (X-ray)", "category": "Risk (X-ray)", "pages": _BOTH, "fmt": "ratio2"},
     {"key": "xray_annualized_vol", "label": "Annualised Vol (X-ray)", "category": "Risk (X-ray)", "pages": _BOTH, "fmt": "pct_from_fraction"},
-    {"key": "xray_dividend_yield", "label": "Dividend Yield (Ghostfolio)", "category": "Risk (X-ray)", "pages": _BOTH, "fmt": "pct_from_fraction"},
+    {"key": "xray_dividend_yield", "label": "Dividend Yield (Ghostfolio)", "category": "Risk (X-ray)", "pages": _BOTH, "fmt": "pct_from_fraction", "requires_config": "GHOSTFOLIO_ENABLED"},
 
     # Earnings Volatility — from earnings_volatility, shown from a scan ~14 days before earnings until the report date while it matches stock_signals
     {"key": "earnings_edge_score", "label": "Earnings Edge Score (pp)", "category": "Earnings Volatility", "pages": _BOTH, "fmt": "ratio2"},
@@ -251,7 +252,9 @@ def _format_value(raw, fmt: str, currency: Optional[str]):
 
 
 def columns_for_page(page: str) -> list:
-    return [c for c in OPTIONAL_COLUMNS if page in c["pages"]]
+    config = load_config()
+    return [c for c in OPTIONAL_COLUMNS
+            if page in c["pages"] and (not c.get("requires_config") or config.get(c["requires_config"]))]
 
 
 def all_columns_for_page(page: str) -> list:
@@ -261,8 +264,8 @@ def all_columns_for_page(page: str) -> list:
     return tagged_core + tagged_optional
 
 
-def build_optional_column_cells(row_dict: dict, page: str) -> list:
-    """Returns [{key, sort, display}, ...] in columns_for_page(page) order.
+def build_optional_column_cells(row_dict: dict, page: str, columns: Optional[list] = None) -> list:
+    """Returns [{key, sort, display}, ...] in columns_for_page(page) order (or `columns`, which spares a config read per row).
     Client-rendered (Position Sizing) entries get an empty placeholder — those
     cells are filled in by renderPositionSizing() after the page loads."""
     from universe.reverse_dcf_engine import VERDICT_CLASSES
@@ -270,7 +273,7 @@ def build_optional_column_cells(row_dict: dict, page: str) -> list:
     currency = row_dict.get("currency")
     verdict_css = VERDICT_CLASSES.get(row_dict.get("dcf_verdict"), "")
     cells = []
-    for col in columns_for_page(page):
+    for col in (columns if columns is not None else columns_for_page(page)):
         key = col["key"]
         raw = row_dict.get(key)
         sort, display = _format_value(raw, col["fmt"], currency)

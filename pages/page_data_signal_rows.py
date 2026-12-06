@@ -1,5 +1,9 @@
+from config import load_config
 from db.database import get_connection
 from db.helpers import CURRENT_EARNINGS_VOL_SQL, earnings_vol_cutoff, ml_fresh_since, sentiment_fresh_since
+
+_XRAY_DIVIDEND_SQL = """(SELECT dividend_yield_pct FROM xray_dividend_cache
+                    WHERE ticker = s.ticker ORDER BY last_updated DESC LIMIT 1) AS xray_dividend_yield"""
 
 _SIGNAL_COLUMNS = """
                    (SELECT ml_confidence_score FROM quant_signals
@@ -31,8 +35,7 @@ _SIGNAL_COLUMNS = """
                    q.rel_strength_5d, q.rel_strength_20d, q.hist_vol_20, q.volume,
                    ap.industry, mu.index_membership,
                    xrisk.beta AS xray_beta, xrisk.annualized_vol AS xray_annualized_vol,
-                   (SELECT dividend_yield_pct FROM xray_dividend_cache
-                    WHERE ticker = s.ticker ORDER BY last_updated DESC LIMIT 1) AS xray_dividend_yield,
+                   {xray_dividend_yield_sql},
                    ev.edge_score AS earnings_edge_score, ev.implied_move_pct AS earnings_implied_move,
                    trap.phase as trap_phase,
                    (SELECT flag FROM bubble_radar_metrics
@@ -60,12 +63,15 @@ _SIGNAL_JOINS = f"""
 def _select_signal_rows(cursor, benchmark_symbol: str, tickers: list[str], extra_columns: str, extra_joins: str = ""):
     rows = []
     fresh_since = ml_fresh_since()
+    # Only the Ghostfolio sync refreshes xray_dividend_cache, so without it the rows are stale.
+    dividend_sql = _XRAY_DIVIDEND_SQL if load_config().get("GHOSTFOLIO_ENABLED") else "NULL AS xray_dividend_yield"
+    signal_columns = _SIGNAL_COLUMNS.format(xray_dividend_yield_sql=dividend_sql)
     # Leave room for the benchmark and earnings-date parameters under SQLite's older 999-variable limit.
     for start in range(0, len(tickers), 900):
         batch = tickers[start:start + 900]
         placeholders = ",".join("?" for _ in batch)
         cursor.execute(f"""
-            SELECT s.*, {_SIGNAL_COLUMNS},
+            SELECT s.*, {signal_columns},
                    {extra_columns}
             {_SIGNAL_JOINS}
             {extra_joins}

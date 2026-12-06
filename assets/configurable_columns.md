@@ -28,7 +28,7 @@ Single source of truth for every column on both pages:
   `templates/watchlist.html`** — this list only mirrors the template, it doesn't
   generate it (the original columns keep their existing hand-tuned markup: badges,
   `<abbr>` tooltips, conditional styling — deliberately not made generic).
-- `OPTIONAL_COLUMNS` — the new catalog, `{key, label, category, pages, fmt}` per
+- `OPTIONAL_COLUMNS` — the new catalog, `{key, label, category, pages, fmt}` (plus an optional `requires_config`: a config key that must be truthy for the column to be offered; `helpers.table_columns_helpers.columns_for_page` drops it otherwise) per
   entry. `pages` is `("portfolio", "watchlist")` or a single-page tuple for a
   parity-gap column (e.g. `low_target`/`high_target`/`piotroski_f_score` are
   Portfolio-only — Watchlist already had them as core columns before this feature).
@@ -79,7 +79,10 @@ Five columns that need their own JOIN:
   `stock_signals.dividend_yield` (`0.025` = 2.5%), so the column uses
   `fmt: "pct_from_fraction"`. Only populated for Ghostfolio-tracked holdings
   (built-in holdings use the `dividend_yield` column), so it's routinely NULL
-  for most Watchlist-only tickers.
+  for most Watchlist-only tickers. Only the Ghostfolio sync refreshes the cache, so the column
+  (label "Dividend Yield (Ghostfolio)") is offered and the cache read only when `GHOSTFOLIO_ENABLED`
+  is on; otherwise the picker and tables leave it out and `_select_signal_rows` selects
+  `NULL AS xray_dividend_yield` (MCP `get_watchlist` rows carry null too).
 - `earnings_edge_score` / `earnings_implied_move` — from `earnings_volatility`,
   a plain `ticker`-keyed JOIN. Both are **sparse by design**: the weekly scan
   (`risk/earnings_vol_engine.py`, Saturday 10:00) only writes a row for tickers with

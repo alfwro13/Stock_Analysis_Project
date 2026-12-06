@@ -352,3 +352,51 @@ def test_reverse_dcf_cells_carry_verdict_class_and_na_reason():
     assert missing["dcf_verdict"]["na_reason"] == "Negative FCF."
     assert missing["expectation_gap"]["css"] == ""
     assert missing["trailing_pe"]["na_reason"] is None
+
+
+# ── Ghostfolio-gated column ──────────────────────────────────────────────────
+
+@pytest.fixture
+def ghostfolio(monkeypatch):
+    def _set(enabled):
+        monkeypatch.setattr(tch, "load_config", lambda: {"GHOSTFOLIO_ENABLED": enabled})
+    return _set
+
+
+@pytest.mark.config
+@pytest.mark.parametrize("page", ["portfolio", "watchlist"])
+def test_xray_dividend_yield_absent_when_ghostfolio_off(ghostfolio, page):
+    ghostfolio(False)
+    assert "xray_dividend_yield" not in {c["key"] for c in tch.columns_for_page(page)}
+    assert "xray_dividend_yield" not in {c["key"] for c in tch.all_columns_for_page(page)}
+    cells = tch.build_optional_column_cells({"xray_dividend_yield": 0.03}, page)
+    assert "xray_dividend_yield" not in {c["key"] for c in cells}
+
+
+@pytest.mark.config
+@pytest.mark.parametrize("page", ["portfolio", "watchlist"])
+def test_xray_dividend_yield_present_when_ghostfolio_on(ghostfolio, page):
+    ghostfolio(True)
+    assert "xray_dividend_yield" in {c["key"] for c in tch.columns_for_page(page)}
+    assert "xray_dividend_yield" in {c["key"] for c in tch.all_columns_for_page(page)}
+    cells = {c["key"]: c for c in tch.build_optional_column_cells({"xray_dividend_yield": 0.03}, page)}
+    assert cells["xray_dividend_yield"]["display"] == "3.00%"
+
+
+@pytest.mark.config
+def test_saved_column_order_with_gated_key_is_ignored_then_restored(ghostfolio):
+    prefs = {"UI_PREFERENCES": {"PORTFOLIO_COLUMN_ORDER": ["ticker", "xray_dividend_yield", "price"],
+                                "PORTFOLIO_SHOWN_OPTIONAL_COLUMNS": ["xray_dividend_yield"]}}
+    ghostfolio(False)
+    assert "xray_dividend_yield" not in tch.resolve_column_prefs(prefs, "portfolio")["column_order"]
+    ghostfolio(True)
+    order = tch.resolve_column_prefs(prefs, "portfolio")["column_order"]
+    assert order[:3] == ["ticker", "xray_dividend_yield", "price"]
+
+
+@pytest.mark.config
+def test_build_optional_column_cells_uses_passed_columns_without_reading_config(monkeypatch):
+    columns = [c for c in tch.OPTIONAL_COLUMNS if c["key"] == "xray_beta"]
+    monkeypatch.setattr(tch, "load_config", lambda: pytest.fail("config read per row"))
+    cells = tch.build_optional_column_cells({"xray_beta": 1.5}, "portfolio", columns)
+    assert [c["key"] for c in cells] == ["xray_beta"]
