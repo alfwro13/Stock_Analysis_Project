@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}Quantamental - Workflow Monitor{% endblock %}
+
+{% block container_class %}wfg-page{% endblock %}
+
+{% block content %}
+<div class="wfg-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div>
+        <h1 class="wfg-title mb-0">Workflow Monitor — Dependency Graph</h1>
+        <p class="wfg-subtitle mb-0">Scheduled job dependency flow. Single-click a node for details; double-click to jump to its Settings panel.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-3">
+        <div class="wfg-legend">
+            <span><span class="wf-dot wf-green"></span>Recent</span>
+            <span><span class="wf-dot wf-amber"></span>Stale</span>
+            <span><span class="wf-dot wf-red"></span>Failed</span>
+            <span><span class="wf-dot wf-grey"></span>Disabled</span>
+            <span><span class="wf-dot wf-cyan"></span>External</span>
+            <span><span class="wf-dot wf-purple"></span>Manual entry</span>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="wf-zoom-in">+</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="wf-zoom-out">−</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="wf-fit">Fit</button>
+            <a class="wfg-tl-link" href="/workflow-monitor/timeline" target="_blank" rel="noopener">Open Job Scheduling Timeline</a>
+            <span id="wf-zoom-pct" class="wfg-zoom-pct">100%</span>
+        </div>
+        <span id="wf-ts" class="wfg-ts"></span>
+    </div>
+</div>
+<div class="wfg-body">
+    <div id="wf-canvas" class="wfg-canvas">
+        <div id="wf-svg-wrap" class="wfg-svg-wrap"><p class="wfg-msg">Loading workflow graph…</p></div>
+    </div>
+    <div id="wf-panel" class="wfg-panel">
+        <button type="button" class="wfg-pnl-close" id="wf-pnl-close" aria-label="Close">&#215;</button>
+        <div id="wf-pnl-content"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/vendor/mermaid/mermaid-12.4.1.min.js?v={{ css_version }}"></script>
+<script src="/static/js/workflow_monitor.js?v={{ css_version }}"></script>
+<script src="/static/js/workflow_tab.js?v={{ css_version }}"></script>
+{% endblock %}

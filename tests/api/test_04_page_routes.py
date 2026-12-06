@@ -812,6 +812,18 @@ def test_job_scheduling_timeline_page_renders_without_navbar(client):
 
 
 @pytest.mark.pages
+def test_workflow_monitor_graph_page_renders_without_navbar(client):
+    resp = client.get("/workflow-monitor/graph")
+    assert resp.status_code == 200
+    assert "Workflow Monitor — Dependency Graph" in resp.text
+    assert 'id="wf-svg-wrap"' in resp.text
+    assert "/static/js/workflow_tab.js" in resp.text
+    assert "/static/js/workflow_monitor.js" in resp.text
+    assert "app-navbar" not in resp.text
+    assert "<style" not in resp.text and 'style="' not in resp.text
+
+
+@pytest.mark.pages
 def test_stock_detail_embed_mode_still_shows_back_button(client):
     """Embed mode hides the full anchor nav (Verdict/Charts/Glossary etc.) and macro cards,
     but a bare Back button must still render — otherwise an embedded iframe (e.g. Home

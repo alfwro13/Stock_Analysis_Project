@@ -422,14 +422,11 @@ def test_news_reader_link_needs_http_scheme_and_escapes_badges():
 
 _S5_9_WORKFLOW_MONITOR_SCRIPT = _S5_2_DOM_PRELUDE + r"""
 const hostile = '</script><script>alert(1)</script><!--';
-const docs = [];
 const mermaidConfigs = [];
 const mermaid = {initialize(config) { mermaidConfigs.push(config); }, render: async () => ({svg: '<svg></svg>'})};
 const context = {
-    window: {mermaid, CSS_VERSION: '9.9', open: () => ({document: {
-        write(text) { docs.push(text); }, open() {}, close() {}, body: null,
-    }})},
-    console, URL, location: {origin: 'https://dash.example'},
+    window: {mermaid},
+    console, URL,
     fetch: async () => ({json: async () => ({status: 'success', conflicts: [], edges: [], nodes: [
         {id: 'job_1', label: hostile + payload, status: 'green'},
     ]})}),
@@ -453,34 +450,33 @@ load(context, process.argv.slice(1));
     const label = context._wfSanitizeLabel(payload + ' Fund #1; A&B');
     assert.ok(!/[<>&]/.test(label), label);
     assert.ok(!label.includes('#1;'), label);
-
-    await context.openWorkflowGraphTab();
-    const doc = docs.find(text => text.includes('var _wfNodes'));
-    assert.ok(doc, 'graph tab document was not written');
-    assert.ok(!doc.includes('alert(1)</script>'), 'node data closed the inline script');
-    assert.ok(!doc.includes('<!--<'), 'node data opened an HTML comment');
-    assert.ok(doc.includes('\\u003c/script>'), 'node data was not unicode-escaped');
-    assert.ok(doc.includes('/static/js/utils.js?v=9.9'), 'graph tab utils.js has no cache-busting version');
-    assert.ok(doc.includes('/static/js/workflow_tab.js?v=9.9'), 'graph tab workflow_tab.js has no cache-busting version');
 })().catch(error => {console.error(error); process.exitCode = 1;});
 """
 
 _S5_9_WORKFLOW_TAB_SCRIPT = _S5_2_DOM_PRELUDE + r"""
 const opened = [];
+const fetched = [];
 const anchor = "x'\"><img src=x>";
+const status = {status: 'success', conflicts: [], edges: [], nodes: [{
+    id: 'n1', label: payload, status: 'green', status_reason: payload, category: payload,
+    engine: payload, last_run: payload, next_run: payload, avg_duration_sec: 5,
+    produces: [payload], consumes: [payload], settings_anchor: anchor,
+}]};
+let respond = async () => ({json: async () => status});
 const context = {
     addEventListener() {}, open: (...args) => opened.push(args),
-    _wfNodes: [{
-        id: 'n1', label: payload, status: 'green', status_reason: payload, category: payload,
-        engine: payload, last_run: payload, next_run: payload, avg_duration_sec: 5,
-        produces: [payload], consumes: [payload], settings_anchor: anchor,
-    }],
+    mermaid: {initialize() {}, render: async () => ({svg: '<svg></svg>'})},
+    fetch: url => { fetched.push(url); return respond(); },
     setTimeout, clearTimeout, console,
-    document: {getElementById: el},
+    document: {getElementById: el, addEventListener() {}},
 };
 context.window = context;
 load(context, process.argv.slice(1));
 (async () => {
+    await settle();
+    assert.deepEqual(fetched, ['/api/workflow-monitor/status']);
+    assert.equal(els['wf-svg-wrap'].innerHTML, '<svg></svg>');
+    assert.ok(els['wf-ts'].textContent.startsWith('Updated: '));
     els['wf-svg-wrap'].handlers.click({target: {closest: () => ({id: 'flowchart-n1-5'})}});
     await new Promise(resolve => setTimeout(resolve, 300));
     const html = els['wf-pnl-content'].innerHTML;
@@ -494,16 +490,23 @@ load(context, process.argv.slice(1));
     opened.length = 0;
     els['wf-pnl-content'].handlers.click({target: {closest: () => ({dataset: {anchor: 'abc'}})}});
     assert.deepEqual(opened, [['/settings#abc', '_blank']]);
+    respond = async () => { throw new Error(payload); };
+    const failing = {...context, console: {error() {}}};
+    failing.window = failing;
+    load(failing, process.argv.slice(1));
+    await settle();
+    assert.ok(!els['wf-svg-wrap'].innerHTML.includes(payload), els['wf-svg-wrap'].innerHTML);
+    assert.ok(els['wf-svg-wrap'].innerHTML.includes('Failed to load'), els['wf-svg-wrap'].innerHTML);
 })().catch(error => {console.error(error); process.exitCode = 1;});
 """
 
 
-def test_workflow_monitor_escapes_account_names_in_labels_conflicts_and_graph_tab():
+def test_workflow_monitor_escapes_account_names_in_labels_and_conflicts():
     _s5_2_run_node(_S5_9_WORKFLOW_MONITOR_SCRIPT, _s5_2_js('utils.js'), _s5_2_js('workflow_monitor.js'))
 
 
 def test_workflow_tab_panel_escapes_node_text_and_has_no_inline_handler():
-    _s5_2_run_node(_S5_9_WORKFLOW_TAB_SCRIPT, _s5_2_js('utils.js'), _s5_2_js('workflow_tab.js'))
+    _s5_2_run_node(_S5_9_WORKFLOW_TAB_SCRIPT, _s5_2_js('utils.js'), _s5_2_js('workflow_monitor.js'), _s5_2_js('workflow_tab.js'))
 
 
 _S5_9_SCHEDULING_TIMELINE_SCRIPT = _S5_2_DOM_PRELUDE + r"""

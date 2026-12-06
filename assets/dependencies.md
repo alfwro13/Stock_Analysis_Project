@@ -183,7 +183,7 @@ secret as the lock refresh (see Automation above), because a workflow-token push
 does not start `tests.yml`; dispatched by hand it uses the workflow token, so
 close and reopen the pull request. It refuses to run on `main` and refuses a
 `package.json` version that is not an exact `x.y.z`. The workflow cannot judge
-rendering: **a person must still open Settings and the graph tab before merging.**
+rendering: **a person must still open Settings and the full-graph page before merging.**
 
 To do the same by hand, run `npm pack mermaid@<version>`, extract
 `package/dist/mermaid.min.js`, store it under the versioned name, update the
@@ -191,14 +191,13 @@ To do the same by hand, run `npm pack mermaid@<version>`, extract
 `CSS_VERSION`.
 Then check that the Workflow Monitor graph on Settings renders (nodes, status
 colours, edges) and that single- and double-click on a node still work in the
-graph tab: `static/js/workflow_tab.js` parses Mermaid's generated node element
+full-graph page (`/workflow-monitor/graph`): `static/js/workflow_tab.js` parses Mermaid's generated node element
 ids (`<diagram id>-flowchart-<job id>-<n>`), which a major upgrade can change.
 Mermaid also changes defaults between majors (12.x switched the layout from
 `dagre` to `elk`), which is why `workflow_monitor.js` pins `layout: "dagre"` and
 `flowchart.wrappingWidth`, and raises `maxEdges` and `maxTextSize` because the job
 graph exceeds Mermaid's defaults: re-check the defaults of any new major against
-what is set there. After a deploy, hard-reload: the graph tab loads `workflow_tab.js` without
-a version query.
+what is set there.
 
 ## Vendored column reordering
 
