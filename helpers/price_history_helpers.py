@@ -13,7 +13,7 @@ from constants import MCP_WEEK_CHANGE_SESSIONS
 from daily_history_writer import history_exchange
 from data_engine import daily_history_cache_revision, load_or_fetch_daily_history
 from markets.market_session_helpers import reported_session
-from time_engine import exchange_local_date, is_trading_session, trading_days_since
+from time_engine import exchange_had_session, exchange_local_date, is_trading_session, session_close_utc, trading_days_since
 from utils import count_request_event, is_synthetic_ticker
 
 logger = logging.getLogger(__name__)
@@ -44,13 +44,20 @@ def _anchor_cutoffs(today: date) -> Dict[str, date]:
     }
 
 
+def _today_session_priced(exchange: str, today: date) -> bool:
+    """True while today's regular session is open and after it closes, until the next local day; the price is then today's, whether or not its bar is stored yet."""
+    if is_trading_session(exchange):
+        return True
+    return exchange_had_session(exchange, today) and datetime.now(timezone.utc) >= session_close_utc(exchange, today)
+
+
 def _live_session_anchor(ticker: str, tail: Optional[pd.Series], sessions: int) -> Optional[float]:
-    """Close `sessions` sessions before today's session, for a live price taken while `ticker`'s exchange is in its regular session and the stored bars (`tail`, ending before today's date) cover every session since that close; None otherwise, so a stale or gappy history never yields a move over another window."""
+    """Close `sessions` sessions before today's session, for a price from today's session (open, or closed but not yet stored) when the stored bars (`tail`, ending before today's date) cover every session since that close; None otherwise, so a stale or gappy history never yields a move over another window."""
     if tail is None or len(tail) < sessions or is_synthetic_ticker(ticker) or reported_session(ticker) is not None:
         return None
     exchange = history_exchange(ticker)
     today = exchange_local_date(exchange)
-    if tail.index[-1].date() >= today or not is_trading_session(exchange):
+    if tail.index[-1].date() >= today or not _today_session_priced(exchange, today):
         return None
     if trading_days_since(tail.index[-sessions].date(), today, (exchange,)) != sessions:
         return None
@@ -98,7 +105,7 @@ def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = Fa
 
 
 def _with_live_week_anchor(ticker: str, anchors: Dict[str, Optional[float]], tail: Optional[pd.Series]) -> Dict[str, Optional[float]]:
-    """In session, with history ending before today, the 5-session anchor is the close 5 bars back (the 6th bar back would make the live price a 6-session move); applied after the cache so an open or close never needs a cache refill."""
+    """From today's open until its bar is stored, the 5-session anchor is the close 5 bars back (the 6th bar back would make the live price a 6-session move); applied after the cache so an open or close never needs a cache refill."""
     live = _live_session_anchor(ticker, tail, MCP_WEEK_CHANGE_SESSIONS)
     if live is not None:
         anchors["5d"] = live
@@ -185,7 +192,7 @@ def last_session_change(ticker: str, price: float, sessions: int = 1) -> Optiona
 
 
 def session_window_change_pct(ticker: str, price: float, sessions: int = MCP_WEEK_CHANGE_SESSIONS) -> Optional[Tuple[float, bool]]:
-    """(change %, is_live) over `sessions` sessions: the settled move when stored history ends at `price` (is_live False), else the live move from the close `sessions` sessions before today's session while the ticker's exchange is in its regular session and history ends before today (is_live True, never stored); None otherwise."""
+    """(change %, is_live) over `sessions` sessions: the settled move when stored history ends at `price` (is_live False), else the move from the close `sessions` sessions before today's session while today's session is open or closed but not yet stored (is_live True: the price is not a stored close); None otherwise."""
     close = load_daily_close(ticker, read_only=True, tail=sessions + 1)
     settled = _settled_change(close, price, sessions)
     if settled is not None:

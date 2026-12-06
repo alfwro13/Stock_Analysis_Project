@@ -3,6 +3,7 @@ Unit tests for helpers/price_history_helpers.py — the calendar-cutoff period-r
 powering the Portfolio page's Change Period buttons. All parquet reads are mocked.
 """
 
+from contextlib import ExitStack
 from datetime import date, datetime, timezone
 from unittest.mock import patch
 
@@ -490,7 +491,7 @@ class TestLastSessionChange:
 
 
 class TestLiveSessionWeekChange:
-    """In session the stored history ends yesterday, so the 5-session move is measured from close[-5], not close[-6]."""
+    """From today's open until its bar is stored the history ends yesterday, so the 5-session move is measured from close[-5], not close[-6]."""
 
     SESSION_DAY = date(2026, 11, 23)
 
@@ -498,15 +499,20 @@ class TestLiveSessionWeekChange:
         index = pd.bdate_range(end=end, periods=periods)
         return pd.DataFrame({"Close": [100.0 + 10 * i for i in range(periods)]}, index=index)
 
-    def _clock(self, in_session=True, today=None):
+    def _clock(self, in_session=True, today=None, after_close=False, had_session=True):
+        now = datetime(2026, 11, 23, 17, 0, tzinfo=timezone.utc) if after_close else datetime(2026, 11, 23, 9, 0, tzinfo=timezone.utc)
         return (
             patch("helpers.price_history_helpers.exchange_local_date", return_value=today or self.SESSION_DAY),
             patch("helpers.price_history_helpers.is_trading_session", return_value=in_session),
+            patch("helpers.price_history_helpers.exchange_had_session", return_value=had_session),
+            patch("helpers.price_history_helpers.session_close_utc", return_value=datetime(2026, 11, 23, 16, 30, tzinfo=timezone.utc)),
+            patch("helpers.price_history_helpers.datetime", wraps=datetime, **{"now.return_value": now}),
         )
 
-    def _change(self, frame, price, in_session=True, today=None):
-        day, session = self._clock(in_session, today)
-        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame), day, session:
+    def _change(self, frame, price, in_session=True, today=None, **clock):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame), ExitStack() as stack:
+            for ctx in self._clock(in_session, today, **clock):
+                stack.enter_context(ctx)
             return session_window_change_pct("AAA", price)
 
     def test_in_session_with_history_ending_yesterday_measures_from_the_close_five_bars_back(self):
@@ -519,8 +525,18 @@ class TestLiveSessionWeekChange:
         assert self._change(frame, 190.0) == (round((190.0 - 140.0) / 140.0 * 100, 6), False)
         assert self._change(frame, 190.0, in_session=False) == (round((190.0 - 140.0) / 140.0 * 100, 6), False)
 
-    def test_none_when_the_market_is_not_in_its_regular_session(self):
+    def test_none_before_todays_open(self):
         assert self._change(self._frame(), 165.0, in_session=False) is None
+
+    def test_after_todays_close_with_history_ending_yesterday_measures_from_the_close_five_bars_back(self):
+        assert self._change(self._frame(), 165.0, in_session=False, after_close=True) == (10.0, True)
+
+    def test_none_on_a_day_without_a_session(self):
+        assert self._change(self._frame(), 165.0, in_session=False, after_close=True, had_session=False) is None
+
+    def test_after_close_with_todays_bar_stored_at_the_price_is_settled(self):
+        frame = self._frame(end="2026-11-23")
+        assert self._change(frame, 190.0, in_session=False, after_close=True) == (round((190.0 - 140.0) / 140.0 * 100, 6), False)
 
     def test_none_when_the_history_is_shorter_than_the_window(self):
         assert self._change(self._frame(periods=4), 165.0) is None
@@ -533,24 +549,23 @@ class TestLiveSessionWeekChange:
         assert self._change(self._frame(end="2026-11-23"), 165.0) is None
 
     def test_none_for_a_ticker_with_a_yahoo_reported_session(self):
-        day, session = self._clock()
-        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame()), day, session, \
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame()), ExitStack() as stack, \
              patch("helpers.price_history_helpers.reported_session", return_value=("America/New_York", "17:00")):
+            for ctx in self._clock():
+                stack.enter_context(ctx)
             assert session_window_change_pct("AAA", 165.0) is None
 
     def test_none_without_history(self):
-        day, session = self._clock()
-        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=None), day, session:
-            assert session_window_change_pct("AAA", 165.0) is None
+        assert self._change(None, 165.0) is None
 
-    def test_portfolio_five_day_anchor_is_the_same_close_in_session_and_the_sixth_bar_back_otherwise(self, anchor_files):
+    def test_portfolio_five_day_anchor_is_the_same_close_in_session_and_after_the_close_and_the_sixth_bar_back_otherwise(self, anchor_files):
         frame = self._frame()
         today = self.SESSION_DAY
         with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame):
-            day, session = self._clock(in_session=True)
-            with day, session:
-                assert _anchor_closes_for_ticker("AAA", today)["5d"] == 150.0
-                assert _anchor_closes_for_ticker("AAA", today, cache_only=True)["5d"] == 150.0
-            day, session = self._clock(in_session=False)
-            with day, session:
-                assert _anchor_closes_for_ticker("AAA", today)["5d"] == 140.0
+            for clock, expected in (({}, 150.0), ({"in_session": False, "after_close": True}, 150.0), ({"in_session": False}, 140.0)):
+                with ExitStack() as stack:
+                    for ctx in self._clock(**clock):
+                        stack.enter_context(ctx)
+                    assert _anchor_closes_for_ticker("AAA", today)["5d"] == expected
+                    if expected == 150.0:
+                        assert _anchor_closes_for_ticker("AAA", today, cache_only=True)["5d"] == 150.0
