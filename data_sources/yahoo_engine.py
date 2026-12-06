@@ -954,5 +954,5 @@ yahoo_engine = YahooEngine()
 
 def fetch_diagnostic_history(session) -> "pd.DataFrame":
     """Fetch 1-day SPY history using a caller-supplied session (e.g. curl_cffi for IPv6 tests).
-    Kept here so yfinance stays confined to yahoo_engine.py."""
+    Kept here so yfinance stays confined to data_sources/yahoo_engine.py."""
     return yf.Ticker("SPY", session=session).history(period="1d")

@@ -1,7 +1,5 @@
 """
-tests/test_yahoo_engine.py  ── YAHOO ENGINE
-
-Comprehensive unit tests for yahoo_engine.YahooEngine.
+Comprehensive unit tests for data_sources.yahoo_engine.YahooEngine.
 
 All network I/O is mocked; no real HTTP calls are made.
 
