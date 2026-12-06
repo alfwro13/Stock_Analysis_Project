@@ -497,3 +497,33 @@ class TestPreemptiveVolatilityDefense:
 
     def test_a_medium_impact_row_does_not(self):
         assert "Preemptive Defense Active" not in self._notes("Medium")
+
+
+def _scan_args(tmp_path, bars, closes=None):
+    ticker = "TST_QS_TREND"
+    (tmp_path / f"{ticker}.json").write_text(json.dumps({"shortName": "Test Co", "currency": "USD", "quoteType": "EQUITY"}))
+    index = pd.date_range("2024-01-01", periods=bars, freq="B")
+    close = pd.Series(range(bars), index=index) * 0.1 + 100.0 if closes is None else pd.Series(closes, index=index)
+    frame = pd.DataFrame({"Open": close, "High": close + 1, "Low": close - 1, "Close": close, "Volume": 1_000_000.0})
+    engine = QuantEngine()
+    with patch("quant.quant_signals.FUNDAMENTALS_DIR", tmp_path), patch.object(engine, "load_parquet", return_value=frame), \
+            patch.object(engine, "save_to_db") as save:
+        engine.analyze_ticker(ticker)
+    return save.call_args.args
+
+
+class TestSmaSlopeTrendIsNullWhenHistoryIsShort:
+    def test_fewer_than_21_sma_values_store_null_and_skip_the_score_line(self, tmp_path):
+        args = _scan_args(tmp_path, 60)
+        assert args[12] is None and args[13] is None
+        assert not any(isinstance(a, str) and "200D Trend" in a for a in args)
+
+    def test_a_rising_sma_stores_up_and_scores_it(self, tmp_path):
+        args = _scan_args(tmp_path, 260)
+        assert args[12] == "UP" and args[13] == "UP"
+        assert any(isinstance(a, str) and "+20: 200D Trend UP" in a for a in args)
+
+    def test_a_falling_sma_stores_down_and_scores_it(self, tmp_path):
+        args = _scan_args(tmp_path, 260, closes=[200.0 - i * 0.2 for i in range(260)])
+        assert args[12] == "DOWN" and args[13] == "DOWN"
+        assert any(isinstance(a, str) and "-10: 200D Trend DOWN" in a for a in args)

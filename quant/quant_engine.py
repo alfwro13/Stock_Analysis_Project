@@ -65,9 +65,9 @@ def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
     kc = compute_keltner_channel(df["High"], df["Low"], df["Close"])
     c_kc_z_score = kc["z_score"]
 
-    trend_200d_up = c_sma200 is not None and c_price > c_sma200
+    above_sma200 = c_sma200 is not None and c_price > c_sma200
     c_kc_entry_signal = int(
-        c_kc_z_score is not None and -3.0 < c_kc_z_score < -2.0 and trend_200d_up
+        c_kc_z_score is not None and -3.0 < c_kc_z_score < -2.0 and above_sma200
     )
     c_kc_exit_signal = int(
         c_kc_z_score is not None and c_kc_z_score > 3.0

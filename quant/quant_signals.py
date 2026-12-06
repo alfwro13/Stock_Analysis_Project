@@ -415,7 +415,7 @@ class QuantEngine:
 
             current_price = None
             ma5 = ma10 = ma21 = ma50 = ma200 = None
-            trend_50d = trend_200d = "N/A"
+            trend_50d = trend_200d = None
             rsi_val = stop_loss = None
             obv_bullish = False
             is_vcp_base = is_confirmed_breakout = has_prior_uptrend = False
@@ -448,12 +448,12 @@ class QuantEngine:
                 if not valid_ma50.empty and len(valid_ma50) >= 21:
                     trend_50d = "UP" if valid_ma50.iloc[-1] > valid_ma50.iloc[-21] else "DOWN"
                 else:
-                    trend_50d = "DOWN"
+                    trend_50d = None
 
                 if not valid_ma200.empty and len(valid_ma200) >= 21:
                     trend_200d = "UP" if valid_ma200.iloc[-1] > valid_ma200.iloc[-21] else "DOWN"
                 else:
-                    trend_200d = "DOWN"
+                    trend_200d = None
 
                 df['RSI'] = ta.momentum.RSIIndicator(close=df['Close'], window=14).rsi()
                 rsi_series_clean = df['RSI'].dropna()
@@ -691,7 +691,7 @@ class QuantEngine:
                 if trend_200d == "UP":
                     score += 20
                     breakdown.append("+20: 200D Trend UP (Institutional Backing)")
-                else:
+                elif trend_200d == "DOWN":
                     score -= 10
                     breakdown.append("-10: 200D Trend DOWN (Lacking institutional backing)")
 
@@ -770,7 +770,7 @@ class QuantEngine:
     def save_to_db(self, ticker: str, company_name: str, sector: str, country: str, currency: str, quote_type: str,
                    price: Optional[float], ma5: Optional[float], ma10: Optional[float], ma21: Optional[float],
                    ma50: Optional[float], ma200: Optional[float],
-                   trend_50d: str, trend_200d: str, rsi: Optional[float], stop_loss: Optional[float],
+                   trend_50d: Optional[str], trend_200d: Optional[str], rsi: Optional[float], stop_loss: Optional[float],
                    fifty_two_week_low: Optional[float], fifty_two_week_high: Optional[float],
                    trailing_pe: Optional[float], forward_pe: Optional[float],
                    peter_lynch_peg: Optional[float], price_to_book: Optional[float],

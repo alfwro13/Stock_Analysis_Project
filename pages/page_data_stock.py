@@ -14,6 +14,12 @@ QUANT_ONLY_SIGNAL = "UNIVERSE SCAN ONLY"
 UNKNOWN_SIGNAL = "UNKNOWN"
 
 
+def _above_sma(price, sma):
+    if not price or not sma or price <= 0 or sma <= 0:
+        return None
+    return price > sma
+
+
 def _quant_only_stock(ticker, q_data):
     company_name = q_data.get("company_name") or ticker
     company_name = company_name.replace(" - Common Stock", "").replace(" Common Stock", "").strip()
@@ -36,8 +42,8 @@ def _quant_only_stock(ticker, q_data):
         "business_summary": q_data.get("business_summary"),
         "next_earnings_date": None,
         "target_price": None,
-        "trend_50d": "UP" if q_data.get("sma_50") and c_price > q_data.get("sma_50") else "DOWN",
-        "trend_200d": "UP" if q_data.get("sma_200") and c_price > q_data.get("sma_200") else "DOWN",
+        "above_sma_50": _above_sma(c_price, q_data.get("sma_50")),
+        "above_sma_200": _above_sma(c_price, q_data.get("sma_200")),
         "rsi_14": q_data.get("rsi_14"),
         "atr_pct": q_data.get("atr_pct"),
         "atr_stop_loss": None,
@@ -123,8 +129,8 @@ def _unknown_stock(ticker):
         "business_summary": None,
         "next_earnings_date": None,
         "target_price": None,
-        "trend_50d": "N/A",
-        "trend_200d": "N/A",
+        "above_sma_50": None,
+        "above_sma_200": None,
         "rsi_14": None,
         "atr_pct": None,
         "atr_stop_loss": None,
@@ -234,9 +240,8 @@ def load_stock_row(ticker):
 
         if stock_data:
             stock_data = dict(stock_data)
-            _cp = stock_data.get("current_price") or 0.0
-            stock_data["trend_50d"] = "UP" if stock_data.get("sma_50") and _cp > stock_data["sma_50"] else "DOWN"
-            stock_data["trend_200d"] = "UP" if stock_data.get("sma_200") and _cp > stock_data["sma_200"] else "DOWN"
+            stock_data["above_sma_50"] = _above_sma(stock_data.get("current_price"), stock_data.get("sma_50"))
+            stock_data["above_sma_200"] = _above_sma(stock_data.get("current_price"), stock_data.get("sma_200"))
             # Mutual funds often have no shortName from yfinance; the query already fell back through asset_profiles → market_universe
             stock_data['company_name'] = (
                 stock_data.get('resolved_company_name')

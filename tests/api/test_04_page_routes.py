@@ -3212,3 +3212,67 @@ def test_mcp_log_viewer_page_loads(client):
 def test_mcp_log_viewer_page_requires_login(raw_client):
     resp = raw_client.get("/mcp-log-viewer")
     assert resp.status_code in (302, 303, 307, 401)
+
+
+_PRICE_ACTION = {"day_low": 1.0, "day_high": 2.0, "month_low": 1.0, "month_high": 2.0, "s1": 1.0, "s2": 1.0}
+
+
+def _stock_page_text(client, ticker):
+    from unittest.mock import patch
+    charts = {"macro_html": "", "price_action": _PRICE_ACTION, "intraday_html": "", "intraday_revision": ""}
+    with patch("pages.page_routes_stock.price_chart_panels", return_value=charts):
+        return client.get(f"/stock/{ticker}", follow_redirects=True).text
+
+
+def _seed_sma_ticker(ticker, price, sma_50, sma_200):
+    from db import database as _db
+    conn = _db.get_connection()
+    try:
+        conn.execute("DELETE FROM quant_signals WHERE ticker=?", (ticker,))
+        conn.execute(
+            "INSERT OR REPLACE INTO stock_signals (ticker, company_name, current_price, currency, ma_50_day, ma_200_day, "
+            "trend_50d, trend_200d, quote_type, last_updated) VALUES (?, ?, ?, 'USD', ?, ?, 'DOWN', 'DOWN', 'EQUITY', datetime('now'))",
+            (ticker, ticker, price, sma_50, sma_200),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO quant_signals (ticker, date, close_price, sma_50, sma_200) VALUES (?, '2099-01-01', ?, ?, ?)",
+            (ticker, price, sma_50, sma_200),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.restore_tables("quant_signals")
+def test_stock_detail_labels_price_against_sma_not_the_stored_slope():
+    from pages import page_data_stock
+    _seed_sma_ticker("ZZSMAABOVE", 100.0, 90.0, 120.0)
+    row, _ = page_data_stock.load_stock_row("ZZSMAABOVE")
+    assert row["above_sma_50"] is True and row["above_sma_200"] is False
+    assert row["trend_50d"] == "DOWN"
+
+
+@pytest.mark.restore_tables("quant_signals")
+def test_stock_detail_above_sma_is_null_when_the_sma_is_missing():
+    from pages import page_data_stock
+    _seed_sma_ticker("ZZSMANULL", 100.0, None, None)
+    row, _ = page_data_stock.load_stock_row("ZZSMANULL")
+    assert row["above_sma_50"] is None and row["above_sma_200"] is None
+    unknown, _ = page_data_stock.load_stock_row("ZZSMAMISSING99")
+    assert unknown["above_sma_50"] is None and "trend_50d" not in unknown
+
+
+@pytest.mark.pages
+@pytest.mark.restore_tables("quant_signals")
+def test_stock_detail_page_renders_above_and_below_labels(client):
+    _seed_sma_ticker("ZZSMAPAGE", 100.0, 90.0, 120.0)
+    text = _stock_page_text(client, "ZZSMAPAGE")
+    assert "SMA 50:" in text and "&#9650; Above" in text and "&#9660; Below" in text
+
+
+@pytest.mark.pages
+@pytest.mark.restore_tables("quant_signals")
+def test_stock_detail_page_renders_neither_label_when_price_vs_sma_is_unknown(client):
+    _seed_sma_ticker("ZZSMAPAGE2", 100.0, None, None)
+    text = _stock_page_text(client, "ZZSMAPAGE2")
+    assert "SMA 50:" in text and "&#9650; Above" not in text and "&#9660; Below" not in text

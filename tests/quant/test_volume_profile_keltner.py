@@ -141,9 +141,9 @@ class TestComputeKeltnerChannel:
 class TestKeltnerEntryExitSignals:
     """Tests for kc_entry_signal and kc_exit_signal derivation logic in quant/quant_engine.py."""
 
-    def _derive_signals(self, kc_z_score, trend_200d_up, rsi):
+    def _derive_signals(self, kc_z_score, above_sma200, rsi):
         kc_entry = int(
-            kc_z_score is not None and -3.0 < kc_z_score < -2.0 and trend_200d_up
+            kc_z_score is not None and -3.0 < kc_z_score < -2.0 and above_sma200
         )
         kc_exit = int(
             kc_z_score is not None and kc_z_score > 3.0

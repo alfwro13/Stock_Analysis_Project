@@ -733,8 +733,8 @@ Relative Strength vs Market (20D): {factors['rel_strength_20d']}
 
 --- TECHNICAL TRAJECTORY (last 5 sessions) ---
 Price Path: {technicals['price_path']} {stock_currency}
-50-Day Trend: {stock_data.get('trend_50d', 'N/A')}
-200-Day Trend: {stock_data.get('trend_200d', 'N/A')}
+50-Day Trend: {stock_data.get('trend_50d') or 'N/A'}
+200-Day Trend: {stock_data.get('trend_200d') or 'N/A'}
 RSI (14) Path: {technicals['rsi_path']}
 MACD Line Path: {technicals['macd_path']}
 MACD Signal Path: {technicals['macd_signal_path']}

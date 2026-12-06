@@ -584,7 +584,7 @@
                         <span class="data-value">
                             {% if stock.ma_50_day is not none %}
                                 {{ display_price(stock.ma_50_day, stock.currency) }}
-                                {% if stock.trend_50d == 'UP' %}<span class="metric-excellent"> &#9650; Above</span>{% elif stock.trend_50d == 'DOWN' %}<span class="metric-poor"> &#9660; Below</span>{% endif %}
+                                {% if stock.above_sma_50 is sameas true %}<span class="metric-excellent"> &#9650; Above</span>{% elif stock.above_sma_50 is sameas false %}<span class="metric-poor"> &#9660; Below</span>{% endif %}
                             {% else %}N/A{% endif %}
                         </span>
                     </div>
@@ -593,7 +593,7 @@
                         <span class="data-value">
                             {% if stock.ma_200_day is not none %}
                                 {{ display_price(stock.ma_200_day, stock.currency) }}
-                                {% if stock.trend_200d == 'UP' %}<span class="metric-excellent"> &#9650; Above</span>{% elif stock.trend_200d == 'DOWN' %}<span class="metric-poor"> &#9660; Below</span>{% endif %}
+                                {% if stock.above_sma_200 is sameas true %}<span class="metric-excellent"> &#9650; Above</span>{% elif stock.above_sma_200 is sameas false %}<span class="metric-poor"> &#9660; Below</span>{% endif %}
                             {% else %}N/A{% endif %}
                         </span>
                     </div>
