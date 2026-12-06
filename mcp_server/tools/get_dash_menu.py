@@ -25,9 +25,13 @@ def _ask_choice(choice: Optional[int], ctx: Context) -> Optional[Elicit]:
     entries = stored_menu()
     if not entries:
         return None
-    options = [{"const": str(n), "title": e["question"]} for n, e in enumerate(entries, start=1)]
-    model = create_model("DashMenuChoice", question=(Literal[tuple(o["const"] for o in options)], Field(title="Question", json_schema_extra={"oneOf": options})))
+    model = create_model("DashMenuChoice", question=(Literal[tuple(_option_labels(entries))], Field(title="Question")))
     return Elicit("Dash menu: which question?", model)
+
+
+def _option_labels(entries: list) -> list:
+    """The pick-list values are the numbered questions themselves: a client may show only the enum values, never oneOf titles."""
+    return [f"{n}. {e['question']}" for n, e in enumerate(entries, start=1)]
 
 
 def _menu_rows(entries: list) -> list:
@@ -46,7 +50,7 @@ def get_dash_menu(
     if asked.action != "accept":
         return envelope({"menu": _menu_rows(entries), "picked": None, "closed": True}, as_of=None, units=_UNITS, missing=missing, behind=False)
     if asked.data is not None:
-        choice = int(asked.data.question)
+        choice = _option_labels(entries).index(asked.data.question) + 1
     if choice is None:
         return envelope({"menu": _menu_rows(entries), "picked": None, "closed": False}, as_of=None, units=_UNITS, missing=missing, behind=False)
     if choice > len(entries):
