@@ -152,6 +152,49 @@ def test_settings_inline_handlers_resolve_to_loaded_scripts(client):
 
 
 @pytest.mark.pages
+def test_settings_active_jobs_show_running_time_in_the_average_units():
+    """A job running 274 min with a 3h 35m 10s average reads 'running 4h 34m · avg 3h 35m 10s', not '274 min'."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is unavailable")
+    script = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const display = {innerHTML: ''};
+const ago = ms => new Date(Date.now() - ms).toISOString().slice(0, -1);
+const context = {
+    document: {getElementById: id => (id === 'active-jobs-display' ? display : null), addEventListener: () => {}},
+    window: {},
+    setInterval: () => {},
+    fetch: async () => ({json: async () => ({
+        busy: true,
+        active_jobs: {'Global Model Training (Walk-Forward)': ago(274 * 60000 + 20000), 'Quick Job': ago(40000)},
+        active_job_avg_sec: {'Global Model Training (Walk-Forward)': 12910},
+    })}),
+};
+vm.createContext(context);
+for (const file of process.argv.slice(1)) vm.runInContext(fs.readFileSync(file, 'utf8'), context);
+context.refreshActiveJobs().then(() => {
+    const html = display.innerHTML;
+    assert.ok(html.includes('Global Model Training (Walk-Forward) <span class="text-muted">(running 4h 34m · '), html);
+    assert.ok(html.includes('</abbr> 3h 35m 10s)'), html);
+    assert.ok(html.includes('Quick Job <span class="text-muted">(running 0m)'), html);
+    assert.ok(!html.includes(' min'), html);
+}).catch(err => { console.error(err); process.exit(1); });
+"""
+    root = Path(__file__).resolve().parents[2] / "static/js"
+    result = subprocess.run(
+        [node, "-e", script, str(root / "utils.js"), str(root / "settings_backup.js")],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.pages
 def test_notifications_page_loads(client):
     """GET /notifications must load the notification center."""
     _assert_page_ok(client, "/notifications", label="Notifications")
