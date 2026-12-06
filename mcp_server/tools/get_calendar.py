@@ -4,11 +4,12 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
+from config import load_config
 from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MCP_CALENDAR_MAX_DAYS, MCP_CALENDAR_MAX_ROWS
 from db.helpers import get_ex_dividend_dates, get_next_earnings_dates, get_upcoming_macro_events, parse_utc_epoch
 from macro.macro_actuals_engine import has_actual_source
-from scheduling.scheduler_engine import get_all_job_last_runs
-from time_engine import now_local, parse_stored_utc
+from scheduling.scheduler_engine import get_all_job_last_runs, job_label
+from time_engine import get_user_tz, now_local, parse_stored_utc
 from utils import is_iso_date
 
 from ..discovery import list_flags
@@ -65,6 +66,14 @@ def _feed_week_end(latest: str) -> str:
     return (day + timedelta(days=(5 - day.weekday()) % 7)).strftime("%Y-%m-%d")
 
 
+def _actuals_schedule() -> str:
+    macro = load_config().get("SCHEDULING", {}).get("MACRO_ENGINE", {})
+    label = job_label(MACRO_CALENDAR_JOB_ID)
+    if not macro.get("ENABLED", True):
+        return f"actuals are filled by the {label} job, which is not scheduled"
+    return f"actuals are filled by the daily {label} run at {macro.get('CALENDAR_TIME', '04:00')} {get_user_tz().key}"
+
+
 def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
     note = None
     result = get_upcoming_macro_events(start, end)
@@ -93,7 +102,7 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
         and e["actual_val"] is None and e["actual_text"] is None and has_actual_source(e["currency"], e["event_name"])
     ]
     if awaiting:
-        missing.append(f"The actual is not stored yet for released events: {', '.join(awaiting)}")
+        missing.append(f"The actual is not stored yet for released events: {', '.join(awaiting)}; {_actuals_schedule()}")
     rows = [
         {
             "at": iso_from_stored_utc(e["event_date"]), "currency": e["currency"], "impact": e["impact"], "name": e["event_name"],

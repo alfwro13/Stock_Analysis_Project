@@ -8,7 +8,9 @@ import pytest
 from alerts.alert_referee_engine import CONFLUENCE_ENGINE, TRAP_MONITOR_ENGINE, get_recent_evaluations as real_get_recent_evaluations, log_veto_evaluation
 from constants import MCP_ALERT_DETAIL_TEXT_MAX_CHARS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_DAYS, MCP_ALERTS_MAX_ROWS, MCP_ALERTS_REFEREE_SUMMARY_ROWS, MCP_ALERTS_SUMMARY_ROWS
 from db.database import get_connection
+from db.helpers import parse_utc_epoch
 from notifications.notification_engine import ALERT_MESSAGE_TYPES
+from scheduling.scheduler_engine import job_label
 
 from .helpers import call, emptied_tables, rpc, table_counts, tool_data
 
@@ -153,6 +155,25 @@ class TestGetAlerts:
         assert data["data"]["trap_monitor"]["rows"] == []
         assert data["data"]["trap_monitor"]["last_scan_at"] is not None
         assert any("before the requested window" in line for line in data["missing"]) and data["incomplete"] is True
+
+    def test_a_last_scan_that_was_the_last_scheduled_one_names_the_next_scan(self, mcp_client, alert_tables):
+        scan = _ago(days=12)
+        _trap("ZZALOLD", "ACTIVE_SELLOFF", scan)
+        due = parse_utc_epoch(scan) - 60
+        with patch("mcp_server.tools.get_alerts.last_due_run_epoch", return_value=due), patch("mcp_server.tools.get_alerts.next_run_epoch", return_value=1_900_000_000.0):
+            data = self._alerts(mcp_client, days=3)
+        line = next(m for m in data["missing"] if "before the requested window" in m)
+        assert line.startswith(f"{job_label('trap_monitor_job')} last scanned at ") and "last scheduled scan before the window" in line
+        assert "next scan is due at 2030-03-17T17:46:40Z" in line
+
+    def test_a_missed_scan_is_not_explained_by_the_schedule(self, mcp_client, alert_tables):
+        scan = _ago(days=12)
+        _trap("ZZALOLD", "ACTIVE_SELLOFF", scan)
+        due = parse_utc_epoch(scan) + 3600
+        with patch("mcp_server.tools.get_alerts.last_due_run_epoch", return_value=due), patch("mcp_server.tools.get_alerts.next_run_epoch", return_value=1_900_000_000.0):
+            data = self._alerts(mcp_client, days=3)
+        line = next(m for m in data["missing"] if "before the requested window" in m)
+        assert "last scheduled scan" not in line and line.endswith("before the requested window")
 
     def test_no_trap_monitor_results_is_marked_missing(self, mcp_client, alert_tables):
         data = self._alerts(mcp_client)

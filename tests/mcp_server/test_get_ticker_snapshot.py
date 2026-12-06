@@ -197,6 +197,10 @@ class TestHeldTicker:
         units = _snapshot(mcp_client)["units"]["extended_hours"]
         assert "preMarketTime" in units and "no stale flag" in units
 
+    def test_trend_unit_defines_the_label_as_the_sma_direction_not_price_against_the_sma(self, mcp_client, book):
+        unit = _snapshot(mcp_client)["units"]["trend"]
+        assert "21 trading days earlier" in unit and "compare price with sma_50/sma_200" in unit and "price is above the SMA" not in unit
+
     def test_trend_and_technicals_use_the_documented_units(self, mcp_client, book):
         body = _snapshot(mcp_client)["data"]
         assert body["trend"]["trend_50d"] == "UP" and body["trend"]["sma_50"] == 110.0 and body["trend"]["sma_200"] == 100.0

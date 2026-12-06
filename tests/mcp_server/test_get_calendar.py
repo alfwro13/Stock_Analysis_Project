@@ -1,11 +1,14 @@
 """get_calendar tool: earnings and ex-dividend dates of held and watched tickers inside the window, macro events with the model's surprise fields, window and row caps, coverage and staleness markers, read-only."""
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MCP_CALENDAR_MAX_DAYS, MCP_CALENDAR_MAX_ROWS
 from db.database import add_transaction, create_account, get_connection
 from db.account_store import add_watchlist_item, get_watchlist_account
+from scheduling.scheduler_engine import job_label
 
 from .helpers import ACCOUNT_TABLES, call, emptied_tables, rpc, table_counts, tool_data
 
@@ -285,6 +288,29 @@ class TestMacroEvents:
         assert f"Unemployment Rate ({_day(-1)})" in line
         assert "Warsh" not in line and "CPI m/m" not in line and "Core CPI" not in line
         assert data["incomplete"] is True
+
+    def test_the_missing_actual_line_says_when_the_daily_run_fills_it(self, mcp_client, calendar):
+        conn = get_connection()
+        try:
+            _event(conn, "zz-due", _at(-1), "Unemployment Rate")
+            conn.commit()
+        finally:
+            conn.close()
+        config = {"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": True, "CALENDAR_TIME": "05:30"}}}
+        with patch("mcp_server.tools.get_calendar.load_config", return_value=config), patch("mcp_server.tools.get_calendar.get_user_tz", return_value=ZoneInfo("Europe/London")):
+            line = next(m for m in _calendar(mcp_client)["missing"] if m.startswith("The actual is not stored yet"))
+        assert f"actuals are filled by the daily {job_label('macro_calendar_job')} run at 05:30 Europe/London" in line
+
+    def test_the_missing_actual_line_says_when_the_job_is_not_scheduled(self, mcp_client, calendar):
+        conn = get_connection()
+        try:
+            _event(conn, "zz-due", _at(-1), "Unemployment Rate")
+            conn.commit()
+        finally:
+            conn.close()
+        with patch("mcp_server.tools.get_calendar.load_config", return_value={"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": False}}}):
+            line = next(m for m in _calendar(mcp_client)["missing"] if m.startswith("The actual is not stored yet"))
+        assert "which is not scheduled" in line
 
     def test_no_recorded_run_and_no_events_are_explicit(self, mcp_client, calendar):
         conn = get_connection()

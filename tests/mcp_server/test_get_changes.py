@@ -499,10 +499,23 @@ class TestNews:
             news = part(mcp_client, "news")
         assert len(news["tickers"]) == MCP_CHANGES_NEWS_TICKERS and news["tickers_with_news"] == len(tickers)
 
-    def test_a_feed_shorter_than_the_window_is_named(self, mcp_client, book):
+    def test_a_window_longer_than_the_retention_names_the_days_kept(self, mcp_client, book):
         self._article(1, "ZZCHA", 3)
-        answer = changes(mcp_client, days=7)
-        assert any(f"News history starts on {day(3)}, so its counts cover 3 days" in line for line in answer["missing"])
+        with patch("mcp_server.tools.get_changes.load_config", return_value={"SCHEDULING": {"NEWS_FEED": {"MAX_AGE_DAYS": 7}, "GFETCHER": {"MAX_AGE_DAYS": 7}}}):
+            answer = changes(mcp_client, days=10)
+        assert any(f"News is kept for 7 days (oldest stored article {day(3)}), so its counts cover 7 days" in line for line in answer["missing"])
+
+    def test_retention_is_read_from_the_settings_and_the_shorter_feed_counts(self, mcp_client, book):
+        self._article(1, "ZZCHA", 2)
+        with patch("mcp_server.tools.get_changes.load_config", return_value={"SCHEDULING": {"NEWS_FEED": {"MAX_AGE_DAYS": 14}, "GFETCHER": {"MAX_AGE_DAYS": 5}}}):
+            answer = changes(mcp_client, days=6)
+        assert any("News is kept for 5 days" in line and "cover 5 days" in line for line in answer["missing"])
+
+    def test_a_window_within_the_retention_has_no_news_line(self, mcp_client, book):
+        self._article(1, "ZZCHA", 3)
+        with patch("mcp_server.tools.get_changes.load_config", return_value={"SCHEDULING": {"NEWS_FEED": {"MAX_AGE_DAYS": 7}, "GFETCHER": {"MAX_AGE_DAYS": 7}}}):
+            answer = changes(mcp_client, days=7)
+        assert not any(line.startswith("News is kept") for line in answer["missing"])
 
     def test_no_stored_news_is_reported_not_zero_articles_silently(self, mcp_client, book):
         answer = changes(mcp_client)

@@ -15,9 +15,11 @@ from constants import (
 )
 from db.helpers import get_alert_notification, get_recent_alert_notifications, get_trap_monitor_results, parse_utc_epoch
 from db.mcp_write_log import dip_radar_start
+from scheduling.scheduler_engine import job_label, last_due_run_epoch, next_run_epoch
+from time_engine import parse_stored_utc
 from utils import clean_display_text
 
-from ..envelope import envelope, iso_from_stored_utc
+from ..envelope import envelope, iso_from_stored_utc, iso_utc
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
 
@@ -27,6 +29,7 @@ DaysArg = Annotated[int, Field(ge=1, le=MCP_ALERTS_MAX_DAYS)]
 AlertIdArg = Annotated[Optional[int], Field(ge=1)]
 NOT_FOUND_MESSAGE = "No alert with that id in the last 30 days."
 
+TRAP_MONITOR_JOB_ID = "trap_monitor_job"
 TRAP_SCAN_STALE_AFTER_SECONDS = 3600  # the Market Trap & Recovery Monitor scans every 30 minutes by default
 
 _UNITS = {
@@ -79,13 +82,24 @@ def _notifications(since: str, alert_id: Optional[int], ticker: Optional[str]) -
     return _limited([_notification_row(r, MCP_ALERT_TEXT_MAX_CHARS) for r in rows], MCP_ALERTS_SUMMARY_ROWS)
 
 
+def _trap_schedule_note(since: str, last_scan: str) -> str:
+    """Says the last scan was the last one the schedule made before the window, and when the next is due; empty when the schedule cannot be read or a run was missed."""
+    window_start, scanned = parse_stored_utc(since), parse_utc_epoch(last_scan)
+    due = last_due_run_epoch(TRAP_MONITOR_JOB_ID, now=window_start) if window_start else None
+    next_run = next_run_epoch(TRAP_MONITOR_JOB_ID)
+    if due is None or next_run is None or not scanned or scanned < due:
+        return ""
+    return f"; that was the last scheduled scan before the window, because the monitor scans only on its scheduled days and hours. The next scan is due at {iso_utc(next_run)}"
+
+
 def _trap_monitor(since: str, missing: list, ticker: Optional[str]) -> tuple:
     results = get_trap_monitor_results()
     last_scan = results[0]["scan_ts"] if results else None
     if last_scan is None:
         missing.append("Market Trap & Recovery Monitor has produced no results yet")
     elif last_scan < since:
-        missing.append(f"Market Trap & Recovery Monitor last scanned at {iso_from_stored_utc(last_scan)}, before the requested window")
+        line = f"{job_label(TRAP_MONITOR_JOB_ID)} last scanned at {iso_from_stored_utc(last_scan)}, before the requested window"
+        missing.append(line + _trap_schedule_note(since, last_scan))
     flagged = sorted(
         (r for r in results if r["phase"] in ALERT_PHASES and r["scan_ts"] and r["scan_ts"] >= since and (not ticker or r["ticker"] == ticker)),
         key=lambda r: ALERT_PHASES.index(r["phase"]),
@@ -138,5 +152,5 @@ def get_alerts(days: DaysArg = 7, alert_id: AlertIdArg = None, ticker: Optional[
     return envelope(
         {"days": days, "since": iso_from_stored_utc(since), "summary": ticker is None, "notifications": _notifications(since, alert_id, ticker), "trap_monitor": trap, "referee": _referee(since, missing, ticker)},
         as_of=last_scan_epoch, units=_UNITS, missing=missing, stale_after_seconds=TRAP_SCAN_STALE_AFTER_SECONDS,
-        job_id="trap_monitor_job",
+        job_id=TRAP_MONITOR_JOB_ID,
     )

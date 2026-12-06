@@ -7,6 +7,7 @@ import pandas as pd
 from pydantic import Field
 
 from accounts.accounts_engine import native_currencies
+from config import load_config
 from constants import (
     QUANT_SCAN_MIN_BARS,
     ACCOUNT_NAME_MAX_CHARS, CHANGE_HISTORY_RETENTION_DAYS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_ROWS, MCP_CHANGES_BIG_MOVE_SIGMA,
@@ -50,7 +51,7 @@ _UNITS = {
     "watchlist_and_targets": f"changes to the Watchlist (watchlist_add, watchlist_remove) and Position Targets (target_set, target_clear) since the start of the since date, newest first, at most {MCP_ALERTS_MAX_ROWS} rows (truncated); old_*/new_* are the low (buy) and high (sell) Position Target prices in the ticker's quote currency (GBp means pence), null when unset; source is dashboard, mcp, automatic or maintenance; reason is set for automatic clearing; account is the account's name or Watchlist",
     "transactions": f"Buy, Sell and Dividend rows of the Trading accounts dated on or after since, newest first, at most {MCP_ALERTS_MAX_ROWS} (truncated), as stored: unit_price per share in currency (stored in pence when price_in_pence is true), fee in currency, quantity in shares; Treasury Bill tickers are real ledger rows and are included",
     "account_values": "per Trading account: total_value (cash plus holdings, base currency) from the nightly snapshot at the start and latest, change and change_pct; deposits and withdrawals are not removed, so a change is not performance (get_accounts has the performance figures)",
-    "news": f"stored articles of both feeds published since the start of the since date, counted per Portfolio and Watchlist ticker, the {MCP_CHANGES_NEWS_TICKERS} busiest tickers listed with newest_at (UTC time); headlines are not included (get_news has them). The Yahoo feed keeps about 7 days, so a longer window is only partly covered",
+    "news": f"stored articles of both feeds published since the start of the since date, counted per Portfolio and Watchlist ticker, the {MCP_CHANGES_NEWS_TICKERS} busiest tickers listed with newest_at (UTC time); headlines are not included (get_news has them). Articles are pruned after the MAX_AGE_DAYS setting (7 days by default), so a longer window is only partly covered and missing says how many days are kept",
     "as_of": "the newest data date behind the snapshot parts; every part has its own as_of, stale and freshness. Parts built from events (alerts, watchlist_and_targets, transactions, news) carry the time of their newest row",
 }
 
@@ -325,13 +326,18 @@ def _account_values(window: _Window, missing: list) -> dict:
     return dated_part(None if last_date is None else date_epoch(last_date), {"accounts": rows}, as_of=last_date)
 
 
+def _news_retention_days() -> int:
+    scheduling = load_config().get("SCHEDULING", {})
+    return min(int(scheduling.get(feed, {}).get("MAX_AGE_DAYS", 7)) for feed in ("NEWS_FEED", "GFETCHER"))
+
+
 def _news(window: _Window, missing: list) -> dict:
     counts, oldest = get_news_counts_since(window.tickers, window.since_epoch)
     if oldest is None:
         missing.append("No news articles are stored, so the counts are unavailable")
-    elif oldest > window.since_epoch:
-        start = iso_utc(oldest)[:10]
-        missing.append(f"News history starts on {start}, so its counts cover {_days_between(start, window.through)} days")
+    elif window.days > _news_retention_days():
+        kept = _news_retention_days()
+        missing.append(f"News is kept for {kept} days (oldest stored article {iso_utc(oldest)[:10]}), so its counts cover {kept} days")
     rows = [{"ticker": c["ticker"], "articles": c["articles"], "newest_at": iso_utc(c["newest_at"])} for c in counts[:MCP_CHANGES_NEWS_TICKERS]]
     payload = {"articles": sum(c["articles"] for c in counts), "tickers_with_news": len(counts), "tickers": rows}
     return dated_part(None, payload, as_of=max((r["newest_at"] for r in rows), default=None), ages=False)
