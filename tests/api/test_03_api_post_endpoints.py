@@ -2505,7 +2505,7 @@ def test_post_column_order_rejects_invalid_types(client, endpoint, payload):
 @pytest.mark.parametrize("success", [True, False])
 def test_fx_refresh_awaits_force_attempt_and_retains_last_good(client, monkeypatch, success):
     from db.helpers import get_cached_fx_quote, upsert_fx_quote
-    from yahoo_engine import yahoo_engine
+    from data_sources.yahoo_engine import yahoo_engine
 
     upsert_fx_quote("CADGBP=X", 0.6, 1000)
     def refresh(pair, *, force):
@@ -2531,7 +2531,7 @@ def test_fx_refresh_rejects_invalid_currency(client, currency):
 @pytest.mark.api
 @pytest.mark.parametrize("currency", ["GBP", "GBp"])
 def test_fx_refresh_base_currency_needs_no_network(client, monkeypatch, currency):
-    from yahoo_engine import yahoo_engine
+    from data_sources.yahoo_engine import yahoo_engine
 
     monkeypatch.setattr(yahoo_engine, "get_fx_rate", lambda *args, **kwargs: pytest.fail("base currency must not fetch"))
     response = client.post("/api/fx/refresh", json={"currency": currency})
@@ -2793,7 +2793,7 @@ def test_pull_needs_restart_exempts_only_docs_and_tests(path, exempt):
 @pytest.mark.api
 def test_yahoo_ipv6_test_hides_unclassified_error_text(client):
     with patch("api.routes_system.cffi_requests.Session"), \
-            patch("yahoo_engine.fetch_diagnostic_history", side_effect=RuntimeError("curl: (35) TLS handshake to 10.0.0.9 failed")):
+            patch("data_sources.yahoo_engine.fetch_diagnostic_history", side_effect=RuntimeError("curl: (35) TLS handshake to 10.0.0.9 failed")):
         resp = client.post("/api/settings/test-yahoo-ipv6", json={"ipv6_address": "2001:db8::1"})
     assert resp.status_code == 502
     assert "10.0.0.9" not in resp.text and "curl" not in resp.text

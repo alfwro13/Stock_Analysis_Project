@@ -73,7 +73,7 @@ from ml.ml_backfill_engine import run_historical_backfill
 from risk.risk_engine import update_all_tail_risks
 from universe.profile_engine import get_profiler_queue_breakdown
 from tools.network_engine import GLOBAL_IPV6_STATUS
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 from ops.price_repair_engine import PriceRepairError, check_daily_bar, repair_daily_bar, remove_daily_bar, yahoo_bar_status, BAR_FIELDS
 # Import curl_cffi for resilient IPv6 socket testing
 from curl_cffi import requests as cffi_requests

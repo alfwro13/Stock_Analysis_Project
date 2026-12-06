@@ -96,7 +96,7 @@ and what should I test?" without grepping the whole codebase first.
 
 | Package | Used for | What could break |
 |---|---|---|
-| `yfinance` | Underlying Yahoo Finance client, wrapped by `yahoo_engine.py` (the only sanctioned caller per AGENTS.md rule 12) | Yahoo response schema changes (`.info` keys, history columns) — the most failure-prone dependency in this list since it tracks an undocumented external API |
+| `yfinance` | Underlying Yahoo Finance client, wrapped by `data_sources/yahoo_engine.py` (the only sanctioned caller per AGENTS.md rule 12) | Yahoo response schema changes (`.info` keys, history columns) — the most failure-prone dependency in this list since it tracks an undocumented external API |
 | `pandas` | DataFrame layer for nearly every engine | dtype inference changes, deprecated indexing APIs |
 | `pyarrow` | Parquet read/write for `data/historical/*.parquet` and `data/intraday/*.parquet` | Parquet format compatibility with existing on-disk files |
 | `requests` | HTTP client used directly by several engines (news, macro, insider, account scraper, Ghostfolio sync) | Session/adapter API, SSL default changes |

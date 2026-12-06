@@ -7,7 +7,7 @@ from db.database import get_connection
 
 from constants import FREETRADE_PAGE_MISSING_RETRY_DAYS
 from utils import is_currency_code, is_valid_ticker, normalize_ticker
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 

@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from config import BASE_CURRENCY, load_config
 from utils import normalize_currency_bucket
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 

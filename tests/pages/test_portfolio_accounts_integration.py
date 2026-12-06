@@ -534,7 +534,7 @@ def test_cached_navigation_completes_while_upstream_is_blocked(client, tmp_path,
     import daily_history_writer
     import data_engine
     from db.helpers import upsert_fx_quote
-    from yahoo_engine import yahoo_engine
+    from data_sources.yahoo_engine import yahoo_engine
 
     ticker = "ZZSTEP3CACHED"
     _seed_stock_signal(ticker, 100.0, "USD")

@@ -18,7 +18,7 @@ from db.database import (
 )
 from daily_history_writer import fetch_daily_history, history_exchange, persist_daily_history, prepare_daily_history, write_daily_history
 from markets.gilt_engine import GiltDataService
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 from markets.market_session_helpers import reported_session
 from universe import profile_engine
 from notifications.notification_engine import notify

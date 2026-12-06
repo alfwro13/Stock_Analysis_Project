@@ -14,7 +14,7 @@ from config import HISTORICAL_DIR
 from markets.gilt_engine import GiltDataService
 from news.sentiment_engine import get_latest_fear_greed
 from utils import write_parquet_atomic
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 from constants import (
     MACRO_HMM_N_ITER, MACRO_HMM_N_STATES, MACRO_HMM_STATE_MAX_AGE_DAYS, REGIME_CRASH_VOL, REGIME_VOLATILE_VOL,
     HMM_CACHE_MAX_ABS_LOG_RETURN, HMM_CACHE_MAX_GAP_DAYS, HMM_CACHE_MIN_ROWS, HMM_MIN_STATE_FRACTION,

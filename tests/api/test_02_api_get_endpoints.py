@@ -1722,7 +1722,7 @@ def test_get_learn_overview_returns_200(client):
 def test_fx_status_reads_persisted_fresh_stale_and_missing_quotes(client, monkeypatch):
     import time
     from db.helpers import upsert_fx_quote
-    from yahoo_engine import yahoo_engine
+    from data_sources.yahoo_engine import yahoo_engine
 
     upsert_fx_quote("USDGBP=X", 0.75, time.time())
     upsert_fx_quote("EURGBP=X", 0.86, time.time() - 3600)

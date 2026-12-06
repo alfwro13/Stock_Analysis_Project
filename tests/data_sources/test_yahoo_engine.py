@@ -18,10 +18,8 @@ Coverage:
   TestSingleton            — module-level instance is shared
 """
 
-import sys
 import time
 import threading
-from pathlib import Path
 from unittest.mock import MagicMock, patch, call
 from collections import namedtuple
 
@@ -29,10 +27,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import yahoo_engine as yahoo_engine_module
-from yahoo_engine import YahooEngine, yahoo_engine, news_item_published_at, news_item_text
+import data_sources.yahoo_engine as yahoo_engine_module
+from data_sources.yahoo_engine import YahooEngine, yahoo_engine, news_item_published_at, news_item_text
 
 pytestmark = pytest.mark.restore_tables("market_pulse_cache")
 
@@ -182,8 +178,8 @@ class TestGetPriceHistory:
             return df_or_dict
         return _yf_multi_df(list(df_or_dict.keys()))
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_dict_keyed_by_ticker(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -194,8 +190,8 @@ class TestGetPriceHistory:
         assert isinstance(result["AAPL"], pd.DataFrame)
         assert "Close" in result["AAPL"].columns
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_second_call_hits_cache_no_second_download(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -205,8 +201,8 @@ class TestGetPriceHistory:
         self.eng.get_price_history(["AAPL"])
         assert mock_dl.call_count == 1
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_force_refresh_bypasses_cache(self, mock_ctx, mock_dl):
         """force_refresh=True must re-fetch even when a cached entry exists -- the authoritative
         nightly writers (bulk_download_historical, fetch_market_baseline) need this so an earlier
@@ -222,8 +218,8 @@ class TestGetPriceHistory:
         self.eng.get_price_history(["AAPL"], force_refresh=True)
         assert mock_dl.call_count == 2
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_force_refresh_does_not_retain_frames(self, mock_ctx, mock_dl):
         """The nightly universe step force-refreshes ~4,300 frames whose only consumer is the parquet
         it writes; holding them for the 4 h TTL kept ~100 MB resident with no reader."""
@@ -238,8 +234,8 @@ class TestGetPriceHistory:
         self.eng.get_price_history(["AAPL"])
         assert mock_dl.call_count == 2
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_force_refresh_evicts_a_stale_cached_frame(self, mock_ctx, mock_dl):
         """Not storing alone would leave an earlier pre-close frame to be served to the next
         non-force reader, which fetch_daily_history() then writes over the fresh parquet."""
@@ -257,8 +253,8 @@ class TestGetPriceHistory:
         assert mock_dl.call_count == 2
         assert refetched is not stale
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_only_missing_tickers_fetched(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -276,8 +272,8 @@ class TestGetPriceHistory:
         assert "MSFT" in called_tickers
         assert set(result.keys()) == {"AAPL", "MSFT"}
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_deduplicates_ticker_list(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -288,8 +284,8 @@ class TestGetPriceHistory:
         called_tickers = mock_dl.call_args[0][0]
         assert called_tickers.count("AAPL") == 1
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_failed_download_returns_empty_dict(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -298,8 +294,8 @@ class TestGetPriceHistory:
         result = self.eng.get_price_history(["AAPL"])
         assert result == {}
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_empty_download_returns_empty_dict(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -308,8 +304,8 @@ class TestGetPriceHistory:
         result = self.eng.get_price_history(["AAPL"])
         assert result == {}
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_period_and_interval_included_in_cache_key(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -320,8 +316,8 @@ class TestGetPriceHistory:
         # Different period → different key → two downloads
         assert mock_dl.call_count == 2
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_repair_is_off_unless_the_caller_asks_for_it(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -332,8 +328,8 @@ class TestGetPriceHistory:
         self.eng.get_price_history(["MSFT"], repair=True)
         assert mock_dl.call_args.kwargs["repair"] is True
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_repaired_and_plain_answers_are_cached_apart(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -346,8 +342,8 @@ class TestGetPriceHistory:
         self.eng.get_price_history(["AAPL"])
         assert mock_dl.call_count == 2
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_the_repaired_marker_column_never_reaches_a_caller(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -360,9 +356,9 @@ class TestGetPriceHistory:
         assert all("Repaired?" not in df.columns for df in result.values())
         assert set(result["AAPL"].columns) == {"Open", "High", "Low", "Close", "Volume"}
 
-    @patch("yahoo_engine.notify")
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.notify")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_empty_result_tracked_but_no_alert_before_threshold(self, mock_ctx, mock_dl, mock_notify):
         """Regression (2026-07-16): MSFT/META silently fell out of the nightly bulk download for
         weeks with zero notification — get_price_history had no gap tracker at all, unlike
@@ -383,9 +379,9 @@ class TestGetPriceHistory:
         df[(failed, "Close")] = np.nan if failed_close_nan else df[(failed, "Close")]
         return df
 
-    @patch("yahoo_engine.notify")
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.notify")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_all_nan_close_slice_is_omitted_and_tracked_as_a_gap(self, mock_ctx, mock_dl, mock_notify):
         """A ticker that fails inside a multi-ticker download comes back as an all-NaN column; it must
         count as missing so the gap tracker sees it and no caller reads key presence as success."""
@@ -400,9 +396,9 @@ class TestGetPriceHistory:
         assert "AAPL" not in self.eng._history_gap_since
         mock_notify.assert_not_called()
 
-    @patch("yahoo_engine.notify")
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.notify")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_all_nan_close_slice_alerts_after_a_missed_nightly_run(self, mock_ctx, mock_dl, mock_notify):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -416,9 +412,9 @@ class TestGetPriceHistory:
         assert mock_notify.call_args.args[0] == "yahoo_history_gap_alert"
         assert "MSFT" in mock_notify.call_args.args[2]
 
-    @patch("yahoo_engine.notify")
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.notify")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_slice_with_some_nan_closes_is_kept(self, mock_ctx, mock_dl, mock_notify):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -431,9 +427,9 @@ class TestGetPriceHistory:
         assert set(result) == {"AAPL", "MSFT"}
         assert "MSFT" not in self.eng._history_gap_since
 
-    @patch("yahoo_engine.notify")
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.notify")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_persistent_gap_fires_one_aggregated_alert(self, mock_ctx, mock_dl, mock_notify):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -451,9 +447,9 @@ class TestGetPriceHistory:
         assert args[0] == "yahoo_history_gap_alert"
         assert "MSFT" in args[2] and "META" in args[2]
 
-    @patch("yahoo_engine.notify")
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.notify")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_recovery_clears_gap_and_fires_recovery_notice(self, mock_ctx, mock_dl, mock_notify):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -478,8 +474,8 @@ class TestGetIntraday:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_prepost_true_false_are_separate_cache_keys(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -489,8 +485,8 @@ class TestGetIntraday:
         self.eng.get_intraday(["NVDA"], period="1d", interval="5m", prepost=True)
         assert mock_dl.call_count == 2
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_cached_intraday_not_refetched(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -500,8 +496,8 @@ class TestGetIntraday:
         self.eng.get_intraday(["SPY"], period="1d", interval="5m")
         assert mock_dl.call_count == 1
 
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_per_ticker_flat_dataframe(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -512,9 +508,9 @@ class TestGetIntraday:
         assert "SPY" in result
         assert isinstance(result["QQQ"], pd.DataFrame)
 
-    @patch("yahoo_engine.notify")
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.notify")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_bulk_union_grid_nan_rows_are_dropped_per_ticker(self, mock_ctx, mock_dl, mock_notify):
         """A multi-ticker download is on the union of every ticker's bar times, so each ticker
         carries all-NaN rows for slots it did not trade — they must not reach the cache or a parquet."""
@@ -538,9 +534,9 @@ class TestGetIntraday:
         assert "^HOLIDAY" not in self.eng._intraday_gap_since
         mock_notify.assert_not_called()
 
-    @patch("yahoo_engine.suppress_yf_delisted_noise")
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.suppress_yf_delisted_noise")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_suppresses_delisted_noise_around_fetch_and_always_clears_it(self, mock_ctx, mock_dl, mock_suppress):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -550,9 +546,9 @@ class TestGetIntraday:
         mock_suppress.assert_any_call(True)
         assert mock_suppress.call_args_list[-1] == call(False)
 
-    @patch("yahoo_engine.notify")
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.notify")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_empty_result_tracked_but_no_alert_before_threshold(self, mock_ctx, mock_dl, mock_notify):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -564,9 +560,9 @@ class TestGetIntraday:
         assert not self.eng.is_intraday_gap_alerted("LCJP.L")
         mock_notify.assert_not_called()
 
-    @patch("yahoo_engine.notify")
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.notify")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_persistent_gap_fires_one_aggregated_alert(self, mock_ctx, mock_dl, mock_notify):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -584,9 +580,9 @@ class TestGetIntraday:
         assert args[0] == "yahoo_intraday_gap_alert"
         assert "LCJP.L" in args[2] and "SMGB.L" in args[2]
 
-    @patch("yahoo_engine.notify")
-    @patch("yahoo_engine.yf.download")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.notify")
+    @patch("data_sources.yahoo_engine.yf.download")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_recovery_clears_gap_and_fires_recovery_notice(self, mock_ctx, mock_dl, mock_notify):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -611,64 +607,64 @@ class TestGetTickerInfo:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_info_dict(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         fake_info = {"symbol": "AAPL", "quoteType": "EQUITY", "marketCap": 3e12}
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.info = fake_info
             result = self.eng.get_ticker_info("AAPL")
 
         assert result == fake_info
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_caches_result(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         fake_info = {"symbol": "AAPL", "quoteType": "EQUITY"}
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.info = fake_info
             self.eng.get_ticker_info("AAPL")
             self.eng.get_ticker_info("AAPL")
             assert mock_tk_cls.call_count == 1
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_on_exception(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker", side_effect=RuntimeError("no data")):
+        with patch("data_sources.yahoo_engine.yf.Ticker", side_effect=RuntimeError("no data")):
             result = self.eng.get_ticker_info("BAD")
 
         assert result is None
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_raise_errors_reraises_instead_of_returning_none(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker", side_effect=RuntimeError("HTTP 429")):
+        with patch("data_sources.yahoo_engine.yf.Ticker", side_effect=RuntimeError("HTTP 429")):
             with pytest.raises(RuntimeError):
                 self.eng.get_ticker_info("BAD", raise_errors=True)
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_raise_errors_still_returns_none_for_an_empty_answer(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.info = {}
             assert self.eng.get_ticker_info("GONE", raise_errors=True) is None
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_asks_the_connection_boundary_to_raise_on_transient_errors(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.info = {"symbol": "AAPL"}
             self.eng.get_ticker_info("AAPL")
 
@@ -678,7 +674,7 @@ class TestGetTickerInfo:
 class TestYahooCallRetry:
 
     def test_backoff_sleeps_with_the_singleton_lock_released(self):
-        import yahoo_engine as ye
+        import data_sources.yahoo_engine as ye
         from tools.network_engine import _TransientNetworkError
 
         attempts = []
@@ -690,8 +686,8 @@ class TestYahooCallRetry:
                 raise _TransientNetworkError("curl: (28) timed out")
             return MagicMock(__enter__=lambda s: "session", __exit__=lambda *a: False)
 
-        with patch("yahoo_engine.yahoo_connection_boundary", side_effect=boundary), \
-             patch("yahoo_engine.time.sleep", side_effect=lambda s: lock_state.append(ye._yf_singleton_lock._lock.locked())):
+        with patch("data_sources.yahoo_engine.yahoo_connection_boundary", side_effect=boundary), \
+             patch("data_sources.yahoo_engine.time.sleep", side_effect=lambda s: lock_state.append(ye._yf_singleton_lock._lock.locked())):
             assert ye._yahoo_call("ctx", lambda session: session) == "session"
 
         assert attempts == [True, True]
@@ -699,7 +695,7 @@ class TestYahooCallRetry:
         assert not ye._yf_singleton_lock._lock.locked()
 
     def test_last_attempt_does_not_ask_for_a_transient_raise(self):
-        import yahoo_engine as ye
+        import data_sources.yahoo_engine as ye
         from tools.network_engine import TRANSIENT_MAX_RETRIES, _TransientNetworkError
 
         flags = []
@@ -710,14 +706,14 @@ class TestYahooCallRetry:
                 raise _TransientNetworkError("timed out")
             return MagicMock(__enter__=lambda s: "session", __exit__=lambda *a: False)
 
-        with patch("yahoo_engine.yahoo_connection_boundary", side_effect=boundary), \
-             patch("yahoo_engine.time.sleep"):
+        with patch("data_sources.yahoo_engine.yahoo_connection_boundary", side_effect=boundary), \
+             patch("data_sources.yahoo_engine.time.sleep"):
             assert ye._yahoo_call("ctx", lambda session: "result") == "result"
 
         assert flags == [True] * TRANSIENT_MAX_RETRIES + [False]
 
     def test_unlocked_call_never_takes_the_singleton_lock(self):
-        import yahoo_engine as ye
+        import data_sources.yahoo_engine as ye
 
         seen = []
 
@@ -725,7 +721,7 @@ class TestYahooCallRetry:
             seen.append(ye._yf_singleton_lock._lock.locked())
             return MagicMock(__enter__=lambda s: "session", __exit__=lambda *a: False)
 
-        with patch("yahoo_engine.yahoo_connection_boundary", side_effect=boundary):
+        with patch("data_sources.yahoo_engine.yahoo_connection_boundary", side_effect=boundary):
             ye._yahoo_call("ctx", lambda session: None, locked=False)
 
         assert seen == [False]
@@ -736,12 +732,12 @@ class TestGetQuoteSnapshot:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_regular_and_market_state(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.info = {
                 "marketState": "REGULAR", "regularMarketPrice": 101.5,
                 "regularMarketChange": 1.5, "regularMarketChangePercent": 1.5,
@@ -754,12 +750,12 @@ class TestGetQuoteSnapshot:
         assert result["pre_market_price"] is None
         assert result["post_market_price"] is None
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_pre_market_fields(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.info = {
                 "marketState": "PRE", "regularMarketPrice": 100.0,
                 "preMarketPrice": 100.8, "preMarketChange": 0.8, "preMarketChangePercent": 0.8,
@@ -774,12 +770,12 @@ class TestGetQuoteSnapshot:
         assert result["post_market_time"] is None
 
     @pytest.mark.parametrize("sent", ["4:00PM EST", None, 0, -5, True, float("nan")])
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_a_tick_time_that_is_not_an_epoch_is_none(self, mock_ctx, sent):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.info = {
                 "marketState": "POST", "regularMarketPrice": 100.0,
                 "postMarketPrice": 99.0, "postMarketTime": sent,
@@ -789,25 +785,25 @@ class TestGetQuoteSnapshot:
         assert result["post_market_price"] == 99.0
         assert result["post_market_time"] is None
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_caches_result(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.info = {"marketState": "CLOSED", "regularMarketPrice": 100.0}
             self.eng.get_quote_snapshot("^GSPC")
             self.eng.get_quote_snapshot("^GSPC")
             assert mock_tk_cls.call_count == 1
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_cache_key_independent_from_get_ticker_info(self, mock_ctx):
         """A prior get_ticker_info() call for the same ticker must not satisfy get_quote_snapshot()
         from its (much longer-lived) cache entry."""
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.info = {"marketState": "REGULAR", "regularMarketPrice": 100.0, "symbol": "^GSPC"}
             self.eng.get_ticker_info("^GSPC")
             result = self.eng.get_quote_snapshot("^GSPC")
@@ -815,23 +811,23 @@ class TestGetQuoteSnapshot:
         assert result["market_state"] == "REGULAR"
         assert mock_tk_cls.call_count == 2
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_when_regular_market_price_missing(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.info = {"symbol": "^GSPC"}
             result = self.eng.get_quote_snapshot("^GSPC")
 
         assert result is None
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_on_exception(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker", side_effect=RuntimeError("no data")):
+        with patch("data_sources.yahoo_engine.yf.Ticker", side_effect=RuntimeError("no data")):
             result = self.eng.get_quote_snapshot("BAD")
 
         assert result is None
@@ -842,35 +838,35 @@ class TestGetOptionsExpirations:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_list_of_expiry_strings(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         exps = ("2025-07-18", "2025-08-15", "2025-09-19")
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.options = exps
             result = self.eng.get_options_expirations("AAPL")
 
         assert result == list(exps)
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_caches_expirations(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.options = ("2025-07-18",)
             self.eng.get_options_expirations("AAPL")
             self.eng.get_options_expirations("AAPL")
             assert mock_tk_cls.call_count == 1
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_on_exception(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker", side_effect=RuntimeError("boom")):
+        with patch("data_sources.yahoo_engine.yf.Ticker", side_effect=RuntimeError("boom")):
             assert self.eng.get_options_expirations("BAD") is None
 
 
@@ -879,7 +875,7 @@ class TestGetOptionsChain:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_calls_puts_tuple(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -887,7 +883,7 @@ class TestGetOptionsChain:
         puts_df  = pd.DataFrame({"strike": [150.0], "lastPrice": [4.5]})
         fake_chain = MagicMock(calls=calls_df, puts=puts_df)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.option_chain.return_value = fake_chain
             result = self.eng.get_options_chain("AAPL", "2025-07-18")
 
@@ -896,13 +892,13 @@ class TestGetOptionsChain:
         assert len(calls) == 1
         assert len(puts) == 1
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_caches_chain(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         fake_chain = MagicMock(calls=pd.DataFrame(), puts=pd.DataFrame())
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.option_chain.return_value = fake_chain
             self.eng.get_options_chain("AAPL", "2025-07-18")
             self.eng.get_options_chain("AAPL", "2025-07-18")
@@ -938,7 +934,7 @@ class TestGetNews:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_rss_items_use_nested_content_shape(self, mock_ctx):
         _boundary(mock_ctx, _rss_session())
 
@@ -953,7 +949,7 @@ class TestGetNews:
         assert first["content"]["canonicalUrl"] == {"url": "https://example.test/a"}
         assert result[1]["content"]["pubDate"] == "2026-10-11T19:00:00Z"
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_rss_summary_has_the_feed_splits_repaired(self, mock_ctx):
         feed = (
             '<?xml version="1.0"?><rss version="2.0"><channel><item><title>T</title><link>https://www.tikr.com/blog/x</link>'
@@ -967,7 +963,7 @@ class TestGetNews:
         assert content["summary"] == "Key Takeaways Alphabet is worth $3.34 trillion."
         assert content["provider"]["displayName"] == "tikr.com"
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_feed_url_encodes_ticker(self, mock_ctx):
         session = _rss_session(text=_RSS_EMPTY)
         _boundary(mock_ctx, session)
@@ -976,7 +972,7 @@ class TestGetNews:
 
         assert "s=%5EGSPC&" in session.get.call_args.args[0]
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_empty_feed_is_an_authoritative_empty_list_and_cached(self, mock_ctx):
         session = _rss_session(text=_RSS_EMPTY)
         _boundary(mock_ctx, session)
@@ -985,8 +981,8 @@ class TestGetNews:
         assert self.eng.get_news("VWRL.L") == []
         assert session.get.call_count == 1
 
-    @patch("yahoo_engine.yf.Search")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.Search")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_rss_error_status_falls_back_to_search_filtered_by_related_tickers(self, mock_ctx, mock_search):
         _boundary(mock_ctx, _rss_session(status_code=404, text="Not Found"))
         mock_search.return_value.news = [
@@ -1002,8 +998,8 @@ class TestGetNews:
         assert result[0]["content"]["provider"] == {"displayName": "Reuters"}
         assert result[0]["content"]["pubDate"].endswith("Z")
 
-    @patch("yahoo_engine.yf.Search")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.Search")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_invalid_xml_falls_back_to_search(self, mock_ctx, mock_search):
         _boundary(mock_ctx, _rss_session(text="<html>blocked"))
         mock_search.return_value.news = []
@@ -1011,8 +1007,8 @@ class TestGetNews:
         assert self.eng.get_news("AAPL") is None
         mock_search.assert_called_once()
 
-    @patch("yahoo_engine.yf.Search")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.Search")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_empty_search_after_rss_failure_is_unavailable_and_not_cached(self, mock_ctx, mock_search):
         session = _rss_session(status_code=404, text="Not Found")
         _boundary(mock_ctx, session)
@@ -1022,8 +1018,8 @@ class TestGetNews:
         assert self.eng.get_news("GSK.L") is None
         assert session.get.call_count == 2
 
-    @patch("yahoo_engine.yf.Search")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.Search")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_rss_success_never_calls_search(self, mock_ctx, mock_search):
         _boundary(mock_ctx, _rss_session())
 
@@ -1036,8 +1032,8 @@ class TestGetNews:
         pytest.param("HTTP 429 from Yahoo Finance", id="rate_limit"),
         pytest.param("Yahoo connection timed out", id="transport_error"),
     ])
-    @patch("yahoo_engine.yf.Search")
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yf.Search")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_transient_news_failure_logs_one_line_without_traceback(self, mock_ctx, mock_search, error):
         from curl_cffi import requests as cffi_requests
         from tools.network_engine import _RateLimitedError, _TransientHTTPError
@@ -1052,21 +1048,21 @@ class TestGetNews:
         session.get.side_effect = error
         _boundary(mock_ctx, session)
 
-        with patch("yahoo_engine.logger.warning") as mock_warning, \
-             patch("yahoo_engine.logger.error") as mock_error:
+        with patch("data_sources.yahoo_engine.logger.warning") as mock_warning, \
+             patch("data_sources.yahoo_engine.logger.error") as mock_error:
             assert self.eng.get_news("SWDA.L") is None
 
         mock_warning.assert_called_once_with("get_news failed for %s: %s", "SWDA.L", error)
         mock_error.assert_not_called()
         mock_search.assert_not_called()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_on_exception(self, mock_ctx):
         session = MagicMock()
         session.get.side_effect = RuntimeError("net")
         _boundary(mock_ctx, session)
 
-        with patch("yahoo_engine.logger.error") as mock_error:
+        with patch("data_sources.yahoo_engine.logger.error") as mock_error:
             assert self.eng.get_news("BAD") is None
 
         mock_error.assert_called_once_with("get_news failed for %s", "BAD", exc_info=True)
@@ -1115,13 +1111,13 @@ class TestGetInsiderTransactions:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_dataframe(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         df = pd.DataFrame({"Insider": ["CEO"], "Value": ["$1M"]})
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.insider_transactions = df
             mock_tk_cls.return_value.get_insider_transactions.return_value = df
             result = self.eng.get_insider_transactions("AAPL")
@@ -1129,13 +1125,13 @@ class TestGetInsiderTransactions:
         assert result is not None
         assert len(result) == 1
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_caches_transactions(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         df = pd.DataFrame({"Insider": ["CFO"]})
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.insider_transactions = df
             self.eng.get_insider_transactions("AAPL")
             self.eng.get_insider_transactions("AAPL")
@@ -1147,26 +1143,26 @@ class TestGetEarningsDates:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_dataframe(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         df = pd.DataFrame({"EPS": [2.5]}, index=pd.to_datetime(["2025-01-28"]))
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.get_earnings_dates.return_value = df
             result = self.eng.get_earnings_dates("AAPL", limit=5)
 
         assert result is not None
         assert len(result) == 1
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_limit_included_in_cache_key(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         df = pd.DataFrame({"EPS": [1.0]}, index=pd.to_datetime(["2025-01-28"]))
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.get_earnings_dates.return_value = df
             self.eng.get_earnings_dates("AAPL", limit=5)
             self.eng.get_earnings_dates("AAPL", limit=10)
@@ -1178,47 +1174,47 @@ class TestGetFxRate:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_float(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         df = pd.DataFrame({"Close": [1.2650]}, index=pd.to_datetime(["2025-06-01"]))
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.history.return_value = df
             result = self.eng.get_fx_rate("GBPUSD=X")
 
         assert result == pytest.approx(1.2650)
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_caches_rate(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         df = pd.DataFrame({"Close": [1.27]}, index=pd.to_datetime(["2025-06-01"]))
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.history.return_value = df
             self.eng.get_fx_rate("GBPUSD=X")
             self.eng.get_fx_rate("GBPUSD=X")
             assert mock_tk_cls.call_count == 1
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_on_empty_history(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.history.return_value = pd.DataFrame()
             result = self.eng.get_fx_rate("GBPUSD=X")
 
         assert result is None
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_on_exception(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker", side_effect=RuntimeError("net")):
+        with patch("data_sources.yahoo_engine.yf.Ticker", side_effect=RuntimeError("net")):
             assert self.eng.get_fx_rate("GBPUSD=X") is None
 
     def test_returns_none_when_the_fetch_does_not_finish_in_time(self, monkeypatch):
@@ -1263,21 +1259,21 @@ class TestGetFundHoldings:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_dataframe(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         holdings_df = pd.DataFrame({"Symbol": ["NVDA", "MSFT"], "holdingPercent": [15.0, 12.0]})
         fake_funds = MagicMock(top_holdings=holdings_df)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.get_funds_data.return_value = fake_funds
             result = self.eng.get_fund_holdings("SMGB.L")
 
         assert result is not None
         assert len(result) == 2
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_top_holdings_read_before_session_closes(self, mock_ctx):
         """Regression test: top_holdings must be read inside the connection boundary, not after
         it exits — reading it after would raise SessionClosed on every real call (found 2026-07-13,
@@ -1293,7 +1289,7 @@ class TestGetFundHoldings:
         holdings_df = pd.DataFrame({"Symbol": ["NVDA", "MSFT"], "holdingPercent": [15.0, 12.0]})
         fake_funds = _FundsDataAccessedAfterClose(session_state, top_holdings=holdings_df)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.get_funds_data.return_value = fake_funds
             result = self.eng.get_fund_holdings("SMGB.L")
 
@@ -1306,20 +1302,20 @@ class TestGetFundSectorWeightings:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_dict(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         weights = {"technology": 0.38, "financial_services": 0.12}
         fake_funds = MagicMock(sector_weightings=weights)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.get_funds_data.return_value = fake_funds
             result = self.eng.get_fund_sector_weightings("GSPX.L")
 
         assert result == weights
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_sector_weightings_read_before_session_closes(self, mock_ctx):
         session_state = {"closed": False}
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
@@ -1332,18 +1328,18 @@ class TestGetFundSectorWeightings:
         weights = {"technology": 0.38, "financial_services": 0.12}
         fake_funds = _FundsDataAccessedAfterClose(session_state, sector_weightings=weights)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.get_funds_data.return_value = fake_funds
             result = self.eng.get_fund_sector_weightings("GSPX.L")
 
         assert result == weights
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_on_exception(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker", side_effect=RuntimeError("net")):
+        with patch("data_sources.yahoo_engine.yf.Ticker", side_effect=RuntimeError("net")):
             assert self.eng.get_fund_sector_weightings("GSPX.L") is None
 
 
@@ -1352,14 +1348,14 @@ class TestGetTickerActions:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_dataframe(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         actions_df = pd.DataFrame({"Dividends": [0.25], "Stock Splits": [0.0]},
                                    index=pd.to_datetime(["2025-05-15"]))
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value.actions = actions_df
             result = self.eng.get_ticker_actions("AAPL")
 
@@ -1377,7 +1373,7 @@ class TestGetSessionShape:
     def _meta(self, meta):
         ticker = MagicMock()
         ticker.get_history_metadata.return_value = meta
-        return patch("yahoo_engine.yf.Ticker", return_value=ticker), patch("yahoo_engine.yahoo_connection_boundary"), ticker
+        return patch("data_sources.yahoo_engine.yf.Ticker", return_value=ticker), patch("data_sources.yahoo_engine.yahoo_connection_boundary"), ticker
 
     def test_returns_timezone_and_regular_window_end_and_caches(self):
         meta = {"exchangeTimezoneName": "America/Chicago",
@@ -1401,7 +1397,7 @@ class TestGetSessionShape:
     def test_yahoo_error_returns_none(self):
         ticker = MagicMock()
         ticker.get_history_metadata.side_effect = RuntimeError("boom")
-        with patch("yahoo_engine.yf.Ticker", return_value=ticker), patch("yahoo_engine.yahoo_connection_boundary"):
+        with patch("data_sources.yahoo_engine.yf.Ticker", return_value=ticker), patch("data_sources.yahoo_engine.yahoo_connection_boundary"):
             assert _REAL_GET_SESSION_SHAPE(self.eng, "GC=F") is None
 
 
@@ -1504,7 +1500,7 @@ class TestSearchByIsin:
         mock_ctx.__exit__ = MagicMock(return_value=False)
         return mock_ctx
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_symbol_on_success(self, mock_ctx):
         mock_ctx.return_value = self._mock_session(
             200, {"quotes": [{"symbol": "VANEA.L"}, {"symbol": "VANEA.AS"}]}
@@ -1512,7 +1508,7 @@ class TestSearchByIsin:
         result = self.eng.search_by_isin("IE00B3RBWM25")
         assert result == "VANEA.L"
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_caches_result(self, mock_ctx):
         mock_ctx.return_value = self._mock_session(200, {"quotes": [{"symbol": "SPY"}]})
         self.eng.search_by_isin("US78462F1030")
@@ -1522,22 +1518,22 @@ class TestSearchByIsin:
         mock_ctx.assert_not_called()
         assert result == "SPY"
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_on_empty_quotes(self, mock_ctx):
         mock_ctx.return_value = self._mock_session(200, {"quotes": []})
         assert self.eng.search_by_isin("XX0000000000") is None
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_on_non_200(self, mock_ctx):
         mock_ctx.return_value = self._mock_session(404, {})
         assert self.eng.search_by_isin("XX0000000001") is None
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_on_quote_missing_symbol_key(self, mock_ctx):
         mock_ctx.return_value = self._mock_session(200, {"quotes": [{"name": "No Symbol"}]})
         assert self.eng.search_by_isin("XX0000000002") is None
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_none_on_exception(self, mock_ctx):
         mock_ctx.side_effect = RuntimeError("connection refused")
         assert self.eng.search_by_isin("XX0000000003") is None
@@ -1562,7 +1558,7 @@ class TestIsinListings:
         mock_ctx.__exit__ = MagicMock(return_value=False)
         return mock_ctx, fake_session
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_every_quote_with_its_exchange_code(self, mock_ctx):
         mock_ctx.return_value, session = self._mock_session({"quotes": [
             {"symbol": "ELEC.PA", "exchange": "PAR", "quoteType": "EQUITY"},
@@ -1577,12 +1573,12 @@ class TestIsinListings:
         ]
         assert "q=FR0000031023" in session.get.call_args.args[0]
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_no_quotes_is_an_empty_list(self, mock_ctx):
         mock_ctx.return_value, _ = self._mock_session({"quotes": []})
         assert self.eng.isin_listings("FI0009000202") == []
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_http_error_raises_and_is_not_cached(self, mock_ctx):
         mock_ctx.return_value, _ = self._mock_session({}, raise_for_status=RuntimeError("HTTP 429"))
         with pytest.raises(RuntimeError, match="429"):
@@ -1590,13 +1586,13 @@ class TestIsinListings:
         mock_ctx.return_value, _ = self._mock_session({"quotes": [{"symbol": "A.PA", "exchange": "PAR"}]})
         assert self.eng.isin_listings("XX0000000010")[0]["symbol"] == "A.PA"
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_connection_error_raises(self, mock_ctx):
         mock_ctx.side_effect = RuntimeError("connection refused")
         with pytest.raises(RuntimeError):
             self.eng.isin_listings("XX0000000011")
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_caches_result_including_an_empty_one(self, mock_ctx):
         mock_ctx.return_value, _ = self._mock_session({"quotes": []})
         assert self.eng.isin_listings("XX0000000012") == []
@@ -1619,7 +1615,7 @@ class TestGetAnnualFinancials:
         mock_tk.cash_flow    = cf if cf is not None else pd.DataFrame()
         return mock_tk
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_three_tuple(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -1627,7 +1623,7 @@ class TestGetAnnualFinancials:
         fin = pd.DataFrame({"TotalRevenue": [5e8]})
         cf  = pd.DataFrame({"FreeCashFlow": [1e8]})
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value = self._fake_tk(bs, fin, cf)
             result = self.eng.get_annual_financials("AAPL")
 
@@ -1637,35 +1633,35 @@ class TestGetAnnualFinancials:
         assert r_fin is not None and len(r_fin) == 1
         assert r_cf is not None and len(r_cf) == 1
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_empty_dataframes_return_none_elements(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value = self._fake_tk()
             bs, fin, cf = self.eng.get_annual_financials("EMPTY")
 
         assert bs is None and fin is None and cf is None
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_caches_result(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         bs = pd.DataFrame({"TotalAssets": [1e9]})
 
-        with patch("yahoo_engine.yf.Ticker") as mock_tk_cls:
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
             mock_tk_cls.return_value = self._fake_tk(bs=bs)
             self.eng.get_annual_financials("AAPL")
             self.eng.get_annual_financials("AAPL")
             assert mock_tk_cls.call_count == 1
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_three_nones_on_exception(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Ticker", side_effect=RuntimeError("network")):
+        with patch("data_sources.yahoo_engine.yf.Ticker", side_effect=RuntimeError("network")):
             result = self.eng.get_annual_financials("BAD")
 
         assert result == (None, None, None)
@@ -1678,7 +1674,7 @@ class TestSearchTicker:
     def setup_method(self):
         self.eng = YahooEngine()
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_maps_quotes_to_result_dicts(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -1688,7 +1684,7 @@ class TestSearchTicker:
             {"symbol": "AAPL.X", "shortname": "No exchange", "quoteType": "EQUITY"},
         ]
 
-        with patch("yahoo_engine.yf.Search") as mock_search_cls:
+        with patch("data_sources.yahoo_engine.yf.Search") as mock_search_cls:
             mock_search_cls.return_value.quotes = fake_quotes
             result = self.eng.search_ticker("Apple")
 
@@ -1698,29 +1694,29 @@ class TestSearchTicker:
             {"ticker": "AAPL.X", "company_name": "No exchange", "quote_type": "EQUITY", "exchange": None},
         ]
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_drops_quotes_without_symbol(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Search") as mock_search_cls:
+        with patch("data_sources.yahoo_engine.yf.Search") as mock_search_cls:
             mock_search_cls.return_value.quotes = [{"longname": "No Symbol Here"}]
             result = self.eng.search_ticker("nonsense")
 
         assert result == []
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_caches_result(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
-        with patch("yahoo_engine.yf.Search") as mock_search_cls:
+        with patch("data_sources.yahoo_engine.yf.Search") as mock_search_cls:
             mock_search_cls.return_value.quotes = [{"symbol": "MSFT", "longname": "Microsoft"}]
             self.eng.search_ticker("Microsoft")
             self.eng.search_ticker("Microsoft")
             assert mock_search_cls.call_count == 1
 
-    @patch("yahoo_engine.yahoo_connection_boundary")
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_empty_list_on_exception(self, mock_ctx):
         mock_ctx.side_effect = RuntimeError("network down")
         assert self.eng.search_ticker("anything") == []
@@ -1777,7 +1773,7 @@ class TestSingleton:
         assert isinstance(yahoo_engine, YahooEngine)
 
     def test_module_level_instance_is_same_object_on_reimport(self):
-        import yahoo_engine as mod
+        import data_sources.yahoo_engine as mod
         assert mod.yahoo_engine is yahoo_engine
 
 
@@ -1792,13 +1788,13 @@ def test_expired_cache_releases_unvisited_payloads(operation):
     engine = YahooEngine()
     frame = _price_df()
     retained = weakref.ref(frame)
-    with patch("yahoo_engine.time.time", return_value=1000):
+    with patch("data_sources.yahoo_engine.time.time", return_value=1000):
         engine._set("abandoned", frame, ttl=10)
         engine._set("fresh", "keep", ttl=3600)
     del frame
     assert retained() is not None
 
-    with patch("yahoo_engine.time.time", return_value=1061):
+    with patch("data_sources.yahoo_engine.time.time", return_value=1061):
         if operation == "get":
             assert engine._get("fresh") == "keep"
         elif operation == "set":
@@ -1812,9 +1808,9 @@ def test_expired_cache_releases_unvisited_payloads(operation):
 
 def test_cache_sweep_is_throttled_between_accesses():
     engine = YahooEngine()
-    with patch("yahoo_engine.time.time", return_value=1000):
+    with patch("data_sources.yahoo_engine.time.time", return_value=1000):
         engine._set("short", "expired soon", ttl=10)
-    with patch("yahoo_engine.time.time", return_value=1011):
+    with patch("data_sources.yahoo_engine.time.time", return_value=1011):
         engine._get("unrelated")
         assert "short" in engine._cache
         assert engine._get("short") is None
@@ -1823,12 +1819,12 @@ def test_cache_sweep_is_throttled_between_accesses():
 
 def test_yahoo_lock_wait_is_measured_for_active_request():
     from utils import _request_stages
-    from yahoo_engine import _RateLimitAwareLock
+    from data_sources.yahoo_engine import _RateLimitAwareLock
 
     stages = []
     token = _request_stages.set(stages)
     try:
-        with patch("yahoo_engine.wait_for_yahoo_rate_limit_reset", side_effect=lambda: time.sleep(0.03)):
+        with patch("data_sources.yahoo_engine.wait_for_yahoo_rate_limit_reset", side_effect=lambda: time.sleep(0.03)):
             with _RateLimitAwareLock():
                 pass
     finally:
@@ -1853,7 +1849,7 @@ def test_persisted_fx_age_policy(age, available, stale, monkeypatch):
             conn.close()
     now = time.time()
     upsert_fx_quote("AUDCHF=X", 0.6, now - age)
-    monkeypatch.setattr("yahoo_engine.time.time", lambda: now)
+    monkeypatch.setattr("data_sources.yahoo_engine.time.time", lambda: now)
     engine = YahooEngine()
     with patch.object(engine, "_fetch_fx_rate", side_effect=AssertionError("interactive network")):
         quote = engine.get_cached_fx_rate("AUDCHF=X", refresh=False)
@@ -1973,7 +1969,7 @@ def test_invalid_upstream_fx_does_not_replace_last_good_quote():
 
     engine = YahooEngine()
     upsert_fx_quote("AUDNZD=X", 1.1, time.time() - 3600)
-    with patch("yahoo_engine.yahoo_connection_boundary") as boundary, patch("yahoo_engine.yf.Ticker") as ticker:
+    with patch("data_sources.yahoo_engine.yahoo_connection_boundary") as boundary, patch("data_sources.yahoo_engine.yf.Ticker") as ticker:
         boundary.return_value.__enter__.return_value = MagicMock()
         ticker.return_value.history.return_value = pd.DataFrame({"Close": [float("nan")]})
         assert engine.get_fx_rate("AUDNZD=X", force=True) is None
@@ -2002,8 +1998,8 @@ def test_intraday_concurrent_scanner_and_chart_share_yahoo_download():
         return _yf_multi_df(["STEP4YAHOO"])
 
     with patch.object(engine, "_get", side_effect=lookup), \
-         patch("yahoo_engine.yahoo_connection_boundary") as boundary, \
-         patch("yahoo_engine.yf.download", side_effect=download) as network:
+         patch("data_sources.yahoo_engine.yahoo_connection_boundary") as boundary, \
+         patch("data_sources.yahoo_engine.yf.download", side_effect=download) as network:
         boundary.return_value.__enter__.return_value = MagicMock()
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(engine.get_intraday, ["STEP4YAHOO"])

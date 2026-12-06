@@ -16,7 +16,7 @@ from db.database import get_connection
 from db.account_store import add_import_link, add_transaction, get_import_links, get_isin_tickers
 from time_engine import to_local
 from utils import is_currency_code, is_valid_ticker, normalize_ticker
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 

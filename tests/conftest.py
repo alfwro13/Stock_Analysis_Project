@@ -208,7 +208,7 @@ def _wait_for_sentiment_refresh_worker():
 @pytest.fixture
 def offline_yahoo():
     """Yahoo answers every request with nothing, as when it is unreachable; for a test that reaches Yahoo through code it does not mock. A test's own patch of a Yahoo method layers over this one."""
-    from yahoo_engine import YahooEngine
+    from data_sources.yahoo_engine import YahooEngine
 
     answers = {
         "get_price_history": {}, "get_intraday": {}, "get_ticker_info": None, "get_quote_snapshot": None,
@@ -329,7 +329,7 @@ def test_password():
 
 @pytest.fixture(autouse=True)
 def _block_yahoo_session_lookup():
-    with patch("yahoo_engine.YahooEngine.get_session_shape", return_value=None):
+    with patch("data_sources.yahoo_engine.YahooEngine.get_session_shape", return_value=None):
         yield
 
 

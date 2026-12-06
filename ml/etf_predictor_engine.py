@@ -17,7 +17,7 @@ from db.database import (
 from notifications.notification_engine import notify
 from helpers.price_history_helpers import load_daily_close
 from utils import normalize_currency_bucket
-from yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
 
