@@ -422,6 +422,30 @@ class TestNotifyChannels:
         assert rows["Info"] == 1
         assert rows["Error"] == 0
 
+    def test_mcp_types_are_auto_read_and_other_alert_types_stay_unread(self):
+        with patch("notifications.notification_engine.load_config", return_value=self._routing(in_app=True)):
+            ne.notify("mcp_write_alert", "MCP Write Access", f"write {MARKER}")
+            ne.notify("mcp_talk_message", "MCP Talk Message", f"talk {MARKER}")
+            ne.notify("network_fault", "Crash", f"crash {MARKER}")
+            ne.notify("network_fault", "DipRadar", f"dip {MARKER}")
+        rows = {r["message_type"]: r["is_read"] for r in _read(MARKER)}
+        assert rows["MCP Write Access"] == 1
+        assert rows["MCP Talk Message"] == 1
+        assert rows["Crash"] == 0
+        assert rows["DipRadar"] == 0
+
+    def test_mcp_type_is_auto_read_via_conn_path(self):
+        conn = _db.get_connection()
+        try:
+            with patch("notifications.notification_engine.load_config", return_value=self._routing(in_app=True)):
+                ne.notify("mcp_write_alert", "MCP Remote Access", f"connmcp {MARKER}", conn=conn)
+            rows = conn.execute(
+                "SELECT is_read FROM system_notifications WHERE message_text LIKE ?", (f"%connmcp {MARKER}%",)
+            ).fetchall()
+        finally:
+            conn.close()
+        assert [r["is_read"] for r in rows] == [1]
+
 
 class TestDbLogNotificationAutoRead:
     def test_auto_read_types_marked_read_others_unread(self):
@@ -511,3 +535,19 @@ class TestRegistryIntegrity:
         # every parented alert source appears in the panel
         for key, meta in ne.NOTIFICATION_SOURCES.items():
             assert key in sources, f"{key} missing from panel"
+
+
+class TestIsAutoRead:
+    @pytest.mark.parametrize("message_type, expected", [
+        ("Info", True), ("Success", True), ("Scheduler", True),
+        ("MCP Remote Access", True), ("MCP Write Access", True), ("MCP Talk Message", True),
+        ("Crash", False), ("DipRadar", False), ("MCP", False), ("MCPX Thing", False), ("mcp Write Access", False),
+    ])
+    def test_classification(self, message_type, expected):
+        assert _db.is_auto_read(message_type) is expected
+
+    def test_insert_notification_stores_mcp_rows_read(self):
+        _db.insert_notification("MCP Talk Message", f"ins mcp {MARKER}", "2026-01-01 00:00:00")
+        _db.insert_notification("Crash", f"ins crash {MARKER}", "2026-01-01 00:00:00")
+        rows = {r["message_type"]: r["is_read"] for r in _read(MARKER)}
+        assert rows == {"MCP Talk Message": 1, "Crash": 0}

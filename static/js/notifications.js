@@ -38,10 +38,14 @@ function updateFilterButtonStates() {
     if (unreadBtn) unreadBtn.classList.toggle('active', unreadOnly);
 }
 
+function typeMatches(type) {
+    return activeTypes.size === 0 || activeTypes.has(type) || (activeTypes.has('MCP') && type.startsWith('MCP '));
+}
+
 function applyFilters() {
     document.querySelectorAll('.notification-list .notification-card[data-type]').forEach(card => {
         const type = card.dataset.type || '';
-        const typeMatch = activeTypes.size === 0 || activeTypes.has(type);
+        const typeMatch = typeMatches(type);
         const unreadMatch = !unreadOnly || card.classList.contains('unread');
         card.style.display = (typeMatch && unreadMatch) ? '' : 'none';
     });
@@ -88,7 +92,7 @@ setInterval(async () => {
                     const card = document.createElement('div');
                     card.className = 'notification-card unread';
                     card.dataset.type = note.type;
-                    if (!(activeTypes.size === 0 || activeTypes.has(note.type))) {
+                    if (!typeMatches(note.type)) {
                         card.style.display = 'none';
                     }
                     const header = document.createElement('div');

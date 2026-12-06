@@ -14,7 +14,7 @@ from constants import (
     NEXTCLOUD_TALK_RETRYABLE_STATUSES,
     NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS,
 )
-from db.database import log_notification as _db_log_notification, AUTO_READ_MESSAGE_TYPES, defer_write, get_nextcloud_talk_today, insert_notification, is_lock_error
+from db.database import log_notification as _db_log_notification, defer_write, get_nextcloud_talk_today, insert_notification, is_auto_read, is_lock_error
 from notifications import nextcloud_talk
 
 logger = logging.getLogger(__name__)
@@ -257,7 +257,7 @@ def _route(source, message_type, message_text, nextcloud_text, level, conn, conf
             try:
                 conn.execute(
                     "INSERT INTO system_notifications (message_type, message_text, is_read) VALUES (?, ?, ?)",
-                    (message_type, message_text, message_type in AUTO_READ_MESSAGE_TYPES),
+                    (message_type, message_text, is_auto_read(message_type)),
                 )
             except Exception as e:
                 if is_lock_error(e):

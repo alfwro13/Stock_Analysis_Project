@@ -227,6 +227,67 @@ def test_notifications_page_converts_timestamp_to_local_time(client):
 
 
 @pytest.mark.pages
+def test_notifications_page_has_mcp_filter_button(client):
+    resp = client.get("/notifications")
+    assert resp.status_code == 200
+    assert 'data-filter="MCP"' in resp.text
+
+
+@pytest.mark.pages
+def test_notifications_mcp_filter_matches_every_mcp_type_card():
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is unavailable")
+    script = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const store = {};
+const makeCard = (type, unread) => {
+    const classes = new Set(['notification-card']);
+    if (unread) classes.add('unread');
+    return {dataset: {type}, style: {display: ''}, classList: {contains: c => classes.has(c)}};
+};
+const cards = ['MCP Talk Message', 'MCP Remote Access', 'MCP Write Access', 'Crash', 'DipRadar'].map(t => makeCard(t, true));
+const byType = Object.fromEntries(cards.map(c => [c.dataset.type, c]));
+const context = {
+    localStorage: {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; }},
+    document: {
+        querySelectorAll: sel => (sel.includes('notification-card') ? cards : []),
+        getElementById: () => null,
+    },
+    window: {},
+    setInterval: () => 0,
+    fetch: async () => ({ok: false, json: async () => ({})}),
+    console,
+};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), context);
+const shown = () => cards.filter(c => c.style.display === '').map(c => c.dataset.type);
+assert.equal(shown().length, 5);
+context.toggleTypeFilter({dataset: {filter: 'MCP'}});
+assert.deepEqual(shown(), ['MCP Talk Message', 'MCP Remote Access', 'MCP Write Access']);
+assert.equal(byType['Crash'].style.display, 'none');
+assert.equal(byType['DipRadar'].style.display, 'none');
+assert.equal(context.typeMatches('MCP Talk Message'), true);
+assert.equal(context.typeMatches('MCPX Thing'), false);
+assert.equal(context.typeMatches('Crash'), false);
+context.toggleTypeFilter({dataset: {filter: 'Crash'}});
+assert.deepEqual(shown().sort(), ['Crash', 'MCP Remote Access', 'MCP Talk Message', 'MCP Write Access']);
+context.toggleTypeFilter({dataset: {filter: 'MCP'}});
+assert.deepEqual(shown(), ['Crash']);
+"""
+    result = subprocess.run(
+        [node, "-e", script, str(Path(__file__).resolve().parents[2] / "static/js/notifications.js")],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.pages
 def test_glossary_page_loads(client):
     """GET /glossary must load the educational glossary."""
     _assert_page_ok(client, "/glossary", label="Glossary")

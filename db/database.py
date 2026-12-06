@@ -35,6 +35,11 @@ def get_connection() -> sqlite3.Connection:
 
 # Message types that don't need operator triage — never counted toward the unread badge.
 AUTO_READ_MESSAGE_TYPES = {"Info", "Success", "Scheduler"}
+MCP_MESSAGE_TYPE_PREFIX = "MCP "
+
+
+def is_auto_read(message_type: str) -> bool:
+    return message_type in AUTO_READ_MESSAGE_TYPES or message_type.startswith(MCP_MESSAGE_TYPE_PREFIX)
 
 
 def insert_notification(message_type: str, message_text: str, logged_at: str) -> None:
@@ -43,7 +48,7 @@ def insert_notification(message_type: str, message_text: str, logged_at: str) ->
         conn = get_connection()
         conn.execute(
             "INSERT INTO system_notifications (timestamp, message_type, message_text, is_read) VALUES (?, ?, ?, ?)",
-            (logged_at, message_type, message_text, message_type in AUTO_READ_MESSAGE_TYPES),
+            (logged_at, message_type, message_text, is_auto_read(message_type)),
         )
         conn.commit()
     finally:
