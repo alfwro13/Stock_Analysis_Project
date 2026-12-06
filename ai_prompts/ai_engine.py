@@ -12,7 +12,7 @@ import ta
 from constants import MACRO_HIGH_IMPACT, ML_CONFIDENCE_BASE_RATE, PREDICTION_HORIZON_DAYS
 from config import HISTORICAL_DIR
 from db.database import get_connection
-from db.helpers import get_latest_sentiment_scores, get_upcoming_macro_events, macro_event_value, ml_fresh_since
+from db.helpers import get_dividend_yields, get_latest_sentiment_scores, get_upcoming_macro_events, macro_event_value, ml_fresh_since
 from helpers.portfolio_service import get_rate_to_base
 from time_engine import now_local, parse_stored_utc
 from macro.regime_engine import get_latest_regime
@@ -441,7 +441,7 @@ class AIPromptEngine:
         """
         Pulls portfolio-level risk data from the three X-ray tables:
         beta + annualised vol (xray_risk_cache), top portfolio correlations
-        (xray_correlation_matrix), and dividend yield (xray_dividend_cache).
+        (xray_correlation_matrix), and dividend yield (stock_signals, via db.helpers.get_dividend_yields).
 
         Only surfaces when data is present; degrades gracefully otherwise so it
         never blocks prompt generation for tickers not yet analysed by the X-ray engine.
@@ -493,21 +493,9 @@ class AIPromptEngine:
                             )
                             lines.append(f"Top Portfolio Correlations: {corr_strs}")
 
-                # --- Dividend yield ---
-                cursor.execute("""
-                    SELECT dividend_yield_pct, dividend_in_base_currency
-                    FROM xray_dividend_cache
-                    WHERE ticker = ?
-                    ORDER BY last_updated DESC
-                    LIMIT 1
-                """, (ticker,))
-                div_row = cursor.fetchone()
-                if div_row:
-                    d = dict(div_row)
-                    lines.append(
-                        f"Dividend Yield: {self._fmt_float(d.get('dividend_yield_pct'), 2)}% | "
-                        f"Annual Dividend (base CCY): {self._fmt_float(d.get('dividend_in_base_currency'), 2)}"
-                    )
+                dividend_yield = get_dividend_yields([ticker]).get(ticker)
+                if dividend_yield is not None:
+                    lines.append(f"Dividend Yield: {self._fmt_float(dividend_yield * 100, 2)}%")
 
         except Exception as e:
             logger.warning("[AI ENGINE] Could not load X-ray context for %s: %s", ticker, e)

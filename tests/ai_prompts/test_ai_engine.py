@@ -144,7 +144,7 @@ def _restore_shared_state():
         conn.execute(
             f"DELETE FROM sector_relative_momentum_results WHERE ticker IN ({', '.join('?' * len(peers))})", peers
         )
-        stocks = SECTOR_TICKERS + [CORE_TICKER]
+        stocks = SECTOR_TICKERS + [CORE_TICKER, XRAY_TICKER]
         conn.execute(f"DELETE FROM stock_signals WHERE ticker IN ({', '.join('?' * len(stocks))})", stocks)
         conn.execute("DELETE FROM quant_signals WHERE ticker = ?", (CORE_TICKER,))
         conn.execute("DELETE FROM earnings_volatility WHERE instr(ticker, ?) = 1", (OPT_TICKER,))
@@ -673,9 +673,13 @@ class TestADXAndBollingerBands:
 # Feature: X-ray portfolio risk data injection
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _seed_xray_data(ticker: str):
+def _seed_xray_data(ticker: str, dividend_yield=0.0233, ghostfolio_cache=True):
     from db import database as db
     conn = db.get_connection()
+    conn.execute(
+        "INSERT OR REPLACE INTO stock_signals (ticker, dividend_yield) VALUES (?, ?)",
+        (ticker, dividend_yield),
+    )
     conn.execute(
         """INSERT OR REPLACE INTO xray_risk_cache
            (ticker, benchmark, last_updated, beta, annualized_vol)
@@ -692,12 +696,13 @@ def _seed_xray_data(ticker: str):
            VALUES ('SWDA.L', '2026-01-01 10:00:00', ?, ?)""",
         (_json.dumps(tickers), _json.dumps(matrix)),
     )
-    conn.execute(
-        """INSERT OR REPLACE INTO xray_dividend_cache
-           (ticker, data_source, last_updated, dividend_yield_pct, dividend_in_base_currency)
-           VALUES (?, 'ghostfolio', '2026-01-01 10:00:00', 1.5, 45.00)""",
-        (ticker,),
-    )
+    if ghostfolio_cache:
+        conn.execute(
+            """INSERT OR REPLACE INTO xray_dividend_cache
+               (ticker, data_source, last_updated, dividend_yield_pct, dividend_in_base_currency)
+               VALUES (?, 'ghostfolio', '2026-01-01 10:00:00', 0.015, 45.00)""",
+            (ticker,),
+        )
     conn.commit()
     conn.close()
 
@@ -744,8 +749,19 @@ class TestXRayContext:
     def test_dividend_yield_present(self):
         _seed_xray_data(XRAY_TICKER)
         result = ENGINE._get_xray_context(XRAY_TICKER)
-        assert "Dividend Yield" in result
-        assert "1.50%" in result
+        assert "Dividend Yield: 2.33%" in result
+        assert "Annual Dividend" not in result
+
+    def test_dividend_yield_omitted_when_null(self):
+        _seed_xray_data(XRAY_TICKER, dividend_yield=None)
+        result = ENGINE._get_xray_context(XRAY_TICKER)
+        assert "Dividend Yield" not in result
+
+    def test_ghostfolio_dividend_cache_alone_adds_no_line(self):
+        _seed_xray_data(XRAY_TICKER, dividend_yield=None, ghostfolio_cache=True)
+        result = ENGINE._get_xray_context(XRAY_TICKER)
+        assert "Dividend Yield" not in result
+        assert "1.50%" not in result and "0.02%" not in result
 
     def test_prompt_contains_xray_section(self):
         _seed_core_stock(CORE_TICKER)

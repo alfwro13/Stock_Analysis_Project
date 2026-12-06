@@ -1685,7 +1685,7 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
         )
         conn.execute(
             "INSERT OR REPLACE INTO xray_dividend_cache (ticker, data_source, last_updated, dividend_yield_pct, dividend_in_base_currency) "
-            "VALUES ('ZZXRAYVOL', 'YAHOO', '2026-07-19', 3.45, 12.0)"
+            "VALUES ('ZZXRAYVOL', 'YAHOO', '2026-07-19', 0.0345, 12.0)"
         )
         conn.execute(
             "INSERT OR REPLACE INTO earnings_volatility (ticker, next_earnings_date, implied_move_pct, historical_avg_move_pct, edge_score, options_volume, last_updated) "
@@ -1708,7 +1708,7 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
         row_html = body[body.index('data-ticker="ZZXRAYVOL"'):].split('</tr>')[0]
         assert "1.23" in row_html       # beta, ratio2
         assert "25.60%" in row_html     # annualized_vol, fraction -> pct_from_fraction
-        assert "3.5%" in row_html       # xray dividend yield, already-percent -> pct_raw (1 decimal)
+        assert "3.45%" in row_html       # xray dividend yield, Ghostfolio fraction -> pct_from_fraction
         assert "1.87" in row_html       # earnings edge score, ratio2
         assert "4.2%" in row_html       # implied move, pct_raw
     finally:

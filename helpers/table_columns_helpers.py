@@ -157,7 +157,7 @@ OPTIONAL_COLUMNS = [
     # Risk (X-ray) — from xray_risk_cache/xray_dividend_cache, refreshed by the nightly X-ray job
     {"key": "xray_beta", "label": "Beta (X-ray)", "category": "Risk (X-ray)", "pages": _BOTH, "fmt": "ratio2"},
     {"key": "xray_annualized_vol", "label": "Annualised Vol (X-ray)", "category": "Risk (X-ray)", "pages": _BOTH, "fmt": "pct_from_fraction"},
-    {"key": "xray_dividend_yield", "label": "Dividend Yield (Ghostfolio)", "category": "Risk (X-ray)", "pages": _BOTH, "fmt": "pct_raw"},
+    {"key": "xray_dividend_yield", "label": "Dividend Yield (Ghostfolio)", "category": "Risk (X-ray)", "pages": _BOTH, "fmt": "pct_from_fraction"},
 
     # Earnings Volatility — from earnings_volatility, shown from a scan ~14 days before earnings until the report date while it matches stock_signals
     {"key": "earnings_edge_score", "label": "Earnings Edge Score (pp)", "category": "Earnings Volatility", "pages": _BOTH, "fmt": "ratio2"},

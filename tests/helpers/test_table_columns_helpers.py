@@ -194,13 +194,13 @@ def test_xray_and_earnings_vol_columns_present_on_both_pages():
 
 
 @pytest.mark.config
-def test_xray_dividend_yield_is_pct_raw_not_pct_from_fraction():
-    """xray_dividend_cache.dividend_yield_pct arrives from Ghostfolio already in percentage
-    form (e.g. 2.5 for 2.5%) — unlike stock_signals.dividend_yield, which is a fraction."""
+def test_xray_dividend_yield_is_pct_from_fraction():
+    """xray_dividend_cache.dividend_yield_pct holds Ghostfolio's dividendYieldPercent as a
+    fraction (0.025 = 2.5%), the same scale as stock_signals.dividend_yield."""
     col = next(c for c in tch.OPTIONAL_COLUMNS if c["key"] == "xray_dividend_yield")
-    assert col["fmt"] == "pct_raw"
-    _, display = tch._format_value(2.5, col["fmt"], None)
-    assert display == "2.5%"
+    assert col["fmt"] == "pct_from_fraction"
+    _, display = tch._format_value(0.025, col["fmt"], None)
+    assert display == "2.50%"
 
 
 # ── Sector-Relative Momentum ─────────────────────────────────────────────────
