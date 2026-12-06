@@ -1790,7 +1790,9 @@ def test_watchlist_page_renders_new_optional_columns_for_seeded_ticker(client):
 
 
 @pytest.mark.pages
-def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(client):
+@pytest.mark.restore_tables("watchlist_target_changes", "account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "earnings_volatility", "etf_predictor_configs", "macro_calendar", "stock_signals", "system_notifications", "data_source_call_log", "data_source_call_stats", "xray_risk_cache", "xray_dividend_cache", "watchlist_items")
+@pytest.mark.parametrize("ghostfolio", [True, False])
+def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(client, ghostfolio):
     """The stage-2 deferred columns (X-ray beta/annualised vol/dividend yield, Earnings
     Volatility edge score/implied move) render correctly for a ticker with rows in all three
     backing tables, using the fixed X-ray benchmark (xray_engine.BENCHMARK_SYMBOL)."""
@@ -1824,17 +1826,22 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
     wl = get_watchlist_account()
     add_watchlist_item(wl["id"], "ZZXRAYVOL", currency="USD", quote_type="EQUITY")
 
+    from config import load_config
+    config = {**load_config(), "GHOSTFOLIO_ENABLED": ghostfolio}
     try:
-        with patch("pages.page_data_signal_rows.earnings_vol_cutoff", return_value="2026-07-19"):
+        with patch("pages.page_data_signal_rows.earnings_vol_cutoff", return_value="2026-07-19"), \
+                patch("pages.page_data_signal_rows.load_config", return_value=config), \
+                patch("helpers.table_columns_helpers.load_config", return_value=config):
             resp = client.get("/watchlist")
         assert resp.status_code == 200
         body = resp.text
-        for key in ("xray_beta", "xray_annualized_vol", "xray_dividend_yield", "earnings_edge_score", "earnings_implied_move"):
+        for key in ("xray_beta", "xray_annualized_vol", "earnings_edge_score", "earnings_implied_move"):
             assert f'data-col-key="{key}"' in body
+        assert ('data-col-key="xray_dividend_yield"' in body) is ghostfolio
         row_html = body[body.index('data-ticker="ZZXRAYVOL"'):].split('</tr>')[0]
         assert "1.23" in row_html       # beta, ratio2
         assert "25.60%" in row_html     # annualized_vol, fraction -> pct_from_fraction
-        assert "3.45%" in row_html       # xray dividend yield, Ghostfolio fraction -> pct_from_fraction
+        assert ("3.45%" in row_html) is ghostfolio  # Ghostfolio fraction -> pct_from_fraction; the cache is not read without Ghostfolio
         assert "1.87" in row_html       # earnings edge score, ratio2
         assert "4.2%" in row_html       # implied move, pct_raw
     finally:

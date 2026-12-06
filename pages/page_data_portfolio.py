@@ -166,6 +166,7 @@ def _value_position(row_dict, asset, account_id, current_price, position_sizing_
 def finalize_portfolio_rows(rows, *, portfolio_json, account_id, price_map, live_pulse, anchor_closes,
                             change_period, position_sizing_context, all_holding_limits):
     totals = {"value": 0.0, "cost": 0.0, "missing_fx": False}
+    optional_columns = table_columns_helpers.columns_for_page("portfolio")
     asset_by_ticker = {}
     for data in portfolio_json.values():
         if data.get("ticker"):
@@ -187,7 +188,7 @@ def finalize_portfolio_rows(rows, *, portfolio_json, account_id, price_map, live
 
         row_dict['quality_grade'] = compute_quality_grade(row_dict)
         row_dict['low_target'], row_dict['high_target'] = _holding_targets(asset, ticker, account_id, all_holding_limits)
-        row_dict['optional_cols'] = table_columns_helpers.build_optional_column_cells(row_dict, "portfolio")
+        row_dict['optional_cols'] = table_columns_helpers.build_optional_column_cells(row_dict, "portfolio", optional_columns)
     return totals
 
 
@@ -229,6 +230,7 @@ def portfolio_present_tags(rows):
 def build_watchlist_rows(db_rows, watchlist_tickers, *, watchlist_account_id, all_holding_limits,
                          cached_pulse, anchor_closes, change_period):
     enrichments = load_signal_enrichments(watchlist_tickers)
+    optional_columns = table_columns_helpers.columns_for_page("watchlist")
     ticker_set = set(watchlist_tickers)
     rows = []
     for row in db_rows:
@@ -241,7 +243,7 @@ def build_watchlist_rows(db_rows, watchlist_tickers, *, watchlist_account_id, al
         limits = all_holding_limits.get((watchlist_account_id, ticker), {})
         row_dict['low_target'] = limits.get('low_limit')
         row_dict['high_target'] = limits.get('high_limit')
-        row_dict['optional_cols'] = table_columns_helpers.build_optional_column_cells(row_dict, "watchlist")
+        row_dict['optional_cols'] = table_columns_helpers.build_optional_column_cells(row_dict, "watchlist", optional_columns)
 
         apply_change_period(row_dict, cached_pulse.get(ticker), anchor_closes.get(ticker, {}), change_period)
         rows.append(row_dict)

@@ -96,7 +96,7 @@ The expensive calculations — beta, annualised volatility, and the pairwise cor
 |---|---|
 | `xray_risk_cache` | Per-ticker beta vs SWDA.L and annualised volatility |
 | `xray_correlation_matrix` | Full N×N raw pairwise correlation matrix as a JSON blob; pairs with fewer than 30 shared trading days are `null` |
-| `xray_dividend_cache` | Per-holding dividend yield and projected income of Ghostfolio holdings (written only when Ghostfolio is configured; built-in Accounts holdings use `stock_signals.dividend_yield`) |
+| `xray_dividend_cache` | Per-holding dividend yield and projected income of Ghostfolio holdings (written only when Ghostfolio is configured; built-in Accounts holdings use `stock_signals.dividend_yield`; the optional Portfolio/Watchlist Dividend Yield (Ghostfolio) column reads it only when `GHOSTFOLIO_ENABLED` is on) |
 
 **Benchmark:** `SWDA.L` (iShares MSCI World ETF, London Stock Exchange). It is always fetched independently from Yahoo Finance regardless of whether it is a holding. The portfolio is GBP-denominated and globally diversified, making a global equity benchmark more appropriate than a US-only index.  
 **Lookback window:** 252 trading days (1 year).
