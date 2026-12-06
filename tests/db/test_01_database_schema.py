@@ -105,6 +105,10 @@ EXPECTED_TABLES = [
     "ticker_notes",
     "pattern_detection_results",
     "pattern_detection_history",
+    "data_source_state",
+    "data_source_call_stats",
+    "data_source_call_log",
+    "data_provenance",
 ]
 
 

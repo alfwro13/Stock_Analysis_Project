@@ -43,7 +43,7 @@ def find_ticker(query: Annotated[str, Field(min_length=1, max_length=TICKER_SEAR
         seen = {m["ticker"].upper() for m in local}
         ignored = ignored_tickers_set()
         found = [
-            r for r in yahoo_engine.search_ticker(text, MCP_FIND_TICKER_MAX_RESULTS)
+            r for r in (yahoo_engine.search_ticker(text, MCP_FIND_TICKER_MAX_RESULTS) or [])
             if is_valid_ticker(r["ticker"]) and r["ticker"].upper() not in seen and not is_excluded_from_yahoo_fetch(r["ticker"], ignored)
         ]
         scopes = local_ticker_scopes([r["ticker"] for r in found])

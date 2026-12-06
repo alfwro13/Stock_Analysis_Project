@@ -142,6 +142,18 @@ After `reload_scheduler()` completes during startup, the compatibility scan prob
 
 New files stay private because the service unit sets `UMask=0077` and does not use `Group=www-data` (README unit template). `config.py` creates `config.json` (first boot and the atomic temp file in `update_config_atomic`) through `_open_private()` with mode `0600`, so it is private even under a looser umask. `.env` is rewritten by `python-dotenv` (>= 1.2.2), which keeps the existing file mode and creates new files at `0600`.
 
+### 8. Data Sources Layer (`data_sources/`)
+GUI name: "Data Sources". The package holds every external market-data source behind one contract. Yahoo Finance is the only source; its adapter (`data_sources/yahoo.py`) wraps the `data_sources/yahoo_engine.py` singleton. Feature modules call `data_sources.yahoo_engine` directly; the router, gate and provenance modules serve callers that ask by dataset instead.
+
+* **Types (`types.py`).** `Dataset` and `Market` enums, `Fetched` (value, source, fetched-at, as-of) and `QuoteSnapshot`. A fetched value keeps the shape `yahoo_engine` returns.
+* **Registry (`registry.py`).** `market_of(ticker)` classifies a ticker by suffix and exchange as US, UK or OTHER. `ROUTES` lists the ordered sources per `(dataset, market)`; each list holds Yahoo only.
+* **Router (`router.py`).** `get()` and `get_many()` take a `purpose` (`store`, `display` or `check`) and walk the route: the first source that answers wins. `None` means the call failed and the walk goes to the next source; an empty value is an authoritative answer and ends the walk. Tickers excluded from Yahoo fetches and dataset/market pairs a source does not support never reach an adapter. `get_many()` sends each market's tickers to the first usable source in one bulk call, then walks the misses one by one down the rest of the route.
+* **Gate (`gate.py`).** One `ProviderGate` per source provides request pacing (`pace()` takes a slot under a lock and sleeps outside it), a timed circuit breaker (`trip()`, `wait_ready()`, `raise_if_cooling()`) with an optional cooldown persisted in `data_source_state`, and call accounting in `data_source_call_stats` and `data_source_call_log` through one bounded queued writer thread.
+* **Provenance (`provenance.py`).** The only reader and writer of `data_provenance`. A row exists only for a value from a source other than Yahoo; `lookup()` answers `"yahoo"` for any field without a row.
+* **Search failure.** `yahoo_engine.search_ticker()` returns `None` when the search fails (never cached) and a list, possibly empty, when it succeeds. Its callers (`GET /api/ticker-search`, the MCP `find_ticker` tool) treat a failure as no results.
+
+SQL for the four `data_*` tables lives in `db/data_sources.py` (see `assets/db_schema_and_architecture.md`).
+
 ### Cached Navigation
 
 On Watchlist, the navbar Prices line includes a plain clickable FX timestamp. It shows the oldest successful update among required pairs, or unavailable when a conversion is missing/expired; no required pairs shows “not required.” The centered FX status modal lists fresh and stale pairs, and polls cache-only status while open. Force Refresh awaits each pair sequentially, displays the active pair and success/completion counts, continues after failures, and retains last-good cache data. The modal and timestamp update without reloading; reload the page to apply refreshed rates to table/position-sizing values. Closing the modal stops status polling; an explicitly started refresh continues to completion.

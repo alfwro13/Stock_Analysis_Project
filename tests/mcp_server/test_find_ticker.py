@@ -67,6 +67,11 @@ class TestYahooFallback:
         assert [(m["ticker"], m["source"]) for m in data["matches"]] == [(LOCAL, "dashboard"), ("ZZFNDY", "yahoo")]
         yahoo.search_ticker.assert_called_once_with("Alpha Corp", MCP_FIND_TICKER_MAX_RESULTS)
 
+    def test_a_failed_yahoo_search_leaves_only_the_dashboard_matches(self, mcp_client, local_rows, yahoo):
+        yahoo.search_ticker.return_value = None
+        data = found(mcp_client, "Alpha Corp")["data"]
+        assert [(m["ticker"], m["source"]) for m in data["matches"]] == [(LOCAL, "dashboard")]
+
     def test_an_untracked_yahoo_result_has_no_scope_no_data_and_an_exchange(self, mcp_client, local_rows, yahoo):
         yahoo.search_ticker.return_value = [hit("ZZFNDY", "Alpha Corp Group", "EQUITY", "NasdaqGS")]
         match = found(mcp_client, "Alpha Corp")["data"]["matches"][1]
