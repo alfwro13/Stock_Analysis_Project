@@ -467,6 +467,22 @@
                         </div>
                         <div class="form-group flex-1"></div>
                     </div>
+                    <div class="checkbox-group mb-10">
+                        <input type="checkbox" id="MACRO_ACTUALS_ENABLED" {% if macro_sched.ACTUALS_ENABLED != false %}checked{% endif %}>
+                        <label for="MACRO_ACTUALS_ENABLED"><abbr title="Between the daily calendar syncs, stores the first-print actual of events released that morning (US 08:30 ET, UK 07:00 ONS) without refetching the calendar.">Enable Macro Actuals Fill</abbr> (Mon-Fri)</label>
+                    </div>
+                    <div class="flex-gap-15 mb-15">
+                        <div class="form-group flex-1">
+                            <label for="MACRO_ACTUALS_AM_TIME">Macro Actuals Fill, first run (ET)</label>
+                            <input type="time" id="MACRO_ACTUALS_AM_TIME" class="form-control" value="{{ macro_sched.ACTUALS_AM_TIME | default('09:15') }}">
+                            <p class="text-muted-desc">Eastern Time, so it follows US daylight saving.</p>
+                        </div>
+                        <div class="form-group flex-1">
+                            <label for="MACRO_ACTUALS_PM_TIME">Macro Actuals Fill, second run (ET)</label>
+                            <input type="time" id="MACRO_ACTUALS_PM_TIME" class="form-control" value="{{ macro_sched.ACTUALS_PM_TIME | default('11:00') }}">
+                            <p class="text-muted-desc">Catches releases the first run found not yet published.</p>
+                        </div>
+                    </div>
                     <div class="flex-gap-15 align-end">
                         {% if macro_sched.INITIALIZED %}
                             <button type="button" class="btn btn-primary mt-0" onclick="triggerMacroRun()">▶️ Run Now</button>

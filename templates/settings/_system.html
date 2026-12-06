@@ -195,6 +195,19 @@
                             <td class="text-muted font-monospace" data-sched-key="macro_model_training_job">—</td>
                         </tr>
                         <tr>
+                            <td class="font-bold"><span role="button" tabindex="0" class="scheduler-job-history-btn" data-job-id="macro_actuals_job" data-job-label="{{ scheduler_job_label('macro_actuals_job') | e }}">{{ scheduler_job_label('macro_actuals_job') }}</span></td>
+                            <td>
+                                {% if _macro_cfg.ENABLED != false and _macro_cfg.ACTUALS_ENABLED != false %}
+                                    <span class="status-pill status-enabled">ACTIVE</span>
+                                {% else %}
+                                    <span class="status-pill status-disabled">DISABLED</span>
+                                {% endif %}
+                            </td>
+                            <td>MON-FRI</td>
+                            <td class="font-monospace">{{ _macro_cfg.ACTUALS_AM_TIME | default('09:15') }} / {{ _macro_cfg.ACTUALS_PM_TIME | default('11:00') }} ET</td>
+                            <td class="text-muted font-monospace" data-sched-key="macro_actuals_job">—</td>
+                        </tr>
+                        <tr>
                             <td class="font-bold"><span role="button" tabindex="0" class="scheduler-job-history-btn" data-job-id="anomaly_training_job" data-job-label="{{ scheduler_job_label('anomaly_training_job') | e }}">{{ scheduler_job_label('anomaly_training_job') }}</span></td>
                             <td><span class="status-pill status-scheduled">NOTIFICATIONS</span></td>
                             <td>MON-FRI</td>

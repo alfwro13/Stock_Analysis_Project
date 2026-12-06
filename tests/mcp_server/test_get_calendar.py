@@ -300,6 +300,19 @@ class TestMacroEvents:
         with patch("mcp_server.tools.get_calendar.load_config", return_value=config), patch("mcp_server.tools.get_calendar.get_user_tz", return_value=ZoneInfo("Europe/London")):
             line = next(m for m in _calendar(mcp_client)["missing"] if m.startswith("The actual is not stored yet"))
         assert f"actuals are filled by the daily {job_label('macro_calendar_job')} run at 05:30 Europe/London" in line
+        assert f"and by the {job_label('macro_actuals_job')} runs on weekdays at 09:15 and 11:00 America/New_York" in line
+
+    def test_the_missing_actual_line_names_only_the_daily_run_when_the_actuals_fill_is_off(self, mcp_client, calendar):
+        conn = get_connection()
+        try:
+            _event(conn, "zz-due", _at(-1), "Unemployment Rate")
+            conn.commit()
+        finally:
+            conn.close()
+        config = {"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": True, "CALENDAR_TIME": "05:30", "ACTUALS_ENABLED": False}}}
+        with patch("mcp_server.tools.get_calendar.load_config", return_value=config), patch("mcp_server.tools.get_calendar.get_user_tz", return_value=ZoneInfo("Europe/London")):
+            line = next(m for m in _calendar(mcp_client)["missing"] if m.startswith("The actual is not stored yet"))
+        assert job_label("macro_actuals_job") not in line
 
     def test_the_missing_actual_line_says_when_the_job_is_not_scheduled(self, mcp_client, calendar):
         conn = get_connection()

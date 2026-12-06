@@ -127,6 +127,9 @@ class PositionSizingConfig(FiniteModel):
     STOP_MULTIPLE: Optional[float] = None
     MIN_RISK_REWARD: Optional[float] = None
 
+_HH_MM = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
+
+
 class ScheduleItemConfig(FiniteModel):
     ENABLED: Optional[bool] = None
     DAYS: Optional[List[str]] = None
@@ -155,6 +158,9 @@ class ScheduleItemConfig(FiniteModel):
     POST_US_CLOSE_TIME: Optional[str] = None
     AM_TIME: Optional[str] = None
     PM_TIME: Optional[str] = None
+    ACTUALS_ENABLED: Optional[bool] = None
+    ACTUALS_AM_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+    ACTUALS_PM_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
     BULL_TRAP: Optional[bool] = None
     BEAR_TRAP: Optional[bool] = None
     CAPITULATION: Optional[bool] = None
@@ -280,9 +286,6 @@ class RiskOrchestratorScheduleConfig(FiniteModel):
     TIME: Optional[str] = None
     WEIGHTS: Optional[RiskOrchestratorWeightsConfig] = None
     THRESHOLDS: Optional[RiskOrchestratorThresholdsConfig] = None
-
-_HH_MM = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
-
 
 class GfetcherScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
@@ -1150,7 +1153,7 @@ def get_system_metrics():
             cfg_key: (job_last_runs.get(job_id) or {}).get("last_run") or ""
             for cfg_key, job_id in config_key_to_job.items()
         }
-        for auction_job_id in ("macro_auction_job_am", "macro_auction_job_pm", "macro_model_training_job"):
+        for auction_job_id in ("macro_auction_job_am", "macro_auction_job_pm", "macro_model_training_job", "macro_actuals_job"):
             scheduler_last_runs[auction_job_id] = time_engine.fmt_stored_utc((job_last_runs.get(auction_job_id) or {}).get("last_run"), fallback="Never")
             scheduler_last_runs_sort[auction_job_id] = (job_last_runs.get(auction_job_id) or {}).get("last_run") or ""
 
