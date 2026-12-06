@@ -1,12 +1,13 @@
 """
 Focus on Python-side logic that the SQL cannot enforce:
-  - get_dividend_harvest_setups: rows whose ex-div date is not a real YYYY-MM-DD are dropped
-    and the rest sort ascending by date.
+  - get_dividend_harvest_setups: rows whose ex-div date is not a real YYYY-MM-DD, or is already
+    in the past (UTC), are dropped and the rest sort ascending by date.
   - get_mean_reversion_setups: min_sma_distance in-Python filter.
   - Empty-DB guard paths for all public functions.
   - A database error propagates (it is never reported as an empty screen) and the connection is closed.
 """
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from unittest.mock import patch, MagicMock
@@ -26,6 +27,10 @@ from reports.reports_engine import (
 pytestmark = [pytest.mark.reports, pytest.mark.restore_tables("market_universe", "quant_signals", "stock_signals", "reverse_dcf")]
 
 
+def _day(offset):
+    return (datetime.now(timezone.utc).date() + timedelta(days=offset)).isoformat()
+
+
 def _seed_universe(conn, ticker, company="Test Co", sector="Technology"):
     conn.execute(
         "INSERT OR REPLACE INTO market_universe (ticker, company_name, sector, is_index) VALUES (?,?,?,1)",
@@ -41,8 +46,9 @@ def _seed_quant_signal(conn, ticker, rsi=50.0, close=100.0, sma_50=90.0, sma_200
     )
 
 
-def _seed_stock_signal(conn, ticker, div_yield=0.04, ex_date="2026-09-01",
+def _seed_stock_signal(conn, ticker, div_yield=0.04, ex_date=None,
                        score=65, quote_type="EQUITY"):
+    ex_date = _day(30) if ex_date is None else ex_date
     conn.execute(
         "INSERT OR REPLACE INTO stock_signals "
         "(ticker, dividend_yield, ex_dividend_date, composite_score, quote_type, "
@@ -104,29 +110,48 @@ class TestDividendHarvestDateParsing:
             return get_dividend_harvest_setups(min_yield=0.0, min_score=0)
 
     def test_iso_string_passthrough(self):
-        rows = [self._fake_row("2026-09-15")]
-        result = self._run_with_rows(rows)
+        d = _day(15)
+        result = self._run_with_rows([self._fake_row(d)])
         assert len(result) == 1
-        assert result[0]["ex_dividend_date"] == "2026-09-15"
+        assert result[0]["ex_dividend_date"] == d
 
     @pytest.mark.parametrize("bad", ["bad-date", "1788220800", "946684799", "2026-13-45", "2026-9-1", 1788220800])
     def test_value_that_is_not_an_iso_date_drops_row(self, bad):
         assert self._run_with_rows([self._fake_row(bad)]) == []
 
     def test_only_the_non_iso_rows_are_dropped(self):
-        rows = [self._fake_row("2026-10-01"), self._fake_row("1788220800"), self._fake_row("2026-09-01")]
+        rows = [self._fake_row(_day(30)), self._fake_row("1788220800"), self._fake_row(_day(5))]
         result = self._run_with_rows(rows)
-        assert [r["ex_dividend_date"] for r in result] == ["2026-09-01", "2026-10-01"]
+        assert [r["ex_dividend_date"] for r in result] == [_day(5), _day(30)]
 
     def test_results_sorted_ascending_by_ex_date(self):
-        rows = [
-            self._fake_row("2026-12-01"),
-            self._fake_row("2026-09-01"),
-            self._fake_row("2026-10-15"),
-        ]
+        rows = [self._fake_row(_day(60)), self._fake_row(_day(3)), self._fake_row(_day(20))]
         result = self._run_with_rows(rows)
         dates = [r["ex_dividend_date"] for r in result]
         assert dates == sorted(dates)
+
+    def test_past_ex_date_is_dropped_and_today_is_kept(self):
+        rows = [self._fake_row(_day(-1)), self._fake_row(_day(7)), self._fake_row(_day(0))]
+        result = self._run_with_rows(rows)
+        assert [r["ex_dividend_date"] for r in result] == [_day(0), _day(7)]
+
+    def test_real_db_query_keeps_only_today_and_future_soonest_first(self):
+        conn = database.get_connection()
+        try:
+            for t, off in (("TSTDH_PAST", -1), ("TSTDH_FUT", 10), ("TSTDH_TODAY", 0)):
+                _seed_universe(conn, t)
+                _seed_quant_signal(conn, t)
+                _seed_stock_signal(conn, t, ex_date=_day(off))
+            _seed_universe(conn, "TSTDH_UNK")
+            _seed_quant_signal(conn, "TSTDH_UNK")
+            _seed_stock_signal(conn, "TSTDH_UNK", ex_date="Unknown")
+            conn.commit()
+        finally:
+            conn.close()
+
+        result = [r for r in get_dividend_harvest_setups(min_yield=0.0, min_score=0) if r["ticker"].startswith("TSTDH_")]
+
+        assert [(r["ticker"], r["ex_dividend_date"]) for r in result] == [("TSTDH_TODAY", _day(0)), ("TSTDH_FUT", _day(10))]
 
     def test_empty_query_result_returns_empty_list(self):
         mock_conn = MagicMock()

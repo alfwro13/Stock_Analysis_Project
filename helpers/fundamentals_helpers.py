@@ -12,6 +12,7 @@ except ImportError:
     _PANDAS_AVAILABLE = False
 
 from constants import PRICE_TO_BOOK_MISMATCH_FACTOR
+from utils import upcoming_iso_date
 
 logger = logging.getLogger(__name__)
 
@@ -488,9 +489,9 @@ def is_dividend_harvest_candidate(
     min_yield: float = DIVIDEND_HARVEST_DEFAULT_MIN_YIELD,
     min_score: int = DIVIDEND_HARVEST_DEFAULT_MIN_SCORE,
 ) -> bool:
-    """Mirrors reports.reports_engine.get_dividend_harvest_setups()'s WHERE clause via the shared constants above."""
-    yield_, score, ex_div = row.get('dividend_yield'), row.get('composite_score'), row.get('ex_dividend_date')
-    if yield_ is None or score is None or not ex_div or ex_div == 'Unknown':
+    """Mirrors reports.reports_engine.get_dividend_harvest_setups()'s filter (upcoming ex-dividend date included) via the shared constants above."""
+    yield_, score = row.get('dividend_yield'), row.get('composite_score')
+    if yield_ is None or score is None or upcoming_iso_date(row.get('ex_dividend_date')) is None:
         return False
     return yield_ >= min_yield and score >= min_score
 

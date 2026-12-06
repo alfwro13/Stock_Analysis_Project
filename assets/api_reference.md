@@ -813,7 +813,7 @@ Market leaders and laggards: top and bottom performers ranked by recent momentum
 
 ### `GET /api/reports/dividends`
 
-Dividend harvest setups: stocks with yield above `DIV_MIN_YIELD` and composite score above `DIV_MIN_SCORE` (both configurable in settings).
+Dividend harvest setups: stocks with yield above `DIV_MIN_YIELD` and composite score above `DIV_MIN_SCORE` (both configurable in settings) whose stored ex-dividend date is today (UTC) or later, soonest first.
 
 **Common response shape (all 7 reports)**
 

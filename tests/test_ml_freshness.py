@@ -199,8 +199,8 @@ def _seed_latest_row(ticker, scored_at, quantile_scored_at=None):
     conn.execute(
         "INSERT OR REPLACE INTO stock_signals (ticker, company_name, current_price, currency, last_updated, "
         "dividend_yield, ex_dividend_date, composite_score, quote_type, peter_lynch_peg, revenue_growth, roe, forward_pe, market_cap) "
-        "VALUES (?, ?, 100.0, 'USD', datetime('now'), 0.05, '2026-09-01', 100, 'EQUITY', 0.5, 0.3, 0.3, 20, 5e9)",
-        (ticker, ticker),
+        "VALUES (?, ?, 100.0, 'USD', datetime('now'), 0.05, ?, 100, 'EQUITY', 0.5, 0.3, 0.3, 20, 5e9)",
+        (ticker, ticker, (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()),
     )
     conn.execute(
         "INSERT OR REPLACE INTO market_universe (ticker, company_name, is_freetrade, is_index) VALUES (?, ?, 1, 1)",
