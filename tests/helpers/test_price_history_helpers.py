@@ -11,14 +11,17 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import config
 import time_engine
 from helpers.price_history_helpers import (
     _anchor_closes_for_ticker,
     _calendar_offset,
+    dividend_adjusted,
     get_period_anchor_closes,
     last_session_change,
     load_daily_close,
     normalized_close,
+    pending_dividend_adjustment,
     pct_from_anchor,
     previous_settled_close,
     session_window_change_pct,
@@ -569,3 +572,107 @@ class TestLiveSessionWeekChange:
                     assert _anchor_closes_for_ticker("AAA", today)["5d"] == expected
                     if expected == 150.0:
                         assert _anchor_closes_for_ticker("AAA", today, cache_only=True)["5d"] == 150.0
+
+
+# ── pending_dividend_adjustment / dividend_adjusted ──────────────────────────
+
+EX_EPOCH = int(datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp())
+
+
+@pytest.fixture
+def dump(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "FUNDAMENTALS_DIR", tmp_path)
+
+    def write(ticker="KO", **info):
+        import json
+        body = {"exDividendDate": EX_EPOCH, "lastDividendValue": 0.53, "currency": "USD"}
+        body.update(info)
+        (tmp_path / f"{ticker}.json").write_text(json.dumps(body))
+
+    return write
+
+
+def _bars_through(last: str, close=95.94, n=8, dividends=None) -> pd.DataFrame:
+    idx = pd.bdate_range(end=last, periods=n)
+    frame = pd.DataFrame({"Open": close, "High": close, "Low": close, "Close": close, "Volume": 1_000.0}, index=idx)
+    if dividends is not None:
+        frame["Dividends"] = dividends
+    return frame
+
+
+class TestPendingDividendAdjustment:
+    def test_unbooked_dividend_scales_by_amount_over_last_close(self, dump):
+        dump()
+        ex_ts, factor = pending_dividend_adjustment("KO", _bars_through("2026-11-30"), date(2026, 12, 1))
+        assert ex_ts == pd.Timestamp("2026-12-01")
+        assert factor == pytest.approx(1 - 0.53 / 95.94)
+
+    def test_no_dump_gives_none(self, dump):
+        assert pending_dividend_adjustment("KO", _bars_through("2026-11-30"), date(2026, 12, 1)) is None
+
+    def test_missing_amount_gives_none(self, dump):
+        dump(lastDividendValue=None)
+        assert pending_dividend_adjustment("KO", _bars_through("2026-11-30"), date(2026, 12, 1)) is None
+
+    def test_ex_date_bar_with_stored_dividend_means_booked(self, dump):
+        dump()
+        hist = _bars_through("2026-12-01", dividends=0.0)
+        hist.loc[hist.index[-1], "Dividends"] = 0.53
+        assert pending_dividend_adjustment("KO", hist, date(2026, 12, 1)) is None
+
+    def test_ex_date_bar_with_zero_dividend_still_pending(self, dump):
+        dump()
+        hist = _bars_through("2026-12-01", dividends=0.0)
+        assert pending_dividend_adjustment("KO", hist, date(2026, 12, 1)) is not None
+
+    def test_ex_date_bar_with_nan_dividend_gives_none(self, dump):
+        dump()
+        hist = _bars_through("2026-12-01", dividends=0.0)
+        hist.loc[hist.index[-1], "Dividends"] = np.nan
+        assert pending_dividend_adjustment("KO", hist, date(2026, 12, 1)) is None
+
+    def test_ex_date_bar_without_dividends_column_gives_none(self, dump):
+        dump()
+        assert pending_dividend_adjustment("KO", _bars_through("2026-12-01"), date(2026, 12, 1)) is None
+
+    def test_dividend_booked_a_day_off_the_ex_date_counts(self, dump):
+        dump()
+        hist = _bars_through("2026-12-02", dividends=0.0)
+        hist.loc["2026-11-30", "Dividends"] = 0.53
+        assert pending_dividend_adjustment("KO", hist, date(2026, 12, 2)) is None
+
+    def test_future_ex_date_gives_none(self, dump):
+        dump()
+        assert pending_dividend_adjustment("KO", _bars_through("2026-11-27"), date(2026, 11, 30)) is None
+
+    def test_no_bar_before_ex_date_gives_none(self, dump):
+        dump()
+        assert pending_dividend_adjustment("KO", _bars_through("2026-12-02", n=2, dividends=0.0).iloc[1:], date(2026, 12, 2)) is None
+
+    def test_pence_quote_multiplies_the_amount_by_100(self, dump):
+        dump(ticker="ULVR.L", currency="GBp", lastDividendValue=0.5)
+        _, factor = pending_dividend_adjustment("ULVR.L", _bars_through("2026-11-30", close=4000.0), date(2026, 12, 1))
+        assert factor == pytest.approx(1 - 50.0 / 4000.0)
+
+    def test_implausible_fraction_gives_none(self, dump):
+        dump(lastDividendValue=20.0)
+        assert pending_dividend_adjustment("KO", _bars_through("2026-11-30"), date(2026, 12, 1)) is None
+
+    def test_last_dividend_date_is_the_fallback_ex_date(self, dump):
+        dump(exDividendDate=None, lastDividendDate=EX_EPOCH)
+        assert pending_dividend_adjustment("KO", _bars_through("2026-11-30"), date(2026, 12, 1)) is not None
+
+
+class TestDividendAdjusted:
+    def test_scales_only_bars_before_the_ex_date_and_not_volume(self):
+        frame = _bars_through("2026-12-01", n=4)
+        out = dividend_adjusted(frame, (pd.Timestamp("2026-12-01"), 0.9))
+        assert out["Close"].iloc[:-1].tolist() == pytest.approx([95.94 * 0.9] * 3)
+        assert out["Open"].iloc[0] == pytest.approx(95.94 * 0.9)
+        assert out["Close"].iloc[-1] == 95.94
+        assert out["Volume"].tolist() == frame["Volume"].tolist()
+        assert frame["Close"].iloc[0] == 95.94
+
+    def test_none_returns_the_frame_unchanged(self):
+        frame = _bars_through("2026-11-30")
+        assert dividend_adjusted(frame, None) is frame

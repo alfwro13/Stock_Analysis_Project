@@ -303,6 +303,7 @@ class YahooEngine:
 
         # repair=True is for the daily-history writers only: yfinance then fixes Yahoo's x100 or /100 unit mixups (and dividend
         # adjustments) with extra requests per repaired ticker, so a repaired frame is cached apart from the plain one.
+        # It also keeps Yahoo's dividend events (actions): a stored ex-date dividend is how readers know Yahoo has adjusted the closes before it.
         # force_refresh=True for the authoritative nightly writers (data_engine.bulk_download_historical,
         # fetch_market_baseline) -- the 4h TTL exists to spare Yahoo from redundant same-session requests,
         # but it can span across market close: an earlier same-day call (a manual single-ticker refresh, a
@@ -327,7 +328,7 @@ class YahooEngine:
                     f"Price History {period}/{interval}",
                     lambda session: yf.download(
                         missing, period=period, interval=interval,
-                        group_by="ticker", auto_adjust=True, progress=False,
+                        group_by="ticker", auto_adjust=True, actions=repair, progress=False,
                         session=session, repair=repair,
                     ),
                     dataset=Dataset.DAILY_BARS.value,

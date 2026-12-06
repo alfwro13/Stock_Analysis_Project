@@ -265,3 +265,12 @@ class TestMigrationRunsOnce:
             assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = 'stored_bar_artifacts'").fetchone()[0] == 0
         finally:
             conn.close()
+
+
+def test_prepare_daily_history_keeps_dividends_and_drops_other_action_columns():
+    df = _bars([100.0] * 5, volume=1_000.0)
+    df["Dividends"] = 0.0
+    df["Stock Splits"] = 0.0
+    out = writer.prepare_daily_history("KO", df, None)
+    assert "Dividends" in out.columns
+    assert "Stock Splits" not in out.columns

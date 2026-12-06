@@ -59,7 +59,7 @@ def _make_bull_trap_df(
         "Open": prices, "High": prices + 1.0,
         "Low":  prices - 1.0, "Close": prices,
         "Volume": vols,
-    })
+    }, index=pd.bdate_range(end="2026-12-01", periods=len(prices)))
 
 
 def _make_rising_df(n: int = 25, base: float = 80.0, top: float = 100.0) -> pd.DataFrame:
@@ -247,6 +247,29 @@ class TestAnalyseTicker:
         ))
         assert result["phase"] == "BULL_TRAP_RISK"
         assert result["bull_trap_level"] == "SEVERE_TRAP_RISK"
+
+
+class TestUnbookedDividend:
+    def test_dividend_only_drop_is_not_an_active_selloff(self, tmp_path, monkeypatch):
+        import config
+        import json
+        from datetime import datetime, timezone
+        monkeypatch.setattr(config, "FUNDAMENTALS_DIR", tmp_path)
+        df = _make_active_selloff_df()
+        df.index = pd.bdate_range(end="2026-12-01", periods=len(df))
+        df["Dividends"] = 0.0
+        engine = TrapEngine(_CFG)
+        assert engine._analyse_ticker("KO", df)["bull_trap_level"] == "ACTIVE_SELLOFF"
+        ex = int(datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp())
+        (tmp_path / "KO.json").write_text(json.dumps({"exDividendDate": ex, "lastDividendValue": 2.0, "currency": "USD"}))
+        assert engine._analyse_ticker("KO", df)["bull_trap_level"] != "ACTIVE_SELLOFF"
+
+    def test_load_history_keeps_the_dividends_column(self):
+        df = _make_fetch_df()
+        df["Dividends"] = 0.0
+        with patch("alerts.bull_bear_trap_engine.load_or_fetch_daily_history", return_value=df):
+            out = TrapEngine(_CFG)._load_history("KO")
+        assert "Dividends" in out.columns
 
 
 # ── _save_results() / DB round-trip ───────────────────────────────────────────

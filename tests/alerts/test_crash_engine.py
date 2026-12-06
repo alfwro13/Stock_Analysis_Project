@@ -94,6 +94,33 @@ class TestSessionCrash:
         assert result is None, "A gap-down that has since recovered should not fire a crash alert"
 
 
+class TestUnbookedDividend:
+    EX = int(datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp())
+
+    @staticmethod
+    def _frames():
+        idx = pd.bdate_range(end="2026-11-30", periods=8)
+        hist = pd.DataFrame({"Close": 95.94, "Volume": 1_000.0}, index=idx)
+        combined = pd.concat([hist[["Close"]], pd.DataFrame({"Close": [94.46]}, index=pd.DatetimeIndex(["2026-12-01"]))])
+        return hist, combined
+
+    def _evaluate(self):
+        hist, combined = self._frames()
+        return _engine().evaluate("KO", 94.46, combined, {"beta": 0.262, "company_name": "Coca-Cola"}, df_hist=hist, session_open=95.19)
+
+    def test_ex_dividend_drop_fires_without_a_dividend_dump(self, tmp_path, monkeypatch):
+        import config
+        monkeypatch.setattr(config, "FUNDAMENTALS_DIR", tmp_path)
+        result = self._evaluate()
+        assert result is not None and "SESSION CRASH" in result["reason"]
+
+    def test_ex_dividend_drop_does_not_fire_with_the_dividend_dump(self, tmp_path, monkeypatch):
+        import config
+        monkeypatch.setattr(config, "FUNDAMENTALS_DIR", tmp_path)
+        (tmp_path / "KO.json").write_text(json.dumps({"exDividendDate": self.EX, "lastDividendValue": 0.53, "currency": "USD"}))
+        assert self._evaluate() is None
+
+
 # ── Multi-day trend bleed ─────────────────────────────────────────────────────
 
 class TestTrendBleed:
