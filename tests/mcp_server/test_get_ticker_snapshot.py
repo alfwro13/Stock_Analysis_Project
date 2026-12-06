@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from data_sources.types import Fetched
 from db import mcp_write_log as log
 from db.helpers import sentiment_max_age_days
 from mcp_server import caller, research
@@ -17,7 +18,7 @@ from db.account_store import add_watchlist_item, get_watchlist_account, upsert_h
 
 from .helpers import ACCOUNT_TABLES, EXPECTED_TOOLS, call, error_text, table_counts, tool_data
 
-pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance")
 
 HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN = "ZZSNAPH", "ZZSNAPW", "ZZSNAPQ", "ZZSNAPN", "ZZSNAPT"
 _TICKERS = (HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN)
@@ -56,7 +57,7 @@ def _features_live(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def yahoo():
-    with patch("mcp_server.tools.get_ticker_snapshot.yahoo_engine") as engine:
+    with patch("data_sources.yahoo.yahoo_engine") as engine:
         engine.get_quote_snapshot.side_effect = AssertionError("a test that expects a Yahoo call must set a return value")
         yield engine
 
@@ -686,6 +687,15 @@ class TestSafety:
         after = table_counts()
         assert {t: n - before[t] for t, n in after.items() if n != before[t]} == {"market_pulse_cache": after["market_pulse_cache"] - before["market_pulse_cache"]}
         assert get_pulse_rows(UNIVERSE) == 1
+
+    def test_a_quote_from_another_source_is_labelled_and_saved_with_that_source(self, mcp_client, book):
+        _delete_cached_price(UNIVERSE)
+        fetched = Fetched(value=_SNAPSHOT, source="testsrc", fetched_at=time.time())
+        with patch("mcp_server.tools.get_ticker_snapshot.router.get", return_value=fetched), \
+                patch("mcp_server.tools.get_ticker_snapshot.upsert_live_price") as upsert:
+            data = _snapshot(mcp_client, UNIVERSE)
+        assert data["data"]["price"]["source"] == "testsrc_live"
+        assert upsert.call_args.kwargs["source"] == "testsrc"
 
     def test_a_live_yahoo_quote_is_saved_to_the_market_pulse_cache_and_nothing_else(self, mcp_client, book, yahoo):
         yahoo.get_quote_snapshot.side_effect = None

@@ -370,7 +370,7 @@ class TestAccounting:
 class TestSnapshotResearchPart:
     @pytest.fixture(autouse=True)
     def _quote(self):
-        with patch("mcp_server.tools.get_ticker_snapshot.yahoo_engine") as engine:
+        with patch("data_sources.yahoo.yahoo_engine") as engine:
             engine.get_quote_snapshot.return_value = None
             yield engine
 
