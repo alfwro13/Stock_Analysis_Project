@@ -273,6 +273,10 @@ class TestRows:
         data = _watchlist(mcp_client)
         assert [t["ticker"] for t in data["data"]["tickers"]] == list(dict.fromkeys(get_watchlist_tickers()))
 
+    def test_trend_unit_defines_the_label_as_the_average_direction_not_price_against_it(self, mcp_client, watchlist):
+        unit = _watchlist(mcp_client)["units"]["trend_50d/trend_200d"]
+        assert "21 trading days earlier" in unit and "sma_50/sma_200 from get_ticker_snapshot" in unit and "price is above" not in unit
+
     def test_signals_come_from_the_page_rows_in_documented_units(self, mcp_client, watchlist):
         row = _row(_watchlist(mcp_client), HELD)
         assert (row["name"], row["sector"], row["currency"]) == ("Held Corp", "Technology", "GBp")
