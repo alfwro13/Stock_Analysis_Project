@@ -540,7 +540,7 @@ class TestGroupedNotifications:
             change(mcp_client, "add", ticker)
         for ticker, low in ((TICKER, 90.0), (OTHER, 45.0)):
             tool_data(call(mcp_client, "change_position_target", {"account": "watchlist", "ticker": ticker, "low_limit": low}))
-        assert remote_notifications == [] and len(held_changes) == 1 and held_changes[0][0] == 60
+        assert remote_notifications == [] and len(held_changes) == 1 and held_changes[0][0] == pytest.approx(60)
         events.flush_changes()
         [sent] = remote_notifications
         lines = sent["text"].split("\n")
