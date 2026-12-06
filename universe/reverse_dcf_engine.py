@@ -185,7 +185,8 @@ def evaluate(
     ttm_fcf, ttm_revenue = info.get("freeCashflow"), info.get("totalRevenue")
     if ttm_fcf is not None and ttm_revenue:
         row["current_margin"] = ttm_fcf / ttm_revenue
-    fcf_base, base_type = fh.choose_fcf_base(ttm_fcf, ttm_revenue, history["margins"])
+    statement_revenue = history["revenue"][-1] if history["revenue"] and history["revenue"][-1] > 0 else ttm_revenue
+    fcf_base, base_type = fh.choose_fcf_base(ttm_fcf, statement_revenue, history["margins"])
     if fcf_base is None:
         row["status"] = STATUS_NEGATIVE_FCF if ttm_fcf is not None else STATUS_INSUFFICIENT
         row["na_reason"] = STATUS_REASONS[row["status"]]
