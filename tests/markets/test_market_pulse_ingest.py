@@ -14,8 +14,10 @@ from db import database as _db
 from db import connection as _connection_layer
 from markets import market_pulse as _mp
 from markets import market_pulse_write as _mw
+from data_sources import provenance as _provenance
+from data_sources.types import Dataset, Fetched
 
-pytestmark = pytest.mark.restore_tables("market_pulse_sparkline", "market_pulse_cache")
+pytestmark = pytest.mark.restore_tables("market_pulse_sparkline", "market_pulse_cache", "data_provenance")
 
 
 MUTUAL_FUND = "0P00018XAR.L"
@@ -1685,3 +1687,66 @@ class TestFetchAndSavePulseQueue:
              patch.object(_mw, "_fetch_batch", side_effect=lambda tickers: batches.append(list(tickers))):
             _mw.fetch_and_save_pulse(["QA"])
         assert batches == [["QA"], ["QZ"]]
+
+
+def _provenance_rows(ticker):
+    conn = _conn()
+    try:
+        return {r["field"]: r["source"] for r in conn.execute(
+            "SELECT field, source FROM data_provenance WHERE dataset = ? AND key = ?", (Dataset.QUOTE_SNAPSHOT.value, ticker))}
+    finally:
+        conn.close()
+
+
+class TestQuoteSourceProvenance:
+    TICKER = "_PULSE_PROV_TEST"
+
+    def teardown_method(self):
+        _clear_cache(self.TICKER)
+
+    def _pulse(self, fetched):
+        p1, p2 = _pulse_patches(self.TICKER, _flat_daily_df([100.0, 100.5]), _flat_live_df(101.0))
+        with p1, p2, patch("markets.market_pulse_write.router.get", return_value=fetched):
+            _mw.fetch_and_save_pulse([self.TICKER])
+
+    def test_a_pulse_write_records_a_non_yahoo_source_and_a_yahoo_write_clears_it(self):
+        """A snapshot from another source is recorded for price and extended_price; a later Yahoo snapshot removes both rows."""
+        snap = _snapshot(101.0, regular_change=0.5, regular_change_pct=0.5, market_state="REGULAR")
+        self._pulse(Fetched(value=snap, source="testsrc", fetched_at=1_800_000_000.0))
+        assert _provenance_rows(self.TICKER) == {"price": "testsrc", "extended_price": "testsrc"}
+        self._pulse(Fetched(value=snap, source="yahoo", fetched_at=1_800_000_100.0))
+        assert _provenance_rows(self.TICKER) == {}
+
+    def test_upsert_live_price_records_its_source_and_a_yahoo_call_clears_it(self):
+        _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0, source="testsrc")
+        assert _provenance_rows(self.TICKER) == {"price": "testsrc"}
+        _mw.upsert_live_price(self.TICKER, "Test Co", 111.0, 100.0)
+        assert _provenance_rows(self.TICKER) == {}
+
+    def test_an_open_regular_session_also_moves_the_extended_price_source(self):
+        _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0, source="testsrc")
+        conn = _conn()
+        conn.execute("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES (?, ?, 'extended_price', 'testsrc', '2026-12-01 00:00:00')",
+                     (Dataset.QUOTE_SNAPSHOT.value, self.TICKER))
+        conn.commit()
+        conn.close()
+        with patch("markets.market_pulse_write.is_exchange_open", return_value=True):
+            _mw.upsert_live_price(self.TICKER, "Test Co", 111.0, 100.0)
+        assert _provenance_rows(self.TICKER) == {}
+
+    def test_a_closed_regular_session_leaves_the_extended_price_source(self):
+        conn = _conn()
+        conn.execute("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES (?, ?, 'extended_price', 'testsrc', '2026-12-01 00:00:00')",
+                     (Dataset.QUOTE_SNAPSHOT.value, self.TICKER))
+        conn.commit()
+        conn.close()
+        with patch("markets.market_pulse_write.is_exchange_open", return_value=False):
+            _mw.upsert_live_price(self.TICKER, "Test Co", 111.0, 100.0)
+        assert _provenance_rows(self.TICKER) == {"extended_price": "testsrc"}
+
+    def test_an_excluded_ticker_never_reaches_yahoo_and_falls_back_to_the_daily_close(self):
+        with patch("data_sources.router.is_excluded_from_yahoo_fetch", return_value=True), \
+                patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot") as snapshot:
+            quote = _mw._derive_quote(self.TICKER, _flat_daily_df([100.0, 101.0]), pd.DataFrame(), {})
+        snapshot.assert_not_called()
+        assert quote.price == pytest.approx(101.0) and quote.source == _provenance.YAHOO

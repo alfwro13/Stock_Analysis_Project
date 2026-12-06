@@ -17,8 +17,9 @@ from pages.page_data_stock import QUANT_ONLY_SIGNAL, UNKNOWN_SIGNAL, load_stock_
 from scheduling.scheduler_engine import next_run_epoch
 from scheduling.scheduler_manifest import job_label
 from universe.reverse_dcf_engine import get_reverse_dcf_values
-from utils import cached_fundamentals_extra, is_excluded_from_yahoo_fetch, is_iso_date, is_missing_sector, upcoming_iso_date
-from data_sources.yahoo_engine import yahoo_engine
+from utils import cached_fundamentals_extra, is_iso_date, is_missing_sector, upcoming_iso_date
+from data_sources import router
+from data_sources.types import Dataset
 
 from .. import freshness, research
 from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_utc
@@ -123,15 +124,16 @@ def _price(ticker: str, currency: Optional[str], missing: list) -> tuple:
             missing.append("No day change is available for the cached price: price.day_change is null")
         return cached
 
-    snapshot = None if is_excluded_from_yahoo_fetch(ticker) else yahoo_engine.get_quote_snapshot(ticker)
-    if snapshot is None:
+    fetched = router.get(Dataset.QUOTE_SNAPSHOT, ticker, purpose="store")
+    if fetched is None:
         missing.append("No cached price and no live Yahoo quote is available: price is null")
         return None, None, None
-    upsert_live_price(ticker, ticker, snapshot["regular_price"], snapshot["regular_previous_close"])
+    snapshot = fetched.value
+    upsert_live_price(ticker, ticker, snapshot["regular_price"], snapshot["regular_previous_close"], source=fetched.source)
     now = time.time()
     day_change, day_change_pct = regular_change_from_snapshot(snapshot, ticker) or (None, None)
     return {
-        "value": snapshot["regular_price"], "currency": currency, "source": "yahoo_live",
+        "value": snapshot["regular_price"], "currency": currency, "source": f"{fetched.source}_live",
         "as_of": iso_utc(now), "stale": False,
         "day_change": day_change, "day_change_pct": day_change_pct,
         "previous_close": snapshot["regular_previous_close"], "market_state": snapshot["market_state"],

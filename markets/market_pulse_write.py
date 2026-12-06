@@ -26,6 +26,8 @@ from markets.market_session_helpers import (
 )
 from time_engine import is_trading_session, last_session_open_utc, reported_bar_still_forming, reported_window_open, ticker_exchange
 from utils import is_daily_bar_still_forming
+from data_sources import provenance, router
+from data_sources.types import Dataset, Fetched
 from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
@@ -49,9 +51,15 @@ class _Quote(NamedTuple):
     extended_session: Optional[str] = None
     extended_quote_time: Optional[float] = None
     regular_previous_close: Optional[float] = None
+    source: str = provenance.YAHOO
 
 
-def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn: Any = None) -> None:
+def _record_quote_source(conn: Any, ticker: str, source: str, price: float, columns: tuple, now: float) -> None:
+    fetched = Fetched(value=price, source=source, fetched_at=now)
+    provenance.record(conn, Dataset.QUOTE_SNAPSHOT, ticker, dict.fromkeys(columns, fetched))
+
+
+def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn: Any = None, source: str = provenance.YAHOO) -> None:
     """Shares a price another engine already fetched for its own use instead of it being discarded; keeps an existing name if one is already on record. A write made while the ticker's regular session is open ends any pre/post tick still on the row. It clears market_state (except on an exchange's session proxy, which only fetch_and_save_pulse sets): the caller has no Yahoo session state, and the label of an earlier fetch would contradict the new price."""
     if price is None or not prev_close:
         return
@@ -81,6 +89,7 @@ def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn:
             cursor.execute(
                 "UPDATE market_pulse_cache SET extended_price = NULL, extended_change_pts = NULL, extended_change_pct = NULL, "
                 "extended_session = NULL, extended_quote_time = NULL WHERE ticker = ?", (ticker,))
+        _record_quote_source(conn, ticker, source, price, ("price", "extended_price") if regular_session else ("price",), time.time())
         if ticker.endswith("=X"):
             upsert_fx_quote(ticker, float(price), time.time(), conn=conn)
         conn.commit()
@@ -161,7 +170,7 @@ def _maybe_alert_stale_ticker(ticker: str, prior_last_updated: float, now: float
     )
 
 
-def _quote_from_snapshot(ticker: str, snapshot: dict, t_daily: pd.DataFrame) -> _Quote:
+def _quote_from_snapshot(ticker: str, snapshot: dict, t_daily: pd.DataFrame, source: str) -> _Quote:
     current_price = float(snapshot['regular_price'])
     market_state = snapshot.get('market_state')
 
@@ -180,7 +189,7 @@ def _quote_from_snapshot(ticker: str, snapshot: dict, t_daily: pd.DataFrame) -> 
 
     raw_prev_close = snapshot.get('regular_previous_close')
     return _Quote(current_price, change_pts, change_pct, market_state, *extended_fields, extended_session, extended_time,
-                  float(raw_prev_close) if raw_prev_close is not None else None)
+                  float(raw_prev_close) if raw_prev_close is not None else None, source)
 
 
 def _quote_from_daily_close(t_daily: pd.DataFrame) -> _Quote:
@@ -253,9 +262,9 @@ def _derive_quote(ticker: str, t_daily: pd.DataFrame, t_live: pd.DataFrame,
     if mutual_fund:
         return _quote_from_daily_close(t_daily)
     # Session (regular/pre/post) always comes from Yahoo's own marketState, never guessed from the clock.
-    snapshot = yahoo_engine.get_quote_snapshot(ticker)
-    if snapshot and snapshot.get('regular_price') is not None:
-        return _quote_from_snapshot(ticker, snapshot, t_daily)
+    fetched = router.get(Dataset.QUOTE_SNAPSHOT, ticker, purpose="store")
+    if fetched and fetched.value.get('regular_price') is not None:
+        return _quote_from_snapshot(ticker, fetched.value, t_daily, fetched.source)
     if t_live.empty:
         return _quote_from_daily_close(t_daily)
     return _quote_from_live_feed(ticker, t_daily, t_live, registry_exchange_map)
@@ -355,6 +364,7 @@ def _write_pulse_row(cursor: Any, conn: Any, ticker: str, name: str, quote: _Quo
     ''', (ticker, name, quote.price, quote.change_pts, quote.change_pct, int(quote.change_pts >= 0), current_time,
           quote.market_state, quote.extended_price, quote.extended_change_pts, quote.extended_change_pct,
           quote.extended_session, quote.extended_quote_time))
+    _record_quote_source(conn, ticker, quote.source, quote.price, ("price", "extended_price"), current_time)
     if ticker.endswith("=X"):
         upsert_fx_quote(ticker, quote.price, time.time(), conn=conn)
 
