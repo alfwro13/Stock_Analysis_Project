@@ -1711,6 +1711,82 @@ class TestCancelledRequestLogger:
         assert seen == ["websocket"]
         assert "Request cancelled" not in caplog.text
 
+    @pytest.fixture(autouse=True)
+    def _clean_registry(self):
+        from main import CancelledRequestLogger
+        CancelledRequestLogger._in_flight.clear()
+        yield
+        CancelledRequestLogger._in_flight.clear()
+
+    def test_finished_and_cancelled_requests_leave_the_registry_empty(self):
+        import asyncio
+        from main import CancelledRequestLogger
+
+        async def done(scope, receive, send):
+            return None
+
+        async def cancelled(scope, receive, send):
+            raise asyncio.CancelledError
+
+        self._drive(done, {"type": "http", "method": "GET", "path": "/ok", "query_string": b""})
+        assert CancelledRequestLogger._in_flight == {}
+        with pytest.raises(asyncio.CancelledError):
+            self._drive(cancelled, {"type": "http", "method": "GET", "path": "/c", "query_string": b""})
+        assert CancelledRequestLogger._in_flight == {}
+
+    def test_log_in_flight_names_a_running_request_without_its_query_string(self, caplog):
+        import asyncio
+        import logging
+        from main import CancelledRequestLogger
+
+        async def scenario():
+            release = asyncio.Event()
+
+            async def inner(scope, receive, send):
+                await release.wait()
+
+            async def receive():
+                return {"type": "http.request"}
+
+            async def send(message):
+                return None
+
+            scope = {"type": "http", "method": "POST", "path": "/api/slow", "query_string": b"token=secret"}
+            task = asyncio.ensure_future(CancelledRequestLogger(inner)(scope, receive, send))
+            await asyncio.sleep(0)
+            assert len(CancelledRequestLogger._in_flight) == 1
+            CancelledRequestLogger.log_in_flight()
+            release.set()
+            await task
+
+        with caplog.at_level(logging.WARNING, logger="main"):
+            asyncio.run(scenario())
+        records = [r for r in caplog.records if "still running at shutdown" in r.getMessage()]
+        assert len(records) == 1
+        assert records[0].levelno == logging.WARNING
+        assert "POST /api/slow" in records[0].getMessage()
+        assert "secret" not in caplog.text and "token=" not in caplog.text
+        assert CancelledRequestLogger._in_flight == {}
+
+    def test_log_in_flight_is_silent_when_nothing_is_running(self, caplog):
+        import logging
+        from main import CancelledRequestLogger
+
+        with caplog.at_level(logging.WARNING, logger="main"):
+            CancelledRequestLogger.log_in_flight()
+        assert "still running at shutdown" not in caplog.text
+
+    def test_a_lifespan_scope_is_passed_through_and_not_registered(self):
+        from main import CancelledRequestLogger
+        seen = []
+
+        async def inner(scope, receive, send):
+            seen.append((scope["type"], dict(CancelledRequestLogger._in_flight)))
+
+        self._drive(inner, {"type": "lifespan"})
+        assert seen == [("lifespan", {})]
+        assert CancelledRequestLogger._in_flight == {}
+
     def test_the_middleware_is_installed_and_shutdown_uses_the_constant(self):
         import main
         from constants import GRACEFUL_SHUTDOWN_SECONDS

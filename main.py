@@ -223,6 +223,7 @@ async def lifespan(app: FastAPI):
     try:
         async with mcp_server.run(_TRUSTED_HOSTS):
             yield
+            CancelledRequestLogger.log_in_flight()
     finally:
         lag_task.cancel()
         with suppress(asyncio.CancelledError):
@@ -398,21 +399,33 @@ async def security_headers_middleware(request: Request, call_next):
 
 
 class CancelledRequestLogger:
-    """Names each request uvicorn cancels when the graceful-shutdown timeout runs out; uvicorn itself logs only the count."""
+    """Names each request uvicorn cancels when the graceful-shutdown timeout runs out (uvicorn itself logs only the count), and at lifespan shutdown names the requests still running: one blocked in a worker thread or a stream never sees the cancel."""
+
+    _in_flight: dict = {}
 
     def __init__(self, app):
         self.app = app
+
+    @classmethod
+    def log_in_flight(cls) -> None:
+        now = perf_counter()
+        for method, path, started in list(cls._in_flight.values()):
+            logger.warning("Request still running at shutdown after %.1f s: %s %s", now - started, method, path)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         started = perf_counter()
+        key = object()
+        self._in_flight[key] = (scope["method"], scope["path"], started)
         try:
             await self.app(scope, receive, send)
         except asyncio.CancelledError:
             logger.warning("Request cancelled after %.1f s: %s %s", perf_counter() - started, scope["method"], scope["path"])
             raise
+        finally:
+            self._in_flight.pop(key, None)
 
 
 app.add_middleware(CancelledRequestLogger)
