@@ -983,6 +983,40 @@ def test_stock_detail_shows_setup_and_derived_tags(client):
 
 
 @pytest.mark.pages
+@pytest.mark.parametrize("ticker, pe, debt_to_equity, expected", [
+    ("ZZYSDE843", None, 84.3, False),
+    ("ZZYSDE843PE", 20.0, 84.3, False),
+    ("ZZYSDE180", 20.0, 180.0, True),
+])
+def test_stock_detail_yield_sensitive_tag_reads_debt_to_equity_as_percent(client, ticker, pe, debt_to_equity, expected):
+    """stock_signals.debt_to_equity is on Yahoo's percent scale (84.3 = 0.84x), so the tag's debt threshold is 150, not 1.5."""
+    from db import database as _db
+
+    conn = _db.get_connection()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO stock_signals (ticker, current_price, currency, quote_type, yield_correlation, trailing_pe, debt_to_equity) "
+            "VALUES (?, 50.0, 'USD', 'EQUITY', -0.5, ?, ?)",
+            (ticker, pe, debt_to_equity),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    try:
+        resp = client.get(f"/stock/{ticker}", follow_redirects=True)
+        assert resp.status_code == 200
+        assert ("Yield Sensitive" in resp.text) is expected
+    finally:
+        conn = _db.get_connection()
+        try:
+            conn.execute("DELETE FROM stock_signals WHERE ticker = ?", (ticker,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+@pytest.mark.pages
 def test_stock_detail_trap_phase_button_shown_when_not_neutral(client):
     """A ticker with a non-NEUTRAL Trap Monitor phase must get a sub-menu button labeled
     with the phase's display name, linking to the shared /trap-monitor page."""
