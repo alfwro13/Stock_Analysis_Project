@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 def run_insider_alert():
-    """Scrapes recent SEC Form 4 filings for massive insider buying and aligns with quant scores."""
+    """Scans Yahoo Finance insider transactions for large insider buying and aligns with quant scores."""
     try:
         from accounts.accounts_engine import get_combined_holdings
         from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch
