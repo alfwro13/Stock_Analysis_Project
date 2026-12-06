@@ -47,8 +47,7 @@ def _row(m: dict, currency: str, now_stored: str) -> dict:
 
 def _market_open(ticker: str, currency: str) -> bool:
     exchange = time_engine.ticker_exchange(ticker, currency)
-    premarket = exchange == "NYSE"
-    return is_exchange_open(exchange, include_premarket=premarket) and is_quote_settled(exchange, include_premarket=premarket)
+    return is_exchange_open(exchange) and is_quote_settled(exchange)
 
 
 @server.tool(name="get_dip_radar", annotations=READ_ONLY)

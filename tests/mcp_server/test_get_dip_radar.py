@@ -140,6 +140,24 @@ class TestGetDipRadar:
             data = _dip(mcp_client)
         assert data["stale"] is False and data["missing"] == [] and MCP_DIP_RADAR_SCAN_STALE_SECONDS == 900
 
+    def test_scan_of_the_last_session_is_current_before_the_regular_session_opens(self, mcp_client, dip_tables, clock):
+        _monitor("ZZDA", MCP_ACTIVATED_BY)
+        _scan("ZZDA", "2026-12-01 15:58 EST")
+
+        def pre_market(exchange, include_premarket=False):
+            return include_premarket
+
+        with patch("mcp_server.tools.get_dip_radar.is_exchange_open", side_effect=pre_market), patch("mcp_server.tools.get_dip_radar.is_quote_settled", side_effect=pre_market):
+            data = _dip(mcp_client)
+        assert data["stale"] is False and data["freshness"]["status"] != "behind" and data["missing"] == []
+
+    def test_scan_of_the_last_session_is_behind_during_the_regular_session(self, mcp_client, dip_tables, clock):
+        _monitor("ZZDA", MCP_ACTIVATED_BY)
+        _scan("ZZDA", "2026-12-01 15:58 EST")
+        with patch("mcp_server.tools.get_dip_radar.is_exchange_open", return_value=True), patch("mcp_server.tools.get_dip_radar.is_quote_settled", return_value=True):
+            data = _dip(mcp_client)
+        assert data["freshness"]["status"] == "behind" and "ZZDA" in data["freshness"]["reason"]
+
     def test_missing_line_only_for_an_unscanned_monitor_on_an_open_market(self, mcp_client, dip_tables, clock):
         _monitor("ZZDA", MCP_ACTIVATED_BY)
         with patch("mcp_server.tools.get_dip_radar.is_exchange_open", return_value=True), patch("mcp_server.tools.get_dip_radar.is_quote_settled", return_value=True):
