@@ -74,12 +74,11 @@ Five columns that need their own JOIN:
 - `xray_dividend_yield` — from `xray_dividend_cache.dividend_yield_pct`, read via a
   correlated `ORDER BY last_updated DESC LIMIT 1` subquery (not a plain JOIN) since
   the table's real key is `(ticker, data_source)` and `data_source` varies per
-  holding — this mirrors the exact pattern `ai_prompts/ai_engine.py`/`risk/xray_engine.py` already
-  use to read this table. **Different scale from the existing `dividend_yield`
-  column**: this one comes from Ghostfolio already in percentage form (`2.5` = 2.5%,
-  `fmt: "pct_raw"`), while `stock_signals.dividend_yield` (Yahoo-sourced) is a
-  fraction (`0.025`, `fmt: "pct_from_fraction"`) — do not reuse one formatter for
-  both. Also only populated for Ghostfolio-tracked holdings, so it's routinely NULL
+  holding — the pattern `risk/xray_engine.py` uses
+  for Ghostfolio holdings. The cached value is a fraction on the same scale as
+  `stock_signals.dividend_yield` (`0.025` = 2.5%), so the column uses
+  `fmt: "pct_from_fraction"`. Only populated for Ghostfolio-tracked holdings
+  (built-in holdings use the `dividend_yield` column), so it's routinely NULL
   for most Watchlist-only tickers.
 - `earnings_edge_score` / `earnings_implied_move` — from `earnings_volatility`,
   a plain `ticker`-keyed JOIN. Both are **sparse by design**: the weekly scan
