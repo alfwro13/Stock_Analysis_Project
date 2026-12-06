@@ -75,12 +75,13 @@ function applyStickyTheadOffset() {
     }
 }
 
-function formatDuration(seconds) {
+function formatDuration(seconds, showSeconds = true) {
     if (seconds === null || seconds === undefined) return '—';
     const total = Math.max(0, Math.round(Number(seconds)));
     const hours = Math.floor(total / 3600);
     const minutes = Math.floor((total % 3600) / 60);
     const secs = total % 60;
+    if (!showSeconds) return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
     if (hours) return `${hours}h ${minutes}m ${secs}s`;
     if (minutes) return `${minutes}m ${secs}s`;
     return `${secs}s`;
