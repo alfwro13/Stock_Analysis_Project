@@ -3,7 +3,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from db.database import get_connection
-from db.helpers import ml_fresh_since, sentiment_fresh_since
+from db.helpers import get_latest_quantile_bands, ml_fresh_since, sentiment_fresh_since
 from time_engine import parse_stored_utc
 from utils import time_request_call
 from pages.page_helpers import compute_badge_tags, get_pattern_tags_by_ticker
@@ -22,7 +22,6 @@ def _quant_only_stock(ticker, q_data):
     c_price = float(c_price) if c_price is not None else 0.0
     fresh_since = ml_fresh_since()
     ml_fresh = (q_data.get("ml_scored_at") or "") >= fresh_since
-    quantile_fresh = (q_data.get("quantile_scored_at") or "") >= fresh_since
 
     return {
         "ticker": ticker,
@@ -103,9 +102,9 @@ def _quant_only_stock(ticker, q_data):
         "kc_z_score": q_data.get("kc_z_score"),
         "kc_entry_signal": q_data.get("kc_entry_signal"),
         "kc_exit_signal": q_data.get("kc_exit_signal"),
-        "price_q10": q_data.get("price_q10") if quantile_fresh else None,
-        "price_q90": q_data.get("price_q90") if quantile_fresh else None,
-        "quantile_scored_at": q_data.get("quantile_scored_at") if quantile_fresh else None,
+        "price_q10": None,
+        "price_q90": None,
+        "quantile_scored_at": None,
         "quant_date": q_data.get("date"),
     }
 
@@ -210,9 +209,6 @@ def load_stock_row(ticker):
                    q.anomaly_score, q.close_price as quant_close_price, q.date AS quant_date,
                    q.vp_poc, q.vp_val, q.vp_vah, q.vp_entry_zone, q.vp_exit_zone,
                    q.kc_z_score, q.kc_entry_signal, q.kc_exit_signal,
-                   CASE WHEN q.quantile_scored_at >= ? THEN q.price_q10 END AS price_q10,
-                   CASE WHEN q.quantile_scored_at >= ? THEN q.price_q90 END AS price_q90,
-                   CASE WHEN q.quantile_scored_at >= ? THEN q.quantile_scored_at END AS quantile_scored_at,
                    mu.industry, mu.index_membership,
                    cno.display_name as name_override,
                    trap.phase as trap_phase,
@@ -233,7 +229,7 @@ def load_stock_row(ticker):
                 AND q.date = (SELECT MAX(date) FROM quant_signals WHERE ticker = s.ticker)
             LEFT JOIN trap_monitor_results trap ON s.ticker = trap.ticker
             WHERE s.ticker = ?
-        ''', (fresh_since, fresh_since, sentiment_fresh_since(), sentiment_fresh_since(), fresh_since, fresh_since, fresh_since, ticker))
+        ''', (fresh_since, fresh_since, sentiment_fresh_since(), sentiment_fresh_since(), ticker))
         stock_data = cursor.fetchone()
 
         if stock_data:
@@ -292,6 +288,9 @@ def load_stock_row(ticker):
     finally:
         if conn:
             conn.close()
+    stock_data.update(price_q10=None, price_q90=None, quantile_scored_at=None)
+    for band in get_latest_quantile_bands([ticker], newest_close_only=False):
+        stock_data.update(price_q10=band["price_q10"], price_q90=band["price_q90"], quantile_scored_at=band["quantile_scored_at"])
     return stock_data, earnings_vol
 
 

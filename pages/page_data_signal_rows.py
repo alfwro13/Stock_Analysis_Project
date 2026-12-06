@@ -21,8 +21,12 @@ _SIGNAL_COLUMNS = """
                    q.macd, q.macd_signal, q.macd_hist, q.sma_200,
                    q.week52_pct, q.anomaly_score, q.vp_poc, q.vp_val, q.vp_vah,
                    q.kc_z_score, q.kc_entry_signal, q.kc_exit_signal,
-                   CASE WHEN q.quantile_scored_at >= ? THEN q.price_q10 END AS price_q10,
-                   CASE WHEN q.quantile_scored_at >= ? THEN q.price_q90 END AS price_q90,
+                   (SELECT price_q10 FROM quant_signals
+                    WHERE ticker = s.ticker AND price_q10 IS NOT NULL AND price_q90 IS NOT NULL AND quantile_scored_at >= ?
+                    ORDER BY date DESC LIMIT 1) AS price_q10,
+                   (SELECT price_q90 FROM quant_signals
+                    WHERE ticker = s.ticker AND price_q10 IS NOT NULL AND price_q90 IS NOT NULL AND quantile_scored_at >= ?
+                    ORDER BY date DESC LIMIT 1) AS price_q90,
                    q.mom_1m, q.mom_3m, q.mom_6m, q.mom_12m_skip1m,
                    q.rel_strength_5d, q.rel_strength_20d, q.hist_vol_20, q.volume,
                    ap.industry, mu.index_membership,

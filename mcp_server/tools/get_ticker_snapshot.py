@@ -35,7 +35,7 @@ _MISSING_ML_CONFIDENCE = (
 )
 _MISSING_ML_BAND = (
     f"No ML price band from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days: ml.price_q10 and ml.price_q90 are null; "
-    f"the band needs a Quant Scan row, which needs {QUANT_SCAN_MIN_BARS} daily bars"
+    "Daily ML Inference has not written a band for this ticker in that window"
 )
 _WEEKLY_STALE_AFTER_SECONDS = 9 * 86400
 _FORENSIC_OUT_OF_SCOPE = (
@@ -252,7 +252,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         })
         epochs.extend((technical_epoch, ml_epoch))
         if quant_epoch is None:
-            missing.append("No quant_signals row: technicals and ML values are null")
+            missing.append(f"No quant_signals row: technicals and ML values are null; the Quant Scan scores a ticker only with {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none")
         else:
             if row["ml_confidence_score"] is None and not freshness.pending("ml_confidence"):
                 missing.append(_MISSING_ML_CONFIDENCE)

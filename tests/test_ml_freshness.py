@@ -183,15 +183,15 @@ class TestReadersBoundMlScoreAge:
         assert (fresh["ml_confidence_score"], fresh["ml_scored_at"]) == (pytest.approx(61.0), older)
         assert (old["ml_confidence_score"], old["ml_scored_at"]) == (None, None)
 
-    def test_universe_scan_only_row_shows_a_recent_score_and_band_and_hides_old_ones(self):
+    def test_universe_scan_only_row_shows_a_recent_score_and_hides_an_old_one(self):
         recent = _utc(1)
         row = {"date": "2026-10-09", "ml_confidence_score": 61.0, "ml_scored_at": recent,
                "price_q10": 90.0, "price_q90": 130.0, "quantile_scored_at": recent}
         fresh = page_data_stock._quant_only_stock("X", row)
         old = page_data_stock._quant_only_stock("X", {**row, "ml_scored_at": _utc(30), "quantile_scored_at": None})
 
-        assert (fresh["ml_confidence_score"], fresh["ml_scored_at"], fresh["price_q10"], fresh["price_q90"]) == (61.0, recent, 90.0, 130.0)
-        assert (old["ml_confidence_score"], old["ml_scored_at"], old["price_q10"], old["price_q90"]) == (None, None, None, None)
+        assert (fresh["ml_confidence_score"], fresh["ml_scored_at"]) == (61.0, recent)
+        assert (old["ml_confidence_score"], old["ml_scored_at"]) == (None, None)
 
 
 def _seed_latest_row(ticker, scored_at, quantile_scored_at=None):
@@ -320,6 +320,44 @@ class TestQuantileBandsBoundAge:
         rows = db_helpers.get_latest_quantile_bands(["MLFRESH_1"])
 
         assert [(r["date"], r["price_q10"]) for r in rows] == [("2099-01-01", 90.0)]
+
+    def test_a_newer_unbanded_row_with_a_close_keeps_the_band_for_display_with_its_own_stamp(self):
+        stamp = _utc(0.5)
+        _seed_latest_row("MLFRESH_1", _utc(1), stamp)
+        conn = _conn()
+        conn.execute("INSERT INTO quant_signals (ticker, date, close_price) VALUES ('MLFRESH_1', '2099-01-02', 101.0)")
+        conn.commit()
+        conn.close()
+
+        assert db_helpers.get_latest_quantile_bands(["MLFRESH_1"]) == []
+        rows = db_helpers.get_latest_quantile_bands(["MLFRESH_1"], newest_close_only=False)
+
+        assert [(r["date"], r["price_q10"], r["quantile_scored_at"]) for r in rows] == [("2099-01-01", 90.0, stamp)]
+
+    def test_stock_detail_and_signal_rows_read_the_band_from_an_older_row_when_the_newest_is_unbanded(self):
+        stamp = _utc(1)
+        _seed_latest_row("MLFRESH_1", _utc(1), stamp)
+        conn = _conn()
+        conn.execute("INSERT INTO quant_signals (ticker, date, close_price) VALUES ('MLFRESH_1', '2099-01-02', 101.0)")
+        conn.commit()
+        conn.close()
+
+        detail, _ = page_data_stock.load_stock_row("MLFRESH_1")
+        rows, _ = page_data_signal_rows.fetch_watchlist_signal_rows("SPY", ["MLFRESH_1"])
+
+        assert (detail["price_q10"], detail["price_q90"], detail["quantile_scored_at"]) == (90.0, 130.0, stamp)
+        assert self._bands(rows[0]) == (90.0, 130.0)
+
+    def test_a_band_on_an_older_row_past_the_window_stays_null_beside_a_newer_unbanded_row(self):
+        _seed_latest_row("MLFRESH_1", _utc(1), _utc(30))
+        conn = _conn()
+        conn.execute("INSERT INTO quant_signals (ticker, date, close_price) VALUES ('MLFRESH_1', '2099-01-02', 101.0)")
+        conn.commit()
+        conn.close()
+
+        detail, _ = page_data_stock.load_stock_row("MLFRESH_1")
+
+        assert (detail["price_q10"], detail["price_q90"], detail["quantile_scored_at"]) == (None, None, None)
 
     def test_a_band_is_dropped_once_a_newer_row_has_a_close(self):
         _seed_latest_row("MLFRESH_1", _utc(1), _utc(0.5))
