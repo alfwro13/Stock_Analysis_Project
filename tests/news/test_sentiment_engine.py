@@ -354,3 +354,24 @@ class TestRefreshGate:
         sentiment_engine._check_and_trigger_async_refresh()
         sentiment_engine._check_and_trigger_async_refresh()
         thread_spy.assert_called_once()
+
+
+class TestRunNextcloudAlertErrorText:
+    def test_unexpected_exception_returns_fixed_text(self):
+        secret = "secret detail https://x.example/token"
+        with patch.object(sentiment_engine, "get_sentiment_data", side_effect=RuntimeError(secret)):
+            ok, message = sentiment_engine.run_nextcloud_alert()
+        assert ok is False
+        assert message == "Unexpected error while building the alert."
+        assert "secret" not in message and "x.example" not in message
+
+    def test_chart_render_exception_returns_fixed_text(self):
+        df = pd.DataFrame({"SPY_Close": [1.0, 2.0], "Fear_Greed_Index": [10, 20]},
+                          index=pd.date_range("2024-01-01", periods=2))
+        secret = "secret detail https://x.example/token"
+        with patch.object(sentiment_engine, "get_sentiment_data", return_value=df), \
+                patch.object(sentiment_engine.plt, "subplots", side_effect=RuntimeError(secret)):
+            ok, message = sentiment_engine.run_nextcloud_alert()
+        assert ok is False
+        assert message == "Chart rendering failed."
+        assert "secret" not in message and "x.example" not in message
