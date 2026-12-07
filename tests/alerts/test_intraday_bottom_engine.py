@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, USER_ACTIVATED_BY, IntradayBottomEngine, _BOTTOMING_THRESHOLD, alert_ticker
 
-pytestmark = pytest.mark.restore_tables("market_pulse_cache", "intraday_monitors", "alert_state", "stock_signals", "mcp_write_log")
+pytestmark = pytest.mark.restore_tables("market_pulse_cache", "intraday_monitors", "alert_state", "stock_signals", "mcp_write_log", "intraday_monitor_results")
 
 
 SESSION_DAY = date(2026, 1, 2)
@@ -639,3 +639,94 @@ class TestScanTimestampCurrency:
         with patch("time_engine._load_config", return_value={"HOME_EXCHANGE": "LSE"}), patch.object(eng, "_persist_result"):
             result = eng.analyze_ticker("ZZSCAN", data=_declining_df(n=50), currency="USD")
         assert result["scan_ts"].endswith(("EST", "EDT"))
+
+
+def _result(ticker="ZZPERS", scan_ts="2026-01-02 10:00 EST", score=50):
+    return {"ticker": ticker, "scan_ts": scan_ts, "current_price": 10.0, "reversal_score": score, "is_bottoming": False, "reasons": ["x"]}
+
+
+from db.database import get_connection as _real_connection
+
+
+def _stored(ticker="ZZPERS"):
+    from db.database import get_connection
+
+    conn = get_connection()
+    try:
+        return conn.execute("SELECT scan_ts, reversal_score FROM intraday_monitor_results WHERE ticker = ?", (ticker,)).fetchone()
+    finally:
+        conn.close()
+
+
+def _locked_queue(eng, result):
+    """Persists under a lock error and returns the write the queue received."""
+    import sqlite3
+
+    eng._get_connection = MagicMock(side_effect=sqlite3.OperationalError("database is locked"))
+    with patch("db.connection.defer_write") as defer:
+        eng._persist_result(result)
+    return defer
+
+
+def _replay(write):
+    import db.connection as connection
+
+    connection._replay.active = True
+    try:
+        write()
+    finally:
+        connection._replay.active = False
+
+
+class TestPersistResultDeferral:
+    def _engine(self):
+        from db.database import get_connection
+
+        eng = _make_engine()
+        eng._get_connection = get_connection
+        return eng
+
+    def test_direct_write_overwrites_unconditionally(self):
+        eng = self._engine()
+        eng._persist_result(_result(scan_ts="2026-01-02 15:00 EST", score=80))
+        eng._persist_result(_result(scan_ts="2026-01-02 10:00 EST", score=20))
+        assert tuple(_stored()) == ("2026-01-02 10:00 EST", 20)
+
+    def test_lock_error_queues_the_write_without_raising(self):
+        eng = self._engine()
+        defer = _locked_queue(eng, _result())
+        defer.assert_called_once()
+        assert "ZZPERS" in defer.call_args.args[0] and callable(defer.call_args.args[1])
+        assert _stored() is None
+
+    def test_replay_does_not_overwrite_a_newer_stored_row(self):
+        eng = self._engine()
+        write = _locked_queue(eng, _result(scan_ts="2026-01-02 10:00 EST", score=20)).call_args.args[1]
+        eng._get_connection = _real_connection
+        eng._persist_result(_result(scan_ts="2026-01-02 15:00 EST", score=80))
+        _replay(write)
+        assert tuple(_stored()) == ("2026-01-02 15:00 EST", 80)
+
+    def test_replay_overwrites_an_older_stored_row(self):
+        eng = self._engine()
+        write = _locked_queue(eng, _result(scan_ts="2026-01-02 15:00 EST", score=80)).call_args.args[1]
+        eng._get_connection = _real_connection
+        eng._persist_result(_result(scan_ts="2026-01-02 10:00 EST", score=20))
+        _replay(write)
+        assert tuple(_stored()) == ("2026-01-02 15:00 EST", 80)
+
+    def test_replay_inserts_when_no_row_exists(self):
+        eng = self._engine()
+        write = _locked_queue(eng, _result()).call_args.args[1]
+        eng._get_connection = _real_connection
+        _replay(write)
+        assert _stored() is not None
+
+    def test_other_errors_are_logged_not_raised(self, caplog):
+        import sqlite3
+
+        eng = _make_engine()
+        eng._get_connection = MagicMock(side_effect=sqlite3.OperationalError("disk I/O error"))
+        with patch("db.connection.defer_write") as defer, caplog.at_level("ERROR"):
+            eng._persist_result(_result())
+        assert not defer.called and "failed to persist result" in caplog.text

@@ -17,6 +17,7 @@ from .helpers import call, emptied_tables, tool_data
 _STAMP = "%Y-%m-%d %H:%M:%S"
 _TABLES = ("intraday_monitors", "intraday_monitor_results", "alert_state", "stock_signals", "system_notifications")
 NOW = datetime(2026, 12, 2, 15, 0, 0, tzinfo=timezone.utc)
+LAST_SESSION = ("2026-12-01", datetime(2026, 12, 1, 21, 0, tzinfo=timezone.utc).timestamp())
 CONFIG = {"MCP_DIP_RADAR_ENABLED": True, "MCP_WRITE_LIMITS": {"dip_radar_monitors": 5, "dip_radar_days": 10, "changes_per_day": 50, "adds_per_day": 20}}
 
 
@@ -67,6 +68,7 @@ def dip_tables():
 def clock():
     with patch("mcp_server.tools.get_dip_radar._now", return_value=NOW.timestamp()), \
          patch("alerts.intraday_bottom_engine.datetime") as fake, \
+         patch("mcp_server.tools.get_dip_radar._last_session", return_value=LAST_SESSION), \
          patch("mcp_server.tools.get_dip_radar.load_config", return_value=CONFIG):
         fake.now.return_value = NOW
         fake.strptime = datetime.strptime
@@ -165,6 +167,71 @@ class TestGetDipRadar:
         assert data["incomplete"] is True and "ZZDA" in data["missing"][0] and data["stale"] is False
         with patch("mcp_server.tools.get_dip_radar.is_exchange_open", return_value=False), patch("mcp_server.tools.get_dip_radar.is_quote_settled", return_value=False):
             assert _dip(mcp_client)["missing"] == []
+
+
+class TestLastSessionScanBehind:
+    def test_scan_cut_short_of_the_close_by_a_monitor_running_all_session_is_behind(self, mcp_client, dip_tables, clock, market_shut):
+        _monitor("ZZDA", MCP_ACTIVATED_BY, added="2026-11-30")
+        _scan("ZZDA", "2026-12-01 14:35 EST")
+        data = _dip(mcp_client)
+        assert data["stale"] is True and data["freshness"]["status"] == "behind"
+        assert "ZZDA" in data["freshness"]["reason"] and "last close" in data["freshness"]["reason"]
+
+    def test_scan_at_the_close_is_not_behind(self, mcp_client, dip_tables, clock, market_shut):
+        _monitor("ZZDA", MCP_ACTIVATED_BY, added="2026-11-30")
+        _scan("ZZDA", "2026-12-01 15:58 EST")
+        data = _dip(mcp_client)
+        assert data["stale"] is False and data["freshness"]["status"] != "behind"
+
+    def test_monitor_added_on_the_session_day_with_an_early_scan_of_that_day_is_behind(self, mcp_client, dip_tables, clock, market_shut):
+        _monitor("ZZDA", MCP_ACTIVATED_BY, added="2026-12-01")
+        _scan("ZZDA", "2026-12-01 14:35 EST")
+        data = _dip(mcp_client)
+        assert data["stale"] is True and "ZZDA" in data["freshness"]["reason"]
+
+    def test_monitor_restarted_after_the_close_keeps_an_older_scan_without_being_behind(self, mcp_client, dip_tables, clock, market_shut):
+        _monitor("ZZDA", MCP_ACTIVATED_BY, added="2026-12-01")
+        _scan("ZZDA", "2026-11-20 15:58 EST")
+        assert _dip(mcp_client)["stale"] is False
+
+    def test_unscanned_monitor_is_missing_only_when_it_ran_the_whole_session(self, mcp_client, dip_tables, clock, market_shut):
+        _monitor("ZZDA", MCP_ACTIVATED_BY, added="2026-11-30")
+        _monitor("ZZDB", MCP_ACTIVATED_BY, added="2026-12-01")
+        data = _dip(mcp_client)
+        lines = [m for m in data["missing"] if "ZZDA" in m]
+        assert len(lines) == 1 and "2026-12-01" in lines[0]
+        assert not any("ZZDB" in m for m in data["missing"])
+
+    def test_no_known_last_session_is_not_behind(self, mcp_client, dip_tables, clock, market_shut):
+        _monitor("ZZDA", MCP_ACTIVATED_BY, added="2026-11-30")
+        _scan("ZZDA", "2026-12-01 14:35 EST")
+        with patch("mcp_server.tools.get_dip_radar._last_session", return_value=None):
+            data = _dip(mcp_client)
+        assert data["stale"] is False and data["missing"] == []
+
+
+class TestLastSession:
+    def test_nyse_close_in_utc(self):
+        from datetime import date
+
+        from mcp_server.tools import get_dip_radar as tool
+
+        with patch("time_engine.session_neighbours", return_value={"last_session": date(2026, 12, 4)}):
+            assert tool._last_session("AAPL", "USD") == ("2026-12-04", datetime(2026, 12, 4, 21, 0, tzinfo=timezone.utc).timestamp())
+
+    def test_lse_close_less_the_quote_delay(self):
+        from datetime import date
+
+        from mcp_server.tools import get_dip_radar as tool
+
+        with patch("time_engine.session_neighbours", return_value={"last_session": date(2026, 12, 4)}):
+            assert tool._last_session("VOD.L", "GBp") == ("2026-12-04", datetime(2026, 12, 4, 16, 15, tzinfo=timezone.utc).timestamp())
+
+    def test_none_without_a_last_session(self):
+        from mcp_server.tools import get_dip_radar as tool
+
+        with patch("time_engine.session_neighbours", return_value={"last_session": None}):
+            assert tool._last_session("AAPL", "USD") is None
 
 
 class TestScanEpoch:
