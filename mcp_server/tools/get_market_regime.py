@@ -2,10 +2,12 @@ from typing import Any
 
 from db.helpers import get_ticker_registry
 from markets.market_pulse import get_all_cached_pulse, get_pulse_index_tickers
+from markets.market_session_helpers import POST_MARKET_STATES, PRE_MARKET_STATES
 from macro.regime_engine import crash_veto_stress_threshold, current_hmm_regime, latest_turbulence_classes, macro_conditions_snapshot, market_stress_snapshot
 from macro.treasury_auction_engine import feed_status as auction_feed_status
+from utils import NON_YAHOO_REGISTRY_TICKERS
 
-from ..envelope import date_epoch, dated_part, envelope, iso_utc
+from ..envelope import ExpectedGap, date_epoch, dated_part, envelope, iso_utc
 from ..server import READ_ONLY, server
 
 _REGIME_UNITS = {
@@ -26,9 +28,10 @@ _REGIME_UNITS = {
     "treasury_auctions.recent": "up to the 6 latest auctions of the last 30 days; bid_to_cover is a ratio, tail_bp basis points",
     "fear_greed.value": "0-100: CNN-style Fear & Greed index. Extreme Fear below 25, Fear below 45, Neutral below 56, Greed below 76, Extreme Greed otherwise",
     "market_pulse.tiles": "the Market Pulse tiles in registry order, each in its own instrument units (index points, a rate, a price, a yield in percent); change_pct is percent since the previous regular close",
+    "market_pulse.tiles.as_of": "UTC time of the tile's price as its source stamped it (Yahoo's regular-market time, or the last intraday bar), not when it was fetched: on a weekend or before the open it is the last session's time. null when the source sent none (FT gives the UK gilt yield without a time) or the price is the nightly fallback",
     "market_pulse.tiles.change_bp": "yield tiles only (registry type Rate): change since the previous close in basis points, 1 bp = 0.01 percentage point; unlike change_pct, which is relative to the yield (0.30 on a 5.0% yield is 1.5 bp)",
-    "market_pulse.tiles.extended": "pre- or post-market move, kept apart from price and change_pct; null outside extended hours. as_of is the UTC time of the tick itself (Yahoo's preMarketTime / postMarketTime), null when Yahoo sent none",
-    "<part>.as_of": "dated parts: the data date (YYYY-MM-DD); Market Pulse: UTC time of the oldest tile price. stale is true when a dated part is older than 5 days (a missed nightly run; market stress, macro threat levels and Fear & Greed are judged against their own job's schedule instead) or a Market Pulse tile is past its refresh interval; treasury_auctions is stale when its newest stored auction is past the Sovereign Debt Auction Monitor's stale-feed limit (as_of is the latest auction)",
+    "market_pulse.tiles.extended": "pre- or post-market move, kept apart from price and change_pct; null outside extended hours, and for indexes and yields, which Yahoo quotes without a pre- or post-market price. as_of is the UTC time of the tick itself (Yahoo's preMarketTime / postMarketTime), null when Yahoo sent none",
+    "<part>.as_of": "dated parts: the data date (YYYY-MM-DD); Market Pulse: the oldest tile's as_of. stale is true when a dated part is older than 5 days (a missed nightly run; market stress, macro threat levels and Fear & Greed are judged against their own job's schedule instead) or a Market Pulse tile is past its refresh interval; treasury_auctions is stale when its newest stored auction is past the Sovereign Debt Auction Monitor's stale-feed limit (as_of is the latest auction)",
 }
 _MISSING_REGIME = "Market Regime (HMM) has not been computed yet"
 _MISSING_STRESS = "Market Stress score has not been computed yet"
@@ -123,7 +126,7 @@ def _macro_parts(macro, missing, epochs):
 
 def _pulse_part(missing, epochs):
     cached = get_all_cached_pulse()
-    rates = {row["ticker"] for row in get_ticker_registry() if row["asset_type"] == "Rate"}
+    asset_types = {row["ticker"]: row["asset_type"] for row in get_ticker_registry()}
     tiles = []
     tile_epochs = []
     for ticker, name in get_pulse_index_tickers().items():
@@ -131,13 +134,15 @@ def _pulse_part(missing, epochs):
         if row is None or row["price"] is None:
             missing.append(f"Market Pulse {ticker}: no cached quote")
             continue
-        if row["price_as_of"] is None:
-            missing.append(f"Market Pulse {ticker}: quote time is not known")
+        if row["quote_time"] is not None:
+            tile_epochs.append(row["quote_time"])
+        elif ticker in NON_YAHOO_REGISTRY_TICKERS and not row["used_fallback"]:
+            missing.append(ExpectedGap(f"Market Pulse {ticker}: FT gives this yield without a quote time, so as_of is null"))
         else:
-            tile_epochs.append(row["price_as_of"])
+            missing.append(f"Market Pulse {ticker}: quote time is not known")
         tile = {
             "ticker": ticker, "name": name, "price": row["price"], "change_pct": row["change_pct"],
-            "as_of": None if row["price_as_of"] is None else iso_utc(row["price_as_of"]),
+            "as_of": None if row["quote_time"] is None else iso_utc(row["quote_time"]),
             "stale": row["is_stale"],
             "extended": None if row["extended_price"] is None else {
                 "session": row["extended_session"], "price": row["extended_price"], "change_pct": row["extended_change_pct"],
@@ -146,7 +151,13 @@ def _pulse_part(missing, epochs):
         }
         if row["extended_price"] is not None and row["extended_quote_time"] is None:
             missing.append(f"Market Pulse {ticker}: Yahoo sent no time for the extended-hours tick, so extended.as_of is null")
-        if ticker in rates:
+        if row["extended_price"] is None and asset_types.get(ticker) in ("Index", "Rate"):
+            session = "pre" if row["market_state"] in PRE_MARKET_STATES else "post" if row["market_state"] in POST_MARKET_STATES else None
+            if session:
+                missing.append(ExpectedGap(
+                    f"Market Pulse {ticker}: Yahoo quotes an index or a yield without a {session}-market price, so extended is null while its market is in {session}-market"
+                ))
+        if asset_types.get(ticker) == "Rate":
             if row["change_pts"] is None:
                 missing.append(f"Market Pulse {ticker}: change since the previous close is not available")
             tile["change_bp"] = None if row["change_pts"] is None else round(row["change_pts"] * 100, 1)

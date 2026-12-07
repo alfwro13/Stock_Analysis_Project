@@ -142,7 +142,8 @@ def _price(ticker: str, currency: Optional[str], missing: list) -> tuple:
         missing.append("No cached price and no live Yahoo quote is available: price is null")
         return None, None, None
     snapshot = fetched.value
-    upsert_live_price(ticker, ticker, snapshot["regular_price"], snapshot["regular_previous_close"], source=fetched.source)
+    upsert_live_price(ticker, ticker, snapshot["regular_price"], snapshot["regular_previous_close"], source=fetched.source,
+                      quote_time=snapshot.get("regular_market_time"))
     now = time.time()
     day_change, day_change_pct = regular_change_from_snapshot(snapshot, ticker) or (None, None)
     return {

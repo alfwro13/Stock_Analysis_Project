@@ -572,6 +572,7 @@ class YahooEngine:
                 "regular_change": info.get("regularMarketChange"),
                 "regular_change_pct": info.get("regularMarketChangePercent"),
                 "regular_previous_close": info.get("regularMarketPreviousClose"),
+                "regular_market_time": _epoch_or_none(info.get("regularMarketTime")),
                 "pre_market_price": info.get("preMarketPrice"),
                 "pre_market_change": info.get("preMarketChange"),
                 "pre_market_change_pct": info.get("preMarketChangePercent"),

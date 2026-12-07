@@ -62,15 +62,15 @@ def _conn():
 
 def _seed_pulse(ticker: str, price: float = 100.0, change_pts: float = 1.0,
                 change_pct: float = 1.0, is_positive: int = 1,
-                last_updated: float | None = None):
+                last_updated: float | None = None, quote_time: float | None = None, market_state: str | None = None):
     if last_updated is None:
         last_updated = time.time()
     c = _conn()
     c.execute(
         "INSERT OR REPLACE INTO market_pulse_cache "
-        "(ticker, name, price, change_pts, change_pct, is_positive, last_updated) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (ticker, f"Name_{ticker}", price, change_pts, change_pct, is_positive, last_updated),
+        "(ticker, name, price, change_pts, change_pct, is_positive, last_updated, regular_quote_time, market_state) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (ticker, f"Name_{ticker}", price, change_pts, change_pct, is_positive, last_updated, quote_time, market_state),
     )
     c.commit()
     c.close()
@@ -334,6 +334,25 @@ class TestGetAllCachedPulse:
         _seed_pulse(ASSET_TICKER, price=297.11, last_updated=now - 7 * 86400)
         _seed_stock_signal(ASSET_TICKER, price=219.05, last_updated=stock_time)
         assert _mp.get_all_cached_pulse()[ASSET_TICKER]["price_as_of"] == parse_utc_epoch(stock_time)
+
+    def test_quote_time_and_market_state_come_from_the_cache_row(self):
+        now = time.time()
+        _seed_pulse(ASSET_TICKER, last_updated=now - 60, quote_time=now - 86400, market_state="POST")
+        row = _mp.get_all_cached_pulse()[ASSET_TICKER]
+        assert row["quote_time"] == now - 86400 and row["market_state"] == "POST"
+        assert row["price_as_of"] == now - 60
+
+    def test_quote_time_is_none_when_the_row_has_none(self):
+        _seed_pulse(ASSET_TICKER, last_updated=time.time() - 60)
+        row = _mp.get_all_cached_pulse()[ASSET_TICKER]
+        assert row["quote_time"] is None and row["market_state"] is None
+
+    def test_quote_time_is_none_when_the_stock_signals_fallback_price_is_used(self):
+        now = time.time()
+        _seed_pulse(ASSET_TICKER, price=297.11, last_updated=now - 7 * 86400, quote_time=now - 7 * 86400, market_state="CLOSED")
+        _seed_stock_signal(ASSET_TICKER, price=219.05, last_updated=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(now)))
+        row = _mp.get_all_cached_pulse()[ASSET_TICKER]
+        assert row["used_fallback"] is True and row["quote_time"] is None
 
     def test_keeps_live_price_when_stock_signals_not_meaningfully_fresher(self):
         now = time.time()

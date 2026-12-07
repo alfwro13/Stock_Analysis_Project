@@ -226,6 +226,7 @@ def get_all_cached_pulse() -> Dict[str, Dict[str, Any]]:
         cursor.execute(
             "SELECT c.ticker, c.name, c.price, c.change_pts, c.change_pct, c.is_positive, c.last_updated, "
             "c.extended_price, c.extended_change_pts, c.extended_change_pct, c.extended_session, c.extended_quote_time, "
+            "c.regular_quote_time, c.market_state, "
             "s.current_price AS fallback_price, s.last_updated AS fallback_last_updated, s.currency AS currency "
             "FROM market_pulse_cache c LEFT JOIN stock_signals s ON s.ticker = c.ticker"
         )
@@ -257,6 +258,8 @@ def get_all_cached_pulse() -> Dict[str, Dict[str, Any]]:
             "is_positive": bool(row['is_positive']),
             "is_stale": not is_price_fresh(price_as_of or 0, price, refresh_rate, market_open, floor),
             "price_as_of": price_as_of,
+            "quote_time": None if used_fallback else row['regular_quote_time'],
+            "market_state": row['market_state'],
             "used_fallback": used_fallback,
             "extended_price": row['extended_price'],
             "extended_change_pts": row['extended_change_pts'],
