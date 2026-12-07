@@ -64,6 +64,30 @@ def test_scope_order_portfolio_watchlist_universe(held_watched):
     assert set(result[0]) == {"ticker", "company_name", "quote_type", "scope"}
 
 
+def test_held_substring_hit_ranks_below_universe_prefix_hits(held_watched):
+    """Query 'Zqapple': held 'Pine Zqapple' only contains it, so every universe ticker/name prefix hit
+    comes first; among prefix hits the held name-prefix hit still leads the universe ticker-prefix hit."""
+    _universe("ZQPF", "Pine Zqapple Financial")
+    _universe("ZQPW", "Maui Zqapple Land")
+    _universe("ZQAPPLEX", "Other Co")
+    _universe("ZQAA", "Zqapple Inc")
+    _universe("ZQAH", "Zqapple Hospitality")
+    held_watched["held"] = {"ZQPF", "ZQAH"}
+    held_watched["watched"] = {"ZQPW"}
+    assert _tickers("zqapple") == ["ZQAH", "ZQAPPLEX", "ZQAA", "ZQPF", "ZQPW"]
+
+
+def test_name_matches_only_at_a_word_start(held_watched):
+    """'Pinezqapple' contains the query mid-word and is left out, even when held; a word start after a
+    space or punctuation matches, and a ticker containing the query anywhere still matches."""
+    _universe("ZQM1", "Pinezqapple Co")
+    _universe("ZQM2", "IncomeShares Zqapple ETP")
+    _universe("ZQM3", "Maui (Zqapple) Land")
+    _universe("XZQAPPLE", "Unrelated Co")
+    held_watched["held"] = {"ZQM1"}
+    assert _tickers("zqapple") == ["XZQAPPLE", "ZQM2", "ZQM3"]
+
+
 def test_base_ticker_matches_suffixed_listing_first(held_watched):
     _universe("ZQV.L", "Zqv London")
     _universe("ZQVA", "Zqv Alpha")

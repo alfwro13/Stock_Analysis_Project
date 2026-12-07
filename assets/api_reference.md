@@ -317,7 +317,7 @@ Removes a ticker from the native Watchlist account (the star toggle on `/stock/{
 
 ### `GET /api/ticker-quick-search?q=`
 
-Instant ticker search over the dashboard's own data, used by the navbar Search box (shown on every non-embed page). Matches the ticker or company name against Portfolio, Watchlist and the market universe (`stock_signals` rows included) using the local database only; no Yahoo call is made. Portfolio matches come first and an exact ticker match is always on top. Returns at most `TICKER_QUICK_SEARCH_RESULTS` (8) results. Session auth; limited to 120 requests per minute. `q` is required and at most `TICKER_SEARCH_MAX_CHARS` (100) characters; a blank or longer value is `422`.
+Instant ticker search over the dashboard's own data, used by the navbar Search box (shown on every non-embed page). Matches the ticker (anywhere in it) or a word start in the company name against Portfolio, Watchlist and the market universe (`stock_signals` rows included) using the local database only; no Yahoo call is made. An exact ticker match is always on top; ticker and company-name prefix matches come next and other matches come last, each group listing Portfolio, then Watchlist, then universe tickers. Returns at most `TICKER_QUICK_SEARCH_RESULTS` (8) results. Session auth; limited to 120 requests per minute. `q` is required and at most `TICKER_SEARCH_MAX_CHARS` (100) characters; a blank or longer value is `422`.
 
 **Response**
 
