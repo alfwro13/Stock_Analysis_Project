@@ -8,7 +8,7 @@ import time_engine
 import numpy as np
 import pandas as pd
 from config import HISTORICAL_DIR
-from db.database import get_connection, get_mutual_fund_tickers
+from db.database import get_connection, get_mutual_fund_tickers, replaying_deferred_write, write_or_defer
 from markets.market_pulse_write import upsert_live_price
 from markets.market_session_helpers import is_exchange_open, is_quote_settled
 from data_sources.yahoo_engine import yahoo_engine
@@ -30,6 +30,24 @@ _RESULT_COLUMNS = (
     "scan_ts", "current_price", "reversal_score", "is_bottoming", "reasons_json", "rsi", "bb_lower", "vwap", "vwap_lower",
     "vwap_deviation", "vol_climax",
 )
+_RESULT_UPSERT = """INSERT INTO intraday_monitor_results
+   (ticker, scan_ts, current_price, reversal_score, is_bottoming,
+    reasons_json, rsi, bb_lower, vwap, vwap_lower, vwap_deviation, vol_climax)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   ON CONFLICT(ticker) DO UPDATE SET
+       scan_ts        = excluded.scan_ts,
+       current_price  = excluded.current_price,
+       reversal_score = excluded.reversal_score,
+       is_bottoming   = excluded.is_bottoming,
+       reasons_json   = excluded.reasons_json,
+       rsi            = excluded.rsi,
+       bb_lower       = excluded.bb_lower,
+       vwap           = excluded.vwap,
+       vwap_lower     = excluded.vwap_lower,
+       vwap_deviation = excluded.vwap_deviation,
+       vol_climax     = excluded.vol_climax"""
+# scan_ts is 'YYYY-MM-DD HH:MM <zone>' in the ticker's own market time, so a text compare orders one ticker's scans.
+_RESULT_NEWER_ONLY = " WHERE excluded.scan_ts > intraday_monitor_results.scan_ts"
 _prior_session_logged: Dict[str, object] = {}
 
 
@@ -129,47 +147,35 @@ class IntradayBottomEngine:
                 conn.close()
 
     def _persist_result(self, result: dict) -> None:
-        conn = None
+        params = (
+            result["ticker"],
+            result["scan_ts"],
+            result["current_price"],
+            result["reversal_score"],
+            1 if result["is_bottoming"] else 0,
+            json.dumps(result["reasons"]),
+            result.get("rsi"),
+            result.get("bb_lower"),
+            result.get("vwap"),
+            result.get("vwap_lower"),
+            result.get("vwap_deviation"),
+            1 if result.get("vol_climax") else 0,
+        )
+
+        def write() -> None:
+            conn = None
+            try:
+                conn = self._get_connection()
+                conn.execute(_RESULT_UPSERT + (_RESULT_NEWER_ONLY if replaying_deferred_write() else ""), params)
+                conn.commit()
+            finally:
+                if conn:
+                    conn.close()
+
         try:
-            conn = self._get_connection()
-            conn.execute(
-                """INSERT INTO intraday_monitor_results
-                   (ticker, scan_ts, current_price, reversal_score, is_bottoming,
-                    reasons_json, rsi, bb_lower, vwap, vwap_lower, vwap_deviation, vol_climax)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(ticker) DO UPDATE SET
-                       scan_ts        = excluded.scan_ts,
-                       current_price  = excluded.current_price,
-                       reversal_score = excluded.reversal_score,
-                       is_bottoming   = excluded.is_bottoming,
-                       reasons_json   = excluded.reasons_json,
-                       rsi            = excluded.rsi,
-                       bb_lower       = excluded.bb_lower,
-                       vwap           = excluded.vwap,
-                       vwap_lower     = excluded.vwap_lower,
-                       vwap_deviation = excluded.vwap_deviation,
-                       vol_climax     = excluded.vol_climax""",
-                (
-                    result["ticker"],
-                    result["scan_ts"],
-                    result["current_price"],
-                    result["reversal_score"],
-                    1 if result["is_bottoming"] else 0,
-                    json.dumps(result["reasons"]),
-                    result.get("rsi"),
-                    result.get("bb_lower"),
-                    result.get("vwap"),
-                    result.get("vwap_lower"),
-                    result.get("vwap_deviation"),
-                    1 if result.get("vol_climax") else 0,
-                ),
-            )
-            conn.commit()
+            write_or_defer(f"Dip Radar scan result for {result['ticker']}", write)
         except Exception as e:
             logger.error("DipRadar: failed to persist result for %s: %s", result["ticker"], e)
-        finally:
-            if conn:
-                conn.close()
 
     def _should_alert(self, ticker: str) -> bool:
         """Returns True if alert_state says this ticker is still armed for a dip alert."""

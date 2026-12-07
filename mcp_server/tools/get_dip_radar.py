@@ -1,6 +1,6 @@
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Optional
 
 import time_engine
 from accounts.accounts_engine import native_currencies
@@ -50,6 +50,16 @@ def _market_open(ticker: str, currency: str) -> bool:
     return is_exchange_open(exchange) and is_quote_settled(exchange)
 
 
+def _last_session(ticker: str, currency: str) -> Optional[tuple[str, float]]:
+    """The market's latest closed session (local YYYY-MM-DD) and the UTC epoch of its last scannable bar: the close less the feed's quote delay, since scanning stops at the close."""
+    exchange = time_engine.ticker_exchange(ticker, currency)
+    day = time_engine.session_neighbours(exchange)["last_session"]
+    if day is None:
+        return None
+    delay = time_engine.EXCHANGE_HOURS.get(exchange, {}).get("quote_delay_minutes", 0) * 60
+    return day.isoformat(), time_engine.session_close_utc(exchange, day).timestamp() - delay
+
+
 @server.tool(name="get_dip_radar", annotations=READ_ONLY)
 def get_dip_radar() -> dict[str, Any]:
     """Dip Radar watches a ticker intraday for a capitulation bottom and scores it 0-100 (an alert fires at 65 or more). Lists every running monitor, the operator's and those you started over MCP, with its latest score, the reasons behind it and the RSI, Bollinger and VWAP figures, plus the MCP-started monitors that ended or fired in the last 2 days. Call it to follow up on the monitors you started over MCP: report each one's score, whether it shows a bottom and what the reasons say, then check the ticker with get_ticker_snapshot. Reading only: use change_dip_radar to start, extend or stop a monitor."""
@@ -58,7 +68,7 @@ def get_dip_radar() -> dict[str, Any]:
     since = (datetime.fromtimestamp(now, timezone.utc) - timedelta(days=MCP_DIP_RADAR_RECENT_DAYS)).date().isoformat()
     overview = monitor_overview(since)
     currencies = native_currencies([m["ticker"] for m in overview])
-    monitors, ended, missing, late, newest = [], [], [], [], None
+    monitors, ended, missing, late, short, newest = [], [], [], [], [], None
     for m in overview:
         currency = currencies.get(m["ticker"], "")
         row = _row(m, currency, now_stored)
@@ -66,11 +76,24 @@ def get_dip_radar() -> dict[str, Any]:
         epoch = None if row["scan"] is None else scan_epoch(m["ticker"], currency, m["scan_ts"])
         if epoch is not None and (newest is None or epoch > newest):
             newest = epoch
-        if m["is_active"] and _market_open(m["ticker"], currency):
+        if not m["is_active"]:
+            continue
+        if _market_open(m["ticker"], currency):
             if row["scan"] is None:
                 missing.append(f"{m['ticker']} has no Dip Radar scan yet although its market is open")
             elif epoch is not None and now - epoch > MCP_DIP_RADAR_SCAN_STALE_SECONDS:
                 late.append(m["ticker"])
+            continue
+        session = _last_session(m["ticker"], currency)
+        if session is None:
+            continue
+        day, last_bar = session
+        ran_all_session = m["date_added"] < day
+        if row["scan"] is None:
+            if ran_all_session:
+                missing.append(f"{m['ticker']} has no Dip Radar scan from its last session ({day}) although its monitor was running")
+        elif epoch is not None and (ran_all_session or m["scan_ts"][:10] == day) and last_bar - epoch > MCP_DIP_RADAR_SCAN_STALE_SECONDS:
+            short.append(m["ticker"])
     config = load_config()
     limits = config["MCP_WRITE_LIMITS"]
     data = {
@@ -80,8 +103,11 @@ def get_dip_radar() -> dict[str, Any]:
             "mcp_monitors_running": sum(1 for r in monitors if r["started_by"] == "mcp"), "days_max": limits["dip_radar_days"],
         },
     }
-    reason = (
-        f"Older than expected: the latest Dip Radar scan of {', '.join(late)} is more than {MCP_DIP_RADAR_SCAN_STALE_SECONDS // 60} minutes old while its market is open."
-        if late else None
-    )
-    return envelope(data, as_of=newest, units=_UNITS, missing=missing, behind=bool(late), behind_reason=reason)
+    minutes = MCP_DIP_RADAR_SCAN_STALE_SECONDS // 60
+    reasons = []
+    if late:
+        reasons.append(f"the latest Dip Radar scan of {', '.join(late)} is more than {minutes} minutes old while its market is open")
+    if short:
+        reasons.append(f"the latest Dip Radar scan of {', '.join(short)} is from more than {minutes} minutes before its market's last close, so the end of that session was not scanned")
+    reason = f"Older than expected: {'; '.join(reasons)}." if reasons else None
+    return envelope(data, as_of=newest, units=_UNITS, missing=missing, behind=bool(reasons), behind_reason=reason)
