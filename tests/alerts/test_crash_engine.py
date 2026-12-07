@@ -94,6 +94,23 @@ class TestSessionCrash:
         assert result is None, "A gap-down that has since recovered should not fire a crash alert"
 
 
+class TestKindsAndOpeningWording:
+    def test_real_gap_down_reads_gapped_down(self):
+        result = _engine().evaluate("TEST", 95.0, _make_df([100.0] * 5 + [95.0]), META_NEUTRAL, session_open=97.0)
+        assert "Gapped down 3.00% at open" in result["reason"]
+        assert result["kinds"] == ["session_crash"]
+
+    def test_flat_open_reads_opened_flat(self):
+        result = _engine().evaluate("TEST", 95.0, _make_df([100.0] * 5 + [95.0]), META_NEUTRAL, session_open=99.98)
+        assert "SESSION CRASH: Opened flat and continuing lower" in result["reason"]
+        assert "Gapped" not in result["reason"]
+
+    def test_bleed_with_sma_break_reports_both_kinds(self):
+        eng = _engine(DROP_PERCENT=5.0, DROP_DAYS=3, SMA_LENGTH=5, SMA_GAP_PERCENT=1.0)
+        result = eng.evaluate("TEST", 91.5, _make_df([100.0, 100.0, 97.0, 94.0, 93.0, 91.5]), META_NEUTRAL)
+        assert result["kinds"] == ["multi_day_bleed", "below_sma"]
+
+
 class TestUnbookedDividend:
     EX = int(datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp())
 

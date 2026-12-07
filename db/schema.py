@@ -3473,6 +3473,19 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to stamp fired Position Target alerts with their target: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'crash_moonshot_trigger_kind_fingerprint'")
+        if cursor.fetchone() is None:
+            from alerts.intraday_orchestrator import restamp_trigger_kind_alert_state
+            restamped = restamp_trigger_kind_alert_state(cursor)
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('crash_moonshot_trigger_kind_fingerprint')")
+            conn.commit()
+            if restamped:
+                logger.info("[MIGRATION] Stamped %d fired Crash/Moonshot alert(s) with their trigger kinds.", restamped)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to stamp fired Crash/Moonshot alerts with their trigger kinds: %s", e)
+
+    try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'price_hmm_history_clean_input'")
         if cursor.fetchone() is None:
             conn.commit()

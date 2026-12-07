@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 # GUI name: "Crash & Moonshot Alerts". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 _SELLOFF_PCT = -1.5
+_FLAT_OPEN_PCT = 0.05
+CRASH_TRIGGER_KINDS = ("session_crash", "multi_day_bleed", "below_sma", "atr_floor")
 
 
 class CrashEngine:
@@ -276,12 +278,17 @@ class CrashEngine:
 
         if is_session_crash or (is_dropping_fast and is_breaking_sma) or is_below_atr:
             reason = []
+            kinds = []
 
             if is_session_crash:
+                kinds.append("session_crash")
                 if gap_pct is not None and since_open_pct is not None:
-                    gap_dir = "up" if gap_pct >= 0 else "down"
+                    if abs(gap_pct) < _FLAT_OPEN_PCT:
+                        opening = "Opened flat"
+                    else:
+                        opening = f"Gapped {'up' if gap_pct > 0 else 'down'} {abs(gap_pct):.2f}% at open"
                     reason.append(
-                        f"SESSION CRASH: Gapped {gap_dir} {abs(gap_pct):.2f}% at open and "
+                        f"SESSION CRASH: {opening} and "
                         f"continuing lower ({abs(since_open_pct):.2f}% since open, "
                         f"{abs(intraday_drop_pct):.2f}% vs. prev close)."
                     )
@@ -295,10 +302,13 @@ class CrashEngine:
             )
 
             if is_dropping_fast and not is_session_crash:
+                kinds.append("multi_day_bleed")
                 reason.append(f"Multi-Day Bleed: Dropped {abs(price_drop_pct):.2f}% in {self.drop_days}d")
             if is_breaking_sma and not is_session_crash:
+                kinds.append("below_sma")
                 reason.append(f"Fell {below_sma_pct:.2f}% below {self.sma_length}d SMA")
             if is_below_atr:
+                kinds.append("atr_floor")
                 reason.append(f"Price ({current_price:.2f}) broke Quantamental ATR floor ({atr_stop:.2f})")
             
             final_reason = " | ".join(reason)
@@ -307,7 +317,8 @@ class CrashEngine:
             
             return {
                 'price': current_price,
-                'reason': final_reason
+                'reason': final_reason,
+                'kinds': kinds,
             }
             
         return None
