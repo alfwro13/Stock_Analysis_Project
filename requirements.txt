@@ -18,7 +18,7 @@ Jinja2==3.1.6
 python-slugify==9.2.0
 requests==2.34.2
 urllib3>=2.8
-idna>=3.20
+idna>=3.21
 apscheduler==3.11.3
 exchange_calendars==4.13.4
 fake-useragent==2.2.0
