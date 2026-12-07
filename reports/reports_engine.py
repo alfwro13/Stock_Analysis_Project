@@ -22,6 +22,41 @@ logger = logging.getLogger(__name__)
 _quant_signals_marked_at = None
 
 
+def exchange_label_sql(ticker_column: str) -> str:
+    """The exchange label every report shows (market_universe `m` before asset_profiles `p`, Yahoo codes named); SQL needs both aliases joined."""
+    return f"""CASE
+                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NMS' THEN 'NASDAQ'
+                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NYQ' THEN 'NYSE/AMEX'
+                WHEN COALESCE(m.exchange, p.exchange) IS NOT NULL THEN UPPER(COALESCE(m.exchange, p.exchange))
+                WHEN UPPER({ticker_column}) LIKE '%.L' THEN 'LSE'
+                ELSE 'US'
+            END"""
+
+
+def get_listing_labels(tickers: List[str]) -> Dict[str, Dict[str, Any]]:
+    """{ticker: {company_name, currency, exchange}} for tickers with a stock_signals row: the quote currency as stored (GBp stays pence) and the report exchange label."""
+    if not tickers:
+        return {}
+    conn = None
+    try:
+        conn = get_connection()
+        placeholders = ",".join("?" * len(tickers))
+        rows = conn.execute(
+            f"""
+            SELECT s.ticker, s.company_name, s.currency, {exchange_label_sql('s.ticker')} AS exchange
+            FROM stock_signals s
+            LEFT JOIN market_universe m ON s.ticker = m.ticker
+            LEFT JOIN asset_profiles p ON s.ticker = p.ticker
+            WHERE s.ticker IN ({placeholders})
+            """,
+            tickers,
+        ).fetchall()
+        return {r["ticker"]: {"company_name": r["company_name"] or None, "currency": r["currency"], "exchange": r["exchange"]} for r in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
 def mark_quant_signals_written() -> None:
     """Called by Repair Data, which writes quant_signals outside any scheduled job, so no job run time in a report cache key moves for it."""
     global _quant_signals_marked_at
@@ -47,7 +82,7 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
     conn = None
     try:
         conn = get_connection()
-        query = """
+        query = f"""
         WITH latest_quant AS (
             SELECT ticker, MAX(date) AS max_date
             FROM quant_signals
@@ -64,13 +99,7 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
             q.ticker,
             COALESCE(p.company_name, s.company_name, m.company_name, q.ticker) as company_name,
             COALESCE(p.sector, s.sector, 'Unclassified') as sector,
-            CASE
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NMS' THEN 'NASDAQ'
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NYQ' THEN 'NYSE/AMEX'
-                WHEN COALESCE(m.exchange, p.exchange) IS NOT NULL THEN UPPER(COALESCE(m.exchange, p.exchange))
-                WHEN UPPER(q.ticker) LIKE '%.L' THEN 'LSE'
-                ELSE 'US'
-            END as exchange,
+            {exchange_label_sql('q.ticker')} as exchange,
             COALESCE(p.currency, s.currency, 'USD') as currency,
             q.date, q.close_price,
             q.volume, q.rsi_14, q.macd_hist, q.sma_50, q.sma_200,
@@ -125,7 +154,7 @@ def get_sector_trends() -> List[Dict[str, Any]]:
 
         # Uses positional grouping (GROUP BY 1, 2) to avoid SQLite 'ambiguous column'
         # errors when grouping by our generated 'exchange' alias.
-        query = """
+        query = f"""
         WITH latest AS (
             SELECT ticker, MAX(date) AS max_date
             FROM quant_signals
@@ -133,13 +162,7 @@ def get_sector_trends() -> List[Dict[str, Any]]:
             GROUP BY ticker
         )
         SELECT
-            CASE
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NMS' THEN 'NASDAQ'
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NYQ' THEN 'NYSE/AMEX'
-                WHEN COALESCE(m.exchange, p.exchange) IS NOT NULL THEN UPPER(COALESCE(m.exchange, p.exchange))
-                WHEN UPPER(q.ticker) LIKE '%.L' THEN 'LSE'
-                ELSE 'US'
-            END as exchange,
+            {exchange_label_sql('q.ticker')} as exchange,
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
             COUNT(q.ticker) as total_stocks,
             ROUND(AVG(q.rsi_14), 2) as avg_rsi,
@@ -215,7 +238,7 @@ def get_leaders_laggards() -> List[Dict[str, Any]]:
         conn = get_connection()
         cursor = conn.cursor()
 
-        query = """
+        query = f"""
         WITH latest AS (
             SELECT ticker, MAX(date) AS max_date
             FROM quant_signals
@@ -227,13 +250,7 @@ def get_leaders_laggards() -> List[Dict[str, Any]]:
             COALESCE(p.company_name, m.company_name, q.ticker) as company_name,
             COALESCE(m.country, p.country, 'US') as country,
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
-            CASE
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NMS' THEN 'NASDAQ'
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NYQ' THEN 'NYSE/AMEX'
-                WHEN COALESCE(m.exchange, p.exchange) IS NOT NULL THEN UPPER(COALESCE(m.exchange, p.exchange))
-                WHEN UPPER(q.ticker) LIKE '%.L' THEN 'LSE'
-                ELSE 'US'
-            END as exchange,
+            {exchange_label_sql('q.ticker')} as exchange,
             COALESCE(p.currency, s.currency, 'USD') as currency,
             q.close_price,
             ROUND(q.rsi_14, 2) as rsi_14,
@@ -267,7 +284,7 @@ def get_dividend_harvest_setups(
         conn = get_connection()
         cursor = conn.cursor()
 
-        query = """
+        query = f"""
         WITH latest AS (
             SELECT ticker, MAX(date) AS max_date
             FROM quant_signals
@@ -279,13 +296,7 @@ def get_dividend_harvest_setups(
             COALESCE(p.company_name, m.company_name, q.ticker) as company_name,
             COALESCE(p.country, m.country, 'US') as country,
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
-            CASE
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NMS' THEN 'NASDAQ'
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NYQ' THEN 'NYSE/AMEX'
-                WHEN COALESCE(m.exchange, p.exchange) IS NOT NULL THEN UPPER(COALESCE(m.exchange, p.exchange))
-                WHEN UPPER(q.ticker) LIKE '%.L' THEN 'LSE'
-                ELSE 'US'
-            END as exchange,
+            {exchange_label_sql('q.ticker')} as exchange,
             COALESCE(p.currency, s.currency, 'USD') as currency,
             q.close_price,
             s.dividend_yield,
@@ -324,7 +335,7 @@ def get_quality_compounders() -> List[Dict[str, Any]]:
         conn = get_connection()
         cursor = conn.cursor()
 
-        query = """
+        query = f"""
         WITH latest_price AS (
             SELECT q.ticker, q.close_price
             FROM quant_signals q
@@ -336,13 +347,7 @@ def get_quality_compounders() -> List[Dict[str, Any]]:
             COALESCE(p.company_name, m.company_name, s.ticker) as company_name,
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
             COALESCE(p.country, m.country, 'US') as country,
-            CASE
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NMS' THEN 'NASDAQ'
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NYQ' THEN 'NYSE/AMEX'
-                WHEN COALESCE(m.exchange, p.exchange) IS NOT NULL THEN UPPER(COALESCE(m.exchange, p.exchange))
-                WHEN UPPER(s.ticker) LIKE '%.L' THEN 'LSE'
-                ELSE 'US'
-            END as exchange,
+            {exchange_label_sql('s.ticker')} as exchange,
             COALESCE(p.currency, s.currency, 'USD') as currency,
             lp.close_price,
             ROUND(s.roe * 100.0, 2) as roe_pct,
@@ -385,7 +390,7 @@ def get_quality_on_sale() -> List[Dict[str, Any]]:
         conn = get_connection()
         cursor = conn.cursor()
 
-        query = """
+        query = f"""
         WITH latest_price AS (
             SELECT q.ticker, q.close_price
             FROM quant_signals q
@@ -397,13 +402,7 @@ def get_quality_on_sale() -> List[Dict[str, Any]]:
             COALESCE(p.company_name, m.company_name, s.ticker) as company_name,
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
             COALESCE(p.country, m.country, 'US') as country,
-            CASE
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NMS' THEN 'NASDAQ'
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NYQ' THEN 'NYSE/AMEX'
-                WHEN COALESCE(m.exchange, p.exchange) IS NOT NULL THEN UPPER(COALESCE(m.exchange, p.exchange))
-                WHEN UPPER(s.ticker) LIKE '%.L' THEN 'LSE'
-                ELSE 'US'
-            END as exchange,
+            {exchange_label_sql('s.ticker')} as exchange,
             COALESCE(p.currency, s.currency, 'USD') as currency,
             lp.close_price,
             ROUND(s.fifty_two_week_low, 4) as fifty_two_week_low,
@@ -449,7 +448,7 @@ def get_garp_tenbaggers() -> List[Dict[str, Any]]:
         conn = get_connection()
         cursor = conn.cursor()
 
-        query = """
+        query = f"""
         WITH latest_quant AS (
             SELECT q.ticker, q.close_price,
                    CASE WHEN q.ml_scored_at >= ? THEN q.ml_confidence_score END AS ml_confidence_score
@@ -462,13 +461,7 @@ def get_garp_tenbaggers() -> List[Dict[str, Any]]:
             COALESCE(p.company_name, m.company_name, s.ticker) as company_name,
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
             COALESCE(p.country, m.country, 'US') as country,
-            CASE
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NMS' THEN 'NASDAQ'
-                WHEN UPPER(COALESCE(m.exchange, p.exchange)) = 'NYQ' THEN 'NYSE/AMEX'
-                WHEN COALESCE(m.exchange, p.exchange) IS NOT NULL THEN UPPER(COALESCE(m.exchange, p.exchange))
-                WHEN UPPER(s.ticker) LIKE '%.L' THEN 'LSE'
-                ELSE 'US'
-            END as exchange,
+            {exchange_label_sql('s.ticker')} as exchange,
             COALESCE(p.currency, s.currency, 'USD') as currency,
             lq.close_price,
             ROUND(s.peter_lynch_peg, 3) as peter_lynch_peg,

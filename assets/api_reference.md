@@ -5831,20 +5831,20 @@ Query params: `scope` (`portfolio_watchlist` default, or `universe`), `window` (
     {
       "ticker": "MSFT", "company_name": "Microsoft Corporation", "window_sessions": 63,
       "as_of_date": "2026-10-07", "window_start_date": "2026-07-09", "status": "ok", "status_label": "Scored",
-      "sector": "Technology", "currency": "USD", "cohort_size": 128, "peer_count": 127,
+      "sector": "Technology", "exchange": "NASDAQ", "currency": "USD", "cohort_currency": "USD", "cohort_size": 128, "peer_count": 127,
       "own_return": 0.142, "peer_return": 0.081, "relative_return_pp": 6.1,
       "rank": 14, "percentile": 89.8, "input_revision": "3f9a1c0b7d2e", "computed_at": "2026-10-07 19:20:03"
     },
     {
       "ticker": "SPY", "company_name": "SPDR S&P 500 ETF Trust", "window_sessions": 63,
       "as_of_date": "2026-10-07", "status": "not_equity", "status_label": "Not an equity (funds and ETFs are not ranked)",
-      "sector": "Fund", "currency": "USD", "rank": null, "relative_return_pp": null
+      "sector": "Fund", "exchange": "NYSE/AMEX", "currency": "USD", "cohort_currency": "USD", "rank": null, "relative_return_pp": null
     }
   ]
 }
 ```
 
-`status` is `ok` or one of `no_metadata`, `not_equity`, `no_sector`, `no_currency`, `no_history`, `insufficient_history`, `small_cohort` (fewer than 5 comparable peers; `peer_count` shows how many there were) or `not_computed`. Unavailable rows carry no return, rank or percentile.
+`status` is `ok` or one of `no_metadata`, `not_equity`, `no_sector`, `no_currency`, `no_history`, `insufficient_history`, `small_cohort` (fewer than 5 comparable peers; `peer_count` shows how many there were) or `not_computed`. Unavailable rows carry no return, rank or percentile. `currency` is the instrument's own quote currency from `stock_signals` (`GBp` stays pence); `cohort_currency` is the stored cohort key, where `GBp`, `GBX` and `GBP` share the `GBP` group; `exchange` is the label every report shows (`NASDAQ`, `NYSE/AMEX`, `LSE`, ...). Company name, currency and exchange come from `reports.reports_engine.get_listing_labels()`.
 
 ### `POST /api/sector-relative-momentum/run`
 

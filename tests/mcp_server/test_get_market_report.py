@@ -150,6 +150,8 @@ def test_sector_relative_momentum_lists_only_scored_rows(mcp_client):
     assert rows[seed.WATCHED]["list"] == "watchlist"
     assert seed.NEW_ODD not in rows
     assert data["window_sessions"] == 63
+    assert rows[seed.NEW_BUYABLE]["cohort_currency"] == "USD" and rows[seed.NEW_BUYABLE]["currency"] == "USD"
+    assert rows[seed.NEW_BUYABLE]["exchange"] == "NYSE/AMEX"
 
 
 def test_predicted_movers_ranks_by_the_band_midpoint_against_the_price(mcp_client):

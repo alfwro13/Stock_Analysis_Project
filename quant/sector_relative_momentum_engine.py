@@ -9,9 +9,10 @@ import pandas as pd
 
 from config import load_config
 from db.database import get_connection
-from db.helpers import get_company_names, get_portfolio_watchlist_tickers
+from db.helpers import get_portfolio_watchlist_tickers
 from helpers.fundamentals_helpers import get_instrument_type
 from helpers.price_history_helpers import load_daily_close, session_window_returns
+from reports.reports_engine import get_listing_labels
 from time_engine import parse_stored_utc
 from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, is_missing_sector, normalize_currency_bucket
 
@@ -185,7 +186,7 @@ def run_sector_relative_momentum() -> dict:
         status = _classify(row)
         if status != STATUS_OK:
             if ticker in display:
-                unavailable[ticker] = (status, row.get("sector"), row.get("currency"))
+                unavailable[ticker] = (status, row.get("sector"), normalize_currency_bucket(row.get("currency")))
             continue
         cohorts.setdefault((row["sector"].strip(), normalize_currency_bucket(row["currency"])), []).append(ticker)
 
@@ -280,7 +281,7 @@ def get_column_values(tickers: list[str]) -> dict[str, dict]:
 
 
 def get_report_rows(scope: str, window: int) -> list[dict]:
-    """Rows for the report: scored rows first (strongest relative return first), then unavailable ones with their reason. Portfolio+Watchlist scope lists every member, including ones with no stored row yet."""
+    """Rows for the report: scored rows first (strongest relative return first), then unavailable ones with their reason. Portfolio+Watchlist scope lists every member, including ones with no stored row yet. `currency` is the quote currency; the stored cohort key (GBp and GBP in one "GBP" bucket) is `cohort_currency`."""
     if scope == SCOPE_PORTFOLIO_WATCHLIST:
         tickers = get_portfolio_watchlist_tickers()
         latest = get_latest_results(tickers, window)
@@ -293,9 +294,13 @@ def get_report_rows(scope: str, window: int) -> list[dict]:
         finally:
             if conn:
                 conn.close()
-    names = get_company_names([r["ticker"] for r in rows])
+    listings = get_listing_labels([r["ticker"] for r in rows])
     for r in rows:
-        r["company_name"] = names.get(r["ticker"])
+        listing = listings.get(r["ticker"], {})
+        r["cohort_currency"] = r.pop("currency", None)
+        r["company_name"] = listing.get("company_name")
+        r["currency"] = listing.get("currency")
+        r["exchange"] = listing.get("exchange")
         r["status_label"] = STATUS_LABELS.get(r["status"], r["status"])
     rows.sort(key=lambda r: (
         r["status"] != STATUS_OK,
