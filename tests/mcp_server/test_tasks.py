@@ -5,7 +5,7 @@ import pytest
 from mcp_server import keys, tasks
 from mcp_server.tasks import TASKS_EXTENSION
 
-from .helpers import MCP_KEY, RESEARCH_NOT_ENABLED, rpc
+from .helpers import MCP_KEY, RESEARCH_NOT_ENABLED, payload, rpc
 from .test_research_tickers import A, B, rows, settings, thread  # noqa: F401  settings and thread are fixtures
 from .test_skills import MODERN_PROTOCOL
 
@@ -62,12 +62,12 @@ class TestToolCall:
     def test_a_client_without_the_extension_gets_the_plain_queued_result(self, mcp_client, thread):
         reply = result(start(mcp_client, [A], capable=False))
         assert reply.get("resultType") != "task" and reply["isError"] is False
-        data = reply["structuredContent"]["data"]
+        data = payload(reply)["data"]
         assert data["state"] == "working" and [t["status"] for t in data["tickers"]] == ["queued"]
 
     def test_a_legacy_request_gets_the_plain_result(self, mcp_client, thread):
         reply = result(rpc(mcp_client, "tools/call", {"name": "research_tickers", "arguments": {"tickers": [A]}}))
-        assert reply.get("resultType") != "task" and reply["structuredContent"]["data"]["run_id"]
+        assert reply.get("resultType") != "task" and payload(reply)["data"]["run_id"]
 
     def test_a_run_that_already_finished_is_returned_as_the_plain_result(self, mcp_client, thread):
         first = result(start(mcp_client, [A]))
@@ -75,7 +75,7 @@ class TestToolCall:
         again = result(start(mcp_client, [A]))
         assert first["resultType"] == "task"
         assert again.get("resultType") != "task"
-        assert again["structuredContent"]["data"]["tickers"][0]["status"] == "skipped"
+        assert payload(again)["data"]["tickers"][0]["status"] == "skipped"
 
     def test_a_refused_call_is_the_error_result_not_a_task(self, mcp_client, thread, settings):
         settings["MCP_RESEARCH_ENABLED"] = False
@@ -103,11 +103,11 @@ class TestTasksGet:
         assert reply["status"] == "completed" and reply["statusMessage"] == "Research finished: 2 done."
         tool_result = reply["result"]
         assert "isError" not in tool_result or tool_result["isError"] is False
-        data = tool_result["structuredContent"]["data"]
+        data = payload(tool_result)["data"]
         assert data["run_id"] == task_id and data["state"] == "completed"
         assert [(t["ticker"], t["status"]) for t in data["tickers"]] == [(A, "done"), (B, "done")]
         assert [s["result"] for s in data["tickers"][0]["steps"]] == ["done", "skipped"]
-        assert tool_result["content"] == [{"type": "text", "text": f"research_tickers: the full answer is in structuredContent (as_of {tool_result['structuredContent']['as_of']}, freshness {tool_result['structuredContent']['freshness']['status']})."}]
+        assert "structuredContent" not in tool_result and len(tool_result["content"]) == 1
 
     def test_a_cancelled_before_it_ran_task_reports_cancelled(self, mcp_client, thread):
         task_id = result(start(mcp_client, [A]))["taskId"]

@@ -59,13 +59,11 @@ def _error_text(raw: Optional[str], tool: str) -> str:
 
 
 def _envelope(result: dict) -> Optional[dict]:
-    payload = result.get("structuredContent")
-    if not isinstance(payload, dict):
-        raw = _first_text(result)
-        try:
-            payload = json.loads(raw) if raw else None
-        except (ValueError, RecursionError):
-            return None
+    raw = _first_text(result)
+    try:
+        payload = json.loads(raw) if raw else None
+    except (ValueError, RecursionError):
+        return None
     return payload if isinstance(payload, dict) else None
 
 

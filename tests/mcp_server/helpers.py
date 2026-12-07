@@ -1,3 +1,4 @@
+import json
 import re
 from contextlib import contextmanager
 
@@ -39,7 +40,11 @@ def tool_data(response):
     assert response.status_code == 200, response.text
     result = response.json()["result"]
     assert result["isError"] is False, result
-    return result["structuredContent"]
+    return payload(result)
+
+
+def payload(result):
+    return json.loads(result["content"][0]["text"])
 
 
 def table_counts():

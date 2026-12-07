@@ -11,23 +11,17 @@ from .helpers import CHANGE_TOOL_ARGUMENTS, CHANGE_TOOLS, EXPECTED_TOOLS, NOT_RE
 
 
 class TestResultText:
-    """structuredContent carries every answer; the text copy is a one-line pointer unless MCP_TEXT_FULL_JSON asks for compact JSON."""
+    """Every answer travels once, as compact JSON text: no tool advertises an outputSchema, so no structuredContent copy is sent."""
 
-    def text_and_payload(self, mcp_client):
-        response = call(mcp_client, "get_investment_policy")
-        payload = tool_data(response)
-        content = response.json()["result"]["content"]
-        assert len(content) == 1 and content[0]["type"] == "text"
-        return content[0]["text"], payload
+    def test_the_answer_is_one_compact_json_text(self, mcp_client):
+        result = call(mcp_client, "get_investment_policy").json()["result"]
+        text = result["content"][0]["text"]
+        assert "structuredContent" not in result and len(result["content"]) == 1
+        assert json.loads(text)["data"]["policy"] and "\n" not in text and '", "' not in text
 
-    def test_the_text_points_to_structured_content_by_default(self, mcp_client):
-        text, payload = self.text_and_payload(mcp_client)
-        assert text == f"get_investment_policy: the full answer is in structuredContent (as_of {payload['as_of']}, freshness {payload['freshness']['status']})."
-
-    def test_the_switch_sends_the_whole_answer_as_compact_json(self, mcp_client, monkeypatch):
-        monkeypatch.setattr("mcp_server.envelope.load_config", lambda: {"MCP_TEXT_FULL_JSON": True})
-        text, payload = self.text_and_payload(mcp_client)
-        assert json.loads(text) == payload and "\n" not in text and '", "' not in text
+    def test_no_tool_advertises_an_output_schema(self, mcp_client):
+        tools = rpc(mcp_client, "tools/list").json()["result"]["tools"]
+        assert [t["name"] for t in tools if "outputSchema" in t] == []
 
 
 class TestHostHandling:

@@ -1,3 +1,4 @@
+import json
 from typing import Any, Optional
 
 from mcp.server.extension import Extension, MethodBinding
@@ -46,7 +47,7 @@ def _tool_result(run: Any) -> dict[str, Any]:
     from .tools.research_tickers import result_envelope
 
     data = result_envelope(run)
-    result = CallToolResult(content=[TextContent(type="text", text=result_text("research_tickers", data))], structured_content=data)
+    result = CallToolResult(content=[TextContent(type="text", text=result_text(data))])
     return result.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
@@ -103,7 +104,7 @@ class Tasks(Extension):
             return result
         from . import research
 
-        run = _run(result.structured_content["data"]["run_id"])
+        run = _run(json.loads(result.content[0].text)["data"]["run_id"])
         if research.run_state(run) != "working":
             return result
         return {"resultType": "task", **_task(run)}

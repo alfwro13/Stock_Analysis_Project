@@ -12,7 +12,7 @@ from db import mcp_problems
 from db.database import get_connection
 from mcp_server import audit, problems
 
-from .helpers import EXPECTED_TOOLS, call, rpc
+from .helpers import EXPECTED_TOOLS, call, payload, rpc
 from .test_remote_access import _plain
 
 NOW = datetime(2026, 11, 29, 12, 0, 0, tzinfo=timezone.utc)
@@ -38,10 +38,8 @@ def failure(text):
     return answer({"content": [{"type": "text", "text": text}], "isError": True})
 
 
-def enveloped(status="current", reason=None, missing=(), structured=True):
+def enveloped(status="current", reason=None, missing=()):
     envelope = {"freshness": {"status": status, "reason": reason}, "missing": list(missing), "data": {"secret": "DATA-VALUE"}}
-    if structured:
-        return answer({"content": [{"type": "text", "text": "ignored"}], "structuredContent": envelope, "isError": False})
     return answer({"content": [{"type": "text", "text": json.dumps(envelope)}], "isError": False})
 
 
@@ -81,11 +79,11 @@ class TestParse:
 
     def test_expected_entries_are_never_a_problem(self):
         envelope = {"freshness": {"status": "current", "reason": None}, "missing": ["Gap"], "expected": ["Recent listing"], "data": {}}
-        body = answer({"content": [{"type": "text", "text": "ignored"}], "structuredContent": envelope, "isError": False})
+        body = answer({"content": [{"type": "text", "text": json.dumps(envelope)}], "isError": False})
         assert problems.parse(body, "get_holdings") == [("missing", "Gap")]
 
-    def test_the_envelope_is_read_from_the_text_when_there_is_no_structured_content(self):
-        body = enveloped("behind", "Old", missing=["Gap"], structured=False)
+    def test_the_envelope_is_read_from_the_text(self):
+        body = enveloped("behind", "Old", missing=["Gap"])
         assert problems.parse(body, "get_holdings") == [("behind", "Old"), ("missing", "Gap")]
 
     def test_current_and_market_closed_answers_are_not_problems(self):
@@ -161,7 +159,7 @@ class TestThroughTheTransport:
 
     def test_a_missing_entry_is_recorded(self, mcp_client, monkeypatch):
         monkeypatch.setattr("mcp_server.freshness.pending", lambda key: None)
-        data = call(mcp_client, "get_heat_index").json()["result"]["structuredContent"]
+        data = payload(call(mcp_client, "get_heat_index").json()["result"])
         assert data["missing"]
         assert {r["text"] for r in rows() if r["kind"] == "missing"} == set(data["missing"])
 
