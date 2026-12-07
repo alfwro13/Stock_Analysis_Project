@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from datetime import date as _Date, datetime, timedelta, timezone
 from functools import lru_cache
 from typing import List, Optional
@@ -386,7 +387,7 @@ _SEARCH_SCOPE_ORDER = {"Portfolio": 0, "Watchlist": 1, "Universe": 2}
 
 
 def search_local_tickers(query: str, limit: int) -> List[dict]:
-    """Navbar Search matches from Portfolio, Watchlist and the universe (no Yahoo call): exact ticker first, then Portfolio, Watchlist, Universe."""
+    """Navbar Search matches from Portfolio, Watchlist and the universe (no Yahoo call): exact ticker, then ticker/name prefix hits, then other hits (inside a ticker, or at a word start in the name), each tier Portfolio, Watchlist, Universe."""
     needle = query.strip().upper()
     if not needle:
         return []
@@ -434,8 +435,10 @@ def search_local_tickers(query: str, limit: int) -> List[dict]:
             kind = 2
         else:
             kind = 3
-        return (kind > 0, _SEARCH_SCOPE_ORDER[match["scope"]], kind, ticker)
+        tier = 0 if kind == 0 else 1 if kind < 3 else 2
+        return (tier, _SEARCH_SCOPE_ORDER[match["scope"]], kind, ticker)
 
+    word_start = re.compile(r"(?<![A-Z0-9])" + re.escape(needle))
     matches = [
         {
             "ticker": r["ticker"],
@@ -443,7 +446,9 @@ def search_local_tickers(query: str, limit: int) -> List[dict]:
             "quote_type": r["quote_type"],
             "scope": _ticker_scope(r["ticker"].upper(), held, watched),
         }
-        for r in rows if r["ticker"].upper() not in ignored
+        for r in rows
+        if r["ticker"].upper() not in ignored
+        and (needle in r["ticker"].upper() or word_start.search((r["company_name"] or "").upper()))
     ]
     return sorted(matches, key=rank)[:limit]
 

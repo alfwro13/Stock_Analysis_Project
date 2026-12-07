@@ -11,7 +11,7 @@ from ..envelope import envelope
 from ..server import READ_ONLY, server
 
 _UNITS = {
-    "matches": "empty when nothing matches; best first: an exact ticker, then Portfolio, Watchlist and universe matches from dashboard data, then Yahoo Finance search results the dashboard does not track",
+    "matches": "empty when nothing matches; best first: an exact ticker, then dashboard tickers or names that start with the query, then other dashboard matches (the query inside a ticker or at a word start in a name; each group Portfolio, Watchlist, universe), then Yahoo Finance search results the dashboard does not track",
     "scope": "Portfolio (held), Watchlist, Universe (in the dashboard's scanned universe), or null when the dashboard does not track the ticker",
     "has_data": "true when get_ticker_snapshot can answer for the ticker now; otherwise research_tickers fetches its data first",
     "source": "dashboard (local data) or yahoo (Yahoo Finance search, cached for an hour)",
