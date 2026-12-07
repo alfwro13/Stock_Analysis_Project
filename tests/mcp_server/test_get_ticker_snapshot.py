@@ -283,7 +283,7 @@ class TestHeldTicker:
     def test_cached_company_dump_adds_raw_numbers_without_the_website_or_full_name(self, mcp_client, book, fundamentals_dir):
         (fundamentals_dir / f"{HELD}.json").write_text(json.dumps({
             "marketCap": 12865473536, "totalCash": 855, "totalDebt": 300, "financialCurrency": "USD", "trailingEps": 0.14,
-            "exDividendDate": 1781740800, "fullTimeEmployees": 1200, "website": "https://example.com", "longName": "Example Corp Ltd", "averageVolume": 6772679,
+            "exDividendDate": 1781740800, "dividendYield": 2.1, "fullTimeEmployees": 1200, "website": "https://example.com", "longName": "Example Corp Ltd", "averageVolume": 6772679,
         }))
         extra = _snapshot(mcp_client)["data"]["fundamentals"]["extra"]
         assert (extra["market_cap"], extra["net_cash"], extra["financial_currency"], extra["trailing_eps"]) == (12865473536, 555, "USD", 0.14)

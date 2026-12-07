@@ -17,7 +17,7 @@ from time import perf_counter
 from typing import Any, Optional
 from urllib.parse import quote, urlsplit
 
-from constants import FUNDAMENTALS_IDENTITY_KEYS, FUNDAMENTALS_MAX_AGE_DAYS
+from constants import EX_DIVIDEND_STALE_DAYS, FUNDAMENTALS_IDENTITY_KEYS, FUNDAMENTALS_MAX_AGE_DAYS
 
 logger = logging.getLogger(__name__)
 
@@ -344,6 +344,18 @@ def epoch_to_iso_date(value: Any) -> Optional[str]:
         return None
 
 
+def ex_dividend_iso_date(info: dict) -> Optional[str]:
+    """Yahoo's `exDividendDate` from an info dict as YYYY-MM-DD; None when the ticker pays no dividend (`dividendYield` not positive) and the date is over EX_DIVIDEND_STALE_DAYS old, since Yahoo keeps a non-payer's last ex-date from decades ago."""
+    iso = epoch_to_iso_date(info.get("exDividendDate"))
+    if iso is None:
+        return None
+    dividend_yield = info.get("dividendYield")
+    if isinstance(dividend_yield, (int, float)) and dividend_yield > 0:
+        return iso
+    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=EX_DIVIDEND_STALE_DAYS)).isoformat()
+    return iso if iso >= cutoff else None
+
+
 def next_earnings_iso_date(info: dict) -> Optional[str]:
     """The next upcoming earnings date from a Yahoo info dict: `earningsTimestamp` stays on the last report until Yahoo posts the next one, which then shows only in `earningsTimestampStart`/`End`. With no upcoming date the last reported one is kept (the Stock Detail page's Post-Earnings notice reads it); None when Yahoo has none."""
     dates = [d for d in (epoch_to_iso_date(info.get(key)) for key in ("earningsTimestamp", "earningsTimestampStart", "earningsTimestampEnd")) if d]
@@ -442,7 +454,7 @@ def cached_fundamentals_extra(ticker: Optional[str]) -> Optional[dict]:
         d = load_fundamentals_dump(ticker)
         if d is None:
             return None
-        ex_dividend_date = epoch_to_iso_date(d.get("exDividendDate"))
+        ex_dividend_date = ex_dividend_iso_date(d)
         total_cash = d.get("totalCash")
         total_debt = d.get("totalDebt")
         return {
