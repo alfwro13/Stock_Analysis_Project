@@ -27,6 +27,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from alerts.intraday_orchestrator import holding_limit_fingerprint, restamp_holding_limit_alert_state
 from db import database as _db
 
 
@@ -507,47 +508,29 @@ def _clear_holding_limit_alert_state():
     conn.close()
 
 
-class TestEvaluateDailyAlertGate:
-    """HoldingLimit uses a simple once-per-UTC-day gate rather than Crash/Moonshot's
-    worsened/recovered/cooldown model — a price target is a static threshold that can
-    legitimately be crossed back and forth several times in one session, and the user wants
-    at most one notification per (account, ticker, direction) per calendar day, re-arming
-    automatically at day rollover rather than on price recovery (requested 2026-07-10)."""
+class TestEvaluateDailyAlertGateAIContagion:
+    """AI Contagion uses the once-per-UTC-day gate with a configurable max_per_day: a fixed
+    UTC-day boundary re-arms it, where a rolling cooldown window would drift later each day."""
 
     def teardown_method(self):
-        _clear_holding_limit_alert_state()
         conn = _conn()
         conn.execute("DELETE FROM alert_state WHERE engine = 'AIContagion' AND ticker = 'SECTOR'")
         conn.commit()
         conn.close()
 
     def test_no_prior_state_fires(self, orch, db_conn):
-        assert orch._evaluate_daily_alert_gate("HoldingLimit", HOLDING_KEY_LOW, db_conn) is False
+        assert orch._evaluate_daily_alert_gate("AIContagion", "SECTOR", db_conn) is False
 
     def test_already_fired_today_suppresses(self, orch, db_conn):
-        orch.record_alert_fired("HoldingLimit", HOLDING_KEY_LOW, 100.0, LOW_REASON, db_conn)
-        assert orch._evaluate_daily_alert_gate("HoldingLimit", HOLDING_KEY_LOW, db_conn) is True
+        orch.record_alert_fired("AIContagion", "SECTOR", 100.0, LOW_REASON, db_conn)
+        assert orch._evaluate_daily_alert_gate("AIContagion", "SECTOR", db_conn) is True
 
     def test_fired_yesterday_fires_again_today(self, orch, db_conn):
         fp = orch._condition_fingerprint(LOW_REASON)
-        _seed_alert_state("HoldingLimit", HOLDING_KEY_LOW, fp, 100.0, YESTERDAY + " 10:00:00", 0, YESTERDAY)
-        assert orch._evaluate_daily_alert_gate("HoldingLimit", HOLDING_KEY_LOW, db_conn) is False
-
-    def test_repeated_crossings_same_day_suppressed_regardless_of_price(self, orch, db_conn):
-        """Price oscillating back and forth across the target several times in one day must
-        still produce only the first notification — no worsened-price retrigger for this engine."""
-        orch.record_alert_fired("HoldingLimit", HOLDING_KEY_LOW, 100.0, LOW_REASON, db_conn)
-        # A much bigger breach later the same day must still be suppressed.
-        assert orch._evaluate_daily_alert_gate("HoldingLimit", HOLDING_KEY_LOW, db_conn) is True
-
-    def test_low_and_high_keys_track_independent_state(self, orch, db_conn):
-        """Same underlying ticker; low and high targets must not share dedup state."""
-        orch.record_alert_fired("HoldingLimit", HOLDING_KEY_LOW, 100.0, LOW_REASON, db_conn)
-        assert orch._evaluate_daily_alert_gate("HoldingLimit", HOLDING_KEY_HIGH, db_conn) is False
+        _seed_alert_state("AIContagion", "SECTOR", fp, 100.0, YESTERDAY + " 10:00:00", 0, YESTERDAY)
+        assert orch._evaluate_daily_alert_gate("AIContagion", "SECTOR", db_conn) is False
 
     def test_max_per_day_above_one_allows_multiple_fires(self, orch, db_conn):
-        """AI Contagion reuses this gate with a configurable max_per_day instead of the
-        implicit default of 1."""
         orch.record_alert_fired("AIContagion", "SECTOR", 100.0, LOW_REASON, db_conn)
         assert orch._evaluate_daily_alert_gate("AIContagion", "SECTOR", db_conn, max_per_day=3) is False
         orch.record_alert_fired("AIContagion", "SECTOR", 99.0, LOW_REASON, db_conn)
@@ -561,29 +544,216 @@ class TestEvaluateDailyAlertGate:
         assert orch._evaluate_daily_alert_gate("AIContagion", "SECTOR", db_conn, max_per_day=1) is False
 
 
+def _seed_holding_limit_state(key, limit, last_price, state_date=TODAY):
+    _seed_alert_state(
+        "HoldingLimit", key, holding_limit_fingerprint(limit), last_price,
+        state_date + " 10:00:00", 0, state_date,
+    )
+
+
+class TestEvaluateHoldingLimitGate:
+    """_evaluate_holding_limit_gate is a presence ledger with hysteresis. A fired target stays
+    on the ledger while the price is breached or within HOLDING_LIMIT_REARM_PCT of the target;
+    it leaves the ledger once the price recovers past that margin. A breached target fires again
+    only when the price is HOLDING_LIMIT_REFIRE_PCT beyond the last alert price. The ledger row
+    carries the target in its fingerprint, so an edited target starts afresh."""
+
+    LIMIT = 100.0
+
+    def teardown_method(self):
+        _clear_holding_limit_alert_state()
+
+    def _gate(self, orch, db_conn, direction, price, limit=None):
+        key = HOLDING_KEY_LOW if direction == "low" else HOLDING_KEY_HIGH
+        return orch._evaluate_holding_limit_gate(key, direction, self.LIMIT if limit is None else limit, price, db_conn)
+
+    def _fire(self, orch, db_conn, direction, price, limit=None):
+        key = HOLDING_KEY_LOW if direction == "low" else HOLDING_KEY_HIGH
+        orch.record_alert_fired(
+            "HoldingLimit", key, price, LOW_REASON if direction == "low" else HIGH_REASON, db_conn,
+            fingerprint=holding_limit_fingerprint(self.LIMIT if limit is None else limit),
+        )
+
+    def test_first_crossing_fires(self, orch, db_conn):
+        assert self._gate(orch, db_conn, "low", 99.0) == (True, None)
+        assert self._gate(orch, db_conn, "low", 100.0) == (True, None)
+
+    def test_not_breached_without_row_does_not_fire(self, orch, db_conn):
+        assert self._gate(orch, db_conn, "low", 100.5) == (False, None)
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW) is None
+
+    def test_same_breach_next_scan_suppressed_and_state_date_refreshed(self, orch, db_conn):
+        _seed_holding_limit_state(HOLDING_KEY_LOW, self.LIMIT, 99.0, state_date=YESTERDAY)
+        assert self._gate(orch, db_conn, "low", 98.5) == (False, None)
+        row = _read_alert_state("HoldingLimit", HOLDING_KEY_LOW)
+        assert row is not None
+        assert row["state_date"] == TODAY
+
+    def test_oscillation_inside_margin_stays_quiet(self, orch, db_conn):
+        """Cross, recover to within 1% of the target, cross again: the row never leaves the
+        ledger, so the second crossing does not notify."""
+        assert self._gate(orch, db_conn, "low", 99.0)[0] is True
+        self._fire(orch, db_conn, "low", 99.0)
+        assert self._gate(orch, db_conn, "low", 100.5) == (False, None)
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW) is not None
+        assert self._gate(orch, db_conn, "low", 99.5) == (False, None)
+
+    def test_recovery_past_margin_deletes_row_and_next_crossing_fires(self, orch, db_conn):
+        self._fire(orch, db_conn, "low", 99.0)
+        assert self._gate(orch, db_conn, "low", 101.0) == (False, None)
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW) is None
+        assert self._gate(orch, db_conn, "low", 99.0) == (True, None)
+
+    def test_low_refires_after_further_five_percent_with_previous_price(self, orch, db_conn):
+        self._fire(orch, db_conn, "low", 98.0)
+        assert self._gate(orch, db_conn, "low", 98.0 * 0.95) == (True, 98.0)
+
+    def test_low_four_percent_further_does_not_refire(self, orch, db_conn):
+        self._fire(orch, db_conn, "low", 98.0)
+        assert self._gate(orch, db_conn, "low", 98.0 * 0.96) == (False, None)
+
+    def test_high_breach_fires_and_stays_quiet_inside_margin(self, orch, db_conn):
+        assert self._gate(orch, db_conn, "high", 101.0) == (True, None)
+        assert self._gate(orch, db_conn, "high", 99.9) == (False, None)
+        self._fire(orch, db_conn, "high", 101.0)
+        assert self._gate(orch, db_conn, "high", 99.5) == (False, None)
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_HIGH) is not None
+        assert self._gate(orch, db_conn, "high", 100.5) == (False, None)
+
+    def test_high_recovery_past_margin_deletes_row(self, orch, db_conn):
+        self._fire(orch, db_conn, "high", 101.0)
+        assert self._gate(orch, db_conn, "high", 98.9) == (False, None)
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_HIGH) is None
+        assert self._gate(orch, db_conn, "high", 101.0) == (True, None)
+
+    def test_high_refires_after_further_five_percent_with_previous_price(self, orch, db_conn):
+        self._fire(orch, db_conn, "high", 102.0)
+        assert self._gate(orch, db_conn, "high", 102.0 * 1.04) == (False, None)
+        assert self._gate(orch, db_conn, "high", 102.0 * 1.05) == (True, 102.0)
+
+    def test_edited_target_rearms(self, orch, db_conn):
+        """The ledger row of the old target is dropped; a price breaching the new target fires
+        at once, and a price that does not breach it leaves no row behind."""
+        self._fire(orch, db_conn, "low", 99.0)
+        assert self._gate(orch, db_conn, "low", 99.0, limit=105.0) == (True, None)
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW) is None
+        self._fire(orch, db_conn, "low", 99.0)
+        assert self._gate(orch, db_conn, "low", 99.0, limit=90.0) == (False, None)
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW) is None
+
+    def test_legacy_daily_gate_row_does_not_fire_after_restamp(self, orch, db_conn):
+        """A row written by the daily gate on an earlier day (condition fingerprint, yesterday)
+        would have re-fired at the next UTC day; once restamped with its target it stays quiet
+        while the price is still breached."""
+        _seed_alert_state(
+            "HoldingLimit", HOLDING_KEY_LOW, orch._condition_fingerprint(LOW_REASON), 99.0,
+            YESTERDAY + " 10:00:00", 0, YESTERDAY,
+        )
+        conn = _conn()
+        conn.execute(
+            "INSERT OR REPLACE INTO holding_price_limits (account_id, ticker, low_limit, high_limit) VALUES (?, ?, ?, NULL)",
+            (HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER, self.LIMIT),
+        )
+        restamp_holding_limit_alert_state(conn.cursor())
+        conn.commit()
+        conn.close()
+        assert self._gate(orch, db_conn, "low", 99.0) == (False, None)
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW)["state_date"] == TODAY
+
+
+class TestRestampHoldingLimitAlertState:
+    """restamp_holding_limit_alert_state: stamps each HoldingLimit row with its current target
+    and drops rows whose target no longer exists."""
+
+    pytestmark = pytest.mark.restore_tables("holding_price_limits", "alert_state")
+
+    def _limits(self, low, high):
+        conn = _conn()
+        conn.execute(
+            "INSERT OR REPLACE INTO holding_price_limits (account_id, ticker, low_limit, high_limit) VALUES (?, ?, ?, ?)",
+            (HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER, low, high),
+        )
+        conn.commit()
+        conn.close()
+
+    def _restamp(self):
+        conn = _conn()
+        try:
+            count = restamp_holding_limit_alert_state(conn.cursor())
+            conn.commit()
+            return count
+        finally:
+            conn.close()
+
+    def test_restamps_matching_rows(self, orch):
+        self._limits(90.0, 120.0)
+        for key in (HOLDING_KEY_LOW, HOLDING_KEY_HIGH):
+            _seed_alert_state("HoldingLimit", key, "legacy", 80.0, YESTERDAY + " 10:00:00", 0, YESTERDAY)
+        assert self._restamp() == 2
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW)["fingerprint"] == holding_limit_fingerprint(90.0)
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_HIGH)["fingerprint"] == holding_limit_fingerprint(120.0)
+
+    def test_deletes_rows_without_target_or_with_cleared_direction(self, orch):
+        self._limits(90.0, None)
+        _seed_alert_state("HoldingLimit", HOLDING_KEY_LOW, "legacy", 80.0, YESTERDAY + " 10:00:00", 0, YESTERDAY)
+        _seed_alert_state("HoldingLimit", HOLDING_KEY_HIGH, "legacy", 130.0, YESTERDAY + " 10:00:00", 0, YESTERDAY)
+        orphan = f"{HOLDING_LIMIT_ACCOUNT_ID + 1}:{TEST_TICKER}:low"
+        _seed_alert_state("HoldingLimit", orphan, "legacy", 80.0, YESTERDAY + " 10:00:00", 0, YESTERDAY)
+        assert self._restamp() == 1
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW) is not None
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_HIGH) is None
+        assert _read_alert_state("HoldingLimit", orphan) is None
+
+    def test_other_engines_untouched(self, orch):
+        self._limits(90.0, None)
+        _seed_alert_state("Crash", TEST_TICKER, "fp", 80.0, YESTERDAY + " 10:00:00", 0, YESTERDAY)
+        assert self._restamp() == 0
+        assert _read_alert_state("Crash", TEST_TICKER)["fingerprint"] == "fp"
+
+
 class TestDispatchHoldingLimitAlerts:
     """_dispatch_holding_limit_alerts: (key, ticker, account_name, direction, limit_price,
-    current_price, currency) tuples -> notify() + record_alert_fired() on success only."""
+    current_price, currency, previous_price) tuples -> notify() + record_alert_fired() on
+    success only. A previous_price of None is a first crossing; otherwise a re-fire."""
 
     def teardown_method(self):
         _clear_holding_limit_alert_state()
 
     def test_successful_notify_records_alert_state(self, orch, db_conn):
-        alert_tuples = [(HOLDING_KEY_LOW, TEST_TICKER, "Trading", "low", 90.0, 85.0, "USD")]
+        alert_tuples = [(HOLDING_KEY_LOW, TEST_TICKER, "Trading", "low", 90.0, 85.0, "USD", None)]
         with patch("alerts.intraday_orchestrator.notify", return_value=True) as mock_notify:
             orch._dispatch_holding_limit_alerts(alert_tuples, db_conn)
 
         assert mock_notify.call_args.args[0] == "holding_limit_alert"
+        assert "Low Target of" in mock_notify.call_args.args[2]
+        assert "Still Breached" not in mock_notify.call_args.kwargs["nextcloud_text"]
         row = _read_alert_state("HoldingLimit", HOLDING_KEY_LOW)
         assert row is not None
         assert row["last_price"] == 85.0
+        assert row["fingerprint"] == holding_limit_fingerprint(90.0)
 
     def test_failed_talk_send_still_records_alert_state(self, orch, db_conn):
-        alert_tuples = [(HOLDING_KEY_HIGH, TEST_TICKER, "Trading", "high", 200.0, 210.0, "USD")]
+        alert_tuples = [(HOLDING_KEY_HIGH, TEST_TICKER, "Trading", "high", 200.0, 210.0, "USD", None)]
         with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             orch._dispatch_holding_limit_alerts(alert_tuples, db_conn)
 
-        assert _read_alert_state("HoldingLimit", HOLDING_KEY_HIGH) is not None
+        row = _read_alert_state("HoldingLimit", HOLDING_KEY_HIGH)
+        assert row is not None
+        assert row["fingerprint"] == holding_limit_fingerprint(200.0)
+
+    def test_refire_message_names_still_breached_and_last_alert_price(self, orch, db_conn):
+        alert_tuples = [(HOLDING_KEY_LOW, TEST_TICKER, "Trading", "low", 90.0, 80.0, "USD", 85.0)]
+        with patch("alerts.intraday_orchestrator.notify", return_value=True) as mock_notify:
+            orch._dispatch_holding_limit_alerts(alert_tuples, db_conn)
+
+        feed_msg = mock_notify.call_args.args[2]
+        talk_msg = mock_notify.call_args.kwargs["nextcloud_text"]
+        assert "still beyond its Low Target" in feed_msg
+        assert "85" in feed_msg
+        assert "5.9%" in feed_msg
+        assert "Still Breached" in talk_msg
+        assert "Last Alert Price" in talk_msg
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW)["last_price"] == 80.0
 
 
 class TestCheckHoldingLimits:
@@ -601,10 +771,13 @@ class TestCheckHoldingLimits:
         orch._check_holding_limits(TEST_TICKER, 85.0, "USD", limits_by_ticker, names, db_conn, alerts)
 
         assert len(alerts) == 1
-        key, ticker, account_name, direction, limit_price, current_price, currency = alerts[0]
+        key, ticker, account_name, direction, limit_price, current_price, currency, previous_price = alerts[0]
+        assert key == HOLDING_KEY_LOW
         assert direction == "low"
+        assert limit_price == 90.0
         assert account_name == "Watchlist"
         assert current_price == 85.0
+        assert previous_price is None
 
     def test_high_breach_appends_alert(self, orch, db_conn):
         alerts = []
@@ -634,6 +807,28 @@ class TestCheckHoldingLimits:
         limits_by_ticker = {TEST_TICKER: {999999: {"low_limit": 90.0, "high_limit": None}}}
         orch._check_holding_limits(TEST_TICKER, 85.0, "USD", limits_by_ticker, {}, db_conn, alerts)
         assert alerts == []
+
+    def test_recovered_price_clears_ledger_row_without_alert(self, orch, db_conn):
+        """The gate runs for a target that is not breached, so a recovered price drops the row
+        and the next crossing notifies."""
+        _seed_holding_limit_state(HOLDING_KEY_LOW, 90.0, 85.0)
+        alerts = []
+        limits_by_ticker = {TEST_TICKER: {HOLDING_LIMIT_ACCOUNT_ID: {"low_limit": 90.0, "high_limit": None}}}
+        names = {HOLDING_LIMIT_ACCOUNT_ID: "Watchlist"}
+        orch._check_holding_limits(TEST_TICKER, 95.0, "USD", limits_by_ticker, names, db_conn, alerts)
+        assert alerts == []
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW) is None
+        orch._check_holding_limits(TEST_TICKER, 85.0, "USD", limits_by_ticker, names, db_conn, alerts)
+        assert len(alerts) == 1
+
+    def test_breach_on_ledger_further_five_percent_appends_refire(self, orch, db_conn):
+        _seed_holding_limit_state(HOLDING_KEY_LOW, 90.0, 85.0)
+        alerts = []
+        limits_by_ticker = {TEST_TICKER: {HOLDING_LIMIT_ACCOUNT_ID: {"low_limit": 90.0, "high_limit": None}}}
+        names = {HOLDING_LIMIT_ACCOUNT_ID: "Watchlist"}
+        orch._check_holding_limits(TEST_TICKER, 80.0, "USD", limits_by_ticker, names, db_conn, alerts)
+        assert len(alerts) == 1
+        assert alerts[0][7] == 85.0
 
 
 class TestComputeTargetOnlyTickers:

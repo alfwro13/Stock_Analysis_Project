@@ -176,8 +176,8 @@ schedule.
 
 Instant Nextcloud/in-app alerts for three computed severity conditions, each dispatched through
 `notifications.notification_engine.notify()` and deduplicated via the shared `IntradayOrchestrator._evaluate_alert_gate()`
-worsened/recovered/cooldown model (AGENTS.md rule 19) — **not** the static-threshold daily gate
-HoldingLimit/AI Contagion use, since PHI/correlation/stop-distance are all computed severity
+worsened/recovered/cooldown model (AGENTS.md rule 19) — **not** the daily gate AI Contagion uses or
+the presence ledger HoldingLimit uses, since PHI/correlation/stop-distance are all computed severity
 scores that can worsen or recover, not fixed user-set thresholds:
 
 1. **PHI Critical** (`risk_orchestrator_phi_critical`) — a scope's PHI tier reaches RED.

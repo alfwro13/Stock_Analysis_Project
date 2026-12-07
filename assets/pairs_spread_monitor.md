@@ -97,7 +97,7 @@ before dispatching via `notifications.notification_engine.notify("pairs_spread_a
 - **Severity value:** `abs(zscore)` is passed as the gate's `current_price` argument — a genuine
   numeric magnitude, not `None`, so the standard worsened/recovered/cooldown model can
   distinguish real widening from a stale re-run of yesterday's result (see AGENTS.md rule 19).
-  This engine uses the **default** gate model, not the once-per-day exception reserved for
+  This engine uses the **default** gate model, not the presence-ledger gate reserved for
   static thresholds like Position Targets.
 - **Notification source:** `pairs_spread_alert` (job `pairs_spread_monitor_job`), routed
   log/in-app by default — Nextcloud Talk is opt-in via Settings → Notification Settings, same
