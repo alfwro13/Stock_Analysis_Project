@@ -95,16 +95,20 @@ def argument_error_text(input_schema: dict, error: ValidationError) -> str:
 
 
 class _Server(MCPServer):
+    def tool(self, *args, **kwargs):
+        """No output schema: a schema makes structuredContent mandatory, and some MCP clients show the model only the text, so the answer is sent once, as text."""
+        return super().tool(*args, structured_output=False, **kwargs)
+
     async def call_tool(self, name, arguments, context=None):
         try:
-            result = await super().call_tool(name, arguments, context)
+            result = await self._tool_manager.call_tool(name, arguments, context, convert_result=False)
         except ToolError as exc:
             if isinstance(exc, UnexpectedToolError) or not isinstance(exc.__cause__, ValidationError):
                 raise
             tool = self._tool_manager.get_tool(name)
             raise ToolError(f"Error executing tool {name}: {argument_error_text(tool.parameters, exc.__cause__)}") from exc.__cause__
-        if isinstance(result, CallToolResult) and isinstance(result.structured_content, dict) and not result.is_error:
-            result.content = [TextContent(type="text", text=result_text(name, result.structured_content))]
+        if isinstance(result, dict):
+            return CallToolResult(content=[TextContent(type="text", text=result_text(result))])
         return result
 
 

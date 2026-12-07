@@ -9,7 +9,7 @@ from db.database import get_connection
 from mcp_server import keys
 from mcp_server.tools import pretrade_check as pretrade_tool
 
-from .helpers import MCP_KEY, call, error_text, rpc, table_counts
+from .helpers import MCP_KEY, call, error_text, payload, rpc, table_counts
 from .test_skills import MODERN_PROTOCOL
 
 pytestmark = pytest.mark.restore_tables("mcp_api_keys", "accounts")
@@ -166,7 +166,7 @@ class TestAnswers:
         result = response.json()["result"]
         assert result["isError"] is False and "inputRequests" not in result
         assert engine.call_args.args[0] == scope and engine.call_args.args[2] == 1234
-        assert result["structuredContent"]["data"]["account"] == scope
+        assert payload(result)["data"]["account"] == scope
 
     def test_accept_all_accounts(self, mcp_client, two_accounts, engine):
         arguments = {"ticker": "ZZPT", "side": "buy"}

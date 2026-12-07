@@ -309,7 +309,7 @@ Every tool returns the same wrapper (`mcp_server.envelope.envelope()`):
 
 A value that is unavailable is `null`, never `0.0` (AGENTS.md). Non-finite numbers are sent as `null`.
 
-**Text copy.** The whole envelope travels in the result's `structuredContent` (every tool advertises an `outputSchema`, so it is required). The result's `content[0].text` is a one-line pointer built by `mcp_server.envelope.result_text()`: `<tool>: the full answer is in structuredContent (as_of <as_of>, freshness <status>).` It applies to every successful structured result and to completed research Tasks; an error result keeps its error text. The `MCP_TEXT_FULL_JSON` key in `config.json` (default `false`, no Settings control) sends the whole answer as compact JSON text instead, for an MCP client that reads only the text copy. A changed `config.json` is re-read, so the switch needs no restart.
+**One copy, as text.** Every answer travels once, as compact JSON in the result's `content[0].text` (`mcp_server.envelope.result_text()`), because some MCP clients show the model only the text and ignore `structuredContent`. No tool advertises an `outputSchema` (`_Server.tool` registers every tool with `structured_output=False`), so no `structuredContent` copy is sent. Completed research Tasks carry their result the same way; an error result carries its error text.
 
 ### Freshness and new features
 

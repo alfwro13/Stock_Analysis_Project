@@ -5,7 +5,7 @@ import pytest
 
 from mcp_server import dash_menu
 
-from .helpers import call, error_text, rpc, table_counts, tool_data
+from .helpers import call, error_text, payload, rpc, table_counts, tool_data
 from .test_skills import MODERN_PROTOCOL
 
 pytestmark = pytest.mark.usefixtures("offline_yahoo")
@@ -112,7 +112,7 @@ class TestFormClient:
         with patch("mcp_server.dash_menu.load_config", return_value={"MCP_DASH_MENU": repeated}):
             _, state = first_round(mcp_client)
             responses = {FORM_KEY: {"action": "accept", "content": {"question": "2. Same"}}}
-            data = modern(mcp_client, {}, input_responses=responses, request_state=state).json()["result"]["structuredContent"]["data"]
+            data = payload(modern(mcp_client, {}, input_responses=responses, request_state=state).json()["result"])["data"]
         assert data["picked"]["number"] == 2 and data["picked"]["playbook"]["kind"] == "prompt"
 
     def test_accept_returns_the_picked_question(self, mcp_client, menu):
@@ -120,27 +120,27 @@ class TestFormClient:
         responses = {FORM_KEY: {"action": "accept", "content": {"question": "2. What changed?"}}}
         result = modern(mcp_client, {}, input_responses=responses, request_state=state).json()["result"]
         assert result["isError"] is False and "inputRequests" not in result
-        data = result["structuredContent"]["data"]
+        data = payload(result)["data"]
         assert data["picked"]["number"] == 2 and data["picked"]["question"] == "What changed?" and data["picked"]["playbook"]["kind"] == "prompt"
 
     @pytest.mark.parametrize("action", ["decline", "cancel"])
     def test_decline_and_cancel_close_the_menu(self, mcp_client, menu, action):
         _, state = first_round(mcp_client)
         result = modern(mcp_client, {}, input_responses={FORM_KEY: {"action": action}}, request_state=state).json()["result"]
-        data = result["structuredContent"]["data"]
+        data = payload(result)["data"]
         assert result["isError"] is False and data["closed"] is True and data["picked"] is None and len(data["menu"]) == 4
 
     def test_a_given_choice_asks_nothing(self, mcp_client, menu):
         result = modern(mcp_client, {"choice": 1}).json()["result"]
-        assert "inputRequests" not in result and result["structuredContent"]["data"]["picked"]["number"] == 1
+        assert "inputRequests" not in result and payload(result)["data"]["picked"]["number"] == 1
 
     def test_no_form_capability_gets_the_numbered_menu(self, mcp_client, menu):
         result = modern(mcp_client, {}, capabilities={}).json()["result"]
         assert "inputRequests" not in result
-        data = result["structuredContent"]["data"]
+        data = payload(result)["data"]
         assert data["picked"] is None and data["closed"] is False and len(data["menu"]) == 4
 
     def test_an_empty_menu_asks_nothing(self, mcp_client):
         with patch("mcp_server.dash_menu.load_config", return_value={"MCP_DASH_MENU": []}):
             result = modern(mcp_client, {}).json()["result"]
-        assert "inputRequests" not in result and result["structuredContent"]["data"]["menu"] == []
+        assert "inputRequests" not in result and payload(result)["data"]["menu"] == []
