@@ -154,6 +154,18 @@ class TestSpikeSmaGap:
         assert result["price"] == 115.0
 
 
+class TestKinds:
+    def test_spike_and_sma_gap_kinds(self):
+        df_combined = _make_combined([100.0] * 25, 115.0)
+        result = _engine().evaluate("TEST", 115.0, df_combined, {"beta": 1.0}, _make_hist([200.0] * 25))
+        assert result["kinds"] == ["surge", "above_sma"]
+
+    def test_ath_kind(self):
+        df_combined = _make_combined([100.0] * 25, 100.3)
+        result = _engine().evaluate("TEST", 100.3, df_combined, {"beta": 1.0}, _make_hist([100.0] * 25))
+        assert "week52_high" in result["kinds"]
+
+
 # ── Beta scaling ──────────────────────────────────────────────────────────────
 
 class TestBetaScaling:

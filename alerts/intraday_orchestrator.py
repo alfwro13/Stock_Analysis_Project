@@ -4,7 +4,7 @@ import re
 import time
 import logging
 import sqlite3
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 import pandas as pd
 from datetime import datetime, timedelta, timezone
@@ -18,8 +18,8 @@ from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores
 from constants import HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
 from db.account_store import get_all_holding_price_limits, get_accounts
-from alerts.crash_engine import CrashEngine
-from alerts.moonshot_engine import MoonshotEngine
+from alerts.crash_engine import CRASH_TRIGGER_KINDS, CrashEngine
+from alerts.moonshot_engine import MOONSHOT_TRIGGER_KINDS, MoonshotEngine
 from ml.anomaly_engine import AnomalyEngine
 from notifications.notification_engine import notify
 from markets import market_session_helpers
@@ -36,6 +36,32 @@ _ALERT_SOURCES = {"Crash": "crash_alert", "Moonshot": "moonshot_alert", "Anomaly
 def holding_limit_fingerprint(limit: float) -> str:
     """alert_state.fingerprint of a fired Position Target alert: the target itself, so an edited target re-arms."""
     return f"target:{limit!r}"
+
+
+_TRIGGER_KINDS_PREFIX = "kinds:"
+
+
+def trigger_kinds_fingerprint(kinds: Iterable[str]) -> str:
+    """alert_state.fingerprint of a fired Crash/Moonshot alert: the trigger kinds seen since the row last armed, so flipping between them stays quiet."""
+    return _TRIGGER_KINDS_PREFIX + ",".join(sorted(set(kinds)))
+
+
+def stored_trigger_kinds(fingerprint: Optional[str]) -> Optional[FrozenSet[str]]:
+    if not fingerprint or not fingerprint.startswith(_TRIGGER_KINDS_PREFIX):
+        return None
+    return frozenset(k for k in fingerprint[len(_TRIGGER_KINDS_PREFIX):].split(",") if k)
+
+
+def restamp_trigger_kind_alert_state(cursor: sqlite3.Cursor) -> int:
+    """One-off: stamps fired Crash/Moonshot rows with every trigger kind so a kind flip at deploy does not fire; the row's next re-arm resets the set."""
+    restamped = 0
+    for engine, kinds in (("Crash", CRASH_TRIGGER_KINDS), ("Moonshot", MOONSHOT_TRIGGER_KINDS)):
+        cursor.execute(
+            "UPDATE alert_state SET fingerprint = ? WHERE engine = ? AND armed = 0",
+            (trigger_kinds_fingerprint(kinds), engine),
+        )
+        restamped += cursor.rowcount
+    return restamped
 
 
 def restamp_holding_limit_alert_state(cursor: sqlite3.Cursor) -> int:
@@ -221,8 +247,9 @@ class IntradayOrchestrator:
         current_price: Optional[float],
         reason: str,
         conn: sqlite3.Connection,
+        kinds: Optional[Iterable[str]] = None,
     ) -> bool:
-        """Returns True (suppress) or False (fire): no-prior-state/new-fingerprint/armed→fire; recovery re-arms; cooldown+worsening retriggers."""
+        """Returns True (suppress) or False (fire): no-prior-state/new-condition/armed→fire; recovery re-arms; cooldown+worsening retriggers; with kinds, only an unseen trigger kind is a new condition."""
         settings = self._dedup_settings(engine)
         fingerprint = self._condition_fingerprint(reason)
         # state_date UTC so rollover is consistent; disagreement with exchange-local session bounds is only outside trading hours.
@@ -242,7 +269,11 @@ class IntradayOrchestrator:
                 return False  # fire
 
             # Case 2: a different condition class -> treat as a new event.
-            if row["fingerprint"] != fingerprint:
+            if kinds is not None:
+                seen = stored_trigger_kinds(row["fingerprint"])
+                if seen is None or not set(kinds) <= seen:
+                    return False  # fire
+            elif row["fingerprint"] != fingerprint:
                 return False  # fire
 
             # Case 3: same condition and currently armed -> fire.
@@ -412,6 +443,17 @@ class IntradayOrchestrator:
             logger.error("Failed to record alert state for %s/%s: %s", engine, ticker, e)
 
     @staticmethod
+    def _trigger_kinds_to_record(engine: str, ticker: str, kinds: Iterable[str], conn: sqlite3.Connection) -> str:
+        """Adds the fired kinds to those stored since the row armed, so only a kind outside the union fires before a re-arm."""
+        row = conn.execute(
+            "SELECT fingerprint, armed FROM alert_state WHERE engine = ? AND ticker = ?", (engine, ticker)
+        ).fetchone()
+        seen = set(kinds)
+        if row is not None and not int(row["armed"]):
+            seen |= stored_trigger_kinds(row["fingerprint"]) or set()
+        return trigger_kinds_fingerprint(seen)
+
+    @staticmethod
     def _seconds_since(ts: pd.Timestamp) -> float:
         """Elapsed seconds to now (UTC); treats naive ts as UTC to match yfinance's stripped-zone convention and avoid BST-offset errors."""
         now_utc = pd.Timestamp.now(tz=timezone.utc)
@@ -578,7 +620,8 @@ class IntradayOrchestrator:
             sent = f"{meta.get('sentiment_score'):.3f}" if meta.get('sentiment_score') is not None else "N/A"
             msg = msg_builder(ticker, formatted_price, alert, ml_conf, var, sent, url)
             notify(_ALERT_SOURCES[engine], engine, feed_builder(ticker, formatted_price, alert), nextcloud_text=msg, conn=conn)
-            self.record_alert_fired(engine, ticker, alert['price'], alert['reason'], conn)
+            fingerprint = self._trigger_kinds_to_record(engine, ticker, alert['kinds'], conn) if 'kinds' in alert else None
+            self.record_alert_fired(engine, ticker, alert['price'], alert['reason'], conn, fingerprint=fingerprint)
             time.sleep(_DISPATCH_SLEEP_SECONDS)
 
     @staticmethod
@@ -949,7 +992,7 @@ class IntradayOrchestrator:
                         crash_session_volume, projected_volume,
                     )
                     if crash_alert and not self._evaluate_alert_gate(
-                        "Crash", ticker, current_price, crash_alert.get("reason", ""), conn
+                        "Crash", ticker, current_price, crash_alert.get("reason", ""), conn, kinds=crash_alert["kinds"]
                     ):
                         crash_alerts_to_send.append((ticker, crash_alert, currency, asset_meta))
 
@@ -958,7 +1001,7 @@ class IntradayOrchestrator:
                         ticker, current_price, df_combined, asset_meta, df_hist, projected_volume
                     )
                     if moonshot_alert and not self._evaluate_alert_gate(
-                        "Moonshot", ticker, current_price, moonshot_alert.get("reason", ""), conn
+                        "Moonshot", ticker, current_price, moonshot_alert.get("reason", ""), conn, kinds=moonshot_alert["kinds"]
                     ):
                         moonshot_alerts_to_send.append((ticker, moonshot_alert, currency, asset_meta))
 

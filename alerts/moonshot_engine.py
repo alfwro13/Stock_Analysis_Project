@@ -11,6 +11,8 @@ from utils import clamp_beta
 logger = logging.getLogger(__name__)
 # GUI name: "Crash & Moonshot Alerts". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
+MOONSHOT_TRIGGER_KINDS = ("week52_high", "surge", "above_sma")
+
 
 class MoonshotEngine:
     """Detects parabolic upside volatility and 52-week ATH breakouts; RSI/Bollinger caution notes warn of mean-reversion risk."""
@@ -117,11 +119,15 @@ class MoonshotEngine:
                 logger.warning("Volume confirmation check failed for %s: %s", ticker, e)
 
             reasons: list[str] = []
+            kinds: list[str] = []
             if is_ath:
+                kinds.append("week52_high")
                 reasons.append(f"Breached 52-Week High ({fifty_two_wk_high:.2f})")
             if is_spiking_fast:
+                kinds.append("surge")
                 reasons.append(f"Surged +{price_spike_pct:.2f}% in {self.spike_days}d")
             if is_gapping_sma:
+                kinds.append("above_sma")
                 reasons.append(f"Gapped +{above_sma_pct:.2f}% above {self.sma_length}d SMA")
 
             if not reasons:
@@ -130,6 +136,7 @@ class MoonshotEngine:
             return {
                 'price': current_price,
                 'reason': " | ".join(reasons),
+                'kinds': kinds,
                 'cautions': caution_notes
             }
 

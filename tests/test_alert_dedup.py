@@ -27,7 +27,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from alerts.intraday_orchestrator import holding_limit_fingerprint, restamp_holding_limit_alert_state
+from alerts.crash_engine import CRASH_TRIGGER_KINDS
+from alerts.intraday_orchestrator import (
+    holding_limit_fingerprint,
+    restamp_holding_limit_alert_state,
+    restamp_trigger_kind_alert_state,
+    stored_trigger_kinds,
+    trigger_kinds_fingerprint,
+)
+from alerts.moonshot_engine import MOONSHOT_TRIGGER_KINDS
 from db import database as _db
 
 
@@ -1044,3 +1052,86 @@ class TestDipRadarDisarmAlert:
         row = _read_alert_state("dip_radar", self.DIP_TICKER)
         expected = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         assert row["state_date"] == expected
+
+
+class TestTriggerKindGate:
+    """Crash/Moonshot gate with kinds: only a kind outside the stored set is a new condition."""
+
+    BLEED = {"multi_day_bleed", "below_sma"}
+    SESSION = {"session_crash"}
+
+    def _fire(self, orch, conn, kinds, price=100.0):
+        fp = orch._trigger_kinds_to_record("Crash", TEST_TICKER, kinds, conn)
+        orch.record_alert_fired("Crash", TEST_TICKER, price, "reason", conn, fingerprint=fp)
+
+    def _gate(self, orch, conn, kinds, price=100.0):
+        return orch._evaluate_alert_gate("Crash", TEST_TICKER, price, "reason", conn, kinds=kinds)
+
+    def test_kind_flip_is_suppressed_once_both_kinds_were_fired(self, orch, db_conn):
+        self._fire(orch, db_conn, self.BLEED)
+        assert self._gate(orch, db_conn, self.BLEED) is True
+        assert self._gate(orch, db_conn, self.SESSION) is False
+        self._fire(orch, db_conn, self.SESSION)
+        assert _read_alert_state("Crash", TEST_TICKER)["fingerprint"] == trigger_kinds_fingerprint(self.BLEED | self.SESSION)
+        assert self._gate(orch, db_conn, self.BLEED) is True
+        assert self._gate(orch, db_conn, self.SESSION) is True
+        assert self._gate(orch, db_conn, {"atr_floor"}) is False
+
+    def test_legacy_hash_fingerprint_fires_when_kinds_given(self, orch, db_conn):
+        fp = orch._condition_fingerprint(CRASH_REASON)
+        _seed_alert_state("Crash", TEST_TICKER, fp, 100.0, TODAY + " 10:00:00", 0, TODAY)
+        assert stored_trigger_kinds(fp) is None
+        assert self._gate(orch, db_conn, self.SESSION) is False
+
+    def test_rearmed_row_records_only_the_fired_kinds(self, orch, db_conn):
+        _seed_alert_state(
+            "Crash", TEST_TICKER, trigger_kinds_fingerprint(self.BLEED), 100.0, TODAY + " 10:00:00", 1, TODAY
+        )
+        assert orch._trigger_kinds_to_record("Crash", TEST_TICKER, self.SESSION, db_conn) == trigger_kinds_fingerprint(self.SESSION)
+
+    def test_no_row_records_only_the_fired_kinds(self, orch, db_conn):
+        assert orch._trigger_kinds_to_record("Crash", TEST_TICKER, self.BLEED, db_conn) == trigger_kinds_fingerprint(self.BLEED)
+
+    def test_disarmed_row_with_legacy_fingerprint_records_only_the_fired_kinds(self, orch, db_conn):
+        fp = orch._condition_fingerprint(CRASH_REASON)
+        _seed_alert_state("Crash", TEST_TICKER, fp, 100.0, TODAY + " 10:00:00", 0, TODAY)
+        assert orch._trigger_kinds_to_record("Crash", TEST_TICKER, self.SESSION, db_conn) == trigger_kinds_fingerprint(self.SESSION)
+
+    def test_without_kinds_gate_keeps_hash_behaviour(self, orch, db_conn):
+        fp = orch._condition_fingerprint(CRASH_REASON)
+        _seed_alert_state("Crash", TEST_TICKER, fp, 100.0, TODAY + " 10:00:00", 0, TODAY)
+        assert orch._evaluate_alert_gate("Crash", TEST_TICKER, 100.0, CRASH_REASON, db_conn) is True
+        assert orch._evaluate_alert_gate("Crash", TEST_TICKER, 100.0, OTHER_REASON, db_conn) is False
+
+    def test_fingerprint_roundtrip_ignores_order_and_duplicates(self):
+        assert trigger_kinds_fingerprint(["b", "a", "b"]) == "kinds:a,b"
+        assert stored_trigger_kinds("kinds:a,b") == frozenset({"a", "b"})
+        assert stored_trigger_kinds(None) is None
+
+
+class TestRestampTriggerKindAlertState:
+    pytestmark = pytest.mark.restore_tables("alert_state")
+
+    def test_stamps_disarmed_crash_and_moonshot_rows_only(self, orch):
+        ts = TODAY + " 10:00:00"
+        _seed_alert_state("Crash", TEST_TICKER, "legacyhash", 100.0, ts, 0, TODAY)
+        _seed_alert_state("Moonshot", TEST_TICKER, "legacyhash", 100.0, ts, 0, TODAY)
+        _seed_alert_state("Crash", TEST_TICKER + "_B", "legacyhash", 100.0, ts, 1, TODAY)
+        _seed_alert_state("Macro", TEST_TICKER, "legacyhash", 100.0, ts, 0, TODAY)
+        conn = _conn()
+        try:
+            count = restamp_trigger_kind_alert_state(conn.cursor())
+            conn.commit()
+        finally:
+            conn.close()
+        try:
+            assert count >= 2
+            assert _read_alert_state("Crash", TEST_TICKER)["fingerprint"] == trigger_kinds_fingerprint(CRASH_TRIGGER_KINDS)
+            assert _read_alert_state("Moonshot", TEST_TICKER)["fingerprint"] == trigger_kinds_fingerprint(MOONSHOT_TRIGGER_KINDS)
+            assert _read_alert_state("Crash", TEST_TICKER + "_B")["fingerprint"] == "legacyhash"
+            assert _read_alert_state("Macro", TEST_TICKER)["fingerprint"] == "legacyhash"
+        finally:
+            c = _conn()
+            c.execute("DELETE FROM alert_state WHERE ticker = ?", (TEST_TICKER + "_B",))
+            c.commit()
+            c.close()
