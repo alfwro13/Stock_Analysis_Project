@@ -50,7 +50,7 @@ _FIELDS = {
     "relative_strength_leaders": ("close_price", "rsi_14", "macd_hist", "volume_surge"),
     "mean_reversion": ("close_price", "rsi_14", "sma_200", "distance_from_200d_pct"),
     "dividend_harvest": ("close_price", "dividend_yield", "ex_dividend_date", "composite_score", "ml_confidence_score"),
-    "sector_relative_momentum": ("relative_return_pp", "own_return", "peer_return", "rank", "percentile", "cohort_size", "window_sessions", "as_of_date"),
+    "sector_relative_momentum": ("relative_return_pp", "own_return", "peer_return", "rank", "percentile", "cohort_size", "cohort_currency", "window_sessions", "as_of_date"),
     "predicted_movers": ("current_price", "close_price", "price_q10", "price_q90", "predicted_move_pct", "quant_signals_date"),
 }
 
@@ -72,6 +72,7 @@ _UNITS = {
     "rsi_14": "0-100",
     "volume_surge": "1 when the latest volume exceeds 1.5 times its 20-day average, else 0",
     "relative_return_pp, own_return, peer_return": "relative_return_pp in percentage points against the sector peers' median; own_return and peer_return are fractions over the window",
+    "cohort_currency": "sector_relative_momentum only: the currency group the stock is ranked in; pence- and pound-quoted London stocks share GBP. The row's currency is the instrument's own quote currency",
     "predicted_move_pct": "percent: midpoint of the Q10-Q90 price band against current_price; a forecast, not a measured move",
     "sector_trends rows": "per sector and exchange: total_stocks, avg_rsi, pct_above_50d and pct_bullish_cross (percent); no ticker, so no list flag and scope must be all",
     "excluded_by_freetrade_switch": "new tickers the report found but left out because the Settings Freetrade switch limits suggestions to Freetrade-listed tickers; 0 when none, and always 0 for sector_trends",

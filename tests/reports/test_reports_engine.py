@@ -23,6 +23,7 @@ from reports.reports_engine import (
     get_quality_compounders,
     get_quality_on_sale,
     get_garp_tenbaggers,
+    get_listing_labels,
     get_screener_rows,
 )
 
@@ -341,3 +342,22 @@ class TestStaleQuantRowsLeaveReports:
         rows = {r["ticker"]: r for r in get_quality_compounders() if r["ticker"].startswith("TSTSTALE_")}
         assert rows["TSTSTALE_QFRESH"]["close_price"] == 55.0
         assert rows["TSTSTALE_QOLD"]["close_price"] is None
+
+
+class TestListingLabels:
+    def test_maps_exchange_code_currency_and_falls_back_to_lse(self):
+        conn = database.get_connection()
+        try:
+            conn.execute("INSERT OR REPLACE INTO market_universe (ticker, company_name, exchange) VALUES ('LBL_US', 'Label Us', 'NMS')")
+            conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, company_name, currency) VALUES ('LBL_US', 'Label Us', 'USD')")
+            conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, company_name, currency) VALUES ('LBL_UK.L', '', 'GBp')")
+            conn.commit()
+        finally:
+            conn.close()
+        labels = get_listing_labels(["LBL_US", "LBL_UK.L", "LBL_NONE"])
+        assert labels["LBL_US"] == {"company_name": "Label Us", "currency": "USD", "exchange": "NASDAQ"}
+        assert labels["LBL_UK.L"] == {"company_name": None, "currency": "GBp", "exchange": "LSE"}
+        assert "LBL_NONE" not in labels
+
+    def test_empty_list_returns_empty_dict(self):
+        assert get_listing_labels([]) == {}

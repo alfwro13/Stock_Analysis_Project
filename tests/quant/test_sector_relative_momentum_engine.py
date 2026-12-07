@@ -324,6 +324,20 @@ class TestReaders:
         assert rows[3]["status"] == "not_computed"
         assert rows[0]["company_name"] == f"{USD[5]} Co"
 
+    def test_report_row_currency_is_the_quote_currency_and_cohort_currency_the_bucket(self, seeded):
+        _run(seeded, display=[])
+        rows = {r["ticker"]: r for r in srm.get_report_rows(srm.SCOPE_UNIVERSE, 63)}
+        pence = rows[GBP[1]]
+        assert (pence["currency"], pence["cohort_currency"], pence["exchange"]) == ("GBp", "GBP", "LSE")
+        assert rows[GBP[0]]["currency"] == "GBP" and rows[GBP[0]]["cohort_currency"] == "GBP"
+        assert rows[USD[0]]["cohort_currency"] == "USD" and rows[USD[0]]["currency"] == "USD"
+
+    def test_unavailable_row_of_a_pence_ticker_stores_the_bucketed_currency(self, seeded):
+        _seed_signal(NOSECTOR, "Unclassified", "GBp")
+        _run(seeded, display=[NOSECTOR])
+        row = srm.get_latest_results([NOSECTOR], 63)[NOSECTOR]
+        assert row["status"] == "no_sector" and row["currency"] == "GBP"
+
     def test_universe_scope_lists_every_stored_row(self, seeded):
         _run(seeded, display=[])
         tickers = {r["ticker"] for r in srm.get_report_rows(srm.SCOPE_UNIVERSE, 63)}
