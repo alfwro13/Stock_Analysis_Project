@@ -30,7 +30,7 @@ def dip_radar_follow_up() -> str:
         "1. Verdict: which tickers are a good time to buy now, if any.\n"
         "2. Monitors: one row each: ticker, who started it, fired at or latest score and its reasons, good time to buy, wait "
         "or drop it and why, the pretrade_check result.\n"
-        "3. Monitor changes: each monitor you extended or stopped, with its change_id.\n"
+        "3. Monitor changes: each monitor you extended or stopped, with its change_id and whether I had started it.\n"
         "4. Policy and principle checks, and your confidence.\n"
         f"5. {DATA_GAPS_SECTION}"
     )
