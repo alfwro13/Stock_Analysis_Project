@@ -195,9 +195,69 @@ class TestGetAlerts:
         data = self._alerts(mcp_client, alert_id=note_id)["data"]
         assert data["summary"] is True and [r["id"] for r in data["notifications"]["rows"]] == [note_id]
 
+    def test_summary_counts_cover_rows_past_the_cap_and_only_alerts_in_the_window(self, mcp_client, alert_tables):
+        for index in range(MCP_ALERTS_SUMMARY_ROWS + 3):
+            _notify("Crash", f"ZZAL{index}", _ago(minutes=index + 1))
+        _notify("Moonshot", "ZZAL1 up", _ago(minutes=1))
+        _notify("Earnings", "ZZAL2 reports", _ago(minutes=2))
+        _notify("Earnings", "ZZAL3 reports", _ago(minutes=3))
+        _notify("Moonshot", "too old", _ago(days=9))
+        _notify("Scheduler", "job done", _ago(minutes=1))
+        part = self._alerts(mcp_client)["data"]["notifications"]
+        crashes = MCP_ALERTS_SUMMARY_ROWS + 3
+        assert len(part["rows"]) == MCP_ALERTS_SUMMARY_ROWS and part["truncated"] is True
+        assert part["total"] == crashes + 3
+        assert part["type_counts"] == {"Crash": crashes, "Earnings": 2, "Moonshot": 1}
+        assert list(part["type_counts"]) == ["Crash", "Earnings", "Moonshot"]
+
+    def test_summary_type_counts_break_ties_by_type_name(self, mcp_client, alert_tables):
+        _notify("Moonshot", "a", _ago(minutes=1))
+        _notify("Crash", "b", _ago(minutes=2))
+        _notify("Earnings", "c", _ago(minutes=3))
+        part = self._alerts(mcp_client)["data"]["notifications"]
+        assert list(part["type_counts"]) == ["Crash", "Earnings", "Moonshot"] and part["total"] == 3
+
+    def test_ticker_counts_cover_only_rows_naming_the_ticker(self, mcp_client, alert_tables):
+        _notify("Crash", "ZZAL1 fell", _ago(minutes=1))
+        _notify("Crash", "ZZAL1 fell again", _ago(minutes=2))
+        _notify("Moonshot", "ZZAL1 rose", _ago(minutes=3))
+        _notify("Crash", "ZZAL1X fell", _ago(minutes=4))
+        _notify("Earnings", "ZZAL2 reports", _ago(minutes=5))
+        part = self._alerts(mcp_client, ticker="ZZAL1")["data"]["notifications"]
+        assert part["total"] == 3 and part["type_counts"] == {"Crash": 2, "Moonshot": 1}
+        assert len(part["rows"]) == 3 and part["truncated"] is False
+
+    def test_alert_id_notifications_carry_no_counts(self, mcp_client, alert_tables):
+        note_id = _notify("Crash", "ZZAL1 crashed", _ago(minutes=2))
+        _notify("Crash", "ZZAL2 crashed", _ago(minutes=1))
+        part = self._alerts(mcp_client, alert_id=note_id)["data"]["notifications"]
+        assert set(part) == {"rows", "truncated"}
+
+    def test_alert_id_trap_monitor_keeps_phase_counts_without_rows(self, mcp_client, alert_tables):
+        note_id = _notify("Crash", "ZZAL1 crashed", _ago(minutes=2))
+        _trap("ZZAL5", "BULL_TRAP_RISK", _ago(minutes=3))
+        _trap("ZZAL6", "BULL_TRAP_RISK", _ago(minutes=3))
+        _trap("ZZAL7", "NEUTRAL", _ago(minutes=3))
+        trap = self._alerts(mcp_client, alert_id=note_id)["data"]["trap_monitor"]
+        assert trap["rows"] == [] and trap["truncated"] is True
+        assert trap["phase_counts"] == {"BULL_TRAP_RISK": 2} and trap["last_scan_at"] is not None
+
+    def test_alert_id_without_flagged_tickers_is_not_truncated(self, mcp_client, alert_tables):
+        note_id = _notify("Crash", "ZZAL1 crashed", _ago(minutes=2))
+        _trap("ZZAL7", "NEUTRAL", _ago(minutes=3))
+        trap = self._alerts(mcp_client, alert_id=note_id)["data"]["trap_monitor"]
+        assert trap["rows"] == [] and trap["truncated"] is False
+
+    def test_alert_id_with_ticker_keeps_that_tickers_trap_row(self, mcp_client, alert_tables):
+        note_id = _notify("Crash", "ZZAL1 crashed", _ago(minutes=2))
+        _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=1))
+        _trap("ZZAL2", "BULL_TRAP_RISK", _ago(minutes=1))
+        trap = self._alerts(mcp_client, alert_id=note_id, ticker="ZZAL1")["data"]["trap_monitor"]
+        assert [r["ticker"] for r in trap["rows"]] == ["ZZAL1"]
+
     def test_empty_log_returns_empty_lists_not_errors(self, mcp_client, alert_tables):
         data = self._alerts(mcp_client)["data"]
-        assert data["notifications"] == {"rows": [], "truncated": False}
+        assert data["notifications"] == {"total": 0, "type_counts": {}, "rows": [], "truncated": False}
 
     def test_reading_changes_nothing_and_leaves_alert_state_alone(self, mcp_client, alert_tables):
         _notify("Crash", "ZZAL1", _ago(minutes=1))
@@ -232,7 +292,8 @@ class TestGetAlerts:
         rows = data["notifications"]["rows"]
         assert len(rows) == 1 and rows[0]["id"] == note_id and data["notifications"]["truncated"] is False
         assert len(rows[0]["text"]) == MCP_ALERT_DETAIL_TEXT_MAX_CHARS > MCP_ALERT_TEXT_MAX_CHARS
-        assert [r["ticker"] for r in data["trap_monitor"]["rows"]] == ["ZZAL1"]
+        assert data["trap_monitor"]["rows"] == [] and data["trap_monitor"]["truncated"] is True
+        assert data["trap_monitor"]["phase_counts"] == {"ACTIVE_SELLOFF": 1}
 
     def test_alert_id_older_than_days_is_still_found(self, mcp_client, alert_tables):
         note_id = _notify("Crash", "ZZAL1 crashed", _ago(days=20))

@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Optional
 
@@ -11,7 +12,10 @@ from constants import (
     MCP_ALERT_DETAIL_TEXT_MAX_CHARS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_DAYS, MCP_ALERTS_MAX_ROWS,
     MCP_ALERTS_SUMMARY_ROWS, MCP_ALERTS_TICKER_SCAN_ROWS,
 )
-from db.helpers import get_alert_notification, get_recent_alert_notifications, get_trap_monitor_results, parse_utc_epoch
+from db.helpers import (
+    count_alert_notifications_by_type, get_alert_notification, get_recent_alert_notifications, get_trap_monitor_results,
+    parse_utc_epoch,
+)
 from db.mcp_write_log import dip_radar_start
 from scheduling.scheduler_engine import job_label, last_due_run_epoch, next_run_epoch
 from time_engine import parse_stored_utc
@@ -30,11 +34,11 @@ TRAP_SCAN_STALE_AFTER_SECONDS = 3600  # the Market Trap & Recovery Monitor scans
 
 _UNITS = {
     "days": f"size of the look-back window, 1 to {MCP_ALERTS_MAX_DAYS} (the notification log is pruned after 30 days); lists are newest or most severe first, and truncated says more matched",
-    "summary": f"true when no ticker was given: notifications (unless alert_id is given) and trap_monitor hold at most {MCP_ALERTS_SUMMARY_ROWS} rows, so the answer fits the client's output limit. Pass ticker for that ticker's full rows (up to {MCP_ALERTS_MAX_ROWS} per list), or alert_id for one alert in full",
+    "summary": f"true when no ticker was given: notifications (unless alert_id is given) and trap_monitor hold at most {MCP_ALERTS_SUMMARY_ROWS} rows, so the answer fits the client's output limit; notifications.total and type_counts still count every alert in the window. Pass ticker for that ticker's full rows (up to {MCP_ALERTS_MAX_ROWS} per list), or alert_id for one alert in full",
     "at/last_scan_at": "UTC time, YYYY-MM-DDTHH:MM:SSZ",
-    "alert_id": "an id from notifications; returns only that alert, whatever days says (the log keeps 30 days), with its text cut at a longer limit. An unknown id, or one that is not an alert, is refused. The Trap Monitor part is still returned for the window",
+    "alert_id": "an id from notifications; returns only that alert, whatever days says (the log keeps 30 days), with its text cut at a longer limit. An unknown id, or one that is not an alert, is refused. trap_monitor then keeps last_scan_at and phase_counts for the window but no rows (truncated says some matched); with ticker too it keeps that ticker's row",
     "ticker": "keeps only notifications whose text names the ticker as a whole word (case-sensitive, so AAPL does not match AAPLX) and the ticker's own Trap Monitor row. Together with alert_id the alert must name the ticker too",
-    "notifications": "alerts the dashboard raised, from the in-app notification log; id identifies the alert (input to alert_id); type is the alert family (Crash, Moonshot, TrapMonitor, Earnings, ...). A DipRadar alert also carries ticker and monitor: started_by is mcp (a monitor started over MCP) or you, and change_id is the change_id of the MCP start in Recent Changes (null for the operator's monitors or when no start is logged); get_dip_radar shows the monitor itself. Only registered alert families are listed; job-status and system messages are left out. status is the log's delivery flag; text is cut to a fixed length. Only alerts routed to the in-app channel appear",
+    "notifications": "alerts the dashboard raised, from the in-app notification log; id identifies the alert (input to alert_id); type is the alert family (Crash, Moonshot, TrapMonitor, Earnings, ...). A DipRadar alert also carries ticker and monitor: started_by is mcp (a monitor started over MCP) or you, and change_id is the change_id of the MCP start in Recent Changes (null for the operator's monitors or when no start is logged); get_dip_radar shows the monitor itself. Only registered alert families are listed; job-status and system messages are left out. status is the log's delivery flag; text is cut to a fixed length. Only alerts routed to the in-app channel appear. Without alert_id, total counts the alerts in the window and type_counts counts them per type (most first), including rows past the cap; with ticker they count the alerts naming it, exact unless the count reaches the scan cap of MCP_ALERTS_TICKER_SCAN_ROWS rows",
     "trap_monitor": "the current phase of each ticker whose latest Market Trap & Recovery Monitor scan is inside the window and in an alert phase (ACTIVE_SELLOFF, BULL_TRAP_RISK, CAPITULATION_FORMING, BEAR_TRAP_RISK), most severe first; phase_counts counts every flagged ticker per phase, including rows past the cap. One row per ticker (the latest scan only, not a history). ema_distance_pct is the signed percent of price from the 20-day EMA; rsi is 0-100",
 }
 
@@ -69,12 +73,14 @@ def _notifications(since: str, alert_id: Optional[int], ticker: Optional[str]) -
         return {"rows": [_notification_row(row, MCP_ALERT_DETAIL_TEXT_MAX_CHARS)], "truncated": False}
     if ticker:
         scanned = get_recent_alert_notifications(since, MCP_ALERTS_TICKER_SCAN_ROWS, text_contains=ticker)
-        rows = [_notification_row(r, MCP_ALERT_TEXT_MAX_CHARS) for r in scanned if _names_ticker(r["message_text"], ticker)]
-        part = _limited(rows)
+        matched = [r for r in scanned if _names_ticker(r["message_text"], ticker)]
+        counts = sorted(Counter(r["message_type"] for r in matched).items(), key=lambda kv: (-kv[1], kv[0]))
+        part = {"total": len(matched), "type_counts": dict(counts), **_limited([_notification_row(r, MCP_ALERT_TEXT_MAX_CHARS) for r in matched])}
         part["truncated"] = part["truncated"] or len(scanned) >= MCP_ALERTS_TICKER_SCAN_ROWS
         return part
+    counts = count_alert_notifications_by_type(since)
     rows = get_recent_alert_notifications(since, MCP_ALERTS_SUMMARY_ROWS + 1)
-    return _limited([_notification_row(r, MCP_ALERT_TEXT_MAX_CHARS) for r in rows], MCP_ALERTS_SUMMARY_ROWS)
+    return {"total": sum(counts.values()), "type_counts": counts, **_limited([_notification_row(r, MCP_ALERT_TEXT_MAX_CHARS) for r in rows], MCP_ALERTS_SUMMARY_ROWS)}
 
 
 def _trap_schedule_note(since: str, last_scan: str) -> str:
@@ -87,7 +93,7 @@ def _trap_schedule_note(since: str, last_scan: str) -> str:
     return f"; that was the last scheduled scan before the window, because the monitor scans only on its scheduled days and hours. The next scan is due at {iso_utc(next_run)}"
 
 
-def _trap_monitor(since: str, missing: list, ticker: Optional[str]) -> tuple:
+def _trap_monitor(since: str, missing: list, ticker: Optional[str], alert_id: Optional[int]) -> tuple:
     results = get_trap_monitor_results()
     last_scan = results[0]["scan_ts"] if results else None
     if last_scan is None:
@@ -110,17 +116,17 @@ def _trap_monitor(since: str, missing: list, ticker: Optional[str]) -> tuple:
         for r in flagged
     ]
     phase_counts = {phase: n for phase in ALERT_PHASES if (n := sum(1 for r in flagged if r["phase"] == phase))}
-    cap = MCP_ALERTS_MAX_ROWS if ticker else MCP_ALERTS_SUMMARY_ROWS
+    cap = MCP_ALERTS_MAX_ROWS if ticker else 0 if alert_id is not None else MCP_ALERTS_SUMMARY_ROWS
     return {"last_scan_at": iso_from_stored_utc(last_scan), "phase_counts": phase_counts, **_limited(rows, cap)}, parse_utc_epoch(last_scan) or None
 
 
 @server.tool(name="get_alerts", annotations=READ_ONLY)
 def get_alerts(days: DaysArg = 7, alert_id: AlertIdArg = None, ticker: Optional[str] = None) -> dict[str, Any]:
-    """Recent alerts: those the dashboard raised in the last `days` days (default 7, at most 30), and the tickers the Market Trap & Recovery Monitor currently flags with their phase. Without `ticker` the answer is a summary (capped lists) that fits the client's output limit; pass `ticker` to keep only that ticker's alerts and full rows, or `alert_id` (from a notification's id) for one alert in full. Reading only: nothing is sent or acknowledged."""
+    """Recent alerts: those the dashboard raised in the last `days` days (default 7, at most 30), and the tickers the Market Trap & Recovery Monitor currently flags with their phase. Without `ticker` the answer is a summary (capped lists, with the total and per-type count of every alert in the window) that fits the client's output limit; pass `ticker` to keep only that ticker's alerts and full rows, or `alert_id` (from a notification's id) for one alert in full. Reading only: nothing is sent or acknowledged."""
     ticker = valid_ticker(ticker) if ticker is not None else None
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     missing: list[str] = []
-    trap, last_scan_epoch = _trap_monitor(since, missing, ticker)
+    trap, last_scan_epoch = _trap_monitor(since, missing, ticker, alert_id)
     return envelope(
         {"days": days, "since": iso_from_stored_utc(since), "summary": ticker is None, "notifications": _notifications(since, alert_id, ticker), "trap_monitor": trap},
         as_of=last_scan_epoch, units=_UNITS, missing=missing, stale_after_seconds=TRAP_SCAN_STALE_AFTER_SECONDS,
