@@ -378,7 +378,7 @@
                 <button type="button" class="btn btn-primary" onclick="saveMcpTalkLimit()">💾 Save Talk Limit</button>
                 <div id="mcp-talk-limit-msg"></div>
                 {% set write_limit_fields = [
-                    ('changes_per_day', 'Changes per day', 'Executed changes per key or app per UTC day; an undo counts.'),
+                    ('changes_per_day', 'Changes per day', 'Executed changes per key or app per UTC day; an undo counts, but an undo of a change made the same day by the same key or app is not held to this cap.'),
                     ('adds_per_day', 'Additions per day', 'Watchlist additions among those changes; each one queues Yahoo data fetches. Cannot exceed Changes per day.'),
                     ('dip_radar_monitors', 'Dip Radar monitors', 'Dip Radar monitors the assistant may run at once, all keys and apps together; monitors you start yourself do not count.'),
                     ('dip_radar_days', 'Dip Radar days', 'The longest Dip Radar monitor the assistant may start or extend to, in days.'),

@@ -167,10 +167,14 @@ def _limits() -> dict:
     return load_config()["MCP_WRITE_LIMITS"]
 
 
-def _check_caps(who: caller_context.Caller, kind: str, ticker: str, now: datetime, new_monitor: bool = False) -> None:
+def _check_caps(who: caller_context.Caller, kind: str, ticker: str, now: datetime, new_monitor: bool = False,
+                undone_executed_at: Optional[str] = None) -> None:
+    """An undo of the connection's own change made today skips changes_per_day, so a full cap never locks in a mistake."""
     limit = _limits()
-    changes, adds = log.counts(who.kind, who.credential_id, _day_start(now))
-    if changes >= limit["changes_per_day"]:
+    day_start = _day_start(now)
+    changes, adds = log.counts(who.kind, who.credential_id, day_start)
+    same_day_undo = undone_executed_at is not None and undone_executed_at >= day_start
+    if changes >= limit["changes_per_day"] and not same_day_undo:
         _refuse_for_cap(who, kind, ticker, "changes_per_day", now)
     if kind in _ADD_KINDS and adds >= limit["adds_per_day"]:
         _refuse_for_cap(who, kind, ticker, "adds_per_day", now)
@@ -212,7 +216,8 @@ def _run(credential_kind: str, credential_id: int, kind: str, ticker: str, summa
 
 
 def _apply(who: caller_context.Caller, kind: str, ticker: str, summary: str, expected: dict, proposed: dict,
-           account_id: Optional[int] = None, undo_of: Optional[str] = None, new_monitor: bool = False) -> dict:
+           account_id: Optional[int] = None, undo_of: Optional[str] = None, new_monitor: bool = False,
+           undone_executed_at: Optional[str] = None) -> dict:
     from scheduling.scheduler_engine import restore_in_progress
 
     if restore_in_progress():
@@ -220,7 +225,7 @@ def _apply(who: caller_context.Caller, kind: str, ticker: str, summary: str, exp
     try:
         row, previous, new = _run(
             who.kind, who.credential_id, kind, ticker, summary, expected, proposed, account_id, undo_of,
-            check=lambda: _check_caps(who, kind, ticker, _now(), new_monitor),
+            check=lambda: _check_caps(who, kind, ticker, _now(), new_monitor, undone_executed_at),
         )
     except _Refused as refusal:
         raise ToolError(refusal.text)
@@ -401,7 +406,8 @@ def undo_change(change_id: str) -> dict:
     except _Refused as refusal:
         raise ToolError(refusal.text)
     restarts_monitor = kind == "undo_dip_radar_stop" and proposed.get("activated_by") == MCP_ACTIVATED_BY
-    return _apply(who, kind, row["ticker"], summary, expected, proposed, account_id, undo_of=row["id"], new_monitor=restarts_monitor)
+    return _apply(who, kind, row["ticker"], summary, expected, proposed, account_id, undo_of=row["id"], new_monitor=restarts_monitor,
+                  undone_executed_at=row["executed_at"])
 
 
 class UndoRefused(Exception):
