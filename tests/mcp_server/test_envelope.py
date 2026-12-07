@@ -3,9 +3,10 @@ from unittest.mock import patch
 
 import pytest
 
+from constants import MCP_DESCRIPTION_MAX_CHARS
 from mcp_server import envelope as envelope_module
 from scheduling.scheduler_manifest import job_label
-from mcp_server.envelope import EXPECTED_UNITS, NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_from_stored_utc
+from mcp_server.envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_from_stored_utc, split_units
 
 
 class TestEnvelope:
@@ -39,12 +40,17 @@ class TestEnvelope:
             result = envelope({}, as_of=None, units={}, missing=missing)
         assert result["incomplete"] is incomplete
 
+    def test_units_are_omitted_when_none_are_given_and_carried_when_given(self):
+        with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"):
+            assert "units" not in envelope({}, as_of=None, missing=[])
+            assert "units" not in envelope({}, as_of=None, units=None, missing=[])
+            assert envelope({}, as_of=None, units={"u": "v"}, missing=[])["units"] == {"u": "v"}
+
     def test_expected_gaps_move_to_expected_and_never_make_the_answer_incomplete(self):
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"):
             result = envelope({}, as_of=None, units={}, missing=[ExpectedGap("Recent listing")])
         assert result["expected"] == ["Recent listing"] and type(result["expected"][0]) is str
         assert result["missing"] == [] and result["incomplete"] is False
-        assert result["units"]["expected"] == EXPECTED_UNITS
 
     def test_expected_and_fault_gaps_are_split_and_only_the_fault_is_incomplete(self):
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"):
@@ -163,3 +169,21 @@ class TestDatedPart:
         part = dated_part(None, {"x": 1})
         assert {k: part[k] for k in ("as_of", "stale", "x")} == {"as_of": None, "stale": False, "x": 1}
         assert part["freshness"]["status"] != "behind"
+
+
+class TestSplitUnits:
+    def test_units_that_fit_are_appended_to_the_description(self):
+        described, inline = split_units("Does a thing.", {"a": "first", "b": "second"})
+        assert described == "Does a thing.\n\nResult fields:\n- a: first\n- b: second"
+        assert inline is None
+
+    def test_units_that_would_pass_the_limit_stay_with_the_answers(self):
+        units = {"a": "x" * MCP_DESCRIPTION_MAX_CHARS}
+        described, inline = split_units("Does a thing.", units)
+        assert described == "Does a thing." and inline == units
+
+    def test_the_limit_itself_still_fits(self):
+        base = "Does a thing."
+        room = MCP_DESCRIPTION_MAX_CHARS - len(base + "\n\nResult fields:\n- a: ")
+        described, inline = split_units(base, {"a": "x" * room})
+        assert len(described) == MCP_DESCRIPTION_MAX_CHARS and inline is None

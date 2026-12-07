@@ -5,7 +5,7 @@ from pages.page_helpers import get_portfolio_heat_row
 from risk.risk_orchestrator_engine import get_ticker_risk_contributions
 from scheduling.scheduler_engine import next_run_epoch
 
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, envelope, iso_from_stored_utc, iso_utc
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, envelope, iso_from_stored_utc, iso_utc, split_units
 from ..scope import ACCOUNT_ALL
 from ..server import READ_ONLY, server
 
@@ -41,9 +41,12 @@ def heat_summary(row: dict) -> tuple:
     }, missing
 
 
-@server.tool(name="get_heat_index", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "Portfolio Heat Index for all accounts combined (0-100 risk score, Green/Yellow/Red tier, its VaR, correlation and drawdown inputs) and the five positions with the highest Risk Contribution."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _HEAT_UNITS)
+
+
+@server.tool(name="get_heat_index", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_heat_index() -> dict[str, Any]:
-    """Portfolio Heat Index for all accounts combined (0-100 risk score, Green/Yellow/Red tier, its VaR, correlation and drawdown inputs) and the five positions with the highest Risk Contribution."""
     row = get_portfolio_heat_row(ACCOUNT_ALL)
     contributors = get_ticker_risk_contributions(HEAT_TOP_CONTRIBUTORS)
     missing = []
@@ -67,6 +70,6 @@ def get_heat_index() -> dict[str, Any]:
                 for c in contributors
             ],
         },
-        as_of=min(epochs) if epochs else None, units=_HEAT_UNITS, missing=missing,
+        as_of=min(epochs) if epochs else None, units=_INLINE_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, job_id="risk_orchestrator_job",
     )

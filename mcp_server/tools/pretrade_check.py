@@ -15,7 +15,7 @@ from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import clean_display_text, normalize_ticker
 from risk.xray_engine import XRayScopeUnavailable
 
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, envelope
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, envelope, split_units
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope, trading_accounts, valid_ticker
 from ..server import READ_ONLY, can_ask_form, server
 from .get_heat_index import heat_summary
@@ -97,7 +97,7 @@ def _sell_context(ticker: str, scope: str) -> dict[str, Any]:
     as_of = None if row is None else parse_utc_epoch(row["last_updated"]) or None
     return envelope(
         {"side": "sell", "ticker": ticker, "account": scope, "verdict": None, "note": _SELL_NOTE, "heat_index": heat},
-        as_of=as_of, units=_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        as_of=as_of, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
     )
 
 
@@ -132,17 +132,20 @@ def _buy_check(ticker: str, scope: str, amount: float) -> dict[str, Any]:
             "risk_cache_date": check["risk_cache_date"],
             "reverse_dcf": reverse_dcf, "reverse_dcf_note": reverse_dcf_note,
         },
-        as_of=date_epoch(check["risk_cache_date"]), units=_UNITS, missing=missing,
+        as_of=date_epoch(check["risk_cache_date"]), units=_INLINE_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
     )
 
 
-@server.tool(name="pretrade_check", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "Advisory what-if for adding amount (in the base currency) of ticker to account (\"all\", the default, or a scope_id from get_accounts): approve, warn or reject from the Portfolio Heat Index tier after the addition (an addition that lowers an already-Red score is warn), with the score before and after, the VaR, correlation and drawdown behind it and a smaller size that would help. side buy requires amount; a client that supports forms is asked for a missing amount, and for the account when none is named and there are several. side sell gives no verdict, only the account's current Heat Index. Nothing is stored and no data is fetched: a ticker without cached price history gets no verdict."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
+
+
+@server.tool(name="pretrade_check", annotations=READ_ONLY, description=_DESCRIPTION)
 def pretrade_check(
     ticker: TickerArg, side: Literal["buy", "sell"], amount: Optional[AmountArg] = None, account: Optional[AccountArg] = None,
     asked: Annotated[ElicitationResult[BaseModel], Resolve(_ask_buy_inputs)] = None,
 ) -> dict[str, Any]:
-    """Advisory what-if for adding amount (in the base currency) of ticker to account ("all", the default, or a scope_id from get_accounts): approve, warn or reject from the Portfolio Heat Index tier after the addition (an addition that lowers an already-Red score is warn), with the score before and after, the VaR, correlation and drawdown behind it and a smaller size that would help. side buy requires amount; a client that supports forms is asked for a missing amount, and for the account when none is named and there are several. side sell gives no verdict, only the account's current Heat Index. Nothing is stored and no data is fetched: a ticker without cached price history gets no verdict."""
     if asked.action != "accept":
         raise ToolError(_FORM_CLOSED)
     if asked.data is not None:

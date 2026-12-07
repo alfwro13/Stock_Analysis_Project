@@ -7,7 +7,7 @@ from db.database import get_connection
 from mcp_server.tools import pretrade_check as pretrade_tool
 from risk.xray_engine import XRayScopeUnavailable
 
-from .helpers import call, error_text, table_counts, tool_data
+from .helpers import call, error_text, table_counts, tool_data, tool_units
 
 pytestmark = pytest.mark.restore_tables("reverse_dcf")
 
@@ -57,8 +57,8 @@ class TestBuy:
     def test_envelope_verdict_and_units(self, mcp_client):
         with patch.object(pretrade_tool, "evaluate_pretrade_check", return_value=dict(_CHECK)) as engine:
             data = tool_data(_check(mcp_client))
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
-        assert data["units"]["amount/proposed_value"].startswith("BASE_CURRENCY")
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
+        assert tool_units(mcp_client, "pretrade_check")["amount/proposed_value"].startswith("BASE_CURRENCY")
         body = data["data"]
         assert (body["side"], body["ticker"], body["account"], body["proposed_value"]) == ("buy", "ZZPT", "all", 1000.0)
         assert (body["verdict"], body["tier"], body["phi_score"], body["breached_constraint"]) == ("warn", "YELLOW", 52.5, "Correlation")
@@ -77,7 +77,7 @@ class TestBuy:
         body = data["data"]
         assert (body["verdict"], body["tier"], body["phi_score"], body["phi_score_before"], body["tier_before"]) == ("warn", "RED", 84.0, 100.0, "RED")
         assert body["red_constraints"] == ["Correlation", "Drawdown"]
-        assert "red_constraints" in data["units"] and "phi_score_before / tier_before" in data["units"]
+        assert "red_constraints" in tool_units(mcp_client, "pretrade_check") and "phi_score_before / tier_before" in tool_units(mcp_client, "pretrade_check")
 
     def test_ticker_is_trimmed_and_upper_cased(self, mcp_client):
         with patch.object(pretrade_tool, "evaluate_pretrade_check", return_value=dict(_CHECK)) as engine:
@@ -161,7 +161,7 @@ class TestReverseDcf:
         assert body["reverse_dcf"] == {"implied_fcf_cagr": 0.2, "expectation_gap": 0.08, "verdict": verdict, "status": "ok"}
         assert phrase in body["reverse_dcf_note"]
         assert body["verdict"] == "warn" and data["missing"] == []
-        assert "equity-based" in data["units"]["reverse_dcf"] and "fraction points" in data["units"]["reverse_dcf"]
+        assert "equity-based" in tool_units(mcp_client, "pretrade_check")["reverse_dcf"] and "fraction points" in tool_units(mcp_client, "pretrade_check")["reverse_dcf"]
 
     @pytest.mark.parametrize("verdict", ["Reasonable", "Priced for Decline", None])
     def test_other_verdicts_carry_no_note(self, mcp_client, verdict):

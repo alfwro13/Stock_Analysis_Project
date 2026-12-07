@@ -7,7 +7,7 @@ from db.database import get_connection
 from db.helpers import parse_utc_epoch
 from mcp_server.tools import get_heat_index as get_heat_index_tool
 
-from .helpers import call, rpc, table_counts, tool_data
+from .helpers import call, rpc, table_counts, tool_data, tool_units
 
 
 _HEAT_ROW = {
@@ -57,8 +57,8 @@ class TestGetHeatIndex:
         persist_heat_index(dict(_HEAT_ROW))
         persist_ticker_contributions([_contribution("ZZH1", 80.0, "RED")])
         data = self._heat(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
-        assert data["units"]["phi_score"].startswith("0-100 composite")
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
+        assert tool_units(mcp_client, "get_heat_index")["phi_score"].startswith("0-100 composite")
         heat = data["data"]["heat_index"]
         assert (heat["phi_score"], heat["tier"]) == (62.5, "YELLOW")
         assert heat["var"] == {"pct_of_equity": 2.4, "tier": "YELLOW"}
@@ -90,7 +90,7 @@ class TestGetHeatIndex:
             data = self._heat(mcp_client)
         scheduled.assert_called_once_with("risk_orchestrator_job")
         assert data["data"]["next_scan_at"] == "2023-11-14T22:13:20Z"
-        assert "previous scan" in data["units"]["next_scan_at"]
+        assert "previous scan" in tool_units(mcp_client, "get_heat_index")["next_scan_at"]
 
     def test_unavailable_input_is_flagged_not_shown_as_zero(self, mcp_client, heat_tables):
         from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions

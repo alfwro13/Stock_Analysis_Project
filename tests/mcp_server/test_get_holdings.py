@@ -7,7 +7,7 @@ import pytest
 from accounts.portfolio_metrics_engine import set_position_target
 from db.database import get_connection
 
-from .helpers import call, table_counts, tool_data
+from .helpers import call, table_counts, tool_data, tool_units
 
 
 pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "reverse_dcf", "holding_price_limits")
@@ -20,9 +20,9 @@ class TestGetHoldings:
 
     def test_envelope_and_units(self, mcp_client, holdings_book):
         data, _ = self._rows(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
-        assert data["units"]["allocation_pct"].startswith("percent of that row's own account")
-        assert data["units"]["market_price"].count("GBp means pence")
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
+        assert tool_units(mcp_client, "get_holdings")["allocation_pct"].startswith("percent of that row's own account")
+        assert tool_units(mcp_client, "get_holdings")["market_price"].count("GBp means pence")
 
     def test_priced_position_with_cost_basis_pnl_weight_and_day_change(self, mcp_client, holdings_book):
         _, rows = self._rows(mcp_client, f"acct:{holdings_book['first']}")
@@ -41,7 +41,7 @@ class TestGetHoldings:
         data, rows = self._rows(mcp_client)
         assert rows[(holdings_book["first"], "ZZMCPA")]["position_targets"] == {"low_limit": 90.0, "high_limit": 150.0}
         assert rows[(holdings_book["first"], "ZZMCPB")]["position_targets"] == {"low_limit": None, "high_limit": None}
-        assert "Position Target" in data["units"]["position_targets"]
+        assert "Position Target" in tool_units(mcp_client, "get_holdings")["position_targets"]
 
     def test_reverse_dcf_fields_come_from_the_stored_row_and_are_null_without_one(self, mcp_client, holdings_book):
         conn = get_connection()
@@ -58,7 +58,7 @@ class TestGetHoldings:
         assert (row["implied_fcf_cagr"], row["expectation_gap"], row["dcf_verdict"]) == (0.09, -0.01, "Low Hurdle")
         other = rows[(holdings_book["first"], "ZZMCPB")]
         assert (other["implied_fcf_cagr"], other["expectation_gap"], other["dcf_verdict"]) == (None, None, None)
-        units = data["units"]["implied_fcf_cagr/expectation_gap/dcf_verdict"]
+        units = tool_units(mcp_client, "get_holdings")["implied_fcf_cagr/expectation_gap/dcf_verdict"]
         assert "0.07 = 7%" in units and "fraction points" in units and "equity-based" in units and "Priced for Perfection" in units
 
     def test_week_change_is_the_five_session_move_with_a_live_flag(self, mcp_client, holdings_book):
@@ -74,7 +74,7 @@ class TestGetHoldings:
         assert (unpriced["week_change_pct"], unpriced["week_change_is_live"]) == (None, None)
         line = next(m for m in data["missing"] if "week_change_pct" in m)
         assert "ZZMCPB" in line and "ZZMCPA" not in line
-        assert "week_change_pct" in data["units"] and "week_change_is_live" in data["units"]
+        assert "week_change_pct" in tool_units(mcp_client, "get_holdings") and "week_change_is_live" in tool_units(mcp_client, "get_holdings")
 
     def test_week_change_missing_line_names_only_tickers_without_a_value(self, mcp_client, holdings_book):
         with patch("mcp_server.tools.get_holdings.session_window_change_pct", return_value=None):
@@ -97,7 +97,7 @@ class TestGetHoldings:
         assert rows[(holdings_book["first"], "ZZMCPA")]["extended_hours_as_of"].endswith("Z")
         assert rows[(holdings_book["first"], "ZZMCPB")]["extended_hours_as_of"] is None
         assert not any("extended-hours tick" in item for item in data["missing"])
-        assert "preMarketTime" in data["units"]["extended_hours_as_of"]
+        assert "preMarketTime" in tool_units(mcp_client, "get_holdings")["extended_hours_as_of"]
 
     def test_a_tick_without_a_time_is_named_in_missing(self, mcp_client, holdings_book):
         conn = get_connection()

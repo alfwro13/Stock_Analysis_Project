@@ -36,6 +36,17 @@ def call(client, name, arguments=None, **kwargs):
     return rpc(client, "tools/call", {"name": name, "arguments": arguments or {}}, **kwargs)
 
 
+def tool_description(client, name):
+    tools = rpc(client, "tools/list").json()["result"]["tools"]
+    return next(tool["description"] for tool in tools if tool["name"] == name)
+
+
+def tool_units(client, name):
+    """The Result fields lines of a tool's description as {key: meaning}."""
+    listed = tool_description(client, name).split("\n\nResult fields:\n", 1)[1]
+    return {entry.split(": ", 1)[0]: entry.split(": ", 1)[1] for entry in listed.removeprefix("- ").split("\n- ")}
+
+
 def tool_data(response):
     assert response.status_code == 200, response.text
     result = response.json()["result"]

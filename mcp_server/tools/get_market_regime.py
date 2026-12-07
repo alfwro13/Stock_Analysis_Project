@@ -7,7 +7,7 @@ from macro.regime_engine import crash_veto_stress_threshold, current_hmm_regime,
 from macro.treasury_auction_engine import feed_status as auction_feed_status
 from utils import NON_YAHOO_REGISTRY_TICKERS
 
-from ..envelope import ExpectedGap, date_epoch, dated_part, envelope, iso_utc
+from ..envelope import ExpectedGap, date_epoch, dated_part, envelope, iso_utc, split_units
 from ..server import READ_ONLY, server
 
 _REGIME_UNITS = {
@@ -170,9 +170,12 @@ def _pulse_part(missing, epochs):
     return {"as_of": None if oldest is None else iso_utc(oldest), "stale": any(t["stale"] for t in tiles), "tiles": tiles}
 
 
-@server.tool(name="get_market_regime", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "Market-wide context: Market Regime (HMM) with US/UK turbulence class, Market Stress score, US/UK sovereign-yield threat levels, Treasury auction health, Fear & Greed and the Market Pulse tiles. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _REGIME_UNITS)
+
+
+@server.tool(name="get_market_regime", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_market_regime() -> dict[str, Any]:
-    """Market-wide context: Market Regime (HMM) with US/UK turbulence class, Market Stress score, US/UK sovereign-yield threat levels, Treasury auction health, Fear & Greed and the Market Pulse tiles. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing."""
     missing: list[str] = []
     epochs: list = []
     regime = _regime_part(missing, epochs)
@@ -188,7 +191,7 @@ def get_market_regime() -> dict[str, Any]:
             "market_regime": regime, "market_stress": stress, "macro_threat": threat,
             "treasury_auctions": treasury, "fear_greed": sentiment, "market_pulse": pulse,
         },
-        as_of=min(known) if known else None, units=_REGIME_UNITS, missing=missing,
+        as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
         behind=bool(behind_parts),
         behind_reason=f"Behind: {', '.join(behind_parts)} (each part's own freshness.reason says which run is late)" if behind_parts else None,
     )

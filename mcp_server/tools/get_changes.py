@@ -25,7 +25,7 @@ from news.sentiment_engine import bucket_fear_greed
 from time_engine import home_exchange_day_start_utc, home_exchange_local_date
 from utils import clean_display_text, is_synthetic_ticker
 
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc, split_units
 from ..freshness import pending
 from ..server import READ_ONLY, server
 
@@ -367,9 +367,12 @@ def _as_of_epoch(as_of: Optional[str]) -> Optional[float]:
     return datetime.strptime(as_of, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
 
-@server.tool(name="get_changes", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "What changed over the last `days` days (default 7, at most 30): alerts raised, Buy/Hold/Sell signal flips and Buy Recommendation flips and big price moves (relative to each ticker's own volatility) for Portfolio and Watchlist tickers, Portfolio Heat Index, market regime, Market Stress and Fear & Greed, Watchlist and Position Target changes, Buy/Sell/Dividend transactions, account value and news counts. Each part compares the latest stored value with the value at the start of the window; a history that is shorter than the window is named in missing, except the Heat Index and Buy Recommendation histories, which are new: listed in pending_features until their job first runs, then described in that part's notes while they are still shorter than the window. Reading only, from the dashboard's stored history."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
+
+
+@server.tool(name="get_changes", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_changes(days: DaysArg = 7) -> dict[str, Any]:
-    """What changed over the last `days` days (default 7, at most 30): alerts raised, Buy/Hold/Sell signal flips and Buy Recommendation flips and big price moves (relative to each ticker's own volatility) for Portfolio and Watchlist tickers, Portfolio Heat Index, market regime, Market Stress and Fear & Greed, Watchlist and Position Target changes, Buy/Sell/Dividend transactions, account value and news counts. Each part compares the latest stored value with the value at the start of the window; a history that is shorter than the window is named in missing, except the Heat Index and Buy Recommendation histories, which are new: listed in pending_features until their job first runs, then described in that part's notes while they are still shorter than the window. Reading only, from the dashboard's stored history."""
     today = home_exchange_local_date()
     since_date = today - timedelta(days=days)
     start_utc = home_exchange_day_start_utc(since_date)
@@ -387,6 +390,6 @@ def get_changes(days: DaysArg = 7) -> dict[str, Any]:
             data[name] = None
     epochs = [e for e in (_as_of_epoch((data[n] or {}).get("as_of")) for n in _SNAPSHOT_PARTS) if e is not None]
     return envelope(
-        data, as_of=max(epochs) if epochs else None, units=_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        data, as_of=max(epochs) if epochs else None, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
         features=("heat_index_history", "buy_recommendation_history"),
     )

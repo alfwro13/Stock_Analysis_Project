@@ -10,7 +10,7 @@ from db.helpers import parse_utc_epoch
 from notifications.notification_engine import ALERT_MESSAGE_TYPES
 from scheduling.scheduler_engine import job_label
 
-from .helpers import call, emptied_tables, rpc, table_counts, tool_data
+from .helpers import call, emptied_tables, rpc, table_counts, tool_data, tool_units
 
 _STAMP = "%Y-%m-%d %H:%M:%S"
 _TABLES = ("system_notifications", "trap_monitor_results")
@@ -60,8 +60,8 @@ class TestGetAlerts:
     def test_envelope_units_and_default_window(self, mcp_client, alert_tables):
         _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=10))
         data = self._alerts(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
-        assert {"days", "summary", "notifications", "trap_monitor"} <= set(data["units"])
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
+        assert {"days", "summary", "notifications", "trap_monitor"} <= set(tool_units(mcp_client, "get_alerts"))
         assert data["data"]["days"] == 7 and data["data"]["summary"] is True
         assert set(data["data"]) == {"days", "since", "summary", "notifications", "trap_monitor"}
         assert data["as_of"] is not None and data["missing"] == []

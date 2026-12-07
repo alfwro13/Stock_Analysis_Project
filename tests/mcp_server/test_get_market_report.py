@@ -7,7 +7,7 @@ from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_MAX_ROWS
 from db.helpers import get_latest_quant_date
 
 from . import discovery_seed as seed
-from .helpers import call, error_text, rpc, table_counts, tool_data
+from .helpers import call, error_text, rpc, table_counts, tool_data, tool_units
 
 pytestmark = pytest.mark.restore_tables(*seed.TABLES)
 
@@ -186,7 +186,7 @@ def test_envelope_carries_criteria_units_and_the_quant_date(mcp_client):
     result = tool_data(call(mcp_client, "get_market_report", {"report": "mean_reversion"}))
     assert result["data"]["criteria"].startswith("Long-term uptrend")
     assert result["data"]["as_of"].startswith(get_latest_quant_date())
-    assert "debt_to_equity" in result["units"]
+    assert "debt_to_equity" in tool_units(mcp_client, "get_market_report")
     assert result["data"]["stale"] is False
 
 

@@ -14,7 +14,7 @@ from utils import is_iso_date
 
 from .. import freshness
 from ..discovery import list_flags
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc, split_units
 from ..server import READ_ONLY, server
 
 DaysArg = Annotated[int, Field(ge=1, le=MCP_CALENDAR_MAX_DAYS)]
@@ -134,9 +134,12 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
     return part, run_epoch
 
 
-@server.tool(name="get_calendar", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "What is coming up in the next `days` days (default 7, at most 30): earnings and ex-dividend dates of the Portfolio and Watchlist tickers, and the High- and Medium-impact US and UK macro releases (central-bank decisions, CPI, jobs, PMIs; each row's impact is High or Medium and only High rows get the surprise model) with forecast, previous value, the actual once a source holds it (US CPI, jobs, UK CPI, policy rates) and the dashboard's surprise model; macro events also reach back a few days so a recent release shows its result. Reading only. The macro calendar covers the current week, so later releases are reported as missing (on a Saturday or Sunday, as macro_events.note)."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
+
+
+@server.tool(name="get_calendar", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_calendar(days: DaysArg = 7) -> dict[str, Any]:
-    """What is coming up in the next `days` days (default 7, at most 30): earnings and ex-dividend dates of the Portfolio and Watchlist tickers, and the High- and Medium-impact US and UK macro releases (central-bank decisions, CPI, jobs, PMIs; each row's impact is High or Medium and only High rows get the surprise model) with forecast, previous value, the actual once a source holds it (US CPI, jobs, UK CPI, policy rates) and the dashboard's surprise model; macro events also reach back a few days so a recent release shows its result. Reading only. The macro calendar covers the current week, so later releases are reported as missing (on a Saturday or Sunday, as macro_events.note)."""
     now = datetime.now(timezone.utc)
     today = now.strftime("%Y-%m-%d")
     last_day = (now + timedelta(days=days)).strftime("%Y-%m-%d")
@@ -156,4 +159,4 @@ def get_calendar(days: DaysArg = 7) -> dict[str, Any]:
         "macro_events": macro,
     }
     known = [e for e in (*earnings_epochs, *ex_div_epochs, macro_epoch) if e is not None]
-    return envelope(data, as_of=min(known) if known else None, units=_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS)
+    return envelope(data, as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS)

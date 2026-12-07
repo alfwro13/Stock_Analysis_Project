@@ -23,7 +23,7 @@ from data_sources import router
 from data_sources.types import Dataset
 
 from .. import freshness, research
-from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc
+from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, split_units
 from ..prices import extended_part, cached_price
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
@@ -232,9 +232,12 @@ def _reverse_dcf(row: dict) -> dict:
     }
 
 
-@server.tool(name="get_ticker_snapshot", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "One-stop view of a ticker the dashboard tracks (held, watched, in its universe scan, or researched with research_tickers): regular-session price with extended hours kept apart, trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML confidence, tail risk (VaR), news sentiment, Position Targets per account, next earnings, and the progress or result of its on-demand research. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing. When no cached price exists the tool makes one live Yahoo quote request and saves it to the shared quote cache."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
+
+
+@server.tool(name="get_ticker_snapshot", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
-    """One-stop view of a ticker the dashboard tracks (held, watched, in its universe scan, or researched with research_tickers): regular-session price with extended hours kept apart, trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML confidence, tail risk (VaR), news sentiment, Position Targets per account, next earnings, and the progress or result of its on-demand research. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing. When no cached price exists the tool makes one live Yahoo quote request and saves it to the shared quote cache."""
     ticker, row, asset, watched = _resolve(ticker)
     missing: list[str] = []
     epochs: list = []
@@ -335,6 +338,6 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             "position_targets": _position_targets(ticker, asset, watched),
             "next_earnings": next_earnings,
         },
-        as_of=min(known) if known else None, units=_UNITS, missing=missing,
+        as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"),
     )
