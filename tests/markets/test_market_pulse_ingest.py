@@ -1763,6 +1763,25 @@ class TestQuoteSourceProvenance:
 
     def teardown_method(self):
         _clear_cache(self.TICKER)
+        conn = None
+        try:
+            conn = _conn()
+            conn.execute("DELETE FROM data_provenance WHERE dataset = ? AND key = ?", (Dataset.QUOTE_SNAPSHOT.value, self.TICKER))
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+
+    def _seed_extended_price_source(self):
+        conn = None
+        try:
+            conn = _conn()
+            conn.execute("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES (?, ?, 'extended_price', 'testsrc', '2026-12-01 00:00:00')",
+                         (Dataset.QUOTE_SNAPSHOT.value, self.TICKER))
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
 
     def _pulse(self, fetched):
         p1, p2 = _pulse_patches(self.TICKER, _flat_daily_df([100.0, 100.5]), _flat_live_df(101.0))
@@ -1778,28 +1797,23 @@ class TestQuoteSourceProvenance:
         assert _provenance_rows(self.TICKER) == {}
 
     def test_upsert_live_price_records_its_source_and_a_yahoo_call_clears_it(self):
-        _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0, source="testsrc")
-        assert _provenance_rows(self.TICKER) == {"price": "testsrc"}
-        _mw.upsert_live_price(self.TICKER, "Test Co", 111.0, 100.0)
+        """Session pinned closed: an open regular session also records extended_price, so the real clock would decide the result."""
+        with patch("markets.market_pulse_write.is_exchange_open", return_value=False):
+            _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0, source="testsrc")
+            assert _provenance_rows(self.TICKER) == {"price": "testsrc"}
+            _mw.upsert_live_price(self.TICKER, "Test Co", 111.0, 100.0)
         assert _provenance_rows(self.TICKER) == {}
 
     def test_an_open_regular_session_also_moves_the_extended_price_source(self):
-        _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0, source="testsrc")
-        conn = _conn()
-        conn.execute("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES (?, ?, 'extended_price', 'testsrc', '2026-12-01 00:00:00')",
-                     (Dataset.QUOTE_SNAPSHOT.value, self.TICKER))
-        conn.commit()
-        conn.close()
+        with patch("markets.market_pulse_write.is_exchange_open", return_value=False):
+            _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0, source="testsrc")
+        self._seed_extended_price_source()
         with patch("markets.market_pulse_write.is_exchange_open", return_value=True):
             _mw.upsert_live_price(self.TICKER, "Test Co", 111.0, 100.0)
         assert _provenance_rows(self.TICKER) == {}
 
     def test_a_closed_regular_session_leaves_the_extended_price_source(self):
-        conn = _conn()
-        conn.execute("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES (?, ?, 'extended_price', 'testsrc', '2026-12-01 00:00:00')",
-                     (Dataset.QUOTE_SNAPSHOT.value, self.TICKER))
-        conn.commit()
-        conn.close()
+        self._seed_extended_price_source()
         with patch("markets.market_pulse_write.is_exchange_open", return_value=False):
             _mw.upsert_live_price(self.TICKER, "Test Co", 111.0, 100.0)
         assert _provenance_rows(self.TICKER) == {"extended_price": "testsrc"}
