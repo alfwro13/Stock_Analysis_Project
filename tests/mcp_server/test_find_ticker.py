@@ -6,7 +6,7 @@ import pytest
 from constants import MCP_DISCOVERY_NAME_MAX_CHARS, MCP_FIND_TICKER_MAX_RESULTS
 from db.database import get_connection
 
-from .helpers import call, tool_data
+from .helpers import call, tool_data, tool_units
 
 pytestmark = [pytest.mark.usefixtures("offline_yahoo"), pytest.mark.restore_tables("stock_signals")]
 
@@ -118,5 +118,5 @@ class TestEmptyAndArguments:
         yahoo.search_ticker.assert_not_called()
 
     def test_the_envelope_documents_every_field(self, mcp_client, yahoo):
-        units = found(mcp_client, "Nothing Local")["units"]
+        units = tool_units(mcp_client, "find_ticker")
         assert {"matches", "scope", "has_data", "source", "exchange"} <= set(units)

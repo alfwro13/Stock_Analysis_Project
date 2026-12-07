@@ -6,7 +6,7 @@ from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
 from helpers.portfolio_service import persisted_fx_reads
 from risk.xray_engine import XRayScopeUnavailable, assemble_xray_report
 
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, envelope
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, envelope, split_units
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope
 from ..server import READ_ONLY, server
 
@@ -141,9 +141,12 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
     return data, missing
 
 
-@server.tool(name="get_xray", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "Portfolio X-ray summary: concentration, beta, volatility, drawdown, VaR, correlation, sector, continent, country and currency exposure and breaches of the X-Ray Allocation Targets; account is \"all\" or a scope_id from get_accounts."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _XRAY_UNITS)
+
+
+@server.tool(name="get_xray", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_xray(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
-    """Portfolio X-ray summary: concentration, beta, volatility, drawdown, VaR, correlation, sector, continent, country and currency exposure and breaches of the X-Ray Allocation Targets; account is "all" or a scope_id from get_accounts."""
     scope = resolve_scope(account, allow_ghostfolio=True)
     try:
         with persisted_fx_reads():
@@ -152,6 +155,6 @@ def get_xray(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
         raise ToolError(str(e)) from e
     data, missing = _xray_summary(report)
     return envelope(
-        data, as_of=date_epoch(report["risk_metrics"]["cache_date"]), units=_XRAY_UNITS, missing=missing,
+        data, as_of=date_epoch(report["risk_metrics"]["cache_date"]), units=_INLINE_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
     )

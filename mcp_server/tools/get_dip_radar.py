@@ -10,7 +10,7 @@ from constants import MCP_DIP_RADAR_RECENT_DAYS, MCP_DIP_RADAR_SCAN_STALE_SECOND
 from db.mcp_write_log import dip_radar_start
 from markets.market_session_helpers import is_exchange_open, is_quote_settled
 
-from ..envelope import envelope, iso_from_stored_utc, iso_utc
+from ..envelope import envelope, iso_from_stored_utc, iso_utc, split_units
 from ..server import READ_ONLY, server
 
 _UNITS = {
@@ -60,9 +60,12 @@ def _last_session(ticker: str, currency: str) -> Optional[tuple[str, float]]:
     return day.isoformat(), time_engine.session_close_utc(exchange, day).timestamp() - delay
 
 
-@server.tool(name="get_dip_radar", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "Dip Radar watches a ticker intraday for a capitulation bottom and scores it 0-100 (an alert fires at 65 or more). Lists every running monitor, the operator's and those you started over MCP, with its latest score, the reasons behind it and the RSI, Bollinger and VWAP figures, plus the MCP-started monitors that ended or fired in the last 2 days. Call it to follow up on the monitors you started over MCP: report each one's score, whether it shows a bottom and what the reasons say, then check the ticker with get_ticker_snapshot. Reading only: use change_dip_radar to start, extend or stop a monitor."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
+
+
+@server.tool(name="get_dip_radar", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_dip_radar() -> dict[str, Any]:
-    """Dip Radar watches a ticker intraday for a capitulation bottom and scores it 0-100 (an alert fires at 65 or more). Lists every running monitor, the operator's and those you started over MCP, with its latest score, the reasons behind it and the RSI, Bollinger and VWAP figures, plus the MCP-started monitors that ended or fired in the last 2 days. Call it to follow up on the monitors you started over MCP: report each one's score, whether it shows a bottom and what the reasons say, then check the ticker with get_ticker_snapshot. Reading only: use change_dip_radar to start, extend or stop a monitor."""
     now = _now()
     now_stored = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     since = (datetime.fromtimestamp(now, timezone.utc) - timedelta(days=MCP_DIP_RADAR_RECENT_DAYS)).date().isoformat()
@@ -110,4 +113,4 @@ def get_dip_radar() -> dict[str, Any]:
     if short:
         reasons.append(f"the latest Dip Radar scan of {', '.join(short)} is from more than {minutes} minutes before its market's last close, so the end of that session was not scanned")
     reason = f"Older than expected: {'; '.join(reasons)}." if reasons else None
-    return envelope(data, as_of=newest, units=_UNITS, missing=missing, behind=bool(reasons), behind_reason=reason)
+    return envelope(data, as_of=newest, units=_INLINE_UNITS, missing=missing, behind=bool(reasons), behind_reason=reason)

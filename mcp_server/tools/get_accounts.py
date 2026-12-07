@@ -6,7 +6,7 @@ from db.account_store import get_performance_cache
 from helpers.portfolio_service import persisted_fx_reads
 from time_engine import last_settled_session_close_utc
 
-from ..envelope import ENVELOPE_EXCHANGES, envelope, iso_utc
+from ..envelope import ENVELOPE_EXCHANGES, envelope, iso_utc, split_units
 from ..prices import refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason
 from ..server import READ_ONLY, server
 
@@ -31,9 +31,12 @@ _COST_BASIS_DEPENDENT = (
 )
 
 
-@server.tool(name="get_accounts", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "List every account (Trading, Pension, House, plus Ghostfolio accounts when enabled) with cash, equity value, P/L, period gains and the last session's move (day_pnl) in the base currency."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _ACCOUNT_UNITS)
+
+
+@server.tool(name="get_accounts", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_accounts() -> dict[str, Any]:
-    """List every account (Trading, Pension, House, plus Ghostfolio accounts when enabled) with cash, equity value, P/L, period gains and the last session's move (day_pnl) in the base currency."""
     missing = []
     with persisted_fx_reads():
         holdings = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
@@ -99,4 +102,4 @@ def get_accounts() -> dict[str, Any]:
         last_close = max(last_settled_session_close_utc(exchange) for exchange in ENVELOPE_EXCHANGES).timestamp()
         if as_of < last_close - SNAPSHOT_AFTER_CLOSE_GRACE_SECONDS:
             behind, reason = True, f"The account snapshot ({iso_utc(as_of)}) is older than the last market close ({iso_utc(last_close)})."
-    return envelope({"accounts": rows}, as_of=as_of, units=_ACCOUNT_UNITS, missing=missing, behind=behind, behind_reason=reason)
+    return envelope({"accounts": rows}, as_of=as_of, units=_INLINE_UNITS, missing=missing, behind=behind, behind_reason=reason)

@@ -5,7 +5,7 @@ import pytest
 
 from db.database import get_connection, get_performance_cache
 
-from .helpers import call, tool_data
+from .helpers import call, tool_data, tool_units
 
 pytestmark = pytest.mark.restore_tables("accounts")
 
@@ -17,10 +17,10 @@ class TestGetAccounts:
 
     def test_envelope_is_present_on_the_tool_response(self, mcp_client, seeded_accounts):
         data, _ = self._rows(mcp_client)
-        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
+        assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
         assert set(data["market_state"]) == {"LSE", "NYSE"}
         assert set(data["market_state"].values()) <= {"open", "pre", "post", "closed"}
-        assert data["units"]["amounts"].startswith("BASE_CURRENCY")
+        assert tool_units(mcp_client, "get_accounts")["amounts"].startswith("BASE_CURRENCY")
 
     def test_behind_held_quotes_are_refreshed_and_the_holdings_rebuilt_before_judging(self, mcp_client, seeded_accounts):
         from accounts import portfolio_metrics_engine
@@ -206,8 +206,8 @@ class TestDayPnl:
 
     def test_units_explain_the_baseline_of_gain_1d_and_the_meaning_of_day_pnl(self, mcp_client, seeded_accounts):
         data, _ = self._accounts(mcp_client)
-        assert "snapshot" in data["units"]["gain_1d/1w/1m/3m/1y"] and "day_pnl" in data["units"]["gain_1d/1w/1m/3m/1y"]
-        assert "get_holdings" in data["units"]["day_pnl"] and "never a partial sum" in data["units"]["day_pnl"]
+        assert "snapshot" in tool_units(mcp_client, "get_accounts")["gain_1d/1w/1m/3m/1y"] and "day_pnl" in tool_units(mcp_client, "get_accounts")["gain_1d/1w/1m/3m/1y"]
+        assert "get_holdings" in tool_units(mcp_client, "get_accounts")["day_pnl"] and "never a partial sum" in tool_units(mcp_client, "get_accounts")["day_pnl"]
 
 
 class TestSnapshotFreshness:

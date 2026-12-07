@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, create_model
 from constants import MCP_DASH_MENU_MAX_ITEMS
 
 from ..dash_menu import playbook_payload, stored_menu
-from ..envelope import envelope
+from ..envelope import envelope, split_units
 from ..server import READ_ONLY, can_ask_form, server
 
 _UNITS = {
@@ -38,23 +38,26 @@ def _menu_rows(entries: list) -> list:
     return [{"number": n, "question": e["question"], "playbook": e["playbook"]} for n, e in enumerate(entries, start=1)]
 
 
-@server.tool(name="get_dash_menu", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "The operator's Dash menu of ready-made questions. Call it when the user says \"Dash menu\". A client that supports forms shows the menu as a pick list and the answer is the picked question with its playbook. Otherwise the answer is the numbered menu: show it, wait for the user's number, then call again with choice=<number>. Follow the picked playbook: load a skill's uri, or follow a prompt's steps. Read-only."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
+
+
+@server.tool(name="get_dash_menu", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_dash_menu(
     choice: Annotated[Optional[int], Field(ge=1, le=MCP_DASH_MENU_MAX_ITEMS)] = None,
     asked: Annotated[ElicitationResult[BaseModel], Resolve(_ask_choice)] = None,
 ) -> dict[str, Any]:
-    """The operator's Dash menu of ready-made questions. Call it when the user says "Dash menu". A client that supports forms shows the menu as a pick list and the answer is the picked question with its playbook. Otherwise the answer is the numbered menu: show it, wait for the user's number, then call again with choice=<number>. Follow the picked playbook: load a skill's uri, or follow a prompt's steps. Read-only."""
     entries = stored_menu()
     missing = [] if entries else [_EMPTY]
     missing += [f"Menu entry {n}: its playbook {e['lost_playbook']} no longer exists, so answer the question the usual way." for n, e in enumerate(entries, start=1) if e["lost_playbook"]]
     if asked.action != "accept":
-        return envelope({"menu": _menu_rows(entries), "picked": None, "closed": True}, as_of=None, units=_UNITS, missing=missing, behind=False)
+        return envelope({"menu": _menu_rows(entries), "picked": None, "closed": True}, as_of=None, units=_INLINE_UNITS, missing=missing, behind=False)
     if asked.data is not None:
         choice = _option_labels(entries).index(asked.data.question) + 1
     if choice is None:
-        return envelope({"menu": _menu_rows(entries), "picked": None, "closed": False}, as_of=None, units=_UNITS, missing=missing, behind=False)
+        return envelope({"menu": _menu_rows(entries), "picked": None, "closed": False}, as_of=None, units=_INLINE_UNITS, missing=missing, behind=False)
     if choice > len(entries):
         raise ToolError(f"choice must be a menu number from 1 to {len(entries)}." if entries else _EMPTY)
     entry = entries[choice - 1]
     picked = {"number": choice, "question": entry["question"], "playbook": playbook_payload(entry["playbook"])}
-    return envelope({"menu": None, "picked": picked, "closed": False}, as_of=None, units=_UNITS, missing=missing, behind=False)
+    return envelope({"menu": None, "picked": picked, "closed": False}, as_of=None, units=_INLINE_UNITS, missing=missing, behind=False)

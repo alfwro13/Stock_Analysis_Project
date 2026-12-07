@@ -140,6 +140,7 @@ MCP_TICKER_MAX_CHARS        = 64               # `ticker` argument of the MCP Se
 MCP_ALERTS_MAX_DAYS         = 30               # `days` of get_alerts: system_notifications is pruned after 30 days, so a longer window adds nothing
 MCP_ALERTS_MAX_ROWS         = 50               # rows returned per source by get_alerts with a ticker or alert_id
 MCP_ALERTS_SUMMARY_ROWS     = 25               # notification and Trap Monitor rows returned by get_alerts without a ticker or alert_id (the full lists overrun the client's output limit)
+MCP_DESCRIPTION_MAX_CHARS   = 4000             # MCP tool description and server instructions: some clients cut text past 4,096 characters, so a tool's units ride in its description only below this
 MCP_ALERT_TEXT_MAX_CHARS    = 500              # alert message text returned by get_alerts
 MCP_ALERT_DETAIL_TEXT_MAX_CHARS = 4000        # alert message text returned when get_alerts is asked for one alert_id
 MCP_ALERTS_TICKER_SCAN_ROWS = 500              # notification rows read per get_alerts ticker filter before the whole-word check and the row cap

@@ -7,7 +7,7 @@ from constants import MCP_DISCOVERY_NAME_MAX_CHARS, MCP_FIND_TICKER_MAX_RESULTS,
 from db.helpers import get_stock_signal_tickers, local_ticker_scopes, search_local_tickers
 from utils import clean_display_text, ignored_tickers_set, is_excluded_from_yahoo_fetch, is_valid_ticker
 from data_sources.yahoo_engine import yahoo_engine
-from ..envelope import envelope
+from ..envelope import envelope, split_units
 from ..server import READ_ONLY, server
 
 _UNITS = {
@@ -18,7 +18,7 @@ _UNITS = {
     "exchange": "exchange name from Yahoo Finance search; null for a dashboard match",
 }
 
-_DESCRIPTION = (
+_DESCRIPTION_TEXT = (
     "Finds tickers by company name or ticker, including companies outside the Portfolio, Watchlist and the dashboard's universe. "
     "Searches dashboard data first and asks Yahoo Finance only when no dashboard ticker or company name starts with the query. "
     "Each match gives ticker, name, quote type, scope (Portfolio, Watchlist, Universe or not tracked), has_data (get_ticker_snapshot answers now) "
@@ -32,6 +32,9 @@ def _strong_local_match(query: str, matches: list) -> bool:
         needle in (m["ticker"].upper(), m["ticker"].upper().split(".")[0]) or (m["company_name"] or "").upper().startswith(needle)
         for m in matches
     )
+
+
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 
 @server.tool(name="find_ticker", description=_DESCRIPTION, annotations=READ_ONLY)
@@ -57,4 +60,4 @@ def find_ticker(query: Annotated[str, Field(min_length=1, max_length=TICKER_SEAR
         }
         for m in matches[:MCP_FIND_TICKER_MAX_RESULTS]
     ]
-    return envelope({"matches": rows}, as_of=time.time(), units=_UNITS, missing=[])
+    return envelope({"matches": rows}, as_of=time.time(), units=_INLINE_UNITS, missing=[])

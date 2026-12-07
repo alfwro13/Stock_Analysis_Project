@@ -5,7 +5,7 @@ from pydantic import Field
 
 from constants import MCP_RESEARCH_LIMIT_BOUNDS
 from .. import research
-from ..envelope import envelope
+from ..envelope import envelope, split_units
 from ..server import RESEARCH, server
 from .get_ticker_snapshot import TickerArg
 
@@ -17,7 +17,7 @@ _UNITS = {
     "change_id": "id of the Recent Changes row that logs the research of that ticker",
 }
 
-_DESCRIPTION = (
+_DESCRIPTION_TEXT = (
     "Researches tickers on demand: fetches fresh Yahoo Finance data for each and runs the dashboard's engines on it (profile, prices, fundamentals, "
     "quant scan and signals, ML confidence, tail risk, sentiment, live quote, news, forensic scores, Reverse DCF), so get_ticker_snapshot can then "
     "answer for a ticker outside the Portfolio and Watchlist, or one whose data is behind. It writes only the dashboard's shared data caches, never "
@@ -30,7 +30,10 @@ _DESCRIPTION = (
 
 
 def result_envelope(run: research.Run) -> dict[str, Any]:
-    return envelope(research.run_data(run), as_of=time.time(), units=_UNITS, missing=[])
+    return envelope(research.run_data(run), as_of=time.time(), units=_INLINE_UNITS, missing=[])
+
+
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 
 @server.tool(name="research_tickers", description=_DESCRIPTION, annotations=RESEARCH)

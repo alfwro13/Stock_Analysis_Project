@@ -9,7 +9,7 @@ from helpers.portfolio_service import persisted_fx_reads
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_synthetic_ticker
 
-from ..envelope import envelope, iso_utc
+from ..envelope import envelope, iso_utc, split_units
 from ..prices import refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason
 from ..scope import ACCOUNT_ALL, AccountArg, ghostfolio_scope_ids, resolve_scope
 from ..server import READ_ONLY, server
@@ -58,9 +58,12 @@ def _holding_row(h: dict, week: Optional[tuple], dcf: Optional[dict]) -> dict:
     }
 
 
-@server.tool(name="get_holdings", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "Open positions per built-in Trading account (shares, cost basis, market value, P/L, allocation within the account, day change, 5-session week change, Position Targets); account is \"all\" or a scope_id from get_accounts."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _HOLDING_UNITS)
+
+
+@server.tool(name="get_holdings", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
-    """Open positions per built-in Trading account (shares, cost basis, market value, P/L, allocation within the account, day change, 5-session week change, Position Targets); account is "all" or a scope_id from get_accounts."""
     scope = resolve_scope(account, allow_ghostfolio=False)
     with persisted_fx_reads():
         rows = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
@@ -93,7 +96,7 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
     return envelope(
         {"account": scope, "holdings": [_holding_row(r, week.get(r["ticker"]), reverse_dcf.get(r["ticker"])) for r in rows]},
         as_of=oldest_quote_epoch(sorted({r["ticker"] for r in rows}), skip_daily_priced=True),
-        units=_HOLDING_UNITS,
+        units=_INLINE_UNITS,
         missing=missing,
         behind=bool(stale), behind_reason=stale_quotes_reason(stale),
         features=("reverse_dcf",),

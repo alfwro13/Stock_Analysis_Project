@@ -12,7 +12,7 @@ from db import mcp_write_log as log
 from db.database import get_connection
 from mcp_server import caller, keys, research, writes
 
-from .helpers import MCP_KEY, RESEARCH_NOT_ENABLED, call, error_text, tool_data
+from .helpers import MCP_KEY, RESEARCH_NOT_ENABLED, call, error_text, tool_data, tool_units
 
 pytestmark = [
     pytest.mark.usefixtures("offline_yahoo"),
@@ -216,7 +216,7 @@ class TestQueuedReply:
 
     def test_the_envelope_marks_nothing_missing(self, mcp_client, thread):
         data = tool_data(research_call(mcp_client, [A]))
-        assert data["missing"] == [] and "run_id" in data["units"] and "estimated_minutes" in data["units"]
+        assert data["missing"] == [] and "run_id" in tool_units(mcp_client, "research_tickers") and "estimated_minutes" in tool_units(mcp_client, "research_tickers")
 
 
 class TestWorker:

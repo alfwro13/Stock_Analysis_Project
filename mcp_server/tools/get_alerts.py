@@ -21,7 +21,7 @@ from scheduling.scheduler_engine import job_label, last_due_run_epoch, next_run_
 from time_engine import parse_stored_utc
 from utils import clean_display_text
 
-from ..envelope import ExpectedGap, envelope, iso_from_stored_utc, iso_utc
+from ..envelope import ExpectedGap, envelope, iso_from_stored_utc, iso_utc, split_units
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
 
@@ -120,15 +120,18 @@ def _trap_monitor(since: str, missing: list, ticker: Optional[str], alert_id: Op
     return {"last_scan_at": iso_from_stored_utc(last_scan), "phase_counts": phase_counts, **_limited(rows, cap)}, parse_utc_epoch(last_scan) or None
 
 
-@server.tool(name="get_alerts", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "Recent alerts: those the dashboard raised in the last `days` days (default 7, at most 30), and the tickers the Market Trap & Recovery Monitor currently flags with their phase. Without `ticker` the answer is a summary (capped lists, with the total and per-type count of every alert in the window) that fits the client's output limit; pass `ticker` to keep only that ticker's alerts and full rows, or `alert_id` (from a notification's id) for one alert in full. Reading only: nothing is sent or acknowledged."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
+
+
+@server.tool(name="get_alerts", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_alerts(days: DaysArg = 7, alert_id: AlertIdArg = None, ticker: Optional[str] = None) -> dict[str, Any]:
-    """Recent alerts: those the dashboard raised in the last `days` days (default 7, at most 30), and the tickers the Market Trap & Recovery Monitor currently flags with their phase. Without `ticker` the answer is a summary (capped lists, with the total and per-type count of every alert in the window) that fits the client's output limit; pass `ticker` to keep only that ticker's alerts and full rows, or `alert_id` (from a notification's id) for one alert in full. Reading only: nothing is sent or acknowledged."""
     ticker = valid_ticker(ticker) if ticker is not None else None
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     missing: list[str] = []
     trap, last_scan_epoch = _trap_monitor(since, missing, ticker, alert_id)
     return envelope(
         {"days": days, "since": iso_from_stored_utc(since), "summary": ticker is None, "notifications": _notifications(since, alert_id, ticker), "trap_monitor": trap},
-        as_of=last_scan_epoch, units=_UNITS, missing=missing, stale_after_seconds=TRAP_SCAN_STALE_AFTER_SECONDS,
+        as_of=last_scan_epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=TRAP_SCAN_STALE_AFTER_SECONDS,
         job_id=TRAP_MONITOR_JOB_ID,
     )

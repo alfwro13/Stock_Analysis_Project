@@ -31,7 +31,7 @@ from risk.xray_engine import BENCHMARK_SYMBOL
 
 from .. import freshness
 from ..discovery import CompositeScore, list_flags
-from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, envelope, iso_utc
+from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, envelope, iso_utc, split_units
 from ..server import READ_ONLY, server
 from ..prices import cached_price, refresh_behind_quotes
 
@@ -109,7 +109,11 @@ def _without_nulls(value: Any) -> Any:
     return {key: item for key, item in kept.items() if item is not None and item != {}}
 
 
-@server.tool(name="get_watchlist", annotations=READ_ONLY)
+_DESCRIPTION_TEXT = "Watchlist tickers with their key signals, as the Watchlist page shows them and in its order: regular-session price, System Verdict and composite score, trend, RSI, momentum, ML confidence, Trap Monitor phase, Signal Pillar Confluence, Buy Recommendation, Regime-Weighted Conviction Score, Position Targets and next earnings. Tickers you also hold are included and flagged held. Returns one page (default 25, at most 50 tickers); total_matches, truncated and next_offset say whether to ask for more with offset, and scope, min_composite_score and only_buy_recommended narrow the list first. Behind quotes on the returned page are fetched first (a short wait), so prices are as fresh as the market allows. A value that is not available is null and listed in missing."
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
+
+
+@server.tool(name="get_watchlist", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_watchlist(
     scope: Annotated[Literal["all", "held", "watchlist_only"], Field(description="all, only tickers you also hold, or only tickers you do not hold")] = "all",
     min_composite_score: Annotated[Optional[CompositeScore], Field(description="keep tickers whose composite score is at least this (-100 to 100); a ticker with no score is left out")] = None,
@@ -118,7 +122,6 @@ def get_watchlist(
     offset: Annotated[int, Field(ge=0, le=MCP_WATCHLIST_MAX_OFFSET, description="matching tickers to skip, to read the next page")] = 0,
     compact: Annotated[bool, Field(description="leave out every field that is null, to shorten each row")] = False,
 ) -> dict[str, Any]:
-    """Watchlist tickers with their key signals, as the Watchlist page shows them and in its order: regular-session price, System Verdict and composite score, trend, RSI, momentum, ML confidence, Trap Monitor phase, Signal Pillar Confluence, Buy Recommendation, Regime-Weighted Conviction Score, Position Targets and next earnings. Tickers you also hold are included and flagged held. Returns one page (default 25, at most 50 tickers); total_matches, truncated and next_offset say whether to ask for more with offset, and scope, min_composite_score and only_buy_recommended narrow the list first. Behind quotes on the returned page are fetched first (a short wait), so prices are as fresh as the market allows. A value that is not available is null and listed in missing."""
     tickers = list(dict.fromkeys(get_watchlist_tickers()))
     held = {ticker for ticker, flag in list_flags().items() if flag == "portfolio"}
     if scope != "all":
@@ -248,7 +251,7 @@ def get_watchlist(
             "count": len(entries), "total_matches": total, "truncated": next_offset is not None, "next_offset": next_offset,
             "bullish_confluence_count": bullish_confluences, "buy_recommended_count": buy_recommended, "tickers": entries,
         },
-        as_of=min(known) if known else None, units=_UNITS, missing=missing,
+        as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=True if stale_rows else None, behind_reason=_stale_reason(stale_rows),
         features=("reverse_dcf", "ml_confidence"),
     )

@@ -1,13 +1,53 @@
 """Streamable HTTP transport on /mcp: Host/Origin handling, tool list, read-only annotations, lifespans, worker threads, fixed error text."""
 import asyncio
+import importlib
 import json
+import pkgutil
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest.mock import patch
 
+from constants import MCP_DESCRIPTION_MAX_CHARS
 from mcp_server import transport
+from mcp_server.server import server
+from mcp_server import tools as tools_package
 
 from .helpers import CHANGE_TOOL_ARGUMENTS, CHANGE_TOOLS, EXPECTED_TOOLS, NOT_READ_ONLY_TOOLS, REPORT_ARGUMENTS, RESEARCH_NOT_ENABLED, TALK_ARGUMENTS, TALK_NOT_ENABLED, call, error_text, rpc, table_counts, tool_data
+
+
+INLINE_UNITS_TOOLS = {"find_candidates", "get_calendar", "get_changes", "get_market_regime", "get_ticker_snapshot", "get_watchlist", "screen_universe"}
+
+
+def _tool_modules() -> dict:
+    return {info.name: importlib.import_module(f"{tools_package.__name__}.{info.name}") for info in pkgutil.iter_modules(tools_package.__path__)}
+
+
+def _units_constant(module) -> dict:
+    found = [value for name, value in vars(module).items() if name.startswith("_") and name.endswith("UNITS") and name != "_INLINE_UNITS" and isinstance(value, dict)]
+    assert len(found) == 1
+    return found[0]
+
+
+class TestDescriptionSize:
+    def test_every_tool_description_fits_the_client_limit(self, mcp_client):
+        for tool in rpc(mcp_client, "tools/list").json()["result"]["tools"]:
+            assert len(tool["description"]) <= MCP_DESCRIPTION_MAX_CHARS, tool["name"]
+
+    def test_the_server_instructions_fit_the_client_limit(self):
+        assert len(server.instructions) <= MCP_DESCRIPTION_MAX_CHARS
+
+    def test_the_tools_whose_units_stay_in_the_answer_are_pinned(self):
+        inline = {name for name, module in _tool_modules().items() if module._INLINE_UNITS}
+        assert inline == INLINE_UNITS_TOOLS
+
+    def test_every_other_tool_lists_its_result_fields_in_its_description(self, mcp_client):
+        descriptions = {tool["name"]: tool["description"] for tool in rpc(mcp_client, "tools/list").json()["result"]["tools"]}
+        for name, module in _tool_modules().items():
+            units = _units_constant(module)
+            assert module._INLINE_UNITS == (None if name not in INLINE_UNITS_TOOLS else units), name
+            if name not in INLINE_UNITS_TOOLS and units:
+                assert "Result fields:" in descriptions[name], name
+                assert all(f"- {key}: " in descriptions[name] for key in units), name
 
 
 class TestResultText:

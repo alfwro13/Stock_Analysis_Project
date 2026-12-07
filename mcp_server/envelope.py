@@ -6,7 +6,7 @@ from typing import Any, Optional
 import pydantic_core
 
 from config import BASE_CURRENCY
-from constants import MCP_DIP_RADAR_RECENT_DAYS, ML_CONFIDENCE_BASE_RATE, ML_FEATURE_MAX_AGE_TRADING_DAYS, PREDICTION_HORIZON_DAYS
+from constants import MCP_DESCRIPTION_MAX_CHARS, MCP_DIP_RADAR_RECENT_DAYS, ML_CONFIDENCE_BASE_RATE, ML_FEATURE_MAX_AGE_TRADING_DAYS, PREDICTION_HORIZON_DAYS
 from db.helpers import parse_utc_epoch
 from markets.market_session_helpers import get_exchange_session_state
 from time_engine import session_neighbours
@@ -26,20 +26,12 @@ ML_CONFIDENCE_UNITS = (
     "so many tickers share one value and tickers on the same value are not ranked against each other. "
     f"Null once scored more than {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days ago"
 )
-FRESHNESS_UNITS = (
-    "freshness.status (on the answer and on each dated part): current = includes the latest market data; "
-    "market_closed = also current: the named market is shut today (weekend or holiday), so nothing newer exists until its next session; "
-    "behind = older than it should be (a missed session or run): the only status to report as a problem; "
-    "not_yet_available is listed in pending_features: a new or reset feature whose first data comes with the named job's next run, not a fault. "
-    "stale is true exactly when freshness.status is behind. age_seconds alone is not a problem. "
-    "session.markets: trading_day true means the market holds a session today, opened or not; "
-    "last_session is the latest closed session; next_session is the next session after today, never today"
-)
-EXPECTED_UNITS = (
-    "missing lists gaps that may be faults (incomplete is true exactly when it is non-empty); expected lists null values that are "
-    "correct by design (a recent listing without enough history, a ticker outside a feature's scope, data that arrives with a later "
-    "scheduled run): mention one when it bears on the answer, never report it as a problem"
-)
+
+
+def split_units(description: str, units: dict) -> tuple:
+    """(description, inline units): the units ride in the tool description, read once per chat, unless that would pass MCP_DESCRIPTION_MAX_CHARS, where MCP clients cut the text; then each answer carries them."""
+    described = description + "\n\nResult fields:\n" + "\n".join(f"- {key}: {meaning}" for key, meaning in units.items())
+    return (described, None) if len(described) <= MCP_DESCRIPTION_MAX_CHARS else (description, units)
 
 
 class ExpectedGap(str):
@@ -152,10 +144,10 @@ def _dip_radar_block() -> Optional[list]:
 
 
 def envelope(
-    data: Any, *, as_of: Optional[float], units: dict, missing: list, stale_after_seconds: int = STALE_AFTER_SECONDS,
+    data: Any, *, as_of: Optional[float], units: Optional[dict] = None, missing: list, stale_after_seconds: int = STALE_AFTER_SECONDS,
     behind: Optional[bool] = None, behind_reason: Optional[str] = None, job_id: Optional[str] = None, features: tuple = (),
 ) -> dict:
-    """behind: the tool's own judgement; else with job_id the age is judged against that job's schedule; else stale_after_seconds while a market is open. features: FEATURES keys the answer carries, listed in pending_features while new."""
+    """behind: the tool's own judgement; else with job_id the age is judged against that job's schedule; else stale_after_seconds while a market is open. features: FEATURES keys the answer carries, listed in pending_features while new. units: only for a tool whose units do not fit its description (split_units)."""
     market_state = {exchange: get_exchange_session_state(exchange) for exchange in ENVELOPE_EXCHANGES}
     age_seconds = None if as_of is None else max(0, int(time.time() - as_of))
     if behind is None and job_id:
@@ -175,7 +167,7 @@ def envelope(
         "freshness": verdict,
         "pending_features": pending,
         "base_currency": BASE_CURRENCY,
-        "units": {**units, "freshness": FRESHNESS_UNITS, "expected": EXPECTED_UNITS},
+        **({"units": units} if units else {}),
         "stale": verdict["status"] == "behind",
         "incomplete": bool(missing),
         "missing": missing,
