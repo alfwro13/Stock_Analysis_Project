@@ -109,7 +109,7 @@ def _pulse_patches(ticker, daily_df, live_df):
 
 def _snapshot(regular_price, regular_change=None, regular_change_pct=None, market_state=None,
               regular_previous_close=None, pre_price=None, pre_change=None, pre_change_pct=None,
-              post_price=None, post_change=None, post_change_pct=None, pre_time=None, post_time=None):
+              post_price=None, post_change=None, post_change_pct=None, pre_time=None, post_time=None, regular_time=None):
     """Builds a yahoo_engine.get_quote_snapshot()-shaped dict for tests."""
     return {
         "market_state": market_state,
@@ -117,6 +117,7 @@ def _snapshot(regular_price, regular_change=None, regular_change_pct=None, marke
         "regular_change": regular_change,
         "regular_change_pct": regular_change_pct,
         "regular_previous_close": regular_previous_close,
+        "regular_market_time": regular_time,
         "pre_market_price": pre_price,
         "pre_market_change": pre_change,
         "pre_market_change_pct": pre_change_pct,
@@ -256,6 +257,13 @@ class TestFundPricedFromDailyNav:
         assert row["change_pts"] == pytest.approx(282.72 - 278.433, abs=0.001)
         assert row["change_pct"] == pytest.approx((282.72 - 278.433) / 278.433 * 100.0, abs=0.001)
 
+    def test_fund_priced_from_daily_nav_stores_no_regular_quote_time(self):
+        daily = _flat_daily_df([278.433, 282.72])
+        p1, p2 = _pulse_patches(MUTUAL_FUND, daily, pd.DataFrame())
+        with p1, p2, patch("markets.market_pulse_write.get_mutual_fund_tickers", return_value={MUTUAL_FUND}):
+            _mw.fetch_and_save_pulse([MUTUAL_FUND])
+        assert _read_cache(MUTUAL_FUND)["regular_quote_time"] is None
+
     def test_non_fund_still_uses_snapshot(self):
         daily = _flat_daily_df([100.0, 100.5])
         live = _flat_live_df(101.0)
@@ -293,6 +301,14 @@ class TestEmptyDailyPath:
         conn.execute("DELETE FROM alert_state WHERE engine = 'stale_price' AND ticker = ?", (NORMAL_TICKER,))
         conn.commit()
         conn.close()
+
+    def test_an_unfetched_ticker_keeps_its_regular_quote_time(self):
+        _mw.upsert_live_price(NORMAL_TICKER, "Test Co", 110.0, 100.0, quote_time=1795174200.0)
+        p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None):
+            _mw.fetch_and_save_pulse([NORMAL_TICKER])
+        row = _read_cache(NORMAL_TICKER)
+        assert row["price"] == 110.0 and row["regular_quote_time"] == 1795174200.0
 
     def test_new_ticker_seeds_stale_placeholder(self):
         p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
@@ -607,6 +623,34 @@ class TestQuoteSnapshotSessionTagging:
             _mw.fetch_and_save_pulse([NORMAL_TICKER])
 
         assert _read_cache(NORMAL_TICKER)["extended_quote_time"] == 1795174200.0
+
+    def test_snapshot_regular_market_time_is_stored_apart_from_the_fetch_time(self):
+        daily = _flat_daily_df([100.0, 100.5])
+        live = _flat_live_df(101.0)
+        snap = _snapshot(101.0, regular_change=0.5, regular_change_pct=0.5, market_state="CLOSED", regular_time=1795174200.0)
+        p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+            _mw.fetch_and_save_pulse([NORMAL_TICKER])
+        row = _read_cache(NORMAL_TICKER)
+        assert row["regular_quote_time"] == 1795174200.0
+        assert row["last_updated"] != 1795174200.0
+
+    def test_snapshot_without_a_regular_market_time_stores_null(self):
+        daily = _flat_daily_df([100.0, 100.5])
+        live = _flat_live_df(101.0)
+        snap = _snapshot(101.0, regular_change=0.5, regular_change_pct=0.5, market_state="REGULAR")
+        p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
+        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_quote_snapshot", return_value=snap):
+            _mw.fetch_and_save_pulse([NORMAL_TICKER])
+        assert _read_cache(NORMAL_TICKER)["regular_quote_time"] is None
+
+    def test_live_feed_fallback_stores_the_last_intraday_bar_time(self):
+        daily = _flat_daily_df([100.0, 100.5])
+        live = _flat_live_df(101.75)
+        p1, p2 = _pulse_patches(NORMAL_TICKER, daily, live)
+        with p1, p2, patch("markets.market_pulse_write.is_exchange_open", return_value=True):
+            _mw.fetch_and_save_pulse([NORMAL_TICKER])
+        assert _read_cache(NORMAL_TICKER)["regular_quote_time"] == live.index[-1].timestamp()
 
     def test_extended_tick_without_a_time_stores_null_never_the_fetch_time(self):
         daily = _flat_daily_df([100.0, 102.0])
@@ -1118,6 +1162,22 @@ class TestUpsertLivePrice:
             _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0)
         _clear_cache("ZZLONDON.L")
         assert seen == ["LSE", "NYSE"]
+
+    def test_quote_time_is_stored_when_given_and_null_when_not(self):
+        _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0, quote_time=1795174200.0)
+        assert _read_cache(self.TICKER)["regular_quote_time"] == 1795174200.0
+
+        _mw.upsert_live_price("_PULSE_UPSERT_NOTIME", "Test Co", 110.0, 100.0)
+        try:
+            assert _read_cache("_PULSE_UPSERT_NOTIME")["regular_quote_time"] is None
+        finally:
+            _clear_cache("_PULSE_UPSERT_NOTIME")
+
+    def test_a_write_without_quote_time_clears_an_older_one(self):
+        _mw.upsert_live_price(self.TICKER, "Test Co", 110.0, 100.0, quote_time=1795174200.0)
+        _mw.upsert_live_price(self.TICKER, "Test Co", 111.0, 100.0)
+        row = _read_cache(self.TICKER)
+        assert row["price"] == 111.0 and row["regular_quote_time"] is None
 
     def test_accepts_an_existing_open_connection_without_closing_it(self):
         conn = _conn()

@@ -1,6 +1,7 @@
 """get_news tool: no article body, capped one-line external text in a delimited field, null (never 0.0) for missing sentiment, caps, empty results, read-only; the News Feed route keeps its full response."""
 import json
 import time
+from unittest.mock import patch
 
 import pytest
 
@@ -34,6 +35,10 @@ def _article(index, ticker="ZZNW1", headline=None, summary="Short summary.", sco
 def news_tables():
     with emptied_tables("news_articles", "scheduler_run_log"):
         yield
+
+
+def _lists(held=(), watched_only=()):
+    return patch.multiple("mcp_server.discovery", get_portfolio_tickers=lambda: list(held), get_watchlist_only_tickers=lambda: list(watched_only))
 
 
 def _record_news_run(last_run, job_id="news_feed_job"):
@@ -124,7 +129,8 @@ class TestGetNews:
         data = self._news(mcp_client, ticker="zznw1")["data"]
         assert data["ticker"] == "ZZNW1" and data["total_matching"] == 2
         assert [a["external_content"]["headline"] for a in data["articles"]] == ["newer", "older"]
-        everything = self._news(mcp_client)["data"]
+        with _lists(watched_only=["ZZNW2"]):
+            everything = self._news(mcp_client)["data"]
         assert everything["ticker"] is None and everything["total_matching"] == 3
         assert [(a["ticker"], a["list"]) for a in everything["articles"]][0] == ("ZZNW2", "watchlist")
 
@@ -133,6 +139,12 @@ class TestGetNews:
         response = call(mcp_client, "get_news", {"ticker": ticker})
         assert response.json()["result"]["isError"] is True
         assert ticker not in response.text
+
+    @pytest.mark.parametrize("ticker", ["", "   "])
+    def test_an_empty_ticker_is_refused_like_an_invalid_one(self, mcp_client, news_tables, ticker):
+        response = call(mcp_client, "get_news", {"ticker": ticker})
+        assert response.json()["result"]["isError"] is True
+        assert error_text(response).startswith("Invalid ticker:")
 
     def test_an_overlong_ticker_is_refused(self, mcp_client, news_tables):
         assert call(mcp_client, "get_news", {"ticker": "X" * 65}).json()["result"]["isError"] is True
@@ -156,6 +168,54 @@ class TestGetNews:
         _article(1, ticker="ZZNW1")
         data = self._news(mcp_client, ticker="ZZNW9")
         assert data["data"]["articles"] == [] and data["data"]["total_matching"] == 0 and data["missing"] == []
+        assert len(data["expected"]) == 1 and "ZZNW9" in data["expected"][0]
+
+    def test_a_ticker_not_on_any_list_gets_the_not_fetched_expected_line(self, mcp_client, news_tables):
+        _record_news_run(time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()))
+        with _lists(held=["ZZNWH"]):
+            data = self._news(mcp_client, ticker="ZZNW9")
+        assert data["expected"] == ["No stored article for ZZNW9: it is not on the Portfolio, Watchlist or Markets index list, so no news feed fetches its news"]
+        assert data["missing"] == []
+
+    @pytest.mark.parametrize("held,watched", [(["ZZNW9"], []), ([], ["ZZNW9"])])
+    def test_a_listed_ticker_without_articles_gets_the_retention_expected_line(self, mcp_client, news_tables, held, watched):
+        _record_news_run(time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()))
+        with _lists(held=held, watched_only=watched):
+            data = self._news(mcp_client, ticker="zznw9")
+        assert len(data["expected"]) == 1 and "retention window" in data["expected"][0] and "ZZNW9" in data["expected"][0]
+        assert data["missing"] == []
+
+    def test_the_market_ticker_and_a_markets_index_get_the_retention_expected_line(self, mcp_client, news_tables):
+        _record_news_run(time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()))
+        with _lists(), patch("mcp_server.tools.get_news.get_index_tickers", return_value={"^ZZIDX": "Test Index"}):
+            for ticker in ("MARKET", "^ZZIDX"):
+                data = self._news(mcp_client, ticker=ticker)
+                assert len(data["expected"]) == 1 and "retention window" in data["expected"][0], ticker
+                assert data["missing"] == []
+
+    def test_an_article_list_comes_live_from_the_current_lists(self, mcp_client, news_tables):
+        _article(1, ticker="ZZNW1", source="both", age_minutes=1)
+        _article(2, ticker="ZZNW2", source="watchlist", age_minutes=2)
+        _article(3, ticker="ZZNW3", source="portfolio", age_minutes=3)
+        _article(4, ticker="ZZNW4", source="portfolio", age_minutes=4)
+        _article(5, ticker="ZZNW5", source="both", age_minutes=5)
+        with _lists(held=["ZZNW1", "ZZNW5"], watched_only=["ZZNW2", "ZZNW3"]):
+            articles = self._news(mcp_client)["data"]["articles"]
+        assert {a["ticker"]: a["list"] for a in articles} == {
+            "ZZNW1": "portfolio", "ZZNW2": "watchlist", "ZZNW3": "watchlist", "ZZNW4": None, "ZZNW5": "portfolio",
+        }
+
+    def test_a_ticker_that_is_held_and_watched_is_portfolio_even_when_stored_as_watchlist(self, mcp_client, news_tables):
+        _article(1, ticker="ZZNW1", source="watchlist")
+        with _lists(held=["ZZNW1"], watched_only=[]):
+            assert self._news(mcp_client)["data"]["articles"][0]["list"] == "portfolio"
+
+    def test_index_and_market_rows_keep_their_stored_label(self, mcp_client, news_tables):
+        _article(1, ticker="^ZZIDX", source="index", age_minutes=1)
+        _article(2, ticker="MARKET", source="market", age_minutes=2)
+        with _lists(held=["^ZZIDX"]):
+            articles = self._news(mcp_client)["data"]["articles"]
+        assert {a["ticker"]: a["list"] for a in articles} == {"^ZZIDX": "index", "MARKET": "market"}
 
     def test_empty_feed_is_marked_missing(self, mcp_client, news_tables):
         data = self._news(mcp_client)

@@ -779,6 +779,18 @@ class TestGetQuoteSnapshot:
         assert result["post_market_price"] is None
         assert result["post_market_time"] is None
 
+    @pytest.mark.parametrize("sent,expected", [(1795174200, 1795174200.0), ("4:00PM EST", None), (None, None), (0, None), (True, None)])
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_regular_market_time_is_parsed_as_an_epoch_or_none(self, mock_ctx, sent, expected):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
+            mock_tk_cls.return_value.info = {"marketState": "CLOSED", "regularMarketPrice": 100.0, "regularMarketTime": sent}
+            result = self.eng.get_quote_snapshot("AAPL")
+
+        assert result["regular_market_time"] == expected
+
     @pytest.mark.parametrize("sent", ["4:00PM EST", None, 0, -5, True, float("nan")])
     @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_a_tick_time_that_is_not_an_epoch_is_none(self, mock_ctx, sent):

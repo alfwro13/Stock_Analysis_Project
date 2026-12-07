@@ -52,6 +52,7 @@ class _Quote(NamedTuple):
     extended_quote_time: Optional[float] = None
     regular_previous_close: Optional[float] = None
     source: str = provenance.YAHOO
+    quote_time: Optional[float] = None
 
 
 def _record_quote_source(conn: Any, ticker: str, source: str, price: float, columns: tuple, now: float) -> None:
@@ -59,8 +60,9 @@ def _record_quote_source(conn: Any, ticker: str, source: str, price: float, colu
     provenance.record(conn, Dataset.QUOTE_SNAPSHOT, ticker, dict.fromkeys(columns, fetched))
 
 
-def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn: Any = None, source: str = provenance.YAHOO) -> None:
-    """Shares a price another engine already fetched for its own use instead of it being discarded; keeps an existing name if one is already on record. A write made while the ticker's regular session is open ends any pre/post tick still on the row. It clears market_state (except on an exchange's session proxy, which only fetch_and_save_pulse sets): the caller has no Yahoo session state, and the label of an earlier fetch would contradict the new price."""
+def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn: Any = None, source: str = provenance.YAHOO,
+                      quote_time: Optional[float] = None) -> None:
+    """Shares a price another engine already fetched for its own use instead of it being discarded; keeps an existing name if one is already on record. quote_time is the price's own time when the caller has it, else the row's quote time is cleared rather than left beside a newer price. A write made while the ticker's regular session is open ends any pre/post tick still on the row. It clears market_state (except on an exchange's session proxy, which only fetch_and_save_pulse sets): the caller has no Yahoo session state, and the label of an earlier fetch would contradict the new price."""
     if price is None or not prev_close:
         return
     if ticker.endswith("=X") and (not math.isfinite(float(price)) or price <= 0):
@@ -74,8 +76,8 @@ def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn:
             conn = get_connection()
         cursor = conn.cursor()
         cursor.execute('''
-            INSERT INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated, regular_quote_time)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(ticker) DO UPDATE SET
                 name = COALESCE(market_pulse_cache.name, excluded.name),
                 price = excluded.price,
@@ -83,8 +85,10 @@ def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn:
                 change_pct = excluded.change_pct,
                 is_positive = excluded.is_positive,
                 last_updated = excluded.last_updated,
+                regular_quote_time = excluded.regular_quote_time,
                 market_state = CASE WHEN ? THEN market_pulse_cache.market_state ELSE NULL END
-        ''', (ticker, name, price, change_pts, change_pct, int(change_pts >= 0), time.time(), int(ticker in MARKET_STATUS_PROXY.values())))
+        ''', (ticker, name, price, change_pts, change_pct, int(change_pts >= 0), time.time(), quote_time,
+              int(ticker in MARKET_STATUS_PROXY.values())))
         if regular_session:
             cursor.execute(
                 "UPDATE market_pulse_cache SET extended_price = NULL, extended_change_pts = NULL, extended_change_pct = NULL, "
@@ -189,7 +193,7 @@ def _quote_from_snapshot(ticker: str, snapshot: dict, t_daily: pd.DataFrame, sou
 
     raw_prev_close = snapshot.get('regular_previous_close')
     return _Quote(current_price, change_pts, change_pct, market_state, *extended_fields, extended_session, extended_time,
-                  float(raw_prev_close) if raw_prev_close is not None else None, source)
+                  float(raw_prev_close) if raw_prev_close is not None else None, source, snapshot.get('regular_market_time'))
 
 
 def _quote_from_daily_close(t_daily: pd.DataFrame) -> _Quote:
@@ -253,7 +257,7 @@ def _quote_from_live_feed(ticker: str, t_daily: pd.DataFrame, t_live: pd.DataFra
 
     change_pts = current_price - prev_close
     change_pct = (change_pts / prev_close) * 100.0 if not pd.isna(prev_close) and prev_close != 0 else 0.0
-    return _Quote(current_price, change_pts, change_pct)
+    return _Quote(current_price, change_pts, change_pct, quote_time=t_live.index[-1].timestamp())
 
 
 def _derive_quote(ticker: str, t_daily: pd.DataFrame, t_live: pd.DataFrame,
@@ -346,8 +350,9 @@ def _write_pulse_row(cursor: Any, conn: Any, ticker: str, name: str, quote: _Quo
     cursor.execute('''
         INSERT INTO market_pulse_cache
         (ticker, name, price, change_pts, change_pct, is_positive, last_updated,
-         market_state, extended_price, extended_change_pts, extended_change_pct, extended_session, extended_quote_time)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         market_state, extended_price, extended_change_pts, extended_change_pct, extended_session, extended_quote_time,
+         regular_quote_time)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(ticker) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -360,10 +365,11 @@ def _write_pulse_row(cursor: Any, conn: Any, ticker: str, name: str, quote: _Quo
             extended_change_pts = excluded.extended_change_pts,
             extended_change_pct = excluded.extended_change_pct,
             extended_session = excluded.extended_session,
-            extended_quote_time = excluded.extended_quote_time
+            extended_quote_time = excluded.extended_quote_time,
+            regular_quote_time = excluded.regular_quote_time
     ''', (ticker, name, quote.price, quote.change_pts, quote.change_pct, int(quote.change_pts >= 0), current_time,
           quote.market_state, quote.extended_price, quote.extended_change_pts, quote.extended_change_pct,
-          quote.extended_session, quote.extended_quote_time))
+          quote.extended_session, quote.extended_quote_time, quote.quote_time))
     _record_quote_source(conn, ticker, quote.source, quote.price, ("price", "extended_price"), current_time)
     if ticker.endswith("=X"):
         upsert_fx_quote(ticker, quote.price, time.time(), conn=conn)

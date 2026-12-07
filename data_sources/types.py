@@ -32,6 +32,7 @@ class QuoteSnapshot(TypedDict):
     regular_change: Optional[float]
     regular_change_pct: Optional[float]
     regular_previous_close: Optional[float]
+    regular_market_time: Optional[float]
     pre_market_price: Optional[float]
     pre_market_change: Optional[float]
     pre_market_change_pct: Optional[float]

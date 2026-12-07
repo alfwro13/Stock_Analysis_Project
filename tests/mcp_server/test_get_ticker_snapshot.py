@@ -809,6 +809,14 @@ class TestSafety:
         assert data["data"]["price"]["source"] == "testsrc_live"
         assert upsert.call_args.kwargs["source"] == "testsrc"
 
+    def test_the_snapshot_regular_market_time_is_saved_as_the_quote_time(self, mcp_client, book):
+        _delete_cached_price(UNIVERSE)
+        fetched = Fetched(value={**_SNAPSHOT, "regular_market_time": 1795174200.0}, source="yahoo", fetched_at=time.time())
+        with patch("mcp_server.tools.get_ticker_snapshot.router.get", return_value=fetched), \
+                patch("mcp_server.tools.get_ticker_snapshot.upsert_live_price") as upsert:
+            _snapshot(mcp_client, UNIVERSE)
+        assert upsert.call_args.kwargs["quote_time"] == 1795174200.0
+
     def test_a_live_yahoo_quote_is_saved_to_the_market_pulse_cache_and_nothing_else(self, mcp_client, book, yahoo):
         yahoo.get_quote_snapshot.side_effect = None
         yahoo.get_quote_snapshot.return_value = _SNAPSHOT
