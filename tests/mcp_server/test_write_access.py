@@ -394,6 +394,21 @@ class TestCaps:
         assert refusal(mcp_client, "undo_change", {"change_id": removed["change_id"]}) == writes._CAP_TEXT["adds_per_day"]
         assert TICKER not in get_watchlist_tickers()
 
+    def test_an_undo_of_a_change_made_today_is_not_held_to_the_daily_change_cap(self, mcp_client, writes_on, limits, clock):
+        limits["changes_per_day"] = 1
+        made = change(mcp_client, "add")
+        assert undo(mcp_client, made["change_id"])["status"] == "executed"
+        assert TICKER not in get_watchlist_tickers()
+        assert refusal(mcp_client, "change_watchlist", {"action": "add", "ticker": OTHER}) == writes._CAP_TEXT["changes_per_day"]
+
+    def test_an_undo_of_a_change_made_on_an_earlier_day_is_held_to_the_daily_change_cap(self, mcp_client, writes_on, limits, clock):
+        limits["changes_per_day"] = 1
+        made = change(mcp_client, "add")
+        clock.advance(days=1)
+        change(mcp_client, "add", OTHER)
+        assert refusal(mcp_client, "undo_change", {"change_id": made["change_id"]}) == writes._CAP_TEXT["changes_per_day"]
+        assert TICKER in get_watchlist_tickers()
+
     def test_the_counts_are_changes_and_adds_since_the_day_start(self, mcp_client, writes_on):
         change(mcp_client, "add")
         change(mcp_client, "remove")

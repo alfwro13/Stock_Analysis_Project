@@ -526,11 +526,12 @@ class TestUndo:
         undo(mcp_client, stopped["change_id"])
         assert state()["activated_by"] == "user"
 
-    def test_undo_counts_toward_the_daily_changes(self, mcp_client, watched, dip_on, limits):
+    def test_a_same_day_undo_of_a_start_passes_a_full_daily_cap_and_counts_as_a_change(self, mcp_client, watched, dip_on, limits):
         limits["changes_per_day"] = 1
         change_id = start(mcp_client)["change_id"]
-        assert error_text(call(mcp_client, "undo_change", {"change_id": change_id})) == writes._CAP_TEXT["changes_per_day"]
-        assert state()["active"] is True
+        assert tool_data(call(mcp_client, "undo_change", {"change_id": change_id}))["data"]["status"] == "executed"
+        assert state()["active"] is False
+        assert error_text(call(mcp_client, "change_dip_radar", {"action": "start", "ticker": TICKER, "days": 2})) == writes._CAP_TEXT["changes_per_day"]
 
     def test_an_undo_of_a_stop_is_refused_once_the_old_expiry_has_passed(self, mcp_client, watched, dip_on, clock):
         run_operator_monitor(offset=0)
