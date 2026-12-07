@@ -1,6 +1,9 @@
 """MCP-26: report_data_issue (Claude's report of suspected wrong data) and its triage columns, routes and report limit."""
+import contextvars
 import json
 import sqlite3
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -149,6 +152,41 @@ class TestLimit:
             finally:
                 caller.current.reset(token)
         assert sorted(r["credential_id"] for r in rows()) == [1, 2]
+
+
+    def test_concurrent_reports_of_one_connection_never_pass_the_cap(self, limit, monkeypatch):
+        """Eight calls racing past a slow cap count would all be logged; the count and the write happen in one locked step."""
+        limit["MCP_REPORTS_PER_HOUR"] = 1
+        real = mcp_problems.count_since
+
+        def slow(*args):
+            used = real(*args)
+            time.sleep(0.05)
+            return used
+
+        monkeypatch.setattr(mcp_problems, "count_since", slow)
+        who = caller.Caller("key", 1, "192.0.2.1")
+
+        def run(field):
+            caller.current.set(who)
+            try:
+                return problems.report("get_holdings", None, field, "a", "b")["logged"]
+            except Exception as e:
+                return str(e)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(lambda i: contextvars.copy_context().run(run, f"f{i}"), range(8)))
+        assert outcomes.count(True) == 1
+        assert outcomes.count(problems._report_limit_text(1)) == 7
+        assert len(rows()) == 1
+
+    def test_the_cap_is_counted_and_the_row_written_under_the_lock(self, mcp_client, limit, monkeypatch):
+        held = []
+        for name in ("count_since", "record"):
+            real = getattr(mcp_problems, name)
+            monkeypatch.setattr(mcp_problems, name, lambda *a, _real=real, **k: held.append(problems._report_lock.locked()) or _real(*a, **k))
+        tool_data(report(mcp_client))
+        assert held == [True, True]
 
 
 class TestMerge:
