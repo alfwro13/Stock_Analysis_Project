@@ -9,7 +9,7 @@ The investment policy belongs to the operator. Your job is to test it honestly a
 
 ## Steps
 
-1. **Read it.** Call `get_investment_policy`. If it says POLICY NOT CONFIGURED, offer to draft one from the template it returns, section by section, from the operator's answers.
+1. **Read it.** Call `get_investment_policy`. If it says POLICY NOT CONFIGURED, offer to draft one from the template it returns, section by section, from the operator's answers. If it says POLICY NOT LOADED, say why and stop: the operator fixes the file in Settings before a review.
 2. **Check it against the principles.** For each section of the investing-principles skill, say whether the policy covers it, covers it too loosely, or not at all. Look for rules that contradict each other (for example a growth goal with a cash rule that keeps most money idle, or a cap that the current holdings already break).
 3. **Check it against the portfolio.** Call `get_holdings`, `get_xray` and `get_heat_index`. List each limit the portfolio breaks or nearly breaks today, with the figure, per account.
 4. **Find what blocks ideas.** Run the discovery tools as the policy stands: `find_candidates` (goals `diversify`, `lower_heat` and `add_to_watchlist`) and `screen_universe`. Count how many candidates each rule rules out and name the two or three rules that block the most.

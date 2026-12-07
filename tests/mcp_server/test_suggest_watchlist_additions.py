@@ -23,9 +23,10 @@ class TestSuggestWatchlistAdditions:
         text = _render(mcp_client)
         assert 'get_market_report(report=<report>, scope="new")' in text and 'screen_universe(scope="new"' in text
 
-    def test_the_prompt_says_it_cannot_change_the_watchlist(self, mcp_client):
+    def test_the_watchlist_is_changed_only_for_tickers_my_later_message_names(self, mcp_client):
         text = _render(mcp_client)
-        assert "You cannot change my Watchlist" in text and "You cannot trade or change anything" in text
+        assert "change_watchlist only when my own later message asks for it" in text
+        assert "6. What to approve" in text and "Only after I name them, call change_watchlist" in text
 
     def test_outputs_the_sections_in_order(self, mcp_client):
         text = _render(mcp_client)

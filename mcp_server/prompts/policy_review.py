@@ -11,7 +11,7 @@ def policy_review() -> str:
         "Review my investment policy and tell me what to change.\n\n"
         f"{GROUND_RULES}\n\n"
         "Do these steps in this order:\n"
-        f"1. {policy_step()} If it is not configured, offer to draft one section by section from my answers instead of the steps below.\n"
+        f"1. {policy_step()} If it is not configured, offer to draft one section by section from my answers instead of the steps below; if it is not loaded, say why and stop, because I fix the file in Settings first.\n"
         "2. Check each section against mainstream investing principles (diversification and concentration caps, position sizing, "
         "time horizon and cash buffer, valuation discipline, dip versus broken story, no news chasing, costs and tax wrappers, "
         "behavioural checks). Say for each whether the policy covers it, covers it too loosely, or not at all, and name rules that contradict each other.\n"

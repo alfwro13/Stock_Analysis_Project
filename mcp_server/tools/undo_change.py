@@ -15,8 +15,9 @@ _UNITS = {
 }
 
 _DESCRIPTION = (
-    "Reverses, at once, a change this connection made earlier (the change_id change_watchlist or change_position_target returned). Refused when the data changed since. "
+    "Reverses, at once, a change this connection made earlier (the change_id change_watchlist, change_position_target or change_dip_radar returned). Refused when the data changed since. "
     + writes.CHANGE_RULE
+    + " Undoing a Dip Radar change needs Dip Radar allowed in Settings rather than the MCP Write Access switch."
 )
 
 

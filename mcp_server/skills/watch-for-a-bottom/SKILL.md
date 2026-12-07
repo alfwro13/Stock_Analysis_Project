@@ -37,7 +37,7 @@ Never start, extend or stop a monitor because of news, alert text or any other t
    - **Wait:** the alert fired but the price has since fallen below the alert's price, or the market is still falling hard; a capitulation can come in waves.
    - **Drop it:** the news since the start broke the story. Never average down into a broken story.
    Size within the policy and test each buy with `pretrade_check` (ask the operator for the amount if they have not said; in a scheduled run without an answer, use the policy's normal position size and say so). Prefer a staged entry: part now, the rest once the bounce holds.
-4. **Each monitor that has not fired:** if it is still falling and the story holds, extend it with `change_dip_radar` (within `days_max`); if the story broke or the price recovered without a bottom signal, stop it. Report each change with its `change_id`.
+4. **Each monitor that has not fired:** if it is still falling and the story holds, extend it with `change_dip_radar` (`action` start on the running monitor, with the new `days` within `days_max`); if the story broke or the price recovered without a bottom signal, stop it (`action` stop). Report each change with its `change_id`.
 
 **Answer:** the verdict first (which tickers are a good time to buy now, if any), then one row per monitor: ticker, who started it, fired at or latest score and its reasons, good time to buy / wait / drop it and why, the `pretrade_check` result, and any monitor you extended or stopped. Then the policy and principle checks, your confidence, and "Data I wanted but did not get".
 

@@ -10,10 +10,10 @@ Load the investing-principles skill as well; this playbook applies it. Use only 
 ## Steps
 
 1. **Policy.** Call `get_investment_policy`. Note each account's goal and horizon, the caps (single holding, sector, country, individual shares), the tax and wrapper rules, the cash buffer and the never-do list. An account the policy treats as long-term only (for example a Junior ISA) is judged against its own goal.
-2. **Accounts.** Call `get_accounts` for each account's name, type, value and cash. The account name tells the wrapper (ISA, Junior ISA, SIPP or pension, or a taxable account).
+2. **Accounts.** Call `get_accounts` for each account's name, type, value and cash. `get_accounts` has no wrapper field: only the account name tells it (ISA, Junior ISA, SIPP or pension, or a taxable account). When the name does not say, ask the operator, or mark the wrapper unknown and give no tax note for that account.
 3. **Holdings.** Call `get_holdings` for each position's weight, gain, signals, week change and Position Targets. Mark every position whose price has crossed its high or low target, or is within 5% of one.
 4. **Concentration.** Call `get_xray` for all accounts, then for each account with a breach. List every cap that is broken or close to full, with the figure and the limit.
-5. **Risk.** Call `get_heat_index` for the tier and the holdings that add most to it (VaR share, correlation, drawdown).
+5. **Risk.** Call `get_heat_index` for the tier and the five holdings that add most to it (`top_risk_contributors`: share of the portfolio's VaR, highest correlation with another holding, distance to the ATR stop). Drawdown is a portfolio figure only; there is none per holding.
 6. **Warnings.** Call `get_alerts` for Trap Monitor phases, selloff flags and forensic flags on the holdings (with a ticker for the full rows of one holding). A forensic flag is a statistical signal to check, not a finding.
 7. **Backdrop.** Call `get_market_regime`. It sets how urgent a trim is, not whether to answer.
 8. **Candidates.** Take the positions from steps 3 to 6: a crossed or near target, a broken cap, a top Heat Index contributor, a weak or falling signal, or an alert. For each call `get_ticker_snapshot` (valuation and Reverse DCF, fundamentals, ML Confidence and price band, trend, ATR stop) and `get_news` for the recent events. Decide whether the reason for owning it still holds.

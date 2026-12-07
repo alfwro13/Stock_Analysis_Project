@@ -4,12 +4,12 @@ from pydantic import Field
 
 from ..scope import ACCOUNT_ALL, AccountArg
 from ..server import server
-from .shared import DATA_GAPS_SECTION, GROUND_RULES, policy_step, scope_text, valid_scope
+from .shared import DATA_GAPS_SECTION, WATCHLIST_ADD_RULES, policy_step, scope_text, valid_scope
 
 
 @server.prompt(
     name="suggest_watchlist_additions", title="What should I add to my watchlist?",
-    description="Researches the market universe and the reports for tickers I neither hold nor watch that are worth adding to my Watchlist. Read-only analysis.",
+    description="Researches the market universe and the reports for tickers I neither hold nor watch that are worth adding to my Watchlist; nothing is added unless I ask in chat.",
 )
 def suggest_watchlist_additions(
     account: Annotated[AccountArg, Field(description='"all" (default) or a scope_id from get_accounts, for the portfolio the ideas are measured against')] = ACCOUNT_ALL,
@@ -17,7 +17,7 @@ def suggest_watchlist_additions(
     scope = valid_scope(account)
     return (
         f"What should I add to my watchlist? Portfolio scope: {scope_text(scope)}.\n\n"
-        f"{GROUND_RULES}\n\n"
+        f"{WATCHLIST_ADD_RULES}\n\n"
         "Do these steps in this order:\n"
         f"1. {policy_step()}\n"
         "2. Call get_watchlist(scope=\"watchlist_only\", compact=true) for what I already watch, so you do not suggest it again and can say which of those look strongest.\n"
@@ -31,6 +31,7 @@ def suggest_watchlist_additions(
         "2. Timing: for each, the evidence (tool, figure, as_of) and what makes it worth watching today, not only good in general.\n"
         "3. Against the policy: each ticker's fit with the goals, limits and never-do list, or \"no policy\".\n"
         "4. Already on my watchlist: any watched ticker that looks stronger than the shortlist, or that no longer deserves a place.\n"
-        "5. What to check before buying: earnings dates, news and anything a quick read of the evidence does not settle. You cannot change my Watchlist; I add the tickers myself.\n"
-        f"6. {DATA_GAPS_SECTION}"
+        "5. What to check before buying: earnings dates, news and anything a quick read of the evidence does not settle.\n"
+        "6. What to approve: ask me which tickers to add to the Watchlist. Only after I name them, call change_watchlist for each and show me its summary and change_id.\n"
+        f"7. {DATA_GAPS_SECTION}"
     )

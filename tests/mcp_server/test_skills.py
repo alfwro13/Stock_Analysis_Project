@@ -10,14 +10,25 @@ from mcp_server import audit, skills
 from mcp_server.tools.find_candidates import GoalArg
 from mcp_server.tools.get_market_report import ReportArg
 
-from .helpers import EXPECTED_TOOLS, rpc, table_counts
+from .helpers import CHANGE_TOOLS, EXPECTED_TOOLS, NOT_READ_ONLY_TOOLS, TOOL_PROMPTS, get_prompt, prompt_text, rpc, table_counts
+from .test_prompts import RENDER_ARGUMENTS
 
 ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds", "change_id", "research", "buy", "sell"}
 SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "sell-or-trim", "news-buy-ideas", "policy-review", "watch-for-a-bottom", "dash-menu"}
 DECISION_SKILLS = {"what-to-buy", "sell-or-trim", "news-buy-ideas", "policy-review", "watch-for-a-bottom"}
 DIP_RADAR_FIELDS = {"action", "days", "days_max", "dip_radar", "ended", "last_fired_at", "mcp_may_start", "mcp_monitors_max", "mcp_monitors_running", "started_by"}
 DASH_MENU_FIELDS = {"menu", "picked", "closed"}
+HEAT_INDEX_FIELDS = {"top_risk_contributors"}
 MODERN_PROTOCOL = "2026-07-28"
+MIRRORS = [
+    ("sell-or-trim", "## Steps", "sell_or_trim"),
+    ("news-buy-ideas", "## Steps", "news_buy_ideas"),
+    ("policy-review", "## Steps", "policy_review"),
+    ("watch-for-a-bottom", "## Start", "watch_for_a_bottom"),
+    ("watch-for-a-bottom", "## Follow-up", "dip_radar_follow_up"),
+]
+SETTINGS_CAPPED_TOOLS = {"research_tickers", "change_dip_radar"}
+HARD_CODED_CAP = re.compile(r"\b(?:at most|up to|no more than|a maximum of)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b", re.I)
 
 
 def _result(response):
@@ -47,7 +58,7 @@ class TestSkillFiles:
 
     @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
     def test_every_cited_name_exists(self, skill_dir):
-        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS | DASH_MENU_FIELDS
+        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS | DASH_MENU_FIELDS | HEAT_INDEX_FIELDS
         text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
         cited = set(re.findall(r"`([a-z_]+)`", text))
         assert cited - allowed == set()
@@ -76,6 +87,23 @@ class TestSkillFiles:
         guide = (skills.SKILLS_DIR / "dashboard-guide" / "SKILL.md").read_text(encoding="utf-8")
         for name in SKILL_NAMES - {"dashboard-guide"}:
             assert f"- {name}:" in guide
+
+    def test_the_guide_names_every_market_report(self):
+        guide = (skills.SKILLS_DIR / "dashboard-guide" / "SKILL.md").read_text(encoding="utf-8")
+        assert {f"`{report}`" for report in typing.get_args(ReportArg)} <= set(re.findall(r"`[a-z_]+`", guide))
+
+    def test_the_guide_names_every_tool_driven_prompt(self, mcp_client):
+        guide = (skills.SKILLS_DIR / "dashboard-guide" / "SKILL.md").read_text(encoding="utf-8")
+        titles = {p["title"] for p in rpc(mcp_client, "prompts/list").json()["result"]["prompts"] if p["name"] in TOOL_PROMPTS}
+        assert len(titles) == len(TOOL_PROMPTS)
+        assert {title for title in titles if title not in guide} == set()
+
+    def test_the_instructions_opening_names_every_tool_that_writes(self):
+        from mcp_server.server import server
+        opening = server.instructions.split(". Before the first tool call")[0]
+        named_by_tool = NOT_READ_ONLY_TOOLS - {"change_watchlist", "change_position_target", "change_dip_radar", "undo_change"}
+        assert {tool for tool in named_by_tool if tool not in opening} == set()
+        assert all(change in opening for change in ("Watchlist add or remove", "Position Target change", "the undo of each", "Dip Radar monitors"))
 
     @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
     def test_every_skill_reads_the_policy_first(self, skill_dir):
@@ -166,3 +194,75 @@ class TestSkillsExtension:
         _result(rpc(mcp_client, "skills/list"))
         _result(rpc(mcp_client, "skills/get", {"uri": "skill://dashboard-guide/SKILL.md"}))
         assert table_counts() == before
+
+
+def _skill_section(name: str, heading: str) -> str:
+    text = (skills.SKILLS_DIR / name / "SKILL.md").read_text(encoding="utf-8")
+    section = text[text.index(f"\n{heading}") + 1:]
+    end = section.find("\n## ")
+    return section if end == -1 else section[:end]
+
+
+def _prompt_steps(client, name: str) -> str:
+    text = prompt_text(get_prompt(client, name, {}))
+    return text[text.index("Do these steps"):text.index("Then answer")]
+
+
+def _read_tool_order(names: list[str]) -> list[str]:
+    read_tools = EXPECTED_TOOLS - CHANGE_TOOLS - {"get_investment_policy"}
+    order = []
+    for name in names:
+        if name in read_tools and name not in order:
+            order.append(name)
+    return order
+
+
+def _every_text(client) -> dict[str, str]:
+    texts = {f"skill {d.name}": (d / "SKILL.md").read_text(encoding="utf-8") for d in _skill_dirs()}
+    for name in sorted(TOOL_PROMPTS):
+        for i, arguments in enumerate(RENDER_ARGUMENTS[name]):
+            texts[f"prompt {name} #{i}"] = prompt_text(get_prompt(client, name, arguments))
+    return texts
+
+
+def _sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.;:])\s+|\n+", text) if s.strip()]
+
+
+class TestTextsMatchTheTools:
+    """Skills and prompts restate tool facts by hand; these checks fail CI when a tool changes and its texts do not."""
+
+    @pytest.mark.parametrize("skill, heading, prompt", MIRRORS, ids=[m[2] for m in MIRRORS])
+    def test_skill_and_prompt_mirror_call_the_same_read_tools_in_order(self, mcp_client, skill, heading, prompt):
+        section = _skill_section(skill, heading)
+        steps = _prompt_steps(mcp_client, prompt)
+        assert _read_tool_order(re.findall(r"`([a-z_]+)`", section)) == _read_tool_order(re.findall(r"\b([a-z_]+)\(", steps))
+        for tool in re.findall(r"`([a-z_]+)`[^`\n]*?\bwith (?:a|the) ticker\b", section):
+            assert f"{tool}(ticker=" in steps, f"{prompt} should call {tool} with a ticker, as skill {skill} does"
+
+    def test_no_text_hard_codes_a_cap_that_settings_or_the_schema_set(self, mcp_client):
+        found = [
+            f"{where}: {sentence.strip()[:120]}"
+            for where, text in _every_text(mcp_client).items() for sentence in _sentences(text)
+            if any(tool in sentence for tool in SETTINGS_CAPPED_TOOLS) and HARD_CODED_CAP.search(sentence)
+        ]
+        assert found == []
+
+    def test_action_values_are_the_schema_values(self, mcp_client):
+        tools = {t["name"]: t["inputSchema"] for t in _result(rpc(mcp_client, "tools/list"))["tools"]}
+        actions = {name: set(schema["properties"]["action"]["enum"]) for name, schema in tools.items() if "action" in schema.get("properties", {})}
+        assert "change_dip_radar" in actions
+        for where, text in _every_text(mcp_client).items():
+            for tool, value in re.findall(r'\b([a-z_]+)\(action="([a-z_]+)"', text):
+                assert value in actions.get(tool, set()), f"{where}: {tool} has no action {value}"
+            if "change_dip_radar" in text:
+                for value in re.findall(r"`action` ([a-z_]+)", text):
+                    assert value in actions["change_dip_radar"], f"{where}: change_dip_radar has no action {value}"
+
+    def test_extending_a_dip_radar_monitor_is_spelled_as_action_start(self, mcp_client):
+        found = [
+            f"{where}: {sentence.strip()[:120]}"
+            for where, text in _every_text(mcp_client).items() for sentence in _sentences(text)
+            if "change_dip_radar" in sentence and re.search(r"\bextend(?:s|ed|ing)?\b", sentence) and "start" not in sentence
+        ]
+        assert found == []
