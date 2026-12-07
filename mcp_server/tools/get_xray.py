@@ -2,10 +2,11 @@ from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
 from helpers.portfolio_service import persisted_fx_reads
 from risk.xray_engine import XRayScopeUnavailable, assemble_xray_report
 
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, envelope
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, envelope
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope
 from ..server import READ_ONLY, server
 
@@ -14,8 +15,9 @@ XRAY_TOP_EXPOSURES = 8
 XRAY_MAX_FINDINGS = 10
 
 _XRAY_UNITS = {
-    "amounts": "BASE_CURRENCY (base_currency); cash is excluded everywhere",
-    "weights": "fraction of invested capital (0.25 = 25%); ETFs are looked through for sector and geography",
+    "amounts": "BASE_CURRENCY (base_currency); cash balances are excluded everywhere",
+    "weights": "fraction of invested capital (0.25 = 25%); ETFs are looked through for sector and geography; UK Treasury Bills count as invested capital and appear as 'Cash & Equivalents' in sector_exposure, geographic_exposure and country_exposure",
+    "exposure_lists": f"sector_exposure, geographic_exposure, country_exposure and currency_exposure list the largest {XRAY_TOP_EXPOSURES} entries; when there are more, a last entry named 'All others' carries the combined weight of the rest and their count, so each list adds up to 1",
     "risk.annualized_vol": "fraction (0.2 = 20% a year)",
     "risk.max_drawdown": "fraction, negative (-0.18 = an 18% fall from the peak)",
     "risk.var_95_1d": "BASE_CURRENCY: parametric 1-day 95% Value at Risk",
@@ -26,7 +28,7 @@ _XRAY_UNITS = {
     "currency_exposure": "weight by the currency each position is recorded in",
     "income.weighted_dividend_yield": "fraction (0.02 = 2%): sum of weight x dividend yield over the holdings with a known yield, a non-payer counting as 0; null when no holding has a yield",
     "income.projected_annual_income": "BASE_CURRENCY per year: sum of value x dividend yield over the holdings with a known yield; null when none is known",
-    "income.dividend_covered_weight": "fraction of invested capital whose dividend yield is known; the yield and income figures leave the rest out",
+    "income.dividend_covered_weight": "fraction of invested capital whose dividend yield is known; the yield and income figures leave the rest out; UK Treasury Bills pay no dividend and are never covered (an expected entry, not a missing one)",
     "findings": "breaches of the X-Ray Allocation Targets set in Settings, first findings_cap of findings_total in report order; targets_checked counts every target evaluated",
     "risk_cache_date": "UTC date of the nightly risk cache the beta, volatility and correlation come from (as_of is that date at 00:00 UTC)",
 }
@@ -46,6 +48,40 @@ def _xray_findings(recommendations: dict) -> tuple[int, list]:
                     **({"covered_weight": item["covered_weight"]} if "covered_weight" in item else {}),
                 })
     return checked, findings
+
+
+def _top_exposures(entries: list, label_key: str, keys: tuple) -> list:
+    top = [{key: e[key] for key in keys} for e in entries[:XRAY_TOP_EXPOSURES]]
+    rest = entries[XRAY_TOP_EXPOSURES:]
+    if rest:
+        top.append({
+            **{key: "" for key in keys}, label_key: "All others",
+            "weight": round(sum(e["weight"] for e in rest), 4), "count": len(rest),
+        })
+    return top
+
+
+def _income_gaps(income: dict, holdings: list) -> list:
+    tbill_weight = sum(
+        h["weight"] for h in holdings
+        if h.get("dividend_yield_pct") is None and parse_tbill_buy_txn_id(h["symbol"]) is not None
+    )
+    gaps = []
+    if tbill_weight > 0:
+        gaps.append(ExpectedGap(
+            f"income.dividend_covered_weight: UK Treasury Bills ({tbill_weight:.1%} of invested capital) "
+            "pay no dividend, so the yield and income figures leave them out"
+        ))
+    unexplained = 1 - income["dividend_covered_weight"] - tbill_weight
+    if income["weighted_dividend_yield"] is None and unexplained > 0.0001:
+        gaps.append("income.weighted_dividend_yield: no holding has a stored dividend yield")
+    elif unexplained > 0.0001:
+        gaps.append(
+            f"income.dividend_covered_weight: dividend yield known for {income['dividend_covered_weight']:.1%} "
+            "of invested capital; the yield and income figures leave the rest out"
+            + (" (Treasury Bills are listed under expected)" if tbill_weight > 0 else "")
+        )
+    return gaps
 
 
 def _xray_summary(report: dict) -> tuple[dict, list]:
@@ -70,13 +106,7 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
     if unknown_country > 0:
         missing.append(f"country_exposure.Unknown: {unknown_country:.1%} of invested capital has no known country")
     income = report["income"]
-    if income["weighted_dividend_yield"] is None:
-        missing.append("income.weighted_dividend_yield: no holding has a stored dividend yield")
-    elif income["dividend_covered_weight"] < 0.9999:
-        missing.append(
-            f"income.dividend_covered_weight: dividend yield known for {income['dividend_covered_weight']:.1%} "
-            "of invested capital; the yield and income figures leave the rest out"
-        )
+    missing += _income_gaps(income, holdings)
     data = {
         "scope_id": report["account_id"],
         "portfolio_total_value": report["portfolio_total_value"],
@@ -97,12 +127,10 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
                 {"symbol": h["symbol"], "max_pairwise_correlation": h["max_pairwise_correlation"]} for h in most_correlated
             ],
         },
-        "sector_exposure": report["sector_allocation"][:XRAY_TOP_EXPOSURES],
-        "geographic_exposure": report["geographic_allocation"][:XRAY_TOP_EXPOSURES],
-        "country_exposure": [
-            {key: c[key] for key in ("name", "code", "weight")} for c in report["country_allocation"][:XRAY_TOP_EXPOSURES]
-        ],
-        "currency_exposure": report["fx_exposure"][:XRAY_TOP_EXPOSURES],
+        "sector_exposure": _top_exposures(report["sector_allocation"], "name", ("name", "weight")),
+        "geographic_exposure": _top_exposures(report["geographic_allocation"], "name", ("name", "weight")),
+        "country_exposure": _top_exposures(report["country_allocation"], "name", ("name", "code", "weight")),
+        "currency_exposure": _top_exposures(report["fx_exposure"], "currency", ("currency", "weight")),
         "income": {key: income[key] for key in ("weighted_dividend_yield", "projected_annual_income", "dividend_covered_weight")},
         "targets_checked": checked,
         "findings_total": len(findings),

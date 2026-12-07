@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from db.database import get_connection
+from mcp_server.envelope import ExpectedGap
 from mcp_server.tools import get_xray as get_xray_tool
 from risk.xray_engine import XRayScopeUnavailable
 
@@ -151,7 +152,8 @@ class TestGetXray:
         assert missing == []
         assert len(body["concentration"]["largest_positions"]) == get_xray_tool.XRAY_TOP_POSITIONS
         assert [h["symbol"] for h in body["correlation"]["most_correlated_holdings"]] == ["T11", "T10", "T9"]
-        assert len(body["sector_exposure"]) == get_xray_tool.XRAY_TOP_EXPOSURES
+        assert len(body["sector_exposure"]) == get_xray_tool.XRAY_TOP_EXPOSURES + 1
+        assert body["sector_exposure"][-1]["name"] == "All others"
         assert body["targets_checked"] == 13
         assert body["findings_total"] == 12 and len(body["findings"]) == get_xray_tool.XRAY_MAX_FINDINGS == body["findings_cap"]
         assert [f["target"] for f in body["findings"]][:2] == ["S0", "S1"]
@@ -184,8 +186,9 @@ class TestGetXray:
 
     def test_country_exposure_is_capped_and_carries_only_name_code_weight(self):
         body, _ = get_xray_tool._xray_summary(_fake_report())
-        assert len(body["country_exposure"]) == get_xray_tool.XRAY_TOP_EXPOSURES
+        assert len(body["country_exposure"]) == get_xray_tool.XRAY_TOP_EXPOSURES + 1
         assert body["country_exposure"][0] == {"name": "Country 0", "code": "C0", "weight": 0.1}
+        assert set(body["country_exposure"][-1]) == {"name", "code", "weight", "count"}
 
     def test_unknown_country_share_is_listed_as_missing(self):
         report = _fake_report(country_allocation=[
@@ -221,3 +224,104 @@ class TestGetXray:
         before = table_counts()
         self._xray(mcp_client, f"acct:{holdings_book['first']}")
         assert table_counts() == before
+
+
+def _tbill_report(holdings, income):
+    return _fake_report(holdings=holdings, income=income)
+
+
+def _holding(symbol, weight, dividend_yield_pct=None):
+    return {"symbol": symbol, "name": symbol, "weight": weight, "value": weight * 1000, "max_pairwise_correlation": 0.5,
+            "dividend_yield_pct": dividend_yield_pct}
+
+
+def _income_lines(missing):
+    return [line for line in missing if line.startswith("income.")]
+
+
+class TestTreasuryBillIncomeGap:
+    def test_tbill_only_gap_is_expected_not_missing(self):
+        holdings = [_holding("TBILL-715", 0.021), _holding("VUSA.L", 0.979, 1.5)]
+        income = {"weighted_dividend_yield": 0.015, "projected_annual_income": 15.0, "dividend_covered_weight": 0.979}
+        _, missing = get_xray_tool._xray_summary(_tbill_report(holdings, income))
+        lines = _income_lines(missing)
+        assert len(lines) == 1
+        assert isinstance(lines[0], ExpectedGap) and "2.1%" in lines[0] and "Treasury Bills" in lines[0]
+        assert not [line for line in lines if not isinstance(line, ExpectedGap)]
+
+    def test_tbill_plus_another_unknown_yield_holding_gives_both_lines(self):
+        holdings = [_holding("TBILL-715", 0.1), _holding("NOYIELD", 0.2), _holding("VUSA.L", 0.7, 1.5)]
+        income = {"weighted_dividend_yield": 0.01, "projected_annual_income": 10.0, "dividend_covered_weight": 0.7}
+        _, missing = get_xray_tool._xray_summary(_tbill_report(holdings, income))
+        expected = [line for line in missing if isinstance(line, ExpectedGap)]
+        real = [line for line in _income_lines(missing) if not isinstance(line, ExpectedGap)]
+        assert len(expected) == 1 and "10.0%" in expected[0]
+        assert len(real) == 1 and "70.0%" in real[0] and "(Treasury Bills are listed under expected)" in real[0]
+
+    def test_covered_weight_line_has_no_suffix_without_tbills(self):
+        holdings = [_holding("NOYIELD", 0.45), _holding("VUSA.L", 0.55, 1.5)]
+        income = {"weighted_dividend_yield": 0.01, "projected_annual_income": 10.0, "dividend_covered_weight": 0.55}
+        _, missing = get_xray_tool._xray_summary(_tbill_report(holdings, income))
+        assert len(missing) == 1 and "Treasury Bills" not in missing[0] and not isinstance(missing[0], ExpectedGap)
+
+    def test_all_tbill_income_with_null_yield_has_no_missing_line(self):
+        holdings = [_holding("TBILL-715", 0.6), _holding("TBILL-716", 0.4)]
+        income = {"weighted_dividend_yield": None, "projected_annual_income": None, "dividend_covered_weight": 0.0}
+        _, missing = get_xray_tool._xray_summary(_tbill_report(holdings, income))
+        lines = _income_lines(missing)
+        assert len(lines) == 1 and isinstance(lines[0], ExpectedGap) and "100.0%" in lines[0]
+
+    def test_tbill_with_a_known_yield_is_not_a_gap(self):
+        holdings = [_holding("TBILL-715", 0.5, 4.0), _holding("VUSA.L", 0.5, 1.5)]
+        income = {"weighted_dividend_yield": 0.02, "projected_annual_income": 20.0, "dividend_covered_weight": 1.0}
+        _, missing = get_xray_tool._xray_summary(_tbill_report(holdings, income))
+        assert _income_lines(missing) == []
+
+    def test_end_to_end_the_tbill_line_is_expected_and_not_incomplete(self, mcp_client):
+        holdings = [_holding("TBILL-715", 0.021), _holding("VUSA.L", 0.979, 1.5)]
+        income = {"weighted_dividend_yield": 0.015, "projected_annual_income": 15.0, "dividend_covered_weight": 0.979}
+        report = _tbill_report(holdings, income)
+        report["risk_metrics"]["cache_date"] = "2026-10-15"
+        with patch("mcp_server.tools.get_xray.assemble_xray_report", return_value=report):
+            data = tool_data(call(mcp_client, "get_xray"))
+        assert any("Treasury Bills" in line and "2.1%" in line for line in data["expected"])
+        assert not any(line.startswith("income.") for line in data["missing"])
+        assert data["incomplete"] is False
+
+
+class TestAllOthersExposure:
+    def test_rest_is_summed_with_count(self):
+        sectors = [{"name": f"S{i}", "weight": 0.1} for i in range(10)]
+        body, _ = get_xray_tool._xray_summary(_fake_report(sector_allocation=sectors))
+        top = body["sector_exposure"]
+        assert [e["name"] for e in top[:8]] == [f"S{i}" for i in range(8)]
+        assert top[-1] == {"name": "All others", "weight": 0.2, "count": 2}
+        assert sum(e["weight"] for e in top) == pytest.approx(1.0)
+
+    def test_geographic_uses_name_key(self):
+        regions = [{"name": f"R{i}", "weight": 0.1} for i in range(9)]
+        body, _ = get_xray_tool._xray_summary(_fake_report(geographic_allocation=regions))
+        assert body["geographic_exposure"][-1] == {"name": "All others", "weight": 0.1, "count": 1}
+
+    def test_country_entry_has_empty_code(self):
+        body, _ = get_xray_tool._xray_summary(_fake_report())
+        assert body["country_exposure"][-1] == {"name": "All others", "code": "", "weight": 0.4, "count": 4}
+
+    def test_currency_list_uses_the_currency_key(self):
+        fx = [{"currency": f"C{i}", "weight": 0.1} for i in range(10)]
+        body, _ = get_xray_tool._xray_summary(_fake_report(fx_exposure=fx))
+        last = body["currency_exposure"][-1]
+        assert last == {"currency": "All others", "weight": 0.2, "count": 2}
+        assert "name" not in last
+
+    def test_eight_or_fewer_get_no_extra_entry(self):
+        sectors = [{"name": f"S{i}", "weight": 0.125} for i in range(8)]
+        body, _ = get_xray_tool._xray_summary(_fake_report(sector_allocation=sectors))
+        assert len(body["sector_exposure"]) == 8
+        assert all(e["name"] != "All others" for e in body["sector_exposure"])
+
+    def test_units_describe_the_exposure_lists(self):
+        units = get_xray_tool._XRAY_UNITS
+        assert "All others" in units["exposure_lists"]
+        assert "cash balances are excluded everywhere" in units["amounts"]
+        assert "Treasury Bills" in units["weights"] and "Treasury Bills" in units["income.dividend_covered_weight"]
