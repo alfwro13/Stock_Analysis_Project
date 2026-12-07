@@ -2828,6 +2828,20 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to normalise stock_signals.ex_dividend_date: %s", e)
 
+    # Same rule as utils.ex_dividend_iso_date(): a non-payer's ex-date over a year old is Yahoo's leftover, not a dividend date
+    try:
+        from constants import EX_DIVIDEND_STALE_DAYS
+        cursor.execute("""
+            UPDATE stock_signals SET ex_dividend_date = NULL
+            WHERE ex_dividend_date LIKE '____-__-__'
+              AND ex_dividend_date < date('now', ?)
+              AND COALESCE(dividend_yield, 0) <= 0
+        """, (f"-{EX_DIVIDEND_STALE_DAYS} days",))
+        if cursor.rowcount:
+            logger.info("[MIGRATION] Cleared %d stale stock_signals.ex_dividend_date values on tickers with no dividend yield.", cursor.rowcount)
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to clear stale stock_signals.ex_dividend_date values: %s", e)
+
     try:
         cursor.execute("UPDATE stock_signals SET next_earnings_date = NULL WHERE next_earnings_date = 'Unknown'")
         if cursor.rowcount:

@@ -980,6 +980,34 @@ def test_migrate_db_converts_epoch_ex_dividend_dates_to_iso_and_leaves_the_rest(
 
 
 @pytest.mark.db
+def test_migrate_db_clears_stale_ex_dividend_dates_only_for_tickers_without_a_dividend_yield():
+    from datetime import date, timedelta
+    today = date.today()
+    old, recent, future = ((today + timedelta(days=d)).isoformat() for d in (-2000, -30, 30))
+    rows = {
+        "ZZSXD1": (old, 0), "ZZSXD2": (old, None), "ZZSXD3": (old, 2.1),
+        "ZZSXD4": (recent, 0), "ZZSXD5": (future, 0), "ZZSXD6": ("Unknown", 0),
+    }
+    conn = _conn()
+    try:
+        for ticker, (value, dividend_yield) in rows.items():
+            conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, ex_dividend_date, dividend_yield) VALUES (?, ?, ?)", (ticker, value, dividend_yield))
+        conn.commit()
+        cursor = conn.cursor()
+        db_schema.migrate_db(conn, cursor)
+        db_schema.migrate_db(conn, cursor)
+        stored = {r["ticker"]: r["ex_dividend_date"] for r in conn.execute("SELECT ticker, ex_dividend_date FROM stock_signals WHERE ticker LIKE 'ZZSXD%'")}
+        assert stored == {
+            "ZZSXD1": None, "ZZSXD2": None, "ZZSXD3": old,
+            "ZZSXD4": recent, "ZZSXD5": future, "ZZSXD6": "Unknown",
+        }
+    finally:
+        conn.execute("DELETE FROM stock_signals WHERE ticker LIKE 'ZZSXD%'")
+        conn.commit()
+        conn.close()
+
+
+@pytest.mark.db
 def test_migrate_db_sets_the_gilt_registry_exchange_to_lse_only_when_null():
     conn = _conn()
     try:

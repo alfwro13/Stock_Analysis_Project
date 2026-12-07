@@ -472,6 +472,32 @@ def test_epoch_to_iso_date_converts_yahoo_epochs_and_passes_iso_dates_through():
         assert epoch_to_iso_date(bad) is None, repr(bad)
 
 
+def test_ex_dividend_iso_date_drops_a_non_payers_stale_date_and_keeps_the_rest():
+    """A date over EX_DIVIDEND_STALE_DAYS old survives only with a positive dividendYield; recent, future and 365-day-old dates always pass."""
+    from datetime import datetime, timedelta, timezone
+    from constants import EX_DIVIDEND_STALE_DAYS
+    from utils import ex_dividend_iso_date
+
+    today = datetime.now(timezone.utc).date()
+
+    def days_ago(n):
+        return (today - timedelta(days=n)).isoformat()
+
+    assert EX_DIVIDEND_STALE_DAYS == 365
+    for no_yield in ({"dividendYield": 0}, {}, {"dividendYield": None}, {"dividendYield": -1.5}, {"dividendYield": "n/a"}):
+        assert ex_dividend_iso_date({"exDividendDate": "1995-04-27", **no_yield}) is None, no_yield
+        assert ex_dividend_iso_date({"exDividendDate": 798940800, **no_yield}) is None, no_yield
+    assert ex_dividend_iso_date({"exDividendDate": "1995-04-27", "dividendYield": 2.1}) == "1995-04-27"
+    assert ex_dividend_iso_date({"exDividendDate": days_ago(30), "dividendYield": 0}) == days_ago(30)
+    assert ex_dividend_iso_date({"exDividendDate": days_ago(-30), "dividendYield": 0}) == days_ago(-30)
+    assert ex_dividend_iso_date({"exDividendDate": days_ago(365), "dividendYield": 0}) == days_ago(365)
+    assert ex_dividend_iso_date({"exDividendDate": days_ago(366), "dividendYield": 0}) is None
+    assert ex_dividend_iso_date({"exDividendDate": days_ago(366), "dividendYield": 1.0}) == days_ago(366)
+    for bad in (None, "", "garbage", 0, -5):
+        assert ex_dividend_iso_date({"exDividendDate": bad, "dividendYield": 2.0}) is None, repr(bad)
+    assert ex_dividend_iso_date({"dividendYield": 2.0}) is None
+
+
 @pytest.mark.config
 def test_utc_today_iso_is_todays_utc_date():
     from datetime import datetime, timezone
@@ -1469,7 +1495,7 @@ class TestCachedFundamentalsExtra:
     def test_reads_raw_numbers_net_cash_and_the_ex_dividend_date(self, tmp_path, monkeypatch):
         from utils import cached_fundamentals_extra
         self._dump(tmp_path, monkeypatch, "ZZFX", {
-            "marketCap": 2.5e9, "totalCash": 900, "totalDebt": 400, "financialCurrency": "USD", "exDividendDate": 1781740800,
+            "marketCap": 2.5e9, "totalCash": 900, "totalDebt": 400, "financialCurrency": "USD", "exDividendDate": 1781740800, "dividendYield": 2.1,
             "fullTimeEmployees": 1200, "website": "https://example.com", "payoutRatio": 0.37, "longName": "Invesco EQQQ NASDAQ-100 UCITS ETF",
         })
         extra = cached_fundamentals_extra("ZZFX")

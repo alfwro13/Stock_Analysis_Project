@@ -21,7 +21,7 @@ from time_engine import fmt_stored_utc, parse_stored_utc
 from data_sources.yahoo_transport import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
 from universe.universe_deep_sync_engine import _get_universe_target_tickers
 from utils import (
-    contained_ticker_path, epoch_to_iso_date, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch,
+    contained_ticker_path, ex_dividend_iso_date, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch,
     next_earnings_iso_date, normalize_ticker, save_fundamentals_dump,
 )
 
@@ -457,7 +457,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
     operating_cash_flow = info.get('operatingCashflow')
     dividend_yield = dividend_yield_fraction(info)
 
-    ex_dividend_date = epoch_to_iso_date(info.get('exDividendDate'))
+    ex_dividend_date = ex_dividend_iso_date(info)
 
     target_price          = info.get('targetMeanPrice')
     analyst_rating        = (info.get('recommendationKey') or 'none').upper()

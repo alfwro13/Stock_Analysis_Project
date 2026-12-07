@@ -16,7 +16,7 @@ from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_saf
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
 )
-from utils import age_bounded_info, contained_ticker_path, epoch_to_iso_date, is_synthetic_ticker, next_earnings_iso_date, normalize_ticker
+from utils import age_bounded_info, contained_ticker_path, ex_dividend_iso_date, is_synthetic_ticker, next_earnings_iso_date, normalize_ticker
 from constants import (
     DAILY_BAR_COLUMNS, MACRO_HIGH_IMPACT, QUANT_SCAN_ALWAYS_TICKERS,
     RSI_HEALTHY_MIN, RSI_HEALTHY_MAX,
@@ -579,7 +579,7 @@ class QuantEngine:
             
             dividend_yield = dividend_yield_fraction(info)
 
-            ex_dividend_date = epoch_to_iso_date(info.get('exDividendDate'))
+            ex_dividend_date = ex_dividend_iso_date(info)
             target_price = info.get('targetMeanPrice', None)
             analyst_rating = (info.get('recommendationKey') or 'None').upper()
             
