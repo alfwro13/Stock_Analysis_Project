@@ -1,5 +1,6 @@
 """Streamable HTTP transport on /mcp: Host/Origin handling, tool list, read-only annotations, lifespans, worker threads, fixed error text."""
 import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest.mock import patch
@@ -7,6 +8,26 @@ from unittest.mock import patch
 from mcp_server import transport
 
 from .helpers import CHANGE_TOOL_ARGUMENTS, CHANGE_TOOLS, EXPECTED_TOOLS, NOT_READ_ONLY_TOOLS, REPORT_ARGUMENTS, RESEARCH_NOT_ENABLED, TALK_ARGUMENTS, TALK_NOT_ENABLED, call, error_text, rpc, table_counts, tool_data
+
+
+class TestResultText:
+    """structuredContent carries every answer; the text copy is a one-line pointer unless MCP_TEXT_FULL_JSON asks for compact JSON."""
+
+    def text_and_payload(self, mcp_client):
+        response = call(mcp_client, "get_investment_policy")
+        payload = tool_data(response)
+        content = response.json()["result"]["content"]
+        assert len(content) == 1 and content[0]["type"] == "text"
+        return content[0]["text"], payload
+
+    def test_the_text_points_to_structured_content_by_default(self, mcp_client):
+        text, payload = self.text_and_payload(mcp_client)
+        assert text == f"get_investment_policy: the full answer is in structuredContent (as_of {payload['as_of']}, freshness {payload['freshness']['status']})."
+
+    def test_the_switch_sends_the_whole_answer_as_compact_json(self, mcp_client, monkeypatch):
+        monkeypatch.setattr("mcp_server.envelope.load_config", lambda: {"MCP_TEXT_FULL_JSON": True})
+        text, payload = self.text_and_payload(mcp_client)
+        assert json.loads(text) == payload and "\n" not in text and '", "' not in text
 
 
 class TestHostHandling:

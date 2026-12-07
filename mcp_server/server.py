@@ -3,11 +3,12 @@ import os
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.request_state import RequestStateSecurity
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from mcp_types.version import is_version_at_least
 from pydantic import ValidationError
 
 from . import caller
+from .envelope import result_text
 from .skills import Skills
 from .tasks import Tasks
 
@@ -96,12 +97,15 @@ def argument_error_text(input_schema: dict, error: ValidationError) -> str:
 class _Server(MCPServer):
     async def call_tool(self, name, arguments, context=None):
         try:
-            return await super().call_tool(name, arguments, context)
+            result = await super().call_tool(name, arguments, context)
         except ToolError as exc:
             if isinstance(exc, UnexpectedToolError) or not isinstance(exc.__cause__, ValidationError):
                 raise
             tool = self._tool_manager.get_tool(name)
             raise ToolError(f"Error executing tool {name}: {argument_error_text(tool.parameters, exc.__cause__)}") from exc.__cause__
+        if isinstance(result, CallToolResult) and isinstance(result.structured_content, dict) and not result.is_error:
+            result.content = [TextContent(type="text", text=result_text(name, result.structured_content))]
+        return result
 
 
 server = _Server(

@@ -1,4 +1,3 @@
-import json
 from typing import Any, Optional
 
 from mcp.server.extension import Extension, MethodBinding
@@ -10,7 +9,7 @@ from pydantic import ConfigDict
 from constants import MCP_RESEARCH_POLL_INTERVAL_MS, MCP_RESEARCH_RUN_TTL_SECONDS
 
 from . import caller
-from .envelope import iso_utc
+from .envelope import iso_utc, result_text
 
 TASKS_EXTENSION = "io.modelcontextprotocol/tasks"
 TASK_TOOLS = frozenset({"research_tickers"})
@@ -47,7 +46,7 @@ def _tool_result(run: Any) -> dict[str, Any]:
     from .tools.research_tickers import result_envelope
 
     data = result_envelope(run)
-    result = CallToolResult(content=[TextContent(type="text", text=json.dumps(data, indent=2))], structured_content=data)
+    result = CallToolResult(content=[TextContent(type="text", text=result_text("research_tickers", data))], structured_content=data)
     return result.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
