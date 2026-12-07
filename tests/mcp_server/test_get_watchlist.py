@@ -464,6 +464,42 @@ class TestMissingMlConfidence:
         assert NO_SIGNALS not in line.split(": ", 1)[1].split(", ")
 
 
+class TestMissingWeek52:
+    @staticmethod
+    def _line(data, key="missing"):
+        return next((line for line in data[key] if "no week52_pct" in line), None)
+
+    @staticmethod
+    def _null_week52():
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE quant_signals SET week52_pct = NULL WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_a_ticker_with_a_null_week52_pct_is_named_in_a_missing_line(self, mcp_client, watchlist):
+        self._null_week52()
+        data = _watchlist(mcp_client)
+        line = self._line(data)
+        assert isinstance(line, str) and "Watchlist ticker(s) have no week52_pct" in line
+        assert HELD in line.split(": ", 1)[1].split(", ")
+        assert "fewer stored bars" not in line
+
+    def test_a_short_history_ticker_is_an_expected_line(self, mcp_client, watchlist):
+        self._null_week52()
+        with patch("mcp_server.tools.get_watchlist.short_history_tickers", side_effect=lambda tickers: set(tickers)):
+            data = _watchlist(mcp_client)
+        assert self._line(data) is None
+        expected = self._line(data, "expected")
+        assert expected.split(": ", 1)[0].endswith("; these have fewer stored bars")
+        assert HELD in expected.split(": ", 1)[1].split(", ")
+
+    def test_a_ticker_with_week52_pct_is_not_named(self, mcp_client, watchlist):
+        data = _watchlist(mcp_client, scope="held")
+        assert self._line(data) is None and self._line(data, "expected") is None
+
+
 class TestEnrichments:
     def test_confluence_recommendation_and_regime_score_are_shaped_from_the_page_functions(self, mcp_client, watchlist):
         confluence = {

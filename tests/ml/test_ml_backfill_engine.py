@@ -36,7 +36,7 @@ def _wipe_backfill_rows():
         conn = _db_module.get_connection()
         conn.execute("DELETE FROM quant_scan_states WHERE scan_type = 'ml_backfill'")
         conn.execute(
-            "DELETE FROM quant_signals WHERE ticker IN ('ZZBACKFILLRS', 'ZZREBUILDQH', 'ZZREBUILDSHORT', 'ZZREBUILDCOPY')"
+            "DELETE FROM quant_signals WHERE ticker IN ('ZZBACKFILLRS', 'ZZREBUILDQH', 'ZZREBUILDSHORT', 'ZZREBUILDCOPY', 'ZZREBUILDLVL', 'ZZBACKFILLW52')"
         )
         conn.commit()
     finally:
@@ -318,3 +318,87 @@ class TestRebuildQuantHistory:
             rebuild_quant_history("ZZREBUILDCOPY", df, "2024-01-01")
         assert list(df.columns) == columns
         assert len(df) == 320
+
+
+class TestNewestBarLevelsAndWeek52:
+    """Every written row carries week52_pct; only the newest bar carries the volume-profile and
+    Keltner levels, and an older row keeps the levels the Quant Scan wrote on its own date."""
+
+    LEVELS = ("vp_poc", "vp_val", "vp_vah", "vp_entry_zone", "vp_exit_zone", "kc_z_score", "kc_entry_signal", "kc_exit_signal")
+
+    @staticmethod
+    def _df(n=320):
+        df = _fake_ohlcv(n=n)
+        df["Close"] = df["Close"] + np.sin(np.arange(n)) * 2.0
+        df["High"] = df["Close"] * 1.01
+        df["Low"] = df["Close"] * 0.98
+        return df
+
+    @staticmethod
+    def _rows(ticker):
+        conn = _db_module.get_connection()
+        try:
+            return {r["date"]: r for r in conn.execute(
+                "SELECT * FROM quant_signals WHERE ticker = ? ORDER BY date", (ticker,)).fetchall()}
+        finally:
+            conn.close()
+
+    def test_rebuild_writes_week52_on_every_row_and_levels_on_the_newest_only(self):
+        from ml.ml_backfill_engine import rebuild_quant_history
+
+        ticker, df = "ZZREBUILDLVL", self._df()
+        with patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=TestRebuildQuantHistory._spy(df)):
+            written = rebuild_quant_history(ticker, df, df.index[0].strftime("%Y-%m-%d"))
+        rows = self._rows(ticker)
+        newest = df.index[-1].strftime("%Y-%m-%d")
+
+        assert written == len(rows) > 1
+        assert all(row["week52_pct"] is not None for row in rows.values())
+        assert rows[newest]["vp_poc"] is not None and rows[newest]["kc_z_score"] is not None
+        assert rows[newest]["kc_entry_signal"] in (0, 1) and rows[newest]["kc_exit_signal"] in (0, 1)
+        for date, row in rows.items():
+            if date != newest:
+                assert [row[column] for column in self.LEVELS] == [None] * len(self.LEVELS), date
+
+    def test_historical_backfill_writes_week52_and_newest_levels(self):
+        from ml.ml_backfill_engine import run_historical_backfill
+
+        df = self._df()
+        with (
+            patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=TestRebuildQuantHistory._spy(df)),
+            patch("ml.ml_backfill_engine.load_or_fetch_daily_history", return_value=df),
+            patch("ml.ml_backfill_engine.time"),
+        ):
+            run_historical_backfill(["ZZBACKFILLW52"])
+        rows = self._rows("ZZBACKFILLW52")
+        newest = df.index[-1].strftime("%Y-%m-%d")
+        assert rows and all(row["week52_pct"] is not None for row in rows.values())
+        assert rows[newest]["vp_poc"] is not None
+        assert [d for d, row in rows.items() if row["vp_poc"] is not None] == [newest]
+
+    def test_a_rebuild_keeps_older_scan_levels_and_overwrites_the_newest_row(self):
+        from ml.ml_backfill_engine import rebuild_quant_history
+
+        ticker, df = "ZZREBUILDLVL", self._df()
+        dates = [d.strftime("%Y-%m-%d") for d in df.index]
+        with patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=TestRebuildQuantHistory._spy(df)):
+            rebuild_quant_history(ticker, df, dates[0])
+        conn = _db_module.get_connection()
+        try:
+            for date in (dates[-5], dates[-1]):
+                conn.execute(
+                    "UPDATE quant_signals SET vp_poc = -1.0, vp_val = -2.0, vp_vah = -3.0, kc_z_score = -9.5, "
+                    "kc_entry_signal = 1, kc_exit_signal = 1 WHERE ticker = ? AND date = ?", (ticker, date))
+            conn.commit()
+        finally:
+            conn.close()
+        with patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=TestRebuildQuantHistory._spy(df)):
+            rebuild_quant_history(ticker, df, dates[-10])
+        rows = self._rows(ticker)
+
+        older = rows[dates[-5]]
+        assert (older["vp_poc"], older["vp_val"], older["vp_vah"], older["kc_z_score"]) == (-1.0, -2.0, -3.0, -9.5)
+        assert (older["kc_entry_signal"], older["kc_exit_signal"]) == (1, 1)
+        newest = rows[dates[-1]]
+        assert newest["vp_poc"] != -1.0 and newest["kc_z_score"] != -9.5
+        assert newest["week52_pct"] is not None

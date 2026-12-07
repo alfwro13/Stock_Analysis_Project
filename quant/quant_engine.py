@@ -7,7 +7,7 @@ from typing import List
 import pandas as pd
 from constants import QUANT_SCAN_MIN_BARS
 from data_engine import load_or_fetch_daily_history
-from quant.indicators import compute_keltner_channel, compute_quant_indicator_frame, compute_volume_profile
+from quant.indicators import NEWEST_BAR_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame
 from ml.ml_backfill_engine import download_spy_benchmark
 
 from db.database import get_connection, log_notification
@@ -55,24 +55,7 @@ def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
     vol_surge     = bool(latest['volume_surge'])
     bullish_cross = bool(latest['bullish_cross'])
 
-    vp = compute_volume_profile(df)
-    c_vp_poc        = vp["poc"]
-    c_vp_val        = vp["val"]
-    c_vp_vah        = vp["vah"]
-    c_vp_entry_zone = vp["entry_zone"]
-    c_vp_exit_zone  = vp["exit_zone"]
-
-    kc = compute_keltner_channel(df["High"], df["Low"], df["Close"])
-    c_kc_z_score = kc["z_score"]
-
-    above_sma200 = c_sma200 is not None and c_price > c_sma200
-    c_kc_entry_signal = int(
-        c_kc_z_score is not None and -3.0 < c_kc_z_score < -2.0 and above_sma200
-    )
-    c_kc_exit_signal = int(
-        c_kc_z_score is not None and c_kc_z_score > 3.0
-        and c_rsi is not None and c_rsi > 75
-    )
+    levels = compute_newest_bar_levels(df, c_price, c_sma200, c_rsi)
 
     cursor.execute('''
         INSERT INTO quant_signals
@@ -114,8 +97,7 @@ def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
     ''', (
         ticker, last_date, c_price, c_vol, c_rsi, c_macd, c_signal, c_hist,
         c_sma50, c_sma200, vol_surge, bullish_cross, c_atr_pct, c_week52_pct,
-        c_vp_poc, c_vp_val, c_vp_vah, c_vp_entry_zone, c_vp_exit_zone,
-        c_kc_z_score, c_kc_entry_signal, c_kc_exit_signal,
+        *(levels[column] for column in NEWEST_BAR_COLUMNS),
         c_mom_1m, c_mom_3m, c_mom_6m, c_mom_12m_skip1m,
         c_hist_vol_20, c_rel_strength_5d, c_rel_strength_20d,
     ))

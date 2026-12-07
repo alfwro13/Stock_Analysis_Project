@@ -142,6 +142,22 @@ class TestNewScanCreatesState:
         assert row is not None
         assert row["close_price"] > 0
 
+    def test_scan_writes_volume_profile_and_keltner_levels(self):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv()), \
+             patch("quant.quant_engine.time"):
+            run_daily_quant_scan(["ZZSCANLEVELS"], scan_type="levels_test")
+
+        conn = database.get_connection()
+        row = conn.execute(
+            "SELECT vp_poc, vp_val, vp_vah, kc_z_score, kc_entry_signal, kc_exit_signal "
+            "FROM quant_signals WHERE ticker = 'ZZSCANLEVELS' ORDER BY date DESC LIMIT 1"
+        ).fetchone()
+        conn.close()
+        assert row["vp_poc"] is not None and row["vp_val"] is not None and row["vp_vah"] is not None
+        assert row["kc_z_score"] is not None
+        assert row["kc_entry_signal"] in (0, 1) and row["kc_exit_signal"] in (0, 1)
+
 
 class TestResumability:
 
