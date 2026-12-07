@@ -18,7 +18,7 @@ def news_buy_ideas() -> str:
         "Read the two or three strongest with get_article(article_id=<id from get_news>).\n"
         "4. Call find_ticker(query=<company>) for each company named. Drop the ones I already hold (a news note on a holding belongs in the answer, not in the ideas) "
         "and flag the ones already on my Watchlist. If a name is ambiguous, keep the listing on the exchange the story is about.\n"
-        "5. Call research_tickers(tickers=[...]) with the ideas whose data is missing or behind, at most five and within the per-call limit; a ticker researched recently is skipped. "
+        "5. Call research_tickers(tickers=[...]) with the ideas whose data is missing or behind, no more than the per-call limit set in Settings (the call is refused above it); a ticker researched recently is skipped. "
         "If the client tracks the call as a task, wait for it; otherwise check each ticker's research part in get_ticker_snapshot. "
         "If research is not enabled, carry on with the data there is and say which data was missing.\n"
         "6. Call get_ticker_snapshot(ticker=<ticker>) for each idea: valuation and Reverse DCF, fundamentals, quality, ML Confidence, signals, trend, 52-week position "

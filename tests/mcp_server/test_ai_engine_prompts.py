@@ -92,7 +92,7 @@ class TestStockPrompts:
         assert app_prompt and AI_TICKER_MARK in app_prompt
         assert text.endswith(app_prompt)
         assert text.startswith(policy_step(keep_sections=False))
-        assert "You cannot trade or change anything" in text
+        assert "You cannot trade, and this request changes nothing" in text
 
     def test_ticker_is_trimmed_and_upper_cased(self, mcp_client, ai_ticker):
         text = prompt_text(get_prompt(mcp_client, "risk_reward_audit", {"ticker": f"  {ai_ticker.lower()} "}))

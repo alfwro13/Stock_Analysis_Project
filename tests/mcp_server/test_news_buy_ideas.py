@@ -14,7 +14,7 @@ class TestNewsBuyIdeas:
         steps = ['get_news(ticker="MARKET")', "get_article(", "find_ticker(", "research_tickers(", "get_ticker_snapshot(", "get_market_regime(", "get_heat_index(", "pretrade_check("]
         positions = [text.index(step) for step in steps]
         assert positions == sorted(positions)
-        assert 'side="buy"' in text and "at most five" in text
+        assert 'side="buy"' in text and "no more than the per-call limit set in Settings" in text
 
     def test_held_ideas_are_dropped_and_watched_ones_flagged(self, mcp_client):
         text = _render(mcp_client)

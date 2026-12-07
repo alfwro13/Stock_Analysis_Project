@@ -10,13 +10,14 @@ from mcp_server import audit, skills
 from mcp_server.tools.find_candidates import GoalArg
 from mcp_server.tools.get_market_report import ReportArg
 
-from .helpers import EXPECTED_TOOLS, rpc, table_counts
+from .helpers import EXPECTED_TOOLS, NOT_READ_ONLY_TOOLS, TOOL_PROMPTS, rpc, table_counts
 
 ENVELOPE_TERMS = {"behind", "market_closed", "pending_features", "units", "stale", "age_seconds", "change_id", "research", "buy", "sell"}
 SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "sell-or-trim", "news-buy-ideas", "policy-review", "watch-for-a-bottom", "dash-menu"}
 DECISION_SKILLS = {"what-to-buy", "sell-or-trim", "news-buy-ideas", "policy-review", "watch-for-a-bottom"}
 DIP_RADAR_FIELDS = {"action", "days", "days_max", "dip_radar", "ended", "last_fired_at", "mcp_may_start", "mcp_monitors_max", "mcp_monitors_running", "started_by"}
 DASH_MENU_FIELDS = {"menu", "picked", "closed"}
+HEAT_INDEX_FIELDS = {"top_risk_contributors"}
 MODERN_PROTOCOL = "2026-07-28"
 
 
@@ -47,7 +48,7 @@ class TestSkillFiles:
 
     @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
     def test_every_cited_name_exists(self, skill_dir):
-        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS | DASH_MENU_FIELDS
+        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS | DASH_MENU_FIELDS | HEAT_INDEX_FIELDS
         text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
         cited = set(re.findall(r"`([a-z_]+)`", text))
         assert cited - allowed == set()
@@ -76,6 +77,23 @@ class TestSkillFiles:
         guide = (skills.SKILLS_DIR / "dashboard-guide" / "SKILL.md").read_text(encoding="utf-8")
         for name in SKILL_NAMES - {"dashboard-guide"}:
             assert f"- {name}:" in guide
+
+    def test_the_guide_names_every_market_report(self):
+        guide = (skills.SKILLS_DIR / "dashboard-guide" / "SKILL.md").read_text(encoding="utf-8")
+        assert {f"`{report}`" for report in typing.get_args(ReportArg)} <= set(re.findall(r"`[a-z_]+`", guide))
+
+    def test_the_guide_names_every_tool_driven_prompt(self, mcp_client):
+        guide = (skills.SKILLS_DIR / "dashboard-guide" / "SKILL.md").read_text(encoding="utf-8")
+        titles = {p["title"] for p in rpc(mcp_client, "prompts/list").json()["result"]["prompts"] if p["name"] in TOOL_PROMPTS}
+        assert len(titles) == len(TOOL_PROMPTS)
+        assert {title for title in titles if title not in guide} == set()
+
+    def test_the_instructions_opening_names_every_tool_that_writes(self):
+        from mcp_server.server import server
+        opening = server.instructions.split(". Before the first tool call")[0]
+        named_by_tool = NOT_READ_ONLY_TOOLS - {"change_watchlist", "change_position_target", "change_dip_radar", "undo_change"}
+        assert {tool for tool in named_by_tool if tool not in opening} == set()
+        assert all(change in opening for change in ("Watchlist add or remove", "Position Target change", "the undo of each", "Dip Radar monitors"))
 
     @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
     def test_every_skill_reads_the_policy_first(self, skill_dir):

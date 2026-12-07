@@ -93,6 +93,7 @@ def emptied_tables(*tables):
 TOOL_PROMPTS = {"review_portfolio", "pre_trade_review", "whats_coming_up", "deploy_cash", "diversify_account", "suggest_watchlist_additions", "lower_heat_index", "clean_up_targets", "protect_profits", "explain_alert", "what_changed", "policy_review", "sell_or_trim", "news_buy_ideas", "watch_for_a_bottom", "dip_radar_follow_up"}
 TARGET_CHANGE_PROMPTS = {"clean_up_targets", "protect_profits", "sell_or_trim"}
 NEWS_IDEA_PROMPTS = {"news_buy_ideas"}
+WATCHLIST_ADD_PROMPTS = {"suggest_watchlist_additions"}
 DIP_RADAR_PROMPTS = {"watch_for_a_bottom", "dip_radar_follow_up"}
 AI_ENGINE_PROMPTS = {"devils_advocate", "risk_reward_audit", "quantamental_deep_dive", "earnings_strategy"}
 REGIME_PROMPTS = {"regime_plain_english_briefing", "regime_what_happens_next", "regime_how_should_i_position", "regime_red_flags_check"}
