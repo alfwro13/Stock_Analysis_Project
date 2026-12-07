@@ -1,5 +1,4 @@
 """The MCP Tasks extension for research_tickers: advertisement, task reply vs plain reply, tasks/get, tasks/cancel, credential binding and the modern-protocol-only methods."""
-import json
 
 import pytest
 
@@ -108,7 +107,7 @@ class TestTasksGet:
         assert data["run_id"] == task_id and data["state"] == "completed"
         assert [(t["ticker"], t["status"]) for t in data["tickers"]] == [(A, "done"), (B, "done")]
         assert [s["result"] for s in data["tickers"][0]["steps"]] == ["done", "skipped"]
-        assert json.loads(tool_result["content"][0]["text"])["data"]["run_id"] == task_id
+        assert tool_result["content"] == [{"type": "text", "text": f"research_tickers: the full answer is in structuredContent (as_of {tool_result['structuredContent']['as_of']}, freshness {tool_result['structuredContent']['freshness']['status']})."}]
 
     def test_a_cancelled_before_it_ran_task_reports_cancelled(self, mcp_client, thread):
         task_id = result(start(mcp_client, [A]))["taskId"]

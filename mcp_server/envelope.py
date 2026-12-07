@@ -3,7 +3,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from config import BASE_CURRENCY
+import pydantic_core
+
+from config import BASE_CURRENCY, load_config
 from constants import MCP_DIP_RADAR_RECENT_DAYS, ML_CONFIDENCE_BASE_RATE, ML_FEATURE_MAX_AGE_TRADING_DAYS, PREDICTION_HORIZON_DAYS
 from db.helpers import parse_utc_epoch
 from markets.market_session_helpers import get_exchange_session_state
@@ -42,6 +44,14 @@ EXPECTED_UNITS = (
 
 class ExpectedGap(str):
     """A missing-data line that is correct by design: envelope() lists it under expected, so the problem log never stores it."""
+
+
+def result_text(tool: str, payload: dict) -> str:
+    """Text copy of a tool result: structuredContent carries the answer, so by default the text only points to it (MCP_TEXT_FULL_JSON restores compact JSON for clients that read only text)."""
+    if load_config().get("MCP_TEXT_FULL_JSON"):
+        return pydantic_core.to_json(payload, fallback=str).decode()
+    status = (payload.get("freshness") or {}).get("status")
+    return f"{tool}: the full answer is in structuredContent (as_of {payload.get('as_of')}, freshness {status})."
 
 
 def iso_utc(epoch: float) -> str:
