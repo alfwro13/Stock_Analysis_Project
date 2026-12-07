@@ -4,6 +4,8 @@ No network calls — all data is synthetic.
 """
 
 
+from unittest.mock import patch
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -174,6 +176,47 @@ class TestKeltnerEntryExitSignals:
     def test_exit_signal_inactive_when_z_score_normal(self):
         _, exit_sig = self._derive_signals(1.5, True, 80)
         assert exit_sig == 0
+
+
+class TestComputeNewestBarLevels:
+    """compute_newest_bar_levels derives kc_entry_signal / kc_exit_signal from the Keltner z-score."""
+
+    @staticmethod
+    def _levels(z, close=110.0, sma_200=100.0, rsi=50.0):
+        from quant.indicators import compute_newest_bar_levels
+        with patch("quant.indicators.compute_keltner_channel", return_value={"z_score": z}):
+            return compute_newest_bar_levels(_make_ohlcv(), close, sma_200, rsi)
+
+    def test_carries_every_newest_bar_column(self):
+        from quant.indicators import NEWEST_BAR_COLUMNS
+        assert set(self._levels(-2.5)) == set(NEWEST_BAR_COLUMNS)
+
+    def test_entry_when_z_in_zone_and_close_above_sma_200(self):
+        levels = self._levels(-2.5)
+        assert (levels["kc_entry_signal"], levels["kc_exit_signal"]) == (1, 0)
+
+    def test_no_entry_when_close_not_above_sma_200(self):
+        assert self._levels(-2.5, close=100.0)["kc_entry_signal"] == 0
+
+    def test_no_entry_when_sma_200_missing(self):
+        assert self._levels(-2.5, sma_200=None)["kc_entry_signal"] == 0
+
+    @pytest.mark.parametrize("z", [-3.0, -2.0, -1.5, -3.5])
+    def test_no_entry_outside_open_interval(self, z):
+        assert self._levels(z)["kc_entry_signal"] == 0
+
+    def test_exit_when_z_above_3_and_rsi_above_75(self):
+        levels = self._levels(3.5, rsi=80.0)
+        assert (levels["kc_entry_signal"], levels["kc_exit_signal"]) == (0, 1)
+
+    @pytest.mark.parametrize("z, rsi", [(3.5, 75.0), (3.5, None), (3.0, 80.0), (1.5, 80.0)])
+    def test_no_exit_otherwise(self, z, rsi):
+        assert self._levels(z, rsi=rsi)["kc_exit_signal"] == 0
+
+    def test_none_z_score_gives_zero_signals_and_still_has_volume_profile(self):
+        levels = self._levels(None, rsi=80.0)
+        assert (levels["kc_z_score"], levels["kc_entry_signal"], levels["kc_exit_signal"]) == (None, 0, 0)
+        assert levels["vp_poc"] is not None
 
 
 if __name__ == "__main__":

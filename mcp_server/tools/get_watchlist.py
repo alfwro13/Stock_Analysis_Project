@@ -161,6 +161,7 @@ def get_watchlist(
     no_price = []
     no_change = []
     no_ml = []
+    no_week52 = []
     for ticker in page:
         row = by_ticker.get(ticker)
         currency = row_currency[ticker]
@@ -181,6 +182,8 @@ def get_watchlist(
             epochs.append(signals_epoch)
             if row["ml_confidence_score"] is None:
                 no_ml.append(ticker)
+            if row["week52_pct"] is None:
+                no_week52.append(ticker)
 
         earnings_date = (earnings.get(ticker) or {}).get("next_earnings_date")
         target = limits.get((account["id"], ticker), {}) if account else {}
@@ -223,8 +226,14 @@ def get_watchlist(
         missing.append(f"{len(no_price)} Watchlist ticker(s) have no cached price, so price is null: " + ", ".join(no_price))
     if no_change:
         missing.append(f"{len(no_change)} Watchlist ticker(s) have no day change, so price.day_change and day_change_pct are null: " + ", ".join(no_change))
+    short = short_history_tickers(no_ml + no_week52)
+    for group, gap in (([t for t in no_week52 if t not in short], str), ([t for t in no_week52 if t in short], ExpectedGap)):
+        if group:
+            missing.append(gap(
+                f"{len(group)} Watchlist ticker(s) have no week52_pct on their newest Quant Scan row, so week52_pct is null "
+                f"(it needs {QUANT_SCAN_MIN_BARS} daily bars)" + ("; these have fewer stored bars" if gap is ExpectedGap else "") + ": " + ", ".join(group)
+            ))
     if no_ml and not freshness.pending("ml_confidence"):
-        short = short_history_tickers(no_ml)
         for group, gap in (([t for t in no_ml if t not in short], str), ([t for t in no_ml if t in short], ExpectedGap)):
             if group:
                 missing.append(gap(

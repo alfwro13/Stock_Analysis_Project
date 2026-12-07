@@ -6,7 +6,7 @@ from typing import List, Optional, Tuple
 import pandas as pd
 
 from data_engine import DataEngine, load_or_fetch_daily_history
-from quant.indicators import QUANT_HISTORY_COLUMNS, compute_quant_indicator_frame
+from quant.indicators import NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame
 from db.database import get_connection, log_notification
 
 logger = logging.getLogger(__name__)
@@ -84,8 +84,10 @@ _QUANT_HISTORY_UPSERT = """
     (ticker, date, close_price, volume, rsi_14, macd, macd_signal,
      macd_hist, sma_50, sma_200, volume_surge, bullish_cross,
      mom_1m, mom_3m, mom_6m, mom_12m_skip1m,
-     atr_pct, hist_vol_20, rel_strength_5d, rel_strength_20d)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     atr_pct, hist_vol_20, rel_strength_5d, rel_strength_20d, week52_pct,
+     vp_poc, vp_val, vp_vah, vp_entry_zone, vp_exit_zone,
+     kc_z_score, kc_entry_signal, kc_exit_signal)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(ticker, date) DO UPDATE SET
         close_price      = excluded.close_price,
         volume           = excluded.volume,
@@ -104,7 +106,17 @@ _QUANT_HISTORY_UPSERT = """
         atr_pct          = excluded.atr_pct,
         hist_vol_20      = excluded.hist_vol_20,
         rel_strength_5d  = excluded.rel_strength_5d,
-        rel_strength_20d = excluded.rel_strength_20d
+        rel_strength_20d = excluded.rel_strength_20d,
+        week52_pct       = excluded.week52_pct,
+        -- Only the newest bar carries these; an older row keeps the value the Quant Scan wrote on its own date.
+        vp_poc           = COALESCE(excluded.vp_poc, vp_poc),
+        vp_val           = COALESCE(excluded.vp_val, vp_val),
+        vp_vah           = COALESCE(excluded.vp_vah, vp_vah),
+        vp_entry_zone    = COALESCE(excluded.vp_entry_zone, vp_entry_zone),
+        vp_exit_zone     = COALESCE(excluded.vp_exit_zone, vp_exit_zone),
+        kc_z_score       = COALESCE(excluded.kc_z_score, kc_z_score),
+        kc_entry_signal  = COALESCE(excluded.kc_entry_signal, kc_entry_signal),
+        kc_exit_signal   = COALESCE(excluded.kc_exit_signal, kc_exit_signal)
 """
 
 
@@ -118,12 +130,22 @@ def quant_history_records(ticker: str, df: pd.DataFrame, spy_df: Optional[pd.Dat
         logger.debug("Skipping %s: insufficient data (%d rows < 252).", ticker, len(df))
         return []
 
-    indicators = compute_quant_indicator_frame(df, spy_df)[list(QUANT_HISTORY_COLUMNS)].dropna()
-    return [
-        (ticker, index.strftime('%Y-%m-%d'), float(df.at[index, 'Close']), int(df.at[index, 'Volume']),
-         *(int(row[column]) if column in _QUANT_FLAG_COLUMNS else float(row[column]) for column in QUANT_HISTORY_COLUMNS))
-        for index, row in indicators.iterrows()
-    ]
+    frame = compute_quant_indicator_frame(df, spy_df)
+    indicators = frame[list(QUANT_HISTORY_COLUMNS)].dropna()
+    newest = df.index[-1]
+    records = []
+    for index, row in indicators.iterrows():
+        close = float(df.at[index, 'Close'])
+        week52_pct = frame.at[index, 'week52_pct']
+        levels = (compute_newest_bar_levels(df, close, float(row['sma_200']), float(row['rsi_14']))
+                  if index == newest else dict.fromkeys(NEWEST_BAR_COLUMNS))
+        records.append((
+            ticker, index.strftime('%Y-%m-%d'), close, int(df.at[index, 'Volume']),
+            *(int(row[column]) if column in _QUANT_FLAG_COLUMNS else float(row[column]) for column in QUANT_HISTORY_COLUMNS),
+            None if pd.isna(week52_pct) else float(week52_pct),
+            *(levels[column] for column in NEWEST_BAR_COLUMNS),
+        ))
+    return records
 
 
 def rebuild_quant_history(ticker: str, df: pd.DataFrame, from_date: str, spy_df: Optional[pd.DataFrame] = None) -> int:

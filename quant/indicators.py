@@ -258,6 +258,26 @@ QUANT_HISTORY_COLUMNS: Tuple[str, ...] = (
 )
 
 
+NEWEST_BAR_COLUMNS: Tuple[str, ...] = (
+    "vp_poc", "vp_val", "vp_vah", "vp_entry_zone", "vp_exit_zone", "kc_z_score", "kc_entry_signal", "kc_exit_signal",
+)
+
+
+def compute_newest_bar_levels(df: pd.DataFrame, close_price: float, sma_200: Optional[float], rsi_14: Optional[float]) -> Dict[str, object]:
+    """NEWEST_BAR_COLUMNS for the newest bar of a cleaned OHLCV frame: volume profile and Keltner are measured over the history as of that bar, so only its quant_signals row carries them."""
+    vp = compute_volume_profile(df)
+    kc_z_score = compute_keltner_channel(df["High"], df["Low"], df["Close"])["z_score"]
+    return {
+        "vp_poc": vp["poc"], "vp_val": vp["val"], "vp_vah": vp["vah"],
+        "vp_entry_zone": vp["entry_zone"], "vp_exit_zone": vp["exit_zone"],
+        "kc_z_score": kc_z_score,
+        "kc_entry_signal": int(
+            kc_z_score is not None and -3.0 < kc_z_score < -2.0 and sma_200 is not None and close_price > sma_200
+        ),
+        "kc_exit_signal": int(kc_z_score is not None and kc_z_score > 3.0 and rsi_14 is not None and rsi_14 > 75),
+    }
+
+
 def compute_quant_indicator_frame(df: pd.DataFrame, spy_df: Optional[pd.DataFrame] = None) -> pd.DataFrame:
     """Per-date quant_signals indicator columns (QUANT_HISTORY_COLUMNS plus week52_pct) for a cleaned OHLCV frame; NaN where history is too short. spy_df carries spy_ret_5d/20d."""
     close = df["Close"]
