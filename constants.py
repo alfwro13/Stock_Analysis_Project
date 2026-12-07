@@ -80,6 +80,10 @@ IF_STRESS_VOL_WINDOW      = 20     # rolling window for VIX MA and SPY volume z-
 IF_STRESS_ALERT_THRESHOLD = 0.75   # score in [0,1] above which the alert check runs
 IF_STRESS_ALERT_DAYS      = 2      # consecutive days above threshold before firing
 
+# ── Position Target alerts (HoldingLimit) ─────────────────────────────────────
+HOLDING_LIMIT_REARM_PCT  = 0.01   # a fired target re-arms once price is back inside it by this fraction (oscillation at the target stays quiet)
+HOLDING_LIMIT_REFIRE_PCT = 0.05   # while breached, fires again each time price is this fraction beyond the last alert price
+
 PENSION_BENCHMARK_WATCHLIST_TICKERS = ("URTH", "VWRL.L")
 PENSION_BENCHMARK_WATCHLIST_NOTE = (
     "Used for the Pension benchmark chart. Keep this ticker on the Watchlist so its price history updates nightly."

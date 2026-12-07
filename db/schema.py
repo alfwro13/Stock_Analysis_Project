@@ -3460,6 +3460,19 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to clear orphaned Position Targets: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'holding_limit_alert_presence_ledger'")
+        if cursor.fetchone() is None:
+            from alerts.intraday_orchestrator import restamp_holding_limit_alert_state
+            restamped = restamp_holding_limit_alert_state(cursor)
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('holding_limit_alert_presence_ledger')")
+            conn.commit()
+            if restamped:
+                logger.info("[MIGRATION] Stamped %d fired Position Target alert(s) with their target.", restamped)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to stamp fired Position Target alerts with their target: %s", e)
+
+    try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'price_hmm_history_clean_input'")
         if cursor.fetchone() is None:
             conn.commit()

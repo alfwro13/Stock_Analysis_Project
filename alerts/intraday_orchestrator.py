@@ -4,7 +4,7 @@ import re
 import time
 import logging
 import sqlite3
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 import pandas as pd
 from datetime import datetime, timedelta, timezone
@@ -15,7 +15,7 @@ from markets import markets_engine
 from utils import cached_fundamentals_extra, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores, max_todays_high_impact_volatility_warning, ml_fresh_since, save_intraday_volume_coverage
-from constants import INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
+from constants import HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
 from db.account_store import get_all_holding_price_limits, get_accounts
 from alerts.crash_engine import CrashEngine
@@ -31,6 +31,32 @@ logger = logging.getLogger(__name__)
 
 # GUI name: "Crash & Moonshot Alerts". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 _ALERT_SOURCES = {"Crash": "crash_alert", "Moonshot": "moonshot_alert", "Anomaly": "anomaly_alert", "Macro": "macro_yield_alert", "HoldingLimit": "holding_limit_alert", "AtrStopBreach": "risk_orchestrator_stop_breach"}
+
+
+def holding_limit_fingerprint(limit: float) -> str:
+    """alert_state.fingerprint of a fired Position Target alert: the target itself, so an edited target re-arms."""
+    return f"target:{limit!r}"
+
+
+def restamp_holding_limit_alert_state(cursor: sqlite3.Cursor) -> int:
+    """One-off: stamps each daily-gate HoldingLimit row with its current target so breached targets stay quiet; drops rows whose target is gone."""
+    cursor.execute("SELECT account_id, ticker, low_limit, high_limit FROM holding_price_limits")
+    limits = {(str(r["account_id"]), r["ticker"]): r for r in cursor.fetchall()}
+    restamped = 0
+    for row in cursor.execute("SELECT ticker FROM alert_state WHERE engine = 'HoldingLimit'").fetchall():
+        account_id, _, rest = row["ticker"].partition(":")
+        ticker, _, direction = rest.rpartition(":")
+        lim = limits.get((account_id, ticker))
+        limit = lim[f"{direction}_limit"] if lim is not None and direction in ("low", "high") else None
+        if limit is None:
+            cursor.execute("DELETE FROM alert_state WHERE engine = 'HoldingLimit' AND ticker = ?", (row["ticker"],))
+        else:
+            cursor.execute(
+                "UPDATE alert_state SET fingerprint = ? WHERE engine = 'HoldingLimit' AND ticker = ?",
+                (holding_limit_fingerprint(limit), row["ticker"]),
+            )
+            restamped += 1
+    return restamped
 
 _STALE_SECONDS        = 5400   # 90 min: market closed / asset halted circuit breaker
 _INTRADAY_BAR_SECONDS = 300     # 5m bar width — Yahoo returns the still-filling current bucket as the last row
@@ -295,17 +321,9 @@ class IntradayOrchestrator:
     def _evaluate_daily_alert_gate(
         self, engine: str, key: str, conn: sqlite3.Connection, max_per_day: int = 1
     ) -> bool:
-        """Returns True (suppress) once this engine/key has fired max_per_day times today (UTC);
-        False (fire) otherwise. Used by HoldingLimit (max_per_day=1, the default): a price target
-        is a static threshold that can legitimately be crossed back and forth several times in one
-        session (ordinary intraday noise, not a "worsening condition" the way Crash/Moonshot's gate
-        models it) — the user wants at most one notification per (account, ticker, direction) per
-        calendar day, re-arming automatically at the next UTC day rollover rather than on price
-        recovery. Also used by AIContagion with a configurable max_per_day: per AGENTS.md rule 19
-        this daily-count model is normally reserved for static thresholds, but was explicitly
-        requested for AI Contagion too since a rolling COOLDOWN_MINUTES window let alerts drift
-        later each day (e.g. an alert near market close would only re-arm 24h later, near the next
-        day's close) rather than resetting at a fixed UTC-day boundary."""
+        """Returns True (suppress) once this engine/key has fired max_per_day times today (UTC).
+        Used only by AIContagion (Rule 19 §3): the user asked for a fixed UTC-day re-arm because a
+        rolling COOLDOWN_MINUTES window let alerts drift later each day."""
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         try:
             cursor = conn.cursor()
@@ -321,6 +339,42 @@ class IntradayOrchestrator:
             logger.error("Daily alert gate evaluation failed for %s/%s: %s", engine, key, e)
             return True  # fail safe: suppress rather than risk spamming
 
+    def _evaluate_holding_limit_gate(
+        self, key: str, direction: str, limit: float, current_price: float, conn: sqlite3.Connection
+    ) -> Tuple[bool, Optional[float]]:
+        """Rule 19 §4 presence ledger with hysteresis; returns (fire, price of the previous alert for this breach or None)."""
+        low = direction == "low"
+        breached = current_price <= limit if low else current_price >= limit
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT fingerprint, last_price FROM alert_state WHERE engine = 'HoldingLimit' AND ticker = ?",
+                (key,),
+            )
+            row = cursor.fetchone()
+            if row is not None and row["fingerprint"] != holding_limit_fingerprint(limit):
+                cursor.execute("DELETE FROM alert_state WHERE engine = 'HoldingLimit' AND ticker = ?", (key,))
+                conn.commit()
+                row = None
+            if row is None:
+                return breached, None
+            rearm_level = limit * (1 + HOLDING_LIMIT_REARM_PCT) if low else limit * (1 - HOLDING_LIMIT_REARM_PCT)
+            if (current_price >= rearm_level) if low else (current_price <= rearm_level):
+                cursor.execute("DELETE FROM alert_state WHERE engine = 'HoldingLimit' AND ticker = ?", (key,))
+                conn.commit()
+                return False, None
+            last_price = row["last_price"]
+            if breached and last_price is not None:
+                refire_level = last_price * (1 - HOLDING_LIMIT_REFIRE_PCT) if low else last_price * (1 + HOLDING_LIMIT_REFIRE_PCT)
+                if (current_price <= refire_level) if low else (current_price >= refire_level):
+                    return True, last_price
+            self._touch_alert_state_date("HoldingLimit", key, datetime.now(timezone.utc).strftime("%Y-%m-%d"), cursor)
+            conn.commit()
+            return False, None
+        except Exception as e:
+            logger.error("Position Target alert gate evaluation failed for %s: %s", key, e)
+            return False, None
+
     def record_alert_fired(
         self,
         engine: str,
@@ -328,9 +382,11 @@ class IntradayOrchestrator:
         current_price: Optional[float],
         reason: str,
         conn: sqlite3.Connection,
+        fingerprint: Optional[str] = None,
     ) -> None:
         """Stamps last_fired/price/fingerprint and sets armed=0 after a confirmed send; idempotent on (engine, ticker); conn is caller-scoped."""
-        fingerprint = self._condition_fingerprint(reason)
+        if fingerprint is None:
+            fingerprint = self._condition_fingerprint(reason)
         _now = datetime.now(timezone.utc)
         now_utc = _now.strftime("%Y-%m-%d %H:%M:%S")
         today = _now.strftime("%Y-%m-%d")
@@ -552,34 +608,45 @@ class IntradayOrchestrator:
             account_name = account_names.get(account_id)
             if account_name is None:
                 continue
-            low_limit = lim.get("low_limit")
-            high_limit = lim.get("high_limit")
-            if low_limit is not None and current_price <= low_limit:
-                key = f"{account_id}:{ticker}:low"
-                if not self._evaluate_daily_alert_gate("HoldingLimit", key, conn):
-                    alerts_to_send.append((key, ticker, account_name, "low", low_limit, current_price, currency))
-            if high_limit is not None and current_price >= high_limit:
-                key = f"{account_id}:{ticker}:high"
-                if not self._evaluate_daily_alert_gate("HoldingLimit", key, conn):
-                    alerts_to_send.append((key, ticker, account_name, "high", high_limit, current_price, currency))
+            for direction in ("low", "high"):
+                limit = lim.get(f"{direction}_limit")
+                if limit is None:
+                    continue
+                key = f"{account_id}:{ticker}:{direction}"
+                fire, previous_price = self._evaluate_holding_limit_gate(key, direction, limit, current_price, conn)
+                if fire:
+                    alerts_to_send.append((key, ticker, account_name, direction, limit, current_price, currency, previous_price))
 
     def _dispatch_holding_limit_alerts(self, alert_tuples: list, conn: sqlite3.Connection) -> None:
-        """Set Targets: fires when a held ticker's user-set low_limit/high_limit is reached; shares the alert_state gate with Crash/Moonshot but keys on a composite account_id:ticker:direction since limits are per-account."""
-        for key, ticker, account_name, direction, limit_price, current_price, currency in alert_tuples:
+        """Position Targets: keys alert_state on a composite account_id:ticker:direction since targets are per-account."""
+        for key, ticker, account_name, direction, limit_price, current_price, currency, previous_price in alert_tuples:
             formatted_limit = format_currency(limit_price, currency)
             formatted_price = format_currency(current_price, currency)
             url = build_stock_url(SERVER_URL, PORT, ticker)
             label = "Low Target" if direction == "low" else "High Target"
             reason = "LOW TARGET REACHED" if direction == "low" else "HIGH TARGET REACHED"
+            if previous_price is None:
+                title = f"{label} Reached: {ticker}"
+                feed_msg = f"{ticker} ({account_name}): {label} of {formatted_limit} reached — current price {formatted_price}."
+                previous_line = ""
+            else:
+                formatted_previous = format_currency(previous_price, currency)
+                move_pct = abs(current_price / previous_price - 1) * 100
+                title = f"{label} Still Breached: {ticker}"
+                feed_msg = (
+                    f"{ticker} ({account_name}): still beyond its {label} of {formatted_limit} — current price "
+                    f"{formatted_price}, {move_pct:.1f}% beyond the last alert at {formatted_previous}."
+                )
+                previous_line = f"**Last Alert Price:** {formatted_previous} ({move_pct:.1f}% further)\n"
             msg = (
-                f"🎯 **{label} Reached: {ticker}** ({account_name})\n\n"
+                f"🎯 **{title}** ({account_name})\n\n"
                 f"**Target:** {formatted_limit}\n"
-                f"**Current Price:** {formatted_price}\n\n"
+                f"**Current Price:** {formatted_price}\n"
+                f"{previous_line}\n"
                 f"🔗 [View Position]({url})"
             )
-            feed_msg = f"{ticker} ({account_name}): {label} of {formatted_limit} reached — current price {formatted_price}."
             notify(_ALERT_SOURCES["HoldingLimit"], "HoldingLimit", feed_msg, nextcloud_text=msg, conn=conn)
-            self.record_alert_fired("HoldingLimit", key, current_price, reason, conn)
+            self.record_alert_fired("HoldingLimit", key, current_price, reason, conn, fingerprint=holding_limit_fingerprint(limit_price))
             time.sleep(_DISPATCH_SLEEP_SECONDS)
 
     def run(self) -> None:
