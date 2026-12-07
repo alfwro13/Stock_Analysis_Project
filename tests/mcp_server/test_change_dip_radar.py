@@ -1,5 +1,6 @@
 """Dip Radar monitors started, extended and stopped through change_dip_radar, and their undo."""
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -9,9 +10,12 @@ from db import mcp_keys as db_mcp_keys
 from db.account_store import add_watchlist_item, get_watchlist_account
 from db.database import get_connection
 from mcp_server import dip_radar_writes, keys, writes
+from mcp_server.tools import change_dip_radar as change_dip_radar_tool
 
 from .helpers import MCP_KEY, call, error_text, tool_data
 from .test_remote_access import _plain
+
+SKILLS_DIR = Path(__file__).resolve().parents[2] / "mcp_server" / "skills"
 
 pytestmark = pytest.mark.restore_tables("intraday_monitors", "alert_state", "watchlist_items", "mcp_api_keys")
 
@@ -327,6 +331,15 @@ class TestStop:
         assert state()["active"] is False
         assert result["previous"]["activated_by"] == "user"
         assert result["summary"] == f"Stop Dip Radar on {TICKER}. It is your monitor."
+
+    def test_no_text_says_an_operator_monitor_can_only_be_extended(self):
+        """The stop above works on operator monitors, so the tool description and skills must not forbid it."""
+        texts = [change_dip_radar_tool._DESCRIPTION] + [
+            (SKILLS_DIR / name / "SKILL.md").read_text(encoding="utf-8") for name in ("dashboard-guide", "watch-for-a-bottom")
+        ]
+        for text in texts:
+            assert "only be extended" not in text
+        assert "may be stopped" in change_dip_radar_tool._DESCRIPTION
 
     def test_a_stop_of_a_ticker_that_left_the_watchlist_still_works(self, mcp_client, watched, dip_on):
         start(mcp_client)
