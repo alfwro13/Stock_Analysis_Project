@@ -403,11 +403,7 @@ async function saveSettings(silent = false) {
                 "ZSCORE_THRESHOLD": parseFloat(document.getElementById('PAIRS_SPREAD_ZSCORE_THRESHOLD').value) || 2.0
             },
             "SECTOR_RELATIVE_MOMENTUM": {
-                "ENABLED": document.getElementById('SECTOR_RELATIVE_MOMENTUM_ENABLED').checked,
-                "DAYS": document.getElementById('SECTOR_RELATIVE_MOMENTUM_FREQ').value === 'mon-sun'
-                    ? ['mon','tue','wed','thu','fri','sat','sun']
-                    : ['mon','tue','wed','thu','fri'],
-                "TIME": document.getElementById('SECTOR_RELATIVE_MOMENTUM_TIME').value
+                "ENABLED": document.getElementById('SECTOR_RELATIVE_MOMENTUM_ENABLED').checked
             },
             "STABLE_SHORTLIST": {
                 "ENABLED": document.getElementById('STABLE_SHORTLIST_ENABLED').checked,

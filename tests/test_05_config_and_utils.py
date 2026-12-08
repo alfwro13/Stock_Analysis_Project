@@ -199,6 +199,22 @@ def test_load_config_strips_deprecated_schedule_keys(tmp_path):
 
 
 @pytest.mark.config
+def test_load_config_drops_retired_schedule_fields_but_keeps_the_switch(tmp_path):
+    """An old config.json that still holds DAYS/TIME for a chained job loads without them and keeps its ENABLED value."""
+    import config as _config
+    original_path = _config.SECRETS_PATH
+    stale_config_path = tmp_path / "stale.json"
+    stale_config_path.write_text(json.dumps({"SCHEDULING": {"SECTOR_RELATIVE_MOMENTUM": {"ENABLED": False, "DAYS": ["mon"], "TIME": "07:00"}}}))
+    try:
+        _config.SECRETS_PATH = stale_config_path
+        block = _config.load_config()["SCHEDULING"]["SECTOR_RELATIVE_MOMENTUM"]
+        assert block == {"ENABLED": False}
+        assert _config.DEFAULT_CONFIG["SCHEDULING"]["SECTOR_RELATIVE_MOMENTUM"] == {"ENABLED": True}
+    finally:
+        _config.SECRETS_PATH = original_path
+
+
+@pytest.mark.config
 def test_load_config_migrates_et_as_utc_defaults(tmp_path):
     """load_config() must replace the legacy ET-as-UTC time defaults with correct UTC windows."""
     import config as _config

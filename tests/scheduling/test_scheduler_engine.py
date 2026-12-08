@@ -640,13 +640,23 @@ class TestWorkflowManifest:
         unmapped = [jid for jid in live_ids if _resolve_manifest(jid) is None]
         assert unmapped == [], f"Scheduler jobs missing a JOB_GRAPH entry: {unmapped}"
 
-    def test_sector_relative_momentum_job_is_registered_with_canonical_label(self):
+    def test_sector_relative_momentum_job_is_chained_not_scheduled_and_keeps_its_canonical_label(self):
         reload_scheduler()
-        assert _sched_module.scheduler.get_job("sector_relative_momentum_job") is not None
+        assert _sched_module.scheduler.get_job("sector_relative_momentum_job") is None
         node = next(n for n in build_workflow_graph()["nodes"] if n["id"] == "sector_relative_momentum_job")
         assert node["label"] == "Sector-Relative Momentum"
         assert node["produces"] == ["sector_relative_momentum_results"]
+        assert node["chained_from"] == "quant_analysis_job" and node["chained_from_label"] == "Quantamental Analysis Engine"
+        assert node["enabled"] is True and node["schedule"] is None and node["status"] != "disabled"
         assert display_name_for_config_key("SECTOR_RELATIVE_MOMENTUM") == "Sector-Relative Momentum"
+
+    def test_chained_job_node_follows_its_settings_switch(self):
+        from config import load_config
+        cfg = load_config()
+        cfg["SCHEDULING"]["SECTOR_RELATIVE_MOMENTUM"]["ENABLED"] = False
+        with patch("config.load_config", return_value=cfg):
+            node = next(n for n in build_workflow_graph()["nodes"] if n["id"] == "sector_relative_momentum_job")
+        assert node["enabled"] is False and node["status"] == "disabled"
 
     def test_stable_shortlist_job_is_registered_with_canonical_label(self):
         reload_scheduler()

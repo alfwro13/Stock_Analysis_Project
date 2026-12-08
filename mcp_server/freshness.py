@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from db.helpers import data_migration_applied_at, parse_utc_epoch, record_data_migration
-from time_engine import exchange_had_session, get_user_tz, parse_stored_utc
+from time_engine import exchange_had_session, get_user_tz, parse_stored_utc, session_neighbours, trading_days_since
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +69,12 @@ def _last_session_on_or_before(day: date) -> date:
             return day
         day -= timedelta(days=1)
     return day
+
+
+def sessions_behind(as_of_date: date) -> int:
+    """LSE/NYSE sessions that have closed since the data date: 0 when it is the latest closed session."""
+    last_sessions = [near["last_session"] for near in (session_neighbours(exchange) for exchange in ("LSE", "NYSE")) if near["last_session"]]
+    return trading_days_since(as_of_date, max(last_sessions), exchanges=("LSE", "NYSE")) if last_sessions else 0
 
 
 def stamp_on_schedule(stamp: Optional[str], job_id: str) -> bool:

@@ -155,6 +155,49 @@ def test_sector_relative_momentum_lists_only_scored_rows(mcp_client):
     assert rows[seed.NEW_BUYABLE]["exchange"] == "NYSE/AMEX"
 
 
+def _seed_relative_momentum(as_of):
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO sector_relative_momentum_results (ticker, window_sessions, as_of_date, status, sector, currency, cohort_size, peer_count, "
+            "own_return, peer_return, relative_return_pp, rank, percentile, computed_at) VALUES (?, 63, ?, 'ok', ?, 'USD', 8, 7, 0.2, 0.1, 10.0, 1, 0.9, ?)",
+            (seed.NEW_BUYABLE, as_of, seed.SECTOR, seed.stamp()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _relative_momentum_answer(mcp_client, as_of, last_session):
+    from datetime import date
+    _seed_relative_momentum(as_of)
+    near = {"today": date.fromisoformat(last_session), "trading_day": True, "last_session": date.fromisoformat(last_session), "next_session": None}
+    with patch("mcp_server.freshness.session_neighbours", return_value=near):
+        return tool_data(call(mcp_client, "get_market_report", {"report": "sector_relative_momentum"}))
+
+
+@pytest.mark.parametrize("as_of, last_session, behind", [
+    ("2026-12-07", "2026-12-07", False),
+    ("2026-12-04", "2026-12-07", False),
+    ("2026-12-03", "2026-12-04", False),
+    ("2026-12-03", "2026-12-07", True),
+    ("2026-12-02", "2026-12-04", True),
+])
+def test_sector_relative_momentum_is_behind_only_when_more_than_one_completed_session_old(mcp_client, as_of, last_session, behind):
+    result = _relative_momentum_answer(mcp_client, as_of, last_session)
+    assert result["data"]["as_of"] == as_of + "T00:00:00Z" or result["data"]["as_of"].startswith(as_of)
+    assert result["data"]["stale"] is behind
+    assert result["stale"] is behind
+    assert (result["data"]["freshness"]["status"] == "behind") is behind
+    if behind:
+        assert "Sector-Relative Momentum" in result["data"]["freshness"]["reason"] and as_of in result["data"]["freshness"]["reason"]
+
+
+def test_other_reports_keep_the_five_day_age_limit(mcp_client):
+    result = tool_data(call(mcp_client, "get_market_report", {"report": "mean_reversion"}))
+    assert result["data"]["stale"] is False
+
+
 def test_predicted_movers_ranks_by_the_band_midpoint_against_the_price(mcp_client):
     data = tool_data(call(mcp_client, "get_market_report", {"report": "predicted_movers", "limit": MCP_DISCOVERY_MAX_ROWS}))["data"]
     rows = _by_ticker(data["rows"])

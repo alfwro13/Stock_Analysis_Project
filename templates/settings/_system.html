@@ -132,7 +132,8 @@
                                 {% endif %}
                             </td>
                             <td>
-                                {% if job_cfg.DAYS %}{{ job_cfg.DAYS | join(', ') | upper }}
+                                {% if scheduler_chained_from.get(scheduler_job_ids[job_name]) %}After {{ scheduler_chained_from[scheduler_job_ids[job_name]] }}
+                                {% elif job_cfg.DAYS %}{{ job_cfg.DAYS | join(', ') | upper }}
                                 {% elif job_cfg.FREQUENCY %}{{ job_cfg.FREQUENCY | upper }}
                                 {% elif job_cfg.DAY_OF_WEEK %}{{ job_cfg.DAY_OF_WEEK | upper }}
                                 {% elif job_cfg.DATA_DAY %}Daily + {{ job_cfg.DATA_DAY | upper }}
