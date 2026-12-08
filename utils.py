@@ -528,6 +528,11 @@ def normalize_currency_bucket(currency: Optional[str]) -> Optional[str]:
     return "GBP" if currency in ("GBp", "GBX", "GBP") else currency
 
 
+def price_in_major_unit(price: float, currency: Optional[str]) -> float:
+    """LSE pence (GBp/GBX) to pounds; every other currency is already in its major unit."""
+    return price / 100.0 if currency in ("GBp", "GBX") else price
+
+
 def trading_days_forward(date_str: str, n_days: int) -> str:
     """Approximate 'n_days trading days forward' of date_str using numpy's Mon-Fri business-day
     calendar (no exchange-holiday awareness) — acceptable wherever the consumer resolves the

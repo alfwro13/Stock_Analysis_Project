@@ -84,7 +84,10 @@ do not appear on the accuracy page.
    `quant_signals.close_price` are dropped.
 4. `predicted_mid = (price_q10 + price_q90) / 2`; `predicted_move_pct = (predicted_mid -
    close_price) / close_price * 100`, measured from the band's own close because the live price would
-   count the move since that close as predicted upside.
+   count the move since that close as predicted upside. Tickers whose band close is below one major
+   currency unit (`constants.PREDICTED_MOVERS_MIN_PRICE`; LSE GBp closes are divided by 100 first,
+   via `utils.price_in_major_unit`) are left out of the leaderboard in every scope; ML scoring and
+   `predicted_movers_history` logging still cover them.
 5. Sort: **Gainers** — highest `predicted_move_pct`. **Losers** — lowest (most negative).
    **Movers** (default) — highest `abs(predicted_move_pct)`.
 
