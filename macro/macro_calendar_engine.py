@@ -218,6 +218,23 @@ def clear_unmeasured_spy_gaps() -> int:
         if conn:
             conn.close()
 
+def mark_passed_events() -> int:
+    """Marks every stored event whose time has passed as passed: the feed sets the flag only on events it still lists, so a dropped or re-timed event would stay upcoming."""
+    now = datetime.now(timezone.utc)
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute("SELECT event_id, event_date FROM macro_calendar WHERE is_event_passed = 0").fetchall()
+        passed = [(row[0],) for row in rows if (at := parse_stored_utc(row[1])) is not None and at < now]
+        if passed:
+            conn.executemany("UPDATE macro_calendar SET is_event_passed = 1 WHERE event_id = ?", passed)
+            conn.commit()
+            logger.info("Marked %d stored macro events as passed.", len(passed))
+        return len(passed)
+    finally:
+        if conn:
+            conn.close()
+
 def upsert_calendar_events(events: List[Tuple]) -> None:
     if not events:
         logger.info("No high- or medium-impact events found matching criteria. Exiting.")
@@ -305,6 +322,7 @@ def update_macro_calendar() -> None:
     logger.info("Starting Macro Calendar Ingestion...")
     data = fetch_and_process_calendar()
     upsert_calendar_events(data)
+    mark_passed_events()
     fill_released_actuals()
     reconcile_past_events()
     logger.info("Macro Calendar Ingestion Complete.")
