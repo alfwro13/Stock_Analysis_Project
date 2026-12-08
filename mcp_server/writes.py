@@ -74,7 +74,7 @@ _LIMIT_KEYS = (("low", "low_limit"), ("high", "high_limit"))
 _CAP_TEXT = {
     "changes_per_day": "The daily limit of changes for this connection is reached; try again after midnight UTC.",
     "adds_per_day": "The daily limit of Watchlist additions for this connection is reached; try again after midnight UTC.",
-    "dip_radar_monitors": "You already run the most Dip Radar monitors allowed; stop one first.",
+    "dip_radar_monitors": "MCP connections already run the most Dip Radar monitors allowed; stop one first.",
 }
 _CAP_REASON = {
     "changes_per_day": "the daily limit of changes",
@@ -173,12 +173,12 @@ def _limits() -> dict:
 
 def _check_caps(who: caller_context.Caller, kind: str, ticker: str, now: datetime, new_monitor: bool = False,
                 undone_executed_at: Optional[str] = None) -> None:
-    """An undo of the connection's own change made today skips changes_per_day, so a full cap never locks in a mistake."""
+    """An undo of the connection's own change made today skips changes_per_day, so a full cap never locks in a mistake; a Dip Radar stop skips it so a full cap never keeps a monitor running."""
     limit = _limits()
     day_start = _day_start(now)
     changes, adds = log.counts(who.kind, who.credential_id, day_start)
     same_day_undo = undone_executed_at is not None and undone_executed_at >= day_start
-    if changes >= limit["changes_per_day"] and not same_day_undo:
+    if changes >= limit["changes_per_day"] and not same_day_undo and kind != "dip_radar_stop":
         _refuse_for_cap(who, kind, ticker, "changes_per_day", now)
     if kind in _ADD_KINDS and adds >= limit["adds_per_day"]:
         _refuse_for_cap(who, kind, ticker, "adds_per_day", now)
@@ -218,7 +218,7 @@ def _run(credential_kind: str, credential_id: int, kind: str, ticker: str, summa
             log.finish(row["id"], "refused", failure_reason=refusal.key)
             raise
         except Exception as e:
-            logger.error("MCP change %s (%s) failed: %s", row["id"], kind, e)
+            logger.error("MCP change %s (%s) failed: %s", row["id"], kind, type(e).__name__)
             log.finish(row["id"], "failed", failure_reason="write_failed")
             raise _Failed() from e
         row.update(status="executed", executed_at=stamp, previous_state=json.dumps(previous), new_state=json.dumps(new))
@@ -256,7 +256,7 @@ def _who_label(who: caller_context.Caller) -> str:
     try:
         return keys.connection_label(who.kind, who.credential_id)
     except Exception as e:
-        logger.warning("Could not read the name of MCP connection %s #%s: %s", who.kind, who.credential_id, e)
+        logger.warning("Could not read the name of MCP connection %s #%s: %s", who.kind, who.credential_id, type(e).__name__)
         return who.label
 
 
@@ -265,7 +265,7 @@ def _notify(actor: str, row: dict, previous: dict, new: dict) -> None:
     try:
         events.change_made(actor, _event(row, previous, new))
     except Exception as e:
-        logger.error("Notification of MCP change %s failed: %s", row["id"], e)
+        logger.error("Notification of MCP change %s failed: %s", row["id"], type(e).__name__)
 
 
 def _subject(ticker: str) -> str:

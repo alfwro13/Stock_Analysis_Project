@@ -62,7 +62,7 @@ def table_counts():
     conn = get_connection()
     try:
         tables = [
-            r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('mcp_audit_log', 'mcp_problem_log', 'mcp_write_log')")
+            r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('mcp_audit_log', 'mcp_problem_log', 'mcp_report_log', 'mcp_write_log')")
         ]
         return {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables}
     finally:

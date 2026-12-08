@@ -124,7 +124,7 @@ def counts(credential_kind: str, credential_id: int, day_start: str) -> Tuple[in
         conn = get_connection()
         executed = conn.execute(
             "SELECT COUNT(*), COALESCE(SUM(kind IN ('watchlist_add', 'undo_watchlist_remove')), 0) FROM mcp_write_log "
-            "WHERE credential_kind = ? AND credential_id = ? AND executed_at >= ? AND kind NOT IN ('talk_message', 'research_ticker')",
+            "WHERE credential_kind = ? AND credential_id = ? AND executed_at >= ? AND kind NOT IN ('talk_message', 'research_ticker', 'dip_radar_stop')",
             (credential_kind, credential_id, day_start),
         ).fetchone()
         return executed[0], executed[1]

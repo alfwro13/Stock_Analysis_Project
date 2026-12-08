@@ -406,27 +406,57 @@ class TestMonitorCap:
 
 
 class TestDailyChanges:
-    def test_every_start_extend_and_stop_counts_toward_the_daily_changes(self, mcp_client, watched, dip_on, limits):
-        limits["changes_per_day"] = 3
+    def test_every_start_and_extend_counts_toward_the_daily_changes(self, mcp_client, watched, dip_on, limits):
+        limits["changes_per_day"] = 2
         start(mcp_client, days=2)
         start(mcp_client, days=4)
-        stop(mcp_client)
         assert refusal(mcp_client, ticker=OTHER) == writes._CAP_TEXT["changes_per_day"]
         assert state(OTHER)["active"] is False
 
-    def test_a_stop_is_refused_once_the_daily_changes_are_used(self, mcp_client, watched, dip_on, limits):
+    def test_a_stop_is_allowed_when_the_daily_changes_are_used(self, mcp_client, watched, dip_on, limits):
         limits["changes_per_day"] = 1
         start(mcp_client)
-        assert refusal(mcp_client, "stop", days=None) == writes._CAP_TEXT["changes_per_day"]
-        assert state()["active"] is True
+        assert refusal(mcp_client, ticker=OTHER) == writes._CAP_TEXT["changes_per_day"]
+        assert stop(mcp_client)["new"]["active"] is False
+        assert state()["active"] is False
 
-    def test_the_counts_include_the_dip_kinds_of_the_connection(self, mcp_client, watched, dip_on):
+    def test_a_stop_does_not_use_the_daily_changes(self, mcp_client, watched, dip_on, limits):
+        limits["changes_per_day"] = 2
+        start(mcp_client)
+        stop(mcp_client)
+        assert start(mcp_client, ticker=OTHER)["new"]["active"] is True
+
+    def test_the_counts_leave_out_the_stops_of_the_connection(self, mcp_client, watched, dip_on):
         from db import mcp_write_log
         start(mcp_client)
         stop(mcp_client)
         key_id = keys.match(MCP_KEY)
         changes, adds = mcp_write_log.counts("key", key_id, writes._day_start(writes._now()))
-        assert (changes, adds) == (2, 0)
+        assert (changes, adds) == (1, 0)
+
+
+class TestFollowedRuleUnderTheLock:
+    def test_a_start_whose_ticker_left_the_watchlist_after_the_early_check_is_refused_and_starts_nothing(self, mcp_client, watched, dip_on, monkeypatch):
+        real = writes._run
+
+        def unfollow_then_run(*args, **kwargs):
+            conn = get_connection()
+            try:
+                conn.execute("DELETE FROM watchlist_items WHERE ticker = ?", (TICKER,))
+                conn.commit()
+            finally:
+                conn.close()
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(writes, "_run", unfollow_then_run)
+        assert refusal(mcp_client) == dip_radar_writes.DIP_NOT_FOLLOWED
+        assert state()["active"] is False
+        assert [r["status"] for r in log_rows()] == ["refused"]
+
+
+class TestMonitorCapText:
+    def test_the_monitor_cap_text_names_all_connections(self):
+        assert writes._CAP_TEXT["dip_radar_monitors"] == "MCP connections already run the most Dip Radar monitors allowed; stop one first."
 
 
 class TestNotification:

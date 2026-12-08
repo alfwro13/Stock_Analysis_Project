@@ -3,7 +3,7 @@ from typing import Any, Literal
 
 from .. import writes
 from ..envelope import envelope, split_units
-from ..server import CHANGE, server
+from ..server import CHANGE_DESTRUCTIVE, server
 from .get_ticker_snapshot import TickerArg
 
 _UNITS = {
@@ -20,6 +20,6 @@ _DESCRIPTION_TEXT = (
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 
-@server.tool(name="change_watchlist", annotations=CHANGE, description=_DESCRIPTION)
+@server.tool(name="change_watchlist", annotations=CHANGE_DESTRUCTIVE, description=_DESCRIPTION)
 def change_watchlist(action: Literal["add", "remove"], ticker: TickerArg) -> dict[str, Any]:
     return envelope(writes.change_watchlist(action, ticker), as_of=time.time(), units=_INLINE_UNITS, missing=[])

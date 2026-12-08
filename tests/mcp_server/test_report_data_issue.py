@@ -14,10 +14,12 @@ from constants import MCP_PROBLEM_MERGE_SECONDS, MCP_REPORT_ARG_MAX_CHARS, MCP_R
 from db import mcp_problems
 from db.database import get_connection
 from db.schema import migrate_db
-from mcp_server import caller, problems
+from mcp_server import caller, problems, writes
 
 from .helpers import MCP_KEY, call, error_text, tool_data
 from .test_remote_access import _plain
+
+pytestmark = pytest.mark.restore_tables("mcp_report_log")
 
 URL = "/api/mcp-problems"
 ARGS = {"tool": "get_holdings", "observed": "price 0", "why": "get_ticker_snapshot shows 101.5"}
@@ -35,6 +37,14 @@ def rows():
     conn = get_connection()
     try:
         return [dict(r) for r in conn.execute("SELECT * FROM mcp_problem_log ORDER BY id")]
+    finally:
+        conn.close()
+
+
+def report_log_count():
+    conn = get_connection()
+    try:
+        return conn.execute("SELECT COUNT(*) FROM mcp_report_log").fetchone()[0]
     finally:
         conn.close()
 
@@ -119,19 +129,89 @@ class TestLimit:
         assert refused == problems._report_limit_text(2) and "Report limit reached" in refused
         assert len(rows()) == 2
 
-    def test_merged_reports_count_towards_the_cap(self, mcp_client, limit):
+    def test_every_report_counts_towards_the_cap_whether_or_not_it_merged(self, mcp_client, limit):
         limit["MCP_REPORTS_PER_HOUR"] = 2
         tool_data(report(mcp_client))
-        tool_data(report(mcp_client, observed="other text"))
+        second = tool_data(report(mcp_client, observed="other text"))
         assert [r["count"] for r in rows()] == [2]
+        assert second["data"]["reports_left_this_hour"] == 0
         assert error_text(report(mcp_client)) == problems._report_limit_text(2)
+
+    def test_a_long_merged_row_does_not_use_the_hours_cap(self, mcp_client, limit):
+        limit["MCP_REPORTS_PER_HOUR"] = 5
+        tool_data(report(mcp_client))
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE mcp_problem_log SET count = 40")
+            conn.execute("DELETE FROM mcp_report_log")
+            conn.commit()
+        finally:
+            conn.close()
+        data = tool_data(report(mcp_client))["data"]
+        assert data["times_reported"] == 41 and data["reports_left_this_hour"] == 4
+
+    def test_one_log_row_is_written_per_report_for_its_connection(self, mcp_client, limit):
+        tool_data(report(mcp_client))
+        tool_data(report(mcp_client))
+        conn = get_connection()
+        try:
+            logged = [tuple(r) for r in conn.execute("SELECT credential_kind, credential_id FROM mcp_report_log")]
+        finally:
+            conn.close()
+        assert logged == [("key", rows()[0]["credential_id"])] * 2
+
+    def test_the_cap_is_per_connection(self, limit):
+        limit["MCP_REPORTS_PER_HOUR"] = 1
+        for credential in (1, 2):
+            token = caller.current.set(caller.Caller("key", credential, "192.0.2.1"))
+            try:
+                assert problems.report("get_holdings", None, None, "a", "b")["reports_left_this_hour"] == 0
+            finally:
+                caller.current.reset(token)
+        token = caller.current.set(caller.Caller("key", 1, "192.0.2.1"))
+        try:
+            with pytest.raises(Exception, match="Report limit reached"):
+                problems.report("get_holdings", None, None, "a", "b")
+        finally:
+            caller.current.reset(token)
+
+    def test_a_restore_in_progress_refuses_and_writes_nothing(self, mcp_client, limit):
+        with patch("scheduling.scheduler_engine.restore_in_progress", return_value=True):
+            assert error_text(report(mcp_client)) == writes.RESTORING
+        assert rows() == [] and report_log_count() == 0
+
+    def test_a_restore_that_starts_after_the_early_check_refuses_inside_the_claim(self, mcp_client, limit, monkeypatch):
+        monkeypatch.setattr("scheduling.scheduler_engine.restore_in_progress", lambda: False)
+        monkeypatch.setattr("scheduling.scheduler_engine._restore_in_progress", True)
+        assert error_text(report(mcp_client)) == writes.RESTORING
+        assert rows() == [] and report_log_count() == 0
+
+    def test_the_write_holds_a_restore_claim(self, mcp_client, limit, monkeypatch):
+        import scheduling.scheduler_engine as engine
+        seen = []
+        real = mcp_problems.record
+        monkeypatch.setattr(mcp_problems, "record", lambda *a, **k: seen.append(engine._mcp_writes) or real(*a, **k))
+        tool_data(report(mcp_client))
+        assert seen == [1] and engine._mcp_writes == 0
+
+    def test_the_prune_drops_report_log_rows_older_than_the_cutoff(self, limit):
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO mcp_report_log (credential_kind, credential_id, reported_at) VALUES ('key', 1, '2020-01-01 00:00:00'), ('key', 1, '2999-01-01 00:00:00')")
+            conn.commit()
+        finally:
+            conn.close()
+        mcp_problems.prune_older_than("2021-01-01 00:00:00")
+        assert report_log_count() == 1
 
     def test_reports_older_than_an_hour_do_not_count(self, mcp_client, limit):
         limit["MCP_REPORTS_PER_HOUR"] = 1
         tool_data(report(mcp_client))
         conn = get_connection()
         try:
-            conn.execute("UPDATE mcp_problem_log SET last_seen = ?", ((datetime.now(timezone.utc) - timedelta(hours=1, minutes=1)).strftime("%Y-%m-%d %H:%M:%S"),))
+            old = (datetime.now(timezone.utc) - timedelta(hours=1, minutes=1)).strftime("%Y-%m-%d %H:%M:%S")
+            conn.execute("UPDATE mcp_report_log SET reported_at = ?", (old,))
+            conn.execute("UPDATE mcp_problem_log SET last_seen = ?", (old,))
             conn.commit()
         finally:
             conn.close()
