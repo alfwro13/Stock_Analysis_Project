@@ -140,8 +140,15 @@ def test_a_negative_score_floor_is_accepted(mcp_client, engine):
 def test_only_the_best_pool_by_score_is_correlated(mcp_client, engine, monkeypatch):
     monkeypatch.setattr("mcp_server.tools.find_candidates.MCP_CANDIDATE_POOL_ROWS", 2)
     data = _find(mcp_client)
-    assert data["pool_considered"] == 2 and data["pool_matching"] >= 3
+    assert data["pool_considered"] == 2 and data["total_matches"] >= 3 and "pool_matching" not in data
     assert sorted(engine[0][1]) == sorted([seed.NEW_BUYABLE, seed.NEW_ETF])
+
+
+def test_total_matches_counts_every_filtered_ticker_not_only_the_pool(mcp_client, engine, monkeypatch):
+    monkeypatch.setattr("mcp_server.tools.find_candidates.MCP_CANDIDATE_POOL_ROWS", 1)
+    data = _find(mcp_client, limit=1)
+    assert data["pool_considered"] == 1 and len(data["rows"]) == 1
+    assert data["total_matches"] > 1 and data["truncated"] is True
 
 
 def test_row_evidence_and_units(mcp_client, engine):

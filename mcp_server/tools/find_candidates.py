@@ -12,7 +12,7 @@ from reports.reports_engine import (
 from utils import is_missing_sector
 from risk.xray_engine import XRayScopeUnavailable, assemble_xray_report, candidate_correlations
 
-from ..discovery import CompositeScore, LimitArg, cached_report_data, identity, page, scoped_rows
+from ..discovery import CompositeScore, LimitArg, cached_report_data, identity, scoped_rows
 from ..envelope import COMPOSITE_SCORE_UNITS, DCF_VERDICT_UNITS, EXPECTATION_GAP_UNITS, IMPLIED_FCF_CAGR_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, date_epoch, dated_part, envelope, split_units
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope
 from ..server import READ_ONLY, server
@@ -30,7 +30,7 @@ _FIELDS = (
 _UNITS = {
     "goal": "add_to_watchlist: most report matches first, then composite score. diversify: lowest correlation with the whole portfolio, then the most under-weight sector. lower_heat: lowest correlation with any single holding (the Heat Index correlation input). One sort per goal, no blended score; rows without the sort value come last",
     "scope": "new (default): neither held nor watched; watchlist: watched, not held; all: both. Held tickers are never candidates. Each row carries list. New rows follow the Settings Freetrade switch (excluded_by_freetrade_switch counts what it left out)",
-    "pool": f"the {MCP_CANDIDATE_POOL_ROWS} best tickers by composite score passing min_composite_score and asset_type are correlated with the portfolio; pool_considered counts them, pool_matching those passing the filters. Lower min_composite_score to look further",
+    "pool": f"the {MCP_CANDIDATE_POOL_ROWS} best tickers by composite score passing min_composite_score and asset_type are correlated with the portfolio; pool_considered counts them, total_matches all passing the filters. Lower min_composite_score to look further",
     "corr_to_portfolio": "-1 to 1: correlation of daily returns with the account's weighted portfolio returns over the trailing year, each in its own currency (FX ignored, as the Heat Index does); null under 30 overlapping days or with no price history, never 0.0",
     "max_holding_corr, max_holding_corr_with": "-1 to 1: highest correlation with any single holding, and that holding; null as above. Only a high value raises the Heat Index correlation component, so lower_heat looks for low ones",
     "history_days": "daily returns on file; under 30 days shared with the holdings makes the correlations null",
@@ -116,7 +116,7 @@ def find_candidates(
     epoch = min(known) if known else None
     data = {
         "goal": goal, "scope_id": scope_id, "scope": scope, "min_composite_score": min_composite_score,
-        "pool_matching": len(candidates), "pool_considered": len(pool), "excluded_by_freetrade_switch": excluded,
-        **dated_part(epoch, page(shaped, limit), stale_after=NIGHTLY_STALE_AFTER_SECONDS),
+        "pool_considered": len(pool), "excluded_by_freetrade_switch": excluded,
+        **dated_part(epoch, {"total_matches": len(candidates), "truncated": len(candidates) > limit, "rows": shaped[:limit]}, stale_after=NIGHTLY_STALE_AFTER_SECONDS),
     }
     return envelope(data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"))
