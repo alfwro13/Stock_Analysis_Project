@@ -18,9 +18,9 @@ _REGIME_UNITS = {
     "market_regime.turbulence_as_of": "YYYY-MM-DD data date of each market's turbulence class; can be a session older than the HMM label (afternoon HMM job, nightly turbulence)",
     "market_stress.score": "0-1 Isolation Forest anomaly score over VIX, high-yield credit, 10Y yield and S&P 500 (higher is more abnormal)",
     "market_stress.crash_veto_threshold": "score at or above which the Meta Score vetoes every signal (Settings, default 0.75)",
-    "market_stress.features": "the six inputs: VIX level and its ratio to its average, HYG and SPY returns in percent, 10Y yield change in basis points, S&P 500 volatility z-score",
-    "macro_threat.*.threat_level": "GREEN, YELLOW or RED from 3-day yield velocity and yield level; US uses the 10Y (^TNX), UK the gilt",
-    "macro_threat.*.yield_velocity_bps": "basis points: yield change over about 3 days",
+    "market_stress.features": "the six inputs: vix_level (index points), vix_ma_ratio (ratio to its 20-day average), hyg_return and spy_return (percent, one session), tnx_change (10Y yield, basis points, one session), spy_vol_zscore (z-score of SPY trading volume vs its 20-day average)",
+    "macro_threat.*.threat_level": "GREEN, YELLOW or RED from yield_velocity_bps and the yield level; US uses the 10Y (^TNX), UK the gilt",
+    "macro_threat.*.yield_velocity_bps": "basis points: change since the newest close at least 4 calendar days earlier (UK gilt: a stored close 4-10 days earlier), not a one-day move",
     "macro_threat.*.yield_pct": "percent: the sovereign yield (us 10Y, us 30Y, uk gilt)",
     "macro_threat.us.dollar_index": "index points (DXY); context only, not in the threat level",
     "macro_threat.uk.gbp_usd": "US dollars per pound; context only, not in the threat level",
@@ -69,6 +69,12 @@ def _regime_part(missing, epochs):
     }, as_of=current["as_of"])
 
 
+def _features_with_tnx_bp(features):
+    # tnx_change is stored in percentage points (a model input); the answer states basis points
+    tnx = features.get("tnx_change")
+    return features if tnx is None else {**features, "tnx_change": round(tnx * 100, 1)}
+
+
 def _stress_part(missing, epochs):
     current = market_stress_snapshot()["current"]
     if current is None:
@@ -77,7 +83,7 @@ def _stress_part(missing, epochs):
     epoch = date_epoch(current["date"])
     epochs.append(epoch)
     return dated_part(epoch, {
-        "score": current["score"], "crash_veto_threshold": crash_veto_stress_threshold(), "features": current["features"],
+        "score": current["score"], "crash_veto_threshold": crash_veto_stress_threshold(), "features": _features_with_tnx_bp(current["features"]),
     }, as_of=current["date"], job_id="quant_analysis_job")
 
 

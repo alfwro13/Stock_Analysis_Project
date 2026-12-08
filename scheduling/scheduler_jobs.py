@@ -237,6 +237,19 @@ def run_insider_alert_job():
     finally:
         record_job_run('insider_alert_job')
 
+def market_stress_alert_text(stress: dict) -> str:
+    # tnx_change is stored in percentage points (a stress-model input); the alert shows basis points
+    feats = stress.get("features", {})
+    return (
+        f"MARKET STRESS ALERT: Multivariate anomaly score {stress['score']:.2f}/1.00 "
+        f"— systemic conditions are statistically abnormal. "
+        f"VIX: {feats.get('vix_level', 0):.1f} | "
+        f"SPY: {feats.get('spy_return', 0):+.2f}% | "
+        f"HYG: {feats.get('hyg_return', 0):+.2f}% | "
+        f"10Y Δ: {feats.get('tnx_change', 0) * 100:+.1f} bp | {stress['date']}"
+    )
+
+
 def run_update_pipeline():
     _mark_job_started(job_label("quant_analysis_job"))
     try:
@@ -281,15 +294,7 @@ def run_update_pipeline():
         # Fire notification when market stress IF detects sustained systemic anomaly
         stress = (regime_result or {}).get("market_stress", {})
         if stress and stress.get("alert"):
-            feats = stress.get("features", {})
-            msg = (
-                f"MARKET STRESS ALERT: Multivariate anomaly score {stress['score']:.2f}/1.00 "
-                f"— systemic conditions are statistically abnormal. "
-                f"VIX: {feats.get('vix_level', 0):.1f} | "
-                f"SPY: {feats.get('spy_return', 0):+.2f}% | "
-                f"HYG: {feats.get('hyg_return', 0):+.2f}% | "
-                f"10Y Δ: {feats.get('tnx_change', 0):+.2f}bps | {stress['date']}"
-            )
+            msg = market_stress_alert_text(stress)
             orch = IntradayOrchestrator()
             conn_alert = None
             try:

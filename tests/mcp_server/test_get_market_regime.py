@@ -67,13 +67,13 @@ def _hmm(date, label="Bull", prob=0.87, state=0, us="Normal", uk="Volatile"):
         conn.close()
 
 
-def _stress(date, score=0.42):
+def _stress(date, score=0.42, features=None):
     conn = get_connection()
     try:
         conn.execute(
             "INSERT INTO market_regimes (date, market_stress_score, market_stress_features) VALUES (?, ?, ?) "
             "ON CONFLICT(date) DO UPDATE SET market_stress_score = excluded.market_stress_score, market_stress_features = excluded.market_stress_features",
-            (date, score, json.dumps({"vix_level": 17.5, "spy_return": 0.4})),
+            (date, score, json.dumps(features or {"vix_level": 17.5, "spy_return": 0.4})),
         )
         conn.commit()
     finally:
@@ -161,6 +161,12 @@ class TestGetMarketRegime:
         assert {k: v for k, v in data["fear_greed"].items() if k != "freshness"} == {"as_of": _day(), "stale": False, "value": 61.0, "label": "Greed"}
         assert [t["ticker"] for t in data["market_pulse"]["tiles"]] == list(_PULSE)
         assert data["market_pulse"]["stale"] is False
+
+    def test_stress_tnx_change_is_in_basis_points(self, mcp_client):
+        _stress(_day(), features={"vix_level": 17.5, "tnx_change": -0.054, "spy_return": 0.4})
+        assert self._regime(mcp_client)["data"]["market_stress"]["features"] == {"vix_level": 17.5, "tnx_change": -5.4, "spy_return": 0.4}
+        _stress(_day(), features={"vix_level": 17.5, "tnx_change": None})
+        assert self._regime(mcp_client)["data"]["market_stress"]["features"]["tnx_change"] is None
 
     def test_returns_conclusions_not_series(self, mcp_client):
         _seed_everything()
