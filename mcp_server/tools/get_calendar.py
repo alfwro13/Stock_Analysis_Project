@@ -135,7 +135,7 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
 
 
 _DESCRIPTION_TEXT = "What is coming up in the next `days` days (default 7, at most 30): earnings and ex-dividend dates of the Portfolio and Watchlist tickers, and the High- and Medium-impact US and UK macro releases (central-bank decisions, CPI, jobs, PMIs; each row's impact is High or Medium and only High rows get the surprise model) with forecast, previous value, the actual once a source holds it (US CPI, jobs, UK CPI, policy rates) and the dashboard's surprise model; macro events also reach back a few days so a recent release shows its result. Reading only. The macro calendar covers the current week, so later releases are reported as missing (on a Saturday or Sunday, as macro_events.note)."
-_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
+_DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS, inline=True)  # most chats never call this tool, so its units stay out of tools/list
 
 
 @server.tool(name="get_calendar", annotations=READ_ONLY, description=_DESCRIPTION)

@@ -52,8 +52,10 @@ REVERSE_DCF_COLUMNS_UNITS = (
 )
 
 
-def split_units(description: str, units: dict) -> tuple:
-    """(description, inline units): the units ride in the tool description, read once per chat, unless that would pass MCP_DESCRIPTION_MAX_CHARS, where MCP clients cut the text; then each answer carries them."""
+def split_units(description: str, units: dict, *, inline: bool = False) -> tuple:
+    """(description, inline units): the units ride in the tool description, read once per chat, unless that would pass MCP_DESCRIPTION_MAX_CHARS, where MCP clients cut the text, or the tool is pinned inline because most chats never call it (audit/mcp_optimization_log.md, Standing decisions); then each answer carries them."""
+    if inline:
+        return description, units
     described = description + "\n\nResult fields:\n" + "\n".join(f"- {key}: {meaning}" for key, meaning in units.items())
     return (described, None) if len(described) <= MCP_DESCRIPTION_MAX_CHARS else (description, units)
 
