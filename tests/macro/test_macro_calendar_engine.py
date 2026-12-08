@@ -24,6 +24,7 @@ import pytest
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from constants import MACRO_SPY_GAP_LOOKBACK_DAYS
 from db import schema as db_schema
 from db.database import get_connection
 from macro import macro_calendar_engine
@@ -486,6 +487,30 @@ class TestReconcilePastEvents:
         spy = self._bars(release, [100.0], [105.0], [95.0])
         gaps, _ = self._run(cal_db_path, [_make_row(event_id="done", event_date=release, spy_gap=0.3, is_passed=1)], spy)
         assert gaps["done"] == pytest.approx(0.3)
+
+    def _aged(self, days, hours=1):
+        """Release stamp `days` whole days and `hours` before now, so the fetch period does not depend on the time of day."""
+        return (datetime.now(timezone.utc) - timedelta(days=days, hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
+
+    def test_an_event_30_days_back_is_measured_and_the_fetch_covers_it(self, cal_db_path):
+        release = self._aged(30)
+        spy = self._bars(release, [100.0] * 2, [101.0, 100.4], [99.5, 99.9])
+        gaps, fake_yahoo = self._run(cal_db_path, [_make_row(event_id="old", event_date=release, is_passed=1)], spy)
+        assert gaps["old"] == pytest.approx(1.0)
+        assert fake_yahoo.get_intraday.call_args.kwargs["period"] == "32d"
+
+    def test_an_event_older_than_the_lookback_is_not_selected(self, cal_db_path):
+        release = self._aged(MACRO_SPY_GAP_LOOKBACK_DAYS + 2)
+        spy = self._bars(release, [100.0] * 2, [101.0, 100.4], [99.5, 99.9])
+        gaps, fake_yahoo = self._run(cal_db_path, [_make_row(event_id="ancient", event_date=release, is_passed=1)], spy)
+        assert gaps["ancient"] is None
+        fake_yahoo.get_intraday.assert_not_called()
+
+    def test_a_recent_event_fetches_a_short_period(self, cal_db_path):
+        release = self._aged(1)
+        spy = self._bars(release, [100.0] * 2, [101.0, 100.4], [99.5, 99.9])
+        _, fake_yahoo = self._run(cal_db_path, [_make_row(event_id="recent", event_date=release, is_passed=1)], spy)
+        assert fake_yahoo.get_intraday.call_args.kwargs["period"] == "3d"
 
 
 class TestClearUnmeasuredSpyGaps:

@@ -4,6 +4,7 @@ import re
 import requests
 import xml.etree.ElementTree as ET
 from typing import Optional, List, Tuple
+from constants import MACRO_SPY_GAP_LOOKBACK_DAYS
 from datetime import datetime, timedelta, timezone
 from db.database import get_connection, write_or_defer
 from macro.macro_actuals_engine import STAMP_FORMAT, fill_released_actuals
@@ -224,14 +225,14 @@ def upsert_calendar_events(events: List[Tuple]) -> None:
     write_or_defer("Macro calendar events", lambda: _write_calendar_events(events))
 
 def reconcile_past_events() -> None:
-    """Calculate post-release SPY gap for events passed in the last 7 days with no gap data; an event with no SPY bar in its window keeps a NULL gap, never 0.0."""
+    """Calculate post-release SPY gap for passed events within MACRO_SPY_GAP_LOOKBACK_DAYS with no gap data; an event with no SPY bar in its window keeps a NULL gap, never 0.0."""
     logger.info("Reconciling ground-truth SPY gaps for passed macro events...")
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        # 7d is safe: yfinance 5m data limit is 60d
-        cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(days=MACRO_SPY_GAP_LOOKBACK_DAYS)
 
         cursor.execute('''
             SELECT event_id, event_date FROM macro_calendar
@@ -246,9 +247,11 @@ def reconcile_past_events() -> None:
             logger.info("No pending past events require reconciliation.")
             return
 
-        logger.info("Fetching SPY intraday data to reconcile %s events.", len(events_to_reconcile))
+        oldest = min(filter(None, (parse_stored_utc(row['event_date']) for row in events_to_reconcile)), default=now)
+        period_days = min(MACRO_SPY_GAP_LOOKBACK_DAYS, (now - oldest).days + 2)
+        logger.info("Fetching %d days of SPY intraday data to reconcile %s events.", period_days, len(events_to_reconcile))
         # prepost: an 08:30 ET release prints before the 09:30 open, so only extended-hours bars cover its window
-        _spy_result = yahoo_engine.get_intraday(["SPY"], period="7d", interval="5m", prepost=True)
+        _spy_result = yahoo_engine.get_intraday(["SPY"], period=f"{period_days}d", interval="5m", prepost=True)
         spy_df = _spy_result.get("SPY")
         if spy_df is None or spy_df.empty:
             logger.error("Failed to fetch SPY data for reconciliation.")
