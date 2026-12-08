@@ -1,6 +1,6 @@
 import threading
 import time
-from typing import Annotated, Any, Callable, Literal
+from typing import Annotated, Any, Callable, Literal, Optional
 
 from pydantic import Field
 
@@ -43,6 +43,14 @@ def cached_report_data(name: str, loader: Callable[..., Any], *args) -> Any:
 def list_flags() -> dict[str, str]:
     """Rule 14: a held ticker is `portfolio` even when it is also watched; a watched-only ticker is `watchlist`."""
     return {**{t: "watchlist" for t in get_watchlist_only_tickers()}, **{t: "portfolio" for t in get_portfolio_tickers()}}
+
+
+OWN_LIST_SOURCES = ("portfolio", "watchlist", "both")
+
+
+def article_list(row: dict, flags: dict[str, str]) -> Optional[str]:
+    """A news row's `list` label: the current list for a stored own-list source, the stored label (index, market) otherwise."""
+    return flags.get(row["ticker"].upper()) if row["source_list"] in OWN_LIST_SOURCES else row["source_list"]
 
 
 def scoped_rows(rows: list[dict], scope: str) -> tuple[list[dict], int]:
