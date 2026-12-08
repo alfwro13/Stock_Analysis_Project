@@ -7,7 +7,7 @@ from typing import Optional
 import numpy as np
 
 from accounts.accounts_engine import current_price_map
-from constants import PREDICTION_HORIZON_DAYS
+from constants import PREDICTED_MOVERS_MIN_PRICE, PREDICTION_HORIZON_DAYS
 from db.database import get_connection
 from db.helpers import (
     batch_update_predicted_movers_actuals,
@@ -20,7 +20,12 @@ from db.helpers import (
     get_universe_tickers,
     get_watchlist_only_tickers,
 )
-from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, trading_days_forward
+from utils import (
+    ignored_tickers_set,
+    is_excluded_from_yahoo_fetch,
+    price_in_major_unit,
+    trading_days_forward,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +60,7 @@ def get_leaderboard(
     sort_mode: str = SORT_MOVERS,
     limit: int = 200,
 ) -> list[dict]:
-    """Live ranking by the ML-predicted 10-trading-day % move from the band's own close; the live price would count the move since that close as predicted upside."""
+    """Live ranking by the ML-predicted 10-trading-day % move from the band's own close; the live price would count the move since that close as predicted upside. Closes below PREDICTED_MOVERS_MIN_PRICE (major unit) are left out: sub-penny bands swamp the ranking."""
     tickers = _get_scope_tickers(scope)
     if not tickers:
         return []
@@ -77,6 +82,8 @@ def get_leaderboard(
         if not close_price or close_price <= 0:
             continue
         current_price, currency = price_info
+        if price_in_major_unit(close_price, currency) < PREDICTED_MOVERS_MIN_PRICE:
+            continue
         predicted_mid = (row["price_q10"] + row["price_q90"]) / 2.0
         predicted_move_pct = (predicted_mid - close_price) / close_price * 100.0
         results.append({

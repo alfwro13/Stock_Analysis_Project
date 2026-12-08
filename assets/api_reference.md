@@ -5405,7 +5405,7 @@ HTML page. Per-ticker prediction accuracy scorecard with a Portfolio/Watchlist t
 
 ### `GET /api/predicted-movers/leaderboard`
 
-Query params: `scope` (`portfolio` default, `watchlist` or `universe`; the `portfolio_watchlist` value is not accepted and returns 422), `sort` (`movers` default, or `gainers`/`losers`), `limit` (default `200`, max `1000`). Returns tickers ranked by predicted % move for `scope`, ordered per `sort`. `predicted_move_pct` is measured from `close_price` (the close on `quant_signals_date`), not from `current_price`. A ticker with a newer `quant_signals` close than its band has no band and is absent until re-scored.
+Query params: `scope` (`portfolio` default, `watchlist` or `universe`; the `portfolio_watchlist` value is not accepted and returns 422), `sort` (`movers` default, or `gainers`/`losers`), `limit` (default `200`, max `1000`). Returns tickers ranked by predicted % move for `scope`, ordered per `sort`. `predicted_move_pct` is measured from `close_price` (the close on `quant_signals_date`), not from `current_price`. A ticker with a newer `quant_signals` close than its band has no band and is absent until re-scored. A ticker whose band close is below 1 in its major currency (LSE GBp closes divided by 100) is absent in every scope.
 
 **Response**
 

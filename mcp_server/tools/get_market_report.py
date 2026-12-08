@@ -40,7 +40,7 @@ _CRITERIA = {
     "mean_reversion": f"Long-term uptrend (above the 200-day average) with RSI at or below {MEAN_REVERSION_DEFAULT_MAX_RSI:g}; most oversold first",
     "dividend_harvest": f"Dividend yield at least {DIVIDEND_HARVEST_DEFAULT_MIN_YIELD:.0%} and composite score at least {DIVIDEND_HARVEST_DEFAULT_MIN_SCORE} with an upcoming ex-dividend date (today, UTC, or later; a company that has not announced its next ex-date is left out); soonest ex-dividend first",
     "sector_relative_momentum": "Return over the window against the median of the same sector's other stocks (same currency, at least 5 peers), strongest first; unscored tickers are left out",
-    "predicted_movers": "Ranking by the ML model's 10-trading-day forward move: the midpoint of its Q10-Q90 price band against the close the band was built on (quant_signals_date), over the whole universe",
+    "predicted_movers": "Ranking by the ML model's 10-trading-day forward move: the midpoint of its Q10-Q90 price band against the close the band was built on (quant_signals_date), over the whole universe, leaving out tickers priced below 1 in their major currency",
 }
 
 _FIELDS = {

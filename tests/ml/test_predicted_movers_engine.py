@@ -161,6 +161,27 @@ class TestGetLeaderboard:
         assert results == []
 
 
+    @staticmethod
+    def _leaderboard_tickers(close_price, currency):
+        _seed_quant_signal(T_A, "2024-01-02", close_price, close_price * 0.9, close_price * 1.1)
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=[T_A]), \
+             patch("ml.predicted_movers_engine.current_price_map",
+                   return_value={T_A: (close_price, currency)}), \
+             patch("ml.predicted_movers_engine.get_company_names", return_value={}):
+            return [r["ticker"] for r in get_leaderboard(scope=SCOPE_PORTFOLIO)]
+
+    def test_sub_dollar_usd_close_is_dropped(self):
+        assert self._leaderboard_tickers(0.0004, "USD") == []
+
+    def test_close_of_one_dollar_or_more_is_kept(self):
+        assert self._leaderboard_tickers(1.0, "USD") == [T_A]
+
+    def test_pence_close_below_one_pound_is_dropped(self):
+        assert self._leaderboard_tickers(50.0, "GBp") == []
+
+    def test_pence_close_above_one_pound_is_kept(self):
+        assert self._leaderboard_tickers(150.0, "GBp") == [T_A]
+
 class TestLogPredictions:
     def test_inserts_one_row_per_ticker(self):
         _seed_quant_signal("PM_LOG1", "2024-02-01", 50.0, 45.0, 55.0)

@@ -22,7 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from utils import format_currency
+from utils import format_currency, price_in_major_unit
 
 
 # ── Config loading ────────────────────────────────────────────────────────────
@@ -1868,3 +1868,15 @@ class TestFormatCurrency:
 
     def test_gbp_pence_zero(self):
         assert format_currency(0.0, "GBp") == "£0.00"
+
+
+class TestPriceInMajorUnit:
+
+    def test_pence_codes_divided_by_100(self):
+        assert price_in_major_unit(150.0, "GBp") == 1.5
+        assert price_in_major_unit(50.0, "GBX") == 0.5
+
+    def test_other_currencies_unchanged(self):
+        assert price_in_major_unit(150.0, "GBP") == 150.0
+        assert price_in_major_unit(0.0004, "USD") == 0.0004
+        assert price_in_major_unit(7.0, None) == 7.0
