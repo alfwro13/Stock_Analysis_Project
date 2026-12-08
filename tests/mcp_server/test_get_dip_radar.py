@@ -8,11 +8,14 @@ import pytest
 from alerts import intraday_bottom_engine as engine_module
 from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, USER_ACTIVATED_BY, alert_ticker, monitor_overview, scan_epoch
 from constants import MCP_DIP_RADAR_SCAN_STALE_SECONDS
+from db import mcp_keys as db_mcp_keys
 from db import mcp_write_log as log
 from db.database import get_connection
-from mcp_server import envelope as envelope_module
+from mcp_server import envelope as envelope_module, keys
 
-from .helpers import call, emptied_tables, tool_data
+from .helpers import MCP_KEY, call, emptied_tables, tool_data
+
+pytestmark = pytest.mark.restore_tables("mcp_api_keys")
 
 _STAMP = "%Y-%m-%d %H:%M:%S"
 _TABLES = ("intraday_monitors", "intraday_monitor_results", "alert_state", "stock_signals", "system_notifications")
@@ -104,9 +107,24 @@ class TestGetDipRadar:
         assert data["data"]["ended"] == [] and data["as_of"] == "2026-12-02T14:55:00Z"
 
     def test_limits_block(self, mcp_client, dip_tables, clock, market_shut):
+        db_mcp_keys.set_key_write_allowed(keys.match(MCP_KEY), True)
         _monitor("ZZDA", MCP_ACTIVATED_BY)
         _monitor("ZZDB", USER_ACTIVATED_BY)
         assert _dip(mcp_client)["data"]["limits"] == {"mcp_may_start": True, "mcp_monitors_max": 5, "mcp_monitors_running": 1, "days_max": 10}
+
+    def test_a_read_only_credential_may_not_start_monitors_although_the_switch_is_on(self, mcp_client, dip_tables, clock, market_shut):
+        assert _dip(mcp_client)["data"]["limits"]["mcp_may_start"] is False
+
+    def test_the_switch_off_wins_over_a_writing_credential(self, mcp_client, dip_tables, clock, market_shut):
+        db_mcp_keys.set_key_write_allowed(keys.match(MCP_KEY), True)
+        with patch("mcp_server.tools.get_dip_radar.load_config", return_value={**CONFIG, "MCP_DIP_RADAR_ENABLED": False}):
+            assert _dip(mcp_client)["data"]["limits"]["mcp_may_start"] is False
+
+    def test_each_credential_sees_its_own_permission(self, mcp_client, dip_tables, clock, market_shut):
+        writer = keys.create_key("Second key")
+        db_mcp_keys.set_key_write_allowed(writer["id"], True)
+        assert tool_data(call(mcp_client, "get_dip_radar", key=writer["key"]))["data"]["limits"]["mcp_may_start"] is True
+        assert _dip(mcp_client)["data"]["limits"]["mcp_may_start"] is False
 
     def test_ended_lists_only_recent_mcp_monitors(self, mcp_client, dip_tables, clock, market_shut):
         _monitor("ZZDA", MCP_ACTIVATED_BY, expire="2026-12-01", active=0)
