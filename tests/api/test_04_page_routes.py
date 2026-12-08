@@ -162,6 +162,16 @@ def test_settings_inline_handlers_resolve_to_loaded_scripts(client):
 
 
 @pytest.mark.pages
+def test_settings_sector_relative_momentum_is_chained_with_no_schedule_fields(client):
+    """The card keeps the enable switch and Run Now but has no days/time fields, and the Matrix names the job it follows."""
+    resp = client.get("/settings")
+    assert 'id="SECTOR_RELATIVE_MOMENTUM_ENABLED"' in resp.text
+    assert "triggerSectorRelativeMomentumRun()" in resp.text
+    assert "SECTOR_RELATIVE_MOMENTUM_TIME" not in resp.text and "SECTOR_RELATIVE_MOMENTUM_FREQ" not in resp.text
+    assert "After Quantamental Analysis Engine" in resp.text
+
+
+@pytest.mark.pages
 def test_settings_active_jobs_show_running_time_in_the_average_units():
     """A job running 274 min with a 3h 35m 10s average reads 'running 4h 34m · avg 3h 35m 10s', not '274 min'."""
     import shutil

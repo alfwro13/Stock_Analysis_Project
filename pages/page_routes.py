@@ -81,7 +81,7 @@ def reset_password_page(request: Request):
 
 @page_router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request):
-    from scheduling.scheduler_engine import CONFIG_KEY_TO_JOB, job_label
+    from scheduling.scheduler_engine import CONFIG_KEY_TO_JOB, JOB_GRAPH, job_label
     from notifications.notification_engine import build_routing_panel
     config_data = load_config()
     auction_sched = config_data.get("SCHEDULING", {}).get("MACRO_AUCTIONS", {})
@@ -94,6 +94,7 @@ def settings_page(request: Request):
             "config": config_data,
             "scheduler_job_ids": CONFIG_KEY_TO_JOB,
             "scheduler_job_label": job_label,
+            "scheduler_chained_from": {job_id: job_label(meta["chained_from"]) for job_id, meta in JOB_GRAPH.items() if meta.get("chained_from")},
             "notification_routing": build_routing_panel(config_data),
             "auction_am_input": auction_am_input,
             "auction_pm_input": auction_pm_input,

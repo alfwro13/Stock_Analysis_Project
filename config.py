@@ -68,6 +68,9 @@ SENSITIVE_KEYS: set = {"API_TOKEN", "APP_PASSWORD", "NEXTCLOUD_URL", "BOT_USERNA
 # Backward compat: scheduling keys removed in later releases; silently stripped on load.
 DEPRECATED_SCHEDULE_KEYS: set = {"UNIVERSE_FUNDAMENTALS", "ALERT_REFEREE_TRAINING", "ALERT_REFEREE_TRAINING_CONFLUENCE"}
 
+# Fields dropped from a still-valid scheduling key (a chained job has no schedule of its own).
+DEPRECATED_SCHEDULE_FIELDS: dict = {"SECTOR_RELATIVE_MOMENTUM": {"DAYS", "TIME"}}
+
 DEFAULT_CONFIG = {
     "SERVER_URL": "http://localhost",
     "YAHOO_IPV6_ADDRESS": "",
@@ -347,9 +350,7 @@ DEFAULT_CONFIG = {
             "TIME": "19:00"
         },
         "SECTOR_RELATIVE_MOMENTUM": {
-            "ENABLED": True,
-            "DAYS": ["mon", "tue", "wed", "thu", "fri"],
-            "TIME": "19:20"
+            "ENABLED": True
         },
         "STABLE_SHORTLIST": {
             "ENABLED": True,
@@ -867,6 +868,8 @@ def _read_config(signature) -> dict:
                         # Silently drop keys removed in later releases (backward compat).
                         if key == "SCHEDULING" and sub_key in DEPRECATED_SCHEDULE_KEYS:
                             continue
+                        if key == "SCHEDULING" and sub_key in DEPRECATED_SCHEDULE_FIELDS and isinstance(sub_val, dict):
+                            sub_val = {k: v for k, v in sub_val.items() if k not in DEPRECATED_SCHEDULE_FIELDS[sub_key]}
                         if sub_key in merged_config[key]:
                             if isinstance(sub_val, dict) and isinstance(merged_config[key][sub_key], dict):
                                 merged_config[key][sub_key].update(sub_val)

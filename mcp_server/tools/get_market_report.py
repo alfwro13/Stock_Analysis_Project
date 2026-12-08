@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -22,9 +23,14 @@ from quant.sector_relative_momentum_engine import (
 )
 from utils import clean_display_text
 
+from scheduling.scheduler_manifest import job_label
+
+from .. import freshness
 from ..discovery import LimitArg, ScopeArg, identity, page, scoped_rows
 from ..envelope import COMPOSITE_SCORE_UNITS, DEBT_TO_EQUITY_UNITS, LIST_SCOPE_UNITS, ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, VOLUME_SURGE_UNITS, date_epoch, dated_part, envelope, split_units
 from ..server import READ_ONLY, server
+
+MAX_SESSIONS_BEHIND = 1  # the run follows the close, so the latest or the previous completed session is current
 
 ReportArg = Literal[
     "quality_compounders", "garp_tenbaggers", "quality_on_sale", "sector_trends", "relative_strength_leaders",
@@ -147,9 +153,17 @@ def get_market_report(
         total = {**page(shaped, limit), "excluded_by_freetrade_switch": excluded}
 
     missing = [] if epoch is not None else [f"The {report} report has no dated data, so its age is not known"]
-    data = {"report": report, "criteria": _CRITERIA[report], "scope": scope, **dated_part(epoch, total, stale_after=NIGHTLY_STALE_AFTER_SECONDS)}
+    part_age: dict[str, Any] = {"stale_after": NIGHTLY_STALE_AFTER_SECONDS}
+    behind = None
+    behind_reason = None
+    if report == "sector_relative_momentum" and epoch is not None:
+        as_of_day = datetime.fromtimestamp(epoch, timezone.utc).date()
+        behind = freshness.sessions_behind(as_of_day) > MAX_SESSIONS_BEHIND
+        behind_reason = f"Older than expected: the newest {job_label('sector_relative_momentum_job')} result is from {as_of_day.isoformat()}, more than one completed trading session behind, and a later run was due." if behind else None
+        part_age = {"ages": False, "behind_reason": behind_reason}
+    data = {"report": report, "criteria": _CRITERIA[report], "scope": scope, **dated_part(epoch, total, **part_age)}
     if report == "sector_relative_momentum":
         data["window_sessions"] = window or DEFAULT_WINDOW
     if report == "predicted_movers":
         data["sort"] = sort or "gainers"
-    return envelope(data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS)
+    return envelope(data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=behind, behind_reason=behind_reason)

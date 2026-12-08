@@ -500,3 +500,10 @@ def test_timeline_next_run_is_null_when_not_scheduled(monkeypatch):
     row = _job(_timeline(), QUANT)
     assert row["next_run"] is None
     assert row["next_run_end"] is None
+
+
+def test_chained_job_has_no_timeline_row_but_stays_in_the_dependency_graph(monkeypatch):
+    _set_jobs(monkeypatch, _daily(QUANT, 22))
+    tl = _timeline()
+    assert "sector_relative_momentum_job" not in {j["id"] for j in tl["jobs"]}
+    assert QUANT in {j["id"] for j in tl["jobs"]}

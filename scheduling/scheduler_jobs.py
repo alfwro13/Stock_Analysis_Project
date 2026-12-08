@@ -251,6 +251,7 @@ def market_stress_alert_text(stress: dict) -> str:
 
 
 def run_update_pipeline():
+    universe_refreshed = False
     _mark_job_started(job_label("quant_analysis_job"))
     try:
         log_sched_notification("Scheduler", "Started Update Pipeline...")
@@ -310,12 +311,26 @@ def run_update_pipeline():
 
         # The universe tail is CPU-heavy for over an hour; in the web process it starves request threads.
         run_child_job("update_pipeline_universe")
+        universe_refreshed = True
 
     except Exception as e:
         log_sched_notification("Error", f"Update Pipeline failed: {e}")
     finally:
         _mark_job_done(job_label("quant_analysis_job"))
         record_job_run('quant_analysis_job')
+
+    if universe_refreshed:
+        _run_chained_sector_relative_momentum()
+
+
+def _run_chained_sector_relative_momentum():
+    """Runs after the universe bars are stored; tracked as its own job (the tracker clears the job source, so nothing of the pipeline may follow)."""
+    if not load_config().get("SCHEDULING", {}).get("SECTOR_RELATIVE_MOMENTUM", {}).get("ENABLED", False):
+        return
+    if is_job_running("sector_relative_momentum_job"):
+        logger.info("Sector-Relative Momentum is already running; the chained run is skipped.")
+        return
+    _run_tracked_job("sector_relative_momentum_job", "scheduled", run_sector_relative_momentum_job)
 
 def run_ghostfolio_sync():
     _mark_job_started(job_label("ghostfolio_sync_job"))
@@ -1870,5 +1885,5 @@ def run_treasury_auction_check(slot: str) -> None:
 # from this module, so importing it before they're all defined deadlocks the circular import.
 from scheduling.scheduler_engine import (
     scheduler, record_job_run, log_sched_notification,
-    _mark_job_started, _mark_job_done,
+    _mark_job_started, _mark_job_done, _run_tracked_job, is_job_running,
 )

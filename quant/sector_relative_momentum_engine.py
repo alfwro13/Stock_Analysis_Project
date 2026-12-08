@@ -216,14 +216,17 @@ def run_sector_relative_momentum() -> dict:
         scored_rows = [r for r in window_rows if r["status"] == STATUS_OK]
         scored_by_window[sessions] = len(scored_rows)
         revision = _revision(scored_rows, sessions)
+        run_as_of = max(
+            (r["as_of_date"] for r in (scored_rows or window_rows)),
+            default=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        )
         for r in window_rows:
             r["input_revision"] = revision
+            if r["status"] != STATUS_OK:
+                r["as_of_date"] = run_as_of
             if r["status"] == STATUS_OK or r["ticker"] in display:
                 out_rows.append(r)
 
-        run_as_of = max(
-            (r["as_of_date"] for r in window_rows), default=datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        )
         present = {r["ticker"] for r in window_rows}
         for ticker in display - present:
             status, sector, currency = unavailable.get(ticker) or window_failed.get(ticker) or ("not_computed", None, None)

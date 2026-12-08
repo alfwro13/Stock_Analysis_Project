@@ -1022,23 +1022,6 @@ def reload_scheduler():
         except Exception as e:
             logger.error("Failed to schedule Pairs Spread Monitor: %s", e)
 
-    sector_rel_mom_cfg = scheduling.get("SECTOR_RELATIVE_MOMENTUM", {})
-    if sector_rel_mom_cfg.get("ENABLED", False):
-        try:
-            days = ",".join(sector_rel_mom_cfg.get("DAYS", ["mon", "tue", "wed", "thu", "fri"]))
-            time_str = sector_rel_mom_cfg.get("TIME", "19:20")
-            run_h, run_m = map(int, time_str.split(":"))
-            scheduler.add_job(
-                run_sector_relative_momentum_job,
-                CronTrigger(day_of_week=days, hour=run_h, minute=run_m, timezone=user_tz),
-                id="sector_relative_momentum_job",
-                replace_existing=True,
-                misfire_grace_time=600,
-            )
-            logger.info("Sector-Relative Momentum scheduled for %s at %s.", days, time_str)
-        except Exception as e:
-            logger.error("Failed to schedule Sector-Relative Momentum: %s", e)
-
     stable_shortlist_cfg = scheduling.get("STABLE_SHORTLIST", {})
     if stable_shortlist_cfg.get("ENABLED", False):
         try:

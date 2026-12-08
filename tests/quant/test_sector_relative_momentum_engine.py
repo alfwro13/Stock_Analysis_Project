@@ -282,6 +282,32 @@ class TestRun:
         conn.close()
         assert left == 0
 
+    def test_unavailable_rows_take_the_scored_date_not_a_later_unscored_cohort_date(self, seeded):
+        later = pd.date_range("2026-01-12", periods=130, freq="B")
+        scored_as_of = _dates()[-1].strftime("%Y-%m-%d")
+
+        def fake_close(ticker):
+            if ticker in TINY:
+                return pd.Series(_series(seeded[ticker]).to_numpy(), index=later)
+            return _series(seeded[ticker]) if ticker in seeded else None
+
+        display = [TINY[0], ETF, NOHIST]
+        with patch.object(srm, "_load_close", side_effect=fake_close), \
+             patch.object(srm, "get_portfolio_watchlist_tickers", return_value=display):
+            srm.run_sector_relative_momentum()
+        for window in srm.WINDOWS:
+            rows = srm.get_latest_results(display + USD, window)
+            assert rows[TINY[0]]["status"] == "small_cohort"
+            assert {rows[t]["as_of_date"] for t in display + USD} == {scored_as_of}
+
+    def test_run_date_falls_back_to_all_rows_when_nothing_is_scored(self, seeded):
+        later = pd.date_range("2026-01-12", periods=130, freq="B")
+        with patch.object(srm, "_load_close", side_effect=lambda t: pd.Series(_series(seeded[t]).to_numpy(), index=later) if t in TINY else None), \
+             patch.object(srm, "get_portfolio_watchlist_tickers", return_value=[TINY[0], ETF]):
+            srm.run_sector_relative_momentum()
+        rows = srm.get_latest_results([TINY[0], ETF], 63)
+        assert {r["as_of_date"] for r in rows.values()} == {later[-1].strftime("%Y-%m-%d")}
+
     def test_stale_ticker_falls_out_of_cohort_as_insufficient_history(self, seeded):
         def fake_close(ticker):
             if ticker == USD[0]:
