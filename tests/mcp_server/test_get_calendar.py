@@ -184,6 +184,20 @@ class TestTickerDates:
         data = _calendar(mcp_client)
         assert data["data"]["earnings"]["stale"] is True and data["data"]["ex_dividends"]["stale"] is True
 
+    def test_envelope_as_of_is_the_newest_part_and_an_old_stock_row_still_makes_it_behind(self, mcp_client, calendar):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET last_updated = ? WHERE ticker = ?", (_stamp(days=9), HELD))
+            conn.commit()
+        finally:
+            conn.close()
+        with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"):
+            body = _calendar(mcp_client)
+        parts = [body["data"][name]["as_of"] for name in ("earnings", "ex_dividends", "macro_events") if body["data"][name]["as_of"]]
+        assert len(parts) > 1 and min(parts) < max(parts)
+        assert body["as_of"] >= max(parts) > min(parts)
+        assert body["stale"] is True and body["freshness"]["status"] == "behind"
+
     def test_a_held_and_watched_ticker_is_listed_once_as_portfolio(self, mcp_client, calendar):
         rows = _calendar(mcp_client)["data"]["earnings"]["rows"]
         assert [r["ticker"] for r in rows].count(HELD) == 1

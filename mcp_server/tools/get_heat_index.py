@@ -70,6 +70,6 @@ def get_heat_index() -> dict[str, Any]:
                 for c in contributors
             ],
         },
-        as_of=min(epochs) if epochs else None, units=_INLINE_UNITS, missing=missing,
+        as_of=max(epochs) if epochs else None, freshness_as_of=min(epochs) if epochs else None, units=_INLINE_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, job_id="risk_orchestrator_job",
     )

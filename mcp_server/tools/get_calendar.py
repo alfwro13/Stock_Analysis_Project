@@ -159,4 +159,4 @@ def get_calendar(days: DaysArg = 7) -> dict[str, Any]:
         "macro_events": macro,
     }
     known = [e for e in (*earnings_epochs, *ex_div_epochs, macro_epoch) if e is not None]
-    return envelope(data, as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS)
+    return envelope(data, as_of=max(known) if known else None, freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS)

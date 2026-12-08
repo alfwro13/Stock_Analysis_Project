@@ -118,7 +118,7 @@ class TestGetHeatIndex:
         assert data["data"]["top_risk_contributors"] == []
         assert data["missing"] == ["No per-position Risk Contribution rows exist yet"]
 
-    def test_as_of_is_the_older_of_the_two_writes(self, mcp_client, heat_tables):
+    def test_as_of_is_the_newer_of_the_two_writes(self, mcp_client, heat_tables):
         from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
         persist_heat_index(dict(_HEAT_ROW))
         persist_ticker_contributions([_contribution("ZZH1", 10.0)])
@@ -128,7 +128,12 @@ class TestGetHeatIndex:
             conn.commit()
         finally:
             conn.close()
-        assert self._heat(mcp_client)["as_of"] == "2026-10-14T19:05:00Z"
+        data = self._heat(mcp_client)
+        assert data["as_of"] == data["data"]["heat_index"]["computed_at"]
+        with patch("scheduling.scheduler_engine.last_due_run_epoch", return_value=None), \
+                patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), \
+                patch("mcp_server.envelope.time.time", return_value=parse_utc_epoch("2026-10-21 10:00:00")):
+            assert get_heat_index_tool.get_heat_index()["stale"] is True
 
     def test_a_missed_nightly_run_turns_stale_only_after_several_days(self, mcp_client, heat_tables):
         from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
