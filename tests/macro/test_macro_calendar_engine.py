@@ -513,6 +513,25 @@ class TestReconcilePastEvents:
         assert fake_yahoo.get_intraday.call_args.kwargs["period"] == "3d"
 
 
+class TestMarkPassedEvents:
+
+    def test_a_past_event_the_feed_dropped_is_marked_passed_and_a_future_one_is_not(self, cal_db_path):
+        """The feed stopped listing a release before it passed: the daily run still marks it passed once its time is over."""
+        past = (datetime.now(timezone.utc) - timedelta(days=200)).strftime("%Y-%m-%d %H:%M:%S")
+        future = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S")
+        conn = sqlite3.connect(cal_db_path)
+        conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+            _make_row(event_id="dropped", event_date=past),
+            _make_row(event_id="upcoming", event_date=future),
+        ])
+        conn.commit()
+        conn.close()
+        with patch("macro.macro_calendar_engine.get_connection", side_effect=lambda: sqlite3.connect(cal_db_path)):
+            assert macro_calendar_engine.mark_passed_events() == 1
+        assert _query(cal_db_path, "SELECT is_event_passed FROM macro_calendar WHERE event_id='dropped'")["is_event_passed"] == 1
+        assert _query(cal_db_path, "SELECT is_event_passed FROM macro_calendar WHERE event_id='upcoming'")["is_event_passed"] == 0
+
+
 class TestClearUnmeasuredSpyGaps:
 
     def test_only_gaps_of_exactly_zero_are_cleared(self, cal_db_path):
@@ -613,7 +632,8 @@ class TestDailyRunFillsActuals:
         calls = []
         with patch.object(macro_calendar_engine, "fetch_and_process_calendar", side_effect=lambda: calls.append("fetch") or []), \
                 patch.object(macro_calendar_engine, "upsert_calendar_events", side_effect=lambda _: calls.append("upsert")), \
+                patch.object(macro_calendar_engine, "mark_passed_events", side_effect=lambda: calls.append("passed")), \
                 patch.object(macro_calendar_engine, "fill_released_actuals", side_effect=lambda: calls.append("actuals")), \
                 patch.object(macro_calendar_engine, "reconcile_past_events", side_effect=lambda: calls.append("reconcile")):
             update_macro_calendar()
-        assert calls == ["fetch", "upsert", "actuals", "reconcile"]
+        assert calls == ["fetch", "upsert", "passed", "actuals", "reconcile"]
