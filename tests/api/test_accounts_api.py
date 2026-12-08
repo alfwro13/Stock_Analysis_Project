@@ -820,7 +820,7 @@ def test_import_csv_returns_counts(client):
     csv_bytes = b"Title,Type,Timestamp\nTop up,TOP_UP,01/02/2021\n"
     with (
         patch("api.routes_accounts.import_csv_activities", return_value={
-            "imported": 1, "skipped": 0, "ignored": 0, "skipped_rows": [],
+            "imported": 1, "skipped": 0, "ignored": 0, "skipped_rows": [], "adjusted_rows": [], "warnings": [],
         }) as mock_import,
         patch("api.routes_accounts.resnapshot_account"),
     ):
@@ -840,6 +840,30 @@ def test_import_csv_returns_counts(client):
 
 
 @pytest.mark.api
+def test_import_csv_message_and_body_carry_adjusted_rows_and_warnings(client):
+    with patch("api.routes_accounts.resnapshot_account"):
+        account_id = _create_account(client, name="CsvImportApiAdjustedAcc", initial_cash=0.0)
+    adjusted = [{"date": "2021-02-03", "ticker": "AMZN", "reason": "restated in post-split units (AMZN 20:1 split, 2022-06-06)"}]
+    warnings = [{"date": "2021-02-03", "ticker": "AMZN", "reason": "units not checked"}]
+    with (
+        patch("api.routes_accounts.import_csv_activities", return_value={
+            "imported": 1, "skipped": 0, "ignored": 0, "skipped_rows": [], "adjusted_rows": adjusted, "warnings": warnings,
+        }),
+        patch("api.routes_accounts.resnapshot_account"),
+    ):
+        resp = client.post(
+            f"/api/accounts/{account_id}/import-csv",
+            files={"file": ("activity.csv", b"Title,Type,Timestamp\n", "text/csv")},
+        )
+    data = _json(resp)
+    assert data["adjusted_rows"] == adjusted and data["warnings"] == warnings
+    assert "1 row(s) adjusted" in data["message"] and "1 warning(s) to review" in data["message"]
+
+    from db import database as _db
+    _db.soft_delete_account(account_id)
+
+
+@pytest.mark.api
 def test_import_csv_reports_skipped_rows_with_date_and_ticker(client):
     with patch("api.routes_accounts.resnapshot_account"):
         account_id = _create_account(client, name="CsvImportApiUnresolvedAcc", initial_cash=0.0)
@@ -847,7 +871,7 @@ def test_import_csv_reports_skipped_rows_with_date_and_ticker(client):
     skipped_rows = [{"date": "2021-02-01", "ticker": "ZZZNOPE", "reason": "ticker not found (possibly delisted or mistyped)"}]
     with (
         patch("api.routes_accounts.import_csv_activities", return_value={
-            "imported": 0, "skipped": 1, "ignored": 0, "skipped_rows": skipped_rows,
+            "imported": 0, "skipped": 1, "ignored": 0, "skipped_rows": skipped_rows, "adjusted_rows": [], "warnings": [],
         }),
         patch("api.routes_accounts.resnapshot_account"),
         patch("api.routes_accounts.notification_engine.notify") as mock_notify,
@@ -992,7 +1016,7 @@ def test_import_csv_apply_runs_the_engine_and_queues_follow_ups(client):
     with patch("api.routes_accounts.resnapshot_account"):
         account_id = _create_account(client, name="CsvApplyOkAcc", initial_cash=0.0)
     result = {"imported": 2, "reconciled": 1, "replaced": 0, "deleted": 1, "failed": [], "new_tickers": ["ZZAPPLY.L"],
-              "tbills_imported": 1}
+              "tbills_imported": 1, "adjusted_rows": [], "warnings": []}
     with (
         patch("api.routes_accounts.apply_csv", return_value=result) as mock_apply,
         patch("api.routes_accounts.queue_ticker_data") as mock_queue,

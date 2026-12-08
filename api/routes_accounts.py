@@ -820,6 +820,15 @@ def _parse_import_decisions(raw: str) -> Optional[dict]:
     return decisions
 
 
+def _import_review_text(result: dict) -> str:
+    text = ""
+    if result["adjusted_rows"]:
+        text += f" {len(result['adjusted_rows'])} row(s) adjusted (split units or rounding dust)."
+    if result["warnings"]:
+        text += f" {len(result['warnings'])} warning(s) to review."
+    return text
+
+
 @accounts_router.post("/accounts/{account_id}/import-csv/preview")
 @limiter.limit("10/minute")
 def api_import_csv_preview(request: Request, account_id: int, file: UploadFile = File(...), mode: str = Form("new")):
@@ -874,6 +883,7 @@ def api_import_csv_apply(
                    f"replaced {result['replaced']}, deleted {result['deleted']} transaction(s).")
         if result["failed"]:
             message += f" {len(result['failed'])} row(s) could not be saved."
+        message += _import_review_text(result)
         return JSONResponse(content=dict(result, status="success", message=message))
     except UnicodeDecodeError:
         return JSONResponse(status_code=422, content={"status": "error", "message": "File is not a valid UTF-8 CSV."})
@@ -910,6 +920,7 @@ def api_import_csv(request: Request, account_id: int, background_tasks: Backgrou
         message = f"Imported {result['imported']} rows ({result['skipped']} skipped, {result['ignored']} ignored)."
         if skipped_rows:
             message += " See the Notifications panel for the per-row detail (date, ticker, reason)."
+        message += _import_review_text(result)
         return JSONResponse(content={
             "status": "success",
             "message": message,
@@ -917,6 +928,8 @@ def api_import_csv(request: Request, account_id: int, background_tasks: Backgrou
             "skipped": result["skipped"],
             "ignored": result["ignored"],
             "skipped_rows": skipped_rows,
+            "adjusted_rows": result["adjusted_rows"],
+            "warnings": result["warnings"],
         })
     except UnicodeDecodeError:
         return JSONResponse(status_code=422, content={"status": "error", "message": "File is not a valid UTF-8 CSV."})

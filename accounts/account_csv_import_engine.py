@@ -7,15 +7,19 @@ import re
 from datetime import datetime
 from typing import Callable, Optional
 
+import pandas as pd
+
 from accounts import accounts_engine
 from accounts.accounts_engine import fx_rate_on_date
 from accounts.treasury_bill_engine import buy_treasury_bill
 from config import BASE_CURRENCY
 from constants import CSV_IMPORT_MAX_ROWS, CSV_IMPORT_MAX_TICKERS
 from db.database import get_connection
-from db.account_store import add_import_link, add_transaction, get_import_links, get_isin_tickers
+from db.account_store import (
+    add_import_link, add_transaction, get_import_links, get_isin_tickers, get_transactions, update_transaction,
+)
 from time_engine import to_local
-from utils import is_currency_code, is_valid_ticker, normalize_ticker
+from utils import is_currency_code, is_synthetic_ticker, is_valid_ticker, normalize_ticker
 from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
@@ -56,6 +60,124 @@ _CSV_REQUIRED_COLUMNS = (
 
 class _NonFiniteNumber(ValueError):
     pass
+
+
+CSV_QUANTITY_DUST = 1e-6
+# Wide enough for an intraday fill against the day's close, far narrower than the 1.5x of the smallest split.
+_SPLIT_PRICE_TOLERANCE = math.log(1.3)
+_SPLIT_CLOSE_MAX_GAP_DAYS = 7
+
+
+def _split_ratio_text(factor: float) -> str:
+    return f"{factor:g}:1" if factor >= 1 else f"1:{1 / factor:g}"
+
+
+class SplitRestater:
+    """Puts Buy/Sell rows a broker exported in units from before a later split into today's units, fetching each ticker's Yahoo splits and closes at most once per import."""
+
+    def __init__(self):
+        self._splits: dict[str, Optional[list]] = {}
+        self._closes: dict[str, Optional[pd.Series]] = {}
+        self._unchecked: set[str] = set()
+        self.factors: dict[str, float] = {}
+        self.adjusted_rows: list[dict] = []
+        self.warnings: list[dict] = []
+
+    def _ticker_splits(self, ticker: str) -> Optional[list]:
+        if ticker not in self._splits:
+            actions = yahoo_engine.get_ticker_actions(ticker)
+            if actions is None:
+                self._splits[ticker] = None
+            elif "Stock Splits" not in actions:
+                self._splits[ticker] = []
+            else:
+                splits = actions["Stock Splits"]
+                # Yahoo dates a split by its ex-date in the exchange's own zone; Timestamp.date() keeps that local date.
+                self._splits[ticker] = [(d.date().isoformat(), float(v)) for d, v in splits[splits > 0].items()]
+        return self._splits[ticker]
+
+    def _close_on(self, ticker: str, txn_date: str) -> Optional[float]:
+        if ticker not in self._closes:
+            history = yahoo_engine.get_unadjusted_history(ticker)
+            self._closes[ticker] = None if history is None or "Close" not in history else history["Close"].dropna()
+        closes = self._closes[ticker]
+        if closes is None:
+            return None
+        day = pd.Timestamp(txn_date)
+        upto = closes[closes.index <= day]
+        if upto.empty or (day - upto.index[-1]).days > _SPLIT_CLOSE_MAX_GAP_DAYS:
+            return None
+        return float(upto.iloc[-1])
+
+    def _warn(self, txn_date: str, ticker: str, reason: str) -> None:
+        self.warnings.append({"date": txn_date, "ticker": ticker, "reason": reason})
+
+    def restate(self, mapped: dict) -> None:
+        """A trade dated before a split is restated (quantity x factor, price / factor, cost kept, CSV values in `notes`) only when the file price sits on the pre-split scale, since some brokers already export older trades in post-split units."""
+        if mapped.get("txn_type") not in ("Buy", "Sell") or "tbill_maturity_date" in mapped:
+            return
+        ticker, txn_date = mapped["ticker"], mapped["txn_date"]
+        splits = self._ticker_splits(ticker)
+        if splits is None:
+            if ticker not in self._unchecked:
+                self._unchecked.add(ticker)
+                self._warn(txn_date, ticker, "split history unavailable from Yahoo; units not checked for splits")
+            return
+        later = [(d, v) for d, v in splits if d > txn_date]
+        if not later:
+            return
+        price = mapped["unit_price"]
+        close = self._close_on(ticker, txn_date)
+        if not close or close <= 0 or price <= 0:
+            self._warn(txn_date, ticker, "split after this trade; no Yahoo close for the trade date to check its units")
+            return
+        candidates = [(1.0, [])] + [(math.prod(v for _, v in later[i:]), later[i:]) for i in range(len(later))]
+        factor, run = min(candidates, key=lambda c: abs(math.log(price / close / c[0])))
+        if abs(math.log(price / close / factor)) > _SPLIT_PRICE_TOLERANCE:
+            self._warn(txn_date, ticker, "split after this trade; the file price matches neither the pre- nor the post-split price, units left as in the file")
+            return
+        if not run:
+            return
+        quantity = mapped["quantity"]
+        splits_text = "; ".join(f"{ticker} {_split_ratio_text(v)} split, {d}" for d, v in run)
+        mapped["quantity"] = quantity * factor
+        mapped["unit_price"] = price / factor
+        mapped["notes"] = f"Restated in post-split units ({splits_text}): CSV had {quantity:.10g} @ {price:.10g}"
+        self.factors[ticker] = max(self.factors.get(ticker, 1.0), factor)
+        self.adjusted_rows.append({"date": txn_date, "ticker": ticker, "reason": f"restated in post-split units ({splits_text})"})
+
+
+def settle_booked_sells(account_id: int, booked_ids: set, factors: dict) -> tuple:
+    """Walks the account's Buy/Sell rows in ledger order: a Sell booked by this import that misses the held quantity by rounding dust is set to it (proceeds kept, CSV values in `notes`); a larger excess is reported, since the ledger silently counts only the held quantity. Returns (adjusted_rows, warnings)."""
+    held: dict[str, float] = {}
+    adjusted, warnings = [], []
+    for txn in get_transactions(account_id):
+        ticker = txn["ticker"]
+        if txn["txn_type"] not in ("Buy", "Sell") or not ticker or is_synthetic_ticker(ticker):
+            continue
+        shares = held.get(ticker, 0.0)
+        qty = txn["quantity"] or 0.0
+        if txn["txn_type"] == "Buy":
+            held[ticker] = shares + qty
+            continue
+        if txn["id"] in booked_ids:
+            # A split restatement multiplies the file's quantity rounding by its factor.
+            dust = round(CSV_QUANTITY_DUST * max(1.0, factors.get(ticker, 1.0)), 9)
+            gap = qty - shares
+            if shares > 0 and gap != 0 and round(abs(gap), 9) <= dust:
+                unit_price = txn["unit_price"] or 0.0
+                note = f"Quantity set to the held quantity to clear rounding dust (was {qty:.10g} @ {unit_price:.10g})"
+                notes = f"{txn['notes']}; {note}" if txn["notes"] else note
+                if update_transaction(txn["id"], quantity=shares, unit_price=unit_price * qty / shares, notes=notes):
+                    adjusted.append({"date": txn["txn_date"], "ticker": ticker, "reason": "Sell quantity set to the held quantity (rounding dust)"})
+                    qty = shares
+            elif round(gap, 9) > dust:
+                warnings.append({
+                    "date": txn["txn_date"], "ticker": ticker,
+                    "reason": f"Sell of {qty:.10g} exceeds the {shares:.10g} held; the ledger counts only the held quantity",
+                })
+        held[ticker] = max(shares - qty, 0.0)
+    return adjusted, warnings
 
 
 def _csv_float(value: Optional[str]) -> float:
@@ -315,6 +437,7 @@ def import_csv_activities(account_id: int, csv_text: str) -> dict:
     if error:
         return {"error": error}
     resolver = TickerResolver(rows)
+    restater = SplitRestater()
 
     linked_refs = set(get_import_links(account_id))
     ticker_ok: dict[str, bool] = {}
@@ -323,6 +446,7 @@ def import_csv_activities(account_id: int, csv_text: str) -> dict:
 
     imported = 0
     ignored = 0
+    booked_ids: set[int] = set()
 
     def _skip(reason: str, date: Optional[str], ticker: Optional[str]) -> None:
         skipped_rows.append({"date": date, "ticker": ticker or None, "reason": _CSV_SKIP_REASON_LABELS[reason]})
@@ -354,16 +478,21 @@ def import_csv_activities(account_id: int, csv_text: str) -> dict:
             _skip("duplicate", mapped["txn_date"], ticker)
             continue
 
+        restater.restate(mapped)
         txn_id = add_mapped_transaction(account_id, mapped)
         if txn_id is None:
             _skip("db_error", mapped["txn_date"], ticker)
             continue
         add_import_link(account_id, source_ref, txn_id, "imported")
+        booked_ids.add(txn_id)
         imported += 1
 
+    settled, oversold = settle_booked_sells(account_id, booked_ids, restater.factors)
     return {
         "imported": imported,
         "skipped": len(skipped_rows),
         "ignored": ignored,
         "skipped_rows": skipped_rows,
+        "adjusted_rows": restater.adjusted_rows + settled,
+        "warnings": restater.warnings + oversold,
     }

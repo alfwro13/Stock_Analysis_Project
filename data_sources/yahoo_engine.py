@@ -110,6 +110,7 @@ _TTLS: dict[str, int] = {
     "earnings_dates":        86400,
     "fund_holdings":         86400,
     "ticker_actions":        86400,
+    "unadjusted_history":    86400,
     "annual_financials":     86400,  # 24 h — annual statements change quarterly
     "isin_search":           86400,  # 24 h — ISIN→ticker mapping is stable
     "ticker_search":          3600,  # 1 h — company-name/ticker autocomplete
@@ -774,6 +775,27 @@ class YahooEngine:
                 return actions
         except Exception:
             logger.error("get_ticker_actions failed for %s", ticker, exc_info=True)
+        return None
+
+    def get_unadjusted_history(self, ticker: str) -> Optional[pd.DataFrame]:
+        """Full daily history with split-adjusted but not dividend-adjusted closes, indexed by exchange-local date; cached 24 h."""
+        key = f"unadjusted_history:{ticker}"
+        cached = self._get(key)
+        if cached is not None:
+            return cached
+        try:
+            df = _yahoo_call(
+                f"Unadjusted History: {ticker}",
+                lambda session: yf.Ticker(ticker, session=session).history(period="max", auto_adjust=False),
+                dataset=Dataset.DAILY_BARS.value,
+            )
+            if df is not None and not df.empty:
+                if df.index.tz is not None:
+                    df.index = df.index.tz_localize(None)
+                self._set(key, df, _TTLS["unadjusted_history"])
+                return df
+        except Exception:
+            logger.error("get_unadjusted_history failed for %s", ticker, exc_info=True)
         return None
 
     def get_annual_financials(

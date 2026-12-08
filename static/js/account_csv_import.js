@@ -87,6 +87,12 @@ function _skippedRowsHtml(skippedRows) {
     return `<ul class="small text-muted mb-0 mt-1">${items}</ul>`;
 }
 
+function _csvReviewHtml(data) {
+    const list = (title, rows) => (rows && rows.length)
+        ? `<div class="small fw-semibold mt-2">${escapeHtml(title)}</div>` + _skippedRowsHtml(rows) : '';
+    return list('Adjusted rows', data.adjusted_rows) + list('Warnings', data.warnings);
+}
+
 function _csvAfterImport(accountId, html) {
     const pageStatus = document.getElementById(`account-import-status-${accountId}`);
     if (!pageStatus) {
@@ -129,7 +135,7 @@ async function _csvInitialImport(accountId, file) {
         const data = await r.json();
         if (data.status === 'success') {
             _csvAfterImport(accountId, `<span class="msg-success">${escapeHtml(data.message)}</span>`
-                + _skippedRowsHtml(data.skipped_rows));
+                + _skippedRowsHtml(data.skipped_rows) + _csvReviewHtml(data));
         } else {
             _csvSetStatus(data.message || 'Import failed.', 'error');
         }
@@ -294,6 +300,12 @@ function _csvRenderPreview(data) {
     box.replaceChildren(_csvEl('p', _csvSummaryText(data), 'fw-semibold'));
     _csvLooksUnrelated = Boolean(data.looks_unrelated);
     if (_csvLooksUnrelated) box.appendChild(_csvUnrelatedWarning());
+    const review = _csvReviewHtml(data);
+    if (review) {
+        const reviewBox = document.createElement('div');
+        reviewBox.innerHTML = review;
+        box.appendChild(reviewBox);
+    }
     const by = status => data.entries.filter(e => e.status === status);
     const sections = [
         ['Needs your decision', by('near')],
@@ -348,7 +360,7 @@ async function applyCsvImport() {
         const data = await r.json();
         if (data.status === 'success') {
             const failed = (data.failed || []).map(f => ({ date: f.date, ticker: f.ticker || f.title, reason: 'could not be saved' }));
-            _csvAfterImport(accountId, `<span class="msg-success">${escapeHtml(data.message)}</span>` + _skippedRowsHtml(failed));
+            _csvAfterImport(accountId, `<span class="msg-success">${escapeHtml(data.message)}</span>` + _skippedRowsHtml(failed) + _csvReviewHtml(data));
         } else {
             _csvSetStatus(data.message || 'Import failed.', 'error');
         }
