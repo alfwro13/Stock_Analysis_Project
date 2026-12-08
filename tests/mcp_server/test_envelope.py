@@ -187,3 +187,8 @@ class TestSplitUnits:
         room = MCP_DESCRIPTION_MAX_CHARS - len(base + "\n\nResult fields:\n- a: ")
         described, inline = split_units(base, {"a": "x" * room})
         assert len(described) == MCP_DESCRIPTION_MAX_CHARS and inline is None
+
+    def test_a_pinned_tool_keeps_short_units_with_the_answers(self):
+        units = {"a": "first"}
+        described, inline = split_units("Does a thing.", units, inline=True)
+        assert described == "Does a thing." and inline == units

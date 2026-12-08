@@ -9,7 +9,7 @@ from db.database import get_connection
 from reports.reports_engine import get_screener_rows
 
 from . import discovery_seed as seed
-from .helpers import call, error_text, rpc, table_counts, tool_data, tool_units
+from .helpers import call, error_text, rpc, table_counts, tool_data
 
 pytestmark = pytest.mark.restore_tables(*seed.TABLES, "earnings_volatility")
 
@@ -147,7 +147,7 @@ def test_reverse_dcf_fields_and_units(mcp_client):
     assert (row[seed.NEW_BUYABLE]["implied_fcf_cagr"], row[seed.NEW_BUYABLE]["expectation_gap"]) == (0.20, 0.08)
     assert (row[seed.NEW_BUYABLE]["dcf_verdict"], row[seed.NEW_BUYABLE]["implied_revenue_cagr"]) == ("Stretched", 0.12)
     assert all(row[seed.NEW_ODD][key] is None for key in ("implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr"))
-    units = tool_units(mcp_client, "screen_universe")
+    units = tool_data(call(mcp_client, "screen_universe", {}))["units"]
     assert "fraction" in units["implied_fcf_cagr"] and "equity-based" in units["implied_fcf_cagr"] and "fraction points" in units["expectation_gap"]
     assert "Priced for Perfection" in units["dcf_verdict"] and "implied_fcf_cagr" in units["sort_by"]
 

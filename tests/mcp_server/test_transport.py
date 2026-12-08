@@ -15,7 +15,7 @@ from mcp_server import tools as tools_package
 from .helpers import CHANGE_TOOL_ARGUMENTS, CHANGE_TOOLS, EXPECTED_TOOLS, NOT_READ_ONLY_TOOLS, REPORT_ARGUMENTS, RESEARCH_NOT_ENABLED, TALK_ARGUMENTS, TALK_NOT_ENABLED, call, error_text, rpc, table_counts, tool_data
 
 
-INLINE_UNITS_TOOLS = {"find_candidates", "get_changes", "get_ticker_snapshot", "get_watchlist"}
+INLINE_UNITS_TOOLS = {"find_candidates", "get_calendar", "get_changes", "get_ticker_snapshot", "get_watchlist", "screen_universe"}
 
 
 def _tool_modules() -> dict:
