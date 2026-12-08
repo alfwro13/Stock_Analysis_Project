@@ -393,6 +393,11 @@ _SEARCH_SCOPE_ORDER = {"Portfolio": 0, "Watchlist": 1, "Universe": 2}
 
 def search_local_tickers(query: str, limit: int) -> List[dict]:
     """Navbar Search matches from Portfolio, Watchlist and the universe (no Yahoo call): exact ticker, then ticker/name prefix hits, then other hits (inside a ticker, or at a word start in the name), each tier Portfolio, Watchlist, Universe."""
+    return search_local_tickers_all(query)[:limit]
+
+
+def search_local_tickers_all(query: str) -> List[dict]:
+    """Every match of `search_local_tickers`, in its order."""
     needle = query.strip().upper()
     if not needle:
         return []
@@ -455,7 +460,7 @@ def search_local_tickers(query: str, limit: int) -> List[dict]:
         if r["ticker"].upper() not in ignored
         and (needle in r["ticker"].upper() or word_start.search((r["company_name"] or "").upper()))
     ]
-    return sorted(matches, key=rank)[:limit]
+    return sorted(matches, key=rank)
 
 
 def local_ticker_scopes(tickers: List[str]) -> dict:
