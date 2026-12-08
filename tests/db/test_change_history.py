@@ -284,3 +284,18 @@ class TestPrune:
                 setattr(engine, name, lambda: None)
             engine.run()
         prune.assert_called_once_with()
+
+
+class TestFirstChangeAt:
+    def test_is_the_oldest_stored_time_or_none_when_the_log_is_empty(self):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM watchlist_target_changes")
+            conn.commit()
+            assert change_history.first_change_at() is None
+            for stamp in ("2026-03-02 10:00:00", "2026-03-01 09:30:00"):
+                conn.execute("INSERT INTO watchlist_target_changes (changed_at, kind, ticker, source) VALUES (?, 'watchlist_add', ?, 'dashboard')", (stamp, TICKER))
+            conn.commit()
+        finally:
+            conn.close()
+        assert change_history.first_change_at() == "2026-03-01 09:30:00"

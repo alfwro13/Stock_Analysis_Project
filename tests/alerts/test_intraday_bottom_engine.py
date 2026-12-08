@@ -548,7 +548,7 @@ class TestDipResetJob:
         for ticker in ("ZZRESETMCP", "ZZRESETUSER", "ZZRESETDONE"):
             _seed_currency(ticker, "USD")
 
-    def test_the_reset_re_arms_a_claude_monitor_running_past_today_but_not_an_operator_one(self):
+    def test_the_reset_re_arms_an_mcp_monitor_running_past_today_but_not_an_operator_one(self):
         from scheduling.scheduler_jobs import run_intraday_dip_reset
 
         engine = IntradayBottomEngine()
