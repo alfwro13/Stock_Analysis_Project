@@ -250,7 +250,7 @@ def get_watchlist(
             "count": len(entries), "total_matches": total, "truncated": next_offset is not None, "next_offset": next_offset,
             "bullish_confluence_count": bullish_confluences, "buy_recommended_count": buy_recommended, "tickers": entries,
         },
-        as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
+        as_of=max(known) if known else None, freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=True if stale_rows else None, behind_reason=_stale_reason(stale_rows),
         features=("reverse_dcf", "ml_confidence"),
     )

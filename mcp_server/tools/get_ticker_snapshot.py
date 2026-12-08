@@ -337,6 +337,6 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             "position_targets": _position_targets(ticker, asset, watched),
             "next_earnings": next_earnings,
         },
-        as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
+        as_of=max(known) if known else None, freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"),
     )

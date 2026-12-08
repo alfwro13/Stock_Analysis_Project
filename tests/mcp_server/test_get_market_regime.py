@@ -223,13 +223,13 @@ class TestGetMarketRegime:
         change = self._regime(mcp_client)["data"]["market_regime"]["last_change"]
         assert change == {"date": _day(1), "from_label": "Bull", "to_label": "Chop"}
 
-    def test_part_older_than_a_missed_nightly_run_is_stale_and_sets_the_oldest_as_of(self, mcp_client):
+    def test_part_older_than_a_missed_nightly_run_is_stale_and_leaves_the_envelope_as_of_at_the_newest_part(self, mcp_client):
         _hmm(_day(9))
         _stress(_day(0))
         body = self._regime(mcp_client)
         assert body["data"]["market_regime"]["stale"] is True
         assert body["data"]["market_stress"]["stale"] is False
-        assert body["as_of"] == f"{_day(9)}T00:00:00Z"
+        assert body["as_of"] == f"{_day(0)}T00:00:00Z"
         assert body["stale"] is True and body["freshness"]["status"] == "behind"
         assert body["freshness"]["reason"].startswith("Behind: Market Regime")
         assert "Market Stress" not in body["freshness"]["reason"].split(" (")[0]

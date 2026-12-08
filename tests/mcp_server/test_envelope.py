@@ -76,6 +76,18 @@ class TestEnvelope:
             )
         assert overdue["stale"] is True
 
+    def test_as_of_is_the_newest_data_while_the_stale_verdict_follows_the_freshness_basis(self):
+        now = 2_000_000_000.0
+        with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), patch("mcp_server.envelope.time.time", return_value=now):
+            mixed = envelope(
+                {}, as_of=now - 60, freshness_as_of=now - NIGHTLY_STALE_AFTER_SECONDS - 60, units={}, missing=[],
+                stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+            )
+            fresh = envelope({}, as_of=now - 60, freshness_as_of=now - 120, units={}, missing=[], stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS)
+        assert mixed["as_of"] == envelope_module.iso_utc(now - 60) and mixed["age_seconds"] == 60
+        assert mixed["stale"] is True and mixed["freshness"]["status"] == "behind"
+        assert fresh["stale"] is False
+
     def test_non_finite_numbers_become_null(self):
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"):
             result = envelope({"a": float("nan"), "b": [float("inf")]}, as_of=None, units={}, missing=[])

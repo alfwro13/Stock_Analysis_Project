@@ -394,6 +394,16 @@ class TestMissingAndStale:
         assert _row(data, HELD)["signals_stale"] is False
         assert _row(data, HELD)["signals_as_of"].endswith("Z")
 
+    def test_envelope_as_of_is_the_newest_data_while_an_old_signals_row_keeps_the_answer_behind(self, mcp_client, watchlist):
+        with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), patch("mcp_server.tools.get_watchlist._behind", return_value=[]):
+            data = _watchlist(mcp_client)
+        rows = [_row(data, t) for t in _TICKERS]
+        moments = [m for row in rows for m in (row["signals_as_of"], (row["price"] or {}).get("as_of")) if m]
+        moments = [datetime.strptime(m, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) for m in moments]
+        assert datetime.strptime(data["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) == max(moments)
+        assert data["age_seconds"] < 600 and _row(data, STALE)["signals_as_of"] < data["as_of"]
+        assert data["stale"] is True and data["freshness"]["status"] == "behind"
+
     def test_empty_watchlist(self, mcp_client):
         with patch("mcp_server.tools.get_watchlist.get_watchlist_tickers", return_value=[]):
             data = _watchlist(mcp_client)

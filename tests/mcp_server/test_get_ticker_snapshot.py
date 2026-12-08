@@ -194,6 +194,20 @@ class TestHeldTicker:
         assert (body["sector"], body["country"], body["quote_type"]) == ("Technology", "United Kingdom", "EQUITY")
         assert data["missing"] == []
 
+    def test_envelope_as_of_is_the_newest_data_and_an_old_signals_row_still_makes_it_behind(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET last_updated = ? WHERE ticker = ?", (_stamp(_utc(days_ago=10)), HELD))
+            conn.commit()
+        finally:
+            conn.close()
+        with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"):
+            data = _snapshot(mcp_client)
+        parts = [v["as_of"] for v in data["data"].values() if isinstance(v, dict) and isinstance(v.get("as_of"), str) and len(v["as_of"]) == 20]
+        assert data["as_of"] == max(parts) and data["age_seconds"] < 600
+        assert data["data"]["technicals"]["as_of"] < data["as_of"]
+        assert data["stale"] is True and data["freshness"]["status"] == "behind"
+
     def test_price_comes_from_the_shared_cache_and_never_calls_yahoo(self, mcp_client, book, yahoo):
         price = _snapshot(mcp_client)["data"]["price"]
         assert (price["value"], price["currency"], price["source"]) == (121.0, "GBp", "shared_cache")

@@ -172,15 +172,16 @@ def _dip_radar_block() -> Optional[list]:
 
 def envelope(
     data: Any, *, as_of: Optional[float], units: Optional[dict] = None, missing: list, stale_after_seconds: int = STALE_AFTER_SECONDS,
-    behind: Optional[bool] = None, behind_reason: Optional[str] = None, job_id: Optional[str] = None, features: tuple = (),
+    behind: Optional[bool] = None, behind_reason: Optional[str] = None, job_id: Optional[str] = None, features: tuple = (), freshness_as_of: Optional[float] = None,
 ) -> dict:
-    """behind: the tool's own judgement; else with job_id the age is judged against that job's schedule; else stale_after_seconds while a market is open. features: FEATURES keys the answer carries, listed in pending_features while new. units: only for a tool whose units do not fit its description (split_units)."""
+    """behind: the tool's own judgement; else with job_id the age is judged against that job's schedule; else stale_after_seconds while a market is open. features: FEATURES keys the answer carries, listed in pending_features while new. units: only for a tool whose units do not fit its description (split_units). as_of is the time of the newest data in the answer; freshness_as_of (default as_of) is the older time the stale verdict is judged against, so a fresh part never hides an old one."""
     market_state = {exchange: get_exchange_session_state(exchange) for exchange in ENVELOPE_EXCHANGES}
     age_seconds = None if as_of is None else max(0, int(time.time() - as_of))
+    basis = as_of if freshness_as_of is None else freshness_as_of
     if behind is None and job_id:
-        behind = freshness.schedule_behind(job_id, as_of)
+        behind = freshness.schedule_behind(job_id, basis)
     if behind is None:
-        behind = age_seconds is not None and age_seconds > stale_after_seconds and "open" in market_state.values()
+        behind = basis is not None and time.time() - basis > stale_after_seconds and "open" in market_state.values()
     session = _session_context()
     verdict = _verdict(behind, session, behind_reason, _next_update(job_id))
     pending = [entry for entry in (freshness.pending(key) for key in features) if entry]

@@ -197,7 +197,7 @@ def get_market_regime() -> dict[str, Any]:
             "market_regime": regime, "market_stress": stress, "macro_threat": threat,
             "treasury_auctions": treasury, "fear_greed": sentiment, "market_pulse": pulse,
         },
-        as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
+        as_of=max(known) if known else None, units=_INLINE_UNITS, missing=missing,
         behind=bool(behind_parts),
         behind_reason=f"Behind: {', '.join(behind_parts)} (each part's own freshness.reason says which run is late)" if behind_parts else None,
     )
