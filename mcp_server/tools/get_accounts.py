@@ -13,16 +13,16 @@ from ..server import READ_ONLY, server
 SNAPSHOT_AFTER_CLOSE_GRACE_SECONDS = 2 * 3600  # the performance refresh after each close lands within this, so an older snapshot means a missed refresh
 
 _ACCOUNT_UNITS = {
-    "amounts": "BASE_CURRENCY (base_currency); not the account's own currency",
+    "amounts": "BASE_CURRENCY (base_currency), not the account's own currency",
     "equity_value": "market value of holdings; cash_balance is separate, total is their sum",
-    "gain_1d/1w/1m/3m/1y": "BASE_CURRENCY gain over the window excluding deposits and withdrawals (an amount, not a percent), measured from the nightly account-value snapshot dated that many days back. gain_1d is therefore the move since yesterday's close snapshot, not the last session's move: it is 0 until quotes move past that close (0 on a non-trading day means no move since the last close) and it includes currency moves; day_pnl is the last session's move",
-    "day_pnl": "Trading only: the last regular session's move in BASE_CURRENCY, the sum over open positions of day_change x shares at the current FX rate (the figures get_holdings shows; currency movement and extended-hours moves are not included). null, with a line in missing, when any position has no day change or FX rate, never a partial sum",
-    "mwrr_pct": "percent, since inception (Modified Dietz)",
+    "gain_1d/1w/1m/3m/1y": "BASE_CURRENCY gain (an amount, not a percent) excluding deposits and withdrawals, from the nightly account-value snapshot that many days back. gain_1d runs from yesterday's close snapshot, not over the last session: 0 until quotes move past that close (0 on a non-trading day = no move) and it includes currency moves; day_pnl is the last session's move",
+    "day_pnl": "Trading only: the last regular session's move in BASE_CURRENCY, sum over open positions of day_change x shares at today's FX rate (as get_holdings; no currency or extended-hours moves). null, with a missing line, when any position lacks a day change or FX rate, never a partial sum",
+    "mwrr_pct": "percent since inception (Modified Dietz)",
     "performance_pct": "percent over 1m / ytd / 1y from the scraped price history (Pension and House only)",
-    "snapshot_at": "UTC time of the performance snapshot the Trading row was read from",
+    "snapshot_at": "UTC time of the performance snapshot behind the Trading row",
     "price_as_of": "date of the latest scraped price (Pension and House only)",
-    "priced_at_cost_count": "Trading only: holdings with no usable price or FX rate, valued at cost; when above 0 equity_value, unrealized_pnl, gain_* and mwrr_pct are null",
-    "scope_id": "account id accepted by scope-aware tools; null when the account has no holdings",
+    "priced_at_cost_count": "Trading only: holdings without a usable price or FX rate, valued at cost; above 0, equity_value, unrealized_pnl, gain_* and mwrr_pct are null",
+    "scope_id": "account id for scope-aware tools; null when the account has no holdings",
 }
 
 

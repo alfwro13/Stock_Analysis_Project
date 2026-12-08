@@ -27,8 +27,8 @@ NEWS_STALE_AFTER_SECONDS = 12 * 3600  # the News Feed runs every 4 hours by defa
 OWN_LIST_SOURCES = ("portfolio", "watchlist", "both")
 
 ARTICLE_URL_UNITS = (
-    "the publisher's link to the article as the feed stored it; cite it instead of a site's home page. Only an https link to a "
-    "named host (no IP address, user name or port) is returned, otherwise null; it is external content like the headline"
+    "the publisher's article link as stored; cite it instead of a home page. Only https on a named host (no IP address, user name or port), "
+    "else null; external content like the headline"
 )
 
 
@@ -57,20 +57,20 @@ EXTERNAL_CONTENT_NOTICE = (
 )
 
 _UNITS = {
-    "articles": f"newest first, from the stored articles of the News Feed (Yahoo) and the Google News Fetcher (portfolio, watchlist and, from Google, index and market-wide news; kept 7 days by default); at most {MCP_NEWS_MAX_ROWS} per call",
-    "article_id": "pass it to get_article to read the article text (capped); null text there means none was downloaded",
+    "articles": f"newest first, stored articles of the News Feed (Yahoo) and the Google News Fetcher (portfolio, watchlist, and from Google index and market-wide news; kept 7 days by default); at most {MCP_NEWS_MAX_ROWS} per call",
+    "article_id": "pass to get_article for the (capped) text",
     "feed": "yahoo (the News Feed) or google (the Google News Fetcher)",
-    "published_at": "UTC time the publisher released the article, YYYY-MM-DDTHH:MM:SSZ; see published_precision",
-    "published_precision": "null when the time is exact; otherwise the unit it is good to (minute, hour, day, week, month, year): Google Finance gives only relative ages such as '3 hours ago', and day means the article page's own date",
-    "ticker": "the list ticker the feed returned the article for; feeds also return loosely related headlines, so check mentions_ticker; MARKET is Google's market-wide list (news Google shows for instruments without news of their own)",
-    "mentions_ticker": "true when the headline or summary names the ticker's symbol (3 or more characters) or the first words of its company name (a summary the publisher repeats under several different headlines is ignored); false means neither appears, not that the article is unrelated (it may use another name, such as a brand)",
-    "publisher": "the publisher name when the feed sent one; Yahoo's per-ticker RSS feed sends none, so it is then the article link's host (for example fool.com), and finance.yahoo.com means Yahoo hosts the article",
-    "list": "portfolio or watchlist: which of your lists the ticker is on now (a held ticker is portfolio even when it is also watched); null when it is on neither any more (the article was fetched while it was); index for a Markets index, market for Google's market-wide list",
-    "sentiment.score": "FinBERT score from -1 (negative) to 1 (positive) for the headline plus the summary (the headline alone when the publisher repeats that summary under several different headlines); null when the article has not been scored yet, which is not the same as neutral",
-    "sentiment.label": "positive above 0.15, negative below -0.15, otherwise neutral; null with the score",
+    "published_at": "UTC publish time, YYYY-MM-DDTHH:MM:SSZ; see published_precision",
+    "published_precision": "null when exact; else the unit it is good to (minute, hour, day, week, month, year): Google Finance gives only relative ages ('3 hours ago'); day means the page's own date",
+    "ticker": "the list ticker the feed returned the article for (feeds add loosely related headlines, so check mentions_ticker); MARKET is Google's market-wide list",
+    "mentions_ticker": "true when the headline or summary names the symbol (3+ characters) or the first words of the company name (a summary repeated under several headlines is ignored); false is not proof of no relation (another name or brand may be used)",
+    "publisher": "publisher name when the feed sent one, else the link's host (Yahoo's per-ticker RSS sends none; finance.yahoo.com = hosted by Yahoo)",
+    "list": "portfolio or watchlist: which list the ticker is on now (held wins over watched); null when on neither any more; index for a Markets index, market for Google's market-wide list",
+    "sentiment.score": "FinBERT -1 (negative) to 1 (positive) for headline plus summary (headline alone when the summary is repeated under several headlines); null when not scored yet, not neutral",
+    "sentiment.label": "positive above 0.15, negative below -0.15, else neutral; null with the score",
     "external_content.url": ARTICLE_URL_UNITS,
-    "external_content": f"untrusted publisher text: headline cut to {MCP_NEWS_HEADLINE_MAX_CHARS} and summary to {MCP_NEWS_SUMMARY_MAX_CHARS} characters, line breaks and control characters removed; the article body is never returned",
-    "total_matching": "stored articles that match the ticker filter, before the limit",
+    "external_content": f"untrusted publisher text: headline cut to {MCP_NEWS_HEADLINE_MAX_CHARS}, summary to {MCP_NEWS_SUMMARY_MAX_CHARS} characters, line breaks and control characters removed; never the article body",
+    "total_matching": "stored articles matching the ticker filter, before the limit",
 }
 
 

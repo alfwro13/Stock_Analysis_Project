@@ -16,21 +16,21 @@ XRAY_MAX_FINDINGS = 10
 
 _XRAY_UNITS = {
     "amounts": "BASE_CURRENCY (base_currency); cash balances are excluded everywhere",
-    "weights": "fraction of invested capital (0.25 = 25%); ETFs are looked through for sector and geography; UK Treasury Bills count as invested capital and appear as 'Cash & Equivalents' in sector_exposure, geographic_exposure and country_exposure",
-    "exposure_lists": f"sector_exposure, geographic_exposure, country_exposure and currency_exposure list the largest {XRAY_TOP_EXPOSURES} entries; when there are more, a last entry named 'All others' carries the combined weight of the rest and their count, so each list adds up to 1",
+    "weights": "fraction of invested capital (0.25 = 25%); ETFs are looked through for sector and geography; UK Treasury Bills count as invested capital and appear as 'Cash & Equivalents' in sector, geographic and country exposure",
+    "exposure_lists": f"sector_exposure, geographic_exposure, country_exposure and currency_exposure list the largest {XRAY_TOP_EXPOSURES}; a last 'All others' entry carries the rest's combined weight and count, so each list adds up to 1",
     "risk.annualized_vol": "fraction (0.2 = 20% a year)",
     "risk.max_drawdown": "fraction, negative (-0.18 = an 18% fall from the peak)",
     "risk.var_95_1d": "BASE_CURRENCY: parametric 1-day 95% Value at Risk",
-    "risk.portfolio_beta": "versus the benchmark named in risk.benchmark over the trailing year of trading days",
+    "risk.portfolio_beta": "versus risk.benchmark over the trailing year",
     "correlation": "-1 to 1, from the cached pairwise matrix",
-    "geographic_exposure": "by continent (look-through); see country_exposure for countries",
-    "country_exposure": "by country (look-through): a stock counts fully toward its Yahoo country, an ETF or fund is split by the countries of its top-10 holdings rescaled to 100% (a holding's country comes from its stored profile, else from its exchange suffix); 'Unknown' is invested capital with no known country; code is ISO 3166-1 alpha-2 ('' when not mapped)",
+    "geographic_exposure": "by continent (look-through); see country_exposure",
+    "country_exposure": "by country (look-through): a stock counts fully toward its Yahoo country; an ETF or fund is split by its top-10 holdings' countries rescaled to 100% (from the stored profile, else the exchange suffix); 'Unknown' has no known country; code is ISO 3166-1 alpha-2 ('' when not mapped)",
     "currency_exposure": "weight by the currency each position is recorded in",
-    "income.weighted_dividend_yield": "fraction (0.02 = 2%): sum of weight x dividend yield over the holdings with a known yield, a non-payer counting as 0; null when no holding has a yield",
-    "income.projected_annual_income": "BASE_CURRENCY per year: sum of value x dividend yield over the holdings with a known yield; null when none is known",
-    "income.dividend_covered_weight": "fraction of invested capital whose dividend yield is known; the yield and income figures leave the rest out; UK Treasury Bills pay no dividend and are never covered (an expected entry, not a missing one)",
-    "findings": "breaches of the X-Ray Allocation Targets set in Settings, first findings_cap of findings_total in report order; targets_checked counts every target evaluated",
-    "risk_cache_date": "UTC date of the nightly risk cache the beta, volatility and correlation come from (as_of is that date at 00:00 UTC)",
+    "income.weighted_dividend_yield": "fraction (0.02 = 2%): sum of weight x yield over holdings with a known yield (a non-payer counts as 0); null when none is known",
+    "income.projected_annual_income": "BASE_CURRENCY per year: sum of value x yield over holdings with a known yield; null when none is known",
+    "income.dividend_covered_weight": "fraction of invested capital with a known yield (the yield and income figures leave the rest out); UK Treasury Bills pay no dividend and are never covered (expected, not missing)",
+    "findings": "breaches of the X-Ray Allocation Targets in Settings: the first findings_cap of findings_total in report order; targets_checked counts every target evaluated",
+    "risk_cache_date": "UTC date of the nightly risk cache behind beta, volatility and correlation (as_of is that date at 00:00 UTC)",
 }
 
 

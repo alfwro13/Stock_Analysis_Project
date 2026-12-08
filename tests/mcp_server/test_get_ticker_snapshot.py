@@ -248,7 +248,7 @@ class TestHeldTicker:
         fundamentals = data["data"]["fundamentals"]
         assert (fundamentals["roe"], fundamentals["debt_to_equity"], fundamentals["profit_margin"]) == (0.15, 30.0, 0.21)
         assert data["units"]["fundamentals"].count("are fractions (0.15 = 15%)") and data["units"]["fundamentals"].count("30 means 30% (not 0.30)")
-        assert data["units"]["price.value"].count("GBp means pence")
+        assert data["units"]["price.value"].count("GBp = pence")
 
     def test_valuation_forensic_ml_and_earnings(self, mcp_client, book):
         body = _snapshot(mcp_client)["data"]

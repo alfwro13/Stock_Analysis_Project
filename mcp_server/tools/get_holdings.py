@@ -3,34 +3,33 @@ from typing import Any, Optional
 from accounts import portfolio_metrics_engine
 from accounts.accounts_engine import oldest_quote_epoch
 from constants import MCP_WEEK_CHANGE_SESSIONS, MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
-from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
 from helpers.price_history_helpers import session_window_change_pct
 from helpers.portfolio_service import persisted_fx_reads
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_synthetic_ticker
 
-from ..envelope import envelope, iso_utc, split_units
+from ..envelope import REVERSE_DCF_COLUMNS_UNITS, envelope, iso_utc, split_units
 from ..prices import refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason
 from ..scope import ACCOUNT_ALL, AccountArg, ghostfolio_scope_ids, resolve_scope
 from ..server import READ_ONLY, server
 
 _HOLDING_UNITS = {
     "amounts": "BASE_CURRENCY (base_currency) unless a field says otherwise",
-    "market_price": "latest cached quote in the instrument's own currency (market_price_currency); GBp means pence, not pounds",
-    "market_price_in_base_currency": "market_price converted to the base currency; null when no usable FX rate exists",
+    "market_price": "latest cached quote in market_price_currency (GBp = pence, not pounds)",
+    "market_price_in_base_currency": "market_price in the base currency; null without a usable FX rate",
     "average_buy_price": "base currency per share",
     "gain_pct": "percent versus total_investment",
-    "allocation_pct": "percent of that row's own account equity (an account's rows add up to 100), not of the whole portfolio; get_xray has portfolio-wide weights",
-    "day_change": "change since the previous close, per share, in market_price_currency",
-    "day_change_pct": "percent change since the previous close (regular session only)",
-    "week_change_pct": f"percent change over the last {MCP_WEEK_CHANGE_SESSIONS} trading sessions: from the daily close that many sessions back to the last stored close when stored history ends at market_price (week_change_is_live false), or, from today's session open until its daily bar is stored (in session or after the close), from the stored close {MCP_WEEK_CHANGE_SESSIONS} sessions before today's session to market_price (week_change_is_live true, never stored); null (named in missing) otherwise",
-    "week_change_is_live": "true when week_change_pct is measured to a market_price not yet in stored history (the live quote in session, today's close after it), false when it is measured to the last stored daily close; null when week_change_pct is null",
-    "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended-hours only; never mixed into market_price or day_change; null outside the pre- or post-market window and always null for LSE tickers",
-    "extended_hours_as_of": "UTC time of the pre- or post-market tick itself (Yahoo's preMarketTime / postMarketTime), not of the dashboard's last fetch; null when the row has no extended-hours tick or Yahoo sent no time",
-    "implied_fcf_cagr/expectation_gap/dcf_verdict": "Reverse DCF from the stored run (an equity-based reverse DCF at the cost of equity, not an enterprise-value/WACC model): implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's own historical growth, in fraction points; dcf_verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; all three are null when no Reverse DCF is stored or it could not be computed (get_ticker_snapshot gives the status)",
-    "position_targets": "the holding's low_limit (buy) and high_limit (sell) Position Target prices in market_price_currency (GBp means pence), null when unset; change_position_target sets or clears them",
+    "allocation_pct": "percent of the row's own account equity (an account's rows add to 100), not of the whole portfolio (get_xray has that)",
+    "day_change": "per share since the previous close, in market_price_currency",
+    "day_change_pct": "percent since the previous close (regular session only)",
+    "week_change_pct": f"percent over the last {MCP_WEEK_CHANGE_SESSIONS} sessions: to the last stored close when stored history ends at market_price (week_change_is_live false); from today's open until today's bar is stored, from the close {MCP_WEEK_CHANGE_SESSIONS} sessions before today to market_price (week_change_is_live true); otherwise null (named in missing)",
+    "week_change_is_live": "true when week_change_pct runs to a market_price not yet in stored history (live quote, or today's close before its bar is stored); null with week_change_pct",
+    "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended hours only, never mixed into market_price or day_change; null outside those windows and always for LSE",
+    "extended_hours_as_of": "UTC time of the extended-hours tick itself (Yahoo preMarketTime / postMarketTime), not the fetch time; null without a tick or time",
+    "implied_fcf_cagr/expectation_gap/dcf_verdict": REVERSE_DCF_COLUMNS_UNITS,
+    "position_targets": "low_limit (buy) and high_limit (sell) Position Target prices in market_price_currency (GBp = pence), null when unset; change_position_target sets or clears them",
     "priced_at_cost": "true when no usable price or FX rate exists; market_value, gain_value, gain_pct and allocation_pct are then null",
-    "as_of": f"oldest market quote behind the prices; Treasury Bills are priced analytically and mutual funds are priced once a day, so neither sets it. stale/freshness.behind judge each held ticker's quote on its own exchange's session (open: taken within the last {MCP_HELD_QUOTE_FLOOR_SECONDS // 60} minutes; closed: taken at or after its last close); a call that finds behind quotes first fetches them and waits up to {MCP_QUOTE_REFRESH_WAIT_SECONDS} seconds, so behind means the fetch had not finished or the exchange has just opened and its delayed feed is not yet settled, never the oldest quote across exchanges",
+    "as_of": f"oldest quote behind the prices (Treasury Bills and mutual funds aside). stale judges each quote on its own exchange (open: within {MCP_HELD_QUOTE_FLOOR_SECONDS // 60} minutes; closed: at or after its last close); behind quotes are fetched first with a {MCP_QUOTE_REFRESH_WAIT_SECONDS}-second wait, so behind means that fetch had not finished or the exchange just opened, never the oldest quote across exchanges",
 }
 
 

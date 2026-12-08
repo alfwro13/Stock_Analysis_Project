@@ -13,14 +13,14 @@ HEAT_TOP_CONTRIBUTORS = 5
 
 _HEAT_UNITS = {
     "phi_score": "0-100 composite of VaR, correlation and drawdown (higher is hotter), null when an input is unavailable; tier GREEN below 40, YELLOW 40-75, RED 75 and above by default (Settings)",
-    "var.pct_of_equity": "percent: 1-day 95% VaR as a share of portfolio equity",
+    "var.pct_of_equity": "percent: 1-day 95% VaR as a share of equity",
     "max_correlation.value": "-1 to 1: highest pairwise correlation between two holdings",
     "max_drawdown.pct": "percent, absolute value of the worst peak-to-trough fall",
-    "top_risk_contributors.risk_score": "0-100 per-position score from the same three inputs, tier by the same thresholds; null when an input is unavailable",
-    "top_risk_contributors.marginal_var_contribution_pct": "percent of the portfolio's VaR that comes from this position",
-    "top_risk_contributors.stop_distance_pct": "percent of price above the ATR stop-loss; negative means the price is through the stop",
-    "computed_at": "UTC time of the Risk Orchestrator Scan that wrote the figures (daily on weekdays)",
-    "next_scan_at": "UTC time of the next scheduled Risk Orchestrator Scan; null when the scan is not scheduled. Until it runs, the figures are those of the previous scan, so a call made earlier in the day than the scan reads the previous session's figures",
+    "top_risk_contributors.risk_score": "0-100 per-position score from the same inputs and tier thresholds; null when an input is unavailable",
+    "top_risk_contributors.marginal_var_contribution_pct": "percent of the portfolio's VaR from this position",
+    "top_risk_contributors.stop_distance_pct": "percent of price above the ATR stop-loss; negative = through the stop",
+    "computed_at": "UTC time of the Risk Orchestrator Scan behind the figures (weekdays)",
+    "next_scan_at": "UTC time of the next Risk Orchestrator Scan (null when unscheduled); until then the figures are the previous scan's",
 }
 _HEAT_INPUTS = (("var_pct_of_equity", "VaR"), ("max_correlation", "correlation"), ("drawdown_pct", "drawdown"))
 

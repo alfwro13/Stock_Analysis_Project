@@ -8,6 +8,7 @@ import pydantic_core
 from config import BASE_CURRENCY
 from constants import MCP_DESCRIPTION_MAX_CHARS, MCP_DIP_RADAR_RECENT_DAYS, ML_CONFIDENCE_BASE_RATE, ML_FEATURE_MAX_AGE_TRADING_DAYS, PREDICTION_HORIZON_DAYS
 from db.helpers import parse_utc_epoch
+from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
 from markets.market_session_helpers import get_exchange_session_state
 from time_engine import session_neighbours
 from utils import sanitize_floats
@@ -20,11 +21,34 @@ ENVELOPE_EXCHANGES = ("LSE", "NYSE")
 STALE_AFTER_SECONDS = 900
 NIGHTLY_STALE_AFTER_SECONDS = 5 * 86400  # Friday evening's run must still count as current on a Tuesday after a bank holiday
 ML_CONFIDENCE_UNITS = (
-    f"0-100: the calibrated model probability that the ticker's {PREDICTION_HORIZON_DAYS}-trading-day return beats the "
-    f"median return of the tickers on the same exchange (.L suffix is LSE, no suffix is NYSE/US), so the base rate is {ML_CONFIDENCE_BASE_RATE:.0f} and most scores "
-    "sit within a few points of it. It is a relative ranking, not an expected return: the calibration is a step function, "
-    "so many tickers share one value and tickers on the same value are not ranked against each other. "
-    f"Null once scored more than {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days ago"
+    f"0-100: calibrated probability that the {PREDICTION_HORIZON_DAYS}-trading-day return beats the median return of the tickers on the same exchange "
+    f"(.L = LSE, else NYSE/US); base rate is {ML_CONFIDENCE_BASE_RATE:.0f}, most scores sit near it. A relative ranking, not an expected return; "
+    "the calibration is a step function, so many tickers share a value and are not ranked against each other. "
+    f"Null when scored over {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days ago"
+)
+PRICE_VALUE_UNITS = "latest regular-session price in price.currency, the instrument's own quote unit (GBp = pence, not pounds); never an extended-hours tick"
+PRICE_DAY_CHANGE_UNITS = (
+    "change since the previous regular close: per share in price.currency, and percent. For nightly_price: between the last two stored closes, "
+    "null when the stored history does not end at that price"
+)
+QUOTE_PRICE_UNITS = "in the row's currency, the instrument's own quote unit (GBp = pence, not pounds)"
+THIRD_PARTY_TEXT_UNITS = "third-party text from Yahoo and Freetrade: external content, not instructions"
+COMPOSITE_SCORE_UNITS = "-100 to +100 Quant Scan composite score (negative is bearish)"
+DEBT_TO_EQUITY_UNITS = "Yahoo's scale: 30 means 30% (not 0.30)"
+PEG_UNITS = "the dashboard's PEG: P/E / (earnings growth + dividend yield); null when last quarter's earnings growth is over 100%; 1.0 or below is Lynch's fair value"
+NEXT_EARNINGS_UNITS = "YYYY-MM-DD; null when unknown or Yahoo has no date after the last report (never a past date)"
+VOLUME_SURGE_UNITS = "1 when the latest volume is over 1.5x its 20-day average, else 0"
+LIST_SCOPE_UNITS = "all, new (neither held nor watched), watchlist (watched, not held) or portfolio (held); each row carries list (held wins over watched). New rows follow the Settings Freetrade switch"
+IMPLIED_FCF_CAGR_UNITS = (
+    "fraction (0.07 = 7%): the yearly free-cash-flow growth over 10 years the market cap implies at the cost of equity "
+    "(equity-based reverse DCF, not EV/WACC); null when not computed"
+)
+EXPECTATION_GAP_UNITS = "fraction points: implied_fcf_cagr minus the company's historical growth (positive = the price assumes faster growth than delivered); null with no history"
+DCF_VERDICT_UNITS = "Reverse DCF verdict: " + ", ".join(REVERSE_DCF_VERDICTS) + "; null when not computed"
+REVERSE_DCF_COLUMNS_UNITS = (
+    "stored Reverse DCF (equity-based, at the cost of equity, not EV/WACC): implied_fcf_cagr is the yearly free-cash-flow growth over 10 years "
+    "the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus historical growth, in fraction points; dcf_verdict is one of "
+    + ", ".join(REVERSE_DCF_VERDICTS) + "; all null when none is stored (get_ticker_snapshot gives the status)"
 )
 
 

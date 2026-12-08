@@ -21,10 +21,10 @@ EXTERNAL_CONTENT_NOTICE = (
 _UNITS = {
     "article_id": "the article_id get_news returned",
     "feed": "yahoo (the News Feed) or google (the Google News Fetcher)",
-    "published_at": "UTC time the publisher released the article, YYYY-MM-DDTHH:MM:SSZ; see published_precision",
-    "published_precision": "null when the time is exact; otherwise the unit it is good to (minute ... year), because Google Finance gives only relative ages",
-    "external_content.text": f"the article text extracted from the publisher's page, line breaks and control characters removed, cut to {MCP_ARTICLE_TEXT_MAX_CHARS} characters (truncated says whether it was cut); null when no text was downloaded (paywall, bot block, or the page had none)",
-    "sentiment.score": "FinBERT score from -1 (negative) to 1 (positive) for the headline plus the start of the text; null when not scored yet",
+    "published_at": "UTC publish time, YYYY-MM-DDTHH:MM:SSZ; see published_precision",
+    "published_precision": "null when exact; else the unit it is good to (minute ... year), as Google Finance gives only relative ages",
+    "external_content.text": f"article text from the publisher's page, line breaks and control characters removed, cut to {MCP_ARTICLE_TEXT_MAX_CHARS} characters (truncated says whether); null when none was downloaded (paywall, bot block, empty page)",
+    "sentiment.score": "FinBERT -1 (negative) to 1 (positive) for the headline plus the start of the text; null when not scored yet",
     "external_content.url": ARTICLE_URL_UNITS,
 }
 
