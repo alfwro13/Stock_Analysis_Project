@@ -7,7 +7,8 @@ from constants import MCP_ARTICLE_TEXT_MAX_CHARS, MCP_NEWS_HEADLINE_MAX_CHARS
 from news.news_feed_engine import fetch_articles
 from utils import clean_display_text
 
-from ..envelope import envelope, iso_utc, split_units
+from ..discovery import article_list, list_flags
+from ..envelope import ARTICLE_LIST_UNITS, envelope, iso_utc, split_units
 from ..server import READ_ONLY, server
 from .get_news import ARTICLE_URL_UNITS, article_url
 
@@ -20,6 +21,7 @@ EXTERNAL_CONTENT_NOTICE = (
 
 _UNITS = {
     "article_id": "the article_id get_news returned",
+    "list": ARTICLE_LIST_UNITS,
     "feed": "yahoo (the News Feed) or google (the Google News Fetcher)",
     "published_at": "UTC publish time, YYYY-MM-DDTHH:MM:SSZ; see published_precision",
     "published_precision": "null when exact; else the unit it is good to (minute ... year), as Google Finance gives only relative ages",
@@ -47,7 +49,7 @@ def get_article(article_id: ArticleIdArg) -> dict[str, Any]:
         {
             "article_id": row["id"],
             "ticker": row["ticker"],
-            "list": row["source_list"],
+            "list": article_list(row, list_flags()),
             "feed": row["feed_source"],
             "published_at": iso_utc(row["published_at"]),
             "published_precision": row["published_precision"],

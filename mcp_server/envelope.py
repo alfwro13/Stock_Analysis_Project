@@ -26,6 +26,7 @@ ML_CONFIDENCE_UNITS = (
     "the calibration is a step function, so many tickers share a value and are not ranked against each other. "
     f"Null when scored over {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days ago"
 )
+ARTICLE_LIST_UNITS = "portfolio or watchlist: which list the ticker is on now (held wins over watched); null when on neither any more; index for a Markets index, market for Google's market-wide list"
 PRICE_VALUE_UNITS = "latest regular-session price in price.currency, the instrument's own quote unit (GBp = pence, not pounds); never an extended-hours tick"
 PRICE_DAY_CHANGE_UNITS = (
     "change since the previous regular close: per share in price.currency, and percent. For nightly_price: between the last two stored closes, "

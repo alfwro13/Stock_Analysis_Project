@@ -14,8 +14,8 @@ from scheduling.scheduler_manifest import job_label
 from utils import clean_display_text
 
 from .. import freshness
-from ..discovery import list_flags
-from ..envelope import ExpectedGap, envelope, iso_utc, split_units
+from ..discovery import article_list, list_flags
+from ..envelope import ARTICLE_LIST_UNITS, ExpectedGap, envelope, iso_utc, split_units
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
 
@@ -24,7 +24,6 @@ LimitArg = Annotated[int, Field(ge=1, le=MCP_NEWS_MAX_ROWS)]
 
 NEWS_JOB_IDS = ("news_feed_job", "gfetcher_job")
 NEWS_STALE_AFTER_SECONDS = 12 * 3600  # the News Feed runs every 4 hours by default
-OWN_LIST_SOURCES = ("portfolio", "watchlist", "both")
 
 ARTICLE_URL_UNITS = (
     "the publisher's article link as stored; cite it instead of a home page. Only https on a named host (no IP address, user name or port), "
@@ -65,7 +64,7 @@ _UNITS = {
     "ticker": "the list ticker the feed returned the article for (feeds add loosely related headlines, so check mentions_ticker); MARKET is Google's market-wide list",
     "mentions_ticker": "true when the headline or summary names the symbol (3+ characters) or the first words of the company name (a summary repeated under several headlines is ignored); false is not proof of no relation (another name or brand may be used)",
     "publisher": "publisher name when the feed sent one, else the link's host (Yahoo's per-ticker RSS sends none; finance.yahoo.com = hosted by Yahoo)",
-    "list": "portfolio or watchlist: which list the ticker is on now (held wins over watched); null when on neither any more; index for a Markets index, market for Google's market-wide list",
+    "list": ARTICLE_LIST_UNITS,
     "sentiment.score": "FinBERT -1 (negative) to 1 (positive) for headline plus summary (headline alone when the summary is repeated under several headlines); null when not scored yet, not neutral",
     "sentiment.label": "positive above 0.15, negative below -0.15, else neutral; null with the score",
     "external_content.url": ARTICLE_URL_UNITS,
@@ -79,7 +78,7 @@ def _article(row: dict, repeated: frozenset, flags: dict) -> dict:
     return {
         "article_id": row["id"],
         "ticker": row["ticker"],
-        "list": flags.get(row["ticker"].upper()) if row["source_list"] in OWN_LIST_SOURCES else row["source_list"],
+        "list": article_list(row, flags),
         "feed": row["feed_source"],
         "published_at": iso_utc(row["published_at"]),
         "published_precision": row["published_precision"],
