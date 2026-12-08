@@ -102,12 +102,15 @@ def _stamp(moment: datetime) -> str:
     return moment.strftime(_STORED_FORMAT)
 
 
+def credential_write_allowed(who: Optional[caller_context.Caller]) -> bool:
+    if who is None:
+        return False
+    return keys.write_allowed(who.credential_id) if who.kind == "key" else oauth.grant_write_allowed(who.credential_id)
+
+
 def _caller(switch: str = "MCP_WRITES_ENABLED") -> caller_context.Caller:
     who = caller_context.current.get()
-    if who is None or not load_config().get(switch):
-        raise ToolError(NOT_ENABLED)
-    allowed = keys.write_allowed(who.credential_id) if who.kind == "key" else oauth.grant_write_allowed(who.credential_id)
-    if not allowed:
+    if who is None or not load_config().get(switch) or not credential_write_allowed(who):
         raise ToolError(NOT_ENABLED)
     return who
 
