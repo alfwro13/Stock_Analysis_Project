@@ -208,7 +208,7 @@ class TestAtomicWrite:
 
 
 class TestResourceReflectsTheSave:
-    def test_saved_text_is_what_claude_reads(self, client, mcp_client, policy_path, headers):
+    def test_saved_text_is_what_the_assistant_reads(self, client, mcp_client, policy_path, headers):
         assert _resource_text(mcp_client).startswith("POLICY NOT CONFIGURED")
         client.put(URL, json={"text": "# Rules\n- Never sell in January\n"}, headers=headers)
         assert _resource_text(mcp_client) == "# Rules\n- Never sell in January\n"

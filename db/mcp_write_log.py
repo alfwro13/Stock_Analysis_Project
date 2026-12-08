@@ -134,13 +134,12 @@ def counts(credential_kind: str, credential_id: int, day_start: str) -> Tuple[in
 
 
 def count_since(credential_kind: str, credential_id: int, kind: str, since: str) -> int:
-    """Rows of one kind made by a credential since the stamp, whose message was sent or is being sent."""
+    """Rows of one kind made by a credential since the stamp, whatever their status: a failed or rejected Talk send still uses the cap."""
     conn = None
     try:
         conn = get_connection()
         return conn.execute(
-            "SELECT COUNT(*) FROM mcp_write_log WHERE credential_kind = ? AND credential_id = ? AND kind = ? "
-            "AND status IN ('executing', 'executed') AND created_at >= ?",
+            "SELECT COUNT(*) FROM mcp_write_log WHERE credential_kind = ? AND credential_id = ? AND kind = ? AND created_at >= ?",
             (credential_kind, credential_id, kind, since),
         ).fetchone()[0]
     finally:

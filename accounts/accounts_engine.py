@@ -56,10 +56,15 @@ def resolve_watchlist_metadata(ticker: str) -> dict:
     }
 
 
-def add_watchlist_ticker(account_id: int, ticker: str, *, source: str = "dashboard") -> Optional[int]:
-    """The one insert of a validated ticker into the Watchlist account: metadata lookup, then the row; the item id, or None when the insert failed."""
-    meta = resolve_watchlist_metadata(ticker)
-    return add_watchlist_item(account_id, ticker, meta["company_name"], meta["currency"], meta["quote_type"], meta["exchange"], source=source)
+def add_watchlist_ticker(account_id: int, ticker: str, *, source: str = "dashboard", meta: Optional[dict] = None,
+                         limits: Optional[dict] = None) -> Optional[int]:
+    """The one insert of a validated ticker into the Watchlist account: metadata lookup (skipped when meta is given, so a caller can make the Yahoo call outside its lock), then the row and any Position Target limits in one commit; the item id, or None when the insert failed."""
+    meta = resolve_watchlist_metadata(ticker) if meta is None else meta
+    if limits:
+        limits = {**limits, "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")}
+    return add_watchlist_item(
+        account_id, ticker, meta["company_name"], meta["currency"], meta["quote_type"], meta["exchange"], source=source, limits=limits,
+    )
 
 
 def queue_ticker_data(ticker: str, enqueue: Callable[..., None]) -> None:

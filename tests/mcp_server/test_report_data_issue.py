@@ -1,4 +1,4 @@
-"""MCP-26: report_data_issue (Claude's report of suspected wrong data) and its triage columns, routes and report limit."""
+"""MCP-26: report_data_issue (the assistant's report of suspected wrong data) and its triage columns, routes and report limit."""
 import contextvars
 import json
 import sqlite3

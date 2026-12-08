@@ -1,6 +1,7 @@
 """MCP write access: Watchlist changes and their undo, the credential gates, the caps and what a change leaves behind."""
 import contextvars
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
@@ -207,6 +208,32 @@ class TestChange:
         assert log_rows() == [] and TICKER not in get_watchlist_tickers() and remote_notifications == []
         assert change(mcp_client, "add")["status"] == "executed"
 
+    def test_a_restore_that_starts_after_the_early_check_refuses_inside_the_lock_and_writes_nothing(self, mcp_client, writes_on, monkeypatch):
+        monkeypatch.setattr("scheduling.scheduler_engine.restore_in_progress", lambda: False)
+        monkeypatch.setattr("scheduling.scheduler_engine._restore_in_progress", True)
+        assert refusal(mcp_client, "change_watchlist", {"action": "add", "ticker": TICKER}) == writes.RESTORING
+        assert log_rows() == [] and TICKER not in get_watchlist_tickers()
+
+    def test_the_metadata_lookup_runs_outside_the_write_lock(self, mcp_client, writes_on, monkeypatch):
+        held = []
+
+        def lookup(ticker):
+            held.append(writes._write_lock.locked())
+            return dict(META)
+
+        monkeypatch.setattr("accounts.accounts_engine.resolve_watchlist_metadata", lookup)
+        change(mcp_client, "add")
+        removed = change(mcp_client, "remove")
+        undo(mcp_client, removed["change_id"])
+        assert held == [False, False]
+
+    def test_a_failing_data_queue_after_the_add_still_reports_it_executed(self, mcp_client, writes_on, caplog):
+        with patch("mcp_server.writes.queue_ticker_data", side_effect=RuntimeError("secret detail")):
+            result = change(mcp_client, "add")
+        assert result["status"] == "executed" and TICKER in get_watchlist_tickers()
+        assert log_rows("id = ?", result["change_id"])[0]["status"] == "executed"
+        assert "secret detail" not in caplog.text and "RuntimeError" in caplog.text
+
     def test_a_failed_write_is_logged_not_notified_and_leaves_no_partial_state(self, mcp_client, writes_on, remote_notifications):
         with patch("mcp_server.writes.add_watchlist_ticker", return_value=None):
             assert refusal(mcp_client, "change_watchlist", {"action": "add", "ticker": TICKER}) == writes.FAILED
@@ -252,9 +279,9 @@ class TestChange:
         held = []
         real = writes._execute
 
-        def watching(row):
+        def watching(row, meta):
             held.append(writes._write_lock.locked())
-            return real(row)
+            return real(row, meta)
 
         monkeypatch.setattr(writes, "_execute", watching)
         made = change(mcp_client, "add")
@@ -262,7 +289,7 @@ class TestChange:
         assert held == [True, True]
 
     def test_the_daily_caps_are_counted_under_the_write_lock(self, mcp_client, writes_on, monkeypatch):
-        """Two calls of one connection racing past the cap check would both execute; the count happens inside the lock."""
+        """Two calls of one connection racing past the cap check would both execute; the binding count happens inside the lock (an add also pre-checks before its Yahoo lookup)."""
         held = []
         real = writes._check_caps
 
@@ -272,7 +299,9 @@ class TestChange:
 
         monkeypatch.setattr(writes, "_check_caps", watching)
         change(mcp_client, "add")
-        assert held == [True]
+        assert held == [False, True]
+        change(mcp_client, "remove")
+        assert held == [False, True, True]
 
     def test_a_failed_notification_still_reports_the_change_as_made(self, mcp_client, writes_on, monkeypatch, remote_notifications):
         def broken(*args):
@@ -319,6 +348,56 @@ class TestRemoveAndUndo:
         assert "Position Target is restored" in result["summary"]
         assert TICKER in get_watchlist_tickers()
         assert get_holding_price_limits_for_ticker(TICKER)[wl] == {"low_limit": 9.5, "high_limit": 12.0}
+
+    def test_a_failing_target_restore_fails_the_undo_and_changes_nothing(self, mcp_client, writes_on):
+        wl = get_watchlist_account()["id"]
+        change(mcp_client, "add")
+        upsert_holding_price_limit(wl, TICKER, low_limit=9.5, high_limit=12.0)
+        removed = change(mcp_client, "remove")
+        with patch("db.account_store._upsert_holding_price_limit", side_effect=RuntimeError("boom")):
+            assert refusal(mcp_client, "undo_change", {"change_id": removed["change_id"]}) == writes.FAILED
+        assert TICKER not in get_watchlist_tickers() and get_holding_price_limits_for_ticker(TICKER) == {}
+        assert [r["status"] for r in log_rows("undo_of = ?", removed["change_id"])] == ["failed"]
+        assert log_rows("id = ?", removed["change_id"])[0]["status"] == "executed"
+
+    def test_two_undos_of_one_change_at_once_execute_once(self, writes_on, fetches, monkeypatch):
+        who = caller.Caller("key", keys.match(MCP_KEY), "127.0.0.1")
+
+        def add():
+            caller.current.set(who)
+            return writes.change_watchlist("add", TICKER)
+
+        made = contextvars.copy_context().run(add)
+        planned = []
+        both_planned = threading.Event()
+        real = writes._undo_plan
+
+        def planning(row):
+            plan = real(row)
+            planned.append(1)
+            if len(planned) == 2:
+                both_planned.set()
+            return plan
+
+        monkeypatch.setattr(writes, "_undo_plan", planning)
+
+        def run():
+            caller.current.set(who)
+            try:
+                return writes.undo_change(made["change_id"])["status"]
+            except Exception as e:
+                return str(e)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            with writes._write_lock:
+                futures = [pool.submit(contextvars.copy_context().run, run) for _ in range(2)]
+                assert both_planned.wait(10)
+            outcomes = [f.result(timeout=10) for f in futures]
+        assert sorted(outcomes) == sorted(["executed", writes.NOT_UNDOABLE])
+        undo_rows = log_rows("undo_of = ?", made["change_id"])
+        assert [r["status"] for r in undo_rows] == ["executed"]
+        assert [r for r in log_rows() if r["status"] == "refused"] == []
+        assert TICKER not in get_watchlist_tickers()
 
     def test_a_change_can_be_undone_once(self, mcp_client, writes_on):
         made = change(mcp_client, "add")
@@ -386,6 +465,14 @@ class TestCaps:
         change(mcp_client, "add")
         assert refusal(mcp_client, "change_watchlist", {"action": "add", "ticker": OTHER}) == writes._CAP_TEXT["adds_per_day"]
         assert change(mcp_client, "remove")["status"] == "executed"
+
+    def test_an_add_refused_for_a_cap_makes_no_metadata_lookup(self, mcp_client, writes_on, limits, monkeypatch):
+        change(mcp_client, "add")
+        limits["adds_per_day"] = 1
+        looked_up = []
+        monkeypatch.setattr("accounts.accounts_engine.resolve_watchlist_metadata", lambda t: looked_up.append(t) or {})
+        assert refusal(mcp_client, "change_watchlist", {"action": "add", "ticker": OTHER}) == writes._CAP_TEXT["adds_per_day"]
+        assert looked_up == []
 
     def test_an_undo_that_re_adds_counts_as_an_add(self, mcp_client, writes_on, limits):
         change(mcp_client, "add")

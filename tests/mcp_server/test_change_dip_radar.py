@@ -176,7 +176,7 @@ class TestGates:
 
 
 class TestStart:
-    def test_a_new_monitor_runs_until_the_last_day_arms_the_alert_and_belongs_to_claude(self, mcp_client, watched, dip_on):
+    def test_a_new_monitor_runs_until_the_last_day_arms_the_alert_and_belongs_to_mcp(self, mcp_client, watched, dip_on):
         result = start(mcp_client, days=5)
         assert state() == {"active": True, "expire_date": day(4), "activated_by": MCP_ACTIVATED_BY}
         assert armed() == 1
@@ -279,7 +279,7 @@ class TestRefusals:
 
 
 class TestExtend:
-    def test_a_later_expiry_extends_a_claude_monitor_without_arming_again(self, mcp_client, watched, dip_on):
+    def test_a_later_expiry_extends_a_mcp_monitor_without_arming_again(self, mcp_client, watched, dip_on):
         start(mcp_client, days=3)
         disarm()
         result = start(mcp_client, days=6)
@@ -303,7 +303,7 @@ class TestExtend:
         run_operator_monitor(offset=1)
         assert start(mcp_client, days=4)["new"]["expire_date"] == day(3)
 
-    def test_extending_a_claude_monitor_is_not_counted_against_the_monitor_cap(self, mcp_client, watched, dip_on, limits):
+    def test_extending_a_mcp_monitor_is_not_counted_against_the_monitor_cap(self, mcp_client, watched, dip_on, limits):
         start(mcp_client, days=2)
         limits["dip_radar_monitors"] = 1
         assert start(mcp_client, days=4)["summary"].startswith("Extend")
@@ -316,7 +316,7 @@ class TestExtend:
 
 
 class TestStop:
-    def test_it_stops_a_claude_monitor(self, mcp_client, watched, dip_on):
+    def test_it_stops_a_mcp_monitor(self, mcp_client, watched, dip_on):
         start(mcp_client)
         result = stop(mcp_client)
         assert state()["active"] is False
@@ -379,7 +379,7 @@ class TestMonitorCap:
         run_operator_monitor(TICKER)
         assert start(mcp_client, OTHER)["new"]["active"] is True
 
-    def test_an_expired_or_stopped_claude_monitor_does_not_count(self, mcp_client, watched, dip_on, limits):
+    def test_an_expired_or_stopped_mcp_monitor_does_not_count(self, mcp_client, watched, dip_on, limits):
         limits["dip_radar_monitors"] = 1
         IntradayBottomEngine().start_monitor(TICKER, day(-1), MCP_ACTIVATED_BY)
         start(mcp_client, OTHER)
@@ -435,7 +435,7 @@ class TestNotification:
         [sent] = remote_notifications
         assert sent["text"].startswith(ACTOR) and sent["text"].endswith(f"started Dip Radar on {TICKER} for 5 days (until {day_text(4)}).")
 
-    def test_an_extension_of_a_claude_monitor(self, mcp_client, watched, dip_on, remote_notifications):
+    def test_an_extension_of_a_mcp_monitor(self, mcp_client, watched, dip_on, remote_notifications):
         start(mcp_client, days=2)
         remote_notifications.clear()
         start(mcp_client, days=5)
@@ -509,7 +509,7 @@ class TestUndo:
         undo(mcp_client, extended["change_id"])
         assert state()["expire_date"] == day(1) and armed() == 0
 
-    def test_undo_of_a_stop_of_a_claude_monitor_starts_it_again_and_arms_it(self, mcp_client, watched, dip_on):
+    def test_undo_of_a_stop_of_a_mcp_monitor_starts_it_again_and_arms_it(self, mcp_client, watched, dip_on):
         start(mcp_client, days=4)
         stopped = stop(mcp_client)
         disarm()
@@ -524,7 +524,7 @@ class TestUndo:
         undo(mcp_client, stopped["change_id"])
         assert state() == {"active": True, "expire_date": day(2), "activated_by": "user"}
 
-    def test_undo_of_a_stop_of_a_claude_monitor_counts_against_the_monitor_cap(self, mcp_client, watched, dip_on, limits):
+    def test_undo_of_a_stop_of_a_mcp_monitor_counts_against_the_monitor_cap(self, mcp_client, watched, dip_on, limits):
         limits["dip_radar_monitors"] = 1
         start(mcp_client, TICKER)
         stopped = stop(mcp_client, TICKER)

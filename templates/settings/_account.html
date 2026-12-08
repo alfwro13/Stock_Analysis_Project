@@ -372,7 +372,7 @@
                 </div>
                 <div id="mcp-talk-enabled-msg"></div>
                 <div class="form-group">
-                    <label for="mcp-talk-per-hour"><abbr title="Caps how many Talk messages one key or connected app may send in a rolling hour; 0 turns Talk messages off.">Talk messages per connection per hour</abbr> ({{ mcp_talk_messages_per_hour_bounds[0] }}–{{ mcp_talk_messages_per_hour_bounds[1] }})</label>
+                    <label for="mcp-talk-per-hour"><abbr title="Caps how many Talk messages one key or connected app may attempt in a rolling hour, failed sends included; 0 turns Talk messages off.">Talk messages per connection per hour</abbr> ({{ mcp_talk_messages_per_hour_bounds[0] }}–{{ mcp_talk_messages_per_hour_bounds[1] }})</label>
                     <input type="number" id="mcp-talk-per-hour" class="form-control" min="{{ mcp_talk_messages_per_hour_bounds[0] }}" max="{{ mcp_talk_messages_per_hour_bounds[1] }}" step="1" value="{{ config.MCP_TALK_MESSAGES_PER_HOUR }}">
                 </div>
                 <button type="button" class="btn btn-primary" onclick="saveMcpTalkLimit()">💾 Save Talk Limit</button>

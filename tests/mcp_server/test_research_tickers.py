@@ -274,7 +274,7 @@ class TestWorker:
 
     def test_a_restore_that_starts_while_queued_fails_the_ticker(self, mcp_client, thread, monkeypatch):
         queued(mcp_client, [A])
-        monkeypatch.setattr("scheduling.scheduler_engine.restore_in_progress", lambda: True)
+        monkeypatch.setattr("scheduling.scheduler_engine._restore_in_progress", True)
         thread.run()
         thread.refresh.assert_not_called()
         (row,) = rows()
@@ -328,6 +328,11 @@ class TestSkips:
         assert error_text(research_call(mcp_client, [A])) == writes.RESTORING
         assert rows() == [] and thread.pending == []
 
+    def test_a_restore_that_starts_after_the_early_check_refuses_inside_the_claim(self, mcp_client, thread, monkeypatch):
+        monkeypatch.setattr("scheduling.scheduler_engine.restore_in_progress", lambda: False)
+        monkeypatch.setattr("scheduling.scheduler_engine._restore_in_progress", True)
+        assert error_text(research_call(mcp_client, [A])) == writes.RESTORING
+        assert rows() == [] and thread.pending == []
 
 class TestCancelAndBinding:
     def _caller(self):

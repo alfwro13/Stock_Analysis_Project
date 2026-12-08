@@ -153,6 +153,12 @@ class TestValidation:
             assert error_text(send(mcp_client)) == writes.RESTORING
         assert talk == [] and rows() == []
 
+    def test_a_restore_that_starts_after_the_early_check_refuses_inside_the_claim(self, mcp_client, talk, monkeypatch):
+        monkeypatch.setattr("scheduling.scheduler_engine.restore_in_progress", lambda: False)
+        monkeypatch.setattr("scheduling.scheduler_engine._restore_in_progress", True)
+        assert error_text(send(mcp_client)) == writes.RESTORING
+        assert talk == [] and rows() == []
+
 
 class TestCap:
     def test_the_limit_is_enforced_per_connection_with_a_fixed_text(self, mcp_client, talk, settings):
@@ -193,7 +199,7 @@ class TestCap:
         })
         tool_data(send(mcp_client))
 
-    def test_a_failed_send_does_not_use_up_the_limit(self, mcp_client, talk, settings, monkeypatch):
+    def test_a_failed_send_uses_up_the_limit(self, mcp_client, talk, settings, monkeypatch):
         settings["MCP_TALK_MESSAGES_PER_HOUR"] = 1
 
         def boom(*args, **kwargs):
@@ -202,7 +208,8 @@ class TestCap:
         monkeypatch.setattr("mcp_server.talk_messages.notify", boom)
         assert error_text(send(mcp_client)) == writes.FAILED
         monkeypatch.setattr("mcp_server.talk_messages.notify", lambda *a, **k: "sent")
-        tool_data(send(mcp_client))
+        assert "limit reached" in error_text(send(mcp_client))
+        assert [r["status"] for r in rows()] == ["failed"]
 
     def test_a_message_being_sent_counts(self, mcp_client, talk, settings):
         settings["MCP_TALK_MESSAGES_PER_HOUR"] = 1
@@ -237,14 +244,15 @@ class TestSendAndLog:
         ("rejected", talk_messages.TALK_REJECTED, "talk_rejected"),
         ("not_configured", talk_messages.TALK_NOT_CONFIGURED, "not_configured"),
     ])
-    def test_a_message_talk_refuses_is_an_error_and_a_failed_row_that_does_not_count(self, mcp_client, talk, settings, outcome, text, reason):
+    def test_a_message_talk_refuses_is_an_error_and_a_failed_row_that_counts(self, mcp_client, talk, settings, outcome, text, reason):
         settings["MCP_TALK_MESSAGES_PER_HOUR"] = 1
         talk.result["value"] = outcome
         assert error_text(send(mcp_client)) == text
         (row,) = rows()
         assert (row["status"], row["failure_reason"], row["ticker"]) == ("failed", reason, None)
         talk.result["value"] = "sent"
-        tool_data(send(mcp_client))
+        assert "limit reached" in error_text(send(mcp_client))
+        assert len(rows()) == 1
 
     def test_the_row_is_a_finished_talk_message_of_the_caller(self, mcp_client, talk):
         tool_data(send(mcp_client))

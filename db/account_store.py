@@ -631,38 +631,41 @@ def upsert_holding_price_limit(account_id: int, ticker: str, *, source: str = "d
     caller setting only low_limit never clobbers an already-stored high_limit. A change of the
     stored low/high is logged to watchlist_target_changes in the same commit; an unchanged one is not."""
     validate_source(source)
-    columns = [c for c in _HOLDING_LIMIT_COLUMNS if c in fields]
-    if not columns:
+    if not any(c in fields for c in _HOLDING_LIMIT_COLUMNS):
         return
     conn = None
     try:
         conn = get_connection()
-        cursor = conn.cursor()
-        row = cursor.execute(
-            "SELECT low_limit, high_limit FROM holding_price_limits WHERE account_id = ? AND ticker = ?", (account_id, ticker)
-        ).fetchone()
-        old = (row["low_limit"], row["high_limit"]) if row else (None, None)
-        new = (fields.get("low_limit", old[0]), fields.get("high_limit", old[1]))
-        col_list = ", ".join(["account_id", "ticker"] + columns)
-        placeholders = ", ".join(["?"] * (len(columns) + 2))
-        update_clause = ", ".join(f"{c} = excluded.{c}" for c in columns)
-        cursor.execute(
-            f"""INSERT INTO holding_price_limits ({col_list})
-                   VALUES ({placeholders})
-               ON CONFLICT(account_id, ticker) DO UPDATE SET {update_clause}""",
-            [account_id, ticker] + [fields[c] for c in columns]
-        )
-        if new != old:
-            cleared = new == (None, None)
-            record_change(
-                cursor, "target_clear" if cleared else "target_set", ticker, source, account_id=account_id, old=old, new=new,
-            )
+        _upsert_holding_price_limit(conn.cursor(), account_id, ticker, source, fields)
         conn.commit()
     except Exception as e:
         logger.error("Failed to upsert holding price limit for account %s ticker %s: %s", account_id, ticker, e)
     finally:
         if conn:
             conn.close()
+
+
+def _upsert_holding_price_limit(cursor, account_id: int, ticker: str, source: str, fields: dict) -> None:
+    columns = [c for c in _HOLDING_LIMIT_COLUMNS if c in fields]
+    row = cursor.execute(
+        "SELECT low_limit, high_limit FROM holding_price_limits WHERE account_id = ? AND ticker = ?", (account_id, ticker)
+    ).fetchone()
+    old = (row["low_limit"], row["high_limit"]) if row else (None, None)
+    new = (fields.get("low_limit", old[0]), fields.get("high_limit", old[1]))
+    col_list = ", ".join(["account_id", "ticker"] + columns)
+    placeholders = ", ".join(["?"] * (len(columns) + 2))
+    update_clause = ", ".join(f"{c} = excluded.{c}" for c in columns)
+    cursor.execute(
+        f"""INSERT INTO holding_price_limits ({col_list})
+               VALUES ({placeholders})
+           ON CONFLICT(account_id, ticker) DO UPDATE SET {update_clause}""",
+        [account_id, ticker] + [fields[c] for c in columns]
+    )
+    if new != old:
+        cleared = new == (None, None)
+        record_change(
+            cursor, "target_clear" if cleared else "target_set", ticker, source, account_id=account_id, old=old, new=new,
+        )
 
 
 def _delete_holding_price_limits(cursor, account_id: int, tickers: Iterable[str], reason: str, source: Optional[str]) -> None:
@@ -821,7 +824,9 @@ def add_watchlist_item(
     exchange: Optional[str] = None,
     *,
     source: str = "dashboard",
+    limits: Optional[dict] = None,
 ) -> Optional[int]:
+    """limits (a Position Target's low_limit/high_limit/updated_at) are stored in the same commit, so the item and its target land together or not at all."""
     validate_source(source)
     if not is_valid_ticker(ticker):
         logger.error("Refused watchlist item for account %s: invalid ticker %r", account_id, ticker)
@@ -840,6 +845,8 @@ def add_watchlist_item(
         new_id = cursor.lastrowid
         if inserted:
             record_change(cursor, "watchlist_add", ticker, source)
+        if limits:
+            _upsert_holding_price_limit(cursor, account_id, ticker, source, limits)
         conn.commit()
         if new_id and inserted:
             return new_id

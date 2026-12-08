@@ -364,7 +364,8 @@ class TestUndo:
 
 
 class TestCaps:
-    def test_a_target_change_does_not_count_toward_adds_per_day(self, mcp_client, writes_on, watched, limits):
+    def test_a_target_change_does_not_count_toward_adds_per_day(self, mcp_client, writes_on, watched, limits, monkeypatch):
+        monkeypatch.setattr("accounts.accounts_engine.resolve_watchlist_metadata", lambda ticker: {})
         limits["adds_per_day"] = 0
         assert change(mcp_client, "watchlist", low_limit=90.0)["status"] == "executed"
         assert refusal_watchlist_add(mcp_client) == writes._CAP_TEXT["adds_per_day"]

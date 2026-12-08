@@ -137,6 +137,22 @@ class TestChangeLog:
             ("target_clear", watchlist, TICKER, 90.0, 120.0, None, None, "mcp", "the ticker left the Watchlist"),
         ]
 
+    def test_an_add_with_limits_stores_the_item_and_its_target_in_one_commit(self, book):
+        watchlist, _ = book
+        assert account_store.add_watchlist_item(watchlist, TICKER, source="mcp", limits={"low_limit": 90.0, "high_limit": 120.0})
+        assert account_store.get_holding_price_limits_for_ticker(TICKER)[watchlist] == {"low_limit": 90.0, "high_limit": 120.0}
+        assert changes() == [
+            ("watchlist_add", None, TICKER, None, None, None, None, "mcp", None),
+            ("target_set", watchlist, TICKER, None, None, 90.0, 120.0, "mcp", None),
+        ]
+
+    def test_a_failing_target_write_leaves_neither_the_item_nor_the_target(self, book):
+        watchlist, _ = book
+        with patch("db.account_store._upsert_holding_price_limit", side_effect=RuntimeError("boom")):
+            assert account_store.add_watchlist_item(watchlist, TICKER, limits={"low_limit": 90.0}) is None
+        assert TICKER not in account_store.get_watchlist_tickers()
+        assert account_store.get_holding_price_limits_for_ticker(TICKER) == {} and changes() == []
+
     def test_removing_an_unwatched_ticker_records_nothing(self, book):
         assert account_store.remove_watchlist_ticker(book[0], TICKER) is False
         assert changes() == []

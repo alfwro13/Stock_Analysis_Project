@@ -63,7 +63,7 @@ def _reserve(who: caller_context.Caller, summary: str) -> tuple:
 
 def send(message: str) -> dict:
     """Posts the message to Nextcloud Talk as the MCP bot; the text is the model's, so only a one-line clip of it is stored."""
-    from scheduling.scheduler_engine import restore_in_progress
+    from scheduling.scheduler_engine import mcp_write_claim, restore_in_progress
 
     who = _caller()
     text = message.strip()
@@ -76,15 +76,18 @@ def send(message: str) -> dict:
         raise ToolError(TALK_NOT_CONFIGURED)
     if restore_in_progress():
         raise ToolError(writes.RESTORING)
-    change_id, left = _reserve(who, summary)
-    try:
-        delivered = notify(SOURCE, MESSAGE_TYPE, text, sender=nextcloud_talk.MCP_SENDER)
-    except Exception as e:
-        logger.error("MCP Talk message %s failed: %s", change_id, type(e).__name__)
-        log.finish(change_id, "failed", failure_reason="send_failed")
-        raise ToolError(writes.FAILED)
-    if delivered in ("rejected", "not_configured"):
-        log.finish(change_id, "failed", failure_reason="talk_rejected" if delivered == "rejected" else "not_configured")
-        raise ToolError(TALK_REJECTED if delivered == "rejected" else TALK_NOT_CONFIGURED)
-    log.finish(change_id, "executed", executed_at=writes._stamp(writes._now()))
+    with mcp_write_claim() as claimed:
+        if not claimed:
+            raise ToolError(writes.RESTORING)
+        change_id, left = _reserve(who, summary)
+        try:
+            delivered = notify(SOURCE, MESSAGE_TYPE, text, sender=nextcloud_talk.MCP_SENDER)
+        except Exception as e:
+            logger.error("MCP Talk message %s failed: %s", change_id, type(e).__name__)
+            log.finish(change_id, "failed", failure_reason="send_failed")
+            raise ToolError(writes.FAILED)
+        if delivered in ("rejected", "not_configured"):
+            log.finish(change_id, "failed", failure_reason="talk_rejected" if delivered == "rejected" else "not_configured")
+            raise ToolError(TALK_REJECTED if delivered == "rejected" else TALK_NOT_CONFIGURED)
+        log.finish(change_id, "executed", executed_at=writes._stamp(writes._now()))
     return {"status": delivered, "change_id": change_id, "characters": len(text), "messages_left_this_hour": left}

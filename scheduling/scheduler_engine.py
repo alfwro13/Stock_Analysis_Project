@@ -51,8 +51,10 @@ _active_job_ids: dict[str, str] = {}
 _running_job_runs: dict[str, int] = {}
 _restore_in_progress = False
 _pending_restarts = 0
+_mcp_writes = 0
 RESTORE_ACTIVITY_NAME = "Backup & Recovery restore"
 RESTART_ACTIVITY_NAME = "Service restart"
+MCP_WRITE_ACTIVITY_NAME = "MCP Server write"
 _active_jobs_lock = _threading.Lock()
 _job_execution_context = _threading.local()
 
@@ -93,6 +95,21 @@ def release_restart() -> None:
     global _pending_restarts
     with _active_jobs_lock:
         _pending_restarts = max(0, _pending_restarts - 1)
+
+@_contextlib.contextmanager
+def mcp_write_claim():
+    """Yields False (holding nothing) while a restore runs, else True, and the restore refuses to start until the MCP write ends, under the same lock."""
+    global _mcp_writes
+    with _active_jobs_lock:
+        claimed = not _restore_in_progress
+        if claimed:
+            _mcp_writes += 1
+    try:
+        yield claimed
+    finally:
+        if claimed:
+            with _active_jobs_lock:
+                _mcp_writes -= 1
 
 def get_active_job_average_durations() -> dict[str, float | None]:
     with _active_jobs_lock:
@@ -1356,6 +1373,8 @@ def scheduler_quiesced():
             running = {RESTORE_ACTIVITY_NAME: ""}
         elif _pending_restarts:
             running = {RESTART_ACTIVITY_NAME: ""}
+        elif _mcp_writes:
+            running = {MCP_WRITE_ACTIVITY_NAME: ""}
         else:
             running = dict(_active_jobs)
             for run_job_id in _running_job_runs:

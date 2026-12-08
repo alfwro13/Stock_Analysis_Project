@@ -101,7 +101,7 @@ def _in_flight() -> dict:
 
 def start(tickers: list) -> Run:
     """Queues the tickers for one-at-a-time research on the research thread; the tool call returns at once."""
-    from scheduling.scheduler_engine import restore_in_progress
+    from scheduling.scheduler_engine import mcp_write_claim, restore_in_progress
 
     who = _caller()
     wanted = list(dict.fromkeys(valid_ticker(t).upper() for t in tickers))
@@ -115,7 +115,9 @@ def start(tickers: list) -> Run:
         raise ToolError(writes.RESTORING)
     now = writes._now()
     reuse_since = writes._stamp(now - timedelta(seconds=MCP_RESEARCH_REUSE_SECONDS))
-    with _lock:
+    with _lock, mcp_write_claim() as claimed:
+        if not claimed:
+            raise ToolError(writes.RESTORING)
         _prune(time.time())
         in_flight = _in_flight()
         items = []
@@ -162,26 +164,26 @@ def _work(run: Run) -> None:
 def _research_one(run: Run, item: Item) -> None:
     global _last_end
     from data_engine import refresh_single_ticker
-    from scheduling.scheduler_engine import restore_in_progress
+    from scheduling.scheduler_engine import mcp_write_claim
 
     run.cancel.wait(max(0.0, _last_end + MCP_RESEARCH_TICKER_PAUSE_SECONDS - time.monotonic()))
-    with _lock:
-        if item.status != "queued":
+    with mcp_write_claim() as claimed:
+        with _lock:
+            if item.status != "queued":
+                return
+            item.status = "running" if claimed else "failed"
+            item.reason = None if claimed else "a restore started"
+            run.updated = time.time()
+        if not claimed:
+            log.finish(item.change_id, "failed", failure_reason="restoring")
             return
-        restoring = restore_in_progress()
-        item.status = "failed" if restoring else "running"
-        item.reason = "a restore started" if restoring else None
-        run.updated = time.time()
-    if restoring:
-        log.finish(item.change_id, "failed", failure_reason="restoring")
-        return
-    steps = None
-    try:
-        steps = refresh_single_ticker(item.ticker)
-    except Exception as e:
-        logger.error("MCP research of %s failed: %s", item.ticker, type(e).__name__)
-    _last_end = time.monotonic()
-    _complete(run, item, steps)
+        steps = None
+        try:
+            steps = refresh_single_ticker(item.ticker)
+        except Exception as e:
+            logger.error("MCP research of %s failed: %s", item.ticker, type(e).__name__)
+        _last_end = time.monotonic()
+        _complete(run, item, steps)
 
 
 def _complete(run: Run, item: Item, steps: Optional[list]) -> None:

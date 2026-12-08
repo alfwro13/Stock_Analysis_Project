@@ -7,9 +7,10 @@ from typing import Callable, Optional
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from accounts import accounts_engine
 from accounts.accounts_engine import add_watchlist_ticker, is_unresolved_ticker, native_currencies, queue_ticker_data
 from alerts.intraday_bottom_engine import MCP_ACTIVATED_BY, IntradayBottomEngine
-from accounts.portfolio_metrics_engine import PositionTargetError, position_target_ticker, set_holding_price_limit, set_position_target
+from accounts.portfolio_metrics_engine import PositionTargetError, position_target_ticker, set_position_target
 from helpers.cache_refresh_helpers import request_cache_refresh
 from config import load_config
 from constants import ACCOUNT_NAME_MAX_CHARS, MCP_TARGET_BAND, MCP_WRITE_CHANGES_ROWS, MCP_WRITE_ID_LENGTH
@@ -188,8 +189,17 @@ def _new_id() -> str:
 
 def _run(credential_kind: str, credential_id: int, kind: str, ticker: str, summary: str, expected: dict, proposed: dict,
          account_id: Optional[int] = None, undo_of: Optional[str] = None, check: Optional[Callable[[], None]] = None) -> tuple:
-    """Logs, executes and finishes one change under the write lock; (row, previous, new), or _Refused / _Failed with the row finished."""
-    with _write_lock:
+    """Logs, executes and finishes one change under the write lock; (row, previous, new), or _Refused / _Failed with the row finished.
+
+    The Watchlist metadata (one Yahoo call) is read before the lock, so a slow Yahoo never holds up the other MCP changes."""
+    from scheduling.scheduler_engine import mcp_write_claim
+
+    meta = accounts_engine.resolve_watchlist_metadata(ticker) if kind in _ADD_KINDS else None
+    with _write_lock, mcp_write_claim() as claimed:
+        if not claimed:
+            raise _Refused("restoring", RESTORING)
+        if undo_of and (log.get_any(undo_of) or {}).get("status") != "executed":
+            raise _Refused("not_undoable", NOT_UNDOABLE)
         if check:
             check()
         stamp = _stamp(_now())
@@ -200,7 +210,7 @@ def _run(credential_kind: str, credential_id: int, kind: str, ticker: str, summa
         }
         log.insert(row)
         try:
-            previous, new = _execute(row)
+            previous, new = _execute(row, meta)
         except _Refused as refusal:
             log.finish(row["id"], "refused", failure_reason=refusal.key)
             raise
@@ -222,6 +232,9 @@ def _apply(who: caller_context.Caller, kind: str, ticker: str, summary: str, exp
 
     if restore_in_progress():
         raise ToolError(RESTORING)
+    if kind in _ADD_KINDS:
+        # Spares the Yahoo metadata lookup _run makes before its lock; the check under the lock is the binding one.
+        _check_caps(who, kind, ticker, _now(), new_monitor, undone_executed_at)
     try:
         row, previous, new = _run(
             who.kind, who.credential_id, kind, ticker, summary, expected, proposed, account_id, undo_of,
@@ -486,15 +499,18 @@ def _remove_from_watchlist(ticker: str, expected: dict) -> tuple:
     return {"watched": True, "targets": state["targets"]}, {"watched": False}
 
 
-def _add_to_watchlist(ticker: str, expected: dict, targets: Optional[dict] = None) -> tuple:
+def _add_to_watchlist(ticker: str, expected: dict, meta: dict, targets: Optional[dict] = None) -> tuple:
     watchlist = get_watchlist_account()
     if watchlist is None or not _matches(expected, _state(ticker)):
         raise _Refused("state_changed", CHANGED)
-    if add_watchlist_ticker(watchlist["id"], ticker, source="mcp") is None:
+    limits = {"low_limit": targets["low_limit"], "high_limit": targets["high_limit"]} if targets else None
+    if add_watchlist_ticker(watchlist["id"], ticker, source="mcp", meta=meta, limits=limits) is None:
         raise RuntimeError("add_watchlist_ticker failed")
-    queue_ticker_data(ticker, _enqueue)
-    if targets:
-        set_holding_price_limit(watchlist["id"], ticker, low_limit=targets["low_limit"], high_limit=targets["high_limit"], source="mcp")
+    try:
+        queue_ticker_data(ticker, _enqueue)
+    except Exception as e:
+        # The add is committed: reporting it failed would make a retry answer ALREADY_WATCHED; the nightly pipeline fetches what was not queued.
+        logger.warning("Queueing data for %s after its MCP Watchlist add failed: %s", ticker, type(e).__name__)
     return {"watched": False}, {"watched": True, "targets": targets}
 
 
@@ -512,7 +528,7 @@ def _set_target(account_id: int, ticker: str, expected: dict, proposed: dict) ->
     return {key: state[key] for _, key in _LIMIT_KEYS}, {key: after[key] for _, key in _LIMIT_KEYS}
 
 
-def _execute(row: dict) -> tuple:
+def _execute(row: dict, meta: Optional[dict]) -> tuple:
     from . import dip_radar_writes
 
     kind, ticker, expected = row["kind"], row["ticker"], json.loads(row["expected"])
@@ -521,12 +537,12 @@ def _execute(row: dict) -> tuple:
     if kind in _DIP_KINDS:
         return dip_radar_writes._set_monitor(ticker, expected, json.loads(row["proposed"]))
     if kind == "watchlist_add":
-        return _add_to_watchlist(ticker, expected)
+        return _add_to_watchlist(ticker, expected, meta)
     if kind in ("watchlist_remove", "undo_watchlist_add"):
         return _remove_from_watchlist(ticker, expected)
     original = log.get_any(row["undo_of"])
     targets = json.loads(original["previous_state"] or "{}").get("targets") if original else None
-    return _add_to_watchlist(ticker, expected, targets)
+    return _add_to_watchlist(ticker, expected, meta, targets)
 
 
 def _event(row: dict, previous: dict, new: dict) -> events.Change:

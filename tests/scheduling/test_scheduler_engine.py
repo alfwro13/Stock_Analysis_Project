@@ -338,6 +338,22 @@ class TestSchedulerQuiesced:
         with _sched_module.scheduler_quiesced() as running:
             assert running == {}
 
+    def test_a_held_mcp_write_claim_refuses_the_restore_until_it_ends(self, live_scheduler):
+        with _sched_module.mcp_write_claim() as claimed:
+            assert claimed
+            with _sched_module.scheduler_quiesced() as running:
+                assert list(running) == [_sched_module.MCP_WRITE_ACTIVITY_NAME]
+                assert not _sched_module.restore_in_progress()
+        with _sched_module.scheduler_quiesced() as running:
+            assert running == {}
+
+    def test_the_mcp_write_claim_holds_nothing_while_a_restore_runs(self, live_scheduler):
+        with _sched_module.scheduler_quiesced():
+            with _sched_module.mcp_write_claim() as claimed:
+                assert claimed is False
+                assert _sched_module._mcp_writes == 0
+        assert _sched_module._mcp_writes == 0
+
     def test_a_job_run_that_has_not_reached_the_active_list_blocks_the_claim(self, live_scheduler):
         with _sched_module._active_jobs_lock:
             _sched_module._running_job_runs["backup_job"] = 1
