@@ -4,6 +4,7 @@ from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field, create_model
 
+from accounts.accounts_engine import get_combined_holdings
 from config import BASE_CURRENCY
 from constants import ACCOUNT_NAME_MAX_CHARS, MCP_PRETRADE_AMOUNT_MAX
 from db.helpers import parse_utc_epoch
@@ -86,6 +87,14 @@ def _reverse_dcf_context(ticker: str) -> tuple:
     return context, _DCF_NOTES.get(row["verdict"])
 
 
+def _require_open_position(ticker: str, scope: str) -> None:
+    accounts = (get_combined_holdings().get(ticker) or {}).get("accounts", [])
+    if any(a.get("shares", 0) > 0 and scope in (ACCOUNT_ALL, a.get("id")) for a in accounts):
+        return
+    where = "any account" if scope == ACCOUNT_ALL else dict(trading_accounts()).get(scope, "that account")
+    raise ToolError(f"{ticker} is not held in {where}; a sell check needs an open position.")
+
+
 def _sell_context(ticker: str, scope: str) -> dict[str, Any]:
     row = get_portfolio_heat_row(scope)
     heat = None
@@ -137,7 +146,7 @@ def _buy_check(ticker: str, scope: str, amount: float) -> dict[str, Any]:
     )
 
 
-_DESCRIPTION_TEXT = "Advisory what-if for adding amount (in the base currency) of ticker to account (\"all\", the default, or a scope_id from get_accounts): approve, warn or reject from the Portfolio Heat Index tier after the addition (an addition that lowers an already-Red score is warn), with the score before and after, the VaR, correlation and drawdown behind it and a smaller size that would help. side buy requires amount; a client that supports forms is asked for a missing amount, and for the account when none is named and there are several. side sell gives no verdict, only the account's current Heat Index. Nothing is stored and no data is fetched: a ticker without cached price history gets no verdict."
+_DESCRIPTION_TEXT = "Advisory what-if for adding amount (in the base currency) of ticker to account (\"all\", the default, or a scope_id from get_accounts): approve, warn or reject from the Portfolio Heat Index tier after the addition (an addition that lowers an already-Red score is warn), with the score before and after, the VaR, correlation and drawdown behind it and a smaller size that would help. side buy requires amount; a client that supports forms is asked for a missing amount, and for the account when none is named and there are several. side sell gives no verdict, only the account's current Heat Index, and is refused for a ticker the account does not hold. Nothing is stored and no data is fetched: a ticker without cached price history gets no verdict."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 
@@ -154,6 +163,7 @@ def pretrade_check(
     ticker = normalize_ticker(valid_ticker(ticker))
     scope = resolve_scope(account or ACCOUNT_ALL, allow_ghostfolio=True)
     if side == "sell":
+        _require_open_position(ticker, scope)
         return _sell_context(ticker, scope)
     if amount is None:
         raise ToolError(f"amount is required for a buy: the value to add, in {BASE_CURRENCY}.")
