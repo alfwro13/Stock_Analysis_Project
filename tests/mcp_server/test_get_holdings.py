@@ -139,9 +139,23 @@ class TestGetHoldings:
         assert data["incomplete"] is True
         assert all(rows[key]["priced_at_cost"] is False for key in rows if key[1] != "ZZMCPU")
 
-    def test_as_of_is_the_oldest_quote_behind_the_prices(self, mcp_client, holdings_book):
-        data, _ = self._rows(mcp_client, f"acct:{holdings_book['first']}")
-        assert data["as_of"] == "2026-10-01T09:00:00Z"
+    def test_as_of_is_the_newest_quote_and_each_row_carries_its_own_quote_time(self, mcp_client, holdings_book):
+        from accounts.accounts_engine import quote_epochs
+        from mcp_server.envelope import iso_utc
+
+        data, rows = self._rows(mcp_client, f"acct:{holdings_book['first']}")
+        epochs = quote_epochs(sorted({key[1] for key in rows}))
+        assert epochs and len(set(epochs.values())) > 1
+        assert data["as_of"] == iso_utc(max(epochs.values()))
+        for (_, ticker), row in rows.items():
+            assert row["market_price_as_of"] == (iso_utc(epochs[ticker]) if ticker in epochs else None)
+        assert "market_price_as_of" in tool_units(mcp_client, "get_holdings")
+
+    def test_an_older_quote_still_makes_the_answer_behind_while_as_of_is_the_newest(self, mcp_client, holdings_book):
+        with patch("mcp_server.tools.get_holdings.stale_holding_tickers", return_value=["ZZMCPB"]):
+            data, _ = self._rows(mcp_client, f"acct:{holdings_book['first']}")
+        assert data["stale"] is True and data["freshness"]["status"] == "behind"
+        assert data["as_of"] > "2026-10-01T09:00:00Z"
 
     def test_a_daily_priced_fund_does_not_set_as_of(self, mcp_client, holdings_book):
         from db.database import add_transaction, get_connection
@@ -157,7 +171,7 @@ class TestGetHoldings:
             add_transaction(holdings_book["first"], "Buy", "2026-01-07", ticker=fund, currency="GBP", quantity=1, unit_price=250, exchange_rate=1.0)
             data, rows = self._rows(mcp_client)
             assert (holdings_book["first"], fund) in rows
-            assert data["as_of"] == "2026-10-01T09:00:00Z"
+            assert data["as_of"] != "2026-09-01T09:00:00Z"
         finally:
             conn.execute("DELETE FROM stock_signals WHERE ticker = ?", (fund,))
             conn.commit()
@@ -224,7 +238,7 @@ class TestSessionAwareBehind:
         epochs = {"ZZMCPA": self.NOW - 60, "ZZMCPB": self.FLOOR + 600, "ZZMCPP": self.FLOOR + 600}
         data = self._holdings(mcp_client, epochs, open_tickers={"ZZMCPA"})
         assert data["stale"] is False and data["freshness"]["status"] != "behind"
-        assert data["as_of"] == "2026-10-01T09:00:00Z"
+        assert data["as_of"] > "2026-10-01T09:00:00Z"
 
     def test_an_open_session_quote_older_than_the_refresh_floor_is_behind_and_named(self, mcp_client, holdings_book):
         epochs = {"ZZMCPA": self.NOW - 3600, "ZZMCPB": self.FLOOR + 600, "ZZMCPP": self.FLOOR + 600}

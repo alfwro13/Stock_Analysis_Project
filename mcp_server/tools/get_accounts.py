@@ -93,13 +93,13 @@ def get_accounts() -> dict[str, Any]:
             "performance_pct": account["performance"], "price_as_of": price_as_of,
         })
 
-    as_of = min(snapshot_times) if snapshot_times else None
+    oldest = min(snapshot_times) if snapshot_times else None
     behind, reason = bool(stale), stale_quotes_reason(stale)
     unsnapped = [row["name"] for row in rows if row["account_type"] == "Trading" and row["snapshot_at"] is None]
     if not behind and unsnapped:
         behind, reason = True, "No snapshot yet for: " + ", ".join(unsnapped) + "."
-    elif not behind and as_of is not None:
+    elif not behind and oldest is not None:
         last_close = max(last_settled_session_close_utc(exchange) for exchange in ENVELOPE_EXCHANGES).timestamp()
-        if as_of < last_close - SNAPSHOT_AFTER_CLOSE_GRACE_SECONDS:
-            behind, reason = True, f"The account snapshot ({iso_utc(as_of)}) is older than the last market close ({iso_utc(last_close)})."
-    return envelope({"accounts": rows}, as_of=as_of, units=_INLINE_UNITS, missing=missing, behind=behind, behind_reason=reason)
+        if oldest < last_close - SNAPSHOT_AFTER_CLOSE_GRACE_SECONDS:
+            behind, reason = True, f"The account snapshot ({iso_utc(oldest)}) is older than the last market close ({iso_utc(last_close)})."
+    return envelope({"accounts": rows}, as_of=max(snapshot_times) if snapshot_times else None, units=_INLINE_UNITS, missing=missing, behind=behind, behind_reason=reason)
