@@ -1386,6 +1386,37 @@ class TestGetTickerActions:
         assert "Dividends" in result.columns
 
 
+class TestGetUnadjustedHistory:
+
+    def setup_method(self):
+        self.eng = YahooEngine()
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_index_becomes_naive_exchange_local_dates_and_is_cached(self, mock_ctx):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        index = pd.DatetimeIndex(["2024-03-04 00:00", "2024-03-05 00:00"], tz="Asia/Tokyo")
+        frame = pd.DataFrame({"Close": [10.0, 11.0]}, index=index)
+
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
+            mock_tk_cls.return_value.history.return_value = frame
+            first = self.eng.get_unadjusted_history("7203.T")
+            second = self.eng.get_unadjusted_history("7203.T")
+
+        assert first.index.tz is None
+        assert [d.date().isoformat() for d in first.index] == ["2024-03-04", "2024-03-05"]
+        assert second is first
+        mock_tk_cls.return_value.history.assert_called_once_with(period="max", auto_adjust=False)
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_returns_none_on_exception(self, mock_ctx):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+
+        with patch("data_sources.yahoo_engine.yf.Ticker", side_effect=RuntimeError("net")):
+            assert self.eng.get_unadjusted_history("AMZN") is None
+
+
 # ─── TestGetSessionShape ─────────────────────────────────────────────────────
 
 class TestGetSessionShape:

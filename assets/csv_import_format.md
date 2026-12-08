@@ -152,6 +152,28 @@ Yahoo Finance lookup. A bare Freetrade ticker is first mapped to its Yahoo symbo
  If neither resolves it — typically a delisted or mistyped ticker —
 **every row for that ticker is skipped**, not imported with a placeholder.
 
+## Split units and rounding dust
+
+Both import paths (Initial Setup and Import New Transactions) check each `Buy`/`Sell` row against
+Yahoo's split history (`yahoo_engine.get_unadjusted_history`: daily closes adjusted for splits
+only, not for dividends; cached 24 hours).
+
+- **Pre-split file values are restated.** When a split is dated after the trade and the file's price
+  divided by Yahoo's split-adjusted close for the trade date is about the split factor (within
+  30%), the file holds pre-split units. Quantity is multiplied and price divided by the factor,
+  the cost is kept, and the file's quantity and price are written to the transaction's `notes`.
+  A file already in post-split units is left as it is. Dividend rows are not restated.
+- **Unverifiable rows are kept as in the file and listed as warnings:** no Yahoo split history for
+  the ticker, no close near the trade date, or a price that matches neither scale.
+- **Rounding dust on a Sell.** After booking, a Sell from the import that misses the held quantity
+  by at most 0.000001 shares (multiplied by the split factor when the ticker was restated) is set to
+  the held quantity. Proceeds are kept and the original values go to `notes`. A Sell that exceeds
+  the held quantity by more is listed as a warning; the ledger counts only the held quantity.
+
+The responses carry `adjusted_rows` (restated rows and dust-adjusted Sells) and `warnings`, each a
+list of `{date, ticker, reason}`. The import modal shows both lists, and the success message
+reports their counts.
+
 ## Skipped-row reporting
 
 Every skipped row (other than `INTERNAL_TRANSFER`/blank rows, which are expected and not

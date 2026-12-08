@@ -4576,9 +4576,17 @@ Returns 404 if the account does not exist; 409 once the account has transactions
   "ignored": 7,
   "skipped_rows": [
     { "date": "2021-04-19", "ticker": "ZZZNOPE", "reason": "ticker not found (possibly delisted or mistyped)" }
+  ],
+  "adjusted_rows": [
+    { "date": "2020-03-02", "ticker": "NVDA", "reason": "restated in post-split units (10-for-1)" }
+  ],
+  "warnings": [
+    { "date": "2019-05-07", "ticker": "XYZ", "reason": "split history unavailable from Yahoo; units not checked for splits" }
   ]
 }
 ```
+
+`adjusted_rows` lists Buy/Sell rows restated to post-split units and Sells set to the held quantity (rounding dust); `warnings` lists rows kept as in the file whose units could not be checked and Sells exceeding the held quantity. The `message` adds "N row(s) adjusted (split units or rounding dust)." and "N warning(s) to review." when non-empty. Rules are in `assets/csv_import_format.md`.
 
 ---
 
@@ -4588,7 +4596,7 @@ Reads a Freetrade activity export and compares it with the account's ledger with
 
 **Request:** `multipart/form-data` with `file` (the CSV, 2 MB cap, 413 above) and `mode` (`new` offers only rows with no ledger counterpart; `reconcile` also lists matches and near matches). Returns 404 for an unknown account, 422 for an unknown `mode` or a CSV that fails the same header, size and row checks as the Initial Setup import.
 
-**Response:** `{ status, mode, entries[], ledger_only[], counts{new, matched, near, linked, error}, ignored, looks_unrelated }`. Each entry carries a row reference, the parsed values, its category (new, exact match, needs a decision, already linked, cannot be imported) its `line` number in the file and, for a match or near match, the ledger transaction it relates to; a row that cannot be imported also carries `file_cells` (the non-empty timestamp, total, quantity, ISIN and Order ID cells). `ledger_only` lists ledger rows inside the file's date range that no file row matched, Cash Reconciliation adjustments included (`adjustment: true`); each carries a `ref` of the form `ledger:<transaction id>`. `looks_unrelated` is true when the account already has transactions and at least 90% of the file's rows (at least 5) have no exact counterpart.
+**Response:** `{ status, mode, entries[], ledger_only[], counts{new, matched, near, linked, error}, ignored, looks_unrelated, adjusted_rows[], warnings[] }`. Each entry carries a row reference, the parsed values, its category (new, exact match, needs a decision, already linked, cannot be imported) its `line` number in the file and, for a match or near match, the ledger transaction it relates to; a row that cannot be imported also carries `file_cells` (the non-empty timestamp, total, quantity, ISIN and Order ID cells). `ledger_only` lists ledger rows inside the file's date range that no file row matched, Cash Reconciliation adjustments included (`adjustment: true`); each carries a `ref` of the form `ledger:<transaction id>`. `looks_unrelated` is true when the account already has transactions and at least 90% of the file's rows (at least 5) have no exact counterpart.
 
 ---
 
@@ -4609,7 +4617,9 @@ Applies the rows chosen in the preview. Rate limit: 10/minute.
   "deleted": 0,
   "failed": [],
   "new_tickers": ["SDLF.L"],
-  "tbills_imported": 1
+  "tbills_imported": 1,
+  "adjusted_rows": [],
+  "warnings": []
 }
 ```
 

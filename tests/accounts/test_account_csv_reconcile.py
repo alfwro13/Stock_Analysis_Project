@@ -13,7 +13,10 @@ from db.account_store import (
 )
 from db.database import create_account, get_connection
 
-pytestmark = pytest.mark.restore_tables("account_import_links", "account_transactions", "treasury_bills")
+pytestmark = [
+    pytest.mark.restore_tables("account_import_links", "account_transactions", "treasury_bills"),
+    pytest.mark.usefixtures("split_market"),
+]
 
 _COLUMNS = (
     "Title,Type,Timestamp,Account Currency,Total Amount in Account Currency,Buy / Sell,Ticker,ISIN,"
@@ -439,3 +442,52 @@ def test_outgoing_internal_transfer_matches_the_negative_ledger_leg():
     assert engine.apply_csv(aid, _csv(out_matched, out_new), "reconcile", {ref: "import"})["imported"] == 1
     imported = [t for t in get_transactions(aid) if t["txn_date"] == "2026-04-20"]
     assert imported[0]["txn_type"] == "Cash" and imported[0]["unit_price"] == pytest.approx(-7.0)
+
+
+def _restated_market(market):
+    market.splits["ZZREC.L"] = {"2026-06-01": 10.0}
+    market.closes["ZZREC.L"] = {"2026-03-13": 0.5}
+
+
+@pytest.mark.db
+def test_preview_restates_a_pending_order_and_lists_it_as_adjusted(split_market):
+    """A file order priced on the pre-split scale shows its quantity in post-split units and is reported in adjusted_rows."""
+    _restated_market(split_market)
+    aid = _account("RecRestatePreviewAcc")
+    preview = engine.preview_csv(aid, _csv(_order("O1")), "new")
+    [entry] = preview["entries"]
+    assert entry["quantity"] == pytest.approx(20.0)
+    assert [r["ticker"] for r in preview["adjusted_rows"]] == ["ZZREC.L"]
+    assert preview["warnings"] == []
+
+
+@pytest.mark.db
+def test_apply_reports_adjusted_rows_and_warnings_only_for_booked_rows(split_market):
+    """Rows the operator skips are neither listed as adjusted nor warned about; a split-history gap of a booked ticker is."""
+    _restated_market(split_market)
+    split_market.unavailable.add("ZZOTH.L")
+    aid = _account("RecRestateApplyAcc")
+    csv_text = _csv(_order("O1"), _order("O2", date="16/03/2026"), _order("O3", ticker="ZZOTH", isin="GB00ZZOTH001"))
+    result = engine.apply_csv(aid, csv_text, "new", {"ft:order:O1": "import"})
+    assert result["imported"] == 1
+    assert len(result["adjusted_rows"]) == 1 and result["adjusted_rows"][0]["date"] == "2026-03-15"
+    assert result["warnings"] == []
+    bought = [t for t in get_transactions(aid) if t["ticker"] == "ZZREC.L"]
+    assert len(bought) == 1 and bought[0]["quantity"] == pytest.approx(20.0)
+
+    again = engine.apply_csv(aid, csv_text, "new", {"ft:order:O3": "import"})
+    assert again["adjusted_rows"] == []
+    assert [w["ticker"] for w in again["warnings"]] == ["ZZOTH.L"]
+
+
+@pytest.mark.db
+def test_apply_replace_of_a_restated_row_writes_the_restatement_note(split_market):
+    _restated_market(split_market)
+    aid = _account("RecRestateReplaceAcc")
+    txn_id = _ledger_buy(aid, qty=2)
+    result = engine.apply_csv(aid, _csv(_order("O1", date="16/03/2026", total="15.00", qty="3")), "reconcile", {"ft:order:O1": "replace"})
+    assert result["replaced"] == 1
+    assert len(result["adjusted_rows"]) == 1
+    txn = next(t for t in get_transactions(aid) if t["id"] == txn_id)
+    assert txn["quantity"] == pytest.approx(30.0)
+    assert txn["notes"] == "Restated in post-split units (ZZREC.L 10:1 split, 2026-06-01): CSV had 3 @ 5"

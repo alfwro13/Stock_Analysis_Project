@@ -5,8 +5,8 @@ from typing import Optional
 
 from accounts import accounts_engine
 from accounts.account_csv_import_engine import (
-    TickerResolver, _CSV_SKIP_REASON_LABELS, _csv_date, _csv_float, _map_csv_row, _NonFiniteNumber, _ticker_resolvable,
-    add_mapped_transaction, csv_row_key, csv_source_ref, read_csv_rows,
+    SplitRestater, TickerResolver, _CSV_SKIP_REASON_LABELS, _csv_date, _csv_float, _map_csv_row, _NonFiniteNumber, _ticker_resolvable,
+    add_mapped_transaction, csv_row_key, csv_source_ref, read_csv_rows, settle_booked_sells,
 )
 from accounts.treasury_bill_engine import delete_treasury_bill, tbill_ticker
 from db.account_store import (
@@ -82,7 +82,7 @@ def _error_entry(entry: dict, row: dict, reason: str) -> dict:
                 amount=amount, file_cells=cells)
 
 
-def _file_entries(account_id: int, rows: list) -> tuple:
+def _file_entries(account_id: int, rows: list, restater: SplitRestater) -> tuple:
     resolver = TickerResolver(rows)
     links = get_import_links(account_id)
     entries, ignored = [], 0
@@ -131,6 +131,9 @@ def _file_entries(account_id: int, rows: list) -> tuple:
         if ref in links:
             entries.append(dict(entry, status="linked", link_status=links[ref]["status"], ledger_id=links[ref]["txn_id"]))
             continue
+        restater.restate(mapped)
+        if kind in _ORDER_KINDS:
+            entry["quantity"] = mapped["quantity"]
         entries.append(dict(entry, status="pending"))
     return entries, ignored, links
 
@@ -225,7 +228,8 @@ def analyse_csv(account_id: int, csv_text: str, mode: str) -> dict:
     rows, error = read_csv_rows(csv_text)
     if error:
         return {"error": error}
-    entries, ignored, links = _file_entries(account_id, rows)
+    restater = SplitRestater()
+    entries, ignored, links = _file_entries(account_id, rows, restater)
     linked_txn_ids = {link["txn_id"] for link in links.values()}
     unlinked = [
         _ledger_view(t) for t in get_transactions(account_id)
@@ -245,6 +249,7 @@ def analyse_csv(account_id: int, csv_text: str, mode: str) -> dict:
     return {
         "entries": entries, "ledger_only": ledger_only, "counts": counts, "ignored": ignored,
         "looks_unrelated": _looks_unrelated(counts, bool(unlinked or links)),
+        "adjusted_rows": restater.adjusted_rows, "warnings": restater.warnings, "split_factors": restater.factors,
     }
 
 
@@ -272,11 +277,14 @@ def preview_csv(account_id: int, csv_text: str, mode: str) -> dict:
         "counts": result["counts"],
         "ignored": result["ignored"],
         "looks_unrelated": result["looks_unrelated"],
+        "adjusted_rows": result["adjusted_rows"],
+        "warnings": result["warnings"],
     }
 
 
 def _replace_fields(mapped: dict) -> dict:
-    fields = {k: v for k, v in mapped.items() if k != "notes"}
+    # The ledger row keeps its own notes, except that a split restatement records the file's original units.
+    fields = {k: v for k, v in mapped.items() if k != "notes" or mapped.get("txn_type") in _ORDER_KINDS}
     fields.update(_REPLACE_CLEARS)
     return fields
 
@@ -314,6 +322,8 @@ def apply_csv(account_id: int, csv_text: str, mode: str, decisions: dict, confir
         return {"error": UNRELATED_FILE_MESSAGE}
     done = {"imported": 0, "reconciled": 0, "replaced": 0, "deleted": 0}
     failed, new_tickers, tbills = [], set(), 0
+    booked_ids: set[int] = set()
+    booked_entries: list[dict] = []
     for entry in result["entries"]:
         action = decisions.get(entry["ref"])
         if action in (None, "skip") or action not in entry["actions"]:
@@ -326,6 +336,8 @@ def apply_csv(account_id: int, csv_text: str, mode: str, decisions: dict, confir
                 failed.append({"date": entry["date"], "ticker": entry["ticker"], "title": entry["title"]})
                 continue
             done["imported"] += 1
+            booked_ids.add(txn_id)
+            booked_entries.append(entry)
             tbills += entry["kind"] == "TBill"
             if entry["ticker"]:
                 new_tickers.add(entry["ticker"])
@@ -343,6 +355,9 @@ def apply_csv(account_id: int, csv_text: str, mode: str, decisions: dict, confir
         if not add_import_link(account_id, entry["ref"], txn_id, "reconciled"):
             failed.append({"date": entry["date"], "ticker": entry["ticker"], "title": entry["title"]})
             continue
+        if action == "replace":
+            booked_ids.add(txn_id)
+            booked_entries.append(entry)
         done["replaced" if action == "replace" else "reconciled"] += 1
     if mode == "reconcile":
         for row in result["ledger_only"]:
@@ -352,4 +367,14 @@ def apply_csv(account_id: int, csv_text: str, mode: str, decisions: dict, confir
                 done["deleted"] += 1
             else:
                 failed.append({"date": row["date"], "ticker": row["ticker"], "title": row["notes"]})
-    return dict(done, failed=failed, new_tickers=sorted(new_tickers), tbills_imported=tbills)
+    settled, oversold = settle_booked_sells(account_id, booked_ids, result["split_factors"])
+    restated = [
+        {"date": e["date"], "ticker": e["ticker"], "reason": e["mapped"]["notes"]}
+        for e in booked_entries if e["kind"] in _ORDER_KINDS and e["mapped"].get("notes")
+    ]
+    booked_tickers = {e["ticker"] for e in booked_entries}
+    return dict(
+        done, failed=failed, new_tickers=sorted(new_tickers), tbills_imported=tbills,
+        adjusted_rows=restated + settled,
+        warnings=[w for w in result["warnings"] if w["ticker"] in booked_tickers] + oversold,
+    )

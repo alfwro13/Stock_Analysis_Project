@@ -1,4 +1,6 @@
 """Tests for GIA/broker-CSV activity import into a built-in account (account_csv_import_engine.import_csv_activities)."""
+import csv
+import io
 from unittest.mock import patch
 
 import pytest
@@ -6,9 +8,13 @@ import pytest
 from accounts import account_csv_import_engine
 from accounts import accounts_engine
 from accounts.accounts_engine import cash_balance
+from db.account_store import add_transaction, get_transactions
 from db.database import create_account
 
-pytestmark = pytest.mark.restore_tables("account_import_links", "account_transactions", "treasury_bills")
+pytestmark = [
+    pytest.mark.restore_tables("account_import_links", "account_transactions", "treasury_bills"),
+    pytest.mark.usefixtures("split_market"),
+]
 
 
 _HEADER = (
@@ -388,7 +394,7 @@ def test_import_counts_internal_transfer_as_ignored():
         "Internal Transfer to ISA,INTERNAL_TRANSFER,16/02/2026,GBP,94.39,,,,,,,,,,,,,,,,,,,,,",
     )
     result = account_csv_import_engine.import_csv_activities(aid, csv_text)
-    assert result == {"imported": 0, "skipped": 0, "ignored": 1, "skipped_rows": []}
+    assert result == {"imported": 0, "skipped": 0, "ignored": 1, "skipped_rows": [], "adjusted_rows": [], "warnings": []}
 
 
 @pytest.mark.db
@@ -629,3 +635,200 @@ def test_csv_source_ref_uses_order_id_else_a_stable_hash_per_occurrence():
     first = account_csv_import_engine.csv_source_ref(plain, 1)
     assert first.startswith("ft:") and first == account_csv_import_engine.csv_source_ref(plain, 1)
     assert first != account_csv_import_engine.csv_source_ref(plain, 2)
+
+
+def _mapped(ticker, date, price, qty, txn_type="Buy"):
+    return {"txn_type": txn_type, "ticker": ticker, "txn_date": date, "unit_price": price, "quantity": qty}
+
+
+def _us_order(date, side, qty, price, total, ticker="AMZN", isin="US0231351067"):
+    return {
+        "Title": "Amazon", "Type": "ORDER", "Timestamp": date, "Account Currency": "GBP",
+        "Total Amount in Account Currency": total, "Buy / Sell": side, "Ticker": ticker, "ISIN": isin,
+        "Price per Share in Account Currency": str(float(price) * 0.75), "Quantity": qty,
+        "Instrument Currency": "USD", "Price per Share": price,
+    }
+
+
+def _csv_of(*rows: dict) -> str:
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=_HEADER.strip().split(","))
+    writer.writeheader()
+    for r in rows:
+        writer.writerow(r)
+    return out.getvalue()
+
+
+def _split_ready():
+    return (
+        patch.object(account_csv_import_engine, "_ticker_resolvable", return_value=True),
+        patch.object(accounts_engine, "_ticker_known", return_value=True),
+    )
+
+
+@pytest.mark.db
+def test_import_restates_a_pre_split_buy_and_snaps_the_later_sell_dust(split_market):
+    """A Buy exported in units from before a 20:1 split is booked in today's units with cost kept, and a later Sell of the whole position that misses the held quantity by factor-scaled dust is snapped without a warning."""
+    split_market.splits["AMZN"] = {"2022-06-06": 20.0}
+    split_market.closes["AMZN"] = {"2021-02-03": 165.6, "2022-06-17": 110.0}
+    aid = create_account("SplitRestateAmznAcc", "GBP")
+    csv_text = _csv_of(
+        _us_order("03/02/2021", "BUY", "0.019944", "3399", "50.84"),
+        _us_order("20/06/2022", "SELL", "0.398882", "120", "35.89"),
+    )
+    ready = _split_ready()
+    with ready[0], ready[1]:
+        result = account_csv_import_engine.import_csv_activities(aid, csv_text)
+
+    assert result["imported"] == 2
+    assert result["warnings"] == []
+    reasons = [r["reason"] for r in result["adjusted_rows"]]
+    assert reasons[0] == "restated in post-split units (AMZN 20:1 split, 2022-06-06)"
+    assert reasons[1] == "Sell quantity set to the held quantity (rounding dust)"
+    buy, sell = [t for t in get_transactions(aid) if t["ticker"] == "AMZN"]
+    assert buy["quantity"] == pytest.approx(0.39888)
+    assert buy["unit_price"] == pytest.approx(169.95)
+    assert buy["quantity"] * buy["unit_price"] == pytest.approx(0.019944 * 3399)
+    assert buy["notes"] == "Restated in post-split units (AMZN 20:1 split, 2022-06-06): CSV had 0.019944 @ 3399"
+    assert sell["quantity"] == pytest.approx(0.39888)
+    assert sell["quantity"] * sell["unit_price"] == pytest.approx(0.398882 * 120)
+    assert "was 0.398882 @ 120" in sell["notes"]
+
+
+def test_restate_leaves_a_buy_already_in_post_split_units(split_market):
+    split_market.splits["SPCE"] = {"2024-06-17": 0.05}
+    split_market.closes["SPCE"] = {"2024-01-10": 10.0}
+    restater = account_csv_import_engine.SplitRestater()
+    mapped = _mapped("SPCE", "2024-01-10", 10.2, 5.0)
+    restater.restate(mapped)
+    assert (mapped["quantity"], mapped["unit_price"]) == (5.0, 10.2)
+    assert "notes" not in mapped
+    assert restater.adjusted_rows == [] and restater.warnings == [] and restater.factors == {}
+
+
+def test_restate_a_reverse_split_names_the_ratio_as_one_to_n(split_market):
+    split_market.splits["SPCE"] = {"2024-06-17": 0.05}
+    split_market.closes["SPCE"] = {"2024-01-10": 10.0}
+    restater = account_csv_import_engine.SplitRestater()
+    mapped = _mapped("SPCE", "2024-01-10", 0.51, 100.0)
+    restater.restate(mapped)
+    assert mapped["quantity"] == pytest.approx(5.0)
+    assert mapped["unit_price"] == pytest.approx(10.2)
+    assert mapped["notes"] == "Restated in post-split units (SPCE 1:20 split, 2024-06-17): CSV had 100 @ 0.51"
+    assert restater.factors == {"SPCE": 1.0}
+
+
+def test_restate_ignores_a_trade_on_the_split_date(split_market):
+    split_market.splits["AMZN"] = {"2022-06-06": 20.0}
+    split_market.closes["AMZN"] = {"2022-06-06": 110.0}
+    restater = account_csv_import_engine.SplitRestater()
+    mapped = _mapped("AMZN", "2022-06-06", 2200.0, 1.0)
+    restater.restate(mapped)
+    assert (mapped["quantity"], mapped["unit_price"]) == (1.0, 2200.0)
+    assert restater.adjusted_rows == [] and restater.warnings == []
+
+
+def test_restate_picks_the_run_of_later_splits_the_price_matches(split_market):
+    split_market.splits["ZZMULTI"] = {"2020-01-01": 2.0, "2022-01-01": 3.0}
+    split_market.closes["ZZMULTI"] = {"2019-06-03": 10.0}
+    restater = account_csv_import_engine.SplitRestater()
+    both = _mapped("ZZMULTI", "2019-06-03", 61.0, 1.0)
+    restater.restate(both)
+    assert both["quantity"] == pytest.approx(6.0)
+    assert "ZZMULTI 2:1 split, 2020-01-01; ZZMULTI 3:1 split, 2022-01-01" in both["notes"]
+    later_only = _mapped("ZZMULTI", "2019-06-03", 29.0, 1.0)
+    restater.restate(later_only)
+    assert later_only["quantity"] == pytest.approx(3.0)
+    assert "2020-01-01" not in later_only["notes"] and "3:1 split, 2022-01-01" in later_only["notes"]
+    assert restater.factors == {"ZZMULTI": pytest.approx(6.0)}
+
+
+def test_restate_warns_and_leaves_a_price_matching_neither_scale(split_market):
+    split_market.splits["AMZN"] = {"2022-06-06": 20.0}
+    split_market.closes["AMZN"] = {"2021-02-03": 100.0}
+    restater = account_csv_import_engine.SplitRestater()
+    mapped = _mapped("AMZN", "2021-02-03", 1000.0, 1.0)
+    restater.restate(mapped)
+    assert (mapped["quantity"], mapped["unit_price"]) == (1.0, 1000.0)
+    assert "notes" not in mapped
+    assert len(restater.warnings) == 1
+    assert restater.warnings[0]["ticker"] == "AMZN" and "matches neither" in restater.warnings[0]["reason"]
+
+
+def test_restate_warns_once_per_ticker_when_yahoo_has_no_split_history(split_market):
+    split_market.unavailable.add("AMZN")
+    restater = account_csv_import_engine.SplitRestater()
+    for _ in range(2):
+        restater.restate(_mapped("AMZN", "2021-02-03", 3399.0, 1.0))
+    assert len(restater.warnings) == 1
+    assert restater.warnings[0]["reason"].startswith("split history unavailable")
+    assert split_market.actions_calls == ["AMZN"]
+
+
+def test_restate_warns_when_no_close_lies_near_the_trade_date(split_market):
+    split_market.splits["AMZN"] = {"2022-06-06": 20.0}
+    split_market.closes["AMZN"] = {"2021-01-01": 165.6}
+    restater = account_csv_import_engine.SplitRestater()
+    mapped = _mapped("AMZN", "2021-02-03", 3399.0, 1.0)
+    restater.restate(mapped)
+    assert mapped["quantity"] == 1.0
+    assert [w["reason"] for w in restater.warnings] == ["split after this trade; no Yahoo close for the trade date to check its units"]
+
+
+def test_restate_skips_dividends_and_trades_without_a_later_split(split_market):
+    split_market.splits["AMZN"] = {"2022-06-06": 20.0}
+    restater = account_csv_import_engine.SplitRestater()
+    after = _mapped("AMZN", "2023-01-03", 100.0, 1.0)
+    restater.restate(after)
+    restater.restate({"txn_type": "Dividend", "ticker": "AMZN", "txn_date": "2021-01-03", "unit_price": 1.0, "quantity": 1.0})
+    assert after["quantity"] == 1.0 and restater.warnings == []
+
+
+def _held_account(name, held=10.0, ticker="ZZSETTLE.L"):
+    aid = create_account(name, "GBP")
+    add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP", quantity=held, unit_price=5.0, exchange_rate=1.0)
+    return aid
+
+
+def _sell(aid, qty, ticker="ZZSETTLE.L"):
+    return add_transaction(aid, "Sell", "2026-02-05", ticker=ticker, currency="GBP", quantity=qty, unit_price=5.0, exchange_rate=1.0)
+
+
+def _row_of(aid, txn_id):
+    return next(t for t in get_transactions(aid) if t["id"] == txn_id)
+
+
+@pytest.mark.parametrize("qty", [10.000001, 10 - 9.5e-7], ids=["excess", "remainder"])
+def test_settle_snaps_a_booked_sell_that_misses_the_held_quantity_by_dust(qty):
+    aid = _held_account(f"SettleDust{qty}Acc")
+    sell_id = _sell(aid, qty)
+    adjusted, warnings = account_csv_import_engine.settle_booked_sells(aid, {sell_id}, {})
+    assert warnings == [] and len(adjusted) == 1
+    row = _row_of(aid, sell_id)
+    assert row["quantity"] == pytest.approx(10.0)
+    assert row["quantity"] * row["unit_price"] == pytest.approx(qty * 5.0)
+    assert f"was {qty:.10g} @ 5" in row["notes"]
+
+
+def test_settle_warns_about_a_booked_sell_exceeding_the_held_quantity_and_keeps_the_row():
+    aid = _held_account("SettleOversellAcc")
+    sell_id = _sell(aid, 10.01)
+    adjusted, warnings = account_csv_import_engine.settle_booked_sells(aid, {sell_id}, {})
+    assert adjusted == []
+    assert len(warnings) == 1 and warnings[0]["ticker"] == "ZZSETTLE.L" and "exceeds the 10 held" in warnings[0]["reason"]
+    assert _row_of(aid, sell_id)["quantity"] == pytest.approx(10.01)
+
+
+def test_settle_ignores_a_sell_not_booked_by_this_import():
+    aid = _held_account("SettleForeignAcc")
+    sell_id = _sell(aid, 10.000001)
+    assert account_csv_import_engine.settle_booked_sells(aid, set(), {}) == ([], [])
+    assert _row_of(aid, sell_id)["quantity"] == pytest.approx(10.000001)
+
+
+def test_settle_scales_the_dust_tolerance_by_the_split_factor():
+    aid = _held_account("SettleFactorAcc")
+    sell_id = _sell(aid, 10.000015)
+    assert account_csv_import_engine.settle_booked_sells(aid, {sell_id}, {})[1] != []
+    adjusted, warnings = account_csv_import_engine.settle_booked_sells(aid, {sell_id}, {"ZZSETTLE.L": 20.0})
+    assert warnings == [] and len(adjusted) == 1
