@@ -9,7 +9,7 @@ import pytest
 from db.database import get_connection
 from mcp_server.tools import get_market_regime as tool
 
-from .helpers import call, table_counts, tool_data
+from .helpers import call, table_counts, tool_data, tool_units
 
 _TABLES = ("market_regimes", "macro_regimes", "treasury_auction_results", "price_hmm_states")
 _PULSE = {"ZZMRA": "Test Index A", "ZZMRB": "Test Index B"}
@@ -258,7 +258,7 @@ class TestGetMarketRegime:
 
     def test_units_describe_the_turbulence_date(self, mcp_client):
         _hmm(_day())
-        assert "market_regime.turbulence_as_of" in self._regime(mcp_client)["units"]
+        assert "market_regime.turbulence_as_of" in tool_units(mcp_client, "get_market_regime")
 
     def test_weak_auction_makes_treasury_unhealthy_and_does_not_age_by_itself(self, mcp_client):
         _auction("ZZMRC2", _day(25), 1)

@@ -50,20 +50,20 @@ def _ask_buy_inputs(side: str, amount: Optional[float], account: Optional[str], 
 
 
 _UNITS = {
-    "amount/proposed_value": "BASE_CURRENCY (base_currency): the value of the position to add",
-    "verdict": "approve, warn or reject from the Portfolio Heat Index tier after the addition (Green, Yellow, Red), with the same thresholds and weights as the Heat Index; when the account is already Red, an addition that lowers the score is warn (it reduces risk but leaves the account Red) and one that does not is reject; advisory only, the app executes no trades; null when an input could not be computed",
+    "amount/proposed_value": "BASE_CURRENCY (base_currency): value of the position to add",
+    "verdict": "approve, warn or reject from the Portfolio Heat Index tier after the addition (Green, Yellow, Red), same thresholds and weights as the Heat Index; when already Red, an addition that lowers the score is warn and one that does not is reject; advisory only (no trades are executed); null when an input could not be computed",
     "phi_score": "0-100 Portfolio Heat Index after the addition (higher is hotter)",
-    "phi_score_before / tier_before": "the account's Portfolio Heat Index and tier before the addition, recomputed the same way as phi_score (so both cover the same holdings; it can differ slightly from get_heat_index); null when an input is missing",
-    "red_constraints": "every input (VaR, Correlation, Drawdown) that is Red after the addition; breached_constraint names only the first",
-    "var.pct_of_equity": "percent: 1-day 95% VaR as a share of the portfolio equity after the addition",
+    "phi_score_before / tier_before": "the account's Heat Index and tier before the addition, recomputed the same way over the same holdings (can differ slightly from get_heat_index); null when an input is missing",
+    "red_constraints": "every input (VaR, Correlation, Drawdown) Red after the addition; breached_constraint names the first",
+    "var.pct_of_equity": "percent: 1-day 95% VaR as a share of equity after the addition",
     "max_correlation.value": "-1 to 1: highest pairwise correlation between two holdings after the addition",
     "max_drawdown.pct": "percent, absolute value of the account's current worst peak-to-trough fall; not re-simulated for the addition",
     "hypothetical_weight": "fraction of the new portfolio total (0.05 = 5%)",
-    "new_portfolio_total_value": "BASE_CURRENCY: the account's value plus the addition",
-    "suggested_reduced_value": "BASE_CURRENCY: the largest smaller addition that resolves to a better tier; null when no smaller size helps (for example when drawdown drives the breach)",
-    "reverse_dcf": "context only, never part of the verdict: an equity-based reverse DCF at the cost of equity. implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the current market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's own historical growth, in fraction points; verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; status is ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable or out_of_range. null when no Reverse DCF is stored for the ticker (a buy only)",
-    "reverse_dcf_note": "set only for a Stretched or Priced for Perfection verdict (the price already assumes high growth) or a Low Hurdle verdict (the price assumes modest growth); null otherwise",
-    "risk_cache_date": "YYYY-MM-DD of the nightly X-ray risk cache behind the figures; stale after 5 days (a missed nightly run)",
+    "new_portfolio_total_value": "BASE_CURRENCY: account value plus the addition",
+    "suggested_reduced_value": "BASE_CURRENCY: the largest smaller addition reaching a better tier; null when none helps (for example a drawdown breach)",
+    "reverse_dcf": "context only, never part of the verdict; equity-based reverse DCF at the cost of equity: implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus historical growth, in fraction points; verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; status ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable or out_of_range. null when none is stored (buys only)",
+    "reverse_dcf_note": "set only for a Stretched or Priced for Perfection verdict (the price assumes high growth) or Low Hurdle (modest growth); else null",
+    "risk_cache_date": "YYYY-MM-DD of the nightly X-ray risk cache behind the figures",
 }
 _SELL_NOTE = (
     "pretrade_check only models adding a position, so it gives no verdict for a sale. "

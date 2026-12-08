@@ -16,7 +16,6 @@ from constants import (
 from db.database import get_watchlist_tickers
 from db.account_store import get_all_holding_price_limits, get_watchlist_account
 from db.helpers import get_mutual_fund_tickers, get_next_earnings_dates, parse_utc_epoch
-from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
 from helpers.price_history_helpers import short_history_tickers
 from markets.market_pulse import get_all_cached_pulse
 from pages.page_data_signal_rows import fetch_watchlist_signal_rows
@@ -31,34 +30,34 @@ from risk.xray_engine import BENCHMARK_SYMBOL
 
 from .. import freshness
 from ..discovery import CompositeScore, list_flags
-from ..envelope import ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, envelope, iso_utc, split_units
+from ..envelope import COMPOSITE_SCORE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, ExpectedGap, envelope, iso_utc, split_units
 from ..server import READ_ONLY, server
 from ..prices import cached_price, refresh_behind_quotes
 
 _UNITS = {
-    "filters": "scope (all, held, or watchlist_only = not held), min_composite_score and only_buy_recommended all apply before paging; a ticker with no composite score never matches min_composite_score, and one with no Buy Recommendation never matches only_buy_recommended",
-    "limit/offset": f"limit is 1 to {MCP_WATCHLIST_MAX_ROWS} (default {MCP_WATCHLIST_DEFAULT_ROWS}), offset counts matching tickers in the Watchlist page's order; a larger limit is refused. total_matches counts every match, truncated says more remain, and next_offset is the offset of the next page (null on the last). missing names only the tickers on the returned page",
-    "compact": "when true a field whose value is null is left out of the row (price, position_targets and the like disappear when empty), so an absent field means not available, never zero",
-    "price.value": "latest regular-session price in price.currency, in the instrument's own quote unit; GBp means pence, not pounds. Never an extended-hours tick",
-    "price.source": "shared_cache: the Market Pulse cache; nightly_price: the nightly stock_signals price, used when the cache was last refreshed before the ticker's own exchange's last close or is stuck behind the nightly price (or the cache has no price)",
-    "price.day_change/day_change_pct": "change since the previous regular close: per share in price.currency, and percent. For nightly_price it is the move between the last two stored daily closes, and null when the stored history does not end at that price",
-    "price.stale": f"judged on the ticker's own exchange session, not the envelope's markets. While that exchange is open, true when the quote is older than the dashboard's refresh floor (5 minutes or twice the refresh interval); while it is closed, true when the quote was taken more than {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close. A call first fetches the behind and missing quotes on its page (mutual funds aside: one NAV a day) and waits up to {MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS} seconds, so a stale row means that fetch had not finished, the exchange has just opened and its delayed feed is not yet settled, or the quote is from before a close that no later fetch or nightly run has replaced yet. A pre-close quote yields to the nightly price only once the nightly run has written a newer one",
+    "filters": "scope (all, held, or watchlist_only = not held), min_composite_score and only_buy_recommended apply before paging; a ticker without the value never matches that filter",
+    "limit/offset": f"limit 1 to {MCP_WATCHLIST_MAX_ROWS} (default {MCP_WATCHLIST_DEFAULT_ROWS}; larger is refused); offset counts matches in the Watchlist page's order. total_matches counts all matches, truncated says more remain, next_offset is the next page's offset (null on the last). missing names only this page's tickers",
+    "compact": "when true, null fields are left out of the row, so an absent field means not available, never zero",
+    "price.value": PRICE_VALUE_UNITS,
+    "price.source": "shared_cache: the Market Pulse cache; nightly_price: the nightly stock_signals price, used when the cache predates the exchange's last close, trails the nightly price or has none",
+    "price.day_change/day_change_pct": PRICE_DAY_CHANGE_UNITS,
+    "price.stale": f"judged on the ticker's own exchange session: while open, older than the refresh floor (5 minutes or twice the refresh interval); while closed, taken over {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close. Each call first fetches the page's behind and missing quotes (mutual funds aside) and waits up to {MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS} seconds, so stale means that fetch had not finished, the exchange just opened, or no fetch or nightly run has replaced a pre-close quote yet",
     "freshness": "behind when any returned row (mutual funds aside) has price.stale true; freshness.reason names them",
-    "held": "true when the ticker is also held in a Trading or Ghostfolio account; the Watchlist page lists held tickers too",
-    "overall_signal/composite_score": "the nightly Quant Scan's System Verdict and its -100 to +100 composite score (negative is bearish)",
-    "trend_50d/trend_200d": "the direction of the 50- or 200-day average itself, UP when it is above where it stood 21 trading days earlier, else DOWN; it says nothing about the price, so for price against the average use sma_50/sma_200 from get_ticker_snapshot; null when the average or price is missing or fewer than 21 days of the average exist",
+    "held": "also held in a Trading or Ghostfolio account (the Watchlist page lists held tickers too)",
+    "overall_signal/composite_score": f"the nightly Quant Scan's System Verdict and its {COMPOSITE_SCORE_UNITS}",
+    "trend_50d/trend_200d": "the direction of the 50- or 200-day average itself, UP when it is above its level 21 trading days earlier, else DOWN; not the price against it (use sma_50/sma_200 from get_ticker_snapshot); null when the average or price is missing or under 21 days of it exist",
     "rsi_14": "0-100",
-    "atr_pct, mom_1m, mom_3m, week52_pct": "fractions (0.05 = 5%); week52_pct is the position inside the 52-week range, 0 at the low and 1 at the high",
+    "atr_pct, mom_1m, mom_3m, week52_pct": "fractions (0.05 = 5%); week52_pct is the place in the 52-week range, 0 at the low, 1 at the high",
     "ml_confidence": ML_CONFIDENCE_UNITS,
-    "trap_phase": "the ticker's current Market Trap & Recovery Monitor phase, null when it has none",
+    "trap_phase": "current Market Trap & Recovery Monitor phase, null when none",
     "pillar_confluence": "bullish or bearish when at least two of the technical, statistical and ML pillars agree over the last 5 trading days and none disagrees; null means no confluence, not missing data",
-    "buy_recommendation": "present only for a bullish pillar confluence with the inputs for a reward:risk estimate; recommended is true when risk_reward (a ratio) reaches the Settings minimum",
-    "bullish_confluence_count/buy_recommended_count": "tickers with a bullish Signal Pillar Confluence and tickers with a Buy Recommendation marked recommended, counted over every Watchlist ticker that passes scope and min_composite_score (not only the returned page, and not narrowed by only_buy_recommended). A buy_recommendation column that is null on every row is expected when bullish_confluence_count is 0",
-    "regime_weighted_score": "0-100 Regime-Weighted Conviction Score; null when the market regime vetoes it (Crash, or market stress at the threshold), no regime exists yet, or the ticker lacks a composite score or ML confidence",
-    "implied_fcf_cagr/expectation_gap/dcf_verdict": "Reverse DCF from the stored run (an equity-based reverse DCF at the cost of equity, not an enterprise-value/WACC model): implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's own historical growth, in fraction points; dcf_verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; all three are null when no Reverse DCF is stored or it could not be computed (get_ticker_snapshot gives the status)",
+    "buy_recommendation": "only for a bullish confluence with reward:risk inputs; recommended is true when risk_reward (a ratio) reaches the Settings minimum",
+    "bullish_confluence_count/buy_recommended_count": "Watchlist tickers passing scope and min_composite_score (all pages, ignoring only_buy_recommended) with a bullish confluence, and with a recommended Buy Recommendation. When bullish_confluence_count is 0, buy_recommendation is null on every row by design",
+    "regime_weighted_score": "0-100 Regime-Weighted Conviction Score; null when the regime vetoes it (Crash, or market stress at the threshold), no regime exists yet, or composite score or ML confidence is missing",
+    "implied_fcf_cagr/expectation_gap/dcf_verdict": REVERSE_DCF_COLUMNS_UNITS,
     "position_targets": "the Watchlist's low_limit (buy) and high_limit (sell) prices in price.currency, null when unset",
-    "next_earnings_date": "YYYY-MM-DD from the nightly Quant Scan / weekly Universe Fundamentals sync; null when unknown or when Yahoo has not published a date after the last report (a past date is never returned)",
-    "signals_as_of": "UTC time of the nightly stock_signals row behind the signals; signals_stale is true when it is older than 5 days (a missed nightly run)",
+    "next_earnings_date": NEXT_EARNINGS_UNITS,
+    "signals_as_of": "UTC time of the nightly stock_signals row behind the signals; signals_stale is true past 5 days (a missed nightly run)",
 }
 
 

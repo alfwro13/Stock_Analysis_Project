@@ -21,8 +21,8 @@ class TestGetHoldings:
     def test_envelope_and_units(self, mcp_client, holdings_book):
         data, _ = self._rows(mcp_client)
         assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
-        assert tool_units(mcp_client, "get_holdings")["allocation_pct"].startswith("percent of that row's own account")
-        assert tool_units(mcp_client, "get_holdings")["market_price"].count("GBp means pence")
+        assert tool_units(mcp_client, "get_holdings")["allocation_pct"].startswith("percent of the row's own account")
+        assert tool_units(mcp_client, "get_holdings")["market_price"].count("GBp = pence")
 
     def test_priced_position_with_cost_basis_pnl_weight_and_day_change(self, mcp_client, holdings_book):
         _, rows = self._rows(mcp_client, f"acct:{holdings_book['first']}")
