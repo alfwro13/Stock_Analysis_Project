@@ -1,9 +1,12 @@
 """send_talk_message: the gates, validation, the hourly cap, the Recent Changes row and the Talk outcome."""
 import json
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from constants import MCP_TALK_LOG_SUMMARY_CHARS, MCP_TALK_MESSAGE_MAX_CHARS, MCP_TALK_MESSAGES_PER_HOUR_DEFAULT
 from db import mcp_write_log as log
@@ -219,6 +222,46 @@ class TestCap:
             "expected": "{}", "proposed": "{}", "summary": "running", "status": "executing", "created_at": now, "expires_at": now,
         })
         assert "limit reached" in error_text(send(mcp_client))
+
+    def test_two_concurrent_calls_at_one_below_the_limit_cannot_both_pass(self, talk, settings, monkeypatch):
+        limit = 3
+        settings["MCP_TALK_MESSAGES_PER_HOUR"] = limit
+        key_id = keys.match(MCP_KEY)
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        for n in range(limit - 1):
+            log.insert({
+                "id": f"PRIORTALK{n}", "kind": "talk_message", "credential_kind": "key", "credential_id": key_id, "ticker": None,
+                "expected": "{}", "proposed": "{}", "summary": "prior", "status": "executed", "created_at": now, "expires_at": now,
+            })
+        barrier = threading.Barrier(2)
+        real_count_since = log.count_since
+
+        def slow_count_since(*args, **kwargs):
+            used = real_count_since(*args, **kwargs)
+            time.sleep(0.2)
+            return used
+
+        monkeypatch.setattr(log, "count_since", slow_count_since)
+        outcomes = []
+
+        def attempt():
+            caller.current.set(caller.Caller("key", key_id, "127.0.0.1"))
+            barrier.wait(timeout=10)
+            try:
+                outcomes.append(("sent", talk_messages.send("Briefing: markets are calm.")))
+            except ToolError as e:
+                outcomes.append(("refused", str(e)))
+
+        threads = [threading.Thread(target=attempt) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+        assert not any(t.is_alive() for t in threads)
+        assert sorted(kind for kind, _ in outcomes) == ["refused", "sent"]
+        assert dict(outcomes)["refused"] == talk_messages._talk_limit_text(limit)
+        assert dict(outcomes)["sent"]["messages_left_this_hour"] == 0
+        assert len(talk) == 1 and len(rows()) == limit
 
 
 class TestSendAndLog:
