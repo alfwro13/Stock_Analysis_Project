@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_MAX_ROWS
+from db.database import get_connection
 from db.helpers import get_latest_quant_date
 
 from . import discovery_seed as seed
@@ -163,6 +164,21 @@ def test_predicted_movers_ranks_by_the_band_midpoint_against_the_price(mcp_clien
     assert seed.NEW_NOT_BUYABLE not in rows
     moves = [row["predicted_move_pct"] for row in data["rows"]]
     assert moves == sorted(moves, reverse=True)
+
+
+def test_predicted_movers_rows_carry_sector_and_exchange_from_stock_signals_and_stay_null_without_a_row(mcp_client, monkeypatch):
+    monkeypatch.setattr("ml.predicted_movers_engine.current_price_map", lambda tickers: {t: (100.0, "USD") for t in tickers})
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM stock_signals WHERE ticker = ?", (seed.WATCHED,))
+        conn.commit()
+    finally:
+        conn.close()
+    rows = _by_ticker(_rows(mcp_client, report="predicted_movers", limit=MCP_DISCOVERY_MAX_ROWS))
+    assert rows[seed.NEW_BUYABLE]["sector"] == seed.SECTOR
+    assert rows[seed.NEW_BUYABLE]["exchange"] == "NYSE/AMEX"
+    assert seed.WATCHED in rows
+    assert rows[seed.WATCHED]["sector"] is None and rows[seed.WATCHED]["exchange"] is None
 
 
 def test_predicted_movers_losers_sort(mcp_client):

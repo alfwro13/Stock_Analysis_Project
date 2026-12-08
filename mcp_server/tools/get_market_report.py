@@ -14,7 +14,7 @@ from helpers.fundamentals_helpers import (
 )
 from ml.predicted_movers_engine import SCOPE_UNIVERSE as PREDICTED_UNIVERSE, get_leaderboard
 from reports.reports_engine import (
-    get_dividend_harvest_setups, get_garp_tenbaggers, get_leaders_laggards, get_mean_reversion_setups,
+    get_dividend_harvest_setups, get_garp_tenbaggers, get_leaders_laggards, get_listing_labels, get_mean_reversion_setups,
     get_quality_compounders, get_quality_on_sale, get_sector_trends,
 )
 from quant.sector_relative_momentum_engine import (
@@ -103,6 +103,8 @@ def _relative_momentum_rows(window: int) -> tuple:
 
 def _predicted_rows(sort: str) -> tuple:
     rows = get_leaderboard(PREDICTED_UNIVERSE, sort, MCP_DISCOVERY_POOL_ROWS)
+    listings = get_listing_labels([row["ticker"] for row in rows])
+    rows = [{**row, **{key: listings.get(row["ticker"], {}).get(key) for key in ("sector", "exchange")}} for row in rows]
     return rows, date_epoch(max((row["quant_signals_date"] for row in rows), default=None))
 
 
