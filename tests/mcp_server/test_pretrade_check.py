@@ -173,9 +173,9 @@ class TestReverseDcf:
         body = self._buy(mcp_client)["data"]
         assert body["reverse_dcf"] is None and body["reverse_dcf_note"] is None and body["verdict"] == "warn"
 
-    def test_a_sell_has_no_reverse_dcf_field(self, mcp_client, heat_row):
+    def test_a_sell_has_no_reverse_dcf_field(self, mcp_client, heat_row, holdings_book):
         self._store("Stretched")
-        assert "reverse_dcf" not in tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZPT", "side": "sell"}))["data"]
+        assert "reverse_dcf" not in tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZMCPA", "side": "sell"}))["data"]
 
 
 class TestArguments:
@@ -215,21 +215,33 @@ class TestArguments:
 
 
 class TestSell:
-    def test_sell_gives_no_verdict_but_the_account_heat_index(self, mcp_client, heat_row):
+    def test_a_sell_of_an_unheld_ticker_is_refused(self, mcp_client, heat_row, holdings_book):
+        text = error_text(call(mcp_client, "pretrade_check", {"ticker": "ZZNOTHELD", "side": "sell"}))
+        assert text == "ZZNOTHELD is not held in any account; a sell check needs an open position."
+        text = error_text(call(mcp_client, "pretrade_check", {"ticker": "ZZMCPU", "side": "sell", "account": f"acct:{holdings_book['first']}"}))
+        assert text == "ZZMCPU is not held in McpBookA; a sell check needs an open position."
+
+    def test_a_sell_of_a_held_ticker_still_gives_the_heat_index(self, mcp_client, heat_row, holdings_book):
+        for account in ("all", f"acct:{holdings_book['first']}"):
+            body = tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZMCPA", "side": "sell", "account": account}))["data"]
+            assert body["verdict"] is None and body["account"] == account
+        assert tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZMCPA", "side": "sell"}))["data"]["heat_index"]["tier"] == "YELLOW"
+
+    def test_sell_gives_no_verdict_but_the_account_heat_index(self, mcp_client, heat_row, holdings_book):
         with patch.object(pretrade_tool, "evaluate_pretrade_check") as engine:
-            data = tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZPT", "side": "sell"}))
+            data = tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZMCPA", "side": "sell"}))
         body = data["data"]
-        assert (body["side"], body["ticker"], body["account"], body["verdict"]) == ("sell", "ZZPT", "all", None)
+        assert (body["side"], body["ticker"], body["account"], body["verdict"]) == ("sell", "ZZMCPA", "all", None)
         assert "only models adding a position" in body["note"]
         assert (body["heat_index"]["phi_score"], body["heat_index"]["tier"]) == (62.5, "YELLOW")
         assert data["as_of"] is not None and data["missing"] == []
         engine.assert_not_called()
 
-    def test_amount_is_not_needed_and_is_ignored(self, mcp_client, heat_row):
-        body = tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZPT", "side": "sell", "amount": 500}))["data"]
+    def test_amount_is_not_needed_and_is_ignored(self, mcp_client, heat_row, holdings_book):
+        body = tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZMCPA", "side": "sell", "amount": 500}))["data"]
         assert body["verdict"] is None and "proposed_value" not in body
 
-    def test_no_heat_index_yet_is_null_and_marked_missing(self, mcp_client):
+    def test_no_heat_index_yet_is_null_and_marked_missing(self, mcp_client, holdings_book):
         conn = get_connection()
         try:
             saved = [dict(r) for r in conn.execute("SELECT * FROM portfolio_heat_index")]
@@ -238,7 +250,7 @@ class TestSell:
         finally:
             conn.close()
         try:
-            data = tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZPT", "side": "sell"}))
+            data = tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZMCPA", "side": "sell"}))
         finally:
             conn = get_connection()
             try:
@@ -260,9 +272,9 @@ class TestReadOnly:
         assert table_counts() == before
         assert all(call_.kwargs.get("read_only") is True for call_ in loader.call_args_list)
 
-    def test_sell_leaves_the_database_unchanged(self, mcp_client, heat_row):
+    def test_sell_leaves_the_database_unchanged(self, mcp_client, heat_row, holdings_book):
         before = table_counts()
-        tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZPT", "side": "sell"}))
+        tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZMCPA", "side": "sell"}))
         assert table_counts() == before
 
     def test_the_route_still_logs_its_verdict(self):

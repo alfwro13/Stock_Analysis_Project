@@ -130,7 +130,7 @@ class TestWhatIsAsked:
         assert "inputRequests" not in response.json()["result"] and response.json()["result"]["isError"] is False
 
     def test_a_sell_never_asks(self, mcp_client, two_accounts):
-        with patch.object(pretrade_tool, "_sell_context", return_value={"scope": "all"}) as sell, patch.object(pretrade_tool, "envelope", return_value={"data": {}}):
+        with patch.object(pretrade_tool, "_require_open_position"), patch.object(pretrade_tool, "_sell_context", return_value={"scope": "all"}) as sell, patch.object(pretrade_tool, "envelope", return_value={"data": {}}):
             response = modern_call(mcp_client, {"ticker": "ZZPT", "side": "sell"})
         assert "inputRequests" not in response.json()["result"]
         sell.assert_called_once()
