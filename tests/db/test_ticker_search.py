@@ -164,3 +164,12 @@ def test_local_ticker_scopes_held_beats_universe(held_watched):
     _universe("ZQS_X", "X Co")
     held_watched["held"] = {"ZQS_X"}
     assert db_helpers.local_ticker_scopes(["ZQS_X"]) == {"ZQS_X": "Portfolio"}
+
+
+def test_all_returns_every_match_and_the_limited_search_its_head(held_watched):
+    for i in range(5):
+        _universe(f"ZQT{i}", "Zqt Co")
+    every = [r["ticker"] for r in db_helpers.search_local_tickers_all("ZQT")]
+    assert every == ["ZQT0", "ZQT1", "ZQT2", "ZQT3", "ZQT4"]
+    assert [r["ticker"] for r in db_helpers.search_local_tickers("ZQT", 3)] == every[:3]
+    assert db_helpers.search_local_tickers_all("   ") == []

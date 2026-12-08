@@ -55,7 +55,7 @@ class TestLocalOnly:
         assert match == {"ticker": LOCAL, "name": "ZZFound Alpha Corp", "quote_type": None, "exchange": None, "scope": "Universe", "has_data": True, "source": "dashboard"}
 
     def test_the_base_ticker_before_the_exchange_suffix_counts_as_equal(self, mcp_client, local_rows, yahoo):
-        with patch("mcp_server.tools.find_ticker.search_local_tickers", return_value=[{"ticker": "ZZFNDB.L", "company_name": "Other", "quote_type": None, "scope": "Universe"}]):
+        with patch("mcp_server.tools.find_ticker.search_local_tickers_all", return_value=[{"ticker": "ZZFNDB.L", "company_name": "Other", "quote_type": None, "scope": "Universe"}]):
             assert [m["ticker"] for m in found(mcp_client, "ZZFNDB")["data"]["matches"]] == ["ZZFNDB.L"]
         yahoo.search_ticker.assert_not_called()
 
@@ -103,13 +103,47 @@ class TestYahooFallback:
         assert len(found(mcp_client, "Nothing Local")["data"]["matches"]) == MCP_FIND_TICKER_MAX_RESULTS
 
 
+class TestTotalAndTruncated:
+    def test_a_short_list_is_complete(self, mcp_client, local_rows, yahoo):
+        data = found(mcp_client, LOCAL)["data"]
+        assert (data["total"], data["truncated"]) == (1, False)
+
+    def test_local_matches_beyond_the_cap_are_counted_and_flagged(self, mcp_client, yahoo):
+        conn = get_connection()
+        try:
+            for i in range(MCP_FIND_TICKER_MAX_RESULTS + 3):
+                conn.execute(
+                    "INSERT OR REPLACE INTO stock_signals (ticker, last_updated, company_name, currency, quote_type, overall_signal) "
+                    "VALUES (?, datetime('now'), ?, 'USD', 'EQUITY', 'HOLD')",
+                    (f"ZZFNB{i:02d}", f"ZZFnBank Number {i}"),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+        data = found(mcp_client, "ZZFnBank")["data"]
+        assert len(data["matches"]) == MCP_FIND_TICKER_MAX_RESULTS
+        assert (data["total"], data["truncated"]) == (MCP_FIND_TICKER_MAX_RESULTS + 3, True)
+
+    def test_yahoo_results_beyond_the_cap_count_in_total(self, mcp_client, yahoo):
+        yahoo.search_ticker.return_value = [hit(f"ZZFNX{i}") for i in range(MCP_FIND_TICKER_MAX_RESULTS + 2)]
+        data = found(mcp_client, "Nothing Local")["data"]
+        assert (data["total"], data["truncated"]) == (MCP_FIND_TICKER_MAX_RESULTS + 2, True)
+
+    def test_a_yahoo_hit_matching_a_local_row_past_the_cap_counts_once(self, mcp_client, yahoo):
+        local = [{"ticker": f"ZZFNL{i:02d}", "company_name": "Other", "quote_type": None, "scope": "Universe"} for i in range(MCP_FIND_TICKER_MAX_RESULTS + 2)]
+        yahoo.search_ticker.return_value = [hit(local[-1]["ticker"]), hit("ZZFNNEW")]
+        with patch("mcp_server.tools.find_ticker.search_local_tickers_all", return_value=local):
+            data = found(mcp_client, "Nothing Local")["data"]
+        assert (data["total"], data["truncated"]) == (MCP_FIND_TICKER_MAX_RESULTS + 3, True)
+
+
 class TestEmptyAndArguments:
     def test_nothing_found_is_an_empty_list_not_an_error(self, mcp_client, local_rows, yahoo):
         data = found(mcp_client, "Nothing Local")
-        assert data["data"] == {"matches": []} and data["missing"] == []
+        assert data["data"] == {"matches": [], "total": 0, "truncated": False} and data["missing"] == []
 
     def test_a_blank_query_finds_nothing_and_never_asks_yahoo(self, mcp_client, yahoo):
-        assert found(mcp_client, "   ")["data"] == {"matches": []}
+        assert found(mcp_client, "   ")["data"] == {"matches": [], "total": 0, "truncated": False}
         yahoo.search_ticker.assert_not_called()
 
     def test_an_empty_or_over_long_query_is_refused(self, mcp_client, yahoo):
