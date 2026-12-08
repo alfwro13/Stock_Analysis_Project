@@ -133,7 +133,7 @@ The database writers (`add_transaction`, `update_transaction`, `add_watchlist_it
 | `200` | Success |
 | `400` | Bad request — invalid input |
 | `404` | Resource not found |
-| `409` | Conflict — `status: "busy"`: the job a trigger endpoint would start is already running, a restore/install is in progress, or (for a restore) a restart is queued or database connections stay open |
+| `409` | Conflict — `status: "busy"`: the job a trigger endpoint would start is already running, a restore/install is in progress, or (for a restore) a restart is queued, an MCP Server write is in progress or database connections stay open |
 | `413` | Upload larger than the route allows (`POST /api/accounts/{id}/import-csv`, `/import-csv/preview`, `/import-csv/apply`) |
 | `422` | Validation error — request body failed schema check. The `detail` list carries `loc`, `msg` and `type` only; the rejected value is never echoed back (`main._validation_error_handler`) |
 | `500` | Internal server error |
@@ -1891,7 +1891,7 @@ Turns on or off the connected assistant's right to post Talk messages over MCP (
 
 ### `POST /api/mcp-talk/limit`
 
-Saves `MCP_TALK_MESSAGES_PER_HOUR` to `config.json`: how many Talk messages one MCP key or grant may send in a rolling hour. Body: `{ "messages_per_hour": int }`, a whole number from 0 to 60 (`400` otherwise; a non-integer is `422`); 0 turns sending off. **A password step-up is required only when the value is raised above the saved one** (`403` with `X-Step-Up-Required: 1` otherwise); lowering needs none. Session and CSRF required; takes effect on the next message, with no restart. Writes one `mcp_audit_log` row (`mcp_name` `talk limit changed`). Limited to 10 requests per minute.
+Saves `MCP_TALK_MESSAGES_PER_HOUR` to `config.json`: how many Talk messages one MCP key or grant may attempt in a rolling hour (failed or rejected sends count). Body: `{ "messages_per_hour": int }`, a whole number from 0 to 60 (`400` otherwise; a non-integer is `422`); 0 turns sending off. **A password step-up is required only when the value is raised above the saved one** (`403` with `X-Step-Up-Required: 1` otherwise); lowering needs none. Session and CSRF required; takes effect on the next message, with no restart. Writes one `mcp_audit_log` row (`mcp_name` `talk limit changed`). Limited to 10 requests per minute.
 
 ```json
 { "status": "success", "messages_per_hour": 5 }
@@ -2572,6 +2572,7 @@ Members are extracted with `filter="data"`. `data/analysis.db-wal` and `-shm` ar
 Scheduled job firing is paused for the whole restore and resumed afterward, whatever the outcome. If a job is already running (the Active Jobs list, or a run that has started but not yet reached it), or another restore is running, nothing is touched and the response is `409` with `status: "busy"` and a `message` naming the running job(s), the same shape as `POST /api/system/restart`: a running job holds connections to the database file being replaced and would lose its later writes. The running-jobs check and the start of the restore happen under one lock, so no job can start between them. For the whole restore every manual job trigger (`409`, see *Job already running*), `POST /api/system/restart` and `POST /api/system/force-restart` (`409`) are refused, and a scheduled firing that was already submitted is dropped with a warning in the log. Three more guards cover the work that does not go through `run_manual_job`:
 
 - **A queued restart.** `POST /api/system/restart` and `POST /api/system/force-restart` register the restart (`scheduling.scheduler_engine.claim_restart()`) under the same lock as the restore claim, and the registration lasts until the restart signals shutdown or its dependency install fails. While one is registered the restore answers `409` naming "Service restart", so a restart queued before the restore (including a dependency install of up to 30 minutes) cannot kill the process mid-restore. A restart requested during a restore is answered `409` (above).
+- **MCP writes.** While an MCP change, a Talk message send, a research row insert or a research ticker refresh is in progress (`scheduling.scheduler_engine.mcp_write_claim()`, checked under the same lock), the restore answers `409` naming "MCP Server write". Those MCP calls in turn refuse with "A restore is in progress; try again later." while a restore runs.
 - **State-changing requests.** For the whole restore every non-`GET` request under the Built-in Accounts routes (`/api/accounts/*`, including the Home Assistant `POST /api/accounts/refresh-now` and `POST /api/accounts/holding-price-limit`), `POST /api/watchlist/add` and `POST /api/strategy-backtester/run` is answered `409` with `status: "busy"` and the restore-in-progress message, before anything is written or queued (`api.deps.refuse_writes_during_restore`). A change accepted then would be written to the database about to be replaced. `GET` requests are served.
 - **Database connections.** The restore holds new connections at a gate and waits up to 30 s for the open ones (web requests, cache-refresh workers, tasks queued earlier) to close, before it extracts any file. If they stay open the response is `409` with `status: "busy"`, a fixed `message` ("the dashboard still has database connections open") and no live file changed; retry shortly. A request that opens a connection while the gate is closed waits, up to 60 s, and then fails with a fixed error. See *Database File Swap Gate* in `db_schema_and_architecture.md`.
 
@@ -3095,7 +3096,7 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `POST` | `/api/settings/test-yahoo-ipv6` | Test IPv6 connection |
 | `POST` | `/api/backup/run` | Run an Automated Backup now |
 | `GET` | `/api/backup/status` | Last backup result + stored archive list |
-| `POST` | `/api/backup/restore` | Restore from a backup archive (destructive; 409 if jobs running, a restore is already running, a restart is queued or database connections stay open) |
+| `POST` | `/api/backup/restore` | Restore from a backup archive (destructive; 409 if jobs running, a restore is already running, a restart is queued, an MCP Server write is in progress or database connections stay open) |
 | `GET` | `/api/settings/network-status` | Current routing health and mode |
 | `GET` | `/api/system/yahoo-api-stats` | Daily Yahoo Finance API call counts |
 | `GET` | `/api/system/yahoo-api-stats/{date_str}` | Per-day Yahoo Finance usage bucketed by 15-min interval and consuming job |
