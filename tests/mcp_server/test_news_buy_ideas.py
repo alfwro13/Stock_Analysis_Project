@@ -37,3 +37,18 @@ class TestNewsBuyIdeas:
         assert "only when my own later message asks for it" in text
         assert "refused because MCP Research is off" in text
         assert "change_position_target" not in text and "confirm_change" not in text
+
+    def test_new_names_outside_the_lists_come_before_the_snapshot_step(self, mcp_client):
+        text = _render(mcp_client)
+        rule = text.index("ideas outside my Portfolio and Watchlist come first")
+        assert text.index("find_ticker(query=<company>) for every company named in a kept story") < rule < text.index("get_ticker_snapshot(")
+        assert text.index("research_tickers(tickers=[...]) before judging my Watchlist names") > rule
+        assert 'under "Data I wanted but did not get", rather' in text
+
+    def test_skill_puts_new_names_first_before_the_snapshot_step(self):
+        from mcp_server import skills
+
+        text = (skills.SKILLS_DIR / "news-buy-ideas" / "SKILL.md").read_text(encoding="utf-8")
+        rule = text.index("5. **New names first.**")
+        assert text.index("4. **Tickers.**") < rule < text.index("`get_ticker_snapshot`")
+        assert "before judging Watchlist names" in text and "rather than answering from the Watchlist alone" in text
