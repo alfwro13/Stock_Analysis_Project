@@ -168,6 +168,17 @@ def get_changes_since(since: str, limit: int) -> list:
             conn.close()
 
 
+def first_change_at() -> Optional[str]:
+    """Stored UTC text of the oldest watchlist_target_changes row, None when the log is empty; a read failure raises."""
+    conn = None
+    try:
+        conn = get_connection()
+        return conn.execute("SELECT MIN(changed_at) FROM watchlist_target_changes").fetchone()[0]
+    finally:
+        if conn:
+            conn.close()
+
+
 def heat_index_scopes() -> list:
     """(scope, scope_label) of every latest-value Heat Index row, 'all' first."""
     conn = None

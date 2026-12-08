@@ -3,7 +3,7 @@ import logging
 import re
 from datetime import date as _Date, datetime, timedelta, timezone
 from functools import lru_cache
-from typing import List, Optional
+from typing import Iterable, List, Optional
 
 from config import load_config
 from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_QUANT_MAX_AGE_TRADING_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
@@ -83,10 +83,16 @@ def ml_fresh_since() -> str:
     return ml_fresh_cutoff_date(datetime.now(timezone.utc).date()).strftime("%Y-%m-%d 00:00:00")
 
 
-def get_recent_alert_notifications(since: str, limit: int, text_contains: Optional[str] = None) -> list:
-    """Newest-first `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notifications.notification_engine.ALERT_MESSAGE_TYPES`, so job-status rows (raw exception text) never match; `text_contains` is a coarse literal substring pre-filter (SQLite LIKE, ASCII case-insensitive); a read failure raises."""
+def _alert_types(exclude: Iterable[str]) -> tuple:
     from notifications.notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
 
+    excluded = set(exclude)
+    return tuple(t for t in ALERT_MESSAGE_TYPES if t not in excluded)
+
+
+def get_recent_alert_notifications(since: str, limit: int, text_contains: Optional[str] = None, exclude_types: Iterable[str] = ()) -> list:
+    """Newest-first `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notifications.notification_engine.ALERT_MESSAGE_TYPES` less `exclude_types`, so job-status rows (raw exception text) never match; `text_contains` is a coarse literal substring pre-filter (SQLite LIKE, ASCII case-insensitive); a read failure raises."""
+    types = _alert_types(exclude_types)
     clause, params = "", []
     if text_contains:
         escaped = text_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -96,9 +102,9 @@ def get_recent_alert_notifications(since: str, limit: int, text_contains: Option
         conn = get_connection()
         rows = conn.execute(
             f"""SELECT id, timestamp, message_type, message_text, status FROM system_notifications
-               WHERE timestamp >= ? AND message_type IN ({','.join('?' * len(ALERT_MESSAGE_TYPES))}){clause}
+               WHERE timestamp >= ? AND message_type IN ({','.join('?' * len(types))}){clause}
                ORDER BY timestamp DESC, id DESC LIMIT ?""",
-            (since, *ALERT_MESSAGE_TYPES, *params, limit),
+            (since, *types, *params, limit),
         ).fetchall()
         return [dict(r) for r in rows]
     finally:
@@ -106,18 +112,17 @@ def get_recent_alert_notifications(since: str, limit: int, text_contains: Option
             conn.close()
 
 
-def count_alert_notifications_by_type(since: str) -> dict:
-    """{message_type: count} of `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notifications.notification_engine.ALERT_MESSAGE_TYPES`; a read failure raises."""
-    from notifications.notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
-
+def count_alert_notifications_by_type(since: str, exclude_types: Iterable[str] = ()) -> dict:
+    """{message_type: count} of `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notifications.notification_engine.ALERT_MESSAGE_TYPES` less `exclude_types`; a read failure raises."""
+    types = _alert_types(exclude_types)
     conn = None
     try:
         conn = get_connection()
         rows = conn.execute(
             f"""SELECT message_type, COUNT(*) AS n FROM system_notifications
-               WHERE timestamp >= ? AND message_type IN ({','.join('?' * len(ALERT_MESSAGE_TYPES))})
+               WHERE timestamp >= ? AND message_type IN ({','.join('?' * len(types))})
                GROUP BY message_type ORDER BY n DESC, message_type""",
-            (since, *ALERT_MESSAGE_TYPES),
+            (since, *types),
         ).fetchall()
         return {r["message_type"]: r["n"] for r in rows}
     finally:

@@ -149,6 +149,7 @@ MCP_CHANGES_MAX_DAYS        = 30               # `days` of get_changes: the hist
 MCP_CHANGES_BIG_MOVE_SIGMA   = 2.0              # get_changes calls a price move big when it is at least this many normal moves (hist_vol_20 scaled to the sessions covered)
 MCP_CHANGES_TOP_MOVERS       = 5                # rows of get_changes' top_movers and score_moves
 MCP_CHANGES_NEWS_TICKERS     = 10               # tickers listed in get_changes' news part
+MCP_CHANGES_FLIPS_MAX_ROWS   = 25               # rows of get_changes' signal flips and confluence changes (counts per pair cover the rest; most flips are score noise)
 MCP_NEWS_MAX_ROWS           = 50               # `limit` of get_news
 MCP_NEWS_HEADLINE_MAX_CHARS = 200              # headline returned by get_news (external content)
 MCP_NEWS_SUMMARY_MAX_CHARS  = 400              # summary returned by get_news (external content)
