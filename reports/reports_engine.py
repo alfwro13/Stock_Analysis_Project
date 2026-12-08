@@ -34,7 +34,7 @@ def exchange_label_sql(ticker_column: str) -> str:
 
 
 def get_listing_labels(tickers: List[str]) -> Dict[str, Dict[str, Any]]:
-    """{ticker: {company_name, currency, exchange}} for tickers with a stock_signals row: the quote currency as stored (GBp stays pence) and the report exchange label."""
+    """{ticker: {company_name, sector, currency, exchange}} for tickers with a stock_signals row: the quote currency as stored (GBp stays pence) and the report exchange label."""
     if not tickers:
         return {}
     conn = None
@@ -43,7 +43,7 @@ def get_listing_labels(tickers: List[str]) -> Dict[str, Dict[str, Any]]:
         placeholders = ",".join("?" * len(tickers))
         rows = conn.execute(
             f"""
-            SELECT s.ticker, s.company_name, s.currency, {exchange_label_sql('s.ticker')} AS exchange
+            SELECT s.ticker, s.company_name, s.sector, s.currency, {exchange_label_sql('s.ticker')} AS exchange
             FROM stock_signals s
             LEFT JOIN market_universe m ON s.ticker = m.ticker
             LEFT JOIN asset_profiles p ON s.ticker = p.ticker
@@ -51,7 +51,7 @@ def get_listing_labels(tickers: List[str]) -> Dict[str, Dict[str, Any]]:
             """,
             tickers,
         ).fetchall()
-        return {r["ticker"]: {"company_name": r["company_name"] or None, "currency": r["currency"], "exchange": r["exchange"]} for r in rows}
+        return {r["ticker"]: {"company_name": r["company_name"] or None, "sector": r["sector"] or None, "currency": r["currency"], "exchange": r["exchange"]} for r in rows}
     finally:
         if conn:
             conn.close()
