@@ -33,7 +33,7 @@ _UNITS = {
     "macro_events.covered_to": "the last day of the feed's week (a Saturday) as of the newest stored event: the feed lists every High and Medium release of that week, so a window day up to this date with no event is a quiet day, and releases after it are not published yet",
     "macro_events.note": "present only on a Saturday or Sunday (your timezone) when the feed's week is over or ends before the window: the weekend's explanation that the next week's releases are published on the Sunday evening or Monday run; not a fault, and not listed in missing",
     "macro_events.ai_consensus_miss_probability": "0-1: the dashboard's model of how likely the release is to miss the consensus forecast; null when the model has not scored the event (it scores the next 48 hours) and always null on Medium rows, which the model does not score",
-    "macro_events.ai_volatility_forecast_pct": "the dashboard's model of the absolute S&P 500 move after the release, in percent, direction unknown; null with the probability",
+    "macro_events.ai_volatility_forecast_pct": "the dashboard's model of the absolute S&P 500 move after the release, in percent, direction unknown; null with the probability or while that model is untrained",
     "<part>.as_of": "the oldest source time behind that part (the last update of the stock rows, or the last Macro Calendar run); stale is true when it is older than 5 days for tickers, and for macro events when a Macro Calendar run that was due on its schedule has not been recorded",
 }
 
