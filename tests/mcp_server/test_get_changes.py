@@ -631,6 +631,18 @@ class TestEnvelope:
         signals = answer["data"]["signal_flips"]
         assert signals["as_of"] == day(0) and signals["stale"] is False and "status" in signals["freshness"]
 
+    def test_an_old_snapshot_part_makes_the_answer_stale_while_as_of_stays_the_newest(self, mcp_client, book):
+        import time
+
+        now = time.time()
+        epochs = [now - 60] * 5 + [now - 6 * 86400]
+        with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), patch("mcp_server.tools.get_changes._as_of_epoch", side_effect=epochs):
+            answer = changes(mcp_client)
+        assert answer["stale"] is True and answer["freshness"]["status"] == "behind"
+        assert answer["age_seconds"] < 3600
+        with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), patch("mcp_server.tools.get_changes._as_of_epoch", side_effect=[now - 60] * 6):
+            assert changes(mcp_client)["stale"] is False
+
     def test_a_part_that_cannot_be_read_is_null_and_named_without_exception_text(self, mcp_client, book):
         with patch("mcp_server.tools.get_changes.history_window", side_effect=RuntimeError("secret detail")):
             answer = changes(mcp_client)

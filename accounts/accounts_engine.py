@@ -731,12 +731,22 @@ def current_price_map(tickers: list) -> dict:
     return {t: (price, currency) for t, (price, currency, _) in _price_map_with_quote_epochs(tickers).items()}
 
 
-def oldest_quote_epoch(tickers: list, skip_daily_priced: bool = False) -> Optional[float]:
-    """Unix time of the oldest market quote behind current_price_map() for these tickers; analytic prices (Treasury Bills, Pension) carry no quote time and are skipped. skip_daily_priced also skips mutual funds: their one NAV a day is never refreshed intraday, so their fetch time says nothing about how old the other prices are."""
+def _market_quote_epochs(tickers: list, skip_daily_priced: bool) -> list:
     priced = _price_map_with_quote_epochs(tickers)
     funds = get_mutual_fund_tickers(list(priced)) if skip_daily_priced else set()
-    epochs = [epoch for ticker, (_, _, epoch) in priced.items() if epoch and ticker not in funds]
+    return [epoch for ticker, (_, _, epoch) in priced.items() if epoch and ticker not in funds]
+
+
+def oldest_quote_epoch(tickers: list, skip_daily_priced: bool = False) -> Optional[float]:
+    """Unix time of the oldest market quote behind current_price_map() for these tickers; analytic prices (Treasury Bills, Pension) carry no quote time and are skipped. skip_daily_priced also skips mutual funds: their one NAV a day is never refreshed intraday, so their fetch time says nothing about how old the other prices are."""
+    epochs = _market_quote_epochs(tickers, skip_daily_priced)
     return min(epochs) if epochs else None
+
+
+def newest_quote_epoch(tickers: list, skip_daily_priced: bool = False) -> Optional[float]:
+    """oldest_quote_epoch()'s counterpart: the newest market quote behind current_price_map(), with the same skips."""
+    epochs = _market_quote_epochs(tickers, skip_daily_priced)
+    return max(epochs) if epochs else None
 
 
 def quote_epochs(tickers: list) -> dict:

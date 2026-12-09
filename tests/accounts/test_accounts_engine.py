@@ -2605,3 +2605,15 @@ def test_position_target_accounts_lists_trading_accounts_then_the_watchlist():
     assert accounts_engine.position_target_accounts(None, False) == []
     assert [r["account_type"] for r in accounts_engine.position_target_accounts(None, True)] == ["Watchlist"]
 
+
+@pytest.mark.db
+def test_newest_quote_epoch_takes_the_newest_and_ignores_unpriced_and_empty_input():
+    from db.helpers import parse_utc_epoch
+
+    _seed_stock_signal("ZZQOLD2", 10.0, "GBP", last_updated="2026-10-01 09:00:00")
+    _seed_stock_signal("ZZQNEW2", 10.0, "GBP", last_updated="2026-10-05 09:00:00")
+
+    assert accounts_engine.newest_quote_epoch(["ZZQNEW2", "ZZQOLD2"]) == parse_utc_epoch("2026-10-05 09:00:00")
+    assert accounts_engine.newest_quote_epoch(["ZZQOLD2", "ZZQNOSUCH2"]) == parse_utc_epoch("2026-10-01 09:00:00")
+    assert accounts_engine.newest_quote_epoch(["ZZQNOSUCH2"]) is None
+    assert accounts_engine.newest_quote_epoch([]) is None

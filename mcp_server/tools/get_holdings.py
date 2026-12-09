@@ -1,7 +1,7 @@
 from typing import Any, Optional
 
 from accounts import portfolio_metrics_engine
-from accounts.accounts_engine import oldest_quote_epoch
+from accounts.accounts_engine import newest_quote_epoch, oldest_quote_epoch, quote_epochs
 from constants import MCP_WEEK_CHANGE_SESSIONS, MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
 from helpers.price_history_helpers import session_window_change_pct
 from helpers.portfolio_service import persisted_fx_reads
@@ -29,17 +29,19 @@ _HOLDING_UNITS = {
     "implied_fcf_cagr/expectation_gap/dcf_verdict": REVERSE_DCF_COLUMNS_UNITS,
     "position_targets": "low_limit (buy) and high_limit (sell) Position Target prices in market_price_currency (GBp = pence), null when unset; change_position_target sets or clears them",
     "priced_at_cost": "true when no usable price or FX rate exists; market_value, gain_value, gain_pct and allocation_pct are then null",
-    "as_of": f"oldest quote behind the prices (Treasury Bills and mutual funds aside). stale judges each quote on its own exchange (open: within {MCP_HELD_QUOTE_FLOOR_SECONDS // 60} minutes; closed: at or after its last close); behind quotes are fetched first with a {MCP_QUOTE_REFRESH_WAIT_SECONDS}-second wait, so behind means that fetch had not finished or the exchange just opened, never the oldest quote across exchanges",
+    "market_price_as_of": "UTC time of the quote behind market_price; null for Treasury Bills, Pension and unpriced rows",
+    "as_of": f"newest quote behind the prices (Treasury Bills and mutual funds aside). stale judges each quote on its own exchange (open: within {MCP_HELD_QUOTE_FLOOR_SECONDS // 60} minutes; closed: at or after its last close); behind quotes are fetched first with a {MCP_QUOTE_REFRESH_WAIT_SECONDS}-second wait, so behind means that fetch had not finished or the exchange just opened, never the oldest quote across exchanges",
 }
 
 
-def _holding_row(h: dict, week: Optional[tuple], dcf: Optional[dict]) -> dict:
+def _holding_row(h: dict, week: Optional[tuple], dcf: Optional[dict], quote_epoch: Optional[float]) -> dict:
     dcf = dcf or {}
     unpriced = h["priced_at_cost"]
     return {
         "account_id": h["account_id"], "account_name": h["account_name"], "scope_id": f"acct:{h['account_id']}",
         "ticker": h["ticker"], "company_name": h["company_name"], "asset_class": h["asset_class"], "shares": h["shares"],
         "market_price": h["market_price"], "market_price_currency": h["market_price_currency"],
+        "market_price_as_of": None if quote_epoch is None else iso_utc(quote_epoch),
         "market_price_in_base_currency": h["market_price_in_base_currency"],
         "average_buy_price": h["average_buy_price"], "total_investment": h["total_investment"],
         "market_value": None if unpriced else h["market_value"],
@@ -92,9 +94,12 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
         missing.append("Ghostfolio accounts are not covered by get_holdings; get_xray includes them")
     reverse_dcf = get_reverse_dcf_values(sorted({r["ticker"] for r in rows}))
     stale = stale_holding_tickers(rows)
+    tickers = sorted({r["ticker"] for r in rows})
+    epochs = quote_epochs(tickers)
     return envelope(
-        {"account": scope, "holdings": [_holding_row(r, week.get(r["ticker"]), reverse_dcf.get(r["ticker"])) for r in rows]},
-        as_of=oldest_quote_epoch(sorted({r["ticker"] for r in rows}), skip_daily_priced=True),
+        {"account": scope, "holdings": [_holding_row(r, week.get(r["ticker"]), reverse_dcf.get(r["ticker"]), epochs.get(r["ticker"])) for r in rows]},
+        as_of=newest_quote_epoch(tickers, skip_daily_priced=True),
+        freshness_as_of=oldest_quote_epoch(tickers, skip_daily_priced=True),
         units=_INLINE_UNITS,
         missing=missing,
         behind=bool(stale), behind_reason=stale_quotes_reason(stale),

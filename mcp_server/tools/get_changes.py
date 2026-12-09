@@ -410,6 +410,6 @@ def get_changes(days: DaysArg = 7) -> dict[str, Any]:
             data[name] = None
     epochs = [e for e in (_as_of_epoch((data[n] or {}).get("as_of")) for n in _SNAPSHOT_PARTS) if e is not None]
     return envelope(
-        data, as_of=max(epochs) if epochs else None, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        data, as_of=max(epochs) if epochs else None, freshness_as_of=min(epochs) if epochs else None, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
         features=("heat_index_history", "buy_recommendation_history"),
     )
