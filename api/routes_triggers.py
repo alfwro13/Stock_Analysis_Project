@@ -563,8 +563,8 @@ async def get_freetrade_enrichment_status():
         logger.error("Failed to compute Freetrade enrichment status: %s", e)
         return _error_500(e)
 
-@triggers_router.get("/universe/freetrade-eu-listings")
-async def get_freetrade_eu_listings():
+@triggers_router.get("/universe/freetrade-listings")
+async def get_freetrade_listings():
     """EU Freetrade instruments and UK funds left unresolved or mapped by hand, with the counts per status."""
     try:
         return JSONResponse(content={"status": "success", **await run_in_threadpool(eu_listings_for_review)})
@@ -572,9 +572,9 @@ async def get_freetrade_eu_listings():
         logger.error("Failed to read the Freetrade EU listings: %s", e)
         return _error_500(e)
 
-@triggers_router.post("/universe/freetrade-eu-mapping")
+@triggers_router.post("/universe/freetrade-mapping")
 @limiter.limit("20/minute")
-def set_freetrade_eu_mapping(request: Request, body: FreetradeEuMappingRequest):
+def set_freetrade_mapping(request: Request, body: FreetradeEuMappingRequest):
     try:
         result = set_manual_mapping(body.country, body.symbol, body.ticker)
     except LookupError:

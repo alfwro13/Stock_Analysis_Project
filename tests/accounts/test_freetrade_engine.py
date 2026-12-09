@@ -2,7 +2,7 @@
 tests/accounts/test_freetrade_engine.py  ── FREETRADE ENGINE
 
 Covers resolve_ticker() routing:
-  - MUTUAL_FUND_EXCHANGE → (None, False): UK funds resolve through freetrade_eu_listings, never by a guessed symbol
+  - MUTUAL_FUND_EXCHANGE → (None, False): UK funds resolve through freetrade_listings, never by a guessed symbol
   - US MIC → dots replaced with hyphens, uppercased
   - Unsupported MIC → (None, False)
   - Supported non-US MIC → appends .L
@@ -24,7 +24,7 @@ from accounts import freetrade_engine as ft
 from accounts.freetrade_engine import resolve_ticker
 from db.database import get_connection
 
-pytestmark = pytest.mark.restore_tables("market_universe", "freetrade_eu_listings")
+pytestmark = pytest.mark.restore_tables("market_universe", "freetrade_listings")
 
 FT_CONFIG = {
     "US_MICS": ["XNAS", "XNYS", "BATS"],
@@ -139,7 +139,7 @@ def _listing(country, symbol, status="pending", **cols):
     try:
         names = ", ".join(["country", "symbol", *cols])
         marks = ", ".join("?" * (len(cols) + 2))
-        conn.execute(f"INSERT OR REPLACE INTO freetrade_eu_listings ({names}) VALUES ({marks})", (country, symbol, *cols.values()))
+        conn.execute(f"INSERT OR REPLACE INTO freetrade_listings ({names}) VALUES ({marks})", (country, symbol, *cols.values()))
         conn.commit()
     finally:
         conn.close()
@@ -148,7 +148,7 @@ def _listing(country, symbol, status="pending", **cols):
 def _listing_row(country, symbol):
     conn = get_connection()
     try:
-        return conn.execute("SELECT * FROM freetrade_eu_listings WHERE country = ? AND symbol = ?", (country, symbol)).fetchone()
+        return conn.execute("SELECT * FROM freetrade_listings WHERE country = ? AND symbol = ?", (country, symbol)).fetchone()
     finally:
         conn.close()
 
@@ -156,7 +156,7 @@ def _listing_row(country, symbol):
 def _listing_keys():
     conn = get_connection()
     try:
-        return {(r[0], r[1]) for r in conn.execute("SELECT country, symbol FROM freetrade_eu_listings")}
+        return {(r[0], r[1]) for r in conn.execute("SELECT country, symbol FROM freetrade_listings")}
     finally:
         conn.close()
 
@@ -860,7 +860,7 @@ class TestEnrichmentBreakdown:
         assert b["eligible_count"] == 6
         assert b["pending_count"] == 4 + 2
         assert b["page_missing_count"] == 2
-        assert (b["eu_pending_count"], b["eu_resolved_count"], b["eu_manual_count"], b["eu_unresolved_count"]) == (3, 1, 1, 2)
+        assert (b["listing_pending_count"], b["listing_resolved_count"], b["listing_manual_count"], b["listing_unresolved_count"]) == (3, 1, 1, 2)
         assert b["page_missing_retry_days"] == ft.FREETRADE_PAGE_MISSING_RETRY_DAYS
         assert b["runs_to_clear"] == 3
 
@@ -868,7 +868,7 @@ class TestEnrichmentBreakdown:
         _listing("GB", "GB00ZZEBFND1", "pending", isin="GB00ZZEBFND1")
         with patch("accounts.freetrade_engine.load_config", return_value=self._cfg()):
             b = ft.enrichment_breakdown()
-        assert b["eu_pending_count"] == 1
+        assert b["listing_pending_count"] == 1
         conn = get_connection()
         try:
             assert ft.due_listings(conn.cursor()) == []

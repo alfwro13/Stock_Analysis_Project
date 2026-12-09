@@ -148,24 +148,24 @@ def register_listings(cursor, entries: Iterable[Tuple[str, str]], prune: bool, l
         (country, symbol, symbol, legacy.get(symbol)) if is_fund_entry(country, symbol) else (country, symbol, None, None)
         for country, symbol in entries
     ]
-    cursor.executemany("INSERT OR IGNORE INTO freetrade_eu_listings (country, symbol, isin, ticker) VALUES (?, ?, ?, ?)", rows)
+    cursor.executemany("INSERT OR IGNORE INTO freetrade_listings (country, symbol, isin, ticker) VALUES (?, ?, ?, ?)", rows)
     if prune:
         listed = set(entries)
-        gone = [k for k in cursor.execute("SELECT country, symbol FROM freetrade_eu_listings") if tuple(k) not in listed]
-        cursor.executemany("DELETE FROM freetrade_eu_listings WHERE country = ? AND symbol = ?", [tuple(k) for k in gone])
+        gone = [k for k in cursor.execute("SELECT country, symbol FROM freetrade_listings") if tuple(k) not in listed]
+        cursor.executemany("DELETE FROM freetrade_listings WHERE country = ? AND symbol = ?", [tuple(k) for k in gone])
 
 
 def flagged_listings(cursor) -> List[Tuple[str, str, str]]:
     """(country, symbol, ticker) of every resolved or manually mapped entry, plus unchecked UK funds that carry a stored ticker."""
     return [tuple(r) for r in cursor.execute(
-        f"SELECT country, symbol, ticker FROM freetrade_eu_listings WHERE {FLAGGED_WHERE}", FLAGGED_PARAMS,
+        f"SELECT country, symbol, ticker FROM freetrade_listings WHERE {FLAGGED_WHERE}", FLAGGED_PARAMS,
     )]
 
 
 def pending_funds(cursor, limit: int) -> List[str]:
     """ISINs of UK funds still to check, those without a stored ticker first."""
     rows = cursor.execute(
-        "SELECT symbol FROM freetrade_eu_listings WHERE country = ? AND status = ? ORDER BY ticker IS NOT NULL, symbol LIMIT ?",
+        "SELECT symbol FROM freetrade_listings WHERE country = ? AND status = ? ORDER BY ticker IS NOT NULL, symbol LIMIT ?",
         (FUND_COUNTRY, STATUS_PENDING, limit),
     )
     return [r[0] for r in rows]
@@ -175,7 +175,7 @@ def due_listings(cursor) -> List[Tuple[str, str]]:
     """Pending EU entries whose page is due (UK funds resolve at sync, not from a page): never-missing first, then those whose missing-page back-off has run out."""
     rows = cursor.execute(
         """
-        SELECT country, symbol FROM freetrade_eu_listings
+        SELECT country, symbol FROM freetrade_listings
         WHERE status = ? AND country != ? AND (page_missing_at IS NULL OR page_missing_at < ?)
         ORDER BY page_missing_at IS NOT NULL, page_missing_at, country, symbol
         """,
@@ -186,10 +186,10 @@ def due_listings(cursor) -> List[Tuple[str, str]]:
 
 def listing_counts(cursor) -> Dict[str, int]:
     counts = {s: 0 for s in (STATUS_PENDING, STATUS_RESOLVED, STATUS_UNRESOLVED, STATUS_MANUAL)}
-    for status, n in cursor.execute("SELECT status, COUNT(*) FROM freetrade_eu_listings GROUP BY status"):
+    for status, n in cursor.execute("SELECT status, COUNT(*) FROM freetrade_listings GROUP BY status"):
         counts[status] = n
     counts["page_missing"] = cursor.execute(
-        "SELECT COUNT(*) FROM freetrade_eu_listings WHERE status = ? AND page_missing_at >= ?",
+        "SELECT COUNT(*) FROM freetrade_listings WHERE status = ? AND page_missing_at >= ?",
         (STATUS_PENDING, page_missing_cutoff()),
     ).fetchone()[0]
     return counts
@@ -225,7 +225,7 @@ def eu_listings_for_review() -> Dict:
         rows = cursor.execute(
             """
             SELECT country, symbol, status, ticker, isin, venue_mic, currency, company_name, reason, checked_at
-            FROM freetrade_eu_listings WHERE status IN (?, ?)
+            FROM freetrade_listings WHERE status IN (?, ?)
             ORDER BY status DESC, country, symbol
             """,
             (STATUS_UNRESOLVED, STATUS_MANUAL),
@@ -254,7 +254,7 @@ def set_manual_mapping(country: str, symbol: str, ticker: Optional[str]) -> Dict
     try:
         conn = get_connection()
         row = conn.execute(
-            "SELECT status, ticker, currency FROM freetrade_eu_listings WHERE country = ? AND symbol = ?", (country, symbol)
+            "SELECT status, ticker, currency FROM freetrade_listings WHERE country = ? AND symbol = ?", (country, symbol)
         ).fetchone()
     finally:
         if conn:
@@ -295,19 +295,19 @@ def set_manual_mapping(country: str, symbol: str, ticker: Optional[str]) -> Dict
         conn = get_connection()
         if ticker:
             conn.execute(
-                "UPDATE freetrade_eu_listings SET status = ?, ticker = ?, reason = NULL, checked_at = ? WHERE country = ? AND symbol = ?",
+                "UPDATE freetrade_listings SET status = ?, ticker = ?, reason = NULL, checked_at = ? WHERE country = ? AND symbol = ?",
                 (STATUS_MANUAL, ticker, utc_now(), country, symbol),
             )
             conn.execute(FLAG_SQL, (ticker, label, quote_type))
         else:
             conn.execute(
-                "UPDATE freetrade_eu_listings SET status = ?, ticker = NULL, reason = NULL, checked_at = NULL, page_missing_at = NULL "
+                "UPDATE freetrade_listings SET status = ?, ticker = NULL, reason = NULL, checked_at = NULL, page_missing_at = NULL "
                 "WHERE country = ? AND symbol = ?",
                 (STATUS_PENDING, country, symbol),
             )
         if previous and previous != ticker:
             still_listed = conn.execute(
-                f"SELECT 1 FROM freetrade_eu_listings WHERE ticker = ? AND {FLAGGED_STATE}",
+                f"SELECT 1 FROM freetrade_listings WHERE ticker = ? AND {FLAGGED_STATE}",
                 (previous, *FLAGGED_PARAMS),
             ).fetchone()
             if not still_listed:

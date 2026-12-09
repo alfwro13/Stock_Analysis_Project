@@ -91,7 +91,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Option legs | 20 | `POST /api/options/payoff` |
 | ETF constituents | 50 | `POST /api/etf-predictors`, `PUT /api/etf-predictors/{id}`, `POST /api/etf-predictors/validate` |
 | MCP Talk message | `message` at most 32,000 characters (`MCP_TALK_MESSAGE_MAX_CHARS`; an error answer from the tool, not an HTTP status) | `send_talk_message` over `/mcp` |
-| Freetrade EU mapping | `symbol` and `ticker` at most 32 characters (`FREETRADE_SYMBOL_MAX_CHARS`); `country` two capital letters (`422`) | `POST /api/universe/freetrade-eu-mapping` |
+| Freetrade listing mapping | `symbol` and `ticker` at most 32 characters (`FREETRADE_SYMBOL_MAX_CHARS`); `country` two capital letters (`422`) | `POST /api/universe/freetrade-mapping` |
 | Ticker search text | `q` at most 100 characters (`TICKER_SEARCH_MAX_CHARS`, `422`) | `GET /api/ticker-search`, `GET /api/ticker-quick-search` |
 | Account name | 100 characters (`422`) | `POST /api/accounts`, `PUT /api/accounts/{id}` |
 | Saved Views | 20 per page; name 100 characters; 50 filter conditions; filter `key`/`operator` 64 and `value`/`value2` 200 characters | `POST /api/ui-preferences/views` |
@@ -409,7 +409,7 @@ Deletes the given watchlist item rows (by id) from the Watchlist account — pow
 
 ### `POST /api/trigger-freetrade-sync`
 
-Synchronises the local market universe with Freetrade's public sitemap (country and symbol per instrument; UK Mutual Funds are checked against Yahoo by ISIN, up to `FREETRADE_FUND_CHECKS_PER_RUN` per run). Flags `is_freetrade` for US and UK equities, and for UK funds with an exact Yahoo match, and records the sitemap's EU instruments and UK funds as entries in `freetrade_eu_listings`; it leaves name, subtitle and KIID link untouched. When the sitemap lists fewer covered instruments than `FREETRADE_SITEMAP_MIN_SHARE` (80%) of the currently flagged count, the run fails and changes nothing. Runs asynchronously.
+Synchronises the local market universe with Freetrade's public sitemap (country and symbol per instrument; UK Mutual Funds are checked against Yahoo by ISIN, up to `FREETRADE_FUND_CHECKS_PER_RUN` per run). Flags `is_freetrade` for US and UK equities, and for UK funds with an exact Yahoo match, and records the sitemap's EU instruments and UK funds as entries in `freetrade_listings`; it leaves name, subtitle and KIID link untouched. When the sitemap lists fewer covered instruments than `FREETRADE_SITEMAP_MIN_SHARE` (80%) of the currently flagged count, the run fails and changes nothing. Runs asynchronously.
 
 **Request body:** none  
 **Response:** standard background task response
@@ -984,11 +984,11 @@ Returns the Freetrade Data Enrichment queue breakdown, whether a run is going an
 }
 ```
 
-The breakdown also carries `page_missing_count` (pages not fetched again until `page_missing_retry_days` have passed), `page_missing_retry_days` and the EU entry counts `eu_pending_count`, `eu_resolved_count`, `eu_unresolved_count` and `eu_manual_count` (UK fund entries are included in these counts).
+The breakdown also carries `page_missing_count` (pages not fetched again until `page_missing_retry_days` have passed), `page_missing_retry_days` and the Freetrade listing counts (EU instruments and UK funds) `listing_pending_count`, `listing_resolved_count`, `listing_unresolved_count` and `listing_manual_count`.
 
 ---
 
-### `GET /api/universe/freetrade-eu-listings`
+### `GET /api/universe/freetrade-listings`
 
 Returns the EU Freetrade instruments and UK funds (country `GB`, symbol = ISIN) that have no automatic Yahoo match (`unresolved`) or were mapped by hand (`manual`), with the counts per status, for Settings → Freetrade Broker Integration → **EU instruments and UK funds to map**.
 
@@ -1004,9 +1004,9 @@ Returns the EU Freetrade instruments and UK funds (country `GB`, symbol = ISIN) 
 
 ---
 
-### `POST /api/universe/freetrade-eu-mapping`
+### `POST /api/universe/freetrade-mapping`
 
-Maps one EU Freetrade instrument to a Yahoo ticker by hand, or clears the mapping. Limited to 20 requests per minute. Body `{ "country": "FI", "symbol": "KESKBh", "ticker": "KESKOB.HE" }`: `country` is two capital letters, `symbol` is the sitemap symbol, `ticker` is optional. The ticker must be on a covered EU venue (a `.L` ticker for a UK fund, with a sterling quote), have a Yahoo quote and match the page currency; it is then flagged as tradable and the entry's status becomes `manual`. A `null` or empty `ticker` clears a manual mapping and returns the entry to automatic matching (UK funds at the next Freetrade sync).
+Maps one EU Freetrade instrument or UK fund to a Yahoo ticker by hand, or clears the mapping. Limited to 20 requests per minute. Body `{ "country": "FI", "symbol": "KESKBh", "ticker": "KESKOB.HE" }`: `country` is two capital letters, `symbol` is the sitemap symbol, `ticker` is optional. The ticker must be on a covered EU venue (a `.L` ticker for a UK fund, with a sterling quote), have a Yahoo quote and match the page currency; it is then flagged as tradable and the entry's status becomes `manual`. A `null` or empty `ticker` clears a manual mapping and returns the entry to automatic matching (UK funds at the next Freetrade sync).
 
 **Response:** `{ "status": "success", "message": "...", "country": "FI", "symbol": "KESKBh", "mapping_status": "manual", "ticker": "KESKOB.HE" }`; HTTP 404 when Freetrade lists no such EU instrument, `422` when the ticker must be corrected (the message says why) or an input limit is exceeded (see "Request input limits"), `503` when Yahoo could not be reached.
 
@@ -3089,8 +3089,8 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `POST` | `/api/trigger-treasury-auction-check` | Run the Sovereign Debt Auction Monitor now |
 | `GET` | `/api/universe/profiler-status` | Fundamentals profiler queue |
 | `GET` | `/api/universe/freetrade-enrichment-status` | Freetrade Data Enrichment queue |
-| `GET` | `/api/universe/freetrade-eu-listings` | Unresolved and manually mapped EU Freetrade instruments and UK funds |
-| `POST` | `/api/universe/freetrade-eu-mapping` | Map or clear an EU Freetrade instrument or UK fund |
+| `GET` | `/api/universe/freetrade-listings` | Unresolved and manually mapped EU Freetrade instruments and UK funds |
+| `POST` | `/api/universe/freetrade-mapping` | Map or clear an EU Freetrade instrument or UK fund |
 | `POST` | `/api/trigger-universe-update` | Refresh universe ticker list |
 | `POST` | `/api/universe/sync-indices` | Scrape S&P 500 + FTSE 100 |
 | `POST` | `/api/universe/sync-profiler` | Run fundamentals profiler |

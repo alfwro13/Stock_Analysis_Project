@@ -61,13 +61,13 @@ async function fetchFreetradeEnrichmentStatus() {
         pendingEl.classList.remove('text-orange', 'text-green');
         pendingEl.classList.add(pending > 0 ? 'text-orange' : 'text-green');
         const pageMissing = b.page_missing_count || 0;
-        const euUnresolved = b.eu_unresolved_count || 0;
+        const euUnresolved = b.listing_unresolved_count || 0;
         const pageMissingEl = document.getElementById('ft-enrich-page-missing-badge');
         const euUnresolvedEl = document.getElementById('ft-enrich-eu-unresolved-badge');
         pageMissingEl.innerText = pageMissing.toLocaleString();
         euUnresolvedEl.innerText = euUnresolved.toLocaleString();
-        document.getElementById('ft-enrich-eu-pending-badge').innerText = (b.eu_pending_count || 0).toLocaleString();
-        document.getElementById('ft-enrich-eu-mapped-badge').innerText = ((b.eu_resolved_count || 0) + (b.eu_manual_count || 0)).toLocaleString();
+        document.getElementById('ft-enrich-eu-pending-badge').innerText = (b.listing_pending_count || 0).toLocaleString();
+        document.getElementById('ft-enrich-eu-mapped-badge').innerText = ((b.listing_resolved_count || 0) + (b.listing_manual_count || 0)).toLocaleString();
         pageMissingEl.classList.remove('text-orange', 'text-muted');
         pageMissingEl.classList.add(pageMissing > 0 ? 'text-orange' : 'text-muted');
         euUnresolvedEl.classList.remove('text-orange', 'text-muted');
@@ -113,7 +113,7 @@ async function fetchFreetradeEuListings() {
     const emptyEl = document.getElementById('ft-eu-empty');
     if (!tbody) return;
     try {
-        const response = await fetch('/api/universe/freetrade-eu-listings');
+        const response = await fetch('/api/universe/freetrade-listings');
         const data = await response.json();
         if (!response.ok || data.status !== 'success') {
             emptyEl.textContent = "Failed to fetch EU instruments and UK funds.";
@@ -178,7 +178,7 @@ async function saveFreetradeEuMapping(row, clear) {
     }
     row.querySelectorAll('button').forEach(btn => { btn.disabled = true; });
     try {
-        const response = await fetch('/api/universe/freetrade-eu-mapping', {
+        const response = await fetch('/api/universe/freetrade-mapping', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ country: row.dataset.country, symbol: row.dataset.symbol, ticker: ticker })

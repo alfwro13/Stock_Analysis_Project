@@ -97,7 +97,7 @@ def _fetch_sitemap() -> List[Tuple[str, str]]:
 
 
 def _resolve_entries(entries: Iterable[Tuple[str, str]], ft_config: Dict) -> Tuple[Dict[str, tuple], set]:
-    """Maps each covered, non-blacklisted US/UK sitemap entry to ticker -> (country, symbol, exchange label, quote type); EU entries and UK funds resolve through freetrade_eu_listings instead."""
+    """Maps each covered, non-blacklisted US/UK sitemap entry to ticker -> (country, symbol, exchange label, quote type); EU entries and UK funds resolve through freetrade_listings instead."""
     blacklist = load_blacklist()
     us_mics = ft_config.get("US_MICS", [])
     resolved: Dict[str, tuple] = {}
@@ -117,7 +117,7 @@ def _resolve_entries(entries: Iterable[Tuple[str, str]], ft_config: Dict) -> Tup
     return resolved, unmapped
 
 
-def _eu_resolved(cursor, blacklist: set, ft_config: Dict) -> Dict[str, tuple]:
+def _listing_resolved(cursor, blacklist: set, ft_config: Dict) -> Dict[str, tuple]:
     resolved: Dict[str, tuple] = {}
     for country, symbol, ticker in flagged_listings(cursor):
         if is_fund_entry(country, symbol):
@@ -140,7 +140,7 @@ def _covered_pages() -> "FreetradePages":
     conn = None
     try:
         conn = get_connection()
-        resolved.update(_eu_resolved(conn.cursor(), load_blacklist(), ft_config))
+        resolved.update(_listing_resolved(conn.cursor(), load_blacklist(), ft_config))
     finally:
         if conn:
             conn.close()
@@ -157,17 +157,17 @@ def _save_fund_result(isin: str, status: str, ticker: Optional[str], reason: Opt
         try:
             conn = get_connection()
             previous = conn.execute(
-                "SELECT ticker FROM freetrade_eu_listings WHERE country = ? AND symbol = ?", (FUND_COUNTRY, isin)
+                "SELECT ticker FROM freetrade_listings WHERE country = ? AND symbol = ?", (FUND_COUNTRY, isin)
             ).fetchone()
             conn.execute(
-                "UPDATE freetrade_eu_listings SET status = ?, ticker = ?, reason = ?, checked_at = ? WHERE country = ? AND symbol = ?",
+                "UPDATE freetrade_listings SET status = ?, ticker = ?, reason = ?, checked_at = ? WHERE country = ? AND symbol = ?",
                 (status, ticker, reason, checked_at, FUND_COUNTRY, isin),
             )
             if flag:
                 conn.execute(FLAG_SQL, (ticker, label, "MUTUALFUND"))
             if previous and previous[0] and not (flag and previous[0] == ticker):
                 still_listed = conn.execute(
-                    f"SELECT 1 FROM freetrade_eu_listings WHERE ticker = ? AND {FLAGGED_STATE}", (previous[0], *FLAGGED_PARAMS)
+                    f"SELECT 1 FROM freetrade_listings WHERE ticker = ? AND {FLAGGED_STATE}", (previous[0], *FLAGGED_PARAMS)
                 ).fetchone()
                 if not still_listed:
                     conn.execute("UPDATE market_universe SET is_freetrade = 0 WHERE ticker = ?", (previous[0],))
@@ -235,7 +235,7 @@ def sync_freetrade_universe(country: Optional[str] = None, limit: Optional[int] 
             cursor, [e for e in entries if e[0] in EU_COUNTRIES or is_fund_entry(*e)], prune=not partial,
             legacy_fund_tickers=load_isin_cache(),
         )
-        resolved = {**base, **_eu_resolved(cursor, load_blacklist(), ft_config)}
+        resolved = {**base, **_listing_resolved(cursor, load_blacklist(), ft_config)}
         if not resolved:
             raise RuntimeError("The Freetrade sitemap listed no instruments on covered markets.")
         known = {r[0] for r in cursor.execute("SELECT ticker FROM market_universe WHERE is_freetrade = 1")}
@@ -265,8 +265,8 @@ def sync_freetrade_universe(country: Optional[str] = None, limit: Optional[int] 
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        resolved = {**base, **_eu_resolved(cursor, load_blacklist(), ft_config)}
-        eu_counts = listing_counts(cursor)
+        resolved = {**base, **_listing_resolved(cursor, load_blacklist(), ft_config)}
+        listing_counts_by_status = listing_counts(cursor)
     finally:
         if conn:
             conn.close()
@@ -274,7 +274,7 @@ def sync_freetrade_universe(country: Optional[str] = None, limit: Optional[int] 
     new_count = len(set(resolved) - known)
     logger.info(
         "Synced %s Freetrade instruments (%s newly listed). EU and UK fund entries: %s resolved, %s mapped by hand, %s pending, %s unresolved.",
-        len(resolved), new_count, eu_counts[STATUS_RESOLVED], eu_counts[STATUS_MANUAL], eu_counts[STATUS_PENDING], eu_counts[STATUS_UNRESOLVED],
+        len(resolved), new_count, listing_counts_by_status[STATUS_RESOLVED], listing_counts_by_status[STATUS_MANUAL], listing_counts_by_status[STATUS_PENDING], listing_counts_by_status[STATUS_UNRESOLVED],
     )
     return {"listed": len(resolved), "new": new_count, "pages": _pages(resolved)}
 
@@ -350,7 +350,7 @@ def _save_listing_result(country: str, symbol: str, details: Dict, status: str, 
             conn = get_connection()
             conn.execute(
                 """
-                UPDATE freetrade_eu_listings SET
+                UPDATE freetrade_listings SET
                     status = ?, ticker = ?, isin = ?, venue_mic = ?, currency = ?, company_name = ?,
                     reason = ?, checked_at = ?, page_missing_at = NULL
                 WHERE country = ? AND symbol = ?
@@ -380,7 +380,7 @@ def _stamp_page_missing(ticker: Optional[str], country: str, symbol: str) -> Non
                 conn.execute("UPDATE market_universe SET freetrade_page_missing_at = ? WHERE ticker = ?", (missing_at, ticker))
             else:
                 conn.execute(
-                    "UPDATE freetrade_eu_listings SET page_missing_at = ? WHERE country = ? AND symbol = ?",
+                    "UPDATE freetrade_listings SET page_missing_at = ? WHERE country = ? AND symbol = ?",
                     (missing_at, country, symbol),
                 )
             conn.commit()
@@ -453,19 +453,19 @@ def enrichment_breakdown() -> Dict[str, Optional[int]]:
     missing_cutoff = page_missing_cutoff()
     day_ago = _utc_stamp(timedelta(days=1))
     rows = _enrichment_rows()
-    eu_due, eu_counts = _listing_state()
-    pending = sum(1 for _, at, miss in rows if _is_due(at, cutoff) and not _backed_off(miss, missing_cutoff)) + len(eu_due)
+    listing_due, listing_counts_by_status = _listing_state()
+    pending = sum(1 for _, at, miss in rows if _is_due(at, cutoff) and not _backed_off(miss, missing_cutoff)) + len(listing_due)
     breakdown: Dict[str, Optional[int]] = {
         "eligible_count": len(rows),
         "enriched_count": sum(1 for _, at, _ in rows if at is not None),
         "stale_count": sum(1 for _, at, _ in rows if at is not None and at < cutoff),
         "pending_count": pending,
-        "page_missing_count": sum(1 for _, _, miss in rows if _backed_off(miss, missing_cutoff)) + eu_counts["page_missing"],
+        "page_missing_count": sum(1 for _, _, miss in rows if _backed_off(miss, missing_cutoff)) + listing_counts_by_status["page_missing"],
         "refreshed_24h_count": sum(1 for _, at, _ in rows if at is not None and at >= day_ago),
-        "eu_pending_count": eu_counts[STATUS_PENDING],
-        "eu_resolved_count": eu_counts[STATUS_RESOLVED],
-        "eu_manual_count": eu_counts[STATUS_MANUAL],
-        "eu_unresolved_count": eu_counts[STATUS_UNRESOLVED],
+        "listing_pending_count": listing_counts_by_status[STATUS_PENDING],
+        "listing_resolved_count": listing_counts_by_status[STATUS_RESOLVED],
+        "listing_manual_count": listing_counts_by_status[STATUS_MANUAL],
+        "listing_unresolved_count": listing_counts_by_status[STATUS_UNRESOLVED],
         "batch_size": schedule["batch_size"],
         "runs_to_clear": 0,
         "days_to_clear": None,

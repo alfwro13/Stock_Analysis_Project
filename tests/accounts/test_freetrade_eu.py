@@ -12,7 +12,7 @@ import pytest
 from accounts import freetrade_eu as eu
 from db.database import get_connection
 
-pytestmark = pytest.mark.restore_tables("market_universe", "freetrade_eu_listings")
+pytestmark = pytest.mark.restore_tables("market_universe", "freetrade_listings")
 
 ISIN = "FR0000031023"
 
@@ -48,7 +48,7 @@ def _insert(country, symbol, status="pending", **cols):
     try:
         names = ", ".join(["country", "symbol", *cols])
         marks = ", ".join("?" * (len(cols) + 2))
-        conn.execute(f"INSERT OR REPLACE INTO freetrade_eu_listings ({names}) VALUES ({marks})", (country, symbol, *cols.values()))
+        conn.execute(f"INSERT OR REPLACE INTO freetrade_listings ({names}) VALUES ({marks})", (country, symbol, *cols.values()))
         conn.commit()
     finally:
         conn.close()
@@ -57,7 +57,7 @@ def _insert(country, symbol, status="pending", **cols):
 def _listing_row(country, symbol):
     conn = get_connection()
     try:
-        return conn.execute("SELECT * FROM freetrade_eu_listings WHERE country = ? AND symbol = ?", (country, symbol)).fetchone()
+        return conn.execute("SELECT * FROM freetrade_listings WHERE country = ? AND symbol = ?", (country, symbol)).fetchone()
     finally:
         conn.close()
 

@@ -891,6 +891,28 @@ def test_migrate_db_adds_the_mcp_audit_log_client_columns_and_keeps_rows():
         conn.close()
 
 
+@pytest.mark.db
+@pytest.mark.restore_tables("freetrade_listings")
+def test_migrate_db_renames_the_old_freetrade_listings_table_and_keeps_rows():
+    conn = _conn()
+    try:
+        conn.execute("DROP TABLE freetrade_listings")
+        conn.execute(
+            "CREATE TABLE freetrade_eu_listings (country TEXT NOT NULL, symbol TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', ticker TEXT, isin TEXT, "
+            "venue_mic TEXT, currency TEXT, company_name TEXT, reason TEXT, checked_at TEXT, page_missing_at TEXT, PRIMARY KEY (country, symbol))"
+        )
+        conn.execute("INSERT INTO freetrade_eu_listings (country, symbol, status, ticker) VALUES ('FI', 'ZZMIGh', 'manual', 'ZZMIG.HE')")
+        conn.commit()
+        db_schema.migrate_db(conn, conn.cursor())
+        db_schema.migrate_db(conn, conn.cursor())
+        tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+        assert "freetrade_listings" in tables and "freetrade_eu_listings" not in tables
+        row = conn.execute("SELECT status, ticker FROM freetrade_listings WHERE symbol = 'ZZMIGh'").fetchone()
+        assert (row["status"], row["ticker"]) == ("manual", "ZZMIG.HE")
+    finally:
+        conn.close()
+
+
 def test_migrate_db_copies_head_shoulders_results_into_pattern_detection_results():
     conn = _conn()
     try:
