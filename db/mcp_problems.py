@@ -7,8 +7,8 @@ _STORED_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 def record(credential_kind: str, credential_id: int, tool: str, kind: str, text: str, now: datetime, merge_window_seconds: int,
-           ticker: Optional[str] = None, field: Optional[str] = None, merge_on_text: bool = True) -> int:
-    """Counts the problem into the newest matching open row seen inside the merge window (taking the newest text), else inserts a new row; a triaged row is never reopened. Returns the row's count."""
+           ticker: Optional[str] = None, field: Optional[str] = None, merge_on_text: bool = True, report_event: bool = False) -> int:
+    """Counts the problem into the newest matching open row seen inside the merge window (taking the newest text), else inserts a new row; a triaged row is never reopened. Returns the row's count. `report_event` adds one mcp_report_log row in the same commit, so the report cap counts every report, merged or not."""
     stamp = now.strftime(_STORED_FORMAT)
     since = (now - timedelta(seconds=merge_window_seconds)).strftime(_STORED_FORMAT)
     match = "credential_kind = ? AND credential_id = ? AND tool = ? AND kind = ? AND ticker IS ? AND field IS ? AND status = 'open' AND last_seen >= ?"
@@ -31,6 +31,8 @@ def record(credential_kind: str, credential_id: int, tool: str, kind: str, text:
                 "VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)",
                 (stamp, stamp, credential_kind, credential_id, tool, kind, text, ticker, field),
             )
+        if report_event:
+            conn.execute("INSERT INTO mcp_report_log (credential_kind, credential_id, reported_at) VALUES (?, ?, ?)", (credential_kind, credential_id, stamp))
         conn.commit()
         return count
     finally:
@@ -38,16 +40,15 @@ def record(credential_kind: str, credential_id: int, tool: str, kind: str, text:
             conn.close()
 
 
-def count_since(credential_kind: str, credential_id: int, kind: str, since: datetime) -> int:
-    """Problems of one kind a connection logged on rows seen since `since` (a merged row counts whole, so the figure errs high)."""
+def count_since(credential_kind: str, credential_id: int, since: datetime) -> int:
+    """Reports a connection sent since `since`, one per report whether or not it merged into an existing problem row."""
     conn = None
     try:
         conn = get_connection()
-        row = conn.execute(
-            "SELECT COALESCE(SUM(count), 0) FROM mcp_problem_log WHERE credential_kind = ? AND credential_id = ? AND kind = ? AND last_seen >= ?",
-            (credential_kind, credential_id, kind, since.strftime(_STORED_FORMAT)),
-        ).fetchone()
-        return int(row[0])
+        return conn.execute(
+            "SELECT COUNT(*) FROM mcp_report_log WHERE credential_kind = ? AND credential_id = ? AND reported_at >= ?",
+            (credential_kind, credential_id, since.strftime(_STORED_FORMAT)),
+        ).fetchone()[0]
     finally:
         if conn:
             conn.close()
@@ -122,6 +123,7 @@ def prune_older_than(cutoff: str) -> int:
     try:
         conn = get_connection()
         deleted = conn.execute("DELETE FROM mcp_problem_log WHERE last_seen < ?", (cutoff,)).rowcount
+        conn.execute("DELETE FROM mcp_report_log WHERE reported_at < ?", (cutoff,))
         conn.commit()
         return deleted
     finally:

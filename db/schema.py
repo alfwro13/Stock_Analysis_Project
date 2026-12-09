@@ -1612,6 +1612,16 @@ def init_db() -> None:
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcp_problem_log_merge ON mcp_problem_log (credential_kind, credential_id, tool, kind, last_seen)")
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS mcp_report_log (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                credential_kind TEXT NOT NULL,
+                credential_id   INTEGER NOT NULL,
+                reported_at     TEXT NOT NULL
+            )
+        ''')
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcp_report_log_credential ON mcp_report_log (credential_kind, credential_id, reported_at)")
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS fundamentals_refresh_runs (
                 id            INTEGER PRIMARY KEY AUTOINCREMENT,
                 started_at    TEXT NOT NULL,

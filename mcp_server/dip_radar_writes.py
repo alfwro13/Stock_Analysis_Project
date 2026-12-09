@@ -34,6 +34,8 @@ def _set_monitor(ticker: str, expected: dict, proposed: dict) -> tuple:
     if not writes._matches(expected, state):
         raise writes._Refused("state_changed", writes.CHANGED)
     if proposed["active"]:
+        if ticker not in get_portfolio_watchlist_tickers():
+            raise writes._Refused("state_changed", DIP_NOT_FOLLOWED)
         engine.start_monitor(ticker, proposed["expire_date"], proposed["activated_by"], arm=not state["active"])
     else:
         engine.stop_monitor(ticker)

@@ -99,10 +99,10 @@ class TestTransport:
         tools = rpc(mcp_client, "tools/list").json()["result"]["tools"]
         assert {tool["name"] for tool in tools} == EXPECTED_TOOLS
 
-    def test_every_tool_but_the_change_tools_and_the_data_report_is_declared_read_only(self, mcp_client):
+    def test_every_tool_but_the_change_tools_and_the_data_report_is_declared_read_only_and_only_change_watchlist_destructive(self, mcp_client):
         changing = set()
         for tool in rpc(mcp_client, "tools/list").json()["result"]["tools"]:
-            assert tool["annotations"]["destructiveHint"] is False
+            assert tool["annotations"]["destructiveHint"] is (tool["name"] == "change_watchlist")
             if tool["annotations"]["readOnlyHint"] is not True:
                 changing.add(tool["name"])
         assert changing == NOT_READ_ONLY_TOOLS
@@ -189,3 +189,10 @@ class TestReadOnlyGuarantee:
                 continue
             tool_data(call(mcp_client, tool["name"], arguments))
         assert table_counts() == before
+
+
+class TestWatchlistAnnotation:
+    def test_change_watchlist_alone_is_declared_destructive_because_a_remove_deletes_the_position_target(self, mcp_client):
+        tools = {tool["name"]: tool["annotations"] for tool in rpc(mcp_client, "tools/list").json()["result"]["tools"]}
+        assert tools["change_watchlist"]["destructiveHint"] is True
+        assert [name for name, annotations in tools.items() if annotations["destructiveHint"]] == ["change_watchlist"]

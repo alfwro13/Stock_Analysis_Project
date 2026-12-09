@@ -245,6 +245,11 @@ class TestChange:
             text = refusal(mcp_client, "change_watchlist", {"action": "add", "ticker": TICKER})
         assert text == writes.FAILED and "shadow" not in text
 
+    def test_a_failed_write_logs_only_the_exception_type(self, mcp_client, writes_on, caplog):
+        with patch("mcp_server.writes.add_watchlist_ticker", side_effect=RuntimeError("secret-path /etc/shadow")):
+            refusal(mcp_client, "change_watchlist", {"action": "add", "ticker": TICKER})
+        assert "RuntimeError" in caplog.text and "shadow" not in caplog.text
+
     def test_the_state_changing_under_the_lock_refuses_and_marks_the_row(self, mcp_client, writes_on, remote_notifications):
         real = writes._state
         calls = []
@@ -311,6 +316,14 @@ class TestChange:
         result = change(mcp_client, "add")
         assert result["status"] == "executed" and TICKER in get_watchlist_tickers()
         assert log_rows("id = ?", result["change_id"])[0]["status"] == "executed" and remote_notifications == []
+
+    def test_a_failed_notification_logs_only_the_exception_type(self, mcp_client, writes_on, monkeypatch, caplog):
+        def broken(*args):
+            raise RuntimeError("price cache unreadable")
+
+        monkeypatch.setattr(writes, "_event", broken)
+        change(mcp_client, "add")
+        assert "RuntimeError" in caplog.text and "price cache unreadable" not in caplog.text
 
 
 class TestRemoveAndUndo:
