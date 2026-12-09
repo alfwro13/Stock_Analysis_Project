@@ -1333,6 +1333,37 @@ def test_migrate_db_nulls_profile_placeholders_and_ticker_names_idempotently():
 
 
 @pytest.mark.db
+@pytest.mark.restore_tables("asset_profiles", "data_migrations")
+def test_migrate_db_requeues_nameless_profiles_once_and_nulls_empty_sectors():
+    conn = _conn()
+    try:
+        cursor = conn.cursor()
+        conn.execute("DELETE FROM data_migrations WHERE name = 'asset_profiles_nameless_requeued'")
+        conn.execute(
+            "INSERT OR REPLACE INTO asset_profiles (ticker, company_name, sector, industry, last_verified_date) "
+            "VALUES ('ZZRQ1.L', NULL, NULL, NULL, '2026-09-27 04:00:03')"
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO asset_profiles (ticker, company_name, sector, industry, last_verified_date) "
+            "VALUES ('ZZRQ2', 'Real Co', '', ' ', '2026-10-03 04:00:00')"
+        )
+        conn.commit()
+        db_schema.migrate_db(conn, cursor)
+        fund = conn.execute("SELECT last_verified_date FROM asset_profiles WHERE ticker = 'ZZRQ1.L'").fetchone()
+        assert fund["last_verified_date"] is None
+        named = conn.execute("SELECT sector, industry, last_verified_date FROM asset_profiles WHERE ticker = 'ZZRQ2'").fetchone()
+        assert (named["sector"], named["industry"], named["last_verified_date"]) == (None, None, "2026-10-03 04:00:00")
+
+        conn.execute("UPDATE asset_profiles SET last_verified_date = '2026-12-10 05:00:00' WHERE ticker = 'ZZRQ1.L'")
+        conn.commit()
+        db_schema.migrate_db(conn, cursor)
+        fund = conn.execute("SELECT last_verified_date FROM asset_profiles WHERE ticker = 'ZZRQ1.L'").fetchone()
+        assert fund["last_verified_date"] == "2026-12-10 05:00:00"
+    finally:
+        conn.close()
+
+
+@pytest.mark.db
 @pytest.mark.restore_tables("asset_profiles", "stock_signals")
 def test_migrate_db_nulls_sector_country_fund_pe_and_summary_placeholders_idempotently():
     conn = _conn()

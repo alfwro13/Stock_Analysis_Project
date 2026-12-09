@@ -2874,6 +2874,28 @@ def migrate_db(conn, cursor) -> None:
 
     try:
         cleared = 0
+        for column in ("sector", "industry"):
+            cursor.execute(f"UPDATE asset_profiles SET {column} = NULL WHERE TRIM({column}) = ''")
+            cleared += cursor.rowcount
+        if cleared:
+            logger.info("[MIGRATION] Set %d empty asset_profiles sector/industry values to NULL.", cleared)
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to clear empty asset_profiles sector/industry values: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'asset_profiles_nameless_requeued'")
+        if cursor.fetchone() is None:
+            # Nulling ticker-equal names left the rows inside the Fundamentals Profiler's 90-day window; Yahoo's longName fills most on a fresh fetch.
+            cursor.execute("UPDATE asset_profiles SET last_verified_date = NULL WHERE company_name IS NULL AND last_verified_date IS NOT NULL")
+            requeued = cursor.rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('asset_profiles_nameless_requeued')")
+            conn.commit()
+            logger.info("[MIGRATION] Queued %d nameless asset profiles for the next Fundamentals Profiler run.", requeued)
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to queue nameless asset profiles: %s", e)
+
+    try:
+        cleared = 0
         for column in ("sector", "country"):
             cursor.execute(f"UPDATE stock_signals SET {column} = NULL WHERE {column} IN ('Unclassified', 'Unknown')")
             cleared += cursor.rowcount
