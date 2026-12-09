@@ -242,9 +242,9 @@ def update_single_profile(ticker: str) -> bool:
         industry = info.get('industry') or None
         country = info.get('country') or None
         exchange = info.get('exchange') or None
-        currency = info.get('currency', 'USD')
-        quote_type = info.get('quoteType', 'EQUITY')
-        summary = info.get('longBusinessSummary', 'No business summary available.')
+        currency = info.get('currency') or None
+        quote_type = info.get('quoteType') or None
+        summary = info.get('longBusinessSummary') or None
         last_verified = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
         cursor.execute('''

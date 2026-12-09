@@ -2432,6 +2432,18 @@ def test_has_stock_signals_row_false_when_missing():
     assert accounts_engine._has_stock_signals_row('ZZNOSIGROW') is False
 
 
+@pytest.mark.parametrize("info, expected", [
+    ({"shortName": "Short Co", "longName": "Long Company Inc."}, "Short Co"),
+    ({"longName": "Long Company Inc."}, "Long Company Inc."),
+    ({"shortName": "ZZNAME.L", "longName": "Real Name plc"}, "Real Name plc"),
+    ({"shortName": "ZZNAME.L"}, None),
+    ({}, None),
+])
+def test_resolve_watchlist_metadata_company_name_prefers_short_name_and_never_the_ticker(monkeypatch, info, expected):
+    monkeypatch.setattr(accounts_engine.yahoo_engine, "get_ticker_info", lambda ticker: info)
+    assert accounts_engine.resolve_watchlist_metadata("ZZNAME.L")["company_name"] == expected
+
+
 @pytest.mark.db
 def test_add_watchlist_ticker_stores_the_resolved_metadata_and_refuses_an_unsafe_ticker(monkeypatch):
     from db.database import get_watchlist_account, get_watchlist_items, remove_watchlist_ticker

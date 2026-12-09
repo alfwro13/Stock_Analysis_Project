@@ -880,3 +880,15 @@ class TestProfileNamesAndPlaceholders:
         row = self._write(tmp_path, "0PZZPROF2.L", {"shortName": "0PZZPROF2.L", "quoteType": "MUTUALFUND", "sector": "", "exchange": None})
         assert row["company_name"] is None
         assert row["sector"] is None and row["industry"] is None and row["country"] is None and row["exchange"] is None
+
+    def test_missing_currency_quote_type_and_summary_are_null(self, tmp_path):
+        row = self._write(tmp_path, "ZZPROFNULL", {"shortName": "Null Co"})
+        assert row["currency"] is None and row["quote_type"] is None and row["business_summary"] is None
+
+    def test_empty_currency_quote_type_and_summary_are_null(self, tmp_path):
+        row = self._write(tmp_path, "ZZPROFNULL2", {"shortName": "Null Co", "currency": "", "quoteType": "", "longBusinessSummary": ""})
+        assert row["currency"] is None and row["quote_type"] is None and row["business_summary"] is None
+
+    def test_real_currency_quote_type_and_summary_are_kept(self, tmp_path):
+        row = self._write(tmp_path, "ZZPROFREAL", {"shortName": "Real Co", "currency": "GBP", "quoteType": "ETF", "longBusinessSummary": "Does things."})
+        assert (row["currency"], row["quote_type"], row["business_summary"]) == ("GBP", "ETF", "Does things.")

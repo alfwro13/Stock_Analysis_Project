@@ -1068,3 +1068,36 @@ class TestUpsertFundamentalsName:
         assert self._name() == "Good Fund"
         _upsert_fundamentals(self.TICKER, {"shortName": self.TICKER})
         assert self._name() == "Good Fund"
+
+
+class TestUpsertFundamentalsMissingProfileFieldsAreNull:
+    TICKER = "ZZUPSNULL"
+
+    def _row(self, info):
+        _upsert_fundamentals(self.TICKER, info)
+        conn = _db.get_connection()
+        try:
+            return conn.execute("SELECT sector, country, trailing_pe FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()
+        finally:
+            conn.close()
+
+    def test_missing_sector_and_country_are_null(self):
+        row = self._row({"shortName": "Test Co", "quoteType": "EQUITY", "trailingPE": 12.0})
+        assert row["sector"] is None and row["country"] is None
+        assert row["trailing_pe"] == 12.0
+
+    def test_empty_country_is_null_and_category_still_fills_sector(self):
+        row = self._row({"shortName": "Test Fund", "quoteType": "MUTUALFUND", "category": "Global Equity", "country": ""})
+        assert row["sector"] == "Global Equity" and row["country"] is None
+
+    def test_united_kingdom_is_abbreviated(self):
+        row = self._row({"shortName": "Test Co", "quoteType": "EQUITY", "sector": "Energy", "country": "United Kingdom"})
+        assert (row["sector"], row["country"]) == ("Energy", "UK")
+
+    @pytest.mark.parametrize("quote_type", ["ETF", "MUTUALFUND"])
+    def test_fund_trailing_pe_is_null(self, quote_type):
+        assert self._row({"shortName": "Test Fund", "quoteType": quote_type, "trailingPE": 25.0})["trailing_pe"] is None
+
+    @pytest.mark.parametrize("quote_type", ["ETF", "MUTUALFUND"])
+    def test_fund_without_category_or_sector_gets_the_fund_sector(self, quote_type):
+        assert self._row({"shortName": "Test Fund", "quoteType": quote_type})["sector"] == "Fund"

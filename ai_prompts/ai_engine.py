@@ -695,9 +695,9 @@ X-RAY PORTFOLIO RISK METRICS
 {xray_context}
 
 =========================================================
-ASSET DATA: {stock_data.get('company_name', ticker)} ({stock_data.get('ticker', ticker)})
+ASSET DATA: {stock_data.get('company_name') or ticker} ({stock_data.get('ticker', ticker)})
 =========================================================
-Sector: {stock_data.get('sector', 'Unknown')}
+Sector: {stock_data.get('sector') or 'Unknown'}
 Current Price: {current_price_str} {stock_currency}
 52-Week Range: {low_52} - {high_52}
 System Verdict: {overall_signal} (Score: {composite_score}/100)

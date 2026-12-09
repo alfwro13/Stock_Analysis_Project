@@ -2872,6 +2872,20 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to clear asset_profiles/stock_signals placeholders: %s", e)
 
+    try:
+        cleared = 0
+        for column in ("sector", "country"):
+            cursor.execute(f"UPDATE stock_signals SET {column} = NULL WHERE {column} IN ('Unclassified', 'Unknown')")
+            cleared += cursor.rowcount
+        cursor.execute("UPDATE stock_signals SET trailing_pe = NULL WHERE quote_type IN ('ETF', 'MUTUALFUND') AND trailing_pe IS NOT NULL")
+        cleared += cursor.rowcount
+        cursor.execute("UPDATE asset_profiles SET business_summary = NULL WHERE business_summary = 'No business summary available.'")
+        cleared += cursor.rowcount
+        if cleared:
+            logger.info("[MIGRATION] Set %d stock_signals sector/country placeholders, fund trailing P/E values and placeholder business summaries to NULL.", cleared)
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to clear stock_signals sector/country, fund P/E and summary placeholders: %s", e)
+
     # smgb_predictions: add prediction_type column + composite unique (target_date, prediction_type)
     try:
         cursor.execute("PRAGMA table_info(smgb_predictions)")
