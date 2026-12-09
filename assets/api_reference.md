@@ -1015,7 +1015,7 @@ Maps one EU Freetrade instrument to a Yahoo ticker by hand, or clears the mappin
 ### `GET /api/universe/profiler-status`
 
 Returns the Fundamentals Data Profiler queue breakdown plus the last scheduler run.
-The queue counts only tickers the profiler can actually fetch: blacklisted (`data/freetrade_blacklist.json`), synthetic (`TBILL-*`, `PENSION-*`), non-Yahoo registry series and Settings-page Ignored Tickers are excluded and reported as `excluded_count`. `pending_count` is therefore exactly what the next batch draws from. A batch takes Portfolio/Watchlist tickers first, then never-profiled tickers, then the oldest `last_verified_date`.
+The queue counts only tickers the profiler can actually fetch: blacklisted (`data/freetrade_blacklist.json`), synthetic (`TBILL-*`, `PENSION-*`), non-Yahoo registry series and Settings-page Ignored Tickers are excluded and reported as `excluded_count`. `pending_count` is therefore exactly what the next batch draws from. A batch takes Portfolio/Watchlist tickers first, then never-profiled tickers (a NULL `last_verified_date`, which includes profiles stored without a company name), then the oldest `last_verified_date`.
 The database reads run in request workers, so a slow status query does not hold up unrelated requests. The endpoint waits for the counts before responding.
 
 **Response**

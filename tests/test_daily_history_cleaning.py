@@ -139,6 +139,43 @@ class TestWriterPaths:
         assert len(pd.read_parquet(path)) == len(df) - first
 
 
+def _halved(df):
+    halved = df.copy()
+    halved[list(writer._PRICE_COLUMNS)] = df[list(writer._PRICE_COLUMNS)] / 2
+    return halved
+
+
+class TestStoredPrefix:
+    """TTFW.L shape: a new listing's full answer later starts five sessions after its stored first bar."""
+
+    def _stored(self, tmp_path):
+        path = tmp_path / "TTFW.L.parquet"
+        _bars(_pence(12, 60.0), volume=5000.0, start="2026-11-20").to_parquet(path)
+        return path
+
+    def test_stored_bars_before_the_answer_are_kept_and_rescaled(self, tmp_path, caplog):
+        path = self._stored(tmp_path)
+        stored = pd.read_parquet(path)
+        answer = stored.iloc[5:].copy()
+        answer[list(writer._PRICE_COLUMNS)] *= 0.98
+        with caplog.at_level("WARNING", logger=writer.logger.name):
+            written = writer.write_daily_history(answer, path)
+        assert len(written) == 12
+        assert written.index[0] == stored.index[0]
+        assert written["Close"].iloc[:5].tolist() == pytest.approx((stored["Close"].iloc[:5] * 0.98).tolist())
+        assert "shrank" not in caplog.text
+
+    def test_a_split_sized_overlap_mismatch_keeps_the_answer_alone(self, tmp_path):
+        path = self._stored(tmp_path)
+        answer = _halved(pd.read_parquet(path).iloc[5:])
+        assert len(writer.write_daily_history(answer, path)) == 7
+
+    def test_an_answer_with_no_overlap_keeps_the_answer_alone(self, tmp_path):
+        path = self._stored(tmp_path)
+        answer = _bars(_pence(15, 60.0), volume=5000.0, start="2026-12-08")
+        assert len(writer.write_daily_history(answer, path)) == 15
+
+
 class TestShrinkWarning:
     def _stored(self, tmp_path, n=40):
         path = tmp_path / "SHRK.parquet"
@@ -149,7 +186,7 @@ class TestShrinkWarning:
         path = self._stored(tmp_path)
         stored = pd.read_parquet(path)
         with caplog.at_level("WARNING", logger=writer.logger.name):
-            writer.write_daily_history(stored.iloc[10:], path)
+            writer.write_daily_history(_halved(stored.iloc[10:]), path)
         assert "Daily history for SHRK shrank from 40 to 30 bars" in caplog.text
 
     @pytest.mark.parametrize("keep", [slice(None), slice(0, 40)])

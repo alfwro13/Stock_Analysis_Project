@@ -24,6 +24,8 @@ UNIT_FLIP_RATIO_RANGE = (70.0, 150.0)
 UNIT_FLIP_PERSISTENT_BARS = 20
 LISTING_BREAK_RATIO = 150.0
 LISTING_BREAK_MIN_ZERO_VOLUME_BARS = 5
+# Overlapping closes within this band are the same listing re-adjusted for dividends; outside it (split, unit flip, reissued symbol) they cannot be joined.
+STORED_PREFIX_RATIO_RANGE = (0.9, 1.1)
 _PRICE_COLUMNS = ("Open", "High", "Low", "Close")
 
 _session_lookup_failed: Dict[str, float] = {}
@@ -144,6 +146,27 @@ def prepare_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.Da
     return apply_saved_repairs(ticker, df)
 
 
+def _prepend_stored_bars(ticker: str, older: pd.DataFrame, stored: pd.DataFrame, df: pd.DataFrame) -> pd.DataFrame:
+    """Yahoo can drop a new listing's first sessions from a full answer; the stored bars before its first bar are kept, rescaled to its adjustment, when the overlapping closes agree."""
+    overlap = df.index.intersection(stored.index)
+    if overlap.empty:
+        return df
+    stored_close = stored.loc[overlap, "Close"].to_numpy(float)
+    answer_close = df.loc[overlap, "Close"].to_numpy(float)
+    usable = (stored_close > 0) & (answer_close > 0)
+    if not usable.any():
+        return df
+    ratio = float(np.median(answer_close[usable] / stored_close[usable]))
+    low, high = STORED_PREFIX_RATIO_RANGE
+    if not low <= ratio <= high:
+        return df
+    kept = older.copy()
+    columns = [c for c in _PRICE_COLUMNS if c in kept.columns]
+    kept[columns] = kept[columns].to_numpy(float) * ratio
+    logger.info("Kept %s stored daily bars for %s before Yahoo's first bar %s.", len(kept), ticker, df.index[0].date())
+    return trim_listing_break(ticker, pd.concat([kept, df]).sort_index())
+
+
 def write_daily_history(df: pd.DataFrame, path) -> pd.DataFrame:
     """Yahoo answers with a symbol's last bar alone once its listing is gone or damaged (found 2026-10-16: replacing the file erased 475-508 stored bars for 23 tickers); when the answer fails to cover at least as many stored in-window bars as it carries, the stored bars are kept and the answer is merged in. Returns the frame written."""
     try:
@@ -158,6 +181,8 @@ def write_daily_history(df: pd.DataFrame, path) -> pd.DataFrame:
             merged = pd.concat([stored[~stored.index.isin(df.index)], df]).sort_index()
             df = trim_listing_break(ticker, merged[merged.index >= merged.index[-1] - pd.DateOffset(years=HISTORY_YEARS)])
             logger.info("Kept %s stored daily bars for %s: Yahoo returned only its newest bar(s).", uncovered, ticker)
+        elif uncovered:
+            df = _prepend_stored_bars(ticker, stored[(stored.index >= window_start) & (stored.index < df.index[0])], stored, df)
         stored_in_window = stored[stored.index >= df.index[-1] - pd.DateOffset(years=HISTORY_YEARS)]
         if len(df) < len(stored_in_window):
             logger.warning(

@@ -1795,10 +1795,15 @@ def test_write_daily_history_lets_a_rolling_window_drop_bars_older_than_two_year
     from daily_history_writer import write_daily_history
 
     stored = _stored_history(tmp_path, periods=520, start="2024-01-01")
-    window = stored[stored.index >= stored.index[-1] - pd.DateOffset(years=2)].iloc[10:]
+    newer = stored.iloc[-10:].copy()
+    newer.index = pd.bdate_range(stored.index[-1] + pd.offsets.BDay(), periods=10)
+    extended = pd.concat([stored, newer])
+    window = extended[extended.index >= extended.index[-1] - pd.DateOffset(years=2)]
     write_daily_history(window, tmp_path / "ZZKEEP.parquet")
 
-    assert len(pd.read_parquet(tmp_path / "ZZKEEP.parquet")) == len(window)
+    written = pd.read_parquet(tmp_path / "ZZKEEP.parquet")
+    assert len(written) == len(window)
+    assert written.index[0] == window.index[0] > stored.index[0]
 
 
 def test_write_daily_history_writes_when_nothing_is_stored_or_the_stored_file_is_unreadable(tmp_path):
