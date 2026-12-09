@@ -3,7 +3,7 @@ from typing import Any, Optional
 from accounts import portfolio_metrics_engine
 from accounts.accounts_engine import newest_quote_epoch, oldest_quote_epoch, quote_epochs
 from constants import MCP_WEEK_CHANGE_SESSIONS, MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
-from helpers.price_history_helpers import session_window_change_pct
+from helpers.price_history_helpers import LAGGING_PRICE_MAX_BARS, session_window_change_pct
 from helpers.portfolio_service import persisted_fx_reads
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_synthetic_ticker
@@ -22,7 +22,7 @@ _HOLDING_UNITS = {
     "allocation_pct": "percent of the row's own account equity (an account's rows add to 100), not of the whole portfolio (get_xray has that)",
     "day_change": "per share since the previous close, in market_price_currency",
     "day_change_pct": "percent since the previous close (regular session only)",
-    "week_change_pct": f"percent over the last {MCP_WEEK_CHANGE_SESSIONS} sessions: to the last stored close when stored history ends at market_price (week_change_is_live false); from today's open until today's bar is stored, from the close {MCP_WEEK_CHANGE_SESSIONS} sessions before today to market_price (week_change_is_live true); otherwise null (named in missing)",
+    "week_change_pct": f"percent over the last {MCP_WEEK_CHANGE_SESSIONS} sessions: to the stored close equal to market_price when stored history ends there or up to {LAGGING_PRICE_MAX_BARS} bars later (week_change_is_live false); from today's open until today's bar is stored, from the close {MCP_WEEK_CHANGE_SESSIONS} sessions before today to market_price (week_change_is_live true); otherwise null (named in missing)",
     "week_change_is_live": "true when week_change_pct runs to a market_price not yet in stored history (live quote, or today's close before its bar is stored); null with week_change_pct",
     "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended hours only, never mixed into market_price or day_change; omitted outside those windows and always for LSE",
     "extended_hours_as_of": "UTC time of the extended-hours tick itself (Yahoo preMarketTime / postMarketTime), not the fetch time; omitted without a tick or time",
