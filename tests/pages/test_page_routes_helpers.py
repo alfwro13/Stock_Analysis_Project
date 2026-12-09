@@ -472,3 +472,40 @@ def test_intraday_chart_revision_tracks_files_and_display_inputs(tmp_path):
         with patch("pages.page_helpers.load_config", return_value={"USER_TIMEZONE": "changed-zone"}):
             assert intraday_chart_revision("STEP4REV") != history
         assert intraday_chart_revision("../ESCAPE") == ""
+
+
+class TestMeanReversionBadgeLiquidityFloor:
+    ROW = {"quant_close_price": 110, "sma_200": 100, "rsi_14": 25}
+
+    @staticmethod
+    def _names(row):
+        return [t["name"] for t in compute_badge_tags(row)["report_tags"]]
+
+    def test_tag_needs_the_report_liquidity_floor(self):
+        assert "Mean Reversion Setup" not in self._names(dict(self.ROW))
+        assert "Mean Reversion Setup" not in self._names({**self.ROW, "report_liquid": False})
+        assert "Mean Reversion Setup" in self._names({**self.ROW, "report_liquid": True})
+
+    def test_liquid_but_not_oversold_gets_no_tag(self):
+        assert "Mean Reversion Setup" not in self._names({**self.ROW, "rsi_14": 50, "report_liquid": True})
+
+
+class TestBuildRowsSetReportLiquid:
+    DB_ROWS = [
+        {"ticker": "AAA", "quant_close_price": 110, "currency": "USD", "sma_200": 100, "rsi_14": 25},
+        {"ticker": "BBB", "quant_close_price": 110, "currency": "USD", "sma_200": 100, "rsi_14": 25},
+        {"ticker": "CCC", "quant_close_price": 110, "currency": "USD", "sma_200": 100, "rsi_14": 25},
+    ]
+
+    def test_portfolio_rows_compute_the_liquid_set_in_one_batch(self):
+        from pages import page_data_portfolio as pdp
+        enrichments = {k: {} for k in ("pattern_tags", "confluence", "regime_score", "buy_recommendation", "sector_momentum", "shortlist", "reverse_dcf")}
+        with patch.object(pdp, "load_signal_enrichments", return_value=enrichments), \
+             patch.object(pdp, "report_liquid_tickers", return_value={"AAA"}) as liquid:
+            rows = pdp.build_portfolio_rows(self.DB_ROWS, ["AAA", "BBB"])
+        assert liquid.call_count == 1
+        assert {r["ticker"] for r in liquid.call_args.args[0]} == {"AAA", "BBB"}
+        by_ticker = {r["ticker"]: r for r in rows}
+        assert by_ticker["AAA"]["report_liquid"] is True and by_ticker["BBB"]["report_liquid"] is False
+        assert [t["name"] for t in by_ticker["AAA"]["report_tags"]] == ["Mean Reversion Setup"]
+        assert by_ticker["BBB"]["report_tags"] == []

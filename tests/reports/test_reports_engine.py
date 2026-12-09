@@ -443,3 +443,26 @@ class TestLiquidityFloor:
             conn.close()
         # 50p * 1,000,000 = 500,000 GBP passes; 50p * 150,000 = 75,000 GBP fails (unconverted it would read 7.5M and pass)
         assert self._names(report) == {"TSTLIQ_OK", "TSTLIQ_PENCE"}
+
+    def test_report_liquid_tickers_returns_the_passing_set_for_only_the_given_rows(self):
+        from db.helpers import report_liquid_tickers, report_quant_fresh_since
+        self._seed()
+        rows = [{"ticker": t, "close_price": 100.0, "currency": "USD"} for t in ("TSTLIQ_OK", "TSTLIQ_FLAT", "TSTLIQ_THIN", "TSTLIQ_SHORT", "0PTSTLIQ.L", "TSTLIQ_UNSEEN")]
+        assert report_liquid_tickers(rows, report_quant_fresh_since()) == {"TSTLIQ_OK"}
+        assert report_liquid_tickers([rows[0]], report_quant_fresh_since()) == {"TSTLIQ_OK"}
+        assert report_liquid_tickers([rows[1]], report_quant_fresh_since()) == set()
+        assert report_liquid_tickers([], report_quant_fresh_since()) == set()
+
+    def test_report_liquid_tickers_applies_the_price_floor_and_tolerates_a_missing_close(self):
+        from db.helpers import report_liquid_tickers, report_quant_fresh_since
+        self._seed()
+        since = report_quant_fresh_since()
+        assert report_liquid_tickers([{"ticker": "TSTLIQ_OK", "close_price": 0.05, "currency": "USD"}], since) == set()
+        assert report_liquid_tickers([{"ticker": "TSTLIQ_OK", "close_price": None, "currency": "USD"}], since) == set()
+
+    def test_report_liquid_tickers_chunks_a_long_ticker_list(self):
+        from db.helpers import report_liquid_tickers, report_quant_fresh_since
+        self._seed()
+        rows = [{"ticker": f"TSTLIQ_NONE{i}", "close_price": 100.0, "currency": "USD"} for i in range(2000)]
+        rows.append({"ticker": "TSTLIQ_OK", "close_price": 100.0, "currency": "USD"})
+        assert report_liquid_tickers(rows, report_quant_fresh_since()) == {"TSTLIQ_OK"}

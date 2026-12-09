@@ -486,7 +486,7 @@ def is_garp_tenbagger(row: dict, market_cap: Optional[float]) -> bool:
 
 
 def is_mean_reversion_setup(row: dict, max_rsi: float = MEAN_REVERSION_DEFAULT_MAX_RSI) -> bool:
-    """Mirrors reports.reports_engine.get_mean_reversion_setups()'s WHERE clause via the shared constant above."""
+    """Mirrors reports.reports_engine.get_mean_reversion_setups()'s WHERE clause via the shared constant above; the report's liquidity floor is applied by the caller via db.helpers.report_liquid_tickers."""
     close, sma_200, rsi = row.get('close_price'), row.get('sma_200'), row.get('rsi_14')
     if None in (close, sma_200, rsi):
         return False

@@ -57,7 +57,7 @@ def get_pattern_tags_by_ticker(tickers: list) -> dict:
 
 
 def compute_badge_tags(row_dict: dict) -> dict:
-    """Badges shared by Portfolio, Watchlist and Stock Detail so they never drift; row_dict needs setup_tags (raw JSON), quant_close_price, market_cap, trap_phase, bubble_flag, pattern_detections and the stock_signals fundamentals."""
+    """Badges shared by Portfolio, Watchlist and Stock Detail so they never drift; row_dict needs setup_tags (raw JSON), quant_close_price, market_cap, trap_phase, bubble_flag, pattern_detections, report_liquid (bool: the ticker passes db.helpers.report_liquid_tickers) and the stock_signals fundamentals."""
     if row_dict.get('setup_tags'):
         try:
             setup_tags_list = json.loads(row_dict['setup_tags'])
@@ -75,8 +75,8 @@ def compute_badge_tags(row_dict: dict) -> dict:
         report_tags.append({'name': 'Quality on Sale', 'tooltip': 'Meets the Market Reports Quality on Sale screen: near its 52-week low despite solid fundamentals.'})
     if is_garp_tenbagger(screen_row, row_dict.get('market_cap')):
         report_tags.append({'name': 'GARP Tenbagger', 'tooltip': 'Meets the Market Reports GARP Tenbaggers screen: low PEG with strong growth (Peter Lynch style).'})
-    if is_mean_reversion_setup(screen_row):
-        report_tags.append({'name': 'Mean Reversion Setup', 'tooltip': 'Meets the Market Reports Mean Reversion screen: oversold RSI within a longer-term uptrend.'})
+    if is_mean_reversion_setup(screen_row) and row_dict.get('report_liquid'):
+        report_tags.append({'name': 'Mean Reversion Setup', 'tooltip': 'Meets the Market Reports Mean Reversion screen: oversold RSI within a longer-term uptrend, and passes its liquidity floor.'})
     if is_dividend_harvest_candidate(screen_row):
         report_tags.append({'name': 'Dividend Harvest', 'tooltip': 'Meets the Market Reports Dividend Harvest screen: solid yield and a healthy composite score, with an ex-dividend date still to come.'})
 
