@@ -22,7 +22,7 @@ class TestProtectProfits:
 
     def test_stop_levels_are_set_as_low_targets_that_only_move_up(self, mcp_client):
         text = _render(mcp_client)
-        assert "change_position_target(account=<the row's scope_id>, ticker=<ticker>, low_limit=<level>) once per named row" in text
+        assert "change_position_target(account=<the position's account scope_id>, ticker=<ticker>, low_limit=<level>) once per named row" in text
         assert "confirm_change" not in text
         assert "a trailing stop only moves up" in text
         assert "Trims and Treasury Bills stay suggestions" in text

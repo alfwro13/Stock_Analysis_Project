@@ -31,16 +31,18 @@ from risk.xray_engine import BENCHMARK_SYMBOL
 
 from .. import freshness
 from ..discovery import CompositeScore, list_flags
-from ..envelope import COMPOSITE_SCORE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units
+from ..envelope import COMPOSITE_SCORE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units, without_nulls
 from ..server import READ_ONLY, server
 from ..prices import cached_price, refresh_behind_quotes
 
 _UNITS = {
     "filters": "scope (all, held, or watchlist_only = not held), min_composite_score and only_buy_recommended apply before paging; a ticker without the value never matches that filter",
     "limit/offset": f"limit 1 to {MCP_WATCHLIST_MAX_ROWS} (default {MCP_WATCHLIST_DEFAULT_ROWS}; larger is refused); offset counts matches in the Watchlist page's order. total_matches counts all matches, truncated says more remain, next_offset is the next page's offset (null on the last). missing names only this page's tickers",
-    "compact": "when true, null fields are left out of the row, so an absent field means not available, never zero",
+    "compact": "when true, a row leaves out null fields (not available, never zero), name and sector (get_ticker_snapshot has them), held, price.stale and signals_stale when false, and signals_as_of when signals_stale is false",
+    "view": "full (default) or targets: every row with only ticker, currency, price (value, as_of, stale), atr_pct and position_targets, null fields left out, for reviewing Position Targets; a row without position_targets has none set",
     "price.value": PRICE_VALUE_UNITS,
-    "price.source": "shared_cache: the Market Pulse cache; nightly_price: the nightly stock_signals price, used when the cache predates the exchange's last close, trails the nightly price or has none",
+    "price.currency": "left out when it equals the row's currency",
+    "price.source": "nightly_price: the nightly stock_signals price, used when the Market Pulse cache predates the exchange's last close, trails the nightly price or has none; left out for the Market Pulse cache (the usual source)",
     "price.day_change/day_change_pct": PRICE_DAY_CHANGE_UNITS,
     "price.stale": f"judged on the ticker's own exchange session: while open, older than the refresh floor (5 minutes or twice the refresh interval); while closed, taken over {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close. Each call first fetches the page's behind and missing quotes (mutual funds aside) and waits up to {MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS} seconds, so stale means that fetch had not finished, the exchange just opened, or no fetch or nightly run has replaced a pre-close quote yet",
     "freshness": "behind when any returned row (mutual funds aside) has price.stale true; freshness.reason names them",
@@ -102,14 +104,42 @@ def _stale_reason(stale: list, cap: int = 10) -> Optional[str]:
     return f"{len(stale)} returned Watchlist ticker(s) have price.stale true (see units price.stale): {named}"
 
 
-def _without_nulls(value: Any) -> Any:
-    if not isinstance(value, dict):
-        return value
-    kept = {key: _without_nulls(item) for key, item in value.items()}
-    return {key: item for key, item in kept.items() if item is not None and item != {}}
+_TARGETS_VIEW_FIELDS = ("ticker", "currency", "price", "atr_pct", "position_targets")
+_COMPACT_DROPPED = ("name", "sector")
 
 
-_DESCRIPTION_TEXT = "Watchlist tickers with their key signals, as the Watchlist page shows them and in its order: regular-session price, System Verdict and composite score, trend, RSI, momentum, ML confidence, Trap Monitor phase, Signal Pillar Confluence, Buy Recommendation, Regime-Weighted Conviction Score, Position Targets and next earnings. Tickers you also hold are included and flagged held. Returns one page (default 25, at most 50 tickers); total_matches, truncated and next_offset say whether to ask for more with offset, and scope, min_composite_score and only_buy_recommended narrow the list first. Behind quotes on the returned page are fetched first (a short wait), so prices are as fresh as the market allows. A value that is not available is null and listed in missing."
+def _shown_price(price: Optional[dict], currency: Optional[str], compact: bool, targets_view: bool) -> Optional[dict]:
+    if price is None:
+        return None
+    shown = dict(price)
+    if shown["source"] == "shared_cache":
+        del shown["source"]
+    if shown["currency"] == currency:
+        del shown["currency"]
+    if targets_view:
+        shown = {key: shown.get(key) for key in ("value", "currency", "as_of", "stale") if key in shown}
+    if compact and shown.get("stale") is False:
+        del shown["stale"]
+    return shown
+
+
+def _shown_row(entry: dict, compact: bool, targets_view: bool) -> dict:
+    row = {**entry, "price": _shown_price(entry["price"], entry["currency"], compact, targets_view)}
+    if targets_view:
+        return without_nulls({key: row.get(key) for key in _TARGETS_VIEW_FIELDS})
+    if not compact:
+        return row
+    for key in _COMPACT_DROPPED:
+        row.pop(key)
+    if row["held"] is False:
+        del row["held"]
+    if row["signals_stale"] is False:
+        del row["signals_stale"]
+        row.pop("signals_as_of")
+    return without_nulls(row)
+
+
+_DESCRIPTION_TEXT = "Watchlist tickers with their key signals, as the Watchlist page shows them and in its order: regular-session price, System Verdict and composite score, trend, RSI, momentum, ML confidence, Trap Monitor phase, Signal Pillar Confluence, Buy Recommendation, Regime-Weighted Conviction Score, Position Targets and next earnings. Tickers you also hold are included and flagged held. Returns one page (default 25, at most 50 tickers); total_matches, truncated and next_offset say whether to ask for more with offset, and scope, min_composite_score and only_buy_recommended narrow the list first; view=targets gives only price, atr_pct and Position Targets per row. Behind quotes on the returned page are fetched first (a short wait), so prices are as fresh as the market allows. A value that is not available is null and listed in missing."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 
@@ -120,7 +150,8 @@ def get_watchlist(
     only_buy_recommended: Annotated[bool, Field(description="keep only tickers with a Buy Recommendation marked recommended")] = False,
     limit: Annotated[int, Field(ge=1, le=MCP_WATCHLIST_MAX_ROWS)] = MCP_WATCHLIST_DEFAULT_ROWS,
     offset: Annotated[int, Field(ge=0, le=MCP_WATCHLIST_MAX_OFFSET, description="matching tickers to skip, to read the next page")] = 0,
-    compact: Annotated[bool, Field(description="leave out every field that is null, to shorten each row")] = False,
+    compact: Annotated[bool, Field(description="leave out null fields, name, sector, false flags and the time of fresh signals, to shorten each row")] = False,
+    view: Annotated[Literal["full", "targets"], Field(description="targets: only price, atr_pct and position_targets per row, for reviewing Position Targets")] = "full",
 ) -> dict[str, Any]:
     tickers = list(dict.fromkeys(get_watchlist_tickers()))
     held = {ticker for ticker, flag in list_flags().items() if flag == "portfolio"}
@@ -134,11 +165,14 @@ def get_watchlist(
             if t in by_ticker and by_ticker[t]["composite_score"] is not None and by_ticker[t]["composite_score"] >= min_composite_score
         ]
 
-    confluence = evaluate_pillar_confluence_batch(tickers)
-    regime_scores = compute_regime_weighted_score_batch(tickers)
-    recommendations = evaluate_buy_recommendation_batch(
-        tickers, confluence_by_ticker=confluence, regime_score_by_ticker=regime_scores,
-    )
+    targets_view = view == "targets"
+    confluence, regime_scores, recommendations = {}, {}, {}
+    if not targets_view or only_buy_recommended:
+        confluence = evaluate_pillar_confluence_batch(tickers)
+        regime_scores = compute_regime_weighted_score_batch(tickers)
+        recommendations = evaluate_buy_recommendation_batch(
+            tickers, confluence_by_ticker=confluence, regime_score_by_ticker=regime_scores,
+        )
     bullish_confluences = sum(1 for t in tickers if (confluence.get(t) or {}).get("direction") == "bullish")
     buy_recommended = sum(1 for t in tickers if (recommendations.get(t) or {}).get("recommended"))
     if only_buy_recommended:
@@ -222,8 +256,10 @@ def get_watchlist(
         limits_set = {key: rounded(target[key], PRICE_PLACES) for key in ("low_limit", "high_limit") if target.get(key) is not None}
         if limits_set:
             entry["position_targets"] = limits_set
-        entries.append(_without_nulls(entry) if compact else entry)
+        entries.append(_shown_row(entry, compact, targets_view))
 
+    if targets_view:
+        no_change, no_ml, no_week52 = [], [], []
     missing = []
     if no_signals:
         missing.append(f"{len(no_signals)} Watchlist ticker(s) have no stock_signals row yet, so their signals are null: " + ", ".join(no_signals))
@@ -252,7 +288,8 @@ def get_watchlist(
     return envelope(
         {
             "count": len(entries), "total_matches": total, "truncated": next_offset is not None, "next_offset": next_offset,
-            "bullish_confluence_count": bullish_confluences, "buy_recommended_count": buy_recommended, "tickers": entries,
+            **({} if targets_view else {"bullish_confluence_count": bullish_confluences, "buy_recommended_count": buy_recommended}),
+            "tickers": entries,
         },
         as_of=max(known) if known else None, freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=True if stale_rows else None, behind_reason=_stale_reason(stale_rows),

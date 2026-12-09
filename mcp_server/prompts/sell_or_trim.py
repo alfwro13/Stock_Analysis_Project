@@ -48,7 +48,7 @@ def sell_or_trim(
         "3. Caps: each cap, broken or within, before and after the actions.\n"
         "4. Holdings checked and kept: one line each on why no action.\n"
         "5. Confidence (low, medium, high) and what would change your mind.\n"
-        "6. What to approve: ask me which stop levels to set. After I name them, call change_position_target(account=<the row's scope_id>, "
+        "6. What to approve: ask me which stop levels to set. After I name them, call change_position_target(account=<the position's account scope_id>, "
         "ticker=<ticker>, low_limit=<level>) once per named row and show me each result's summary and change_id. Sales, trims and Treasury Bills stay suggestions: I trade them myself.\n"
         f"7. {DATA_GAPS_SECTION}"
     )
