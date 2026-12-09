@@ -159,8 +159,9 @@ class TestDayPnl:
     def test_day_pnl_is_the_sum_of_the_day_change_get_holdings_shows_times_shares(self, mcp_client, holdings_book):
         self._seed_change("ZZMCPB", -0.5)
         first = holdings_book["first"]
-        holdings = tool_data(call(mcp_client, "get_holdings", {"account": f"acct:{first}"}))["data"]["holdings"]
-        expected = round(sum(h["day_change"] * h["shares"] for h in holdings), 2)
+        holdings = tool_data(call(mcp_client, "get_holdings", {"account": f"acct:{first}"}))["data"]
+        positions = [p for account in holdings["accounts"] for p in account["positions"]]
+        expected = round(sum(holdings["tickers"][p["ticker"]]["day_change"] * p["shares"] for p in positions), 2)
         data, rows = self._accounts(mcp_client)
         assert rows[first]["day_pnl"] == expected == 12.5
         assert not any(f"account {first}:" in item and "day_pnl" in item for item in data["missing"])
