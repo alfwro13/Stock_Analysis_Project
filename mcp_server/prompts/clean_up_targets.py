@@ -50,7 +50,7 @@ def clean_up_targets(
         f"   - far: a target more than {FAR_FROM_PRICE:.0%} away from the price, which will rarely fire on anything but a regime change;\n"
         "   - at odds with the data: a level the evidence argues against, such as a high target well below the analyst target_price "
         "or the ML price band, or a low target inside the normal daily range (atr_pct) that would fire on noise;\n"
-        "   - missing: no low and no high target;\n"
+        "   - missing: no low and no high target (a compact Watchlist row without position_targets has none);\n"
         "   - fine: none of the above.\n"
         "4. For every row that is not fine, call get_ticker_snapshot(ticker=<ticker>) for the trend and 52-week range, "
         "atr_stop_loss, the analyst target_price and the ML price band (price_q10 / price_q90); base any new level on these, "

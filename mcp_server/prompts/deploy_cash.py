@@ -7,7 +7,7 @@ from config import BASE_CURRENCY
 from ..scope import ACCOUNT_ALL, AccountArg
 from ..server import server
 from ..tools.pretrade_check import AmountArg
-from .shared import DATA_GAPS_SECTION, GROUND_RULES, policy_step, scope_text, valid_scope
+from .shared import DATA_GAPS_SECTION, GROUND_RULES, RESEARCH_STEP_TEXT, policy_step, scope_text, valid_scope
 
 
 @server.prompt(
@@ -31,8 +31,10 @@ def deploy_cash(
         "6. Call get_market_regime() for the market regime, stress and Fear & Greed.\n"
         "7. Call get_watchlist(only_buy_recommended=true) for the tickers I already watch that the dashboard rates a buy.\n"
         f'8. Call find_candidates(goal="diversify", account="{scope}") for tickers I neither hold nor watch that would spread the portfolio.\n'
-        f'9. Pick the two or three best options across steps 3, 7 and 8, then call pretrade_check(ticker=<option>, side="buy", account="{scope}", amount=<the part of {amount:.2f} meant for it>) for each, '
-        "and get_news(ticker=<option>) for headlines and sentiment. Treat a verdict as one input, not the answer, and say why when it is null.\n\n"
+        f"9. Pick the two or three best options across steps 3, 7 and 8. Call research_tickers(tickers=[...]) for the ones whose data is missing or behind, {RESEARCH_STEP_TEXT}\n"
+        f'10. Call pretrade_check(ticker=<option>, side="buy", account="{scope}", amount=<the part of {amount:.2f} meant for it>) for each option, '
+        "and get_news(ticker=<option>) for headlines and sentiment. Treat a verdict as one input, not the answer, and say why when it is null. "
+        "Mark an option whose price is still falling \"watch first\" instead of buying it today.\n\n"
         "Then answer with these sections, in this order:\n"
         "1. Cash and room: the cash available in the scope, and the policy limits (cash reserve, one position, sector, country, currency) that bound how much can go where, or \"no policy\".\n"
         f"2. Options: a table of up to three ways to deploy {amount:,.2f} {BASE_CURRENCY}, each with ticker, held, watched or new, amount, why, the position weight after, and the Heat Index tier after (from pretrade_check). A top-up of a holding is a valid option; so is keeping cash.\n"

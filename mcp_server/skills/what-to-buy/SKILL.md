@@ -16,12 +16,13 @@ Load the investing-principles skill as well; this playbook applies it. Use only 
 5. **Risk now.** Call `get_heat_index`. If it is Red, favour buys that lower it (low correlation, defensive sectors) and smaller sizes.
 6. **Candidates.** Gather ideas from several angles, all of them:
    - `find_candidates` with goal `diversify`, then `lower_heat`, then `add_to_watchlist` (default scope finds tickers neither held nor watched; run it once more with scope "watchlist" for watched tickers);
+   - `get_watchlist` with only_buy_recommended for watched tickers the dashboard rates a buy;
    - `screen_universe` with a minimum composite score and quality grade, filtered to the sectors that fill a gap;
    - two or three `get_market_report` reports that suit the backdrop: `quality_on_sale` and `quality_compounders` in most markets, `dividend_harvest` for income goals, `relative_strength_leaders` in a rising market, `mean_reversion` after a sharp fall.
 7. **Shortlist.** Pick at most five names that appear from more than one angle or fill a clear gap. Drop anything the never-do list rules out, and say why each survivor made the cut.
 8. **Research.** Call `research_tickers` for the shortlisted names whose data is missing or behind: a ticker outside the Portfolio, Watchlist and market universe, or one whose snapshot shows stale signals, no ML Confidence, no Reverse DCF or old fundamentals. A ticker researched recently is skipped and served as it is. If the client tracks the call as a task, wait for it; otherwise check each ticker's `research` part in `get_ticker_snapshot`. If research is not enabled, carry on and list the missing data under "Data I wanted".
 9. **Check each name.** Call `get_ticker_snapshot` for each: valuation (Reverse DCF), fundamentals, ML Confidence, signals, trend, recent move; the quality grade comes from the discovery rows. Call `get_news` for the two or three you rank highest. Separate a dip from a broken story. A name worth owning whose price is still falling is a candidate to watch, not to buy today: recommend Dip Radar for it and follow the watch-for-a-bottom skill (start the monitor yourself if the name is on the Portfolio or Watchlist, otherwise ask before adding it).
-10. **Size and test.** Ask the operator for the amount they want to invest if they have not said. Propose an amount and account per name within the caps, then call `pretrade_check` with that amount for each finalist. A warn or reject is part of the answer, not a reason to hide the name.
+10. **Size and test.** Ask the operator for the amount they want to invest if they have not said. Propose an amount and account per name within the caps, then call `pretrade_check` with that amount for each finalist (pass account (a scope_id from get_accounts) when the operator names one; otherwise say the check covers all accounts). A warn or reject is part of the answer, not a reason to hide the name.
 
 ## Answer
 

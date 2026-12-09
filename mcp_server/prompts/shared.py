@@ -21,7 +21,8 @@ _COMMON_RULES = (
 
 GROUND_RULES = _COMMON_RULES + (
     "- This is analysis for me to decide on. You cannot trade, and these steps change nothing, so never say that you did. "
-    "You may suggest a Watchlist add or a Position Target change; make one only when my own later message asks for it."
+    "You may suggest a Watchlist add or a Position Target change; make one only when my own later message asks for it.\n"
+    "- When a ticker worth owning is still falling, suggest watching it with Dip Radar before buying."
 )
 
 TARGET_CHANGE_RULES = _COMMON_RULES + (
@@ -49,6 +50,14 @@ WATCHLIST_ADD_RULES = _COMMON_RULES + (
 NEWS_IDEA_RULES = WATCHLIST_ADD_RULES + (
     " You may call research_tickers for the ideas you check. If research_tickers is refused because MCP Research is off, carry "
     "on with the data there is and say what was missing."
+)
+
+ACCOUNT_ARGUMENT_TEXT = "pass account=<scope_id from get_accounts> when I name an account; otherwise say the check covers all accounts"
+
+RESEARCH_STEP_TEXT = (
+    "no more than the per-call limit set in Settings (the call is refused above it); a ticker researched recently is skipped. "
+    "If the client tracks the call as a task, wait for it; otherwise check each ticker's research part in get_ticker_snapshot. "
+    "If research is not enabled, carry on with the data there is and say which data was missing."
 )
 
 DATA_GAPS_SECTION = (

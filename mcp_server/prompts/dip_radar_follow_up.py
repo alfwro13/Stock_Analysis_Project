@@ -1,5 +1,5 @@
 from ..server import server
-from .shared import DATA_GAPS_SECTION, DIP_RADAR_RULES, policy_step
+from .shared import ACCOUNT_ARGUMENT_TEXT, DATA_GAPS_SECTION, DIP_RADAR_RULES, policy_step
 
 
 @server.prompt(
@@ -21,7 +21,7 @@ def dip_radar_follow_up() -> str:
         "or above the alert's price (the @ figure in the alert text), and the market backdrop is not getting worse;\n"
         "   - wait: the price has since fallen below the alert's price, or the market is still falling hard;\n"
         "   - drop it: the news since the start broke the story. Never average down into a broken story.\n"
-        "4. For each good time to buy, size it within the policy and call pretrade_check(ticker=<ticker>, side=\"buy\", amount=<amount>). If I have not given "
+        f"4. For each good time to buy, size it within the policy and call pretrade_check(ticker=<ticker>, side=\"buy\", amount=<amount>) ({ACCOUNT_ARGUMENT_TEXT}). If I have not given "
         "an amount, use the policy's normal position size and say so. Prefer a staged entry: part now, the rest once the bounce holds.\n"
         "5. For each monitor that has not fired: if it is still falling and the story holds, extend it with "
         "change_dip_radar(action=\"start\", ticker=<ticker>, days=<days>) within days_max; if the story broke or the price "
