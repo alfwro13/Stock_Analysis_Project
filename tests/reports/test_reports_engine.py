@@ -27,7 +27,7 @@ from reports.reports_engine import (
     get_screener_rows,
 )
 
-pytestmark = [pytest.mark.reports, pytest.mark.restore_tables("market_universe", "quant_signals", "stock_signals", "reverse_dcf")]
+pytestmark = [pytest.mark.reports, pytest.mark.restore_tables("market_universe", "quant_signals", "stock_signals", "reverse_dcf", "asset_profiles")]
 
 
 def _day(offset):
@@ -361,3 +361,28 @@ class TestListingLabels:
 
     def test_empty_list_returns_empty_dict(self):
         assert get_listing_labels([]) == {}
+
+
+class TestFundNameReachesTheUniverseName:
+    """Yahoo echoes the ticker as a fund's shortName; no writer keeps it, so the screener shows market_universe's name."""
+
+    FUND = "0PZZFUND.L"
+
+    def test_screener_row_shows_the_market_universe_name(self):
+        from universe.profile_engine import update_single_profile
+        from universe.universe_fundamentals_engine import _upsert_fundamentals
+        info = {"shortName": self.FUND, "longName": self.FUND.lower(), "quoteType": "MUTUALFUND", "currency": "GBP", "exchange": "LSE"}
+        conn = database.get_connection()
+        try:
+            _seed_universe(conn, self.FUND, company="Vanguard FTSE Global All Cap Fund Acc")
+            _seed_quant_signal(conn, self.FUND)
+            conn.commit()
+        finally:
+            conn.close()
+        with patch("universe.profile_engine.yahoo_engine") as mock_ye, patch("universe.profile_engine.load_blacklist", return_value=set()):
+            mock_ye.get_ticker_info.return_value = info
+            assert update_single_profile(self.FUND) is True
+        _upsert_fundamentals(self.FUND, info)
+        row = next(r for r in get_screener_rows(False) if r["ticker"] == self.FUND)
+        assert row["company_name"] == "Vanguard FTSE Global All Cap Fund Acc"
+        assert row["quality_grade"] is None

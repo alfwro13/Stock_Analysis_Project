@@ -854,3 +854,29 @@ class TestUniverseHistoryStrikes:
             profile_engine.update_single_profile("UHS_SEP")
         row = _history_row("UHS_SEP")
         assert row["strikes"] == 1 and row["history_strikes"] == 3
+
+
+class TestProfileNamesAndPlaceholders:
+    def _write(self, tmp_path, ticker, info):
+        from db import database
+        bl = tmp_path / "freetrade_blacklist.json"
+        bl.write_text("[]")
+        with patch("universe.profile_engine.BLACKLIST_PATH", bl), \
+             patch("universe.profile_engine.yahoo_engine") as mock_ye:
+            mock_ye.get_ticker_info.return_value = info
+            from universe.profile_engine import update_single_profile
+            assert update_single_profile(ticker) is True
+        conn = database.get_connection()
+        try:
+            return conn.execute("SELECT * FROM asset_profiles WHERE ticker = ?", (ticker,)).fetchone()
+        finally:
+            conn.close()
+
+    def test_ticker_short_name_falls_to_long_name(self, tmp_path):
+        row = self._write(tmp_path, "0PZZPROF.L", {"shortName": "0pzzprof.l", "longName": "Real Fund Name", "quoteType": "MUTUALFUND"})
+        assert row["company_name"] == "Real Fund Name"
+
+    def test_no_real_name_and_missing_fields_are_null(self, tmp_path):
+        row = self._write(tmp_path, "0PZZPROF2.L", {"shortName": "0PZZPROF2.L", "quoteType": "MUTUALFUND", "sector": "", "exchange": None})
+        assert row["company_name"] is None
+        assert row["sector"] is None and row["industry"] is None and row["country"] is None and row["exchange"] is None

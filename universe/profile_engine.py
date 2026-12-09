@@ -12,7 +12,7 @@ from constants import UNIVERSE_HISTORY_EMPTY_NIGHTS_TO_BLACKLIST
 from db.database import get_connection, get_all_account_tickers, get_registry_spot_future_tickers
 from data_sources.yahoo_engine import yahoo_engine
 from db.helpers import get_portfolio_watchlist_tickers
-from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, normalize_ticker, safe_ticker_filename
+from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, listing_name, normalize_ticker, safe_ticker_filename
 from typing import Optional, List, Dict, Iterable
 
 logger = logging.getLogger(__name__)
@@ -235,17 +235,17 @@ def update_single_profile(ticker: str) -> bool:
             _delete_ticker_files(ticker, protected_tickers())
             return False
 
-        company_name = info.get('shortName') or info.get('longName') or ticker
-        sector = info.get('sector', 'Unclassified')
-        industry = info.get('industry', 'Unclassified')
-        country = info.get('country', 'Unknown')
-        exchange = info.get('exchange', 'Unknown')
+        company_name = listing_name(info, ticker)
+        if company_name:
+            company_name = company_name.replace(" - Common Stock", "").replace(" Common Stock", "").strip() or None
+        sector = info.get('sector') or None
+        industry = info.get('industry') or None
+        country = info.get('country') or None
+        exchange = info.get('exchange') or None
         currency = info.get('currency', 'USD')
         quote_type = info.get('quoteType', 'EQUITY')
         summary = info.get('longBusinessSummary', 'No business summary available.')
         last_verified = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-
-        company_name = company_name.replace(" - Common Stock", "").replace(" Common Stock", "").strip()
 
         cursor.execute('''
             INSERT OR REPLACE INTO asset_profiles

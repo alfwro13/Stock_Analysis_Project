@@ -957,7 +957,7 @@ CARDS = [
             "The largest market capitalisation in its index",
             "Zero analyst coverage, indicating an under-the-radar opportunity",
         ],
-        "explanation": """<p>A single-letter grade shown on the Watchlist page, combining ROE, debt-to-equity, and valuation (P/E or Peter Lynch PEG) into one quick quality signal. <strong>A</strong> = high ROE (&gt;15%), low debt (&lt;50% D/E), and reasonable valuation (P/E &lt;25 or Peter Lynch PEG of 1.0 or less). <strong>B</strong> = solid ROE (&gt;10%), moderate debt (&lt;100% D/E), and a P/E below 35. <strong>D</strong> = loss-making (negative ROE) or over-leveraged (D/E &gt;200%). Everything else is graded <strong>C</strong>.</p>""",
+        "explanation": """<p>A single-letter grade shown on the Watchlist page, combining ROE, debt-to-equity, and valuation (P/E or Peter Lynch PEG) into one quick quality signal. <strong>A</strong> = high ROE (&gt;15%), low debt (&lt;50% D/E), and reasonable valuation (P/E &lt;25 or Peter Lynch PEG of 1.0 or less). <strong>B</strong> = solid ROE (&gt;10%), moderate debt (&lt;100% D/E), and a P/E below 35. <strong>D</strong> = loss-making (negative ROE) or over-leveraged (D/E &gt;200%). Everything else is graded <strong>C</strong>. ETFs and mutual funds, and tickers with no ROE, debt or valuation figures, get no grade.</p>""",
     },
     {
         "term_key": "watchlist-report-screen-tags",

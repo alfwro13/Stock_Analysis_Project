@@ -521,6 +521,16 @@ def is_missing_sector(sector: Optional[str]) -> bool:
     return (sector or "").strip().lower() in _MISSING_SECTORS
 
 
+def listing_name(info: dict, ticker: str) -> Optional[str]:
+    """Yahoo's shortName, else longName, skipping any that is empty or equal to the ticker (Yahoo echoes the ticker for mutual funds); None when neither is a real name."""
+    wanted = (ticker or "").strip().casefold()
+    for key in ("shortName", "longName"):
+        value = info.get(key)
+        if isinstance(value, str) and value.strip() and value.strip().casefold() != wanted:
+            return value.strip()
+    return None
+
+
 def normalize_currency_bucket(currency: Optional[str]) -> Optional[str]:
     """Collapses LSE pence (GBp/GBX) and GBP into one "GBP" bucket for same-currency grouping — Yahoo reports either depending on the ticker. Ratio-based callers never need the 100x conversion."""
     if not currency:

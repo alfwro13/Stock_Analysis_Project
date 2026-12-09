@@ -341,8 +341,10 @@ def calculate_beneish_m_score(bs, fin, cf) -> Optional[float]:
     return round(-4.840 + total, 3)
 
 
-def compute_quality_grade(row: dict) -> str:
+def compute_quality_grade(row: dict) -> Optional[str]:
     """A/B/C/D grade from ROE, debt/equity, P/E or Peter Lynch PEG: D=loss-making or over-leveraged, A=high-quality compounder.
+
+    None for ETFs and mutual funds (they have no ROE or leverage) and when all four inputs are missing.
 
     roe is a Yahoo-style fraction (0.15 = 15%); debt_to_equity is Yahoo's own percentage-like
     scale (debtToEquity≈30 means 30% D/E, per universe/universe_fundamentals_engine.py) — these must match
@@ -352,6 +354,9 @@ def compute_quality_grade(row: dict) -> str:
     debt = row.get('debt_to_equity')
     pe   = row.get('trailing_pe')
     peg  = row.get('peter_lynch_peg')
+
+    if row.get('quote_type') in ('ETF', 'MUTUALFUND') or (roe is None and debt is None and pe is None and peg is None):
+        return None
 
     if (roe is not None and roe < 0) or (debt is not None and debt > 200):
         return 'D'
