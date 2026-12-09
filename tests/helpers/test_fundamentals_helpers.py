@@ -444,6 +444,13 @@ class TestComputeQualityGrade:
     def _row(self, roe=None, debt=None, pe=None, peg=None):
         return {'roe': roe, 'debt_to_equity': debt, 'trailing_pe': pe, 'peter_lynch_peg': peg}
 
+    def test_funds_are_not_graded(self):
+        for quote_type in ('ETF', 'MUTUALFUND'):
+            assert compute_quality_grade({**self._row(roe=0.20, debt=30, pe=20), 'quote_type': quote_type}) is None
+
+    def test_equity_with_one_input_is_still_graded(self):
+        assert compute_quality_grade({**self._row(pe=40), 'quote_type': 'EQUITY'}) == 'C'
+
     def test_grade_a_full(self):
         assert compute_quality_grade(self._row(roe=0.20, debt=30, pe=20)) == 'A'
 
@@ -462,7 +469,7 @@ class TestComputeQualityGrade:
         assert compute_quality_grade(self._row(roe=0.12, debt=80, pe=30)) == 'B'
 
     def test_grade_c_no_data(self):
-        assert compute_quality_grade(self._row()) == 'C'
+        assert compute_quality_grade(self._row()) is None
 
     def test_grade_c_low_roe(self):
         assert compute_quality_grade(self._row(roe=0.05, debt=50, pe=40)) == 'C'

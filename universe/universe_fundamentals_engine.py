@@ -21,7 +21,7 @@ from time_engine import fmt_stored_utc, parse_stored_utc
 from data_sources.yahoo_transport import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
 from universe.universe_deep_sync_engine import _get_universe_target_tickers
 from utils import (
-    contained_ticker_path, ex_dividend_iso_date, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch,
+    contained_ticker_path, ex_dividend_iso_date, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch, listing_name,
     next_earnings_iso_date, normalize_ticker, save_fundamentals_dump,
 )
 
@@ -434,7 +434,7 @@ def _get_pending_tickers(batch_size: int, freetrade_firewall: bool = False) -> l
 
 def _upsert_fundamentals(ticker: str, info: dict) -> None:
     quote_type = info.get('quoteType', 'EQUITY')
-    company_name = info.get('shortName') or info.get('longName') or ticker
+    company_name = listing_name(info, ticker)
     sector = info.get('sector') or info.get('category') or 'Unknown'
 
     country_raw = info.get('country', 'Unknown')
@@ -516,7 +516,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 ?
             )
             ON CONFLICT(ticker) DO UPDATE SET
-                last_updated=excluded.last_updated, company_name=excluded.company_name, sector=excluded.sector,
+                last_updated=excluded.last_updated, company_name=COALESCE(excluded.company_name, stock_signals.company_name), sector=excluded.sector,
                 country=excluded.country, currency=excluded.currency, quote_type=excluded.quote_type,
                 current_price=COALESCE(stock_signals.current_price, excluded.current_price),
                 fifty_two_week_low=excluded.fifty_two_week_low, fifty_two_week_high=excluded.fifty_two_week_high,

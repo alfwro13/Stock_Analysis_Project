@@ -305,11 +305,13 @@ window.WATCHLIST_CHANGE_PERIOD = "{{ change_period }}";
             <td data-sort="{{ item.low_target if item.low_target is not none else -999 }}" class="num-cell">{% if item.low_target is not none %}{{ fmt_target_price(item.low_target, item.currency) }}{% else %}-{% endif %}</td>
             <td data-sort="{{ item.high_target if item.high_target is not none else -999 }}" class="num-cell">{% if item.high_target is not none %}{{ fmt_target_price(item.high_target, item.currency) }}{% else %}-{% endif %}</td>
             <td class="max-w-150">
+                {% if item.quality_grade %}
                 <div class="inline-block">
                     <abbr title="Quality Grade: composite ROE/debt/P/E/Peter Lynch PEG grade (A=high-quality compounder, D=loss-making or over-leveraged)." class="no-decoration-abbr">
                         <span class="setup-tag quality-grade-{{ item.quality_grade | lower }}">Grade {{ item.quality_grade }}</span>
                     </abbr>
                 </div>
+                {% endif %}
 
                 {% if item.trap_phase_label %}
                     <div class="inline-block">

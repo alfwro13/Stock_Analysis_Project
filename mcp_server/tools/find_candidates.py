@@ -39,7 +39,7 @@ _UNITS = {
     "company_name, sector, exchange": THIRD_PARTY_TEXT_UNITS,
     "close_price": QUOTE_PRICE_UNITS,
     "composite_score": COMPOSITE_SCORE_UNITS, "ml_confidence_score": ML_CONFIDENCE_UNITS,
-    "quality_grade": "A (high-quality compounder) to D (loss-making or over-leveraged)",
+    "quality_grade": "A (high-quality compounder) to D (loss-making or over-leveraged); null for ETFs and funds",
     "next_earnings_date": NEXT_EARNINGS_UNITS,
     "implied_fcf_cagr": IMPLIED_FCF_CAGR_UNITS,
     "expectation_gap": EXPECTATION_GAP_UNITS,

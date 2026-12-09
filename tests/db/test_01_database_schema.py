@@ -1301,3 +1301,32 @@ def test_migrate_db_replaces_the_bubble_radar_yahoo_peg_with_an_empty_peter_lync
         conn.execute("DELETE FROM bubble_radar_metrics WHERE ticker = 'ZZPEGBUB'")
         conn.commit()
         conn.close()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("asset_profiles", "stock_signals")
+def test_migrate_db_nulls_profile_placeholders_and_ticker_names_idempotently():
+    conn = _conn()
+    try:
+        cursor = conn.cursor()
+        conn.execute(
+            "INSERT OR REPLACE INTO asset_profiles (ticker, company_name, sector, industry, country, exchange, quote_type) "
+            "VALUES ('ZZPH1.L', 'zzph1.l', 'Unclassified', 'Unclassified', 'Unknown', 'Unknown', 'MUTUALFUND')"
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO asset_profiles (ticker, company_name, sector, country) VALUES ('ZZPH2', 'Real Co', 'Energy', 'UK')"
+        )
+        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, company_name) VALUES ('ZZPH1.L', 'ZZPH1.L')")
+        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, company_name) VALUES ('ZZPH2', 'Real Co')")
+        conn.commit()
+        for _ in range(2):
+            db_schema.migrate_db(conn, cursor)
+            fund = conn.execute("SELECT * FROM asset_profiles WHERE ticker = 'ZZPH1.L'").fetchone()
+            assert fund["company_name"] is None and fund["sector"] is None and fund["industry"] is None
+            assert fund["country"] is None and fund["exchange"] is None and fund["quote_type"] == "MUTUALFUND"
+            kept = conn.execute("SELECT company_name, sector, country FROM asset_profiles WHERE ticker = 'ZZPH2'").fetchone()
+            assert (kept["company_name"], kept["sector"], kept["country"]) == ("Real Co", "Energy", "UK")
+            names = {r["ticker"]: r["company_name"] for r in conn.execute("SELECT ticker, company_name FROM stock_signals WHERE ticker LIKE 'ZZPH%'")}
+            assert names == {"ZZPH1.L": None, "ZZPH2": "Real Co"}
+    finally:
+        conn.close()

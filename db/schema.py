@@ -2849,6 +2849,19 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to clear stock_signals.next_earnings_date placeholders: %s", e)
 
+    try:
+        cleared = 0
+        for column in ("sector", "industry", "country", "exchange"):
+            cursor.execute(f"UPDATE asset_profiles SET {column} = NULL WHERE {column} IN ('Unclassified', 'Unknown')")
+            cleared += cursor.rowcount
+        for table in ("asset_profiles", "stock_signals"):
+            cursor.execute(f"UPDATE {table} SET company_name = NULL WHERE UPPER(TRIM(company_name)) = UPPER(ticker)")
+            cleared += cursor.rowcount
+        if cleared:
+            logger.info("[MIGRATION] Set %d asset_profiles/stock_signals placeholder or ticker-equal name/sector/industry/country/exchange values to NULL.", cleared)
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to clear asset_profiles/stock_signals placeholders: %s", e)
+
     # smgb_predictions: add prediction_type column + composite unique (target_date, prediction_type)
     try:
         cursor.execute("PRAGMA table_info(smgb_predictions)")

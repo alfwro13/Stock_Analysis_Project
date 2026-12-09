@@ -1049,3 +1049,22 @@ class TestUpsertFundamentalsLeavesTheBarPrice:
         _upsert_fundamentals(self.TICKER, {"shortName": "Test Co", "regularMarketPrice": 6925.0})
 
         assert self._price()["current_price"] == 6925.0
+
+
+class TestUpsertFundamentalsName:
+    TICKER = "0PZZUPS.L"
+
+    def _name(self):
+        conn = _db.get_connection()
+        try:
+            return conn.execute("SELECT company_name FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()["company_name"]
+        finally:
+            conn.close()
+
+    def test_ticker_name_is_stored_as_null_and_never_overwrites_a_stored_name(self):
+        _upsert_fundamentals(self.TICKER, {"shortName": self.TICKER, "quoteType": "MUTUALFUND"})
+        assert self._name() is None
+        _upsert_fundamentals(self.TICKER, {"shortName": "Good Fund"})
+        assert self._name() == "Good Fund"
+        _upsert_fundamentals(self.TICKER, {"shortName": self.TICKER})
+        assert self._name() == "Good Fund"

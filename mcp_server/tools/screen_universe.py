@@ -31,7 +31,7 @@ _UNITS = {
     "company_name, sector, exchange": THIRD_PARTY_TEXT_UNITS,
     "close_price/sma_50/sma_200": QUOTE_PRICE_UNITS,
     "composite_score": f"{COMPOSITE_SCORE_UNITS}; overall_signal is its System Verdict",
-    "quality_grade": "A (high-quality compounder) to D (loss-making or over-leveraged), from ROE, debt_to_equity and P/E or PEG; min_quality_grade B returns A and B",
+    "quality_grade": "A (high-quality compounder) to D (loss-making or over-leveraged), from ROE, debt_to_equity and P/E or PEG; min_quality_grade B returns A and B; null for ETFs, funds and tickers with no ROE, debt or valuation",
     "rsi_14": "0-100",
     "week52_pct": "fraction: place in the 52-week range, 0 at the low, 1 at the high",
     "peter_lynch_peg": PEG_UNITS,

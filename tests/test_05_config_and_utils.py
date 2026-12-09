@@ -1896,3 +1896,12 @@ class TestPriceInMajorUnit:
         assert price_in_major_unit(150.0, "GBP") == 150.0
         assert price_in_major_unit(0.0004, "USD") == 0.0004
         assert price_in_major_unit(7.0, None) == 7.0
+
+
+def test_listing_name_skips_empty_and_ticker_equal_names():
+    from utils import listing_name
+    assert listing_name({"shortName": " 0pabc.l ", "longName": "Real Name"}, "0PABC.L") == "Real Name"
+    assert listing_name({"shortName": "Short", "longName": "Long"}, "ABC") == "Short"
+    assert listing_name({"shortName": "", "longName": None}, "ABC") is None
+    assert listing_name({"shortName": "ABC"}, "ABC") is None
+    assert listing_name({}, "ABC") is None

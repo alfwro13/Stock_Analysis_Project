@@ -16,7 +16,7 @@ from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_saf
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
 )
-from utils import age_bounded_info, contained_ticker_path, ex_dividend_iso_date, is_synthetic_ticker, next_earnings_iso_date, normalize_ticker
+from utils import age_bounded_info, contained_ticker_path, ex_dividend_iso_date, is_synthetic_ticker, listing_name, next_earnings_iso_date, normalize_ticker
 from constants import (
     DAILY_BAR_COLUMNS, MACRO_HIGH_IMPACT, QUANT_SCAN_ALWAYS_TICKERS,
     RSI_HEALTHY_MIN, RSI_HEALTHY_MAX,
@@ -530,7 +530,7 @@ class QuantEngine:
             quote_type = info.get('quoteType', 'EQUITY')
             is_fund = bool(quote_type in ['ETF', 'MUTUALFUND'])
 
-            company_name = info.get('shortName') or info.get('longName')
+            company_name = listing_name(info, ticker)
             if not company_name:
                 try:
                     conn = get_connection()
@@ -549,7 +549,6 @@ class QuantEngine:
                         conn.close()
                 except Exception as ex:
                     logger.debug("Failed to fetch database fallback name for %s: %s", ticker, ex)
-            company_name = company_name or ticker
             
             sector = info.get('category', info.get('sector', 'Fund')) if is_fund else info.get('sector', 'Unknown')
             
@@ -767,7 +766,7 @@ class QuantEngine:
         except Exception as e:
             logger.error("Failed to analyze %s: %s", ticker, e)
 
-    def save_to_db(self, ticker: str, company_name: str, sector: str, country: str, currency: str, quote_type: str,
+    def save_to_db(self, ticker: str, company_name: Optional[str], sector: str, country: str, currency: str, quote_type: str,
                    price: Optional[float], ma5: Optional[float], ma10: Optional[float], ma21: Optional[float],
                    ma50: Optional[float], ma200: Optional[float],
                    trend_50d: Optional[str], trend_200d: Optional[str], rsi: Optional[float], stop_loss: Optional[float],
@@ -836,7 +835,7 @@ class QuantEngine:
                         ?, ?, ?, ?
                     )
                     ON CONFLICT(ticker) DO UPDATE SET
-                        last_updated=excluded.last_updated, company_name=excluded.company_name, sector=excluded.sector,
+                        last_updated=excluded.last_updated, company_name=COALESCE(excluded.company_name, stock_signals.company_name), sector=excluded.sector,
                         country=excluded.country, currency=excluded.currency, quote_type=excluded.quote_type,
                         current_price=excluded.current_price, ma_5_day=excluded.ma_5_day, ma_10_day=excluded.ma_10_day,
                         ma_21_day=excluded.ma_21_day, ma_50_day=excluded.ma_50_day, ma_200_day=excluded.ma_200_day,
