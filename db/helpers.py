@@ -129,16 +129,17 @@ def ml_fresh_since() -> str:
     return ml_fresh_cutoff_date(datetime.now(timezone.utc).date()).strftime("%Y-%m-%d 00:00:00")
 
 
-def _alert_types(exclude: Iterable[str]) -> tuple:
+def _alert_types(exclude: Iterable[str], include: Optional[Iterable[str]] = None) -> tuple:
     from notifications.notification_engine import ALERT_MESSAGE_TYPES  # deferred: notification_engine imports database, which imports this module
 
     excluded = set(exclude)
-    return tuple(t for t in ALERT_MESSAGE_TYPES if t not in excluded)
+    included = None if include is None else set(include)
+    return tuple(t for t in ALERT_MESSAGE_TYPES if t not in excluded and (included is None or t in included))
 
 
-def get_recent_alert_notifications(since: str, limit: int, text_contains: Optional[str] = None, exclude_types: Iterable[str] = ()) -> list:
-    """Newest-first `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notifications.notification_engine.ALERT_MESSAGE_TYPES` less `exclude_types`, so job-status rows (raw exception text) never match; `text_contains` is a coarse literal substring pre-filter (SQLite LIKE, ASCII case-insensitive); a read failure raises."""
-    types = _alert_types(exclude_types)
+def get_recent_alert_notifications(since: str, limit: int, text_contains: Optional[str] = None, exclude_types: Iterable[str] = (), include_types: Optional[Iterable[str]] = None) -> list:
+    """Newest-first `system_notifications` rows at or after `since` (UTC `"%Y-%m-%d %H:%M:%S"`) whose type is in `notifications.notification_engine.ALERT_MESSAGE_TYPES` less `exclude_types` (and, when `include_types` is given, only those), so job-status rows (raw exception text) never match; `text_contains` is a coarse literal substring pre-filter (SQLite LIKE, ASCII case-insensitive); a read failure raises."""
+    types = _alert_types(exclude_types, include_types)
     clause, params = "", []
     if text_contains:
         escaped = text_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
