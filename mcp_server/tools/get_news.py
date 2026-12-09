@@ -62,7 +62,7 @@ _UNITS = {
     "published_at": "UTC publish time, YYYY-MM-DDTHH:MM:SSZ; see published_precision",
     "published_precision": "null when exact; else the unit it is good to (minute, hour, day, week, month, year): Google Finance gives only relative ages ('3 hours ago'); day means the page's own date",
     "ticker": "the list ticker the feed returned the article for (feeds add loosely related headlines, so check mentions_ticker); MARKET is Google's market-wide list",
-    "mentions_ticker": "true when the headline or summary names the symbol (3+ characters) or the first words of the company name (a summary repeated under several headlines is ignored); false is not proof of no relation (another name or brand may be used)",
+    "mentions_ticker": "true when the headline or summary names the symbol (3+ characters; a 3-character symbol only in capitals) or the company name (first two words, run together, or a distinctive first word) (a summary repeated under several headlines is ignored); false is not proof of no relation (another name or brand may be used)",
     "publisher": "publisher name when the feed sent one, else the link's host (Yahoo's per-ticker RSS sends none; finance.yahoo.com = hosted by Yahoo)",
     "list": ARTICLE_LIST_UNITS,
     "sentiment.score": "FinBERT -1 (negative) to 1 (positive) for headline plus summary (headline alone when the summary is repeated under several headlines); null when not scored yet, not neutral",

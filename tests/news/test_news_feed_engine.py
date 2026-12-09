@@ -258,6 +258,32 @@ class TestMentionsTicker:
         assert mentions_ticker("SCHW", "Charles Schwab Corporation (The", "Charles Schwab results", "")
         assert mentions_ticker("NSRGY", "Nestle S.A.", "Nestle cuts outlook", "")
 
+    def test_symbol_of_four_or_more_letters_matches_in_any_case(self):
+        assert mentions_ticker("SOFI", None, "Could Investing $10,000 in SoFi Make You a Millionaire?", "")
+        assert mentions_ticker("NVDA", None, "why nvda fell", "")
+        assert not mentions_ticker("NVDA", None, "nvdas results", "")
+
+    def test_three_character_symbol_needs_exact_case(self):
+        assert not mentions_ticker("NOW", None, "what to do now", "")
+        assert not mentions_ticker("CAT", None, "a cat video", "")
+        assert mentions_ticker("CAT", None, "CAT rallies", "")
+
+    def test_symbol_amount_exclusion_still_applies_in_lower_case(self):
+        assert not mentions_ticker("NOKS", None, "hydro targets 49b noks", "")
+
+    def test_company_name_run_together_matches(self):
+        assert mentions_ticker("JPM", "JP Morgan Chase & Co.", "Goldman Sachs vs. JPMorgan Chase: Which Financial Stock Is a Buy", "")
+
+    def test_first_name_word_alone_matches_when_distinctive(self):
+        assert mentions_ticker("NVDA", "NVIDIA Corporation", "Nvidia unveils a new chip", "")
+        assert mentions_ticker("MU", "Micron Technology, Inc.", "Micron guides higher", "")
+
+    def test_first_name_word_alone_needs_five_letters_and_no_common_word(self):
+        assert not mentions_ticker("FB", "Face Platforms, Inc.", "A face lift for oil", "")
+        assert not mentions_ticker("ET", "Energy Transfer LP", "Energy stocks slide", "")
+        assert not mentions_ticker("AAL", "American Airlines Group", "American consumers pull back", "")
+        assert not mentions_ticker("JPM", "JP Morgan Chase & Co.", "Morgan Stanley lifts targets", "")
+
     def test_exchange_suffix_is_dropped_from_the_symbol(self):
         assert mentions_ticker("PRY.MI", "PRYSMIAN", "Cable maker PRY rallies", "")
 
@@ -407,9 +433,10 @@ class TestFeedTextMigration:
 # ── fetch_ticker_news ─────────────────────────────────────────────────────────
 
 class TestFetchTickerNews:
-    def _item(self, uuid, age_seconds=3600):
+    def _item(self, uuid, age_seconds=3600, title=None):
+        ticker = "ZZNEWS" + uuid.split("-")[1][0].upper()
         return {"uuid": uuid, "providerPublishTime": int(time.time()) - age_seconds,
-                "content": {"title": f"Headline {uuid}", "summary": "Body", "provider": {"displayName": "Wire"}}}
+                "content": {"title": title or f"{ticker} Headline {uuid}", "summary": "Body", "provider": {"displayName": "Wire"}}}
 
     def _fetch(self, ticker, items, source_map):
         with (
@@ -449,3 +476,49 @@ class TestFetchTickerNews:
         assert inserted is None
         assert self._rows("ZZNEWSD") == []
         scored.assert_not_called()
+
+    def test_article_naming_neither_symbol_nor_company_is_not_stored(self):
+        inserted, scored = self._fetch("ZZNEWSE", [self._item("zznews-e1", title="Markets rally on rate hopes"), self._item("zznews-e2")], {})
+        assert inserted == 1
+        assert [r["article_id"] for r in self._rows("ZZNEWSE")] == ["zznews-e2"]
+        scored.assert_called_once_with()
+
+    def test_skipped_articles_are_counted_once_in_one_log_line(self, caplog):
+        items = [self._item("zznews-f1", title="Markets rally"), self._item("zznews-f2", title="Oil slips"), self._item("zznews-f3")]
+        with caplog.at_level(logging.INFO, logger="news.news_feed_engine"):
+            inserted, _ = self._fetch("ZZNEWSF", items, {})
+        assert inserted == 1
+        assert [r.getMessage() for r in caplog.records if "skipped" in r.getMessage()] == [
+            "News Feed: skipped 2 Yahoo article(s) for ZZNEWSF that name neither its symbol nor its company."
+        ]
+
+
+class TestOffTopicYahooMigration:
+    _NAME = "news_articles_yahoo_off_topic_removed"
+
+    def _insert(self, conn, article_id, ticker, headline, feed):
+        conn.execute(
+            "INSERT INTO news_articles (article_id, ticker, company_name, source_list, headline, summary, url, publisher, published_at, is_premium, fetched_at, feed_source) "
+            "VALUES (?, ?, 'Zzoff Corporation', 'portfolio', ?, NULL, '', 'Wire', 1, 0, 1, ?)",
+            (article_id, ticker, headline, feed),
+        )
+
+    def test_removes_non_mentioning_yahoo_rows_once_and_keeps_google_rows(self):
+        conn = database.get_connection()
+        try:
+            conn.execute("DELETE FROM data_migrations WHERE name = ?", (self._NAME,))
+            self._insert(conn, "zzoff-1", "ZZOFF", "Markets rally on rate hopes", "yahoo")
+            self._insert(conn, "zzoff-2", "ZZOFF", "zzoff shares climb", "yahoo")
+            self._insert(conn, "zzoff-3", "ZZOFF", "Markets rally on rate hopes", "google")
+            conn.commit()
+            _db_schema.migrate_db(conn, conn.cursor())
+            kept = {r[0] for r in conn.execute("SELECT article_id FROM news_articles WHERE ticker = 'ZZOFF'")}
+            assert kept == {"zzoff-2", "zzoff-3"}
+            assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = ?", (self._NAME,)).fetchone()[0] == 1
+
+            self._insert(conn, "zzoff-4", "ZZOFF", "Unrelated again", "yahoo")
+            conn.commit()
+            _db_schema.migrate_db(conn, conn.cursor())
+            assert conn.execute("SELECT COUNT(*) FROM news_articles WHERE article_id = 'zzoff-4'").fetchone()[0] == 1
+        finally:
+            conn.close()

@@ -62,19 +62,32 @@ _COMPANY_SUFFIXES = frozenset({
     "inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "plc", "sa", "se", "ag", "nv",
     "lp", "llc", "holdings", "group", "the", "ord", "adr", "class",
 })
+_COMMON_FIRST_WORDS = frozenset({
+    "american", "general", "united", "first", "global", "international", "national", "energy", "financial",
+    "technologies", "technology", "holdings", "group", "bank", "capital", "advanced", "applied", "western",
+    "southern", "northern", "eastern", "central", "pacific", "atlantic", "royal", "standard", "premier",
+    "digital", "health", "healthcare", "pharma", "pharmaceuticals", "resources", "industries", "systems",
+    "solutions", "partners", "trust", "fund", "services", "communications", "media", "networks", "enterprises",
+    "entertainment", "insurance", "properties", "realty", "power", "water", "steel", "motors", "airlines",
+    "brands", "foods", "stores", "software", "semiconductor", "therapeutics", "biosciences", "industrial",
+    "materials", "mining", "gold", "silver", "oil", "gas", "petroleum", "electric", "interactive",
+    "space", "growth", "income", "select", "total", "world", "universal", "alliance", "pioneer", "summit", "frontier",
+})
 _MIN_MATCH_CHARS = 3
+_CASE_INSENSITIVE_SYMBOL_CHARS = 4
+_MIN_NAME_WORD_CHARS = 5
 _MAGNITUDE = r"(?:thousand|million|billion|bill|trillion|mln|bln|mn|bn|tn|k|m|b)\b"
 
 
 def mentions_ticker(ticker: str, company_name: Optional[str], headline: Optional[str], summary: Optional[str]) -> bool:
-    """True when the headline or summary names the ticker's symbol (whole word, at least 3 characters, exchange suffix dropped, not as a currency amount such as `49B NOK`) or the first two words of its company name before any corporate suffix; False means neither appears, not that the article is unrelated (an article may call the company by another name)."""
+    """True when the headline or summary names the ticker's symbol (whole word, at least 3 characters, exchange suffix dropped, exact case for a 3-character symbol and any case from 4, not as a currency amount such as `49B NOK`) or its company name before any corporate suffix (first two words, those words run together as in `JPMorgan`, or the first word alone when it has 5+ letters and is not a common word); False means none appears, not that the article is unrelated (an article may call the company by another name)."""
     text = f"{headline or ''} {summary or ''}"
     symbol = ticker.split(".")[0]
     if len(symbol) >= _MIN_MATCH_CHARS:
         sym = re.escape(symbol)
         amount = rf"\d[\d.,]*(?:\s*[-–]\s*\d[\d.,]*)?\s*{_MAGNITUDE}"
         as_amount = re.compile(rf"(?<![A-Za-z0-9]){sym}\s+{amount}(?![A-Za-z0-9])|(?<![A-Za-z0-9.,]){amount}\s+{sym}(?![A-Za-z0-9])", re.IGNORECASE)
-        whole_word = re.compile(rf"(?<![A-Za-z0-9]){sym}(?![A-Za-z0-9])")
+        whole_word = re.compile(rf"(?<![A-Za-z0-9]){sym}(?![A-Za-z0-9])", re.IGNORECASE if len(symbol) >= _CASE_INSENSITIVE_SYMBOL_CHARS else 0)
         amount_spans = [m.span() for m in as_amount.finditer(text)]
         for m in whole_word.finditer(text):
             if not any(a <= m.start() and m.end() <= b for a, b in amount_spans):
@@ -86,8 +99,11 @@ def mentions_ticker(ticker: str, company_name: Optional[str], headline: Optional
             break
         if word and word != "the":
             significant.append(word)
-    name = " ".join(significant[:2])
-    return len(name) >= _MIN_MATCH_CHARS and re.search(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])", text.lower()) is not None
+    lowered = text.lower()
+    names = {" ".join(significant[:2]), "".join(significant[:2])}
+    if significant and len(significant[0]) >= _MIN_NAME_WORD_CHARS and significant[0].isalpha() and significant[0] not in _COMMON_FIRST_WORDS:
+        names.add(significant[0])
+    return any(len(n) >= _MIN_MATCH_CHARS and re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])", lowered) for n in names)
 
 
 def _build_ticker_source_map() -> Dict[str, str]:
@@ -237,12 +253,16 @@ def _save_full_text(article_id: str, full_text: str) -> None:
             conn.close()
 
 
-def _save_ticker_news(ticker: str, source_list: str, max_per_ticker: int, cutoff_ts: float) -> Optional[int]:
-    """Stores up to max_per_ticker new Yahoo articles for one ticker; None when the Yahoo call failed."""
+def _save_ticker_news(
+    ticker: str, source_list: str, max_per_ticker: int, cutoff_ts: float,
+    repeated: Optional[frozenset] = None, off_topic: Optional[list] = None,
+) -> Optional[int]:
+    """Stores up to max_per_ticker new Yahoo articles for one ticker that name its symbol or company (others are appended to `off_topic`, not stored); None when the Yahoo call failed."""
     news_items = yahoo_engine.get_news(ticker)
     if news_items is None:
         return None
     company_name = _get_company_name(ticker)
+    repeated = get_repeated_news_summaries() if repeated is None else repeated
     inserted = 0
     for item in news_items:
         if inserted >= max_per_ticker:
@@ -261,6 +281,10 @@ def _save_ticker_news(ticker: str, source_list: str, max_per_ticker: int, cutoff
 
         headline, summary, publisher = news_item_text(item)
         headline = headline or "N/A"
+        if not mentions_ticker(ticker, company_name, headline, article_summary(publisher, summary, repeated)):
+            if off_topic is not None:
+                off_topic.append(ticker)
+            continue
 
         url_info = content.get("canonicalUrl") or content.get("clickThroughUrl")
         url = url_info.get("url", item.get("link", "")) if url_info else item.get("link", "")
@@ -293,7 +317,10 @@ def fetch_ticker_news(ticker: str) -> Optional[int]:
 
     max_per_ticker, _, cutoff_ts = _news_settings()
     source_list = _build_ticker_source_map().get(ticker.upper(), MARKET_SOURCE_LIST)
-    inserted = _save_ticker_news(ticker, source_list, max_per_ticker, cutoff_ts)
+    off_topic: list = []
+    inserted = _save_ticker_news(ticker, source_list, max_per_ticker, cutoff_ts, off_topic=off_topic)
+    if off_topic:
+        logger.info("News Feed: skipped %s Yahoo article(s) for %s that name neither its symbol nor its company.", len(off_topic), ticker)
     if inserted:
         _score_new_articles()
     return inserted
@@ -311,10 +338,14 @@ def run_news_feed_job() -> int:
     logger.info("News Feed: fetching news for %s tickers (cutoff=%sd, max=%s/ticker)", len(ticker_map), max_age_days, max_per_ticker)
 
     total_inserted = 0
+    off_topic: list = []
     conn = None
     try:
+        repeated = get_repeated_news_summaries()
         for ticker, source_list in sorted(ticker_map.items()):
-            total_inserted += _save_ticker_news(ticker, source_list, max_per_ticker, cutoff_ts) or 0
+            total_inserted += _save_ticker_news(ticker, source_list, max_per_ticker, cutoff_ts, repeated, off_topic) or 0
+        if off_topic:
+            logger.info("News Feed: skipped %s Yahoo article(s) that name neither their ticker's symbol nor its company.", len(off_topic))
 
         conn = get_connection()
         cursor = conn.cursor()
