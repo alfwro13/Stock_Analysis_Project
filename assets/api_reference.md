@@ -103,7 +103,8 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | MCP Recent Changes rows | 50 rows per response (`MCP_WRITE_CHANGES_ROWS`) | `GET /api/mcp-writes/changes` |
 | MCP connection name | 60 characters (`MCP_KEY_NAME_MAX_CHARS`) | `POST /api/mcp-keys`, `POST /api/mcp-keys/{key_id}/name`, `POST /api/mcp-remote/grants/{grant_id}/name`, `POST /api/mcp-remote/requests/{request_id}/approve` |
 | MCP problem rows | 200 rows per response (`MCP_PROBLEM_ROWS`); `limit` 1 to 200 (`422`) | `GET /api/mcp-problems` |
-| MCP problem resolution | `resolution` at most 500 characters (`MCP_PROBLEM_RESOLUTION_MAX_CHARS`) (`422`) | `POST /api/mcp-problems/{id}/status` |
+| MCP problem resolution | `resolution` at most 500 characters (`MCP_PROBLEM_RESOLUTION_MAX_CHARS`) (`422`) | `POST /api/mcp-problems/{id}/status`, `POST /api/mcp-problems/dismiss` |
+| MCP problem bulk dismissal | `ids` 1 to 200 integers (`MCP_PROBLEM_ROWS`), each 1 to 2147483647 (`422`) | `POST /api/mcp-problems/dismiss` |
 | MCP report arguments | `observed` and `why` of the MCP tool `report_data_issue`: at most 4000 characters each (`MCP_REPORT_ARG_MAX_CHARS`); `field` at most 64 (`MCP_REPORT_FIELD_MAX_CHARS`); stored clipped to one line | MCP tool `report_data_issue` |
 | MCP public host | 253 characters (`MCP_PUBLIC_HOST_MAX_CHARS`); allowed networks 16 (`MCP_REMOTE_CIDRS_MAX`) (`422`) | `POST /api/settings` |
 | Column lists | 200 keys per list (the registry holds about 100 per page), key 64 characters | `POST /api/ui-preferences/columns`, a View's `columns`/`column_order` |
@@ -1970,6 +1971,16 @@ Sets the triage status of one `mcp_problem_log` row. Body: `{ "status": "open"|"
 
 ```json
 { "status": "success" }
+```
+
+---
+
+### `POST /api/mcp-problems/dismiss`
+
+Dismisses several `mcp_problem_log` rows at once (the bulk buttons of the **MCP Log Viewer** page). Body: `{ "ids": [12, 15], "resolution": "optional note, at most 500 characters" }`; `ids` holds 1 to `MCP_PROBLEM_ROWS` (200) integers from 1 to 2147483647 and `resolution` is cleaned to one line. Only listed rows that are still `open` change: they get status `dismissed`, the note and `resolved_at` set to the current time. A row already `fixed`, `clarified` or `dismissed` keeps its status and note, and an unknown id is ignored. A missing, empty or over-long `ids` list, an id out of range or an over-long `resolution` is `422`. Session and CSRF required, no step-up; limited to 30 requests per minute. `dismissed` is the number of rows changed.
+
+```json
+{ "status": "success", "dismissed": 2 }
 ```
 
 ---

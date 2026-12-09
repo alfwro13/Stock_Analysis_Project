@@ -405,6 +405,30 @@ class TestRoutes:
         assert client.post(f"{URL}/{problem_id}/status", json={"status": "fixed"}, headers=no_csrf).status_code in (400, 403)
         assert rows()[0]["status"] == "open"
 
+    def test_bulk_dismiss_closes_only_the_listed_open_rows(self, client, auth_cookies):
+        """A row already triaged keeps its status and note; an unlisted open row stays open."""
+        first, fixed, untouched = self.seed("A"), self.seed("B"), self.seed("C")
+        problems.set_status(fixed, "fixed", "real fix")
+        response = client.post(f"{URL}/dismiss", json={"ids": [first, fixed, first, 987654321], "resolution": "Audit\ntest noise"}, headers=_plain(auth_cookies))
+        assert response.status_code == 200 and response.json() == {"status": "success", "dismissed": 1}
+        by_id = {r["id"]: r for r in rows()}
+        assert (by_id[first]["status"], by_id[first]["resolution"]) == ("dismissed", "Audit test noise") and by_id[first]["resolved_at"] is not None
+        assert (by_id[fixed]["status"], by_id[fixed]["resolution"]) == ("fixed", "real fix")
+        assert by_id[untouched]["status"] == "open"
+
+    def test_bulk_dismiss_rejects_bad_id_lists(self, client, auth_cookies):
+        self.seed()
+        for ids in ([], [0], ["1"], list(range(1, 202))):
+            assert client.post(f"{URL}/dismiss", json={"ids": ids}, headers=_plain(auth_cookies)).status_code == 422, ids
+        assert rows()[0]["status"] == "open"
+
+    def test_bulk_dismiss_needs_a_session_and_csrf(self, raw_client, client, auth_cookies):
+        problem_id = self.seed()
+        assert raw_client.post(f"{URL}/dismiss", json={"ids": [problem_id]}).status_code in (302, 401, 403)
+        no_csrf = {"Cookie": "; ".join(f"{k}={v}" for k, v in auth_cookies.items())}
+        assert client.post(f"{URL}/dismiss", json={"ids": [problem_id]}, headers=no_csrf).status_code in (400, 403)
+        assert rows()[0]["status"] == "open"
+
 
 class TestReportLimitRoute:
     LIMIT_URL = f"{URL}/report-limit"

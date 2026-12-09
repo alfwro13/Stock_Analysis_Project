@@ -11,6 +11,10 @@
     const connectionSelect = document.getElementById('lv-connection');
     const kindCheckboxes = Array.from(document.querySelectorAll('.lv-kind-chk'));
     const statusCheckboxes = Array.from(document.querySelectorAll('.lv-status-chk'));
+    const selectAllChk = document.getElementById('lv-select-all');
+    const bulkNote = document.getElementById('lv-bulk-note');
+    const dismissSelectedBtn = document.getElementById('lv-dismiss-selected-btn');
+    const dismissShownBtn = document.getElementById('lv-dismiss-shown-btn');
 
     const KIND_STORAGE_KEY = 'lv_mcp_active_kinds';
     const STATUS_STORAGE_KEY = 'lv_mcp_active_statuses';
@@ -24,6 +28,8 @@
     };
 
     let problems = [];
+    let shown = [];
+    const selected = new Set();
     let timer = null;
     let loadSeq = 0;
 
@@ -119,6 +125,17 @@
         const row = document.createElement('div');
         row.className = 'lv-row ' + kind.row;
 
+        const pick = document.createElement('input');
+        pick.type = 'checkbox';
+        pick.className = 'lv-row-pick';
+        pick.setAttribute('aria-label', 'Select problem');
+        pick.checked = selected.has(p.id);
+        pick.addEventListener('change', () => {
+            if (pick.checked) selected.add(p.id); else selected.delete(p.id);
+            updateBulkControls();
+        });
+        row.append(pick);
+
         const count = span('lv-count', '');
         if (p.count > 1) {
             const abbr = document.createElement('abbr');
@@ -145,7 +162,7 @@
     function render() {
         const kinds = activeKinds();
         const needle = searchInput.value.trim().toLowerCase();
-        const shown = problems.filter(p => kinds.has(p.kind) &&
+        shown = problems.filter(p => kinds.has(p.kind) &&
             (!needle || (p.tool + ' ' + p.text).toLowerCase().includes(needle)));
         if (!shown.length) {
             const empty = document.createElement('div');
@@ -156,6 +173,47 @@
             output.replaceChildren(...shown.map(buildRow));
         }
         lineCountEl.textContent = shown.length + (shown.length === 1 ? ' row' : ' rows');
+        updateBulkControls();
+    }
+
+    function shownOpenIds() {
+        return shown.filter(p => p.status === 'open').map(p => p.id);
+    }
+
+    function updateBulkControls() {
+        const shownIds = new Set(shown.map(p => p.id));
+        for (const id of Array.from(selected)) if (!shownIds.has(id)) selected.delete(id);
+        const n = selected.size;
+        dismissSelectedBtn.disabled = n === 0;
+        dismissSelectedBtn.textContent = n ? 'Dismiss selected (' + n + ')' : 'Dismiss selected';
+        dismissShownBtn.disabled = shownOpenIds().length === 0;
+        selectAllChk.checked = shown.length > 0 && n === shown.length;
+        selectAllChk.indeterminate = n > 0 && n < shown.length;
+    }
+
+    async function dismiss(ids, what) {
+        if (!ids.length) return;
+        if (!window.confirm('Dismiss ' + ids.length + ' ' + what + '? Problems already fixed, clarified or dismissed keep their status.')) return;
+        dismissSelectedBtn.disabled = true;
+        dismissShownBtn.disabled = true;
+        try {
+            const res = await fetch('/api/mcp-problems/dismiss', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids: ids, resolution: bulkNote.value.trim() || null }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setStatus('Could not dismiss the problems.', true);
+                updateBulkControls();
+                return;
+            }
+            selected.clear();
+            await load();
+            setStatus('Dismissed ' + data.dismissed + (data.dismissed === 1 ? ' problem.' : ' problems.'));
+        } catch (_) {
+            setStatus('Could not dismiss the problems.', true);
+            updateBulkControls();
+        }
     }
 
     function setStatus(text, isError) {
@@ -201,7 +259,7 @@
 
     function editInProgress() {
         const active = document.activeElement;
-        return Boolean(output.querySelector('.lv-status-set[data-dirty="1"]')) ||
+        return selected.size > 0 || Boolean(output.querySelector('.lv-status-set[data-dirty="1"]')) ||
             Boolean(active && output.contains(active) && active.closest('.lv-status-set'));
     }
 
@@ -231,6 +289,13 @@
         });
     });
     searchInput.addEventListener('input', render);
+    selectAllChk.addEventListener('change', () => {
+        selected.clear();
+        if (selectAllChk.checked) shown.forEach(p => selected.add(p.id));
+        render();
+    });
+    dismissSelectedBtn.addEventListener('click', () => dismiss(Array.from(selected), 'selected problems'));
+    dismissShownBtn.addEventListener('click', () => dismiss(shownOpenIds(), 'open problems shown by the current filters'));
     toolSelect.addEventListener('change', load);
     connectionSelect.addEventListener('change', load);
     refreshBtn.addEventListener('click', load);

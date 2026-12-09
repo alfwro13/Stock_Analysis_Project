@@ -56,6 +56,15 @@
     </div>
 </div>
 
+<div class="lv-toolbar lv-bulk-bar">
+    <label class="lv-autoscroll-label">
+        <input type="checkbox" id="lv-select-all"> Select all shown
+    </label>
+    <input type="text" id="lv-bulk-note" class="lv-status-note" maxlength="500" placeholder="Resolution note" aria-label="Resolution note for dismissed problems">
+    <button class="lv-btn" id="lv-dismiss-selected-btn" disabled>Dismiss selected</button>
+    <button class="lv-btn" id="lv-dismiss-shown-btn"><abbr title="Dismisses every open problem the current kind, status, tool, connection and search filters show.">Dismiss all shown</abbr></button>
+</div>
+
 <div class="lv-status-bar">
     <span id="lv-status">Loading…</span>
     <span id="lv-line-count" class="lv-line-count"></span>
