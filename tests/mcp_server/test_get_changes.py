@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from constants import MCP_ALERTS_MAX_ROWS, MCP_CHANGES_MAX_DAYS, MCP_CHANGES_NEWS_TICKERS, MCP_CHANGES_TOP_MOVERS
+from constants import MCP_ALERTS_MAX_ROWS, MCP_CHANGES_ALERT_ROW_TYPES, MCP_CHANGES_LOG_MAX_ROWS, MCP_CHANGES_MAX_DAYS, MCP_CHANGES_NEWS_TICKERS, MCP_CHANGES_TOP_MOVERS
 from db.change_history import record_change
 from db.database import add_transaction, create_account, get_connection, upsert_value_snapshot
 from db.helpers import parse_utc_epoch
@@ -120,7 +120,7 @@ class TestWindow:
 
     def test_units_explain_every_part_the_sigma_rule_and_null(self, mcp_client, book):
         units = changes(mcp_client)["units"]
-        for key in ("days/since/through", "null", "alerts", "signal_flips", "buy_recommendation_flips", "big_moves", "heat_index", "regime", "watchlist_and_targets", "transactions", "account_values", "news"):
+        for key in ("days/since/through", "null", "alerts", "signal_flips", "buy_recommendation_flips", "big_moves", "heat_index", "regime", "watchlist_and_targets", "transactions", "account_values", "news", "note"):
             assert key in units
         assert "sigma" in units["big_moves"] and "never zero" in units["null"]
 
@@ -133,12 +133,13 @@ class TestWindow:
 
 class TestAlerts:
     def test_counts_per_type_over_the_window_and_the_newest_rows(self, mcp_client, book):
-        for offset, kind, text in ((1, "Crash", "ZZCHA fell"), (2, "Crash", "ZZCHB fell"), (3, "Moonshot", "ZZCHC rose"), (20, "Crash", "too old")):
+        for offset, kind, text in ((1, "Crash", "ZZCHA fell"), (2, "Crash", "ZZCHB fell"), (3, "HoldingLimit", "ZZCHC reached"), (3, "Moonshot", "ZZCHD rose"), (20, "Crash", "too old")):
             sql("INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, ?, ?, 'sent')", (stamp(offset), kind, text))
         sql("INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, 'Info', 'a digest', 'sent')", (stamp(1),))
         alerts = part(mcp_client, "alerts")
-        assert alerts["total"] == 3 and alerts["counts"] == {"Crash": 2, "Moonshot": 1}
-        assert [r["text"] for r in alerts["rows"]] == ["ZZCHA fell", "ZZCHB fell", "ZZCHC rose"] and alerts["truncated"] is False
+        assert alerts["total"] == 4 and alerts["counts"] == {"Crash": 2, "HoldingLimit": 1, "Moonshot": 1}
+        assert sorted(r["text"] for r in alerts["rows"]) == ["ZZCHA fell", "ZZCHB fell", "ZZCHC reached"] and alerts["truncated"] is False and "note" not in alerts
+        assert {r["type"] for r in alerts["rows"]} <= set(MCP_CHANGES_ALERT_ROW_TYPES)
         assert set(alerts["rows"][0]) == {"id", "at", "type", "text"}
 
     def test_mcp_write_access_notices_are_left_out_of_rows_counts_and_total(self, mcp_client, book):
@@ -153,6 +154,15 @@ class TestAlerts:
             sql("INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, 'Crash', ?, 'sent')", (stamp(1, hours=1 + index % 20), f"n{index}"))
         alerts = part(mcp_client, "alerts")
         assert len(alerts["rows"]) == MCP_ALERTS_MAX_ROWS and alerts["truncated"] is True and alerts["counts"]["Crash"] == MCP_ALERTS_MAX_ROWS + 4
+        assert alerts["note"] == f"Showing {MCP_ALERTS_MAX_ROWS} of {MCP_ALERTS_MAX_ROWS + 4} alerts; call get_alerts for the rest"
+
+    def test_count_only_types_do_not_use_up_the_row_cap_or_truncate(self, mcp_client, book):
+        for index in range(MCP_ALERTS_MAX_ROWS + 3):
+            sql("INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, 'Moonshot', ?, 'sent')", (stamp(1, hours=1 + index % 20), f"m{index}"))
+        sql("INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, 'DipRadar', 'ZZCHA bottom', 'sent')", (stamp(2),))
+        alerts = part(mcp_client, "alerts")
+        assert alerts["total"] == MCP_ALERTS_MAX_ROWS + 4 and alerts["counts"]["Moonshot"] == MCP_ALERTS_MAX_ROWS + 3
+        assert [r["type"] for r in alerts["rows"]] == ["DipRadar"] and alerts["truncated"] is False and "note" not in alerts
 
 
 class TestSignalFlips:
@@ -162,8 +172,21 @@ class TestSignalFlips:
         score("ZZCHB", 8, 60, "Buy")
         score("ZZCHB", 0, 64, "Buy")
         flips = part(mcp_client, "signal_flips")
-        assert flips["flips"] == [{"ticker": "ZZCHA", "from_signal": "Hold", "to_signal": "Buy", "from_score": 40, "to_score": 71, "from_date": day(8), "to_date": day(0)}]
+        assert flips["flips"] == [{"ticker": "ZZCHA", "from_signal": "Hold", "to_signal": "Buy", "from_score": 40, "to_score": 71}]
+        assert (flips["from_date"], flips["to_date"]) == (day(8), day(0))
         assert [m["ticker"] for m in flips["score_moves"]] == ["ZZCHB"] and flips["score_moves"][0]["to_score"] == 64
+        assert "from_date" not in flips["score_moves"][0] and "note" not in flips
+
+    def test_a_row_keeps_its_own_date_only_when_it_differs_from_the_section(self, mcp_client, book):
+        score("ZZCHA", 8, 40, "Hold")
+        score("ZZCHA", 0, 71, "Buy")
+        score("ZZCHB", 3, 60, "Buy")
+        score("ZZCHB", 1, 64, "Buy")
+        flips = part(mcp_client, "signal_flips")
+        assert (flips["from_date"], flips["to_date"]) == (day(8), day(0))
+        move = flips["score_moves"][0]
+        assert (move["ticker"], move["from_date"], move["to_date"]) == ("ZZCHB", day(3), day(1))
+        assert "from_date" not in flips["flips"][0] and "to_date" not in flips["flips"][0]
 
     def test_score_moves_keep_the_five_largest_absolute_changes(self, mcp_client, book):
         tickers = [f"ZZCH{c}" for c in "ABCDEFG"]
@@ -180,7 +203,7 @@ class TestSignalFlips:
         score("ZZCHA", 0, 71, "Buy")
         answer = changes(mcp_client)
         assert any(f"Signal history starts on {day(3)}, so its change covers 3 days" in line for line in answer["missing"])
-        assert answer["data"]["signal_flips"]["flips"][0]["from_date"] == day(3)
+        assert answer["data"]["signal_flips"]["from_date"] == day(3) and "from_date" not in answer["data"]["signal_flips"]["flips"][0]
 
     def test_a_history_that_starts_late_for_some_tickers_says_how_many(self, mcp_client, book):
         score("ZZCHA", 8, 40, "Hold")
@@ -203,6 +226,7 @@ class TestSignalFlips:
             score(ticker, 0, end, end_signal)
         flips = part(mcp_client, "signal_flips")
         assert flips["flips_total"] == 4 and flips["flips_truncated"] is True
+        assert flips["note"] == "Showing 2 of 4 flips; call with a smaller days for the rest"
         assert [f["ticker"] for f in flips["flips"]] == ["ZZCHB", "ZZCHC"]
         assert flips["flip_pairs"] == {"Hold->Buy": 2, "Buy->Hold": 1, "Hold->Sell": 1}
         assert list(flips["flip_pairs"]) == ["Hold->Buy", "Buy->Hold", "Hold->Sell"]
@@ -259,6 +283,7 @@ class TestBuyRecommendationFlips:
             buy_rec(ticker, 0, False, end)
         part_ = part(mcp_client, "buy_recommendation_flips")
         assert part_["confluence_total"] == 4 and part_["confluence_truncated"] is True
+        assert part_["note"] == "Showing 2 of 4 confluence changes; call with a smaller days for the rest"
         assert [c["ticker"] for c in part_["confluence_changes"]] == ["ZZCHC", "ZZCHD"]
         assert part_["confluence_pairs"] == {"Bearish->Bullish": 1, "Bullish->Bearish": 1, "Bullish->none": 1, "none->Bullish": 1}
 
@@ -484,10 +509,11 @@ class TestWatchlistAndTargets:
         assert not any("change log starts on" in line for line in changes(mcp_client, days=7)["missing"])
 
     def test_rows_are_capped_and_truncated(self, mcp_client, book):
-        for index in range(MCP_ALERTS_MAX_ROWS + 2):
+        for index in range(MCP_CHANGES_LOG_MAX_ROWS + 2):
             self._record("watchlist_add", f"ZZCH{index}", "dashboard")
         part_ = part(mcp_client, "watchlist_and_targets")
-        assert len(part_["rows"]) == MCP_ALERTS_MAX_ROWS and part_["truncated"] is True
+        assert len(part_["rows"]) == MCP_CHANGES_LOG_MAX_ROWS and part_["truncated"] is True
+        assert part_["note"] == f"Showing the newest {MCP_CHANGES_LOG_MAX_ROWS}; more matched; call with a smaller days for the rest"
 
 
 class TestTransactions:
@@ -509,6 +535,24 @@ class TestTransactions:
             conn.close()
         assert [(r["date"], r["type"], r["ticker"], r["account"]) for r in rows] == [(day(1), "Dividend", "ZZCHA", "ZZChTrade"), (day(5), "Buy", "ZZCHA", "ZZChTrade")]
         assert rows[1]["shares"] == 2 and rows[1]["unit_price"] == 10.0 and rows[1]["currency"] == "GBP" and rows[1]["price_in_pence"] is False
+
+    def test_rows_are_capped_with_a_note_and_a_short_list_has_none(self, mcp_client, book, monkeypatch):
+        monkeypatch.setattr("mcp_server.tools.get_changes.MCP_ALERTS_MAX_ROWS", 2)
+        trading = create_account("ZZChCap", "GBP", initial_cash=5000.0)
+        try:
+            for offset in (1, 2):
+                add_transaction(trading, "Buy", day(offset), ticker="ZZCHA", currency="GBP", quantity=1, unit_price=10.0, exchange_rate=1.0)
+            assert "note" not in part(mcp_client, "transactions")
+            add_transaction(trading, "Buy", day(3), ticker="ZZCHA", currency="GBP", quantity=1, unit_price=10.0, exchange_rate=1.0)
+            part_ = part(mcp_client, "transactions")
+        finally:
+            conn = get_connection()
+            conn.execute("DELETE FROM account_transactions WHERE account_id = ?", (trading,))
+            conn.execute("DELETE FROM accounts WHERE id = ?", (trading,))
+            conn.commit()
+            conn.close()
+        assert len(part_["rows"]) == 2 and part_["truncated"] is True
+        assert part_["note"] == "Showing the newest 2; more matched; call with a smaller days for the rest"
 
     def test_a_treasury_bill_ledger_row_is_included(self, mcp_client, book):
         trading = create_account("ZZChTbill", "GBP", initial_cash=5000.0)

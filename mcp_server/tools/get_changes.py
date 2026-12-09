@@ -10,8 +10,8 @@ from accounts.accounts_engine import native_currencies
 from config import load_config
 from constants import (
     QUANT_SCAN_MIN_BARS,
-    ACCOUNT_NAME_MAX_CHARS, CHANGE_HISTORY_RETENTION_DAYS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_ROWS, MCP_CHANGES_BIG_MOVE_SIGMA,
-    MCP_CHANGES_FLIPS_MAX_ROWS, MCP_CHANGES_MAX_DAYS, MCP_CHANGES_NEWS_TICKERS, MCP_CHANGES_TOP_MOVERS,
+    ACCOUNT_NAME_MAX_CHARS, CHANGE_HISTORY_RETENTION_DAYS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_ROWS, MCP_CHANGES_ALERT_ROW_TYPES,
+    MCP_CHANGES_BIG_MOVE_SIGMA, MCP_CHANGES_FLIPS_MAX_ROWS, MCP_CHANGES_LOG_MAX_ROWS, MCP_CHANGES_MAX_DAYS, MCP_CHANGES_NEWS_TICKERS, MCP_CHANGES_TOP_MOVERS,
 )
 from db.account_store import get_accounts as get_db_accounts, get_transactions_since
 from db.change_history import first_change_at, get_changes_since, heat_index_scopes, history_window
@@ -43,16 +43,17 @@ _NAMED_LIMIT = 10
 _UNITS = {
     "days/since/through": f"look-back window, 1 to {MCP_CHANGES_MAX_DAYS} days: since is the local date (home exchange calendar) that many days before through (today). Each part compares the latest stored value with the value at or before since; a history that starts later uses its earliest row in the window (missing says where it starts); under 2 stored points the change is null. Histories start the first night the dashboard recorded them",
     "null": "unavailable or not comparable, never zero or unchanged; a null change always has a line in missing",
-    "alerts": f"alerts raised since the start of since, counted per type over the window; rows are the newest {MCP_ALERTS_MAX_ROWS} (id, UTC time, type, text cut to {MCP_ALERT_TEXT_MAX_CHARS} characters), truncated says more matched; registered alert families only, without the MCP Write Access notices of changes made over MCP (watchlist_and_targets lists those changes; get_alerts has detail)",
-    "signal_flips": f"Portfolio and Watchlist tickers whose Buy/Hold/Sell signal differs between the start and the latest score (score_history, integer scores): flips are the {MCP_CHANGES_FLIPS_MAX_ROWS} with the largest score change, flips_total and flip_pairs ('from->to': count) cover every flip, flips_truncated says more flipped; score_moves are the {MCP_CHANGES_TOP_MOVERS} largest score changes among tickers whose signal held",
+    "alerts": f"alerts raised since the start of since, total and counts cover every type over the window; rows list only {', '.join(MCP_CHANGES_ALERT_ROW_TYPES)} alerts, the newest {MCP_ALERTS_MAX_ROWS} (id, UTC time, type, text cut to {MCP_ALERT_TEXT_MAX_CHARS} characters), truncated says more of those matched; other types are counted only (get_alerts has their rows); registered alert families only, without the MCP Write Access notices of changes made over MCP (watchlist_and_targets lists those changes; get_alerts has detail)",
+    "signal_flips": f"Portfolio and Watchlist tickers whose Buy/Hold/Sell signal differs between the start and the latest score (score_history, integer scores): flips are the {MCP_CHANGES_FLIPS_MAX_ROWS} with the largest score change, flips_total and flip_pairs ('from->to': count) cover every flip, flips_truncated says more flipped; score_moves are the {MCP_CHANGES_TOP_MOVERS} largest score changes among tickers whose signal held. from_date and to_date: earliest start and latest end among the compared tickers; a row carries its own from_date or to_date only when it differs",
     "buy_recommendation_flips": f"Portfolio and Watchlist tickers whose Buy Recommendation (recommended) differs between the start and the latest daily snapshot, with rr_ratio (reward-to-risk, null when unavailable) and Pillar Confluence direction at both ends; confluence_changes lists changed confluence_direction (null direction = no confluence, not missing data), reversals between two directions first, at most {MCP_CHANGES_FLIPS_MAX_ROWS}; confluence_total and confluence_pairs ('from->to': count, none = no confluence) cover every change, confluence_truncated says more changed. notes describes a history shorter than the window",
     "big_moves": f"move_pct: percent change in the stored daily close from the last close at or before since (from_date) to the latest (to_date), in the ticker's quote currency (GBp = pence). normal_move_pct: hist_vol_20 (annualised standard deviation of daily log returns over 20 sessions) / sqrt({_TRADING_DAYS_PER_YEAR}) x sqrt(sessions between the closes), in percent. sigma = move_pct / normal_move_pct (signed); big when |sigma| >= {MCP_CHANGES_BIG_MOVE_SIGMA:g}. rows holds every big mover, top_movers the {MCP_CHANGES_TOP_MOVERS} largest |move_pct| among the rest; no hist_vol_20 means null sigma, never big. Held and watched tickers only; Treasury Bills and Pension tickers are skipped (no price history)",
     "heat_index": "per scope ('all' and each Trading account): phi_score is the 0-100 Portfolio Heat Index (higher is hotter), tier GREEN, YELLOW or RED, with the VaR, correlation and drawdown tiers, at the start and now; phi_change is latest minus start (null before any history exists). notes describes a history shorter than the window",
     "regime": "start and latest Market Regime (HMM: Bull, Chop, High Volatility), US and UK turbulence class (Normal, Volatile, Crash), Market Stress score (0-1, higher is more abnormal; no label) and Fear & Greed (0-100 with its bucket); changed is true when the label differs, change is latest minus start",
-    "watchlist_and_targets": f"Watchlist (watchlist_add, watchlist_remove) and Position Target (target_set, target_clear) changes since the start of since, newest first, at most {MCP_ALERTS_MAX_ROWS} (truncated); old_*/new_* are the low (buy) and high (sell) target prices in the quote currency (GBp = pence), null when unset; source is dashboard, mcp, automatic or maintenance; reason is set for automatic clearing; account is the account's name or Watchlist",
+    "watchlist_and_targets": f"Watchlist (watchlist_add, watchlist_remove) and Position Target (target_set, target_clear) changes since the start of since, newest first, at most {MCP_CHANGES_LOG_MAX_ROWS} (truncated); old_*/new_* are the low (buy) and high (sell) target prices in the quote currency (GBp = pence), null when unset; source is dashboard, mcp, automatic or maintenance; reason is set for automatic clearing; account is the account's name or Watchlist",
     "transactions": f"Trading-account Buy, Sell and Dividend rows dated on or after since, newest first, at most {MCP_ALERTS_MAX_ROWS} (truncated), as stored: unit_price per share in currency (in pence when price_in_pence is true), fee in currency, quantity in shares; Treasury Bill rows included",
     "account_values": "per Trading account: total_value (cash plus holdings, base currency) from the nightly snapshot at the start and latest, change and change_pct; deposits and withdrawals are not removed, so this is not performance (get_accounts has that)",
     "news": f"stored articles of both feeds published since the start of since, counted per Portfolio and Watchlist ticker; the {MCP_CHANGES_NEWS_TICKERS} busiest listed with newest_at (UTC); no headlines (get_news has them). Articles are kept for the news age setting (7 days by default), so a longer window is partly covered (missing says how many days)",
+    "note": "present only when a row cap hides rows in alerts, signal_flips, buy_recommendation_flips, watchlist_and_targets or transactions: how many are shown and where the rest is",
     "as_of": "newest data date behind the snapshot parts; each part has its own as_of. Event parts (alerts, watchlist_and_targets, transactions, news) carry their newest row's time",
 }
 
@@ -101,14 +102,24 @@ def _history_notes(name: str, series: dict, window: _Window, unit: str, missing:
     return {k: v for k, v in series.items() if v["first"]["date"] != v["last"]["date"]}
 
 
+def _hidden_note(shown: int, total: Optional[int], noun: str, advice: str = "call with a smaller days") -> str:
+    if total is None:
+        return f"Showing the newest {shown}; more matched; {advice} for the rest"
+    return f"Showing {shown} of {total} {noun}; {advice} for the rest"
+
+
 def _alerts(window: _Window, missing: list) -> dict:
     counts = count_alert_notifications_by_type(window.since_stamp, exclude_types=(WRITE_MESSAGE_TYPE,))
-    fetched = get_recent_alert_notifications(window.since_stamp, MCP_ALERTS_MAX_ROWS + 1, exclude_types=(WRITE_MESSAGE_TYPE,))
+    row_total = sum(n for t, n in counts.items() if t in MCP_CHANGES_ALERT_ROW_TYPES)
+    fetched = get_recent_alert_notifications(window.since_stamp, MCP_ALERTS_MAX_ROWS, exclude_types=(WRITE_MESSAGE_TYPE,), include_types=MCP_CHANGES_ALERT_ROW_TYPES)
     rows = [
         {"id": r["id"], "at": iso_from_stored_utc(r["timestamp"]), "type": r["message_type"], "text": clean_display_text(r["message_text"], MCP_ALERT_TEXT_MAX_CHARS)}
-        for r in fetched[:MCP_ALERTS_MAX_ROWS]
+        for r in fetched
     ]
-    return dated_part(None, {"total": sum(counts.values()), "counts": counts, "rows": rows, "truncated": len(fetched) > MCP_ALERTS_MAX_ROWS}, as_of=rows[0]["at"] if rows else None, ages=False)
+    payload = {"total": sum(counts.values()), "counts": counts, "rows": rows, "truncated": row_total > MCP_ALERTS_MAX_ROWS}
+    if payload["truncated"]:
+        payload["note"] = _hidden_note(len(rows), row_total, "alerts", "call get_alerts")
+    return dated_part(None, payload, as_of=rows[0]["at"] if rows else None, ages=False)
 
 
 def _pair_counts(rows: list, start: str, end: str) -> dict:
@@ -134,12 +145,17 @@ def _signal_flips(window: _Window, missing: list) -> dict:
         _split_short(absent, missing, lambda names, short: f"No Signal history for {names}, so their signal change is null; the Quant Scan scores a ticker only once it has {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none" + ("; these have fewer stored bars" if short else ""))
     comparable = _history_notes("Signal", series, window, "tickers", missing)
     flips, moves = [], []
+    from_date = min((v["first"]["date"] for v in comparable.values()), default=None)
+    to_date = max((v["last"]["date"] for v in comparable.values()), default=None)
     for ticker, entry in comparable.items():
         first, last = entry["first"], entry["last"]
         row = {
             "ticker": ticker, "from_signal": first["signal"], "to_signal": last["signal"], "from_score": first["score"], "to_score": last["score"],
-            "from_date": first["date"], "to_date": last["date"],
         }
+        if first["date"] != from_date:
+            row["from_date"] = first["date"]
+        if last["date"] != to_date:
+            row["to_date"] = last["date"]
         (flips if first["signal"] != last["signal"] else moves).append(row)
     by_score_change = lambda r: (-abs(r["to_score"] - r["from_score"]), r["ticker"])  # noqa: E731
     moves = [r for r in moves if r["to_score"] != r["from_score"]]
@@ -149,6 +165,10 @@ def _signal_flips(window: _Window, missing: list) -> dict:
         "flips": sorted(flips, key=by_score_change)[:MCP_CHANGES_FLIPS_MAX_ROWS], "flips_truncated": len(flips) > MCP_CHANGES_FLIPS_MAX_ROWS,
         "score_moves": sorted(moves, key=by_score_change)[:MCP_CHANGES_TOP_MOVERS],
     }
+    if comparable:
+        payload = {"from_date": from_date, "to_date": to_date, **payload}
+    if payload["flips_truncated"]:
+        payload["note"] = _hidden_note(MCP_CHANGES_FLIPS_MAX_ROWS, len(flips), "flips")
     return dated_part(None if last_date is None else date_epoch(last_date), payload, as_of=last_date)
 
 
@@ -174,6 +194,8 @@ def _buy_recommendation_flips(window: _Window, missing: list) -> dict:
         "tickers_compared": len(comparable), "flips": flips, "confluence_total": len(confluence), "confluence_pairs": _pair_counts(confluence, "from_direction", "to_direction"),
         "confluence_changes": confluence[:MCP_CHANGES_FLIPS_MAX_ROWS], "confluence_truncated": len(confluence) > MCP_CHANGES_FLIPS_MAX_ROWS, "notes": notes,
     }
+    if payload["confluence_truncated"]:
+        payload["note"] = _hidden_note(MCP_CHANGES_FLIPS_MAX_ROWS, len(confluence), "confluence changes")
     return dated_part(None if last_date is None else date_epoch(last_date), payload, as_of=last_date, job_id="ml_inference_job")
 
 
@@ -303,7 +325,7 @@ def _account_names() -> dict:
 
 
 def _change_log(window: _Window, missing: list) -> dict:
-    fetched = get_changes_since(window.since_stamp, MCP_ALERTS_MAX_ROWS + 1)
+    fetched = get_changes_since(window.since_stamp, MCP_CHANGES_LOG_MAX_ROWS + 1)
     names = _account_names()
     rows = [
         {
@@ -312,14 +334,17 @@ def _change_log(window: _Window, missing: list) -> dict:
             "old_low": r["old_low"], "old_high": r["old_high"], "new_low": r["new_low"], "new_high": r["new_high"],
             "source": r["source"], "reason": clean_display_text(r["reason"], MCP_ALERT_TEXT_MAX_CHARS),
         }
-        for r in fetched[:MCP_ALERTS_MAX_ROWS]
+        for r in fetched[:MCP_CHANGES_LOG_MAX_ROWS]
     ]
     if window.days > CHANGE_HISTORY_RETENTION_DAYS:
         missing.append("The change log is pruned before the start of the window")
     first = first_change_at()
     if first is not None and first > window.since_stamp:
         missing.append(f"Watchlist and Position Target change log starts on {iso_from_stored_utc(first)[:10]}, so changes before it are not listed")
-    return dated_part(None, {"rows": rows, "truncated": len(fetched) > MCP_ALERTS_MAX_ROWS}, as_of=rows[0]["at"] if rows else None, ages=False)
+    payload = {"rows": rows, "truncated": len(fetched) > MCP_CHANGES_LOG_MAX_ROWS}
+    if payload["truncated"]:
+        payload["note"] = _hidden_note(len(rows), None, "")
+    return dated_part(None, payload, as_of=rows[0]["at"] if rows else None, ages=False)
 
 
 def _transactions(window: _Window, missing: list) -> dict:
@@ -332,7 +357,10 @@ def _transactions(window: _Window, missing: list) -> dict:
         }
         for r in fetched[:MCP_ALERTS_MAX_ROWS]
     ]
-    return dated_part(None, {"rows": rows, "truncated": len(fetched) > MCP_ALERTS_MAX_ROWS}, as_of=rows[0]["date"] if rows else None, ages=False)
+    payload = {"rows": rows, "truncated": len(fetched) > MCP_ALERTS_MAX_ROWS}
+    if payload["truncated"]:
+        payload["note"] = _hidden_note(len(rows), None, "")
+    return dated_part(None, payload, as_of=rows[0]["date"] if rows else None, ages=False)
 
 
 def _account_values(window: _Window, missing: list) -> dict:
