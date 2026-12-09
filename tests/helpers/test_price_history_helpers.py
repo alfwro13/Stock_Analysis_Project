@@ -561,6 +561,14 @@ class TestLiveSessionWeekChange:
     def test_none_without_history(self):
         assert self._change(None, 165.0) is None
 
+    def test_a_price_lagging_the_stored_history_measures_the_settled_move_ending_at_its_own_bar(self):
+        frame = self._frame(end="2026-11-23")
+        assert self._change(frame, 180.0, in_session=False) == (round((180.0 - 130.0) / 130.0 * 100, 6), False)
+
+    def test_none_when_the_price_matches_no_bar_within_the_lag_limit(self):
+        frame = self._frame(end="2026-11-23")
+        assert self._change(frame, 150.0, in_session=False) is None
+
     def test_portfolio_five_day_anchor_is_the_same_close_in_session_and_after_the_close_and_the_sixth_bar_back_otherwise(self, anchor_files):
         frame = self._frame()
         today = self.SESSION_DAY
