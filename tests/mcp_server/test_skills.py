@@ -71,7 +71,7 @@ class TestSkillFiles:
     def test_server_instructions_tell_the_model_to_load_the_guide_before_any_tool(self):
         from mcp_server.server import server
         assert "Before the first tool call" in server.instructions
-        assert server.instructions.index("dashboard-guide") < server.instructions.index("Every tool response")
+        assert server.instructions.index("dashboard-guide") < server.instructions.index("Each answer")
 
     def test_instructions_name_the_playbooks_and_suggest_dip_radar(self):
         from mcp_server.server import server

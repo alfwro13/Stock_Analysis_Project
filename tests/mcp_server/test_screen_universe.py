@@ -182,7 +182,7 @@ def test_an_inverted_rsi_range_gets_a_clear_message(mcp_client):
 def test_as_of_is_the_newest_quant_date_and_the_data_is_fresh(mcp_client):
     result = tool_data(call(mcp_client, "screen_universe", {"sector": seed.SECTOR}))
     assert result["data"]["as_of"].startswith(seed.today())
-    assert result["data"]["stale"] is False
+    assert "stale" not in result["data"] and result["stale"] is False
 
 
 def test_the_screener_route_returns_the_rows_the_tool_reads(client, monkeypatch):

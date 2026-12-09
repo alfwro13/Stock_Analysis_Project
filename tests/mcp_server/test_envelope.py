@@ -1,4 +1,5 @@
 """Response envelope shared by every tool: fields, stale marker, per-tool stale limit, non-finite numbers."""
+from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -6,7 +7,7 @@ import pytest
 from constants import MCP_DESCRIPTION_MAX_CHARS
 from mcp_server import envelope as envelope_module
 from scheduling.scheduler_manifest import job_label
-from mcp_server.envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_from_stored_utc, split_units
+from mcp_server.envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_from_stored_utc, lean_envelope, split_units
 
 
 class TestEnvelope:
@@ -104,24 +105,90 @@ class TestSessionContext:
         near = self._near(False, "2026-11-20", "2026-11-23")
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"), patch("mcp_server.envelope.session_neighbours", return_value=near):
             session = envelope({}, as_of=None, units={}, missing=[])["session"]
-        assert session["markets"]["LSE"] == {"trading_day": False, "last_session": "2026-11-20", "next_session": "2026-11-23"}
-        assert "(Sunday 2026-11-22) is not a trading day on LSE or NYSE" in session["note"]
-        assert "LSE prices and market figures are from its last session (2026-11-20), not today; LSE nightly figures change only after its next session (2026-11-23) closes." in session["note"]
-        assert "NYSE prices and market figures are from its last session (2026-11-20)" in session["note"]
+        assert set(session) == {"markets"}
+        for exchange in ("LSE", "NYSE"):
+            assert session["markets"][exchange] == {"trading_day": False, "last_session": "2026-11-20", "next_session": "2026-11-23"}
 
-    def test_a_trading_day_has_no_note(self):
+    def test_a_trading_day_is_marked_as_one(self):
         near = self._near(True, "2026-11-19", "2026-11-21", today="2026-11-20")
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), patch("mcp_server.envelope.session_neighbours", return_value=near):
             session = envelope({}, as_of=None, units={}, missing=[])["session"]
-        assert session["note"] is None and session["markets"]["NYSE"]["trading_day"] is True
+        assert set(session) == {"markets"}
+        assert session["markets"]["NYSE"] == {"trading_day": True, "last_session": "2026-11-19", "next_session": "2026-11-21"}
 
-    def test_a_holiday_on_one_market_names_only_that_market(self):
+    def test_a_holiday_on_one_market_marks_only_that_market(self):
         def near(exchange):
             return self._near(exchange == "LSE", "2026-11-25", "2026-11-27", today="2026-11-26")
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"), patch("mcp_server.envelope.session_neighbours", side_effect=near):
             session = envelope({}, as_of=None, units={}, missing=[])["session"]
-        assert "not a trading day on NYSE." in session["note"] and "LSE" not in session["note"]
-        assert "NYSE prices and market figures are from its last session (2026-11-25), not today; NYSE nightly figures change only after its next session (2026-11-27) closes." in session["note"]
+        assert set(session) == {"markets"}
+        assert session["markets"]["LSE"]["trading_day"] is True
+        assert session["markets"]["NYSE"] == {"trading_day": False, "last_session": "2026-11-25", "next_session": "2026-11-27"}
+
+
+class TestRepeatedFreshnessDropped:
+    NOW = 2_000_000_000.0
+    NEXT = "2033-05-19T00:00:00Z"
+    BEHIND = "Older than expected: the feed is behind."
+
+    def _answer(self, build, **kwargs):
+        near = {"today": date(2033, 5, 22), "trading_day": False, "last_session": date(2033, 5, 20), "next_session": date(2033, 5, 23)}
+        with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"), patch("mcp_server.envelope.session_neighbours", return_value=near), \
+                patch("mcp_server.envelope.time.time", return_value=self.NOW), patch("mcp_server.envelope._next_update", return_value=self.NEXT):
+            return envelope(build(), as_of=self.NOW - 10, units={}, missing=[], **kwargs)
+
+    def _part(self, **kwargs):
+        return dated_part(self.NOW - 10, {"x": 1}, **kwargs)
+
+    def test_a_part_matching_the_answer_loses_freshness_and_stale_and_keeps_next_update(self):
+        result = self._answer(lambda: {"part": self._part(job_id="quant_scan")})
+        assert result["freshness"]["status"] == "market_closed"
+        part = result["data"]["part"]
+        assert "freshness" not in part and "stale" not in part
+        assert list(part) == ["as_of", "next_update", "x"] and part["next_update"] == self.NEXT
+
+    def test_a_matching_part_without_next_update_gets_no_such_key(self):
+        def build():
+            with patch("mcp_server.envelope._next_update", return_value=None):
+                return {"part": self._part()}
+
+        result = self._answer(build)
+        assert list(result["data"]["part"]) == ["as_of", "x"]
+
+    def test_a_part_inside_a_list_is_handled(self):
+        result = self._answer(lambda: {"rows": [{"name": "a", "inner": self._part(job_id="quant_scan")}, 5, "text"]})
+        rows = result["data"]["rows"]
+        assert rows[1:] == [5, "text"]
+        assert "freshness" not in rows[0]["inner"] and rows[0]["inner"]["next_update"] == self.NEXT
+
+    def test_a_behind_part_under_a_current_answer_keeps_its_freshness(self):
+        result = self._answer(lambda: {"part": self._part(ages=False, behind_reason=self.BEHIND)})
+        part = result["data"]["part"]
+        assert result["stale"] is False
+        assert list(part)[:3] == ["as_of", "stale", "freshness"]
+        assert part["stale"] is True and part["freshness"]["status"] == "behind" and part["freshness"]["reason"] == self.BEHIND
+
+    def test_a_current_part_under_a_behind_answer_keeps_its_freshness(self):
+        result = self._answer(lambda: {"part": self._part()}, behind=True)
+        part = result["data"]["part"]
+        assert result["stale"] is True
+        assert list(part)[:3] == ["as_of", "stale", "freshness"]
+        assert part["stale"] is False and part["freshness"]["status"] == "market_closed"
+
+    def test_a_behind_part_matching_a_behind_answer_is_dropped(self):
+        result = self._answer(lambda: {"part": self._part(ages=False, behind_reason=self.BEHIND)}, behind=True, behind_reason=self.BEHIND)
+        assert "freshness" not in result["data"]["part"] and "stale" not in result["data"]["part"]
+
+
+class TestLeanEnvelope:
+    def test_keys_without_missing(self):
+        result = lean_envelope({"policy": "p"}, as_of=1_700_000_000.0, missing=[])
+        assert result == {"as_of": "2023-11-14T22:13:20Z", "data": {"policy": "p"}}
+
+    def test_keys_with_missing_and_no_date(self):
+        result = lean_envelope({"policy": "p"}, as_of=None, missing=["gap"])
+        assert list(result) == ["as_of", "missing", "data"]
+        assert result["as_of"] is None and result["missing"] == ["gap"]
 
 
 class TestDateEpoch:

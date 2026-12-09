@@ -32,12 +32,13 @@ class TestGetInvestmentPolicy:
         data = tool_data(call(mcp_client, "get_investment_policy"))
         assert data["data"]["policy"] == _resource_text(mcp_client) == "# My policy\n\n- Max position: 10%\n"
         assert data["as_of"].startswith("2025-11-24T")
-        assert data["missing"] == [] and data["incomplete"] is False and data["stale"] is False
+        assert list(data) == ["as_of", "data"]
 
     def test_missing_policy_gives_the_resource_notice_and_a_missing_line(self, mcp_client, policy_path):
         data = tool_data(call(mcp_client, "get_investment_policy"))
         assert data["data"]["policy"] == _resource_text(mcp_client)
         assert data["data"]["policy"].startswith("POLICY NOT CONFIGURED")
+        assert list(data) == ["as_of", "missing", "data"]
         assert data["as_of"] is None
         assert data["missing"] == ["The investment policy is not configured: data/investment_policy.md is missing or empty"]
 

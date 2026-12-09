@@ -623,13 +623,13 @@ class TestNews:
 
 
 class TestEnvelope:
-    def test_as_of_is_the_newest_snapshot_date_and_parts_carry_their_own_freshness(self, mcp_client, book):
+    def test_as_of_is_the_newest_snapshot_date_and_matching_parts_share_the_answers_freshness(self, mcp_client, book):
         score("ZZCHA", 8, 40, "Hold")
         score("ZZCHA", 0, 71, "Buy")
         answer = changes(mcp_client)
         assert answer["as_of"] == f"{day(0)}T00:00:00Z"
         signals = answer["data"]["signal_flips"]
-        assert signals["as_of"] == day(0) and signals["stale"] is False and "status" in signals["freshness"]
+        assert signals["as_of"] == day(0) and "stale" not in signals and "freshness" not in signals and "status" in answer["freshness"]
 
     def test_an_old_snapshot_part_makes_the_answer_stale_while_as_of_stays_the_newest(self, mcp_client, book):
         import time
