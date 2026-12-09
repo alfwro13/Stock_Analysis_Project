@@ -202,7 +202,7 @@ def test_predicted_movers_ranks_by_the_band_midpoint_against_the_price(mcp_clien
     data = tool_data(call(mcp_client, "get_market_report", {"report": "predicted_movers", "limit": MCP_DISCOVERY_MAX_ROWS}))["data"]
     rows = _by_ticker(data["rows"])
     assert data["sort"] == "gainers"
-    assert rows[seed.NEW_BUYABLE]["predicted_move_pct"] == pytest.approx((160.0 - 130.0) / 130.0 * 100.0)
+    assert rows[seed.NEW_BUYABLE]["predicted_move_pct"] == pytest.approx((160.0 - 130.0) / 130.0 * 100.0, abs=0.005)
     assert rows[seed.NEW_BUYABLE]["list"] == "new"
     assert seed.NEW_NOT_BUYABLE not in rows
     moves = [row["predicted_move_pct"] for row in data["rows"]]

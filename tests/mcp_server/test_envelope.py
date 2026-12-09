@@ -271,3 +271,15 @@ class TestSplitUnits:
         units = {"a": "first"}
         described, inline = split_units("Does a thing.", units, inline=True)
         assert described == "Does a thing." and inline == units
+
+
+class TestRounding:
+    def test_rounded_rounds_floats_and_passes_everything_else_through(self):
+        assert envelope_module.rounded(16.739999771118164, envelope_module.PRICE_PLACES) == 16.74
+        assert envelope_module.rounded(None, 2) is None
+        assert envelope_module.rounded(7, 2) == 7 and isinstance(envelope_module.rounded(7, 2), int)
+        assert envelope_module.rounded("GBp", 2) == "GBp"
+
+    def test_rounded_fields_touches_only_the_listed_keys(self):
+        row = {"a": 1.23456, "b": 1.23456, "c": None, "d": 3}
+        assert envelope_module.rounded_fields(row, {"a": 2, "c": 2, "d": 2}) == {"a": 1.23, "b": 1.23456, "c": None, "d": 3}

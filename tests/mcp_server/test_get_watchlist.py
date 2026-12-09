@@ -367,7 +367,7 @@ class TestRows:
         watched = _row(data, WATCHED)
         assert watched["composite_score"] == 0
         assert watched["rsi_14"] is None and watched["ml_confidence"] is None and watched["trap_phase"] is None
-        assert watched["position_targets"] == {"low_limit": None, "high_limit": None}
+        assert "position_targets" not in watched
         assert watched["next_earnings_date"] is None
 
     def test_trend_needs_the_average_and_a_price(self, mcp_client, watchlist):
@@ -637,6 +637,25 @@ class TestPayloadControls:
             data = _watchlist(mcp_client)
         assert (data["data"]["bullish_confluence_count"], data["data"]["buy_recommended_count"]) == (0, 0)
         assert "bullish_confluence_count" in data["units"]["bullish_confluence_count/buy_recommended_count"]
+
+    def test_long_floats_are_rounded_where_the_row_is_built(self, mcp_client, watchlist):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET rsi_14 = 55.123456789 WHERE ticker = ?", (HELD,))
+            conn.execute("UPDATE quant_signals SET atr_pct = 0.0234567891, week52_pct = 0.7512345678 WHERE ticker = ?", (HELD,))
+            conn.execute("UPDATE market_pulse_cache SET price = 16.739999771118164, change_pts = 1.5000001234, change_pct = 1.2512345678 WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        upsert_holding_price_limit(watchlist["watchlist"], HELD, low_limit=90.123456789, high_limit=140.0)
+        row = _row(_watchlist(mcp_client), HELD)
+        assert (row["rsi_14"], row["atr_pct"], row["week52_pct"]) == (55.1, 0.0235, 0.7512)
+        assert (row["price"]["value"], row["price"]["day_change"], row["price"]["day_change_pct"]) == (16.74, 1.5, 1.25)
+        assert row["position_targets"] == {"low_limit": 90.1235, "high_limit": 140.0}
+
+    def test_position_targets_hold_only_the_set_limits(self, mcp_client, watchlist):
+        upsert_holding_price_limit(watchlist["watchlist"], HELD, low_limit=None, high_limit=140.0)
+        assert _row(_watchlist(mcp_client), HELD)["position_targets"] == {"high_limit": 140.0}
 
     def test_compact_leaves_out_null_fields_and_keeps_real_values(self, mcp_client, watchlist):
         full = _row(_watchlist(mcp_client), WATCHED)

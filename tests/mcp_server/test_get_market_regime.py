@@ -331,8 +331,17 @@ class TestGetMarketRegime:
         tiles = {t["ticker"]: t for t in data["data"]["market_pulse"]["tiles"]}
         assert tiles["ZZMRA"]["price"] == 5000.0 and tiles["ZZMRA"]["change_pct"] == 0.5
         assert tiles["ZZMRA"]["extended"] == {"session": "post", "price": 5050.0, "change_pct": 1.0, "as_of": "2026-11-20T11:30:00Z"}
-        assert tiles["ZZMRB"]["extended"] is None
+        assert "extended" not in tiles["ZZMRB"]
         assert not any("extended-hours tick" in item for item in data["missing"])
+
+    def test_long_floats_are_rounded_and_the_fear_greed_value_is_a_score(self, mcp_client):
+        _pulse("ZZMRA", price=5000.123456789, change_pct=0.512345678, extended=(5050.987654321, 1.0123456, "post"))
+        with patch("macro.regime_engine.get_latest_fear_greed", return_value={"value": 61.23456, "label": "Greed", "as_of": _day()}):
+            data = self._regime(mcp_client)["data"]
+        tile = next(t for t in data["market_pulse"]["tiles"] if t["ticker"] == "ZZMRA")
+        assert (tile["price"], tile["change_pct"]) == (5000.1235, 0.51)
+        assert (tile["extended"]["price"], tile["extended"]["change_pct"]) == (5050.9877, 1.01)
+        assert data["fear_greed"]["value"] == 61.2
 
     def test_an_extended_tick_without_a_time_is_named_in_missing(self, mcp_client):
         _pulse("ZZMRA", price=5000.0, change_pct=0.5, extended=(5050.0, 1.0, "post"))
@@ -356,7 +365,7 @@ class TestGetMarketRegime:
             conn.execute("DELETE FROM market_pulse_cache WHERE ticker = '^TNX'")
             conn.commit()
             conn.close()
-        assert tiles["^TNX"]["change_bp"] == 1.5 and tiles["^TNX"]["change_pct"] == 0.30102077
+        assert tiles["^TNX"]["change_bp"] == 1.5 and tiles["^TNX"]["change_pct"] == 0.3
         assert "change_bp" not in tiles["ZZMRA"]
 
     def test_a_fallback_price_has_no_as_of_and_is_listed_as_missing(self, mcp_client):

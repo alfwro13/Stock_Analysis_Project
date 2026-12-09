@@ -26,7 +26,7 @@ from utils import clean_display_text
 from scheduling.scheduler_manifest import job_label
 
 from .. import freshness
-from ..discovery import LimitArg, ScopeArg, identity, page, scoped_rows
+from ..discovery import LimitArg, ScopeArg, identity, page, rounded_discovery_row, scoped_rows
 from ..envelope import COMPOSITE_SCORE_UNITS, DEBT_TO_EQUITY_UNITS, LIST_SCOPE_UNITS, ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, VOLUME_SURGE_UNITS, date_epoch, dated_part, envelope, split_units
 from ..server import READ_ONLY, server
 
@@ -149,7 +149,7 @@ def get_market_report(
         else:
             rows, epoch = _screen_rows(report)
         kept, excluded = scoped_rows(rows, scope)
-        shaped = [{**identity(row), **{field: row.get(field) for field in _FIELDS[report]}} for row in kept]
+        shaped = [{**identity(row), **rounded_discovery_row({field: row.get(field) for field in _FIELDS[report]})} for row in kept]
         total = {**page(shaped, limit), "excluded_by_freetrade_switch": excluded}
 
     missing = [] if epoch is not None else [f"The {report} report has no dated data, so its age is not known"]

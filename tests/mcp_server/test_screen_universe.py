@@ -223,3 +223,15 @@ def test_tool_does_not_write(mcp_client):
     before = table_counts()
     tool_data(call(mcp_client, "screen_universe", {"sector": seed.SECTOR}))
     assert table_counts() == before
+
+
+def test_a_discovery_row_rounds_its_long_floats_by_meaning():
+    from mcp_server.discovery import rounded_discovery_row
+    row = rounded_discovery_row({
+        "close_price": 16.739999771118164, "rsi_14": 55.123456, "implied_fcf_cagr": 0.0712345678, "roe_pct": 15.123456, "trailing_pe": 21.456789,
+        "sentiment_score": 0.123456, "predicted_move_pct": 3.456789, "rank": 3, "dcf_verdict": None,
+    })
+    assert row == {
+        "close_price": 16.74, "rsi_14": 55.1, "implied_fcf_cagr": 0.0712, "roe_pct": 15.12, "trailing_pe": 21.46,
+        "sentiment_score": 0.123, "predicted_move_pct": 3.46, "rank": 3, "dcf_verdict": None,
+    }

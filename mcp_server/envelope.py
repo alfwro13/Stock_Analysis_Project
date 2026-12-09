@@ -20,6 +20,21 @@ logger = logging.getLogger(__name__)
 ENVELOPE_EXCHANGES = ("LSE", "NYSE")
 STALE_AFTER_SECONDS = 900
 NIGHTLY_STALE_AFTER_SECONDS = 5 * 86400  # Friday evening's run must still count as current on a Tuesday after a bank holiday
+PRICE_PLACES = 4
+FRACTION_PLACES = 4
+PERCENT_PLACES = 2
+RATIO_PLACES = 2
+PROBABILITY_PLACES = 3
+SCORE_PLACES = 1
+
+
+def rounded(value: Any, places: int) -> Any:
+    """Rounds a float where an answer is built (stored values keep float32 noise such as 16.739999771118164); None and non-floats pass through."""
+    return round(value, places) if isinstance(value, float) else value
+
+
+def rounded_fields(row: dict, places: dict) -> dict:
+    return {key: rounded(value, places[key]) if key in places else value for key, value in row.items()}
 ML_CONFIDENCE_UNITS = (
     f"0-100: calibrated probability that the {PREDICTION_HORIZON_DAYS}-trading-day return beats the median return of the tickers on the same exchange "
     f"(.L = LSE, else NYSE/US); base rate is {ML_CONFIDENCE_BASE_RATE:.0f}, most scores sit near it. A relative ranking, not an expected return; "

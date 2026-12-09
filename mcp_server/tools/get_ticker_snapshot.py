@@ -23,7 +23,7 @@ from data_sources import router
 from data_sources.types import Dataset
 
 from .. import freshness, research
-from ..envelope import DEBT_TO_EQUITY_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, split_units
+from ..envelope import DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, rounded_fields, split_units
 from ..prices import extended_part, cached_price
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
@@ -47,13 +47,29 @@ _FORENSIC_OUT_OF_SCOPE = (
     "forensic_scores values are null by design, not a fault"
 )
 
+_PLACES_BY_KIND = (
+    (PRICE_PLACES, (
+        "sma_50", "sma_200", "fifty_two_week_low", "fifty_two_week_high", "atr_stop_loss", "macd", "macd_signal", "macd_hist", "close_price",
+        "price_q10", "price_q90", "target_price",
+    )),
+    (FRACTION_PLACES, (
+        "atr_pct", "hist_vol_20", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "dividend_yield",
+        "short_interest", "institutional_ownership", "roe", "profit_margin", "revenue_growth", "implied_fcf_cagr", "historical_cagr",
+        "expectation_gap", "implied_revenue_cagr", "discount_rate", "terminal_growth", "risk_free", "var_95", "cvar_95",
+    )),
+    (RATIO_PLACES, ("trailing_pe", "forward_pe", "peter_lynch_peg", "price_to_book", "price_to_sales", "beta", "debt_to_equity", "current_ratio", "altman_z_score", "beneish_m_score")),
+    (SCORE_PLACES, ("rsi_14", "confidence")),
+    (PROBABILITY_PLACES, ("score",)),
+)
+_PLACES = {field: places for places, fields in _PLACES_BY_KIND for field in fields}
+
 _UNITS = {
     "price.value": PRICE_VALUE_UNITS,
     "price.source": "shared_cache: the Market Pulse cache; nightly_price: the nightly stock_signals price, used when the cache predates the exchange's last close, trails the nightly price or has none; yahoo_live: one live Yahoo quote, only when nothing is cached (then saved to the cache)",
     "price.day_change/day_change_pct": PRICE_DAY_CHANGE_UNITS,
     "price.stale": f"judged on the ticker's own exchange session: while open, older than the refresh floor (5 minutes or twice the refresh interval); while closed, taken over {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close. Mutual funds (one NAV a day) and Markets-registry instruments are never stale for being past the close; yahoo_live is never stale",
     "price.market_state": "Yahoo's session state (REGULAR, PRE, POST, CLOSED ...); yahoo_live only",
-    "extended_hours": "pre- or post-market price in price.currency and change_pct versus the regular close, never mixed into price; null outside extended hours and always for LSE. as_of is the tick's own UTC time (Yahoo preMarketTime / postMarketTime), null when Yahoo sent none; there is no stale flag, so compare as_of with the envelope clock (a thin name's last print can be old)",
+    "extended_hours": "pre- or post-market price in price.currency and change_pct versus the regular close, never mixed into price; omitted outside extended hours and always for LSE. as_of is the tick's own UTC time (Yahoo preMarketTime / postMarketTime), null when Yahoo sent none; there is no stale flag, so compare as_of with the envelope clock (a thin name's last print can be old)",
     "trend": "trend_50d/trend_200d: the direction of the SMA itself, UP when it is above its level 21 trading days earlier, else DOWN; not the price against the SMA, so compare price with sma_50/sma_200; null when the SMA or price is missing or the SMA has under 21 days. SMAs, 52-week range and atr_stop_loss in price.currency",
     "technicals": "rsi_14 0-100; macd, macd_signal, macd_hist in price units; atr_pct, hist_vol_20, mom_* and rel_strength_* are fractions (0.05 = 5%); volume in shares; close_price is the quant scan's daily close",
     "valuation": f"trailing_pe, forward_pe, price_to_book, price_to_sales, beta are ratios; peter_lynch_peg is {PEG_UNITS}; dividend_yield, short_interest, institutional_ownership are fractions; target_price is the analyst mean target in price.currency; ex_dividend_date YYYY-MM-DD",
@@ -69,7 +85,7 @@ _UNITS = {
     "sentiment": "score: FinBERT mean over recent headlines, -1 to +1 (0 neutral); null when none were scored in the window",
     "research": "newest research_tickers run: status queued, running, done, failed or interrupted (app restarted); researched_at when it finished; steps counts refresh steps by result; null when never researched",
     "position": "held in any Trading or Ghostfolio account; total_shares across them",
-    "position_targets": "one row per Trading account holding it, plus the Watchlist if watched; low_limit (buy) and high_limit (sell) prices in price.currency, null when unset; shares null for the Watchlist",
+    "position_targets": "one row per Trading account holding it, plus the Watchlist if watched; low_limit (buy) and high_limit (sell) prices in price.currency, each omitted when unset; shares null for the Watchlist",
     "next_earnings": f"date: {NEXT_EARNINGS_UNITS}",
     "<part>.as_of": "data date or UTC time of the oldest source behind that part",
 }
@@ -99,7 +115,7 @@ def _risk_parts(row: dict, followed: bool, missing: list) -> tuple:
     if row["tail_risk_date"] is None:
         missing.append("No tail risk (VaR) has been computed for this ticker yet: tail_risk is null")
     else:
-        tail_risk = dated_part(date_epoch(row["tail_risk_date"]), {"var_95": row["var_95"], "cvar_95": row["cvar_95"]}, stale_after=stale_after)
+        tail_risk = dated_part(date_epoch(row["tail_risk_date"]), rounded_fields({"var_95": row["var_95"], "cvar_95": row["cvar_95"]}, _PLACES), stale_after=stale_after)
     scored_at = row["sentiment_scored_at"]
     if row["sentiment_score"] is None or scored_at is None or scored_at < sentiment_fresh_since():
         job_id = _SENTIMENT_DAILY_JOB if row["ticker"] in DataEngine().get_all_tickers() else _SENTIMENT_WEEKLY_JOB
@@ -114,7 +130,7 @@ def _risk_parts(row: dict, followed: bool, missing: list) -> tuple:
                 f"{job_label(job_id)} run (a failed headline fetch or a missed run): sentiment is null"
             )
     else:
-        sentiment = dated_part(parse_utc_epoch(scored_at), {"score": row["sentiment_score"]}, stale_after=stale_after)
+        sentiment = dated_part(parse_utc_epoch(scored_at), rounded_fields({"score": row["sentiment_score"]}, _PLACES), stale_after=stale_after)
     return tail_risk, sentiment
 
 
@@ -146,10 +162,10 @@ def _price(ticker: str, currency: Optional[str], missing: list) -> tuple:
     now = time.time()
     day_change, day_change_pct = regular_change_from_snapshot(snapshot, ticker) or (None, None)
     return {
-        "value": snapshot["regular_price"], "currency": currency, "source": f"{fetched.source}_live",
+        "value": rounded(snapshot["regular_price"], PRICE_PLACES), "currency": currency, "source": f"{fetched.source}_live",
         "as_of": iso_utc(now), "stale": False,
-        "day_change": day_change, "day_change_pct": day_change_pct,
-        "previous_close": snapshot["regular_previous_close"], "market_state": snapshot["market_state"],
+        "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
+        "previous_close": rounded(snapshot["regular_previous_close"], PRICE_PLACES), "market_state": snapshot["market_state"],
     }, _snapshot_extended(snapshot), now
 
 
@@ -158,7 +174,7 @@ def _position_targets(ticker: str, asset: Optional[dict], watched: bool) -> list
 
     def limits_of(account_id: int) -> dict:
         found = limits.get(account_id) or {}
-        return {"low_limit": found.get("low_limit"), "high_limit": found.get("high_limit")}
+        return {key: rounded(found[key], PRICE_PLACES) for key in ("low_limit", "high_limit") if found.get(key) is not None}
 
     return [
         {
@@ -175,31 +191,31 @@ def _flag(value) -> Optional[bool]:
 
 def _trend(row: dict) -> dict:
     price_known = bool(row["current_price"])
-    return {
+    return rounded_fields({
         "trend_50d": row.get("trend_50d") if price_known and row["sma_50"] is not None else None,
         "trend_200d": row.get("trend_200d") if price_known and row["sma_200"] is not None else None,
         "sma_50": row["sma_50"], "sma_200": row["sma_200"],
         "fifty_two_week_low": row["fifty_two_week_low"], "fifty_two_week_high": row["fifty_two_week_high"],
         "atr_stop_loss": row["atr_stop_loss"],
-    }
+    }, _PLACES)
 
 
 def _technicals(row: dict, covered: bool) -> dict:
-    return {
+    return rounded_fields({
         "rsi_14": row["rsi_14"], "macd": row["macd"], "macd_signal": row["macd_signal"], "macd_hist": row["macd_hist"],
         "atr_pct": row["atr_pct"], "hist_vol_20": row["hist_vol_20"],
         "mom_1m": row["mom_1m"], "mom_3m": row["mom_3m"], "mom_6m": row["mom_6m"], "mom_12m_skip1m": row["mom_12m_skip1m"],
         "rel_strength_5d": row["rel_strength_5d"], "rel_strength_20d": row["rel_strength_20d"],
         "volume": row["volume"], "volume_surge": _flag(row["volume_surge"]), "bullish_cross": _flag(row["bullish_cross"]),
         "close_price": row["quant_close_price"] if covered else row["current_price"] or None,
-    }
+    }, _PLACES)
 
 
 def _valuation(row: dict) -> dict:
-    return {key: row[key] for key in (
+    return rounded_fields({key: row[key] for key in (
         "trailing_pe", "forward_pe", "peter_lynch_peg", "price_to_book", "price_to_sales", "dividend_yield",
         "ex_dividend_date", "target_price", "analyst_rating", "beta", "short_interest", "institutional_ownership",
-    )}
+    )}, _PLACES)
 
 
 def _fundamentals(row: dict) -> dict:
@@ -207,27 +223,27 @@ def _fundamentals(row: dict) -> dict:
     if extra is not None:
         extra.pop("website")
         extra.pop("long_name")
-    return {
+    return rounded_fields({
         "roe": row["roe"], "debt_to_equity": row["debt_to_equity"], "profit_margin": row["profit_margin"],
         "revenue_growth": row["revenue_growth"], "current_ratio": row["current_ratio"],
         "free_cash_flow": row["free_cash_flow"], "operating_cash_flow": row["operating_cash_flow"],
         "extra": extra,
-    }
+    }, _PLACES)
 
 
 def _reverse_dcf(row: dict) -> dict:
-    return {
+    return rounded_fields({
         key: row[key] for key in (
             "implied_fcf_cagr", "historical_cagr", "anchor_type", "expectation_gap", "verdict", "implied_revenue_cagr",
             "revenue_status", "status", "na_reason",
         )
-    } | {
-        "assumptions": {
+    }, _PLACES) | {
+        "assumptions": rounded_fields({
             key: row[key] for key in (
                 "discount_rate", "terminal_growth", "risk_free", "risk_free_source", "beta", "fcf_base", "fcf_base_type",
                 "market_cap", "enterprise_value", "currency",
             )
-        }
+        }, _PLACES)
     }
 
 
@@ -262,12 +278,12 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         confidence_epoch = parse_utc_epoch(row["ml_scored_at"]) or None
         band_epoch = parse_utc_epoch(row["quantile_scored_at"]) or None
         ml_epoch = _oldest(confidence_epoch, band_epoch)
-        ml = dated_part(ml_epoch, {
+        ml = dated_part(ml_epoch, rounded_fields({
             "confidence": row["ml_confidence_score"],
             "confidence_as_of": None if confidence_epoch is None else iso_utc(confidence_epoch),
             "price_q10": row["price_q10"], "price_q90": row["price_q90"],
             "price_band_as_of": None if band_epoch is None else iso_utc(band_epoch),
-        })
+        }, _PLACES))
         epochs.extend((technical_epoch, ml_epoch))
         if quant_epoch is None:
             line = f"No quant_signals row: technicals and ML values are null; the Quant Scan scores a ticker only with {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none"
@@ -289,6 +305,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             "piotroski_f_score": row["piotroski_f_score"], "altman_z_score": row["altman_z_score"],
             "beneish_m_score": row["beneish_m_score"],
         }
+        forensic = rounded_fields(forensic, _PLACES)
         epochs.append(signals_epoch)
         dcf_row = get_reverse_dcf_values([ticker]).get(ticker)
         if dcf_row is None:
@@ -330,7 +347,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             "coverage": "full" if covered else "universe_scan_only" if in_universe else "none",
             "sector": sector if in_universe else None, "industry": row["industry"] if in_universe else None,
             "country": row["country"] if covered else None, "quote_type": row["quote_type"] if covered else None,
-            "price": price, "extended_hours": extended, "trend": trend, "technicals": technicals,
+            "price": price, **({"extended_hours": extended} if extended is not None else {}), "trend": trend, "technicals": technicals,
             "valuation": valuation, "fundamentals": fundamentals, "reverse_dcf": reverse_dcf, "forensic_scores": forensic, "ml": ml,
             "tail_risk": tail_risk, "sentiment": sentiment, "research": research.ticker_research(ticker),
             "position": {"held": bool(asset), "in_watchlist": watched, "total_shares": asset["global_shares"] if asset else None},

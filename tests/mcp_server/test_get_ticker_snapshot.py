@@ -316,9 +316,9 @@ class TestHeldTicker:
             "account_type": "Trading", "scope_id": f"acct:{book['held']}", "account_name": "SnapAccA", "shares": 10,
             "low_limit": 100.0, "high_limit": 150.0,
         }
-        assert (rows["SnapAccB"]["low_limit"], rows["SnapAccB"]["high_limit"]) == (None, None)
+        assert "low_limit" not in rows["SnapAccB"] and "high_limit" not in rows["SnapAccB"]
         watchlist = next(r for r in body["position_targets"] if r["account_type"] == "Watchlist")
-        assert (watchlist["scope_id"], watchlist["shares"], watchlist["low_limit"], watchlist["high_limit"]) == (None, None, 90.0, None)
+        assert (watchlist["scope_id"], watchlist["shares"], watchlist["low_limit"], "high_limit" in watchlist) == (None, None, 90.0, False)
 
     def test_lowercase_input_is_matched_and_surrounding_space_trimmed(self, mcp_client, book):
         assert _snapshot(mcp_client, f"  {HELD.lower()} ")["data"]["ticker"] == HELD
@@ -331,7 +331,7 @@ class TestWatchlistOnlyTicker:
         assert body["position"] == {"held": False, "in_watchlist": True, "total_shares": None}
         assert [r["account_type"] for r in body["position_targets"]] == ["Watchlist"]
         assert body["price"]["value"] == 40.0 and body["price"]["currency"] == "USD" and body["price"]["source"] == "nightly_price"
-        assert body["price"]["day_change_pct"] is None and body["extended_hours"] is None
+        assert body["price"]["day_change_pct"] is None and "extended_hours" not in body
         assert body["technicals"]["rsi_14"] is None
         assert any("No quant_signals row" in item for item in data["missing"])
 
@@ -365,7 +365,7 @@ class TestUniverseOnlyTicker:
             body = _snapshot(mcp_client, UNIVERSE)["data"]
             assert body["price"]["value"] == 101.5 and body["price"]["day_change_pct"] == 1.5
             assert (body["price"]["previous_close"], body["price"]["market_state"]) == (100.0, state)
-            assert body["extended_hours"] == expected
+            assert body.get("extended_hours") == expected
 
     def test_a_yahoo_change_that_is_the_negative_of_the_previous_close_is_derived(self, mcp_client, book, yahoo):
         yahoo.get_quote_snapshot.side_effect = None
@@ -380,7 +380,7 @@ class TestUniverseOnlyTicker:
         yahoo.get_quote_snapshot.side_effect = None
         yahoo.get_quote_snapshot.return_value = None
         data = _snapshot(mcp_client, UNIVERSE)
-        assert data["data"]["price"] is None and data["data"]["extended_hours"] is None
+        assert data["data"]["price"] is None and "extended_hours" not in data["data"]
         assert any("price is null" in item for item in data["missing"]) and data["incomplete"] is True
 
     def test_a_placeholder_cache_row_does_not_count_as_a_cached_price(self, mcp_client, book, yahoo):
