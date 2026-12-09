@@ -266,3 +266,50 @@ class TestTextsMatchTheTools:
             if "change_dip_radar" in sentence and re.search(r"\bextend(?:s|ed|ing)?\b", sentence) and "start" not in sentence
         ]
         assert found == []
+
+
+class TestPlaybookTextAlignment:
+    """Rules that skills, prompts and the server instructions restate must stay the same in each."""
+
+    ACCOUNT_CHECKED = ("sell-or-trim", "what-to-buy", "news-buy-ideas", "watch-for-a-bottom")
+    DISCOVERY_TOOLS = ("find_candidates", "screen_universe", "get_watchlist")
+
+    def test_the_dip_radar_suggestion_rule_is_in_the_ground_rules_and_the_instructions(self):
+        from mcp_server.prompts.shared import GROUND_RULES
+        from mcp_server.server import server
+        for text in (server.instructions, GROUND_RULES):
+            assert "still falling" in text and "Dip Radar" in text
+
+    def test_every_pretrade_check_buy_or_sell_in_a_playbook_names_the_account(self, mcp_client):
+        found = [
+            f"{where}: {line.strip()[:100]}"
+            for where, text in _every_text(mcp_client).items()
+            if where.split()[1] in (*self.ACCOUNT_CHECKED, "sell_or_trim", "news_buy_ideas", "dip_radar_follow_up", "watch_for_a_bottom")
+            for line in text.split("\n")
+            if re.search(r"pretrade_check\(|(?:call|with) `pretrade_check`", line) and re.search(r"\b(buy|sell)\b", line) and "account" not in line
+        ]
+        assert found == []
+
+    def test_dash_menu_checks_closed_before_showing_the_menu(self):
+        text = (skills.SKILLS_DIR / "dash-menu" / "SKILL.md").read_text(encoding="utf-8")
+        step = next(line for line in text.split("\n") if line.startswith("3. "))
+        assert step.index("`closed`") < step.index("`menu`")
+
+    def test_no_text_gives_get_ticker_snapshot_a_quality_grade(self, mcp_client):
+        found = [
+            f"{where}: {sentence.strip()[:120]}"
+            for where, text in _every_text(mcp_client).items() for sentence in _sentences(text)
+            if "get_ticker_snapshot" in sentence and re.search(r"quality grade|\bgrade\b", sentence)
+            and not any(tool in sentence for tool in self.DISCOVERY_TOOLS) and "discovery" not in sentence
+        ]
+        assert found == []
+
+    def test_deploy_cash_and_what_to_buy_share_the_watchlist_research_and_dip_radar_steps(self, mcp_client):
+        steps = prompt_text(get_prompt(mcp_client, "deploy_cash", {"amount": "100"}))
+        skill = (skills.SKILLS_DIR / "what-to-buy" / "SKILL.md").read_text(encoding="utf-8")
+        for needle in ("only_buy_recommended", "research_tickers", "Dip Radar"):
+            assert needle in steps and needle in skill, needle
+
+    def test_clean_up_targets_says_a_compact_row_without_targets_has_none(self, mcp_client):
+        text = prompt_text(get_prompt(mcp_client, "clean_up_targets", {}))
+        assert "without position_targets" in text

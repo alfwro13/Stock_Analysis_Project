@@ -4,7 +4,7 @@ from pydantic import Field
 
 from ..scope import ACCOUNT_ALL, AccountArg
 from ..server import server
-from .shared import DATA_GAPS_SECTION, TARGET_CHANGE_RULES, policy_step, scope_text, valid_scope
+from .shared import ACCOUNT_ARGUMENT_TEXT, DATA_GAPS_SECTION, TARGET_CHANGE_RULES, policy_step, scope_text, valid_scope
 
 
 @server.prompt(
@@ -33,11 +33,12 @@ def sell_or_trim(
         "call get_ticker_snapshot(ticker=<ticker>) for valuation, Reverse DCF, fundamentals, ML Confidence and price band, trend and ATR stop, "
         "and get_news(ticker=<ticker>) for recent events. Decide whether the reason for owning it still holds.\n"
         "9. Size each action: the amount or share count to sell and the weight after it. To fix a cap, sell the least needed to get back within it, "
-        "and trim the position that fixes the most caps at once. Call pretrade_check(ticker=<ticker>, side=\"sell\") for the account's Heat Index now and say which contributors the trim removes.\n"
+        "and trim the position that fixes the most caps at once. "
+        f'Call pretrade_check(ticker=<ticker>, side="sell") for the account\'s Heat Index now ({ACCOUNT_ARGUMENT_TEXT}) and say which contributors the trim removes.\n'
         "10. Wrapper and tax: prefer trimming inside an ISA, Junior ISA or pension when it fixes the same cap. In a taxable account weigh the capital gains allowance, "
         "offsetting a gain against a loss, and selling to rebuy inside the ISA. Follow the policy's tax rules exactly and give no tax figure the tools do not show.\n"
         "11. Proceeds: say where the money goes: kept as the cash buffer, parked in UK Treasury Bills while waiting, or moved into a named buy that fills a gap "
-        "(test that buy with pretrade_check(ticker=<ticker>, side=\"buy\")).\n"
+        "(test that buy with pretrade_check(ticker=<ticker>, side=\"buy\"), passing account the same way).\n"
         "12. Instead of selling: for a winner I want to keep, a raised low Position Target works as a trailing stop; suggest a level from the ATR stop, "
         "the ML price band or a recent swing low, never below a low target already set.\n\n"
         "Then answer with these sections, in this order:\n"
