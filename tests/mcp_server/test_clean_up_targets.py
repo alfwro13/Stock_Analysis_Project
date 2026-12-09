@@ -9,7 +9,8 @@ def _render(client, **arguments):
 class TestCleanUpTargets:
     def test_default_scope_reads_every_trading_account_and_the_watchlist(self, mcp_client):
         text = _render(mcp_client)
-        assert 'get_holdings(account="all")' in text and "get_watchlist(" in text
+        assert 'get_holdings(account="all")' in text and 'view="targets"' in text and "compact=true" not in text
+        assert "the position's account scope_id" in text
         assert "and the Watchlist" in text and "out of scope" not in text
 
     def test_watchlist_scope_reads_only_the_watchlist_case_insensitively(self, mcp_client):

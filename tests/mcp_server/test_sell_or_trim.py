@@ -30,7 +30,7 @@ class TestSellOrTrim:
     def test_only_stop_levels_can_be_set_and_trades_stay_with_the_user(self, mcp_client):
         text = _render(mcp_client)
         assert TARGET_CHANGE_RULES in text
-        assert "change_position_target(account=<the row's scope_id>, ticker=<ticker>, low_limit=<level>) once per named row" in text
+        assert "change_position_target(account=<the position's account scope_id>, ticker=<ticker>, low_limit=<level>) once per named row" in text
         assert "never below a low target already set" in text
         assert "I trade them myself" in text and "confirm_change" not in text
 

@@ -33,6 +33,14 @@ def rounded(value: Any, places: int) -> Any:
     return round(value, places) if isinstance(value, float) else value
 
 
+
+def without_nulls(value: Any) -> Any:
+    """A dict with null and empty-dict values left out, nested dicts included; other values unchanged."""
+    if not isinstance(value, dict):
+        return value
+    kept = {key: without_nulls(item) for key, item in value.items()}
+    return {key: item for key, item in kept.items() if item is not None and item != {}}
+
 def rounded_fields(row: dict, places: dict) -> dict:
     return {key: rounded(value, places[key]) if key in places else value for key, value in row.items()}
 ML_CONFIDENCE_UNITS = (

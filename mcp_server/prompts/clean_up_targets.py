@@ -26,18 +26,18 @@ def clean_up_targets(
     scope = _scope(account)
     if scope == WATCHLIST:
         where, rows_step = "the Watchlist", (
-            f'2. Call get_watchlist(scope="all", limit={MCP_WATCHLIST_MAX_ROWS}, compact=true) for every watched ticker with its '
+            f'2. Call get_watchlist(scope="all", limit={MCP_WATCHLIST_MAX_ROWS}, view="targets") for every watched ticker with its '
             "price and position_targets; call it again with offset until every ticker is covered.\n"
         )
     else:
         watch = (
-            f'Call get_watchlist(scope="all", limit={MCP_WATCHLIST_MAX_ROWS}, compact=true) for the Watchlist\'s own targets '
+            f'Call get_watchlist(scope="all", limit={MCP_WATCHLIST_MAX_ROWS}, view="targets") for the Watchlist\'s own targets '
             '(account "watchlist"), again with offset until every ticker is covered.'
         ) if scope == ACCOUNT_ALL else "The Watchlist is out of scope."
         where = f"{scope_text(scope)} and the Watchlist" if scope == ACCOUNT_ALL else scope_text(scope)
         rows_step = (
-            f'2. Call get_holdings(account="{scope}") for every holding with its market_price and position_targets '
-            f"(each row's scope_id is the account to change against). {watch}\n"
+            f'2. Call get_holdings(account="{scope}") for every position with its position_targets '
+            f"(its account's scope_id is the account to change against) and its ticker's market_price under tickers. {watch}\n"
         )
     return (
         f"Clean up my Position Targets. Scope: {where}.\n\n"
@@ -60,6 +60,6 @@ def clean_up_targets(
         "2. Proposed changes: one table of the rows that are not fine: the current low and high, the proposed low and high or "
         "\"clear\", and the evidence for each with figures. Leave a row out when no tool gives you enough to choose a level, and say so.\n"
         "3. What to approve: ask me which rows to apply. After I name them, call change_position_target once per named row "
-        "(account = the row's scope_id, or \"watchlist\") and show me each result's summary and change_id.\n"
+        "(account = the position's account scope_id, or \"watchlist\") and show me each result's summary and change_id.\n"
         f"4. {DATA_GAPS_SECTION}"
     )

@@ -13,15 +13,26 @@ from .helpers import call, table_counts, tool_data, tool_units
 pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "reverse_dcf", "holding_price_limits")
 
 
+def _merged_rows(data):
+    """Map (account id, ticker) to the position merged with its ticker block."""
+    tickers = data["data"]["tickers"]
+    rows = {}
+    for acct in data["data"]["accounts"]:
+        account_id = int(acct["scope_id"].removeprefix("acct:"))
+        for position in acct["positions"]:
+            rows[(account_id, position["ticker"])] = {**tickers[position["ticker"]], **position, "scope_id": acct["scope_id"]}
+    return rows
+
+
 class TestGetHoldings:
     def _rows(self, mcp_client, account="all"):
         data = tool_data(call(mcp_client, "get_holdings", {"account": account}))
-        return data, {(r["account_id"], r["ticker"]): r for r in data["data"]["holdings"]}
+        return data, _merged_rows(data)
 
     def test_envelope_and_units(self, mcp_client, holdings_book):
         data, _ = self._rows(mcp_client)
         assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
-        assert tool_units(mcp_client, "get_holdings")["allocation_pct"].startswith("percent of the row's own account")
+        assert tool_units(mcp_client, "get_holdings")["allocation_pct"].startswith("percent of its own account")
         assert tool_units(mcp_client, "get_holdings")["market_price"].count("GBp = pence")
 
     def test_priced_position_with_cost_basis_pnl_weight_and_day_change(self, mcp_client, holdings_book):
@@ -33,7 +44,7 @@ class TestGetHoldings:
         assert (row["market_value"], row["gain_value"], row["gain_pct"]) == (1200.0, 200.0, 20.0)
         assert row["allocation_pct"] == pytest.approx(1200 / 1450 * 100, abs=0.01)
         assert (row["day_change"], row["day_change_pct"]) == (1.5, 1.27)
-        assert row["priced_at_cost"] is False
+        assert "priced_at_cost" not in row
         assert rows[(holdings_book["first"], "ZZMCPB")]["allocation_pct"] == pytest.approx(250 / 1450 * 100, abs=0.01)
 
     def test_position_targets_show_the_stored_limits_and_are_omitted_when_unset(self, mcp_client, holdings_book):
@@ -44,7 +55,7 @@ class TestGetHoldings:
         assert "Position Target" in tool_units(mcp_client, "get_holdings")["position_targets"]
 
     def test_long_floats_are_rounded_where_the_row_is_built(self):
-        from mcp_server.tools.get_holdings import _holding_row
+        from mcp_server.tools.get_holdings import _position, _ticker_block
         held = {
             "account_id": 1, "account_name": "A", "ticker": "ZZ", "company_name": "Z", "asset_class": "EQUITY", "shares": 1,
             "market_price": 16.739999771118164, "market_price_currency": "GBP", "market_price_in_base_currency": 16.74,
@@ -53,7 +64,8 @@ class TestGetHoldings:
             "pre_market_change_pct": 0.123456, "post_market_change_pct": None, "extended_quote_time": 1_700_000_000.0,
             "low_limit": 9.87654321, "high_limit": None, "priced_at_cost": False,
         }
-        row = _holding_row(held, None, {"implied_fcf_cagr": 0.0712345678, "expectation_gap": -0.0123456789, "verdict": "x"}, 1_700_000_000.0)
+        block = _ticker_block(held, None, {"implied_fcf_cagr": 0.0712345678, "expectation_gap": -0.0123456789, "verdict": "x"}, 1_700_000_000.0)
+        row = {**block, **_position(held)}
         assert (row["market_price"], row["average_buy_price"], row["day_change"], row["day_change_pct"]) == (16.74, 10.1235, 0.3, 1.82)
         assert (row["pre_market_change_pct"], row["implied_fcf_cagr"], row["expectation_gap"]) == (0.12, 0.0712, -0.0123)
         assert row["position_targets"] == {"low_limit": 9.8765} and "post_market_change_pct" not in row
@@ -72,7 +84,7 @@ class TestGetHoldings:
         row = rows[(holdings_book["first"], "ZZMCPA")]
         assert (row["implied_fcf_cagr"], row["expectation_gap"], row["dcf_verdict"]) == (0.09, -0.01, "Low Hurdle")
         other = rows[(holdings_book["first"], "ZZMCPB")]
-        assert (other["implied_fcf_cagr"], other["expectation_gap"], other["dcf_verdict"]) == (None, None, None)
+        assert not {"implied_fcf_cagr", "expectation_gap", "dcf_verdict"} & set(other)
         units = tool_units(mcp_client, "get_holdings")["implied_fcf_cagr/expectation_gap/dcf_verdict"]
         assert "0.07 = 7%" in units and "fraction points" in units and "equity-based" in units and "Priced for Perfection" in units
 
@@ -86,7 +98,7 @@ class TestGetHoldings:
             row = rows[(holdings_book[account], "ZZMCPA")]
             assert (row["week_change_pct"], row["week_change_is_live"]) == (12.3457, False)
         unpriced = rows[(holdings_book["first"], "ZZMCPB")]
-        assert (unpriced["week_change_pct"], unpriced["week_change_is_live"]) == (None, None)
+        assert "week_change_pct" not in unpriced and "week_change_is_live" not in unpriced
         line = next(m for m in data["missing"] if "week_change_pct" in m)
         assert "ZZMCPB" in line and "ZZMCPA" not in line
         assert "week_change_pct" in tool_units(mcp_client, "get_holdings") and "week_change_is_live" in tool_units(mcp_client, "get_holdings")
@@ -126,10 +138,25 @@ class TestGetHoldings:
         assert "extended_hours_as_of" not in rows[(holdings_book["first"], "ZZMCPA")]
         assert any("ZZMCPA" in item and "extended_hours_as_of is omitted" in item for item in data["missing"])
 
-    def test_same_ticker_in_two_accounts_is_two_rows(self, mcp_client, holdings_book):
-        _, rows = self._rows(mcp_client)
+    def test_same_ticker_in_two_accounts_has_one_market_data_block_and_two_positions(self, mcp_client, holdings_book):
+        data, rows = self._rows(mcp_client)
+        assert list(data["data"]["tickers"]).count("ZZMCPA") == 1
+        positions = [p for a in data["data"]["accounts"] for p in a["positions"] if p["ticker"] == "ZZMCPA"]
+        assert len(positions) == 2
+        assert all("market_price" not in p and "company_name" not in p for p in positions)
         assert rows[(holdings_book["first"], "ZZMCPA")]["shares"] == 10
         assert rows[(holdings_book["second"], "ZZMCPA")]["shares"] == 2
+
+    def test_null_keys_are_left_out_and_priced_at_cost_only_when_true(self, mcp_client, holdings_book):
+        data, _ = self._rows(mcp_client)
+        blocks = data["data"]["tickers"].values()
+        positions = [p for a in data["data"]["accounts"] for p in a["positions"]]
+        assert all(value is not None for block in blocks for value in block.values())
+        assert all(value is not None and value != {} for p in positions for value in p.values())
+        assert "pre_market_change_pct" in data["data"]["tickers"]["ZZMCPA"] and "pre_market_change_pct" not in data["data"]["tickers"]["ZZMCPB"]
+        assert [p["ticker"] for p in positions if "priced_at_cost" in p] == ["ZZMCPU"]
+        assert all(p["priced_at_cost"] is True for p in positions if "priced_at_cost" in p)
+        assert all("account_id" not in a for a in data["data"]["accounts"])
 
     def test_account_scope_returns_only_that_account(self, mcp_client, holdings_book):
         data, rows = self._rows(mcp_client, f"acct:{holdings_book['second']}")
@@ -148,12 +175,12 @@ class TestGetHoldings:
         row = rows[(holdings_book["second"], "ZZMCPU")]
         assert row["priced_at_cost"] is True
         assert row["market_price"] == 10.0 and row["market_price_currency"] == "USD"
-        assert row["market_price_in_base_currency"] is None
-        assert row["market_value"] is None and row["gain_value"] is None and row["gain_pct"] is None and row["allocation_pct"] is None
+        assert "market_price_in_base_currency" not in row
+        assert not {"market_value", "gain_value", "gain_pct", "allocation_pct"} & set(row)
         assert row["total_investment"] == 19.2
         assert any(item.startswith("ZZMCPU (McpBookB)") for item in data["missing"])
         assert data["incomplete"] is True
-        assert all(rows[key]["priced_at_cost"] is False for key in rows if key[1] != "ZZMCPU")
+        assert all("priced_at_cost" not in rows[key] for key in rows if key[1] != "ZZMCPU")
 
     def test_as_of_is_the_newest_quote_and_each_row_carries_its_own_quote_time(self, mcp_client, holdings_book):
         from accounts.accounts_engine import quote_epochs
@@ -164,7 +191,7 @@ class TestGetHoldings:
         assert epochs and len(set(epochs.values())) > 1
         assert data["as_of"] == iso_utc(max(epochs.values()))
         for (_, ticker), row in rows.items():
-            assert row["market_price_as_of"] == (iso_utc(epochs[ticker]) if ticker in epochs else None)
+            assert row.get("market_price_as_of") == (iso_utc(epochs[ticker]) if ticker in epochs else None)
         assert "market_price_as_of" in tool_units(mcp_client, "get_holdings")
 
     def test_an_older_quote_still_makes_the_answer_behind_while_as_of_is_the_newest(self, mcp_client, holdings_book):
@@ -195,7 +222,7 @@ class TestGetHoldings:
 
     def test_account_with_no_positions_is_empty_with_no_as_of(self, mcp_client, holdings_book):
         data, rows = self._rows(mcp_client, f"acct:{holdings_book['empty']}")
-        assert rows == {} and data["data"]["holdings"] == []
+        assert rows == {} and data["data"]["accounts"] == [] and data["data"]["tickers"] == {}
         assert data["as_of"] is None and data["missing"] == [] and data["stale"] is False
 
     def test_all_notes_that_ghostfolio_accounts_are_not_covered(self, mcp_client, holdings_book):
@@ -478,14 +505,14 @@ class TestHoldingsRebuildAfterRefresh:
 
     def test_get_holdings_rebuilds_its_rows_after_a_finished_refresh(self, mcp_client, holdings_book):
         data, state = self._run(mcp_client, "get_holdings", 55.0)
-        rows = {(r["account_id"], r["ticker"]): r for r in data["data"]["holdings"]}
+        rows = _merged_rows(data)
         assert state["builds"] == 2
         assert rows[(holdings_book["first"], "ZZMCPB")]["market_price"] == 55.0
         assert data["stale"] is False and data["freshness"]["status"] != "behind"
 
     def test_get_holdings_answers_with_the_cached_rows_and_behind_when_the_fetch_does_not_finish(self, mcp_client, holdings_book):
         data, state = self._run(mcp_client, "get_holdings", 55.0, fetch_finishes=False)
-        rows = {(r["account_id"], r["ticker"]): r for r in data["data"]["holdings"]}
+        rows = _merged_rows(data)
         assert state["builds"] == 1
         assert rows[(holdings_book["first"], "ZZMCPB")]["market_price"] == 50.0
         assert data["stale"] is True and data["freshness"]["status"] == "behind"

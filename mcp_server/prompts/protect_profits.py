@@ -34,7 +34,7 @@ def protect_profits(
         "price band or a recent swing low, with the method named); a trim (what share to sell and why, as a suggestion only); moving "
         "the proceeds to UK Treasury Bills (a suggestion only); or leave it. A stop level never goes below a low target that is already "
         "set, because a trailing stop only moves up. Mind the policy's tax constraints before any trim.\n"
-        "4. What to approve: ask me which stop levels to set. After I name them, call change_position_target(account=<the row's scope_id>, "
+        "4. What to approve: ask me which stop levels to set. After I name them, call change_position_target(account=<the position's account scope_id>, "
         "ticker=<ticker>, low_limit=<level>) once per named row and show me each result's summary and change_id. Trims and Treasury Bills stay suggestions: I trade them myself.\n"
         f"5. {DATA_GAPS_SECTION}"
     )

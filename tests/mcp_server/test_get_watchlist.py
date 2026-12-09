@@ -217,7 +217,7 @@ class TestQuoteRefresh:
         assert self.submits == [f"mcp_watchlist_quotes:{WATCHED}"]
         assert self.waits == [MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS]
         price = _row(data, WATCHED)["price"]
-        assert (price["value"], price["source"], price["stale"]) == (41.0, "shared_cache", False)
+        assert (price["value"], price["stale"]) == (41.0, False) and "source" not in price
         assert data["stale"] is False and data["freshness"]["status"] != "behind"
 
     def test_a_fetch_that_does_not_finish_leaves_the_envelope_behind_naming_the_ticker(self, mcp_client, monkeypatch):
@@ -299,13 +299,14 @@ class TestRows:
     def test_price_is_regular_session_from_the_shared_cache(self, mcp_client, watchlist):
         row = _row(_watchlist(mcp_client), HELD)
         price = row["price"]
-        assert (price["value"], price["currency"], price["source"]) == (121.0, "GBp", "shared_cache")
+        assert row["currency"] == "GBp" and price["value"] == 121.0
+        assert "source" not in price and "currency" not in price
         assert (price["day_change"], price["day_change_pct"], price["stale"]) == (1.5, 1.25, False)
         assert "extended_hours" not in row
 
     def test_price_falls_back_to_the_nightly_stock_signals_price(self, mcp_client, watchlist):
         price = _row(_watchlist(mcp_client), WATCHED)["price"]
-        assert (price["value"], price["currency"], price["source"]) == (40.0, "USD", "nightly_price")
+        assert (price["value"], price["source"]) == (40.0, "nightly_price") and "currency" not in price
         assert (price["day_change"], price["day_change_pct"]) == (None, None)
 
     def test_nightly_price_carries_the_move_between_the_last_two_stored_closes(self, mcp_client, watchlist):
@@ -550,7 +551,7 @@ class TestPayloadControls:
         assert tool["inputSchema"].get("required", []) == []
         assert (properties["limit"]["maximum"], properties["limit"]["default"]) == (MCP_WATCHLIST_MAX_ROWS, MCP_WATCHLIST_DEFAULT_ROWS)
         assert properties["offset"]["maximum"] == MCP_WATCHLIST_MAX_OFFSET
-        assert set(properties) == {"scope", "min_composite_score", "only_buy_recommended", "limit", "offset", "compact"}
+        assert set(properties) == {"scope", "min_composite_score", "only_buy_recommended", "limit", "offset", "compact", "view"}
 
     @pytest.mark.parametrize("arguments, name", [
         ({"limit": MCP_WATCHLIST_MAX_ROWS + 1}, "limit"), ({"limit": 0}, "limit"), ({"offset": -1}, "offset"),
@@ -660,16 +661,61 @@ class TestPayloadControls:
     def test_compact_leaves_out_null_fields_and_keeps_real_values(self, mcp_client, watchlist):
         full = _row(_watchlist(mcp_client), WATCHED)
         compact = _row(_watchlist(mcp_client, compact=True), WATCHED)
-        assert compact["composite_score"] == 0 and compact["held"] is False
+        assert compact["composite_score"] == 0
+        assert not {"name", "sector", "held", "signals_stale", "signals_as_of"} & set(compact)
         assert "rsi_14" not in compact and "position_targets" not in compact and "pillar_confluence" not in compact
         assert full["price"]["day_change"] is None and "day_change" not in compact["price"]
+        assert "stale" not in _row(_watchlist(mcp_client, compact=True), HELD)["price"]
         assert compact["price"]["value"] == full["price"]["value"]
         held = _row(_watchlist(mcp_client, compact=True), HELD)
         assert held["position_targets"] == {"low_limit": 90.0, "high_limit": 140.0}
         assert all(value is not None for value in held.values())
 
     def test_compact_row_of_a_ticker_without_signals_keeps_only_what_exists(self, mcp_client, watchlist):
-        assert _row(_watchlist(mcp_client, compact=True), NO_SIGNALS) == {"ticker": NO_SIGNALS, "held": False, "signals_stale": False}
+        assert _row(_watchlist(mcp_client, compact=True), NO_SIGNALS) == {"ticker": NO_SIGNALS}
+
+    def test_price_source_and_currency_are_left_out_by_default_but_the_nightly_source_is_kept(self, mcp_client, watchlist):
+        row = _row(_watchlist(mcp_client), WATCHED)
+        assert row["price"]["source"] == "nightly_price" and "currency" not in row["price"]
+        assert "source" not in _row(_watchlist(mcp_client), HELD)["price"]
+
+    def test_compact_keeps_the_signal_time_and_stale_flag_of_a_stale_row(self, mcp_client, watchlist):
+        data = _watchlist(mcp_client, compact=True)
+        stale = _row(data, STALE)
+        assert stale["signals_stale"] is True and stale["signals_as_of"]
+        fresh = _row(data, HELD)
+        assert not {"signals_stale", "signals_as_of", "name", "sector"} & set(fresh) and fresh["held"] is True
+        assert "held" not in _row(data, WATCHED)
+
+    def test_targets_view_rows_hold_only_the_target_review_keys(self, mcp_client, watchlist):
+        data = _watchlist(mcp_client, view="targets")
+        allowed = {"ticker", "currency", "price", "atr_pct", "position_targets"}
+        assert set(_tickers(data)) == set(_TICKERS)
+        for row in data["data"]["tickers"]:
+            assert set(row) <= allowed
+            assert all(value is not None for value in row.values())
+            assert set(row.get("price", {})) <= {"value", "currency", "as_of", "stale"}
+        assert "bullish_confluence_count" not in data["data"] and "buy_recommended_count" not in data["data"]
+        held = _row(data, HELD)
+        assert held["position_targets"] == {"low_limit": 90.0, "high_limit": 140.0} and held["atr_pct"] == 0.02
+        assert "position_targets" not in _row(data, WATCHED)
+        assert "stale" in held["price"] and "as_of" in held["price"]
+
+    def test_targets_view_skips_the_batches_and_missing_lines_the_view_does_not_show(self, mcp_client, watchlist):
+        with patch("mcp_server.tools.get_watchlist.evaluate_pillar_confluence_batch") as confluence, \
+             patch("mcp_server.tools.get_watchlist.compute_regime_weighted_score_batch") as regime, \
+             patch("mcp_server.tools.get_watchlist.evaluate_buy_recommendation_batch") as recommendations:
+            data = _watchlist(mcp_client, view="targets")
+        assert not (confluence.called or regime.called or recommendations.called)
+        assert not any("no day change" in line or "ml_confidence" in line or "week52" in line for line in data["missing"])
+
+    def test_targets_view_with_only_buy_recommended_still_filters(self, mcp_client, watchlist):
+        recommendation = {"recommended": True, "pillar_confluence": None, "risk_reward": {"passes": True, "risk_reward": 2.0}, "regime_weighted_score": None}
+        results = {HELD: recommendation, WATCHED: {**recommendation, "recommended": False}}
+        with patch("mcp_server.tools.get_watchlist.evaluate_buy_recommendation_batch", return_value=results) as batch:
+            data = _watchlist(mcp_client, view="targets", only_buy_recommended=True)
+        assert batch.called and _tickers(data) == [HELD]
+        assert set(_row(data, HELD)) <= {"ticker", "currency", "price", "atr_pct", "position_targets"}
 
     def test_missing_names_only_the_tickers_on_the_returned_page(self, mcp_client, watchlist):
         data = _watchlist(mcp_client, scope="held")
