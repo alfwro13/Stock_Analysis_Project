@@ -500,7 +500,7 @@ class TestPreemptiveVolatilityDefense:
 
 
 class TestMissingProfileFieldsAreNull:
-    TICKERS = ("ZZQSNULL1", "ZZQSNULL2", "ZZQSNULL3")
+    TICKERS = ("ZZQSNULL1", "ZZQSNULL2", "ZZQSNULL3", "ZZQSNULL4.L")
 
     def _row(self, ticker, info):
         import numpy as np
@@ -521,7 +521,7 @@ class TestMissingProfileFieldsAreNull:
             engine.close()
         conn = _db.get_connection()
         try:
-            return conn.execute("SELECT sector, country, trailing_pe FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()
+            return conn.execute("SELECT sector, country, trailing_pe, currency, quote_type, educational_notes FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()
         finally:
             conn.close()
 
@@ -553,6 +553,20 @@ class TestMissingProfileFieldsAreNull:
         row = self._row(self.TICKERS[2], {"shortName": "Test ETF", "quoteType": "ETF", "currency": "USD", "trailingPE": 25.0})
         assert row["trailing_pe"] is None
         assert row["sector"] == "Fund"
+
+    def test_non_us_listing_without_currency_stores_null_and_note_never_says_none(self):
+        row = self._row(self.TICKERS[3], {"shortName": "Test Plc", "quoteType": "EQUITY"})
+        assert row["currency"] is None
+        assert "None" not in (row["educational_notes"] or "")
+        assert "Stop-Loss</abbr> is" in row["educational_notes"]
+
+    def test_non_us_listing_without_quote_type_stores_null(self):
+        row = self._row(self.TICKERS[3], {"shortName": "Test Plc", "currency": "GBp"})
+        assert row["quote_type"] is None and row["currency"] == "GBp"
+
+    def test_plain_ticker_without_currency_or_quote_type_defaults_to_us_equity(self):
+        row = self._row(self.TICKERS[0], {"shortName": "Test Co"})
+        assert (row["currency"], row["quote_type"]) == ("USD", "EQUITY")
 
 
 def _scan_args(tmp_path, bars, closes=None):

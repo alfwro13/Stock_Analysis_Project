@@ -1077,7 +1077,7 @@ class TestUpsertFundamentalsMissingProfileFieldsAreNull:
         _upsert_fundamentals(self.TICKER, info)
         conn = _db.get_connection()
         try:
-            return conn.execute("SELECT sector, country, trailing_pe FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()
+            return conn.execute("SELECT sector, country, trailing_pe, currency, quote_type FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()
         finally:
             conn.close()
 
@@ -1093,6 +1093,41 @@ class TestUpsertFundamentalsMissingProfileFieldsAreNull:
     def test_united_kingdom_is_abbreviated(self):
         row = self._row({"shortName": "Test Co", "quoteType": "EQUITY", "sector": "Energy", "country": "United Kingdom"})
         assert (row["sector"], row["country"]) == ("Energy", "UK")
+
+    def test_non_us_listing_without_currency_or_quote_type_stores_null(self):
+        _db_ticker = self.TICKER
+        self.TICKER = "ZZUPSNULL.L"
+        try:
+            row = self._row({"shortName": "Test Plc"})
+            assert (row["currency"], row["quote_type"]) == (None, None)
+        finally:
+            self._cleanup(self.TICKER)
+            self.TICKER = _db_ticker
+
+    def test_stored_currency_and_quote_type_survive_a_dump_missing_them(self):
+        self.TICKER = "ZZUPSNULL.L"
+        try:
+            self._row({"shortName": "Test Fund", "quoteType": "ETF", "currency": "GBp"})
+            row = self._row({"shortName": "Test Fund"})
+            assert (row["currency"], row["quote_type"]) == ("GBp", "ETF")
+            row = self._row({"shortName": "Test Fund", "quoteType": "EQUITY", "currency": "GBP"})
+            assert (row["currency"], row["quote_type"]) == ("GBP", "EQUITY")
+        finally:
+            self._cleanup(self.TICKER)
+            self.TICKER = "ZZUPSNULL"
+
+    def test_plain_ticker_without_currency_or_quote_type_defaults_to_us_equity(self):
+        row = self._row({"shortName": "Test Co"})
+        assert (row["currency"], row["quote_type"]) == ("USD", "EQUITY")
+
+    @staticmethod
+    def _cleanup(ticker):
+        conn = _db.get_connection()
+        try:
+            conn.execute("DELETE FROM stock_signals WHERE ticker=?", (ticker,))
+            conn.commit()
+        finally:
+            conn.close()
 
     @pytest.mark.parametrize("quote_type", ["ETF", "MUTUALFUND"])
     def test_fund_trailing_pe_is_null(self, quote_type):

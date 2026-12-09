@@ -18,6 +18,7 @@ from typing import Any, Optional
 from urllib.parse import quote, urlsplit
 
 from constants import EX_DIVIDEND_STALE_DAYS, FUNDAMENTALS_IDENTITY_KEYS, FUNDAMENTALS_MAX_AGE_DAYS
+from time_engine import ticker_exchange_or_none
 
 logger = logging.getLogger(__name__)
 
@@ -529,6 +530,14 @@ def listing_name(info: dict, ticker: str) -> Optional[str]:
         if isinstance(value, str) and value.strip() and value.strip().casefold() != wanted:
             return value.strip()
     return None
+
+
+def listing_identity(info: dict, ticker: str) -> tuple[Optional[str], Optional[str]]:
+    """Yahoo's (quoteType, currency); a missing one is EQUITY/USD only for a ticker without an exchange suffix (a US listing, which readers gate on NYSE hours), else None, so a non-US listing is never stored as USD."""
+    us_listing = ticker_exchange_or_none(ticker) is None
+    quote_type = info.get("quoteType") or ("EQUITY" if us_listing else None)
+    currency = info.get("currency") or ("USD" if us_listing else None)
+    return quote_type, currency
 
 
 def normalize_currency_bucket(currency: Optional[str]) -> Optional[str]:
