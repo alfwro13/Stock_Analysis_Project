@@ -318,8 +318,8 @@ class TestFeatureQuerySector:
         try:
             conn = get_connection()
             conn.execute(
-                "INSERT INTO quant_signals (ticker, date, close_price, volume, mom_1m, atr_pct, "
-                "rel_strength_5d, rel_strength_20d) VALUES ('ZZSECQ', '2026-01-02', 10.0, 1000, 0.1, 0.02, 0.01, 0.02)"
+                "INSERT INTO quant_signals (ticker, date, close_price, volume, mom_1m, mom_12m_skip1m, atr_pct, "
+                "rel_strength_5d, rel_strength_20d) VALUES ('ZZSECQ', '2026-01-02', 10.0, 1000, 0.1, 0.2, 0.02, 0.01, 0.02)"
             )
             conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, sector) VALUES ('ZZSECQ', 'Technology')")
             conn.commit()
@@ -362,8 +362,8 @@ class TestInferenceWindowQuery:
         try:
             conn = get_connection()
             conn.execute(
-                "INSERT OR REPLACE INTO quant_signals (ticker, date, close_price, volume, mom_1m, atr_pct, "
-                "rel_strength_5d, rel_strength_20d) VALUES (?, ?, 10.0, 1000, 0.1, 0.02, 0.01, 0.02)",
+                "INSERT OR REPLACE INTO quant_signals (ticker, date, close_price, volume, mom_1m, mom_12m_skip1m, atr_pct, "
+                "rel_strength_5d, rel_strength_20d) VALUES (?, ?, 10.0, 1000, 0.1, 0.2, 0.02, 0.01, 0.02)",
                 (ticker, day),
             )
             conn.commit()
@@ -382,6 +382,19 @@ class TestInferenceWindowQuery:
             if conn:
                 conn.close()
         assert sorted(df[df["ticker"] == "ZZWIN"]["date"]) == ["2026-02-03", "2026-02-04"]
+
+    def test_skips_a_recent_listing_row_without_twelve_month_momentum(self):
+        self._seed("ZZWIN3", "2026-02-04")
+        conn = None
+        try:
+            conn = get_connection()
+            conn.execute("UPDATE quant_signals SET mom_12m_skip1m = NULL WHERE ticker = 'ZZWIN3'")
+            conn.commit()
+            df = pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=("2026-02-03",))
+        finally:
+            if conn:
+                conn.close()
+        assert "ZZWIN3" not in set(df["ticker"])
 
     def test_skips_rows_with_missing_features(self):
         conn = None

@@ -191,7 +191,7 @@ class TestResumability:
         assert "NVDA" in fetched
 
     def test_insufficient_data_ticker_skipped_without_error(self):
-        """A ticker with fewer than 200 rows of history must be silently skipped."""
+        """A ticker with fewer than QUANT_SCAN_MIN_BARS rows of history must be silently skipped."""
         scan_type = "short_data_test"
         short_df = _fake_ohlcv(n=50)  # too few rows
 
@@ -212,12 +212,29 @@ class TestResumability:
         import logging
         from constants import QUANT_SCAN_MIN_BARS
         from quant.quant_engine import run_daily_quant_scan
-        assert QUANT_SCAN_MIN_BARS == 200
+        assert QUANT_SCAN_MIN_BARS == 100
         with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv(n=QUANT_SCAN_MIN_BARS - 1)), \
              patch("quant.quant_engine.download_spy_benchmark", return_value=None), \
              patch("quant.quant_engine.time"), caplog.at_level(logging.INFO, logger="quant.quant_engine"):
             run_daily_quant_scan(["ZZSHORTC"], scan_type="short_threshold_test")
         assert any(f"fewer than {QUANT_SCAN_MIN_BARS} daily bars" in r.getMessage() and "ZZSHORTC" in r.getMessage() for r in caplog.records)
+
+    def test_a_recent_listing_between_the_scan_and_week52_minimums_is_scored_with_long_windows_null(self):
+        from constants import QUANT_SCAN_MIN_BARS, WEEK52_MIN_BARS
+        from quant.quant_engine import run_daily_quant_scan
+        n = (QUANT_SCAN_MIN_BARS + WEEK52_MIN_BARS) // 2
+        with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv(n=n)), \
+             patch("quant.quant_engine.download_spy_benchmark", return_value=None), \
+             patch("quant.quant_engine.time"):
+            run_daily_quant_scan(["ZZRECENT"], scan_type="recent_listing_test")
+        conn = database.get_connection()
+        try:
+            row = conn.execute("SELECT close_price, rsi_14, sma_50, sma_200, week52_pct, mom_12m_skip1m FROM quant_signals WHERE ticker = 'ZZRECENT'").fetchone()
+        finally:
+            conn.close()
+        assert row is not None
+        assert row["close_price"] is not None and row["rsi_14"] is not None and row["sma_50"] is not None
+        assert row["sma_200"] is None and row["week52_pct"] is None and row["mom_12m_skip1m"] is None
 
     def test_short_history_tickers_logged_in_one_summary_line(self, caplog):
         """Short-history tickers produce no per-ticker warning, only one INFO summary naming them all."""
@@ -229,7 +246,7 @@ class TestResumability:
             run_daily_quant_scan(["ZZSHORTA", "ZZSHORTB"], scan_type="short_summary_test")
 
         assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
-        summaries = [r for r in caplog.records if "fewer than 200 daily bars" in r.getMessage()]
+        summaries = [r for r in caplog.records if "fewer than 100 daily bars" in r.getMessage()]
         assert len(summaries) == 1
         assert summaries[0].levelno == logging.INFO
         assert "2 ticker(s)" in summaries[0].getMessage()

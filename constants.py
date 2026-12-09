@@ -325,7 +325,9 @@ NEWS_REPEATED_SUMMARY_MIN_HEADLINES = 3  # a publisher summary shared by this ma
 NLP_NEWS_MAX_AGE_DAYS      = 3     # default age limit for a headline to count; SENTIMENT_ENGINE.MAX_NEWS_AGE_DAYS overrides
 NLP_SENTIMENT_MIN_COVERAGE = 0.5   # a scan scoring a smaller share of its tickers raises the degraded-scan alert
 
-QUANT_SCAN_MIN_BARS = 200  # daily bars a ticker needs before the Quant Scan scores it (SMA-200); ML inference, signal history and hist_vol_20 follow from that row
+QUANT_SCAN_MIN_BARS = 100  # daily bars a ticker needs before the Quant Scan scores it (RSI, MACD, SMA-50, 3-month momentum); signal history and hist_vol_20 follow from that row
+WEEK52_MIN_BARS = 200  # bars before sma_200 and week52_pct have a value; below it they are NULL on a scored row
+ML_MIN_BARS = 253  # bars before Daily ML Inference can score a ticker: its features include 12-month momentum and the SMA-200 distance
 ML_FEATURE_MAX_AGE_TRADING_DAYS = 3  # newest quant_signals row inference accepts, and the age past which a stored ML score is not shown
 REPORT_QUANT_MAX_AGE_TRADING_DAYS = 5  # a ticker whose newest quant_signals row is older is left out of the screener and reports, so a row Quant Scan stopped refreshing is never served as current
 

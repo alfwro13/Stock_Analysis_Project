@@ -293,8 +293,9 @@ TRAINING_HISTORY_QUERY = _FEATURE_SELECT + """
     ORDER BY qs.date ASC
 """
 
+# mom_12m_skip1m matches TRAINING_HISTORY_QUERY: a recent listing's row must not enter the per-exchange cross-section the z-scores are taken over.
 INFERENCE_FEATURES_PRESENT = (
-    "{a}mom_1m IS NOT NULL AND {a}atr_pct IS NOT NULL "
+    "{a}mom_1m IS NOT NULL AND {a}mom_12m_skip1m IS NOT NULL AND {a}atr_pct IS NOT NULL "
     "AND {a}rel_strength_5d IS NOT NULL AND {a}rel_strength_20d IS NOT NULL"
 )
 

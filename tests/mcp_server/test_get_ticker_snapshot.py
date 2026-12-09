@@ -333,7 +333,7 @@ class TestWatchlistOnlyTicker:
         assert body["price"]["value"] == 40.0 and body["price"]["currency"] == "USD" and body["price"]["source"] == "nightly_price"
         assert body["price"]["day_change_pct"] is None and "extended_hours" not in body
         assert body["technicals"]["rsi_14"] is None
-        assert any("No quant_signals row" in item for item in data["missing"])
+        assert any("No Quant Scan row" in item for item in data["missing"])
 
 
 class TestUniverseOnlyTicker:
@@ -661,7 +661,7 @@ class TestMissingMl:
         _update_quant(HELD, "ml_confidence_score = NULL")
         data = _snapshot(mcp_client)
         assert data["missing"] == [get_ticker_snapshot._MISSING_ML_CONFIDENCE]
-        assert "which needs 200 daily bars" in data["missing"][0]
+        assert "only once it has 253 daily bars" in data["missing"][0]
         assert data["incomplete"] is True
         assert data["data"]["ml"]["confidence"] is None
 
@@ -712,15 +712,37 @@ class TestMissingMl:
     def test_no_quant_row_gives_only_the_quant_line_with_the_bars_reason(self, mcp_client, book):
         data = _snapshot(mcp_client, WATCHED)
         assert _ml_missing(data) == []
-        assert any("No quant_signals row" in line and "200 daily bars" in line for line in data["missing"])
-        assert not any("No quant_signals row" in line for line in data["expected"])
+        assert any("No Quant Scan row" in line and "100 daily bars" in line for line in data["missing"])
+        assert not any("No Quant Scan row" in line for line in data["expected"])
 
     def test_no_quant_row_on_a_short_history_ticker_is_expected(self, mcp_client, book):
         with patch("mcp_server.tools.get_ticker_snapshot.short_history_tickers", return_value={WATCHED}) as short:
             data = _snapshot(mcp_client, WATCHED)
         short.assert_called_once_with([WATCHED])
-        assert any("No quant_signals row" in line and line.endswith("; this ticker has fewer stored bars") for line in data["expected"])
-        assert not any("No quant_signals row" in line for line in data["missing"])
+        assert any("No Quant Scan row" in line and line.endswith("; this ticker has fewer stored bars") for line in data["expected"])
+        assert not any("No Quant Scan row" in line for line in data["missing"])
+
+    def test_a_null_score_on_a_ticker_short_of_the_ml_bars_is_expected(self, mcp_client, book):
+        _update_quant(HELD, "ml_confidence_score = NULL")
+        with patch("mcp_server.tools.get_ticker_snapshot.short_history_tickers", return_value={HELD}) as short:
+            data = _snapshot(mcp_client)
+        short.assert_called_with([HELD], 253)
+        assert data["missing"] == []
+        assert any(line.startswith(get_ticker_snapshot._MISSING_ML_CONFIDENCE) and line.endswith("; this ticker has fewer stored bars") for line in data["expected"])
+
+    @pytest.mark.restore_tables("quant_signals")
+    def test_a_row_without_a_close_from_another_job_is_not_a_quant_scan_row(self, mcp_client, book):
+        """SKHY shape: a sentiment/VaR row dated months back is the newest quant_signals row of a recent listing."""
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM quant_signals WHERE ticker = ?", (HELD,))
+            conn.execute("INSERT INTO quant_signals (ticker, date, sentiment_score) VALUES (?, '2026-07-24', 0.1)", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        assert any("No Quant Scan row" in line for line in data["missing"] + data["expected"])
+        assert not data["data"]["technicals"]["as_of"].startswith("2026-07-24")
 
     def test_a_newer_unbanded_row_does_not_hide_a_banded_older_row(self, mcp_client, book):
         conn = get_connection()

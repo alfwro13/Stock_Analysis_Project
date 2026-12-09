@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 import ta
 
+from constants import WEEK52_MIN_BARS
+
 RSI_WINDOW: int = 14
 MACD_FAST: int = 12
 MACD_SLOW: int = 26
@@ -286,8 +288,8 @@ def compute_quant_indicator_frame(df: pd.DataFrame, spy_df: Optional[pd.DataFram
     mom_1m = close.pct_change(21)
     log_returns = np.log(close / close.shift(1))
     close_safe = close.replace(0, np.nan)
-    low_52w = close_safe.rolling(252, min_periods=200).min()
-    range_52w = (close_safe.rolling(252, min_periods=200).max() - low_52w).replace(0, np.nan)
+    low_52w = close_safe.rolling(252, min_periods=WEEK52_MIN_BARS).min()
+    range_52w = (close_safe.rolling(252, min_periods=WEEK52_MIN_BARS).max() - low_52w).replace(0, np.nan)
     if spy_df is not None:
         # ffill: SPY's cached history can lag a ticker's freshly-fetched history by a day, and an exact-date reindex would NaN the newest row.
         rel_strength_5d = close.pct_change(5) - spy_df["spy_ret_5d"].reindex(df.index, method="ffill")

@@ -220,7 +220,7 @@ class TestSignalFlips:
         answer = changes(mcp_client)
         assert answer["data"]["signal_flips"]["tickers_compared"] == 1
         assert any("single stored point for ZZCHB" in line for line in answer["missing"])
-        assert any("No Signal history for" in line and "ZZCHC" in line and "only once it has 200 daily bars" in line for line in answer["missing"])
+        assert any("No Signal history for" in line and "ZZCHC" in line and "only once it has 100 daily bars" in line for line in answer["missing"])
 
     def test_a_short_history_ticker_without_signal_history_is_expected_and_the_others_a_missing_line(self, mcp_client, book):
         score("ZZCHA", 8, 40, "Hold")
@@ -315,7 +315,7 @@ class TestBigMoves:
         moves = answer["data"]["big_moves"]
         assert moves["rows"] == [] and moves["top_movers"][0]["ticker"] == "ZZCHC"
         assert moves["top_movers"][0]["normal_move_pct"] is None and moves["top_movers"][0]["sigma"] is None
-        assert any("No hist_vol_20 for ZZCHC" in line and "only once it has 200 daily bars" in line for line in answer["missing"])
+        assert any("No hist_vol_20 for ZZCHC" in line and "only once it has 100 daily bars" in line for line in answer["missing"])
 
     def test_a_short_history_ticker_without_volatility_is_expected_and_the_others_a_missing_line(self, mcp_client, book):
         series = {"ZZCHC": closes(100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 150.0)}

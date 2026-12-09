@@ -166,12 +166,12 @@ def load_daily_close(ticker: str, *, cache_only: bool = False, read_only: bool =
     return normalized_close(df["Close"], tail)
 
 
-def short_history_tickers(tickers: list) -> set:
-    """Tickers whose stored daily history has fewer bars than the Quant Scan needs (a recent listing); a ticker with no stored history is not one."""
+def short_history_tickers(tickers: list, min_bars: int = QUANT_SCAN_MIN_BARS) -> set:
+    """Tickers whose stored daily history has fewer than `min_bars` bars (a recent listing; the Quant Scan's minimum by default); a ticker with no stored history is not one."""
     short = set()
     for ticker in tickers:
         df = load_or_fetch_daily_history(ticker, cache_only=True, read_only=True, columns=["Close"])
-        if df is not None and len(df) < QUANT_SCAN_MIN_BARS:
+        if df is not None and len(df) < min_bars:
             short.add(ticker)
     return short
 

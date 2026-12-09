@@ -112,6 +112,7 @@ def _quant_only_stock(ticker, q_data):
         "price_q90": None,
         "quantile_scored_at": None,
         "quant_date": q_data.get("date"),
+        "quant_close_price": q_data.get("close_price"),
     }
 
 def _unknown_stock(ticker):
@@ -175,6 +176,7 @@ def _unknown_stock(ticker):
         "kc_z_score": None, "kc_entry_signal": None, "kc_exit_signal": None,
         "price_q10": None, "price_q90": None, "quantile_scored_at": None,
         "quant_date": None,
+        "quant_close_price": None,
     }
 
 
