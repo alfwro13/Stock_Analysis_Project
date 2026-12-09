@@ -2043,6 +2043,8 @@ def init_db() -> None:
                 low_limit   REAL,
                 high_limit  REAL,
                 updated_at  TEXT,
+                low_reset_on_reach  INTEGER NOT NULL DEFAULT 1,
+                high_reset_on_reach INTEGER NOT NULL DEFAULT 1,
                 PRIMARY KEY (account_id, ticker)
             )
         ''')
@@ -3069,11 +3071,24 @@ def migrate_db(conn, cursor) -> None:
                 low_limit   REAL,
                 high_limit  REAL,
                 updated_at  TEXT,
+                low_reset_on_reach  INTEGER NOT NULL DEFAULT 1,
+                high_reset_on_reach INTEGER NOT NULL DEFAULT 1,
                 PRIMARY KEY (account_id, ticker)
             )
         ''')
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to create holding_price_limits: %s", e)
+
+    try:
+        cursor.execute("PRAGMA table_info(holding_price_limits)")
+        limit_columns = {info['name'] for info in cursor.fetchall()}
+        for column in ("low_reset_on_reach", "high_reset_on_reach"):
+            if column not in limit_columns:
+                logger.info("[MIGRATION] Adding column: %s to holding_price_limits...", column)
+                cursor.execute(f"ALTER TABLE holding_price_limits ADD COLUMN {column} INTEGER NOT NULL DEFAULT 1")
+        conn.commit()
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to add Reset when reached columns to holding_price_limits: %s", e)
 
     # ticker_notes (guard for pre-feature DBs)
     try:

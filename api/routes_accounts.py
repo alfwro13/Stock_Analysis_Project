@@ -164,6 +164,8 @@ class HoldingPriceLimitBody(FiniteModel):
     ticker: str
     low_limit: Optional[float] = None
     high_limit: Optional[float] = None
+    low_reset_on_reach: bool = True
+    high_reset_on_reach: bool = True
 
 
 class TreasuryBillBuyBody(FiniteModel):
@@ -1028,7 +1030,7 @@ def api_other_accounts_list():
 @limiter.limit("60/minute")
 def api_set_holding_price_limit(request: Request, body: HoldingPriceLimitBody):
     try:
-        set_position_target(body.account_id, body.ticker, **body.model_dump(include={"low_limit", "high_limit"}, exclude_unset=True))
+        set_position_target(body.account_id, body.ticker, **body.model_dump(include={"low_limit", "high_limit", "low_reset_on_reach", "high_reset_on_reach"}, exclude_unset=True))
         return JSONResponse(content={"status": "success"})
     except PositionTargetError as e:
         return JSONResponse(status_code=e.status, content={"status": "error", "message": e.message})

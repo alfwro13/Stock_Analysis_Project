@@ -73,7 +73,7 @@ def position_targets(ticker, stock_data, user_asset, is_in_watchlist):
             portfolio_math = {"global": global_math, "accounts": account_maths}
 
     target_accounts = position_target_accounts(user_asset, is_in_watchlist)
-    holding_price_limits = get_holding_price_limits_for_ticker(ticker) if target_accounts else {}
+    holding_price_limits = get_holding_price_limits_for_ticker(ticker, with_reset=True) if target_accounts else {}
 
     return portfolio_math, target_accounts, holding_price_limits
 

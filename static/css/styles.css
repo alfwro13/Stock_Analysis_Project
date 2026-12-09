@@ -313,6 +313,8 @@ details.settings-card.danger-zone > summary::after { color: #dc3545; }
 .target-suggestion-row { font-size: var(--font-size-body); margin-bottom: 10px; }
 .target-input-label { font-size: var(--font-size-body); color: #888; margin-left: 10px; }
 .target-input { width: 100px; background-color: #121212; border: 1px solid #333; border-radius: 4px; color: #e0e0e0; padding: 4px 8px; font-size: var(--font-size-form); }
+.set-targets-panel .sub-account-row { flex-wrap: wrap; row-gap: 10px; }
+.target-reset-group { display: flex; align-items: center; gap: 10px; }
 /* --- Ticker Notes --- */
 .notes-btn { background-color: #1e1e1e; color: #b388ff; border: 1px solid #b388ff; padding: 8px 18px; border-radius: 20px; font-weight: bold; cursor: pointer; transition: all 0.2s ease; font-size: var(--font-size-btn); display: flex; align-items: center; gap: 8px; }
 .notes-btn:hover { background-color: #b388ff; color: #121212; box-shadow: 0 0 10px rgba(179, 136, 255, 0.4); }

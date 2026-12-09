@@ -17,7 +17,7 @@ from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores, max_todays_high_impact_volatility_warning, ml_fresh_since, save_intraday_volume_coverage
 from constants import HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
-from db.account_store import get_all_holding_price_limits, get_accounts
+from db.account_store import clear_reached_holding_price_limit, get_all_holding_price_limits, get_accounts
 from alerts.crash_engine import CRASH_TRIGGER_KINDS, CrashEngine
 from alerts.moonshot_engine import MOONSHOT_TRIGGER_KINDS, MoonshotEngine
 from ml.anomaly_engine import AnomalyEngine
@@ -656,22 +656,45 @@ class IntradayOrchestrator:
                 if limit is None:
                     continue
                 key = f"{account_id}:{ticker}:{direction}"
+                breached = current_price <= limit if direction == "low" else current_price >= limit
+                if breached and lim.get(f"{direction}_reset_on_reach"):
+                    alerted = conn.execute(
+                        "SELECT 1 FROM alert_state WHERE engine = 'HoldingLimit' AND ticker = ? AND fingerprint = ?",
+                        (key, holding_limit_fingerprint(limit)),
+                    ).fetchone()
+                    alerts_to_send.append((key, account_id, ticker, account_name, direction, limit, current_price, currency, None,
+                                           "reached_earlier" if alerted else "reached"))
+                    continue
                 fire, previous_price = self._evaluate_holding_limit_gate(key, direction, limit, current_price, conn)
                 if fire:
-                    alerts_to_send.append((key, ticker, account_name, direction, limit, current_price, currency, previous_price))
+                    alerts_to_send.append((key, account_id, ticker, account_name, direction, limit, current_price, currency, previous_price, None))
 
     def _dispatch_holding_limit_alerts(self, alert_tuples: list, conn: sqlite3.Connection) -> None:
-        """Position Targets: keys alert_state on a composite account_id:ticker:direction since targets are per-account."""
-        for key, ticker, account_name, direction, limit_price, current_price, currency, previous_price in alert_tuples:
+        """Position Targets: keys alert_state on a composite account_id:ticker:direction since targets are per-account; a reset target is cleared after its alert."""
+        for key, account_id, ticker, account_name, direction, limit_price, current_price, currency, previous_price, reset in alert_tuples:
             formatted_limit = format_currency(limit_price, currency)
             formatted_price = format_currency(current_price, currency)
             url = build_stock_url(SERVER_URL, PORT, ticker)
             label = "Low Target" if direction == "low" else "High Target"
             reason = "LOW TARGET REACHED" if direction == "low" else "HIGH TARGET REACHED"
-            if previous_price is None:
+            if reset == "reached_earlier":
+                title = f"{label} Cleared: {ticker}"
+                feed_msg = (
+                    f"{ticker} ({account_name}): {label} of {formatted_limit} was reached earlier and is now cleared "
+                    f"(Reset when reached) — current price {formatted_price}."
+                )
+                extra_line = "**Target cleared** (reached earlier; Reset when reached)\n"
+            elif reset == "reached":
+                title = f"{label} Reached: {ticker}"
+                feed_msg = (
+                    f"{ticker} ({account_name}): {label} of {formatted_limit} reached — current price {formatted_price}. "
+                    f"Target cleared (Reset when reached)."
+                )
+                extra_line = "**Target cleared** (Reset when reached)\n"
+            elif previous_price is None:
                 title = f"{label} Reached: {ticker}"
                 feed_msg = f"{ticker} ({account_name}): {label} of {formatted_limit} reached — current price {formatted_price}."
-                previous_line = ""
+                extra_line = ""
             else:
                 formatted_previous = format_currency(previous_price, currency)
                 move_pct = abs(current_price / previous_price - 1) * 100
@@ -680,17 +703,34 @@ class IntradayOrchestrator:
                     f"{ticker} ({account_name}): still beyond its {label} of {formatted_limit} — current price "
                     f"{formatted_price}, {move_pct:.1f}% beyond the last alert at {formatted_previous}."
                 )
-                previous_line = f"**Last Alert Price:** {formatted_previous} ({move_pct:.1f}% further)\n"
+                extra_line = f"**Last Alert Price:** {formatted_previous} ({move_pct:.1f}% further)\n"
             msg = (
                 f"🎯 **{title}** ({account_name})\n\n"
                 f"**Target:** {formatted_limit}\n"
                 f"**Current Price:** {formatted_price}\n"
-                f"{previous_line}\n"
+                f"{extra_line}\n"
                 f"🔗 [View Position]({url})"
             )
             notify(_ALERT_SOURCES["HoldingLimit"], "HoldingLimit", feed_msg, nextcloud_text=msg, conn=conn)
-            self.record_alert_fired("HoldingLimit", key, current_price, reason, conn, fingerprint=holding_limit_fingerprint(limit_price))
+            if reset:
+                self._clear_reached_target(key, account_id, ticker, direction, limit_price, f"{label} reached", conn)
+            else:
+                self.record_alert_fired("HoldingLimit", key, current_price, reason, conn, fingerprint=holding_limit_fingerprint(limit_price))
             time.sleep(_DISPATCH_SLEEP_SECONDS)
+
+    @staticmethod
+    def _clear_reached_target(
+        key: str, account_id: int, ticker: str, direction: str, limit: float, reason: str, conn: sqlite3.Connection
+    ) -> None:
+        """Clears the limit and its alert_state row in one commit, so the same target set again later alerts again."""
+        try:
+            cursor = conn.cursor()
+            clear_reached_holding_price_limit(cursor, account_id, ticker, direction, limit, reason)
+            cursor.execute("DELETE FROM alert_state WHERE engine = 'HoldingLimit' AND ticker = ?", (key,))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error("Failed to clear reached Position Target %s: %s", key, e)
 
     def run(self) -> None:
         # Opened here (not in __init__) so it is always on the correct APScheduler worker thread.
@@ -732,7 +772,7 @@ class IntradayOrchestrator:
         tickers = [t for t in tickers if t not in ignored and t not in mutual_funds]
 
         holding_limits_by_ticker: Dict[str, Dict[int, Dict[str, Optional[float]]]] = {}
-        for (account_id, lim_ticker), lim in get_all_holding_price_limits().items():
+        for (account_id, lim_ticker), lim in get_all_holding_price_limits(with_reset=True).items():
             if lim.get("low_limit") is None and lim.get("high_limit") is None:
                 continue
             holding_limits_by_ticker.setdefault(lim_ticker, {})[account_id] = lim

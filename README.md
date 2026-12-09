@@ -12,7 +12,7 @@ Full detail on every feature lives in the in-app Glossary and `assets/` docs —
 
 **Prediction & Signals**
 * **Ensemble ML Prediction Engine** — XGBoost + Random Forest classifier scoring each stock's probability of beating the median return of stocks on the same exchange over the next 10 trading days, calibrated per exchange so scores spread smoothly and each exchange averages about 50.
-* **Entry & Exit Zone Analysis** — Volume Profile, Keltner Channel Z-Score, and ML Quantile Price Bands, with a **Position Targets** box to set your own buy/sell alerts.
+* **Entry & Exit Zone Analysis** — Volume Profile, Keltner Channel Z-Score, and ML Quantile Price Bands, with a **Position Targets** box to set your own buy/sell alerts (each target can clear itself once it is reached).
 * **Proprietary Scoring (−100 to +100)** — composite technical grade from MA alignment, RSI, volatility contraction, MACD, and OBV.
 * **Hierarchical Candlestick Recognition** — 11 scored candlestick patterns across three tiers, tagged inline and on the macro chart.
 * **Pattern Detection** — daily swing-pattern scan (Head & Shoulders, Double Top/Bottom, Flags, Pennants, Triangles, Wedges, Volatility Squeeze, NR4/NR7, Parabolic Stretch, Divergence, candlestick triggers) via an extensible per-family registry.

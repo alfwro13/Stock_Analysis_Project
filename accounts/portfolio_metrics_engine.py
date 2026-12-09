@@ -229,9 +229,9 @@ def position_target_ticker(account_id: int, raw_ticker: str) -> str:
 
 
 def set_position_target(account_id: int, raw_ticker: str, *, source: str = "dashboard", **fields) -> str:
-    """The one Position Target write path (POST /api/accounts/holding-price-limit and the MCP Server); fields holds only the limits to change, None clears one."""
+    """The one Position Target write path (POST /api/accounts/holding-price-limit and the MCP Server); fields holds only the limits and Reset when reached flags to change, None clears a limit."""
     ticker = position_target_ticker(account_id, raw_ticker)
-    if any(v is not None and v <= 0 for v in fields.values()):
+    if any(fields.get(c) is not None and fields[c] <= 0 for c in ("low_limit", "high_limit")):
         raise PositionTargetError(400, "A price limit must be greater than zero; send null to clear it.")
     merged = {**get_holding_price_limits_for_ticker(ticker).get(account_id, {}), **fields}
     low, high = merged.get("low_limit"), merged.get("high_limit")

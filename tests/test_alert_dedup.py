@@ -720,15 +720,15 @@ class TestRestampHoldingLimitAlertState:
 
 
 class TestDispatchHoldingLimitAlerts:
-    """_dispatch_holding_limit_alerts: (key, ticker, account_name, direction, limit_price,
-    current_price, currency, previous_price) tuples -> notify() + record_alert_fired() on
+    """_dispatch_holding_limit_alerts: (key, account_id, ticker, account_name, direction, limit_price,
+    current_price, currency, previous_price, reset) tuples -> notify() + record_alert_fired() on
     success only. A previous_price of None is a first crossing; otherwise a re-fire."""
 
     def teardown_method(self):
         _clear_holding_limit_alert_state()
 
     def test_successful_notify_records_alert_state(self, orch, db_conn):
-        alert_tuples = [(HOLDING_KEY_LOW, TEST_TICKER, "Trading", "low", 90.0, 85.0, "USD", None)]
+        alert_tuples = [(HOLDING_KEY_LOW, HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER, "Trading", "low", 90.0, 85.0, "USD", None, None)]
         with patch("alerts.intraday_orchestrator.notify", return_value=True) as mock_notify:
             orch._dispatch_holding_limit_alerts(alert_tuples, db_conn)
 
@@ -741,7 +741,7 @@ class TestDispatchHoldingLimitAlerts:
         assert row["fingerprint"] == holding_limit_fingerprint(90.0)
 
     def test_failed_talk_send_still_records_alert_state(self, orch, db_conn):
-        alert_tuples = [(HOLDING_KEY_HIGH, TEST_TICKER, "Trading", "high", 200.0, 210.0, "USD", None)]
+        alert_tuples = [(HOLDING_KEY_HIGH, HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER, "Trading", "high", 200.0, 210.0, "USD", None, None)]
         with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):
             orch._dispatch_holding_limit_alerts(alert_tuples, db_conn)
 
@@ -750,7 +750,7 @@ class TestDispatchHoldingLimitAlerts:
         assert row["fingerprint"] == holding_limit_fingerprint(200.0)
 
     def test_refire_message_names_still_breached_and_last_alert_price(self, orch, db_conn):
-        alert_tuples = [(HOLDING_KEY_LOW, TEST_TICKER, "Trading", "low", 90.0, 80.0, "USD", 85.0)]
+        alert_tuples = [(HOLDING_KEY_LOW, HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER, "Trading", "low", 90.0, 80.0, "USD", 85.0, None)]
         with patch("alerts.intraday_orchestrator.notify", return_value=True) as mock_notify:
             orch._dispatch_holding_limit_alerts(alert_tuples, db_conn)
 
@@ -779,13 +779,14 @@ class TestCheckHoldingLimits:
         orch._check_holding_limits(TEST_TICKER, 85.0, "USD", limits_by_ticker, names, db_conn, alerts)
 
         assert len(alerts) == 1
-        key, ticker, account_name, direction, limit_price, current_price, currency, previous_price = alerts[0]
+        key, _account_id, ticker, account_name, direction, limit_price, current_price, currency, previous_price, reset = alerts[0]
         assert key == HOLDING_KEY_LOW
         assert direction == "low"
         assert limit_price == 90.0
         assert account_name == "Watchlist"
         assert current_price == 85.0
         assert previous_price is None
+        assert reset is None
 
     def test_high_breach_appends_alert(self, orch, db_conn):
         alerts = []
@@ -794,7 +795,7 @@ class TestCheckHoldingLimits:
         orch._check_holding_limits(TEST_TICKER, 110.0, "USD", limits_by_ticker, names, db_conn, alerts)
 
         assert len(alerts) == 1
-        assert alerts[0][3] == "high"
+        assert alerts[0][4] == "high"
 
     def test_no_limits_for_ticker_appends_nothing(self, orch, db_conn):
         alerts = []
@@ -836,7 +837,154 @@ class TestCheckHoldingLimits:
         names = {HOLDING_LIMIT_ACCOUNT_ID: "Watchlist"}
         orch._check_holding_limits(TEST_TICKER, 80.0, "USD", limits_by_ticker, names, db_conn, alerts)
         assert len(alerts) == 1
-        assert alerts[0][7] == 85.0
+        assert alerts[0][8] == 85.0
+
+
+class TestHoldingLimitResetWhenReached:
+    """Reset when reached: a reached target is notified once, then cleared from holding_price_limits
+    together with its alert_state row, driven from real holding_price_limits rows."""
+
+    pytestmark = pytest.mark.restore_tables("holding_price_limits", "alert_state", "watchlist_target_changes")
+
+    def teardown_method(self):
+        _clear_holding_limit_alert_state()
+
+    @staticmethod
+    def _seed(low, high, low_reset=1, high_reset=1):
+        conn = _conn()
+        conn.execute(
+            "INSERT OR REPLACE INTO holding_price_limits "
+            "(account_id, ticker, low_limit, high_limit, low_reset_on_reach, high_reset_on_reach) VALUES (?, ?, ?, ?, ?, ?)",
+            (HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER, low, high, low_reset, high_reset),
+        )
+        conn.commit()
+        conn.close()
+
+    @staticmethod
+    def _stored():
+        conn = _conn()
+        try:
+            row = conn.execute(
+                "SELECT low_limit, high_limit FROM holding_price_limits WHERE account_id = ? AND ticker = ?",
+                (HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _changes():
+        conn = _conn()
+        try:
+            return [dict(r) for r in conn.execute(
+                "SELECT kind, old_low, new_low, source, reason FROM watchlist_target_changes "
+                "WHERE account_id = ? AND ticker = ? ORDER BY id", (HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER),
+            ).fetchall()]
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _scan(orch, price):
+        """One scan + dispatch on fresh connections, reading the limits as the intraday scan does."""
+        from db.account_store import get_all_holding_price_limits
+        limits = {
+            t: {a: lim} for (a, t), lim in get_all_holding_price_limits(with_reset=True).items()
+            if a == HOLDING_LIMIT_ACCOUNT_ID and t == TEST_TICKER
+        }
+        conn = _conn()
+        try:
+            alerts = []
+            orch._check_holding_limits(TEST_TICKER, price, "USD", limits, {HOLDING_LIMIT_ACCOUNT_ID: "Trading"}, conn, alerts)
+            with patch("alerts.intraday_orchestrator.notify", return_value=True) as mock_notify, \
+                    patch("alerts.intraday_orchestrator._DISPATCH_SLEEP_SECONDS", 0):
+                orch._dispatch_holding_limit_alerts(alerts, conn)
+            return alerts, mock_notify
+        finally:
+            conn.close()
+
+    def test_reached_notifies_once_and_clears_the_limit(self, orch):
+        self._seed(90.0, 120.0)
+        alerts, mock_notify = self._scan(orch, 85.0)
+
+        assert len(alerts) == 1 and alerts[0][-1] == "reached"
+        assert mock_notify.call_count == 1
+        assert "Low Target Reached" in mock_notify.call_args.kwargs["nextcloud_text"]
+        assert self._stored() == {"low_limit": None, "high_limit": 120.0}
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW) is None
+        assert [(c["kind"], c["old_low"], c["new_low"], c["source"], c["reason"]) for c in self._changes()] == [
+            ("target_set", 90.0, None, "automatic", "Low Target reached")
+        ]
+
+        alerts, mock_notify = self._scan(orch, 84.0)
+        assert alerts == [] and mock_notify.call_count == 0
+
+    def test_same_target_set_again_while_breached_alerts_again(self, orch):
+        self._seed(90.0, 120.0)
+        self._scan(orch, 85.0)
+        self._seed(90.0, 120.0)
+        alerts, mock_notify = self._scan(orch, 85.0)
+
+        assert len(alerts) == 1 and alerts[0][-1] == "reached"
+        assert mock_notify.call_count == 1
+        assert self._stored()["low_limit"] is None
+
+    def test_earlier_fired_row_with_reset_on_notifies_cleared(self, orch):
+        self._seed(90.0, None)
+        _seed_holding_limit_state(HOLDING_KEY_LOW, 90.0, 85.0)
+        alerts, mock_notify = self._scan(orch, 84.0)
+
+        assert len(alerts) == 1 and alerts[0][-1] == "reached_earlier"
+        assert "Cleared" in mock_notify.call_args.kwargs["nextcloud_text"]
+        assert self._stored()["low_limit"] is None
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW) is None
+
+    def test_reset_off_keeps_ledger_behaviour(self, orch):
+        self._seed(90.0, None, low_reset=0)
+        alerts, mock_notify = self._scan(orch, 85.0)
+
+        assert len(alerts) == 1 and alerts[0][-1] is None
+        assert mock_notify.call_count == 1
+        assert self._stored()["low_limit"] == 90.0
+        assert _read_alert_state("HoldingLimit", HOLDING_KEY_LOW)["last_price"] == 85.0
+        assert self._changes() == []
+
+        alerts, mock_notify = self._scan(orch, 85.5)
+        assert alerts == [] and mock_notify.call_count == 0
+
+        alerts, mock_notify = self._scan(orch, 80.0)
+        assert len(alerts) == 1 and alerts[0][-1] is None and alerts[0][8] == 85.0
+        assert "Still Breached" in mock_notify.call_args.kwargs["nextcloud_text"]
+        assert self._stored()["low_limit"] == 90.0
+
+    def test_key_absent_from_limits_keeps_ledger_behaviour(self, orch, db_conn):
+        alerts = []
+        limits_by_ticker = {TEST_TICKER: {HOLDING_LIMIT_ACCOUNT_ID: {"low_limit": 90.0, "high_limit": None}}}
+        orch._check_holding_limits(TEST_TICKER, 85.0, "USD", limits_by_ticker, {HOLDING_LIMIT_ACCOUNT_ID: "W"}, db_conn, alerts)
+        assert len(alerts) == 1 and alerts[0][-1] is None
+
+    def test_clear_skipped_when_stored_value_changed_after_scan(self):
+        from db.account_store import clear_reached_holding_price_limit
+        self._seed(90.0, None)
+        self._seed(88.0, None)
+        conn = _conn()
+        try:
+            cursor = conn.cursor()
+            assert clear_reached_holding_price_limit(cursor, HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER, "low", 90.0, "Low Target reached") is False
+            conn.commit()
+        finally:
+            conn.close()
+        assert self._stored()["low_limit"] == 88.0
+        assert self._changes() == []
+
+    def test_readers_add_reset_flags_only_on_request(self):
+        from db.account_store import get_all_holding_price_limits, get_holding_price_limits_for_ticker
+        self._seed(90.0, 120.0, low_reset=0, high_reset=1)
+        plain = get_all_holding_price_limits()[(HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER)]
+        assert plain == {"low_limit": 90.0, "high_limit": 120.0}
+        flags = get_all_holding_price_limits(with_reset=True)[(HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER)]
+        assert flags == {"low_limit": 90.0, "high_limit": 120.0, "low_reset_on_reach": False, "high_reset_on_reach": True}
+        assert get_holding_price_limits_for_ticker(TEST_TICKER)[HOLDING_LIMIT_ACCOUNT_ID] == plain
+        assert get_holding_price_limits_for_ticker(TEST_TICKER, with_reset=True)[HOLDING_LIMIT_ACCOUNT_ID] == flags
 
 
 class TestComputeTargetOnlyTickers:

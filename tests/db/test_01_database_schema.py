@@ -1307,6 +1307,18 @@ def test_migrate_db_drops_the_retired_yahoo_peg_column_and_keeps_the_other_data(
 
 
 @pytest.mark.db
+def test_holding_price_limits_reset_columns_exist_and_default_to_one():
+    conn = _conn()
+    try:
+        db_schema.migrate_db(conn, conn.cursor())
+        info = {r[1]: r for r in conn.execute("PRAGMA table_info(holding_price_limits)")}
+        for column in ("low_reset_on_reach", "high_reset_on_reach"):
+            assert info[column][2] == "INTEGER" and info[column][3] == 1 and info[column][4] == "1"
+    finally:
+        conn.close()
+
+
+@pytest.mark.db
 def test_migrate_db_replaces_the_bubble_radar_yahoo_peg_with_an_empty_peter_lynch_peg():
     conn = _conn()
     try:

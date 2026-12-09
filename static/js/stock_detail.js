@@ -744,16 +744,16 @@ function _targetInputValue(id) {
     return num;
 }
 
-async function _postHoldingPriceLimit(accountId, ticker, lowLimit, highLimit) {
+function _targetResetChecked(id) {
+    var el = document.getElementById(id);
+    return el ? el.checked : true;
+}
+
+async function _postHoldingPriceLimit(accountId, ticker, target) {
     const response = await fetch('/api/accounts/holding-price-limit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            account_id: accountId,
-            ticker: ticker,
-            low_limit: lowLimit,
-            high_limit: highLimit
-        })
+        body: JSON.stringify(Object.assign({ account_id: accountId, ticker: ticker }, target))
     });
     const data = await response.json();
     if (!response.ok || data.status !== 'success') {
@@ -792,11 +792,16 @@ async function saveTargets() {
     const limitsByAccount = Object.assign({}, window.HOLDING_PRICE_LIMITS || {});
     const failedAccounts = [];
     for (const acc of window.TARGET_ACCOUNTS) {
-        const low = useAll ? _targetInputValue('target-low-all') : _targetInputValue('target-low-' + acc.account_id);
-        const high = useAll ? _targetInputValue('target-high-all') : _targetInputValue('target-high-' + acc.account_id);
+        const suffix = useAll ? 'all' : acc.account_id;
+        const target = {
+            low_limit: _targetInputValue('target-low-' + suffix),
+            high_limit: _targetInputValue('target-high-' + suffix),
+            low_reset_on_reach: _targetResetChecked('target-low-reset-' + suffix),
+            high_reset_on_reach: _targetResetChecked('target-high-reset-' + suffix)
+        };
         try {
-            await _postHoldingPriceLimit(acc.account_id, ticker, low, high);
-            limitsByAccount[acc.account_id] = { low_limit: low, high_limit: high };
+            await _postHoldingPriceLimit(acc.account_id, ticker, target);
+            limitsByAccount[acc.account_id] = target;
         } catch (e) {
             failedAccounts.push(acc.name);
         }
