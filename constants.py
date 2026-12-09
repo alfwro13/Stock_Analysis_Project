@@ -311,7 +311,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.273" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.274" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert
@@ -341,6 +341,7 @@ FREETRADE_ENRICH_REFRESH_DAYS = 90     # an enriched instrument is fetched again
 FREETRADE_ENRICH_PAUSE_SECONDS = (20.0, 40.0)  # random wait between two instrument-page requests; the step is meant to run slowly in the background
 FREETRADE_ENRICH_MAX_FAILURES = 5      # consecutive failed page fetches that end an enrichment run (layout change, block or outage)
 FREETRADE_PAGE_MISSING_RETRY_DAYS = 7  # a Freetrade page that answered 404 or carried no instrument record is not fetched again for this many days
+FREETRADE_FUND_CHECKS_PER_RUN = 300  # UK fund ISINs checked against Yahoo per sync; each check is paced, so the ~1,200 funds clear over a few syncs without one run holding the job for many minutes
 
 # Cumulative share of a regular session's Yahoo 5m-bar volume by minutes from the open (median of 60 sessions of liquid US
 # tickers, LSE stocks and LSE ETFs). Volume is front-loaded in the US and back-loaded on the LSE, so a linear pace misreads both.

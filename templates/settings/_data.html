@@ -6,7 +6,7 @@
                 {% set ft_sync = config.SCHEDULING.FREETRADE_SYNC if config.SCHEDULING.FREETRADE_SYNC else {} %}
                 <div class="settings-panel border-left-cyan" data-search-keywords="freetrade, sitemap, tradable, enrichment, kiid, subtitle, eu, europe, mapping, isin">
                     <h4 class="settings-panel-header text-cyan">🌐 Freetrade Broker Integration</h4>
-                    <p class="settings-desc-sm">The sync reads Freetrade's public sitemap (web.freetrade.io/sitemap.xml) for every instrument it lists on the US, UK and EU markets and flags them as tradable. EU instruments (Paris, Amsterdam, Brussels, Lisbon, Xetra, Milan, Helsinki, Stockholm, Vienna) are flagged only when Yahoo lists exactly one symbol for their ISIN on that venue with the same exchange and currency.</p>
+                    <p class="settings-desc-sm">The sync reads Freetrade's public sitemap (web.freetrade.io/sitemap.xml) for every instrument it lists on the US, UK and EU markets and flags them as tradable. EU instruments (Paris, Amsterdam, Brussels, Lisbon, Xetra, Milan, Helsinki, Stockholm, Vienna) and UK funds are flagged only when Yahoo lists exactly one symbol for their ISIN on that venue (the London Stock Exchange for a fund) with the same exchange and currency.</p>
                     <div class="checkbox-group mb-10">
                         <input type="checkbox" id="FREETRADE_ONLY_MODE" {% if config.UI_PREFERENCES.FREETRADE_ONLY_MODE %}checked{% endif %}>
                         <label for="FREETRADE_ONLY_MODE" class="text-cyan font-bold">Enable Freetrade Filter (Restricts analysis/scanning to tradable assets)</label>
@@ -65,15 +65,15 @@
                             <span class="profiler-tile-value" id="ft-enrich-page-missing-badge">…</span>
                         </div>
                         <div class="profiler-tile">
-                            <span class="profiler-tile-label">EU Pending</span>
+                            <span class="profiler-tile-label">EU/Fund Pending</span>
                             <span class="profiler-tile-value" id="ft-enrich-eu-pending-badge">…</span>
                         </div>
                         <div class="profiler-tile">
-                            <span class="profiler-tile-label">EU Mapped</span>
+                            <span class="profiler-tile-label">EU/Fund Mapped</span>
                             <span class="profiler-tile-value text-green" id="ft-enrich-eu-mapped-badge">…</span>
                         </div>
                         <div class="profiler-tile">
-                            <span class="profiler-tile-label">EU Unresolved</span>
+                            <span class="profiler-tile-label">EU/Fund Unresolved</span>
                             <span class="profiler-tile-value" id="ft-enrich-eu-unresolved-badge">…</span>
                         </div>
                     </div>
@@ -81,8 +81,8 @@
                     <p class="settings-desc-sm" id="ft-enrich-run-hint"></p>
                     <div id="ft-enrich-status-msg" class="mt-10"></div>
 
-                    <h5 class="mt-15">EU instruments to map</h5>
-                    <p class="settings-desc-sm">Unresolved instruments have no exact Yahoo match. Enter the Yahoo ticker (for example KESKOB.HE) and press Save to flag one as tradable; Clear returns a manual mapping to automatic matching.</p>
+                    <h5 class="mt-15">EU instruments and UK funds to map</h5>
+                    <p class="settings-desc-sm">Unresolved instruments have no exact Yahoo match. Enter the Yahoo ticker (for example KESKOB.HE, or a .L ticker for a UK fund) and press Save to flag one as tradable; Clear returns a manual mapping to automatic matching.</p>
                     <div class="table-responsive">
                         <table class="table table-sm table-hover w-100" id="ft-eu-table">
                             <thead>
@@ -100,7 +100,7 @@
                             <tbody id="ft-eu-tbody"></tbody>
                         </table>
                     </div>
-                    <p class="settings-desc-sm" id="ft-eu-empty">Loading EU instruments…</p>
+                    <p class="settings-desc-sm" id="ft-eu-empty">Loading EU instruments and UK funds…</p>
                     <div id="ft-eu-status-msg" class="mt-10"></div>
                 </div>
 

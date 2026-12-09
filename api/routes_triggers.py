@@ -36,7 +36,7 @@ from ml.ml_backfill_engine import run_historical_backfill
 from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
 from job_process import ChildJobFailed, run_child_job
 from accounts.freetrade_engine import enrichment_breakdown
-from accounts.freetrade_eu import MAPPING_MESSAGES, MappingError, YahooCheckFailed, eu_listings_for_review, set_manual_mapping
+from accounts.freetrade_eu import MAPPING_MESSAGES, MappingError, YahooCheckFailed, eu_listings_for_review, is_fund_entry, set_manual_mapping
 from constants import FREETRADE_SYMBOL_MAX_CHARS
 from universe.profile_engine import get_profiler_queue_breakdown, load_blacklist, remove_from_blacklist
 from macro.macro_calendar_engine import update_macro_calendar
@@ -565,7 +565,7 @@ async def get_freetrade_enrichment_status():
 
 @triggers_router.get("/universe/freetrade-eu-listings")
 async def get_freetrade_eu_listings():
-    """EU Freetrade instruments left unresolved or mapped by hand, with the counts per status."""
+    """EU Freetrade instruments and UK funds left unresolved or mapped by hand, with the counts per status."""
     try:
         return JSONResponse(content={"status": "success", **await run_in_threadpool(eu_listings_for_review)})
     except Exception as e:
@@ -578,7 +578,7 @@ def set_freetrade_eu_mapping(request: Request, body: FreetradeEuMappingRequest):
     try:
         result = set_manual_mapping(body.country, body.symbol, body.ticker)
     except LookupError:
-        return JSONResponse(status_code=404, content={"status": "error", "message": "Freetrade lists no such EU instrument."})
+        return JSONResponse(status_code=404, content={"status": "error", "message": "Freetrade lists no such EU or UK fund instrument."})
     except MappingError as e:
         return JSONResponse(status_code=422, content={"status": "error", "message": MAPPING_MESSAGES[e.key]})
     except YahooCheckFailed as e:
@@ -588,7 +588,8 @@ def set_freetrade_eu_mapping(request: Request, body: FreetradeEuMappingRequest):
         logger.error("Freetrade EU mapping for %s/%s failed: %s", body.country, body.symbol, type(e).__name__)
         return _error_500(e)
     message = (f"{body.country}/{body.symbol} is mapped to {result['ticker']} and flagged as tradable."
-               if result["ticker"] else f"The mapping of {body.country}/{body.symbol} is cleared; it is resolved again from its Freetrade page.")
+               if result["ticker"] else f"The mapping of {body.country}/{body.symbol} is cleared; it is resolved again "
+               + ("at the next Freetrade sync." if is_fund_entry(body.country, body.symbol) else "from its Freetrade page."))
     return JSONResponse(content={"status": "success", "message": message, **result})
 
 @triggers_router.post("/maintenance/run")

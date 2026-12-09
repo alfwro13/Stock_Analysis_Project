@@ -116,7 +116,7 @@ async function fetchFreetradeEuListings() {
         const response = await fetch('/api/universe/freetrade-eu-listings');
         const data = await response.json();
         if (!response.ok || data.status !== 'success') {
-            emptyEl.textContent = "Failed to fetch EU instruments.";
+            emptyEl.textContent = "Failed to fetch EU instruments and UK funds.";
             emptyEl.classList.remove('d-none');
             return;
         }
@@ -160,11 +160,11 @@ async function fetchFreetradeEuListings() {
             tr.appendChild(actionTd);
             tbody.appendChild(tr);
         });
-        emptyEl.textContent = "No EU instruments need mapping.";
+        emptyEl.textContent = "No EU instruments or UK funds need mapping.";
         emptyEl.classList.toggle('d-none', listings.length > 0);
     } catch (e) {
         console.error("Failed to fetch Freetrade EU listings", e);
-        emptyEl.textContent = "Failed to fetch EU instruments.";
+        emptyEl.textContent = "Failed to fetch EU instruments and UK funds.";
         emptyEl.classList.remove('d-none');
     }
 }

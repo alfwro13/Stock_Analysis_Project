@@ -666,8 +666,8 @@ def init_db() -> None:
             )
         ''')
 
-        # One row per EU sitemap entry; status pending -> resolved | unresolved | manual. An unresolved entry is
-        # never retried automatically: only an exact ISIN match on the Freetrade venue, or the operator's own mapping, flags it.
+        # One row per EU sitemap entry and per UK fund (country GB, symbol = ISIN); status pending -> resolved | unresolved | manual. An unresolved entry is
+        # never retried automatically: only an exact ISIN match on the Freetrade venue (the London Stock Exchange for a fund), or the operator's own mapping, flags it.
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS freetrade_eu_listings (
                 country TEXT NOT NULL,

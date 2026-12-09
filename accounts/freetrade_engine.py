@@ -17,16 +17,15 @@ from db.helpers import get_portfolio_watchlist_tickers
 from config import load_config
 from constants import (
     FREETRADE_ENRICH_MAX_FAILURES, FREETRADE_ENRICH_PAUSE_SECONDS, FREETRADE_ENRICH_REFRESH_DAYS,
-    FREETRADE_PAGE_MISSING_RETRY_DAYS, FREETRADE_SITEMAP_MIN_SHARE,
+    FREETRADE_FUND_CHECKS_PER_RUN, FREETRADE_PAGE_MISSING_RETRY_DAYS, FREETRADE_SITEMAP_MIN_SHARE,
 )
 from helpers.outbound_fetch_helpers import fetch_body
 from accounts.freetrade_eu import (
-    EU_COUNTRIES, FLAG_SQL, STATUS_MANUAL, STATUS_PENDING, STATUS_RESOLVED, STATUS_UNRESOLVED,
-    due_listings, flagged_listings, listing_counts, page_missing_cutoff, register_listings, resolve_listing,
-    sitemap_venue, utc_now, venue_for_ticker,
+    EU_COUNTRIES, FLAGGED_PARAMS, FLAGGED_STATE, FLAG_SQL, FUND_COUNTRY, ISIN_PATTERN, STATUS_MANUAL, STATUS_PENDING, STATUS_RESOLVED,
+    STATUS_UNRESOLVED, due_listings, flagged_listings, fund_label, is_fund_entry, listing_counts, page_missing_cutoff,
+    pending_funds, register_listings, resolve_fund, resolve_listing, sitemap_venue, utc_now, venue_for_ticker,
 )
 from utils import is_currency_code
-from data_sources.yahoo_engine import yahoo_engine
 from universe.profile_engine import load_blacklist
 
 logger = logging.getLogger(__name__)
@@ -38,7 +37,6 @@ ISIN_CACHE_PATH = Path("data/isin_ticker_cache.json")
 _FETCH_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; portfolio-dashboard)", "Accept-Encoding": "gzip"}
 _FETCH_MAX_BYTES = 4 * 1024 * 1024
 _SITEMAP_ENTRY = re.compile(r"<loc>https://web\.freetrade\.io/universe/([A-Z]{2})/([^<]+)</loc>")
-_ISIN = re.compile(r"[A-Z]{2}[A-Z0-9]{9}\d")
 _COUNTRY_MICS = {"US": "XNAS", "GB": "XLON"}
 _FLIGHT_CHUNK = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)')
 _INSTRUMENT_MARKER = '"instrument":{"__typename":"UnauthenticatedInstrument"'
@@ -50,6 +48,7 @@ FreetradePages = Dict[str, Tuple[str, str]]
 
 
 def load_isin_cache() -> Dict[str, str]:
+    """Fund tickers an earlier version stored per ISIN; read only to seed newly registered UK fund entries."""
     if ISIN_CACHE_PATH.exists():
         try:
             with open(ISIN_CACHE_PATH, 'r') as f:
@@ -58,15 +57,7 @@ def load_isin_cache() -> Dict[str, str]:
             logger.error("Failed to load ISIN cache: %s", e)
     return {}
 
-def save_isin_cache(cache_dict: Dict[str, str]) -> None:
-    try:
-        ISIN_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with open(ISIN_CACHE_PATH, 'w') as f:
-            json.dump(cache_dict, f, indent=4)
-    except Exception as e:
-        logger.error("Failed to save ISIN cache: %s", e)
-
-def resolve_ticker(symbol: str, isin: Optional[str], mic: str, cache_dict: Dict[str, str], ft_config: Dict) -> Tuple[Optional[str], bool]:
+def resolve_ticker(symbol: str, mic: str, ft_config: Dict) -> Tuple[Optional[str], bool]:
     # Trailing periods are stripped (RR. and BP. would become RR..L); internal dots become hyphens
     # because Yahoo uses them for share classes on every exchange (BRK.B -> BRK-B, BT.A -> BT-A.L).
     ft_symbol = str(symbol).strip().rstrip('.').replace('.', '-')
@@ -76,21 +67,7 @@ def resolve_ticker(symbol: str, isin: Optional[str], mic: str, cache_dict: Dict[
     exchanges = ft_config.get("EXCHANGES", {})
 
     if mic == "MUTUAL_FUND_EXCHANGE":
-        if isinstance(isin, str) and isin.strip():
-            isin = isin.strip()
-            if isin in cache_dict:
-                return cache_dict[isin], True
-
-            try:
-                time.sleep(random.uniform(0.3, 0.7))
-                resolved_symbol = yahoo_engine.search_by_isin(isin)
-                if resolved_symbol:
-                    cache_dict[isin] = resolved_symbol
-                    return resolved_symbol, True
-            except Exception:
-                logger.debug("ISIN lookup failed for %s, using fallback symbol", isin, exc_info=True)
-
-        return ft_symbol + ".L", True
+        return None, False
 
     if mic in us_mics:
         return ft_symbol.upper(), True
@@ -107,7 +84,7 @@ def parse_sitemap(xml: str) -> List[Tuple[str, str]]:
 
 def sitemap_mic(country: str, symbol: str) -> Optional[str]:
     """The sitemap carries only country and symbol; Freetrade lists UK funds under their ISIN, so an ISIN-shaped GB symbol is a fund."""
-    if country == "GB" and _ISIN.fullmatch(symbol):
+    if is_fund_entry(country, symbol):
         return "MUTUAL_FUND_EXCHANGE"
     return _COUNTRY_MICS.get(country)
 
@@ -120,35 +97,33 @@ def _fetch_sitemap() -> List[Tuple[str, str]]:
 
 
 def _resolve_entries(entries: Iterable[Tuple[str, str]], ft_config: Dict) -> Tuple[Dict[str, tuple], set]:
-    """Maps each covered, non-blacklisted US/UK sitemap entry to ticker -> (country, symbol, exchange label, quote type); EU entries resolve through freetrade_eu_listings instead."""
-    cache_dict = load_isin_cache()
+    """Maps each covered, non-blacklisted US/UK sitemap entry to ticker -> (country, symbol, exchange label, quote type); EU entries and UK funds resolve through freetrade_eu_listings instead."""
     blacklist = load_blacklist()
     us_mics = ft_config.get("US_MICS", [])
     resolved: Dict[str, tuple] = {}
     unmapped = set()
-    for i, (country, symbol) in enumerate(entries, start=1):
-        if country in EU_COUNTRIES:
+    for country, symbol in entries:
+        if country in EU_COUNTRIES or is_fund_entry(country, symbol):
             continue
         mic = sitemap_mic(country, symbol)
         if mic is None:
             unmapped.add(country)
             continue
-        isin = symbol if mic == "MUTUAL_FUND_EXCHANGE" else None
-        ticker, is_mapped = resolve_ticker(symbol, isin, mic, cache_dict, ft_config)
+        ticker, is_mapped = resolve_ticker(symbol, mic, ft_config)
         if not is_mapped or ticker in blacklist:
             continue
         label = "US Equities" if mic in us_mics else ft_config.get("EXCHANGES", {}).get(mic, {}).get("ui_name", mic)
-        quote_type = "MUTUALFUND" if mic == "MUTUAL_FUND_EXCHANGE" else "EQUITY"
-        resolved[ticker] = (country, symbol, label, quote_type)
-        if i % 500 == 0:
-            save_isin_cache(cache_dict)
-    save_isin_cache(cache_dict)
+        resolved[ticker] = (country, symbol, label, "EQUITY")
     return resolved, unmapped
 
 
-def _eu_resolved(cursor, blacklist: set) -> Dict[str, tuple]:
+def _eu_resolved(cursor, blacklist: set, ft_config: Dict) -> Dict[str, tuple]:
     resolved: Dict[str, tuple] = {}
     for country, symbol, ticker in flagged_listings(cursor):
+        if is_fund_entry(country, symbol):
+            if ticker not in blacklist:
+                resolved[ticker] = (country, symbol, fund_label(ft_config), "MUTUALFUND")
+            continue
         venue = venue_for_ticker(ticker)
         if venue is not None and ticker not in blacklist:
             resolved[ticker] = (country, symbol, venue.label, "EQUITY")
@@ -160,19 +135,85 @@ def _pages(resolved: Dict[str, tuple]) -> "FreetradePages":
 
 
 def _covered_pages() -> "FreetradePages":
-    resolved = _resolve_entries(_fetch_sitemap(), load_config().get("FREETRADE_MAPPINGS", {}))[0]
+    ft_config = load_config().get("FREETRADE_MAPPINGS", {})
+    resolved = _resolve_entries(_fetch_sitemap(), ft_config)[0]
     conn = None
     try:
         conn = get_connection()
-        resolved.update(_eu_resolved(conn.cursor(), load_blacklist()))
+        resolved.update(_eu_resolved(conn.cursor(), load_blacklist(), ft_config))
     finally:
         if conn:
             conn.close()
     return _pages(resolved)
 
 
+def _save_fund_result(isin: str, status: str, ticker: Optional[str], reason: Optional[str], label: str, blacklisted: bool) -> None:
+    """Stores a UK fund's resolution; a resolved, non-blacklisted ticker is flagged, and the ticker an unresolved fund carried is unflagged."""
+    checked_at = utc_now()
+    flag = status == STATUS_RESOLVED and not blacklisted
+
+    def write() -> None:
+        conn = None
+        try:
+            conn = get_connection()
+            previous = conn.execute(
+                "SELECT ticker FROM freetrade_eu_listings WHERE country = ? AND symbol = ?", (FUND_COUNTRY, isin)
+            ).fetchone()
+            conn.execute(
+                "UPDATE freetrade_eu_listings SET status = ?, ticker = ?, reason = ?, checked_at = ? WHERE country = ? AND symbol = ?",
+                (status, ticker, reason, checked_at, FUND_COUNTRY, isin),
+            )
+            if flag:
+                conn.execute(FLAG_SQL, (ticker, label, "MUTUALFUND"))
+            if previous and previous[0] and not (flag and previous[0] == ticker):
+                still_listed = conn.execute(
+                    f"SELECT 1 FROM freetrade_eu_listings WHERE ticker = ? AND {FLAGGED_STATE}", (previous[0], *FLAGGED_PARAMS)
+                ).fetchone()
+                if not still_listed:
+                    conn.execute("UPDATE market_universe SET is_freetrade = 0 WHERE ticker = ?", (previous[0],))
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+
+    write_or_defer(f"Freetrade fund {isin}", write)
+
+
+def check_pending_funds(ft_config: Dict) -> Dict[str, int]:
+    """Checks up to FREETRADE_FUND_CHECKS_PER_RUN pending UK funds against Yahoo, paced; a failed Yahoo call leaves the fund
+    pending and repeated failures end the run. Unresolved funds are never checked again automatically."""
+    conn = None
+    try:
+        conn = get_connection()
+        isins = pending_funds(conn.cursor(), FREETRADE_FUND_CHECKS_PER_RUN)
+    finally:
+        if conn:
+            conn.close()
+    summary = {"checked": 0, "resolved": 0, "unresolved": 0, "failed": 0}
+    label, blacklist, failures = fund_label(ft_config), load_blacklist(), 0
+    for isin in isins:
+        time.sleep(random.uniform(0.3, 0.7))
+        try:
+            status, ticker, reason = resolve_fund(isin)
+        except Exception as e:
+            logger.warning("Yahoo check of Freetrade fund %s failed: %s; it stays pending.", isin, type(e).__name__)
+            summary["failed"] += 1
+            failures += 1
+            if failures >= FREETRADE_ENRICH_MAX_FAILURES:
+                logger.warning("%s Yahoo fund checks in a row failed; the rest wait for the next sync.", failures)
+                break
+            continue
+        failures = 0
+        _save_fund_result(isin, status, ticker, reason, label, ticker in blacklist)
+        summary["checked"] += 1
+        summary["resolved" if status == STATUS_RESOLVED else "unresolved"] += 1
+        if status != STATUS_RESOLVED:
+            logger.info("Freetrade fund %s left unresolved: %s", isin, reason)
+    return summary
+
+
 def sync_freetrade_universe(country: Optional[str] = None, limit: Optional[int] = None) -> Dict:
-    """Flags every instrument the Freetrade sitemap lists as is_freetrade; returns the counts and the page map for enrichment."""
+    """Flags every instrument the Freetrade sitemap lists as is_freetrade, then checks pending UK funds against Yahoo; returns the counts and the page map for enrichment."""
     logger.info("Starting Freetrade Universe Sync from the sitemap...")
     entries = _fetch_sitemap()
     if country:
@@ -181,7 +222,8 @@ def sync_freetrade_universe(country: Optional[str] = None, limit: Optional[int] 
         entries = entries[:limit]
     partial = bool(country or limit)
 
-    resolved, unmapped = _resolve_entries(entries, load_config().get("FREETRADE_MAPPINGS", {}))
+    ft_config = load_config().get("FREETRADE_MAPPINGS", {})
+    base, unmapped = _resolve_entries(entries, ft_config)
     if unmapped:
         logger.warning("Freetrade sitemap markets not covered and skipped: %s", sorted(unmapped))
 
@@ -189,8 +231,11 @@ def sync_freetrade_universe(country: Optional[str] = None, limit: Optional[int] 
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        register_listings(cursor, [e for e in entries if e[0] in EU_COUNTRIES], prune=not partial)
-        resolved.update(_eu_resolved(cursor, load_blacklist()))
+        register_listings(
+            cursor, [e for e in entries if e[0] in EU_COUNTRIES or is_fund_entry(*e)], prune=not partial,
+            legacy_fund_tickers=load_isin_cache(),
+        )
+        resolved = {**base, **_eu_resolved(cursor, load_blacklist(), ft_config)}
         if not resolved:
             raise RuntimeError("The Freetrade sitemap listed no instruments on covered markets.")
         known = {r[0] for r in cursor.execute("SELECT ticker FROM market_universe WHERE is_freetrade = 1")}
@@ -203,7 +248,6 @@ def sync_freetrade_universe(country: Optional[str] = None, limit: Optional[int] 
             # Soft reset instead of DELETE keeps the is_index flags the Wikipedia import set.
             cursor.execute("UPDATE market_universe SET is_freetrade = 0 WHERE is_freetrade = 1")
         cursor.executemany(FLAG_SQL, [(ticker, label, quote_type) for ticker, (_, _, label, quote_type) in resolved.items()])
-        eu_counts = listing_counts(cursor)
         conn.commit()
     except Exception:
         if conn:
@@ -213,9 +257,23 @@ def sync_freetrade_universe(country: Optional[str] = None, limit: Optional[int] 
         if conn:
             conn.close()
 
+    if any(is_fund_entry(*e) for e in entries):
+        funds = check_pending_funds(ft_config)
+        logger.info("Freetrade UK funds checked against Yahoo: %s resolved, %s unresolved, %s failed and still pending.",
+                    funds["resolved"], funds["unresolved"], funds["failed"])
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        resolved = {**base, **_eu_resolved(cursor, load_blacklist(), ft_config)}
+        eu_counts = listing_counts(cursor)
+    finally:
+        if conn:
+            conn.close()
+
     new_count = len(set(resolved) - known)
     logger.info(
-        "Synced %s Freetrade instruments (%s newly listed). EU entries: %s resolved, %s mapped by hand, %s waiting for their page, %s unresolved.",
+        "Synced %s Freetrade instruments (%s newly listed). EU and UK fund entries: %s resolved, %s mapped by hand, %s pending, %s unresolved.",
         len(resolved), new_count, eu_counts[STATUS_RESOLVED], eu_counts[STATUS_MANUAL], eu_counts[STATUS_PENDING], eu_counts[STATUS_UNRESOLVED],
     )
     return {"listed": len(resolved), "new": new_count, "pages": _pages(resolved)}
@@ -239,7 +297,7 @@ def parse_instrument_page(page: str) -> Optional[Dict]:
     isin, currency = record.get("id"), record.get("currency")
     venue_mic = (record.get("exchange") or {}).get("id")
     return {
-        "isin": isin if isinstance(isin, str) and _ISIN.fullmatch(isin) else None,
+        "isin": isin if isinstance(isin, str) and ISIN_PATTERN.fullmatch(isin) else None,
         "company_name": long_name.strip() if isinstance(long_name, str) and long_name.strip() else None,
         "subtitle": subtitle.strip() if isinstance(subtitle, str) and subtitle.strip() else None,
         "kiid_url": kiid.strip() if isinstance(kiid, str) and kiid.strip().lower().startswith("https://") else None,
