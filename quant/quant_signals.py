@@ -930,7 +930,7 @@ class QuantEngine:
         return universe | protected_tickers() | set(nightly) | set(DataEngine.in_scope_fx_pairs(nightly)) | set(QUANT_SCAN_ALWAYS_TICKERS)
 
     def run_all(self, only: Optional[set] = None, exclude: frozenset = frozenset()) -> None:
-        """`only`/`exclude` let the Update Pipeline scan the universe-history pool after its download, from that night's bar."""
+        """`only`/`exclude` let the Quantamental Analysis Engine scan the universe-history pool after its download, from that night's bar."""
         logger.info("Starting Institutional Quantamental Engine...")
         skipped = {"orphan": [], "not_bars": [], "empty": []}
         scope = self._scan_scope()

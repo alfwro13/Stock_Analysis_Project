@@ -101,6 +101,8 @@ def _job_status(node: dict) -> tuple[str, str]:
     last_run = parse_stored_utc(node.get("last_run"))
     if last_run is None:
         return "amber", "never_run"
+    if node.get("chained_from"):
+        return _chained_job_status(node, last_run)
     if not node.get("schedule"):
         return "green", "ok"
     weekdays = set(node["schedule"]["weekdays"])
@@ -113,6 +115,20 @@ def _job_status(node: dict) -> tuple[str, str]:
     return "green", "ok"
 
 
+_CHAINED_GRACE_MIN_SEC = 3600
+
+
+def _chained_job_status(node: dict, last_run: datetime) -> tuple[str, str]:
+    """A chained job has no schedule; it is overdue when its parent succeeded after its last run and the grace for its own runtime has passed."""
+    parent_success = parse_stored_utc(node.get("chained_from_last_success"))
+    if parent_success is None or parent_success <= last_run:
+        return "green", "ok"
+    grace = max(_CHAINED_GRACE_MIN_SEC, 2 * (node.get("avg_duration_sec") or 0))
+    if (datetime.now(timezone.utc) - parent_success).total_seconds() > grace:
+        return "red", "overdue"
+    return "green", "ok"
+
+
 def _chained_job_enabled(job_id: str) -> bool:
     """A chained job has no trigger; its Settings switch (the config key mapped to it) decides whether the parent job starts it."""
     from config import load_config
@@ -121,7 +137,7 @@ def _chained_job_enabled(job_id: str) -> bool:
     return any(bool(scheduling.get(key, {}).get("ENABLED")) for key, mapped in CONFIG_KEY_TO_JOB.items() if mapped == job_id)
 
 
-def _build_node(job_id: str, meta: dict, job, run_row: dict) -> dict:
+def _build_node(job_id: str, meta: dict, job, run_row: dict, parent_run: dict | None = None) -> dict:
     if meta.get("category") == "external":
         return {
             "id": job_id,
@@ -202,7 +218,11 @@ def _build_node(job_id: str, meta: dict, job, run_row: dict) -> dict:
         "next_run": next_run,
         "schedule": schedule,
         "settings_anchor": meta.get("settings_anchor"),
-        **({"chained_from": chained_from, "chained_from_label": job_label(chained_from)} if chained_from else {}),
+        **({
+            "chained_from": chained_from,
+            "chained_from_label": job_label(chained_from),
+            "chained_from_last_success": (parent_run or {}).get("last_run") if (parent_run or {}).get("last_status") == "success" else None,
+        } if chained_from else {}),
     }
     node["status"], node["status_reason"] = _job_status(node)
     return node
@@ -216,7 +236,8 @@ def build_workflow_graph() -> dict:
     for job_id, meta in JOB_GRAPH.items():
         if meta.get("dynamic"):
             continue
-        nodes.append(_build_node(job_id, meta, live.get(job_id), runs.get(job_id, {})))
+        parent_run = runs.get(meta["chained_from"]) if meta.get("chained_from") else None
+        nodes.append(_build_node(job_id, meta, live.get(job_id), runs.get(job_id, {}), parent_run))
         seen.add(job_id)
     for job_id, job in live.items():
         if job_id in seen:
@@ -318,16 +339,22 @@ def detect_workflow_conflicts(graph: dict) -> list[dict]:
                 "message": f"{node['label']} failed on its last run.",
             })
         elif reason == "overdue":
+            if node.get("chained_from"):
+                message = (f"{node['label']} is enabled but did not run after {node['chained_from_label']}'s last successful run "
+                           f"({node['chained_from_last_success']}); its last run: {node['last_run']}.")
+            else:
+                message = f"{node['label']} is enabled but has not run recently (last run: {node.get('last_run') or 'never'})."
             conflicts.append({
                 "type": "stale_never_run", "severity": "warning",
                 "job_id": node["id"], "related": None,
-                "message": f"{node['label']} is enabled but has not run recently (last run: {node.get('last_run') or 'never'}).",
+                "message": message,
             })
         elif reason == "never_run":
+            trigger = f"runs after {node['chained_from_label']}" if node.get("chained_from") else "scheduled"
             conflicts.append({
                 "type": "stale_never_run", "severity": "info",
                 "job_id": node["id"], "related": None,
-                "message": f"{node['label']} is enabled and scheduled but has never recorded a run.",
+                "message": f"{node['label']} is enabled and {trigger} but has never recorded a run.",
             })
     return conflicts
 

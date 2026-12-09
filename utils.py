@@ -576,7 +576,7 @@ def is_daily_bar_still_forming(last_daily_date: Any, last_live_date: Any, exchan
     pre-market morning, permanently discarding that day's verified close.
 
     A same-UTC-calendar-day fetch that happens *after* the exchange has already closed (e.g. the
-    22:30 nightly Update Pipeline) produces the exact same date signature as a genuine mid-session
+    22:30 nightly Quantamental Analysis Engine) produces the exact same date signature as a genuine mid-session
     fetch — both have daily/live/today all equal — so the date-only check alone cannot tell them
     apart. exchange_currently_open, when supplied (time_engine.is_market_open(exchange) /
     market_session_helpers.is_exchange_open(exchange) for the ticker in question), is the authoritative
@@ -587,7 +587,7 @@ def is_daily_bar_still_forming(last_daily_date: Any, last_live_date: Any, exchan
     both `continue` past is_exchange_open()/is_quote_settled() checks before ever calling this
     (verified 2026-07-15) — not merely "usually called during market hours". Found 2026-07-13:
     data_engine.py's nightly bulk/single-ticker fetchers passed no exchange signal at all, so
-    every night's Update Pipeline run trimmed that day's just-completed, fully-final close off the
+    every night's Quantamental Analysis Engine run trimmed that day's just-completed, fully-final close off the
     daily parquet, permanently rolling stock_signals.current_price and quant_signals one trading
     day stale. Found 2026-07-15: market_pulse_write.fetch_and_save_pulse() had the same gap — it's
     reachable from age-based staleness refreshes and on-demand single-ticker fetches with no

@@ -218,7 +218,7 @@ Permanently deletes **all** notifications from the database. Cannot be undone.
 
 ### `POST /api/update`
 
-Runs the Update Pipeline (job "Quantamental Analysis Engine") asynchronously.
+Runs the Quantamental Analysis Engine asynchronously.
 
 Pipeline steps: market baselines, then daily and intraday prices and fundamentals dumps for the nightly set (Portfolio, Watchlist, Accounts, Markets) → macro threat and market regime → Quant Scan of the nightly set → ETF holdings cache → universe price-history download → fundamentals refresh of the due dumps → Quant Scan of the universe-history pool. The last three steps (universe price-history download, fundamentals refresh, universe Quant Scan) run in a child process (see "Training runs in a child process" in `ML_MODEL_DOCUMENTATION.md`); the earlier steps run in the web process.
 
@@ -2380,6 +2380,8 @@ Returns the scheduled-job dependency graph and detected scheduling conflicts for
 }
 ```
 
+A chained job (a node with `chained_from`, e.g. Sector-Relative Momentum after the Quantamental Analysis Engine) has no `schedule` and also carries `chained_from_label` and `chained_from_last_success` (the parent's last successful run time, or `null`). It is `red` with `status_reason` `overdue` when the parent succeeded after the chained job's last run and more than max(1 hour, 2 x its average runtime) has passed; a never-run chained job is `amber` with `never_run`.
+
 Most nodes are scheduled jobs (`status` of `green`/`amber`/`red`/`disabled`). Two `status` values represent non-job processes that are always `enabled: true` with no `schedule`: `external` (a data source outside the scheduler, e.g. Yahoo Finance) and `manual` (a hand-entered data source, e.g. Built-in Accounts' Manual Account Entry / Trading / Pension / House nodes).
 
 `status` per node is one of `green` / `amber` / `red` / `disabled`. `conflicts[].type` is one of `overlap_risk`, `backwards_ordering`, `disabled_upstream`, `stale_never_run`, `last_run_error`; `severity` is `critical` / `warning` / `info`.
@@ -2460,7 +2462,7 @@ An invalid `start` or an out-of-range `days` returns `422`.
 ### `POST /api/maintenance/run`
 
 Triggers the weekly `MaintenanceEngine` as a background task. Returns immediately; progress is visible in the Notifications panel. The run removes scheduler execution-history rows older than the newest 20 entries for each job.
-The same run restores URTH and VWRL.L to the built-in Watchlist if either is missing, so the nightly Update Pipeline continues refreshing the Pension benchmark series. For each ticker with no existing notes, it adds a Pension benchmark reminder visible on Stock Detail; existing notes are left untouched.
+The same run restores URTH and VWRL.L to the built-in Watchlist if either is missing, so the nightly Quantamental Analysis Engine continues refreshing the Pension benchmark series. For each ticker with no existing notes, it adds a Pension benchmark reminder visible on Stock Detail; existing notes are left untouched.
 
 **Request body:** none
 

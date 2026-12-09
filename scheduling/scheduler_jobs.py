@@ -254,7 +254,7 @@ def run_update_pipeline():
     universe_refreshed = False
     _mark_job_started(job_label("quant_analysis_job"))
     try:
-        log_sched_notification("Scheduler", "Started Update Pipeline...")
+        log_sched_notification("Scheduler", f"Started {job_label('quant_analysis_job')}...")
         logger.info("Background update initiated.")
         data_engine = DataEngine()
         data_engine.update_all_data()
@@ -265,7 +265,7 @@ def run_update_pipeline():
         from universe.universe_fundamentals_engine import sync_etf_holdings_cache
         sync_etf_holdings_cache(data_engine.get_all_tickers())
         logger.info("Background update complete.")
-        log_sched_notification("Success", "Update Pipeline completed successfully.")
+        log_sched_notification("Success", f"{job_label('quant_analysis_job')} completed successfully.")
 
         # Fire Nextcloud alert when HMM regime transitions to a new state
         hmm = (regime_result or {}).get("hmm", {})
@@ -314,23 +314,22 @@ def run_update_pipeline():
         universe_refreshed = True
 
     except Exception as e:
-        log_sched_notification("Error", f"Update Pipeline failed: {e}")
+        log_sched_notification("Error", f"{job_label('quant_analysis_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("quant_analysis_job"))
         record_job_run('quant_analysis_job')
 
     if universe_refreshed:
-        _run_chained_sector_relative_momentum()
+        chain_after_run(_run_chained_sector_relative_momentum)
 
 
-def _run_chained_sector_relative_momentum():
-    """Runs after the universe bars are stored; tracked as its own job (the tracker clears the job source, so nothing of the pipeline may follow)."""
+def _run_chained_sector_relative_momentum(trigger_source: str):
     if not load_config().get("SCHEDULING", {}).get("SECTOR_RELATIVE_MOMENTUM", {}).get("ENABLED", False):
         return
     if is_job_running("sector_relative_momentum_job"):
         logger.info("Sector-Relative Momentum is already running; the chained run is skipped.")
         return
-    _run_tracked_job("sector_relative_momentum_job", "scheduled", run_sector_relative_momentum_job)
+    _run_tracked_job("sector_relative_momentum_job", trigger_source, run_sector_relative_momentum_job)
 
 def run_ghostfolio_sync():
     _mark_job_started(job_label("ghostfolio_sync_job"))
@@ -1885,5 +1884,5 @@ def run_treasury_auction_check(slot: str) -> None:
 # from this module, so importing it before they're all defined deadlocks the circular import.
 from scheduling.scheduler_engine import (
     scheduler, record_job_run, log_sched_notification,
-    _mark_job_started, _mark_job_done, _run_tracked_job, is_job_running,
+    _mark_job_started, _mark_job_done, _run_tracked_job, is_job_running, chain_after_run,
 )

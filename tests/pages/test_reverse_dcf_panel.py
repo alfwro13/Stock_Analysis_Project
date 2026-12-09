@@ -108,7 +108,7 @@ def test_stock_detail_explains_missing_reverse_dcf_row(client):
     try:
         resp = client.get("/stock/ZZDCF5")
         assert resp.status_code == 200
-        assert "nightly Update Pipeline" in resp.text
+        assert "nightly Quantamental Analysis Engine" in resp.text
     finally:
         conn = db.get_connection()
         try:

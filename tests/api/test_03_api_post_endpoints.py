@@ -2770,12 +2770,12 @@ def test_git_pull_with_one_code_file_among_docs_restarts(client, step_up_headers
 @pytest.mark.api
 def test_git_pull_with_code_change_while_a_job_runs_names_the_job_and_skips_restart(client, step_up_headers, pull_restart):
     with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")), \
-         patch("scheduling.scheduler_engine.get_active_jobs", return_value={"Update Pipeline": "2026-01-01T00:00:00"}):
+         patch("scheduling.scheduler_engine.get_active_jobs", return_value={"Quantamental Analysis Engine": "2026-01-01T00:00:00"}):
         resp = client.post("/api/system/git-pull", headers=step_up_headers)
     assert resp.status_code == 200
     body = _json(resp)
     assert body["restarting"] is False
-    assert "Not restarted: Update Pipeline is running." in body["message"]
+    assert "Not restarted: Quantamental Analysis Engine is running." in body["message"]
     pull_restart.assert_not_called()
 
 
