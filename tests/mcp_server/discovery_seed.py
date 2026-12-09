@@ -35,6 +35,12 @@ def _quant(conn, ticker, rsi, close, sma_200, sma_50=None, ml=None, week52=0.5, 
         (ticker, today(), close, rsi, macd, sma_50 if sma_50 is not None else close * 0.9, sma_200, week52,
          ml, stamp() if ml is not None else None, q10, q90, stamp() if q10 is not None else None),
     )
+    conn.execute("UPDATE quant_signals SET volume = 1000000 WHERE ticker = ? AND date = ?", (ticker, today()))
+    for i in range(1, 20):
+        conn.execute(
+            "INSERT OR REPLACE INTO quant_signals (ticker, date, close_price, volume) VALUES (?, ?, ?, 1000000)",
+            (ticker, today(-i), close * (1 + 0.001 * i)),
+        )
 
 
 def _signal(conn, ticker, name, score, pe, roe=0.2, debt=40, margin=0.2, growth=0.1, ratio=2.0, dividend=None, ex_dividend=None, price=100.0):

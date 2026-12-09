@@ -1,5 +1,6 @@
 from config import BASE_CURRENCY
 from utils import normalize_ticker, measure_request_stage, upcoming_iso_date
+from db.helpers import report_liquid_tickers, report_quant_fresh_since
 from helpers.fundamentals_helpers import compute_quality_grade
 from helpers.portfolio_service import get_rate_to_base
 from helpers.price_history_helpers import pct_from_anchor
@@ -58,6 +59,13 @@ def load_signal_enrichments(tickers):
         }
 
 
+def liquid_ticker_set(db_rows, ticker_set):
+    return report_liquid_tickers(
+        [{"ticker": r["ticker"], "close_price": r["quant_close_price"], "currency": r["currency"]} for r in db_rows if r["ticker"] in ticker_set],
+        report_quant_fresh_since(),
+    )
+
+
 def enrich_signal_row(row_dict, enrichments):
     from quant.score_analysis import buy_recommendation_label, pillar_confluence_label
 
@@ -70,6 +78,7 @@ def enrich_signal_row(row_dict, enrichments):
     )
     row_dict['next_earnings_date'] = upcoming_iso_date(row_dict.get('next_earnings_date'))
     row_dict['pattern_detections'] = enrichments["pattern_tags"].get(ticker, [])
+    row_dict['report_liquid'] = ticker in enrichments["report_liquid"]
     row_dict.update(compute_badge_tags(row_dict))
     row_dict['pillar_confluence_result'] = enrichments["confluence"].get(ticker)
     row_dict['pillar_confluence'] = pillar_confluence_label(row_dict['pillar_confluence_result'])
@@ -97,6 +106,7 @@ def apply_change_period(row_dict, pulse_row, anchors, change_period):
 def build_portfolio_rows(db_rows, portfolio_tickers):
     enrichments = load_signal_enrichments(portfolio_tickers)
     ticker_set = set(portfolio_tickers)
+    enrichments["report_liquid"] = liquid_ticker_set(db_rows, ticker_set)
     rows = []
     with measure_request_stage("row_build"):
         for row in db_rows:
@@ -232,6 +242,7 @@ def build_watchlist_rows(db_rows, watchlist_tickers, *, watchlist_account_id, al
     enrichments = load_signal_enrichments(watchlist_tickers)
     optional_columns = table_columns_helpers.columns_for_page("watchlist")
     ticker_set = set(watchlist_tickers)
+    enrichments["report_liquid"] = liquid_ticker_set(db_rows, ticker_set)
     rows = []
     for row in db_rows:
         row_dict = dict(row)

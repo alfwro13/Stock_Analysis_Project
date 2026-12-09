@@ -6,10 +6,10 @@ from functools import lru_cache
 from typing import Iterable, List, Optional
 
 from config import load_config
-from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_QUANT_MAX_AGE_TRADING_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
+from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
 from time_engine import now_local, parse_stored_utc, trading_days_since
-from utils import ignored_tickers_set, is_valid_ticker
+from utils import ignored_tickers_set, is_valid_ticker, price_in_major_unit
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,9 @@ def get_sentiment_checked_at(ticker: str) -> Optional[str]:
     finally:
         if conn:
             conn.close()
+
+
+_LIQUIDITY_CHUNK = 900
 
 
 def get_latest_sentiment_scores(tickers: list) -> dict:
@@ -76,6 +79,49 @@ def ml_fresh_cutoff_date(today: _Date) -> _Date:
 def report_quant_fresh_since() -> str:
     """ISO date: a ticker whose newest quant_signals row is older is left out of the screener and reports (Quant Scan stopped scoring it, e.g. under QUANT_SCAN_MIN_BARS bars)."""
     return trading_day_cutoff_date(datetime.now(timezone.utc).date(), REPORT_QUANT_MAX_AGE_TRADING_DAYS).isoformat()
+
+
+def report_liquid_tickers(rows: List[dict], since: str) -> set:
+    """Tickers among `rows` (ticker, close_price, currency) of a tradable stock: not a fund, newest close at least REPORT_MIN_PRICE, and over the ticker's newest REPORT_LIQUIDITY_WINDOW_ROWS quant_signals rows (read from 60 days before `since`) enough distinct closes and average value traded; a ticker with fewer rows, no volume or no close is out. Reads only the given tickers' rows, in chunks under SQLite's variable limit."""
+    if not rows:
+        return set()
+    tickers = sorted({r["ticker"] for r in rows})
+    stats = {}
+    funds = set()
+    conn = None
+    try:
+        conn = get_connection()
+        for i in range(0, len(tickers), _LIQUIDITY_CHUNK):
+            chunk = tickers[i:i + _LIQUIDITY_CHUNK]
+            for r in conn.execute(
+                "SELECT ticker, COUNT(*) AS n, AVG(close_price * volume) AS avg_value, COUNT(DISTINCT close_price) AS distinct_closes "
+                "FROM (SELECT ticker, close_price, volume, ROW_NUMBER() OVER (PARTITION BY ticker ORDER BY date DESC) AS rn "
+                f"FROM quant_signals WHERE date >= date(?, '-60 days') AND ticker IN ({','.join('?' * len(chunk))})) WHERE rn <= ? GROUP BY ticker",
+                (since, *chunk, REPORT_LIQUIDITY_WINDOW_ROWS),
+            ):
+                stats[r["ticker"]] = (r["n"], r["avg_value"], r["distinct_closes"])
+    finally:
+        if conn:
+            conn.close()
+    for i in range(0, len(tickers), _LIQUIDITY_CHUNK):
+        funds |= get_mutual_fund_tickers(tickers[i:i + _LIQUIDITY_CHUNK])
+    liquid = set()
+    for row in rows:
+        n, avg_value, distinct = stats.get(row["ticker"], (0, None, 0))
+        if row["ticker"] in funds or n < REPORT_LIQUIDITY_WINDOW_ROWS or avg_value is None or distinct < REPORT_MIN_DISTINCT_CLOSES:
+            continue
+        if row["close_price"] is None or price_in_major_unit(row["close_price"], row["currency"]) < REPORT_MIN_PRICE:
+            continue
+        if price_in_major_unit(avg_value, row["currency"]) < REPORT_MIN_AVG_VALUE_TRADED:
+            continue
+        liquid.add(row["ticker"])
+    return liquid
+
+
+def apply_report_liquidity_floor(rows: List[dict], since: str) -> List[dict]:
+    """The `rows` whose ticker passes report_liquid_tickers()."""
+    liquid = report_liquid_tickers(rows, since)
+    return [row for row in rows if row["ticker"] in liquid]
 
 
 def ml_fresh_since() -> str:
