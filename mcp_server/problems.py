@@ -156,6 +156,10 @@ def set_status(problem_id: int, status: str, resolution: Optional[str]) -> bool:
     return db_mcp_problems.set_status(problem_id, status, clean_display_text(resolution, MCP_PROBLEM_RESOLUTION_MAX_CHARS), datetime.now(timezone.utc))
 
 
+def dismiss_open(problem_ids: list, resolution: Optional[str]) -> int:
+    return db_mcp_problems.dismiss_open(sorted(set(problem_ids)), clean_display_text(resolution, MCP_PROBLEM_RESOLUTION_MAX_CHARS), datetime.now(timezone.utc))
+
+
 def registered_tools() -> set:
     return {tool.name for tool in asyncio.run(server.list_tools())}
 

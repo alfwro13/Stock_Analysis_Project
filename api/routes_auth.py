@@ -1,7 +1,7 @@
 import os
 import logging
 from datetime import timedelta
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -277,6 +277,17 @@ def set_mcp_problem_status(request: Request, body: McpProblemStatus, problem_id:
     if not mcp_problems.set_status(problem_id, body.status, body.resolution):
         raise HTTPException(status_code=404, detail="Unknown problem.")
     return {"status": "success"}
+
+
+class McpProblemDismiss(BaseModel):
+    ids: list[Annotated[StrictInt, Field(ge=1, le=2**31 - 1)]] = Field(min_length=1, max_length=MCP_PROBLEM_ROWS)
+    resolution: Optional[str] = Field(default=None, max_length=MCP_PROBLEM_RESOLUTION_MAX_CHARS)
+
+
+@auth_router.post("/mcp-problems/dismiss")
+@limiter.limit("30/minute")
+def dismiss_mcp_problems(request: Request, body: McpProblemDismiss):
+    return {"status": "success", "dismissed": mcp_problems.dismiss_open(body.ids, body.resolution)}
 
 
 class McpReportLimit(BaseModel):

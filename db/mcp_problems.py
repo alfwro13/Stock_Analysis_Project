@@ -69,6 +69,24 @@ def set_status(problem_id: int, status: str, resolution: Optional[str], now: dat
             conn.close()
 
 
+def dismiss_open(problem_ids: Sequence[int], resolution: Optional[str], now: datetime) -> int:
+    """Dismisses the listed rows that are still open; a row already triaged keeps its status and note."""
+    if not problem_ids:
+        return 0
+    conn = None
+    try:
+        conn = get_connection()
+        updated = conn.execute(
+            f"UPDATE mcp_problem_log SET status = 'dismissed', resolution = ?, resolved_at = ? WHERE status = 'open' AND id IN ({', '.join('?' * len(problem_ids))})",
+            (resolution, now.strftime(_STORED_FORMAT), *problem_ids),
+        ).rowcount
+        conn.commit()
+        return updated
+    finally:
+        if conn:
+            conn.close()
+
+
 def recent(limit: int, kinds: Sequence[str] = (), tool: Optional[str] = None, credential: Optional[Tuple[str, int]] = None,
            statuses: Sequence[str] = ()) -> List[dict]:
     where, params = [], {"limit": limit}
