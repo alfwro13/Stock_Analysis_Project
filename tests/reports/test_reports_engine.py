@@ -60,6 +60,19 @@ def _seed_quant_signal(conn, ticker, rsi=50.0, close=100.0, sma_50=90.0, sma_200
     )
 
 
+def _seed_history(conn, ticker, close=100.0, volume=10_000, rows=20, wiggle=True, currency=None, newest=FRESH_DATE, rsi=25.0):
+    """`rows` consecutive daily quant_signals rows ending `newest`; closes step by 0.01 (distinct) unless wiggle is False."""
+    end = date.fromisoformat(newest)
+    for i in range(rows):
+        c = close + (0.01 * (i % 15) if wiggle else 0.0) if i else close
+        conn.execute(
+            "INSERT OR REPLACE INTO quant_signals (ticker, date, rsi_14, close_price, sma_50, sma_200, volume) VALUES (?,?,?,?,?,?,?)",
+            (ticker, (end - timedelta(days=i)).isoformat(), rsi, c, close * 0.9, close * 0.8, volume),
+        )
+    if currency:
+        conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, currency) VALUES (?, ?)", (ticker, currency))
+
+
 def _seed_stock_signal(conn, ticker, div_yield=0.04, ex_date=None,
                        score=65, quote_type="EQUITY"):
     ex_date = _day(30) if ex_date is None else ex_date
@@ -183,9 +196,11 @@ class TestMeanReversionSmaFilter:
             _seed_universe(conn, "AAPL")
             _seed_universe(conn, "MSFT")
             # AAPL: close=110, sma_200=100 → distance = 10%
-            _seed_quant_signal(conn, "AAPL", rsi=25.0, close=110.0, sma_50=95.0, sma_200=100.0)
+            _seed_history(conn, "AAPL", close=110.0, rsi=25.0)
+            conn.execute("UPDATE quant_signals SET sma_200 = 100.0 WHERE ticker = 'AAPL'")
             # MSFT: close=102, sma_200=100 → distance = 2%
-            _seed_quant_signal(conn, "MSFT", rsi=28.0, close=102.0, sma_50=95.0, sma_200=100.0)
+            _seed_history(conn, "MSFT", close=102.0, rsi=28.0)
+            conn.execute("UPDATE quant_signals SET sma_200 = 100.0 WHERE ticker = 'MSFT'")
             conn.commit()
         finally:
             conn.close()
@@ -292,7 +307,7 @@ class TestStaleQuantRowsLeaveReports:
         try:
             for t, day in (("TSTSTALE_FRESH", FRESH_DATE), ("TSTSTALE_OLD", STALE_DATE)):
                 _seed_universe(conn, t)
-                _seed_quant_signal(conn, t, day=day)
+                _seed_history(conn, t, newest=day)
             conn.commit()
         finally:
             conn.close()
@@ -304,8 +319,7 @@ class TestStaleQuantRowsLeaveReports:
         conn = database.get_connection()
         try:
             _seed_universe(conn, "TSTSTALE_MIX")
-            _seed_quant_signal(conn, "TSTSTALE_MIX", day=STALE_DATE)
-            _seed_quant_signal(conn, "TSTSTALE_MIX", day=FRESH_DATE)
+            _seed_history(conn, "TSTSTALE_MIX", newest=FRESH_DATE)
             conn.commit()
         finally:
             conn.close()
@@ -386,3 +400,46 @@ class TestFundNameReachesTheUniverseName:
         row = next(r for r in get_screener_rows(False) if r["ticker"] == self.FUND)
         assert row["company_name"] == "Vanguard FTSE Global All Cap Fund Acc"
         assert row["quality_grade"] is None
+
+
+class TestLiquidityFloor:
+    """Mean Reversion and Momentum Leaders drop funds, penny, thin and near-constant-price tickers."""
+
+    def _names(self, report):
+        return {r["ticker"] for r in report() if r["ticker"].startswith("TSTLIQ")}
+
+    def _seed(self):
+        conn = database.get_connection()
+        try:
+            for t in ("TSTLIQ_OK", "TSTLIQ_FLAT", "TSTLIQ_PENNY", "TSTLIQ_PENCE", "TSTLIQ_THIN", "TSTLIQ_SHORT", "TSTLIQ_NOVOL", "TSTLIQ_PENCE_THIN", "0PTSTLIQ.L"):
+                _seed_universe(conn, t)
+            _seed_history(conn, "TSTLIQ_OK")
+            _seed_history(conn, "TSTLIQ_FLAT", wiggle=False)
+            _seed_history(conn, "TSTLIQ_PENNY", close=0.05, volume=100_000_000)
+            _seed_history(conn, "TSTLIQ_PENCE", close=50.0, volume=10_000, currency="GBp")
+            _seed_history(conn, "TSTLIQ_PENCE_THIN", close=50.0, volume=100, currency="GBp")
+            _seed_history(conn, "TSTLIQ_THIN", volume=100)
+            _seed_history(conn, "TSTLIQ_SHORT", rows=19)
+            _seed_history(conn, "TSTLIQ_NOVOL", volume=None)
+            _seed_history(conn, "0PTSTLIQ.L")
+            conn.commit()
+        finally:
+            conn.close()
+
+    @pytest.mark.parametrize("report", [get_mean_reversion_setups, get_leaders_laggards], ids=lambda f: f.__name__)
+    def test_only_the_liquid_stocks_stay(self, report):
+        self._seed()
+        assert self._names(report) == {"TSTLIQ_OK"}
+
+    @pytest.mark.parametrize("report", [get_mean_reversion_setups, get_leaders_laggards], ids=lambda f: f.__name__)
+    def test_pence_are_converted_before_the_value_floor(self, report):
+        self._seed()
+        conn = database.get_connection()
+        try:
+            conn.execute("UPDATE quant_signals SET volume = 1000000 WHERE ticker = 'TSTLIQ_PENCE'")
+            conn.execute("UPDATE quant_signals SET volume = 150000 WHERE ticker = 'TSTLIQ_PENCE_THIN'")
+            conn.commit()
+        finally:
+            conn.close()
+        # 50p * 1,000,000 = 500,000 GBP passes; 50p * 150,000 = 75,000 GBP fails (unconverted it would read 7.5M and pass)
+        assert self._names(report) == {"TSTLIQ_OK", "TSTLIQ_PENCE"}

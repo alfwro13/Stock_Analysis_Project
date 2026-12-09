@@ -330,6 +330,10 @@ WEEK52_MIN_BARS = 200  # bars before sma_200 and week52_pct have a value; below 
 ML_MIN_BARS = 253  # bars before Daily ML Inference can score a ticker: its features include 12-month momentum and the SMA-200 distance
 ML_FEATURE_MAX_AGE_TRADING_DAYS = 3  # newest quant_signals row inference accepts, and the age past which a stored ML score is not shown
 REPORT_QUANT_MAX_AGE_TRADING_DAYS = 5  # a ticker whose newest quant_signals row is older is left out of the screener and reports, so a row Quant Scan stopped refreshing is never served as current
+REPORT_LIQUIDITY_WINDOW_ROWS = 20  # newest quant_signals rows per ticker the Mean Reversion and Momentum Leaders liquidity floor reads
+REPORT_MIN_AVG_VALUE_TRADED = 100_000  # average close*volume over that window in the ticker's major unit; below it a thin stock's RSI says nothing about a tradable setup
+REPORT_MIN_DISTINCT_CLOSES = 10  # distinct closes in that window; a near-constant series is an untraded or stale quote whose RSI and SMAs are artefacts
+REPORT_MIN_PRICE = 0.10  # latest close in the major unit; sub-10-cent prices make RSI and percentage moves tick-size noise
 
 # ── Sentiment chart rendering ─────────────────────────────────────────────────
 SENTIMENT_CHART_FIGSIZE    = (12, 6)  # matplotlib figure size for Nextcloud alert chart
