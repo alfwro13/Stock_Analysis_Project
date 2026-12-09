@@ -1905,3 +1905,25 @@ def test_listing_name_skips_empty_and_ticker_equal_names():
     assert listing_name({"shortName": "", "longName": None}, "ABC") is None
     assert listing_name({"shortName": "ABC"}, "ABC") is None
     assert listing_name({}, "ABC") is None
+
+
+def test_listing_identity_defaults_only_for_suffixless_tickers():
+    from utils import listing_identity
+    assert listing_identity({}, "ABC") == ("EQUITY", "USD")
+    assert listing_identity({"quoteType": None, "currency": None}, "ABC") == ("EQUITY", "USD")
+    for ticker in ("ABC.L", "ABC.DE"):
+        assert listing_identity({}, ticker) == (None, None)
+
+
+def test_listing_identity_passes_present_values_through():
+    from utils import listing_identity
+    for ticker in ("ABC", "ABC.L", "ABC.DE"):
+        assert listing_identity({"quoteType": "ETF", "currency": "GBp"}, ticker) == ("ETF", "GBp")
+    assert listing_identity({"currency": "EUR"}, "ABC.DE") == (None, "EUR")
+    assert listing_identity({"quoteType": "ETF"}, "ABC") == ("ETF", "USD")
+
+
+def test_listing_identity_treats_empty_string_as_missing():
+    from utils import listing_identity
+    assert listing_identity({"quoteType": "", "currency": ""}, "ABC") == ("EQUITY", "USD")
+    assert listing_identity({"quoteType": "", "currency": ""}, "ABC.L") == (None, None)

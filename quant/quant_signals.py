@@ -16,7 +16,7 @@ from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_saf
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
 )
-from utils import age_bounded_info, contained_ticker_path, ex_dividend_iso_date, is_synthetic_ticker, listing_name, next_earnings_iso_date, normalize_ticker
+from utils import age_bounded_info, contained_ticker_path, ex_dividend_iso_date, is_synthetic_ticker, listing_identity, listing_name, next_earnings_iso_date, normalize_ticker
 from constants import (
     DAILY_BAR_COLUMNS, MACRO_HIGH_IMPACT, QUANT_SCAN_ALWAYS_TICKERS,
     RSI_HEALTHY_MIN, RSI_HEALTHY_MAX,
@@ -372,7 +372,7 @@ class QuantEngine:
             df = self.load_parquet(ticker)
             info = self.load_fundamentals(ticker)
 
-            currency = info.get('currency', 'USD')
+            quote_type, currency = listing_identity(info, ticker)
             is_uk_asset = bool(ticker.endswith('.L') or currency in ['GBp', 'GBP'])
             baseline_name = "FTSE_BASELINE" if is_uk_asset else "SP500_BASELINE"
             df_baseline = self.load_parquet(baseline_name)
@@ -527,7 +527,6 @@ class QuantEngine:
                 _log_partial_skip(ticker)
                 current_price = info.get('navPrice') or info.get('regularMarketPrice') or info.get('previousClose')
 
-            quote_type = info.get('quoteType', 'EQUITY')
             is_fund = bool(quote_type in ['ETF', 'MUTUALFUND'])
 
             company_name = listing_name(info, ticker)
@@ -739,7 +738,7 @@ class QuantEngine:
                 # Normalise Pence to Pounds purely for the UI note
                 disp_stop = stop_loss / 100.0 if currency == 'GBp' else stop_loss
                 disp_curr = 'GBP' if currency == 'GBp' else currency
-                notes_html += f"<strong>Risk Management:</strong> Mathematical <abbr title='Based on Average True Range and dynamically scaled by Historical Stability.'>Dynamic ATR Stop-Loss</abbr> is {disp_stop:,.2f} {html.escape(str(disp_curr))}.<br><br>"
+                notes_html += f"<strong>Risk Management:</strong> Mathematical <abbr title='Based on Average True Range and dynamically scaled by Historical Stability.'>Dynamic ATR Stop-Loss</abbr> is {disp_stop:,.2f}{' ' + html.escape(disp_curr) if disp_curr else ''}.<br><br>"
             
             if not is_fund and rsi_val is not None and rsi_val > 70.0:
                 notes_html += "<strong><span class='risk-warning'>Warning:</span></strong> Stock is technically overbought (RSI > 70).<br>"
@@ -766,7 +765,7 @@ class QuantEngine:
         except Exception as e:
             logger.error("Failed to analyze %s: %s", ticker, e)
 
-    def save_to_db(self, ticker: str, company_name: Optional[str], sector: str, country: str, currency: str, quote_type: str,
+    def save_to_db(self, ticker: str, company_name: Optional[str], sector: Optional[str], country: Optional[str], currency: Optional[str], quote_type: Optional[str],
                    price: Optional[float], ma5: Optional[float], ma10: Optional[float], ma21: Optional[float],
                    ma50: Optional[float], ma200: Optional[float],
                    trend_50d: Optional[str], trend_200d: Optional[str], rsi: Optional[float], stop_loss: Optional[float],
@@ -836,7 +835,7 @@ class QuantEngine:
                     )
                     ON CONFLICT(ticker) DO UPDATE SET
                         last_updated=excluded.last_updated, company_name=COALESCE(excluded.company_name, stock_signals.company_name), sector=excluded.sector,
-                        country=excluded.country, currency=excluded.currency, quote_type=excluded.quote_type,
+                        country=excluded.country, currency=COALESCE(excluded.currency, stock_signals.currency), quote_type=COALESCE(excluded.quote_type, stock_signals.quote_type),
                         current_price=excluded.current_price, ma_5_day=excluded.ma_5_day, ma_10_day=excluded.ma_10_day,
                         ma_21_day=excluded.ma_21_day, ma_50_day=excluded.ma_50_day, ma_200_day=excluded.ma_200_day,
                         trend_50d=excluded.trend_50d, trend_200d=excluded.trend_200d, rsi_14=excluded.rsi_14,
