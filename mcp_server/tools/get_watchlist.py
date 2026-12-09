@@ -30,7 +30,7 @@ from risk.xray_engine import BENCHMARK_SYMBOL
 
 from .. import freshness
 from ..discovery import CompositeScore, list_flags
-from ..envelope import COMPOSITE_SCORE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, ExpectedGap, envelope, iso_utc, split_units
+from ..envelope import COMPOSITE_SCORE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units
 from ..server import READ_ONLY, server
 from ..prices import cached_price, refresh_behind_quotes
 
@@ -55,7 +55,7 @@ _UNITS = {
     "bullish_confluence_count/buy_recommended_count": "Watchlist tickers passing scope and min_composite_score (all pages, ignoring only_buy_recommended) with a bullish confluence, and with a recommended Buy Recommendation. When bullish_confluence_count is 0, buy_recommendation is null on every row by design",
     "regime_weighted_score": "0-100 Regime-Weighted Conviction Score; null when the regime vetoes it (Crash, or market stress at the threshold), no regime exists yet, or composite score or ML confidence is missing",
     "implied_fcf_cagr/expectation_gap/dcf_verdict": REVERSE_DCF_COLUMNS_UNITS,
-    "position_targets": "the Watchlist's low_limit (buy) and high_limit (sell) prices in price.currency, null when unset",
+    "position_targets": "the Watchlist's low_limit (buy) and high_limit (sell) prices in price.currency; each limit and the whole key omitted when unset",
     "next_earnings_date": NEXT_EARNINGS_UNITS,
     "signals_as_of": "UTC time of the nightly stock_signals row behind the signals; signals_stale is true past 5 days (a missed nightly run)",
 }
@@ -201,24 +201,26 @@ def get_watchlist(
             "composite_score": row["composite_score"] if row else None,
             "trend_50d": _trend(row["trend_50d"], row["ma_50_day"], row["current_price"]) if row else None,
             "trend_200d": _trend(row["trend_200d"], row["ma_200_day"], row["current_price"]) if row else None,
-            "rsi_14": row["rsi_14"] if row else None,
-            "atr_pct": row["atr_pct"] if row else None,
-            "mom_1m": row["mom_1m"] if row else None,
-            "mom_3m": row["mom_3m"] if row else None,
-            "week52_pct": row["week52_pct"] if row else None,
+            "rsi_14": rounded(row["rsi_14"], SCORE_PLACES) if row else None,
+            "atr_pct": rounded(row["atr_pct"], FRACTION_PLACES) if row else None,
+            "mom_1m": rounded(row["mom_1m"], FRACTION_PLACES) if row else None,
+            "mom_3m": rounded(row["mom_3m"], FRACTION_PLACES) if row else None,
+            "week52_pct": rounded(row["week52_pct"], FRACTION_PLACES) if row else None,
             "ml_confidence": row["ml_confidence_score"] if row else None,
             "trap_phase": row["trap_phase"] if row else None,
             "pillar_confluence": _confluence(confluence.get(ticker)),
             "buy_recommendation": _buy_recommendation(recommendations.get(ticker)),
             "regime_weighted_score": _regime_score(regime_scores.get(ticker)),
-            "implied_fcf_cagr": (reverse_dcf.get(ticker) or {}).get("implied_fcf_cagr"),
-            "expectation_gap": (reverse_dcf.get(ticker) or {}).get("expectation_gap"),
+            "implied_fcf_cagr": rounded((reverse_dcf.get(ticker) or {}).get("implied_fcf_cagr"), FRACTION_PLACES),
+            "expectation_gap": rounded((reverse_dcf.get(ticker) or {}).get("expectation_gap"), FRACTION_PLACES),
             "dcf_verdict": (reverse_dcf.get(ticker) or {}).get("verdict"),
-            "position_targets": {"low_limit": target.get("low_limit"), "high_limit": target.get("high_limit")},
             "next_earnings_date": upcoming_iso_date(earnings_date),
             "signals_as_of": None if signals_epoch is None else iso_utc(signals_epoch),
             "signals_stale": signals_epoch is not None and time.time() - signals_epoch > NIGHTLY_STALE_AFTER_SECONDS,
         }
+        limits_set = {key: rounded(target[key], PRICE_PLACES) for key in ("low_limit", "high_limit") if target.get(key) is not None}
+        if limits_set:
+            entry["position_targets"] = limits_set
         entries.append(_without_nulls(entry) if compact else entry)
 
     missing = []

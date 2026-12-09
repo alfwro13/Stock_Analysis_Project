@@ -12,14 +12,15 @@ from markets.market_pulse_write import fetch_and_save_pulse
 from helpers.price_history_helpers import last_session_change
 from utils import is_excluded_from_yahoo_fetch, is_synthetic_ticker
 
-from .envelope import iso_utc
+from .envelope import PERCENT_PLACES, PRICE_PLACES, iso_utc, rounded
 
 logger = logging.getLogger(__name__)
 
 
 def extended_part(session: str, price: float, change: Optional[float], change_pct: Optional[float], epoch: Optional[float]) -> dict:
     return {
-        "session": session, "price": price, "change": change, "change_pct": change_pct,
+        "session": session, "price": rounded(price, PRICE_PLACES), "change": rounded(change, PRICE_PLACES),
+        "change_pct": rounded(change_pct, PERCENT_PLACES),
         "as_of": None if epoch is None else iso_utc(epoch),
     }
 
@@ -42,9 +43,9 @@ def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = N
         if cached["used_fallback"]:
             day_change, day_change_pct = last_session_change(ticker, cached["price"]) or (None, None)
         return {
-            "value": cached["price"], "currency": currency, "source": "nightly_price" if cached["used_fallback"] else "shared_cache",
+            "value": rounded(cached["price"], PRICE_PLACES), "currency": currency, "source": "nightly_price" if cached["used_fallback"] else "shared_cache",
             "as_of": None if epoch is None else iso_utc(epoch), "stale": cached["is_stale"],
-            "day_change": day_change, "day_change_pct": day_change_pct,
+            "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
         }, _pulse_extended(cached), epoch
 
     priced = current_price_map([ticker]).get(ticker)
@@ -55,10 +56,10 @@ def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = N
         market_open, floor = QuoteSessionJudge([ticker]).session(ticker, price_currency)
         day_change, day_change_pct = last_session_change(ticker, priced[0]) or (None, None)
         return {
-            "value": priced[0], "currency": price_currency, "source": "nightly_price",
+            "value": rounded(priced[0], PRICE_PLACES), "currency": price_currency, "source": "nightly_price",
             "as_of": None if epoch is None else iso_utc(epoch),
             "stale": epoch is not None and not is_price_fresh(epoch, priced[0], refresh_rate, market_open, floor),
-            "day_change": day_change, "day_change_pct": day_change_pct,
+            "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
         }, None, epoch
     return None
 

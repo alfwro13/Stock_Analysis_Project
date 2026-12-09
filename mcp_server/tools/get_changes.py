@@ -25,7 +25,7 @@ from news.sentiment_engine import bucket_fear_greed
 from time_engine import home_exchange_day_start_utc, home_exchange_local_date
 from utils import clean_display_text, is_synthetic_ticker
 
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc, split_units
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, PRICE_PLACES, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units
 from ..events import WRITE_MESSAGE_TYPE
 from ..freshness import pending
 from ..server import READ_ONLY, server
@@ -328,7 +328,7 @@ def _transactions(window: _Window, missing: list) -> dict:
     rows = [
         {
             "date": r["txn_date"], "account": names.get(r["account_id"]), "ticker": r["ticker"], "type": r["txn_type"], "shares": r["quantity"],
-            "unit_price": r["unit_price"], "fee": r["fee"], "currency": r["currency"], "price_in_pence": bool(r["price_in_pence"]),
+            "unit_price": rounded(r["unit_price"], PRICE_PLACES), "fee": r["fee"], "currency": r["currency"], "price_in_pence": bool(r["price_in_pence"]),
         }
         for r in fetched[:MCP_ALERTS_MAX_ROWS]
     ]

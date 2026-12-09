@@ -12,7 +12,7 @@ from reports.reports_engine import (
 from utils import is_missing_sector
 from risk.xray_engine import XRayScopeUnavailable, assemble_xray_report, candidate_correlations
 
-from ..discovery import CompositeScore, LimitArg, cached_report_data, identity, scoped_rows
+from ..discovery import CompositeScore, LimitArg, cached_report_data, identity, rounded_discovery_row, scoped_rows
 from ..envelope import COMPOSITE_SCORE_UNITS, DCF_VERDICT_UNITS, EXPECTATION_GAP_UNITS, IMPLIED_FCF_CAGR_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, date_epoch, dated_part, envelope, split_units
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope
 from ..server import READ_ONLY, server
@@ -100,7 +100,7 @@ def find_candidates(
     for row in pool:
         known_sector = not is_missing_sector(row.get("sector"))
         shaped.append({
-            **identity(row), **{field: row.get(field) for field in _FIELDS},
+            **identity(row), **rounded_discovery_row({field: row.get(field) for field in _FIELDS}),
             "reports": [name for name, tickers in matches.items() if row["ticker"] in tickers],
             **correlations[row["ticker"]],
             "sector_weight": sector_weights.get(row["sector"].casefold(), 0.0) if known_sector else None,

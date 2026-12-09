@@ -36,12 +36,27 @@ class TestGetHoldings:
         assert row["priced_at_cost"] is False
         assert rows[(holdings_book["first"], "ZZMCPB")]["allocation_pct"] == pytest.approx(250 / 1450 * 100, abs=0.01)
 
-    def test_position_targets_show_the_stored_limits_and_null_when_unset(self, mcp_client, holdings_book):
+    def test_position_targets_show_the_stored_limits_and_are_omitted_when_unset(self, mcp_client, holdings_book):
         set_position_target(holdings_book["first"], "ZZMCPA", low_limit=90.0, high_limit=150.0)
         data, rows = self._rows(mcp_client)
         assert rows[(holdings_book["first"], "ZZMCPA")]["position_targets"] == {"low_limit": 90.0, "high_limit": 150.0}
-        assert rows[(holdings_book["first"], "ZZMCPB")]["position_targets"] == {"low_limit": None, "high_limit": None}
+        assert "position_targets" not in rows[(holdings_book["first"], "ZZMCPB")]
         assert "Position Target" in tool_units(mcp_client, "get_holdings")["position_targets"]
+
+    def test_long_floats_are_rounded_where_the_row_is_built(self):
+        from mcp_server.tools.get_holdings import _holding_row
+        held = {
+            "account_id": 1, "account_name": "A", "ticker": "ZZ", "company_name": "Z", "asset_class": "EQUITY", "shares": 1,
+            "market_price": 16.739999771118164, "market_price_currency": "GBP", "market_price_in_base_currency": 16.74,
+            "average_buy_price": 10.123456789, "total_investment": 10.0, "market_value": 16.74, "gain_value": 6.74, "gain_pct": 67.4,
+            "allocation_pct": 50.0, "accumulated_dividends": 0.0, "market_change_24h": 0.30000001192, "market_change_pct_24h": 1.8234567,
+            "pre_market_change_pct": 0.123456, "post_market_change_pct": None, "extended_quote_time": 1_700_000_000.0,
+            "low_limit": 9.87654321, "high_limit": None, "priced_at_cost": False,
+        }
+        row = _holding_row(held, None, {"implied_fcf_cagr": 0.0712345678, "expectation_gap": -0.0123456789, "verdict": "x"}, 1_700_000_000.0)
+        assert (row["market_price"], row["average_buy_price"], row["day_change"], row["day_change_pct"]) == (16.74, 10.1235, 0.3, 1.82)
+        assert (row["pre_market_change_pct"], row["implied_fcf_cagr"], row["expectation_gap"]) == (0.12, 0.0712, -0.0123)
+        assert row["position_targets"] == {"low_limit": 9.8765} and "post_market_change_pct" not in row
 
     def test_reverse_dcf_fields_come_from_the_stored_row_and_are_null_without_one(self, mcp_client, holdings_book):
         conn = get_connection()
@@ -90,12 +105,13 @@ class TestGetHoldings:
         _, rows = self._rows(mcp_client, f"acct:{holdings_book['first']}")
         row = rows[(holdings_book["first"], "ZZMCPA")]
         assert row["market_price"] == 120.0 and row["day_change_pct"] == 1.27
-        assert row["pre_market_change_pct"] == 4.2 and row["post_market_change_pct"] is None
+        assert row["pre_market_change_pct"] == 4.2 and "post_market_change_pct" not in row
 
-    def test_extended_hours_as_of_is_the_tick_time_and_null_without_a_tick(self, mcp_client, holdings_book):
+    def test_extended_hours_as_of_is_the_tick_time_and_omitted_without_a_tick(self, mcp_client, holdings_book):
         data, rows = self._rows(mcp_client, f"acct:{holdings_book['first']}")
         assert rows[(holdings_book["first"], "ZZMCPA")]["extended_hours_as_of"].endswith("Z")
-        assert rows[(holdings_book["first"], "ZZMCPB")]["extended_hours_as_of"] is None
+        assert "extended_hours_as_of" not in rows[(holdings_book["first"], "ZZMCPB")]
+        assert "pre_market_change_pct" not in rows[(holdings_book["first"], "ZZMCPB")]
         assert not any("extended-hours tick" in item for item in data["missing"])
         assert "preMarketTime" in tool_units(mcp_client, "get_holdings")["extended_hours_as_of"]
 
@@ -107,8 +123,8 @@ class TestGetHoldings:
         finally:
             conn.close()
         data, rows = self._rows(mcp_client, f"acct:{holdings_book['first']}")
-        assert rows[(holdings_book["first"], "ZZMCPA")]["extended_hours_as_of"] is None
-        assert any("ZZMCPA" in item and "extended_hours_as_of is null" in item for item in data["missing"])
+        assert "extended_hours_as_of" not in rows[(holdings_book["first"], "ZZMCPA")]
+        assert any("ZZMCPA" in item and "extended_hours_as_of is omitted" in item for item in data["missing"])
 
     def test_same_ticker_in_two_accounts_is_two_rows(self, mcp_client, holdings_book):
         _, rows = self._rows(mcp_client)

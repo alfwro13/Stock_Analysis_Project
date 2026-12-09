@@ -11,6 +11,8 @@ from scheduling.scheduler_engine import JOB_GRAPH, get_all_job_last_runs
 from time_engine import home_exchange_local_date
 from utils import clean_display_text
 
+from .envelope import FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, rounded_fields
+
 ScopeArg = Annotated[Literal["all", "new", "watchlist", "portfolio"], Field(description="all, or only tickers that are new (neither held nor watched), watched-only, or held")]
 LimitArg = Annotated[int, Field(ge=1, le=MCP_DISCOVERY_MAX_ROWS)]
 Score = Annotated[float, Field(ge=0, le=100)]
@@ -67,6 +69,21 @@ def scoped_rows(rows: list[dict], scope: str) -> tuple[list[dict], int]:
             continue
         kept.append({**row, "list": flag})
     return kept, excluded
+
+
+_PLACES_BY_KIND = (
+    (PRICE_PLACES, ("close_price", "current_price", "sma_50", "sma_200", "macd_hist", "fifty_two_week_low", "price_q10", "price_q90")),
+    (FRACTION_PLACES, ("implied_fcf_cagr", "expectation_gap", "implied_revenue_cagr", "week52_pct", "own_return", "peer_return", "roe", "dividend_yield")),
+    (PERCENT_PLACES, ("roe_pct", "margin_pct", "revenue_growth_pct", "pct_above_52w_low", "distance_from_200d_pct", "relative_return_pp", "predicted_move_pct")),
+    (RATIO_PLACES, ("trailing_pe", "forward_pe", "peter_lynch_peg", "debt_to_equity", "volume_surge")),
+    (PROBABILITY_PLACES, ("sentiment_score",)),
+    (SCORE_PLACES, ("rsi_14", "percentile", "composite_score", "ml_confidence_score")),
+)
+_DISCOVERY_PLACES = {field: places for places, fields in _PLACES_BY_KIND for field in fields}
+
+
+def rounded_discovery_row(row: dict) -> dict:
+    return rounded_fields(row, _DISCOVERY_PLACES)
 
 
 def identity(row: dict) -> dict:

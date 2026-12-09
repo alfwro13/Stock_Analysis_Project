@@ -218,6 +218,16 @@ class TestMacroEvents:
     def _fill_jobs_on_schedule(self, monkeypatch):
         _due(monkeypatch, _at(-3), macro_actuals_job=None)
 
+    def test_model_fields_are_rounded(self, mcp_client, calendar):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE macro_calendar SET ai_consensus_miss_prob = 0.6234567891, ai_volatility_warning = 1.4123456 WHERE event_id = 'zz-cpi'")
+            conn.commit()
+        finally:
+            conn.close()
+        cpi = _calendar(mcp_client)["data"]["macro_events"]["rows"][0]
+        assert (cpi["ai_consensus_miss_probability"], cpi["ai_volatility_forecast_pct"]) == (0.623, 1.41)
+
     def test_events_in_the_window_with_the_model_fields(self, mcp_client, calendar):
         rows = _calendar(mcp_client)["data"]["macro_events"]["rows"]
         assert [r["name"] for r in rows] == ["CPI y/y", "BoE Official Bank Rate", "MPC Vote"]

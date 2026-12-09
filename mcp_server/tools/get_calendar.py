@@ -14,7 +14,7 @@ from utils import is_iso_date
 
 from .. import freshness
 from ..discovery import list_flags
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc, split_units
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, PERCENT_PLACES, PROBABILITY_PLACES, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units
 from ..server import READ_ONLY, server
 
 DaysArg = Annotated[int, Field(ge=1, le=MCP_CALENDAR_MAX_DAYS)]
@@ -120,8 +120,8 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
             "at": iso_from_stored_utc(e["event_date"]), "currency": e["currency"], "impact": e["impact"], "name": e["event_name"],
             "forecast": e["forecast_val"], "previous": e["previous_val"], "actual": e["actual_val"],
             **{f"{field}_text": e[f"{field}_text"] for field in ("forecast", "previous", "actual") if e[f"{field}_text"] is not None},
-            "ai_consensus_miss_probability": e["ai_consensus_miss_prob"],
-            "ai_volatility_forecast_pct": None if e["ai_consensus_miss_prob"] is None else e["ai_volatility_warning"],
+            "ai_consensus_miss_probability": rounded(e["ai_consensus_miss_prob"], PROBABILITY_PLACES),
+            "ai_volatility_forecast_pct": None if e["ai_consensus_miss_prob"] is None else rounded(e["ai_volatility_warning"], PERCENT_PLACES),
         }
         for e in result["events"]
     ]

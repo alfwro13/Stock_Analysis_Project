@@ -6,7 +6,7 @@ from pydantic import Field
 from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_TEXT_MAX_CHARS
 from reports.reports_engine import get_screener_rows
 
-from ..discovery import CompositeScore, LimitArg, Score, ScopeArg, identity, page, scoped_rows
+from ..discovery import CompositeScore, LimitArg, Score, ScopeArg, identity, page, rounded_discovery_row, scoped_rows
 from ..envelope import COMPOSITE_SCORE_UNITS, DCF_VERDICT_UNITS, DEBT_TO_EQUITY_UNITS, EXPECTATION_GAP_UNITS, IMPLIED_FCF_CAGR_UNITS, LIST_SCOPE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, VOLUME_SURGE_UNITS, date_epoch, dated_part, envelope, split_units
 from ..server import READ_ONLY, server
 
@@ -133,7 +133,7 @@ def screen_universe(
         )
     ]
     matched.sort(key=_sort_key(sort_by))
-    shaped = [{**identity(row), **{field: row.get(field) for field in _FIELDS}} for row in matched]
+    shaped = [{**identity(row), **rounded_discovery_row({field: row.get(field) for field in _FIELDS})} for row in matched]
     missing = [] if epoch is not None else ["The screener holds no dated rows, so its age is not known"]
     data = {"scope": scope, "sort_by": sort_by, **dated_part(epoch, {**page(shaped, limit), "excluded_by_freetrade_switch": excluded}, stale_after=NIGHTLY_STALE_AFTER_SECONDS)}
     return envelope(data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"))

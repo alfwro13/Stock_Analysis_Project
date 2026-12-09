@@ -312,4 +312,4 @@ class TestPlaybookTextAlignment:
 
     def test_clean_up_targets_says_a_compact_row_without_targets_has_none(self, mcp_client):
         text = prompt_text(get_prompt(mcp_client, "clean_up_targets", {}))
-        assert "without position_targets" in text
+        assert "get_holdings or get_watchlist row without position_targets" in text

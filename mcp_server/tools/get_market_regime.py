@@ -7,7 +7,7 @@ from macro.regime_engine import crash_veto_stress_threshold, current_hmm_regime,
 from macro.treasury_auction_engine import feed_status as auction_feed_status
 from utils import NON_YAHOO_REGISTRY_TICKERS
 
-from ..envelope import ExpectedGap, date_epoch, dated_part, envelope, iso_utc, split_units
+from ..envelope import PERCENT_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, split_units
 from ..server import READ_ONLY, server
 
 _REGIME_UNITS = {
@@ -30,7 +30,7 @@ _REGIME_UNITS = {
     "market_pulse.tiles": "Market Pulse tiles in registry order, each in its own instrument units (index points, rate, price, yield in percent); change_pct is percent since the previous regular close",
     "market_pulse.tiles.as_of": "UTC time the source stamped on the price (Yahoo regular-market time or last intraday bar), not the fetch time: the last session's time on a weekend or before the open; null when the source sent none (FT gilt yield) or for the nightly fallback",
     "market_pulse.tiles.change_bp": "yield (Rate) tiles only: change since the previous close in basis points (1 bp = 0.01 percentage point); change_pct is relative to the yield (0.30 on a 5.0% yield is 1.5 bp)",
-    "market_pulse.tiles.extended": "pre- or post-market move, apart from price and change_pct; null outside extended hours and for indexes and yields. as_of is the tick's own UTC time (Yahoo preMarketTime / postMarketTime), null when Yahoo sent none",
+    "market_pulse.tiles.extended": "pre- or post-market move, apart from price and change_pct; omitted outside extended hours and for indexes and yields. as_of is the tick's own UTC time (Yahoo preMarketTime / postMarketTime), null when Yahoo sent none",
     "<part>.as_of": "dated parts: the data date (YYYY-MM-DD); Market Pulse: the oldest tile's as_of; treasury_auctions: the latest auction",
 }
 _MISSING_REGIME = "Market Regime (HMM) has not been computed yet"
@@ -126,7 +126,7 @@ def _macro_parts(macro, missing, epochs):
     else:
         epoch = date_epoch(fear_greed["as_of"])
         epochs.append(epoch)
-        sentiment = dated_part(epoch, {"value": fear_greed["value"], "label": fear_greed["label"]}, as_of=fear_greed["as_of"], job_id="market_sentiment_job")
+        sentiment = dated_part(epoch, {"value": rounded(fear_greed["value"], SCORE_PLACES), "label": fear_greed["label"]}, as_of=fear_greed["as_of"], job_id="market_sentiment_job")
     return threat, treasury, sentiment
 
 
@@ -147,21 +147,23 @@ def _pulse_part(missing, epochs):
         else:
             missing.append(f"Market Pulse {ticker}: quote time is not known")
         tile = {
-            "ticker": ticker, "name": name, "price": row["price"], "change_pct": row["change_pct"],
+            "ticker": ticker, "name": name, "price": rounded(row["price"], PRICE_PLACES), "change_pct": rounded(row["change_pct"], PERCENT_PLACES),
             "as_of": None if row["quote_time"] is None else iso_utc(row["quote_time"]),
             "stale": row["is_stale"],
-            "extended": None if row["extended_price"] is None else {
-                "session": row["extended_session"], "price": row["extended_price"], "change_pct": row["extended_change_pct"],
-                "as_of": None if row["extended_quote_time"] is None else iso_utc(row["extended_quote_time"]),
-            },
         }
+        if row["extended_price"] is not None:
+            tile["extended"] = {
+                "session": row["extended_session"], "price": rounded(row["extended_price"], PRICE_PLACES),
+                "change_pct": rounded(row["extended_change_pct"], PERCENT_PLACES),
+                "as_of": None if row["extended_quote_time"] is None else iso_utc(row["extended_quote_time"]),
+            }
         if row["extended_price"] is not None and row["extended_quote_time"] is None:
             missing.append(f"Market Pulse {ticker}: Yahoo sent no time for the extended-hours tick, so extended.as_of is null")
         if row["extended_price"] is None and asset_types.get(ticker) in ("Index", "Rate"):
             session = "pre" if row["market_state"] in PRE_MARKET_STATES else "post" if row["market_state"] in POST_MARKET_STATES else None
             if session:
                 missing.append(ExpectedGap(
-                    f"Market Pulse {ticker}: Yahoo quotes an index or a yield without a {session}-market price, so extended is null while its market is in {session}-market"
+                    f"Market Pulse {ticker}: Yahoo quotes an index or a yield without a {session}-market price, so extended is omitted while its market is in {session}-market"
                 ))
         if asset_types.get(ticker) == "Rate":
             if row["change_pts"] is None:
