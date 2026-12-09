@@ -327,12 +327,12 @@ def _run_tracked_job(job_id: str, trigger_source: str, fn, *args, **kwargs):
     started = datetime.now(timezone.utc)
     rss_before = None
     previous_context = getattr(_job_execution_context, "current", None)
-    context = {"error_detail": None}
+    context = {"error_detail": None, "chained": []}
     _job_execution_context.current = context
     set_job_source(job_id)
     try:
         rss_before = memory_helpers.rss_mib()
-        return fn(*args, **kwargs)
+        result = fn(*args, **kwargs)
     except Exception as e:
         context["error_detail"] = str(e) or type(e).__name__
         raise
@@ -358,6 +358,14 @@ def _run_tracked_job(job_id: str, trigger_source: str, fn, *args, **kwargs):
                 _running_job_runs.pop(job_id, None)
         if rss_before is not None:
             memory_helpers.log_job_memory(job_id, rss_before, (finished - started).total_seconds())
+    for start_chained in context["chained"]:
+        start_chained(trigger_source)
+    return result
+
+
+def chain_after_run(start) -> None:
+    """Queues start(trigger_source) to run once the current tracked run is recorded and no longer busy, so its duration excludes the chained job."""
+    _job_execution_context.current["chained"].append(start)
 
 
 def _on_job_event(event) -> None:
@@ -1119,7 +1127,7 @@ def reload_scheduler():
     # Always-on, DB-only (no Yahoo calls) — safe at a 1-minute cadence, independent of the
     # heavier Yahoo-fetching Crash/Moonshot scan's own INTERVAL_MINUTES. Window is capped at
     # NYSE's close (20:00 UTC, i.e. hour up to and including 20) rather than padded further, so
-    # this job stops recomputing account_performance_cache before the 22:30 BST Update Pipeline
+    # this job stops recomputing account_performance_cache before the 22:30 BST Quantamental Analysis Engine run
     # writes stock_signals — the previous 07:00-21:59 UTC window left a ~2h dead zone after
     # market_pulse_cache goes stale (Crash & Moonshot's own local-time END_TIME cutoff) during
     # which this job kept re-baking whatever current_price_map() resolved to, letting a stale

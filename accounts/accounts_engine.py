@@ -35,7 +35,7 @@ _EPS = 1e-9
 _UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.IGNORECASE)
 
 # See current_price_map()'s docstring — must comfortably exceed the ~1-2h gap between Crash &
-# Moonshot's daily END_TIME cutoff and the nightly Update Pipeline's stock_signals write.
+# Moonshot's daily END_TIME cutoff and the nightly Quantamental Analysis Engine's stock_signals write.
 _STOCK_SIGNALS_OVERRIDE_MIN_GAP_SECONDS = 6 * 3600
 
 
@@ -722,7 +722,7 @@ def current_price_map(tickers: list) -> dict:
     than a bare "whichever timestamp is newer" comparison) exists because Crash & Moonshot
     (the only job that keeps market_pulse_cache warm for held tickers, not just Dip Radar's
     armed watch-list) stops for the day at its own configured END_TIME while
-    stock_signals gets a fresh write ~1-2h later from the nightly Update Pipeline — a bare
+    stock_signals gets a fresh write ~1-2h later from the nightly Quantamental Analysis Engine — a bare
     "newer wins" comparison would flip to the nightly price for that gap every single night even
     though market_pulse_cache is still correctly holding the day's real close, not stale.
     Found 2026-07-13: this let a corrupted stock_signals.current_price (see

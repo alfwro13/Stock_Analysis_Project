@@ -85,7 +85,7 @@ def alert_unscored_holdings(unscored: Optional[List[str]]) -> None:
                 _STALE_FEATURES_ENGINE, "Warning",
                 f"Daily ML Inference could not score {len(lost)} Portfolio/Watchlist ticker(s) that had a score before: "
                 f"none of their quant feature rows from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days is on a date with a usable cross-section: "
-                f"{', '.join(shown)}{extra}. Check the Daily Quant Screener and the Update Pipeline for these tickers.",
+                f"{', '.join(shown)}{extra}. Check the Daily Quant Screener and the Quantamental Analysis Engine for these tickers.",
                 level="warning",
             )
 

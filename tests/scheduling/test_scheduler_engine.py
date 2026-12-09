@@ -2,7 +2,7 @@
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
@@ -1059,6 +1059,76 @@ class TestJobStatus:
         old_run = "2026-06-01 06:00:00"
         status, _ = _job_status(_wf_node(enabled=True, last_run=old_run, schedule=None))
         assert status == "green"
+
+
+def _utc_ago(**delta):
+    return (datetime.now(timezone.utc) - timedelta(**delta)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _chained_node(last_run, parent_success, avg_duration_sec=None):
+    return _wf_node(enabled=True, last_run=last_run, chained_from="quant_analysis_job",
+                    chained_from_label="Quantamental Analysis Engine",
+                    chained_from_last_success=parent_success, avg_duration_sec=avg_duration_sec)
+
+
+class TestChainedJobStatus:
+    def test_parent_success_after_last_run_beyond_grace_is_overdue(self):
+        node = _chained_node(_utc_ago(days=1), _utc_ago(hours=2))
+        assert _job_status(node) == ("red", "overdue")
+
+    def test_parent_success_within_grace_is_green(self):
+        node = _chained_node(_utc_ago(days=1), _utc_ago(minutes=30))
+        assert _job_status(node) == ("green", "ok")
+
+    def test_no_parent_success_is_green(self):
+        assert _job_status(_chained_node(_utc_ago(days=3), None)) == ("green", "ok")
+
+    def test_parent_success_before_last_run_is_green(self):
+        assert _job_status(_chained_node(_utc_ago(hours=3), _utc_ago(hours=5))) == ("green", "ok")
+
+    def test_long_average_duration_widens_the_grace(self):
+        parent = _utc_ago(hours=2)
+        assert _job_status(_chained_node(_utc_ago(days=1), parent, avg_duration_sec=1800)) == ("red", "overdue")
+        assert _job_status(_chained_node(_utc_ago(days=1), parent, avg_duration_sec=4000)) == ("green", "ok")
+
+    def test_never_run_is_still_amber(self):
+        assert _job_status(_chained_node(None, _utc_ago(hours=5))) == ("amber", "never_run")
+
+    def test_graph_takes_the_parent_success_time_only_from_a_successful_parent_run(self):
+        ok_time, err_time = _utc_ago(hours=2), _utc_ago(hours=1)
+        conn = _db_module.get_connection()
+        try:
+            for status, ran in (("success", ok_time), ("error", err_time)):
+                conn.execute(
+                    "INSERT INTO scheduler_run_log (job_id, last_run, last_status) VALUES ('quant_analysis_job', ?, ?) "
+                    "ON CONFLICT(job_id) DO UPDATE SET last_run = excluded.last_run, last_status = excluded.last_status",
+                    (ran, status))
+                conn.commit()
+                node = next(n for n in build_workflow_graph()["nodes"] if n["id"] == "sector_relative_momentum_job")
+                assert node["chained_from_last_success"] == (ok_time if status == "success" else None)
+        finally:
+            conn.close()
+
+
+class TestChainedJobConflictText:
+    def test_overdue_names_the_parents_last_successful_run(self):
+        node = _chained_node("2026-01-01 00:00:00", "2026-01-02 00:00:00")
+        node.update(status="red", status_reason="overdue", id="C", label="Sector-Relative Momentum")
+        found = [c for c in detect_workflow_conflicts({"nodes": [node], "edges": []}) if c["type"] == "stale_never_run"]
+        assert len(found) == 1 and found[0]["severity"] == "warning"
+        assert "did not run after Quantamental Analysis Engine's last successful run (2026-01-02 00:00:00)" in found[0]["message"]
+        assert "2026-01-01 00:00:00" in found[0]["message"]
+
+    def test_never_run_says_it_runs_after_the_parent(self):
+        node = _chained_node(None, None)
+        node.update(status="amber", status_reason="never_run", id="C", label="Sector-Relative Momentum")
+        found = [c for c in detect_workflow_conflicts({"nodes": [node], "edges": []}) if c["type"] == "stale_never_run"]
+        assert found[0]["message"] == "Sector-Relative Momentum is enabled and runs after Quantamental Analysis Engine but has never recorded a run."
+
+    def test_never_run_scheduled_job_keeps_the_scheduled_text(self):
+        node = _wf_node(id="S", label="Sched", status="amber", status_reason="never_run")
+        found = [c for c in detect_workflow_conflicts({"nodes": [node], "edges": []}) if c["type"] == "stale_never_run"]
+        assert "is enabled and scheduled but has never recorded a run" in found[0]["message"]
 
 
 class TestScheduledRunHistory:

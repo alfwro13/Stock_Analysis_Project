@@ -274,8 +274,18 @@ class TestRunEarningsVolRetryJob:
         assert "INTC: Yahoo returned no earnings dates" in warnings[0]
 
 
+def _manual_tracker(fn):
+    from scheduling.scheduler_engine import run_manual_job
+    return run_manual_job("quant_analysis_job", fn)
+
+
+def _scheduled_tracker(fn):
+    from scheduling.scheduler_engine import _with_job_source
+    return _with_job_source("quant_analysis_job", fn)()
+
+
 class TestRunUpdatePipelineUniverseTail:
-    def _run(self, order, regime=None, child_side_effect=None, srm_enabled=True):
+    def _run(self, order, regime=None, child_side_effect=None, srm_enabled=True, srm_side_effect=None, tracker=None):
         engine = MagicMock()
         engine.get_all_tickers.return_value = ["AAPL"]
         engine.get_universe_history_pool.return_value = ["NVDA", "VOD.L"]
@@ -296,10 +306,10 @@ class TestRunUpdatePipelineUniverseTail:
              patch("scheduling.scheduler_jobs.IntradayOrchestrator") as orch, \
              patch("scheduling.scheduler_jobs.get_connection"), \
              patch("scheduling.scheduler_jobs.load_config", return_value={"SCHEDULING": {"SECTOR_RELATIVE_MOMENTUM": {"ENABLED": srm_enabled}}}), \
-             patch("scheduling.scheduler_jobs.run_sector_relative_momentum_job", side_effect=lambda: order.append("srm")) as self.srm, \
+             patch("scheduling.scheduler_jobs.run_sector_relative_momentum_job", side_effect=srm_side_effect or (lambda: order.append("srm"))) as self.srm, \
              patch("scheduling.scheduler_jobs.log_sched_notification") as log:
             orch.return_value._evaluate_alert_gate.return_value = False
-            scheduler_jobs.run_update_pipeline()
+            (tracker or _manual_tracker)(scheduler_jobs.run_update_pipeline)
         return engine, refresh, record, log, notify
 
     def test_universe_tail_runs_in_the_child_after_the_first_quant_pass_and_not_in_the_parent(self):
@@ -330,7 +340,7 @@ class TestRunUpdatePipelineUniverseTail:
 
         errors = [c.args[1] for c in log.call_args_list if c.args[0] == "Error"]
         assert len(errors) == 1
-        assert errors[0].startswith("Update Pipeline failed")
+        assert errors[0].startswith("Quantamental Analysis Engine failed")
         assert "signal 9" in errors[0]
         record.assert_called_once_with("quant_analysis_job")
         self.srm.assert_not_called()
@@ -346,6 +356,45 @@ class TestRunUpdatePipelineUniverseTail:
         record.assert_called_once_with("quant_analysis_job")
         assert len(get_job_run_history("sector_relative_momentum_job")) == before + 1
 
+    def test_chained_run_inherits_a_manual_trigger_source(self):
+        from scheduling.scheduler_engine import get_job_run_history
+        self._run([])
+        assert get_job_run_history("sector_relative_momentum_job")[0]["trigger_source"] == "manual"
+
+    def test_chained_run_inherits_a_scheduled_trigger_source(self):
+        from scheduling.scheduler_engine import get_job_run_history
+        self._run([], tracker=_scheduled_tracker)
+        assert get_job_run_history("sector_relative_momentum_job")[0]["trigger_source"] == "scheduled"
+        assert get_job_run_history("quant_analysis_job")[0]["trigger_source"] == "scheduled"
+
+    def test_the_parent_run_is_closed_and_recorded_before_the_chained_job_starts(self):
+        from scheduling.scheduler_engine import get_job_run_history, is_job_running
+        seen = {}
+
+        def srm():
+            seen["parent_running"] = is_job_running("quant_analysis_job")
+            seen["parent_rows"] = get_job_run_history("quant_analysis_job")
+
+        before = len(get_job_run_history("quant_analysis_job"))
+        self._run([], srm_side_effect=srm)
+
+        assert seen["parent_running"] is False
+        assert len(seen["parent_rows"]) == before + 1
+        assert seen["parent_rows"][0]["status"] == "success"
+
+    def test_the_chained_job_is_not_started_when_the_pipeline_raises(self):
+        from scheduling.scheduler_engine import run_manual_job
+        started = MagicMock()
+
+        def failing():
+            from scheduling.scheduler_engine import chain_after_run
+            chain_after_run(started)
+            raise RuntimeError("pipeline crashed")
+
+        with pytest.raises(RuntimeError, match="pipeline crashed"):
+            run_manual_job("quant_analysis_job", failing)
+        started.assert_not_called()
+
     def test_sector_relative_momentum_does_not_run_when_its_switch_is_off(self):
         self._run([], srm_enabled=False)
         self.srm.assert_not_called()
@@ -358,11 +407,11 @@ class TestRunUpdatePipelineUniverseTail:
 
 class TestChainedSectorRelativeMomentumFailure:
     def test_a_failed_run_is_its_own_error_and_leaves_the_pipeline_run_successful(self):
-        from scheduling.scheduler_engine import get_job_run_history, run_manual_job
+        from scheduling.scheduler_engine import chain_after_run, get_job_run_history, run_manual_job
         with patch("quant.sector_relative_momentum_engine.run_sector_relative_momentum", side_effect=RuntimeError("boom")), \
              patch("scheduling.scheduler_engine.notify"), \
              patch("scheduling.scheduler_jobs.load_config", return_value={"SCHEDULING": {"SECTOR_RELATIVE_MOMENTUM": {"ENABLED": True}}}):
-            run_manual_job("quant_analysis_job", scheduler_jobs._run_chained_sector_relative_momentum)
+            run_manual_job("quant_analysis_job", lambda: chain_after_run(scheduler_jobs._run_chained_sector_relative_momentum))
         assert get_job_run_history("sector_relative_momentum_job")[0]["status"] == "error"
         assert get_job_run_history("quant_analysis_job")[0]["status"] == "success"
 

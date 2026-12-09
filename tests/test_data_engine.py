@@ -244,7 +244,7 @@ def test_get_all_tickers_excludes_ignored_registry_tickers():
 
 
 def test_get_all_tickers_excludes_non_yahoo_registry_series_from_every_source():
-    """UK10YG (FT/BoE gilt, no Yahoo listing) came back 404 four times a night from the Update Pipeline:
+    """UK10YG (FT/BoE gilt, no Yahoo listing) came back 404 four times a night from the Quantamental Analysis Engine:
     it must be dropped whether it arrives via the registry, the Watchlist, an account ledger or holdings."""
     from data_engine import DataEngine
 
@@ -700,7 +700,7 @@ def test_bulk_download_historical_trims_in_progress_last_bar(tmp_path):
 
 def test_bulk_download_historical_keeps_todays_close_when_exchange_already_closed(tmp_path):
     """Regression test (found 2026-07-13): a same-day fetch that happens AFTER the exchange has
-    closed (e.g. the 22:30 nightly Update Pipeline) produces the same date signature as a
+    closed (e.g. the 22:30 nightly Quantamental Analysis Engine) produces the same date signature as a
     mid-session fetch — both daily and live feed dates equal today. Without an exchange-open
     signal, this wrongly trimmed the genuinely final close every night, permanently rolling
     stock_signals.current_price one trading day stale. With NYSE mocked closed, today's real

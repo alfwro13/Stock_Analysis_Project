@@ -72,7 +72,7 @@ class DataEngine:
         return sorted(valid_tickers)
 
     def get_universe_history_pool(self) -> List[str]:
-        """Scored tickers outside the nightly set and inside the quant scan scope, so no download feeds a stock_signals row the scan has stopped refreshing; only the Update Pipeline's universe step keeps their daily history fresh."""
+        """Scored tickers outside the nightly set and inside the quant scan scope, so no download feeds a stock_signals row the scan has stopped refreshing; only the Quantamental Analysis Engine's universe step keeps their daily history fresh."""
         ignored_tickers = ignored_tickers_set(load_config())
         nightly = set(self.get_all_tickers())
         scope = QuantEngine._scan_scope()

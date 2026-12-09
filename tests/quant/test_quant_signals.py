@@ -44,7 +44,7 @@ def test_run_all_skips_tbill_synthetic_tickers(tmp_path):
 
 
 def test_run_all_only_and_exclude_split_the_scan_for_the_universe_history_pool(tmp_path):
-    """The Update Pipeline scans the universe-history pool after its download (only=) and everything else before it (exclude=), so a pool ticker is priced from that night's bar, not the previous one."""
+    """The Quantamental Analysis Engine scans the universe-history pool after its download (only=) and everything else before it (exclude=), so a pool ticker is priced from that night's bar, not the previous one."""
     for name in ("AAPL", "CCEP.L", "IHG.L"):
         (tmp_path / f"{name}.parquet").touch()
     pool = {"CCEP.L", "IHG.L"}
