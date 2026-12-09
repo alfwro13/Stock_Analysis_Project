@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from constants import ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_FEATURES, ML_LABEL
+from constants import ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_FEATURES, ML_LABEL, ML_MIN_BARS
 from db.helpers import get_portfolio_watchlist_tickers, ml_fresh_cutoff_date, ml_fresh_since
 from ml.model_compatibility_engine import load_sklearn_artifact
 from db.database import get_connection, log_notification
@@ -73,8 +73,8 @@ def alert_unscored_holdings(unscored: Optional[List[str]]) -> None:
         if never_scored:
             logger.info(
                 "Daily ML Inference left %d Portfolio/Watchlist ticker(s) unscored that have never had a score "
-                "(typically fewer than 200 daily bars, or a fund code): %s",
-                len(never_scored), ", ".join(never_scored),
+                "(typically fewer than %d daily bars, or a fund code): %s",
+                len(never_scored), ML_MIN_BARS, ", ".join(never_scored),
             )
 
         new = lost - warned

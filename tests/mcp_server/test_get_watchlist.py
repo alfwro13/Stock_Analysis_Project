@@ -427,7 +427,7 @@ class TestMissingMlConfidence:
         assert {WATCHED, STALE, BARE} <= set(named)
         assert line.startswith(f"{len(named)} Watchlist ticker(s) have no ML Confidence score from the last ")
         assert "ml_confidence is null and regime_weighted_score" in line
-        assert "needs 200 daily bars" in line
+        assert "only once it has 253 daily bars" in line
         assert sum("no ML Confidence score" in item for item in data["missing"]) == 1
         assert data["incomplete"] is True
 
@@ -442,7 +442,7 @@ class TestMissingMlConfidence:
         assert data["incomplete"] is True
 
     def test_only_short_history_tickers_leave_the_answer_complete_of_that_gap(self, mcp_client, watchlist):
-        with patch("mcp_server.tools.get_watchlist.short_history_tickers", side_effect=lambda tickers: set(tickers)):
+        with patch("mcp_server.tools.get_watchlist.short_history_tickers", side_effect=lambda tickers, *_: set(tickers)):
             data = _watchlist(mcp_client)
         assert self._ml_line(data) is None
         assert sum("no ML Confidence score" in item for item in data["expected"]) == 1
@@ -498,7 +498,7 @@ class TestMissingWeek52:
 
     def test_a_short_history_ticker_is_an_expected_line(self, mcp_client, watchlist):
         self._null_week52()
-        with patch("mcp_server.tools.get_watchlist.short_history_tickers", side_effect=lambda tickers: set(tickers)):
+        with patch("mcp_server.tools.get_watchlist.short_history_tickers", side_effect=lambda tickers, *_: set(tickers)):
             data = _watchlist(mcp_client)
         assert self._line(data) is None
         expected = self._line(data, "expected")

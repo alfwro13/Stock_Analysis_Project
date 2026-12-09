@@ -5,7 +5,8 @@ from pydantic import Field
 
 from accounts.accounts_engine import native_currencies
 from constants import (
-    QUANT_SCAN_MIN_BARS,
+    ML_MIN_BARS,
+    WEEK52_MIN_BARS,
     MCP_WATCHLIST_DEFAULT_ROWS,
     MCP_WATCHLIST_MAX_OFFSET,
     MCP_WATCHLIST_MAX_ROWS,
@@ -230,19 +231,20 @@ def get_watchlist(
         missing.append(f"{len(no_price)} Watchlist ticker(s) have no cached price, so price is null: " + ", ".join(no_price))
     if no_change:
         missing.append(f"{len(no_change)} Watchlist ticker(s) have no day change, so price.day_change and day_change_pct are null: " + ", ".join(no_change))
-    short = short_history_tickers(no_ml + no_week52)
+    short = short_history_tickers(no_week52, WEEK52_MIN_BARS)
     for group, gap in (([t for t in no_week52 if t not in short], str), ([t for t in no_week52 if t in short], ExpectedGap)):
         if group:
             missing.append(gap(
                 f"{len(group)} Watchlist ticker(s) have no week52_pct on their newest Quant Scan row, so week52_pct is null "
-                f"(it needs {QUANT_SCAN_MIN_BARS} daily bars)" + ("; these have fewer stored bars" if gap is ExpectedGap else "") + ": " + ", ".join(group)
+                f"(it needs {WEEK52_MIN_BARS} daily bars)" + ("; these have fewer stored bars" if gap is ExpectedGap else "") + ": " + ", ".join(group)
             ))
     if no_ml and not freshness.pending("ml_confidence"):
+        short = short_history_tickers(no_ml, ML_MIN_BARS)
         for group, gap in (([t for t in no_ml if t not in short], str), ([t for t in no_ml if t in short], ExpectedGap)):
             if group:
                 missing.append(gap(
                     f"{len(group)} Watchlist ticker(s) have no ML Confidence score from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days, "
-                    f"so ml_confidence is null and regime_weighted_score, which needs it, is null too (Daily ML Inference scores only tickers the Quant Scan has scored, which needs {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none)"
+                    f"so ml_confidence is null and regime_weighted_score, which needs it, is null too (Daily ML Inference scores a ticker only once it has {ML_MIN_BARS} daily bars, so a recent listing has none)"
                     + ("; these have fewer stored bars" if gap is ExpectedGap else "") + ": " + ", ".join(group)
                 ))
     known = [e for e in epochs if e is not None]

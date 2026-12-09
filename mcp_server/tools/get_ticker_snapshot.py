@@ -5,7 +5,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from accounts.accounts_engine import get_combined_holdings, native_currencies, position_target_accounts
-from constants import MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, QUANT_SCAN_MIN_BARS, QUOTE_CLOSE_GRACE_SECONDS
+from constants import MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_MIN_BARS, QUANT_SCAN_MIN_BARS, QUOTE_CLOSE_GRACE_SECONDS
 from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
@@ -33,7 +33,7 @@ TickerArg = Annotated[str, Field(max_length=MCP_TICKER_MAX_CHARS)]
 _MISSING_ML_CONFIDENCE = (
     f"No ML Confidence score from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days "
     "(Daily ML Inference has not scored this ticker since): ml.confidence and ml.confidence_as_of are null; "
-    f"Daily ML Inference scores only tickers the Quant Scan has scored, which needs {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none"
+    f"Daily ML Inference scores a ticker only once it has {ML_MIN_BARS} daily bars, so a recent listing has none"
 )
 _MISSING_ML_BAND = (
     f"No ML price band from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days: ml.price_q10 and ml.price_q90 are null; "
@@ -268,7 +268,8 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         missing.append("Yahoo sent no time for the extended-hours tick: extended_hours.as_of is null")
 
     signals_epoch = parse_utc_epoch(row["last_updated"]) or None
-    quant_epoch = date_epoch(row["quant_date"])
+    # Sentiment and VaR jobs also write quant_signals rows; only a row with a close price is a Quant Scan row.
+    quant_epoch = date_epoch(row["quant_date"]) if row["quant_close_price"] is not None else None
     trend = technicals = ml = valuation = fundamentals = forensic = reverse_dcf = tail_risk = sentiment = None
     if in_universe:
         tail_risk, sentiment = _risk_parts(row, bool(asset) or watched, missing)
@@ -286,13 +287,14 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         }, _PLACES))
         epochs.extend((technical_epoch, ml_epoch))
         if quant_epoch is None:
-            line = f"No quant_signals row: technicals and ML values are null; the Quant Scan scores a ticker only with {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none"
+            line = f"No Quant Scan row: technicals and ML values are null; the Quant Scan scores a ticker only with {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none"
             missing.append(ExpectedGap(line + "; this ticker has fewer stored bars") if short_history_tickers([ticker]) else line)
         else:
+            ml_gap = ExpectedGap if short_history_tickers([ticker], ML_MIN_BARS) else str
             if row["ml_confidence_score"] is None and not freshness.pending("ml_confidence"):
-                missing.append(_MISSING_ML_CONFIDENCE)
+                missing.append(ml_gap(_MISSING_ML_CONFIDENCE + ("; this ticker has fewer stored bars" if ml_gap is ExpectedGap else "")))
             if row["price_q10"] is None or row["price_q90"] is None:
-                missing.append(_MISSING_ML_BAND)
+                missing.append(ml_gap(_MISSING_ML_BAND + ("; this ticker has fewer stored bars" if ml_gap is ExpectedGap else "")))
     else:
         missing.append("No stock_signals or quant_signals data yet: trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML values and earnings are null")
     if covered:
