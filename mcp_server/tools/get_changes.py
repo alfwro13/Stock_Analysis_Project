@@ -10,7 +10,7 @@ from accounts.accounts_engine import native_currencies
 from config import load_config
 from constants import (
     QUANT_SCAN_MIN_BARS,
-    ACCOUNT_NAME_MAX_CHARS, CHANGE_HISTORY_RETENTION_DAYS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_ROWS, MCP_CHANGES_ALERT_ROW_TYPES,
+    ACCOUNT_NAME_MAX_CHARS, CHANGE_HISTORY_RETENTION_DAYS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_ROWS, MCP_CHANGES_ALERT_MAX_ROWS, MCP_CHANGES_ALERT_ROW_TYPES, MCP_CHANGES_ALERT_TEXT_MAX_CHARS,
     MCP_CHANGES_BIG_MOVE_SIGMA, MCP_CHANGES_FLIPS_MAX_ROWS, MCP_CHANGES_LOG_MAX_ROWS, MCP_CHANGES_MAX_DAYS, MCP_CHANGES_NEWS_TICKERS, MCP_CHANGES_TOP_MOVERS,
 )
 from db.account_store import get_accounts as get_db_accounts, get_transactions_since
@@ -43,7 +43,7 @@ _NAMED_LIMIT = 10
 _UNITS = {
     "days/since/through": f"look-back window, 1 to {MCP_CHANGES_MAX_DAYS} days: since is the local date (home exchange calendar) that many days before through (today). Each part compares the latest stored value with the value at or before since; a history that starts later uses its earliest row in the window (missing says where it starts); under 2 stored points the change is null. Histories start the first night the dashboard recorded them",
     "null": "unavailable or not comparable, never zero or unchanged; a null change always has a line in missing",
-    "alerts": f"alerts raised since the start of since, total and counts cover every type over the window; rows list only {', '.join(MCP_CHANGES_ALERT_ROW_TYPES)} alerts, the newest {MCP_ALERTS_MAX_ROWS} (id, UTC time, type, text cut to {MCP_ALERT_TEXT_MAX_CHARS} characters), truncated says more of those matched; other types are counted only (get_alerts has their rows); registered alert families only, without the MCP Write Access notices of changes made over MCP (watchlist_and_targets lists those changes; get_alerts has detail)",
+    "alerts": f"alerts raised since the start of since, total and counts cover every type over the window; rows list only {', '.join(MCP_CHANGES_ALERT_ROW_TYPES)} alerts, the newest {MCP_CHANGES_ALERT_MAX_ROWS} (id, UTC time, type, text cut to {MCP_CHANGES_ALERT_TEXT_MAX_CHARS} characters; get_alerts has the full text), truncated says more of those matched; other types are counted only (get_alerts has their rows); registered alert families only, without the MCP Write Access notices of changes made over MCP (watchlist_and_targets lists those changes; get_alerts has detail)",
     "signal_flips": f"Portfolio and Watchlist tickers whose Buy/Hold/Sell signal differs between the start and the latest score (score_history, integer scores): flips are the {MCP_CHANGES_FLIPS_MAX_ROWS} with the largest score change, flips_total and flip_pairs ('from->to': count) cover every flip, flips_truncated says more flipped; score_moves are the {MCP_CHANGES_TOP_MOVERS} largest score changes among tickers whose signal held. from_date and to_date: earliest start and latest end among the compared tickers; a row carries its own from_date or to_date only when it differs",
     "buy_recommendation_flips": f"Portfolio and Watchlist tickers whose Buy Recommendation (recommended) differs between the start and the latest daily snapshot, with rr_ratio (reward-to-risk, null when unavailable) and Pillar Confluence direction at both ends; confluence_changes lists changed confluence_direction (null direction = no confluence, not missing data), reversals between two directions first, at most {MCP_CHANGES_FLIPS_MAX_ROWS}; confluence_total and confluence_pairs ('from->to': count, none = no confluence) cover every change, confluence_truncated says more changed. notes describes a history shorter than the window",
     "big_moves": f"move_pct: percent change in the stored daily close from the last close at or before since (from_date) to the latest (to_date), in the ticker's quote currency (GBp = pence). normal_move_pct: hist_vol_20 (annualised standard deviation of daily log returns over 20 sessions) / sqrt({_TRADING_DAYS_PER_YEAR}) x sqrt(sessions between the closes), in percent. sigma = move_pct / normal_move_pct (signed); big when |sigma| >= {MCP_CHANGES_BIG_MOVE_SIGMA:g}. rows holds every big mover, top_movers the {MCP_CHANGES_TOP_MOVERS} largest |move_pct| among the rest; no hist_vol_20 means null sigma, never big. Held and watched tickers only; Treasury Bills and Pension tickers are skipped (no price history)",
@@ -111,12 +111,12 @@ def _hidden_note(shown: int, total: Optional[int], noun: str, advice: str = "cal
 def _alerts(window: _Window, missing: list) -> dict:
     counts = count_alert_notifications_by_type(window.since_stamp, exclude_types=(WRITE_MESSAGE_TYPE,))
     row_total = sum(n for t, n in counts.items() if t in MCP_CHANGES_ALERT_ROW_TYPES)
-    fetched = get_recent_alert_notifications(window.since_stamp, MCP_ALERTS_MAX_ROWS, exclude_types=(WRITE_MESSAGE_TYPE,), include_types=MCP_CHANGES_ALERT_ROW_TYPES)
+    fetched = get_recent_alert_notifications(window.since_stamp, MCP_CHANGES_ALERT_MAX_ROWS, exclude_types=(WRITE_MESSAGE_TYPE,), include_types=MCP_CHANGES_ALERT_ROW_TYPES)
     rows = [
-        {"id": r["id"], "at": iso_from_stored_utc(r["timestamp"]), "type": r["message_type"], "text": clean_display_text(r["message_text"], MCP_ALERT_TEXT_MAX_CHARS)}
+        {"id": r["id"], "at": iso_from_stored_utc(r["timestamp"]), "type": r["message_type"], "text": clean_display_text(r["message_text"], MCP_CHANGES_ALERT_TEXT_MAX_CHARS)}
         for r in fetched
     ]
-    payload = {"total": sum(counts.values()), "counts": counts, "rows": rows, "truncated": row_total > MCP_ALERTS_MAX_ROWS}
+    payload = {"total": sum(counts.values()), "counts": counts, "rows": rows, "truncated": row_total > MCP_CHANGES_ALERT_MAX_ROWS}
     if payload["truncated"]:
         payload["note"] = _hidden_note(len(rows), row_total, "alerts", "call get_alerts")
     return dated_part(None, payload, as_of=rows[0]["at"] if rows else None, ages=False)

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from constants import MCP_ALERTS_MAX_ROWS, MCP_CHANGES_ALERT_ROW_TYPES, MCP_CHANGES_LOG_MAX_ROWS, MCP_CHANGES_MAX_DAYS, MCP_CHANGES_NEWS_TICKERS, MCP_CHANGES_TOP_MOVERS
+from constants import MCP_CHANGES_ALERT_MAX_ROWS, MCP_CHANGES_ALERT_TEXT_MAX_CHARS, MCP_CHANGES_ALERT_ROW_TYPES, MCP_CHANGES_LOG_MAX_ROWS, MCP_CHANGES_MAX_DAYS, MCP_CHANGES_NEWS_TICKERS, MCP_CHANGES_TOP_MOVERS
 from db.change_history import record_change
 from db.database import add_transaction, create_account, get_connection, upsert_value_snapshot
 from db.helpers import parse_utc_epoch
@@ -149,19 +149,23 @@ class TestAlerts:
         assert alerts["total"] == 1 and alerts["counts"] == {"Crash": 1}
         assert [r["type"] for r in alerts["rows"]] == ["Crash"]
 
+    def test_row_text_is_cut_to_the_get_changes_limit(self, mcp_client, book):
+        sql("INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, 'Crash', ?, 'sent')", (stamp(1), "word " * 200))
+        assert len(part(mcp_client, "alerts")["rows"][0]["text"]) <= MCP_CHANGES_ALERT_TEXT_MAX_CHARS
+
     def test_rows_are_capped_and_truncated_while_counts_cover_everything(self, mcp_client, book):
-        for index in range(MCP_ALERTS_MAX_ROWS + 4):
+        for index in range(MCP_CHANGES_ALERT_MAX_ROWS + 4):
             sql("INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, 'Crash', ?, 'sent')", (stamp(1, hours=1 + index % 20), f"n{index}"))
         alerts = part(mcp_client, "alerts")
-        assert len(alerts["rows"]) == MCP_ALERTS_MAX_ROWS and alerts["truncated"] is True and alerts["counts"]["Crash"] == MCP_ALERTS_MAX_ROWS + 4
-        assert alerts["note"] == f"Showing {MCP_ALERTS_MAX_ROWS} of {MCP_ALERTS_MAX_ROWS + 4} alerts; call get_alerts for the rest"
+        assert len(alerts["rows"]) == MCP_CHANGES_ALERT_MAX_ROWS and alerts["truncated"] is True and alerts["counts"]["Crash"] == MCP_CHANGES_ALERT_MAX_ROWS + 4
+        assert alerts["note"] == f"Showing {MCP_CHANGES_ALERT_MAX_ROWS} of {MCP_CHANGES_ALERT_MAX_ROWS + 4} alerts; call get_alerts for the rest"
 
     def test_count_only_types_do_not_use_up_the_row_cap_or_truncate(self, mcp_client, book):
-        for index in range(MCP_ALERTS_MAX_ROWS + 3):
+        for index in range(MCP_CHANGES_ALERT_MAX_ROWS + 3):
             sql("INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, 'Moonshot', ?, 'sent')", (stamp(1, hours=1 + index % 20), f"m{index}"))
         sql("INSERT INTO system_notifications (timestamp, message_type, message_text, status) VALUES (?, 'DipRadar', 'ZZCHA bottom', 'sent')", (stamp(2),))
         alerts = part(mcp_client, "alerts")
-        assert alerts["total"] == MCP_ALERTS_MAX_ROWS + 4 and alerts["counts"]["Moonshot"] == MCP_ALERTS_MAX_ROWS + 3
+        assert alerts["total"] == MCP_CHANGES_ALERT_MAX_ROWS + 4 and alerts["counts"]["Moonshot"] == MCP_CHANGES_ALERT_MAX_ROWS + 3
         assert [r["type"] for r in alerts["rows"]] == ["DipRadar"] and alerts["truncated"] is False and "note" not in alerts
 
 
