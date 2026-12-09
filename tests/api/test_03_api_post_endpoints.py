@@ -22,7 +22,7 @@ from unittest.mock import patch, MagicMock, AsyncMock
 import pytest
 from starlette.background import BackgroundTasks as _StarletteBackgroundTasks
 
-pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "alert_state", "asset_profiles", "freetrade_eu_listings", "market_pulse_cache", "market_universe", "quant_scan_states", "stock_signals", "system_notifications", "xray_returns_cache", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "alert_state", "asset_profiles", "freetrade_listings", "market_pulse_cache", "market_universe", "quant_scan_states", "stock_signals", "system_notifications", "xray_returns_cache", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 
 
@@ -272,7 +272,7 @@ def _seed_eu_listing(symbol, status="pending", **cols):
     try:
         names = ", ".join(["country", "symbol", *cols])
         marks = ", ".join("?" * (len(cols) + 2))
-        conn.execute(f"INSERT OR REPLACE INTO freetrade_eu_listings ({names}) VALUES ({marks})", ("FI", symbol, *cols.values()))
+        conn.execute(f"INSERT OR REPLACE INTO freetrade_listings ({names}) VALUES ({marks})", ("FI", symbol, *cols.values()))
         conn.commit()
     finally:
         conn.close()
@@ -283,7 +283,7 @@ def _eu_status(symbol):
 
     conn = get_connection()
     try:
-        return conn.execute("SELECT status, ticker FROM freetrade_eu_listings WHERE symbol = ?", (symbol,)).fetchone()
+        return conn.execute("SELECT status, ticker FROM freetrade_listings WHERE symbol = ?", (symbol,)).fetchone()
     finally:
         conn.close()
 
@@ -293,13 +293,13 @@ def test_freetrade_eu_mapping_sets_and_clears_a_manual_ticker(client):
     _seed_eu_listing("ZZAPIKh", currency="EUR")
     info = {"regularMarketPrice": 8.1, "exchange": "HEL", "currency": "EUR"}
     with patch("accounts.freetrade_eu.yahoo_engine.get_ticker_info", return_value=info):
-        resp = client.post("/api/universe/freetrade-eu-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": "zzapik.he"})
+        resp = client.post("/api/universe/freetrade-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": "zzapik.he"})
     assert resp.status_code == 200, resp.text
     body = _json(resp)
     assert body["ticker"] == "ZZAPIK.HE" and "ZZAPIK.HE" in body["message"]
     assert tuple(_eu_status("ZZAPIKh")) == ("manual", "ZZAPIK.HE")
 
-    resp = client.post("/api/universe/freetrade-eu-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": "  "})
+    resp = client.post("/api/universe/freetrade-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": "  "})
     assert resp.status_code == 200, resp.text
     assert _json(resp)["ticker"] is None and "cleared" in _json(resp)["message"]
     assert tuple(_eu_status("ZZAPIKh")) == ("pending", None)
@@ -311,13 +311,13 @@ def test_freetrade_eu_mapping_response_status_is_success_per_the_api_convention(
     _seed_eu_listing("ZZAPIKh", currency="EUR")
     info = {"regularMarketPrice": 8.1, "exchange": "HEL", "currency": "EUR"}
     with patch("accounts.freetrade_eu.yahoo_engine.get_ticker_info", return_value=info):
-        resp = client.post("/api/universe/freetrade-eu-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": ticker})
+        resp = client.post("/api/universe/freetrade-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": ticker})
     assert resp.status_code == 200 and _json(resp)["status"] == "success"
 
 
 @pytest.mark.api
 def test_freetrade_eu_mapping_answers_404_for_an_unknown_entry(client):
-    resp = client.post("/api/universe/freetrade-eu-mapping", json={"country": "FI", "symbol": "ZZNOPEh", "ticker": "ZZNOPE.HE"})
+    resp = client.post("/api/universe/freetrade-mapping", json={"country": "FI", "symbol": "ZZNOPEh", "ticker": "ZZNOPE.HE"})
     assert resp.status_code == 404
     assert _json(resp)["status"] == "error"
 
@@ -331,7 +331,7 @@ def test_freetrade_eu_mapping_answers_404_for_an_unknown_entry(client):
 def test_freetrade_eu_mapping_answers_422_with_the_reason_and_stores_nothing(client, ticker, info, fragment):
     _seed_eu_listing("ZZAPIKh", currency="EUR")
     with patch("accounts.freetrade_eu.yahoo_engine.get_ticker_info", return_value=info):
-        resp = client.post("/api/universe/freetrade-eu-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": ticker})
+        resp = client.post("/api/universe/freetrade-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": ticker})
     assert resp.status_code == 422
     assert fragment in _json(resp)["message"]
     assert tuple(_eu_status("ZZAPIKh")) == ("pending", None)
@@ -341,7 +341,7 @@ def test_freetrade_eu_mapping_answers_422_with_the_reason_and_stores_nothing(cli
 def test_freetrade_eu_mapping_answers_503_with_fixed_text_when_yahoo_fails(client):
     _seed_eu_listing("ZZAPIKh")
     with patch("accounts.freetrade_eu.yahoo_engine.get_ticker_info", side_effect=RuntimeError("secret detail")):
-        resp = client.post("/api/universe/freetrade-eu-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": "ZZAPIK.HE"})
+        resp = client.post("/api/universe/freetrade-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": "ZZAPIK.HE"})
     assert resp.status_code == 503
     assert "secret detail" not in resp.text
     assert tuple(_eu_status("ZZAPIKh")) == ("pending", None)
@@ -352,7 +352,7 @@ def test_freetrade_eu_mapping_answers_500_not_503_when_the_failure_is_not_yahoo(
     """A database failure is not reported as Yahoo being unreachable."""
     _seed_eu_listing("ZZAPIKh")
     with patch("api.routes_triggers.set_manual_mapping", side_effect=RuntimeError("database is locked")):
-        resp = client.post("/api/universe/freetrade-eu-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": "ZZAPIK.HE"})
+        resp = client.post("/api/universe/freetrade-mapping", json={"country": "FI", "symbol": "ZZAPIKh", "ticker": "ZZAPIK.HE"})
     assert resp.status_code == 500
     assert "database is locked" not in resp.text
 
@@ -367,13 +367,13 @@ def test_freetrade_eu_mapping_answers_500_not_503_when_the_failure_is_not_yahoo(
     {"symbol": "X"},
 ])
 def test_freetrade_eu_mapping_rejects_a_malformed_body(client, body):
-    resp = client.post("/api/universe/freetrade-eu-mapping", json=body)
+    resp = client.post("/api/universe/freetrade-mapping", json=body)
     assert resp.status_code == 422
 
 
 @pytest.mark.api
 def test_freetrade_eu_mapping_needs_a_login(raw_client):
-    resp = raw_client.post("/api/universe/freetrade-eu-mapping", json={"country": "FI", "symbol": "X", "ticker": None})
+    resp = raw_client.post("/api/universe/freetrade-mapping", json={"country": "FI", "symbol": "X", "ticker": None})
     assert resp.status_code in (302, 401, 403)
 
 

@@ -216,7 +216,7 @@ def offline_yahoo():
         "get_insider_transactions": None, "get_earnings_dates": None, "get_fund_holdings": None,
         "get_fund_sector_weightings": None, "get_ticker_actions": None, "get_unadjusted_history": None,
         "get_annual_financials": (None, None, None), "_fetch_fx_rate": None,
-        "get_single_ticker_history": None, "search_by_isin": None, "search_ticker": None,
+        "get_single_ticker_history": None, "search_ticker": None,
     }
     with contextlib.ExitStack() as stack:
         for name, answer in answers.items():

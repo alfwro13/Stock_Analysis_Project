@@ -12,7 +12,7 @@ import pytest
 from accounts import freetrade_eu as eu
 from db.database import get_connection
 
-pytestmark = pytest.mark.restore_tables("market_universe", "freetrade_eu_listings")
+pytestmark = pytest.mark.restore_tables("market_universe", "freetrade_listings")
 
 ISIN = "FR0000031023"
 
@@ -48,7 +48,7 @@ def _insert(country, symbol, status="pending", **cols):
     try:
         names = ", ".join(["country", "symbol", *cols])
         marks = ", ".join("?" * (len(cols) + 2))
-        conn.execute(f"INSERT OR REPLACE INTO freetrade_eu_listings ({names}) VALUES ({marks})", (country, symbol, *cols.values()))
+        conn.execute(f"INSERT OR REPLACE INTO freetrade_listings ({names}) VALUES ({marks})", (country, symbol, *cols.values()))
         conn.commit()
     finally:
         conn.close()
@@ -57,7 +57,7 @@ def _insert(country, symbol, status="pending", **cols):
 def _listing_row(country, symbol):
     conn = get_connection()
     try:
-        return conn.execute("SELECT * FROM freetrade_eu_listings WHERE country = ? AND symbol = ?", (country, symbol)).fetchone()
+        return conn.execute("SELECT * FROM freetrade_listings WHERE country = ? AND symbol = ?", (country, symbol)).fetchone()
     finally:
         conn.close()
 
@@ -361,3 +361,142 @@ class TestEuListingsForReview:
         out = eu.eu_listings_for_review()
         assert out["listings"] == []
         assert out["counts"] == {"pending": 0, "resolved": 0, "unresolved": 0, "manual": 0, "page_missing": 0}
+
+
+FUND_ISIN = "GB00ZZEUFND1"
+FUND_INFO = {"regularMarketPrice": 101.5, "exchange": "LSE", "currency": "GBp"}
+
+
+def _lse(symbol="0PZZEU1.L", exchange="LSE", quote_type=None):
+    return {"symbol": symbol, "exchange": exchange, "quote_type": quote_type}
+
+
+class TestResolveFund:
+
+    @pytest.fixture(autouse=True)
+    def _yahoo(self):
+        with patch("accounts.freetrade_eu.yahoo_engine.isin_listings") as listings, \
+             patch("accounts.freetrade_eu.yahoo_engine.get_ticker_info") as info:
+            listings.return_value = [_lse()]
+            info.return_value = dict(FUND_INFO)
+            self.listings, self.info = listings, info
+            yield
+
+    @pytest.mark.parametrize("currency", ["GBP", "GBp", "GBX"])
+    def test_one_lse_listing_with_a_sterling_quote_resolves_whatever_its_quote_type(self, currency):
+        self.info.return_value = dict(FUND_INFO, currency=currency)
+        assert eu.resolve_fund(FUND_ISIN) == ("resolved", "0PZZEU1.L", None)
+        self.info.assert_called_once_with("0PZZEU1.L", raise_errors=True)
+
+    def test_other_exchanges_and_symbols_are_ignored_and_a_repeated_symbol_counts_once(self):
+        self.listings.return_value = [_lse("0PZZEU1.L"), _lse("0PZZEU1.L"), _lse("ZZEU.DE", "GER"), _lse("ZZEU", "LSE")]
+        assert eu.resolve_fund(FUND_ISIN)[:2] == ("resolved", "0PZZEU1.L")
+
+    def test_no_lse_listing_is_unresolved_without_asking_for_a_quote(self):
+        self.listings.return_value = [_lse("ZZEU.DE", "GER")]
+        status, ticker, reason = eu.resolve_fund(FUND_ISIN)
+        assert (status, ticker) == ("unresolved", None) and FUND_ISIN in reason and "London Stock Exchange" in reason
+        self.info.assert_not_called()
+
+    def test_two_lse_listings_are_unresolved_and_named(self):
+        self.listings.return_value = [_lse("0PZZEU1.L"), _lse("0PZZEU2.L")]
+        status, ticker, reason = eu.resolve_fund(FUND_ISIN)
+        assert (status, ticker) == ("unresolved", None) and "0PZZEU1.L" in reason and "0PZZEU2.L" in reason
+        self.info.assert_not_called()
+
+    @pytest.mark.parametrize("info,text", [
+        (None, "no quote"),
+        (dict(FUND_INFO, regularMarketPrice=None), "no quote"),
+        (dict(FUND_INFO, exchange="IOB"), "IOB"),
+        (dict(FUND_INFO, currency="EUR"), "not sterling"),
+        (dict(FUND_INFO, currency=None), "not sterling"),
+    ])
+    def test_a_quote_that_does_not_fit_is_unresolved(self, info, text):
+        self.info.return_value = info
+        status, ticker, reason = eu.resolve_fund(FUND_ISIN)
+        assert (status, ticker) == ("unresolved", None) and text in reason
+
+    @pytest.mark.parametrize("target", ["listings", "info"])
+    def test_a_failed_yahoo_call_raises(self, target):
+        getattr(self, target).side_effect = RuntimeError("HTTP 429")
+        with pytest.raises(RuntimeError):
+            eu.resolve_fund(FUND_ISIN)
+
+
+class TestFundMapping:
+
+    @pytest.fixture(autouse=True)
+    def _yahoo(self):
+        with patch("accounts.freetrade_eu.yahoo_engine.get_ticker_info") as info:
+            info.return_value = dict(FUND_INFO)
+            self.info = info
+            yield
+
+    def test_a_l_ticker_is_accepted_for_a_fund_and_flagged_as_a_mutual_fund(self):
+        _insert("GB", FUND_ISIN, "unresolved", reason="x", isin=FUND_ISIN)
+        result = eu.set_manual_mapping("GB", FUND_ISIN, " 0pzzeu1.l ")
+        assert result == {"country": "GB", "symbol": FUND_ISIN, "mapping_status": "manual", "ticker": "0PZZEU1.L"}
+        assert _listing_row("GB", FUND_ISIN)["status"] == "manual"
+        uni = _universe("0PZZEU1.L")
+        assert (uni["is_freetrade"], uni["quote_type"], uni["exchange"]) == (1, "MUTUALFUND", "UK Mutual Fund")
+
+    def test_the_same_l_ticker_is_refused_for_an_eu_entry(self):
+        _insert("FI", "KESKBh")
+        with pytest.raises(eu.MappingError, match="bad_ticker"):
+            eu.set_manual_mapping("FI", "KESKBh", "0PZZEU1.L")
+        self.info.assert_not_called()
+
+    @pytest.mark.parametrize("ticker", ["ZZEU.HE", "ZZEU", "AAPL"])
+    def test_a_fund_needs_a_l_ticker(self, ticker):
+        _insert("GB", FUND_ISIN, isin=FUND_ISIN)
+        with pytest.raises(eu.MappingError, match="bad_fund_ticker"):
+            eu.set_manual_mapping("GB", FUND_ISIN, ticker)
+        self.info.assert_not_called()
+
+    def test_a_non_sterling_fund_quote_is_refused(self):
+        _insert("GB", FUND_ISIN, isin=FUND_ISIN)
+        self.info.return_value = dict(FUND_INFO, currency="USD")
+        with pytest.raises(eu.MappingError, match="fund_currency_mismatch"):
+            eu.set_manual_mapping("GB", FUND_ISIN, "0PZZEU1.L")
+        assert _listing_row("GB", FUND_ISIN)["status"] == "pending"
+
+    def test_remapping_a_pending_fund_unflags_its_legacy_ticker_and_clearing_returns_it_to_pending(self):
+        _insert("GB", FUND_ISIN, ticker="0PZZEUOLD.L", isin=FUND_ISIN)
+        conn = get_connection()
+        try:
+            conn.execute("INSERT OR REPLACE INTO market_universe (ticker, is_freetrade) VALUES ('0PZZEUOLD.L', 1)")
+            conn.commit()
+        finally:
+            conn.close()
+        eu.set_manual_mapping("GB", FUND_ISIN, "0PZZEU1.L")
+        assert _universe("0PZZEUOLD.L")["is_freetrade"] == 0
+        assert eu.set_manual_mapping("GB", FUND_ISIN, None)["mapping_status"] == "pending"
+        row = _listing_row("GB", FUND_ISIN)
+        assert (row["status"], row["ticker"]) == ("pending", None)
+        assert _universe("0PZZEU1.L")["is_freetrade"] == 0
+
+
+class TestFundListings:
+
+    def test_fund_rows_are_in_the_review_list_with_the_fund_label_and_never_due_for_a_page(self):
+        _insert("GB", FUND_ISIN, "unresolved", reason="Yahoo lists none.", isin=FUND_ISIN)
+        _insert("GB", "GB00ZZEUFND2", "pending", isin="GB00ZZEUFND2")
+        out = eu.eu_listings_for_review()
+        row = next(l for l in out["listings"] if l["symbol"] == FUND_ISIN)
+        assert (row["venue"], row["status"]) == ("UK Mutual Fund", "unresolved")
+        conn = get_connection()
+        try:
+            assert ("GB", "GB00ZZEUFND2") not in eu.due_listings(conn.cursor())
+            assert eu.pending_funds(conn.cursor(), 10).count("GB00ZZEUFND2") == 1
+        finally:
+            conn.close()
+
+    def test_only_a_gb_fund_with_a_stored_ticker_is_flagged_while_pending(self):
+        _insert("GB", FUND_ISIN, "pending", ticker="0PZZEUOLD.L", isin=FUND_ISIN)
+        _insert("FI", "KESKBh", "pending", ticker="KESKOB.HE")
+        conn = get_connection()
+        try:
+            flagged = {t for _, _, t in eu.flagged_listings(conn.cursor())}
+        finally:
+            conn.close()
+        assert "0PZZEUOLD.L" in flagged and "KESKOB.HE" not in flagged

@@ -1,10 +1,8 @@
 """
 tests/accounts/test_freetrade_engine.py  ── FREETRADE ENGINE
 
-Covers resolve_ticker() for all 5 routing branches:
-  - MUTUAL_FUND_EXCHANGE + ISIN in cache → returns cached value
-  - MUTUAL_FUND_EXCHANGE + ISIN not in cache, HTTP success → resolves via Yahoo
-  - MUTUAL_FUND_EXCHANGE + no ISIN / HTTP failure → appends .L fallback
+Covers resolve_ticker() routing:
+  - MUTUAL_FUND_EXCHANGE → (None, False): UK funds resolve through freetrade_listings, never by a guessed symbol
   - US MIC → dots replaced with hyphens, uppercased
   - Unsupported MIC → (None, False)
   - Supported non-US MIC → appends .L
@@ -26,7 +24,7 @@ from accounts import freetrade_engine as ft
 from accounts.freetrade_engine import resolve_ticker
 from db.database import get_connection
 
-pytestmark = pytest.mark.restore_tables("market_universe", "freetrade_eu_listings")
+pytestmark = pytest.mark.restore_tables("market_universe", "freetrade_listings")
 
 FT_CONFIG = {
     "US_MICS": ["XNAS", "XNYS", "BATS"],
@@ -39,59 +37,26 @@ FT_CONFIG = {
 
 class TestMutualFundExchange:
 
-    def test_isin_in_cache_returns_cached_symbol(self):
-        cache = {"GB00B3X7QG63": "VWRL.L"}
-        ticker, mapped = resolve_ticker("VWRL", "GB00B3X7QG63", "MUTUAL_FUND_EXCHANGE", cache, FT_CONFIG)
-        assert ticker == "VWRL.L"
-        assert mapped is True
-
-    def test_isin_not_in_cache_http_success_resolves_symbol(self):
-        cache = {}
-        with patch("accounts.freetrade_engine.yahoo_engine.search_by_isin", return_value="VANEA.L"), \
-             patch("accounts.freetrade_engine.time.sleep"):
-            ticker, mapped = resolve_ticker("VANEA", "IE00B3RBWM25", "MUTUAL_FUND_EXCHANGE", cache, FT_CONFIG)
-
-        assert ticker == "VANEA.L"
-        assert mapped is True
-        assert cache.get("IE00B3RBWM25") == "VANEA.L"
-
-    def test_isin_not_in_cache_http_failure_falls_back_to_dot_l(self):
-        cache = {}
-        with patch("accounts.freetrade_engine.yahoo_engine.search_by_isin", side_effect=Exception("timeout")), \
-             patch("accounts.freetrade_engine.time.sleep"):
-            ticker, mapped = resolve_ticker("ACWI", "IE00B6R52259", "MUTUAL_FUND_EXCHANGE", cache, FT_CONFIG)
-
-        assert ticker == "ACWI.L"
-        assert mapped is True
-
-    def test_nan_isin_falls_back_to_dot_l(self):
-        cache = {}
-        ticker, mapped = resolve_ticker("HSBA", float("nan"), "MUTUAL_FUND_EXCHANGE", cache, FT_CONFIG)
-        assert ticker == "HSBA.L"
-        assert mapped is True
-
-    def test_empty_isin_string_falls_back_to_dot_l(self):
-        cache = {}
-        ticker, mapped = resolve_ticker("HSBA", "   ", "MUTUAL_FUND_EXCHANGE", cache, FT_CONFIG)
-        assert ticker == "HSBA.L"
-        assert mapped is True
+    @pytest.mark.parametrize("symbol", ["VWRL", "GB00B3X7QG63", "ABC.X"])
+    def test_a_fund_is_never_resolved_by_a_guess(self, symbol):
+        assert resolve_ticker(symbol, "MUTUAL_FUND_EXCHANGE", FT_CONFIG) == (None, False)
 
 
 class TestUsMics:
 
     def test_xnas_ticker_returned_uppercased(self):
-        ticker, mapped = resolve_ticker("aapl", None, "XNAS", {}, FT_CONFIG)
+        ticker, mapped = resolve_ticker("aapl", "XNAS", FT_CONFIG)
         assert ticker == "AAPL"
         assert mapped is True
 
     def test_dot_replaced_with_hyphen_for_us(self):
         """BRK.B must become BRK-B, not BRK.B."""
-        ticker, mapped = resolve_ticker("BRK.B", None, "XNYS", {}, FT_CONFIG)
+        ticker, mapped = resolve_ticker("BRK.B", "XNYS", FT_CONFIG)
         assert ticker == "BRK-B"
         assert mapped is True
 
     def test_bats_mic_treated_as_us(self):
-        ticker, mapped = resolve_ticker("SPY", None, "BATS", {}, FT_CONFIG)
+        ticker, mapped = resolve_ticker("SPY", "BATS", FT_CONFIG)
         assert ticker == "SPY"
         assert mapped is True
 
@@ -99,17 +64,17 @@ class TestUsMics:
 class TestUnsupportedMic:
 
     def test_xetr_not_in_exchanges_returns_none_false(self):
-        ticker, mapped = resolve_ticker("SAP", None, "XETR", {}, FT_CONFIG)
+        ticker, mapped = resolve_ticker("SAP", "XETR", FT_CONFIG)
         assert ticker is None
         assert mapped is False
 
     def test_xpar_not_in_exchanges_returns_none_false(self):
-        ticker, mapped = resolve_ticker("AIR", None, "XPAR", {}, FT_CONFIG)
+        ticker, mapped = resolve_ticker("AIR", "XPAR", FT_CONFIG)
         assert ticker is None
         assert mapped is False
 
     def test_unknown_mic_returns_none_false(self):
-        ticker, mapped = resolve_ticker("XYZ", None, "UNKN", {}, FT_CONFIG)
+        ticker, mapped = resolve_ticker("XYZ", "UNKN", FT_CONFIG)
         assert ticker is None
         assert mapped is False
 
@@ -117,29 +82,24 @@ class TestUnsupportedMic:
 class TestLondonEquities:
 
     def test_xlon_appends_dot_l(self):
-        ticker, mapped = resolve_ticker("SHEL", None, "XLON", {}, FT_CONFIG)
+        ticker, mapped = resolve_ticker("SHEL", "XLON", FT_CONFIG)
         assert ticker == "SHEL.L"
         assert mapped is True
 
     def test_trailing_dot_stripped_before_appending_l(self):
         """Freetrade exports RR. and BP. — must not become RR..L."""
-        ticker, mapped = resolve_ticker("RR.", None, "XLON", {}, FT_CONFIG)
+        ticker, mapped = resolve_ticker("RR.", "XLON", FT_CONFIG)
         assert ticker == "RR.L"
         assert mapped is True
 
     def test_internal_dot_becomes_hyphen_for_a_london_share_class(self):
         """Freetrade exports BT.A; Yahoo's symbol is BT-A.L, which is what index_engine and lse_scraper write."""
-        ticker, mapped = resolve_ticker("BT.A", None, "XLON", {}, FT_CONFIG)
+        ticker, mapped = resolve_ticker("BT.A", "XLON", FT_CONFIG)
         assert ticker == "BT-A.L"
         assert mapped is True
 
-    def test_internal_dot_becomes_hyphen_in_the_mutual_fund_fallback(self):
-        ticker, mapped = resolve_ticker("ABC.X", None, "MUTUAL_FUND_EXCHANGE", {}, FT_CONFIG)
-        assert ticker == "ABC-X.L"
-        assert mapped is True
-
     def test_whitespace_stripped_from_symbol(self):
-        ticker, mapped = resolve_ticker("  BP  ", None, "XLON", {}, FT_CONFIG)
+        ticker, mapped = resolve_ticker("  BP  ", "XLON", FT_CONFIG)
         assert ticker == "BP.L"
         assert mapped is True
 
@@ -179,7 +139,7 @@ def _listing(country, symbol, status="pending", **cols):
     try:
         names = ", ".join(["country", "symbol", *cols])
         marks = ", ".join("?" * (len(cols) + 2))
-        conn.execute(f"INSERT OR REPLACE INTO freetrade_eu_listings ({names}) VALUES ({marks})", (country, symbol, *cols.values()))
+        conn.execute(f"INSERT OR REPLACE INTO freetrade_listings ({names}) VALUES ({marks})", (country, symbol, *cols.values()))
         conn.commit()
     finally:
         conn.close()
@@ -188,7 +148,7 @@ def _listing(country, symbol, status="pending", **cols):
 def _listing_row(country, symbol):
     conn = get_connection()
     try:
-        return conn.execute("SELECT * FROM freetrade_eu_listings WHERE country = ? AND symbol = ?", (country, symbol)).fetchone()
+        return conn.execute("SELECT * FROM freetrade_listings WHERE country = ? AND symbol = ?", (country, symbol)).fetchone()
     finally:
         conn.close()
 
@@ -196,7 +156,7 @@ def _listing_row(country, symbol):
 def _listing_keys():
     conn = get_connection()
     try:
-        return {(r[0], r[1]) for r in conn.execute("SELECT country, symbol FROM freetrade_eu_listings")}
+        return {(r[0], r[1]) for r in conn.execute("SELECT country, symbol FROM freetrade_listings")}
     finally:
         conn.close()
 
@@ -204,7 +164,8 @@ def _listing_keys():
 @pytest.fixture
 def sync_env():
     with patch("accounts.freetrade_engine.load_isin_cache", return_value={}), \
-         patch("accounts.freetrade_engine.save_isin_cache"), \
+         patch("accounts.freetrade_engine.time.sleep"), \
+         patch("accounts.freetrade_eu.yahoo_engine.isin_listings", return_value=[]), \
          patch("accounts.freetrade_engine.load_blacklist", return_value=set()), \
          patch("accounts.freetrade_engine.load_config", return_value={"FREETRADE_MAPPINGS": FT_CONFIG}):
         yield
@@ -322,12 +283,114 @@ class TestSyncFreetradeUniverse:
         with pytest.raises(RuntimeError, match="no instruments"):
             _run_sync("<urlset></urlset>")
 
-    def test_fund_symbol_resolves_through_the_isin_and_is_a_mutual_fund(self):
-        with patch("accounts.freetrade_engine.yahoo_engine.search_by_isin", return_value="ZZFTFUND.L"), \
-             patch("accounts.freetrade_engine.time.sleep"):
-            result = _run_sync(_sitemap(("GB", "GB00B3X7QG63")), country="GB")
-        assert result["pages"] == {"ZZFTFUND.L": ("GB", "GB00B3X7QG63")}
-        assert _row("ZZFTFUND.L")["quote_type"] == "MUTUALFUND"
+
+FUND_ISIN, FUND2_ISIN = "GB00ZZFTFUN1", "GB00ZZFTFUN2"
+FUND_INFO = {"regularMarketPrice": 101.5, "exchange": "LSE", "currency": "GBp"}
+
+
+def _fund_yahoo(symbol="0PZZFT1.L", info=FUND_INFO):
+    return (patch("accounts.freetrade_eu.yahoo_engine.isin_listings",
+                  return_value=[{"symbol": symbol, "exchange": "LSE", "quote_type": None}]),
+            patch("accounts.freetrade_eu.yahoo_engine.get_ticker_info", return_value=info))
+
+
+@pytest.mark.usefixtures("sync_env")
+@patch("accounts.freetrade_engine.FREETRADE_SITEMAP_MIN_SHARE", 0.0)
+class TestSyncFunds:
+
+    def test_a_fund_is_registered_pending_without_a_ticker_and_is_not_flagged_before_its_check(self):
+        with patch("accounts.freetrade_engine.FREETRADE_FUND_CHECKS_PER_RUN", 0):
+            result = _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN)))
+        row = _listing_row("GB", FUND_ISIN)
+        assert (row["status"], row["ticker"], row["isin"]) == ("pending", None, FUND_ISIN)
+        assert result["pages"] == {"ZZFTUS": ("US", "ZZFTUS")}
+
+    def test_a_pending_fund_with_a_legacy_ticker_stays_flagged_until_checked(self):
+        with patch("accounts.freetrade_engine.load_isin_cache", return_value={FUND_ISIN: "0PZZFTOLD.L"}), \
+             patch("accounts.freetrade_engine.FREETRADE_FUND_CHECKS_PER_RUN", 0):
+            result = _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN)))
+        row = _listing_row("GB", FUND_ISIN)
+        assert (row["status"], row["ticker"]) == ("pending", "0PZZFTOLD.L")
+        uni = _row("0PZZFTOLD.L")
+        assert (uni["is_freetrade"], uni["exchange"], uni["quote_type"]) == (1, "Mutual Funds", "MUTUALFUND")
+        assert result["pages"]["0PZZFTOLD.L"] == ("GB", FUND_ISIN)
+
+    def test_the_legacy_cache_seeds_only_a_newly_registered_fund(self):
+        _listing("GB", FUND_ISIN, "resolved", ticker="0PZZFT1.L", isin=FUND_ISIN)
+        with patch("accounts.freetrade_engine.load_isin_cache", return_value={FUND_ISIN: "0PZZFTOLD.L"}):
+            _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN)))
+        assert _listing_row("GB", FUND_ISIN)["ticker"] == "0PZZFT1.L"
+
+    def test_a_checked_fund_is_resolved_flagged_with_the_fund_label_and_gets_a_page(self):
+        listings, info = _fund_yahoo()
+        with listings, info:
+            result = _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN)))
+        row = _listing_row("GB", FUND_ISIN)
+        assert (row["status"], row["ticker"], row["reason"]) == ("resolved", "0PZZFT1.L", None) and row["checked_at"]
+        uni = _row("0PZZFT1.L")
+        assert (uni["is_freetrade"], uni["exchange"], uni["quote_type"]) == (1, "Mutual Funds", "MUTUALFUND")
+        assert result["pages"]["0PZZFT1.L"] == ("GB", FUND_ISIN)
+        assert result["listed"] == 2 and result["new"] == 2
+
+    def test_an_unresolved_fund_drops_its_legacy_flag_and_is_not_checked_again(self):
+        with patch("accounts.freetrade_engine.load_isin_cache", return_value={FUND_ISIN: "0PZZFTOLD.L"}), \
+             patch("accounts.freetrade_engine.FREETRADE_FUND_CHECKS_PER_RUN", 0):
+            _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN)))
+        with patch("accounts.freetrade_eu.yahoo_engine.isin_listings", return_value=[]) as listings:
+            result = _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN)))
+            _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN)))
+        row = _listing_row("GB", FUND_ISIN)
+        assert (row["status"], row["ticker"]) == ("unresolved", None) and "London Stock Exchange" in row["reason"]
+        assert _row("0PZZFTOLD.L")["is_freetrade"] == 0
+        assert "0PZZFTOLD.L" not in result["pages"]
+        listings.assert_called_once_with(FUND_ISIN)
+
+    def test_a_yahoo_failure_leaves_the_fund_pending_and_flagged(self):
+        _listing("GB", FUND_ISIN, "pending", ticker="0PZZFTOLD.L", isin=FUND_ISIN)
+        _seed("0PZZFTOLD.L", quote_type="MUTUALFUND")
+        with patch("accounts.freetrade_eu.yahoo_engine.isin_listings", side_effect=RuntimeError("HTTP 429")):
+            result = _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN)))
+        assert _listing_row("GB", FUND_ISIN)["status"] == "pending"
+        assert _row("0PZZFTOLD.L")["is_freetrade"] == 1
+        assert "0PZZFTOLD.L" in result["pages"]
+
+    def test_repeated_yahoo_failures_end_the_check_run(self):
+        isins = [f"GB00ZZFTF{i:03d}" for i in range(ft.FREETRADE_ENRICH_MAX_FAILURES + 3)]
+        with patch("accounts.freetrade_eu.yahoo_engine.isin_listings", side_effect=RuntimeError("HTTP 429")) as listings:
+            _run_sync(_sitemap(("US", "ZZFTUS"), *[("GB", i) for i in isins]))
+        assert listings.call_count == ft.FREETRADE_ENRICH_MAX_FAILURES
+
+    def test_the_run_checks_at_most_the_per_run_limit_and_tickerless_funds_first(self):
+        _listing("GB", FUND2_ISIN, "pending", ticker="0PZZFTOLD2.L", isin=FUND2_ISIN)
+        with patch("accounts.freetrade_engine.FREETRADE_FUND_CHECKS_PER_RUN", 1), \
+             patch("accounts.freetrade_eu.yahoo_engine.isin_listings", return_value=[]) as listings:
+            _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN), ("GB", FUND2_ISIN)))
+        listings.assert_called_once_with(FUND_ISIN)
+        assert _listing_row("GB", FUND2_ISIN)["status"] == "pending"
+
+    def test_a_blacklisted_resolved_fund_is_not_flagged(self):
+        listings, info = _fund_yahoo()
+        with listings, info, patch("accounts.freetrade_engine.load_blacklist", return_value={"0PZZFT1.L"}):
+            result = _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN)))
+        assert _listing_row("GB", FUND_ISIN)["status"] == "resolved"
+        assert _row("0PZZFT1.L") is None and "0PZZFT1.L" not in result["pages"]
+
+    def test_a_full_run_prunes_a_fund_the_sitemap_dropped_and_keeps_a_listed_one(self):
+        _listing("GB", FUND_ISIN, "resolved", ticker="0PZZFT1.L", isin=FUND_ISIN)
+        _listing("GB", FUND2_ISIN, "resolved", ticker="0PZZFT2.L", isin=FUND2_ISIN)
+        _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN)))
+        assert ("GB", FUND_ISIN) in _listing_keys() and ("GB", FUND2_ISIN) not in _listing_keys()
+
+    def test_a_us_only_run_checks_no_funds(self):
+        _listing("GB", FUND_ISIN, "pending", isin=FUND_ISIN)
+        with patch("accounts.freetrade_eu.yahoo_engine.isin_listings") as listings:
+            _run_sync(_sitemap(("US", "ZZFTUS"), ("GB", FUND_ISIN)), country="US")
+        listings.assert_not_called()
+
+    def test_fund_entries_are_not_mapped_as_london_equities(self):
+        with patch("accounts.freetrade_engine.FREETRADE_FUND_CHECKS_PER_RUN", 0):
+            result = _run_sync(_sitemap(("GB", "ZZFTSHEL"), ("GB", FUND_ISIN)))
+        assert set(result["pages"]) == {"ZZFTSHEL.L"}
 
 
 @pytest.mark.usefixtures("sync_env")
@@ -797,9 +860,20 @@ class TestEnrichmentBreakdown:
         assert b["eligible_count"] == 6
         assert b["pending_count"] == 4 + 2
         assert b["page_missing_count"] == 2
-        assert (b["eu_pending_count"], b["eu_resolved_count"], b["eu_manual_count"], b["eu_unresolved_count"]) == (3, 1, 1, 2)
+        assert (b["listing_pending_count"], b["listing_resolved_count"], b["listing_manual_count"], b["listing_unresolved_count"]) == (3, 1, 1, 2)
         assert b["page_missing_retry_days"] == ft.FREETRADE_PAGE_MISSING_RETRY_DAYS
         assert b["runs_to_clear"] == 3
+
+    def test_pending_uk_funds_count_in_the_tiles_but_are_not_queued_for_a_page(self):
+        _listing("GB", "GB00ZZEBFND1", "pending", isin="GB00ZZEBFND1")
+        with patch("accounts.freetrade_engine.load_config", return_value=self._cfg()):
+            b = ft.enrichment_breakdown()
+        assert b["listing_pending_count"] == 1
+        conn = get_connection()
+        try:
+            assert ft.due_listings(conn.cursor()) == []
+        finally:
+            conn.close()
 
     def test_days_to_clear_follows_the_frequency(self):
         self._seed_mix()

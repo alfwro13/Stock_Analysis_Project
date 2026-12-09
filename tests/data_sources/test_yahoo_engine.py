@@ -1535,64 +1535,6 @@ class TestStats:
         assert self.eng.get_stats()["cached_keys"] == 1
 
 
-# ─── TestSearchByIsin ────────────────────────────────────────────────────────
-
-class TestSearchByIsin:
-
-    def setup_method(self):
-        self.eng = YahooEngine()
-
-    def _mock_session(self, status_code, json_body):
-        """Returns a context-manager mock whose __enter__ yields a session with .get()."""
-        fake_resp = MagicMock()
-        fake_resp.status_code = status_code
-        fake_resp.json.return_value = json_body
-        fake_session = MagicMock()
-        fake_session.get.return_value = fake_resp
-        mock_ctx = MagicMock()
-        mock_ctx.__enter__ = lambda s: fake_session
-        mock_ctx.__exit__ = MagicMock(return_value=False)
-        return mock_ctx
-
-    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
-    def test_returns_symbol_on_success(self, mock_ctx):
-        mock_ctx.return_value = self._mock_session(
-            200, {"quotes": [{"symbol": "VANEA.L"}, {"symbol": "VANEA.AS"}]}
-        )
-        result = self.eng.search_by_isin("IE00B3RBWM25")
-        assert result == "VANEA.L"
-
-    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
-    def test_caches_result(self, mock_ctx):
-        mock_ctx.return_value = self._mock_session(200, {"quotes": [{"symbol": "SPY"}]})
-        self.eng.search_by_isin("US78462F1030")
-        mock_ctx.reset_mock()
-        # Second call must hit cache — yahoo_connection_boundary not entered again
-        result = self.eng.search_by_isin("US78462F1030")
-        mock_ctx.assert_not_called()
-        assert result == "SPY"
-
-    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
-    def test_returns_none_on_empty_quotes(self, mock_ctx):
-        mock_ctx.return_value = self._mock_session(200, {"quotes": []})
-        assert self.eng.search_by_isin("XX0000000000") is None
-
-    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
-    def test_returns_none_on_non_200(self, mock_ctx):
-        mock_ctx.return_value = self._mock_session(404, {})
-        assert self.eng.search_by_isin("XX0000000001") is None
-
-    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
-    def test_returns_none_on_quote_missing_symbol_key(self, mock_ctx):
-        mock_ctx.return_value = self._mock_session(200, {"quotes": [{"name": "No Symbol"}]})
-        assert self.eng.search_by_isin("XX0000000002") is None
-
-    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
-    def test_returns_none_on_exception(self, mock_ctx):
-        mock_ctx.side_effect = RuntimeError("connection refused")
-        assert self.eng.search_by_isin("XX0000000003") is None
-
-
 # ─── TestIsinListings ────────────────────────────────────────────────────────
 
 class TestIsinListings:

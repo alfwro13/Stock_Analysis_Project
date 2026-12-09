@@ -890,26 +890,6 @@ class YahooEngine:
             logger.error("get_single_ticker_history failed for %s", ticker, exc_info=True)
         return None
 
-    def search_by_isin(self, isin: str) -> Optional[str]:
-        """Return the first Yahoo Finance symbol for an ISIN, or None on failure."""
-        key = f"isin_search:{isin}"
-        cached = self._get(key)
-        if cached is not None:
-            return cached
-        try:
-            url = f"https://query2.finance.yahoo.com/v1/finance/search?q={isin}"
-            resp = _yahoo_call(f"ISIN search: {isin}", lambda session: session.get(url, timeout=10), locked=False)
-            if resp.status_code == 200:
-                quotes = resp.json().get("quotes", [])
-                if quotes:
-                    symbol = quotes[0].get("symbol")
-                    if symbol:
-                        self._set(key, symbol, _TTLS["isin_search"])
-                        return symbol
-        except Exception:
-            logger.debug("ISIN search failed for %s", isin, exc_info=True)
-        return None
-
     def isin_listings(self, isin: str) -> list[dict]:
         """Every listing Yahoo's search returns for an ISIN (symbol, exchange code, quote type); raises on a failed call so an empty list always means Yahoo knows no listing."""
         key = f"isin_listings:{isin}"

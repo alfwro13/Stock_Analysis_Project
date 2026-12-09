@@ -341,6 +341,17 @@ _TICKER_RISK_CONTRIBUTION_DDL = """
 """
 
 
+def _rename_freetrade_listings(cursor) -> None:
+    names = {r[0] for r in cursor.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('freetrade_eu_listings', 'freetrade_listings')")}
+    if "freetrade_eu_listings" not in names:
+        return
+    if "freetrade_listings" in names:
+        if cursor.execute("SELECT COUNT(*) FROM freetrade_listings").fetchone()[0]:
+            return
+        cursor.execute("DROP TABLE freetrade_listings")
+    cursor.execute("ALTER TABLE freetrade_eu_listings RENAME TO freetrade_listings")
+
+
 def init_db() -> None:
     conn = None
     try:
@@ -666,10 +677,11 @@ def init_db() -> None:
             )
         ''')
 
-        # One row per EU sitemap entry; status pending -> resolved | unresolved | manual. An unresolved entry is
-        # never retried automatically: only an exact ISIN match on the Freetrade venue, or the operator's own mapping, flags it.
+        _rename_freetrade_listings(cursor)
+        # One row per EU sitemap entry and per UK fund (country GB, symbol = ISIN); status pending -> resolved | unresolved | manual. An unresolved entry is
+        # never retried automatically: only an exact ISIN match on the Freetrade venue (the London Stock Exchange for a fund), or the operator's own mapping, flags it.
         cursor.execute('''
-            CREATE TABLE IF NOT EXISTS freetrade_eu_listings (
+            CREATE TABLE IF NOT EXISTS freetrade_listings (
                 country TEXT NOT NULL,
                 symbol TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'pending',
@@ -2189,6 +2201,7 @@ def _migrate_yahoo_call_stats(conn, cursor) -> None:
 
 
 def migrate_db(conn, cursor) -> None:
+    _rename_freetrade_listings(cursor)
     # quant_scan_states PK normalization
     try:
         cursor.execute("PRAGMA table_info(quant_scan_states)")

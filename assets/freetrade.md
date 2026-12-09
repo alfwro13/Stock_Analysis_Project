@@ -19,13 +19,13 @@ The system executes this through a streamlined resolution architecture:
          \[US Fast-Path Filter\] ───► (country US) ───► Pass raw symbol  
                │  
                ▼  
- \[Mutual Fund ISIN Resolution\] ───► GB symbols shaped like an ISIN, translated to Yahoo identifiers via internal Search API  
+ \[Mutual Fund ISIN Resolution\] ───► GB symbols shaped like an ISIN, checked against Yahoo and flagged only on an exact match  
                │  
                ▼  
       \[UK Equities Mapping\]    ───► Appends standardized .L suffix to other GB symbols  
                │  
                ▼  
-  \[Strict Country Rejection\]  ───► Actively discards EU markets (AT, BE, DE, FI, FR, IT, NL, PT, SE)  
+  \[EU and UK Fund Routing\]  ───► EU markets (AT, BE, DE, FI, FR, IT, NL, PT, SE) and UK fund ISINs go to freetrade\_listings for exact-match checks  
                │  
                ▼  
  \[Dynamic Blacklist Validation\] ───► Drops assets stored in data/freetrade\_blacklist.json  
@@ -40,9 +40,9 @@ The system executes this through a streamlined resolution architecture:
 
 1. **Stream Extraction:** The engine downloads Freetrade's public sitemap (`https://web.freetrade.io/sitemap.xml`), which lists a country and a symbol for every instrument. It sets `is_freetrade` only; instrument names, subtitles and KIID links come from Freetrade Data Enrichment (section 7).  
 2. **US Fast-Path Bypass:** US instruments do not suffer from internal naming layout variances. The engine maps internal dots (.) to hyphens (-) and passes them directly to the database layer as US Equities.  
-3. **Mutual Fund ISIN Resolution:** Because UK Mutual Funds lack standardized ticker codes on external financial platforms, a GB symbol shaped like an ISIN (International Securities Identification Number) is queried against Yahoo Finance's internal search API to capture its proprietary local identifier (e.g., translating GB00BP9QDL57 to 0P0001SMTP.L). Answers are cached in `data/isin_ticker_cache.json`.  
+3. **Mutual Fund ISIN Resolution:** UK Mutual Funds have no ticker on the sitemap; a GB symbol shaped like an ISIN (International Securities Identification Number) is kept as an entry in `freetrade_listings` (country `GB`, symbol = the ISIN) with the same status machine as the EU instruments. The sync checks up to `constants.FREETRADE_FUND_CHECKS_PER_RUN` (300) pending funds per run, paced. A fund resolves only when Yahoo's ISIN search lists exactly one LSE `.L` symbol and that symbol's quote shows a price, the exchange LSE and sterling as currency (e.g. GB00BP9QDL57 to 0P0001SMTP.L); otherwise it becomes `unresolved` and is never retried automatically. An unresolved fund can be mapped by hand with a `.L` ticker in Settings. A failed Yahoo call leaves the fund `pending`. Tickers from `data/isin_ticker_cache.json` only seed these entries and stay pending until checked.
 4. **UK Equities Standardization:** Other GB instruments are London Stock Exchange equities (LSE) and get the Yahoo Finance .L suffix; a share-class dot becomes a hyphen exactly as for US symbols (Freetrade's `BT.A` resolves to `BT-A.L`, the symbol the index scrape and LSE scraper already write).  
-5. **EU Instruments:** The sitemap's instruments from FR, DE, IT, FI, NL, BE, AT, PT and SE are kept as entries in `freetrade_eu_listings` (status `pending`) instead of being flagged from their symbol. Freetrade Data Enrichment resolves them (section 7); the sync flags nothing for them itself. An entry from any other country that is neither US, GB nor one of these is skipped, and the run logs a warning naming those countries.  
+5. **EU Instruments:** The sitemap's instruments from FR, DE, IT, FI, NL, BE, AT, PT and SE are kept as entries in `freetrade_listings` (status `pending`) instead of being flagged from their symbol. Freetrade Data Enrichment resolves them (section 7); the sync flags nothing for them itself. An entry from any other country that is neither US, GB nor one of these is skipped, and the run logs a warning naming those countries.  
 6. **Completeness Guard:** If the sitemap lists fewer covered instruments than `constants.FREETRADE_SITEMAP_MIN_SHARE` (80%) of the currently flagged count, the run fails with an error and changes nothing, so a truncated or changed sitemap cannot wipe the flags.  
 7. **Schedule:** The scheduled Freetrade Broker Integration job follows the Frequency setting (Mon-Fri, Weekends Only or Every Day).
 
@@ -163,19 +163,19 @@ Freetrade Data Enrichment is an optional step of the Freetrade Broker Integratio
 * **Background thread:** the run uses its own thread outside Active Jobs, so it never holds back Restart or the git-pull auto-restart. A restart stops it and the next run carries on.  
 * **Queue:** Portfolio and Watchlist tickers first, then never-enriched instruments, then the oldest. An instrument is due when it was never enriched or was enriched more than 90 days ago (`FREETRADE_ENRICH_REFRESH_DAYS`). When `db.schema.migrate_db()` adds the `freetrade_enriched_at` column it stamps every row already flagged `is_freetrade`, so their stored name, subtitle and KIID link count as enriched and fall due 90 days later.  
 * **Early stop:** HTTP 403 or 429, or 5 consecutive failed pages (`FREETRADE_ENRICH_MAX_FAILURES`), end the run and send a Warning notification. A page without an instrument record counts as a failed page, so a changed page layout stops the run.  
-* **Missing pages:** a page answering 404, or carrying no instrument record, is stamped (`market_universe.freetrade_page_missing_at`, `freetrade_eu_listings.page_missing_at`) and not fetched again for `FREETRADE_PAGE_MISSING_RETRY_DAYS` (7) days. The stamp clears on the next good read.  
+* **Missing pages:** a page answering 404, or carrying no instrument record, is stamped (`market_universe.freetrade_page_missing_at`, `freetrade_listings.page_missing_at`) and not fetched again for `FREETRADE_PAGE_MISSING_RETRY_DAYS` (7) days. The stamp clears on the next good read.  
 * **Writes:** `company_name` only when empty; `freetrade_url` (KIID link), `isin`, subtitle and `quote_type` from Freetrade; `freetrade_enriched_at` records the UTC time (`NULL` = never enriched).  
-* **Settings panel:** tiles (Eligible, Enriched, Stale (>90d), Pending Now, Page Missing, EU Pending, EU Mapped, EU Unresolved) plus status lines, like the Fundamentals Data Profiler, and a **Run Enrichment Now** button (`POST /api/trigger-freetrade-enrichment`; `GET /api/universe/freetrade-enrichment-status`). A manual run is refused while a run or the Freetrade sync is going.  
+* **Settings panel:** tiles (Eligible, Enriched, Stale (>90d), Pending Now, Page Missing, EU/Fund Pending, EU/Fund Mapped, EU/Fund Unresolved) plus status lines, like the Fundamentals Data Profiler, and a **Run Enrichment Now** button (`POST /api/trigger-freetrade-enrichment`; `GET /api/universe/freetrade-enrichment-status`). A manual run is refused while a run or the Freetrade sync is going.  
 * **Workflow Monitor:** shown as a non-job node, Freetrade Data Enrichment.
 
 ### **EU instruments**
 
-The EU instruments of the sitemap (FR, DE, IT, FI, NL, BE, AT, PT, SE) are entries in `freetrade_eu_listings` (`country`, `symbol` primary key; `status` `pending`, `resolved`, `unresolved` or `manual`). Enrichment fetches each pending entry's Freetrade page after the Portfolio and Watchlist instruments and before the rest of the queue, and flags it only on an exact match. Nothing is guessed from symbol strings or names.
+The EU instruments of the sitemap (FR, DE, IT, FI, NL, BE, AT, PT, SE) are entries in `freetrade_listings` (`country`, `symbol` primary key; `status` `pending`, `resolved`, `unresolved` or `manual`). Enrichment fetches each pending entry's Freetrade page after the Portfolio and Watchlist instruments and before the rest of the queue, and flags it only on an exact match. Nothing is guessed from symbol strings or names.
 
 * **Page facts:** the page's ISIN, venue and currency. The venue is the page's exchange id, else the trailing venue letter of the sitemap symbol (`p`, `d`, `m`, `h`, `a`, `b`, `v`, `u`).  
 * **Yahoo match:** Yahoo's ISIN search must list exactly one symbol on that venue's Yahoo exchange, and that symbol's Yahoo quote must confirm the exchange, the currency and a price.  
 * **Venues:** Euronext Paris (`.PA`), Euronext Amsterdam (`.AS`), Euronext Brussels (`.BR`), Euronext Lisbon (`.LS`), Xetra (`.DE`), Borsa Italiana (`.MI`), Nasdaq Helsinki (`.HE`), Nasdaq Stockholm (`.ST`) and Wiener Börse (`.VI`). A flagged EU ticker carries one `market_universe.exchange` label per venue.  
 * **No exact match:** the entry becomes `unresolved` with a reason and is never retried automatically. When Yahoo has no symbol on the venue Freetrade trades on (for example an instrument traded on Xetra that Yahoo lists only on Euronext Brussels), it stays unresolved. A failed Yahoo call leaves the entry `pending`.  
-* **Manual mapping:** **Settings → Market Universe Pipeline → Freetrade Broker Integration → EU instruments to map** lists unresolved and manual entries. The operator enters a Yahoo ticker that is on a covered EU venue, has a Yahoo quote and matches the page currency (`POST /api/universe/freetrade-eu-mapping`), which flags it and sets the status `manual`. Clearing a manual mapping returns the entry to automatic matching.  
-* **Notification:** a run that leaves unresolved EU entries reports their number.  
+* **Manual mapping:** **Settings → Market Universe Pipeline → Freetrade Broker Integration → EU instruments and UK funds to map** lists unresolved and manual entries, UK funds included. The operator enters a Yahoo ticker that is on a covered EU venue (a `.L` ticker for a UK fund), has a Yahoo quote and matches the page currency (`POST /api/universe/freetrade-mapping`), which flags it and sets the status `manual`. Clearing a manual mapping returns the entry to automatic matching (for a UK fund, at the next Freetrade sync).  
+* **Notification:** a run that leaves unresolved listings (EU instruments and UK funds) reports their number.  
 * **Downstream:** the exchange hours and holiday calendars cover all nine suffixes (Paris, Amsterdam, Brussels and Lisbon share the Euronext bucket). The ML per-exchange label groups them by those buckets; an exchange with fewer than `ML_EXCHANGE_MIN_TICKERS` tickers is ranked against the whole date. The universe history step also fetches the flagged EU tickers.
