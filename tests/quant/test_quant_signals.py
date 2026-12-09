@@ -499,6 +499,62 @@ class TestPreemptiveVolatilityDefense:
         assert "Preemptive Defense Active" not in self._notes("Medium")
 
 
+class TestMissingProfileFieldsAreNull:
+    TICKERS = ("ZZQSNULL1", "ZZQSNULL2", "ZZQSNULL3")
+
+    def _row(self, ticker, info):
+        import numpy as np
+
+        idx = pd.date_range("2024-01-01", periods=260, freq="B")
+        close = np.linspace(100.0, 130.0, len(idx))
+        df = pd.DataFrame(
+            {"Open": close * 0.99, "High": close * 1.01, "Low": close * 0.98,
+             "Close": close, "Volume": np.full(len(idx), 1_000_000.0)},
+            index=idx,
+        )
+        engine = QuantEngine()
+        try:
+            with patch.object(engine, "load_parquet", return_value=df), \
+                 patch.object(engine, "load_fundamentals", return_value=info):
+                engine.analyze_ticker(ticker)
+        finally:
+            engine.close()
+        conn = _db.get_connection()
+        try:
+            return conn.execute("SELECT sector, country, trailing_pe FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()
+        finally:
+            conn.close()
+
+    def teardown_method(self):
+        conn = _db.get_connection()
+        try:
+            for ticker in self.TICKERS:
+                conn.execute("DELETE FROM stock_signals WHERE ticker=?", (ticker,))
+                conn.execute("DELETE FROM atr_stop_history WHERE ticker=?", (ticker,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_equity_without_sector_or_country_stores_null_and_keeps_pe(self):
+        row = self._row(self.TICKERS[0], {"shortName": "Test Co", "quoteType": "EQUITY", "currency": "USD", "trailingPE": 18.5})
+        assert row["sector"] is None and row["country"] is None
+        assert row["trailing_pe"] == 18.5
+
+    def test_empty_string_sector_and_country_store_null(self):
+        row = self._row(self.TICKERS[1], {"shortName": "Test Co", "quoteType": "EQUITY", "currency": "USD", "sector": "", "country": ""})
+        assert row["sector"] is None and row["country"] is None
+
+    def test_real_sector_and_country_are_kept(self):
+        row = self._row(self.TICKERS[1], {"shortName": "Test Co", "quoteType": "EQUITY", "currency": "USD",
+                                           "sector": "Technology", "country": "United Kingdom"})
+        assert (row["sector"], row["country"]) == ("Technology", "UK")
+
+    def test_fund_trailing_pe_is_null_and_sector_falls_back_to_fund(self):
+        row = self._row(self.TICKERS[2], {"shortName": "Test ETF", "quoteType": "ETF", "currency": "USD", "trailingPE": 25.0})
+        assert row["trailing_pe"] is None
+        assert row["sector"] == "Fund"
+
+
 def _scan_args(tmp_path, bars, closes=None):
     ticker = "TST_QS_TREND"
     (tmp_path / f"{ticker}.json").write_text(json.dumps({"shortName": "Test Co", "currency": "USD", "quoteType": "EQUITY"}))

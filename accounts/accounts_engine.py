@@ -25,7 +25,7 @@ from db.account_store import (
 from db.database import get_connection
 from backtesting.fx_conversion_helpers import cached_fx_close, fx_level_on
 from helpers.portfolio_service import get_rate_to_base
-from utils import csv_safe_cell, has_cached_fundamentals, is_excluded_from_yahoo_fetch, normalize_ticker, ignored_tickers_set, safe_ticker_filename
+from utils import csv_safe_cell, has_cached_fundamentals, is_excluded_from_yahoo_fetch, listing_name, normalize_ticker, ignored_tickers_set, safe_ticker_filename
 from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,7 @@ def resolve_watchlist_metadata(ticker: str) -> dict:
     info = yahoo_engine.get_ticker_info(ticker) or {}
     currency = info.get("currency")
     return {
-        "company_name": info.get("longName") or info.get("shortName"),
+        "company_name": listing_name(info, ticker),
         "currency": currency,
         "quote_type": info.get("quoteType"),
         "exchange": time_engine.ticker_exchange(ticker, currency) if currency else None,

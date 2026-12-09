@@ -1330,3 +1330,42 @@ def test_migrate_db_nulls_profile_placeholders_and_ticker_names_idempotently():
             assert names == {"ZZPH1.L": None, "ZZPH2": "Real Co"}
     finally:
         conn.close()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("asset_profiles", "stock_signals")
+def test_migrate_db_nulls_sector_country_fund_pe_and_summary_placeholders_idempotently():
+    conn = _conn()
+    try:
+        cursor = conn.cursor()
+        rows = (
+            ("ZZSPH1", "Unclassified", "Unknown", "EQUITY", 15.0),
+            ("ZZSPH2", "Unknown", "Unclassified", "EQUITY", 15.0),
+            ("ZZSPH3", "Fund", "UK", "ETF", 20.0),
+            ("ZZSPH4", "Fund", "UK", "MUTUALFUND", 21.0),
+            ("ZZSPH5", "Technology", "US", "EQUITY", 18.0),
+        )
+        for ticker, sector, country, quote_type, pe in rows:
+            conn.execute(
+                "INSERT OR REPLACE INTO stock_signals (ticker, sector, country, quote_type, trailing_pe) VALUES (?, ?, ?, ?, ?)",
+                (ticker, sector, country, quote_type, pe),
+            )
+        conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, business_summary) VALUES ('ZZSPH1', 'No business summary available.')")
+        conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, business_summary) VALUES ('ZZSPH5', 'Makes software.')")
+        conn.commit()
+        for _ in range(2):
+            db_schema.migrate_db(conn, cursor)
+            got = {r["ticker"]: (r["sector"], r["country"], r["trailing_pe"]) for r in conn.execute(
+                "SELECT ticker, sector, country, trailing_pe FROM stock_signals WHERE ticker LIKE 'ZZSPH%'")}
+            assert got == {
+                "ZZSPH1": (None, None, 15.0),
+                "ZZSPH2": (None, None, 15.0),
+                "ZZSPH3": ("Fund", "UK", None),
+                "ZZSPH4": ("Fund", "UK", None),
+                "ZZSPH5": ("Technology", "US", 18.0),
+            }
+            summaries = {r["ticker"]: r["business_summary"] for r in conn.execute(
+                "SELECT ticker, business_summary FROM asset_profiles WHERE ticker IN ('ZZSPH1', 'ZZSPH5')")}
+            assert summaries == {"ZZSPH1": None, "ZZSPH5": "Makes software."}
+    finally:
+        conn.close()

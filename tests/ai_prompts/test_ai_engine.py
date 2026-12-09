@@ -668,6 +668,26 @@ class TestADXAndBollingerBands:
         assert "Bollinger Band Position" in result
         assert "Bollinger Band Width" in result
 
+    def test_prompt_reads_unknown_sector_and_ticker_name_when_both_are_null(self):
+        from db import database as db
+        _seed_core_stock(CORE_TICKER)
+        conn = db.get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET sector = NULL, company_name = NULL WHERE ticker = ?", (CORE_TICKER,))
+            conn.commit()
+        finally:
+            conn.close()
+        ENGINE.invalidate_cache()
+        with (
+            patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
+            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("builtins.open", MagicMock(side_effect=FileNotFoundError)),
+        ):
+            result = ENGINE.generate_prompt(CORE_TICKER, "Quantamental Deep-Dive")
+        assert "Sector: Unknown" in result
+        assert "Sector: None" not in result
+        assert f"ASSET DATA: {CORE_TICKER} ({CORE_TICKER})" in result
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Feature: X-ray portfolio risk data injection

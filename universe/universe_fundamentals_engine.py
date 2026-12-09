@@ -435,15 +435,15 @@ def _get_pending_tickers(batch_size: int, freetrade_firewall: bool = False) -> l
 def _upsert_fundamentals(ticker: str, info: dict) -> None:
     quote_type = info.get('quoteType', 'EQUITY')
     company_name = listing_name(info, ticker)
-    sector = info.get('sector') or info.get('category') or 'Unknown'
+    sector = info.get('sector') or info.get('category') or ('Fund' if quote_type in ('ETF', 'MUTUALFUND') else None)
 
-    country_raw = info.get('country', 'Unknown')
+    country_raw = info.get('country') or None
     country = "UK" if country_raw == "United Kingdom" else ("US" if country_raw == "United States" else country_raw)
 
     currency     = info.get('currency', 'USD')
     current_price = info.get('regularMarketPrice') or info.get('previousClose')
 
-    trailing_pe    = info.get('trailingPE')
+    trailing_pe    = None if quote_type in ('ETF', 'MUTUALFUND') else info.get('trailingPE')
     forward_pe     = info.get('forwardPE')
     price_to_book, price_to_sales = currency_safe_price_ratios(info, currency, ticker)
     free_cash_flow = info.get('freeCashflow')

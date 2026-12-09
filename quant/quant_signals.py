@@ -213,7 +213,7 @@ class QuantEngine:
     def _fundamentals_from_profile(ticker: str) -> dict:
         """The `asset_profiles` row reshaped into the Yahoo `.info` keys analyze_ticker reads, for a
         ticker whose fundamentals dump was never fetched. Without it an empty dict falls through to
-        the 'USD'/'EQUITY'/'Unknown' defaults, which then overwrite the profile's correct values in
+        the 'USD'/'EQUITY' defaults, which then overwrite the profile's correct values in
         `stock_signals` — mistagging a GBP LSE ETF as USD and applying a phantom FX conversion to
         every price derived from it."""
         conn = None
@@ -550,12 +550,12 @@ class QuantEngine:
                 except Exception as ex:
                     logger.debug("Failed to fetch database fallback name for %s: %s", ticker, ex)
             
-            sector = info.get('category', info.get('sector', 'Fund')) if is_fund else info.get('sector', 'Unknown')
+            sector = (info.get('category') or info.get('sector') or 'Fund') if is_fund else (info.get('sector') or None)
             
             fifty_two_week_low = info.get('fiftyTwoWeekLow', None)
             fifty_two_week_high = info.get('fiftyTwoWeekHigh', None)
             
-            country_raw = info.get('country', 'Unknown')
+            country_raw = info.get('country') or None
             country = "UK" if country_raw == "United Kingdom" else ("US" if country_raw == "United States" else country_raw)
             
             ytd_return = info.get('ytdReturn', None)
@@ -563,7 +563,7 @@ class QuantEngine:
             nav_price = info.get('navPrice', None)
             expense_ratio = info.get('expenseRatio', info.get('annualReportExpenseRatio', None))
 
-            trailing_pe = info.get('trailingPE', None)
+            trailing_pe = None if is_fund else info.get('trailingPE')
             forward_pe = info.get('forwardPE', None)
             price_to_book, price_to_sales = currency_safe_price_ratios(info, currency, ticker)
             free_cash_flow = info.get('freeCashflow', None)
