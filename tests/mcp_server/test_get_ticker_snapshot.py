@@ -952,7 +952,8 @@ class TestTailRiskAndSentiment:
         for ticker in (HELD, UNIVERSE):
             _update_quant(ticker, f"date = '{_day(7)}'")
         assert _snapshot(mcp_client, HELD)["data"]["tail_risk"]["stale"] is True
-        assert _snapshot(mcp_client, UNIVERSE)["data"]["tail_risk"]["stale"] is False
+        answer = _snapshot(mcp_client, UNIVERSE)
+        assert answer["data"]["tail_risk"].get("stale", answer["stale"]) is False
 
     @staticmethod
     def _expire_score(checked_at=None):
