@@ -314,11 +314,11 @@ class TestEnvelopeBlock:
 
     def test_read_failure_gives_null_and_never_fails_the_tool(self, mcp_client, dip_tables):
         with patch("alerts.intraday_bottom_engine.monitor_overview", side_effect=RuntimeError("db down")):
-            body = tool_data(call(mcp_client, "get_investment_policy"))
-        assert body["dip_radar"] is None and body["data"]
+            body = tool_data(call(mcp_client, "get_watchlist"))
+        assert body["dip_radar"] is None and "data" in body
 
     def test_every_tool_response_carries_the_block(self, mcp_client, dip_tables):
-        assert tool_data(call(mcp_client, "get_investment_policy"))["dip_radar"] == []
+        assert tool_data(call(mcp_client, "get_watchlist"))["dip_radar"] == []
 
 
 class TestGetAlertsDipRadarFields:

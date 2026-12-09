@@ -220,7 +220,7 @@ def test_limit_caps_the_rows(mcp_client, engine):
 
 def test_as_of_is_the_older_of_the_risk_cache_and_the_price_date(mcp_client, engine):
     result = tool_data(call(mcp_client, "find_candidates", {"goal": "lower_heat"}))
-    assert result["data"]["as_of"].startswith(seed.today()) and result["data"]["stale"] is False
+    assert result["data"]["as_of"].startswith(seed.today()) and "stale" not in result["data"] and result["stale"] is False
 
 
 def test_tool_does_not_write(mcp_client, engine):

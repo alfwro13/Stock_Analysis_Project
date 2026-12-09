@@ -37,14 +37,14 @@ class TestDescriptionSize:
         assert len(server.instructions) <= MCP_DESCRIPTION_MAX_CHARS
 
     def test_the_tools_whose_units_stay_in_the_answer_are_pinned(self):
-        inline = {name for name, module in _tool_modules().items() if module._INLINE_UNITS}
+        inline = {name for name, module in _tool_modules().items() if getattr(module, "_INLINE_UNITS", None)}
         assert inline == INLINE_UNITS_TOOLS
 
     def test_every_other_tool_lists_its_result_fields_in_its_description(self, mcp_client):
         descriptions = {tool["name"]: tool["description"] for tool in rpc(mcp_client, "tools/list").json()["result"]["tools"]}
         for name, module in _tool_modules().items():
             units = _units_constant(module)
-            assert module._INLINE_UNITS == (None if name not in INLINE_UNITS_TOOLS else units), name
+            assert getattr(module, "_INLINE_UNITS", None) == (None if name not in INLINE_UNITS_TOOLS else units), name
             if name not in INLINE_UNITS_TOOLS and units:
                 assert "Result fields:" in descriptions[name], name
                 assert all(f"- {key}: " in descriptions[name] for key in units), name

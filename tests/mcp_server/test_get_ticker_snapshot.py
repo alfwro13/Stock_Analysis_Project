@@ -278,7 +278,7 @@ class TestHeldTicker:
         data = _snapshot(mcp_client)
         ml = data["data"]["ml"]
         scored = datetime.strptime(ml["confidence_as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        assert abs((datetime.now(timezone.utc) - scored).total_seconds()) < 300 and ml["stale"] is False
+        assert abs((datetime.now(timezone.utc) - scored).total_seconds()) < 300 and "stale" not in ml and "freshness" not in ml
         assert "beats the median return of the tickers on the same exchange" in data["units"]["ml"]
         assert "base rate is 50" in data["units"]["ml"]
         assert "step function" in data["units"]["ml"] and "not an expected return" in data["units"]["ml"]
@@ -291,7 +291,7 @@ class TestHeldTicker:
         finally:
             conn.close()
         ml = _snapshot(mcp_client)["data"]["ml"]
-        assert (ml["confidence"], ml["confidence_as_of"], ml["stale"]) == (None, None, False)
+        assert (ml["confidence"], ml["confidence_as_of"], "stale" in ml) == (None, None, False)
         assert ml["price_band_as_of"] is not None and ml["as_of"] == ml["price_band_as_of"]
 
     def test_cached_company_dump_adds_raw_numbers_without_the_website_or_full_name(self, mcp_client, book, fundamentals_dir):
@@ -427,7 +427,7 @@ class TestReverseDcf:
             "discount_rate": 0.09, "terminal_growth": 0.025, "risk_free": 0.04, "risk_free_source": "fred", "beta": 1.1, "fcf_base": 5e8,
             "fcf_base_type": "ttm", "market_cap": 8e9, "enterprise_value": 8.5e9, "currency": "GBP",
         }
-        assert block["stale"] is False and block["as_of"] is not None
+        assert "stale" not in block and block["as_of"] is not None
         assert data["missing"] == []
 
     def test_units_state_fractions_gap_currency_vocabulary_and_equity_basis(self, mcp_client, book):
@@ -517,7 +517,7 @@ class TestStaleAndMissingData:
 
     def test_fresh_nightly_data_is_not_stale(self, mcp_client, book):
         body = _snapshot(mcp_client)["data"]
-        assert not any(body[part]["stale"] for part in ("trend", "technicals", "valuation", "fundamentals"))
+        assert all("stale" not in body[part] and "freshness" not in body[part] for part in ("trend", "technicals", "valuation", "fundamentals"))
 
     def test_trend_is_null_not_down_when_the_moving_average_is_missing(self, mcp_client, book):
         conn = get_connection()
@@ -905,7 +905,7 @@ class TestNewFeaturePending:
             conn.close()
         data = _snapshot(mcp_client)
         assert data["data"]["reverse_dcf"] is not None
-        assert "freshness" in data["data"]["reverse_dcf"]
+        assert "freshness" not in data["data"]["reverse_dcf"] and "as_of" in data["data"]["reverse_dcf"]
 
 
 class TestTailRiskAndSentiment:
@@ -914,7 +914,7 @@ class TestTailRiskAndSentiment:
         body = data["data"]
         assert (body["tail_risk"]["var_95"], body["tail_risk"]["cvar_95"], body["tail_risk"]["as_of"]) == (0.031, 0.045, _day(1) + "T00:00:00Z")
         assert body["sentiment"]["score"] == 0.35 and body["sentiment"]["as_of"] is not None
-        assert body["tail_risk"]["stale"] is False and body["sentiment"]["stale"] is False
+        assert "stale" not in body["tail_risk"] and "stale" not in body["sentiment"]
         assert data["missing"] == []
         assert "var_95" in data["units"]["tail_risk"] and "score" in data["units"]["sentiment"]
 

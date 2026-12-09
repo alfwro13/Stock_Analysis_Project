@@ -171,7 +171,7 @@ class TestTickerDates:
 
     def test_part_as_of_is_the_oldest_stock_row_and_fresh_rows_are_not_stale(self, mcp_client, calendar):
         part = _calendar(mcp_client)["data"]["earnings"]
-        assert part["stale"] is False
+        assert "stale" not in part and "freshness" not in part
         assert part["as_of"] is not None
 
     def test_stale_stock_rows_are_flagged(self, mcp_client, calendar):

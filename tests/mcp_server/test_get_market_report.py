@@ -186,16 +186,16 @@ def _relative_momentum_answer(mcp_client, as_of, last_session):
 def test_sector_relative_momentum_is_behind_only_when_more_than_one_completed_session_old(mcp_client, as_of, last_session, behind):
     result = _relative_momentum_answer(mcp_client, as_of, last_session)
     assert result["data"]["as_of"] == as_of + "T00:00:00Z" or result["data"]["as_of"].startswith(as_of)
-    assert result["data"]["stale"] is behind
     assert result["stale"] is behind
-    assert (result["data"]["freshness"]["status"] == "behind") is behind
+    assert "stale" not in result["data"] and "freshness" not in result["data"]
+    assert (result["freshness"]["status"] == "behind") is behind
     if behind:
-        assert "Sector-Relative Momentum" in result["data"]["freshness"]["reason"] and as_of in result["data"]["freshness"]["reason"]
+        assert "Sector-Relative Momentum" in result["freshness"]["reason"] and as_of in result["freshness"]["reason"]
 
 
 def test_other_reports_keep_the_five_day_age_limit(mcp_client):
     result = tool_data(call(mcp_client, "get_market_report", {"report": "mean_reversion"}))
-    assert result["data"]["stale"] is False
+    assert "stale" not in result["data"] and result["stale"] is False
 
 
 def test_predicted_movers_ranks_by_the_band_midpoint_against_the_price(mcp_client):
@@ -246,7 +246,7 @@ def test_envelope_carries_criteria_units_and_the_quant_date(mcp_client):
     assert result["data"]["criteria"].startswith("Long-term uptrend")
     assert result["data"]["as_of"].startswith(get_latest_quant_date())
     assert "debt_to_equity" in tool_units(mcp_client, "get_market_report")
-    assert result["data"]["stale"] is False
+    assert "stale" not in result["data"] and result["stale"] is False
 
 
 def test_tool_does_not_write(mcp_client):

@@ -85,7 +85,7 @@ def date_epoch(day: Optional[str]) -> Optional[float]:
 
 
 def dated_part(epoch: Optional[float], payload: dict, *, as_of: Optional[str] = None, stale_after: int = NIGHTLY_STALE_AFTER_SECONDS, ages: bool = True, job_id: Optional[str] = None, behind_reason: Optional[str] = None) -> dict:
-    """A tool part with its own as_of, stale and freshness; with job_id its age is judged against that job's own schedule, else against stale_after; a behind_reason marks it behind outright."""
+    """A tool part with its own as_of, stale and freshness (envelope() drops the last two when they equal the answer's); with job_id its age is judged against that job's own schedule, else against stale_after; a behind_reason marks it behind outright."""
     if as_of is None and epoch is not None:
         as_of = iso_utc(epoch)
     behind = True if behind_reason else None
@@ -140,17 +140,23 @@ def _session_context() -> dict:
             "last_session": None if near["last_session"] is None else near["last_session"].isoformat(),
             "next_session": None if near["next_session"] is None else near["next_session"].isoformat(),
         }
-    shut = [exchange for exchange, part in markets.items() if not part["trading_day"]]
-    note = None
-    if shut:
-        today = session_neighbours(shut[0])["today"]
-        scoped = " ".join(
-            f"{e} prices and market figures are from its last session ({markets[e]['last_session']}), not today; "
-            f"{e} nightly figures change only after its next session ({markets[e]['next_session']}) closes."
-            for e in shut
-        )
-        note = f"Today ({today.strftime('%A')} {today.isoformat()}) is not a trading day on {' or '.join(shut)}. {scoped}"
-    return {"markets": markets, "note": note}
+    return {"markets": markets}
+
+
+def _drop_repeated_freshness(node: Any, verdict: dict) -> Any:
+    """A dated part whose status and reason match the answer's carries no freshness or stale of its own; its next_update stays as a plain key."""
+    if isinstance(node, list):
+        return [_drop_repeated_freshness(item, verdict) for item in node]
+    if not isinstance(node, dict):
+        return node
+    own = node.get("freshness")
+    node = {key: _drop_repeated_freshness(value, verdict) for key, value in node.items()}
+    if isinstance(own, dict) and (own.get("status"), own.get("reason")) == (verdict["status"], verdict["reason"]):
+        del node["freshness"]
+        node.pop("stale", None)
+        if own.get("next_update"):
+            node = {"as_of": node.get("as_of"), "next_update": own["next_update"], **node}
+    return node
 
 
 def _dip_radar_block() -> Optional[list]:
@@ -201,5 +207,10 @@ def envelope(
         "missing": missing,
         "expected": expected,
         "dip_radar": _dip_radar_block(),
-        "data": data,
+        "data": _drop_repeated_freshness(data, verdict),
     })
+
+
+def lean_envelope(data: Any, *, as_of: Optional[float], missing: list) -> dict:
+    """For a tool whose answer is not market data (the investment policy): no session, freshness or Dip Radar block, missing only when non-empty."""
+    return {"as_of": None if as_of is None else iso_utc(as_of), **({"missing": missing} if missing else {}), "data": data}
