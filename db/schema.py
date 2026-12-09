@@ -3696,6 +3696,27 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to queue repeated-summary news articles for re-scoring: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'news_articles_yahoo_off_topic_removed'")
+        if cursor.fetchone() is None:
+            from db.helpers import article_summary, get_repeated_news_summaries
+            from news.news_feed_engine import mentions_ticker
+            repeated = get_repeated_news_summaries(conn)
+            rows = cursor.execute(
+                "SELECT id, ticker, company_name, headline, summary, publisher FROM news_articles WHERE feed_source = 'yahoo'"
+            ).fetchall()
+            off_topic = [
+                (r["id"],) for r in rows
+                if not mentions_ticker(r["ticker"], r["company_name"], r["headline"], article_summary(r["publisher"], r["summary"], repeated))
+            ]
+            cursor.executemany("DELETE FROM news_articles WHERE id = ?", off_topic)
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('news_articles_yahoo_off_topic_removed')")
+            conn.commit()
+            logger.info("[MIGRATION] Removed %d stored Yahoo news article(s) that name neither their ticker's symbol nor its company.", len(off_topic))
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to remove off-topic Yahoo news articles: %s", e)
+
+    try:
         from db.helpers import refresh_job_average_duration
         refresh_job_average_duration(cursor)
     except Exception as e:
