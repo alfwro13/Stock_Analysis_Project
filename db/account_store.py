@@ -1,6 +1,7 @@
 import json
 import logging
 import threading
+from datetime import datetime, timezone
 from typing import Callable, Iterable, Optional
 
 from db.change_history import record_change, validate_source
@@ -579,21 +580,27 @@ def get_performance_cache(account_id: int) -> Optional[dict]:
             conn.close()
 
 
-_HOLDING_LIMIT_COLUMNS = ("low_limit", "high_limit", "updated_at")
+HOLDING_LIMIT_RESET_COLUMNS = ("low_reset_on_reach", "high_reset_on_reach")
+_HOLDING_LIMIT_COLUMNS = ("low_limit", "high_limit", "updated_at") + HOLDING_LIMIT_RESET_COLUMNS
+_RESET_SELECT = ", ".join(HOLDING_LIMIT_RESET_COLUMNS)
 
 
-def get_all_holding_price_limits() -> dict:
+def _limits_of(row, with_reset: bool) -> dict:
+    limits = {"low_limit": row["low_limit"], "high_limit": row["high_limit"]}
+    if with_reset:
+        limits.update({c: bool(row[c]) for c in HOLDING_LIMIT_RESET_COLUMNS})
+    return limits
+
+
+def get_all_holding_price_limits(with_reset: bool = False) -> dict:
     """Returns {(account_id, ticker): {"low_limit": .., "high_limit": ..}} across every account —
-    batched lookup for portfolio_metrics_engine.holdings_with_metrics_all_accounts()."""
+    batched lookup for portfolio_metrics_engine.holdings_with_metrics_all_accounts(); with_reset adds the Reset when reached flags."""
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        cursor.execute("SELECT account_id, ticker, low_limit, high_limit FROM holding_price_limits")
-        return {
-            (r["account_id"], r["ticker"]): {"low_limit": r["low_limit"], "high_limit": r["high_limit"]}
-            for r in cursor.fetchall()
-        }
+        cursor.execute(f"SELECT account_id, ticker, low_limit, high_limit, {_RESET_SELECT} FROM holding_price_limits")
+        return {(r["account_id"], r["ticker"]): _limits_of(r, with_reset) for r in cursor.fetchall()}
     except Exception as e:
         logger.error("Failed to get all holding price limits: %s", e)
         return {}
@@ -602,21 +609,15 @@ def get_all_holding_price_limits() -> dict:
             conn.close()
 
 
-def get_holding_price_limits_for_ticker(ticker: str) -> dict:
+def get_holding_price_limits_for_ticker(ticker: str, with_reset: bool = False) -> dict:
     """Returns {account_id: {"low_limit": .., "high_limit": ..}} for one ticker across every
-    account — scoped lookup for the Stock Detail page's Set Targets panel."""
+    account — scoped lookup for the Stock Detail page's Set Targets panel; with_reset adds the Reset when reached flags."""
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        cursor.execute(
-            "SELECT account_id, low_limit, high_limit FROM holding_price_limits WHERE ticker = ?",
-            (ticker,),
-        )
-        return {
-            r["account_id"]: {"low_limit": r["low_limit"], "high_limit": r["high_limit"]}
-            for r in cursor.fetchall()
-        }
+        cursor.execute(f"SELECT account_id, low_limit, high_limit, {_RESET_SELECT} FROM holding_price_limits WHERE ticker = ?", (ticker,))
+        return {r["account_id"]: _limits_of(r, with_reset) for r in cursor.fetchall()}
     except Exception as e:
         logger.error("Failed to get holding price limits for ticker %s: %s", ticker, e)
         return {}
@@ -645,7 +646,7 @@ def upsert_holding_price_limit(account_id: int, ticker: str, *, source: str = "d
             conn.close()
 
 
-def _upsert_holding_price_limit(cursor, account_id: int, ticker: str, source: str, fields: dict) -> None:
+def _upsert_holding_price_limit(cursor, account_id: int, ticker: str, source: str, fields: dict, reason: Optional[str] = None) -> None:
     columns = [c for c in _HOLDING_LIMIT_COLUMNS if c in fields]
     row = cursor.execute(
         "SELECT low_limit, high_limit FROM holding_price_limits WHERE account_id = ? AND ticker = ?", (account_id, ticker)
@@ -665,7 +666,23 @@ def _upsert_holding_price_limit(cursor, account_id: int, ticker: str, source: st
         cleared = new == (None, None)
         record_change(
             cursor, "target_clear" if cleared else "target_set", ticker, source, account_id=account_id, old=old, new=new,
+            reason=reason,
         )
+
+
+def clear_reached_holding_price_limit(cursor, account_id: int, ticker: str, direction: str, limit: float, reason: str) -> bool:
+    """Clears one reached Position Target limit on the caller's cursor (Reset when reached), only while it still holds the alerted value so a concurrent edit survives."""
+    column = f"{direction}_limit"
+    row = cursor.execute(
+        f"SELECT {column} FROM holding_price_limits WHERE account_id = ? AND ticker = ?", (account_id, ticker)
+    ).fetchone()
+    if row is None or row[column] != limit:
+        return False
+    _upsert_holding_price_limit(
+        cursor, account_id, ticker, "automatic",
+        {column: None, "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")}, reason=reason,
+    )
+    return True
 
 
 def _delete_holding_price_limits(cursor, account_id: int, tickers: Iterable[str], reason: str, source: Optional[str]) -> None:

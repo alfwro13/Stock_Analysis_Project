@@ -3750,3 +3750,57 @@ assert.deepEqual(shown(), []);
         capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stderr
+
+
+def _reset_flags(account_id, ticker):
+    from db.database import get_connection
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute(
+            "SELECT low_reset_on_reach, high_reset_on_reach FROM holding_price_limits WHERE account_id = ? AND ticker = ?",
+            (account_id, ticker),
+        ).fetchone()
+        return (row["low_reset_on_reach"], row["high_reset_on_reach"]) if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
+@pytest.mark.api
+def test_holding_price_limit_reset_flags_default_on_and_survive_omission(client):
+    with patch("api.routes_accounts.resnapshot_account"):
+        account_id = _create_account(client, name="ResetFlagAcc")
+    _post_txn(client, account_id, "Buy", "ZZRESETFLAG", 5)
+    url = "/api/accounts/holding-price-limit"
+
+    assert client.post(url, json={"account_id": account_id, "ticker": "ZZRESETFLAG", "low_limit": 10.0}).status_code == 200
+    assert _reset_flags(account_id, "ZZRESETFLAG") == (1, 1)
+
+    assert client.post(url, json={"account_id": account_id, "ticker": "ZZRESETFLAG", "high_limit": 20.0, "high_reset_on_reach": False}).status_code == 200
+    assert _reset_flags(account_id, "ZZRESETFLAG") == (1, 0)
+
+    assert client.post(url, json={"account_id": account_id, "ticker": "ZZRESETFLAG", "low_limit": 11.0}).status_code == 200
+    assert _reset_flags(account_id, "ZZRESETFLAG") == (1, 0)
+
+    _drop_limit_rows(account_id)
+    from db import database as _db
+    _db.soft_delete_account(account_id)
+
+
+@pytest.mark.api
+def test_holding_price_limit_reset_flag_false_without_limits_is_accepted(client):
+    with patch("api.routes_accounts.resnapshot_account"):
+        account_id = _create_account(client, name="ResetFlagOnlyAcc")
+    _post_txn(client, account_id, "Buy", "ZZRESETONLY", 5)
+
+    resp = client.post("/api/accounts/holding-price-limit", json={
+        "account_id": account_id, "ticker": "ZZRESETONLY", "low_reset_on_reach": False,
+    })
+    assert resp.status_code == 200
+    assert _json(resp)["status"] == "success"
+    assert _reset_flags(account_id, "ZZRESETONLY") == (0, 1)
+
+    _drop_limit_rows(account_id)
+    from db import database as _db
+    _db.soft_delete_account(account_id)

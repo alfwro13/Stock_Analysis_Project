@@ -220,6 +220,17 @@
                         <input type="number" step="any" min="0" class="target-input" id="target-low-all" placeholder="0">
                         <label class="target-input-label" for="target-high-all">High ({{ target_display_currency }})</label>
                         <input type="number" step="any" min="0" class="target-input" id="target-high-all" placeholder="0">
+                        <div class="target-reset-group">
+                            <span class="target-input-label m-0"><abbr title="Clear this target once it is reached and its alert is sent, so it alerts once. Untick to keep it and get the re-arm and Still Breached alerts.">Reset when reached</abbr>:</span>
+                            <div class="form-check form-check-inline m-0">
+                                <input type="checkbox" class="form-check-input" id="target-low-reset-all" checked>
+                                <label class="form-check-label" for="target-low-reset-all">Low</label>
+                            </div>
+                            <div class="form-check form-check-inline m-0">
+                                <input type="checkbox" class="form-check-input" id="target-high-reset-all" checked>
+                                <label class="form-check-label" for="target-high-reset-all">High</label>
+                            </div>
+                        </div>
                     </div>
 
                     <div id="targetPerAccountRows">
@@ -233,6 +244,17 @@
                             <input type="number" step="any" min="0" class="target-input" id="target-low-{{ acc.account_id }}" placeholder="0" value="{{ low_display if low_display is not none else '' }}">
                             <label class="target-input-label" for="target-high-{{ acc.account_id }}">High ({{ target_display_currency }})</label>
                             <input type="number" step="any" min="0" class="target-input" id="target-high-{{ acc.account_id }}" placeholder="0" value="{{ high_display if high_display is not none else '' }}">
+                            <div class="target-reset-group">
+                                <span class="target-input-label m-0"><abbr title="Clear this target once it is reached and its alert is sent, so it alerts once. Untick to keep it and get the re-arm and Still Breached alerts.">Reset when reached</abbr>:</span>
+                                <div class="form-check form-check-inline m-0">
+                                    <input type="checkbox" class="form-check-input" id="target-low-reset-{{ acc.account_id }}"{% if limits.get('low_reset_on_reach', true) %} checked{% endif %}>
+                                    <label class="form-check-label" for="target-low-reset-{{ acc.account_id }}">Low</label>
+                                </div>
+                                <div class="form-check form-check-inline m-0">
+                                    <input type="checkbox" class="form-check-input" id="target-high-reset-{{ acc.account_id }}"{% if limits.get('high_reset_on_reach', true) %} checked{% endif %}>
+                                    <label class="form-check-label" for="target-high-reset-{{ acc.account_id }}">High</label>
+                                </div>
+                            </div>
                         </div>
                         {% endfor %}
                     </div>
