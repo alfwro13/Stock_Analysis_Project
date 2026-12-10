@@ -3116,6 +3116,7 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `POST` | `/api/save-hf-token` | Persist HuggingFace API token to `.env` (empty keeps the stored value; `CLEAR_HF_TOKEN` clears it) |
 | `POST` | `/api/save-fred-api-key` | Persist FRED API key to `.env` (empty keeps the stored value; `CLEAR_FRED_API_KEY` clears it) |
 | `POST` | `/api/data-sources/{source}/api-key` | Persist a Data Sources source's API key to `.env` (step-up; body `{ "api_key": "...", "clear": false }`, `api_key` up to 200 printable characters without spaces; empty keeps the stored value, `clear: true` removes it; `404` for an unknown source, only `lsedata` exists; 10/minute) |
+| `POST` | `/api/data-sources/collector/run` | Start the Data Source Collector now (409 while it runs, or while Finviz is switched off or cooling down; 4/minute) |
 | `POST` | `/api/data-sources/{source}/test-key` | Check a source's stored key with one call to the vendor's usage endpoint (step-up; `400` with one fixed message when the key cannot be confirmed, details in the server log; `404` for an unknown source; 5/minute) |
 | `POST` | `/api/save-ghostfolio-settings` | Persist Ghostfolio URL + token to `.env` (empty token keeps the stored one; `CLEAR_GHOSTFOLIO_TOKEN` clears it) |
 | `POST` | `/api/save-nextcloud-settings` | Persist Nextcloud Talk credentials to `.env` (empty app password or conversation token keeps the stored one; `CLEAR_APP_PASSWORD` / `CLEAR_CONVERSATION_TOKEN` clear them). Optional second Talk account, the MCP Bot: body fields `MCP_BOT_USERNAME`, `MCP_APP_PASSWORD`, `MCP_CONVERSATION_TOKEN` (empty secret keeps the stored one; `CLEAR_MCP_APP_PASSWORD` / `CLEAR_MCP_CONVERSATION_TOKEN` clear them). Messages sent as the MCP sender use the notification bot when the MCP username or password is empty (the pair falls back together) and the notification conversation when the MCP token is empty |
@@ -3622,6 +3623,13 @@ Health of the Google News Fetcher for the Settings panel (`news.gfetcher.health_
 ```
 
 `routes` follows Settings → Advanced Network (one entry per IPv4/IPv6 route in use). `last_run` is stored UTC; the other times are ISO UTC. An error answers the fixed `500` message.
+
+### `POST /api/data-sources/collector/run`
+
+Starts the Data Source Collector (`data_source_collector_job`) in the background; a full pass takes minutes because finviz pages are paced. Session cookie and CSRF token required; limited to 4 requests per minute. Answers `409` `{"status": "busy", ...}` while the job runs and `409` `{"status": "error", ...}` with a fixed message while Finviz is switched off or cooling down.
+
+**Request body:** none  
+**Response:** `{"status": "success", "message": "Data Source Collector started."}`
 
 ### `POST /api/gfetcher/run-now`
 

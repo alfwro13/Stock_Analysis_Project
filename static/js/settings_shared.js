@@ -610,6 +610,10 @@ async function saveSettings(silent = false) {
                 "DAY_OF_MONTH": 1,
                 "TIME": "07:00"
             },
+            "DATA_SOURCE_COLLECTOR": {
+                "ENABLED": document.getElementById('DATA_SOURCE_COLLECTOR_ENABLED').checked,
+                "TIME": document.getElementById('DATA_SOURCE_COLLECTOR_TIME').value
+            },
             "MACRO_AUCTIONS": {
                 "ENABLED": document.getElementById('MACRO_AUCTIONS_ENABLED').checked,
                 "AM_TIME": document.getElementById('MACRO_AUCTIONS_AM_TIME').value,

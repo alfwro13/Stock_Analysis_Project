@@ -688,6 +688,16 @@ async function saveDataSourceKeys() {
 
 registerSaveGroup('data-source-keys', 'Data Sources API keys', saveDataSourceKeys);
 
+async function runDataSourceCollector() {
+    const msgId = 'data-source-collector-msg';
+    try {
+        const job = await postJobTrigger('/api/data-sources/collector/run');
+        _dsShowMessage(msgId, job.ok ? 'success' : 'error', job.message || (job.ok ? 'Started.' : 'The server did not start the job.'));
+    } catch (e) {
+        _dsShowMessage(msgId, 'error', 'Request failed.');
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     const select = document.getElementById('data-sources-usage-select');
     if (select) select.addEventListener('change', loadDataSourceUsage);
@@ -702,6 +712,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-ds-test-key]').forEach(btn => {
         btn.addEventListener('click', () => testDataSourceKey(btn.dataset.dsTestKey));
     });
+    const collectorRun = document.getElementById('data-source-collector-run');
+    if (collectorRun) collectorRun.addEventListener('click', runDataSourceCollector);
 });
 
 document.addEventListener('DOMContentLoaded', () => {

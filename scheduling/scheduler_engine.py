@@ -941,6 +941,21 @@ def reload_scheduler():
         except Exception as e:
             logger.error("Failed to schedule News Feed job: %s", e)
 
+    collector_cfg = scheduling.get("DATA_SOURCE_COLLECTOR", {})
+    if collector_cfg.get("ENABLED", False) and config.get("DATA_SOURCES", {}).get("finviz", {}).get("enabled", False):
+        try:
+            run_h, run_m = map(int, collector_cfg.get("TIME", "23:30").split(":"))
+            scheduler.add_job(
+                run_data_source_collector_job,
+                CronTrigger(day_of_week="mon-fri", hour=run_h, minute=run_m, timezone=user_tz),
+                id="data_source_collector_job",
+                replace_existing=True,
+                misfire_grace_time=3600,
+            )
+            logger.info("Data Source Collector scheduled for mon-fri at %02d:%02d local.", run_h, run_m)
+        except Exception as e:
+            logger.error("Failed to schedule Data Source Collector: %s", e)
+
     gfetcher_cfg = scheduling.get("GFETCHER", {})
     if gfetcher_cfg.get("ENABLED", False):
         try:
@@ -1407,7 +1422,7 @@ from scheduling.scheduler_jobs import (
     run_intraday_dip_reset, _build_contagion_feed_text, _build_contagion_message,
     run_ai_contagion_job, run_trap_monitor_job, run_trap_accuracy_fill_job,
     run_bubble_radar_job, run_pairs_spread_monitor_job, run_pairs_spread_universe_scan,
-    run_sector_relative_momentum_job, run_stable_shortlist_job, run_gfetcher_job, run_gfetcher_probe,
+    run_sector_relative_momentum_job, run_stable_shortlist_job, run_gfetcher_job, run_gfetcher_probe, run_data_source_collector_job,
     run_pattern_detection_job, run_pattern_detection_accuracy_fill_job, run_pattern_detection_backfill_job,
     run_market_regime_hmm_job, run_universe_csv_import_scan, run_etf_predictor_job, run_etf_predictor_fill_actuals_job,
     register_etf_predictor_jobs, unregister_etf_predictor_jobs,

@@ -1,0 +1,350 @@
+"""Data Source Collector: verified finviz pages become point-in-time rows, unverified ones leave nothing, and the job, its schedule, its settings and its Run Now route."""
+import json
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+import pandas as pd
+import pytest
+from starlette.background import BackgroundTasks
+
+from constants import DATA_SOURCE_NOT_LISTED_RECHECK_DAYS
+from data_sources import collector, finviz
+from data_sources import gate as gate_module
+from data_sources.gate import ProviderGate
+from db import data_source_stores as stores
+from db import data_sources as store
+from db.database import get_connection
+from scheduling import scheduler_engine, scheduler_jobs
+from scheduling.scheduler_manifest import JOB_GRAPH, display_name_for_config_key
+
+from .test_finviz import CAPTURED_AT, FakeFinviz, http_error, page
+
+STORES = ("fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events")
+pytestmark = pytest.mark.restore_tables(*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state",
+                                        "data_source_symbols", "alert_state", "system_notifications", "scheduler_run_log")
+
+LIMITS = {"enabled": True, "calls_per_minute": 13}
+
+
+@pytest.fixture(autouse=True)
+def _isolated(monkeypatch):
+    fresh = ProviderGate("finviz", cooldown_seconds=120, persist_cooldown=False)
+    monkeypatch.setattr(fresh, "pace", lambda interval=None: None)
+    monkeypatch.setattr(finviz, "GATE", fresh)
+    monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": dict(LIMITS)}})
+    monkeypatch.setattr(finviz.time, "time", lambda: CAPTURED_AT)
+    conn = get_connection()
+    try:
+        for table in (*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols"):
+            conn.execute("DELETE FROM %s" % table)
+        conn.commit()
+    finally:
+        conn.close()
+    yield
+    gate_module.flush()
+
+
+def serve(monkeypatch, *responses):
+    fake = FakeFinviz(*responses)
+    monkeypatch.setattr(finviz, "fetch_body", fake)
+    return fake
+
+
+@pytest.fixture
+def aapl_closes(monkeypatch):
+    """The local daily closes equal the saved page's own bars, so the price check agrees."""
+    serve(monkeypatch, page("AAPL.html"))
+    closes = finviz.quote_page("AAPL").bars["Close"]
+    return pd.Series(closes.values, index=pd.DatetimeIndex(closes.index, tz="UTC"))
+
+
+@pytest.fixture
+def local_data(monkeypatch, aapl_closes):
+    names = {"AAPL": "Apple Inc.", "SPY": "SPDR S&P 500 ETF Trust"}
+    monkeypatch.setattr("db.helpers.get_company_names", lambda tickers: {t: names[t] for t in tickers if t in names})
+    monkeypatch.setattr("helpers.price_history_helpers.load_daily_close", lambda ticker, **kw: aapl_closes)
+    gate_module.flush()
+    return {"names": names, "closes": aapl_closes}
+
+
+def rows(table, ticker="AAPL"):
+    conn = get_connection()
+    try:
+        return [dict(r) for r in conn.execute("SELECT * FROM %s WHERE ticker = ?" % table, (ticker,)).fetchall()]
+    finally:
+        conn.close()
+
+
+def count(table):
+    conn = get_connection()
+    try:
+        return conn.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def symbol(ticker="AAPL"):
+    return store.get_symbol(ticker, "finviz")
+
+
+class TestCollect:
+    def test_a_verified_page_fills_all_four_tables(self, monkeypatch, local_data):
+        fake = serve(monkeypatch, page("AAPL.html"))
+        counts = collector.run_collector(["AAPL"])
+        assert len(fake.calls) == 1
+        assert counts["stored"] == 1 and counts["snapshots"] == 1 and counts["stopped"] is None
+        assert count("fundamentals_snapshots") == 1 and count("analyst_actions") > 0
+        assert count("insider_transactions") > 0 and count("earnings_events") > 0
+        assert counts["analyst_actions"] == count("analyst_actions")
+        assert counts["insider_transactions"] == count("insider_transactions")
+        assert counts["earnings_events"] == count("earnings_events")
+        snap = rows("fundamentals_snapshots")[0]
+        assert snap["source"] == "finviz" and snap["as_of_date"] == "2026-12-09"
+        assert json.loads(snap["payload_json"])["Company"] == "Apple Inc"
+        assert symbol()["status"] == "verified" and symbol()["currency"] == "USD"
+
+    def test_an_identical_second_run_only_moves_last_seen_at(self, monkeypatch, local_data):
+        serve(monkeypatch, page("AAPL.html"))
+        collector.run_collector(["AAPL"])
+        before = {t: count(t) for t in STORES}
+        first_seen = rows("fundamentals_snapshots")[0]
+        later = datetime(2031, 1, 2, tzinfo=timezone.utc)
+        serve(monkeypatch, page("AAPL.html"))
+
+        class Later(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return later
+
+        with patch("data_sources.collector.datetime", Later):
+            counts = collector.run_collector(["AAPL"])
+        assert {t: count(t) for t in STORES} == before
+        assert counts["stored"] == 1 and counts["snapshots"] == 0
+        assert counts["analyst_actions"] == counts["insider_transactions"] == counts["earnings_events"] == 0
+        again = rows("fundamentals_snapshots")[0]
+        assert again["last_seen_at"] == "2031-01-02 00:00:00" and again["last_seen_at"] != first_seen["last_seen_at"]
+        assert again["fetched_at"] == first_seen["fetched_at"] and again["payload_hash"] == first_seen["payload_hash"]
+
+    def test_a_404_stores_not_found_and_is_not_asked_again_for_a_week(self, monkeypatch, local_data):
+        fake = serve(monkeypatch, http_error(404))
+        counts = collector.run_collector(["ZZZZ"])
+        assert counts["not_listed"] == 1 and symbol("ZZZZ")["status"] == "not_found"
+        assert [count(t) for t in STORES] == [0, 0, 0, 0]
+        counts = collector.run_collector(["ZZZZ"])
+        assert counts["skipped_not_listed"] == 1 and counts["not_listed"] == 0
+        assert len(fake.calls) == 1
+
+    def test_a_not_listed_ticker_is_asked_again_after_the_recheck_days(self, monkeypatch, local_data):
+        fake = serve(monkeypatch, http_error(404), http_error(404))
+        collector.run_collector(["ZZZZ"])
+        old = store.utc_stamp(datetime.now(timezone.utc) - timedelta(days=DATA_SOURCE_NOT_LISTED_RECHECK_DAYS + 1))
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE data_source_symbols SET checked_at = ? WHERE ticker = 'ZZZZ'", (old,))
+            conn.commit()
+        finally:
+            conn.close()
+        counts = collector.run_collector(["ZZZZ"])
+        assert len(fake.calls) == 2 and counts["not_listed"] == 1 and counts["skipped_not_listed"] == 0
+
+    def test_a_name_mismatch_stores_nothing(self, monkeypatch, local_data):
+        monkeypatch.setattr("db.helpers.get_company_names", lambda tickers: {"AAPL": "Barclays PLC"})
+        serve(monkeypatch, page("AAPL.html"))
+        counts = collector.run_collector(["AAPL"])
+        assert counts["unverified"] == 1 and counts["stored"] == 0
+        assert [count(t) for t in STORES] == [0, 0, 0, 0]
+        assert symbol()["status"] == "name_mismatch"
+
+    def test_a_price_mismatch_stores_nothing(self, monkeypatch, local_data):
+        monkeypatch.setattr("helpers.price_history_helpers.load_daily_close", lambda ticker, **kw: local_data["closes"] * 3)
+        serve(monkeypatch, page("AAPL.html"))
+        counts = collector.run_collector(["AAPL"])
+        assert counts["unverified"] == 1 and counts["stored"] == 0
+        assert [count(t) for t in STORES] == [0, 0, 0, 0]
+        assert symbol()["status"] == "price_mismatch"
+
+    def test_a_page_without_local_closes_is_unchecked_and_not_stored(self, monkeypatch, local_data):
+        monkeypatch.setattr("helpers.price_history_helpers.load_daily_close", lambda ticker, **kw: None)
+        serve(monkeypatch, page("AAPL.html"))
+        counts = collector.run_collector(["AAPL"])
+        assert counts["unverified"] == 1 and symbol()["status"] == "unchecked"
+        assert count("fundamentals_snapshots") == 0
+
+    def test_a_failed_fetch_counts_and_leaves_no_symbol_row(self, monkeypatch, local_data):
+        serve(monkeypatch, http_error(500))
+        counts = collector.run_collector(["AAPL"])
+        assert counts["failed"] == 1 and symbol() is None
+
+    def test_finviz_off_makes_no_request(self, monkeypatch, local_data):
+        monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": {**LIMITS, "enabled": False}}})
+        fake = serve(monkeypatch, page("AAPL.html"))
+        counts = collector.run_collector(["AAPL"])
+        assert fake.calls == [] and counts["tickers"] == 0 and counts["stopped"] == collector._UNAVAILABLE_TEXT["disabled"]
+        assert collector.summary(counts).startswith("Data Source Collector did not run")
+
+    def test_a_cooldown_mid_run_stops_without_further_requests(self, monkeypatch, local_data):
+        fake = serve(monkeypatch, page("AAPL.html"), http_error(403, {"cf-mitigated": "challenge"}), page("SPY.html"))
+        counts = collector.run_collector(["AAPL", "MSFT", "SPY"])
+        assert len(fake.calls) == 2
+        assert counts["stored"] == 1 and counts["failed"] == 1 and counts["stopped"] == collector._UNAVAILABLE_TEXT["cooling down"]
+        assert counts["tickers"] == 3
+        assert "stopped early" in collector.summary(counts)
+
+
+class TestEarningsRows:
+    def test_sales_are_in_dollars_in_usd_and_timing_sits_on_the_snapshot_date(self, monkeypatch, local_data):
+        serve(monkeypatch, page("AAPL.html"))
+        parsed = finviz.quote_page("AAPL")
+        serve(monkeypatch, page("AAPL.html"))
+        collector.run_collector(["AAPL"])
+        stored = {r["report_date"]: r for r in rows("earnings_events")}
+        assert len(stored) == len(parsed.earnings)
+        timed = parsed.snapshot["Earnings"]
+        assert timed in stored and stored[timed]["timing"] == parsed.snapshot["Earnings Timing"] == "AMC"
+        assert [d for d, r in stored.items() if r["timing"] is not None] == [timed]
+        for event in parsed.earnings:
+            row = stored[event["date"]]
+            assert row["currency"] == "USD"
+            assert row["rev_act"] == (event["sales_actual"] * 1e6 if event["sales_actual"] is not None else None)
+            assert row["rev_est"] == (event["sales_estimate"] * 1e6 if event["sales_estimate"] is not None else None)
+        latest = stored["2026-11-02"]
+        assert latest["eps_surprise"] == pytest.approx((2.1 - 1.9894) / 1.9894)
+        assert latest["rev_act"] == pytest.approx(114477.0e6)
+
+
+class TestSaveHelpers:
+    def test_a_changed_snapshot_on_a_later_date_adds_a_row_and_on_the_same_date_replaces_it(self):
+        stores.save_page("ZZSNAP", "finviz", "2031-01-02", "2031-01-02 10:00:00", {"P/E": 10.0}, [], [], [])
+        assert stores.save_page("ZZSNAP", "finviz", "2031-01-03", "2031-01-03 10:00:00", {"P/E": 11.0}, [], [], [])["snapshot"] is True
+        assert [r["as_of_date"] for r in rows("fundamentals_snapshots", "ZZSNAP")] == ["2031-01-02", "2031-01-03"]
+        assert stores.save_page("ZZSNAP", "finviz", "2031-01-03", "2031-01-03 12:00:00", {"P/E": 12.0}, [], [], [])["snapshot"] is True
+        stored = rows("fundamentals_snapshots", "ZZSNAP")
+        assert len(stored) == 2 and json.loads(stored[1]["payload_json"]) == {"P/E": 12.0}
+        assert stored[1]["fetched_at"] == "2031-01-03 12:00:00" and json.loads(stored[0]["payload_json"]) == {"P/E": 10.0}
+
+    def test_a_corrected_event_row_updates_and_is_not_counted_new(self):
+        key = ("2031-01-02", "Firm", "Upgrade")
+        stores.save_page("ZZEVT", "finviz", "2031-01-02", "2031-01-02 10:00:00", {}, [(*key, "Hold", "Buy", None, 100.0)], [], [])
+        new = stores.save_page("ZZEVT", "finviz", "2031-01-02", "2031-01-02 11:00:00", {}, [(*key, "Hold", "Buy", None, 120.0)], [], [])
+        assert new["analyst_actions"] == 0
+        [row] = rows("analyst_actions", "ZZEVT")
+        assert row["pt_to"] == 120.0 and row["first_seen_at"] == "2031-01-02 10:00:00"
+
+    def test_a_corrected_insider_and_earnings_row_updates(self):
+        insider = ("2031-01-02", "Doe Jane", "Sale", 10.0, "CFO", 5.0, 50.0, 90.0, None, None)
+        earn = ("2031-01-30", "AMC", "2031Q1", "2030-12-31", 1.0, 1.1, 0.1, 1e9, 1.1e9, "USD")
+        stores.save_page("ZZEVT", "finviz", "2031-01-02", "2031-01-02 10:00:00", {}, [], [insider], [earn])
+        fixed_insider = (*insider[:5], 6.0, *insider[6:])
+        fixed_earn = ("2031-01-30", None, "2031Q1", "2030-12-31", 1.0, 1.2, 0.2, 1e9, 1.2e9, "USD")
+        new = stores.save_page("ZZEVT", "finviz", "2031-01-03", "2031-01-03 10:00:00", {}, [], [fixed_insider], [fixed_earn])
+        assert new["insider_transactions"] == 0 and new["earnings_events"] == 0
+        assert rows("insider_transactions", "ZZEVT")[0]["price"] == 6.0
+        event = rows("earnings_events", "ZZEVT")[0]
+        assert event["eps_act"] == 1.2 and event["timing"] == "AMC"
+
+
+class TestCollectorTickers:
+    def test_only_us_symbols_are_kept(self, monkeypatch):
+        tickers = ["AAPL", "BP.L", "^GSPC", "GBPUSD=X", "TBILL-UK-2031-01-01", "MSFT"]
+        monkeypatch.setattr("db.helpers.get_portfolio_watchlist_tickers", lambda: tickers)
+        assert collector.collector_tickers() == ["AAPL", "MSFT"]
+
+    def test_ignored_tickers_are_dropped(self, monkeypatch):
+        monkeypatch.setattr("db.helpers.get_portfolio_watchlist_tickers", lambda: ["AAPL", "MSFT"])
+        monkeypatch.setattr("utils.ignored_tickers_set", lambda: {"MSFT"})
+        assert collector.collector_tickers() == ["AAPL"]
+
+
+class TestRunner:
+    def test_the_runner_records_the_run_and_notifies(self):
+        counts = {**collector._empty_counts(), "tickers": 2, "stored": 2}
+        sent = []
+        with patch("data_sources.collector.run_collector", return_value=counts), \
+             patch("scheduling.scheduler_jobs.log_sched_notification", side_effect=lambda t, m: sent.append((t, m))), \
+             patch("scheduling.scheduler_jobs.record_job_run") as recorded:
+            scheduler_jobs.run_data_source_collector_job()
+        assert sent == [("Success", collector.summary(counts))] and "2 of 2 finviz pages stored" in sent[0][1]
+        recorded.assert_called_once_with("data_source_collector_job")
+
+    def test_failed_pages_are_a_warning(self):
+        counts = {**collector._empty_counts(), "tickers": 2, "stored": 1, "failed": 1}
+        with patch("data_sources.collector.run_collector", return_value=counts), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run"):
+            scheduler_jobs.run_data_source_collector_job()
+        assert notify.call_args.args[0] == "Warning"
+
+    def test_a_pass_that_never_started_is_a_warning(self):
+        counts = {**collector._empty_counts(), "stopped": "Finviz refused requests and is cooling down"}
+        with patch("data_sources.collector.run_collector", return_value=counts), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run"):
+            scheduler_jobs.run_data_source_collector_job()
+        assert notify.call_args.args == ("Warning", "Data Source Collector did not run: Finviz refused requests and is cooling down.")
+
+    def test_a_crash_is_an_error_and_still_records_the_run(self):
+        with patch("data_sources.collector.run_collector", side_effect=RuntimeError("boom")), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run") as recorded:
+            scheduler_jobs.run_data_source_collector_job()
+        notify.assert_called_once_with("Error", "Data Source Collector failed: boom")
+        recorded.assert_called_once_with("data_source_collector_job")
+
+
+def _config(collector_enabled, finviz_enabled):
+    return {"SCHEDULING": {"DATA_SOURCE_COLLECTOR": {"ENABLED": collector_enabled, "TIME": "21:45"}},
+            "DATA_SOURCES": {"finviz": {"enabled": finviz_enabled}}}
+
+
+class TestScheduling:
+    @pytest.mark.parametrize("collector_on, finviz_on, registered", [(True, True, True), (True, False, False), (False, True, False), (False, False, False)])
+    def test_registered_only_when_both_switches_are_on(self, collector_on, finviz_on, registered):
+        try:
+            with patch("scheduling.scheduler_engine.load_config", return_value=_config(collector_on, finviz_on)):
+                scheduler_engine.reload_scheduler()
+                job = scheduler_engine.scheduler.get_job("data_source_collector_job")
+            assert (job is not None) is registered
+            if job:
+                fields = {f.name: str(f) for f in job.trigger.fields}
+                assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("mon-fri", "21", "45")
+        finally:
+            scheduler_engine.reload_scheduler()
+
+    def test_the_manifest_names_the_job_once(self):
+        assert JOB_GRAPH["data_source_collector_job"]["label"] == "Data Source Collector"
+        assert display_name_for_config_key("DATA_SOURCE_COLLECTOR") == "Data Source Collector"
+
+
+class TestSettingsAndRoute:
+    def test_settings_save_round_trips_the_block(self, client, step_up_headers):
+        import config as _config
+        block = {"ENABLED": False, "TIME": "22:15"}
+        resp = client.post("/api/settings", json={"SCHEDULING": {"DATA_SOURCE_COLLECTOR": block}}, headers=step_up_headers)
+        assert resp.status_code == 200, resp.text
+        assert _config.load_config()["SCHEDULING"]["DATA_SOURCE_COLLECTOR"] == block
+
+    @pytest.mark.parametrize("time_value", ["7am", "25:00", "23:60"])
+    def test_a_bad_time_is_refused(self, client, step_up_headers, time_value):
+        resp = client.post("/api/settings", json={"SCHEDULING": {"DATA_SOURCE_COLLECTOR": {"TIME": time_value}}}, headers=step_up_headers)
+        assert resp.status_code == 422
+
+    def test_run_now_is_busy_while_the_job_runs(self, client):
+        with patch("scheduling.scheduler_engine.is_job_running", return_value=True), patch.object(BackgroundTasks, "add_task") as add_task:
+            resp = client.post("/api/data-sources/collector/run")
+        assert resp.status_code == 409 and resp.json()["status"] == "busy"
+        add_task.assert_not_called()
+
+    def test_run_now_is_refused_while_finviz_is_off(self, client, monkeypatch):
+        monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": {**LIMITS, "enabled": False}}})
+        with patch.object(BackgroundTasks, "add_task") as add_task:
+            resp = client.post("/api/data-sources/collector/run")
+        assert resp.status_code == 409 and resp.json()["message"] == collector._UNAVAILABLE_TEXT["disabled"] + "."
+        add_task.assert_not_called()
+
+    def test_run_now_queues_the_job(self, client):
+        with patch.object(BackgroundTasks, "add_task") as add_task:
+            resp = client.post("/api/data-sources/collector/run")
+        assert resp.status_code == 200 and resp.json()["status"] == "success"
+        assert add_task.call_args.args[1:] == ("data_source_collector_job", scheduler_jobs.run_data_source_collector_job)
+
+    def test_the_settings_page_renders_the_collector_controls(self, client):
+        html = client.get("/settings").text
+        for needle in ("DATA_SOURCE_COLLECTOR_ENABLED", "DATA_SOURCE_COLLECTOR_TIME", "data-source-collector-run"):
+            assert needle in html

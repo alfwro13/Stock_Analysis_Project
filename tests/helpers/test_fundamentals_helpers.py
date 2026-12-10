@@ -16,6 +16,7 @@ from helpers.fundamentals_helpers import (
     currency_safe_price_ratios,
     log_price_to_book_replacements,
     dividend_yield_fraction,
+    earnings_surprise,
     calculate_piotroski_f_score,
     calculate_altman_z_score,
     calculate_beneish_m_score,
@@ -603,6 +604,22 @@ class TestDividendYieldFraction:
     def test_missing_yield_stays_none(self):
         assert dividend_yield_fraction({}) is None
         assert dividend_yield_fraction({"dividendYield": None}) is None
+
+
+class TestEarningsSurprise:
+    def test_beat_and_miss_are_fractions_of_the_estimate(self):
+        assert earnings_surprise(2.1, 2.0) == pytest.approx(0.05)
+        assert earnings_surprise(1.8, 2.0) == pytest.approx(-0.10)
+
+    def test_a_negative_estimate_uses_its_size(self):
+        assert earnings_surprise(-0.5, -1.0) == pytest.approx(0.5)
+        assert earnings_surprise(-1.5, -1.0) == pytest.approx(-0.5)
+
+    def test_missing_or_zero_estimate_is_none(self):
+        assert earnings_surprise(None, 1.0) is None
+        assert earnings_surprise(1.0, None) is None
+        assert earnings_surprise(1.0, 0) is None
+        assert earnings_surprise(0.0, 1.0) == pytest.approx(-1.0)
 
 
 class TestCurrencySafePriceRatios:
