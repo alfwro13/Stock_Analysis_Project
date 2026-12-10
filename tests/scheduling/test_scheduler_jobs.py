@@ -85,13 +85,19 @@ class TestRunTailRiskScan:
         with patch("scheduling.scheduler_jobs.run_child_job") as child:
             scheduler_jobs.run_tail_risk_scan(["AAPL", "VOD.L"], scan_type="tail_risk_daily")
 
-        child.assert_called_once_with("tail_risk_scan", tickers=["AAPL", "VOD.L"], scan_type="tail_risk_daily")
+        child.assert_called_once_with("tail_risk_scan", tickers=["AAPL", "VOD.L"], scan_type="tail_risk_daily", stored_only=False)
 
     def test_scan_type_defaults_to_none(self):
         with patch("scheduling.scheduler_jobs.run_child_job") as child:
             scheduler_jobs.run_tail_risk_scan(["AAPL"])
 
-        child.assert_called_once_with("tail_risk_scan", tickers=["AAPL"], scan_type=None)
+        child.assert_called_once_with("tail_risk_scan", tickers=["AAPL"], scan_type=None, stored_only=False)
+
+    def test_stored_only_is_passed_to_the_child(self):
+        with patch("scheduling.scheduler_jobs.run_child_job") as child:
+            scheduler_jobs.run_tail_risk_scan(["AAPL"], scan_type="tail_risk_universe", stored_only=True)
+
+        child.assert_called_once_with("tail_risk_scan", tickers=["AAPL"], scan_type="tail_risk_universe", stored_only=True)
 
     def test_a_failed_child_is_notified_as_an_error_and_not_raised(self):
         from job_process import ChildJobFailed
@@ -101,6 +107,31 @@ class TestRunTailRiskScan:
             scheduler_jobs.run_tail_risk_scan(["AAPL"])
 
         notify.assert_called_once_with("Error", "Tail Risk (VaR) Scan failed: the Tail Risk (VaR) Scan process was killed (signal 9)")
+
+
+class TestUniverseTailRiskPlacement:
+    def test_deep_sync_runs_stored_only_tail_risk_after_the_sync(self):
+        calls = MagicMock()
+        with patch("scheduling.scheduler_jobs.run_universe_deep_sync", calls.sync), \
+             patch("scheduling.scheduler_jobs.get_universe_tickers", return_value=["AAPL", "VOD.L"]), \
+             patch("scheduling.scheduler_jobs.run_tail_risk_scan", calls.tail), \
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
+            scheduler_jobs.run_universe_deep_sync_job()
+
+        assert [c[0] for c in calls.mock_calls] == ["sync", "tail"]
+        calls.tail.assert_called_once_with(["AAPL", "VOD.L"], scan_type="tail_risk_universe", stored_only=True)
+
+    def test_weekend_routine_no_longer_runs_tail_risk(self):
+        with patch("scheduling.scheduler_jobs.update_market_universe"), \
+             patch("scheduling.scheduler_jobs.get_universe_tickers", return_value=["AAPL"]), \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan"), \
+             patch("scheduling.scheduler_jobs.update_all_sentiment"), \
+             patch("scheduling.scheduler_jobs.run_historical_backfill"), \
+             patch("scheduling.scheduler_jobs.run_tail_risk_scan") as tail, \
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
+            scheduler_jobs.run_weekend_universe_routine()
+
+        tail.assert_not_called()
 
 
 class TestRunOvernightQuantScanWiresEarningsDrift:

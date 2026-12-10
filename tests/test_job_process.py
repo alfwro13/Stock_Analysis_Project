@@ -188,11 +188,11 @@ def test_real_child_command_imports_the_engine_and_maps_the_steps_to_its_exit_co
 def test_real_child_command_receives_its_request_through_stdin(fast_poll):
     stubbed = (
         "import sys, risk.risk_engine as r, job_process as m\n"
-        "r.update_all_tail_risks = lambda tickers, scan_type=None: sys.exit(0 if (tickers, scan_type) == (['A', 'B'], 'x') else 9)\n"
+        "r.update_all_tail_risks = lambda tickers, scan_type=None, stored_only=False: sys.exit(0 if (tickers, scan_type, stored_only) == (['A', 'B'], 'x', True) else 9)\n"
         "sys.exit(m.child_main())\n"
     )
     with patch.object(proc, "_CHILD_COMMAND", _child(stubbed)):
-        proc.run_child_job("tail_risk_scan", tickers=["A", "B"], scan_type="x")
+        proc.run_child_job("tail_risk_scan", tickers=["A", "B"], scan_type="x", stored_only=True)
 
 
 def test_tail_risk_entry_passes_tickers_and_scan_type_and_exits_zero():
@@ -202,7 +202,17 @@ def test_tail_risk_entry_passes_tickers_and_scan_type_and_exits_zero():
             patch("risk.risk_engine.update_all_tail_risks") as scan:
         assert proc.child_main() == 0
 
-    scan.assert_called_once_with(["AAPL", "VOD.L"], scan_type="tail_risk_daily")
+    scan.assert_called_once_with(["AAPL", "VOD.L"], scan_type="tail_risk_daily", stored_only=False)
+
+
+def test_tail_risk_entry_passes_stored_only_through():
+    with _stdin("tail_risk_scan", tickers=["AAPL"], scan_type="tail_risk_universe", stored_only=True), \
+            patch.object(proc, "open", mock_open(), create=True), \
+            patch.object(proc.logging, "basicConfig"), \
+            patch("risk.risk_engine.update_all_tail_risks") as scan:
+        assert proc.child_main() == 0
+
+    scan.assert_called_once_with(["AAPL"], scan_type="tail_risk_universe", stored_only=True)
 
 
 def test_a_second_child_waits_for_the_running_one_and_never_overlaps(fast_poll, caplog):
