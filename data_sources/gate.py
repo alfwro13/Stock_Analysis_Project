@@ -3,6 +3,7 @@ import math
 import queue
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -29,6 +30,14 @@ class BreakerOpenError(Exception):
 
     def __init__(self, source: str):
         super().__init__("%s cooldown open; request not sent" % source)
+        self.source = source
+
+
+class GateBusyError(Exception):
+    """Raised when no concurrency slot frees up within the caller's timeout."""
+
+    def __init__(self, source: str):
+        super().__init__("%s concurrency limit reached; request not sent" % source)
         self.source = source
 
 
@@ -120,6 +129,8 @@ class ProviderGate:
         self._last_success_persist: Optional[float] = None
         self._loaded = not persist_cooldown
         self._load_lock = threading.Lock()
+        self._slots = threading.Condition()
+        self._in_flight = 0
 
     def _ensure_loaded(self) -> None:
         """Reads the stored cooldown on first use, not at construction: module-level gates are built at import, before init_db() has run."""
@@ -192,26 +203,48 @@ class ProviderGate:
         self._start_reset(seconds)
         return True
 
-    def pace(self) -> None:
-        """Takes the next request slot under the lock and sleeps for it with the lock released."""
-        if self.min_interval_seconds <= 0:
+    def pace(self, interval: Optional[float] = None) -> None:
+        """Takes the next request slot under the lock and sleeps for it with the lock released; `interval` overrides min_interval_seconds for sources whose limit is a setting."""
+        spacing = self.min_interval_seconds if interval is None else interval
+        if spacing <= 0:
             return
         with self._pace_lock:
             now = time.monotonic()
             slot = max(now, self._next_slot)
-            self._next_slot = slot + self.min_interval_seconds
+            self._next_slot = slot + spacing
         if slot > now:
             time.sleep(slot - now)
 
+    @contextmanager
+    def concurrency(self, limit: int, timeout: float):
+        """Holds one of `limit` in-flight slots (0 = no limit) for the request; Condition.wait releases the lock while it waits."""
+        if limit <= 0:
+            yield
+            return
+        deadline = time.monotonic() + timeout
+        with self._slots:
+            while self._in_flight >= limit:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise GateBusyError(self.source)
+                self._slots.wait(remaining)
+            self._in_flight += 1
+        try:
+            yield
+        finally:
+            with self._slots:
+                self._in_flight -= 1
+                self._slots.notify()
+
     def record_call(self, interface: str, status: str, *, dataset: Optional[str] = None, job_id: Optional[str] = None,
-                    action_context: str = "", lib_logged_errors: int = 0) -> None:
+                    action_context: str = "", lib_logged_errors: int = 0, rows: int = 0) -> None:
         if status not in STATUSES:
             raise ValueError("status must be one of %s" % (STATUSES,))
         if job_id is None:
             from notifications.notification_engine import current_job_source
             job_id = current_job_source()
         now = datetime.now(timezone.utc)
-        _enqueue(("call", store.utc_stamp(now), self.source, interface, status, job_id, action_context, dataset, lib_logged_errors))
+        _enqueue(("call", store.utc_stamp(now), self.source, interface, status, job_id, action_context, dataset, lib_logged_errors, rows))
         if status == "ok" and self.persist_cooldown:
             self._persist_success(now)
 

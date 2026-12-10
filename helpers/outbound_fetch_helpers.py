@@ -13,6 +13,7 @@ from requests.adapters import HTTPAdapter
 DEFAULT_MAX_BODY_BYTES = 2 * 1024 * 1024
 _REQUEST_TIMEOUT_SECONDS = 15
 _MAX_ADDRESS_ATTEMPTS = 3
+_ERROR_BODY_MAX_BYTES = 4096
 _import_lock = threading.Lock()
 
 
@@ -101,7 +102,7 @@ def _decode_body(body: bytes, encoding: str) -> str:
 
 
 def _get_pinned(hostname: str, port: int, address: str, target: str, headers: dict, max_bytes: int,
-                source_address: Optional[str] = None) -> str:
+                source_address: Optional[str] = None, response_headers: Optional[dict] = None) -> str:
     netloc = f"[{address}]" if ":" in address else address
     with requests.Session() as session:
         session.mount("https://", _PinnedAdapter(hostname, source_address))
@@ -111,7 +112,20 @@ def _get_pinned(hostname: str, port: int, address: str, target: str, headers: di
         )
         if 300 <= resp.status_code < 400:
             raise _Redirected(resp.headers.get("Location"))
-        resp.raise_for_status()
+        if response_headers is not None:
+            response_headers.clear()
+            response_headers.update({k.lower(): v for k, v in resp.headers.items()})
+        try:
+            resp.raise_for_status()
+        except requests.HTTPError as e:
+            # APIs name the refusal in a short JSON body; it is read here because the session closes on return.
+            head = bytearray()
+            for chunk in resp.iter_content(chunk_size=_ERROR_BODY_MAX_BYTES):
+                head.extend(chunk)
+                if len(head) >= _ERROR_BODY_MAX_BYTES:
+                    break
+            e.error_body = bytes(head[:_ERROR_BODY_MAX_BYTES])
+            raise
         body = bytearray()
         for chunk in resp.iter_content(chunk_size=65536):
             body.extend(chunk)
@@ -125,7 +139,7 @@ def _get_pinned(hostname: str, port: int, address: str, target: str, headers: di
 
 def _fetch_hop(
     url: str, headers: dict, allowed_hosts: frozenset, refused_hint: str, max_bytes: int,
-    family: int = 0, source_address: Optional[str] = None,
+    family: int = 0, source_address: Optional[str] = None, response_headers: Optional[dict] = None,
 ) -> str:
     parts, port, error = parse_https_url(url)
     if error:
@@ -140,7 +154,7 @@ def _fetch_hop(
     last_error = None
     for address in addresses[:_MAX_ADDRESS_ATTEMPTS]:
         try:
-            return _get_pinned(host, port, address, target, request_headers, max_bytes, source_address)
+            return _get_pinned(host, port, address, target, request_headers, max_bytes, source_address, response_headers=response_headers)
         except requests.ConnectionError as e:
             last_error = e
     raise last_error
@@ -156,12 +170,13 @@ def fetch_body(
     max_bytes: int = DEFAULT_MAX_BODY_BYTES,
     family: int = 0,
     source_address: Optional[str] = None,
+    response_headers: Optional[dict] = None,
 ) -> str:
-    """https-only GET that refuses non-public addresses unless the requested host is allow-listed, connects to the vetted IP and re-vets every redirect hop; `family` (socket.AF_INET/AF_INET6) and `source_address` pick the IP stack and local address."""
+    """https-only GET that refuses non-public addresses unless the requested host is allow-listed, connects to the vetted IP and re-vets every redirect hop; `family` (socket.AF_INET/AF_INET6) and `source_address` pick the IP stack and local address; `response_headers`, when given, is filled with the final response's headers (lower-case names), also on an HTTP error, whose `requests.HTTPError` carries the first 4 KB of the body as `error_body`."""
     allowed = frozenset(normalise_host(h) for h in allowed_hosts)
     for hop in range(max_redirects + 1):
         try:
-            return _fetch_hop(url, headers, allowed, refused_hint, max_bytes, family, source_address)
+            return _fetch_hop(url, headers, allowed, refused_hint, max_bytes, family, source_address, response_headers)
         except _Redirected as redirect:
             if hop == max_redirects:
                 raise FetchRedirected(

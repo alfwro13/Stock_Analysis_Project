@@ -79,11 +79,11 @@ def test_migration_moves_rows_drops_old_tables_and_readers_match():
 
         rows = {(r["date"], r["interface"]): tuple(r)[3:] for r in conn.execute(
             "SELECT * FROM data_source_call_stats WHERE source = 'yahoo' AND date LIKE '2099-%'").fetchall()}
-        assert rows[("2099-03-01", "ipv4")] == (6, 3, 2, 1, 3)
-        assert rows[("2099-03-01", "ipv6")] == (4, 4, 0, 0, 0)
-        assert rows[("2099-03-02", "ipv6")] == (6, 4, 0, 2, 0)
-        assert rows[("2099-03-03", "ipv4")] == (3, 2, 1, 0, 0)
-        assert rows[("2099-03-04", "ipv6")] == (7, 4, 3, 0, 1)
+        assert rows[("2099-03-01", "ipv4")] == (6, 3, 2, 1, 3, 0)
+        assert rows[("2099-03-01", "ipv6")] == (4, 4, 0, 0, 0, 0)
+        assert rows[("2099-03-02", "ipv6")] == (6, 4, 0, 2, 0, 0)
+        assert rows[("2099-03-03", "ipv4")] == (3, 2, 1, 0, 0, 0)
+        assert rows[("2099-03-04", "ipv6")] == (7, 4, 3, 0, 1, 0)
         assert ("2099-03-02", "ipv4") not in rows
 
         before = (_snapshot(conn), len(_db_module.get_yahoo_api_stats(days=100)))

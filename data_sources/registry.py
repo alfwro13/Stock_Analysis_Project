@@ -1,10 +1,11 @@
+from data_sources.lsedata import ADAPTER as LSEDATA_ADAPTER
 from data_sources.types import Dataset, Market
 from data_sources.yahoo import YahooAdapter
 from daily_history_writer import history_exchange
 
 US_EXCHANGES = frozenset({"NYSE"})
 
-ADAPTERS: dict = {"yahoo": YahooAdapter()}
+ADAPTERS: dict = {"yahoo": YahooAdapter(), "lsedata": LSEDATA_ADAPTER}
 
 ROUTES: dict[tuple[Dataset, Market], tuple[str, ...]] = {(dataset, market): ("yahoo",) for dataset in Dataset for market in Market}
 

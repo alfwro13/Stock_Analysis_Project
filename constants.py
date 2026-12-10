@@ -132,6 +132,7 @@ ACCOUNT_NAME_MAX_CHARS      = 100              # AccountBody.name
 TICKER_SEARCH_MAX_CHARS     = 100              # `q` of GET /api/ticker-search and GET /api/ticker-quick-search
 TICKER_QUICK_SEARCH_RESULTS = 8                # local matches the navbar Search lists before Yahoo matches
 FREETRADE_SYMBOL_MAX_CHARS  = 32               # Freetrade sitemap symbol and Yahoo ticker of POST /api/universe/freetrade-mapping
+DATA_SOURCE_API_KEY_MAX_CHARS = 200           # API key of a Data Sources source (POST /api/data-sources/{source}/api-key)
 MCP_KEY_NAME_MAX_CHARS    = 60               # name of an MCP connection: a key (McpKeyBody.name) or a Remote Access app (McpConnectionName.name)
 MCP_KEYS_MAX                = 20               # MCP Server keys that can exist at once
 MCP_KEY_LAST_USED_WRITE_SECONDS = 60           # an MCP key's last-used time is written at most this often
@@ -278,6 +279,15 @@ MCP_RESEARCH_LIMIT_BOUNDS   = {                # (min, max) a saved research lim
     "tickers_per_hour": (0, 60),
     "tickers_per_day": (0, 200),
 }
+DATA_SOURCE_API_KEY_ENV = {                   # Data Sources sources that need a key: source id -> .env name (never written to config.json)
+    "lsedata": "LSE_DATA_API_KEY",
+}
+DATA_SOURCE_LIMIT_DEFAULTS = {                # config.json DATA_SOURCES: per-source switch and the plan's limits (LSE Data free plan); 0 = no limit
+    "lsedata": {"enabled": False, "calls_per_minute": 60, "rows_per_day": 12_500_000, "concurrent_downloads": 1},
+}
+DATA_SOURCE_LIMIT_MAX = 1_000_000_000         # highest value a saved Data Sources limit may take
+DATA_SOURCE_PACING_HEADROOM = 0.9             # share of a source's calls_per_minute the pacing uses, so calls the vendor counts that the app does not (failures, retries) stay under the cap
+DATA_SOURCE_SLOT_TIMEOUT_SECONDS = 120        # longest wait for a concurrency slot before a call gives up
 MCP_WRITE_ID_ARG_MAX_CHARS  = 32               # `change_id` argument of undo_change
 MCP_CHANGE_NOTIFY_QUIET_SECONDS = 60          # executed changes of one connection (or of Settings undo) are sent as one MCP Write Access notification once none follows for this long
 MCP_CHANGE_NOTIFY_MAX_HOLD_SECONDS = 300      # ... but the first change of a group is never held longer than this

@@ -10,6 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from constants import (
+    DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_LIMIT_DEFAULTS, DATA_SOURCE_LIMIT_MAX,
     MCP_OAUTH_ACCESS_TOKEN_SECONDS, MCP_PUBLIC_HOST_MAX_CHARS, MCP_REMOTE_CIDRS_MAX, MCP_REPORTS_PER_HOUR_BOUNDS, MCP_REPORTS_PER_HOUR_DEFAULT, MCP_RESEARCH_LIMIT_BOUNDS, MCP_RESEARCH_LIMIT_DEFAULTS, MCP_TALK_MESSAGES_PER_HOUR_BOUNDS, MCP_TALK_MESSAGES_PER_HOUR_DEFAULT, MCP_WRITE_LIMIT_BOUNDS, MCP_WRITE_LIMIT_DEFAULTS,
 )
 
@@ -63,7 +64,7 @@ PORT = 8090
 BASE_CURRENCY = "GBP"
 
 # Keys that must never be written back to config.json — sourced from .env only
-SENSITIVE_KEYS: set = {"API_TOKEN", "APP_PASSWORD", "NEXTCLOUD_URL", "BOT_USERNAME", "CONVERSATION_TOKEN", "GHOSTFOLIO_URL", "FRED_API_KEY"}
+SENSITIVE_KEYS: set = {"API_TOKEN", "APP_PASSWORD", "NEXTCLOUD_URL", "BOT_USERNAME", "CONVERSATION_TOKEN", "GHOSTFOLIO_URL", "FRED_API_KEY", *DATA_SOURCE_API_KEY_ENV.values()}
 
 # Backward compat: scheduling keys removed in later releases; silently stripped on load.
 DEPRECATED_SCHEDULE_KEYS: set = {"UNIVERSE_FUNDAMENTALS", "ALERT_REFEREE_TRAINING", "ALERT_REFEREE_TRAINING_CONFLUENCE"}
@@ -103,6 +104,7 @@ DEFAULT_CONFIG = {
     "MCP_TALK_MESSAGES_PER_HOUR": MCP_TALK_MESSAGES_PER_HOUR_DEFAULT,
     "MCP_RESEARCH_ENABLED": False,
     "MCP_RESEARCH_LIMITS": dict(MCP_RESEARCH_LIMIT_DEFAULTS),
+    "DATA_SOURCES": {source: dict(limits) for source, limits in DATA_SOURCE_LIMIT_DEFAULTS.items()},
     "MCP_DASH_MENU": [
         {"question": "Review my portfolio", "playbook": "review_portfolio"},
         {"question": "What changed since last week?", "playbook": "what_changed"},
@@ -779,6 +781,23 @@ def validate_mcp_research_limits(values) -> dict:
     return dict(values)
 
 
+def validate_data_sources(values) -> dict:
+    """Every source in DATA_SOURCE_LIMIT_DEFAULTS with exactly its keys: `enabled` a bool, each limit a whole number (0 = no limit)."""
+    if not isinstance(values, dict) or set(values) != set(DATA_SOURCE_LIMIT_DEFAULTS):
+        raise ValueError("DATA_SOURCES must hold exactly " + ", ".join(DATA_SOURCE_LIMIT_DEFAULTS))
+    for source, defaults in DATA_SOURCE_LIMIT_DEFAULTS.items():
+        limits = values[source]
+        if not isinstance(limits, dict) or set(limits) != set(defaults):
+            raise ValueError(f"DATA_SOURCES.{source} must hold exactly " + ", ".join(defaults))
+        if not isinstance(limits["enabled"], bool):
+            raise ValueError(f"DATA_SOURCES.{source}.enabled must be true or false")
+        for key in defaults:
+            value = limits[key]
+            if key != "enabled" and (isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= DATA_SOURCE_LIMIT_MAX):
+                raise ValueError(f"DATA_SOURCES.{source}.{key} must be a whole number from 0 to {DATA_SOURCE_LIMIT_MAX}")
+    return {source: dict(values[source]) for source in DATA_SOURCE_LIMIT_DEFAULTS}
+
+
 def _validate_per_hour(name: str, value, bounds) -> int:
     low, high = bounds
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
@@ -863,7 +882,7 @@ def _read_config(signature) -> dict:
             # Use Deep Copy so we don't mutate the global defaults dictionary
             merged_config = copy.deepcopy(DEFAULT_CONFIG)
             for key, val in data.items():
-                if key in ["NOTIFICATIONS", "SCHEDULING", "GHOSTFOLIO_ACCOUNTS", "UI_PREFERENCES", "FREETRADE_MAPPINGS", "POSITION_SIZING", "XRAY_TARGETS", "REGIME_TARGETS", "FILE_LOGGING", "REPORTS_DEFAULTS", "NOTIFICATION_ROUTING", "META_SCORING", "PERFORMANCE"] and isinstance(val, dict):
+                if key in ["NOTIFICATIONS", "SCHEDULING", "GHOSTFOLIO_ACCOUNTS", "UI_PREFERENCES", "FREETRADE_MAPPINGS", "POSITION_SIZING", "XRAY_TARGETS", "REGIME_TARGETS", "FILE_LOGGING", "REPORTS_DEFAULTS", "NOTIFICATION_ROUTING", "META_SCORING", "PERFORMANCE", "DATA_SOURCES"] and isinstance(val, dict):
                     for sub_key, sub_val in val.items():
                         # Silently drop keys removed in later releases (backward compat).
                         if key == "SCHEDULING" and sub_key in DEPRECATED_SCHEDULE_KEYS:
@@ -960,6 +979,13 @@ def _read_config(signature) -> dict:
             except ValueError as e:
                 print(f"[WARNING] Invalid MCP_RESEARCH_LIMITS in config.json ({e}). Using the default research limits.")
                 merged_config["MCP_RESEARCH_LIMITS"] = dict(MCP_RESEARCH_LIMIT_DEFAULTS)
+            try:
+                # Sources no longer offered are dropped so the remaining ones still validate.
+                stored_sources = {source: limits for source, limits in merged_config["DATA_SOURCES"].items() if source in DATA_SOURCE_LIMIT_DEFAULTS}
+                merged_config["DATA_SOURCES"] = validate_data_sources(stored_sources)
+            except ValueError as e:
+                print(f"[WARNING] Invalid DATA_SOURCES in config.json ({e}). Using the default data source settings.")
+                merged_config["DATA_SOURCES"] = copy.deepcopy(DEFAULT_CONFIG["DATA_SOURCES"])
             if signature is not None:
                 _config_cache = (signature, pickle.dumps(merged_config, pickle.HIGHEST_PROTOCOL))
             return merged_config

@@ -1,12 +1,13 @@
 """migrate_db creates the Data Sources tables on a database that predates them, and leaves existing rows alone."""
 from db import database as _db_module, schema as _db_schema
 
-_TABLES = ("data_source_state", "data_source_call_stats", "data_source_call_log", "data_provenance")
+_TABLES = ("data_source_state", "data_source_call_stats", "data_source_call_log", "data_provenance", "data_source_symbols")
 _COLUMNS = {
     "data_source_state": {"source", "cooldown_until", "reason", "consecutive_refusals", "auth_failed_at", "last_success_at"},
-    "data_source_call_stats": {"date", "source", "interface", "calls", "ok", "rate_limited", "failed", "lib_logged_errors"},
+    "data_source_call_stats": {"date", "source", "interface", "calls", "ok", "rate_limited", "failed", "lib_logged_errors", "rows"},
     "data_source_call_log": {"id", "call_time", "date", "source", "interface", "status", "job_id", "action_context", "dataset", "lib_logged_errors"},
     "data_provenance": {"dataset", "key", "field", "source", "fetched_at", "as_of"},
+    "data_source_symbols": {"ticker", "source", "source_symbol", "currency", "status", "checked_at", "verified_at"},
 }
 
 
@@ -49,4 +50,27 @@ def test_call_log_has_a_date_index():
         names = {row[1] for row in conn.execute("PRAGMA index_list(data_source_call_log)").fetchall()}
         assert "idx_data_source_call_log_date" in names
     finally:
+        conn.close()
+
+
+def test_an_old_call_stats_table_without_rows_gains_the_column():
+    conn = _db_module.get_connection()
+    try:
+        conn.execute("ALTER TABLE data_source_call_stats RENAME TO data_source_call_stats_keep")
+        conn.execute(
+            "CREATE TABLE data_source_call_stats (date TEXT NOT NULL, source TEXT NOT NULL, interface TEXT NOT NULL, "
+            "calls INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 0, rate_limited INTEGER NOT NULL DEFAULT 0, "
+            "failed INTEGER NOT NULL DEFAULT 0, lib_logged_errors INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (date, source, interface))")
+        conn.execute("INSERT INTO data_source_call_stats (date, source, interface, calls, ok) VALUES ('2099-05-01', 'zzold', 'ipv4', 3, 3)")
+        conn.commit()
+        assert "rows" not in _columns(conn, "data_source_call_stats")
+
+        _db_schema.migrate_db(conn, conn.cursor())
+        assert "rows" in _columns(conn, "data_source_call_stats")
+        row = conn.execute("SELECT calls, rows FROM data_source_call_stats WHERE source = 'zzold'").fetchone()
+        assert (row[0], row[1]) == (3, 0)
+    finally:
+        conn.execute("DROP TABLE IF EXISTS data_source_call_stats")
+        conn.execute("ALTER TABLE data_source_call_stats_keep RENAME TO data_source_call_stats")
+        conn.commit()
         conn.close()

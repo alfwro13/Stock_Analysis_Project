@@ -182,7 +182,7 @@ def test_next_address_is_tried_when_a_connection_fails():
     import requests
     calls = []
 
-    def fake(hostname, port, address, target, headers, max_bytes, source_address=None):
+    def fake(hostname, port, address, target, headers, max_bytes, source_address=None, response_headers=None):
         calls.append(address)
         if address == "2606:2800::1":
             raise requests.ConnectionError("unreachable")
