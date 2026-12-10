@@ -594,8 +594,13 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 
 #### `data_source_call_stats`
 * **Purpose:** Daily call counters per data source and network interface, kept for every source that goes through a `ProviderGate`.
-* **Key Columns:** `date` (TEXT UTC `YYYY-MM-DD`), `source`, `interface` (PK `(date, source, interface)`), `calls`, `ok`, `rate_limited`, `failed`, `lib_logged_errors` (all INTEGER, default 0).
+* **Key Columns:** `date` (TEXT UTC `YYYY-MM-DD`), `source`, `interface` (PK `(date, source, interface)`), `calls`, `ok`, `rate_limited`, `failed`, `lib_logged_errors`, `rows` (all INTEGER, default 0; `rows` is the vendor-charged rows of the day, from the `x-export-rows` response header, read by sources with a rows-per-day limit).
 * **Writes:** `ProviderGate.record_call()` queues the call; the writer thread upserts it through `db.data_sources.record_call()` (`ON CONFLICT DO UPDATE`, so concurrent writes never corrupt the counters). The queue holds at most 10000 entries and drops the newest beyond that (`gate.dropped_records()` counts them).
+
+#### `data_source_symbols`
+* **Purpose:** Maps a local ticker to a data source's own symbol, with the outcome of checking it. Only `verified` rows ever serve a fetch.
+* **Key Columns:** `ticker`, `source` (PK `(ticker, source)`), `source_symbol` (nullable), `currency` (nullable), `status` (`verified`, `not_found`, `name_mismatch`, `currency_mismatch`, `price_mismatch` or `unchecked`), `checked_at` (TEXT UTC), `verified_at` (TEXT UTC, nullable).
+* **Writes:** `data_sources.lsedata.verify_symbols()` through `db.data_sources`. A symbol is stored as `verified` only when name, currency and recent closes match the local Yahoo data.
 
 #### `data_source_call_log`
 * **Purpose:** Per-call detail behind `data_source_call_stats`: when each call happened, which job was running and what the call was for.

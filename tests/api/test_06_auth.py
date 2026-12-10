@@ -653,6 +653,8 @@ _GATED_ROUTES = [
     "/api/test-nextcloud-message",
     "/api/save-ghostfolio-settings",
     "/api/save-fred-api-key",
+    "/api/data-sources/lsedata/api-key",
+    "/api/data-sources/lsedata/test-key",
     "/api/save-hf-token",
     "/api/test-hf-token",
     "/api/change-username",
@@ -1466,3 +1468,73 @@ class TestPasswordPolicy:
         written = [call.args[1] for call in set_key.call_args_list]
         assert {"DASHBOARD_PASSWORD_HASH", "DASHBOARD_PASSWORD", "SESSION_EPOCH"} <= set(written)
         clear.assert_called_once()
+
+
+class TestDataSourceKeyRoutes:
+    SAVE = "/api/data-sources/lsedata/api-key"
+    TEST = "/api/data-sources/lsedata/test-key"
+
+    @pytest.fixture(autouse=True)
+    def _latch(self, monkeypatch):
+        from data_sources import lsedata
+        monkeypatch.setattr(lsedata, "_auth_refused_key", None)
+        monkeypatch.setattr("db.data_sources.set_auth_failed", lambda source, at: None)
+
+    def test_save_sets_the_environment_and_the_env_file_without_touching_the_real_file(self, client, step_up_headers):
+        with patch("dotenv.set_key") as set_key, patch.dict(os.environ, {"LSE_DATA_API_KEY": "old-key"}):
+            resp = client.post(self.SAVE, json={"api_key": "new-key-123"}, headers=step_up_headers)
+            assert resp.status_code == 200
+            assert os.environ["LSE_DATA_API_KEY"] == "new-key-123"
+            assert [call.args[1:] for call in set_key.call_args_list] == [("LSE_DATA_API_KEY", "new-key-123")]
+            assert "new-key-123" not in resp.text
+
+    def test_blank_keeps_the_stored_key_and_clear_empties_it(self, client, step_up_headers):
+        with patch("dotenv.set_key") as set_key, patch.dict(os.environ, {"LSE_DATA_API_KEY": "kept-key"}):
+            assert client.post(self.SAVE, json={"api_key": ""}, headers=step_up_headers).status_code == 200
+            assert os.environ["LSE_DATA_API_KEY"] == "kept-key"
+            set_key.assert_not_called()
+            resp = client.post(self.SAVE, json={"clear": True}, headers=step_up_headers)
+            assert resp.status_code == 200
+            assert os.environ["LSE_DATA_API_KEY"] == ""
+
+    def test_saving_clears_the_refused_key_latch(self, client, step_up_headers, monkeypatch):
+        from data_sources import lsedata
+        monkeypatch.setattr(lsedata, "_auth_refused_key", "fingerprint")
+        with patch("dotenv.set_key"), patch.dict(os.environ, {"LSE_DATA_API_KEY": ""}):
+            assert client.post(self.SAVE, json={"api_key": "fresh-key"}, headers=step_up_headers).status_code == 200
+        assert lsedata._auth_refused_key is None
+
+    def test_unknown_source_is_404_and_writes_nothing(self, client, step_up_headers):
+        with patch("dotenv.set_key") as set_key:
+            assert client.post("/api/data-sources/nosuch/api-key", json={"api_key": "abc"}, headers=step_up_headers).status_code == 404
+            assert client.post("/api/data-sources/yahoo/api-key", json={"api_key": "abc"}, headers=step_up_headers).status_code == 404
+            assert client.post("/api/data-sources/nosuch/test-key", headers=step_up_headers).status_code == 404
+        set_key.assert_not_called()
+
+    @pytest.mark.parametrize("bad", ["has space", "tab\tkey", " leading", "new\nline", "k" * 201, "caf\u00e9"])
+    def test_a_key_with_whitespace_or_odd_characters_or_too_long_is_422(self, client, step_up_headers, bad):
+        with patch("dotenv.set_key") as set_key:
+            assert client.post(self.SAVE, json={"api_key": bad}, headers=step_up_headers).status_code == 422
+        set_key.assert_not_called()
+
+    def test_test_key_failure_returns_one_fixed_message(self, client, step_up_headers, monkeypatch):
+        from data_sources import lsedata
+        from data_sources.gate import BreakerOpenError, GateBusyError
+
+        for failure in (lsedata.LseDataError(401, "key-unknown"), BreakerOpenError("lsedata"), GateBusyError("lsedata")):
+            def fail(*args, failure=failure, **kwargs):
+                raise failure
+            monkeypatch.setattr(lsedata, "request", fail)
+            resp = client.post(self.TEST, headers=step_up_headers)
+            assert resp.status_code == 400
+            assert resp.json()["detail"] == "The key could not be confirmed. See the server log for details."
+
+    def test_test_key_success(self, client, step_up_headers, monkeypatch):
+        from data_sources import lsedata
+        monkeypatch.setattr(lsedata, "request", lambda *args, **kwargs: ("{}", {}))
+        resp = client.post(self.TEST, headers=step_up_headers)
+        assert resp.status_code == 200 and resp.json()["status"] == "ok"
+
+    def test_the_api_key_header_never_opens_a_data_sources_route(self):
+        from api.deps import API_KEY_ROUTES
+        assert not [route for route in API_KEY_ROUTES if "data-sources" in str(route)]

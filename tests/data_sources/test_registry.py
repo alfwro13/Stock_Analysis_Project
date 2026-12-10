@@ -33,3 +33,8 @@ def test_the_yahoo_adapter_declares_every_dataset_for_every_market():
     caps = registry.ADAPTERS["yahoo"].capabilities
     assert set(caps) == set(Dataset)
     assert all(markets == frozenset(Market) for markets in caps.values())
+
+
+def test_no_route_chain_names_lsedata_and_the_adapter_is_registered():
+    assert "lsedata" in registry.ADAPTERS
+    assert all("lsedata" not in names for names in registry.ROUTES.values())

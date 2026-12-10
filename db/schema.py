@@ -1793,6 +1793,7 @@ def init_db() -> None:
                 rate_limited      INTEGER NOT NULL DEFAULT 0,
                 failed            INTEGER NOT NULL DEFAULT 0,
                 lib_logged_errors INTEGER NOT NULL DEFAULT 0,
+                rows              INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (date, source, interface)
             )
         ''')
@@ -1820,6 +1821,18 @@ def init_db() -> None:
                 fetched_at TEXT NOT NULL,
                 as_of      TEXT,
                 PRIMARY KEY (dataset, key, field)
+            )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS data_source_symbols (
+                ticker        TEXT NOT NULL,
+                source        TEXT NOT NULL,
+                source_symbol TEXT,
+                currency      TEXT,
+                status        TEXT NOT NULL,
+                checked_at    TEXT NOT NULL,
+                verified_at   TEXT,
+                PRIMARY KEY (ticker, source)
             )
         ''')
 
@@ -3011,6 +3024,7 @@ def migrate_db(conn, cursor) -> None:
                 rate_limited      INTEGER NOT NULL DEFAULT 0,
                 failed            INTEGER NOT NULL DEFAULT 0,
                 lib_logged_errors INTEGER NOT NULL DEFAULT 0,
+                rows              INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (date, source, interface)
             )
         """)
@@ -3040,6 +3054,22 @@ def migrate_db(conn, cursor) -> None:
                 PRIMARY KEY (dataset, key, field)
             )
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS data_source_symbols (
+                ticker        TEXT NOT NULL,
+                source        TEXT NOT NULL,
+                source_symbol TEXT,
+                currency      TEXT,
+                status        TEXT NOT NULL,
+                checked_at    TEXT NOT NULL,
+                verified_at   TEXT,
+                PRIMARY KEY (ticker, source)
+            )
+        """)
+        cursor.execute("PRAGMA table_info(data_source_call_stats)")
+        if "rows" not in [info["name"] for info in cursor.fetchall()]:
+            logger.info("[MIGRATION] Adding column: rows to data_source_call_stats...")
+            cursor.execute("ALTER TABLE data_source_call_stats ADD COLUMN rows INTEGER NOT NULL DEFAULT 0")
         conn.commit()
     except Exception as e:
         logger.error("[MIGRATION ERROR] Data Sources tables: %s", e)

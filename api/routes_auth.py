@@ -10,7 +10,9 @@ from pydantic import BaseModel, Field, StrictInt
 from ai_prompts.ai_dash_menu_engine import generate_prompt as dash_menu_ai_prompt
 from api.deps import FiniteModel, enforce_login_lockout, limiter, record_password_attempt, refuse_writes_during_restore, require_step_up, _error_500
 from config import BASE_DIR, load_config, update_config_atomic, validate_mcp_reports_per_hour, validate_mcp_research_limits, validate_mcp_talk_messages_per_hour, validate_mcp_write_limits
-from constants import INVESTMENT_POLICY_MAX_CHARS, MCP_DASH_MENU_TEXT_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_RESOLUTION_MAX_CHARS, MCP_PROBLEM_ROWS
+from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_API_KEY_MAX_CHARS, INVESTMENT_POLICY_MAX_CHARS, MCP_DASH_MENU_TEXT_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_RESOLUTION_MAX_CHARS, MCP_PROBLEM_ROWS
+from data_sources import lsedata
+from data_sources.gate import BreakerOpenError, GateBusyError
 from db import mcp_write_log
 from db.database import get_connection
 from mcp_server import audit, dash_menu, keys as mcp_keys, problems as mcp_problems, writes as mcp_writes
@@ -771,6 +773,51 @@ def save_fred_api_key(body: SaveFredApiKeyRequest):
         set_key(env_path, "FRED_API_KEY", key)
         os.environ["FRED_API_KEY"] = key
     return {"status": "ok"}
+
+
+DataSourceId = Annotated[str, Path(pattern=r"^[a-z]{1,20}$")]
+
+
+class DataSourceApiKeyRequest(BaseModel):
+    api_key: str = Field(default="", max_length=DATA_SOURCE_API_KEY_MAX_CHARS, pattern=r"^[\x21-\x7e]*$")
+    clear: bool = False
+
+
+def _data_source_key_env(source: str) -> str:
+    """The .env name of a source that takes a key; any other path value is refused, so a request never picks the variable written."""
+    env_name = DATA_SOURCE_API_KEY_ENV.get(source)
+    if env_name is None:
+        raise HTTPException(status_code=404, detail="Unknown data source.")
+    return env_name
+
+
+_DATA_SOURCE_KEY_TESTS = {lsedata.SOURCE: lambda: lsedata.request("usage", {}, dataset="usage")}
+
+
+@auth_router.post("/data-sources/{source}/api-key", dependencies=[Depends(require_step_up)])
+@limiter.limit("10/minute")
+def save_data_source_api_key(request: Request, source: DataSourceId, body: DataSourceApiKeyRequest):
+    from dotenv import set_key
+    env_name = _data_source_key_env(source)
+    key = _secret_update(body.api_key, body.clear)
+    if key is not None:
+        set_key(str(BASE_DIR / ".env"), env_name, key)
+        os.environ[env_name] = key
+        if source == lsedata.SOURCE:
+            lsedata.clear_auth_refusal()
+    return {"status": "ok", "message": "API key cleared." if body.clear else ("API key saved." if key else "API key unchanged.")}
+
+
+@auth_router.post("/data-sources/{source}/test-key", dependencies=[Depends(require_step_up)])
+@limiter.limit("5/minute")
+def test_data_source_api_key(request: Request, source: DataSourceId):
+    _data_source_key_env(source)
+    try:
+        _DATA_SOURCE_KEY_TESTS[source]()
+    except (lsedata.LseDataError, BreakerOpenError, GateBusyError) as e:
+        logger.warning("Data source key test for %s failed: %s", source, e)
+        raise HTTPException(status_code=400, detail="The key could not be confirmed. See the server log for details.")
+    return {"status": "ok", "message": "The key works."}
 
 
 class SaveHFTokenRequest(BaseModel):

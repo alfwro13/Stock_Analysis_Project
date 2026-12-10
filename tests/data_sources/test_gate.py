@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from data_sources import gate as gate_module
-from data_sources.gate import BreakerOpenError, ProviderGate
+from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
 from db.database import get_connection
 
 pytestmark = pytest.mark.restore_tables("data_source_state", "data_source_call_stats", "data_source_call_log")
@@ -65,6 +65,97 @@ class TestPacing:
         for _ in range(50):
             gate.pace()
         assert time.monotonic() - start < 2
+
+
+class TestPaceInterval:
+    def test_interval_overrides_the_gate_default(self):
+        gate = ProviderGate("t_iv", cooldown_seconds=1, min_interval_seconds=5.0)
+        start = time.monotonic()
+        gate.pace(0.0)
+        gate.pace(0.0)
+        assert time.monotonic() - start < 1
+
+    def test_interval_spaces_the_next_slot(self):
+        gate = ProviderGate("t_iv2", cooldown_seconds=1)
+        gate.pace(0.2)
+        start = time.monotonic()
+        gate.pace(0.2)
+        assert time.monotonic() - start >= 0.18
+
+
+class TestConcurrency:
+    def test_second_caller_waits_then_enters_after_release(self):
+        gate = ProviderGate("t_conc", cooldown_seconds=1)
+        entered = threading.Event()
+        release = threading.Event()
+        second_in = threading.Event()
+
+        def first():
+            with gate.concurrency(1, 5):
+                entered.set()
+                release.wait(5)
+
+        def second():
+            with gate.concurrency(1, 5):
+                second_in.set()
+
+        threading.Thread(target=first, daemon=True).start()
+        assert entered.wait(5)
+        t2 = threading.Thread(target=second, daemon=True)
+        t2.start()
+        assert not second_in.wait(0.2)
+        release.set()
+        assert second_in.wait(5)
+        t2.join(5)
+
+    def test_timeout_raises_gate_busy(self):
+        gate = ProviderGate("t_conc2", cooldown_seconds=1)
+        with gate.concurrency(1, 5):
+            with pytest.raises(GateBusyError):
+                with gate.concurrency(1, 0.1):
+                    pass
+
+    def test_a_released_slot_is_reusable_and_failures_release_it(self):
+        gate = ProviderGate("t_conc3", cooldown_seconds=1)
+        with pytest.raises(RuntimeError):
+            with gate.concurrency(1, 1):
+                raise RuntimeError("boom")
+        with gate.concurrency(1, 0.1):
+            pass
+
+    def test_limit_zero_never_blocks(self):
+        gate = ProviderGate("t_conc4", cooldown_seconds=1)
+        with gate.concurrency(0, 0.01), gate.concurrency(0, 0.01), gate.concurrency(0, 0.01):
+            pass
+
+    def test_a_waiting_caller_does_not_block_the_pace_lock(self):
+        gate = ProviderGate("t_conc5", cooldown_seconds=1)
+        with gate.concurrency(1, 5):
+            waiter = threading.Thread(target=lambda: _swallow(gate), daemon=True)
+            waiter.start()
+            time.sleep(0.1)
+            start = time.monotonic()
+            gate.pace(0.0)
+            assert time.monotonic() - start < 0.5
+        waiter.join(5)
+
+
+def _swallow(gate):
+    try:
+        with gate.concurrency(1, 0.5):
+            pass
+    except GateBusyError:
+        pass
+
+
+class TestRowsInStats:
+    def test_rows_are_summed_per_day_and_interface(self):
+        gate = ProviderGate("t_rows", cooldown_seconds=1)
+        gate.record_call("ipv4", "ok", rows=40)
+        gate.record_call("ipv4", "ok", rows=2)
+        gate.record_call("ipv4", "failed")
+        assert gate_module.flush()
+        assert _rows("SELECT rows FROM data_source_call_stats WHERE source = 't_rows'")[0]["rows"] == 42
 
 
 class TestBreaker:

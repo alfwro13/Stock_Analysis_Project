@@ -1,0 +1,544 @@
+"""LSE Data adapter: request gate (pacing, budget, 429, key latch), UK daily bars, statements and symbol verification, all on invented vendor responses."""
+import json
+import logging
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+import requests
+
+from data_sources import gate as gate_module
+from data_sources import lsedata
+from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
+from data_sources.types import Dataset, Market
+from db import data_sources as store
+from db.database import get_connection
+
+pytestmark = pytest.mark.restore_tables("data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols")
+
+KEY = "sentinel-key-4f8a91c2"
+BARS_HEADER = '"time","open","high","low","close","volume","trades","date"\n'
+LIMITS = {"enabled": True, "calls_per_minute": 0, "rows_per_day": 0, "concurrent_downloads": 0}
+
+
+def bars_csv(rows):
+    """rows: (date, close) pairs in the vendor's candle layout."""
+    lines = ['"%s",%s,%s,%s,%s,1000,12,"%s"' % (d, c, c, c, c, d) for d, c in rows]
+    return BARS_HEADER + "\n".join(lines) + "\n"
+
+
+def pairs_json(symbol="BP.", name="BP p.l.c.", active=True, unit="GBX"):
+    return json.dumps({"pairs": [{"symbol": symbol, "name": name, "active": active, "stock_details": {"price_unit": unit}}]})
+
+
+def http_error(status, code=None, retry_after=None, headers=None):
+    error = requests.HTTPError("HTTP %s" % status, response=SimpleNamespace(status_code=status))
+    error.error_body = json.dumps({"code": code, "message": "invented message"}).encode() if code else b""
+    error.sent_headers = dict(headers or {})
+    if retry_after is not None:
+        error.sent_headers["retry-after"] = str(retry_after)
+    return error
+
+
+class FakeVendor:
+    """Stands in for fetch_body: answers from a queue (a string body, or an exception to raise) and records each request."""
+
+    def __init__(self, *responses, rows=None):
+        self.responses = list(responses)
+        self.calls = []
+        self.rows = rows
+
+    def __call__(self, url, headers, **kwargs):
+        self.calls.append({"url": url, "headers": dict(headers), **kwargs})
+        item = self.responses.pop(0)
+        out = kwargs.get("response_headers")
+        if isinstance(item, Exception):
+            if out is not None:
+                out.clear()
+                out.update(getattr(item, "sent_headers", {}))
+            raise item
+        if out is not None:
+            out.clear()
+            if self.rows is not None:
+                out["x-export-rows"] = str(self.rows)
+        return item
+
+
+@pytest.fixture(autouse=True)
+def _isolated(monkeypatch):
+    fresh = ProviderGate("lsedata", cooldown_seconds=60, persist_cooldown=False)
+    monkeypatch.setattr(lsedata, "GATE", fresh)
+    monkeypatch.setattr(lsedata, "_auth_refused_key", None)
+    monkeypatch.setenv("LSE_DATA_API_KEY", KEY)
+    monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": dict(LIMITS)}})
+    conn = get_connection()
+    try:
+        for table in ("data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols"):
+            conn.execute("DELETE FROM %s" % table)
+        conn.commit()
+    finally:
+        conn.close()
+    yield
+    gate_module.flush()
+
+
+def vendor(monkeypatch, *responses, rows=None):
+    fake = FakeVendor(*responses, rows=rows)
+    monkeypatch.setattr(lsedata, "fetch_body", fake)
+    return fake
+
+
+def set_limits(monkeypatch, **changes):
+    monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": {**LIMITS, **changes}}})
+
+
+def stats():
+    gate_module.flush()
+    conn = get_connection()
+    try:
+        return [dict(r) for r in conn.execute("SELECT * FROM data_source_call_stats WHERE source = 'lsedata'").fetchall()]
+    finally:
+        conn.close()
+
+
+def verified(ticker="BP.L", symbol="BP.", currency="GBp"):
+    store.save_symbol(ticker, "lsedata", symbol, currency, "verified", "2031-01-02 00:00:00")
+
+
+class TestSymbolCandidates:
+    @pytest.mark.parametrize("ticker, expected", [
+        ("BP.L", ["BP", "BP."]),
+        ("BT-A.L", ["BT.A"]),
+        ("LLOY.L", ["LLOY", "LLOY."]),
+        ("BRK-B", ["BRK.B"]),
+        ("AAPL", ["AAPL"]),
+    ])
+    def test_candidates(self, ticker, expected):
+        assert lsedata.market_symbol_candidates(ticker) == expected
+
+    def test_market_for(self):
+        assert lsedata.market_for("BP.L") == "uk_stocks"
+        assert lsedata.market_for("AAPL") == "us_stocks"
+
+
+class TestRequest:
+    def test_success_sends_the_key_header_and_records_rows(self, monkeypatch):
+        fake = vendor(monkeypatch, "body", rows=250)
+        body, headers = lsedata.request("export", {"symbol": "BP."}, dataset="daily_bars", download=True)
+        assert body == "body"
+        assert fake.calls[0]["headers"] == {"X-API-Key": KEY}
+        assert fake.calls[0]["url"].startswith("https://download.londonstrategicedge.com/v3/export?symbol=BP.")
+        rows = stats()
+        assert len(rows) == 1
+        assert (rows[0]["calls"], rows[0]["ok"], rows[0]["rows"]) == (1, 1, 250)
+
+    def test_a_missing_rows_header_counts_zero(self, monkeypatch):
+        vendor(monkeypatch, "body")
+        lsedata.request("pairs", {}, dataset="pairs")
+        assert stats()[0]["rows"] == 0
+
+    def test_no_key_raises_without_sending(self, monkeypatch):
+        fake = vendor(monkeypatch)
+        monkeypatch.setenv("LSE_DATA_API_KEY", "  ")
+        with pytest.raises(lsedata.LseDataError) as caught:
+            lsedata.request("pairs", {}, dataset="pairs")
+        assert caught.value.code == "no-key"
+        assert fake.calls == []
+
+    def test_429_trips_the_gate_for_the_retry_after_seconds(self, monkeypatch):
+        vendor(monkeypatch, http_error(429, "rate-limit-exceeded", retry_after=120))
+        with pytest.raises(lsedata.LseDataError) as caught:
+            lsedata.request("pairs", {}, dataset="pairs")
+        assert (caught.value.status, caught.value.code) == (429, "rate-limit-exceeded")
+        assert lsedata.GATE.cooling
+        with pytest.raises(BreakerOpenError):
+            lsedata.request("pairs", {}, dataset="pairs")
+        assert stats()[0]["rate_limited"] == 1
+
+    def test_429_without_retry_after_uses_the_gate_default_and_a_huge_value_is_capped(self, monkeypatch):
+        seen = []
+        monkeypatch.setattr(lsedata.GATE, "trip", lambda reason, *, cooldown_seconds=None: seen.append(cooldown_seconds) or True)
+        vendor(monkeypatch, http_error(429, "slow-down"), http_error(429, "slow-down", retry_after=10 ** 7))
+        for _ in range(2):
+            with pytest.raises(lsedata.LseDataError):
+                lsedata.request("pairs", {}, dataset="pairs")
+        assert seen == [60, lsedata.MAX_COOLDOWN_SECONDS]
+
+    def test_401_latches_the_key_so_the_next_call_is_not_sent(self, monkeypatch):
+        fake = vendor(monkeypatch, http_error(401, "key-unknown"))
+        with pytest.raises(lsedata.LseDataError):
+            lsedata.request("pairs", {}, dataset="pairs")
+        assert len(fake.calls) == 1
+        with pytest.raises(lsedata.LseDataError) as caught:
+            lsedata.request("pairs", {}, dataset="pairs")
+        assert caught.value.code == "key-refused-earlier"
+        assert len(fake.calls) == 1
+        assert store.get_state("lsedata")["auth_failed_at"]
+
+    @pytest.mark.parametrize("code", sorted(lsedata.AUTH_CODES))
+    def test_each_auth_code_latches_even_on_another_status(self, monkeypatch, code):
+        vendor(monkeypatch, http_error(403, code))
+        with pytest.raises(lsedata.LseDataError):
+            lsedata.request("pairs", {}, dataset="pairs")
+        assert lsedata._auth_refused_key == lsedata._key_fingerprint(KEY)
+
+    def test_a_changed_key_sends_again(self, monkeypatch):
+        fake = vendor(monkeypatch, http_error(401, "key-unknown"), "ok body")
+        with pytest.raises(lsedata.LseDataError):
+            lsedata.request("pairs", {}, dataset="pairs")
+        monkeypatch.setenv("LSE_DATA_API_KEY", "another-key-99")
+        assert lsedata.request("pairs", {}, dataset="pairs")[0] == "ok body"
+        assert fake.calls[1]["headers"] == {"X-API-Key": "another-key-99"}
+
+    def test_clear_auth_refusal_unlatches_and_clears_the_stamp(self, monkeypatch):
+        fake = vendor(monkeypatch, http_error(401, "key-unknown"), "fine")
+        with pytest.raises(lsedata.LseDataError):
+            lsedata.request("pairs", {}, dataset="pairs")
+        lsedata.clear_auth_refusal()
+        assert store.get_state("lsedata")["auth_failed_at"] is None
+        assert lsedata.request("pairs", {}, dataset="pairs")[0] == "fine"
+        assert len(fake.calls) == 2
+
+    def test_a_non_auth_failure_does_not_latch(self, monkeypatch):
+        fake = vendor(monkeypatch, http_error(500, "server-error"), "fine")
+        with pytest.raises(lsedata.LseDataError):
+            lsedata.request("pairs", {}, dataset="pairs")
+        assert lsedata.request("pairs", {}, dataset="pairs")[0] == "fine"
+        assert len(fake.calls) == 2
+        assert stats()[0]["failed"] == 1
+
+    def test_the_key_never_reaches_logs_or_exception_text(self, monkeypatch, caplog):
+        vendor(monkeypatch, http_error(401, "key-unknown"), requests.ConnectionError("connect failed for key " + KEY))
+        caplog.set_level(logging.DEBUG)
+        texts = []
+        with pytest.raises(lsedata.LseDataError) as first:
+            lsedata.request("pairs", {}, dataset="pairs")
+        texts.append(str(first.value))
+        monkeypatch.setattr(lsedata, "_auth_refused_key", None)
+        with pytest.raises(lsedata.LseDataError) as second:
+            lsedata.request("pairs", {}, dataset="pairs")
+        texts.append(str(second.value))
+        with pytest.raises(lsedata.LseDataError) as third:
+            monkeypatch.setattr(lsedata, "_auth_refused_key", lsedata._key_fingerprint(KEY))
+            lsedata.request("pairs", {}, dataset="pairs")
+        texts.append(str(third.value))
+        assert all(KEY not in t for t in texts)
+        assert KEY not in caplog.text
+        assert "HTTP 401, key-unknown" in texts[0]
+        assert "ConnectionError" in texts[1]
+
+    def test_an_unreadable_or_odd_refusal_body_gives_a_fixed_code(self):
+        garbled = requests.HTTPError("x", response=SimpleNamespace(status_code=400))
+        garbled.error_body = b"<html>not json</html>"
+        assert lsedata._refusal_code(garbled) == "unreadable"
+        odd = requests.HTTPError("x", response=SimpleNamespace(status_code=400))
+        odd.error_body = json.dumps({"code": "Bad Code With Spaces " + KEY}).encode()
+        assert lsedata._refusal_code(odd) == "unknown"
+
+    def test_the_row_budget_refuses_downloads_once_spent(self, monkeypatch):
+        set_limits(monkeypatch, rows_per_day=100)
+        fake = vendor(monkeypatch, "a", "b", rows=100)
+        assert lsedata.request("export", {}, dataset="daily_bars", download=True)[0] == "a"
+        gate_module.flush()
+        with pytest.raises(lsedata.LseDataError) as caught:
+            lsedata.request("export", {}, dataset="daily_bars", download=True)
+        assert caught.value.code == "row-budget-spent"
+        assert len(fake.calls) == 1
+        assert lsedata.request("pairs", {}, dataset="pairs")[0] == "b"
+
+    def test_a_zero_budget_means_no_limit(self, monkeypatch):
+        fake = vendor(monkeypatch, "a", "b", rows=10 ** 9)
+        for _ in range(2):
+            lsedata.request("export", {}, dataset="daily_bars", download=True)
+            gate_module.flush()
+        assert len(fake.calls) == 2
+
+    def test_a_download_waits_on_the_concurrency_slot_and_gives_up(self, monkeypatch):
+        set_limits(monkeypatch, concurrent_downloads=1)
+        monkeypatch.setattr(lsedata, "DATA_SOURCE_SLOT_TIMEOUT_SECONDS", 0.05)
+        fake = vendor(monkeypatch)
+        with lsedata.GATE.concurrency(1, 1):
+            with pytest.raises(GateBusyError):
+                lsedata.request("export", {}, dataset="daily_bars", download=True)
+        assert fake.calls == []
+
+    def test_calls_per_minute_sets_the_pacing_interval(self, monkeypatch):
+        set_limits(monkeypatch, calls_per_minute=30)
+        seen = []
+        monkeypatch.setattr(lsedata.GATE, "pace", lambda interval=None: seen.append(interval))
+        vendor(monkeypatch, "x")
+        lsedata.request("pairs", {}, dataset="pairs")
+        assert seen == [pytest.approx(60.0 / (30 * lsedata.DATA_SOURCE_PACING_HEADROOM))]
+
+    def test_zero_calls_per_minute_does_not_pace(self, monkeypatch):
+        seen = []
+        monkeypatch.setattr(lsedata.GATE, "pace", lambda interval=None: seen.append(interval))
+        vendor(monkeypatch, "x")
+        lsedata.request("pairs", {}, dataset="pairs")
+        assert seen == [0.0]
+
+
+class TestAdapterState:
+    def test_capabilities_are_uk_daily_bars_only(self):
+        assert lsedata.ADAPTER.capabilities == {Dataset.DAILY_BARS: frozenset({Market.UK})}
+
+    def test_unavailable_states(self, monkeypatch):
+        adapter = lsedata.ADAPTER
+        assert adapter.unavailable() is None
+        set_limits(monkeypatch, enabled=False)
+        assert adapter.unavailable() == "disabled"
+        set_limits(monkeypatch)
+        monkeypatch.setenv("LSE_DATA_API_KEY", "")
+        assert adapter.unavailable() == "no API key"
+        monkeypatch.setenv("LSE_DATA_API_KEY", KEY)
+        monkeypatch.setattr(lsedata, "_auth_refused_key", lsedata._key_fingerprint(KEY))
+        assert adapter.unavailable() == "API key refused"
+        monkeypatch.setattr(lsedata, "_auth_refused_key", None)
+        lsedata.GATE.trip("slow", cooldown_seconds=30)
+        assert adapter.unavailable() == "cooling down"
+
+    def test_a_changed_key_clears_the_refused_state(self, monkeypatch):
+        monkeypatch.setattr(lsedata, "_auth_refused_key", lsedata._key_fingerprint(KEY))
+        monkeypatch.setenv("LSE_DATA_API_KEY", "a-new-key")
+        assert lsedata.ADAPTER.unavailable() is None
+
+    def test_fetch_refuses_other_datasets(self):
+        with pytest.raises(ValueError):
+            lsedata.ADAPTER.fetch(Dataset.STATEMENTS, "BP.L")
+
+
+class TestDailyBars:
+    def test_unverified_symbol_returns_none_without_sending(self, monkeypatch):
+        fake = vendor(monkeypatch)
+        assert lsedata.ADAPTER.daily_bars("BP.L") is None
+        store.save_symbol("BP.L", "lsedata", "BP.", "GBp", "price_mismatch", "2031-01-02 00:00:00")
+        assert lsedata.ADAPTER.daily_bars("BP.L") is None
+        assert fake.calls == []
+
+    def test_verified_symbol_returns_the_candles_frame(self, monkeypatch):
+        verified()
+        fake = vendor(monkeypatch, bars_csv([("2031-01-03", 450.5), ("2031-01-02", 448.0)]), rows=2)
+        frame = lsedata.ADAPTER.daily_bars("BP.L")
+        assert list(frame.columns) == ["Open", "High", "Low", "Close", "Volume"]
+        assert frame.index.name == "Date"
+        assert list(frame["Close"]) == [448.0, 450.5]
+        assert frame.index.is_monotonic_increasing
+        assert frame.attrs["adjustment"] == "split"
+        assert frame.attrs["session"] == "regular"
+        assert frame.attrs["currency"] == "GBp"
+        assert "symbol=BP." in fake.calls[0]["url"] and "market=uk_stocks" in fake.calls[0]["url"]
+
+    def test_data_unavailable_is_an_authoritative_empty_frame(self, monkeypatch):
+        verified()
+        vendor(monkeypatch, http_error(404, "data-unavailable"))
+        frame = lsedata.ADAPTER.daily_bars("BP.L")
+        assert frame is not None and frame.empty
+        assert frame.attrs["currency"] == "GBp"
+
+    def test_symbol_unknown_is_none(self, monkeypatch):
+        verified()
+        vendor(monkeypatch, http_error(404, "symbol-unknown"))
+        assert lsedata.ADAPTER.daily_bars("BP.L") is None
+
+    def test_other_failures_are_none(self, monkeypatch):
+        verified()
+        vendor(monkeypatch, requests.ConnectionError("down"), http_error(500))
+        assert lsedata.ADAPTER.daily_bars("BP.L") is None
+        assert lsedata.ADAPTER.daily_bars("BP.L") is None
+
+    def test_a_tripped_gate_is_none(self, monkeypatch):
+        verified()
+        vendor(monkeypatch)
+        lsedata.GATE.trip("slow", cooldown_seconds=30)
+        assert lsedata.ADAPTER.daily_bars("BP.L") is None
+
+    def test_null_markers_become_nan(self, monkeypatch):
+        verified()
+        body = BARS_HEADER + '"2031-01-02",\\N,\\N,\\N,448.0,\\N,,"2031-01-02"\n'
+        vendor(monkeypatch, body)
+        frame = lsedata.ADAPTER.daily_bars("BP.L")
+        assert pd.isna(frame["Open"].iloc[0]) and pd.isna(frame["Volume"].iloc[0])
+        assert frame["Close"].iloc[0] == 448.0
+
+    def test_fetch_wraps_the_frame(self, monkeypatch):
+        verified()
+        vendor(monkeypatch, bars_csv([("2031-01-02", 448.0)]))
+        fetched = lsedata.ADAPTER.fetch(Dataset.DAILY_BARS, "BP.L")
+        assert fetched.source == "lsedata" and fetched.currency == "GBp"
+        assert fetched.as_of == pd.Timestamp("2031-01-02").timestamp()
+
+
+class TestCsvRows:
+    def test_null_markers_and_empty_cells_become_none(self):
+        rows = lsedata._csv_rows('"a","b","c"\n1,\\N,\n')
+        assert rows == [{"a": "1", "b": None, "c": None}]
+
+
+REPORTS = (
+    '"report_type","date","fiscal_year","period","reported_currency","data"\n'
+    '"income","2030-12-31","2030","FY","GBP","{""revenue"": 10}"\n'
+    '"balance","2030-12-31","2030","FY","GBP","{""assets"": 99}"\n'
+    '"income","2030-09-30","2030","Q3","GBP","not json"\n'
+    '"income","2030-06-30","2030","Q2",\\N,""\n'
+)
+
+
+class TestStatements:
+    def test_all_reports_with_parsed_data(self, monkeypatch):
+        fake = vendor(monkeypatch, REPORTS)
+        reports = lsedata.ADAPTER.statements("BP.L")
+        assert [r["report_type"] for r in reports] == ["income", "balance", "income", "income"]
+        assert reports[0]["data"] == {"revenue": 10}
+        assert reports[2]["data"] is None
+        assert reports[3]["reported_currency"] is None and reports[3]["data"] == {}
+        assert "dataset=financial_reports" in fake.calls[0]["url"] and "symbol=BP.L" in fake.calls[0]["url"]
+
+    def test_filters_by_type_and_period_locally(self, monkeypatch):
+        vendor(monkeypatch, REPORTS, REPORTS, REPORTS)
+        assert [r["period"] for r in lsedata.ADAPTER.statements("BP.L", report_type="income")] == ["FY", "Q3", "Q2"]
+        assert [r["report_type"] for r in lsedata.ADAPTER.statements("BP.L", period="fy")] == ["income", "balance"]
+        only = lsedata.ADAPTER.statements("BP.L", report_type="balance", period="FY")
+        assert len(only) == 1 and only[0]["data"] == {"assets": 99}
+
+    def test_data_unavailable_is_empty_and_failure_is_none(self, monkeypatch):
+        vendor(monkeypatch, http_error(404, "data-unavailable"), http_error(500))
+        assert lsedata.ADAPTER.statements("BP.L") == []
+        assert lsedata.ADAPTER.statements("BP.L") is None
+
+
+class TestNamesAndPrices:
+    def test_names_agree(self):
+        assert lsedata.names_agree("BP p.l.c.", "BP PLC")
+        assert lsedata.names_agree("Lloyds Banking Group plc", "Lloyds Banking Group PLC")
+        assert not lsedata.names_agree("Vodafone Group plc", "Barclays PLC")
+        assert lsedata.names_agree("Vodafone Group plc", None)
+        assert lsedata.names_agree(None, "Barclays PLC")
+
+    def _local(self, closes, start="2031-01-01"):
+        return pd.Series(closes, index=pd.date_range(start, periods=len(closes), tz="UTC"))
+
+    def test_prices_agree_within_tolerance(self):
+        vendor_closes = pd.Series([100.0, 101.0, 102.0], index=pd.date_range("2031-01-01", periods=3))
+        assert lsedata.prices_agree(vendor_closes, self._local([100.5, 100.5, 102.5])) is True
+        assert lsedata.prices_agree(vendor_closes, self._local([200.0, 202.0, 204.0])) is False
+
+    def test_prices_agree_none_when_too_little_overlap(self):
+        vendor_closes = pd.Series([100.0, 101.0], index=pd.date_range("2031-01-01", periods=2))
+        assert lsedata.prices_agree(vendor_closes, self._local([100.0, 101.0])) is None
+        assert lsedata.prices_agree(vendor_closes, None) is None
+        assert lsedata.prices_agree(vendor_closes.iloc[0:0], self._local([1.0, 2.0, 3.0])) is None
+
+
+NO_PAIRS = json.dumps({"pairs": []})
+LOCAL_DATES = ["2031-01-02", "2031-01-03", "2031-01-06", "2031-01-07"]
+
+
+@pytest.fixture
+def local_env(monkeypatch):
+    """Local Yahoo data for BP.L: name, native currency and four daily closes; each piece can be overridden by a test."""
+    state = {
+        "name": "BP p.l.c.", "currency": "GBp",
+        "closes": pd.Series([450.0, 452.0, 451.0, 455.0], index=pd.DatetimeIndex(LOCAL_DATES, tz="UTC")),
+    }
+    monkeypatch.setattr("db.helpers.get_company_names", lambda tickers: {tickers[0]: state["name"]} if state["name"] else {})
+    monkeypatch.setattr("accounts.accounts_engine.native_currencies", lambda tickers: {tickers[0]: state["currency"]})
+    monkeypatch.setattr("helpers.price_history_helpers.load_daily_close", lambda ticker, read_only=False, **kw: state["closes"])
+    return state
+
+
+def saved(ticker="BP.L"):
+    return store.get_symbol(ticker, "lsedata")
+
+
+class TestVerifySymbol:
+    def test_matching_name_currency_and_prices_verify(self, monkeypatch, local_env):
+        fake = vendor(monkeypatch, NO_PAIRS, pairs_json(), bars_csv(zip(LOCAL_DATES, [450.5, 451.5, 451.2, 454.0])))
+        assert lsedata.verify_symbol("BP.L") == "verified"
+        row = saved()
+        assert (row["source_symbol"], row["currency"], row["status"]) == ("BP.", "GBp", "verified")
+        assert row["verified_at"] == row["checked_at"]
+        assert "from=2030-12-17" in fake.calls[2]["url"] and "to=2031-01-07" in fake.calls[2]["url"]
+
+    def test_first_candidate_missing_tries_the_dot_form(self, monkeypatch, local_env):
+        fake = vendor(monkeypatch, NO_PAIRS, pairs_json(), bars_csv(zip(LOCAL_DATES, [450.0, 452.0, 451.0, 455.0])))
+        assert lsedata.verify_symbol("BP.L") == "verified"
+        assert "symbol=BP&" in fake.calls[0]["url"] and "symbol=BP." in fake.calls[1]["url"]
+
+    def test_not_found_is_stored(self, monkeypatch, local_env):
+        vendor(monkeypatch, NO_PAIRS, NO_PAIRS)
+        assert lsedata.verify_symbol("BP.L") == "not_found"
+        assert saved()["status"] == "not_found" and saved()["verified_at"] is None
+
+    def test_an_inactive_or_other_symbol_is_not_found(self, monkeypatch, local_env):
+        vendor(monkeypatch, pairs_json(symbol="BP", active=False), pairs_json(active=False))
+        assert lsedata.verify_symbol("BP.L") == "not_found"
+
+    def test_name_mismatch(self, monkeypatch, local_env):
+        local_env["name"] = "Barclays PLC"
+        vendor(monkeypatch, NO_PAIRS, pairs_json())
+        assert lsedata.verify_symbol("BP.L") == "name_mismatch"
+        assert saved()["status"] == "name_mismatch" and saved()["source_symbol"] == "BP."
+
+    @pytest.mark.parametrize("unit, local_currency", [("GBX", "GBP"), ("GBP", "GBp"), ("", "GBp")])
+    def test_currency_mismatch(self, monkeypatch, local_env, unit, local_currency):
+        local_env["currency"] = local_currency
+        vendor(monkeypatch, NO_PAIRS, pairs_json(unit=unit))
+        assert lsedata.verify_symbol("BP.L") == "currency_mismatch"
+
+    def test_a_pound_priced_symbol_matches_a_pound_listing(self, monkeypatch, local_env):
+        local_env["currency"] = "GBP"
+        vendor(monkeypatch, NO_PAIRS, pairs_json(unit="GBP"), bars_csv(zip(LOCAL_DATES, [450.0, 452.0, 451.0, 455.0])))
+        assert lsedata.verify_symbol("BP.L") == "verified"
+        assert saved()["currency"] == "GBP"
+
+    def test_price_mismatch(self, monkeypatch, local_env):
+        vendor(monkeypatch, NO_PAIRS, pairs_json(), bars_csv(zip(LOCAL_DATES, [4.5, 4.52, 4.51, 4.55])))
+        assert lsedata.verify_symbol("BP.L") == "price_mismatch"
+        assert saved()["verified_at"] is None
+        assert lsedata.ADAPTER.daily_bars("BP.L") is None
+
+    def test_too_few_shared_dates_is_unchecked(self, monkeypatch, local_env):
+        vendor(monkeypatch, NO_PAIRS, pairs_json(), bars_csv([(LOCAL_DATES[0], 450.0), (LOCAL_DATES[1], 452.0)]))
+        assert lsedata.verify_symbol("BP.L") == "unchecked"
+
+    def test_no_local_history_is_unchecked_without_a_bars_call(self, monkeypatch, local_env):
+        local_env["closes"] = None
+        fake = vendor(monkeypatch, NO_PAIRS, pairs_json())
+        assert lsedata.verify_symbol("BP.L") == "unchecked"
+        assert len(fake.calls) == 2
+
+    def test_data_unavailable_bars_are_unchecked(self, monkeypatch, local_env):
+        vendor(monkeypatch, NO_PAIRS, pairs_json(), http_error(404, "data-unavailable"))
+        assert lsedata.verify_symbol("BP.L") == "unchecked"
+
+    def test_failed_lookup_stores_nothing(self, monkeypatch, local_env):
+        vendor(monkeypatch, http_error(500))
+        assert lsedata.verify_symbol("BP.L") == "failed"
+        assert saved() is None
+
+    def test_failed_bars_call_stores_nothing(self, monkeypatch, local_env):
+        vendor(monkeypatch, NO_PAIRS, pairs_json(), http_error(500, "server-error"))
+        assert lsedata.verify_symbol("BP.L") == "failed"
+        assert saved() is None
+
+    def test_a_reverification_replaces_the_row(self, monkeypatch, local_env):
+        store.save_symbol("BP.L", "lsedata", "OLD", "GBp", "verified", "2030-01-01 00:00:00")
+        vendor(monkeypatch, NO_PAIRS, pairs_json(), bars_csv(zip(LOCAL_DATES, [4.5, 4.52, 4.51, 4.55])))
+        lsedata.verify_symbol("BP.L")
+        assert saved()["status"] == "price_mismatch" and saved()["verified_at"] is None
+
+
+class TestVerifySymbols:
+    def test_only_london_listings_are_verified_and_funds_are_excluded(self, monkeypatch):
+        seen = []
+        monkeypatch.setattr(lsedata, "verify_symbol", lambda t: seen.append(t) or ("verified" if t == "BP.L" else "not_found"))
+        counts = lsedata.verify_symbols(["BP.L", "0P0000XXXX.L", "AAPL", "VOD.L", "SAP.DE"])
+        assert seen == ["BP.L", "VOD.L"]
+        assert counts == {"verified": 1, "not_found": 1}
+
+    def test_default_list_is_portfolio_and_watchlist(self, monkeypatch):
+        monkeypatch.setattr("db.helpers.get_portfolio_watchlist_tickers", lambda: ["LLOY.L", "MSFT"])
+        seen = []
+        monkeypatch.setattr(lsedata, "verify_symbol", lambda t: seen.append(t) or "unchecked")
+        assert lsedata.verify_symbols() == {"unchecked": 1}
+        assert seen == ["LLOY.L"]

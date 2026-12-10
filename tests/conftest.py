@@ -197,6 +197,21 @@ def _block_live_yahoo_requests():
         pytest.fail("test made %d live Yahoo request(s), patch them: %s" % (len(calls), "; ".join(calls[:3])), pytrace=False)
 
 
+class LiveLseDataRequestBlocked(AssertionError):
+    pass
+
+
+@pytest.fixture(autouse=True)
+def _block_live_lsedata_requests(monkeypatch):
+    """LSE Data is reached only through data_sources.lsedata.fetch_body, so it is refused there: a live call would spend the operator's key quota and publish nothing a test can rely on. A test patches that name with its own invented responses."""
+    from data_sources import lsedata
+
+    def _refuse(url, *args, **kwargs):
+        raise LiveLseDataRequestBlocked("a live LSE Data request is blocked while a test runs; patch data_sources.lsedata.fetch_body")
+
+    monkeypatch.setattr(lsedata, "fetch_body", _refuse)
+
+
 def _wait_for_sentiment_refresh_worker():
     """A page request can start a background chart refresh that calls Yahoo; it finishes inside the test that started it, so the live-request check and any Yahoo stub still apply to it."""
     module = sys.modules.get("news.sentiment_engine")

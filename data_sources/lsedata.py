@@ -1,0 +1,362 @@
+# GUI name: "LSE Data (London Strategic Edge)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
+import csv
+import hashlib
+import io
+import json
+import logging
+import os
+import re
+import socket
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+from urllib.parse import urlencode
+
+import pandas as pd
+import requests
+
+from config import load_config
+from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS
+from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
+from data_sources.types import Dataset, Fetched, Market
+from db import data_sources as store
+from helpers.outbound_fetch_helpers import FetchRefused, fetch_body
+from tools.network_engine import network_routing
+from utils import utc_today_iso
+
+logger = logging.getLogger(__name__)
+
+SOURCE = "lsedata"
+LABEL = "LSE Data (London Strategic Edge)"
+HOST = "download.londonstrategicedge.com"
+BASE_URL = f"https://{HOST}/v3/"
+KEY_HEADER = "X-API-Key"
+DEFAULT_HISTORY_DAYS = 730
+MAX_COOLDOWN_SECONDS = 86400
+MAX_BODY_BYTES = 16 * 1024 * 1024
+UK_MARKET = "uk_stocks"
+US_MARKET = "us_stocks"
+VERIFY_OVERLAP_DAYS = 3
+VERIFY_PRICE_TOLERANCE = 0.05
+VERIFY_LOOKBACK_DAYS = 21
+# The vendor's documented refusals that mean "this key may not be used" rather than "this request failed".
+AUTH_CODES = frozenset({"key-missing", "key-unknown", "key-withheld", "plan-ended"})
+# Vendor `stock_details.price_unit` as the app's currency codes (pence are GBp, as Yahoo quotes them).
+PRICE_UNIT_CURRENCY = {"GBX": "GBp"}
+_NAME_NOISE = frozenset({"plc", "p", "l", "c", "ltd", "limited", "group", "the", "inc", "holdings", "co", "company", "and", "corp", "corporation", "sa", "nv", "se", "ag", "trust", "fund"})
+
+GATE = ProviderGate(SOURCE, cooldown_seconds=60.0, persist_cooldown=True)
+_auth_refused_key: Optional[str] = None
+
+
+class LseDataError(Exception):
+    """A failed LSE Data request; the text carries only the HTTP status and the vendor's refusal code, never a URL, header or body."""
+
+    def __init__(self, status: Optional[int], code: str):
+        super().__init__("LSE Data request failed (HTTP %s, %s)" % (status if status is not None else "none", code))
+        self.status = status
+        self.code = code
+
+
+def limits() -> dict:
+    return load_config()["DATA_SOURCES"][SOURCE]
+
+
+def api_key() -> str:
+    """Read at call time, so a key saved in Settings applies without a restart."""
+    return os.environ.get(DATA_SOURCE_API_KEY_ENV[SOURCE], "").strip()
+
+
+def _key_fingerprint(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def clear_auth_refusal() -> None:
+    global _auth_refused_key
+    _auth_refused_key = None
+    store.set_auth_failed(SOURCE, None)
+
+
+def _route() -> tuple[str, int, Optional[str]]:
+    routing = network_routing()
+    if routing.use_ipv4:
+        return "ipv4", socket.AF_INET, None
+    return "ipv6", socket.AF_INET6, routing.ipv6_address
+
+
+def _refusal_code(error: requests.HTTPError) -> str:
+    try:
+        code = json.loads(getattr(error, "error_body", b"") or b"{}").get("code")
+    except (ValueError, AttributeError):
+        return "unreadable"
+    return code if isinstance(code, str) and re.fullmatch(r"[a-z0-9-]{1,40}", code) else "unknown"
+
+
+def _retry_after(headers: dict) -> Optional[float]:
+    value = (headers.get("retry-after") or "").strip()
+    try:
+        seconds = float(value)
+    except ValueError:
+        return None
+    return seconds if 0 < seconds < float("inf") else None
+
+
+def request(path: str, params: dict, *, dataset: str, download: bool = False) -> tuple[str, dict]:
+    """One GET on the gate: paced to calls_per_minute, downloads held to concurrent_downloads and refused once today's rows reach rows_per_day (0 = no limit)."""
+    global _auth_refused_key
+    key = api_key()
+    if not key:
+        raise LseDataError(None, "no-key")
+    if _auth_refused_key == _key_fingerprint(key):
+        raise LseDataError(None, "key-refused-earlier")
+    settings = limits()
+    GATE.raise_if_cooling()
+    if download and settings["rows_per_day"] and store.rows_used(SOURCE, utc_today_iso()) >= settings["rows_per_day"]:
+        raise LseDataError(None, "row-budget-spent")
+    per_minute = settings["calls_per_minute"]
+    GATE.pace(60.0 / (per_minute * DATA_SOURCE_PACING_HEADROOM) if per_minute else 0.0)
+    interface, family, source_address = _route()
+    headers: dict = {}
+    with GATE.concurrency(settings["concurrent_downloads"] if download else 0, DATA_SOURCE_SLOT_TIMEOUT_SECONDS):
+        try:
+            body = fetch_body(
+                BASE_URL + path + "?" + urlencode(params), {KEY_HEADER: key}, max_bytes=MAX_BODY_BYTES,
+                family=family, source_address=source_address, response_headers=headers,
+            )
+        except requests.HTTPError as e:
+            status = e.response.status_code if e.response is not None else None
+            code = _refusal_code(e)
+            if status == 429:
+                wait = min(_retry_after(headers) or GATE.cooldown_seconds, MAX_COOLDOWN_SECONDS)
+                GATE.trip(code, cooldown_seconds=wait)
+                GATE.record_call(interface, "rate_limited", dataset=dataset)
+            else:
+                GATE.record_call(interface, "failed", dataset=dataset)
+            if status == 401 or code in AUTH_CODES:
+                _auth_refused_key = _key_fingerprint(key)
+                store.set_auth_failed(SOURCE, store.utc_stamp(datetime.now(timezone.utc)))
+                logger.warning("LSE Data refused the API key (HTTP %s, %s); calls stop until the key changes or the app restarts", status, code)
+            raise LseDataError(status, code) from None
+        except (requests.RequestException, FetchRefused, OSError) as e:
+            GATE.record_call(interface, "failed", dataset=dataset)
+            raise LseDataError(None, type(e).__name__) from None
+    rows = headers.get("x-export-rows", "")
+    GATE.record_call(interface, "ok", dataset=dataset, rows=int(rows) if rows.isdigit() else 0)
+    return body, headers
+
+
+def market_symbol_candidates(ticker: str) -> list[str]:
+    """Market-export spellings to look up in /v3/pairs: `.L` dropped, share-class `-` as `.`, and for a London EPIC the dot form (`BP.`) as a second try."""
+    upper = ticker.upper()
+    if upper.endswith(".L"):
+        base = upper[:-2].replace("-", ".")
+        return [base] if "." in base else [base, base + "."]
+    return [upper.replace("-", ".")]
+
+
+def market_for(ticker: str) -> str:
+    return UK_MARKET if ticker.upper().endswith(".L") else US_MARKET
+
+
+def _csv_rows(body: str) -> list[dict]:
+    """CSV export rows with the vendor's null markers (empty cell, `\\N`) as None, as its own client reads them."""
+    return [{k: (None if v in ("", "\\N") else v) for k, v in row.items()} for row in csv.DictReader(io.StringIO(body))]
+
+
+def _bars_frame(rows: list[dict]) -> pd.DataFrame:
+    """Vendor candles as yahoo_engine's daily frame: session-date index, Open/High/Low/Close/Volume; UK prices stay in pence (GBp)."""
+    frame = pd.DataFrame(
+        {column: [float("nan") if r[field] is None else float(r[field]) for r in rows]
+         for column, field in (("Open", "open"), ("High", "high"), ("Low", "low"), ("Close", "close"), ("Volume", "volume"))},
+        index=pd.DatetimeIndex([r["date"] for r in rows], name="Date"),
+    )
+    frame.attrs.update(adjustment="split", session="regular")
+    return frame.sort_index()
+
+
+class LseDataAdapter:
+    """LSE Data over REST; UK daily bars only on the router, since its US bars carry extended-hours closes and its UK prices are its own derivation."""
+
+    name = SOURCE
+    label = LABEL
+    capabilities = {Dataset.DAILY_BARS: frozenset({Market.UK})}
+
+    def unavailable(self) -> Optional[str]:
+        if not limits()["enabled"]:
+            return "disabled"
+        key = api_key()
+        if not key:
+            return "no API key"
+        if _auth_refused_key == _key_fingerprint(key):
+            return "API key refused"
+        if GATE.cooling:
+            return "cooling down"
+        return None
+
+    def fetch(self, dataset: Dataset, ticker: str, **params) -> Optional[Fetched]:
+        if dataset is not Dataset.DAILY_BARS:
+            raise ValueError(f"LSE Data does not serve {dataset.value} on the router")
+        frame = self.daily_bars(ticker, **params)
+        if frame is None:
+            return None
+        as_of = frame.index[-1].timestamp() if len(frame) else None
+        return Fetched(value=frame, source=SOURCE, fetched_at=time.time(), as_of=as_of, currency=frame.attrs.get("currency"))
+
+    def daily_bars(self, ticker: str, start: Optional[str] = None, end: Optional[str] = None) -> Optional[pd.DataFrame]:
+        """Split-adjusted daily candles for a verified UK symbol, in the verified quote currency (attrs `currency`); None when the symbol is unverified or the call failed, an empty frame when the vendor has no bars in the window."""
+        mapped = store.get_symbol(ticker, SOURCE)
+        if not mapped or mapped["status"] != "verified":
+            return None
+        today = datetime.now(timezone.utc).date()
+        params = {
+            "market": UK_MARKET, "symbol": mapped["source_symbol"], "data": "candles", "timeframe": "1d",
+            "from": start or (today - timedelta(days=DEFAULT_HISTORY_DAYS)).isoformat(), "to": end or today.isoformat(),
+            "format": "csv", "adjusted": 1,
+        }
+        try:
+            body, _ = request("export", params, dataset=Dataset.DAILY_BARS.value, download=True)
+        except LseDataError as e:
+            if e.code != "data-unavailable":
+                logger.info("LSE Data daily bars for %s: %s", ticker, e)
+                return None
+            body = ""
+        except (BreakerOpenError, GateBusyError):
+            return None
+        frame = _bars_frame(_csv_rows(body))
+        frame.attrs["currency"] = mapped["currency"]
+        return frame
+
+    def statements(self, ticker: str, report_type: Optional[str] = None, period: Optional[str] = None) -> Optional[list[dict]]:
+        """financial_reports rows for a Yahoo-style ticker (the reference collections use Yahoo spellings), each with its JSON `data` parsed; filtered locally as the vendor client does. Mapping into yahoo_engine's statement frames is step 14 of the Data Sources plan."""
+        try:
+            body, _ = request("reference/export", {"dataset": "financial_reports", "symbol": ticker, "format": "csv"}, dataset=Dataset.STATEMENTS.value, download=True)
+        except LseDataError as e:
+            if e.code == "data-unavailable":
+                return []
+            logger.info("LSE Data statements for %s: %s", ticker, e)
+            return None
+        except (BreakerOpenError, GateBusyError):
+            return None
+        reports = []
+        for row in _csv_rows(body):
+            if report_type and row.get("report_type") != report_type:
+                continue
+            if period and (row.get("period") or "").upper() != period.upper():
+                continue
+            try:
+                data = json.loads(row.get("data") or "{}")
+            except ValueError:
+                data = None
+            reports.append({
+                "report_type": row.get("report_type"), "date": row.get("date"), "fiscal_year": row.get("fiscal_year"),
+                "period": row.get("period"), "reported_currency": row.get("reported_currency"), "data": data,
+            })
+        return reports
+
+    def find_pair(self, ticker: str) -> Optional[dict]:
+        """The active /v3/pairs entry for the first matching spelling; {} when none matches, None when a lookup failed."""
+        market = market_for(ticker)
+        for candidate in market_symbol_candidates(ticker):
+            try:
+                body, _ = request("pairs", {"market": market, "symbol": candidate, "limit": 1}, dataset="pairs")
+            except (LseDataError, BreakerOpenError, GateBusyError) as e:
+                logger.info("LSE Data symbol lookup for %s: %s", ticker, e)
+                return None
+            try:
+                pairs = json.loads(body).get("pairs") or []
+            except (ValueError, AttributeError):
+                return None
+            for pair in pairs:
+                if str(pair.get("symbol", "")).upper() == candidate and pair.get("active"):
+                    return pair
+        return {}
+
+
+ADAPTER = LseDataAdapter()
+
+
+def _name_words(name: Optional[str]) -> set:
+    return {w for w in re.findall(r"[a-z0-9]+", (name or "").lower()) if w not in _NAME_NOISE}
+
+
+def names_agree(vendor_name: Optional[str], local_name: Optional[str]) -> bool:
+    """True when both names share a significant word, or when either is missing (the price check then decides alone)."""
+    vendor, local = _name_words(vendor_name), _name_words(local_name)
+    return not vendor or not local or bool(vendor & local)
+
+
+def prices_agree(vendor_closes: pd.Series, local_closes: Optional[pd.Series]) -> Optional[bool]:
+    """Median vendor/local close ratio on shared dates within VERIFY_PRICE_TOLERANCE; None when too few dates overlap to judge."""
+    if local_closes is None or vendor_closes.empty:
+        return None
+    local = local_closes.copy()
+    local.index = pd.DatetimeIndex(local.index).tz_localize(None).normalize()
+    joined = pd.concat([vendor_closes.rename("vendor"), local.rename("local")], axis=1, join="inner").dropna()
+    joined = joined[joined["local"] > 0]
+    if len(joined) < VERIFY_OVERLAP_DAYS:
+        return None
+    return abs(float((joined["vendor"] / joined["local"]).median()) - 1.0) <= VERIFY_PRICE_TOLERANCE
+
+
+def verify_symbol(ticker: str) -> str:
+    """Finds a UK ticker's LSE Data symbol and stores it as verified only when the name and recent closes match the local Yahoo data; returns the stored status."""
+    from accounts.accounts_engine import native_currencies
+    from db.helpers import get_company_names
+    from helpers.price_history_helpers import load_daily_close
+
+    checked_at = store.utc_stamp(datetime.now(timezone.utc))
+    pair = ADAPTER.find_pair(ticker)
+    if pair is None:
+        return "failed"
+    if not pair:
+        store.save_symbol(ticker, SOURCE, None, None, "not_found", checked_at)
+        return "not_found"
+    symbol = str(pair["symbol"])
+    unit = str((pair.get("stock_details") or {}).get("price_unit") or "")
+    currency = PRICE_UNIT_CURRENCY.get(unit, unit) or None
+    if not names_agree(pair.get("name"), get_company_names([ticker]).get(ticker)):
+        store.save_symbol(ticker, SOURCE, symbol, currency, "name_mismatch", checked_at)
+        return "name_mismatch"
+    if currency is None or currency != native_currencies([ticker]).get(ticker):
+        store.save_symbol(ticker, SOURCE, symbol, currency, "currency_mismatch", checked_at)
+        return "currency_mismatch"
+    local = load_daily_close(ticker, read_only=True)
+    if local is None or local.empty:
+        store.save_symbol(ticker, SOURCE, symbol, currency, "unchecked", checked_at)
+        return "unchecked"
+    # Anchored on the local history's newest bar, so a host whose Yahoo history is behind still compares the same dates.
+    last = pd.Timestamp(local.index[-1]).date()
+    params = {
+        "market": UK_MARKET, "symbol": symbol, "data": "candles", "timeframe": "1d",
+        "from": (last - timedelta(days=VERIFY_LOOKBACK_DAYS)).isoformat(), "to": last.isoformat(), "format": "csv", "adjusted": 1,
+    }
+    try:
+        body, _ = request("export", params, dataset=Dataset.DAILY_BARS.value, download=True)
+    except LseDataError as e:
+        if e.code != "data-unavailable":
+            logger.info("LSE Data verification bars for %s: %s", ticker, e)
+            return "failed"
+        body = ""
+    except (BreakerOpenError, GateBusyError):
+        return "failed"
+    verdict = prices_agree(_bars_frame(_csv_rows(body))["Close"], local)
+    status = "verified" if verdict else ("price_mismatch" if verdict is False else "unchecked")
+    store.save_symbol(ticker, SOURCE, symbol, currency, status, checked_at)
+    return status
+
+
+def verify_symbols(tickers: Optional[list[str]] = None) -> dict:
+    """Runs verify_symbol over Portfolio/Watchlist London tickers (or the given ones) and counts the outcomes; on a job thread only (paced calls)."""
+    from data_sources.registry import market_of
+    from db.helpers import get_portfolio_watchlist_tickers
+    from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch
+
+    ignored = ignored_tickers_set()
+    candidates = get_portfolio_watchlist_tickers() if tickers is None else tickers
+    # The router's own filters: Morningstar 0P... funds end in .L but are no London listing.
+    tickers = [t for t in candidates if not is_excluded_from_yahoo_fetch(t, ignored) and market_of(t) is Market.UK]
+    counts: dict = {}
+    for ticker in tickers:
+        status = verify_symbol(ticker)
+        counts[status] = counts.get(status, 0) + 1
+    return counts

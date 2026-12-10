@@ -55,7 +55,7 @@ def record_success(source: str, at: str) -> None:
 
 
 def record_call(call_time: str, source: str, interface: str, status: str, job_id: Optional[str],
-                action_context: str, dataset: Optional[str], lib_logged_errors: int) -> None:
+                action_context: str, dataset: Optional[str], lib_logged_errors: int, rows: int = 0) -> None:
     """Counts the call in the per-day stats and appends it to the call log in one transaction; `status` is ok, rate_limited or failed."""
     date_str = call_time[:10]
     ok, limited, failed = (int(status == "ok"), int(status == "rate_limited"), int(status == "failed"))
@@ -63,17 +63,73 @@ def record_call(call_time: str, source: str, interface: str, status: str, job_id
     try:
         conn = get_connection()
         conn.execute(
-            "INSERT INTO data_source_call_stats (date, source, interface, calls, ok, rate_limited, failed, lib_logged_errors) "
-            "VALUES (?, ?, ?, 1, ?, ?, ?, ?) "
+            "INSERT INTO data_source_call_stats (date, source, interface, calls, ok, rate_limited, failed, lib_logged_errors, rows) "
+            "VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?) "
             "ON CONFLICT(date, source, interface) DO UPDATE SET calls = calls + 1, ok = ok + excluded.ok, "
             "rate_limited = rate_limited + excluded.rate_limited, failed = failed + excluded.failed, "
-            "lib_logged_errors = lib_logged_errors + excluded.lib_logged_errors",
-            (date_str, source, interface, ok, limited, failed, lib_logged_errors),
+            "lib_logged_errors = lib_logged_errors + excluded.lib_logged_errors, rows = rows + excluded.rows",
+            (date_str, source, interface, ok, limited, failed, lib_logged_errors, rows),
         )
         conn.execute(
             "INSERT INTO data_source_call_log (call_time, date, source, interface, status, job_id, action_context, dataset, lib_logged_errors) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (call_time, date_str, source, interface, status, job_id, action_context, dataset, lib_logged_errors),
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def rows_used(source: str, date_str: str) -> int:
+    """Vendor-charged rows recorded for the source on one UTC date, every interface together."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT COALESCE(SUM(rows), 0) AS used FROM data_source_call_stats WHERE source = ? AND date = ?", (source, date_str)).fetchone()
+        return int(row["used"])
+    finally:
+        if conn:
+            conn.close()
+
+
+def set_auth_failed(source: str, at: Optional[str]) -> None:
+    """Stamps (or clears, with None) the time the source last refused the stored key."""
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(
+            "INSERT INTO data_source_state (source, auth_failed_at) VALUES (?, ?) "
+            "ON CONFLICT(source) DO UPDATE SET auth_failed_at = excluded.auth_failed_at",
+            (source, at),
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_symbol(ticker: str, source: str) -> Optional[dict]:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT * FROM data_source_symbols WHERE ticker = ? AND source = ?", (ticker, source)).fetchone()
+        return dict(row) if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
+def save_symbol(ticker: str, source: str, source_symbol: Optional[str], currency: Optional[str], status: str, checked_at: str) -> None:
+    """A `verified` row stamps verified_at; any other status keeps the symbol for diagnosis and is never used to fetch."""
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(
+            "INSERT INTO data_source_symbols (ticker, source, source_symbol, currency, status, checked_at, verified_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(ticker, source) DO UPDATE SET source_symbol = excluded.source_symbol, currency = excluded.currency, "
+            "status = excluded.status, checked_at = excluded.checked_at, verified_at = excluded.verified_at",
+            (ticker, source, source_symbol, currency, status, checked_at, checked_at if status == "verified" else None),
         )
         conn.commit()
     finally:

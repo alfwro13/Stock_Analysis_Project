@@ -1927,3 +1927,77 @@ def test_listing_identity_treats_empty_string_as_missing():
     from utils import listing_identity
     assert listing_identity({"quoteType": "", "currency": ""}, "ABC") == ("EQUITY", "USD")
     assert listing_identity({"quoteType": "", "currency": ""}, "ABC.L") == (None, None)
+
+
+class TestDataSourcesConfig:
+    def _defaults(self):
+        import copy
+        from constants import DATA_SOURCE_LIMIT_DEFAULTS
+        return copy.deepcopy(DATA_SOURCE_LIMIT_DEFAULTS)
+
+    @pytest.mark.config
+    def test_the_defaults_validate_and_are_the_default_config_section(self):
+        import config
+        defaults = self._defaults()
+        assert config.validate_data_sources(defaults) == defaults
+        assert config.DEFAULT_CONFIG["DATA_SOURCES"] == defaults
+        assert defaults["lsedata"]["enabled"] is False
+
+    @pytest.mark.config
+    def test_the_validator_returns_a_copy(self):
+        import config
+        defaults = self._defaults()
+        result = config.validate_data_sources(defaults)
+        result["lsedata"]["calls_per_minute"] = 1
+        assert defaults["lsedata"]["calls_per_minute"] != 1
+
+    @pytest.mark.config
+    def test_zero_and_the_maximum_are_accepted(self):
+        import config
+        from constants import DATA_SOURCE_LIMIT_MAX
+        values = self._defaults()
+        values["lsedata"].update(calls_per_minute=0, rows_per_day=DATA_SOURCE_LIMIT_MAX, concurrent_downloads=0)
+        assert config.validate_data_sources(values) == values
+
+    @pytest.mark.config
+    @pytest.mark.parametrize("mutate", [
+        lambda v: None,
+        lambda v: [],
+        lambda v: {},
+        lambda v: {**v, "other": dict(v["lsedata"])},
+        lambda v: {"lsedata": None},
+        lambda v: {"lsedata": {**v["lsedata"], "extra": 1}},
+        lambda v: {"lsedata": {k: x for k, x in v["lsedata"].items() if k != "rows_per_day"}},
+        lambda v: {"lsedata": {**v["lsedata"], "enabled": 1}},
+        lambda v: {"lsedata": {**v["lsedata"], "calls_per_minute": True}},
+        lambda v: {"lsedata": {**v["lsedata"], "calls_per_minute": 1.5}},
+        lambda v: {"lsedata": {**v["lsedata"], "rows_per_day": "10"}},
+        lambda v: {"lsedata": {**v["lsedata"], "rows_per_day": -1}},
+        lambda v: {"lsedata": {**v["lsedata"], "concurrent_downloads": 1_000_000_001}},
+    ])
+    def test_invalid_sections_are_rejected(self, mutate):
+        import config
+        with pytest.raises(ValueError):
+            config.validate_data_sources(mutate(self._defaults()))
+
+    @pytest.mark.config
+    def test_an_invalid_stored_section_falls_back_to_the_defaults_with_a_warning(self, private_config, capsys):
+        _config, path = private_config
+        path.write_text(json.dumps({"DATA_SOURCES": {"lsedata": {"enabled": True, "rows_per_day": -5}}}))
+        _config._clear_config_cache()
+        assert _config.load_config()["DATA_SOURCES"] == self._defaults()
+        assert "DATA_SOURCES" in capsys.readouterr().out
+
+    @pytest.mark.config
+    def test_a_valid_stored_value_is_kept_missing_keys_are_filled_and_unknown_sources_dropped(self, private_config):
+        _config, path = private_config
+        path.write_text(json.dumps({"DATA_SOURCES": {"lsedata": {"enabled": True, "calls_per_minute": 20}, "retired": {"enabled": True}}}))
+        _config._clear_config_cache()
+        saved = _config.load_config()["DATA_SOURCES"]
+        assert set(saved) == {"lsedata"}
+        assert saved["lsedata"] == {**self._defaults()["lsedata"], "enabled": True, "calls_per_minute": 20}
+
+    @pytest.mark.config
+    def test_the_api_key_is_a_sensitive_key_and_never_written_to_config_json(self):
+        import config
+        assert "LSE_DATA_API_KEY" in config.SENSITIVE_KEYS
