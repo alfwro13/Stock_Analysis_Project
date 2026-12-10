@@ -14,7 +14,7 @@ from data_sources.types import Dataset, Market
 from db import data_sources as store
 from db.database import get_connection
 
-pytestmark = pytest.mark.restore_tables("data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols")
+pytestmark = pytest.mark.restore_tables("data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols", "alert_state", "system_notifications")
 
 KEY = "sentinel-key-4f8a91c2"
 BARS_HEADER = '"time","open","high","low","close","volume","trades","date"\n'

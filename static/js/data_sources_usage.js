@@ -30,7 +30,7 @@ function _yauCollapseSeries(jobLabels, series) {
 function _yauRenderChart(data) {
     const el = document.getElementById('yau-chart');
     if (!data.buckets || !data.job_labels.length) {
-        el.innerHTML = "<p class='text-muted'>No Yahoo Finance requests recorded for this date.</p>";
+        el.innerHTML = "<p class='text-muted'>No requests recorded for this date.</p>";
         return;
     }
     const series = _yauCollapseSeries(data.job_labels, data.series);
@@ -62,18 +62,19 @@ function _yauRenderChart(data) {
         });
     }
 
-    const yfX = [], yfY = [], yfText = [];
+    const libName = window.DATA_SOURCES_USAGE_SOURCE === 'yahoo' ? 'yfinance-logged' : 'library-logged';
+    const libX = [], libY = [], libText = [];
     data.buckets.forEach((b, i) => {
-        if (data.yf_logged_errors_by_bucket && data.yf_logged_errors_by_bucket[i] > 0) {
-            yfX.push(b);
-            yfY.push(totals[i]);
-            yfText.push(data.yf_logged_errors_by_bucket[i] + ' yfinance-logged issue(s) (no HTTP failure)');
+        if (data.lib_logged_errors_by_bucket && data.lib_logged_errors_by_bucket[i] > 0) {
+            libX.push(b);
+            libY.push(totals[i]);
+            libText.push(data.lib_logged_errors_by_bucket[i] + ' ' + libName + ' issue(s) (no HTTP failure)');
         }
     });
-    if (yfX.length) {
+    if (libX.length) {
         traces.push({
-            x: yfX, y: yfY, text: yfText,
-            type: 'scatter', mode: 'markers', name: 'yfinance-logged (no HTTP failure)',
+            x: libX, y: libY, text: libText,
+            type: 'scatter', mode: 'markers', name: libName + ' (no HTTP failure)',
             marker: { color: _YAU_YF_LOGGED_COLOR, size: 9, symbol: 'circle' },
             hovertemplate: '%{text}<extra></extra>',
         });
@@ -93,7 +94,7 @@ function _yauRenderChart(data) {
 }
 
 function _yauLoad() {
-    fetch(`/api/system/yahoo-api-stats/${window.YAHOO_API_USAGE_DATE}`)
+    fetch(`/api/data-sources/${encodeURIComponent(window.DATA_SOURCES_USAGE_SOURCE)}/stats/${encodeURIComponent(window.DATA_SOURCES_USAGE_DATE)}`)
         .then(r => r.json())
         .then(data => {
             if (data.status !== 'success') throw new Error(data.message || 'Failed to load');

@@ -293,6 +293,7 @@ DATA_SOURCE_LIMIT_RANGES = {                  # limits with their own (lowest, h
 FINVIZ_MIN_REQUEST_INTERVAL_SECONDS = 4.0     # shortest gap between two finviz requests, whatever calls_per_minute says
 DATA_SOURCE_PACING_HEADROOM = 0.9             # share of a source's calls_per_minute the pacing uses, so calls the vendor counts that the app does not (failures, retries) stay under the cap
 DATA_SOURCE_SLOT_TIMEOUT_SECONDS = 120        # longest wait for a concurrency slot before a call gives up
+DATA_SOURCE_LAYOUT_FAILURES_TO_ALERT = 3       # finviz pages failing to parse in a row before Data Source Health warns that its layout may have changed
 MCP_WRITE_ID_ARG_MAX_CHARS  = 32               # `change_id` argument of undo_change
 MCP_CHANGE_NOTIFY_QUIET_SECONDS = 60          # executed changes of one connection (or of Settings undo) are sent as one MCP Write Access notification once none follows for this long
 MCP_CHANGE_NOTIFY_MAX_HOLD_SECONDS = 300      # ... but the first change of a group is never held longer than this
@@ -330,7 +331,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.276" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.277" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

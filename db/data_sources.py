@@ -149,6 +149,119 @@ def prune_call_log(cutoff_date: str) -> int:
             conn.close()
 
 
+def call_stats(source: str, days: int = 8) -> list:
+    """Per-date call totals for one source, newest first; an empty list when the read fails, since status polls (Home Assistant `yahoo_ok`) read it."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute("""
+            SELECT date,
+                   SUM(calls) AS total_calls,
+                   SUM(CASE WHEN interface = 'ipv4' THEN calls ELSE 0 END) AS ipv4_calls,
+                   SUM(CASE WHEN interface = 'ipv6' THEN calls ELSE 0 END) AS ipv6_calls,
+                   SUM(rate_limited) AS rate_limited,
+                   SUM(failed) AS failed,
+                   SUM(lib_logged_errors) AS lib_logged_errors,
+                   SUM(rows) AS rows
+            FROM data_source_call_stats
+            WHERE source = ?
+            GROUP BY date
+            ORDER BY date DESC
+            LIMIT ?
+        """, (source, days)).fetchall()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        logger.error("Failed to read the %s call stats: %s", source, e)
+        return []
+    finally:
+        if conn:
+            conn.close()
+
+
+def call_log(source: str, date_str: str) -> list:
+    """One UTC date's call log for one source, counted per minute, job and outcome (ok, rate_limited, failed)."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute("""
+            SELECT substr(call_time, 1, 16) AS minute_ts, job_id, status,
+                   COUNT(*) AS call_count,
+                   SUM(lib_logged_errors) AS lib_logged_errors
+            FROM data_source_call_log
+            WHERE source = ? AND date = ?
+            GROUP BY minute_ts, job_id, status
+            ORDER BY minute_ts ASC
+        """, (source, date_str)).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        if conn:
+            conn.close()
+
+
+def all_states() -> Dict[str, dict]:
+    conn = None
+    try:
+        conn = get_connection()
+        return {row["source"]: dict(row) for row in conn.execute("SELECT * FROM data_source_state").fetchall()}
+    finally:
+        if conn:
+            conn.close()
+
+
+def day_totals(date_str: str) -> Dict[str, dict]:
+    """Every source's call totals on one UTC date."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT source, SUM(calls) AS calls, SUM(ok) AS ok, SUM(rate_limited) AS rate_limited, SUM(failed) AS failed, SUM(rows) AS rows "
+            "FROM data_source_call_stats WHERE date = ? GROUP BY source", (date_str,)
+        ).fetchall()
+        return {row["source"]: {k: row[k] for k in ("calls", "ok", "rate_limited", "failed", "rows")} for row in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
+def latch_health_alert(engine: str, source: str, kind: str, fired_at: str) -> bool:
+    """Presence row in alert_state for one problem episode; True only for the caller that created it, so a second process never alerts twice."""
+    conn = None
+    try:
+        conn = get_connection()
+        created = conn.execute(
+            "INSERT OR IGNORE INTO alert_state (engine, ticker, last_fired_utc, state_date) VALUES (?, ?, ?, ?)",
+            (engine, f"{source}:{kind}", fired_at, fired_at[:10]),
+        ).rowcount
+        conn.commit()
+        return created == 1
+    finally:
+        if conn:
+            conn.close()
+
+
+def health_alerts(engine: str) -> list:
+    """(source, kind) of every open problem episode."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute("SELECT ticker FROM alert_state WHERE engine = ?", (engine,)).fetchall()
+        return [tuple(row["ticker"].split(":", 1)) for row in rows if ":" in row["ticker"]]
+    finally:
+        if conn:
+            conn.close()
+
+
+def clear_health_alerts(engine: str, source: str, kinds: Iterable[str]) -> None:
+    conn = None
+    try:
+        conn = get_connection()
+        conn.executemany("DELETE FROM alert_state WHERE engine = ? AND ticker = ?", [(engine, f"{source}:{kind}") for kind in kinds])
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
 def provenance_sources(dataset: str, key: str) -> Dict[str, str]:
     conn = None
     try:

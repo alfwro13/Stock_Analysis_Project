@@ -18,6 +18,7 @@ from finvizfinance.quote import Statements, finvizfinance
 
 from config import load_config
 from constants import DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS, FINVIZ_MIN_REQUEST_INTERVAL_SECONDS
+from data_sources import health
 from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
 from helpers.fundamentals_helpers import yahoo_country_name, yahoo_sector_name
 from helpers.outbound_fetch_helpers import FetchRedirected, FetchRefused, fetch_body
@@ -146,6 +147,7 @@ class _GateSession:
             except FetchRedirected:
                 GATE.record_call(interface, "failed", dataset=SOURCE)
                 logger.warning("finviz redirected a request; its URLs may have changed (data_sources.finviz.PATH_REWRITES)")
+                health.report(SOURCE, health.LAYOUT, f"{LABEL} redirected a request: its page addresses may have changed, and {LABEL} data fails until the adapter is updated.")
                 raise FinvizError(None, "redirected") from None
             except (requests.RequestException, FetchRefused, OSError) as e:
                 GATE.record_call(interface, "failed", dataset=SOURCE)
@@ -168,6 +170,7 @@ class _GateSession:
         GATE.trip("blocked" if status != 429 else "rate-limited", cooldown_seconds=wait)
         GATE.record_call(self.interface, "rate_limited", dataset=SOURCE)
         logger.warning("finviz refused requests (HTTP %s); calls stop for %.0f s", status, wait)
+        health.report(SOURCE, health.COOLDOWN, f"{LABEL} refused requests (HTTP {status if status is not None else 'block page'}); its calls pause for {wait:.0f} s and then resume.")
         raise FinvizError(status, "blocked") from None
 
 
@@ -515,8 +518,10 @@ def quote_page(ticker: str) -> Optional[QuotePage]:
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         GATE.record_call(session.interface, "failed", dataset="quote_page")
         logger.warning("finviz quote page for %s did not parse (%s); finviz may have changed its pages", symbol, type(e).__name__)
+        health.parse_failed(SOURCE, LABEL)
         return None
     GATE.record_call(session.interface, "ok", dataset="quote_page")
+    health.parse_ok(SOURCE)
     return page
 
 
@@ -536,8 +541,10 @@ def statements(ticker: str, kind: str = "I", period: str = "A") -> Optional[pd.D
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             GATE.record_call(session.interface, "failed", dataset="statements")
             logger.warning("finviz %s%s statement for %s did not parse (%s)", kind, period, symbol, type(e).__name__)
+            health.parse_failed(SOURCE, LABEL)
             return None
     GATE.record_call(session.interface, "ok", dataset="statements")
+    health.parse_ok(SOURCE)
     return frame
 
 

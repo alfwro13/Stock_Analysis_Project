@@ -255,19 +255,25 @@ def test_get_network_status_returns_200(client):
 
 
 @pytest.mark.api
-def test_get_yahoo_api_stats_returns_200(client):
-    """GET /api/system/yahoo-api-stats must return 200 with rows list."""
-    resp = client.get("/api/system/yahoo-api-stats")
+def test_get_data_source_stats_returns_200(client):
+    """GET /api/data-sources/yahoo/stats must return 200 with rows list."""
+    resp = client.get("/api/data-sources/yahoo/stats")
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
     data = _json(resp)
-    assert "rows" in data, f"Missing 'rows' in yahoo-api-stats response: {data}"
+    assert data["source"] == "yahoo"
     assert isinstance(data["rows"], list)
 
 
 @pytest.mark.api
-def test_get_yahoo_api_stats_detail_returns_200(client):
-    """GET /api/system/yahoo-api-stats/{date} must return 200 with buckets/job_labels/series."""
-    resp = client.get("/api/system/yahoo-api-stats/2026-07-01")
+def test_get_data_source_stats_unknown_source_is_404(client):
+    assert client.get("/api/data-sources/nosuch/stats").status_code == 404
+    assert client.get("/api/data-sources/nosuch/stats/2026-07-01").status_code == 404
+
+
+@pytest.mark.api
+def test_get_data_source_stats_detail_returns_200(client):
+    """GET /api/data-sources/{source}/stats/{date} must return 200 with buckets/job_labels/series."""
+    resp = client.get("/api/data-sources/yahoo/stats/2026-07-01")
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
     data = _json(resp)
     assert data["status"] == "success"
@@ -276,17 +282,18 @@ def test_get_yahoo_api_stats_detail_returns_200(client):
     assert isinstance(data["job_labels"], list)
     assert isinstance(data["series"], dict)
     assert len(data["errors_by_bucket"]) == 96
+    assert len(data["lib_logged_errors_by_bucket"]) == 96
 
 
 @pytest.mark.api
-def test_get_yahoo_api_stats_detail_rejects_bad_date(client):
-    resp = client.get("/api/system/yahoo-api-stats/not-a-date")
+def test_get_data_source_stats_detail_rejects_bad_date(client):
+    resp = client.get("/api/data-sources/yahoo/stats/not-a-date")
     assert resp.status_code == 400, f"Expected 400, got {resp.status_code}"
     assert _json(resp)["status"] == "error"
 
 
 @pytest.mark.api
-def test_get_yahoo_api_stats_detail_reflects_call_log_rows(client):
+def test_get_data_source_stats_detail_reflects_call_log_rows(client):
     from db import database as db
     conn = db.get_connection()
     try:
@@ -297,11 +304,31 @@ def test_get_yahoo_api_stats_detail_reflects_call_log_rows(client):
         conn.commit()
     finally:
         conn.close()
-    resp = client.get("/api/system/yahoo-api-stats/2026-07-02")
+    resp = client.get("/api/data-sources/yahoo/stats/2026-07-02")
     data = _json(resp)
     assert data["job_labels"], f"Expected at least one job label: {data}"
     total_calls = sum(sum(v) for v in data["series"].values())
     assert total_calls == 1
+    assert sum(data["errors_by_bucket"]) == 0
+
+
+@pytest.mark.api
+def test_get_data_source_stats_detail_counts_non_ok_statuses_as_errors_and_stays_per_source(client):
+    from db import database as db
+    conn = db.get_connection()
+    try:
+        for source, status in (("lsedata", "rate_limited"), ("lsedata", "failed"), ("lsedata", "ok"), ("finviz", "failed")):
+            conn.execute(
+                "INSERT INTO data_source_call_log (call_time, date, source, interface, status, job_id, lib_logged_errors) "
+                "VALUES ('2026-07-03 09:05:00', '2026-07-03', ?, 'ipv4', ?, NULL, 2)", (source, status))
+        conn.commit()
+    finally:
+        conn.close()
+    data = _json(client.get("/api/data-sources/lsedata/stats/2026-07-03"))
+    assert sum(sum(v) for v in data["series"].values()) == 3
+    assert sum(data["errors_by_bucket"]) == 2
+    assert sum(data["lib_logged_errors_by_bucket"]) == 6
+    assert "Manual / On-Demand" in data["job_labels"]
 
 
 # ── Market Status (Home Assistant) ────────────────────────────────────────────
@@ -381,8 +408,8 @@ def test_get_market_status_self_triggers_refresh_for_stale_registry_tickers(clie
 @pytest.mark.api
 def test_get_market_status_yahoo_ok_true_when_recent_success(client):
     with patch(
-        "db.database.get_yahoo_api_stats",
-        return_value=[{"date": "2026-07-01", "total_calls": 10, "ipv4_calls": 10, "ipv6_calls": 0, "rate_limit_429": 0, "other_errors": 0}],
+        "db.data_sources.call_stats",
+        return_value=[{"date": "2026-07-01", "total_calls": 10, "ipv4_calls": 10, "ipv6_calls": 0, "rate_limited": 0, "failed": 0}],
     ):
         resp = client.get("/api/system/market-status")
     assert _json(resp)["yahoo_ok"] is True
@@ -390,7 +417,7 @@ def test_get_market_status_yahoo_ok_true_when_recent_success(client):
 
 @pytest.mark.api
 def test_get_market_status_yahoo_ok_false_when_no_recent_calls(client):
-    with patch("db.database.get_yahoo_api_stats", return_value=[]):
+    with patch("db.data_sources.call_stats", return_value=[]):
         resp = client.get("/api/system/market-status")
     assert _json(resp)["yahoo_ok"] is False
 
@@ -398,8 +425,8 @@ def test_get_market_status_yahoo_ok_false_when_no_recent_calls(client):
 @pytest.mark.api
 def test_get_market_status_yahoo_ok_false_when_all_calls_errored(client):
     with patch(
-        "db.database.get_yahoo_api_stats",
-        return_value=[{"date": "2026-07-01", "total_calls": 5, "ipv4_calls": 5, "ipv6_calls": 0, "rate_limit_429": 5, "other_errors": 0}],
+        "db.data_sources.call_stats",
+        return_value=[{"date": "2026-07-01", "total_calls": 5, "ipv4_calls": 5, "ipv6_calls": 0, "rate_limited": 5, "failed": 0}],
     ):
         resp = client.get("/api/system/market-status")
     assert _json(resp)["yahoo_ok"] is False

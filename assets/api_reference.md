@@ -1373,6 +1373,7 @@ A non-finite number (`Infinity`, `-Infinity`, `NaN`, `1e999`) anywhere in the bo
 | `FILE_LOGGING.LOG_DIR` | A relative folder that resolves inside the project root (`log_config.resolve_log_dir()`). Absolute paths, `..` escapes, symlinks that leave the project and empty values are refused. `configure_file_logging()` and the `/api/logs/*` reader apply the same check to a value already in `config.json` and fall back to `logs/` with a warning |
 | `NOTIFICATION_ROUTING` | Keys must be a registered source (`notifications.notification_engine.NOTIFICATION_SOURCES`, a non-dynamic `JOB_GRAPH` job id, or `scheduler_status`); each value an object whose keys are only `log_file`, `in_app`, `nextcloud_talk` and whose values are booleans (`notifications.notification_engine.validate_routing_map()`). `effective_routing()` also ignores an already-stored entry that is not an object, so one bad entry cannot stop that source's alerts |
 | `XRAY_TARGETS` | Sections and threshold keys must exist in `config.DEFAULT_CONFIG["XRAY_TARGETS"]`. The band sections (`market_development`, `regional_clusters`, `country_concentration`, `sector_targets`, `asset_class_targets`) take up to 100 entries of 1–64 characters, each `{min, max}` with a number from 0 to 100 or `null`. Threshold keys take a number or `null`: `*_pct` keys 0–100, `hhi_max` 0–1, others any finite number (`config.validate_xray_targets()`) |
+| `DATA_SOURCES` | The whole section: exactly the sources `lsedata` and `finviz`, each with exactly its keys (`enabled` a boolean; limits whole numbers from 0, meaning no limit, to 1,000,000,000 (`DATA_SOURCE_LIMIT_MAX`), except Finviz `calls_per_minute`, 1 to 15). Saved by the Save Data Sources button of the Data Sources card, which sends only this section; Yahoo Finance has no entry |
 | `META_SCORING` | Only `REGIME_WEIGHTS.{Bull,Chop,High Volatility}.{composite_score,ml_confidence,pattern,trap}` and `CRASH_VETO.MARKET_STRESS_THRESHOLD` (`DEFAULT_CONFIG`'s keys), each a number from 0 to 1, and `CRASH_VETO.HMM_MEAN_RETURN_FLOOR`, a number from -10 to 10 in percent per day (`config.validate_meta_scoring()`) |
 
 The credential endpoints are:
@@ -1574,24 +1575,69 @@ Returns the currently active Yahoo Finance routing mode and its health status. I
 
 ---
 
-### `GET /api/system/yahoo-api-stats`
+### `GET /api/data-sources/status`
 
-Returns daily Yahoo Finance request counts for the past 8 days, broken down by interface and outcome.
+Session-authenticated and read-only. One row per data source (Yahoo Finance, Finviz, LSE Data) for the Data Sources card in Settings and the Data Sources table in System Diagnostics. A key is never returned, only whether one is set.
 
 **Response**
 
 ```json
 {
   "status": "success",
+  "sources": [
+    {
+      "source": "lsedata",
+      "label": "LSE Data (London Strategic Edge)",
+      "settings": { "enabled": false, "calls_per_minute": 60, "rows_per_day": 12500000, "concurrent_downloads": 1 },
+      "limit_ranges": { "calls_per_minute": [0, 1000000000], "rows_per_day": [0, 1000000000], "concurrent_downloads": [0, 1000000000] },
+      "needs_key": true,
+      "key_set": false,
+      "state": "disabled",
+      "cooldown_until": null,
+      "cooldown_reason": null,
+      "last_success": null,
+      "key_refused_at": null,
+      "today": { "calls": 0, "ok": 0, "rate_limited": 0, "failed": 0, "rows": 0 },
+      "warnings": []
+    }
+  ]
+}
+```
+
+| Field | Description |
+|---|---|
+| `settings` | The source's `DATA_SOURCES` section (`enabled` and its limits); `null` for Yahoo Finance, which has no switch or limits |
+| `limit_ranges` | Allowed range of each limit, `[min, max]` (0 means no limit, except Finviz `calls_per_minute`, 1 to 15); `null` for Yahoo Finance |
+| `needs_key` / `key_set` | Whether the source needs an API key, and whether one is stored in the server environment (`key_set` is `null` when no key is needed) |
+| `state` | `ok`, `disabled`, `no API key`, `API key refused` or `cooling down` |
+| `cooldown_until` / `cooldown_reason` | End and cause of the active cooldown, otherwise `null` |
+| `last_success` | Time of the last successful call, or `null` |
+| `key_refused_at` | When the vendor last refused the key, or `null` |
+| `today` | Today's (UTC) calls, ok, rate-limited and failed calls, and vendor-charged rows |
+| `warnings` | Kinds of open Data Source Health Warning episodes for the source (empty for Yahoo Finance) |
+
+---
+
+### `GET /api/data-sources/{source}/stats`
+
+Returns daily call counts of one data source (`yahoo`, `finviz` or `lsedata`) for the past 8 days, from `data_source_call_stats`. An unknown source returns `404`.
+
+**Response**
+
+```json
+{
+  "status": "success",
+  "source": "yahoo",
   "rows": [
     {
       "date": "2026-06-22",
       "total_calls": 142,
       "ipv4_calls": 71,
       "ipv6_calls": 71,
-      "rate_limit_429": 0,
-      "other_errors": 2,
-      "yfinance_logged_errors": 5
+      "rate_limited": 0,
+      "failed": 2,
+      "lib_logged_errors": 5,
+      "rows": 0
     }
   ]
 }
@@ -1600,18 +1646,18 @@ Returns daily Yahoo Finance request counts for the past 8 days, broken down by i
 | Field | Description |
 |---|---|
 | `date` | UTC date (`YYYY-MM-DD`) |
-| `total_calls` | Total Yahoo calls counted by the Yahoo gate (`data_source_call_stats`, source `yahoo`) |
-| `ipv4_calls` | Calls routed via IPv4 |
-| `ipv6_calls` | Calls routed via IPv6 |
-| `rate_limit_429` | Calls that received HTTP 429, including calls that returned normally because `yf.download` swallowed a per-ticker 429 (the 429 circuit breaker tripped while the call ran, so every call overlapping a trip is counted) |
-| `other_errors` | Calls that raised a non-429 exception |
-| `yfinance_logged_errors` | ERROR-level lines the `yfinance` library itself logged during a call (e.g. no data for the requested range, a 404 on a quoteSummary module Yahoo doesn't support for that instrument) without raising — tracked separately since these never set `other_errors`, but do explain "yfinance" ERROR lines in the Log Viewer |
+| `total_calls` | Calls counted by the source's gate |
+| `ipv4_calls` / `ipv6_calls` | Calls routed via IPv4 or IPv6 |
+| `rate_limited` | Calls that received a rate-limit answer. For Yahoo Finance this includes calls that returned normally because `yf.download` swallowed a per-ticker 429 (the 429 circuit breaker tripped while the call ran, so every call overlapping a trip is counted) |
+| `failed` | Calls that raised a non-rate-limit error |
+| `lib_logged_errors` | Yahoo Finance only: ERROR-level lines the `yfinance` library itself logged during a call without raising (for example no data for the requested range); they never count as `failed` but explain "yfinance" ERROR lines in the Log Viewer |
+| `rows` | LSE Data only: rows the vendor charged that day |
 
 ---
 
-### `GET /api/system/yahoo-api-stats/{date_str}`
+### `GET /api/data-sources/{source}/stats/{date_str}`
 
-Returns a single day's Yahoo Finance requests bucketed into 15-minute local-time intervals, stacked by the scheduled job that was running when each call was made (from `data_source_call_log`, source `yahoo`, retained 8 days). Feeds the detail chart opened by clicking a row in the Yahoo Finance API Usage panel. `date_str` must be `YYYY-MM-DD`; a malformed date returns `400`.
+Returns one day's calls of one data source bucketed into 15-minute local-time intervals, stacked by the scheduled job that was running when each call was made (from `data_source_call_log`, retained 8 days). Feeds the Data Sources API Usage page (`/data-sources/usage?source=<id>&date=YYYY-MM-DD`), opened by clicking a row of the usage table in the Data Sources card. `date_str` must be `YYYY-MM-DD`; a malformed date returns `400` and an unknown source `404`.
 
 **Response**
 
@@ -1627,7 +1673,7 @@ Returns a single day's Yahoo Finance requests bucketed into 15-minute local-time
     "Manual / On-Demand": [1, 0, 0, "..."]
   },
   "errors_by_bucket": [0, 0, 1, "..."],
-  "yf_logged_errors_by_bucket": [0, 2, 0, "..."]
+  "lib_logged_errors_by_bucket": [0, 2, 0, "..."]
 }
 ```
 
@@ -1636,8 +1682,8 @@ Returns a single day's Yahoo Finance requests bucketed into 15-minute local-time
 | `buckets` | All 96 fixed 15-minute local-time labels for the day, in order |
 | `job_labels` | Distinct job labels with at least one call that day (a call made outside any scheduled job is labelled `Manual / On-Demand`); more than 7 distinct jobs collapse the smallest into `Other` |
 | `series` | Per-job array of call counts, one entry per bucket, aligned with `buckets` |
-| `errors_by_bucket` | Count of HTTP 429/error responses per bucket, aligned with `buckets` |
-| `yf_logged_errors_by_bucket` | Count of ERROR-level lines the `yfinance` library itself logged per bucket without raising (see `yfinance_logged_errors` above), aligned with `buckets` |
+| `errors_by_bucket` | Count of rate-limited and failed calls per bucket, aligned with `buckets` |
+| `lib_logged_errors_by_bucket` | Count of library-logged errors per bucket without raising (Yahoo Finance's yfinance-logged errors; all zero for other sources), aligned with `buckets` |
 
 ---
 
@@ -2755,7 +2801,7 @@ Returns the current list of active system-health warnings and errors detected by
 
 ### `GET /api/system/market-status`
 
-At-a-glance market/system status for the Home Assistant integration's sensors. `us_market_open`/`uk_market_open` use `markets.market_session_helpers.is_exchange_open("NYSE"/"LSE")`, which first vetoes via `time_engine.is_exchange_holiday()` (backed by `exchange_calendars` — the one canonical holiday source for every exchange, not just these two), then prefers the live Yahoo `marketState` cached from that exchange's proxy index ticker (`^GSPC` for NYSE, `^FTSE` for LSE, refreshed into `market_pulse_cache.market_state` by `fetch_and_save_pulse()`) — `market_state == "REGULAR"` means open — falling back to `time_engine.is_trading_session(exchange)` (itself holiday-vetoed, and using the actual daily open/close `exchange_calendars` reports for NYSE/LSE, including early closes like the day after Thanksgiving, rather than a fixed static hour) only when no live state has been cached yet (e.g. immediately after a fresh install, before the first market-pulse fetch). This endpoint self-triggers a background `fetch_and_save_pulse()` for whichever of the two proxy tickers has a missing/stale (>5 min) `market_state` (`markets.market_pulse.proxy_tickers_needing_refresh()`) — the same self-refresh pattern `GET /api/market-pulse` and the accounts endpoints already use — so a caller that only ever polls this endpoint (e.g. Home Assistant, with no browser dashboard open to drive `/api/market-pulse`'s own JS polling) still keeps the cache warm rather than depending on something else fetching those two tickers. It also warms the full Markets registry (`markets.market_pulse.registry_tickers_needing_refresh(markets_engine.registry_lookup_tickers())`) — unlike the proxy self-heal above, an already-cached registry ticker is additionally gated on `markets.market_session_helpers.is_ticker_quote_settled()` for its own exchange, not refreshed on age alone, so this poll can't itself pull a not-yet-representative delayed quote the instant a tile's exchange opens; see `assets/markets_page.md` §10. `yahoo_ok` reflects real Yahoo Finance call history from `db.database.get_yahoo_api_stats()` (at least one non-error call recorded on the most recent tracked day), not the in-process cache hit-rate, which reads 0% right after every server restart regardless of Yahoo's actual health. `system_ok` is `len(issues) == 0` from the same System Check Engine used by `GET /api/system/checks`.
+At-a-glance market/system status for the Home Assistant integration's sensors. `us_market_open`/`uk_market_open` use `markets.market_session_helpers.is_exchange_open("NYSE"/"LSE")`, which first vetoes via `time_engine.is_exchange_holiday()` (backed by `exchange_calendars` — the one canonical holiday source for every exchange, not just these two), then prefers the live Yahoo `marketState` cached from that exchange's proxy index ticker (`^GSPC` for NYSE, `^FTSE` for LSE, refreshed into `market_pulse_cache.market_state` by `fetch_and_save_pulse()`) — `market_state == "REGULAR"` means open — falling back to `time_engine.is_trading_session(exchange)` (itself holiday-vetoed, and using the actual daily open/close `exchange_calendars` reports for NYSE/LSE, including early closes like the day after Thanksgiving, rather than a fixed static hour) only when no live state has been cached yet (e.g. immediately after a fresh install, before the first market-pulse fetch). This endpoint self-triggers a background `fetch_and_save_pulse()` for whichever of the two proxy tickers has a missing/stale (>5 min) `market_state` (`markets.market_pulse.proxy_tickers_needing_refresh()`) — the same self-refresh pattern `GET /api/market-pulse` and the accounts endpoints already use — so a caller that only ever polls this endpoint (e.g. Home Assistant, with no browser dashboard open to drive `/api/market-pulse`'s own JS polling) still keeps the cache warm rather than depending on something else fetching those two tickers. It also warms the full Markets registry (`markets.market_pulse.registry_tickers_needing_refresh(markets_engine.registry_lookup_tickers())`) — unlike the proxy self-heal above, an already-cached registry ticker is additionally gated on `markets.market_session_helpers.is_ticker_quote_settled()` for its own exchange, not refreshed on age alone, so this poll can't itself pull a not-yet-representative delayed quote the instant a tile's exchange opens; see `assets/markets_page.md` §10. `yahoo_ok` reflects real Yahoo Finance call history from `db.data_sources.call_stats("yahoo", ...)` (at least one non-error call recorded on the most recent tracked day), not the in-process cache hit-rate, which reads 0% right after every server restart regardless of Yahoo's actual health. `system_ok` is `len(issues) == 0` from the same System Check Engine used by `GET /api/system/checks`.
 
 **Authentication:** none required beyond the global `X-API-Key`/session middleware (read-only)
 
@@ -3115,8 +3161,9 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `GET` | `/api/backup/status` | Last backup result + stored archive list |
 | `POST` | `/api/backup/restore` | Restore from a backup archive (destructive; 409 if jobs running, a restore is already running, a restart is queued, an MCP Server write is in progress or database connections stay open) |
 | `GET` | `/api/settings/network-status` | Current routing health and mode |
-| `GET` | `/api/system/yahoo-api-stats` | Daily Yahoo Finance API call counts |
-| `GET` | `/api/system/yahoo-api-stats/{date_str}` | Per-day Yahoo Finance usage bucketed by 15-min interval and consuming job |
+| `GET` | `/api/data-sources/status` | Health, limits, key state and today's calls of every data source |
+| `GET` | `/api/data-sources/{source}/stats` | Daily call counts of one data source for the past 8 days |
+| `GET` | `/api/data-sources/{source}/stats/{date_str}` | One day of a data source's calls bucketed by 15-min interval and consuming job |
 | `GET` | `/api/ui-theme.css` | Dynamic font-size CSS variables |
 | `GET` | `/api/system/metrics` | System diagnostic data |
 | `GET` | `/api/system/checks` | Active scheduling health warnings/errors |
