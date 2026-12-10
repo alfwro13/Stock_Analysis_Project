@@ -614,6 +614,10 @@ async function saveSettings(silent = false) {
                 "ENABLED": document.getElementById('DATA_SOURCE_COLLECTOR_ENABLED').checked,
                 "TIME": document.getElementById('DATA_SOURCE_COLLECTOR_TIME').value
             },
+            "DATA_SOURCE_CHECK": {
+                "ENABLED": document.getElementById('DATA_SOURCE_CHECK_ENABLED').checked,
+                "TIME": document.getElementById('DATA_SOURCE_CHECK_TIME').value
+            },
             "MACRO_AUCTIONS": {
                 "ENABLED": document.getElementById('MACRO_AUCTIONS_ENABLED').checked,
                 "AM_TIME": document.getElementById('MACRO_AUCTIONS_AM_TIME').value,

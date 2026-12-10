@@ -434,6 +434,18 @@ def data_sources_usage_page(request: Request, source: str = Query(default="yahoo
     )
 
 
+@page_router.get("/data-sources/check-log", response_class=HTMLResponse)
+def data_source_check_log_page(request: Request):
+    from data_sources.check import FIELD_LABELS
+    from data_sources.registry import ADAPTERS
+    sources = [{"id": key, "label": adapter.label} for key, adapter in ADAPTERS.items() if key != "yahoo"]
+    return templates.TemplateResponse(
+        request=request,
+        name="data_source_check_log.html",
+        context={"unread_count": get_unread_count(), "check_sources": sources, "check_fields": FIELD_LABELS},
+    )
+
+
 @page_router.get("/dip-radar", response_class=HTMLResponse)
 def dip_radar_page(request: Request):
     return templates.TemplateResponse(

@@ -280,7 +280,7 @@ class TestPrune:
         engine = maintenance_engine.MaintenanceEngine()
         with patch.object(maintenance_engine.MaintenanceEngine, "prune_change_history") as prune:
             for name in ("ensure_pension_benchmarks_on_watchlist", "prune_database_logs", "prune_scheduler_run_history", "prune_mcp_audit_log", "prune_mcp_problem_log", "prune_mcp_write_log",
-                         "prune_nextcloud_talk_stats", "prune_fundamentals_refresh_runs", "prune_pulse_cache", "garbage_collect_files", "enforce_ghostfolio_disabled", "vacuum_database", "log_notification"):
+                         "prune_nextcloud_talk_stats", "prune_fundamentals_refresh_runs", "prune_data_source_checks", "prune_pulse_cache", "garbage_collect_files", "enforce_ghostfolio_disabled", "vacuum_database", "log_notification"):
                 setattr(engine, name, lambda: None)
             engine.run()
         prune.assert_called_once_with()

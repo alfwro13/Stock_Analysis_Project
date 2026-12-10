@@ -28,7 +28,7 @@ from config import (
     validate_xray_targets,
 )
 from constants import (
-    DEPENDENCY_INSTALL_RESUME_RETRIES, DEPENDENCY_INSTALL_TIMEOUT_SECONDS, GFETCHER_MAX_DELAY_SECONDS, GFETCHER_MAX_PER_TICKER,
+    DATA_SOURCE_CHECK_FILTER_MAX_CHARS, DEPENDENCY_INSTALL_RESUME_RETRIES, DEPENDENCY_INSTALL_TIMEOUT_SECONDS, GFETCHER_MAX_DELAY_SECONDS, GFETCHER_MAX_PER_TICKER,
     GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS,
 )
 from db.database import get_connection, get_nextcloud_talk_today, get_ticker_registry, get_ticker_registry_row, upsert_ticker_registry_row, soft_delete_ticker_registry_row
@@ -292,6 +292,11 @@ class DataSourceCollectorScheduleConfig(FiniteModel):
     TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
 
 
+class DataSourceCheckScheduleConfig(FiniteModel):
+    ENABLED: Optional[bool] = None
+    TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+
+
 class GfetcherScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
     FREQUENCY: Optional[Literal["mon-fri", "*"]] = None
@@ -339,6 +344,7 @@ class SchedulingConfig(FiniteModel):
     FORENSIC_QUARTERLY_FETCH: Optional[ScheduleItemConfig] = None
     FORENSIC_SCORES: Optional[ScheduleItemConfig] = None
     DATA_SOURCE_COLLECTOR: Optional[DataSourceCollectorScheduleConfig] = None
+    DATA_SOURCE_CHECK: Optional[DataSourceCheckScheduleConfig] = None
     MACRO_AUCTIONS: Optional[ScheduleItemConfig] = None
     BACKUP: Optional[ScheduleItemConfig] = None
     RISK_ORCHESTRATOR: Optional[RiskOrchestratorScheduleConfig] = None
@@ -987,6 +993,57 @@ def trigger_data_source_collector(request: Request, background_tasks: Background
             return JSONResponse(status_code=409, content={"status": "error", "message": reason + "."})
         background_tasks.add_task(run_manual_job, "data_source_collector_job", run_data_source_collector_job)
         return JSONResponse(content={"status": "success", "message": "Data Source Collector started."})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.post("/data-sources/check/run")
+@limiter.limit("4/minute")
+def trigger_data_source_check(request: Request, background_tasks: BackgroundTasks):
+    """Runs the Data Source Check now in the background."""
+    from data_sources.check import unavailable
+    from scheduling.scheduler_engine import run_data_source_check_job, run_manual_job
+    try:
+        busy = job_busy_response("data_source_check_job")
+        if busy:
+            return busy
+        reason = unavailable()
+        if reason:
+            return JSONResponse(status_code=409, content={"status": "error", "message": reason + "."})
+        background_tasks.add_task(run_manual_job, "data_source_check_job", run_data_source_check_job)
+        return JSONResponse(content={"status": "success", "message": "Data Source Check started."})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.get("/data-sources/check/log")
+def get_data_source_check_log(
+    run_id: Optional[int] = Query(default=None, ge=1),
+    ticker: Optional[str] = Query(default=None, min_length=1, max_length=DATA_SOURCE_CHECK_FILTER_MAX_CHARS),
+    field: Optional[str] = Query(default=None, min_length=1, max_length=DATA_SOURCE_CHECK_FILTER_MAX_CHARS),
+    source: Optional[Literal["yahoo", "lsedata", "finviz"]] = Query(default=None),
+    verdict: Optional[Literal["agree", "disagree", "not_compared"]] = Query(default=None),
+):
+    from data_sources.check import FIELD_LABELS
+    from db.data_source_checks import check_log, recent_runs
+    try:
+        rows = check_log(run_id=run_id, ticker=ticker, field=field, source=source, verdict=verdict)
+        for row in rows:
+            row["field_label"] = FIELD_LABELS.get(row["field"], row["field"])
+        return JSONResponse(content={"status": "success", "rows": rows, "runs": recent_runs(), "fields": FIELD_LABELS})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.get("/data-sources/check/disagreements")
+def get_data_source_check_disagreements():
+    from data_sources.check import FIELD_LABELS, NOTIFICATION_SOURCE
+    from db.data_source_checks import open_disagreements
+    try:
+        rows = open_disagreements(NOTIFICATION_SOURCE)
+        for row in rows:
+            row["field_label"] = FIELD_LABELS.get(row["field"], row["field"])
+        return JSONResponse(content={"status": "success", "rows": rows})
     except Exception as e:
         return _error_500(e)
 

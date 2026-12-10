@@ -1848,6 +1848,40 @@ def init_db() -> None:
             )
         ''')
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS data_source_check_runs (
+                run_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                started_at   TEXT NOT NULL,
+                checked_on   TEXT NOT NULL,
+                finished_at  TEXT,
+                tickers      INTEGER,
+                compared     INTEGER,
+                agreed       INTEGER,
+                disagreed    INTEGER,
+                not_compared INTEGER,
+                opened       INTEGER,
+                stopped      TEXT
+            )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS data_source_checks (
+                run_id      INTEGER NOT NULL,
+                checked_on  TEXT NOT NULL,
+                ticker      TEXT NOT NULL,
+                source      TEXT NOT NULL,
+                field       TEXT NOT NULL,
+                as_of       TEXT NOT NULL,
+                value       NUMERIC,
+                yahoo_value NUMERIC,
+                diff        REAL,
+                tolerance   REAL,
+                verdict     TEXT NOT NULL,
+                notifies    INTEGER NOT NULL,
+                PRIMARY KEY (run_id, ticker, source, field, as_of)
+            )
+        ''')
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_data_source_checks_key ON data_source_checks (source, ticker, field, run_id)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_data_source_checks_checked_on ON data_source_checks (checked_on)")
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS analyst_actions (
                 ticker        TEXT NOT NULL,
                 source        TEXT NOT NULL,
@@ -3141,6 +3175,40 @@ def migrate_db(conn, cursor) -> None:
                 PRIMARY KEY (ticker, source, as_of_date)
             )
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS data_source_check_runs (
+                run_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                started_at   TEXT NOT NULL,
+                checked_on   TEXT NOT NULL,
+                finished_at  TEXT,
+                tickers      INTEGER,
+                compared     INTEGER,
+                agreed       INTEGER,
+                disagreed    INTEGER,
+                not_compared INTEGER,
+                opened       INTEGER,
+                stopped      TEXT
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS data_source_checks (
+                run_id      INTEGER NOT NULL,
+                checked_on  TEXT NOT NULL,
+                ticker      TEXT NOT NULL,
+                source      TEXT NOT NULL,
+                field       TEXT NOT NULL,
+                as_of       TEXT NOT NULL,
+                value       NUMERIC,
+                yahoo_value NUMERIC,
+                diff        REAL,
+                tolerance   REAL,
+                verdict     TEXT NOT NULL,
+                notifies    INTEGER NOT NULL,
+                PRIMARY KEY (run_id, ticker, source, field, as_of)
+            )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_data_source_checks_key ON data_source_checks (source, ticker, field, run_id)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_data_source_checks_checked_on ON data_source_checks (checked_on)")
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS analyst_actions (
                 ticker        TEXT NOT NULL,

@@ -956,6 +956,22 @@ def reload_scheduler():
         except Exception as e:
             logger.error("Failed to schedule Data Source Collector: %s", e)
 
+    check_cfg = scheduling.get("DATA_SOURCE_CHECK", {})
+    from data_sources.check import unavailable as data_source_check_unavailable
+    if check_cfg.get("ENABLED", False) and data_source_check_unavailable() is None:
+        try:
+            run_h, run_m = map(int, check_cfg.get("TIME", "23:55").split(":"))
+            scheduler.add_job(
+                run_data_source_check_job,
+                CronTrigger(day_of_week="mon-fri", hour=run_h, minute=run_m, timezone=user_tz),
+                id="data_source_check_job",
+                replace_existing=True,
+                misfire_grace_time=3600,
+            )
+            logger.info("Data Source Check scheduled for mon-fri at %02d:%02d local.", run_h, run_m)
+        except Exception as e:
+            logger.error("Failed to schedule Data Source Check: %s", e)
+
     gfetcher_cfg = scheduling.get("GFETCHER", {})
     if gfetcher_cfg.get("ENABLED", False):
         try:
@@ -1422,7 +1438,7 @@ from scheduling.scheduler_jobs import (
     run_intraday_dip_reset, _build_contagion_feed_text, _build_contagion_message,
     run_ai_contagion_job, run_trap_monitor_job, run_trap_accuracy_fill_job,
     run_bubble_radar_job, run_pairs_spread_monitor_job, run_pairs_spread_universe_scan,
-    run_sector_relative_momentum_job, run_stable_shortlist_job, run_gfetcher_job, run_gfetcher_probe, run_data_source_collector_job,
+    run_sector_relative_momentum_job, run_stable_shortlist_job, run_gfetcher_job, run_gfetcher_probe, run_data_source_collector_job, run_data_source_check_job,
     run_pattern_detection_job, run_pattern_detection_accuracy_fill_job, run_pattern_detection_backfill_job,
     run_market_regime_hmm_job, run_universe_csv_import_scan, run_etf_predictor_job, run_etf_predictor_fill_actuals_job,
     register_etf_predictor_jobs, unregister_etf_predictor_jobs,

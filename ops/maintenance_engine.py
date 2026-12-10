@@ -18,9 +18,9 @@ from accounts.accounts_engine import get_combined_holdings, resolve_watchlist_me
 from helpers.portfolio_service import fx_pair
 from markets.market_pulse import get_index_tickers
 from alerts.ai_contagion_engine import AI_ECOSYSTEM_TICKERS
-from db import change_history as db_change_history, mcp_audit as db_mcp_audit, mcp_problems as db_mcp_problems, mcp_write_log as db_mcp_write_log
+from db import change_history as db_change_history, data_source_checks as db_data_source_checks, mcp_audit as db_mcp_audit, mcp_problems as db_mcp_problems, mcp_write_log as db_mcp_write_log
 from constants import (
-    CHANGE_HISTORY_RETENTION_DAYS, FUNDAMENTALS_REFRESH_RUNS_RETENTION_DAYS, MCP_AUDIT_RETENTION_DAYS, NEXTCLOUD_TALK_STATS_RETENTION_DAYS, PENSION_BENCHMARK_WATCHLIST_NOTE, PENSION_BENCHMARK_WATCHLIST_TICKERS, SCHEDULER_RUN_HISTORY_LIMIT,
+    CHANGE_HISTORY_RETENTION_DAYS, DATA_SOURCE_CHECK_RETENTION_DAYS, FUNDAMENTALS_REFRESH_RUNS_RETENTION_DAYS, MCP_AUDIT_RETENTION_DAYS, NEXTCLOUD_TALK_STATS_RETENTION_DAYS, PENSION_BENCHMARK_WATCHLIST_NOTE, PENSION_BENCHMARK_WATCHLIST_TICKERS, SCHEDULER_RUN_HISTORY_LIMIT,
 )
 
 class MaintenanceEngine:
@@ -194,6 +194,13 @@ class MaintenanceEngine:
             logger.info("Removed %d old Nextcloud Talk daily counters", prune_nextcloud_talk_stats(cutoff))
         except Exception as e:
             logger.error("Error pruning the Nextcloud Talk counters: %s", e)
+
+    def prune_data_source_checks(self):
+        try:
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=DATA_SOURCE_CHECK_RETENTION_DAYS)).strftime("%Y-%m-%d")
+            logger.info("Removed %d old data source check rows", db_data_source_checks.prune(cutoff))
+        except Exception as e:
+            logger.error("Error pruning the data source check rows: %s", e)
 
     def prune_fundamentals_refresh_runs(self):
         try:
@@ -419,6 +426,7 @@ class MaintenanceEngine:
         self.prune_change_history()
         self.prune_nextcloud_talk_stats()
         self.prune_fundamentals_refresh_runs()
+        self.prune_data_source_checks()
         self.prune_pulse_cache()
         self.garbage_collect_files()
         self.enforce_ghostfolio_disabled()

@@ -12,9 +12,9 @@ def _check_purpose(purpose: str) -> None:
         raise ValueError(f"purpose must be one of {sorted(PURPOSES)}, got {purpose!r}")
 
 
-def _usable_sources(dataset: Dataset, market: Market) -> list:
+def _usable_sources(dataset: Dataset, market: Market, only: Optional[str] = None) -> list:
     sources = []
-    for name in registry.chain(dataset, market):
+    for name in ((only,) if only else registry.chain(dataset, market)):
         adapter = registry.ADAPTERS[name]
         if market in adapter.capabilities.get(dataset, ()) and not adapter.unavailable():
             sources.append(adapter)
@@ -29,13 +29,15 @@ def _walk(sources: list, dataset: Dataset, ticker: str, params: dict) -> Optiona
     return None
 
 
-def get(dataset: Dataset, ticker: str, *, purpose: str, **params) -> Optional[Fetched]:
-    """First source in the chain that answers (an empty value is an answer, None means failed); purpose is validated but unused while Yahoo is the only source."""
+def get(dataset: Dataset, ticker: str, *, purpose: str, only: Optional[str] = None, **params) -> Optional[Fetched]:
+    """First source in the chain that answers (an empty value is an answer, None means failed); `only` asks one source outside the routes, so a Data Source Check can compare a source no feature reads yet (its capabilities still apply)."""
     _check_purpose(purpose)
+    if only is not None and purpose != "check":
+        raise ValueError("only= is for purpose='check'; stored and displayed values follow the routes")
     if is_excluded_from_yahoo_fetch(ticker):
         return None
     market = registry.market_of(ticker)
-    return _walk(_usable_sources(dataset, market), dataset, ticker, params)
+    return _walk(_usable_sources(dataset, market, only), dataset, ticker, params)
 
 
 def get_many(dataset: Dataset, tickers: list[str], *, purpose: str, **params) -> dict[str, Fetched]:

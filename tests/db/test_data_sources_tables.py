@@ -2,7 +2,7 @@
 from db import database as _db_module, schema as _db_schema
 
 _TABLES = ("data_source_state", "data_source_call_stats", "data_source_call_log", "data_provenance", "data_source_symbols",
-           "fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events")
+           "fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events", "data_source_check_runs", "data_source_checks")
 _COLUMNS = {
     "data_source_state": {"source", "cooldown_until", "reason", "consecutive_refusals", "auth_failed_at", "last_success_at"},
     "data_source_call_stats": {"date", "source", "interface", "calls", "ok", "rate_limited", "failed", "lib_logged_errors", "rows"},
@@ -12,6 +12,8 @@ _COLUMNS = {
     "fundamentals_snapshots": {"ticker", "source", "as_of_date", "payload_json", "payload_hash", "fetched_at", "last_seen_at"},
     "analyst_actions": {"ticker", "source", "action_date", "firm", "action", "rating_from", "rating_to", "pt_from", "pt_to", "first_seen_at"},
     "insider_transactions": {"ticker", "source", "trade_date", "insider", "txn_type", "shares", "relationship", "price", "value", "shares_after", "filed_at", "filing_url", "first_seen_at"},
+    "data_source_check_runs": {"run_id", "started_at", "checked_on", "finished_at", "tickers", "compared", "agreed", "disagreed", "not_compared", "opened", "stopped"},
+    "data_source_checks": {"run_id", "checked_on", "ticker", "source", "field", "as_of", "value", "yahoo_value", "diff", "tolerance", "verdict", "notifies"},
     "earnings_events": {"ticker", "source", "report_date", "timing", "fiscal_period", "fiscal_end_date", "eps_est", "eps_act", "eps_surprise", "rev_est", "rev_act", "currency", "fetched_at"},
 }
 

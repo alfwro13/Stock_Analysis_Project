@@ -3888,7 +3888,20 @@ The connector changes nothing without my yes: never claim to have placed a trade
             "Only for UK tickers, once per week",
             "Only when the ticker's price moved more than 5 percent that day",
         ],
-        "explanation": """<p>The <strong>Data Source Collector</strong> is a scheduled job (Mon-Fri, 23:30 local time by default; set in Settings &rarr; Data Sources) that runs only while Finviz is switched on in the Data Sources card. Once per US trading day it reads one Finviz quote page for every US Portfolio and Watchlist ticker, paced at one request every few seconds, and stores point-in-time rows: a dated copy of every snapshot field (a new row only when something changed), analyst rating actions, insider trades including proposed sales (Form 144), and quarterly earnings with the estimate, the actual and the surprise. A page is stored only when its company name and its last 15 closes agree with the local data; a ticker Finviz does not list is asked again after 7 days. Rows are kept without pruning for point-in-time research, and no other feature reads them yet. The Run Now button in the card starts a pass at once; it is refused while a pass runs or while Finviz is switched off or cooling down. UK tickers are not collected.</p>""",
+        "explanation": """<p>The <strong>Data Source Collector</strong> is a scheduled job (Mon-Fri, 23:30 local time by default; set in Settings &rarr; Data Sources) that runs only while Finviz is switched on in the Data Sources card. Once per US trading day it reads one Finviz quote page for every US Portfolio and Watchlist ticker, paced at one request every few seconds, and stores point-in-time rows: a dated copy of every snapshot field (a new row only when something changed), analyst rating actions, insider trades including proposed sales (Form 144), and quarterly earnings with the estimate, the actual and the surprise. A page is stored only when its company name and its last 15 closes agree with the local data; a ticker Finviz does not list is asked again after 7 days. Rows are kept without pruning for point-in-time research; the Data Source Check reads the Finviz snapshot. The Run Now button in the card starts a pass at once; it is refused while a pass runs or while Finviz is switched off or cooling down. UK tickers are not collected.</p>""",
+    },
+    {
+        "term_key": "data-source-check",
+        "section_id": "workflow-monitor",
+        "term_title": "Data Source Check",
+        "question": "What does the Data Source Check do when Finviz and Yahoo Finance disagree on a value?",
+        "answer": "It reports the disagreement and never switches a source off or demotes it automatically",
+        "distractors": [
+            "It replaces the Yahoo Finance value with the Finviz value",
+            "It switches Finviz off after the first disagreement",
+            "It fetches a fresh Finviz page for every ticker to settle the difference",
+        ],
+        "explanation": """<p>The <strong>Data Source Check</strong> is a scheduled job (Mon-Fri, 23:55 local time by default; set in Settings &rarr; Data Sources) that runs only while Finviz or LSE Data is switched on in the Data Sources card. For every Portfolio and Watchlist ticker it compares what another source reports with the values the app holds from Yahoo Finance: the newest Finviz quote-page snapshot stored by the Data Source Collector (the check never fetches a Finviz page) against Yahoo prices, 52-week high and low, market cap, valuation ratios, margins, growth, dividend and analyst fields, and the last 14 days of LSE Data UK daily closes against Yahoo daily closes. Each comparison has a tolerance per field, and a value missing on either side, a date only one source has, or a UK date before Yahoo's latest ex-dividend date is <strong>not compared</strong>; the others are <strong>agree</strong> or <strong>disagree</strong>. Beta, short float, institutional ownership and the analyst recommendation mean are shown only and never alert. Every comparison is kept for 90 days on the Data Source Check Log page, opened from the Data Sources card, which filters by run, ticker, field, source and verdict; System Diagnostics lists the open disagreements. The check only reports: no source is ever switched off or demoted automatically. The Run Now button starts a check at once; it is refused while a check runs or while both sources are switched off.</p>""",
     },
     {
         "term_key": "data-sources-api-usage",
@@ -3915,6 +3928,19 @@ The connector changes nothing without my yes: never claim to have placed a trade
             "Once per hour until the source is disabled",
         ],
         "explanation": """<p>A <strong>Data Source Health Warning</strong> is a notification from Finviz or LSE Data about a problem that needs attention: a refusal that starts a cooldown (Finviz 403, 429 or a block page; LSE Data 429), LSE Data refusing the API key, or Finviz changing its page layout (a redirect, or three page parses failing in a row). It fires once per problem episode and is not repeated while the episode lasts. The episode ends, and the warning can fire again, only when the source next succeeds, or, for a refused key, when a new key is saved; a new day does not re-arm it. It goes to the log and the in-app notification centre by default, not to Nextcloud Talk, and can be routed in Notification Settings.</p>""",
+    },
+    {
+        "term_key": "data-source-disagreement",
+        "section_id": "workflow-monitor",
+        "term_title": "Data Source Disagreement",
+        "question": "When can a Data Source Disagreement fire again for the same ticker and field?",
+        "answer": "Only after the two sources agree on that ticker and field again; a new day does not re-arm it",
+        "distractors": [
+            "At the start of every new day while the values still differ",
+            "Every run in which the values still differ",
+            "Only when a new API key is saved",
+        ],
+        "explanation": """<p>A <strong>Data Source Disagreement</strong> is a notification from the Data Source Check that another data source and Yahoo Finance differ on a ticker beyond the tolerance of a field. A disagreement opens only when it is seen on two runs in a row, and each run sends one digest listing the newly opened ones. It stays quiet while it is open and can fire again only after the two sources agree on that ticker and field again; a new day does not re-arm it. It goes to the log and the in-app notification centre by default, not to Nextcloud Talk, and can be routed in Notification Settings.</p>""",
     },
     {
         "term_key": "fundamentals-freshness",

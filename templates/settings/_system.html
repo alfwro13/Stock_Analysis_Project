@@ -112,6 +112,15 @@
                     </table>
                 </div>
 
+                <h4 class="settings-panel-header text-cyan mt-30">⚖️ Open Data Source Disagreements</h4>
+                <p class="settings-desc-sm mb-15">Values another data source reports that differ from Yahoo beyond the tolerance on two Data Source Check runs in a row, until the values agree again. <a href="/data-sources/check-log">Data Source Check Log</a></p>
+                <div class="table-responsive">
+                    <table class="diag-table">
+                        <thead><tr><th>Ticker</th><th>Field</th><th>Source</th><th>As of</th><th>Source value</th><th>Yahoo value</th><th>Difference</th><th>Tolerance</th><th>Opened at</th></tr></thead>
+                        <tbody id="diag-data-source-disagreements-body"><tr><td colspan="9">--</td></tr></tbody>
+                    </table>
+                </div>
+
                 <h4 class="settings-panel-header text-cyan mt-30">⏱️ Master APScheduler Matrix</h4>
                 <p class="settings-desc-sm mb-15">Overview of all background threads currently registered with the APScheduler engine.</p>
                 <table class="scheduler-table" id="scheduler-matrix">
@@ -608,9 +617,9 @@
             </div>
         </details>
 
-        <details class="settings-card" id="data-sources-card" data-search-keywords="yahoo finance api usage, finviz, lse data, london strategic edge, api key, rate limit, data source collector, snapshots, analyst actions, insider trades, earnings">
+        <details class="settings-card" id="data-sources-card" data-search-keywords="yahoo finance api usage, finviz, lse data, london strategic edge, api key, rate limit, data source collector, data source check, disagreement, snapshots, analyst actions, insider trades, earnings">
             <summary>🔌 Data Sources</summary>
-            <p class="settings-desc">The sources the app fetches market data from. Yahoo Finance is always on; Finviz and LSE Data (London Strategic Edge) are off by default; Finviz feeds the Data Source Collector, and LSE Data is not used by any feature yet. Set the on/off switches and limits (0 = no limit unless the field's range says otherwise), store API keys, check each source's health, and review 8 days of usage.</p>
+            <p class="settings-desc">The sources the app fetches market data from. Yahoo Finance is always on; Finviz and LSE Data (London Strategic Edge) are off by default; Finviz feeds the Data Source Collector, and the Data Source Check compares Finviz and LSE Data with Yahoo. Set the on/off switches and limits (0 = no limit unless the field's range says otherwise), store API keys, check each source's health, and review 8 days of usage.</p>
 
             <div class="settings-panel border-left-cyan">
                 <h4 class="settings-panel-header text-cyan">Health &amp; Settings</h4>
@@ -648,6 +657,22 @@
                 </div>
                 <button type="button" class="btn btn-primary mt-0" id="data-source-collector-run">&#9654; Run Now</button>
                 <div id="data-source-collector-msg" class="status-msg-sm d-none"></div>
+            </div>
+
+            {% set dsk = config.SCHEDULING.DATA_SOURCE_CHECK if config.SCHEDULING.DATA_SOURCE_CHECK else {} %}
+            <div class="settings-panel border-left-cyan">
+                <h4 class="settings-panel-header text-cyan">Data Source Check</h4>
+                <p class="settings-desc-sm">Once per trading day, compares the values other sources report with Yahoo's for Portfolio and Watchlist tickers: the stored Finviz snapshots for US tickers and LSE Data daily closes for UK tickers. Each field has its own tolerance; a disagreement seen on two runs in a row sends one Data Source Disagreement notice and stays quiet until the values agree again. It only reports and never changes data. Runs only while Finviz or LSE Data is switched on above. <a href="/data-sources/check-log">Data Source Check Log</a></p>
+                <div class="checkbox-group mb-10">
+                    <input type="checkbox" id="DATA_SOURCE_CHECK_ENABLED" {% if dsk.ENABLED %}checked{% endif %}>
+                    <label for="DATA_SOURCE_CHECK_ENABLED">Run Monday to Friday at the time below (local time, after the Data Source Collector)</label>
+                </div>
+                <div class="form-group mb-10">
+                    <label for="DATA_SOURCE_CHECK_TIME">Time</label>
+                    <input type="time" id="DATA_SOURCE_CHECK_TIME" class="form-control" value="{{ dsk.TIME or '23:55' }}">
+                </div>
+                <button type="button" class="btn btn-primary mt-0" id="data-source-check-run">&#9654; Run Now</button>
+                <div id="data-source-check-msg" class="status-msg-sm d-none"></div>
             </div>
 
             <div class="settings-panel border-left-cyan">
