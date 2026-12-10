@@ -282,10 +282,15 @@ MCP_RESEARCH_LIMIT_BOUNDS   = {                # (min, max) a saved research lim
 DATA_SOURCE_API_KEY_ENV = {                   # Data Sources sources that need a key: source id -> .env name (never written to config.json)
     "lsedata": "LSE_DATA_API_KEY",
 }
-DATA_SOURCE_LIMIT_DEFAULTS = {                # config.json DATA_SOURCES: per-source switch and the plan's limits (LSE Data free plan); 0 = no limit
+DATA_SOURCE_LIMIT_DEFAULTS = {                # config.json DATA_SOURCES: per-source switch and limits (LSE Data free plan; finviz low-volume pacing); 0 = no limit unless DATA_SOURCE_LIMIT_RANGES says otherwise
     "lsedata": {"enabled": False, "calls_per_minute": 60, "rows_per_day": 12_500_000, "concurrent_downloads": 1},
+    "finviz": {"enabled": False, "calls_per_minute": 13},
 }
 DATA_SOURCE_LIMIT_MAX = 1_000_000_000         # highest value a saved Data Sources limit may take
+DATA_SOURCE_LIMIT_RANGES = {                  # limits with their own (lowest, highest): finviz is scraped anonymously at low volume, at least 4 s apart, so it has no "0 = no limit"
+    "finviz": {"calls_per_minute": (1, 15)},
+}
+FINVIZ_MIN_REQUEST_INTERVAL_SECONDS = 4.0     # shortest gap between two finviz requests, whatever calls_per_minute says
 DATA_SOURCE_PACING_HEADROOM = 0.9             # share of a source's calls_per_minute the pacing uses, so calls the vendor counts that the app does not (failures, retries) stay under the cap
 DATA_SOURCE_SLOT_TIMEOUT_SECONDS = 120        # longest wait for a concurrency slot before a call gives up
 MCP_WRITE_ID_ARG_MAX_CHARS  = 32               # `change_id` argument of undo_change

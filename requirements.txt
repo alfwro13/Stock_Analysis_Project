@@ -10,6 +10,7 @@ python-multipart
 uvicorn==0.55.0
 mcp>=2.3,<3
 yfinance==1.8.0
+finvizfinance==1.7.1
 pandas==3.1.2
 pyarrow==26.0.1
 ta==0.11.0

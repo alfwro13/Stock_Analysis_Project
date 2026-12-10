@@ -10,7 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from constants import (
-    DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_LIMIT_DEFAULTS, DATA_SOURCE_LIMIT_MAX,
+    DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_LIMIT_DEFAULTS, DATA_SOURCE_LIMIT_MAX, DATA_SOURCE_LIMIT_RANGES,
     MCP_OAUTH_ACCESS_TOKEN_SECONDS, MCP_PUBLIC_HOST_MAX_CHARS, MCP_REMOTE_CIDRS_MAX, MCP_REPORTS_PER_HOUR_BOUNDS, MCP_REPORTS_PER_HOUR_DEFAULT, MCP_RESEARCH_LIMIT_BOUNDS, MCP_RESEARCH_LIMIT_DEFAULTS, MCP_TALK_MESSAGES_PER_HOUR_BOUNDS, MCP_TALK_MESSAGES_PER_HOUR_DEFAULT, MCP_WRITE_LIMIT_BOUNDS, MCP_WRITE_LIMIT_DEFAULTS,
 )
 
@@ -782,7 +782,7 @@ def validate_mcp_research_limits(values) -> dict:
 
 
 def validate_data_sources(values) -> dict:
-    """Every source in DATA_SOURCE_LIMIT_DEFAULTS with exactly its keys: `enabled` a bool, each limit a whole number (0 = no limit)."""
+    """Every source in DATA_SOURCE_LIMIT_DEFAULTS with exactly its keys: `enabled` a bool, each limit a whole number within DATA_SOURCE_LIMIT_RANGES, else from 0 (no limit) to DATA_SOURCE_LIMIT_MAX."""
     if not isinstance(values, dict) or set(values) != set(DATA_SOURCE_LIMIT_DEFAULTS):
         raise ValueError("DATA_SOURCES must hold exactly " + ", ".join(DATA_SOURCE_LIMIT_DEFAULTS))
     for source, defaults in DATA_SOURCE_LIMIT_DEFAULTS.items():
@@ -793,8 +793,11 @@ def validate_data_sources(values) -> dict:
             raise ValueError(f"DATA_SOURCES.{source}.enabled must be true or false")
         for key in defaults:
             value = limits[key]
-            if key != "enabled" and (isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= DATA_SOURCE_LIMIT_MAX):
-                raise ValueError(f"DATA_SOURCES.{source}.{key} must be a whole number from 0 to {DATA_SOURCE_LIMIT_MAX}")
+            if key == "enabled":
+                continue
+            lowest, highest = DATA_SOURCE_LIMIT_RANGES.get(source, {}).get(key, (0, DATA_SOURCE_LIMIT_MAX))
+            if isinstance(value, bool) or not isinstance(value, int) or not lowest <= value <= highest:
+                raise ValueError(f"DATA_SOURCES.{source}.{key} must be a whole number from {lowest} to {highest}")
     return {source: dict(values[source]) for source in DATA_SOURCE_LIMIT_DEFAULTS}
 
 

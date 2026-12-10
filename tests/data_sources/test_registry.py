@@ -38,3 +38,8 @@ def test_the_yahoo_adapter_declares_every_dataset_for_every_market():
 def test_no_route_chain_names_lsedata_and_the_adapter_is_registered():
     assert "lsedata" in registry.ADAPTERS
     assert all("lsedata" not in names for names in registry.ROUTES.values())
+
+
+def test_the_finviz_adapter_is_registered_and_routes_nothing():
+    assert "finviz" in registry.ADAPTERS
+    assert all("finviz" not in names for names in registry.ROUTES.values())

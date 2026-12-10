@@ -1,4 +1,5 @@
 import json
+import socket
 import time
 import random
 import logging
@@ -79,6 +80,14 @@ def network_routing(config: Optional[dict] = None, apply_fault_latch: bool = Tru
         if GLOBAL_IPV6_STATUS["is_failing"]:
             use_ipv4, use_ipv6 = True, False
     return NetworkRouting(use_ipv4, use_ipv6, ipv6_addr)
+
+
+def single_route() -> tuple[str, int, Optional[str]]:
+    """One route for a paced source that sends one request at a time: (interface label, socket family, IPv6 source address); IPv4 when it is on, else the configured IPv6 address."""
+    routing = network_routing()
+    if routing.use_ipv4:
+        return "ipv4", socket.AF_INET, None
+    return "ipv6", socket.AF_INET6, routing.ipv6_address
 
 
 def _select_interface(use_ipv4: bool, use_ipv6: bool) -> str:
