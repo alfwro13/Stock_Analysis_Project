@@ -19,7 +19,7 @@ from data_sources.gate import ProviderGate
 from db.database import get_connection
 from helpers.outbound_fetch_helpers import FetchRedirected
 
-pytestmark = pytest.mark.restore_tables("data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols")
+pytestmark = pytest.mark.restore_tables("data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols", "alert_state", "system_notifications")
 
 PAGES = Path(__file__).parent / "finviz_pages"
 CAPTURED_AT = datetime(2026, 12, 10, 5, 51, tzinfo=timezone.utc).timestamp()

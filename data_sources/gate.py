@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from data_sources import health
 from db import data_sources as store
 from time_engine import parse_stored_utc
 
@@ -245,8 +246,10 @@ class ProviderGate:
             job_id = current_job_source()
         now = datetime.now(timezone.utc)
         _enqueue(("call", store.utc_stamp(now), self.source, interface, status, job_id, action_context, dataset, lib_logged_errors, rows))
-        if status == "ok" and self.persist_cooldown:
-            self._persist_success(now)
+        if status == "ok":
+            health.recovered(self.source)
+            if self.persist_cooldown:
+                self._persist_success(now)
 
     def _persist_success(self, now: datetime) -> None:
         mono = time.monotonic()

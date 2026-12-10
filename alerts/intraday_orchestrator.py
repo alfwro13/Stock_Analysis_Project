@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 import pandas as pd
 from datetime import datetime, timedelta, timezone
 from config import load_config, INTRADAY_DIR, HISTORICAL_DIR, PORT, SERVER_URL
+from data_sources.health import NOTIFICATION_SOURCE as DATA_SOURCE_HEALTH_ENGINE
 from data_sources.yahoo_engine import yahoo_engine
 import time_engine
 from markets import markets_engine
@@ -569,10 +570,10 @@ class IntradayOrchestrator:
         accounts_engine.refresh_all_trading_performance_caches()
 
     def _prune_alert_state(self, conn: sqlite3.Connection) -> None:
-        """Deletes alert_state rows older than 7 days; only delisted/removed tickers accumulate; conn is caller-scoped."""
+        """Deletes alert_state rows older than 7 days; only delisted/removed tickers accumulate; Data Source Health episodes stay until their source succeeds; conn is caller-scoped."""
         try:
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM alert_state WHERE state_date < date('now', '-7 days')")
+            cursor.execute("DELETE FROM alert_state WHERE state_date < date('now', '-7 days') AND engine != ?", (DATA_SOURCE_HEALTH_ENGINE,))
             pruned = cursor.rowcount
             conn.commit()
             if pruned:

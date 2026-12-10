@@ -133,15 +133,16 @@ class TestSelectInterface:
 
 
 
-# ── get_yahoo_api_stats (DB function) ─────────────────────────────────────────
+# ── call_stats (DB function) ─────────────────────────────────────────
 
-class TestGetYahooApiStats:
+class TestYahooCallStats:
     def test_returns_empty_list_when_no_rows(self):
-        from db import database as db
-        rows = db.get_yahoo_api_stats(days=8)
+        from db import data_sources as ds
+        rows = ds.call_stats("yahoo", days=8)
         assert isinstance(rows, list)
 
     def test_returns_inserted_rows(self):
+        from db import data_sources as ds
         from db import database as db
         conn = db.get_connection()
         try:
@@ -156,17 +157,18 @@ class TestGetYahooApiStats:
             conn.commit()
         finally:
             conn.close()
-        rows = db.get_yahoo_api_stats(days=8)
+        rows = ds.call_stats("yahoo", days=8)
         dates = [r["date"] for r in rows]
         assert "2099-01-01" in dates
         row = next(r for r in rows if r["date"] == "2099-01-01")
         assert row["total_calls"] == 5
         assert row["ipv4_calls"] == 3
         assert row["ipv6_calls"] == 2
-        assert row["rate_limit_429"] == 1
-        assert row["other_errors"] == 0
+        assert row["rate_limited"] == 1
+        assert row["failed"] == 0
 
     def test_respects_days_limit(self):
+        from db import data_sources as ds
         from db import database as db
         conn = db.get_connection()
         try:
@@ -179,16 +181,17 @@ class TestGetYahooApiStats:
             conn.commit()
         finally:
             conn.close()
-        rows = db.get_yahoo_api_stats(days=3)
+        rows = ds.call_stats("yahoo", days=3)
         assert len(rows) <= 3
 
 
-class TestGetYahooApiCallLog:
+class TestYahooCallLog:
     def test_returns_empty_list_for_unknown_date(self):
-        from db import database as db
-        assert db.get_yahoo_api_call_log("2099-04-01") == []
+        from db import data_sources as ds
+        assert ds.call_log("yahoo", "2099-04-01") == []
 
     def test_aggregates_by_minute_job_and_status(self):
+        from db import data_sources as ds
         from db import database as db
         conn = db.get_connection()
         try:
@@ -200,11 +203,11 @@ class TestGetYahooApiCallLog:
             conn.commit()
         finally:
             conn.close()
-        rows = db.get_yahoo_api_call_log("2099-04-02")
+        rows = ds.call_log("yahoo", "2099-04-02")
         assert len(rows) == 1
         assert rows[0]["minute_ts"] == "2099-04-02 09:05"
         assert rows[0]["job_id"] == "quant_analysis_job"
-        assert rows[0]["status"] == "success"
+        assert rows[0]["status"] == "ok"
         assert rows[0]["call_count"] == 3
 
 

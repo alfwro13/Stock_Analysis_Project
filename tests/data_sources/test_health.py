@@ -1,0 +1,280 @@
+"""Data Source Health: one warning per problem episode, closed by the source's next success, never by a day rollover."""
+import pytest
+
+from data_sources import finviz, health, lsedata
+from data_sources import gate as gate_module
+from data_sources.gate import ProviderGate
+from data_sources.registry import ADAPTERS
+from db import data_sources as store
+from db.database import get_connection
+from tests.data_sources import test_finviz as tf
+from tests.data_sources import test_lsedata as tl
+
+pytestmark = pytest.mark.restore_tables(
+    "alert_state", "data_source_state", "data_source_call_stats", "data_source_call_log", "system_notifications")
+
+KEY = "sentinel-key-77c1d0e9"
+
+
+@pytest.fixture
+def notes(monkeypatch):
+    sent = []
+    monkeypatch.setattr("notifications.notification_engine.notify", lambda source, level, text, *a, **kw: sent.append((source, level, text)))
+    return sent
+
+
+def alert_rows():
+    conn = get_connection()
+    try:
+        return sorted(r["ticker"] for r in conn.execute("SELECT ticker FROM alert_state WHERE engine = 'data_source_health'").fetchall())
+    finally:
+        conn.close()
+
+
+@pytest.fixture
+def finviz_env(monkeypatch):
+    fresh = ProviderGate("finviz", cooldown_seconds=120, persist_cooldown=False)
+    monkeypatch.setattr(fresh, "pace", lambda interval=None: None)
+    monkeypatch.setattr(finviz, "GATE", fresh)
+    monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": dict(tf.LIMITS)}})
+    monkeypatch.setattr(finviz.time, "time", lambda: tf.CAPTURED_AT)
+    yield
+    gate_module.flush()
+
+
+@pytest.fixture
+def lse_env(monkeypatch):
+    monkeypatch.setattr(lsedata, "GATE", ProviderGate("lsedata", cooldown_seconds=60, persist_cooldown=False))
+    monkeypatch.setattr(lsedata, "_auth_refused", False)
+    monkeypatch.setenv("LSE_DATA_API_KEY", KEY)
+    monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": dict(tl.LIMITS)}})
+    yield
+    gate_module.flush()
+
+
+class TestReport:
+    def test_fires_once_per_source_and_kind(self, notes):
+        for _ in range(3):
+            health.report("finviz", health.COOLDOWN, "paused")
+        assert notes == [("data_source_health", "Warning", "paused")]
+        assert alert_rows() == ["finviz:cooldown"]
+
+    def test_a_restart_with_the_row_present_does_not_fire_again(self, notes, monkeypatch):
+        health.report("finviz", health.COOLDOWN, "paused")
+        monkeypatch.setattr(health, "_open", None)
+        health.report("finviz", health.COOLDOWN, "paused")
+        assert len(notes) == 1
+
+    def test_another_process_with_a_stale_open_set_is_stopped_by_the_row(self, notes, monkeypatch):
+        store.latch_health_alert("data_source_health", "finviz", "cooldown", "2026-12-10 05:00:00")
+        monkeypatch.setattr(health, "_open", set())
+        health.report("finviz", health.COOLDOWN, "paused")
+        assert notes == []
+
+    def test_a_different_kind_or_source_fires_separately(self, notes):
+        health.report("finviz", health.COOLDOWN, "a")
+        health.report("finviz", health.LAYOUT, "b")
+        health.report("lsedata", health.COOLDOWN, "c")
+        assert [n[2] for n in notes] == ["a", "b", "c"]
+        assert alert_rows() == ["finviz:cooldown", "finviz:layout", "lsedata:cooldown"]
+
+    def test_recovered_closes_the_episode_and_the_next_report_fires(self, notes):
+        health.report("finviz", health.COOLDOWN, "first")
+        health.recovered("finviz")
+        assert alert_rows() == []
+        health.report("finviz", health.COOLDOWN, "second")
+        assert [n[2] for n in notes] == ["first", "second"]
+
+    def test_recovered_leaves_other_sources_and_the_layout_episode(self, notes):
+        health.report("finviz", health.COOLDOWN, "a")
+        health.report("finviz", health.LAYOUT, "b")
+        health.report("lsedata", health.COOLDOWN, "c")
+        health.recovered("finviz")
+        assert alert_rows() == ["finviz:layout", "lsedata:cooldown"]
+
+    def test_a_day_rollover_does_not_fire_again(self, notes, monkeypatch):
+        health.report("finviz", health.COOLDOWN, "paused")
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE alert_state SET state_date = '2020-01-01', last_fired_utc = '2020-01-01 00:00:00' WHERE engine = 'data_source_health'")
+            conn.commit()
+        finally:
+            conn.close()
+        monkeypatch.setattr(health, "_open", None)
+        health.report("finviz", health.COOLDOWN, "paused")
+        assert len(notes) == 1
+
+    def test_a_store_failure_neither_raises_nor_notifies(self, notes, monkeypatch):
+        def boom(*args, **kwargs):
+            raise RuntimeError("db down")
+        monkeypatch.setattr(store, "latch_health_alert", boom)
+        health.report("finviz", health.COOLDOWN, "paused")
+        assert notes == []
+
+    def test_the_warning_reaches_the_notification_log_as_a_data_source_health_warning(self):
+        health.report("finviz", health.COOLDOWN, "finviz paused for a test")
+        conn = get_connection()
+        try:
+            rows = conn.execute("SELECT * FROM system_notifications WHERE message_text LIKE '%finviz paused for a test%'").fetchall()
+        finally:
+            conn.close()
+        assert len(rows) == 1
+
+
+class TestParseFailures:
+    def test_fires_only_at_the_third_consecutive_failure(self, notes):
+        health.parse_failed("finviz", "finviz")
+        health.parse_failed("finviz", "finviz")
+        assert notes == []
+        health.parse_failed("finviz", "finviz")
+        assert len(notes) == 1 and "3 times in a row" in notes[0][2]
+        assert alert_rows() == ["finviz:layout"]
+        health.parse_failed("finviz", "finviz")
+        assert len(notes) == 1
+
+    def test_a_success_resets_the_counter_and_closes_layout(self, notes):
+        health.parse_failed("finviz", "finviz")
+        health.parse_failed("finviz", "finviz")
+        health.parse_ok("finviz")
+        health.parse_failed("finviz", "finviz")
+        health.parse_failed("finviz", "finviz")
+        assert notes == []
+        health.parse_failed("finviz", "finviz")
+        assert alert_rows() == ["finviz:layout"]
+        health.parse_ok("finviz")
+        assert alert_rows() == []
+
+    def test_counters_are_per_source(self, notes):
+        for source in ("finviz", "lsedata"):
+            health.parse_failed(source, source)
+            health.parse_failed(source, source)
+        assert notes == []
+
+
+class TestGateRecovery:
+    def test_an_ok_call_closes_cooldown_and_key_refused_but_not_layout(self, notes):
+        for kind in (health.COOLDOWN, health.KEY_REFUSED, health.LAYOUT):
+            health.report("x", kind, kind)
+        ProviderGate("x", cooldown_seconds=60, persist_cooldown=False).record_call("ipv4", "ok")
+        gate_module.flush()
+        assert alert_rows() == ["x:layout"]
+
+    @pytest.mark.parametrize("status", ["failed", "rate_limited"])
+    def test_a_failed_call_closes_nothing(self, notes, status):
+        health.report("x", health.COOLDOWN, "c")
+        ProviderGate("x", cooldown_seconds=60, persist_cooldown=False).record_call("ipv4", status)
+        gate_module.flush()
+        assert alert_rows() == ["x:cooldown"]
+
+    def test_yahoo_never_reports(self, notes):
+        yahoo = ProviderGate("yahoo", cooldown_seconds=60, persist_cooldown=False)
+        yahoo.record_call("ipv4", "ok")
+        yahoo.record_call("ipv4", "rate_limited")
+        yahoo.record_call("ipv4", "failed")
+        gate_module.flush()
+        assert alert_rows() == [] and notes == []
+
+    def test_the_yahoo_transport_has_no_health_calls(self):
+        from pathlib import Path
+        import data_sources.yahoo_transport as yt
+        assert "health" not in Path(yt.__file__).read_text(encoding="utf-8")
+
+
+class TestFinviz:
+    def test_a_block_reports_a_cooldown(self, notes, finviz_env, monkeypatch):
+        tf.serve(monkeypatch, tf.http_error(429, {"retry-after": "30"}))
+        assert finviz.quote_page("AAPL") is None
+        assert [(n[0], n[1]) for n in notes] == [("data_source_health", "Warning")]
+        assert "HTTP 429" in notes[0][2] and "30 s" in notes[0][2]
+        assert alert_rows() == ["finviz:cooldown"]
+
+    def test_a_cloudflare_block_page_has_no_status_in_the_text(self, notes, finviz_env, monkeypatch):
+        tf.serve(monkeypatch, tf.http_error(403, {"cf-mitigated": "challenge"}))
+        finviz.quote_page("AAPL")
+        assert alert_rows() == ["finviz:cooldown"]
+
+    def test_a_redirect_reports_layout(self, notes, finviz_env, monkeypatch):
+        tf.serve(monkeypatch, tf.FetchRedirected("redirect", "https://finviz.com/elsewhere"))
+        assert finviz.quote_page("AAPL") is None
+        assert alert_rows() == ["finviz:layout"]
+        assert len(notes) == 1
+
+    def test_three_unparseable_quote_pages_report_layout_and_a_good_one_closes_it(self, notes, finviz_env, monkeypatch):
+        broken = tf.page("AAPL.html").replace(">Prev Close<", ">Previous Close<", 1)
+        tf.serve(monkeypatch, broken, broken)
+        finviz.quote_page("AAPL")
+        finviz.quote_page("AAPL")
+        assert notes == [] and alert_rows() == []
+        tf.serve(monkeypatch, broken)
+        finviz.quote_page("AAPL")
+        assert alert_rows() == ["finviz:layout"]
+        tf.serve(monkeypatch, tf.page("AAPL.html"))
+        assert finviz.quote_page("AAPL") is not None
+        assert alert_rows() == []
+
+    def test_a_successful_call_ends_a_cooldown_episode(self, notes, finviz_env, monkeypatch):
+        health.report("finviz", health.COOLDOWN, "paused")
+        tf.serve(monkeypatch, tf.page("AAPL.html"))
+        assert finviz.quote_page("AAPL") is not None
+        assert alert_rows() == []
+
+
+class TestLseData:
+    def test_a_429_reports_a_cooldown_once(self, notes, lse_env, monkeypatch):
+        tl.vendor(monkeypatch, tl.http_error(429, "rate-limit-exceeded", retry_after=120))
+        with pytest.raises(lsedata.LseDataError):
+            lsedata.request("pairs", {}, dataset="pairs")
+        assert alert_rows() == ["lsedata:cooldown"]
+        assert "HTTP 429" in notes[0][2] and "120 s" in notes[0][2]
+        assert len(notes) == 1
+
+    def test_a_key_refusal_reports_key_refused(self, notes, lse_env, monkeypatch):
+        tl.vendor(monkeypatch, tl.http_error(401, "key-unknown"))
+        with pytest.raises(lsedata.LseDataError):
+            lsedata.request("pairs", {}, dataset="pairs")
+        assert alert_rows() == ["lsedata:key_refused"]
+        assert "Settings" in notes[0][2]
+
+    def test_clear_auth_refusal_closes_key_refused_only(self, notes, lse_env):
+        health.report("lsedata", health.KEY_REFUSED, "k")
+        health.report("lsedata", health.COOLDOWN, "c")
+        lsedata.clear_auth_refusal()
+        assert alert_rows() == ["lsedata:cooldown"]
+
+    def test_the_api_key_is_never_in_a_warning(self, notes, lse_env, monkeypatch):
+        tl.vendor(monkeypatch, tl.http_error(429, "rate-limit-exceeded", retry_after=5), tl.http_error(401, "key-unknown"))
+        monkeypatch.setattr(lsedata.GATE, "raise_if_cooling", lambda: None)
+        for _ in range(2):
+            with pytest.raises(lsedata.LseDataError):
+                lsedata.request("pairs", {}, dataset="pairs")
+        assert len(notes) == 2
+        assert all(KEY not in n[2] for n in notes)
+
+
+def test_source_status_lists_open_warnings(notes):
+    health.report("finviz", health.COOLDOWN, "a")
+    health.report("finviz", health.LAYOUT, "b")
+    rows = {r["source"]: r for r in health.source_status()}
+    assert rows["finviz"]["warnings"] == ["cooldown", "layout"]
+    assert rows["lsedata"]["warnings"] == []
+    assert set(rows) == set(ADAPTERS)
+
+
+def test_the_seven_day_alert_state_prune_keeps_open_episodes(notes):
+    from alerts.intraday_orchestrator import IntradayOrchestrator
+    conn = get_connection()
+    try:
+        conn.execute("INSERT INTO alert_state (engine, ticker, last_fired_utc, state_date) VALUES (?, ?, ?, ?)",
+                     (health.NOTIFICATION_SOURCE, "finviz:cooldown", "2000-01-01 00:00:00", "2000-01-01"))
+        conn.execute("INSERT INTO alert_state (engine, ticker, last_fired_utc, state_date) VALUES ('Crash', '_PRUNE_OLD', '2000-01-01 00:00:00', '2000-01-01')")
+        conn.commit()
+        IntradayOrchestrator._prune_alert_state(None, conn)
+    finally:
+        conn.close()
+    assert alert_rows() == ["finviz:cooldown"]
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM alert_state WHERE ticker = '_PRUNE_OLD'")
+        conn.commit()
+    finally:
+        conn.close()

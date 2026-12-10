@@ -421,46 +421,276 @@ function sortSchedulerMatrix() {
     if (arrow) arrow.textContent = _schedSortAsc ? '▲' : '▼';
 }
 
-function loadYahooApiStats() {
-    fetch('/api/system/yahoo-api-stats')
+const DS_LIMIT_LABELS = {
+    calls_per_minute: ['Calls per minute', 'Most requests the app sends to this source in one minute.'],
+    rows_per_day: ['Rows per day', 'Most rows the app downloads from this source in one day.'],
+    concurrent_downloads: ['Concurrent downloads', 'Most downloads that may run at the same time.'],
+};
+const DS_WARNING_TEXT = {
+    cooldown: 'Refused requests',
+    key_refused: 'API key refused',
+    layout: 'Page layout may have changed',
+};
+
+let _dsRows = [];
+
+function _dsEl(tag, text, className) {
+    const el = document.createElement(tag);
+    if (text !== undefined && text !== null) el.textContent = text;
+    if (className) el.className = className;
+    return el;
+}
+
+function _dsStateClass(state) {
+    if (state === 'ok') return 'text-success';
+    if (state === 'disabled') return 'text-muted';
+    return 'text-warning';
+}
+
+function _dsHasRows(row) {
+    return !!(row.settings && 'rows_per_day' in row.settings);
+}
+
+function _dsLimitInput(row, key) {
+    const wrap = _dsEl('div', null, 'form-group mb-10');
+    const id = 'ds-' + row.source + '-' + key;
+    const label = _dsEl('label');
+    label.htmlFor = id;
+    const meta = DS_LIMIT_LABELS[key] || [key, ''];
+    const range = (row.limit_ranges || {})[key] || [0, 1000000];
+    const abbr = _dsEl('abbr', meta[0]);
+    abbr.title = meta[1] + (range[0] === 0 ? ' 0 = no limit.' : '');
+    label.appendChild(abbr);
+    const input = _dsEl('input', null, 'form-control');
+    input.type = 'number';
+    input.id = id;
+    input.step = '1';
+    input.min = range[0];
+    input.max = range[1];
+    input.value = row.settings[key];
+    input.dataset.dsSource = row.source;
+    input.dataset.dsKey = key;
+    wrap.appendChild(label);
+    wrap.appendChild(input);
+    return wrap;
+}
+
+function _dsRenderPanel(row) {
+    const panel = _dsEl('div', null, 'settings-panel border-left-cyan');
+    const head = _dsEl('h4', row.label + ' ', 'settings-panel-header text-cyan');
+    head.appendChild(_dsEl('span', row.state, _dsStateClass(row.state)));
+    panel.appendChild(head);
+    if (!row.settings) {
+        panel.appendChild(_dsEl('p', 'Always on, with built-in request pacing.', 'settings-desc-sm mb-10'));
+    }
+    const lines = [];
+    if (row.state === 'cooling down') {
+        lines.push('Cooling down until ' + (row.cooldown_until || '--') + (row.cooldown_reason ? ' (' + row.cooldown_reason + ')' : ''));
+    }
+    lines.push('Last success: ' + (row.last_success || '--'));
+    if (row.key_refused_at) lines.push('API key refused at: ' + row.key_refused_at);
+    const t = row.today || {};
+    let today = 'Today: ' + (t.calls || 0) + ' calls, ' + (t.ok || 0) + ' ok, ' + (t.failed || 0) + ' failed, ' + (t.rate_limited || 0) + ' rate-limited';
+    if (_dsHasRows(row)) today += ', ' + (t.rows || 0) + ' rows';
+    lines.push(today);
+    lines.forEach(text => panel.appendChild(_dsEl('p', text, 'settings-desc-sm mb-5')));
+    (row.warnings || []).forEach(kind => {
+        panel.appendChild(_dsEl('p', '⚠️ ' + (DS_WARNING_TEXT[kind] || kind), 'settings-desc-sm text-warning mb-5'));
+    });
+    if (row.settings) {
+        const enabledWrap = _dsEl('div', null, 'checkbox-group');
+        const cb = _dsEl('input');
+        cb.type = 'checkbox';
+        cb.id = 'ds-' + row.source + '-enabled';
+        cb.checked = !!row.settings.enabled;
+        cb.dataset.dsSource = row.source;
+        cb.dataset.dsKey = 'enabled';
+        const lab = _dsEl('label', 'Enabled');
+        lab.htmlFor = cb.id;
+        enabledWrap.appendChild(cb);
+        enabledWrap.appendChild(lab);
+        panel.appendChild(enabledWrap);
+        Object.keys(row.settings).filter(k => k !== 'enabled').forEach(k => panel.appendChild(_dsLimitInput(row, k)));
+    }
+    return panel;
+}
+
+function _dsRenderDiagnostics(rows) {
+    const body = document.getElementById('diag-data-sources-body');
+    if (!body) return;
+    body.replaceChildren();
+    rows.forEach(row => {
+        const t = row.today || {};
+        const tr = document.createElement('tr');
+        [row.label, row.state, row.last_success || '--', t.calls || 0, t.failed || 0, t.rate_limited || 0, row.cooldown_until || '--']
+            .forEach((v, i) => tr.appendChild(_dsEl('td', v, i === 1 ? _dsStateClass(row.state) : '')));
+        body.appendChild(tr);
+    });
+}
+
+function _dsSyncUsageSelect(rows) {
+    const select = document.getElementById('data-sources-usage-select');
+    if (!select) return;
+    if (select.options.length === rows.length) return;
+    const previous = select.value;
+    select.replaceChildren();
+    rows.forEach(r => select.add(new Option(r.label, r.source)));
+    if (previous && rows.some(r => r.source === previous)) select.value = previous;
+    loadDataSourceUsage();
+}
+
+function loadDataSources() {
+    return fetch('/api/data-sources/status')
         .then(r => r.json())
         .then(data => {
-            const container = document.getElementById('yahoo-api-stats-container');
-            if (!container) return;
-            if (!data.rows || data.rows.length === 0) {
-                container.innerHTML = '<p class="text-muted">No data yet — stats are recorded as Yahoo Finance requests are made.</p>';
-                return;
-            }
-            let html = '<table class="table table-hover table-sm w-100"><thead><tr>'
-                + '<th>Date</th><th>Total</th><th>IPv4</th><th>IPv6</th><th>429s</th><th>Errors</th>'
-                + '<th><abbr title="ERROR-level lines yfinance itself logged (e.g. a ticker with no data for the requested range, a 404 on a module Yahoo does not support for that instrument) without raising an exception — so the request did not count as a failure above.">yfinance-logged</abbr></th>'
-                + '</tr></thead><tbody>';
-            data.rows.forEach(r => {
-                const has429 = r.rate_limit_429 > 0;
-                const hasErr = r.other_errors > 0;
-                const hasYfLogged = r.yfinance_logged_errors > 0;
-                html += '<tr class="yahoo-stats-row-clickable" title="Click to view usage detail chart" onclick="window.open(\'/yahoo-api-usage?date=' + r.date + '\', \'_blank\')">'
-                    + '<td>' + r.date + '</td>'
-                    + '<td>' + r.total_calls + '</td>'
-                    + '<td>' + r.ipv4_calls + '</td>'
-                    + '<td>' + r.ipv6_calls + '</td>'
-                    + '<td class="' + (has429 ? 'text-warning' : '') + '">' + r.rate_limit_429 + '</td>'
-                    + '<td class="' + (hasErr ? 'text-danger' : '') + '">' + r.other_errors + '</td>'
-                    + '<td class="' + (hasYfLogged ? 'text-warning' : '') + '">' + r.yfinance_logged_errors + '</td>'
-                    + '</tr>';
-            });
-            html += '</tbody></table>';
-            container.innerHTML = html;
+            if (data.status !== 'success') throw new Error('status');
+            _dsRows = data.sources || [];
+            const container = document.getElementById('data-sources-panels');
+            if (container) container.replaceChildren(..._dsRows.map(_dsRenderPanel));
+            _dsRenderDiagnostics(_dsRows);
+            _dsSyncUsageSelect(_dsRows);
         })
         .catch(() => {
-            const container = document.getElementById('yahoo-api-stats-container');
-            if (container) container.innerHTML = '<p class="text-danger">Failed to load API stats.</p>';
+            const container = document.getElementById('data-sources-panels');
+            if (container) container.replaceChildren(_dsEl('p', 'Failed to load data sources.', 'text-danger'));
         });
 }
+
+function _dsUsageCell(tr, value, className) {
+    tr.appendChild(_dsEl('td', value, className));
+}
+
+function loadDataSourceUsage() {
+    const select = document.getElementById('data-sources-usage-select');
+    const container = document.getElementById('data-sources-usage-container');
+    if (!select || !container || !select.value) return;
+    const source = select.value;
+    const row = _dsRows.find(r => r.source === source) || {};
+    const isYahoo = source === 'yahoo';
+    const withRows = _dsHasRows(row);
+    fetch('/api/data-sources/' + encodeURIComponent(source) + '/stats')
+        .then(r => r.json())
+        .then(data => {
+            if (data.status !== 'success') throw new Error('status');
+            if (!data.rows || data.rows.length === 0) {
+                container.replaceChildren(_dsEl('p', 'No data yet — stats are recorded as ' + (row.label || source) + ' requests are made.', 'text-muted'));
+                return;
+            }
+            const table = _dsEl('table', null, 'table table-hover table-sm w-100');
+            const trh = document.createElement('tr');
+            ['Date', 'Total', 'IPv4', 'IPv6', 'Rate-limited', 'Failed'].forEach(h => trh.appendChild(_dsEl('th', h)));
+            if (isYahoo) {
+                const th = document.createElement('th');
+                const abbr = _dsEl('abbr', 'yfinance-logged');
+                abbr.title = 'ERROR-level lines yfinance itself logged (e.g. a ticker with no data for the requested range, a 404 on a module Yahoo does not support for that instrument) without raising an exception — so the request did not count as a failure above.';
+                th.appendChild(abbr);
+                trh.appendChild(th);
+            }
+            if (withRows) trh.appendChild(_dsEl('th', 'Rows'));
+            const thead = document.createElement('thead');
+            thead.appendChild(trh);
+            const tbody = document.createElement('tbody');
+            data.rows.forEach(r => {
+                const tr = _dsEl('tr', null, 'data-source-stats-row-clickable');
+                tr.title = 'Click to view usage detail chart';
+                tr.dataset.dsSource = source;
+                tr.dataset.dsDate = r.date;
+                _dsUsageCell(tr, r.date);
+                _dsUsageCell(tr, r.total_calls);
+                _dsUsageCell(tr, r.ipv4_calls);
+                _dsUsageCell(tr, r.ipv6_calls);
+                _dsUsageCell(tr, r.rate_limited, r.rate_limited > 0 ? 'text-warning' : '');
+                _dsUsageCell(tr, r.failed, r.failed > 0 ? 'text-danger' : '');
+                if (isYahoo) _dsUsageCell(tr, r.lib_logged_errors, r.lib_logged_errors > 0 ? 'text-warning' : '');
+                if (withRows) _dsUsageCell(tr, r.rows);
+                tbody.appendChild(tr);
+            });
+            table.appendChild(thead);
+            table.appendChild(tbody);
+            container.replaceChildren(table);
+        })
+        .catch(() => {
+            container.replaceChildren(_dsEl('p', 'Failed to load API stats.', 'text-danger'));
+        });
+}
+
+function _dsShowMessage(elId, type, text) {
+    setBoxStatus(elId, type, '');
+    document.getElementById(elId).textContent = text;
+}
+
+async function _dsReadMessage(res) {
+    let body = {};
+    try { body = await res.json(); } catch (e) { body = {}; }
+    const text = body.message || body.detail;
+    return typeof text === 'string' ? text : (res.ok ? 'Done.' : 'Request failed.');
+}
+
+async function saveDataSources() {
+    const section = {};
+    _dsRows.filter(r => r.settings).forEach(r => {
+        const cfg = {};
+        Object.keys(r.settings).forEach(k => {
+            const el = document.getElementById('ds-' + r.source + '-' + k);
+            cfg[k] = k === 'enabled' ? el.checked : Number(el.value);
+        });
+        section[r.source] = cfg;
+    });
+    _dsShowMessage('data-sources-save-msg', 'info', 'Saving...');
+    try {
+        const res = await stepUpFetch('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ DATA_SOURCES: section }),
+        });
+        _dsShowMessage('data-sources-save-msg', res.ok ? 'success' : 'error', await _dsReadMessage(res));
+        if (res.ok) await loadDataSources();
+    } catch (e) {
+        _dsShowMessage('data-sources-save-msg', 'error', 'Request failed.');
+    }
+}
+
+async function dataSourceKeyAction(source, action) {
+    const id = 'data-source-key-' + source;
+    const msgId = id + '-msg';
+    const encoded = encodeURIComponent(source);
+    const isSave = action === 'save';
+    const url = '/api/data-sources/' + encoded + (isSave ? '/api-key' : '/test-key');
+    const options = { method: 'POST' };
+    if (isSave) {
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = JSON.stringify({ api_key: secretValue(id), clear: secretClear(id) });
+    }
+    _dsShowMessage(msgId, 'info', isSave ? 'Saving...' : 'Testing...');
+    try {
+        const res = await stepUpFetch(url, options);
+        _dsShowMessage(msgId, res.ok ? 'success' : 'error', await _dsReadMessage(res));
+        if (res.ok && isSave) markSecretSaved(id);
+        await loadDataSources();
+    } catch (e) {
+        _dsShowMessage(msgId, 'error', 'Request failed.');
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const select = document.getElementById('data-sources-usage-select');
+    if (select) select.addEventListener('change', loadDataSourceUsage);
+    const usage = document.getElementById('data-sources-usage-container');
+    if (usage) {
+        usage.addEventListener('click', event => {
+            const tr = event.target.closest('tr[data-ds-date]');
+            if (!tr) return;
+            window.open('/data-sources/usage?source=' + encodeURIComponent(tr.dataset.dsSource) + '&date=' + encodeURIComponent(tr.dataset.dsDate), '_blank');
+        });
+    }
+    document.querySelectorAll('[data-ds-key-action]').forEach(btn => {
+        btn.addEventListener('click', () => dataSourceKeyAction(btn.dataset.dsSource, btn.dataset.dsKeyAction));
+    });
+});
 
 document.addEventListener('DOMContentLoaded', () => {
     fetchNetworkStatus();
     setInterval(fetchNetworkStatus, 10000);
     fetchSystemChecks();
-    loadYahooApiStats();
+    loadDataSources();
 });

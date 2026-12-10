@@ -103,6 +103,15 @@
                     </div>
                 </details>
 
+                <h4 class="settings-panel-header text-cyan mt-30">🔌 Data Sources</h4>
+                <p class="settings-desc-sm mb-15">Health of each market-data source today. Switches, limits and keys are in the Data Sources card.</p>
+                <div class="table-responsive">
+                    <table class="diag-table">
+                        <thead><tr><th>Source</th><th>State</th><th>Last success</th><th>Calls today</th><th>Failed</th><th>Rate-limited</th><th>Cooldown until</th></tr></thead>
+                        <tbody id="diag-data-sources-body"><tr><td colspan="7">--</td></tr></tbody>
+                    </table>
+                </div>
+
                 <h4 class="settings-panel-header text-cyan mt-30">⏱️ Master APScheduler Matrix</h4>
                 <p class="settings-desc-sm mb-15">Overview of all background threads currently registered with the APScheduler engine.</p>
                 <table class="scheduler-table" id="scheduler-matrix">
@@ -599,11 +608,40 @@
             </div>
         </details>
 
-        <details class="settings-card">
-            <summary>📊 Yahoo Finance API Usage</summary>
-            <p class="settings-desc">Daily request volume, interface breakdown, rate-limit hits, and errors for the past 8 days. Click a row to open a time-series breakdown by consuming process in a new tab.</p>
+        <details class="settings-card" id="data-sources-card" data-search-keywords="yahoo finance api usage, finviz, lse data, london strategic edge, api key, rate limit">
+            <summary>🔌 Data Sources</summary>
+            <p class="settings-desc">The sources the app fetches market data from. Yahoo Finance is always on; Finviz and LSE Data (London Strategic Edge) are off by default and not used by any feature yet. Set the on/off switches and limits (0 = no limit unless the field's range says otherwise), store API keys, check each source's health, and review 8 days of usage.</p>
+
             <div class="settings-panel border-left-cyan">
-                <div id="yahoo-api-stats-container">
+                <h4 class="settings-panel-header text-cyan">Health &amp; Settings</h4>
+                <div id="data-sources-panels">
+                    <span class="text-muted">Loading...</span>
+                </div>
+                <button type="button" class="btn btn-primary mt-10" id="data-sources-save-btn" onclick="saveDataSources()">💾 Save Data Sources</button>
+                <div id="data-sources-save-msg" class="status-msg-sm d-none"></div>
+            </div>
+
+            {% if data_source_keys %}
+            {% from "settings/_secret_field.html" import secret_field %}
+            <div class="settings-panel border-left-cyan">
+                <h4 class="settings-panel-header text-cyan">API Keys</h4>
+                {% for k in data_source_keys %}
+                {{ secret_field("data-source-key-" ~ k.source, k.label ~ " API key", secrets_set[k.env]) }}
+                <button type="button" class="btn btn-primary mt-0" data-ds-key-action="save" data-ds-source="{{ k.source }}">💾 Save key</button>
+                <button type="button" class="btn btn-primary mt-0" data-ds-key-action="test" data-ds-source="{{ k.source }}">🧪 Test key</button>
+                <div id="data-source-key-{{ k.source }}-msg" class="status-msg-sm d-none"></div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <div class="settings-panel border-left-cyan">
+                <h4 class="settings-panel-header text-cyan">Usage</h4>
+                <p class="settings-desc-sm mb-10">Daily request volume, interface breakdown, rate-limit hits, and errors for the past 8 days. Click a row to open a time-series breakdown by consuming process in a new tab.</p>
+                <div class="form-group mb-10">
+                    <label for="data-sources-usage-select">Source</label>
+                    <select id="data-sources-usage-select" class="form-control"></select>
+                </div>
+                <div id="data-sources-usage-container">
                     <span class="text-muted">Loading...</span>
                 </div>
             </div>

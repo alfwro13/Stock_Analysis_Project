@@ -24,7 +24,7 @@ from ops.backup_engine import check_local_backup_path, check_nfs_path, check_nfs
 from config import (
     BASE_DIR, DATA_DIR, DB_PATH, FUNDAMENTALS_DIR, HISTORICAL_DIR,
     INTRADAY_DIR, PORTFOLIO_PATH, WATCHLIST_PATH, load_config,
-    mcp_public_host_overlaps_allowed_hosts, update_config_atomic, validate_mcp_public_host, validate_mcp_remote_cidrs, validate_meta_scoring,
+    mcp_public_host_overlaps_allowed_hosts, update_config_atomic, validate_mcp_public_host, validate_mcp_remote_cidrs, validate_meta_scoring, validate_data_sources,
     validate_xray_targets,
 )
 from constants import (
@@ -491,12 +491,14 @@ class SettingsConfig(FiniteModel):
     NOTIFICATION_ROUTING: Optional[dict] = None
     XRAY_TARGETS: Optional[dict] = None
     META_SCORING: Optional[dict] = None
+    DATA_SOURCES: Optional[dict] = None
     FILE_LOGGING: Optional[FileLoggingConfig] = None
 
-    _finite_free_form = field_validator("NOTIFICATION_ROUTING", "XRAY_TARGETS", "META_SCORING")(reject_non_finite)
+    _finite_free_form = field_validator("NOTIFICATION_ROUTING", "XRAY_TARGETS", "META_SCORING", "DATA_SOURCES")(reject_non_finite)
     _routing_shape = field_validator("NOTIFICATION_ROUTING")(validate_routing_map)
     _xray_shape = field_validator("XRAY_TARGETS")(validate_xray_targets)
     _meta_scoring_shape = field_validator("META_SCORING")(validate_meta_scoring)
+    _data_sources_shape = field_validator("DATA_SOURCES")(validate_data_sources)
     _mcp_public_host = field_validator("MCP_PUBLIC_HOST")(validate_mcp_public_host)
     _mcp_remote_cidrs = field_validator("MCP_REMOTE_ALLOWED_CIDRS")(validate_mcp_remote_cidrs)
 
@@ -948,27 +950,48 @@ def get_network_status():
     })
 
 
-@system_router.get("/system/yahoo-api-stats")
-def get_yahoo_api_stats_endpoint():
-    from db.database import get_yahoo_api_stats
-    rows = get_yahoo_api_stats(days=8)
-    return JSONResponse(content={"status": "success", "rows": rows})
+def _known_data_source(source: str) -> Optional[JSONResponse]:
+    from data_sources.registry import ADAPTERS
+    if source not in ADAPTERS:
+        return JSONResponse(status_code=404, content={"status": "error", "message": "Unknown data source."})
+    return None
 
 
-@system_router.get("/system/yahoo-api-stats/{date_str}")
-def get_yahoo_api_stats_detail_endpoint(date_str: str):
+@system_router.get("/data-sources/status")
+def get_data_sources_status():
+    from data_sources.health import source_status
+    try:
+        return JSONResponse(content={"status": "success", "sources": source_status()})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.get("/data-sources/{source}/stats")
+def get_data_source_stats(source: str):
+    from db.data_sources import call_stats
+    unknown = _known_data_source(source)
+    if unknown:
+        return unknown
+    return JSONResponse(content={"status": "success", "source": source, "rows": call_stats(source, days=8)})
+
+
+@system_router.get("/data-sources/{source}/stats/{date_str}")
+def get_data_source_stats_detail(source: str, date_str: str):
     from collections import defaultdict
-    from db.database import get_yahoo_api_call_log
+    from db.data_sources import call_log
     from scheduling.scheduler_manifest import job_label
 
+    unknown = _known_data_source(source)
+    if unknown:
+        return unknown
     try:
         datetime.strptime(date_str, "%Y-%m-%d")
     except ValueError:
         return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid date, expected YYYY-MM-DD."})
 
     try:
-        raw_rows = get_yahoo_api_call_log(date_str)
-        bucket_jobs: dict = defaultdict(lambda: defaultdict(lambda: {"count": 0, "errors": 0, "yf_errors": 0}))
+        raw_rows = call_log(source, date_str)
+        bucket_jobs: dict = defaultdict(lambda: defaultdict(lambda: {"count": 0, "errors": 0, "lib_errors": 0}))
         for r in raw_rows:
             local_dt = time_engine.to_local(time_engine.parse_stored_utc(r["minute_ts"]))
             bucket_minute = (local_dt.minute // 15) * 15
@@ -976,9 +999,9 @@ def get_yahoo_api_stats_detail_endpoint(date_str: str):
             label = job_label(r["job_id"]) if r["job_id"] else "Manual / On-Demand"
             entry = bucket_jobs[bucket_label][label]
             entry["count"] += r["call_count"]
-            if r["status"] in ("429", "error"):
+            if r["status"] != "ok":
                 entry["errors"] += r["call_count"]
-            entry["yf_errors"] += r["yf_logged_errors"] or 0
+            entry["lib_errors"] += r["lib_logged_errors"] or 0
 
         all_buckets = ["%02d:%02d" % (h, m) for h in range(24) for m in (0, 15, 30, 45)]
         job_labels = sorted({label for jobs in bucket_jobs.values() for label in jobs})
@@ -990,21 +1013,22 @@ def get_yahoo_api_stats_detail_endpoint(date_str: str):
             sum(job_counts["errors"] for job_counts in bucket_jobs.get(b, {}).values())
             for b in all_buckets
         ]
-        # Tracked separately from errors_by_bucket: yfinance logged these internally (e.g. "possibly
-        # delisted", a 404 on an unsupported quoteSummary module) without raising, so they never set
-        # stat_status="error" in yahoo_connection_boundary — a real request outcome, just not a request failure.
-        yf_logged_errors_by_bucket = [
-            sum(job_counts["yf_errors"] for job_counts in bucket_jobs.get(b, {}).values())
+        # Tracked separately from errors_by_bucket: the source's library logged these internally (yfinance:
+        # "possibly delisted", a 404 on an unsupported quoteSummary module) without raising, so the request
+        # still counted as ok — a real request outcome, just not a request failure.
+        lib_logged_errors_by_bucket = [
+            sum(job_counts["lib_errors"] for job_counts in bucket_jobs.get(b, {}).values())
             for b in all_buckets
         ]
         return JSONResponse(content={
             "status": "success",
+            "source": source,
             "date": date_str,
             "buckets": all_buckets,
             "job_labels": job_labels,
             "series": series,
             "errors_by_bucket": errors_by_bucket,
-            "yf_logged_errors_by_bucket": yf_logged_errors_by_bucket,
+            "lib_logged_errors_by_bucket": lib_logged_errors_by_bucket,
         })
     except Exception as e:
         return _error_500(e)
@@ -1221,15 +1245,15 @@ def get_system_checks(request: Request):
 
 def _yahoo_ok() -> bool:
     # yahoo_engine.get_stats()'s hit_rate_pct is an in-process cache stat that reads 0% right after
-    # a restart even when Yahoo itself is perfectly healthy — get_yahoo_api_stats() is real call
-    # history, so the most recent day's row is used to check for at least one non-error call.
-    from db.database import get_yahoo_api_stats
-    rows = get_yahoo_api_stats(days=1)
+    # a restart even when Yahoo itself is perfectly healthy — call_stats() is real call history,
+    # so the most recent day's row is used to check for at least one non-error call.
+    from db.data_sources import call_stats
+    rows = call_stats("yahoo", days=1)
     if not rows:
         return False
     row = rows[0]
     total = row.get("total_calls") or 0
-    errors = (row.get("rate_limit_429") or 0) + (row.get("other_errors") or 0)
+    errors = (row.get("rate_limited") or 0) + (row.get("failed") or 0)
     return total > errors
 
 

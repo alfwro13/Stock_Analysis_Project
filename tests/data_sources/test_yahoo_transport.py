@@ -675,9 +675,9 @@ def _old_stat_totals(calls):
         "total_calls": len(calls),
         "ipv4_calls": sum(1 for c in calls if c[0] == "ipv4"),
         "ipv6_calls": sum(1 for c in calls if c[0] == "ipv6"),
-        "rate_limit_429": sum(1 for c in calls if c[1] == "429"),
-        "other_errors": sum(1 for c in calls if c[1] == "error"),
-        "yfinance_logged_errors": sum(c[2] for c in calls),
+        "rate_limited": sum(1 for c in calls if c[1] == "429"),
+        "failed": sum(1 for c in calls if c[1] == "error"),
+        "lib_logged_errors": sum(c[2] for c in calls),
     }
 
 
@@ -715,8 +715,8 @@ class TestGateAccounting:
         calls = self._run_scripted_sequence(interface, cfg, first_trip_checks=True)
 
         today = _rows("SELECT date FROM data_source_call_stats")[0]["date"]
-        from db.database import get_yahoo_api_stats
-        stats = get_yahoo_api_stats(days=1)[0]
+        from db.data_sources import call_stats
+        stats = call_stats("yahoo", days=1)[0]
         assert {k: stats[k] for k in _old_stat_totals(calls)} == _old_stat_totals(calls)
         per_interface = _rows("SELECT interface, calls, ok, rate_limited, failed, lib_logged_errors FROM data_source_call_stats WHERE source = 'yahoo' AND date = ?", (today,))
         assert per_interface == [{"interface": interface, "calls": 4, "ok": 1, "rate_limited": 2, "failed": 1, "lib_logged_errors": 1}]

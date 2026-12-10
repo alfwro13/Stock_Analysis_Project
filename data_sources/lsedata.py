@@ -15,6 +15,7 @@ import requests
 
 from config import load_config
 from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS
+from data_sources import health
 from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
 from data_sources.types import Dataset, Fetched, Market
 from db import data_sources as store
@@ -70,6 +71,7 @@ def clear_auth_refusal() -> None:
     global _auth_refused
     _auth_refused = False
     store.set_auth_failed(SOURCE, None)
+    health.recovered(SOURCE, (health.KEY_REFUSED,))
 
 
 def _refusal_code(error: requests.HTTPError) -> str:
@@ -118,12 +120,14 @@ def request(path: str, params: dict, *, dataset: str, download: bool = False) ->
                 wait = min(_retry_after(headers) or GATE.cooldown_seconds, MAX_COOLDOWN_SECONDS)
                 GATE.trip(code, cooldown_seconds=wait)
                 GATE.record_call(interface, "rate_limited", dataset=dataset)
+                health.report(SOURCE, health.COOLDOWN, f"{LABEL} refused requests (HTTP 429, {code}); its calls pause for {wait:.0f} s and then resume.")
             else:
                 GATE.record_call(interface, "failed", dataset=dataset)
             if status == 401 or code in AUTH_CODES:
                 _auth_refused = True
                 store.set_auth_failed(SOURCE, store.utc_stamp(datetime.now(timezone.utc)))
                 logger.warning("LSE Data refused the API key (HTTP %s, %s); calls stop until a key is saved in Settings or the app restarts", status, code)
+                health.report(SOURCE, health.KEY_REFUSED, f"{LABEL} refused the API key (HTTP {status if status is not None else 'none'}, {code}); its calls stop until a key is saved in Settings → Data Sources.")
             raise LseDataError(status, code) from None
         except (requests.RequestException, FetchRefused, OSError) as e:
             GATE.record_call(interface, "failed", dataset=dataset)

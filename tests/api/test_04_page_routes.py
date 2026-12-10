@@ -2094,7 +2094,7 @@ def test_no_page_route_returns_500(client):
         ("/market-regime",      "Market Regime (HMM)"),
         ("/score-history",      "Score History"),
         ("/treasury-auctions",  "Sovereign Debt Auction Monitor"),
-        ("/yahoo-api-usage",    "Yahoo Finance API Usage"),
+        ("/data-sources/usage", "Data Sources API Usage"),
         ("/pairs-spread",       "Pairs Spread Monitor"),
         ("/sector-relative-momentum", "Sector-Relative Momentum"),
         ("/predicted-movers",   "Predicted Movers"),
@@ -2222,6 +2222,22 @@ def test_predicted_movers_accuracy_page_has_scope_toggle(client):
     assert resp.status_code == 200
     assert b'id="pma-scope-portfolio"' in resp.content
     assert b'id="pma-scope-watchlist"' in resp.content
+
+
+# ── Data Sources API Usage ────────────────────────────────────────────────────
+
+@pytest.mark.pages
+def test_data_sources_usage_page_unknown_source_is_404(client):
+    assert client.get("/data-sources/usage?source=nosuch").status_code == 404
+
+
+@pytest.mark.pages
+@pytest.mark.parametrize("source", ["finviz", "lsedata"])
+def test_data_sources_usage_page_renders_source(client, source):
+    resp = client.get(f"/data-sources/usage?source={source}&date=2026-07-01")
+    assert resp.status_code == 200
+    assert "Data Sources API Usage" in resp.text
+    assert f'window.DATA_SOURCES_USAGE_SOURCE = "{source}"' in resp.text
 
 
 # ── Sovereign Debt Auction Monitor ────────────────────────────────────────────

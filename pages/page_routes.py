@@ -30,6 +30,7 @@ from visuals.ai import (
 )
 from tools.fx_drag_engine import portfolio_lifetime_fx_breakdown
 from constants import (
+    DATA_SOURCE_API_KEY_ENV,
     MCP_WRITE_CHANGES_ROWS,
     MCP_REPORTS_PER_HOUR_BOUNDS,
     MCP_RESEARCH_LIMIT_BOUNDS,
@@ -82,6 +83,7 @@ def reset_password_page(request: Request):
 @page_router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request):
     from scheduling.scheduler_engine import CONFIG_KEY_TO_JOB, JOB_GRAPH, job_label
+    from data_sources.registry import ADAPTERS
     from notifications.notification_engine import build_routing_panel
     config_data = load_config()
     auction_sched = config_data.get("SCHEDULING", {}).get("MACRO_AUCTIONS", {})
@@ -120,9 +122,12 @@ def settings_page(request: Request):
                 for name in (
                     "API_KEY", "EMBED_TOKEN", "NEXTCLOUD_APP_PASSWORD", "NEXTCLOUD_CONVERSATION_TOKEN",
                     "NEXTCLOUD_MCP_APP_PASSWORD", "NEXTCLOUD_MCP_CONVERSATION_TOKEN",
-                    "GHOSTFOLIO_TOKEN", "FRED_API_KEY", "HF_TOKEN", "SMTP_PASS",
+                    "GHOSTFOLIO_TOKEN", "FRED_API_KEY", "HF_TOKEN", "SMTP_PASS", *DATA_SOURCE_API_KEY_ENV.values(),
                 )
             },
+            "data_source_keys": [
+                {"source": source, "label": ADAPTERS[source].label, "env": env_name} for source, env_name in DATA_SOURCE_API_KEY_ENV.items()
+            ],
             "nextcloud_url": os.environ.get("NEXTCLOUD_URL", ""),
             "nextcloud_bot_username": os.environ.get("NEXTCLOUD_BOT_USERNAME", ""),
             "nextcloud_mcp_bot_username": os.environ.get("NEXTCLOUD_MCP_BOT_USERNAME", ""),
@@ -414,14 +419,18 @@ def reports_page(request: Request):
     )
 
 
-@page_router.get("/yahoo-api-usage", response_class=HTMLResponse)
-def yahoo_api_usage_page(request: Request, date: str = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+@page_router.get("/data-sources/usage", response_class=HTMLResponse)
+def data_sources_usage_page(request: Request, source: str = Query(default="yahoo"), date: str = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    from data_sources.registry import ADAPTERS
+    adapter = ADAPTERS.get(source)
+    if adapter is None:
+        return Response(status_code=404)
     if not date:
         date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     return templates.TemplateResponse(
         request=request,
-        name="yahoo_api_usage.html",
-        context={"unread_count": get_unread_count(), "usage_date": date},
+        name="data_sources_usage.html",
+        context={"unread_count": get_unread_count(), "usage_date": date, "usage_source": source, "usage_source_label": adapter.label},
     )
 
 

@@ -2922,3 +2922,53 @@ def test_post_settings_accepts_a_full_ui_shaped_xray_targets_payload(client, ste
 def test_post_settings_rejects_malformed_meta_scoring(client, step_up_headers, scoring):
     resp = client.post("/api/settings", json={"META_SCORING": scoring}, headers=step_up_headers)
     assert resp.status_code == 422, f"{scoring!r} → {resp.status_code}"
+
+
+@pytest.fixture
+def data_sources_restored(client, step_up_headers):
+    import config as _config
+    original = _config.load_config()["DATA_SOURCES"]
+    yield original
+    client.post("/api/settings", json={"DATA_SOURCES": original}, headers=step_up_headers)
+
+
+@pytest.mark.api
+def test_post_settings_with_data_sources_round_trips(client, step_up_headers, data_sources_restored):
+    import config as _config
+    block = {"lsedata": {"enabled": True, "calls_per_minute": 30, "rows_per_day": 1000, "concurrent_downloads": 2},
+             "finviz": {"enabled": True, "calls_per_minute": 9}}
+    resp = client.post("/api/settings", json={"DATA_SOURCES": block}, headers=step_up_headers)
+    assert resp.status_code == 200, resp.text
+    assert _config.load_config()["DATA_SOURCES"] == block
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("mutate", [
+    lambda b: b["lsedata"].pop("rows_per_day"),
+    lambda b: b.pop("finviz"),
+    lambda b: b.update(nosuch={"enabled": True}),
+    lambda b: b["finviz"].update(calls_per_minute=0),
+    lambda b: b["finviz"].update(calls_per_minute=16),
+    lambda b: b["finviz"].update(enabled="yes"),
+    lambda b: b["lsedata"].update(calls_per_minute=1.5),
+    lambda b: b["lsedata"].update(calls_per_minute=-1),
+    lambda b: b["lsedata"].update(calls_per_minute=True),
+], ids=["missing-limit", "missing-source", "unknown-source", "finviz-0", "finviz-16", "non-bool-enabled", "float-limit", "negative", "bool-limit"])
+def test_post_settings_rejects_invalid_data_sources_and_keeps_config(client, step_up_headers, data_sources_restored, mutate):
+    import copy
+    import config as _config
+    block = copy.deepcopy(data_sources_restored)
+    mutate(block)
+    resp = client.post("/api/settings", json={"DATA_SOURCES": block}, headers=step_up_headers)
+    assert resp.status_code == 422, resp.text
+    assert _config.load_config()["DATA_SOURCES"] == data_sources_restored
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("literal", ["Infinity", "NaN", "1e999"])
+def test_post_settings_rejects_non_finite_data_sources_limits(client, step_up_headers, data_sources_restored, literal):
+    import config as _config
+    body = '{"DATA_SOURCES": {"lsedata": {"enabled": true, "calls_per_minute": %s, "rows_per_day": 0, "concurrent_downloads": 1}, "finviz": {"enabled": false, "calls_per_minute": 13}}}' % literal
+    resp = client.post("/api/settings", content=body, headers={**step_up_headers, "Content-Type": "application/json"})
+    assert resp.status_code == 422, resp.text
+    assert _config.load_config()["DATA_SOURCES"] == data_sources_restored

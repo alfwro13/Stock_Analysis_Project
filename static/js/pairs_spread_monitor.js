@@ -19,7 +19,7 @@ function _psmRenderTable(results) {
     tbody.innerHTML = '';
     results.forEach(row => {
         const tr = document.createElement('tr');
-        tr.className = 'yahoo-stats-row-clickable';
+        tr.className = 'data-source-stats-row-clickable';
         const z = Number(row.zscore) || 0;
         const companyA = row.company_name_a || '—';
         const companyB = row.company_name_b || '—';

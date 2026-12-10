@@ -82,6 +82,7 @@ NOTIFICATION_SOURCES: dict[str, dict] = {
     "mcp_write_alert":         {"label": "MCP Write Access",                "job_id": "mcp_server_source", "alert_type": "MCP Write Access", "default": dict(_ON)},
     "mcp_talk_message":        {"label": "MCP Talk Messages",               "job_id": "mcp_server_source", "default": dict(_ON), "fixed": {"nextcloud_talk": True}},
     "nextcloud_talk_health":   {"label": "Nextcloud Talk Delivery Warning", "job_id": None,                     "default": dict(_NO_TALK)},
+    "data_source_health":      {"label": "Data Source Health Warning",      "job_id": None,                     "default": dict(_NO_TALK)},
 }
 
 ALERT_MESSAGE_TYPES = tuple(dict.fromkeys(meta["alert_type"] for meta in NOTIFICATION_SOURCES.values() if "alert_type" in meta))
