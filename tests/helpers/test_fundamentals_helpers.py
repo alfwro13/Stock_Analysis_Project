@@ -683,3 +683,23 @@ class TestShareClassPriceToBook:
         lines = [r.getMessage() for r in caplog.records if "price_to_book rebuilt" in r.getMessage()]
         assert len(lines) == 1
         assert "7 ticker(s)" in lines[0] and "EEE" in lines[0] and "FFF" not in lines[0]
+
+
+class TestFinvizConverters:
+    def test_debt_to_equity_percent_scale(self):
+        from helpers.fundamentals_helpers import debt_to_equity_percent_scale
+        assert debt_to_equity_percent_scale(0.77) == pytest.approx(77.0)
+        assert debt_to_equity_percent_scale(None) is None
+
+    def test_yahoo_sector_name(self):
+        from helpers.fundamentals_helpers import yahoo_sector_name
+        assert yahoo_sector_name("Financial") == "Financial Services"
+        assert yahoo_sector_name("Technology") == "Technology"
+        assert yahoo_sector_name(None) is None
+        assert yahoo_sector_name("") is None
+
+    def test_yahoo_country_name(self):
+        from helpers.fundamentals_helpers import yahoo_country_name
+        assert yahoo_country_name("USA") == "United States"
+        assert yahoo_country_name("Ireland") == "Ireland"
+        assert yahoo_country_name(None) is None

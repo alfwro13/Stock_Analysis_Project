@@ -1942,6 +1942,7 @@ class TestDataSourcesConfig:
         assert config.validate_data_sources(defaults) == defaults
         assert config.DEFAULT_CONFIG["DATA_SOURCES"] == defaults
         assert defaults["lsedata"]["enabled"] is False
+        assert defaults["finviz"] == {"enabled": False, "calls_per_minute": 13}
 
     @pytest.mark.config
     def test_the_validator_returns_a_copy(self):
@@ -1960,20 +1961,41 @@ class TestDataSourcesConfig:
         assert config.validate_data_sources(values) == values
 
     @pytest.mark.config
+    @pytest.mark.parametrize("per_minute", [1, 13, 15])
+    def test_finviz_calls_per_minute_within_its_range_is_accepted(self, per_minute):
+        import config
+        values = self._defaults()
+        values["finviz"]["calls_per_minute"] = per_minute
+        assert config.validate_data_sources(values) == values
+
+    @pytest.mark.config
+    def test_lsedata_still_accepts_zero_calls_per_minute(self):
+        import config
+        values = self._defaults()
+        values["lsedata"]["calls_per_minute"] = 0
+        assert config.validate_data_sources(values) == values
+
+    @pytest.mark.config
     @pytest.mark.parametrize("mutate", [
         lambda v: None,
         lambda v: [],
         lambda v: {},
         lambda v: {**v, "other": dict(v["lsedata"])},
-        lambda v: {"lsedata": None},
-        lambda v: {"lsedata": {**v["lsedata"], "extra": 1}},
-        lambda v: {"lsedata": {k: x for k, x in v["lsedata"].items() if k != "rows_per_day"}},
-        lambda v: {"lsedata": {**v["lsedata"], "enabled": 1}},
-        lambda v: {"lsedata": {**v["lsedata"], "calls_per_minute": True}},
-        lambda v: {"lsedata": {**v["lsedata"], "calls_per_minute": 1.5}},
-        lambda v: {"lsedata": {**v["lsedata"], "rows_per_day": "10"}},
-        lambda v: {"lsedata": {**v["lsedata"], "rows_per_day": -1}},
-        lambda v: {"lsedata": {**v["lsedata"], "concurrent_downloads": 1_000_000_001}},
+        lambda v: {"lsedata": v["lsedata"]},
+        lambda v: {"finviz": v["finviz"]},
+        lambda v: {**v, "lsedata": None},
+        lambda v: {**v, "lsedata": {**v["lsedata"], "extra": 1}},
+        lambda v: {**v, "lsedata": {k: x for k, x in v["lsedata"].items() if k != "rows_per_day"}},
+        lambda v: {**v, "lsedata": {**v["lsedata"], "enabled": 1}},
+        lambda v: {**v, "lsedata": {**v["lsedata"], "calls_per_minute": True}},
+        lambda v: {**v, "lsedata": {**v["lsedata"], "calls_per_minute": 1.5}},
+        lambda v: {**v, "lsedata": {**v["lsedata"], "rows_per_day": "10"}},
+        lambda v: {**v, "lsedata": {**v["lsedata"], "rows_per_day": -1}},
+        lambda v: {**v, "lsedata": {**v["lsedata"], "concurrent_downloads": 1_000_000_001}},
+        lambda v: {**v, "finviz": {**v["finviz"], "calls_per_minute": 0}},
+        lambda v: {**v, "finviz": {**v["finviz"], "calls_per_minute": 16}},
+        lambda v: {**v, "finviz": {**v["finviz"], "calls_per_minute": True}},
+        lambda v: {**v, "finviz": {"enabled": False}},
     ])
     def test_invalid_sections_are_rejected(self, mutate):
         import config
@@ -1994,7 +2016,8 @@ class TestDataSourcesConfig:
         path.write_text(json.dumps({"DATA_SOURCES": {"lsedata": {"enabled": True, "calls_per_minute": 20}, "retired": {"enabled": True}}}))
         _config._clear_config_cache()
         saved = _config.load_config()["DATA_SOURCES"]
-        assert set(saved) == {"lsedata"}
+        assert set(saved) == {"lsedata", "finviz"}
+        assert saved["finviz"] == self._defaults()["finviz"]
         assert saved["lsedata"] == {**self._defaults()["lsedata"], "enabled": True, "calls_per_minute": 20}
 
     @pytest.mark.config

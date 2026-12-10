@@ -239,3 +239,15 @@ class TestNetworkRouting:
         with patch("tools.network_engine._maybe_restore_latch") as restore:
             ne.network_routing({"YAHOO_USE_IPV4": True})
         restore.assert_called_once()
+
+
+class TestSingleRoute:
+    def test_ipv4_when_it_is_on(self):
+        import socket
+        with patch("tools.network_engine.network_routing", return_value=ne.NetworkRouting(True, True, "::1")):
+            assert ne.single_route() == ("ipv4", socket.AF_INET, None)
+
+    def test_ipv6_with_its_address_when_only_ipv6_is_on(self):
+        import socket
+        with patch("tools.network_engine.network_routing", return_value=ne.NetworkRouting(False, True, "2001:db8::1")):
+            assert ne.single_route() == ("ipv6", socket.AF_INET6, "2001:db8::1")

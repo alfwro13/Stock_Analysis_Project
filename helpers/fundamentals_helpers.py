@@ -23,6 +23,24 @@ def dividend_yield_fraction(info: dict) -> Optional[float]:
     return raw / 100.0 if raw is not None else None
 
 
+# Sector and country names other sources print differently from the Yahoo names stored in stock_signals and asset_profiles.
+_YAHOO_SECTOR_NAMES = {"Financial": "Financial Services"}
+_YAHOO_COUNTRY_NAMES = {"USA": "United States"}
+
+
+def debt_to_equity_percent_scale(ratio: Optional[float]) -> Optional[float]:
+    """A debt/equity ratio (0.843) on the Yahoo percent scale stock_signals.debt_to_equity stores (84.3)."""
+    return ratio * 100.0 if ratio is not None else None
+
+
+def yahoo_sector_name(sector: Optional[str]) -> Optional[str]:
+    return _YAHOO_SECTOR_NAMES.get(sector, sector) if sector else None
+
+
+def yahoo_country_name(country: Optional[str]) -> Optional[str]:
+    return _YAHOO_COUNTRY_NAMES.get(country, country) if country else None
+
+
 _price_to_book_replacements: list = []
 _replacements_lock = threading.Lock()
 

@@ -1,0 +1,565 @@
+# GUI name: "Finviz". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
+import json
+import logging
+import math
+import re
+import time
+import warnings
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from typing import Any, Optional
+from urllib.parse import urlencode, urlsplit
+
+import pandas as pd
+import requests
+from finvizfinance import util as finviz_util
+from finvizfinance.quote import Statements, finvizfinance
+
+from config import load_config
+from constants import DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS, FINVIZ_MIN_REQUEST_INTERVAL_SECONDS
+from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
+from helpers.fundamentals_helpers import yahoo_country_name, yahoo_sector_name
+from helpers.outbound_fetch_helpers import FetchRedirected, FetchRefused, fetch_body
+from time_engine import localize_naive_to_utc, utc_to_exchange_local
+from tools.network_engine import single_route
+
+logger = logging.getLogger(__name__)
+
+SOURCE = "finviz"
+LABEL = "Finviz"
+HOST = "finviz.com"
+EXCHANGE = "NYSE"  # finviz lists NYSE, NASDAQ and AMEX only; all share NYSE's calendar and Eastern time
+COOLDOWN_SECONDS = 120.0
+MAX_COOLDOWN_SECONDS = 86400
+MAX_BODY_BYTES = 4 * 1024 * 1024
+# The paths finvizfinance builds, as finviz serves them today: its old paths answer with two redirects, each a request finviz counts.
+PATH_REWRITES = {"/quote.ashx": "/stock", "/api/statement.ashx": "/api/statement"}
+# Yahoo-style US symbols (class shares as BRK-B); anything else never reaches finviz.
+_SYMBOL = re.compile(r"[A-Z][A-Z0-9]{0,5}(-[A-Z]{1,2})?")
+_WALL_MARKERS = ("Just a moment", "cf-chl", "challenge-platform")
+# Quote-page fields every listed stock and ETF carries; a page without them means finviz changed its HTML.
+REQUIRED_SNAPSHOT_FIELDS = ("Price", "Prev Close", "52W High", "52W Low", "Volume")
+STATEMENT_KINDS = frozenset({"I", "B", "C"})
+STATEMENT_PERIODS = frozenset({"A", "Q"})
+
+GATE = ProviderGate(SOURCE, cooldown_seconds=COOLDOWN_SECONDS, persist_cooldown=True)
+
+_MULTIPLIERS = {"K": 1e3, "M": 1e6, "B": 1e9, "T": 1e12}
+_UNPARSED = object()
+_TEXT_FIELDS = frozenset({"Company", "Sector", "Industry", "Country", "Exchange"})
+_DATE_FIELDS = frozenset({"Dividend Ex-Date", "IPO"})
+_PRICE_AND_DISTANCE = frozenset({"52W High", "52W Low"})
+_AMOUNT_AND_YIELD = frozenset({"Dividend Est.", "Dividend TTM"})
+_PERCENT_PAIRS = {
+    "Dividend Gr. 3/5Y": ("Dividend Gr. 3Y", "Dividend Gr. 5Y"),
+    "EPS past 3/5Y": ("EPS past 3Y", "EPS past 5Y"),
+    "Sales past 3/5Y": ("Sales past 3Y", "Sales past 5Y"),
+    "EPS/Sales Surpr.": ("EPS Surpr.", "Sales Surpr."),
+}
+_DROPPED_FIELDS = frozenset({"Trades"})  # the page prints only blank lines there
+
+
+class FinvizError(Exception):
+    """A failed finviz request; the text carries only the HTTP status and a short reason, never a URL or body."""
+
+    def __init__(self, status: Optional[int], reason: str):
+        super().__init__("finviz request failed (HTTP %s, %s)" % (status if status is not None else "none", reason))
+        self.status = status
+        self.reason = reason
+
+
+class FinvizNotListed(Exception):
+    """finviz answered 404: the symbol is not listed there (OTC, delisted, non-US)."""
+
+
+def limits() -> dict:
+    return load_config()["DATA_SOURCES"][SOURCE]
+
+
+def request_interval() -> float:
+    per_minute = limits()["calls_per_minute"]
+    return max(FINVIZ_MIN_REQUEST_INTERVAL_SECONDS, 60.0 / (per_minute * DATA_SOURCE_PACING_HEADROOM))
+
+
+def _retry_after(headers: dict) -> Optional[float]:
+    try:
+        seconds = float((headers.get("retry-after") or "").strip())
+    except ValueError:
+        return None
+    return seconds if 0 < seconds < float("inf") else None
+
+
+def _is_wall(status: int, headers: dict, body: str) -> bool:
+    if status not in (403, 429, 503):
+        return False
+    return headers.get("cf-mitigated") == "challenge" or any(marker in body for marker in _WALL_MARKERS)
+
+
+def _current_url(url: str, params: Optional[dict]) -> str:
+    parts = urlsplit(url)
+    path = PATH_REWRITES.get(parts.path)
+    if parts.scheme != "https" or parts.hostname != HOST or path is None:
+        raise FinvizError(None, "unexpected-url")
+    query = parts.query
+    if params:
+        query = "&".join(q for q in (query, urlencode(params)) if q)
+    return f"https://{HOST}{path}" + (f"?{query}" if query else "")
+
+
+class _Response:
+    """The parts of a requests.Response finvizfinance reads from a successful answer."""
+
+    status_code = 200
+
+    def __init__(self, text: str, headers: dict):
+        self.text = text
+        self.content = text.encode("utf-8")
+        self.headers = headers
+
+    def raise_for_status(self) -> None:
+        return None
+
+
+class _GateSession:
+    """The session finvizfinance sends every request through: paced and one at a time on GATE, over fetch_body on the configured route. Failures raise FinvizError or FinvizNotListed (never requests.Timeout, which the library would retry or call a block); a successful answer is recorded by the caller once it parses."""
+
+    def __init__(self) -> None:
+        self.interface: Optional[str] = None
+
+    def get(self, url: str, params: Optional[dict] = None, headers: Optional[dict] = None, timeout: Any = None,
+            proxies: Any = None, stream: bool = False) -> _Response:
+        if stream:
+            raise FinvizError(None, "stream-refused")
+        target = _current_url(url, params)
+        GATE.raise_if_cooling()
+        GATE.pace(request_interval())
+        interface, family, source_address = single_route()
+        self.interface = interface
+        response_headers: dict = {}
+        with GATE.concurrency(1, DATA_SOURCE_SLOT_TIMEOUT_SECONDS):
+            try:
+                body = fetch_body(target, dict(headers or {}), max_bytes=MAX_BODY_BYTES, family=family,
+                                  source_address=source_address, response_headers=response_headers)
+            except requests.HTTPError as e:
+                self._refused(e, response_headers)
+            except FetchRedirected:
+                GATE.record_call(interface, "failed", dataset=SOURCE)
+                logger.warning("finviz redirected a request; its URLs may have changed (data_sources.finviz.PATH_REWRITES)")
+                raise FinvizError(None, "redirected") from None
+            except (requests.RequestException, FetchRefused, OSError) as e:
+                GATE.record_call(interface, "failed", dataset=SOURCE)
+                raise FinvizError(None, type(e).__name__) from None
+        return _Response(body, response_headers)
+
+    def _refused(self, error: requests.HTTPError, headers: dict) -> None:
+        status = error.response.status_code if error.response is not None else None
+        body = (getattr(error, "error_body", b"") or b"").decode("utf-8", "replace")
+        if status == 404:
+            GATE.record_call(self.interface, "ok", dataset=SOURCE)
+            raise FinvizNotListed() from None
+        if status in (403, 429) or _is_wall(status or 0, headers, body):
+            self._blocked(status, headers)
+        GATE.record_call(self.interface, "failed", dataset=SOURCE)
+        raise FinvizError(status, "http-error") from None
+
+    def _blocked(self, status: Optional[int], headers: dict) -> None:
+        wait = min(_retry_after(headers) or COOLDOWN_SECONDS, MAX_COOLDOWN_SECONDS)
+        GATE.trip("blocked" if status != 429 else "rate-limited", cooldown_seconds=wait)
+        GATE.record_call(self.interface, "rate_limited", dataset=SOURCE)
+        logger.warning("finviz refused requests (HTTP %s); calls stop for %.0f s", status, wait)
+        raise FinvizError(status, "blocked") from None
+
+
+@contextmanager
+def _gate_session():
+    """Points finvizfinance at a gate session for this thread or task only, and restores whatever it used before."""
+    finviz_util.MAX_RETRIES = 0
+    session = _GateSession()
+    token = finviz_util._session_var.set(session)
+    try:
+        yield session
+    finally:
+        finviz_util._session_var.reset(token)
+
+
+# ---- value parsing -------------------------------------------------------
+
+def parse_number(text: Any) -> Any:
+    """A finviz number as a float: `-`/blank → None, `%` → fraction, K/M/B/T expanded, commas dropped; _UNPARSED when it is not a number."""
+    if text is None:
+        return None
+    raw = str(text).strip()
+    if raw in ("", "-"):
+        return None
+    percent = raw.endswith("%")
+    core = (raw[:-1] if percent else raw).replace(",", "").strip()
+    multiplier = 1.0
+    if core and core[-1] in _MULTIPLIERS:
+        multiplier = _MULTIPLIERS[core[-1]]
+        core = core[:-1]
+    try:
+        value = float(core)
+    except ValueError:
+        return _UNPARSED
+    if not math.isfinite(value):
+        return None
+    return value / 100.0 if percent else value * multiplier
+
+
+def _number_or_none(text: Any) -> Optional[float]:
+    value = parse_number(text)
+    return None if value is _UNPARSED else value
+
+
+def _parts(text: str) -> list[str]:
+    return text.replace("(", " ").replace(")", " ").split()
+
+
+def nearest_year(month_day: str, fmt: str, reference: date) -> Optional[datetime]:
+    """A date printed without its year (`Nov 02`, `Dec 03 06:35 PM`) in the year that puts it closest to `reference`."""
+    best = None
+    for year in (reference.year - 1, reference.year, reference.year + 1):
+        try:
+            candidate = datetime.strptime(f"{year} {month_day}", f"%Y {fmt}")
+        except ValueError:
+            continue
+        if best is None or abs((candidate.date() - reference).days) < abs((best.date() - reference).days):
+            best = candidate
+    return best
+
+
+def parse_snapshot(raw: dict, reference: date) -> dict:
+    """The quote page's snapshot table in numbers: fractions for percents, compound fields split into their parts, dates as ISO strings; text fields stay as finviz prints them and a value that is not a number stays text."""
+    snapshot: dict = {}
+    for label, value in raw.items():
+        text = "" if value is None else str(value).strip()
+        if label in _DROPPED_FIELDS:
+            continue
+        if label in _TEXT_FIELDS:
+            snapshot[label] = text if text not in ("", "-") else None
+        elif label in _DATE_FIELDS:
+            snapshot[label] = _iso_date(text, "%b %d, %Y")
+        elif label in _PRICE_AND_DISTANCE:
+            parts = text.split()
+            snapshot[label] = _number_or_none(parts[0]) if parts else None
+            snapshot[f"{label} Distance"] = _number_or_none(parts[1]) if len(parts) > 1 else None
+        elif label in _AMOUNT_AND_YIELD:
+            parts = _parts(text)
+            snapshot[label] = _number_or_none(parts[0]) if parts else None
+            snapshot[f"{label} Yield"] = _number_or_none(parts[1]) if len(parts) > 1 else None
+        elif label in _PERCENT_PAIRS:
+            parts = text.split()
+            for index, name in enumerate(_PERCENT_PAIRS[label]):
+                snapshot[name] = _number_or_none(parts[index]) if len(parts) > index else None
+        elif label == "Option/Short":
+            flags = [part.strip() for part in text.split("/")]
+            snapshot["Optionable"] = {"Yes": True, "No": False}.get(flags[0]) if flags else None
+            snapshot["Shortable"] = {"Yes": True, "No": False}.get(flags[1]) if len(flags) > 1 else None
+        elif label == "Index":
+            snapshot[label] = [name.strip() for name in text.replace("...", "").split(",") if name.strip() not in ("", "-")]
+        elif label == "Earnings":
+            snapshot.update(_earnings_field(text, reference))
+        else:
+            number = parse_number(text)
+            snapshot[label] = text if number is _UNPARSED else number
+    return snapshot
+
+
+def _iso_date(text: str, fmt: str) -> Optional[str]:
+    try:
+        return datetime.strptime(text, fmt).date().isoformat()
+    except ValueError:
+        return None
+
+
+def _earnings_field(text: str, reference: date) -> dict:
+    """`Nov 02 AMC`: the latest report's date (mostly past, not the next one) and its BMO/AMC timing."""
+    parts = text.split()
+    if len(parts) < 2:
+        return {"Earnings": None, "Earnings Timing": None}
+    when = nearest_year(" ".join(parts[:2]), "%b %d", reference)
+    timing = parts[2] if len(parts) > 2 and parts[2] in ("BMO", "AMC") else None
+    return {"Earnings": when.date().isoformat() if when else None, "Earnings Timing": timing}
+
+
+def _session_date(epoch: float) -> str:
+    return utc_to_exchange_local(datetime.fromtimestamp(epoch, timezone.utc), EXCHANGE).date().isoformat()
+
+
+def _eastern_to_epoch(naive: datetime) -> float:
+    return localize_naive_to_utc(naive, EXCHANGE).timestamp()
+
+
+def _embedded_quote_data(html: str) -> Optional[dict]:
+    marker = '"quoteData":'
+    start = html.find(marker)
+    if start < 0:
+        return None
+    try:
+        value, _ = json.JSONDecoder().raw_decode(html, start + len(marker))
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def bars_frame(quote_data: dict) -> pd.DataFrame:
+    """quoteData's daily arrays as yahoo_engine's daily frame (session-date index; Open, High, Low, Close, Volume). finviz prints regular-session, unadjusted prices; the newest bar can be today's forming session, so writers pass the frame through daily_history_writer's in-progress check."""
+    dates = quote_data.get("date") or []
+    columns = {name: quote_data.get(key) or [] for name, key in (("Open", "open"), ("High", "high"), ("Low", "low"), ("Close", "close"), ("Volume", "volume"))}
+    if any(len(values) != len(dates) for values in columns.values()):
+        raise ValueError("quoteData arrays differ in length")
+    frame = pd.DataFrame(
+        {name: [float("nan") if v is None else float(v) for v in values] for name, values in columns.items()},
+        index=pd.DatetimeIndex([_session_date(epoch) for epoch in dates], name="Date"),
+    )
+    frame.attrs.update(adjustment="none", session="regular", currency="USD")
+    return frame.sort_index()
+
+
+def _float(value: Any) -> Optional[float]:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def chart_events(quote_data: dict) -> tuple[list[dict], list[dict]]:
+    """quoteData's earnings (EPS and sales actual vs estimate; sales in USD millions) and dividend events; ratings come from the ratings table, which also carries targets."""
+    earnings, dividends = [], []
+    for event in quote_data.get("chartEvents") or []:
+        kind = event.get("eventType")
+        stamp = _float(event.get("dateTimestamp"))
+        if stamp is None:
+            continue
+        if kind == "chartEvent/earnings":
+            fiscal_end = _float(event.get("fiscalEndDate"))
+            earnings.append({
+                "reported_at": stamp,
+                "date": _session_date(stamp),
+                "fiscal_period": event.get("fiscalPeriod"),
+                "fiscal_end_date": _session_date(fiscal_end) if fiscal_end is not None else None,
+                "eps_actual": _float(event.get("epsActual")),
+                "eps_estimate": _float(event.get("epsEstimate")),
+                "eps_reported_actual": _float(event.get("epsReportedActual")),
+                "eps_reported_estimate": _float(event.get("epsReportedEstimate")),
+                "sales_actual": _float(event.get("salesActual")),
+                "sales_estimate": _float(event.get("salesEstimate")),
+            })
+        elif kind == "chartEvent/dividends":
+            dividends.append({"ex_date": _session_date(stamp), "ordinary": _float(event.get("ordinary")), "special": _float(event.get("special"))})
+    return sorted(earnings, key=lambda e: e["reported_at"]), sorted(dividends, key=lambda d: d["ex_date"])
+
+
+def _split_arrow(text: Any) -> tuple[Optional[str], Optional[str]]:
+    parts = [part.strip() for part in str(text or "").split("→")]
+    parts = [part or None for part in parts]
+    if len(parts) == 1:
+        return None, parts[0]
+    return parts[0], parts[-1]
+
+
+def _price(text: Optional[str]) -> Optional[float]:
+    return _number_or_none(text.replace("$", "")) if text else None
+
+
+def _records(frame: Optional[pd.DataFrame]) -> list[dict]:
+    if frame is None or frame.empty:
+        return []
+    return [{k: (None if (v is pd.NA or (isinstance(v, float) and math.isnan(v))) else v) for k, v in row.items()} for row in frame.to_dict("records")]
+
+
+def ratings_rows(frame: Optional[pd.DataFrame]) -> list[dict]:
+    rows = []
+    for row in _records(frame):
+        rating_from, rating_to = _split_arrow(row.get("Rating"))
+        target_from, target_to = _split_arrow(row.get("Price"))
+        stamp = row.get("Date")
+        rows.append({
+            "date": stamp.date().isoformat() if stamp is not None else None,
+            "action": row.get("Status") or None,
+            "firm": row.get("Outer") or None,
+            "rating_from": rating_from,
+            "rating_to": rating_to,
+            "target_from": _price(target_from),
+            "target_to": _price(target_to),
+        })
+    return rows
+
+
+def news_rows(frame: Optional[pd.DataFrame]) -> list[dict]:
+    """Headlines with their US Eastern publish time as UTC epoch seconds."""
+    rows = []
+    for row in _records(frame):
+        stamp = row.get("Date")
+        rows.append({
+            "published_at": _eastern_to_epoch(stamp.to_pydatetime()) if stamp is not None else None,
+            "title": " ".join(str(row.get("Title") or "").split()) or None,
+            "url": row.get("Link") or None,
+            "publisher": row.get("Source") or None,
+        })
+    return rows
+
+
+def insider_rows(frame: Optional[pd.DataFrame], reference: date) -> list[dict]:
+    """Form 4 transactions: trade date as ISO, filing time (`Dec 03 06:35 PM` Eastern, no year) as UTC epoch seconds."""
+    rows = []
+    for row in _records(frame):
+        filed = nearest_year(str(row.get("SEC Form 4") or "").strip(), "%b %d %I:%M %p", reference)
+        rows.append({
+            "insider": row.get("Insider Trading") or None,
+            "relationship": row.get("Relationship") or None,
+            "date": _iso_date(str(row.get("Date") or "").strip(), "%b %d '%y"),
+            "transaction": row.get("Transaction") or None,
+            "cost": _float(row.get("Cost")),
+            "shares": _float(row.get("#Shares")),
+            "value": _float(row.get("Value ($)")),
+            "shares_total": _float(row.get("#Shares Total")),
+            "filed_at": _eastern_to_epoch(filed) if filed else None,
+            "filing_url": row.get("SEC Form 4 Link") or None,
+            "insider_id": row.get("Insider_id") or None,
+        })
+    return rows
+
+
+@dataclass(frozen=True)
+class QuotePage:
+    """Every dataset one finviz quote page carries, parsed once (Data Sources plan: one page, many datasets). `found` False is finviz's authoritative "not listed" (404 or its not-found page); every dataset is then empty."""
+
+    ticker: str
+    found: bool
+    fetched_at: float
+    snapshot: dict = field(default_factory=dict)
+    classification: dict = field(default_factory=dict)
+    bars: Optional[pd.DataFrame] = None
+    earnings: list = field(default_factory=list)
+    dividends: list = field(default_factory=list)
+    ratings: list = field(default_factory=list)
+    news: list = field(default_factory=list)
+    insider: list = field(default_factory=list)
+    peers: list = field(default_factory=list)
+    etf_holders: list = field(default_factory=list)
+    description: Optional[str] = None
+
+
+def parse_quote_page(quote: finvizfinance, fetched_at: float) -> QuotePage:
+    """Raises ValueError when the page lacks what every listed page has (finviz changed its HTML)."""
+    reference = utc_to_exchange_local(datetime.fromtimestamp(fetched_at, timezone.utc), EXCHANGE).date()
+    with warnings.catch_warnings():
+        # The library warns about every optional element an ETF page lacks (sector, ratings, insider table).
+        warnings.simplefilter("ignore", UserWarning)
+        raw = quote.ticker_fundament()
+        ratings = quote.ticker_outer_ratings()
+        news = quote.ticker_news()
+        insider = quote.ticker_inside_trader()
+        peers = quote.ticker_peer()
+        holders = quote.ticker_etf_holders()
+        description = quote.ticker_description()
+    snapshot = parse_snapshot(raw, reference)
+    missing = [name for name in REQUIRED_SNAPSHOT_FIELDS if snapshot.get(name) is None]
+    if missing:
+        raise ValueError("quote page lacks " + ", ".join(missing))
+    quote_data = _embedded_quote_data(str(quote.soup))
+    if not quote_data or not quote_data.get("date"):
+        raise ValueError("quote page lacks quoteData")
+    earnings, dividends = chart_events(quote_data)
+    return QuotePage(
+        ticker=quote.ticker,
+        found=True,
+        fetched_at=fetched_at,
+        snapshot=snapshot,
+        classification={
+            "company": snapshot.get("Company"),
+            "sector": yahoo_sector_name(snapshot.get("Sector")),
+            "industry": snapshot.get("Industry"),
+            "country": yahoo_country_name(snapshot.get("Country")),
+            "exchange": snapshot.get("Exchange"),
+        },
+        bars=bars_frame(quote_data),
+        earnings=earnings,
+        dividends=dividends,
+        ratings=ratings_rows(ratings),
+        news=news_rows(news),
+        insider=insider_rows(insider, reference),
+        peers=[p for p in peers or [] if p != quote.ticker],
+        etf_holders=list(holders or []),
+        description=" ".join((description or "").split()) or None,
+    )
+
+
+def check_symbol(ticker: str) -> str:
+    symbol = ticker.strip().upper()
+    if not _SYMBOL.fullmatch(symbol):
+        raise ValueError(f"finviz serves US-listed symbols only, not {ticker!r}")
+    return symbol
+
+
+def quote_page(ticker: str) -> Optional[QuotePage]:
+    """One quote-page request parsed into every dataset; None when the request failed, the gate is cooling down or the page did not parse. Job threads only: the 4 s pacing does not fit a web request."""
+    symbol = check_symbol(ticker)
+    fetched_at = time.time()
+    with _gate_session() as session:
+        try:
+            quote = finvizfinance(symbol)
+        except FinvizNotListed:
+            return QuotePage(ticker=symbol, found=False, fetched_at=fetched_at)
+        except (FinvizError, BreakerOpenError, GateBusyError) as e:
+            logger.info("finviz quote page for %s: %s", symbol, e)
+            return None
+    if not quote.flag:
+        GATE.record_call(session.interface, "ok", dataset="quote_page")
+        return QuotePage(ticker=symbol, found=False, fetched_at=fetched_at)
+    try:
+        page = parse_quote_page(quote, fetched_at)
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        GATE.record_call(session.interface, "failed", dataset="quote_page")
+        logger.warning("finviz quote page for %s did not parse (%s); finviz may have changed its pages", symbol, type(e).__name__)
+        return None
+    GATE.record_call(session.interface, "ok", dataset="quote_page")
+    return page
+
+
+def statements(ticker: str, kind: str = "I", period: str = "A") -> Optional[pd.DataFrame]:
+    """One statement as finviz prints it (I income, B balance sheet, C cash flow; A annual with TTM, Q quarterly): rows are line items, columns periods, values strings in USD millions (ADRs converted to USD), attrs `currency`. Empty when finviz does not list the symbol, None when the request failed. Mapping into yahoo_engine's statement frames is step 14 of the Data Sources plan."""
+    if kind not in STATEMENT_KINDS or period not in STATEMENT_PERIODS:
+        raise ValueError("kind must be I, B or C and period A or Q")
+    symbol = check_symbol(ticker)
+    with _gate_session() as session:
+        try:
+            frame = Statements().get_statements(symbol, statement=kind, timeframe=period)
+        except FinvizNotListed:
+            return pd.DataFrame()
+        except (FinvizError, BreakerOpenError, GateBusyError) as e:
+            logger.info("finviz %s%s statement for %s: %s", kind, period, symbol, e)
+            return None
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            GATE.record_call(session.interface, "failed", dataset="statements")
+            logger.warning("finviz %s%s statement for %s did not parse (%s)", kind, period, symbol, type(e).__name__)
+            return None
+    GATE.record_call(session.interface, "ok", dataset="statements")
+    return frame
+
+
+class FinvizAdapter:
+    """finviz quote pages and statements for US listings, through finvizfinance on the gate session; no router datasets yet (the Data Sources plan routes finviz in Phase C)."""
+
+    name = SOURCE
+    label = LABEL
+    capabilities: dict = {}
+
+    def unavailable(self) -> Optional[str]:
+        if not limits()["enabled"]:
+            return "disabled"
+        if GATE.cooling:
+            return "cooling down"
+        return None
+
+    def fetch(self, dataset, ticker: str, **params):
+        raise ValueError(f"finviz does not serve {getattr(dataset, 'value', dataset)} on the router")
+
+    quote_page = staticmethod(quote_page)
+    statements = staticmethod(statements)
+
+
+ADAPTER = FinvizAdapter()

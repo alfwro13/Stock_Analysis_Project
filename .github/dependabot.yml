@@ -39,6 +39,7 @@ updates:
       market-data:
         patterns:
           - "yfinance"
+          - "finvizfinance"
           - "pandas"
           - "pyarrow"
           - "requests"

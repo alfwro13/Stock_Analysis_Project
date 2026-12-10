@@ -5,7 +5,6 @@ import json
 import logging
 import os
 import re
-import socket
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -20,7 +19,7 @@ from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
 from data_sources.types import Dataset, Fetched, Market
 from db import data_sources as store
 from helpers.outbound_fetch_helpers import FetchRefused, fetch_body
-from tools.network_engine import network_routing
+from tools.network_engine import single_route
 from utils import utc_today_iso
 
 logger = logging.getLogger(__name__)
@@ -73,13 +72,6 @@ def clear_auth_refusal() -> None:
     store.set_auth_failed(SOURCE, None)
 
 
-def _route() -> tuple[str, int, Optional[str]]:
-    routing = network_routing()
-    if routing.use_ipv4:
-        return "ipv4", socket.AF_INET, None
-    return "ipv6", socket.AF_INET6, routing.ipv6_address
-
-
 def _refusal_code(error: requests.HTTPError) -> str:
     try:
         code = json.loads(getattr(error, "error_body", b"") or b"{}").get("code")
@@ -111,7 +103,7 @@ def request(path: str, params: dict, *, dataset: str, download: bool = False) ->
         raise LseDataError(None, "row-budget-spent")
     per_minute = settings["calls_per_minute"]
     GATE.pace(60.0 / (per_minute * DATA_SOURCE_PACING_HEADROOM) if per_minute else 0.0)
-    interface, family, source_address = _route()
+    interface, family, source_address = single_route()
     headers: dict = {}
     with GATE.concurrency(settings["concurrent_downloads"] if download else 0, DATA_SOURCE_SLOT_TIMEOUT_SECONDS):
         try:

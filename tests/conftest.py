@@ -201,6 +201,10 @@ class LiveLseDataRequestBlocked(AssertionError):
     pass
 
 
+class LiveFinvizRequestBlocked(AssertionError):
+    pass
+
+
 @pytest.fixture(autouse=True)
 def _block_live_lsedata_requests(monkeypatch):
     """LSE Data is reached only through data_sources.lsedata.fetch_body, so it is refused there: a live call would spend the operator's key quota and publish nothing a test can rely on. A test patches that name with its own invented responses."""
@@ -210,6 +214,25 @@ def _block_live_lsedata_requests(monkeypatch):
         raise LiveLseDataRequestBlocked("a live LSE Data request is blocked while a test runs; patch data_sources.lsedata.fetch_body")
 
     monkeypatch.setattr(lsedata, "fetch_body", _refuse)
+
+
+@pytest.fixture(autouse=True)
+def _block_live_finviz_requests(monkeypatch):
+    """finviz is reached only through data_sources.finviz.fetch_body, and finvizfinance gets its session from finvizfinance.util.get_session: both are refused, so a test patches fetch_body (or injects a session through finvizfinance.util._session_var) with saved pages."""
+    from finvizfinance import util
+    from data_sources import finviz
+
+    def _refuse(url, *args, **kwargs):
+        raise LiveFinvizRequestBlocked("a live finviz request is blocked while a test runs; patch data_sources.finviz.fetch_body")
+
+    def _session():
+        injected = util._session_var.get()
+        if injected is None:
+            raise LiveFinvizRequestBlocked("finvizfinance would open its own session while a test runs; inject one through finvizfinance.util._session_var")
+        return injected
+
+    monkeypatch.setattr(finviz, "fetch_body", _refuse)
+    monkeypatch.setattr(util, "get_session", _session)
 
 
 def _wait_for_sentiment_refresh_worker():

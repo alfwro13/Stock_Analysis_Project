@@ -32,7 +32,9 @@ attrs==26.1.0 \
 beautifulsoup4==4.14.3 \
     --hash=sha256:0918bfe44902e6ad8d57732ba310582e98da931428d231a5ecb9e7c703a735bb \
     --hash=sha256:6292b1c5186d356bba669ef9f7f051757099565ad9ada5dd630bd9de5fa7fb86
-    # via yfinance
+    # via
+    #   finvizfinance
+    #   yfinance
 certifi==2026.10.23 \
     --hash=sha256:a9895e6e2758b371e0545e321a3a8fd1fcfd9829ada8824a936dfb16aaaf36cd \
     --hash=sha256:e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1
@@ -570,6 +572,10 @@ filelock==4.2.7 \
     # via
     #   huggingface-hub
     #   torch
+finvizfinance==1.7.1 \
+    --hash=sha256:5313dd5e98760aa039504a2e62f11d16eca9aa26ce25663d367f38386f7f83db \
+    --hash=sha256:f911126e574d0242b33065d6f1099200a2311ce88f5c85c26d8191fb11423c65
+    # via -r requirements.txt
 fonttools==4.62.1 \
     --hash=sha256:0aa72c43a601cfa9273bb1ae0518f1acadc01ee181a6fc60cd758d7fdadffc04 \
     --hash=sha256:0b3ae47e8636156a9accff64c02c0924cbebad62854c4a6dbdc110cd5b4b341a \
@@ -1112,6 +1118,7 @@ lxml==6.1.3 \
     --hash=sha256:ff88a92cafde90888511242d1c54afcc1a8adbb6dc0a88fa7f87e29e92400d4a
     # via
     #   -r requirements.txt
+    #   finvizfinance
     #   htmldate
     #   trafilatura
     #   yfinance
@@ -1547,6 +1554,7 @@ pandas==3.1.2 \
     # via
     #   -r requirements.txt
     #   exchange-calendars
+    #   finvizfinance
     #   ta
     #   yfinance
 peewee==4.0.5 \
@@ -2155,6 +2163,7 @@ requests==2.34.2 \
     --hash=sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed
     # via
     #   -r requirements.txt
+    #   finvizfinance
     #   yfinance
 rich==15.0.0 \
     --hash=sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb \
