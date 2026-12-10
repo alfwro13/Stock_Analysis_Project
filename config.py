@@ -430,7 +430,8 @@ DEFAULT_CONFIG = {
         },
         "DATA_SOURCE_CHECK": {
             "ENABLED": True,
-            "TIME": "23:55"
+            "TIME": "23:55",
+            "AFTER_COLLECTOR": True
         },
         "BACKUP": {
             "ENABLED": False,

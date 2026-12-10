@@ -209,6 +209,22 @@ CONFIG_KEY_TO_JOB: dict[str, str] = {
     "BACKUP":                   "backup_job",
 }
 
+def data_source_collector_scheduled(config: dict) -> bool:
+    """The Data Source Collector has a cron job only while it is enabled and finviz is on."""
+    return bool(config.get("SCHEDULING", {}).get("DATA_SOURCE_COLLECTOR", {}).get("ENABLED", False)
+                and config.get("DATA_SOURCES", {}).get("finviz", {}).get("enabled", False))
+
+
+def chained_parent(job_id: str, config: dict) -> str | None:
+    """The job a chained job runs after; the Data Source Check is chained only while it follows a scheduled collector."""
+    if job_id == "data_source_check_job":
+        check_cfg = config.get("SCHEDULING", {}).get("DATA_SOURCE_CHECK", {})
+        if check_cfg.get("AFTER_COLLECTOR", True) and data_source_collector_scheduled(config):
+            return "data_source_collector_job"
+        return None
+    return JOB_GRAPH.get(job_id, {}).get("chained_from")
+
+
 _DYNAMIC_ETF_RE = re.compile(r"^etf_predictor_\d+_(pre|post)_job$")
 _DYNAMIC_ACCOUNT_SCRAPER_RE = re.compile(r"^account_scraper_\d+_job$")
 _DYNAMIC_ACCOUNT_TOPUP_RE = re.compile(r"^account_autotopup_\d+_job$")

@@ -760,6 +760,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (collectorRun) collectorRun.addEventListener('click', runDataSourceCollector);
     const checkRun = document.getElementById('data-source-check-run');
     if (checkRun) checkRun.addEventListener('click', runDataSourceCheck);
+    const checkAfter = document.getElementById('DATA_SOURCE_CHECK_AFTER_COLLECTOR');
+    if (checkAfter) checkAfter.addEventListener('change', () => {
+        document.getElementById('DATA_SOURCE_CHECK_TIME_GROUP').classList.toggle('d-none', checkAfter.checked);
+    });
 });
 
 document.addEventListener('DOMContentLoaded', () => {

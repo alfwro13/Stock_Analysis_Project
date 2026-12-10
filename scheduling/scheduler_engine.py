@@ -942,7 +942,7 @@ def reload_scheduler():
             logger.error("Failed to schedule News Feed job: %s", e)
 
     collector_cfg = scheduling.get("DATA_SOURCE_COLLECTOR", {})
-    if collector_cfg.get("ENABLED", False) and config.get("DATA_SOURCES", {}).get("finviz", {}).get("enabled", False):
+    if data_source_collector_scheduled(config):
         try:
             run_h, run_m = map(int, collector_cfg.get("TIME", "23:30").split(":"))
             scheduler.add_job(
@@ -958,7 +958,8 @@ def reload_scheduler():
 
     check_cfg = scheduling.get("DATA_SOURCE_CHECK", {})
     from data_sources.check import unavailable as data_source_check_unavailable
-    if check_cfg.get("ENABLED", False) and data_source_check_unavailable() is None:
+    check_chained = chained_parent("data_source_check_job", config) is not None
+    if check_cfg.get("ENABLED", False) and not check_chained and data_source_check_unavailable() is None:
         try:
             run_h, run_m = map(int, check_cfg.get("TIME", "23:55").split(":"))
             scheduler.add_job(
@@ -1422,7 +1423,7 @@ def scheduler_quiesced():
 # import from this module at their top level without a circular-import error.
 from scheduling.scheduler_manifest import (
     JOB_GRAPH, CONFIG_KEY_TO_JOB, job_label, job_id_for_label, display_name_for_config_key,
-    scheduler_display_names, _DYNAMIC_ETF_RE, _resolve_manifest,
+    scheduler_display_names, _DYNAMIC_ETF_RE, _resolve_manifest, chained_parent, data_source_collector_scheduled,
 )
 from scheduling.scheduler_monitor import build_schedule_timeline, build_workflow_graph, detect_workflow_conflicts, timeline_days, timeline_window_start, _job_status
 from scheduling.scheduler_jobs import (

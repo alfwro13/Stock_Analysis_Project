@@ -294,6 +294,7 @@ class DataSourceCollectorScheduleConfig(FiniteModel):
 
 class DataSourceCheckScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
+    AFTER_COLLECTOR: Optional[bool] = None
     TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
 
 

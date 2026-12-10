@@ -616,6 +616,7 @@ async function saveSettings(silent = false) {
             },
             "DATA_SOURCE_CHECK": {
                 "ENABLED": document.getElementById('DATA_SOURCE_CHECK_ENABLED').checked,
+                "AFTER_COLLECTOR": document.getElementById('DATA_SOURCE_CHECK_AFTER_COLLECTOR').checked,
                 "TIME": document.getElementById('DATA_SOURCE_CHECK_TIME').value
             },
             "MACRO_AUCTIONS": {
