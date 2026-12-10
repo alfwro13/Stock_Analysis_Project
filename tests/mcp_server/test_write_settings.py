@@ -396,7 +396,7 @@ class TestSchemaAndPage:
             for attribute in (f'data-limit-key="{key}"', f'min="{low}"', f'max="{high}"', f'value="{saved[key]}"'):
                 assert attribute in tag.group(0)
         assert len(re.findall(r'id="mcp_write_limit_', html)) == 4
-        assert "saveMcpWriteLimits()" in html and 'id="mcp-write-limits-msg"' in html
+        assert 'data-save-group="mcp-write-limits"' in html and 'id="mcp-write-limits-msg"' in html
 
     def test_the_card_has_the_dip_radar_switch_and_the_type_filter_option(self, client):
         html = client.get("/settings").text
@@ -507,7 +507,7 @@ class TestTalkSwitchAndLimit:
 
     def test_the_card_has_the_switch_the_limit_and_the_script_functions(self, client):
         html = client.get("/settings").text
-        for element in ('id="MCP_TALK_ENABLED"', "toggleMcpTalk(this)", 'id="mcp-talk-per-hour"', "saveMcpTalkLimit()", "Let the assistant send Talk messages"):
+        for element in ('id="MCP_TALK_ENABLED"', "toggleMcpTalk(this)", 'id="mcp-talk-per-hour"', 'data-save-group="mcp-talk-limit"', "Let the assistant send Talk messages"):
             assert element in html
         script = (ROOT / "static/js/settings_account.js").read_text()
         assert "'/api/mcp-talk/enabled'" in script and "'/api/mcp-talk/limit'" in script and "/talk'" in script

@@ -5,13 +5,13 @@
                 <h4 class="settings-panel-header text-purple">&#128202; ETF Price Predictors</h4>
                 <p class="settings-desc">Configure generic ETF morning price predictors. Each predictor specifies an ETF ticker and its top 10–20 constituent tickers with weights. Predictions are logged and accuracy is tracked over time. Manage and view results under <a href="/etf-predictor">Tools → ETF Price Predictor</a>.</p>
 
-                <div id="etf-predictor-list" class="mb-15">
+                <div id="etf-predictor-list" class="mb-15" data-no-dirty>
                     <p class="text-muted text-sm">Loading...</p>
                 </div>
 
                 <button type="button" class="btn btn-primary mt-0" onclick="toggleAddEtfForm()">+ Add New Predictor</button>
 
-                <div id="add-etf-form" class="d-none etf-add-form">
+                <div id="add-etf-form" class="d-none etf-add-form" data-no-dirty>
                     <h5 class="etf-add-form-title">New ETF Predictor</h5>
                     <div class="flex-gap-15">
                         <div class="form-group flex-1 mb-0">
@@ -73,7 +73,7 @@
                         </div>
                     </div>
                     <div class="flex-gap-15 mt-15">
-                        <button type="button" class="btn btn-primary flex-1 btn-save-predictor" onclick="saveNewEtfPredictor()">Save</button>
+                        <button type="button" class="btn btn-primary flex-1 btn-save-predictor" onclick="saveNewEtfPredictor()">Add</button>
                         <button type="button" class="btn btn-primary mt-0" onclick="toggleAddEtfForm()">Cancel</button>
                     </div>
                     <div id="etf-add-status" class="status-msg-sm mt-10"></div>
@@ -98,7 +98,7 @@
 
                 <div class="checkbox-group mb-10">
                     <input type="checkbox" id="BUBBLE_RADAR_ENABLED" {% if bubble_sched.ENABLED %}checked{% endif %}>
-                    <label for="BUBBLE_RADAR_ENABLED"><abbr title="Runs the scan on the Active Days at the Scan Time below. Saved with Save &amp; Apply System Settings at the top of the page.">Enable scheduled scan</abbr></label>
+                    <label for="BUBBLE_RADAR_ENABLED"><abbr title="Runs the scan on the Active Days at the Scan Time below. Saved with the Save button at the bottom of the page.">Enable scheduled scan</abbr></label>
                 </div>
                 <div class="flex-gap-15 mb-10">
                     <div class="form-group flex-1">
@@ -148,7 +148,7 @@
 
                 <div class="checkbox-group mb-10">
                     <input type="checkbox" id="PAIRS_SPREAD_ENABLED" {% if pairs_sched.ENABLED %}checked{% endif %}>
-                    <label for="PAIRS_SPREAD_ENABLED"><abbr title="Runs the scan on the Active Days at the Scan Time below. Saved with Save &amp; Apply System Settings at the top of the page.">Enable scheduled scan</abbr></label>
+                    <label for="PAIRS_SPREAD_ENABLED"><abbr title="Runs the scan on the Active Days at the Scan Time below. Saved with the Save button at the bottom of the page.">Enable scheduled scan</abbr></label>
                 </div>
                 <div class="flex-gap-15 mb-10">
                     <div class="form-group flex-1">

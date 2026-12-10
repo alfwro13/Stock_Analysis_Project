@@ -1,5 +1,5 @@
 {% from "settings/_secret_field.html" import secret_field %}
-        <details class="settings-card">
+        <details class="settings-card" data-save-group="nextcloud">
             <summary>☁️ Nextcloud Talk Webhooks</summary>
             <p class="settings-desc">Credentials are stored in <code>.env</code> and applied at runtime. Changes take effect immediately without a restart.</p>
             <div class="form-group">
@@ -23,7 +23,6 @@
                 {{ secret_field("MCP_CONVERSATION_TOKEN", "MCP Talk Conversation Token", secrets_set.NEXTCLOUD_MCP_CONVERSATION_TOKEN) }}
             </div>
             <div class="flex-gap-15 mt-0">
-                <button type="button" class="btn btn-primary" onclick="saveNextcloudSettings()">💾 Save Nextcloud Settings</button>
                 <button type="button" class="btn btn-primary" onclick="testNextcloudMessage()">🧪 Send Test Message</button>
                 <button type="button" class="btn btn-primary" onclick="testNextcloudMessage('mcp')">🧪 Send MCP Bot Test Message</button>
             </div>
@@ -41,12 +40,13 @@
 
             <div id="ghostfolio-fields-group" class="{% if not ghostfolio_enabled %}d-none{% endif %}">
                 <p class="settings-desc">Credentials are stored in <code>.env</code> and applied at runtime. Changes take effect immediately without a restart.</p>
+                <div data-save-group="ghostfolio">
                 <div class="form-group">
                     <label>Ghostfolio Server URL</label>
                     <input type="text" id="GHOSTFOLIO_URL" class="form-control" value="{{ ghostfolio_url }}" placeholder="http://192.0.2.x:3333">
                 </div>
                 {{ secret_field("API_TOKEN", "Security API Token", secrets_set.GHOSTFOLIO_TOKEN) }}
-                <button type="button" class="btn btn-primary mt-0" onclick="saveGhostfolioSettings()">💾 Save Ghostfolio Credentials</button>
+                </div>
                 <div id="ghostfolio-creds-msg"></div>
 
                 <div class="settings-panel mt-20">
@@ -110,7 +110,7 @@
                 </p>
             </div>
 
-            <div class="settings-panel mt-20">
+            <div class="settings-panel mt-20" data-no-dirty>
                 <h4 class="settings-panel-header text-blue">Change Username</h4>
                 <p class="settings-desc">Update your dashboard login username.</p>
                 <div class="form-group">
@@ -125,15 +125,14 @@
                 <h4 class="settings-panel-header text-blue">Account Email</h4>
                 <p class="settings-desc">Email address used for password reset links. Optional — if left blank, reset links are sent via Nextcloud Talk or logged to the server.</p>
                 <p class="settings-desc-sm text-muted">To send reset emails, configure the <a href="#" onclick="document.querySelector('#core-system-card').open=true; return false;">Mail Server settings</a> in Core System &amp; Currencies.</p>
-                <div class="form-group">
+                <div class="form-group" data-save-group="account-email">
                     <label>Email address</label>
                     <input type="email" id="ua_account_email" class="form-control" autocomplete="email" value="{{ account_email }}" placeholder="you@example.com">
                 </div>
-                <button type="button" class="btn btn-primary mt-0" onclick="saveAccountEmail()">💾 Save Email</button>
                 <div id="ua-email-msg"></div>
             </div>
 
-            <div class="settings-panel mt-20">
+            <div class="settings-panel mt-20" data-no-dirty>
                 <h4 class="settings-panel-header text-blue">Change Password</h4>
                 <p class="settings-desc">Update your dashboard login password: at least 12 characters and not a commonly used password. This device stays signed in; every other signed-in device is signed out.</p>
                 <div class="form-group">
@@ -210,7 +209,7 @@
             <div class="settings-panel mt-20" id="mcp-remote-panel">
                 <h4 class="settings-panel-header text-blue">Remote Access</h4>
                 <p class="settings-desc">Lets claude.ai and the Claude mobile app reach the MCP Server from the internet through your public hostname. Every connection must be approved here, by you, while a <abbr title="A 10-minute period in which a new connection request is accepted. Outside it, nobody can start a connection.">pairing window</abbr> is open. Remote Access works only with claude.ai and the Claude apps today; other assistants connect through Local/LAN Access.</p>
-                <div class="checkbox-group">
+                <div class="checkbox-group" data-no-dirty>
                     <input type="checkbox" id="MCP_REMOTE_ENABLED" {% if config.MCP_REMOTE_ENABLED %}checked{% endif %} onchange="toggleMcpRemote(this)">
                     <label for="MCP_REMOTE_ENABLED">Enable Remote Access</label>
                 </div>
@@ -220,7 +219,6 @@
                     <label for="mcp_public_host">Public host</label>
                     <div class="flex-gap-10">
                         <input type="text" id="mcp_public_host" class="form-control flex-1" maxlength="{{ mcp_public_host_max }}" placeholder="mcp.example.com" autocomplete="off" spellcheck="false" value="{{ config.MCP_PUBLIC_HOST }}">
-                        <button type="button" class="btn btn-primary mt-0 btn-nowrap" onclick="saveMcpPublicHost()">💾 Save</button>
                     </div>
                     <div class="text-muted-small">The host is read once at startup, so a change needs a restart.</div>
                     <div id="mcp-remote-host-msg"></div>
@@ -270,7 +268,7 @@
                 <p class="settings-desc">Approve only if the code matches the one shown in your browser.</p>
                 <table class="table table-hover w-100">
                     <thead><tr><th>Code</th><th>Requested</th><th>From</th><th>Browser</th><th></th></tr></thead>
-                    <tbody id="mcp-remote-requests-body"><tr><td colspan="5" class="text-muted">Loading…</td></tr></tbody>
+                    <tbody id="mcp-remote-requests-body" data-no-dirty><tr><td colspan="5" class="text-muted">Loading…</td></tr></tbody>
                 </table>
                 <div id="mcp-remote-request-msg"></div>
 
@@ -278,7 +276,7 @@
                 <p class="settings-desc">Each row is one approved connection. Revoking it signs that app out at once; it must be approved again to reconnect.</p>
                 <table class="table table-hover w-100">
                     <thead><tr><th>App</th><th><abbr title="Your name for this connection, shown next to its number in notifications, Recent Changes, Problems and Dip Radar alerts. Set it when you approve the request or with Rename.">Name</abbr></th><th>Client</th><th>Connected</th><th>Expires</th><th>Last used</th><th>Last address</th><th><abbr title="Lets this app propose Watchlist and Position Target changes that you then approve in the chat. It also needs the MCP Write Access switch.">Changes</abbr></th><th><abbr title="Lets this app post messages to your Nextcloud Talk as the MCP Bot. It also needs the Let the assistant send Talk messages switch.">Talk</abbr></th><th><abbr title="Lets this app research tickers: fetch fresh data and run the dashboard's engines for any ticker. It also needs the Let the assistant research tickers switch.">Research</abbr></th><th></th></tr></thead>
-                    <tbody id="mcp-remote-apps-body"><tr><td colspan="11" class="text-muted">Loading…</td></tr></tbody>
+                    <tbody id="mcp-remote-apps-body" data-no-dirty><tr><td colspan="11" class="text-muted">Loading…</td></tr></tbody>
                 </table>
                 <div class="flex-gap-10">
                     <button type="button" class="btn btn-danger mt-0 btn-nowrap" onclick="revokeAllMcpRemoteAccess()">⛔ Revoke All Remote Access</button>
@@ -289,11 +287,10 @@
                 <h5 class="settings-panel-header">Access Token Life</h5>
                 <p class="settings-desc">A connected app signs in again each time its <abbr title="The short-lived token an app sends with every request. When it expires the app asks the dashboard for a new one with its refresh token.">access token</abbr> expires. The list sets how long a token lasts; the button gives every token issued during the next 8 hours a life of 8 hours, so no refresh falls into a restart while you are developing, and then the saved life applies again. Only tokens issued after the change get the new life; revoking an app still signs it out at once.</p>
                 <div class="row g-3">
-                    <div class="col-12 col-md-6 form-group">
+                    <div class="col-12 col-md-6 form-group" data-save-group="mcp-token-life">
                         <label for="mcp_token_life">Access token life</label>
                         <div class="flex-gap-10">
                             <select id="mcp_token_life" class="form-select flex-1" aria-label="Access token life"></select>
-                            <button type="button" class="btn btn-primary mt-0 btn-nowrap" onclick="saveMcpTokenLife()">💾 Save</button>
                         </div>
                         <div id="mcp_token_life_state" class="text-muted-small">Loading…</div>
                         <div id="mcp-token-life-msg"></div>
@@ -313,7 +310,7 @@
                 <div class="table-responsive mcp-activity-scroll">
                     <table class="table table-hover w-100">
                         <thead><tr><th>Time</th><th>Credential</th><th>Address</th><th>Request</th><th>Status</th></tr></thead>
-                        <tbody id="mcp-remote-activity-body"><tr><td colspan="5" class="text-muted">Loading…</td></tr></tbody>
+                        <tbody id="mcp-remote-activity-body" data-no-dirty><tr><td colspan="5" class="text-muted">Loading…</td></tr></tbody>
                     </table>
                 </div>
             </div>
@@ -321,7 +318,7 @@
             <div class="settings-panel mt-20" id="mcp-lan-panel">
                 <h4 class="settings-panel-header text-blue">Local/LAN Access</h4>
                 <p class="settings-desc">Lets MCP clients on your own network (for example Claude Code) reach the MCP Server with a named key. It is separate from Remote Access: either can be on while the other is off. While it is off, <code>/mcp</code> answers <code>503</code> on every host except the public host, and keys can be neither created nor deleted.</p>
-                <div class="checkbox-group">
+                <div class="checkbox-group" data-no-dirty>
                     <input type="checkbox" id="MCP_LAN_ENABLED" {% if config.MCP_LAN_ENABLED %}checked{% endif %} onchange="toggleMcpLan(this)">
                     <label for="MCP_LAN_ENABLED">Enable Local/LAN Access</label>
                 </div>
@@ -342,9 +339,9 @@
                 </div>
                 <table class="table table-hover w-100">
                     <thead><tr><th>Name</th><th>Created</th><th>Last used</th><th><abbr title="Lets this key propose Watchlist and Position Target changes that you then approve in the chat. It also needs the MCP Write Access switch.">Changes</abbr></th><th><abbr title="Lets this key post messages to your Nextcloud Talk as the MCP Bot. It also needs the Let the assistant send Talk messages switch.">Talk</abbr></th><th><abbr title="Lets this key research tickers: fetch fresh data and run the dashboard's engines for any ticker. It also needs the Let the assistant research tickers switch.">Research</abbr></th><th></th></tr></thead>
-                    <tbody id="mcp-keys-body"><tr><td colspan="7" class="text-muted">Loading…</td></tr></tbody>
+                    <tbody id="mcp-keys-body" data-no-dirty><tr><td colspan="7" class="text-muted">Loading…</td></tr></tbody>
                 </table>
-                <div class="flex-gap-10">
+                <div class="flex-gap-10" data-no-dirty>
                     <input type="text" id="mcp_key_name" class="form-control flex-1" maxlength="{{ mcp_key_name_max }}" placeholder="Key name, e.g. dev box 1" aria-label="MCP key name"{% if not config.MCP_LAN_ENABLED %} disabled{% endif %}>
                     <button type="button" class="btn btn-primary mt-0 btn-nowrap" id="mcp-key-create-btn" onclick="createMcpKey()"{% if not config.MCP_LAN_ENABLED %} disabled{% endif %}>➕ Create Key</button>
                 </div>
@@ -354,28 +351,27 @@
             <div class="settings-panel mt-20" id="mcp-write-panel" data-search-keywords="mcp write access, assistant changes, watchlist changes, position target changes, dip radar, recent changes, undo">
                 <h4 class="settings-panel-header text-blue">MCP Write Access</h4>
                 <p class="settings-desc">Lets the connected assistant add a ticker to your Watchlist or remove one, or set or clear a Position Target, but only when your own message in the chat asks for that change; it makes the change at once and every change can be undone. A key or a connected app can make changes only when this switch and its own <strong>Changes</strong> box are both on; both are off until you turn them on. Every change is logged and sent to you as an <strong>MCP Write Access</strong> notification, and a limit on changes per day stops a runaway loop.</p>
-                <div class="checkbox-group">
+                <div class="checkbox-group" data-no-dirty>
                     <input type="checkbox" id="MCP_WRITES_ENABLED" {% if config.MCP_WRITES_ENABLED %}checked{% endif %} onchange="toggleMcpWrites(this)">
                     <label for="MCP_WRITES_ENABLED">Enable MCP Write Access</label>
                 </div>
                 <div id="mcp-writes-enabled-msg"></div>
                 <p class="settings-desc">The connected assistant can also start, extend or stop a <strong>Dip Radar</strong> monitor on a Portfolio or Watchlist ticker without asking each time, so it can watch a falling ticker for a bottom and come back to you. This needs its own switch and the key's or app's <strong>Changes</strong> box; the Dip Radar limits below cap how many it runs and for how long. Starts and stops are logged, notified and undoable like other changes.</p>
-                <div class="checkbox-group">
+                <div class="checkbox-group" data-no-dirty>
                     <input type="checkbox" id="MCP_DIP_RADAR_ENABLED" {% if config.MCP_DIP_RADAR_ENABLED %}checked{% endif %} onchange="toggleMcpDipRadar(this)">
                     <label for="MCP_DIP_RADAR_ENABLED">Let the assistant start Dip Radar</label>
                 </div>
                 <div id="mcp-dip-radar-enabled-msg"></div>
                 <p class="settings-desc">The connected assistant can also post a message to your Nextcloud Talk when your own message, or a scheduled task you set up, asks for one (for example a briefing). Messages go to Nextcloud Talk as the MCP Bot set in Nextcloud Talk Webhooks (or the notification bot when none is set). This needs its own switch and the key's or app's <strong>Talk</strong> box; each message is logged under <strong>Recent Changes</strong> (type Talk messages) and cannot be undone.</p>
-                <div class="checkbox-group">
+                <div class="checkbox-group" data-no-dirty>
                     <input type="checkbox" id="MCP_TALK_ENABLED" {% if config.MCP_TALK_ENABLED %}checked{% endif %} onchange="toggleMcpTalk(this)">
                     <label for="MCP_TALK_ENABLED">Let the assistant send Talk messages</label>
                 </div>
                 <div id="mcp-talk-enabled-msg"></div>
-                <div class="form-group">
+                <div class="form-group" data-save-group="mcp-talk-limit">
                     <label for="mcp-talk-per-hour"><abbr title="Caps how many Talk messages one key or connected app may attempt in a rolling hour, failed sends included; 0 turns Talk messages off.">Talk messages per connection per hour</abbr> ({{ mcp_talk_messages_per_hour_bounds[0] }}–{{ mcp_talk_messages_per_hour_bounds[1] }})</label>
                     <input type="number" id="mcp-talk-per-hour" class="form-control" min="{{ mcp_talk_messages_per_hour_bounds[0] }}" max="{{ mcp_talk_messages_per_hour_bounds[1] }}" step="1" value="{{ config.MCP_TALK_MESSAGES_PER_HOUR }}">
                 </div>
-                <button type="button" class="btn btn-primary" onclick="saveMcpTalkLimit()">💾 Save Talk Limit</button>
                 <div id="mcp-talk-limit-msg"></div>
                 {% set write_limit_fields = [
                     ('changes_per_day', 'Changes per day', 'Executed changes per key or app per UTC day; an undo counts, but an undo of a change made the same day by the same key or app is not held to this cap.'),
@@ -385,18 +381,19 @@
                 ] %}
                 <h5 class="mt-20">Limits</h5>
                 <p class="settings-desc">Per key or connected app unless the tip says otherwise. A limit set to 0 blocks that action. Changes take effect at once; raising any limit needs your password.</p>
+                <div data-save-group="mcp-write-limits">
                 {% for key, label, tip in write_limit_fields %}
                 <div class="form-group">
                     <label for="mcp_write_limit_{{ key }}"><abbr title="{{ tip }}">{{ label }}</abbr> ({{ mcp_write_limit_bounds[key][0] }}–{{ mcp_write_limit_bounds[key][1] }})</label>
                     <input type="number" id="mcp_write_limit_{{ key }}" class="form-control" data-limit-key="{{ key }}" min="{{ mcp_write_limit_bounds[key][0] }}" max="{{ mcp_write_limit_bounds[key][1] }}" step="1" value="{{ config.MCP_WRITE_LIMITS[key] }}">
                 </div>
                 {% endfor %}
-                <button type="button" class="btn btn-primary" onclick="saveMcpWriteLimits()">💾 Save Limits</button>
+                </div>
                 <div id="mcp-write-limits-msg"></div>
 
                 <h5 class="mt-20">Recent Changes</h5>
                 <p class="settings-desc">Every change the assistant made through MCP Write Access, newest first, up to {{ mcp_write_changes_rows }} rows after the filters. Undo reverses a change at once, with no chat needed, and works even while MCP Write Access is off. An undo is itself listed and sends an MCP Write Access notification.</p>
-                <div class="mcp-changes-filters">
+                <div class="mcp-changes-filters" data-no-dirty>
                     <div class="checkbox-group">
                         <input type="checkbox" id="mcp-changes-status-executing" data-changes-status="executing">
                         <label for="mcp-changes-status-executing">Running</label>
@@ -418,7 +415,7 @@
                         <label for="mcp-changes-status-failed">Failed</label>
                     </div>
                 </div>
-                <div class="mcp-changes-filters">
+                <div class="mcp-changes-filters" data-no-dirty>
                     <div class="form-group">
                         <label for="mcp-changes-kind">Type</label>
                         <select id="mcp-changes-kind" class="form-control">
@@ -443,13 +440,13 @@
                 <div class="table-responsive mcp-activity-scroll">
                     <table class="table table-hover w-100">
                         <thead><tr><th>Time</th><th>Connection</th><th>Change</th><th>Status</th><th></th></tr></thead>
-                        <tbody id="mcp-changes-body"><tr><td colspan="5" class="text-muted">Loading…</td></tr></tbody>
+                        <tbody id="mcp-changes-body" data-no-dirty><tr><td colspan="5" class="text-muted">Loading…</td></tr></tbody>
                     </table>
                 </div>
 
                 <h5 class="mt-20">Problems</h5>
                 <p class="settings-desc">The MCP problem log: problems the MCP Server returned to the assistant (tool errors, data behind schedule, missing data) and data the assistant reported as suspected wrong through <code>report_data_issue</code>. Assistant reports are the model's own words, so treat them as leads to check, not facts. Set each row's status and an optional note to track what you did. Repeats of the same problem within an hour are merged into one row with a count. Problems are kept for 90 days. Open the MCP Log Viewer for the full list.</p>
-                <div class="mcp-changes-filters">
+                <div class="mcp-changes-filters" data-no-dirty>
                     <div class="checkbox-group">
                         <input type="checkbox" id="mcp-problems-kind-tool-error" data-problems-kind="tool_error" checked>
                         <label for="mcp-problems-kind-tool-error">Tool error</label>
@@ -467,7 +464,7 @@
                         <label for="mcp-problems-kind-assistant-report">Assistant report</label>
                     </div>
                 </div>
-                <div class="mcp-changes-filters">
+                <div class="mcp-changes-filters" data-no-dirty>
                     {% for value, label in [('open', 'Open'), ('fixed', 'Fixed'), ('clarified', 'Clarified'), ('dismissed', 'Dismissed')] %}
                     <div class="checkbox-group">
                         <input type="checkbox" id="mcp-problems-status-{{ value }}" data-problems-status="{{ value }}"{% if value == 'open' %} checked{% endif %}>
@@ -475,7 +472,7 @@
                     </div>
                     {% endfor %}
                 </div>
-                <div class="mcp-changes-filters">
+                <div class="mcp-changes-filters" data-no-dirty>
                     <div class="form-group">
                         <label for="mcp-problems-tool">Tool</label>
                         <select id="mcp-problems-tool" class="form-control">
@@ -494,22 +491,21 @@
                 <div class="table-responsive mcp-activity-scroll">
                     <table class="table table-hover w-100">
                         <thead><tr><th>Last seen</th><th>Count</th><th>Kind</th><th>Tool</th><th>Connection</th><th>Ticker · field</th><th>Problem</th><th>Status</th><th>Set status</th></tr></thead>
-                        <tbody id="mcp-problems-body"><tr><td colspan="9" class="text-muted">Loading…</td></tr></tbody>
+                        <tbody id="mcp-problems-body" data-no-dirty><tr><td colspan="9" class="text-muted">Loading…</td></tr></tbody>
                     </table>
                 </div>
                 <div id="mcp-problems-msg"></div>
-                <div class="form-group">
+                <div class="form-group" data-save-group="mcp-report-limit">
                     <label for="mcp-reports-per-hour"><abbr title="Caps how many report_data_issue calls the assistant may make per connection in a rolling hour; 0 turns reports off.">Assistant reports per hour</abbr> ({{ mcp_reports_per_hour_bounds[0] }}–{{ mcp_reports_per_hour_bounds[1] }})</label>
                     <input type="number" id="mcp-reports-per-hour" class="form-control" min="{{ mcp_reports_per_hour_bounds[0] }}" max="{{ mcp_reports_per_hour_bounds[1] }}" step="1">
                 </div>
-                <button type="button" class="btn btn-primary" onclick="saveMcpReportLimit()">💾 Save Limit</button>
                 <div id="mcp-reports-limit-msg"></div>
             </div>
 
             <div class="settings-panel mt-20" id="mcp-research-panel" data-search-keywords="mcp research, research tickers, assistant research, research_tickers, ticker research limits">
                 <h4 class="settings-panel-header text-blue">MCP Research</h4>
                 <p class="settings-desc">Lets the connected assistant research tickers that are not in your Portfolio or Watchlist. Research fetches fresh Yahoo data and runs the dashboard's engines for any ticker, writing only shared caches, never the Watchlist, targets, settings or ledger. A key or a connected app can research only when this switch and its own <strong>Research</strong> box are both on; both are off until you turn them on. Each researched ticker is logged under <strong>Recent Changes</strong> (type Research) and cannot be undone.</p>
-                <div class="checkbox-group">
+                <div class="checkbox-group" data-no-dirty>
                     <input type="checkbox" id="MCP_RESEARCH_ENABLED" {% if config.MCP_RESEARCH_ENABLED %}checked{% endif %} onchange="toggleMcpResearch(this)">
                     <label for="MCP_RESEARCH_ENABLED">Let the assistant research tickers</label>
                 </div>
@@ -519,14 +515,15 @@
                     ('tickers_per_hour', 'Tickers per connection per hour', 'Tickers one key or connected app may research in a rolling hour. Cannot be below Tickers per call.'),
                     ('tickers_per_day', 'Tickers per day (all connections)', 'Tickers all keys and apps together may research per UTC day. Cannot be below Tickers per connection per hour.'),
                 ] %}
+                <div data-save-group="mcp-research-limits">
                 {% for key, label, tip in research_limit_fields %}
                 <div class="form-group">
                     <label for="mcp_research_limit_{{ key }}"><abbr title="{{ tip }}">{{ label }}</abbr> ({{ mcp_research_limit_bounds[key][0] }}–{{ mcp_research_limit_bounds[key][1] }})</label>
                     <input type="number" id="mcp_research_limit_{{ key }}" class="form-control" data-research-limit-key="{{ key }}" min="{{ mcp_research_limit_bounds[key][0] }}" max="{{ mcp_research_limit_bounds[key][1] }}" step="1" value="{{ config.MCP_RESEARCH_LIMITS[key] }}">
                 </div>
                 {% endfor %}
+                </div>
                 <p class="settings-desc">A limit set to 0 blocks research. Changes take effect at once; raising any limit needs your password.</p>
-                <button type="button" class="btn btn-primary" onclick="saveMcpResearchLimits()">💾 Save Limits</button>
                 <div id="mcp-research-limits-msg"></div>
                 <p class="settings-desc" id="mcp-research-usage">Today: – tickers · last hour: –</p>
             </div>
@@ -539,12 +536,9 @@
                 </div>
                 <p class="settings-desc">When you say "Dash menu" to your assistant, it shows these questions (as buttons where its app supports forms, otherwise as a numbered list) and runs the one you pick together with its playbook. Write one question per line as <code>Question | playbook</code>; the playbook is optional. At most 10 lines of 120 characters each.</p>
                 <div id="dash-menu-load-msg"></div>
-                <div class="form-group">
+                <div class="form-group" data-save-group="dash-menu">
                     <label for="dash_menu_text">Menu questions</label>
                     <textarea id="dash_menu_text" class="form-control font-monospace" rows="8" maxlength="4000" spellcheck="false"></textarea>
-                </div>
-                <div class="flex-gap-10">
-                    <button type="button" class="btn btn-primary mt-0" onclick="saveDashMenu()">💾 Save Menu</button>
                 </div>
                 <div id="dash-menu-save-msg"></div>
                 <h5 class="mt-20">Available playbooks</h5>
@@ -556,13 +550,12 @@
             <summary>📜 MCP Investment Policy</summary>
             <p class="settings-desc">Your own investment rules, written in Markdown. The MCP Server shows this text to the connected assistant, which reads it before every analysis and measures its suggestions against it. It is saved to <code>data/investment_policy.md</code>, which the backup includes. Up to {{ investment_policy_max }} characters; a longer text is refused, never cut.</p>
             <div id="policy-load-msg"></div>
-            <div class="form-group">
+            <div class="form-group" data-save-group="investment-policy">
                 <label for="investment_policy_text">Policy text</label>
                 <textarea id="investment_policy_text" class="form-control font-monospace" rows="24" maxlength="{{ investment_policy_max }}" spellcheck="false"></textarea>
                 <div class="text-muted-small"><span id="policy-char-count">0</span> / {{ investment_policy_max }} characters</div>
             </div>
             <div class="flex-gap-10">
-                <button type="button" class="btn btn-primary mt-0" onclick="saveInvestmentPolicy()">💾 Save Policy</button>
                 <button type="button" class="btn btn-outline-secondary mt-0" onclick="loadInvestmentPolicy()">↩️ Discard Changes</button>
             </div>
             <div id="policy-save-msg"></div>

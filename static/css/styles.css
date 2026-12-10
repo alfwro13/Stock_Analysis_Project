@@ -249,6 +249,10 @@ th:hover { background-color: #3d3d3d; }
 .btn-update:hover { background-color: #3388dd; }
 .btn-save { background-color: #00ffcc; padding: 15px 25px; font-size: var(--font-size-btn); width: 100%; margin-top: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
 .btn-save:hover { background-color: #00ccaa; }
+.btn-save.settings-save-unsaved { background-color: #ffaa00; }
+.btn-save.settings-save-unsaved:hover { background-color: #cc8800; }
+#settings-save-bar.settings-save-bar-pinned { position: sticky; bottom: 0; z-index: 1020; padding-bottom: 10px; background-color: #121212; }
+.unsaved-badge { display: inline-block; margin-left: 10px; padding: 2px 8px; border-radius: 10px; background-color: #ffaa00; color: #121212; font-size: var(--font-size-badge); font-weight: bold; vertical-align: middle; }
 .btn-test { background-color: #4da6ff; padding: 8px 15px; font-size: var(--font-size-btn); margin-top: 15px; }
 .btn-test:hover { background-color: #3388dd; }
 .btn-danger { background-color: #ff4d4d; padding: 10px 20px; font-size: var(--font-size-btn); color: #fff; }

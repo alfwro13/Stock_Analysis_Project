@@ -147,7 +147,7 @@ async function fetchFreetradeEuListings() {
             save.type = 'button';
             save.className = 'btn btn-primary btn-sm mt-0';
             save.dataset.ftEuAction = 'save';
-            save.textContent = 'Save';
+            save.textContent = 'Apply';
             actionTd.appendChild(save);
             if (isManual) {
                 const clear = document.createElement('button');
@@ -409,9 +409,6 @@ async function fetchProfilerQueueStatus() {
 }
 
 async function saveFredApiKey() {
-    const btn = document.querySelector('button[onclick="saveFredApiKey()"]');
-    btn.disabled = true;
-    btn.innerText = '⏳ Saving…';
     setStatus('fred-status-msg', 'info', 'Saving…');
     try {
         const res = await stepUpFetch('/api/save-fred-api-key', {
@@ -420,16 +417,21 @@ async function saveFredApiKey() {
             body: JSON.stringify({ FRED_API_KEY: secretValue('FRED_API_KEY').trim(), CLEAR_FRED_API_KEY: secretClear('FRED_API_KEY') }),
         });
         const data = await res.json().catch(() => ({}));
-        if (res.ok) markSecretSaved('FRED_API_KEY');
-        setStatus('fred-status-msg', res.ok ? 'success' : 'error',
-            res.ok ? 'FRED API key saved.' : (data.detail || 'Failed to save.'));
+        if (res.ok) {
+            markSecretSaved('FRED_API_KEY');
+            setStatus('fred-status-msg', 'success', 'FRED API key saved.');
+            return { ok: true };
+        }
+        const message = data.detail || 'Failed to save.';
+        setStatus('fred-status-msg', 'error', message);
+        return { ok: false, message };
     } catch (e) {
         setStatus('fred-status-msg', 'error', 'Network error while saving.');
-    } finally {
-        btn.disabled = false;
-        btn.innerText = '💾 Save FRED API Key';
+        return { ok: false, message: 'network error while saving.' };
     }
 }
+
+registerSaveGroup('fred', 'FRED API key', saveFredApiKey);
 
 async function loadBlacklist() {
     const countEl = document.getElementById('blacklist-count');

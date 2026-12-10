@@ -104,8 +104,9 @@ async function saveMcpTalkLimit() {
     const input = document.getElementById('mcp-talk-per-hour');
     const value = Number(input.value);
     if (input.value === '' || !Number.isInteger(value) || value < Number(input.min) || value > Number(input.max)) {
-        setStatus('mcp-talk-limit-msg', 'error', 'Enter a whole number from ' + input.min + ' to ' + input.max + '.');
-        return;
+        const message = 'Enter a whole number from ' + input.min + ' to ' + input.max + '.';
+        setStatus('mcp-talk-limit-msg', 'error', message);
+        return { ok: false, message };
     }
     setStatus('mcp-talk-limit-msg', 'info', 'Saving…');
     const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages_per_hour: value }) };
@@ -114,14 +115,16 @@ async function saveMcpTalkLimit() {
         res = await stepUpFetch('/api/mcp-talk/limit', options);
     } catch (e) {
         setStatus('mcp-talk-limit-msg', 'error', 'Failed to save: the dashboard did not answer.');
-        return;
+        return { ok: false, message: 'the dashboard did not answer.' };
     }
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
         setStatus('mcp-talk-limit-msg', 'success', 'Limit saved. It applies to the next message.');
-    } else {
-        setStatus('mcp-talk-limit-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save.');
+        return { ok: true };
     }
+    const message = typeof data.detail === 'string' ? data.detail : 'Failed to save.';
+    setStatus('mcp-talk-limit-msg', 'error', message);
+    return { ok: false, message };
 }
 
 function toggleMcpResearch(box) {
@@ -142,14 +145,16 @@ async function saveMcpResearchLimits() {
         res = await stepUpFetch('/api/mcp-research/limits', options);
     } catch (e) {
         setStatus('mcp-research-limits-msg', 'error', 'Failed to save: the dashboard did not answer.');
-        return;
+        return { ok: false, message: 'the dashboard did not answer.' };
     }
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
         setStatus('mcp-research-limits-msg', 'success', 'Limits saved. They apply to the next research call.');
-    } else {
-        setStatus('mcp-research-limits-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save: check that every limit is a whole number in range.');
+        return { ok: true };
     }
+    const message = typeof data.detail === 'string' ? data.detail : 'Failed to save: check that every limit is a whole number in range.';
+    setStatus('mcp-research-limits-msg', 'error', message);
+    return { ok: false, message };
 }
 
 async function loadMcpResearchUsage() {
@@ -196,15 +201,17 @@ async function saveDashMenu() {
         res = await fetch('/api/mcp-dash-menu', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
     } catch (e) {
         setStatus('dash-menu-save-msg', 'error', 'Failed to save: the dashboard did not answer.');
-        return;
+        return { ok: false, message: 'the dashboard did not answer.' };
     }
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
         document.getElementById('dash_menu_text').value = data.text || '';
         setStatus('dash-menu-save-msg', 'success', 'Menu saved. The assistant shows it the next time you say "Dash menu".');
-    } else {
-        setStatus('dash-menu-save-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save the menu.');
+        return { ok: true };
     }
+    const message = typeof data.detail === 'string' ? data.detail : 'Failed to save the menu.';
+    setStatus('dash-menu-save-msg', 'error', message);
+    return { ok: false, message };
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -230,9 +237,11 @@ async function saveMcpWriteLimits() {
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
         setStatus('mcp-write-limits-msg', 'success', 'Limits saved. They apply to the next request.');
-    } else {
-        setStatus('mcp-write-limits-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save. Check every value is a whole number within its range.');
+        return { ok: true };
     }
+    const message = typeof data.detail === 'string' ? data.detail : 'Failed to save. Check every value is a whole number within its range.';
+    setStatus('mcp-write-limits-msg', 'error', message);
+    return { ok: false, message };
 }
 
 async function setMcpKeyWrites(box) {
@@ -522,7 +531,7 @@ function mcpProblemStatusCell(p) {
     const save = document.createElement('button');
     save.type = 'button';
     save.className = 'btn btn-primary mt-0';
-    save.textContent = 'Save';
+    save.textContent = 'Apply';
     save.addEventListener('click', () => saveMcpProblemStatus(p.id, select.value, note.value, save));
     const td = document.createElement('td');
     td.className = 'mcp-problem-status-cell';
@@ -556,8 +565,9 @@ async function saveMcpReportLimit() {
     const input = document.getElementById('mcp-reports-per-hour');
     const value = Number(input.value);
     if (input.value === '' || !Number.isInteger(value) || value < Number(input.min) || value > Number(input.max)) {
-        setStatus('mcp-reports-limit-msg', 'error', 'Enter a whole number from ' + input.min + ' to ' + input.max + '.');
-        return;
+        const message = 'Enter a whole number from ' + input.min + ' to ' + input.max + '.';
+        setStatus('mcp-reports-limit-msg', 'error', message);
+        return { ok: false, message };
     }
     setStatus('mcp-reports-limit-msg', 'info', 'Saving…');
     const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reports_per_hour: value }) };
@@ -566,14 +576,16 @@ async function saveMcpReportLimit() {
         res = await stepUpFetch('/api/mcp-problems/report-limit', options);
     } catch (e) {
         setStatus('mcp-reports-limit-msg', 'error', 'Failed to save: the dashboard did not answer.');
-        return;
+        return { ok: false, message: 'the dashboard did not answer.' };
     }
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
         setStatus('mcp-reports-limit-msg', 'success', 'Limit saved. It applies to the next report.');
-    } else {
-        setStatus('mcp-reports-limit-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save.');
+        return { ok: true };
     }
+    const message = typeof data.detail === 'string' ? data.detail : 'Failed to save.';
+    setStatus('mcp-reports-limit-msg', 'error', message);
+    return { ok: false, message };
 }
 
 function mcpProblemsMessageRow(body, text) {
@@ -650,6 +662,7 @@ async function loadInvestmentPolicy() {
         return;
     }
     box.value = data.text;
+    clearSaveGroup('investment-policy');
     updatePolicyCharCount();
     document.getElementById('policy-save-msg').textContent = '';
     const loadMsg = document.getElementById('policy-load-msg');
@@ -671,9 +684,11 @@ async function saveInvestmentPolicy() {
     if (res.ok) {
         await loadInvestmentPolicy();
         setStatus('policy-save-msg', 'success', data.configured ? 'Policy saved. The assistant reads it on its next request.' : 'The policy is empty, so the assistant is told it is not configured.');
-    } else {
-        setStatus('policy-save-msg', 'error', typeof data.detail === 'string' ? data.detail : 'Failed to save the policy. Check that it is within the character limit.');
+        return { ok: true };
     }
+    const message = typeof data.detail === 'string' ? data.detail : 'Failed to save the policy. Check that it is within the character limit.';
+    setStatus('policy-save-msg', 'error', message);
+    return { ok: false, message };
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -720,14 +735,19 @@ async function changePassword() {
 async function discoverGhostfolioAccounts() {
     const btn = document.querySelector('button[onclick="discoverGhostfolioAccounts()"]');
     if (!secretIsSet('API_TOKEN')) {
-        alert("Please enter and save your Ghostfolio URL and API Token before running discovery.");
+        alert("Please enter your Ghostfolio URL and API Token before running discovery; they are saved first.");
         return;
     }
     btn.disabled = true;
     btn.innerText = "Querying Ghostfolio API...";
     document.getElementById('discovery-status-msg').innerText = "";
     try {
-        await saveSettings(true);
+        if (!(await saveSettings(true))) {
+            setStatus('discovery-status-msg', 'error', 'Settings could not be saved, so discovery was not run. Use the Save button to see why.');
+            btn.disabled = false;
+            btn.innerText = "🔍 Discover Accounts on Server";
+            return;
+        }
         const response = await fetch('/api/ghostfolio/discover', { method: 'POST' });
         const result = await response.json();
         if (response.ok) {
@@ -750,28 +770,6 @@ function toggleGhostfolioFields() {
     document.getElementById('ghostfolio-fields-group').classList.toggle('d-none', !enabled);
 }
 
-async function saveSmtpSettings() {
-    const btn = document.querySelector('button[onclick="saveSmtpSettings()"]');
-    btn.disabled = true;
-    btn.innerText = '⏳ Saving…';
-    setStatus('smtp-status-msg', 'info', 'Saving…');
-    try {
-        const res = await stepUpFetch('/api/save-smtp-settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(smtpPayload()),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok) markSecretSaved('SMTP_PASS');
-        setStatus('smtp-status-msg', res.ok ? 'success' : 'error', res.ok ? data.message : (data.detail || 'Failed to save.'));
-    } catch (e) {
-        setStatus('smtp-status-msg', 'error', 'Network error while saving.');
-    } finally {
-        btn.disabled = false;
-        btn.innerText = '💾 Save Mail Settings';
-    }
-}
-
 async function sendTestEmail() {
     const btn = document.querySelector('button[onclick="sendTestEmail()"]');
     btn.disabled = true;
@@ -792,9 +790,6 @@ async function sendTestEmail() {
 }
 
 async function saveGhostfolioSettings() {
-    const btn = document.querySelector('button[onclick="saveGhostfolioSettings()"]');
-    btn.disabled = true;
-    btn.innerText = '⏳ Saving…';
     setStatus('ghostfolio-creds-msg', 'info', 'Saving…');
     try {
         const res = await stepUpFetch('/api/save-ghostfolio-settings', {
@@ -807,21 +802,21 @@ async function saveGhostfolioSettings() {
             }),
         });
         const data = await res.json().catch(() => ({}));
-        if (res.ok) markSecretSaved('API_TOKEN');
-        setStatus('ghostfolio-creds-msg', res.ok ? 'success' : 'error',
-            res.ok ? 'Ghostfolio credentials saved.' : (data.detail || 'Failed to save.'));
+        if (res.ok) {
+            markSecretSaved('API_TOKEN');
+            setStatus('ghostfolio-creds-msg', 'success', 'Ghostfolio credentials saved.');
+            return { ok: true };
+        }
+        const message = data.detail || 'Failed to save.';
+        setStatus('ghostfolio-creds-msg', 'error', message);
+        return { ok: false, message };
     } catch (e) {
         setStatus('ghostfolio-creds-msg', 'error', 'Network error while saving.');
-    } finally {
-        btn.disabled = false;
-        btn.innerText = '💾 Save Ghostfolio Credentials';
+        return { ok: false, message: 'network error while saving.' };
     }
 }
 
 async function saveNextcloudSettings() {
-    const btn = document.querySelector('button[onclick="saveNextcloudSettings()"]');
-    btn.disabled = true;
-    btn.innerText = '⏳ Saving…';
     setStatus('nc-status-msg', 'info', 'Saving…');
     const payload = {
         NEXTCLOUD_URL: document.getElementById('NEXTCLOUD_URL').value.trim(),
@@ -849,14 +844,14 @@ async function saveNextcloudSettings() {
             markSecretSaved('MCP_APP_PASSWORD');
             markSecretSaved('MCP_CONVERSATION_TOKEN');
             setStatus('nc-status-msg', 'success', 'Nextcloud settings saved to .env.');
-        } else {
-            setStatus('nc-status-msg', 'error', data.detail || 'Failed to save.');
+            return { ok: true };
         }
+        const message = data.detail || 'Failed to save.';
+        setStatus('nc-status-msg', 'error', message);
+        return { ok: false, message };
     } catch (e) {
         setStatus('nc-status-msg', 'error', 'Network error while saving.');
-    } finally {
-        btn.disabled = false;
-        btn.innerText = '💾 Save Nextcloud Settings';
+        return { ok: false, message: 'network error while saving.' };
     }
 }
 
@@ -890,9 +885,6 @@ async function testNextcloudMessage(sender) {
 }
 
 async function saveAccountEmail() {
-    const btn = document.querySelector('button[onclick="saveAccountEmail()"]');
-    btn.disabled = true;
-    btn.innerText = '⏳ Saving…';
     setStatus('ua-email-msg', 'info', 'Saving…');
     try {
         const res = await stepUpFetch('/api/save-account-email', {
@@ -903,14 +895,14 @@ async function saveAccountEmail() {
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
             setStatus('ua-email-msg', 'success', 'Email saved.');
-        } else {
-            setStatus('ua-email-msg', 'error', data.detail || 'Failed to save email.');
+            return { ok: true };
         }
+        const message = data.detail || 'Failed to save email.';
+        setStatus('ua-email-msg', 'error', message);
+        return { ok: false, message };
     } catch (e) {
         setStatus('ua-email-msg', 'error', 'Network error while saving.');
-    } finally {
-        btn.disabled = false;
-        btn.innerText = '💾 Save Email';
+        return { ok: false, message: 'network error while saving.' };
     }
 }
 
@@ -981,3 +973,13 @@ async function logoutEverywhere() {
     }
     btn.disabled = false;
 }
+
+registerSaveGroup('nextcloud', 'Nextcloud Talk Webhooks', saveNextcloudSettings);
+registerSaveGroup('ghostfolio', 'Ghostfolio credentials', saveGhostfolioSettings);
+registerSaveGroup('account-email', 'Account Email', saveAccountEmail);
+registerSaveGroup('mcp-talk-limit', 'MCP Talk message limit', saveMcpTalkLimit);
+registerSaveGroup('mcp-write-limits', 'MCP Write Access limits', saveMcpWriteLimits);
+registerSaveGroup('mcp-report-limit', 'MCP assistant report limit', saveMcpReportLimit);
+registerSaveGroup('mcp-research-limits', 'MCP Research limits', saveMcpResearchLimits);
+registerSaveGroup('dash-menu', 'Dash Menu', saveDashMenu);
+registerSaveGroup('investment-policy', 'MCP Investment Policy', saveInvestmentPolicy);

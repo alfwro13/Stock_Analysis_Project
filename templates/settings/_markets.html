@@ -25,20 +25,20 @@
                                 min="1" max="30" step="1">
                         </div>
                     </div>
-                    <p class="settings-desc-sm mt-10">Saved with the rest of this form via the "Save &amp; Apply System Settings" button below.</p>
+                    <p class="settings-desc-sm mt-10">Saved with the rest of this page by the Save button at the bottom.</p>
                 </div>
 
                 <div class="settings-panel border-left-purple" id="markets-registry-section">
                     <h4 class="settings-panel-header text-purple">Ticker Registry</h4>
                     <p class="settings-desc-sm">Every index, commodity, and FX instrument tracked by the Markets page and Market Pulse. Add a ticker here to make it available in both places immediately — no restart needed.</p>
 
-                    <div id="markets-registry-list" class="mb-15">
+                    <div id="markets-registry-list" class="mb-15" data-no-dirty>
                         <p class="text-muted text-sm">Loading...</p>
                     </div>
 
                     <button type="button" class="btn btn-primary mt-0" onclick="toggleAddRegistryForm()">+ Add Ticker</button>
 
-                    <div id="add-registry-form" class="d-none etf-add-form">
+                    <div id="add-registry-form" class="d-none etf-add-form" data-no-dirty>
                         <h5 class="etf-add-form-title">New Registry Ticker</h5>
                         <div class="flex-gap-15">
                             <div class="form-group flex-1 mb-0">
@@ -109,7 +109,7 @@
                             </div>
                         </div>
                         <div class="flex-gap-15 mt-15">
-                            <button type="button" class="btn btn-primary flex-1 btn-save-predictor" onclick="saveNewRegistryTicker()">Save</button>
+                            <button type="button" class="btn btn-primary flex-1 btn-save-predictor" onclick="saveNewRegistryTicker()">Add</button>
                             <button type="button" class="btn btn-primary mt-0" onclick="toggleAddRegistryForm()">Cancel</button>
                         </div>
                         <div id="registry-add-status" class="status-msg-sm mt-10"></div>

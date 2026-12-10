@@ -358,7 +358,7 @@
             <div class="settings-panel border-left-cyan" id="freetrade-blacklist-card" data-search-keywords="blacklist, blacklisted tickers, unblacklist, delisted tickers, empty call strike">
                 <strong>🚫 Freetrade Blacklist</strong>
                 <p class="settings-desc">Tickers the Fundamentals Data Profiler gave up on after 5 consecutive empty Yahoo answers. They are skipped by the profiler and the Freetrade sync, and their rows and files are purged. Remove a ticker to let it back in; it returns on the next universe scrape or nightly pipeline run.</p>
-                <div class="form-group">
+                <div class="form-group" data-no-dirty>
                     <label><abbr title="Comma-separated tickers to take off the blacklist, e.g. FERG, BNY. Matching ignores case.">Remove From Blacklist</abbr> <span class="text-muted text-xs">(comma-separated)</span></label>
                     <div class="flex-gap-15">
                         <input type="text" id="BLACKLIST_REMOVE_TICKERS" class="form-control flex-1" placeholder="e.g. BK, FERG.L">
@@ -617,18 +617,18 @@
                 <div id="data-sources-panels">
                     <span class="text-muted">Loading...</span>
                 </div>
-                <button type="button" class="btn btn-primary mt-10" id="data-sources-save-btn" onclick="saveDataSources()">💾 Save Data Sources</button>
-                <div id="data-sources-save-msg" class="status-msg-sm d-none"></div>
             </div>
 
             {% if data_source_keys %}
             {% from "settings/_secret_field.html" import secret_field %}
-            <div class="settings-panel border-left-cyan">
+            <div class="settings-panel border-left-cyan" data-save-group="data-source-keys">
                 <h4 class="settings-panel-header text-cyan">API Keys</h4>
+                <p class="settings-desc-sm">A blank field keeps the stored key. Test key checks the stored key, so save a new one first.</p>
                 {% for k in data_source_keys %}
+                <div data-ds-key-input="{{ k.source }}">
                 {{ secret_field("data-source-key-" ~ k.source, k.label ~ " API key", secrets_set[k.env]) }}
-                <button type="button" class="btn btn-primary mt-0" data-ds-key-action="save" data-ds-source="{{ k.source }}">💾 Save key</button>
-                <button type="button" class="btn btn-primary mt-0" data-ds-key-action="test" data-ds-source="{{ k.source }}">🧪 Test key</button>
+                </div>
+                <button type="button" class="btn btn-primary mt-0" data-ds-test-key="{{ k.source }}">🧪 Test key</button>
                 <div id="data-source-key-{{ k.source }}-msg" class="status-msg-sm d-none"></div>
                 {% endfor %}
             </div>
@@ -637,7 +637,7 @@
             <div class="settings-panel border-left-cyan">
                 <h4 class="settings-panel-header text-cyan">Usage</h4>
                 <p class="settings-desc-sm mb-10">Daily request volume, interface breakdown, rate-limit hits, and errors for the past 8 days. Click a row to open a time-series breakdown by consuming process in a new tab.</p>
-                <div class="form-group mb-10">
+                <div class="form-group mb-10" data-no-dirty>
                     <label for="data-sources-usage-select">Source</label>
                     <select id="data-sources-usage-select" class="form-control"></select>
                 </div>

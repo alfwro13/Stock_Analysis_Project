@@ -97,7 +97,7 @@ function _etfEditFormHtml(cfg) {
             </div>
         </div>
         <div class="flex-gap-15 mt-12">
-            <button type="button" class="btn-save flex-1" style="max-width:140px;" onclick="saveEtfEdit(${cfg.id})">Save Changes</button>
+            <button type="button" class="btn-save flex-1" style="max-width:140px;" onclick="saveEtfEdit(${cfg.id})">Apply Changes</button>
             <button type="button" class="btn-test mt-0" style="background:#333;" onclick="toggleEtfEditForm(${cfg.id})">Cancel</button>
         </div>
         <div id="etf-edit-status-${cfg.id}" class="status-msg-sm mt-8"></div>

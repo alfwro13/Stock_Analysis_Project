@@ -229,22 +229,6 @@ async function toggleMcpRemote(box) {
     }
 }
 
-async function saveMcpPublicHost() {
-    const input = document.getElementById('mcp_public_host');
-    setStatus('mcp-remote-host-msg', 'info', 'Saving…');
-    const res = await stepUpFetch('/api/settings', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ MCP_PUBLIC_HOST: input.value.trim() }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-        input.dataset.edited = '';
-        setStatus('mcp-remote-host-msg', 'success', 'Saved. Restart the service for the new host to take effect.');
-        loadMcpRemote();
-    } else {
-        setStatus('mcp-remote-host-msg', 'error', mcpRemoteErrorText(data, 'Failed to save.'));
-    }
-}
-
 async function saveMcpTokenLife() {
     const seconds = Number(document.getElementById('mcp_token_life').value);
     setStatus('mcp-token-life-msg', 'info', 'Saving…');
@@ -255,10 +239,14 @@ async function saveMcpTokenLife() {
         document.getElementById('mcp_token_life').dataset.edited = '';
         setStatus('mcp-token-life-msg', 'success', 'Saved. Apps get the new life the next time they refresh.');
         loadMcpRemote();
-    } else {
-        setStatus('mcp-token-life-msg', 'error', mcpRemoteErrorText(data, 'Failed to save.'));
+        return { ok: true };
     }
+    const message = mcpRemoteErrorText(data, 'Failed to save.');
+    setStatus('mcp-token-life-msg', 'error', message);
+    return { ok: false, message };
 }
+
+registerSaveGroup('mcp-token-life', 'MCP access token life', saveMcpTokenLife);
 
 async function startMcpTokenBoost() {
     setStatus('mcp-token-boost-msg', 'info', 'Starting…');
