@@ -548,8 +548,15 @@ class TestLiveSessionWeekChange:
         frame = self._frame().drop(pd.Timestamp("2026-11-18"))
         assert self._change(frame, 165.0) is None
 
-    def test_none_when_the_history_already_holds_todays_bar(self):
-        assert self._change(self._frame(end="2026-11-23"), 165.0) is None
+    def test_todays_stored_bar_away_from_the_price_measures_the_live_move_from_the_close_five_sessions_before_today(self):
+        frame = self._frame(end="2026-11-23")
+        assert frame["Close"].iloc[-6] == 140.0
+        assert self._change(frame, 168.0) == (20.0, True)
+        assert self._change(frame, 168.0, in_session=False, after_close=True) == (20.0, True)
+
+    def test_none_when_todays_stored_bar_is_away_from_the_price_and_a_session_is_missing_before_it(self):
+        frame = self._frame(end="2026-11-23").drop(pd.Timestamp("2026-11-18"))
+        assert self._change(frame, 168.0) is None
 
     def test_none_for_a_ticker_with_a_yahoo_reported_session(self):
         with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame()), ExitStack() as stack, \
