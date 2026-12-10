@@ -232,7 +232,8 @@ class TestMacroEvents:
         rows = _calendar(mcp_client)["data"]["macro_events"]["rows"]
         assert [r["name"] for r in rows] == ["CPI y/y", "BoE Official Bank Rate", "MPC Vote"]
         cpi = rows[0]
-        assert (cpi["currency"], cpi["impact"], cpi["forecast"], cpi["previous"], cpi["actual"]) == ("USD", "High", 3.1, 3.0, None)
+        assert (cpi["currency"], cpi["impact"], cpi["forecast"], cpi["previous"]) == ("USD", "High", 3.1, 3.0)
+        assert "actual" not in cpi
         assert (cpi["ai_consensus_miss_probability"], cpi["ai_volatility_forecast_pct"]) == (0.62, 1.4)
         assert cpi["at"].endswith("Z")
 

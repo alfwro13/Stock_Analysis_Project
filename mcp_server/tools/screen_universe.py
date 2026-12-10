@@ -6,8 +6,8 @@ from pydantic import Field
 from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_TEXT_MAX_CHARS
 from reports.reports_engine import get_screener_rows
 
-from ..discovery import CompositeScore, LimitArg, Score, ScopeArg, identity, page, rounded_discovery_row, scoped_rows
-from ..envelope import COMPOSITE_SCORE_UNITS, DCF_VERDICT_UNITS, DEBT_TO_EQUITY_UNITS, EXPECTATION_GAP_UNITS, IMPLIED_FCF_CAGR_UNITS, LIST_SCOPE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, VOLUME_SURGE_UNITS, date_epoch, dated_part, envelope, split_units
+from ..discovery import OMITTED_WHEN_NULL, CompositeScore, LimitArg, Score, ScopeArg, identity, page, rounded_discovery_row, scoped_rows
+from ..envelope import COMPOSITE_SCORE_UNITS, DCF_VERDICT_UNITS, DEBT_TO_EQUITY_UNITS, EXPECTATION_GAP_UNITS, IMPLIED_FCF_CAGR_UNITS, LIST_SCOPE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, VOLUME_SURGE_UNITS, date_epoch, dated_part, envelope, split_units, without_null_keys
 from ..server import READ_ONLY, server
 
 TextArg = Annotated[str, Field(min_length=1, max_length=MCP_DISCOVERY_TEXT_MAX_CHARS)]
@@ -34,11 +34,11 @@ _UNITS = {
     "quality_grade": "A (high-quality compounder) to D (loss-making or over-leveraged), from ROE, debt_to_equity and P/E or PEG; min_quality_grade B returns A and B; null for ETFs, funds and tickers with no ROE, debt or valuation",
     "rsi_14": "0-100",
     "week52_pct": "fraction: place in the 52-week range, 0 at the low, 1 at the high",
-    "peter_lynch_peg": PEG_UNITS,
+    "peter_lynch_peg": f"{PEG_UNITS}; omitted when not computed",
     "roe": "fraction (0.15 = 15%)",
     "debt_to_equity": DEBT_TO_EQUITY_UNITS,
     "ml_confidence_score": ML_CONFIDENCE_UNITS,
-    "sentiment_score": "-1 to 1, FinBERT mean over recent headlines; null when there are none",
+    "sentiment_score": "-1 to 1, FinBERT mean over recent headlines; omitted when there are none",
     "volume_surge": VOLUME_SURGE_UNITS,
     "next_earnings_date": NEXT_EARNINGS_UNITS,
     "earnings_days": "days to the next earnings date; null when unknown or passed",
@@ -46,7 +46,7 @@ _UNITS = {
     "implied_fcf_cagr": IMPLIED_FCF_CAGR_UNITS,
     "expectation_gap": EXPECTATION_GAP_UNITS,
     "dcf_verdict": DCF_VERDICT_UNITS,
-    "implied_revenue_cagr": "fraction: the yearly revenue growth that delivers the implied free-cash-flow growth at the target margin; null when not computed",
+    "implied_revenue_cagr": "fraction: the yearly revenue growth that delivers the implied free-cash-flow growth at the target margin; only for negative free cash flow, else omitted",
     "as_of": "date of the newest price/technical row behind the screen (nightly Quant Scan); fundamentals refresh weekly",
 }
 
@@ -133,7 +133,7 @@ def screen_universe(
         )
     ]
     matched.sort(key=_sort_key(sort_by))
-    shaped = [{**identity(row), **rounded_discovery_row({field: row.get(field) for field in _FIELDS})} for row in matched]
+    shaped = [{**identity(row), **without_null_keys(rounded_discovery_row({field: row.get(field) for field in _FIELDS}), OMITTED_WHEN_NULL)} for row in matched]
     missing = [] if epoch is not None else ["The screener holds no dated rows, so its age is not known"]
     data = {"scope": scope, "sort_by": sort_by, **dated_part(epoch, {**page(shaped, limit), "excluded_by_freetrade_switch": excluded}, stale_after=NIGHTLY_STALE_AFTER_SECONDS)}
     return envelope(data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"))

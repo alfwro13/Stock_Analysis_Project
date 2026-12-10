@@ -499,8 +499,10 @@ class TestWatchlistAndTargets:
         assert [(r["kind"], r["ticker"], r["source"], r["account"]) for r in rows] == [
             ("target_clear", "ZZCHB", "automatic", "ZZChTargetAcc"), ("target_set", "ZZCHB", "dashboard", "ZZChTargetAcc"), ("watchlist_add", "ZZCHA", "mcp", "Watchlist"),
         ]
-        assert rows[0]["reason"] == "Position closed" and (rows[0]["old_low"], rows[0]["old_high"], rows[0]["new_low"], rows[0]["new_high"]) == (10.0, 20.0, None, None)
-        assert rows[1]["reason"] is None and rows[1]["new_high"] == 20.0
+        assert rows[0]["reason"] == "Position closed" and (rows[0]["old_low"], rows[0]["old_high"]) == (10.0, 20.0)
+        assert not {"new_low", "new_high"} & rows[0].keys()
+        assert rows[1]["new_high"] == 20.0 and not {"reason", "old_low", "old_high"} & rows[1].keys()
+        assert not {"old_low", "old_high", "new_low", "new_high", "reason"} & rows[2].keys()
 
     def test_a_log_that_starts_inside_the_window_says_so(self, mcp_client, book):
         self._record("watchlist_add", "ZZCHA", "dashboard", offset=3)

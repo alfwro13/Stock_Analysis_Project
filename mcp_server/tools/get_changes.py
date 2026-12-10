@@ -25,7 +25,7 @@ from news.sentiment_engine import bucket_fear_greed
 from time_engine import home_exchange_day_start_utc, home_exchange_local_date
 from utils import clean_display_text, is_synthetic_ticker
 
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, PRICE_PLACES, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, PRICE_PLACES, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units, without_null_keys
 from ..events import WRITE_MESSAGE_TYPE
 from ..freshness import pending
 from ..server import READ_ONLY, server
@@ -49,7 +49,7 @@ _UNITS = {
     "big_moves": f"move_pct: percent change in the stored daily close from the last close at or before since (from_date) to the latest (to_date), in the ticker's quote currency (GBp = pence). normal_move_pct: hist_vol_20 (annualised standard deviation of daily log returns over 20 sessions) / sqrt({_TRADING_DAYS_PER_YEAR}) x sqrt(sessions between the closes), in percent. sigma = move_pct / normal_move_pct (signed); big when |sigma| >= {MCP_CHANGES_BIG_MOVE_SIGMA:g}. rows holds every big mover, top_movers the {MCP_CHANGES_TOP_MOVERS} largest |move_pct| among the rest; no hist_vol_20 means null sigma, never big. Held and watched tickers only; Treasury Bills and Pension tickers are skipped (no price history)",
     "heat_index": "per scope ('all' and each Trading account): phi_score is the 0-100 Portfolio Heat Index (higher is hotter), tier GREEN, YELLOW or RED, with the VaR, correlation and drawdown tiers, at the start and now; phi_change is latest minus start (null before any history exists). notes describes a history shorter than the window",
     "regime": "start and latest Market Regime (HMM: Bull, Chop, High Volatility), US and UK turbulence class (Normal, Volatile, Crash), Market Stress score (0-1, higher is more abnormal; no label) and Fear & Greed (0-100 with its bucket); changed is true when the label differs, change is latest minus start",
-    "watchlist_and_targets": f"Watchlist (watchlist_add, watchlist_remove) and Position Target (target_set, target_clear) changes since the start of since, newest first, at most {MCP_CHANGES_LOG_MAX_ROWS} (truncated); old_*/new_* are the low (buy) and high (sell) target prices in the quote currency (GBp = pence), null when unset; source is dashboard, mcp, automatic or maintenance; reason is set for automatic clearing; account is the account's name or Watchlist",
+    "watchlist_and_targets": f"Watchlist (watchlist_add, watchlist_remove) and Position Target (target_set, target_clear) changes since the start of since, newest first, at most {MCP_CHANGES_LOG_MAX_ROWS} (truncated); old_*/new_* are the low (buy) and high (sell) target prices in the quote currency (GBp = pence), each omitted when unset; source is dashboard, mcp, automatic or maintenance; reason only for automatic clearing; account is the account's name or Watchlist",
     "transactions": f"Trading-account Buy, Sell and Dividend rows dated on or after since, newest first, at most {MCP_ALERTS_MAX_ROWS} (truncated), as stored: unit_price per share in currency (in pence when price_in_pence is true), fee in currency, quantity in shares; Treasury Bill rows included",
     "account_values": "per Trading account: total_value (cash plus holdings, base currency) from the nightly snapshot at the start and latest, change and change_pct; deposits and withdrawals are not removed, so this is not performance (get_accounts has that)",
     "news": f"stored articles of both feeds published since the start of since, counted per Portfolio and Watchlist ticker; the {MCP_CHANGES_NEWS_TICKERS} busiest listed with newest_at (UTC); no headlines (get_news has them). Articles are kept for the news age setting (7 days by default), so a longer window is partly covered (missing says how many days)",
@@ -324,16 +324,19 @@ def _account_names() -> dict:
     return {a["id"]: clean_display_text(a["name"], ACCOUNT_NAME_MAX_CHARS) for a in get_db_accounts(include_deleted=True)}
 
 
+_CHANGE_LOG_OMITTED_WHEN_NULL = ("old_low", "old_high", "new_low", "new_high", "reason")
+
+
 def _change_log(window: _Window, missing: list) -> dict:
     fetched = get_changes_since(window.since_stamp, MCP_CHANGES_LOG_MAX_ROWS + 1)
     names = _account_names()
     rows = [
-        {
+        without_null_keys({
             "at": iso_from_stored_utc(r["changed_at"]), "kind": r["kind"],
             "account": "Watchlist" if r["account_id"] is None else names.get(r["account_id"], "Deleted account"), "ticker": r["ticker"],
             "old_low": r["old_low"], "old_high": r["old_high"], "new_low": r["new_low"], "new_high": r["new_high"],
             "source": r["source"], "reason": clean_display_text(r["reason"], MCP_ALERT_TEXT_MAX_CHARS),
-        }
+        }, _CHANGE_LOG_OMITTED_WHEN_NULL)
         for r in fetched[:MCP_CHANGES_LOG_MAX_ROWS]
     ]
     if window.days > CHANGE_HISTORY_RETENTION_DAYS:

@@ -146,10 +146,17 @@ def test_reverse_dcf_fields_and_units(mcp_client):
     row = {r["ticker"]: r for r in data["rows"]}
     assert (row[seed.NEW_BUYABLE]["implied_fcf_cagr"], row[seed.NEW_BUYABLE]["expectation_gap"]) == (0.20, 0.08)
     assert (row[seed.NEW_BUYABLE]["dcf_verdict"], row[seed.NEW_BUYABLE]["implied_revenue_cagr"]) == ("Stretched", 0.12)
-    assert all(row[seed.NEW_ODD][key] is None for key in ("implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr"))
+    assert not {"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr"} & row[seed.NEW_ODD].keys()
     units = tool_data(call(mcp_client, "screen_universe", {}))["units"]
     assert "fraction" in units["implied_fcf_cagr"] and "equity-based" in units["implied_fcf_cagr"] and "fraction points" in units["expectation_gap"]
     assert "Priced for Perfection" in units["dcf_verdict"] and "implied_fcf_cagr" in units["sort_by"]
+
+
+def test_keys_null_on_most_rows_are_omitted_and_filled_ones_kept(mcp_client):
+    from mcp_server.discovery import OMITTED_WHEN_NULL
+    rows = {r["ticker"]: r for r in _screen(mcp_client)["rows"]}
+    assert "dcf_verdict" in rows[seed.NEW_BUYABLE] and "dcf_verdict" not in rows[seed.NEW_ODD]
+    assert all(key not in row or row[key] is not None for row in rows.values() for key in OMITTED_WHEN_NULL)
 
 
 def test_an_inverted_reverse_dcf_range_is_refused(mcp_client):
