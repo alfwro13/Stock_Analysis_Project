@@ -94,6 +94,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Freetrade listing mapping | `symbol` and `ticker` at most 32 characters (`FREETRADE_SYMBOL_MAX_CHARS`); `country` two capital letters (`422`) | `POST /api/universe/freetrade-mapping` |
 | Ticker search text | `q` at most 100 characters (`TICKER_SEARCH_MAX_CHARS`, `422`) | `GET /api/ticker-search`, `GET /api/ticker-quick-search` |
 | Data source API key | `api_key` at most 200 printable characters without spaces (`DATA_SOURCE_API_KEY_MAX_CHARS`, `422`) | `POST /api/data-sources/{source}/api-key` |
+| Data Source Check log filter | `ticker` and `field` 1 to 64 characters (`DATA_SOURCE_CHECK_FILTER_MAX_CHARS`); `source` one of `yahoo`, `lsedata`, `finviz`; `verdict` one of `agree`, `disagree`, `not_compared`; `run_id` at least 1 (`422`) | `GET /api/data-sources/check/log` |
 | Account name | 100 characters (`422`) | `POST /api/accounts`, `PUT /api/accounts/{id}` |
 | Saved Views | 20 per page; name 100 characters; 50 filter conditions; filter `key`/`operator` 64 and `value`/`value2` 200 characters | `POST /api/ui-preferences/views` |
 | Investment policy text | 50,000 characters (`INVESTMENT_POLICY_MAX_CHARS`, `422`); the MCP Server refuses a longer file on disk too | `PUT /api/investment-policy` |
@@ -3117,6 +3118,9 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `POST` | `/api/save-fred-api-key` | Persist FRED API key to `.env` (empty keeps the stored value; `CLEAR_FRED_API_KEY` clears it) |
 | `POST` | `/api/data-sources/{source}/api-key` | Persist a Data Sources source's API key to `.env` (step-up; body `{ "api_key": "...", "clear": false }`, `api_key` up to 200 printable characters without spaces; empty keeps the stored value, `clear: true` removes it; `404` for an unknown source, only `lsedata` exists; 10/minute) |
 | `POST` | `/api/data-sources/collector/run` | Start the Data Source Collector now (409 while it runs, or while Finviz is switched off or cooling down; 4/minute) |
+| `POST` | `/api/data-sources/check/run` | Start the Data Source Check now (409 while it runs, or while Finviz and LSE Data are both switched off; 4/minute) |
+| `GET` | `/api/data-sources/check/log` | Data Source Check rows with the run list, filterable by `run_id`, `ticker`, `field`, `source`, `verdict` |
+| `GET` | `/api/data-sources/check/disagreements` | Open Data Source Disagreements |
 | `POST` | `/api/data-sources/{source}/test-key` | Check a source's stored key with one call to the vendor's usage endpoint (step-up; `400` with one fixed message when the key cannot be confirmed, details in the server log; `404` for an unknown source; 5/minute) |
 | `POST` | `/api/save-ghostfolio-settings` | Persist Ghostfolio URL + token to `.env` (empty token keeps the stored one; `CLEAR_GHOSTFOLIO_TOKEN` clears it) |
 | `POST` | `/api/save-nextcloud-settings` | Persist Nextcloud Talk credentials to `.env` (empty app password or conversation token keeps the stored one; `CLEAR_APP_PASSWORD` / `CLEAR_CONVERSATION_TOKEN` clear them). Optional second Talk account, the MCP Bot: body fields `MCP_BOT_USERNAME`, `MCP_APP_PASSWORD`, `MCP_CONVERSATION_TOKEN` (empty secret keeps the stored one; `CLEAR_MCP_APP_PASSWORD` / `CLEAR_MCP_CONVERSATION_TOKEN` clear them). Messages sent as the MCP sender use the notification bot when the MCP username or password is empty (the pair falls back together) and the notification conversation when the MCP token is empty |
@@ -3630,6 +3634,31 @@ Starts the Data Source Collector (`data_source_collector_job`) in the background
 
 **Request body:** none  
 **Response:** `{"status": "success", "message": "Data Source Collector started."}`
+
+### `POST /api/data-sources/check/run`
+
+Starts the Data Source Check (`data_source_check_job`) in the background. Session cookie and CSRF token required; limited to 4 requests per minute. Answers `409` `{"status": "busy", ...}` while the job runs and `409` `{"status": "error", ...}` with a fixed message while Finviz and LSE Data are both switched off.
+
+**Request body:** none  
+**Response:** `{"status": "success", "message": "Data Source Check started."}`
+
+### `GET /api/data-sources/check/log`
+
+Returns the stored comparisons of the Data Source Check, newest run first (at most 5,000 rows), for the Data Source Check Log page. All query parameters are optional exact-match filters: `run_id`, `ticker`, `field`, `source` (`yahoo`, `lsedata`, `finviz`) and `verdict` (`agree`, `disagree`, `not_compared`).
+
+**Response:** `{"status": "success", "rows": [...], "runs": [...], "fields": {...}}`
+
+| Field | Description |
+|---|---|
+| `rows[]` | `run_id`, `checked_on`, `ticker`, `source`, `field`, `field_label`, `as_of` (date compared), `value` (the other source), `yahoo_value`, `diff` (relative difference, `null` when not compared), `tolerance` (relative), `verdict` (`agree`, `disagree` or `not_compared`), `notifies` (1 when a disagreement on the field can open an alert) |
+| `runs[]` | The 30 newest runs from `data_source_check_runs`: `run_id`, `started_at`, `checked_on`, `finished_at`, `tickers`, `compared`, `agreed`, `disagreed`, `not_compared`, `opened`, `stopped` |
+| `fields` | Field key to display label |
+
+### `GET /api/data-sources/check/disagreements`
+
+Returns the open Data Source Disagreements (System Diagnostics → Open Data Source Disagreements), newest first: each row is the newest disagreeing comparison of one source, ticker and field with `opened_at` (when the alert opened) and the `rows[]` fields of the log above.
+
+**Response:** `{"status": "success", "rows": [...]}`
 
 ### `POST /api/gfetcher/run-now`
 

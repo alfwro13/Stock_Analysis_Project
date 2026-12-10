@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+
+{% block title %}Quantamental - Data Source Check Log{% endblock %}
+
+{% block content %}
+<h1 class="mb-1">Data Source Check Log</h1>
+<p class="page-subtitle mb-3">Every value the <abbr title="The nightly job that compares what Finviz (US) and LSE Data (UK) report with Yahoo's stored values for Portfolio and Watchlist tickers.">Data Source Check</abbr> compared with Yahoo, with the tolerance it was judged by. Fields marked as not notifying are shown for reference and never raise a notice.</p>
+
+<div class="mb-3">
+    <a href="/settings#data-sources-card" class="btn btn-outline-secondary btn-sm">&#8592; Back to Settings</a>
+</div>
+
+<div class="report-section">
+    <div class="d-flex flex-wrap align-items-end gap-3 mb-3">
+        <div>
+            <label class="form-label small" for="dsc-run">Run</label>
+            <select id="dsc-run" class="form-select form-select-sm"><option value="">All runs</option></select>
+        </div>
+        <div>
+            <label class="form-label small" for="dsc-ticker">Ticker</label>
+            <input type="text" id="dsc-ticker" class="form-control form-control-sm input-width-small" maxlength="64">
+        </div>
+        <div>
+            <label class="form-label small" for="dsc-field">Field</label>
+            <select id="dsc-field" class="form-select form-select-sm"><option value="">All fields</option>{% for key, label in check_fields.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+        </div>
+        <div>
+            <label class="form-label small" for="dsc-source">Source</label>
+            <select id="dsc-source" class="form-select form-select-sm">
+                <option value="">All sources</option>
+                {% for s in check_sources %}<option value="{{ s.id }}">{{ s.label }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label small" for="dsc-verdict">Verdict</label>
+            <select id="dsc-verdict" class="form-select form-select-sm">
+                <option value="">All verdicts</option>
+                <option value="disagree">Disagree</option>
+                <option value="agree">Agree</option>
+                <option value="not_compared">Not compared</option>
+            </select>
+        </div>
+        <div>
+            <button type="button" class="btn btn-update" id="dsc-apply">&#128260; Apply</button>
+        </div>
+    </div>
+
+    <div class="table-responsive mb-3">
+        <table class="table table-sm w-100">
+            <thead><tr><th>Run</th><th>Checked on</th><th>Tickers</th><th>Compared</th><th>Agree</th><th>Disagree</th><th>Not compared</th><th>Opened</th><th>Stopped</th></tr></thead>
+            <tbody id="dsc-runs-body"><tr><td colspan="9">--</td></tr></tbody>
+        </table>
+    </div>
+    <div id="dsc-message" class="status-msg-sm d-none"></div>
+
+    <div class="table-responsive">
+    <table id="dscTable" class="table table-hover w-100">
+        <thead>
+            <tr>
+                <th>Run</th><th>Checked on</th><th>Ticker</th><th>Field</th><th>Source</th><th>As of</th><th>Value</th><th>Yahoo value</th>
+                <th>Difference</th><th>Tolerance</th><th>Verdict</th><th>Notifies</th>
+            </tr>
+        </thead>
+        <tbody id="dsc-body"></tbody>
+    </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/data_source_check_log.js?v={{ css_version }}"></script>
+{% endblock %}

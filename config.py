@@ -428,6 +428,10 @@ DEFAULT_CONFIG = {
             "ENABLED": True,
             "TIME": "23:30"
         },
+        "DATA_SOURCE_CHECK": {
+            "ENABLED": True,
+            "TIME": "23:55"
+        },
         "BACKUP": {
             "ENABLED": False,
             "LOCATION": "local",

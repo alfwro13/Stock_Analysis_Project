@@ -1272,6 +1272,21 @@ def run_data_source_collector_job():
         record_job_run("data_source_collector_job")
 
 
+def run_data_source_check_job():
+    """Data Source Check: compares the stored finviz snapshots and LSE Data UK bars with Yahoo values; a disagreement seen twice in a row notifies once."""
+    from data_sources.check import run_data_source_check, summary
+    _mark_job_started(job_label("data_source_check_job"))
+    try:
+        counts = run_data_source_check()
+        log_sched_notification("Warning" if counts["stopped"] or counts["uk_failed"] else "Success", summary(counts))
+    except Exception as e:
+        logger.exception("Data Source Check failed: %s", e)
+        log_sched_notification("Error", f"Data Source Check failed: {e}")
+    finally:
+        _mark_job_done(job_label("data_source_check_job"))
+        record_job_run("data_source_check_job")
+
+
 def run_gfetcher_probe():
     """On demand only (Settings): checks the Google symbol of every index in scope and of every ticker without a found mapping."""
     from news.gfetcher import probe_symbols, settings_from_config

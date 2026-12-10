@@ -528,6 +528,39 @@ function _dsRenderDiagnostics(rows) {
     });
 }
 
+function _dsDisagreementCells(row) {
+    const pct = v => (v == null ? '--' : (v * 100).toFixed(2) + '%');
+    return [row.ticker, row.field_label, row.source, row.as_of || '--', row.value, row.yahoo_value, pct(row.diff), pct(row.tolerance), row.opened_at];
+}
+
+function loadDataSourceDisagreements() {
+    const body = document.getElementById('diag-data-source-disagreements-body');
+    if (!body) return Promise.resolve();
+    return fetch('/api/data-sources/check/disagreements')
+        .then(r => r.json())
+        .then(data => {
+            if (data.status !== 'success') throw new Error('status');
+            body.replaceChildren();
+            if (!data.rows.length) {
+                const td = _dsEl('td', 'No open disagreements.');
+                td.colSpan = 9;
+                body.appendChild(document.createElement('tr')).appendChild(td);
+                return;
+            }
+            data.rows.forEach(row => {
+                const tr = document.createElement('tr');
+                _dsDisagreementCells(row).forEach(v => tr.appendChild(_dsEl('td', v == null ? '--' : v)));
+                body.appendChild(tr);
+            });
+        })
+        .catch(() => {
+            body.replaceChildren();
+            const td = _dsEl('td', 'Failed to load disagreements.', 'text-danger');
+            td.colSpan = 9;
+            body.appendChild(document.createElement('tr')).appendChild(td);
+        });
+}
+
 function _dsSyncUsageSelect(rows) {
     const select = document.getElementById('data-sources-usage-select');
     if (!select) return;
@@ -557,6 +590,7 @@ function loadDataSources() {
                 if (el.type === 'checkbox') el.checked = edits[id]; else el.value = edits[id];
             });
             _dsRenderDiagnostics(_dsRows);
+            loadDataSourceDisagreements();
             _dsSyncUsageSelect(_dsRows);
         })
         .catch(() => {
@@ -698,6 +732,16 @@ async function runDataSourceCollector() {
     }
 }
 
+async function runDataSourceCheck() {
+    const msgId = 'data-source-check-msg';
+    try {
+        const job = await postJobTrigger('/api/data-sources/check/run');
+        _dsShowMessage(msgId, job.ok ? 'success' : 'error', job.message || (job.ok ? 'Started.' : 'The server did not start the job.'));
+    } catch (e) {
+        _dsShowMessage(msgId, 'error', 'Request failed.');
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     const select = document.getElementById('data-sources-usage-select');
     if (select) select.addEventListener('change', loadDataSourceUsage);
@@ -714,6 +758,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     const collectorRun = document.getElementById('data-source-collector-run');
     if (collectorRun) collectorRun.addEventListener('click', runDataSourceCollector);
+    const checkRun = document.getElementById('data-source-check-run');
+    if (checkRun) checkRun.addEventListener('click', runDataSourceCheck);
 });
 
 document.addEventListener('DOMContentLoaded', () => {
