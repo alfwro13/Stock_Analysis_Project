@@ -1835,6 +1835,69 @@ def init_db() -> None:
                 PRIMARY KEY (ticker, source)
             )
         ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS fundamentals_snapshots (
+                ticker       TEXT NOT NULL,
+                source       TEXT NOT NULL,
+                as_of_date   TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                fetched_at   TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL,
+                PRIMARY KEY (ticker, source, as_of_date)
+            )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS analyst_actions (
+                ticker        TEXT NOT NULL,
+                source        TEXT NOT NULL,
+                action_date   TEXT NOT NULL,
+                firm          TEXT NOT NULL,
+                action        TEXT NOT NULL,
+                rating_from   TEXT,
+                rating_to     TEXT,
+                pt_from       REAL,
+                pt_to         REAL,
+                first_seen_at TEXT NOT NULL,
+                PRIMARY KEY (ticker, action_date, firm, action, source)
+            )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS insider_transactions (
+                ticker        TEXT NOT NULL,
+                source        TEXT NOT NULL,
+                trade_date    TEXT NOT NULL,
+                insider       TEXT NOT NULL,
+                txn_type      TEXT NOT NULL,
+                shares        REAL NOT NULL,
+                relationship  TEXT,
+                price         REAL,
+                value         REAL,
+                shares_after  REAL,
+                filed_at      TEXT,
+                filing_url    TEXT,
+                first_seen_at TEXT NOT NULL,
+                PRIMARY KEY (ticker, trade_date, insider, txn_type, shares, source)
+            )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS earnings_events (
+                ticker          TEXT NOT NULL,
+                source          TEXT NOT NULL,
+                report_date     TEXT NOT NULL,
+                timing          TEXT,
+                fiscal_period   TEXT,
+                fiscal_end_date TEXT,
+                eps_est         REAL,
+                eps_act         REAL,
+                eps_surprise    REAL,
+                rev_est         REAL,
+                rev_act         REAL,
+                currency        TEXT,
+                fetched_at      TEXT NOT NULL,
+                PRIMARY KEY (ticker, report_date, source)
+            )
+        ''')
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS accounts (
@@ -3064,6 +3127,69 @@ def migrate_db(conn, cursor) -> None:
                 checked_at    TEXT NOT NULL,
                 verified_at   TEXT,
                 PRIMARY KEY (ticker, source)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS fundamentals_snapshots (
+                ticker       TEXT NOT NULL,
+                source       TEXT NOT NULL,
+                as_of_date   TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                fetched_at   TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL,
+                PRIMARY KEY (ticker, source, as_of_date)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS analyst_actions (
+                ticker        TEXT NOT NULL,
+                source        TEXT NOT NULL,
+                action_date   TEXT NOT NULL,
+                firm          TEXT NOT NULL,
+                action        TEXT NOT NULL,
+                rating_from   TEXT,
+                rating_to     TEXT,
+                pt_from       REAL,
+                pt_to         REAL,
+                first_seen_at TEXT NOT NULL,
+                PRIMARY KEY (ticker, action_date, firm, action, source)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS insider_transactions (
+                ticker        TEXT NOT NULL,
+                source        TEXT NOT NULL,
+                trade_date    TEXT NOT NULL,
+                insider       TEXT NOT NULL,
+                txn_type      TEXT NOT NULL,
+                shares        REAL NOT NULL,
+                relationship  TEXT,
+                price         REAL,
+                value         REAL,
+                shares_after  REAL,
+                filed_at      TEXT,
+                filing_url    TEXT,
+                first_seen_at TEXT NOT NULL,
+                PRIMARY KEY (ticker, trade_date, insider, txn_type, shares, source)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS earnings_events (
+                ticker          TEXT NOT NULL,
+                source          TEXT NOT NULL,
+                report_date     TEXT NOT NULL,
+                timing          TEXT,
+                fiscal_period   TEXT,
+                fiscal_end_date TEXT,
+                eps_est         REAL,
+                eps_act         REAL,
+                eps_surprise    REAL,
+                rev_est         REAL,
+                rev_act         REAL,
+                currency        TEXT,
+                fetched_at      TEXT NOT NULL,
+                PRIMARY KEY (ticker, report_date, source)
             )
         """)
         cursor.execute("PRAGMA table_info(data_source_call_stats)")

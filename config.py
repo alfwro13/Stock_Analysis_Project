@@ -424,6 +424,10 @@ DEFAULT_CONFIG = {
             "DAY_OF_MONTH": 1,
             "TIME": "07:00"
         },
+        "DATA_SOURCE_COLLECTOR": {
+            "ENABLED": True,
+            "TIME": "23:30"
+        },
         "BACKUP": {
             "ENABLED": False,
             "LOCATION": "local",

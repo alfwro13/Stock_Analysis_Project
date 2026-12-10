@@ -1256,6 +1256,22 @@ def run_gfetcher_job():
         record_job_run("gfetcher_job")
 
 
+def run_data_source_collector_job():
+    """Data Source Collector: one pass of finviz quote pages over the US Portfolio/Watchlist into the point-in-time stores."""
+    from data_sources.collector import run_collector, summary
+    _mark_job_started(job_label("data_source_collector_job"))
+    try:
+        counts = run_collector()
+        trouble = counts["failed"] or counts["unverified"] or counts["stopped"]
+        log_sched_notification("Warning" if trouble else "Success", summary(counts))
+    except Exception as e:
+        logger.exception("Data Source Collector failed: %s", e)
+        log_sched_notification("Error", f"Data Source Collector failed: {e}")
+    finally:
+        _mark_job_done(job_label("data_source_collector_job"))
+        record_job_run("data_source_collector_job")
+
+
 def run_gfetcher_probe():
     """On demand only (Settings): checks the Google symbol of every index in scope and of every ticker without a found mapping."""
     from news.gfetcher import probe_symbols, settings_from_config

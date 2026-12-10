@@ -17,6 +17,7 @@ from config import load_config
 from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS
 from data_sources import health
 from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
+from data_sources.symbol_checks import names_agree, prices_agree
 from data_sources.types import Dataset, Fetched, Market
 from db import data_sources as store
 from helpers.outbound_fetch_helpers import FetchRefused, fetch_body
@@ -35,14 +36,11 @@ MAX_COOLDOWN_SECONDS = 86400
 MAX_BODY_BYTES = 16 * 1024 * 1024
 UK_MARKET = "uk_stocks"
 US_MARKET = "us_stocks"
-VERIFY_OVERLAP_DAYS = 3
-VERIFY_PRICE_TOLERANCE = 0.05
 VERIFY_LOOKBACK_DAYS = 21
 # The vendor's documented refusals that mean "this key may not be used" rather than "this request failed".
 AUTH_CODES = frozenset({"key-missing", "key-unknown", "key-withheld", "plan-ended"})
 # Vendor `stock_details.price_unit` as the app's currency codes (pence are GBp, as Yahoo quotes them).
 PRICE_UNIT_CURRENCY = {"GBX": "GBp"}
-_NAME_NOISE = frozenset({"plc", "p", "l", "c", "ltd", "limited", "group", "the", "inc", "holdings", "co", "company", "and", "corp", "corporation", "sa", "nv", "se", "ag", "trust", "fund"})
 
 GATE = ProviderGate(SOURCE, cooldown_seconds=60.0, persist_cooldown=True)
 # Set when the vendor refuses the key; a key can only change through the save route (which clears it) or an .env edit and restart.
@@ -265,29 +263,6 @@ class LseDataAdapter:
 
 
 ADAPTER = LseDataAdapter()
-
-
-def _name_words(name: Optional[str]) -> set:
-    return {w for w in re.findall(r"[a-z0-9]+", (name or "").lower()) if w not in _NAME_NOISE}
-
-
-def names_agree(vendor_name: Optional[str], local_name: Optional[str]) -> bool:
-    """True when both names share a significant word, or when either is missing (the price check then decides alone)."""
-    vendor, local = _name_words(vendor_name), _name_words(local_name)
-    return not vendor or not local or bool(vendor & local)
-
-
-def prices_agree(vendor_closes: pd.Series, local_closes: Optional[pd.Series]) -> Optional[bool]:
-    """Median vendor/local close ratio on shared dates within VERIFY_PRICE_TOLERANCE; None when too few dates overlap to judge."""
-    if local_closes is None or vendor_closes.empty:
-        return None
-    local = local_closes.copy()
-    local.index = pd.DatetimeIndex(local.index).tz_localize(None).normalize()
-    joined = pd.concat([vendor_closes.rename("vendor"), local.rename("local")], axis=1, join="inner").dropna()
-    joined = joined[joined["local"] > 0]
-    if len(joined) < VERIFY_OVERLAP_DAYS:
-        return None
-    return abs(float((joined["vendor"] / joined["local"]).median()) - 1.0) <= VERIFY_PRICE_TOLERANCE
 
 
 def verify_symbol(ticker: str) -> str:

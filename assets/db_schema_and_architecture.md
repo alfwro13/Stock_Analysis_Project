@@ -601,6 +601,27 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Purpose:** Maps a local ticker to a data source's own symbol, with the outcome of checking it. Only `verified` rows ever serve a fetch.
 * **Key Columns:** `ticker`, `source` (PK `(ticker, source)`), `source_symbol` (nullable), `currency` (nullable), `status` (`verified`, `not_found`, `name_mismatch`, `currency_mismatch`, `price_mismatch` or `unchecked`), `checked_at` (TEXT UTC), `verified_at` (TEXT UTC, nullable).
 * **Writes:** `data_sources.lsedata.verify_symbols()` through `db.data_sources`. A symbol is stored as `verified` only when name, currency and recent closes match the local Yahoo data.
+* **Finviz rows:** `source = 'finviz'`, written by the Data Source Collector (`data_sources/collector.py`) through `db.data_sources`: `verified` (the page's company name and last 15 closes match the local data and the page was stored), `not_found` (Finviz does not list the ticker; asked again after 7 days), `name_mismatch`, `price_mismatch` or `unchecked`.
+
+#### `fundamentals_snapshots`
+* **Purpose:** Dated copies of a source's fundamentals snapshot per ticker, for point-in-time research. Nothing reads it yet; never pruned.
+* **Key Columns:** `ticker`, `source`, `as_of_date` (TEXT `YYYY-MM-DD`) (PK `(ticker, source, as_of_date)`), `payload_json` (every snapshot field), `payload_hash`, `fetched_at` (TEXT UTC), `last_seen_at` (TEXT UTC).
+* **Writes:** `db.data_source_stores.save_page()` (one transaction per page, with the three tables below). A new row is written only when the payload hash differs from the newest row; otherwise `last_seen_at` moves.
+
+#### `analyst_actions`
+* **Purpose:** Analyst rating and price-target actions per ticker. Nothing reads it yet; never pruned.
+* **Key Columns:** `ticker`, `action_date`, `firm`, `action`, `source` (PK `(ticker, action_date, firm, action, source)`), `rating_from`, `rating_to`, `pt_from`, `pt_to` (nullable), `first_seen_at` (TEXT UTC).
+* **Writes:** `db.data_source_stores.save_page()`; a corrected action replaces the stored one and `first_seen_at` keeps its first value.
+
+#### `insider_transactions`
+* **Purpose:** Insider trades per ticker, including Form 144 proposed sales. Nothing reads it yet; never pruned.
+* **Key Columns:** `ticker`, `trade_date`, `insider`, `txn_type`, `shares`, `source` (PK `(ticker, trade_date, insider, txn_type, shares, source)`), `relationship`, `price`, `value`, `shares_after`, `filed_at` (TEXT UTC), `filing_url` (all nullable), `first_seen_at` (TEXT UTC).
+* **Writes:** `db.data_source_stores.save_page()`; a corrected trade replaces the stored one and `first_seen_at` keeps its first value.
+
+#### `earnings_events`
+* **Purpose:** Quarterly earnings per ticker with estimate, actual and surprise. Nothing reads it yet; never pruned.
+* **Key Columns:** `ticker`, `report_date`, `source` (PK `(ticker, report_date, source)`), `timing` (`BMO` / `AMC`), `fiscal_period`, `fiscal_end_date`, `eps_est`, `eps_act`, `eps_surprise` (fraction of the absolute estimate), `rev_est`, `rev_act` (whole currency units), `currency`, `fetched_at` (TEXT UTC); estimates and actuals are nullable.
+* **Writes:** `db.data_source_stores.save_page()`; the row of a report date is updated as the actuals arrive.
 
 #### `data_source_call_log`
 * **Purpose:** Per-call detail behind `data_source_call_stats`: when each call happened, which job was running and what the call was for.

@@ -23,6 +23,13 @@ def dividend_yield_fraction(info: dict) -> Optional[float]:
     return raw / 100.0 if raw is not None else None
 
 
+def earnings_surprise(actual: Optional[float], estimate: Optional[float]) -> Optional[float]:
+    """Actual vs estimate as a fraction of the estimate's size (0.05 = beat by 5%); None without both or with a zero estimate."""
+    if actual is None or estimate is None or estimate == 0:
+        return None
+    return (actual - estimate) / abs(estimate)
+
+
 # Sector and country names other sources print differently from the Yahoo names stored in stock_signals and asset_profiles.
 _YAHOO_SECTOR_NAMES = {"Financial": "Financial Services"}
 _YAHOO_COUNTRY_NAMES = {"USA": "United States"}

@@ -18,7 +18,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
-from api.deps import FiniteModel, limiter, reject_non_finite, require_step_up, restore_busy_response, _error_500
+from api.deps import FiniteModel, job_busy_response, limiter, reject_non_finite, require_step_up, restore_busy_response, _error_500
 from ops.backup_engine import check_local_backup_path, check_nfs_path, check_nfs_server
 
 from config import (
@@ -287,6 +287,11 @@ class RiskOrchestratorScheduleConfig(FiniteModel):
     WEIGHTS: Optional[RiskOrchestratorWeightsConfig] = None
     THRESHOLDS: Optional[RiskOrchestratorThresholdsConfig] = None
 
+class DataSourceCollectorScheduleConfig(FiniteModel):
+    ENABLED: Optional[bool] = None
+    TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+
+
 class GfetcherScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
     FREQUENCY: Optional[Literal["mon-fri", "*"]] = None
@@ -333,6 +338,7 @@ class SchedulingConfig(FiniteModel):
     PATTERN_DETECTION: Optional[PatternDetectionScheduleConfig] = None
     FORENSIC_QUARTERLY_FETCH: Optional[ScheduleItemConfig] = None
     FORENSIC_SCORES: Optional[ScheduleItemConfig] = None
+    DATA_SOURCE_COLLECTOR: Optional[DataSourceCollectorScheduleConfig] = None
     MACRO_AUCTIONS: Optional[ScheduleItemConfig] = None
     BACKUP: Optional[ScheduleItemConfig] = None
     RISK_ORCHESTRATOR: Optional[RiskOrchestratorScheduleConfig] = None
@@ -962,6 +968,25 @@ def get_data_sources_status():
     from data_sources.health import source_status
     try:
         return JSONResponse(content={"status": "success", "sources": source_status()})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.post("/data-sources/collector/run")
+@limiter.limit("4/minute")
+def trigger_data_source_collector(request: Request, background_tasks: BackgroundTasks):
+    """Runs the Data Source Collector now in the background (finviz pages are paced, so a full pass takes minutes)."""
+    from data_sources.collector import unavailable
+    from scheduling.scheduler_engine import run_data_source_collector_job, run_manual_job
+    try:
+        busy = job_busy_response("data_source_collector_job")
+        if busy:
+            return busy
+        reason = unavailable()
+        if reason:
+            return JSONResponse(status_code=409, content={"status": "error", "message": reason + "."})
+        background_tasks.add_task(run_manual_job, "data_source_collector_job", run_data_source_collector_job)
+        return JSONResponse(content={"status": "success", "message": "Data Source Collector started."})
     except Exception as e:
         return _error_500(e)
 

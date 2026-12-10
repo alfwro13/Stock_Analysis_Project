@@ -406,29 +406,6 @@ class TestStatements:
         assert lsedata.ADAPTER.statements("BP.L") is None
 
 
-class TestNamesAndPrices:
-    def test_names_agree(self):
-        assert lsedata.names_agree("BP p.l.c.", "BP PLC")
-        assert lsedata.names_agree("Lloyds Banking Group plc", "Lloyds Banking Group PLC")
-        assert not lsedata.names_agree("Vodafone Group plc", "Barclays PLC")
-        assert lsedata.names_agree("Vodafone Group plc", None)
-        assert lsedata.names_agree(None, "Barclays PLC")
-
-    def _local(self, closes, start="2031-01-01"):
-        return pd.Series(closes, index=pd.date_range(start, periods=len(closes), tz="UTC"))
-
-    def test_prices_agree_within_tolerance(self):
-        vendor_closes = pd.Series([100.0, 101.0, 102.0], index=pd.date_range("2031-01-01", periods=3))
-        assert lsedata.prices_agree(vendor_closes, self._local([100.5, 100.5, 102.5])) is True
-        assert lsedata.prices_agree(vendor_closes, self._local([200.0, 202.0, 204.0])) is False
-
-    def test_prices_agree_none_when_too_little_overlap(self):
-        vendor_closes = pd.Series([100.0, 101.0], index=pd.date_range("2031-01-01", periods=2))
-        assert lsedata.prices_agree(vendor_closes, self._local([100.0, 101.0])) is None
-        assert lsedata.prices_agree(vendor_closes, None) is None
-        assert lsedata.prices_agree(vendor_closes.iloc[0:0], self._local([1.0, 2.0, 3.0])) is None
-
-
 NO_PAIRS = json.dumps({"pairs": []})
 LOCAL_DATES = ["2031-01-02", "2031-01-03", "2031-01-06", "2031-01-07"]
 
