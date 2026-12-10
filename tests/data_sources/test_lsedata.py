@@ -68,7 +68,7 @@ class FakeVendor:
 def _isolated(monkeypatch):
     fresh = ProviderGate("lsedata", cooldown_seconds=60, persist_cooldown=False)
     monkeypatch.setattr(lsedata, "GATE", fresh)
-    monkeypatch.setattr(lsedata, "_auth_refused_key", None)
+    monkeypatch.setattr(lsedata, "_auth_refused", False)
     monkeypatch.setenv("LSE_DATA_API_KEY", KEY)
     monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": dict(LIMITS)}})
     conn = get_connection()
@@ -180,13 +180,18 @@ class TestRequest:
         vendor(monkeypatch, http_error(403, code))
         with pytest.raises(lsedata.LseDataError):
             lsedata.request("pairs", {}, dataset="pairs")
-        assert lsedata._auth_refused_key == lsedata._key_fingerprint(KEY)
+        assert lsedata._auth_refused is True
 
-    def test_a_changed_key_sends_again(self, monkeypatch):
+    def test_a_new_key_sends_again_once_saved(self, monkeypatch):
+        """The latch holds until a save clears it (the key route calls clear_auth_refusal), then the new key goes out."""
         fake = vendor(monkeypatch, http_error(401, "key-unknown"), "ok body")
         with pytest.raises(lsedata.LseDataError):
             lsedata.request("pairs", {}, dataset="pairs")
         monkeypatch.setenv("LSE_DATA_API_KEY", "another-key-99")
+        with pytest.raises(lsedata.LseDataError):
+            lsedata.request("pairs", {}, dataset="pairs")
+        assert len(fake.calls) == 1
+        lsedata.clear_auth_refusal()
         assert lsedata.request("pairs", {}, dataset="pairs")[0] == "ok body"
         assert fake.calls[1]["headers"] == {"X-API-Key": "another-key-99"}
 
@@ -214,12 +219,12 @@ class TestRequest:
         with pytest.raises(lsedata.LseDataError) as first:
             lsedata.request("pairs", {}, dataset="pairs")
         texts.append(str(first.value))
-        monkeypatch.setattr(lsedata, "_auth_refused_key", None)
+        monkeypatch.setattr(lsedata, "_auth_refused", False)
         with pytest.raises(lsedata.LseDataError) as second:
             lsedata.request("pairs", {}, dataset="pairs")
         texts.append(str(second.value))
         with pytest.raises(lsedata.LseDataError) as third:
-            monkeypatch.setattr(lsedata, "_auth_refused_key", lsedata._key_fingerprint(KEY))
+            monkeypatch.setattr(lsedata, "_auth_refused", True)
             lsedata.request("pairs", {}, dataset="pairs")
         texts.append(str(third.value))
         assert all(KEY not in t for t in texts)
@@ -291,16 +296,11 @@ class TestAdapterState:
         monkeypatch.setenv("LSE_DATA_API_KEY", "")
         assert adapter.unavailable() == "no API key"
         monkeypatch.setenv("LSE_DATA_API_KEY", KEY)
-        monkeypatch.setattr(lsedata, "_auth_refused_key", lsedata._key_fingerprint(KEY))
+        monkeypatch.setattr(lsedata, "_auth_refused", True)
         assert adapter.unavailable() == "API key refused"
-        monkeypatch.setattr(lsedata, "_auth_refused_key", None)
+        monkeypatch.setattr(lsedata, "_auth_refused", False)
         lsedata.GATE.trip("slow", cooldown_seconds=30)
         assert adapter.unavailable() == "cooling down"
-
-    def test_a_changed_key_clears_the_refused_state(self, monkeypatch):
-        monkeypatch.setattr(lsedata, "_auth_refused_key", lsedata._key_fingerprint(KEY))
-        monkeypatch.setenv("LSE_DATA_API_KEY", "a-new-key")
-        assert lsedata.ADAPTER.unavailable() is None
 
     def test_fetch_refuses_other_datasets(self):
         with pytest.raises(ValueError):

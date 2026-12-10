@@ -1,6 +1,5 @@
 # GUI name: "LSE Data (London Strategic Edge)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import csv
-import hashlib
 import io
 import json
 import logging
@@ -46,7 +45,8 @@ PRICE_UNIT_CURRENCY = {"GBX": "GBp"}
 _NAME_NOISE = frozenset({"plc", "p", "l", "c", "ltd", "limited", "group", "the", "inc", "holdings", "co", "company", "and", "corp", "corporation", "sa", "nv", "se", "ag", "trust", "fund"})
 
 GATE = ProviderGate(SOURCE, cooldown_seconds=60.0, persist_cooldown=True)
-_auth_refused_key: Optional[str] = None
+# Set when the vendor refuses the key; a key can only change through the save route (which clears it) or an .env edit and restart.
+_auth_refused = False
 
 
 class LseDataError(Exception):
@@ -67,13 +67,9 @@ def api_key() -> str:
     return os.environ.get(DATA_SOURCE_API_KEY_ENV[SOURCE], "").strip()
 
 
-def _key_fingerprint(key: str) -> str:
-    return hashlib.sha256(key.encode()).hexdigest()
-
-
 def clear_auth_refusal() -> None:
-    global _auth_refused_key
-    _auth_refused_key = None
+    global _auth_refused
+    _auth_refused = False
     store.set_auth_failed(SOURCE, None)
 
 
@@ -103,11 +99,11 @@ def _retry_after(headers: dict) -> Optional[float]:
 
 def request(path: str, params: dict, *, dataset: str, download: bool = False) -> tuple[str, dict]:
     """One GET on the gate: paced to calls_per_minute, downloads held to concurrent_downloads and refused once today's rows reach rows_per_day (0 = no limit)."""
-    global _auth_refused_key
+    global _auth_refused
     key = api_key()
     if not key:
         raise LseDataError(None, "no-key")
-    if _auth_refused_key == _key_fingerprint(key):
+    if _auth_refused:
         raise LseDataError(None, "key-refused-earlier")
     settings = limits()
     GATE.raise_if_cooling()
@@ -133,9 +129,9 @@ def request(path: str, params: dict, *, dataset: str, download: bool = False) ->
             else:
                 GATE.record_call(interface, "failed", dataset=dataset)
             if status == 401 or code in AUTH_CODES:
-                _auth_refused_key = _key_fingerprint(key)
+                _auth_refused = True
                 store.set_auth_failed(SOURCE, store.utc_stamp(datetime.now(timezone.utc)))
-                logger.warning("LSE Data refused the API key (HTTP %s, %s); calls stop until the key changes or the app restarts", status, code)
+                logger.warning("LSE Data refused the API key (HTTP %s, %s); calls stop until a key is saved in Settings or the app restarts", status, code)
             raise LseDataError(status, code) from None
         except (requests.RequestException, FetchRefused, OSError) as e:
             GATE.record_call(interface, "failed", dataset=dataset)
@@ -187,7 +183,7 @@ class LseDataAdapter:
         key = api_key()
         if not key:
             return "no API key"
-        if _auth_refused_key == _key_fingerprint(key):
+        if _auth_refused:
             return "API key refused"
         if GATE.cooling:
             return "cooling down"

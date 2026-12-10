@@ -1477,7 +1477,7 @@ class TestDataSourceKeyRoutes:
     @pytest.fixture(autouse=True)
     def _latch(self, monkeypatch):
         from data_sources import lsedata
-        monkeypatch.setattr(lsedata, "_auth_refused_key", None)
+        monkeypatch.setattr(lsedata, "_auth_refused", False)
         monkeypatch.setattr("db.data_sources.set_auth_failed", lambda source, at: None)
 
     def test_save_sets_the_environment_and_the_env_file_without_touching_the_real_file(self, client, step_up_headers):
@@ -1499,10 +1499,10 @@ class TestDataSourceKeyRoutes:
 
     def test_saving_clears_the_refused_key_latch(self, client, step_up_headers, monkeypatch):
         from data_sources import lsedata
-        monkeypatch.setattr(lsedata, "_auth_refused_key", "fingerprint")
+        monkeypatch.setattr(lsedata, "_auth_refused", True)
         with patch("dotenv.set_key"), patch.dict(os.environ, {"LSE_DATA_API_KEY": ""}):
             assert client.post(self.SAVE, json={"api_key": "fresh-key"}, headers=step_up_headers).status_code == 200
-        assert lsedata._auth_refused_key is None
+        assert lsedata._auth_refused is False
 
     def test_unknown_source_is_404_and_writes_nothing(self, client, step_up_headers):
         with patch("dotenv.set_key") as set_key:
