@@ -200,7 +200,7 @@ class TestShortHistory:
     @patch("risk.risk_engine.time.sleep")
     @patch("risk.risk_engine.load_or_fetch_daily_history")
     def test_scan_logs_one_info_line_naming_short_tickers(self, mock_get_history, _sleep, caplog) -> None:
-        mock_get_history.side_effect = lambda t: pd.DataFrame({"Close": np.linspace(100, 110, 17)})
+        mock_get_history.side_effect = lambda t, **_: pd.DataFrame({"Close": np.linspace(100, 110, 17)})
         with caplog.at_level(logging.DEBUG, logger="risk.risk_engine"):
             update_all_tail_risks(["EBSV.XD", "^KS200"])
         short_lines = [r for r in caplog.records if "Tail risk skipped" in r.getMessage()]
@@ -208,6 +208,24 @@ class TestShortHistory:
         assert short_lines[0].levelno == logging.INFO
         assert "EBSV.XD, ^KS200" in short_lines[0].getMessage()
         assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+class TestStoredOnlyScan:
+    @patch("risk.risk_engine.time.sleep")
+    @patch("risk.risk_engine.load_or_fetch_daily_history")
+    def test_stored_only_reads_history_read_only_and_never_sleeps(self, mock_get_history, mock_sleep) -> None:
+        mock_get_history.return_value = pd.DataFrame({"Close": np.linspace(100, 110, 17)})
+        update_all_tail_risks(["AAA", "BBB"], stored_only=True)
+        assert [c.kwargs for c in mock_get_history.call_args_list] == [{"read_only": True}] * 2
+        mock_sleep.assert_not_called()
+
+    @patch("risk.risk_engine.time.sleep")
+    @patch("risk.risk_engine.load_or_fetch_daily_history")
+    def test_default_scan_fetches_and_paces_each_ticker(self, mock_get_history, mock_sleep) -> None:
+        mock_get_history.return_value = pd.DataFrame({"Close": np.linspace(100, 110, 17)})
+        update_all_tail_risks(["AAA", "BBB"])
+        assert [c.kwargs for c in mock_get_history.call_args_list] == [{"read_only": False}] * 2
+        assert mock_sleep.call_count == 2
 
 
 if __name__ == "__main__":

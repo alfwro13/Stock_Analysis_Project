@@ -116,7 +116,7 @@ def resume_interrupted_scans() -> None:
         logger.info("Startup: detected interrupted Tail Risk (universe) — resuming immediately.")
         log_sched_notification("Info", "Resuming interrupted Tail Risk (universe) scan after restart.")
         def _run_universe_tr():
-            run_tail_risk_scan(get_universe_tickers(), scan_type='tail_risk_universe')
+            run_tail_risk_scan(get_universe_tickers(), scan_type='tail_risk_universe', stored_only=True)
         _threading.Thread(target=_run_universe_tr, daemon=True).start()
         dispatched = True
 
@@ -431,10 +431,10 @@ def run_sentiment_scan():
         _mark_job_done(job_label("sentiment_scan_job"))
         record_job_run('sentiment_scan_job')
 
-def run_tail_risk_scan(tickers: list, scan_type: str | None = None) -> None:
+def run_tail_risk_scan(tickers: list, scan_type: str | None = None, *, stored_only: bool = False) -> None:
     """A failed child is reported here so the steps after it in the calling chain still run."""
     try:
-        run_child_job("tail_risk_scan", tickers=tickers, scan_type=scan_type)
+        run_child_job("tail_risk_scan", tickers=tickers, scan_type=scan_type, stored_only=stored_only)
     except ChildJobFailed as e:
         logger.error("Tail Risk (VaR) Scan failed: %s", e)
         log_sched_notification("Error", f"Tail Risk (VaR) Scan failed: {e}")
@@ -544,8 +544,7 @@ def run_weekend_universe_routine():
         all_tickers = get_universe_tickers()
         if all_tickers:
             run_daily_quant_scan(all_tickers, scan_type='universe')
-            logger.info("Universe Technicals complete. Proceeding to heavy metric crunch (VaR, Sentiment)...")
-            run_tail_risk_scan(all_tickers, scan_type='tail_risk_universe')
+            logger.info("Universe Technicals complete. Proceeding to sentiment and historical backfill...")
             update_all_sentiment(all_tickers)
             run_historical_backfill(tickers=all_tickers)
         else:
@@ -599,6 +598,7 @@ def run_universe_deep_sync_job():
     try:
         log_sched_notification("Scheduler", "Started Universe Deep Sync Pipeline...")
         run_universe_deep_sync()
+        run_tail_risk_scan(get_universe_tickers(), scan_type='tail_risk_universe', stored_only=True)
         log_sched_notification("Success", "Universe Deep Sync Pipeline job completed.")
     except Exception as e:
         logger.error("Universe Deep Sync Pipeline Failed: %s", e)

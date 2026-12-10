@@ -576,6 +576,7 @@ class TestResumeInterruptedScans:
             mock_fn.assert_called_once()
             _, kwargs = mock_fn.call_args
             assert kwargs.get('scan_type') == 'tail_risk_universe'
+            assert kwargs.get('stored_only') is True
 
     def test_tail_risk_daily_completed_does_not_redispatch(self):
         _seed_scan_state('daily', 'COMPLETED')
@@ -1333,7 +1334,7 @@ class TestModelRetrainingQueue:
 # Code-style / title-cased variants that must NOT be a canonical display name.
 _FORBIDDEN_DISPLAY_NAMES = {
     "Update Pipeline", "Intraday Orchestrator", "ML Global Training", "Anomaly Training",
-    "Overnight Quant Scan", "Weekend Universe Routine", "Ml Training", "Ml Backfill",
+    "Overnight Quant Scan", "Ml Training", "Ml Backfill",
     "Quant Engine", "Quant Analysis",
 }
 

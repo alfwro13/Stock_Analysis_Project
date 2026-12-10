@@ -14,10 +14,10 @@ logger = logging.getLogger(__name__)
 MIN_TAIL_RISK_BARS = 50
 
 
-def calculate_tail_risk(ticker: str, target_date: Optional[str] = None) -> bool:
+def calculate_tail_risk(ticker: str, target_date: Optional[str] = None, *, stored_only: bool = False) -> bool:
     """Historical Simulation VaR/CVaR at 95% CI; uses empirical percentiles to avoid the normal-distribution assumption (returns are leptokurtic). Returns True when the history is too short to compute."""
     try:
-        df = load_or_fetch_daily_history(ticker)
+        df = load_or_fetch_daily_history(ticker, read_only=stored_only)
         if df is None:
             df = pd.DataFrame()
 
@@ -76,7 +76,8 @@ def calculate_tail_risk(ticker: str, target_date: Optional[str] = None) -> bool:
     except Exception as e:
         logger.error("Fatal error calculating tail risk for %s: %s", ticker, e)
 
-def update_all_tail_risks(tickers: list, scan_type: str = None) -> None:
+def update_all_tail_risks(tickers: list, scan_type: str = None, *, stored_only: bool = False) -> None:
+    """stored_only reads the stored daily history without fetching, so the per-ticker pause that paces Yahoo is skipped: for the universe-wide pass, whose history the Update Pipeline refreshes."""
     if not tickers:
         logger.warning("Ticker list is empty. Aborting tail risk scan.")
         return
@@ -130,9 +131,10 @@ def update_all_tail_risks(tickers: list, scan_type: str = None) -> None:
     logger.info("Initiating Tail Risk (VaR) Scan for %s assets...", len(process_tickers))
     too_short = []
     for ticker in process_tickers:
-        if calculate_tail_risk(ticker):
+        if calculate_tail_risk(ticker, stored_only=stored_only):
             too_short.append(ticker)
-        time.sleep(random.uniform(0.5, 1.5))
+        if not stored_only:
+            time.sleep(random.uniform(0.5, 1.5))
         if scan_type:
             conn = None
             try:

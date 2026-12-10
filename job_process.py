@@ -43,10 +43,10 @@ def _train_global_models() -> bool:
     return classifier_ok and quantile_ok
 
 
-def _scan_tail_risk(tickers: list, scan_type: str | None) -> bool:
+def _scan_tail_risk(tickers: list, scan_type: str | None, stored_only: bool = False) -> bool:
     from risk.risk_engine import update_all_tail_risks
 
-    update_all_tail_risks(tickers, scan_type=scan_type)
+    update_all_tail_risks(tickers, scan_type=scan_type, stored_only=stored_only)
     return True
 
 
