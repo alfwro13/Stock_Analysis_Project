@@ -77,13 +77,113 @@ class TestScheduling:
             scheduler_engine.reload_scheduler()
 
 
+def _chain_config(after_collector, collector_enabled=True, finviz_enabled=True, check_enabled=True):
+    return {"SCHEDULING": {"DATA_SOURCE_COLLECTOR": {"ENABLED": collector_enabled, "TIME": "21:45"},
+                           "DATA_SOURCE_CHECK": {"ENABLED": check_enabled, "TIME": "21:55", "AFTER_COLLECTOR": after_collector}},
+            "DATA_SOURCES": {"finviz": {"enabled": finviz_enabled}}}
+
+
+class TestAfterCollector:
+    def test_the_default_is_on(self):
+        import config as _config
+        assert _config.DEFAULT_CONFIG["SCHEDULING"]["DATA_SOURCE_CHECK"]["AFTER_COLLECTOR"] is True
+
+    @pytest.mark.parametrize("after, finviz_on, collector_on, unavailable, check_cron", [
+        (True, True, True, None, False),
+        (True, False, True, None, True),
+        (True, True, False, None, True),
+        (True, False, True, "finviz and LSE Data are both switched off", False),
+        (False, True, True, None, True),
+    ])
+    def test_the_check_has_its_own_cron_unless_it_follows_a_scheduled_collector(self, after, finviz_on, collector_on, unavailable, check_cron):
+        cfg = _chain_config(after, collector_enabled=collector_on, finviz_enabled=finviz_on)
+        try:
+            with patch("scheduling.scheduler_engine.load_config", return_value=cfg), patch("data_sources.check.unavailable", return_value=unavailable):
+                scheduler_engine.reload_scheduler()
+                job = scheduler_engine.scheduler.get_job("data_source_check_job")
+                collector_job = scheduler_engine.scheduler.get_job("data_source_collector_job")
+            assert (job is not None) is check_cron
+            assert (collector_job is not None) is (finviz_on and collector_on)
+            if job:
+                fields = {f.name: str(f) for f in job.trigger.fields}
+                assert (fields["hour"], fields["minute"]) == ("21", "55")
+        finally:
+            scheduler_engine.reload_scheduler()
+
+    @pytest.mark.parametrize("counts_update, chained", [
+        ({"tickers": 3, "stored": 3}, True),
+        ({"tickers": 0}, True),
+        ({"tickers": 0, "stopped": "Finviz is switched off"}, False),
+        ({"tickers": 2, "stopped": "Finviz refused requests and is cooling down"}, True),
+    ])
+    def test_the_collector_queues_the_check_only_when_it_ran(self, counts_update, chained):
+        from data_sources import collector
+        counts = {**collector._empty_counts(), **counts_update}
+        with patch("data_sources.collector.run_collector", return_value=counts), patch("scheduling.scheduler_jobs.log_sched_notification"), \
+             patch("scheduling.scheduler_jobs.record_job_run"), patch("scheduling.scheduler_jobs.chain_after_run") as chain:
+            scheduler_jobs.run_data_source_collector_job()
+        if chained:
+            chain.assert_called_once_with(scheduler_jobs._run_chained_data_source_check)
+        else:
+            chain.assert_not_called()
+
+    def test_a_collector_crash_does_not_queue_the_check(self):
+        with patch("data_sources.collector.run_collector", side_effect=RuntimeError("boom")), patch("scheduling.scheduler_jobs.log_sched_notification"), \
+             patch("scheduling.scheduler_jobs.record_job_run"), patch("scheduling.scheduler_jobs.chain_after_run") as chain:
+            scheduler_jobs.run_data_source_collector_job()
+        chain.assert_not_called()
+
+    @pytest.mark.parametrize("check_enabled, after, running, runs", [
+        (True, True, False, True), (False, True, False, False), (True, False, False, False), (True, True, True, False),
+    ])
+    def test_the_chained_runner_respects_both_switches_and_a_running_check(self, check_enabled, after, running, runs):
+        cfg = _chain_config(after, check_enabled=check_enabled)
+        with patch("scheduling.scheduler_jobs.load_config", return_value=cfg), patch("scheduling.scheduler_jobs.is_job_running", return_value=running), \
+             patch("scheduling.scheduler_jobs._run_tracked_job") as tracked:
+            scheduler_jobs._run_chained_data_source_check("scheduled")
+        if runs:
+            tracked.assert_called_once_with("data_source_check_job", "scheduled", scheduler_jobs.run_data_source_check_job)
+        else:
+            tracked.assert_not_called()
+
+    def test_a_collector_run_now_does_not_chain_a_check_that_keeps_its_own_time(self):
+        """Collector schedule off but finviz on: the check has its own cron, so a collector Run Now must not add a second check run."""
+        cfg = _chain_config(True, collector_enabled=False)
+        with patch("scheduling.scheduler_jobs.load_config", return_value=cfg), patch("scheduling.scheduler_jobs.is_job_running", return_value=False), \
+             patch("scheduling.scheduler_jobs._run_tracked_job") as tracked:
+            scheduler_jobs._run_chained_data_source_check("manual")
+        tracked.assert_not_called()
+
+    def test_the_workflow_node_is_chained_only_while_it_follows_a_scheduled_collector(self):
+        from scheduling.scheduler_monitor import build_workflow_graph
+        def node(cfg):
+            with patch("config.load_config", return_value=cfg):
+                return next(n for n in build_workflow_graph()["nodes"] if n["id"] == "data_source_check_job")
+        chained = node(_chain_config(True))
+        assert chained["chained_from"] == "data_source_collector_job" and chained["enabled"] is True and chained["schedule"] is None
+        fallback = node(_chain_config(True, finviz_enabled=False))
+        assert "chained_from" not in fallback
+        assert "chained_from" not in node(_chain_config(False))
+
+
 class TestSettingsAndRunNow:
     def test_settings_save_round_trips_the_block(self, client, step_up_headers):
         import config as _config
-        block = {"ENABLED": False, "TIME": "22:15"}
+        block = {"ENABLED": False, "AFTER_COLLECTOR": False, "TIME": "22:15"}
         resp = client.post("/api/settings", json={"SCHEDULING": {"DATA_SOURCE_CHECK": block}}, headers=step_up_headers)
         assert resp.status_code == 200, resp.text
         assert _config.load_config()["SCHEDULING"]["DATA_SOURCE_CHECK"] == block
+
+    @pytest.mark.parametrize("after", [True, False])
+    def test_after_collector_round_trips(self, client, step_up_headers, after):
+        import config as _config
+        resp = client.post("/api/settings", json={"SCHEDULING": {"DATA_SOURCE_CHECK": {"AFTER_COLLECTOR": after}}}, headers=step_up_headers)
+        assert resp.status_code == 200, resp.text
+        assert _config.load_config()["SCHEDULING"]["DATA_SOURCE_CHECK"]["AFTER_COLLECTOR"] is after
+
+    def test_a_non_bool_after_collector_is_refused(self, client, step_up_headers):
+        resp = client.post("/api/settings", json={"SCHEDULING": {"DATA_SOURCE_CHECK": {"AFTER_COLLECTOR": "maybe"}}}, headers=step_up_headers)
+        assert resp.status_code == 422
 
     @pytest.mark.parametrize("time_value", ["7am", "25:00"])
     def test_a_bad_time_is_refused(self, client, step_up_headers, time_value):
@@ -110,7 +210,7 @@ class TestSettingsAndRunNow:
 
     def test_the_settings_page_renders_the_check_controls_and_the_diagnostics_table(self, client):
         html = client.get("/settings").text
-        for needle in ("DATA_SOURCE_CHECK_ENABLED", "DATA_SOURCE_CHECK_TIME", "data-source-check-run", "diag-data-source-disagreements-body", "/data-sources/check-log"):
+        for needle in ("DATA_SOURCE_CHECK_ENABLED", "DATA_SOURCE_CHECK_TIME", "DATA_SOURCE_CHECK_AFTER_COLLECTOR", "Run after Data Source Collector", "data-source-check-run", "diag-data-source-disagreements-body", "/data-sources/check-log"):
             assert needle in html
 
 

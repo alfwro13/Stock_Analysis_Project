@@ -6,7 +6,7 @@ from threading import Lock
 
 from accounts.account_reminders_engine import reminder_job_display_name
 from db.account_store import get_account
-from scheduling.scheduler_manifest import JOB_GRAPH, _DYNAMIC_ETF_RE, _DYNAMIC_ACCOUNT_SCRAPER_RE, _DYNAMIC_ACCOUNT_TOPUP_RE, _DYNAMIC_ACCOUNT_REMINDER_RE, _resolve_manifest, job_label
+from scheduling.scheduler_manifest import JOB_GRAPH, _DYNAMIC_ETF_RE, _DYNAMIC_ACCOUNT_SCRAPER_RE, _DYNAMIC_ACCOUNT_TOPUP_RE, _DYNAMIC_ACCOUNT_REMINDER_RE, _resolve_manifest, job_label, chained_parent
 from constants import SCHEDULER_RUN_HISTORY_LIMIT
 from time_engine import get_user_tz, now_local, parse_stored_utc
 
@@ -129,6 +129,11 @@ def _chained_job_status(node: dict, last_run: datetime) -> tuple[str, str]:
     return "green", "ok"
 
 
+def _load_config() -> dict:
+    from config import load_config
+    return load_config()
+
+
 def _chained_job_enabled(job_id: str) -> bool:
     """A chained job has no trigger; its Settings switch (the config key mapped to it) decides whether the parent job starts it."""
     from config import load_config
@@ -137,7 +142,7 @@ def _chained_job_enabled(job_id: str) -> bool:
     return any(bool(scheduling.get(key, {}).get("ENABLED")) for key, mapped in CONFIG_KEY_TO_JOB.items() if mapped == job_id)
 
 
-def _build_node(job_id: str, meta: dict, job, run_row: dict, parent_run: dict | None = None) -> dict:
+def _build_node(job_id: str, meta: dict, job, run_row: dict, parent_run: dict | None = None, config: dict | None = None) -> dict:
     if meta.get("category") == "external":
         return {
             "id": job_id,
@@ -174,7 +179,7 @@ def _build_node(job_id: str, meta: dict, job, run_row: dict, parent_run: dict | 
             "status_reason": "Manual data entry — not a scheduled job",
             "settings_anchor": meta.get("settings_anchor"),
         }
-    chained_from = meta.get("chained_from")
+    chained_from = chained_parent(job_id, config if config is not None else _load_config())
     enabled = _chained_job_enabled(job_id) if chained_from else job is not None
     schedule = None
     if enabled and job is not None:
@@ -232,19 +237,21 @@ def build_workflow_graph() -> dict:
     from scheduling.scheduler_engine import scheduler, get_all_job_last_runs
     runs = get_all_job_last_runs()
     live = {j.id: j for j in scheduler.get_jobs()}
+    config = _load_config()
     nodes, seen = [], set()
     for job_id, meta in JOB_GRAPH.items():
         if meta.get("dynamic"):
             continue
-        parent_run = runs.get(meta["chained_from"]) if meta.get("chained_from") else None
-        nodes.append(_build_node(job_id, meta, live.get(job_id), runs.get(job_id, {}), parent_run))
+        parent_id = chained_parent(job_id, config)
+        parent_run = runs.get(parent_id) if parent_id else None
+        nodes.append(_build_node(job_id, meta, live.get(job_id), runs.get(job_id, {}), parent_run, config))
         seen.add(job_id)
     for job_id, job in live.items():
         if job_id in seen:
             continue
         meta = _resolve_manifest(job_id)
         if meta is not None:
-            nodes.append(_build_node(job_id, meta, job, runs.get(job_id, {})))
+            nodes.append(_build_node(job_id, meta, job, runs.get(job_id, {}), None, config))
     edges = _derive_edges(nodes)
     return {"nodes": nodes, "edges": edges}
 

@@ -256,6 +256,11 @@ class TestCollectorTickers:
 
 
 class TestRunner:
+    @pytest.fixture(autouse=True)
+    def _no_chained_check(self):
+        with patch("scheduling.scheduler_jobs.chain_after_run"):
+            yield
+
     def test_the_runner_records_the_run_and_notifies(self):
         counts = {**collector._empty_counts(), "tickers": 2, "stored": 2}
         sent = []

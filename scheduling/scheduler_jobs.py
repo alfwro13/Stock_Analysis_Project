@@ -1260,8 +1260,10 @@ def run_data_source_collector_job():
     """Data Source Collector: one pass of finviz quote pages over the US Portfolio/Watchlist into the point-in-time stores."""
     from data_sources.collector import run_collector, summary
     _mark_job_started(job_label("data_source_collector_job"))
+    ran = False
     try:
         counts = run_collector()
+        ran = bool(counts["tickers"] or not counts["stopped"])
         trouble = counts["failed"] or counts["unverified"] or counts["stopped"]
         log_sched_notification("Warning" if trouble else "Success", summary(counts))
     except Exception as e:
@@ -1270,6 +1272,22 @@ def run_data_source_collector_job():
     finally:
         _mark_job_done(job_label("data_source_collector_job"))
         record_job_run("data_source_collector_job")
+    if ran:
+        chain_after_run(_run_chained_data_source_check)
+
+
+def _run_chained_data_source_check(trigger_source: str):
+    """Runs only while the check is in chained mode, so a collector Run Now never adds a second run to a check that keeps its own time."""
+    from scheduling.scheduler_manifest import chained_parent
+    config = load_config()
+    if not config.get("SCHEDULING", {}).get("DATA_SOURCE_CHECK", {}).get("ENABLED", False):
+        return
+    if chained_parent("data_source_check_job", config) != "data_source_collector_job":
+        return
+    if is_job_running("data_source_check_job"):
+        logger.info("Data Source Check is already running; the chained run is skipped.")
+        return
+    _run_tracked_job("data_source_check_job", trigger_source, run_data_source_check_job)
 
 
 def run_data_source_check_job():
