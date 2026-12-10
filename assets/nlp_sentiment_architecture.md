@@ -197,7 +197,7 @@ And the Hub applies stricter rate limits. Providing a token suppresses this and 
 
 ### How to configure
 
-**Settings UI:** Open Settings → Machine Learning & AI Engine → **🤗 HuggingFace API Token**. Enter your token and click **💾 Save HF Token**. You can verify it first with **🧪 Verify Token**, which calls the HuggingFace `/api/whoami` endpoint server-side and displays the authenticated username.
+**Settings UI:** Open Settings → Machine Learning & AI Engine → **🤗 HuggingFace API Token**. Enter your token and press the page Save button. You can verify it first with **🧪 Verify Token**, which calls the HuggingFace `/api/whoami` endpoint server-side and displays the authenticated username.
 
 **Storage:** The token is written to `.env` (never to `config.json`) via `python-dotenv.set_key()` and immediately applied to `os.environ["HF_TOKEN"]`. Since `config.py` calls `load_dotenv()` at import time, the token is available on subsequent restarts without any manual action.
 

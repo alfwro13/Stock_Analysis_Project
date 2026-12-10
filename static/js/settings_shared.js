@@ -1,6 +1,7 @@
 var currentDiscoveredAccounts = JSON.parse(document.getElementById('discoveredAccountsData').textContent);
 var macroInitState = JSON.parse(document.getElementById('macroInitState').textContent);
 var stepUpPending = null;
+var stepUpDeclinedInSave = false;
 
 function promptStepUp() {
     if (stepUpPending) return stepUpPending;
@@ -56,7 +57,10 @@ function promptStepUp() {
 async function stepUpFetch(url, options) {
     const res = await fetch(url, options);
     if (res.status !== 403 || !res.headers.get('X-Step-Up-Required')) return res;
-    return (await promptStepUp()) ? fetch(url, options) : res;
+    if (stepUpDeclinedInSave) return res;
+    if (await promptStepUp()) return fetch(url, options);
+    if (settingsSaving) stepUpDeclinedInSave = true;
+    return res;
 }
 
 function setStatus(elId, type, msg) {
@@ -111,13 +115,133 @@ function setBoxStatus(elId, type, htmlMsg) {
     el.className = 'status-msg-sm ' + (type === 'success' ? 'box-success' : type === 'error' ? 'box-error' : type === 'warning' ? 'box-warning' : 'box-info');
 }
 
-async function saveSettings(silent = false) {
-    const btn = document.querySelector('.btn-save');
+var saveGroups = {};
+var settingsMainDirty = false;
+var settingsMainDirtyCards = new Set();
+var settingsSaving = false;
+var SETTINGS_SAVE_LABEL = '💾 Save & Apply System Settings';
 
-    if (!silent) {
-        btn.disabled = true;
-        btn.innerText = "Saving Configuration...";
+function registerSaveGroup(id, label, send) {
+    saveGroups[id] = { label: label, send: send, dirty: false };
+}
+
+function dirtySaveGroupIds() {
+    return Object.keys(saveGroups).filter(id => saveGroups[id].dirty);
+}
+
+function settingsUnsavedCount() {
+    return dirtySaveGroupIds().length + (settingsMainDirty ? 1 : 0);
+}
+
+function clearSaveGroup(id) {
+    if (!saveGroups[id]) return;
+    saveGroups[id].dirty = false;
+    updateUnsavedUi();
+}
+
+function clearMainDirty() {
+    settingsMainDirty = false;
+    settingsMainDirtyCards.clear();
+    updateUnsavedUi();
+}
+
+function discardAllUnsaved() {
+    dirtySaveGroupIds().forEach(id => { saveGroups[id].dirty = false; });
+    clearMainDirty();
+}
+
+function addUnsavedBadge(parent) {
+    if (!parent || parent.querySelector(':scope > .unsaved-badge')) return;
+    const badge = document.createElement('span');
+    badge.className = 'unsaved-badge';
+    badge.textContent = 'Unsaved';
+    parent.appendChild(badge);
+}
+
+function updateUnsavedUi() {
+    const count = settingsUnsavedCount();
+    const btn = document.getElementById('settings-save-btn');
+    const bar = document.getElementById('settings-save-bar');
+    document.querySelectorAll('.unsaved-badge').forEach(el => el.remove());
+    if (btn && !settingsSaving) {
+        btn.textContent = count ? '💾 Save (' + count + ' unsaved)' : SETTINGS_SAVE_LABEL;
+        btn.classList.toggle('settings-save-unsaved', count > 0);
     }
+    if (bar) bar.classList.toggle('settings-save-bar-pinned', count > 0);
+    const cards = new Set(settingsMainDirtyCards);
+    dirtySaveGroupIds().forEach(id => {
+        const host = document.querySelector('[data-save-group="' + id + '"]');
+        if (!host) return;
+        const card = host.closest('details.settings-card');
+        if (card) cards.add(card);
+        const panel = host.closest('.settings-panel, .settings-panel-sm, .settings-panel-md');
+        if (panel) addUnsavedBadge(panel.querySelector('.settings-panel-header'));
+    });
+    cards.forEach(card => addUnsavedBadge(card.querySelector(':scope > summary')));
+}
+
+function onSettingsEdit(e) {
+    const t = e.target;
+    if (!t.matches || !t.matches('input, select, textarea') || !t.closest('.settings-col') || t.closest('[data-no-dirty]')) return;
+    const host = t.closest('[data-save-group]');
+    if (host) {
+        const group = saveGroups[host.dataset.saveGroup];
+        if (!group) return;
+        group.dirty = true;
+    } else {
+        settingsMainDirty = true;
+        const card = t.closest('details.settings-card');
+        if (card) settingsMainDirtyCards.add(card);
+    }
+    updateUnsavedUi();
+}
+
+document.addEventListener('input', onSettingsEdit);
+document.addEventListener('change', onSettingsEdit);
+
+window.addEventListener('beforeunload', e => {
+    if (!settingsUnsavedCount()) return;
+    e.preventDefault();
+    e.returnValue = '';
+});
+
+var pendingLeaveUrl = null;
+
+function leaveSettings(url) {
+    discardAllUnsaved();
+    window.location.href = url;
+}
+
+document.addEventListener('click', e => {
+    if (!settingsUnsavedCount() || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const link = e.target.closest && e.target.closest('a[href]');
+    if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
+    const raw = link.getAttribute('href');
+    if (raw.startsWith('#')) return;
+    const url = new URL(link.href, window.location.href);
+    if (url.origin !== window.location.origin) return;
+    if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) return;
+    e.preventDefault();
+    pendingLeaveUrl = url.href;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('unsavedLeaveModal')).show();
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+    const modalEl = document.getElementById('unsavedLeaveModal');
+    document.getElementById('unsavedLeaveDiscard').addEventListener('click', () => leaveSettings(pendingLeaveUrl));
+    document.getElementById('unsavedLeaveSave').addEventListener('click', () => {
+        modalEl.addEventListener('hidden.bs.modal', async () => {
+            if (await saveSettings()) leaveSettings(pendingLeaveUrl);
+        }, { once: true });
+        bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    });
+});
+
+async function saveSettings(silent = false) {
+    if (settingsSaving) return false;
+    const btn = document.getElementById('settings-save-btn');
+    const pendingGroups = dirtySaveGroupIds();
+    const sendMain = settingsMainDirty || pendingGroups.length === 0;
 
     const activeAccounts = [];
     document.querySelectorAll('.ghostfolio-account-checkbox').forEach((cb) => {
@@ -159,6 +283,7 @@ async function saveSettings(silent = false) {
         "YAHOO_IPV6_ADDRESS": document.getElementById('YAHOO_IPV6_ADDRESS').value.trim(),
         "YAHOO_USE_IPV4": document.getElementById('YAHOO_USE_IPV4').checked,
         "YAHOO_USE_IPV6": document.getElementById('YAHOO_USE_IPV6').checked,
+        "MCP_PUBLIC_HOST": document.getElementById('mcp_public_host').value.trim(),
         "GHOSTFOLIO_ENABLED": document.getElementById('GHOSTFOLIO_ENABLED').checked,
         "GHOSTFOLIO_ACCOUNTS": {
             "discovered": currentDiscoveredAccounts,
@@ -745,47 +870,88 @@ async function saveSettings(silent = false) {
         }
     };
 
-    try {
-        const [response, smtpResponse] = await Promise.all([
-            stepUpFetch('/api/settings', {
+    const dataSources = collectDataSources();
+    if (dataSources) payload.DATA_SOURCES = dataSources;
+
+    settingsSaving = true;
+    stepUpDeclinedInSave = false;
+    if (!silent) {
+        btn.disabled = true;
+        btn.textContent = "Saving Configuration...";
+    }
+
+    const failures = [];
+    let abort = false;
+    let savedMain = false;
+
+    async function readError(res, fallback) {
+        const result = await res.json().catch(() => ({}));
+        if (result.message) return result.message;
+        if (Array.isArray(result.detail)) return result.detail.map(d => d.loc.join('.') + ': ' + d.msg).join('; ');
+        return typeof result.detail === 'string' ? result.detail : fallback;
+    }
+
+    if (sendMain) {
+        try {
+            const response = await stepUpFetch('/api/settings', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
-            }),
-            stepUpFetch('/api/save-smtp-settings', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(smtpPayload())
-            })
-        ]);
-
-        const result = await response.json();
-        if (smtpResponse.ok) markSecretSaved('SMTP_PASS');
-
-        if (!silent) {
-            if (response.ok && smtpResponse.ok) {
-                setStatus('status-msg', 'success', "Settings saved. Background schedulers restarted dynamically.");
-            } else if (!response.ok) {
-                const errMsg = result.message || (result.detail ? (Array.isArray(result.detail) ? result.detail.map(d => d.loc.join('.') + ': ' + d.msg).join('; ') : result.detail) : 'Unknown error');
-                setStatus('status-msg', 'error', errMsg);
+            });
+            if (!response.ok) {
+                abort = true;
+                failures.push('Settings: ' + await readError(response, 'Unknown error'));
             } else {
-                const smtpResult = await smtpResponse.json();
-                setStatus('status-msg', 'error', 'Mail settings: ' + (smtpResult.detail || 'Failed to save.'));
+                const smtpResponse = await stepUpFetch('/api/save-smtp-settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(smtpPayload())
+                });
+                if (smtpResponse.ok) {
+                    markSecretSaved('SMTP_PASS');
+                    savedMain = true;
+                    clearMainDirty();
+                    const hostEl = document.getElementById('mcp_public_host');
+                    hostEl.dataset.edited = '';
+                    if (typeof loadMcpRemote === 'function') loadMcpRemote();
+                    if (typeof loadDataSources === 'function') loadDataSources();
+                } else {
+                    abort = true;
+                    failures.push('Mail settings: ' + await readError(smtpResponse, 'Failed to save.'));
+                }
             }
-        }
-    } catch (error) {
-        if (!silent) {
-            setStatus('status-msg', 'error', "Network Error while saving.");
+        } catch (error) {
+            abort = true;
+            failures.push('Settings: network error while saving.');
         }
     }
 
-    if (!silent) {
-        setTimeout(() => {
-            btn.disabled = false;
-            btn.innerText = "💾 Save & Apply System Settings";
-            document.getElementById('status-msg').innerText = "";
-        }, 5000);
+    for (const id of pendingGroups) {
+        if (abort) {
+            failures.push(saveGroups[id].label + ': not saved because the main settings were not saved.');
+            continue;
+        }
+        try {
+            const outcome = await saveGroups[id].send();
+            if (outcome && outcome.ok) clearSaveGroup(id);
+            else failures.push(saveGroups[id].label + (outcome && outcome.message ? ': ' + outcome.message : ': not saved.'));
+        } catch (error) {
+            failures.push(saveGroups[id].label + ': network error while saving.');
+        }
     }
+
+    settingsSaving = false;
+    updateUnsavedUi();
+    if (!silent) {
+        btn.disabled = false;
+        if (failures.length) {
+            setStatus('status-msg', 'error', 'Not saved: ' + failures.join(' | '));
+        } else {
+            setStatus('status-msg', 'success', savedMain ? "Settings saved. Background schedulers restarted dynamically." : "Settings saved.");
+            setTimeout(() => { document.getElementById('status-msg').innerText = ""; }, 5000);
+        }
+    }
+    return failures.length === 0;
 }
 
 (function() {

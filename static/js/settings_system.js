@@ -476,8 +476,8 @@ function _dsLimitInput(row, key) {
 }
 
 function _dsRenderPanel(row) {
-    const panel = _dsEl('div', null, 'settings-panel border-left-cyan');
-    const head = _dsEl('h4', row.label + ' ', 'settings-panel-header text-cyan');
+    const panel = _dsEl('div', null, 'mb-15');
+    const head = _dsEl('h5', row.label + ' ', 'settings-panel-header text-cyan');
     head.appendChild(_dsEl('span', row.state, _dsStateClass(row.state)));
     panel.appendChild(head);
     if (!row.settings) {
@@ -546,7 +546,16 @@ function loadDataSources() {
             if (data.status !== 'success') throw new Error('status');
             _dsRows = data.sources || [];
             const container = document.getElementById('data-sources-panels');
+            const edits = {};
+            if (container && settingsMainDirty) {
+                container.querySelectorAll('[data-ds-key]').forEach(el => { edits[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
+            }
             if (container) container.replaceChildren(..._dsRows.map(_dsRenderPanel));
+            Object.keys(edits).forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                if (el.type === 'checkbox') el.checked = edits[id]; else el.value = edits[id];
+            });
             _dsRenderDiagnostics(_dsRows);
             _dsSyncUsageSelect(_dsRows);
         })
@@ -626,51 +635,58 @@ async function _dsReadMessage(res) {
     return typeof text === 'string' ? text : (res.ok ? 'Done.' : 'Request failed.');
 }
 
-async function saveDataSources() {
+function collectDataSources() {
     const section = {};
     _dsRows.filter(r => r.settings).forEach(r => {
         const cfg = {};
         Object.keys(r.settings).forEach(k => {
             const el = document.getElementById('ds-' + r.source + '-' + k);
-            cfg[k] = k === 'enabled' ? el.checked : Number(el.value);
+            if (el) cfg[k] = k === 'enabled' ? el.checked : Number(el.value);
         });
         section[r.source] = cfg;
     });
-    _dsShowMessage('data-sources-save-msg', 'info', 'Saving...');
-    try {
-        const res = await stepUpFetch('/api/settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ DATA_SOURCES: section }),
-        });
-        _dsShowMessage('data-sources-save-msg', res.ok ? 'success' : 'error', await _dsReadMessage(res));
-        if (res.ok) await loadDataSources();
-    } catch (e) {
-        _dsShowMessage('data-sources-save-msg', 'error', 'Request failed.');
-    }
+    return Object.keys(section).length ? section : null;
 }
 
-async function dataSourceKeyAction(source, action) {
-    const id = 'data-source-key-' + source;
-    const msgId = id + '-msg';
-    const encoded = encodeURIComponent(source);
-    const isSave = action === 'save';
-    const url = '/api/data-sources/' + encoded + (isSave ? '/api-key' : '/test-key');
-    const options = { method: 'POST' };
-    if (isSave) {
-        options.headers = { 'Content-Type': 'application/json' };
-        options.body = JSON.stringify({ api_key: secretValue(id), clear: secretClear(id) });
-    }
-    _dsShowMessage(msgId, 'info', isSave ? 'Saving...' : 'Testing...');
+async function testDataSourceKey(source) {
+    const msgId = 'data-source-key-' + source + '-msg';
+    _dsShowMessage(msgId, 'info', 'Testing...');
     try {
-        const res = await stepUpFetch(url, options);
+        const res = await stepUpFetch('/api/data-sources/' + encodeURIComponent(source) + '/test-key', { method: 'POST' });
         _dsShowMessage(msgId, res.ok ? 'success' : 'error', await _dsReadMessage(res));
-        if (res.ok && isSave) markSecretSaved(id);
         await loadDataSources();
     } catch (e) {
         _dsShowMessage(msgId, 'error', 'Request failed.');
     }
 }
+
+async function saveDataSourceKeys() {
+    const failed = [];
+    for (const el of document.querySelectorAll('[data-ds-key-input]')) {
+        const source = el.dataset.dsKeyInput;
+        const id = 'data-source-key-' + source;
+        if (secretValue(id) === '' && !secretClear(id)) continue;
+        const msgId = id + '-msg';
+        _dsShowMessage(msgId, 'info', 'Saving...');
+        try {
+            const res = await stepUpFetch('/api/data-sources/' + encodeURIComponent(source) + '/api-key', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ api_key: secretValue(id), clear: secretClear(id) }),
+            });
+            const text = await _dsReadMessage(res);
+            _dsShowMessage(msgId, res.ok ? 'success' : 'error', text);
+            if (res.ok) markSecretSaved(id); else failed.push(source + ': ' + text);
+        } catch (e) {
+            _dsShowMessage(msgId, 'error', 'Request failed.');
+            failed.push(source + ': request failed.');
+        }
+    }
+    await loadDataSources();
+    return failed.length ? { ok: false, message: failed.join('; ') } : { ok: true };
+}
+
+registerSaveGroup('data-source-keys', 'Data Sources API keys', saveDataSourceKeys);
 
 document.addEventListener('DOMContentLoaded', () => {
     const select = document.getElementById('data-sources-usage-select');
@@ -683,8 +699,8 @@ document.addEventListener('DOMContentLoaded', () => {
             window.open('/data-sources/usage?source=' + encodeURIComponent(tr.dataset.dsSource) + '&date=' + encodeURIComponent(tr.dataset.dsDate), '_blank');
         });
     }
-    document.querySelectorAll('[data-ds-key-action]').forEach(btn => {
-        btn.addEventListener('click', () => dataSourceKeyAction(btn.dataset.dsSource, btn.dataset.dsKeyAction));
+    document.querySelectorAll('[data-ds-test-key]').forEach(btn => {
+        btn.addEventListener('click', () => testDataSourceKey(btn.dataset.dsTestKey));
     });
 });
 

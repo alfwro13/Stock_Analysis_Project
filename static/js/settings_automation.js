@@ -166,9 +166,6 @@ async function triggerMacroRun() {
 }
 
 async function saveHFToken() {
-    const btn = document.querySelector('button[onclick="saveHFToken()"]');
-    btn.disabled = true;
-    btn.innerText = '⏳ Saving…';
     setStatus('hf-status-msg', 'info', 'Saving…');
     try {
         const res = await stepUpFetch('/api/save-hf-token', {
@@ -177,16 +174,21 @@ async function saveHFToken() {
             body: JSON.stringify({ HF_TOKEN: secretValue('HF_TOKEN').trim(), CLEAR_HF_TOKEN: secretClear('HF_TOKEN') }),
         });
         const data = await res.json().catch(() => ({}));
-        if (res.ok) markSecretSaved('HF_TOKEN');
-        setStatus('hf-status-msg', res.ok ? 'success' : 'error',
-            res.ok ? 'HF Token saved.' : (data.detail || 'Failed to save.'));
+        if (res.ok) {
+            markSecretSaved('HF_TOKEN');
+            setStatus('hf-status-msg', 'success', 'HF Token saved.');
+            return { ok: true };
+        }
+        const message = data.detail || 'Failed to save.';
+        setStatus('hf-status-msg', 'error', message);
+        return { ok: false, message };
     } catch (e) {
         setStatus('hf-status-msg', 'error', 'Network error while saving.');
-    } finally {
-        btn.disabled = false;
-        btn.innerText = '💾 Save HF Token';
+        return { ok: false, message: 'network error while saving.' };
     }
 }
+
+registerSaveGroup('hf-token', 'HuggingFace API token', saveHFToken);
 
 async function testHFToken() {
     const btn = document.querySelector('button[onclick="testHFToken()"]');

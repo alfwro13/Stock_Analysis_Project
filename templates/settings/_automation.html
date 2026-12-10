@@ -221,7 +221,7 @@
                 </div>
 
                 {% set anomaly_cfg = config.NOTIFICATIONS.ANOMALY_ALERTS if config.NOTIFICATIONS.ANOMALY_ALERTS else {} %}
-                <div class="settings-panel border-left-green">
+                <div class="settings-panel border-left-green" data-no-dirty>
                     <h4 class="settings-panel-header text-green">🔬 Isolation Forest Anomaly Detection</h4>
                     <p class="settings-desc-sm">Trains a per-ticker unsupervised Isolation Forest model on 6-dimensional market features (volume ratio, RSI, daily return, SMA distance, volatility, beta). Runs nightly at 18:30. Anomaly scores are written intraday and displayed on each stock detail page.</p>
                     <div class="checkbox-group">
@@ -272,11 +272,10 @@
                     <button type="button" class="btn btn-primary mt-0" onclick="triggerSentimentScan()">▶️ Run Sentiment Scan Now</button>
                 </div>
 
-                <div class="settings-panel-sm border-left-cyan">
+                <div class="settings-panel-sm border-left-cyan" data-save-group="hf-token">
                     <h4 class="settings-panel-header text-cyan">🤗 HuggingFace API Token</h4>
                     <p class="settings-desc-sm">Optional. Suppresses unauthenticated-request warnings and enables higher rate limits when downloading or updating FinBERT and other HuggingFace models. Get a free token at <a href="https://huggingface.co/settings/tokens" target="_blank" class="text-cyan">huggingface.co/settings/tokens</a>.</p>
                     {{ secret_field("HF_TOKEN", "HuggingFace Token", secrets_set.HF_TOKEN, placeholder="hf_xxxxxxxxxxxxxxxxxxxx") }}
-                    <button type="button" class="btn btn-primary mt-0" onclick="saveHFToken()">💾 Save HF Token</button>
                     <button type="button" class="btn btn-primary mt-0" onclick="testHFToken()">🧪 Verify Token</button>
                     <div id="hf-status-msg"></div>
                 </div>

@@ -228,7 +228,7 @@ class TestCard:
     def test_the_panel_follows_the_write_access_panel_and_has_its_controls(self, client):
         html = client.get("/settings").text
         assert html.index('id="mcp-write-panel"') < html.index('id="mcp-research-panel"')
-        for element in ('id="MCP_RESEARCH_ENABLED"', "toggleMcpResearch(this)", "saveMcpResearchLimits()", "Let the assistant research tickers",
+        for element in ('id="MCP_RESEARCH_ENABLED"', "toggleMcpResearch(this)", 'data-save-group="mcp-research-limits"', "Let the assistant research tickers",
                         "Tickers per call", "Tickers per connection per hour", "Tickers per day (all connections)", 'id="mcp-research-usage"',
                         'data-research-limit-key="tickers_per_hour"', 'max="200"', '<option value="research">Research</option>'):
             assert element in html

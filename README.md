@@ -112,8 +112,8 @@ pip install --require-hashes -r requirements.lock
 The Quantamental system features an automated configuration engine. You do not need to manually build the settings file from scratch.
 
 1. **Bootstrap the System:** Simply start the server for the first time by running `python main.py`. The engine will automatically detect a fresh install and generate a fully structured `config.json` file in your root directory.
-2. **Configure via Web UI:** Open your browser and navigate to **http://localhost:8090**. Go to the **⚙️ Settings** tab.
-3. **Connect Your Portfolio:** Enter your `GHOSTFOLIO_URL` and `API_TOKEN`, then click **"Save & Apply"**. An `https://` Ghostfolio is checked against its certificate; if it uses a self-signed or private-CA certificate, set `REQUESTS_CA_BUNDLE` in `.env` to that CA's PEM file. Plain `http://` LAN addresses work as before.
+2. **Configure via Web UI:** Open your browser and navigate to **http://localhost:8090**. Go to the **⚙️ Settings** tab. Settings has one Save button at the bottom of the page: it saves every change on the page, including credentials and keys, behind one password confirmation. Once something is unsaved the button turns amber and counts the unsaved sections, those sections show an Unsaved badge, and leaving the page asks whether to save first.
+3. **Connect Your Portfolio:** Enter your `GHOSTFOLIO_URL` and `API_TOKEN`, then press the Save button at the bottom of the page. An `https://` Ghostfolio is checked against its certificate; if it uses a self-signed or private-CA certificate, set `REQUESTS_CA_BUNDLE` in `.env` to that CA's PEM file. Plain `http://` LAN addresses work as before.
 
 *Alternatively, you can manually edit the generated `config.json` file in your code editor.*
 

@@ -83,7 +83,7 @@ function _regEditFormHtml(row) {
             </div>
         </div>
         <div class="flex-gap-15 mt-12">
-            <button type="button" class="btn-save flex-1" style="max-width:140px;" data-reg-action="save" data-ticker="${escapeHtml(row.ticker)}">Save Changes</button>
+            <button type="button" class="btn-save flex-1" style="max-width:140px;" data-reg-action="save" data-ticker="${escapeHtml(row.ticker)}">Apply Changes</button>
             <button type="button" class="btn-test mt-0" style="background:#333;" data-reg-action="toggle" data-ticker="${escapeHtml(row.ticker)}">Cancel</button>
         </div>
         <div id="reg-edit-status-${id}" class="status-msg-sm mt-8"></div>
