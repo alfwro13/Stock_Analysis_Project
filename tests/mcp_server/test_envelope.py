@@ -7,7 +7,7 @@ import pytest
 from constants import MCP_DESCRIPTION_MAX_CHARS
 from mcp_server import envelope as envelope_module
 from scheduling.scheduler_manifest import job_label
-from mcp_server.envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_from_stored_utc, lean_envelope, split_units
+from mcp_server.envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, STALE_AFTER_SECONDS, date_epoch, dated_part, envelope, iso_from_stored_utc, lean_envelope, split_units, without_null_keys
 
 
 class TestEnvelope:
@@ -189,6 +189,12 @@ class TestLeanEnvelope:
         result = lean_envelope({"policy": "p"}, as_of=None, missing=["gap"])
         assert list(result) == ["as_of", "missing", "data"]
         assert result["as_of"] is None and result["missing"] == ["gap"]
+
+
+class TestWithoutNullKeys:
+    def test_only_the_named_null_keys_are_dropped(self):
+        row = {"a": None, "b": None, "c": 0, "d": "x"}
+        assert without_null_keys(row, ("a", "c", "d")) == {"b": None, "c": 0, "d": "x"}
 
 
 class TestDateEpoch:

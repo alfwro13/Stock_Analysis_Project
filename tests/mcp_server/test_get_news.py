@@ -73,7 +73,7 @@ class TestGetNews:
         response = call(mcp_client, "get_news")
         assert "FULL-ARTICLE-BODY-SENTINEL" not in response.text
         article = tool_data(response)["data"]["articles"][0]
-        assert set(article) == {"article_id", "ticker", "list", "feed", "published_at", "published_precision", "mentions_ticker", "sentiment", "external_content"}
+        assert set(article) == {"article_id", "ticker", "list", "feed", "published_at", "mentions_ticker", "sentiment", "external_content"}
         assert set(article["external_content"]) == {"headline", "summary", "publisher", "url"}
         assert article["external_content"]["url"] == "https://example.invalid/a"
 
@@ -280,6 +280,11 @@ class TestGoogleArticles:
         article = tool_data(call(mcp_client, "get_news", {}))["data"]["articles"][0]
         assert (article["feed"], article["list"], article["published_precision"]) == ("google", "index", "hour")
         assert isinstance(article["article_id"], int)
+
+    def test_a_null_published_precision_is_omitted(self, mcp_client, news_tables):
+        _google_article(precision=None)
+        article = tool_data(call(mcp_client, "get_news", {}))["data"]["articles"][0]
+        assert "published_precision" not in article and article["feed"] == "google"
 
     def test_market_wide_news_is_asked_for_with_the_market_ticker(self, mcp_client, news_tables):
         _google_article(ticker="MARKET", source="market", precision="day")

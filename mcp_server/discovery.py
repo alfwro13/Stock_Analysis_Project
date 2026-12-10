@@ -82,6 +82,9 @@ _PLACES_BY_KIND = (
 _DISCOVERY_PLACES = {field: places for places, fields in _PLACES_BY_KIND for field in fields}
 
 
+OMITTED_WHEN_NULL = ("peter_lynch_peg", "sentiment_score", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr")
+
+
 def rounded_discovery_row(row: dict) -> dict:
     return rounded_fields(row, _DISCOVERY_PLACES)
 

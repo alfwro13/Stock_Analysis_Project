@@ -77,6 +77,13 @@ def test_lower_heat_ranks_by_the_lowest_correlation_with_any_single_holding(mcp_
     assert _tickers(mcp_client) == [seed.NEW_ETF, seed.NEW_LOW, seed.NEW_BUYABLE]
 
 
+def test_keys_null_on_most_rows_are_omitted_and_filled_ones_kept(mcp_client, engine):
+    from mcp_server.discovery import OMITTED_WHEN_NULL
+    rows = {r["ticker"]: r for r in _find(mcp_client, scope="all")["rows"]}
+    assert "dcf_verdict" in rows[seed.NEW_BUYABLE] and "dcf_verdict" not in rows[seed.NEW_LOW]
+    assert all(key not in row or row[key] is not None for row in rows.values() for key in OMITTED_WHEN_NULL)
+
+
 def test_diversify_ranks_by_the_lowest_correlation_with_the_portfolio(mcp_client, engine):
     assert _tickers(mcp_client, goal="diversify") == [seed.NEW_ETF, seed.NEW_LOW, seed.NEW_BUYABLE]
 
@@ -164,7 +171,7 @@ def test_reverse_dcf_fields_and_units_without_changing_the_ranking(mcp_client, e
     data = tool_data(call(mcp_client, "find_candidates", {"goal": "lower_heat"}))
     rows = {r["ticker"]: r for r in data["data"]["rows"]}
     assert (rows[seed.NEW_BUYABLE]["implied_fcf_cagr"], rows[seed.NEW_BUYABLE]["expectation_gap"], rows[seed.NEW_BUYABLE]["dcf_verdict"]) == (0.20, 0.08, "Stretched")
-    assert rows[seed.NEW_LOW]["implied_fcf_cagr"] is None and rows[seed.NEW_LOW]["dcf_verdict"] is None
+    assert not {"implied_fcf_cagr", "expectation_gap", "dcf_verdict"} & rows[seed.NEW_LOW].keys()
     assert "equity-based" in data["units"]["implied_fcf_cagr"] and "fraction points" in data["units"]["expectation_gap"]
     assert "Priced for Perfection" in data["units"]["dcf_verdict"]
 

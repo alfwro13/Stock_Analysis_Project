@@ -31,7 +31,7 @@ from risk.xray_engine import BENCHMARK_SYMBOL
 
 from .. import freshness
 from ..discovery import CompositeScore, list_flags
-from ..envelope import COMPOSITE_SCORE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units, without_nulls
+from ..envelope import COMPOSITE_SCORE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units, without_null_keys, without_nulls
 from ..server import READ_ONLY, server
 from ..prices import cached_price, refresh_behind_quotes
 
@@ -53,9 +53,9 @@ _UNITS = {
     "atr_pct, mom_1m, mom_3m, week52_pct": "fractions (0.05 = 5%); week52_pct is the place in the 52-week range, 0 at the low, 1 at the high",
     "ml_confidence": ML_CONFIDENCE_UNITS,
     "trap_phase": "current Market Trap & Recovery Monitor phase, null when none",
-    "pillar_confluence": "bullish or bearish when at least two of the technical, statistical and ML pillars agree over the last 5 trading days and none disagrees; null means no confluence, not missing data",
-    "buy_recommendation": "only for a bullish confluence with reward:risk inputs; recommended is true when risk_reward (a ratio) reaches the Settings minimum",
-    "bullish_confluence_count/buy_recommended_count": "Watchlist tickers passing scope and min_composite_score (all pages, ignoring only_buy_recommended) with a bullish confluence, and with a recommended Buy Recommendation. When bullish_confluence_count is 0, buy_recommendation is null on every row by design",
+    "pillar_confluence": "bullish or bearish when at least two of the technical, statistical and ML pillars agree over the last 5 trading days and none disagrees; omitted means no confluence, not missing data",
+    "buy_recommendation": "only for a bullish confluence with reward:risk inputs; recommended is true when risk_reward (a ratio) reaches the Settings minimum; omitted otherwise",
+    "bullish_confluence_count/buy_recommended_count": "Watchlist tickers passing scope and min_composite_score (all pages, ignoring only_buy_recommended) with a bullish confluence, and with a recommended Buy Recommendation. When bullish_confluence_count is 0, buy_recommendation is omitted on every row by design",
     "regime_weighted_score": "0-100 Regime-Weighted Conviction Score; null when the regime vetoes it (Crash, or market stress at the threshold), no regime exists yet, or composite score or ML confidence is missing",
     "implied_fcf_cagr/expectation_gap/dcf_verdict": REVERSE_DCF_COLUMNS_UNITS,
     "position_targets": "the Watchlist's low_limit (buy) and high_limit (sell) prices in price.currency; each limit and the whole key omitted when unset",
@@ -106,6 +106,7 @@ def _stale_reason(stale: list, cap: int = 10) -> Optional[str]:
 
 _TARGETS_VIEW_FIELDS = ("ticker", "currency", "price", "atr_pct", "position_targets")
 _COMPACT_DROPPED = ("name", "sector")
+_OMITTED_WHEN_NULL = ("pillar_confluence", "buy_recommendation", "implied_fcf_cagr", "expectation_gap", "dcf_verdict")
 
 
 def _shown_price(price: Optional[dict], currency: Optional[str], compact: bool, targets_view: bool) -> Optional[dict]:
@@ -128,7 +129,7 @@ def _shown_row(entry: dict, compact: bool, targets_view: bool) -> dict:
     if targets_view:
         return without_nulls({key: row.get(key) for key in _TARGETS_VIEW_FIELDS})
     if not compact:
-        return row
+        return without_null_keys(row, _OMITTED_WHEN_NULL)
     for key in _COMPACT_DROPPED:
         row.pop(key)
     if row["held"] is False:

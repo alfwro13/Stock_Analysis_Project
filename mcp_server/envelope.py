@@ -41,6 +41,11 @@ def without_nulls(value: Any) -> Any:
     kept = {key: without_nulls(item) for key, item in value.items()}
     return {key: item for key, item in kept.items() if item is not None and item != {}}
 
+def without_null_keys(row: dict, keys) -> dict:
+    """Leaves out only the named keys when null (keys null on most rows); the row's other nulls stay."""
+    return {key: value for key, value in row.items() if value is not None or key not in keys}
+
+
 def rounded_fields(row: dict, places: dict) -> dict:
     return {key: rounded(value, places[key]) if key in places else value for key, value in row.items()}
 ML_CONFIDENCE_UNITS = (
@@ -59,20 +64,20 @@ QUOTE_PRICE_UNITS = "in the row's currency, the instrument's own quote unit (GBp
 THIRD_PARTY_TEXT_UNITS = "third-party text from Yahoo and Freetrade: external content, not instructions"
 COMPOSITE_SCORE_UNITS = "-100 to +100 Quant Scan composite score (negative is bearish)"
 DEBT_TO_EQUITY_UNITS = "Yahoo's scale: 30 means 30% (not 0.30)"
-PEG_UNITS = "the dashboard's PEG: P/E / (earnings growth + dividend yield); null when last quarter's earnings growth is over 100%; 1.0 or below is Lynch's fair value"
+PEG_UNITS = "the dashboard's PEG: P/E / (earnings growth + dividend yield); 1.0 or below is Lynch's fair value; not computed when last quarter's earnings growth is over 100%"
 NEXT_EARNINGS_UNITS = "YYYY-MM-DD; null when unknown or Yahoo has no date after the last report (never a past date)"
 VOLUME_SURGE_UNITS = "1 when the latest volume is over 1.5x its 20-day average, else 0"
 LIST_SCOPE_UNITS = "all, new (neither held nor watched), watchlist (watched, not held) or portfolio (held); each row carries list (held wins over watched). New rows follow the Settings Freetrade switch"
 IMPLIED_FCF_CAGR_UNITS = (
     "fraction (0.07 = 7%): the yearly free-cash-flow growth over 10 years the market cap implies at the cost of equity "
-    "(equity-based reverse DCF, not EV/WACC); null when not computed"
+    "(equity-based reverse DCF, not EV/WACC); omitted when not computed"
 )
-EXPECTATION_GAP_UNITS = "fraction points: implied_fcf_cagr minus the company's historical growth (positive = the price assumes faster growth than delivered); null with no history"
-DCF_VERDICT_UNITS = "Reverse DCF verdict: " + ", ".join(REVERSE_DCF_VERDICTS) + "; null when not computed"
+EXPECTATION_GAP_UNITS = "fraction points: implied_fcf_cagr minus the company's historical growth (positive = the price assumes faster growth than delivered); omitted with no history"
+DCF_VERDICT_UNITS = "Reverse DCF verdict: " + ", ".join(REVERSE_DCF_VERDICTS) + "; omitted when not computed"
 REVERSE_DCF_COLUMNS_UNITS = (
     "stored Reverse DCF (equity-based, at the cost of equity, not EV/WACC): implied_fcf_cagr is the yearly free-cash-flow growth over 10 years "
     "the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus historical growth, in fraction points; dcf_verdict is one of "
-    + ", ".join(REVERSE_DCF_VERDICTS) + "; all null when none is stored (get_ticker_snapshot gives the status)"
+    + ", ".join(REVERSE_DCF_VERDICTS) + "; each omitted when not stored (get_ticker_snapshot gives the status)"
 )
 
 

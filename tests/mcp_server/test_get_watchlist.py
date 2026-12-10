@@ -159,7 +159,8 @@ class TestReverseDcf:
         held, watched, bare = _row(data, HELD), _row(data, WATCHED), _row(data, BARE)
         assert (held["implied_fcf_cagr"], held["expectation_gap"], held["dcf_verdict"]) == (0.12, 0.04, "Reasonable")
         assert (watched["implied_fcf_cagr"], watched["dcf_verdict"]) == (0.30, "Priced for Perfection")
-        assert (bare["implied_fcf_cagr"], bare["expectation_gap"], bare["dcf_verdict"]) == (None, None, None)
+        assert not {"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "pillar_confluence", "buy_recommendation"} & bare.keys()
+        assert bare["trend_50d"] is None
 
     def test_compact_leaves_out_the_null_fields(self, mcp_client, watchlist):
         _seed_dcf((HELD, 0.12, 0.04, "Reasonable"))
@@ -528,7 +529,7 @@ class TestEnrichments:
         assert held["buy_recommendation"] == {"recommended": True, "risk_reward": 2.4}
         assert held["regime_weighted_score"] == {"score": 71.5, "regime": "Bull"}
         watched = _row(data, WATCHED)
-        assert (watched["pillar_confluence"], watched["buy_recommendation"], watched["regime_weighted_score"]) == (None, None, None)
+        assert not {"pillar_confluence", "buy_recommendation"} & watched.keys() and watched["regime_weighted_score"] is None
         assert batch.call_args.kwargs == {"confluence_by_ticker": confluence, "regime_score_by_ticker": regime}
 
     def test_units_explain_that_null_confluence_is_not_missing_data(self, mcp_client, watchlist):
