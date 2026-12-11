@@ -7,6 +7,8 @@ import time_engine
 from config import HISTORICAL_DIR, INTRADAY_DIR
 from db.database import get_connection
 from db.account_store import get_holding_price_limits_for_ticker
+from constants import ANALYST_ACTIONS_SHOWN
+from data_sources import analyst
 from data_sources.earnings import TIMING_TEXT, eps_text
 from db.data_source_stores import earnings_event, earnings_history
 from utils import measure_request_stage, safe_ticker_filename, upcoming_iso_date
@@ -66,6 +68,21 @@ def earnings_panel(ticker, stock_data):
             "rev_act": "\u2014" if quarter["rev_act"] is None else _dcf_money(quarter["rev_act"], currency),
         })
     return {"upcoming": upcoming, "rows": rows}
+
+
+def analyst_panel(ticker, stock_data):
+    """The newest stored analyst actions of one source as display strings (never a fetch: Refresh Values and Analyst Action Alerts store Yahoo's)."""
+    source, actions = analyst.shown_actions(ticker, ANALYST_ACTIONS_SHOWN)
+    currency = stock_data.get("currency")
+    rows = [{
+        "date": a["action_date"],
+        "firm": a["firm"],
+        "action": a["action"],
+        "action_class": {analyst.UPGRADE: "text-success", analyst.DOWNGRADE: "text-danger"}.get(a["action"], ""),
+        "rating": analyst.rating_text(a),
+        "target": analyst.target_text(a, currency),
+    } for a in actions]
+    return {"source": analyst.source_label(source) if source else None, "rows": rows}
 
 
 def position_targets(ticker, stock_data, user_asset, is_in_watchlist):

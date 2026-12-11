@@ -168,6 +168,7 @@ def test_trigger_endpoint_answers_409_busy_while_the_job_is_running(client, endp
     "/api/xray/trigger", "/api/accounts/value-snapshot/trigger",
     "/api/accounts/treasury-bills/maturity-sweep/trigger", "/api/gfetcher/run-now", "/api/gfetcher/probe",
     "/api/trigger-freetrade-enrichment", "/api/data-sources/collector/run", "/api/data-sources/check/run",
+    "/api/test-analyst-alert",
 ])
 def test_other_trigger_endpoints_answer_409_busy_while_the_job_is_running(client, endpoint):
     with patch("scheduling.scheduler_engine.is_job_running", return_value=True), \
@@ -176,6 +177,32 @@ def test_other_trigger_endpoints_answer_409_busy_while_the_job_is_running(client
     assert resp.status_code == 409, f"{endpoint}: expected 409, got {resp.status_code}"
     assert _json(resp)["status"] == "busy"
     add_task.assert_not_called()
+
+
+@pytest.mark.api
+def test_analyst_alert_route_returns_the_runners_message(client):
+    with patch("api.routes_system.run_analyst_alert", return_value=(True, "Analyst action check complete. 2 new upgrade(s)/downgrade(s) alerted.")) as runner:
+        resp = client.post("/api/test-analyst-alert")
+    assert resp.status_code == 200
+    assert _json(resp) == {"status": "success", "message": "Analyst action check complete. 2 new upgrade(s)/downgrade(s) alerted."}
+    runner.assert_called_once_with()
+
+
+@pytest.mark.api
+def test_analyst_alert_route_reports_a_failed_run_as_500(client):
+    with patch("api.routes_system.run_analyst_alert", return_value=(False, "System Crash: see application log for details.")):
+        resp = client.post("/api/test-analyst-alert")
+    assert resp.status_code == 500
+    assert _json(resp)["status"] == "error"
+
+
+@pytest.mark.api
+def test_analyst_alert_route_refuses_while_the_job_runs_and_never_calls_the_runner(client):
+    with patch("scheduling.scheduler_engine.is_job_running", return_value=True), \
+         patch("api.routes_system.run_analyst_alert") as runner:
+        resp = client.post("/api/test-analyst-alert")
+    assert resp.status_code == 409 and _json(resp)["status"] == "busy"
+    runner.assert_not_called()
 
 
 @pytest.mark.api

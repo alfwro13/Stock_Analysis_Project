@@ -402,6 +402,40 @@
                     <div id="test-insider-msg"></div>
                 </div>
 
+                <div class="settings-panel">
+                    <h4 class="settings-panel-header text-blue">📊 Analyst Action Alerts</h4>
+                    <p class="settings-desc">One digest of new analyst rating upgrades and downgrades: Finviz for US tickers while their quote page is current, otherwise Yahoo Finance. Each action alerts once.</p>
+                    <div class="flex-gap-20 mb-15">
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="ANALYST_ENABLED_PORTFOLIO" {% if config.NOTIFICATIONS.ANALYST_ACTIONS.ENABLED_PORTFOLIO %}checked{% endif %}>
+                            <label for="ANALYST_ENABLED_PORTFOLIO">Monitor Portfolio</label>
+                        </div>
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="ANALYST_ENABLED_WATCHLIST" {% if config.NOTIFICATIONS.ANALYST_ACTIONS.ENABLED_WATCHLIST %}checked{% endif %}>
+                            <label for="ANALYST_ENABLED_WATCHLIST">Monitor Watchlist</label>
+                        </div>
+                    </div>
+                    <div class="flex-gap-15 mb-10">
+                        <div class="form-group flex-1">
+                            <label>Delivery Time (24H Format)</label>
+                            <input type="time" id="ANALYST_TIME" class="form-control" value="{{ config.NOTIFICATIONS.ANALYST_ACTIONS.TIME }}">
+                        </div>
+                        <div class="form-group flex-1">
+                            <label>Schedule Frequency</label>
+                            <select id="ANALYST_FREQUENCY" class="form-select">
+                                <option value="mon-fri" {% if config.NOTIFICATIONS.ANALYST_ACTIONS.FREQUENCY == 'mon-fri' %}selected{% endif %}>Trading Days (Mon-Fri)</option>
+                                <option value="*" {% if config.NOTIFICATIONS.ANALYST_ACTIONS.FREQUENCY == '*' %}selected{% endif %}>Every Day</option>
+                            </select>
+                        </div>
+                        <div class="form-group flex-1">
+                            <label>Days Lookback Filter</label>
+                            <input type="number" id="ANALYST_DAYS_BACK" class="form-control" value="{{ config.NOTIFICATIONS.ANALYST_ACTIONS.DAYS_BACK }}" min="1" max="30">
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-primary" onclick="testAnalystAlert()">🧪 Run Test Analyst Check</button>
+                    <div id="test-analyst-msg"></div>
+                </div>
+
                 <div class="settings-panel-md">
                     <h4 class="settings-panel-header text-blue">Market Sentiment (Fear &amp; Greed)</h4>
                     <div class="checkbox-group">

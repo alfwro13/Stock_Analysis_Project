@@ -107,6 +107,7 @@ _TTLS: dict[str, int] = {
     "options_expirations":     900,
     "news":                  14400,  # 4 h
     "insider_transactions":  86400,  # 24 h
+    "upgrades_downgrades":   86400,  # 24 h
     "earnings_dates":        86400,
     "fund_holdings":         86400,
     "ticker_actions":        86400,
@@ -706,6 +707,23 @@ class YahooEngine:
         except Exception:
             logger.debug("get_insider_transactions failed for %s", ticker, exc_info=True)
         return None
+
+    def get_upgrades_downgrades(self, ticker: str) -> Optional[pd.DataFrame]:
+        """Analyst rating actions, cached 24 h; an empty frame is Yahoo's answer for a ticker no analyst covers, None a failed call."""
+        key = f"upgrades_downgrades:{ticker}"
+        cached = self._get(key)
+        if cached is not None:
+            return cached
+        try:
+            df = _yahoo_call(f"Upgrades Downgrades: {ticker}", lambda session: yf.Ticker(ticker, session=session).upgrades_downgrades,
+                             dataset=Dataset.ANALYST_ACTIONS.value)
+        except Exception:
+            logger.debug("get_upgrades_downgrades failed for %s", ticker, exc_info=True)
+            return None
+        if df is None:
+            df = pd.DataFrame()
+        self._set(key, df, _TTLS["upgrades_downgrades"])
+        return df
 
     def get_earnings_dates(self, ticker: str, limit: int = 10) -> Optional[pd.DataFrame]:
         """Historical earnings dates, cached 24 h. limit controls how many rows yfinance returns."""

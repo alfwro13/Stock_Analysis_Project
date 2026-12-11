@@ -57,6 +57,26 @@ async function testInsiderAlert() {
     btn.innerText = "🧪 Run Test Insider Check";
 }
 
+async function testAnalystAlert() {
+    const btn = document.querySelector('button[onclick="testAnalystAlert()"]');
+    btn.disabled = true;
+    btn.innerText = "Checking analyst actions...";
+    document.getElementById('test-analyst-msg').innerText = "";
+    try {
+        const response = await fetch('/api/test-analyst-alert', { method: 'POST' });
+        const result = await response.json();
+        if (response.ok) {
+            setStatus('test-analyst-msg', 'success', result.message);
+        } else {
+            setStatus('test-analyst-msg', 'error', result.message);
+        }
+    } catch (error) {
+        setStatus('test-analyst-msg', 'error', "Internal Server/Network Error.");
+    }
+    btn.disabled = false;
+    btn.innerText = "🧪 Run Test Analyst Check";
+}
+
 async function testEarningsAlert() {
     const btn = document.querySelector('button[onclick="testEarningsAlert()"]');
     btn.disabled = true;

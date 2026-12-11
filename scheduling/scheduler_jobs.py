@@ -17,6 +17,7 @@ from db.database import get_account, get_connection, get_ml_inference_tickers, g
 from db.helpers import get_ticker_currency_map
 from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
+from alerts.analyst_engine import run_analyst_alert
 from risk.earnings_vol_engine import backfill_earnings_drift_outcomes, format_failure_reasons, log_near_earnings_predictions, run_earnings_vol_scan
 from markets.market_pulse_write import clear_stale_extended_quotes, fetch_and_save_pulse
 from markets.market_session_helpers import is_quote_settled
@@ -236,6 +237,12 @@ def run_insider_alert_job():
         run_insider_alert()
     finally:
         record_job_run('insider_alert_job')
+
+def run_analyst_alert_job():
+    try:
+        run_analyst_alert()
+    finally:
+        record_job_run('analyst_alert_job')
 
 def market_stress_alert_text(stress: dict) -> str:
     # tnx_change is stored in percentage points (a stress-model input); the alert shows basis points

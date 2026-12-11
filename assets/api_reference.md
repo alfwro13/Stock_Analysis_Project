@@ -502,9 +502,9 @@ Removes a checked historical bar when no verified correction is available, provi
 
 ### `POST /api/data/refresh-single`
 
-Refreshes one ticker end to end (Stock Detail **Refresh Values**). The route runs `data_engine.refresh_single_ticker(ticker)`, the one shared function for this refresh, in a request worker; unrelated event-loop requests stay free to run. Steps run in this order: Profile, Intraday prices, Daily prices, Fundamentals, Quant Scan row (so ML Confidence and Tail Risk work for a brand-new ticker), Signals, FX rate, ML Confidence, Tail Risk (VaR), Sentiment, Live quote (`market_pulse_cache`), News Feed (Yahoo articles for the ticker into `news_articles`; a ticker that is neither held nor watched is stored with `source_list` `market` and shown as General), Forensic Accounting Scores (fetches annual statements older than 30 days, then scores) and Reverse DCF (this ticker's row, with sector medians over the whole scope, the same as the nightly run).
+Refreshes one ticker end to end (Stock Detail **Refresh Values**). The route runs `data_engine.refresh_single_ticker(ticker)`, the one shared function for this refresh, in a request worker; unrelated event-loop requests stay free to run. Steps run in this order: Profile, Intraday prices, Daily prices, Fundamentals, Quant Scan row (so ML Confidence and Tail Risk work for a brand-new ticker), Signals, FX rate, ML Confidence, Tail Risk (VaR), Sentiment, Live quote (`market_pulse_cache`), News Feed (Yahoo articles for the ticker into `news_articles`; a ticker that is neither held nor watched is stored with `source_list` `market` and shown as General), Analyst actions (Yahoo's rating actions into `analyst_actions`; skipped for non-equities and while the ticker's stored Finviz quote page is current), Forensic Accounting Scores (fetches annual statements older than 30 days, then scores) and Reverse DCF (this ticker's row, with sector medians over the whole scope, the same as the nightly run).
 
-Each Yahoo call runs under its on-demand refresh key (`profile:`, `intraday:1d:5m:`, `daily:`, `fundamentals:`, `news:`, `forensic:`) through `helpers.cache_refresh_helpers`, so a refresh joins a fetch that is already running instead of fetching twice. `DataEngine.fetch_and_save_data`, which `POST /api/index/refresh` and the background fetch for a new account ticker also use, runs through the same keyed fetch.
+Each Yahoo call runs under its on-demand refresh key (`profile:`, `intraday:1d:5m:`, `daily:`, `fundamentals:`, `news:`, `analyst:`, `forensic:`) through `helpers.cache_refresh_helpers`, so a refresh joins a fetch that is already running instead of fetching twice. `DataEngine.fetch_and_save_data`, which `POST /api/index/refresh` and the background fetch for a new account ticker also use, runs through the same keyed fetch.
 
 The price fetch waits up to `constants.SINGLE_TICKER_REFRESH_WAITS` (2) times `CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS` (30 s). If the fetch is still running, the step reports "still running" and the remaining steps use stored data. No step starts after `SINGLE_TICKER_REFRESH_BUDGET_SECONDS` (75 s), so the request ends inside a 90 s reverse-proxy read timeout; later steps report "time limit reached". A failed step does not stop the others. A blacklisted ticker returns only a skipped Profile step.
 
@@ -3088,6 +3088,15 @@ Sends a test insider trading alert via Nextcloud Talk.
 
 ---
 
+### `POST /api/test-analyst-alert`
+
+Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. The run alerts on new analyst rating upgrades and downgrades for the Portfolio and Watchlist tickers whose switch is on, once per action.
+
+**Request body:** none  
+**Response:** same shape as `/test-sentiment-alert`. Limited to 4 requests per minute (`429`); `409` while the job is already running.
+
+---
+
 ## Appendix A — Quick Reference
 
 | Method | Endpoint | Description |
@@ -3181,6 +3190,7 @@ Sends a test insider trading alert via Nextcloud Talk.
 | `POST` | `/api/test-sentiment-alert` | Test Nextcloud sentiment alert |
 | `POST` | `/api/test-earnings-alert` | Test Nextcloud earnings alert |
 | `POST` | `/api/test-insider-alert` | Test Nextcloud insider alert |
+| `POST` | `/api/test-analyst-alert` | Run the Analyst Action Alerts job now |
 | `GET` | `/api/fx-drag` | FX-decomposed return breakdown for all USD portfolio positions |
 | `GET` | `/api/news-feed` | Paginated news articles from local store |
 | `POST` | `/api/news-feed/run-now` | Trigger immediate news feed refresh |

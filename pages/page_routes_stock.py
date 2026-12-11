@@ -14,6 +14,7 @@ from pages.page_data_stock_panels import (
     reverse_dcf_panel,
     bubble_detail,
     earnings_panel,
+    analyst_panel,
     earnings_timing,
     fx_breakdown_for,
     is_dip_monitored,
@@ -70,6 +71,7 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
     pillar_confluence, regime_weighted, buy_recommendation = score_panels(ticker)
     reverse_dcf = reverse_dcf_panel(ticker)
     earnings = earnings_panel(ticker, stock_data)
+    analyst_actions = analyst_panel(ticker, stock_data) if stock_data.get("quote_type") not in ("ETF", "MUTUALFUND") else None
 
     return time_request_call("template", templates.TemplateResponse,
         request=request, name="stock_detail.html",
@@ -113,5 +115,6 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
             "etf_predictor_config": etf_predictor_config,
             "reverse_dcf": reverse_dcf,
             "earnings": earnings,
+            "analyst_actions": analyst_actions,
         }
     )

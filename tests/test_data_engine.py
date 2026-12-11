@@ -2126,6 +2126,48 @@ class TestRefreshSingleTicker:
 
     @pytest.mark.restore_tables("quant_signals")
     @pytest.mark.usefixtures("offline_yahoo")
+    @pytest.mark.parametrize("new_rows", [3, 0])
+    def test_analyst_actions_step_follows_news_and_stores_yahoo_rows(self, tmp_path, new_rows):
+        with patch("data_sources.analyst.preferred_source", return_value="yahoo"), \
+             patch("data_sources.analyst.refresh_yahoo", return_value=new_rows) as refresh:
+            steps = self._run(tmp_path)
+        assert [s["step"] for s in steps].index("analyst_actions") == [s["step"] for s in steps].index("news") + 1
+        by_step = {s["step"]: s for s in steps}
+        assert by_step["analyst_actions"] == {"step": "analyst_actions", "label": "Analyst actions", "result": "done", "reason": None}
+        refresh.assert_called_once_with(self.TICKER)
+
+    @pytest.mark.restore_tables("quant_signals")
+    @pytest.mark.usefixtures("offline_yahoo")
+    def test_analyst_actions_step_failed_yahoo_call_is_reported_failed(self, tmp_path):
+        with patch("data_sources.analyst.preferred_source", return_value="yahoo"), \
+             patch("data_sources.analyst.refresh_yahoo", return_value=None):
+            steps = self._run(tmp_path)
+        by_step = {s["step"]: s for s in steps}
+        assert by_step["analyst_actions"]["result"] == "failed"
+        assert by_step["forensic"]["result"] == "skipped"
+
+    @pytest.mark.restore_tables("quant_signals")
+    @pytest.mark.usefixtures("offline_yahoo")
+    def test_analyst_actions_step_skipped_when_finviz_page_is_current(self, tmp_path):
+        with patch("data_sources.analyst.preferred_source", return_value="finviz"), \
+             patch("data_sources.analyst.refresh_yahoo") as refresh:
+            steps = self._run(tmp_path)
+        by_step = {s["step"]: s for s in steps}
+        assert (by_step["analyst_actions"]["result"], by_step["analyst_actions"]["reason"]) == ("skipped", "Finviz quote page is current")
+        refresh.assert_not_called()
+
+    @pytest.mark.restore_tables("quant_signals")
+    @pytest.mark.usefixtures("offline_yahoo")
+    def test_analyst_actions_step_skipped_for_a_non_equity(self, tmp_path):
+        with patch("db.helpers.filter_equity_tickers", return_value=[]), \
+             patch("data_sources.analyst.refresh_yahoo") as refresh:
+            steps = self._run(tmp_path)
+        by_step = {s["step"]: s for s in steps}
+        assert (by_step["analyst_actions"]["result"], by_step["analyst_actions"]["reason"]) == ("skipped", "not an equity")
+        refresh.assert_not_called()
+
+    @pytest.mark.restore_tables("quant_signals")
+    @pytest.mark.usefixtures("offline_yahoo")
     def test_steps_without_price_history_are_skipped(self, tmp_path):
         steps = self._run(tmp_path, history=False)
         by_step = {s["step"]: s for s in steps}
@@ -2138,7 +2180,7 @@ class TestRefreshSingleTicker:
         events = []
         steps = self._run(tmp_path, budget=-1, events=events)
         by_step = {s["step"]: s for s in steps}
-        for step in ("profile", "quant_scan", "analysis", "fx", "ml", "tail_risk", "sentiment", "quote", "news", "forensic", "reverse_dcf"):
+        for step in ("profile", "quant_scan", "analysis", "fx", "ml", "tail_risk", "sentiment", "quote", "news", "analyst_actions", "forensic", "reverse_dcf"):
             assert (by_step[step]["result"], by_step[step]["reason"]) == ("skipped", "time limit reached")
         assert events == []
 

@@ -48,6 +48,8 @@ class YahooAdapter:
             return yahoo_engine.get_earnings_dates(ticker, **params)
         if dataset is Dataset.INSIDER_TX:
             return yahoo_engine.get_insider_transactions(ticker, **params)
+        if dataset is Dataset.ANALYST_ACTIONS:
+            return yahoo_engine.get_upgrades_downgrades(ticker, **params)
         if dataset is Dataset.OPTIONS_CHAIN:
             return yahoo_engine.get_options_chain(ticker, **params)
         if dataset is Dataset.NEWS:

@@ -48,6 +48,7 @@ def test_intraday_bars():
     (Dataset.INFO, "get_ticker_info", {"sector": "x"}, {}, (("VOD.L",), {})),
     (Dataset.EARNINGS_DATES, "get_earnings_dates", FRAME, {"limit": 4}, (("VOD.L",), {"limit": 4})),
     (Dataset.INSIDER_TX, "get_insider_transactions", FRAME, {}, (("VOD.L",), {})),
+    (Dataset.ANALYST_ACTIONS, "get_upgrades_downgrades", FRAME, {}, (("VOD.L",), {})),
     (Dataset.OPTIONS_CHAIN, "get_options_chain", (FRAME, FRAME), {"expiry": "2027-01-15"}, (("VOD.L",), {"expiry": "2027-01-15"})),
     (Dataset.NEWS, "get_news", [{"id": "1"}], {}, (("VOD.L",), {})),
 ])
@@ -79,7 +80,7 @@ def test_statements_all_none_is_a_failure():
 @pytest.mark.parametrize("dataset, method", [
     (Dataset.QUOTE_SNAPSHOT, "get_quote_snapshot"), (Dataset.INFO, "get_ticker_info"),
     (Dataset.EARNINGS_DATES, "get_earnings_dates"), (Dataset.INSIDER_TX, "get_insider_transactions"),
-    (Dataset.NEWS, "get_news"),
+    (Dataset.ANALYST_ACTIONS, "get_upgrades_downgrades"), (Dataset.NEWS, "get_news"),
 ])
 def test_none_from_the_engine_is_a_failure(dataset, method):
     with patched(method, return_value=None):

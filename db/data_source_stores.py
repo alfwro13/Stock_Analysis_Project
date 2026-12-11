@@ -1,7 +1,7 @@
 """SQL accessors for the Data Sources point-in-time stores: fundamentals_snapshots, analyst_actions, insider_transactions, earnings_events."""
 import hashlib
 import json
-from typing import Iterable
+from typing import Iterable, Optional
 
 from db.database import get_connection
 
@@ -221,6 +221,36 @@ def insider_trades(ticker: str, source: str, since_date: str) -> list[dict]:
             (ticker, source, since_date),
         ).fetchall()
         return [dict(row) for row in rows]
+    finally:
+        if conn:
+            conn.close()
+
+
+def save_analyst_actions(ticker: str, source: str, seen_at: str, rows: list[tuple]) -> int:
+    """One source's analyst actions for one ticker fetched outside a quote page (rows in _ANALYST_SQL's column order without ticker, source and first_seen_at); returns how many are new."""
+    conn = None
+    try:
+        conn = get_connection()
+        new = _upsert_rows(conn, "analyst_actions", ticker, source, _ANALYST_SQL, ((ticker, source, *row, seen_at) for row in rows))
+        conn.commit()
+        return new
+    finally:
+        if conn:
+            conn.close()
+
+
+def analyst_actions(ticker: str, source: str, since_date: Optional[str] = None, limit: Optional[int] = None) -> list[dict]:
+    """One source's stored analyst actions for the ticker, newest first; since_date (ISO) keeps actions dated on or after it."""
+    conn = None
+    try:
+        conn = get_connection()
+        sql = ("SELECT action_date, firm, action, rating_from, rating_to, pt_from, pt_to FROM analyst_actions "
+               "WHERE ticker = ? AND source = ? AND action_date >= ? ORDER BY action_date DESC, firm")
+        params: list = [ticker, source, since_date or ""]
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+        return [dict(row) for row in conn.execute(sql, params).fetchall()]
     finally:
         if conn:
             conn.close()

@@ -248,6 +248,19 @@ class TestPresenceLedger:
         assert sent == []
         assert len(_ledger()) == 1
 
+    def test_failed_fetch_refreshes_state_date_of_the_tickers_ledger_rows(self):
+        _run(frame=_insider_df())
+        key = next(iter(_ledger()))
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE alert_state SET state_date = '2000-01-01' WHERE engine = ? AND ticker = ?", (ENGINE, key))
+            conn.commit()
+        finally:
+            conn.close()
+        ok, msg, sent = _run(frame=None)
+        assert sent == []
+        assert _ledger()[key]["state_date"] == store.utc_stamp(datetime.now(timezone.utc))[:10]
+
     def test_new_trade_alerts_beside_ledgered_one(self):
         _run(frame=_insider_df(shares=500))
         ok, msg, sent = _run(frame=pd.concat([_insider_df(shares=500), _insider_df(shares=700)]))

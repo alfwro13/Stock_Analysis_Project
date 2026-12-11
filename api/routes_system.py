@@ -48,6 +48,7 @@ from scheduling.scheduler_engine import (
 from news.sentiment_engine import run_nextcloud_alert
 from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
+from alerts.analyst_engine import run_analyst_alert
 from tools.network_engine import GLOBAL_IPV6_STATUS, network_routing
 from utils import TICKER_FORMAT_RULE, check_requirements_drift, is_valid_ticker, pip_install_command, requirements_lock_path
 from data_sources.yahoo_engine import yahoo_engine
@@ -441,6 +442,7 @@ class NotificationsConfig(FiniteModel):
     MARKET_SENTIMENT: Optional[NotificationItemConfig] = None
     EARNINGS_ALERTS: Optional[NotificationItemConfig] = None
     INSIDER_TRADING: Optional[NotificationItemConfig] = None
+    ANALYST_ACTIONS: Optional[NotificationItemConfig] = None
     CRASH_ALERTS: Optional[NotificationItemConfig] = None
     MOONSHOT_ALERTS: Optional[NotificationItemConfig] = None
     MACRO_ALERTS: Optional[NotificationItemConfig] = None
@@ -827,6 +829,22 @@ async def test_earnings_alert():
     record_job_run('earnings_alert_job')
     if success: return JSONResponse(content={"status": "success", "message": msg})
     else: return JSONResponse(status_code=500, content={"status": "error", "message": msg})
+
+@system_router.post("/test-analyst-alert")
+@limiter.limit("4/minute")
+def test_analyst_alert(request: Request):
+    """Runs Analyst Action Alerts now and waits for it (a Yahoo call per ticker without a current finviz page); refused while the job runs, so two runs never send the same digest."""
+    from scheduling.scheduler_engine import run_manual_job
+    busy = job_busy_response("analyst_alert_job")
+    if busy:
+        return busy
+    outcome = run_manual_job("analyst_alert_job", run_analyst_alert)
+    if outcome is None:
+        return JSONResponse(status_code=409, content={"status": "busy", "message": "Analyst Action Alerts is already running."})
+    success, msg = outcome
+    if success: return JSONResponse(content={"status": "success", "message": msg})
+    else: return JSONResponse(status_code=500, content={"status": "error", "message": msg})
+
 
 @system_router.post("/test-insider-alert")
 async def test_insider_alert():
