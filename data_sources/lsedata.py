@@ -1,4 +1,5 @@
 # GUI name: "LSE Data (London Strategic Edge)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
+"""LSE Data REST adapter; the vendor's Python client (https://github.com/londonstrategicedge/lse-data) is never imported, since its own requests and retries would bypass ProviderGate, but its source is the reference for behaviour the vendor docs leave out (null markers, the websocket protocol)."""
 import csv
 import io
 import json
