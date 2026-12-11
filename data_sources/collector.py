@@ -1,10 +1,10 @@
 # GUI name: "Data Source Collector". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
-"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events."""
+"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar, the LSE Data symbols of UK Portfolio/Watchlist tickers (verified weekly) and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events."""
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from constants import DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
+from constants import DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_SYMBOL_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
 from data_sources import earnings, finviz, lsedata
 from data_sources.registry import market_of
 from data_sources.symbol_checks import names_agree, prices_agree
@@ -105,7 +105,7 @@ def _empty_counts() -> dict:
     return {"tickers": 0, "stored": 0, "not_listed": 0, "skipped_not_listed": 0, "unverified": 0, "failed": 0,
             "snapshots": 0, "analyst_actions": 0, "insider_transactions": 0, "earnings_events": 0, "stopped": None,
             "finviz_off": None, "calendar_dates": None, "calendar_failed": False,
-            "ran": False, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None}
+            "ran": False, "symbols_checked": 0, "symbols_verified": 0, "symbols_failed": 0, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None}
 
 
 def collect_ticker(ticker: str, counts: dict, now: datetime) -> None:
@@ -176,7 +176,32 @@ def _collect_finviz(tickers: list[str], counts: dict) -> None:
     counts["calendar_failed"] = listed is None
 
 
+def symbol_check_due(ticker: str, now: datetime) -> bool:
+    """A UK ticker whose LSE Data symbol was never checked, or last checked DATA_SOURCE_SYMBOL_RECHECK_DAYS ago (a listing can be renamed or delisted)."""
+    row = store.get_symbol(ticker, lsedata.SOURCE)
+    checked = parse_stored_utc(row["checked_at"]) if row else None
+    return checked is None or now - checked >= timedelta(days=DATA_SOURCE_SYMBOL_RECHECK_DAYS)
+
+
+def _verify_lsedata_symbols(tickers: list[str], counts: dict) -> bool:
+    """Verifies the due UK symbols, which the Data Source Check needs before it compares LSE Data closes; False when LSE Data became unavailable."""
+    for ticker in tickers:
+        if market_of(ticker) is not Market.UK or not symbol_check_due(ticker, datetime.now(timezone.utc)):
+            continue
+        reason = _lsedata_unavailable()
+        if reason:
+            counts["lsedata_stopped"] = reason
+            return False
+        status = lsedata.verify_symbol(ticker)
+        counts["symbols_checked"] += 1
+        counts["symbols_verified"] += status == "verified"
+        counts["symbols_failed"] += status == "failed"
+    return True
+
+
 def _collect_lsedata(tickers: list[str], counts: dict) -> None:
+    if not _verify_lsedata_symbols(tickers, counts):
+        return
     counts["lsedata_tickers"] = len(tickers)
     for ticker in tickers:
         reason = _lsedata_unavailable()
@@ -214,7 +239,7 @@ def run_collector(tickers: Optional[list[str]] = None) -> dict:
 
 def trouble(counts: dict) -> bool:
     return bool(counts["failed"] or counts["unverified"] or counts["stopped"] or counts["calendar_failed"]
-                or counts["lsedata_failed"] or counts["lsedata_stopped"])
+                or counts["symbols_failed"] or counts["lsedata_failed"] or counts["lsedata_stopped"])
 
 
 def summary(counts: dict) -> str:
@@ -243,6 +268,9 @@ def summary(counts: dict) -> str:
     else:
         text = (f"LSE Data earnings events for {counts['lsedata_stored']} of {counts['lsedata_tickers']} tickers "
                 f"({counts['lsedata_events']} new reports)")
+        if counts["symbols_checked"]:
+            text = (f"LSE Data symbols checked for {counts['symbols_checked']} UK tickers ({counts['symbols_verified']} verified"
+                    + (f", {counts['symbols_failed']} lookups failed" if counts["symbols_failed"] else "") + "), " + text)
         if counts["lsedata_failed"]:
             text += f", {counts['lsedata_failed']} failed"
         if counts["lsedata_stopped"]:
