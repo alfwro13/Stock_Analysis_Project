@@ -13,6 +13,8 @@ ROUTES: dict[tuple[Dataset, Market], tuple[str, ...]] = {(dataset, market): ("ya
 # stock_signals.next_earnings_date: stored upcoming dates (never fetched by the writers), first upcoming one wins.
 NEXT_EARNINGS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yahoo", "lsedata"), Market.UK: ("yahoo", "lsedata"), Market.OTHER: ("yahoo",)}
 
+# Insider Trading Alerts: the first source with current data answers (finviz only from a current stored quote page, never a fetch).
+INSIDER_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yahoo"), Market.UK: ("yahoo",), Market.OTHER: ("yahoo",)}
 
 def market_of(ticker: str) -> Market:
     """Suffix-only classification: resolve_ticker_exchange() without suffix_only would call a plain ticker like AAPL a LSE ticker."""

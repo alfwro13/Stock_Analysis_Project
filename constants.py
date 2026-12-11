@@ -298,6 +298,7 @@ DATA_SOURCE_NOT_LISTED_RECHECK_DAYS = 7        # Data Source Collector: days bef
 DATA_SOURCE_VERIFY_BARS = 15                   # Data Source Collector: newest finviz daily closes compared with the local closes before a page is stored (unadjusted vs adjusted prices agree over a few weeks)
 DATA_SOURCE_SYMBOL_RECHECK_DAYS = 7            # Data Source Collector: days before a UK ticker's LSE Data symbol is verified again (a failed lookup stores nothing and is retried the next run)
 DATA_SOURCE_UPCOMING_EARNINGS_MAX_AGE_DAYS = 4   # an upcoming earnings date counts only from a source's newest fetch for the ticker, made within this many days (a moved date's old row is ignored; Friday's collector run still counts on Monday)
+DATA_SOURCE_INSIDER_MAX_AGE_DAYS = 4            # Insider Trading Alerts read a US ticker's stored finviz insider trades only while its newest finviz quote page is this many days old or newer (Friday's collector run still counts on Monday); otherwise Yahoo's
 DATA_SOURCE_CHECK_UK_DAYS = 14                 # Data Source Check: calendar days of LSE Data UK daily bars fetched per ticker (about 10 sessions; the free key publishes UK days 1-4 days late)
 DATA_SOURCE_CHECK_SNAPSHOT_MAX_SESSIONS = 1    # Data Source Check: NYSE sessions a stored finviz snapshot may trail the newest one and still be compared
 DATA_SOURCE_CHECK_RETENTION_DAYS = 90          # Data Source Check: days data_source_checks and data_source_check_runs rows are kept (Database & File Maintenance)

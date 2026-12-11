@@ -182,3 +182,45 @@ def earnings_event(ticker: str, report_date: str) -> dict:
             if merged.get(key) is None and row[key] is not None:
                 merged[key] = row[key]
     return merged
+
+
+def save_insider_trades(ticker: str, source: str, seen_at: str, rows: list[tuple]) -> int:
+    """One source's insider trades for one ticker fetched outside a quote page (rows in _INSIDER_SQL's column order without ticker, source and first_seen_at); returns how many are new."""
+    conn = None
+    try:
+        conn = get_connection()
+        new = _upsert_rows(conn, "insider_transactions", ticker, source, _INSIDER_SQL, ((ticker, source, *row, seen_at) for row in rows))
+        conn.commit()
+        return new
+    finally:
+        if conn:
+            conn.close()
+
+
+def page_seen_since(ticker: str, source: str, seen_since: str) -> bool:
+    """Whether the source's quote page for the ticker was fetched at or after seen_since (UTC stamp): a page fetch stores its insider table, even an empty one."""
+    conn = None
+    try:
+        conn = get_connection()
+        return conn.execute(
+            "SELECT 1 FROM fundamentals_snapshots WHERE ticker = ? AND source = ? AND last_seen_at >= ? LIMIT 1", (ticker, source, seen_since),
+        ).fetchone() is not None
+    finally:
+        if conn:
+            conn.close()
+
+
+def insider_trades(ticker: str, source: str, since_date: str) -> list[dict]:
+    """One source's stored insider trades for the ticker traded on or after since_date (ISO), oldest first."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT trade_date, insider, txn_type, shares, relationship, price, value, filing_url FROM insider_transactions "
+            "WHERE ticker = ? AND source = ? AND trade_date >= ? ORDER BY trade_date, insider",
+            (ticker, source, since_date),
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        if conn:
+            conn.close()
