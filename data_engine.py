@@ -358,7 +358,7 @@ REFRESH_STEP_LABELS = {
     "profile": "Profile", "intraday": "Intraday prices", "prices": "Daily prices", "fundamentals": "Fundamentals",
     "quant_scan": "Quant Scan row", "analysis": "Signals", "fx": "FX rate", "ml": "ML Confidence",
     "tail_risk": "Tail Risk (VaR)", "sentiment": "Sentiment", "quote": "Live quote", "news": "News Feed",
-    "forensic": "Forensic Accounting Scores", "reverse_dcf": "Reverse DCF",
+    "analyst_actions": "Analyst actions", "forensic": "Forensic Accounting Scores", "reverse_dcf": "Reverse DCF",
 }
 
 
@@ -479,6 +479,16 @@ def refresh_single_ticker(ticker: str) -> list:
     def news():
         return _keyed_outcome("news:" + ticker, lambda: fetch_ticker_news(ticker), 1)[1]
 
+    def analyst_actions():
+        from data_sources import analyst
+        from db.helpers import filter_equity_tickers
+
+        if not filter_equity_tickers([ticker]):
+            return "skipped", "not an equity"
+        if analyst.preferred_source(ticker) != analyst.YAHOO:
+            return "skipped", "Finviz quote page is current"
+        return _keyed_outcome("analyst:" + ticker, lambda: analyst.refresh_yahoo(ticker), 1)[1]
+
     def forensic():
         return refresh_forensic_scores(ticker)
 
@@ -488,7 +498,8 @@ def refresh_single_ticker(ticker: str) -> list:
 
     for step, action in (
         ("quant_scan", quant_row), ("analysis", analysis), ("fx", fx), ("ml", ml), ("tail_risk", tail_risk),
-        ("sentiment", sentiment), ("quote", quote), ("news", news), ("forensic", forensic), ("reverse_dcf", reverse_dcf),
+        ("sentiment", sentiment), ("quote", quote), ("news", news), ("analyst_actions", analyst_actions), ("forensic", forensic),
+        ("reverse_dcf", reverse_dcf),
     ):
         log.run(step, action)
     return log.steps

@@ -786,6 +786,35 @@
         </div>
         {% endif %}
 
+        {% if analyst_actions %}
+        <div id="analyst-actions">
+            <h2><abbr title="Analyst rating actions: Finviz for US tickers while their quote page is current, otherwise Yahoo Finance (stored by Refresh Values and Analyst Action Alerts). Newest first.">Analyst actions</abbr></h2>
+            {% if analyst_actions.rows %}
+            <table class="table-sm-collapse">
+                <tr class="table-header-muted">
+                    <th class="text-left-pb5">Date</th>
+                    <th class="text-left-pb5">Firm</th>
+                    <th class="text-left-pb5">Action</th>
+                    <th class="text-left-pb5">Rating</th>
+                    <th class="text-right-pb5">Price target</th>
+                </tr>
+                {% for row in analyst_actions.rows %}
+                <tr class="border-bottom-muted">
+                    <td class="py-5">{{ row.date }}</td>
+                    <td class="py-5">{{ row.firm }}</td>
+                    <td class="py-5 {{ row.action_class }}">{{ row.action }}</td>
+                    <td class="py-5">{{ row.rating }}</td>
+                    <td class="text-right-py5">{{ row.target }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+            <p class="text-muted-small">Source: {{ analyst_actions.source }}</p>
+            {% else %}
+            <p class="text-muted-small">No analyst actions stored yet. Refresh Values fetches them from Yahoo Finance; US Portfolio and Watchlist tickers get Finviz's from the Data Source Collector.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
         {% if stock.quote_type not in ['ETF', 'MUTUALFUND'] %}
         <div id="reverse-dcf">
             <h2>Expectations &amp; Reverse DCF</h2>

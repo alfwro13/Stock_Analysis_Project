@@ -14,6 +14,7 @@ class Dataset(str, Enum):
     INFO = "info"  # raw yfinance .info dict
     EARNINGS_DATES = "earnings_dates"  # yfinance earnings_dates DataFrame
     INSIDER_TX = "insider_tx"  # yfinance insider_transactions DataFrame
+    ANALYST_ACTIONS = "analyst_actions"  # yfinance upgrades_downgrades DataFrame
     OPTIONS_CHAIN = "options_chain"  # (calls DataFrame, puts DataFrame) for one expiry
     NEWS = "news"  # list of yfinance news items (read with news_item_text / news_item_published_at)
     FX_RATE = "fx_rate"  # float: units of the quote currency per unit of the base currency

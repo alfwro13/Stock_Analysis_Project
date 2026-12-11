@@ -19,7 +19,7 @@ _UNITS = {
 
 _DESCRIPTION_TEXT = (
     "Researches tickers on demand: fetches fresh Yahoo Finance data for each and runs the dashboard's engines on it (profile, prices, fundamentals, "
-    "quant scan and signals, ML confidence, tail risk, sentiment, live quote, news, forensic scores, Reverse DCF), so get_ticker_snapshot can then "
+    "quant scan and signals, ML confidence, tail risk, sentiment, live quote, news, analyst actions, forensic scores, Reverse DCF), so get_ticker_snapshot can then "
     "answer for a ticker outside the Portfolio and Watchlist, or one whose data is behind. It writes only the dashboard's shared data caches, never "
     "the Watchlist, Position Targets, settings, policy or ledger. Use find_ticker first when you have a company name rather than a ticker. "
     "A ticker takes about a minute and tickers run one at a time, so a call returns at once: with MCP Tasks you get a task to poll; otherwise "

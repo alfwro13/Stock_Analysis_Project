@@ -21,13 +21,31 @@ def trade_key(ticker: str, trade: dict) -> str:
     return f"{ticker}:{trade['trade_date']}:{insider}:{trade['shares']:.0f}"
 
 
-def _signal_rows(tickers: list) -> dict:
+def equity_alert_tickers(config: dict, enable_portfolio: bool, enable_watchlist: bool) -> list:
+    """Portfolio and/or Watchlist equities an alert job may ask Yahoo about: no funds, futures, FX, indices or ignored tickers."""
+    from accounts.accounts_engine import get_combined_holdings
+    from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch
+
+    ignored = ignored_tickers_set(config)
+    tickers = set()
+    if enable_portfolio:
+        tickers.update(get_combined_holdings().keys())
+    if enable_watchlist:
+        tickers.update(get_watchlist_tickers())
+    tickers = [
+        t for t in tickers
+        if t and not t.startswith(("0P", "^")) and not t.endswith(("=F", "=X")) and not is_excluded_from_yahoo_fetch(t, ignored)
+    ]
+    return filter_equity_tickers(tickers)
+
+
+def signal_rows(tickers: list) -> dict:
     conn = None
     try:
         conn = get_connection()
         placeholders = ",".join("?" for _ in tickers)
         rows = conn.execute(
-            f"SELECT ticker, company_name, composite_score, atr_stop_loss, current_price FROM stock_signals WHERE ticker IN ({placeholders})",
+            f"SELECT ticker, company_name, currency, composite_score, atr_stop_loss, current_price FROM stock_signals WHERE ticker IN ({placeholders})",
             list(tickers),
         ).fetchall()
         return {row["ticker"]: dict(row) for row in rows}
@@ -70,6 +88,10 @@ def _alert_ticker(ticker: str, since_date: str, min_value: float, signal: dict) 
     """Rule 19 presence ledger: one alert_state row per alerted trade, refreshed on every run while the trade is inside DAYS_BACK so the 7-day prune removes it only after it has left the window."""
     found = recent_trades(ticker, since_date)
     if found is None:
+        held = [k for k in ledger.open_keys(ENGINE) if k.startswith(ticker + ":")]
+        if held:
+            now = store.utc_stamp(datetime.now(timezone.utc))
+            ledger.update_ledger(ENGINE, [], held, [], now, now[:10])
         return 0
     _, trades = found
     buys = [t for t in trades if t["txn_type"] == BUY and t["value"] is not None and t["value"] >= min_value]
@@ -93,8 +115,6 @@ def _alert_ticker(ticker: str, since_date: str, min_value: float, signal: dict) 
 def run_insider_alert():
     """Alerts each large insider buy once (finviz trades for US tickers with a current quote page, else Yahoo's) and aligns it with the quant scores."""
     try:
-        from accounts.accounts_engine import get_combined_holdings
-        from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch
         logger.info("Starting Insider Trading Alert Check...")
 
         config = load_config()
@@ -108,28 +128,11 @@ def run_insider_alert():
         if not enable_portfolio and not enable_watchlist:
             return True, "Insider checks skipped (Both toggles disabled)."
 
-        ignored = ignored_tickers_set(config)
-
-        target_tickers = set()
-        if enable_portfolio:
-            target_tickers.update(get_combined_holdings().keys())
-        if enable_watchlist:
-            target_tickers.update(get_watchlist_tickers())
-
-        target_tickers = [
-            t for t in target_tickers
-            if t
-            and not t.startswith('0P')
-            and not t.endswith('=F')
-            and not t.endswith('=X')
-            and not t.startswith('^')
-            and not is_excluded_from_yahoo_fetch(t, ignored)
-        ]
-        target_tickers = filter_equity_tickers(target_tickers)
+        target_tickers = equity_alert_tickers(config, enable_portfolio, enable_watchlist)
         if not target_tickers:
             return True, "No valid equity tickers found to check."
 
-        signals = _signal_rows(target_tickers)
+        signals = signal_rows(target_tickers)
         since_date = (datetime.now(timezone.utc) - timedelta(days=days_back)).date().isoformat()
         alerts_sent = 0
         for ticker in target_tickers:

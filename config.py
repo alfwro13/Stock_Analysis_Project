@@ -472,6 +472,13 @@ DEFAULT_CONFIG = {
             "MIN_VALUE": 50000,
             "DAYS_BACK": 7
         },
+        "ANALYST_ACTIONS": {
+            "ENABLED_PORTFOLIO": False,
+            "ENABLED_WATCHLIST": False,
+            "TIME": "09:00",
+            "FREQUENCY": "mon-fri",
+            "DAYS_BACK": 7
+        },
         "CRASH_ALERTS": {
             "DROP_PERCENT": 5.0,
             "DROP_DAYS": 3,

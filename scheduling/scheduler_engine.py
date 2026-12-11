@@ -497,6 +497,21 @@ def reload_scheduler():
         except Exception as e:
             logger.error("Failed to schedule Insider Alerts: %s", e)
 
+    analyst_cfg = notifications.get("ANALYST_ACTIONS", {})
+    if analyst_cfg.get("ENABLED_PORTFOLIO") or analyst_cfg.get("ENABLED_WATCHLIST"):
+        time_str = analyst_cfg.get("TIME", "09:00")
+        freq = analyst_cfg.get("FREQUENCY", "mon-fri")
+        try:
+            hour, minute = map(int, time_str.split(':'))
+            scheduler.add_job(
+                run_analyst_alert_job,
+                CronTrigger(day_of_week=freq, hour=hour, minute=minute, timezone=user_tz),
+                id='analyst_alert_job'
+            )
+            logger.info("Analyst Action Alert Job scheduled for %s at %s", freq, time_str)
+        except Exception as e:
+            logger.error("Failed to schedule Analyst Action Alerts: %s", e)
+
     ghost_cfg = scheduling.get("GHOSTFOLIO_SYNC", {})
     if ghost_cfg.get("ENABLED"):
         interval = int(ghost_cfg.get("INTERVAL_HOURS", 0))
@@ -1429,7 +1444,7 @@ from scheduling.scheduler_monitor import build_schedule_timeline, build_workflow
 from scheduling.scheduler_jobs import (
     resume_interrupted_scans,
     trigger_sentiment_report, run_intraday_orchestrator, run_maintenance_engine,
-    run_earnings_alert_job, run_insider_alert_job, run_update_pipeline, run_ghostfolio_sync, run_freetrade_sync,
+    run_earnings_alert_job, run_insider_alert_job, run_analyst_alert_job, run_update_pipeline, run_ghostfolio_sync, run_freetrade_sync,
     run_freetrade_enrichment, start_freetrade_enrichment, freetrade_enrichment_running,
     run_sentiment_scan, run_tail_risk_scan, run_overnight_quant_scan, run_weekend_earnings_scan,
     run_weekend_universe_routine, run_index_scraper, run_fundamentals_profiler,

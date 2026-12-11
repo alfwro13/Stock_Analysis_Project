@@ -7,7 +7,7 @@ import time
 import warnings
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 from urllib.parse import urlencode, urlsplit
 
@@ -18,7 +18,7 @@ from finvizfinance.quote import Statements, finvizfinance
 from finvizfinance.screener.financial import Financial
 
 from config import load_config
-from constants import DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS, FINVIZ_MIN_REQUEST_INTERVAL_SECONDS
+from constants import DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS, FINVIZ_MIN_REQUEST_INTERVAL_SECONDS
 from data_sources import health
 from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
 from helpers.fundamentals_helpers import yahoo_country_name, yahoo_sector_name
@@ -80,6 +80,17 @@ class FinvizNotListed(Exception):
 
 def limits() -> dict:
     return load_config()["DATA_SOURCES"][SOURCE]
+
+
+def stored_page_current(ticker: str) -> bool:
+    """Whether readers of the stored page datasets (insider trades, analyst actions) should use finviz's rows for the ticker: finviz is on and its newest quote page is at most DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS old (a page fetch stores its tables, even empty ones)."""
+    from db import data_source_stores as stores
+    from db.data_sources import utc_stamp
+
+    if not limits()["enabled"]:
+        return False
+    seen_since = utc_stamp(datetime.now(timezone.utc) - timedelta(days=DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS))
+    return stores.page_seen_since(ticker, SOURCE, seen_since)
 
 
 def request_interval() -> float:

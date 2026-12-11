@@ -1161,6 +1161,44 @@ class TestGetInsiderTransactions:
             assert mock_tk_cls.call_count == 1
 
 
+class TestGetUpgradesDowngrades:
+
+    def setup_method(self):
+        self.eng = YahooEngine()
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_returns_and_caches_the_frame(self, mock_ctx):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        df = pd.DataFrame({"Firm": ["Acme"], "Action": ["up"]})
+
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
+            mock_tk_cls.return_value.upgrades_downgrades = df
+            assert len(self.eng.get_upgrades_downgrades("AAPL")) == 1
+            self.eng.get_upgrades_downgrades("AAPL")
+            assert mock_tk_cls.call_count == 1
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_no_coverage_is_an_empty_frame_not_a_failure(self, mock_ctx):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
+            mock_tk_cls.return_value.upgrades_downgrades = None
+            result = self.eng.get_upgrades_downgrades("AAPL")
+
+        assert result is not None and result.empty
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_failed_call_is_none_and_not_cached(self, mock_ctx):
+        mock_ctx.return_value.__enter__ = MagicMock(side_effect=RuntimeError("boom"))
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+
+        with patch("data_sources.yahoo_engine.yf.Ticker"):
+            assert self.eng.get_upgrades_downgrades("AAPL") is None
+        assert "upgrades_downgrades:AAPL" not in self.eng._cache
+
+
 class TestGetEarningsDates:
 
     def setup_method(self):

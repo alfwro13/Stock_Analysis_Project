@@ -15,6 +15,9 @@ NEXT_EARNINGS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yah
 
 # Insider Trading Alerts: the first source with current data answers (finviz only from a current stored quote page, never a fetch).
 INSIDER_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yahoo"), Market.UK: ("yahoo",), Market.OTHER: ("yahoo",)}
+# Analyst Action Alerts, Refresh Values and the Stock Detail table: same rule as INSIDER_ORDER.
+ANALYST_ACTIONS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yahoo"), Market.UK: ("yahoo",), Market.OTHER: ("yahoo",)}
+
 
 def market_of(ticker: str) -> Market:
     """Suffix-only classification: resolve_ticker_exchange() without suffix_only would call a plain ticker like AAPL a LSE ticker."""

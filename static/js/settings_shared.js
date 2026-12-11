@@ -658,6 +658,13 @@ async function saveSettings(silent = false) {
                 "MIN_VALUE": parseInt(document.getElementById('INSIDER_MIN_VALUE').value),
                 "DAYS_BACK": parseInt(document.getElementById('INSIDER_DAYS_BACK').value)
             },
+            "ANALYST_ACTIONS": {
+                "ENABLED_PORTFOLIO": document.getElementById('ANALYST_ENABLED_PORTFOLIO').checked,
+                "ENABLED_WATCHLIST": document.getElementById('ANALYST_ENABLED_WATCHLIST').checked,
+                "TIME": document.getElementById('ANALYST_TIME').value,
+                "FREQUENCY": document.getElementById('ANALYST_FREQUENCY').value,
+                "DAYS_BACK": parseInt(document.getElementById('ANALYST_DAYS_BACK').value)
+            },
             "CRASH_ALERTS": {
                 "DROP_PERCENT": parseFloat(document.getElementById('CRASH_DROP_PERCENT').value),
                 "DROP_DAYS": parseInt(document.getElementById('CRASH_DROP_DAYS').value),

@@ -1,11 +1,10 @@
 """Insider trades for the Insider Trading Alerts: a US ticker's stored finviz trades while its quote page is current, otherwise Yahoo's, which are stored in insider_transactions beside them."""
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Optional
 
 import pandas as pd
 
-from constants import DATA_SOURCE_INSIDER_MAX_AGE_DAYS
 from data_sources import finviz, router
 from data_sources.registry import INSIDER_ORDER, market_of
 from data_sources.types import Dataset
@@ -76,8 +75,7 @@ def recent_trades(ticker: str, since_date: str) -> Optional[tuple[str, list[dict
     now = datetime.now(timezone.utc)
     for source in INSIDER_ORDER[market_of(ticker)]:
         if source == finviz.SOURCE:
-            seen_since = store.utc_stamp(now - timedelta(days=DATA_SOURCE_INSIDER_MAX_AGE_DAYS))
-            if finviz.limits()["enabled"] and stores.page_seen_since(ticker, source, seen_since):
+            if finviz.stored_page_current(ticker):
                 return source, stores.insider_trades(ticker, source, since_date)
         elif source == YAHOO:
             fetched = router.get(Dataset.INSIDER_TX, ticker, purpose="store")
