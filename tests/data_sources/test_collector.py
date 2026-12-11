@@ -117,6 +117,38 @@ def symbol(ticker="AAPL"):
     return store.get_symbol(ticker, "finviz")
 
 
+def seed_lse_symbol(ticker="BP.L", status="verified", days_ago=0):
+    checked = datetime.now(timezone.utc) - timedelta(days=days_ago)
+    store.save_symbol(ticker, "lsedata", "BP.", "GBp", status, store.utc_stamp(checked))
+
+
+@pytest.fixture
+def fresh_lse_symbol():
+    seed_lse_symbol()
+
+
+@pytest.fixture
+def finviz_off(monkeypatch):
+    monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": {**LIMITS, "enabled": False}}})
+
+
+def stub_verify(monkeypatch, *statuses, after=None):
+    """Stands in for lsedata.verify_symbol: answers from a queue, stores a row like the real one (none for a failed lookup) and records the tickers."""
+    queue, calls = list(statuses), []
+
+    def fake(ticker):
+        calls.append(ticker)
+        status = queue.pop(0)
+        if status != "failed":
+            seed_lse_symbol(ticker, status)
+        if after:
+            after()
+        return status
+
+    monkeypatch.setattr(lsedata, "verify_symbol", fake)
+    return calls
+
+
 class TestCollect:
     def test_a_verified_page_fills_all_four_tables(self, monkeypatch, local_data):
         fake = serve(monkeypatch, page("AAPL.html"))
@@ -419,7 +451,7 @@ class TestFinvizCalendar:
 
 
 class TestLseDataPart:
-    def test_finviz_off_and_lsedata_on_runs_only_the_lsedata_part(self, monkeypatch, lsedata_on):
+    def test_finviz_off_and_lsedata_on_runs_only_the_lsedata_part(self, monkeypatch, lsedata_on, fresh_lse_symbol):
         monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": {**LIMITS, "enabled": False}}})
         finviz_fake = serve(monkeypatch)
         vendor = serve_lsedata(monkeypatch, earnings_csv(("2020-12-05", "0.3", "0.28", "\\N", "\\N", "2020-12-06 08:00:00"),
@@ -440,7 +472,7 @@ class TestLseDataPart:
         assert counts["ran"] is True and counts["lsedata_off"] == collector._LSEDATA_TEXT["disabled"] and counts["lsedata_tickers"] == 0
         assert f"LSE Data skipped ({collector._LSEDATA_TEXT['disabled']})" in collector.summary(counts)
 
-    def test_both_parts_run_and_the_summary_names_each(self, monkeypatch, local_data, lsedata_on, calendar_on):
+    def test_both_parts_run_and_the_summary_names_each(self, monkeypatch, local_data, lsedata_on, calendar_on, fresh_lse_symbol):
         serve(monkeypatch, page("AAPL.html"), *[page(SCREENER)] * 4)
         body = earnings_csv(("2020-12-05", "0.3", "0.28", "\\N", "\\N", "2020-12-06 08:00:00"))
         serve_lsedata(monkeypatch, body, body)
@@ -449,7 +481,7 @@ class TestLseDataPart:
         text = collector.summary(counts)
         assert "1 of 1 finviz pages stored" in text and "LSE Data earnings events for" in text and "finviz earnings calendar" in text
 
-    def test_a_failed_lsedata_call_is_counted_and_is_trouble(self, monkeypatch, lsedata_on):
+    def test_a_failed_lsedata_call_is_counted_and_is_trouble(self, monkeypatch, lsedata_on, fresh_lse_symbol):
         serve_lsedata(monkeypatch, http_error_lse(500))
         counts = collector.run_collector(["BP.L"])
         assert counts["lsedata_failed"] == 1 and counts["lsedata_stored"] == 0 and collector.trouble(counts)
@@ -458,6 +490,83 @@ class TestLseDataPart:
     def test_lsedata_tickers_are_uk_and_us_only(self, monkeypatch):
         monkeypatch.setattr("db.helpers.get_portfolio_watchlist_tickers", lambda: ["AAPL", "BP.L", "^GSPC", "SAP.DE", "GBPUSD=X"])
         assert collector.lsedata_tickers() == ["AAPL", "BP.L"]
+
+
+class TestLseDataSymbolVerification:
+    CSV = earnings_csv(("2020-12-05", "0.3", "0.28", "\\N", "\\N", "2020-12-06 08:00:00"))
+
+    def test_a_uk_ticker_without_a_row_is_verified_once_and_the_earnings_export_still_runs(self, monkeypatch, lsedata_on, finviz_off):
+        calls = stub_verify(monkeypatch, "verified")
+        vendor = serve_lsedata(monkeypatch, self.CSV)
+        counts = collector.run_collector(["BP.L"])
+        assert calls == ["BP.L"]
+        assert (counts["symbols_checked"], counts["symbols_verified"], counts["symbols_failed"]) == (1, 1, 0)
+        assert len(vendor.calls) == 1 and counts["lsedata_stored"] == 1 and count("earnings_events") == 1
+        assert not collector.trouble(counts)
+
+    def test_a_row_checked_two_days_ago_is_not_checked_again(self, monkeypatch, lsedata_on, finviz_off):
+        seed_lse_symbol(days_ago=2)
+        calls = stub_verify(monkeypatch)
+        serve_lsedata(monkeypatch, self.CSV)
+        counts = collector.run_collector(["BP.L"])
+        assert calls == [] and counts["symbols_checked"] == 0 and counts["lsedata_stored"] == 1
+
+    def test_a_row_checked_eight_days_ago_is_checked_again(self, monkeypatch, lsedata_on, finviz_off):
+        seed_lse_symbol(days_ago=8)
+        calls = stub_verify(monkeypatch, "verified")
+        serve_lsedata(monkeypatch, self.CSV)
+        counts = collector.run_collector(["BP.L"])
+        assert calls == ["BP.L"] and counts["symbols_checked"] == 1 and counts["symbols_verified"] == 1
+
+    def test_a_non_verified_status_counts_as_checked_but_not_verified(self, monkeypatch, lsedata_on, finviz_off):
+        stub_verify(monkeypatch, "name_mismatch")
+        serve_lsedata(monkeypatch, self.CSV)
+        counts = collector.run_collector(["BP.L"])
+        assert (counts["symbols_checked"], counts["symbols_verified"], counts["symbols_failed"]) == (1, 0, 0)
+        assert not collector.trouble(counts)
+
+    def test_a_us_ticker_is_never_verified(self, monkeypatch, lsedata_on, finviz_off):
+        calls = stub_verify(monkeypatch)
+        serve_lsedata(monkeypatch, self.CSV)
+        counts = collector.run_collector(["AAPL"])
+        assert calls == [] and counts["symbols_checked"] == 0 and counts["lsedata_tickers"] == 1
+
+    def test_a_failed_verification_is_trouble_and_is_retried_the_next_run(self, monkeypatch, lsedata_on, finviz_off):
+        calls = stub_verify(monkeypatch, "failed", "verified")
+        serve_lsedata(monkeypatch, self.CSV, self.CSV)
+        first = collector.run_collector(["BP.L"])
+        assert (first["symbols_checked"], first["symbols_verified"], first["symbols_failed"]) == (1, 0, 1)
+        assert collector.trouble(first) and store.get_symbol("BP.L", "lsedata") is None
+        assert "1 lookups failed" in collector.summary(first)
+        second = collector.run_collector(["BP.L"])
+        assert calls == ["BP.L", "BP.L"] and second["symbols_verified"] == 1 and not collector.trouble(second)
+
+    def test_lsedata_becoming_unavailable_stops_before_the_earnings_part(self, monkeypatch, lsedata_on, finviz_off):
+        def switch_off():
+            monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": {**LSE_LIMITS, "enabled": False}}})
+
+        calls = stub_verify(monkeypatch, "verified", after=switch_off)
+        vendor = serve_lsedata(monkeypatch)
+        counts = collector.run_collector(["BP.L", "SHEL.L"])
+        assert calls == ["BP.L"] and counts["symbols_checked"] == 1
+        assert counts["lsedata_stopped"] == collector._LSEDATA_TEXT["disabled"]
+        assert counts["lsedata_tickers"] == 0 and vendor.calls == [] and count("earnings_events") == 0
+        assert collector.trouble(counts)
+
+    def test_lsedata_off_verifies_nothing(self, monkeypatch, local_data):
+        calls = stub_verify(monkeypatch)
+        serve(monkeypatch, page("AAPL.html"))
+        counts = collector.run_collector(["AAPL", "BP.L"])
+        assert calls == [] and counts["symbols_checked"] == 0 and counts["lsedata_off"] == collector._LSEDATA_TEXT["disabled"]
+
+    def test_the_summary_names_the_checked_symbols_only_when_some_were_checked(self):
+        counts = collector._empty_counts() | {"ran": True, "finviz_off": "off", "lsedata_tickers": 2, "lsedata_stored": 2}
+        assert "LSE Data symbols" not in collector.summary(counts)
+        counts |= {"symbols_checked": 3, "symbols_verified": 2}
+        text = collector.summary(counts)
+        assert "LSE Data symbols checked for 3 UK tickers (2 verified), LSE Data earnings events for 2 of 2 tickers" in text
+        counts["symbols_failed"] = 1
+        assert "LSE Data symbols checked for 3 UK tickers (2 verified, 1 lookups failed), " in collector.summary(counts)
 
 
 class TestSchedulingFlag:

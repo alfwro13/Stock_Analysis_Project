@@ -600,7 +600,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 #### `data_source_symbols`
 * **Purpose:** Maps a local ticker to a data source's own symbol, with the outcome of checking it. Only `verified` rows ever serve a fetch.
 * **Key Columns:** `ticker`, `source` (PK `(ticker, source)`), `source_symbol` (nullable), `currency` (nullable), `status` (`verified`, `not_found`, `name_mismatch`, `currency_mismatch`, `price_mismatch` or `unchecked`), `checked_at` (TEXT UTC), `verified_at` (TEXT UTC, nullable).
-* **Writes:** `data_sources.lsedata.verify_symbols()` through `db.data_sources`. A symbol is stored as `verified` only when name, currency and recent closes match the local Yahoo data.
+* **Writes:** `data_sources.lsedata.verify_symbol()` through `db.data_sources`, run by the Data Source Collector for UK Portfolio and Watchlist tickers never checked or last checked 7 or more days ago. A symbol is stored as `verified` only when name, currency and recent closes match the local Yahoo data.
 * **Finviz rows:** `source = 'finviz'`, written by the Data Source Collector (`data_sources/collector.py`) through `db.data_sources`: `verified` (the page's company name and last 15 closes match the local data and the page was stored), `not_found` (Finviz does not list the ticker; asked again after 7 days), `name_mismatch`, `price_mismatch` or `unchecked`.
 
 #### `fundamentals_snapshots`
