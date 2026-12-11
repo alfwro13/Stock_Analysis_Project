@@ -12,13 +12,15 @@ from constants import (
     FUNDAMENTALS_DEGRADED_MIN_DUMPS, FUNDAMENTALS_FRESHNESS_LIST_MAX, FUNDAMENTALS_MAX_AGE_DAYS, FUNDAMENTALS_OVERDUE_DAYS, FUNDAMENTALS_REFRESH_DAYS, FUNDAMENTALS_REFRESH_MAX_RATE_LIMITS,
     FUNDAMENTALS_REFRESH_SETTLE_SECONDS,
 )
+from data_sources import provenance
+from data_sources.types import Dataset, Fetched
 from db import database as _db
 from universe.universe_fundamentals_engine import (
     _compute_fundamental_score, _clean, _needs_holdings_refresh, sync_etf_holdings_cache,
     _upsert_fundamentals,
 )
 
-pytestmark = pytest.mark.restore_tables("alert_state", "fundamentals_refresh_runs", "stock_signals")
+pytestmark = pytest.mark.restore_tables("alert_state", "data_provenance", "fundamentals_refresh_runs", "stock_signals")
 
 
 # ---------------------------------------------------------------------------
@@ -448,6 +450,39 @@ class TestUpsertFundamentalsStoresMarketCap:
 
         _upsert_fundamentals(self.TICKER, {"shortName": "Cap Co", "currency": "USD"})
         assert self._stored() is None
+
+
+class TestUpsertFundamentalsRecordsEarningsProvenance:
+    TICKER = "TST_UF_EPROV"
+
+    def teardown_method(self):
+        conn = _db.get_connection()
+        try:
+            conn.execute("DELETE FROM stock_signals WHERE ticker=?", (self.TICKER,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _stored(self):
+        conn = _db.get_connection()
+        try:
+            return conn.execute("SELECT next_earnings_date FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()[0]
+        finally:
+            conn.close()
+
+    def _source(self):
+        return provenance.lookup(Dataset.EARNINGS_DATES, self.TICKER, ["next_earnings_date"])["next_earnings_date"]
+
+    def test_a_stored_source_date_is_recorded_and_a_later_yahoo_date_removes_the_record(self):
+        fetched = Fetched(value="2031-02-03", source="finviz", fetched_at=1.0)
+        with patch("data_sources.earnings.next_earnings", return_value=fetched):
+            _upsert_fundamentals(self.TICKER, {"shortName": "Prov Co", "currency": "USD"})
+        assert self._stored() == "2031-02-03" and self._source() == "finviz"
+
+        yahoo = Fetched(value="2031-05-06", source="yahoo", fetched_at=2.0)
+        with patch("data_sources.earnings.next_earnings", return_value=yahoo):
+            _upsert_fundamentals(self.TICKER, {"shortName": "Prov Co", "currency": "USD"})
+        assert self._stored() == "2031-05-06" and self._source() == "yahoo"
 
 
 def _write_aged_dump(directory, ticker, payload, days_old):

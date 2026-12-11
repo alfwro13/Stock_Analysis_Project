@@ -62,6 +62,12 @@ _EARNINGS_SQL = (
     "rev_act = excluded.rev_act, currency = excluded.currency, fetched_at = excluded.fetched_at"
 )
 
+# A calendar row carries only a date and timing: it never clears the estimates and actuals a quote page or export stored for the same report.
+_CALENDAR_SQL = (
+    "INSERT INTO earnings_events (ticker, source, report_date, timing, fetched_at) VALUES (?, ?, ?, ?, ?) "
+    "ON CONFLICT(ticker, report_date, source) DO UPDATE SET timing = COALESCE(excluded.timing, earnings_events.timing), fetched_at = excluded.fetched_at"
+)
+
 
 def save_page(ticker: str, source: str, as_of_date: str, seen_at: str, snapshot: dict,
               analyst_rows: list[tuple], insider_rows: list[tuple], earnings_rows: list[tuple]) -> dict:
@@ -83,3 +89,96 @@ def save_page(ticker: str, source: str, as_of_date: str, seen_at: str, snapshot:
     finally:
         if conn:
             conn.close()
+
+
+def save_earnings_events(ticker: str, source: str, seen_at: str, rows: list[tuple]) -> int:
+    """One source's earnings events for one ticker (rows in _EARNINGS_SQL's column order without ticker, source and fetched_at); returns how many reports are new."""
+    conn = None
+    try:
+        conn = get_connection()
+        new = _upsert_rows(conn, "earnings_events", ticker, source, _EARNINGS_SQL, ((ticker, source, *row, seen_at) for row in rows))
+        conn.commit()
+        return new
+    finally:
+        if conn:
+            conn.close()
+
+
+def save_earnings_calendar(source: str, seen_at: str, rows: list[tuple]) -> int:
+    """A market-wide calendar answer as (ticker, report_date, timing) rows, all stamped with the one fetch time; returns how many rows are new."""
+    conn = None
+    try:
+        conn = get_connection()
+        count = "SELECT COUNT(*) FROM earnings_events WHERE source = ?"
+        before = conn.execute(count, (source,)).fetchone()[0]
+        conn.executemany(_CALENDAR_SQL, [(ticker, source, report_date, timing, seen_at) for ticker, report_date, timing in rows])
+        new = conn.execute(count, (source,)).fetchone()[0] - before
+        conn.commit()
+        return new
+    finally:
+        if conn:
+            conn.close()
+
+
+def upcoming_earnings(ticker: str, today: str, seen_since: str) -> dict:
+    """{source: (report_date, fetched_at)}: the earliest date from today on in each source's newest fetch for the ticker, when that fetch is not older than `seen_since`; a date the source moved stays in an older fetch and is ignored."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT e.source, MIN(e.report_date) AS report_date, e.fetched_at FROM earnings_events e "
+            "WHERE e.ticker = ? AND e.report_date >= ? AND e.fetched_at >= ? AND e.fetched_at = ("
+            "SELECT MAX(n.fetched_at) FROM earnings_events n WHERE n.ticker = e.ticker AND n.source = e.source AND n.report_date >= ?) "
+            "GROUP BY e.source",
+            (ticker, today, seen_since, today),
+        ).fetchall()
+        return {row["source"]: (row["report_date"], row["fetched_at"]) for row in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
+def earnings_history(ticker: str, limit: int) -> list[dict]:
+    """The newest reported quarters with an EPS actual, one row per report date (finviz first, its adjusted EPS), newest first."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT report_date, source, timing, fiscal_period, eps_est, eps_act, eps_surprise, rev_est, rev_act, currency "
+            "FROM earnings_events WHERE ticker = ? AND eps_act IS NOT NULL "
+            "ORDER BY report_date DESC, CASE source WHEN 'finviz' THEN 0 ELSE 1 END",
+            (ticker,),
+        ).fetchall()
+    finally:
+        if conn:
+            conn.close()
+    seen, out = set(), []
+    for row in rows:
+        if row["report_date"] in seen:
+            continue
+        seen.add(row["report_date"])
+        out.append(dict(row))
+        if len(out) == limit:
+            break
+    return out
+
+
+def earnings_event(ticker: str, report_date: str) -> dict:
+    """What the stores hold for one report date across sources (finviz first): timing, EPS estimate and revenue estimate; {} when nothing is stored."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT timing, eps_est, rev_est, currency FROM earnings_events WHERE ticker = ? AND report_date = ? "
+            "ORDER BY CASE source WHEN 'finviz' THEN 0 ELSE 1 END",
+            (ticker, report_date),
+        ).fetchall()
+    finally:
+        if conn:
+            conn.close()
+    merged: dict = {}
+    for row in rows:
+        for key in ("timing", "eps_est", "rev_est", "currency"):
+            if merged.get(key) is None and row[key] is not None:
+                merged[key] = row[key]
+    return merged

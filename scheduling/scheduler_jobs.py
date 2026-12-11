@@ -1257,15 +1257,14 @@ def run_gfetcher_job():
 
 
 def run_data_source_collector_job():
-    """Data Source Collector: one pass of finviz quote pages over the US Portfolio/Watchlist into the point-in-time stores."""
-    from data_sources.collector import run_collector, summary
+    """Data Source Collector: finviz quote pages for the US Portfolio/Watchlist, finviz's earnings calendar and LSE Data earnings events into the point-in-time stores."""
+    from data_sources.collector import run_collector, summary, trouble
     _mark_job_started(job_label("data_source_collector_job"))
     ran = False
     try:
         counts = run_collector()
-        ran = bool(counts["tickers"] or not counts["stopped"])
-        trouble = counts["failed"] or counts["unverified"] or counts["stopped"]
-        log_sched_notification("Warning" if trouble else "Success", summary(counts))
+        ran = counts["ran"]
+        log_sched_notification("Warning" if trouble(counts) else "Success", summary(counts))
     except Exception as e:
         logger.exception("Data Source Collector failed: %s", e)
         log_sched_notification("Error", f"Data Source Collector failed: {e}")

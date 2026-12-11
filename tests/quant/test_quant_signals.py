@@ -13,11 +13,13 @@ import pandas as pd
 import pytest
 
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
+from data_sources import provenance
+from data_sources.types import Dataset, Fetched
 from db import database as _db
 from quant import quant_signals
 from quant.quant_signals import QuantEngine
 
-pytestmark = pytest.mark.restore_tables("asset_profiles", "atr_stop_history", "macro_calendar", "quant_signals", "score_history", "stock_signals")
+pytestmark = pytest.mark.restore_tables("asset_profiles", "atr_stop_history", "data_provenance", "macro_calendar", "quant_signals", "score_history", "stock_signals")
 
 
 @pytest.fixture(autouse=True)
@@ -145,7 +147,7 @@ _SAVE_TO_DB_DEFAULTS = dict(
     operating_cash_flow=None,
     ytd_return=None, total_assets=None, nav_price=None, expense_ratio=None,
     dividend_yield=None, ex_dividend_date=None, target_price=None, analyst_rating="none",
-    next_earnings_date=None,
+    next_earnings=Fetched(value=None, source="yahoo", fetched_at=0.0),
     short_interest=None, institutional_ownership=None, beta=None, yield_correlation=None,
     score=50, signal="NEUTRAL", notes="", tags_json="[]",
 )
@@ -206,6 +208,33 @@ class TestSaveToDbDoesNotWipeOtherEnginesColumns:
         row = conn.execute("SELECT company_name FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()
         conn.close()
         assert row["company_name"] == "Test Co"
+
+
+class TestSaveToDbRecordsEarningsProvenance:
+    TICKER = "TST_QS_EPROV"
+
+    def teardown_method(self):
+        conn = _db.get_connection()
+        try:
+            conn.execute("DELETE FROM stock_signals WHERE ticker=?", (self.TICKER,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _source(self):
+        return provenance.lookup(Dataset.EARNINGS_DATES, self.TICKER, ["next_earnings_date"])["next_earnings_date"]
+
+    def test_a_finviz_date_is_recorded_and_a_later_yahoo_date_removes_the_record(self):
+        engine = QuantEngine()
+        engine.save_to_db(self.TICKER, **{**_SAVE_TO_DB_DEFAULTS, "next_earnings": Fetched(value="2031-02-03", source="finviz", fetched_at=1.0)})
+        conn = _db.get_connection()
+        try:
+            stored = conn.execute("SELECT next_earnings_date FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()[0]
+        finally:
+            conn.close()
+        assert stored == "2031-02-03" and self._source() == "finviz"
+        engine.save_to_db(self.TICKER, **{**_SAVE_TO_DB_DEFAULTS, "next_earnings": Fetched(value="2031-02-05", source="yahoo", fetched_at=2.0)})
+        assert self._source() == "yahoo"
 
 
 class TestSaveToDbStoresMarketCap:

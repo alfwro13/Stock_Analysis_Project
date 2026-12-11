@@ -519,3 +519,65 @@ class TestVerifySymbols:
         monkeypatch.setattr(lsedata, "verify_symbol", lambda t: seen.append(t) or "unchecked")
         assert lsedata.verify_symbols() == {"unchecked": 1}
         assert seen == ["LLOY.L"]
+
+
+EARNINGS_HEADER = '"id","symbol","date","eps_estimated","eps_actual","revenue_estimated","revenue_actual","last_updated","created_at","updated_at"\n'
+
+
+def earnings_csv(*rows):
+    """rows: (date, eps_estimated, eps_actual, revenue_estimated, revenue_actual, last_updated) in the vendor's export layout."""
+    lines = ['%d,"BP.L","%s",%s,%s,%s,%s,"%s","2030-01-01 00:00:00","2030-01-01 00:00:00"' % (i, *row[:1], *row[1:5], row[5])
+             for i, row in enumerate(rows, 1)]
+    return EARNINGS_HEADER + "\n".join(lines) + "\n"
+
+
+class TestEarningsRows:
+    TODAY = "2031-03-10"
+
+    def rows(self, *rows):
+        return lsedata.earnings_rows(lsedata._csv_rows(earnings_csv(*rows)), self.TODAY)
+
+    def test_a_moved_date_keeps_the_row_the_vendor_updated_last(self):
+        kept = self.rows(("2031-03-20", "0.4", "\\N", "\\N", "\\N", "2031-03-01 08:00:00"),
+                         ("2031-03-27", "0.5", "\\N", "\\N", "\\N", "2031-03-05 08:00:00"))
+        assert [r["date"] for r in kept] == ["2031-03-27"] and kept[0]["eps_est"] == 0.5
+
+    def test_a_tie_on_the_update_time_keeps_the_later_date(self):
+        kept = self.rows(("2031-03-20", "\\N", "\\N", "\\N", "\\N", "2031-03-01 08:00:00"),
+                         ("2031-03-27", "\\N", "\\N", "\\N", "\\N", "2031-03-01 08:00:00"))
+        assert [r["date"] for r in kept] == ["2031-03-27"]
+
+    def test_a_past_row_without_an_actual_never_happened(self):
+        kept = self.rows(("2031-03-02", "0.4", "\\N", "\\N", "\\N", "2031-02-01 08:00:00"),
+                         ("2031-03-27", "0.5", "\\N", "\\N", "\\N", "2031-03-05 08:00:00"))
+        assert [r["date"] for r in kept] == ["2031-03-27"]
+
+    def test_reported_quarters_are_kept_with_their_numbers_and_sorted(self):
+        kept = self.rows(("2031-03-10", "0.4", "0.45", "100", "110", "2031-03-10 20:00:00"),
+                         ("2030-12-05", "0.3", "0.28", "\\N", "\\N", "2030-12-06 08:00:00"),
+                         ("2031-06-20", "0.5", "\\N", "\\N", "\\N", "2031-03-11 08:00:00"))
+        assert [r["date"] for r in kept] == ["2030-12-05", "2031-03-10", "2031-06-20"]
+        assert (kept[1]["eps_est"], kept[1]["eps_act"], kept[1]["rev_est"], kept[1]["rev_act"]) == (0.4, 0.45, 100.0, 110.0)
+        assert kept[0]["rev_est"] is None and "updated" not in kept[0]
+
+    def test_a_row_dated_today_with_an_actual_counts_as_reported(self):
+        kept = self.rows(("2031-03-10", "0.4", "0.45", "\\N", "\\N", "2031-03-10 20:00:00"),
+                         ("2031-06-20", "0.5", "\\N", "\\N", "\\N", "2031-03-11 08:00:00"))
+        assert [(r["date"], r["eps_act"]) for r in kept] == [("2031-03-10", 0.45), ("2031-06-20", None)]
+
+
+class TestEarningsCalendar:
+    def test_the_export_is_asked_for_the_ticker_and_parsed(self, monkeypatch):
+        fake = vendor(monkeypatch, earnings_csv(("2020-12-05", "0.3", "0.28", "\\N", "\\N", "2020-12-06 08:00:00")))
+        events = lsedata.ADAPTER.earnings_calendar("BP.L")
+        assert [e["date"] for e in events] == ["2020-12-05"] and events[0]["eps_act"] == 0.28
+        assert "dataset=earnings_calendar" in fake.calls[0]["url"] and "symbol=BP.L" in fake.calls[0]["url"] and "format=csv" in fake.calls[0]["url"]
+
+    def test_data_unavailable_is_empty_and_another_failure_is_none(self, monkeypatch):
+        vendor(monkeypatch, http_error(404, "data-unavailable"), http_error(500))
+        assert lsedata.ADAPTER.earnings_calendar("BP.L") == []
+        assert lsedata.ADAPTER.earnings_calendar("BP.L") is None
+
+    def test_a_live_request_is_blocked_by_the_suite_guard(self):
+        with pytest.raises(AssertionError, match="live LSE Data request is blocked"):
+            lsedata.ADAPTER.earnings_calendar("BP.L")

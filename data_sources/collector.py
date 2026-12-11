@@ -1,11 +1,11 @@
 # GUI name: "Data Source Collector". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
-"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows."""
+"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events."""
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from constants import DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
-from data_sources import finviz
+from data_sources import earnings, finviz, lsedata
 from data_sources.registry import market_of
 from data_sources.symbol_checks import names_agree, prices_agree
 from data_sources.types import Market
@@ -20,16 +20,23 @@ SOURCE = finviz.SOURCE
 _MILLION = 1e6
 
 
-def collector_tickers() -> list[str]:
-    """US Portfolio and Watchlist tickers finviz can be asked for, Portfolio first."""
+def _portfolio_watchlist(markets: tuple) -> list[str]:
     from db.helpers import get_portfolio_watchlist_tickers
     from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch
 
     ignored = ignored_tickers_set()
+    return [t for t in get_portfolio_watchlist_tickers() if not is_excluded_from_yahoo_fetch(t, ignored) and market_of(t) in markets]
+
+
+def lsedata_tickers() -> list[str]:
+    """UK and US Portfolio and Watchlist tickers, Portfolio first; LSE Data's reference collections take Yahoo's spellings."""
+    return _portfolio_watchlist((Market.UK, Market.US))
+
+
+def collector_tickers() -> list[str]:
+    """US Portfolio and Watchlist tickers finviz can be asked for, Portfolio first."""
     out = []
-    for ticker in get_portfolio_watchlist_tickers():
-        if is_excluded_from_yahoo_fetch(ticker, ignored) or market_of(ticker) is not Market.US:
-            continue
+    for ticker in _portfolio_watchlist((Market.US,)):
         try:
             finviz.check_symbol(ticker)
         except ValueError:
@@ -96,7 +103,9 @@ def _as_of_date(page: finviz.QuotePage) -> str:
 
 def _empty_counts() -> dict:
     return {"tickers": 0, "stored": 0, "not_listed": 0, "skipped_not_listed": 0, "unverified": 0, "failed": 0,
-            "snapshots": 0, "analyst_actions": 0, "insider_transactions": 0, "earnings_events": 0, "stopped": None}
+            "snapshots": 0, "analyst_actions": 0, "insider_transactions": 0, "earnings_events": 0, "stopped": None,
+            "finviz_off": None, "calendar_dates": None, "calendar_failed": False,
+            "ran": False, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None}
 
 
 def collect_ticker(ticker: str, counts: dict, now: datetime) -> None:
@@ -123,51 +132,120 @@ def collect_ticker(ticker: str, counts: dict, now: datetime) -> None:
         counts[key] += new[key]
 
 
-_UNAVAILABLE_TEXT = {
-    "disabled": "Finviz is switched off in Settings → Data Sources",
-    "cooling down": "Finviz refused requests and is cooling down",
+_FINVIZ_TEXT = {"disabled": "Finviz is switched off in Settings → Data Sources", "cooling down": "Finviz refused requests and is cooling down"}
+_LSEDATA_TEXT = {
+    "disabled": "LSE Data is switched off in Settings → Data Sources", "cooling down": "LSE Data refused requests and is cooling down",
+    "no API key": "LSE Data has no API key", "API key refused": "LSE Data refused its API key",
 }
 
 
-def unavailable() -> Optional[str]:
-    """Why the collector cannot fetch now (finviz switched off or cooling down), as a fixed sentence; None when it can."""
+def _finviz_unavailable() -> Optional[str]:
     reason = finviz.ADAPTER.unavailable()
-    return _UNAVAILABLE_TEXT.get(reason, reason) if reason else None
+    return _FINVIZ_TEXT.get(reason, reason) if reason else None
 
 
-def run_collector(tickers: Optional[list[str]] = None) -> dict:
-    """One pass over the US Portfolio/Watchlist on a job thread (finviz pacing is several seconds per page); stops when finviz is off or starts a cooldown."""
-    counts = _empty_counts()
-    reason = unavailable()
-    if reason:
-        counts["stopped"] = reason
-        return counts
-    tickers = collector_tickers() if tickers is None else tickers
+def _lsedata_unavailable() -> Optional[str]:
+    reason = earnings.lsedata_unavailable()
+    return _LSEDATA_TEXT.get(reason, reason) if reason else None
+
+
+def unavailable() -> Optional[str]:
+    """Why the collector cannot fetch now (finviz and LSE Data both switched off or unusable), as a fixed sentence; None when either can."""
+    finviz_reason, lsedata_reason = _finviz_unavailable(), _lsedata_unavailable()
+    return f"{finviz_reason}, and {lsedata_reason}" if finviz_reason and lsedata_reason else None
+
+
+def _collect_finviz(tickers: list[str], counts: dict) -> None:
     counts["tickers"] = len(tickers)
     for ticker in tickers:
         now = datetime.now(timezone.utc)
         if _recently_not_listed(ticker, now):
             counts["skipped_not_listed"] += 1
             continue
-        reason = unavailable()
+        reason = _finviz_unavailable()
         if reason:
             counts["stopped"] = reason
-            break
+            return
         collect_ticker(ticker, counts, now)
+    reason = _finviz_unavailable()
+    if reason:
+        counts["stopped"] = reason
+        return
+    listed = earnings.collect_finviz_calendar(datetime.now(timezone.utc))
+    counts["calendar_dates"] = listed
+    counts["calendar_failed"] = listed is None
+
+
+def _collect_lsedata(tickers: list[str], counts: dict) -> None:
+    counts["lsedata_tickers"] = len(tickers)
+    for ticker in tickers:
+        reason = _lsedata_unavailable()
+        if reason:
+            counts["lsedata_stopped"] = reason
+            return
+        new = earnings.collect_lsedata_earnings(ticker, datetime.now(timezone.utc))
+        if new is None:
+            counts["lsedata_failed"] += 1
+        else:
+            counts["lsedata_stored"] += 1
+            counts["lsedata_events"] += new
+
+
+def run_collector(tickers: Optional[list[str]] = None) -> dict:
+    """One pass on a job thread (finviz pacing is several seconds per request): finviz quote pages for the US Portfolio/Watchlist and its earnings calendar, then LSE Data earnings events for the UK and US Portfolio/Watchlist; each source's part is skipped while it is switched off and stops when it starts a cooldown."""
+    counts = _empty_counts()
+    reason = unavailable()
+    if reason:
+        counts["stopped"] = reason
+        return counts
+    counts["ran"] = True
+    finviz_reason = _finviz_unavailable()
+    if finviz_reason:
+        counts["finviz_off"] = finviz_reason
+    else:
+        _collect_finviz(collector_tickers() if tickers is None else [t for t in tickers if market_of(t) is Market.US], counts)
+    lsedata_reason = _lsedata_unavailable()
+    if lsedata_reason:
+        counts["lsedata_off"] = lsedata_reason
+    else:
+        _collect_lsedata(lsedata_tickers() if tickers is None else tickers, counts)
     return counts
 
 
+def trouble(counts: dict) -> bool:
+    return bool(counts["failed"] or counts["unverified"] or counts["stopped"] or counts["calendar_failed"]
+                or counts["lsedata_failed"] or counts["lsedata_stopped"])
+
+
 def summary(counts: dict) -> str:
-    if counts["tickers"] == 0 and counts["stopped"]:
+    if not counts["ran"]:
         return f"Data Source Collector did not run: {counts['stopped']}."
-    text = (f"Data Source Collector: {counts['stored']} of {counts['tickers']} finviz pages stored "
-            f"({counts['snapshots']} new snapshots, {counts['analyst_actions']} analyst actions, "
-            f"{counts['insider_transactions']} insider trades, {counts['earnings_events']} earnings events)")
-    extras = [f"{counts[k]} {label}" for k, label in (
-        ("not_listed", "not listed on finviz"), ("skipped_not_listed", "skipped (not listed, re-checked weekly)"),
-        ("unverified", "not matching the local name or prices"), ("failed", "failed")) if counts[k]]
-    if extras:
-        text += "; " + ", ".join(extras)
-    if counts["stopped"]:
-        text += f"; stopped early: {counts['stopped']}"
-    return text + "."
+    if counts["finviz_off"]:
+        parts = [f"finviz skipped ({counts['finviz_off']})"]
+    else:
+        text = (f"{counts['stored']} of {counts['tickers']} finviz pages stored "
+                f"({counts['snapshots']} new snapshots, {counts['analyst_actions']} analyst actions, "
+                f"{counts['insider_transactions']} insider trades, {counts['earnings_events']} earnings events)")
+        extras = [f"{counts[k]} {label}" for k, label in (
+            ("not_listed", "not listed on finviz"), ("skipped_not_listed", "skipped (not listed, re-checked weekly)"),
+            ("unverified", "not matching the local name or prices"), ("failed", "failed")) if counts[k]]
+        if extras:
+            text += ", " + ", ".join(extras)
+        if counts["stopped"]:
+            text += f", stopped early: {counts['stopped']}"
+        elif counts["calendar_failed"]:
+            text += ", finviz earnings calendar failed"
+        elif counts["calendar_dates"] is not None:
+            text += f", finviz earnings calendar: {counts['calendar_dates']} upcoming dates"
+        parts = [text]
+    if counts["lsedata_off"]:
+        parts.append(f"LSE Data skipped ({counts['lsedata_off']})")
+    else:
+        text = (f"LSE Data earnings events for {counts['lsedata_stored']} of {counts['lsedata_tickers']} tickers "
+                f"({counts['lsedata_events']} new reports)")
+        if counts["lsedata_failed"]:
+            text += f", {counts['lsedata_failed']} failed"
+        if counts["lsedata_stopped"]:
+            text += f", stopped early: {counts['lsedata_stopped']}"
+        parts.append(text)
+    return "Data Source Collector: " + "; ".join(parts) + "."

@@ -1,5 +1,8 @@
 import logging
 from datetime import datetime
+
+from data_sources.earnings import TIMING_TEXT, eps_text
+from db import data_source_stores as stores
 from db.database import get_connection
 from config import load_config
 from db.helpers import get_next_earnings_dates
@@ -8,6 +11,22 @@ from notifications.notification_engine import notify
 
 logger = logging.getLogger(__name__)
 # GUI name: "Portfolio Earnings Alerts". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
+
+def earnings_detail(ticker: str, report_date: str) -> str:
+    """Timing and EPS estimate of the coming report and the last report's EPS against its estimate, from the Data Sources stores; empty when they hold nothing."""
+    lines = []
+    coming = stores.earnings_event(ticker, report_date)
+    if coming.get("timing") in TIMING_TEXT:
+        lines.append(f"Timing: {TIMING_TEXT[coming['timing']]}")
+    if coming.get("eps_est") is not None:
+        lines.append(f"EPS estimate: {eps_text(coming['eps_est'], coming.get('currency'))}")
+    last = stores.earnings_history(ticker, 1)
+    if last and last[0]["eps_est"] is not None:
+        row = last[0]
+        surprise = f" ({row['eps_surprise']:+.1%})" if row["eps_surprise"] is not None else ""
+        lines.append(f"Last report ({row['report_date']}): EPS {eps_text(row['eps_act'], row['currency'])} vs {eps_text(row['eps_est'], row['currency'])} estimated{surprise}")
+    return "".join("\n" + line for line in lines)
+
 
 def run_earnings_alert():
     try:
@@ -58,7 +77,7 @@ def run_earnings_alert():
                         else:
                             time_str = f"in {days_to_earnings} days"
 
-                        msg = f"📅 *Upcoming Earnings Report*\n\nStock: {name} ({ticker})\nDate: {earnings_date_str} ({time_str})"
+                        msg = f"📅 *Upcoming Earnings Report*\n\nStock: {name} ({ticker})\nDate: {earnings_date_str} ({time_str})" + earnings_detail(ticker, earnings_date_str)
 
                         notify("earnings_alert", "Earnings", msg, conn=conn)
                         alerts_sent += 1

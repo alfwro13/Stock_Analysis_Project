@@ -164,6 +164,7 @@ def _work(run: Run) -> None:
 def _research_one(run: Run, item: Item) -> None:
     global _last_end
     from data_engine import refresh_single_ticker
+    from data_sources.earnings import research_uk_earnings
     from scheduling.scheduler_engine import mcp_write_claim
 
     run.cancel.wait(max(0.0, _last_end + MCP_RESEARCH_TICKER_PAUSE_SECONDS - time.monotonic()))
@@ -179,6 +180,7 @@ def _research_one(run: Run, item: Item) -> None:
             return
         steps = None
         try:
+            research_uk_earnings(item.ticker)
             steps = refresh_single_ticker(item.ticker)
         except Exception as e:
             logger.error("MCP research of %s failed: %s", item.ticker, type(e).__name__)

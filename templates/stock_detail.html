@@ -397,6 +397,12 @@
                             <p class="info-text mt-15">&#8505;&#65039; Post-Earnings: The report was recently released on {{ stock.next_earnings_date }}. Volatility may still be settling.</p>
                         {% endif %}
                     {% endif %}
+                    {% if earnings.upcoming and (earnings.upcoming.timing or earnings.upcoming.eps_est) %}
+                    <p class="text-muted-desc mt-0">
+                        {% if earnings.upcoming.timing %}Reports {{ earnings.upcoming.timing }}.{% endif %}
+                        {% if earnings.upcoming.eps_est %}EPS estimate {{ earnings.upcoming.eps_est }}.{% endif %}
+                    </p>
+                    {% endif %}
                     {% if earnings_vol %}
                     {% for h in [1, 5, 20] %}
                     {% set avg = earnings_vol["drift_avg_pct_" ~ h ~ "d"] %}
@@ -751,6 +757,34 @@
             {% include "partials/stock_fundamentals.html" %}
             {% endif %}
         </div>
+
+        {% if earnings.rows %}
+        <div id="earnings-history">
+            <h2><abbr title="Reported quarters from Finviz (US) and LSE Data (London Strategic Edge); EPS as the source reports it, finviz's adjusted for US listings.">Earnings history</abbr></h2>
+            <table class="table-sm-collapse">
+                <tr class="table-header-muted">
+                    <th class="text-left-pb5">Date</th>
+                    <th class="text-left-pb5">Period</th>
+                    <th class="text-right-pb5">EPS estimate</th>
+                    <th class="text-right-pb5">EPS actual</th>
+                    <th class="text-right-pb5">Surprise</th>
+                    <th class="text-right-pb5">Revenue estimate</th>
+                    <th class="text-right-pb5">Revenue actual</th>
+                </tr>
+                {% for row in earnings.rows %}
+                <tr class="border-bottom-muted">
+                    <td class="py-5">{{ row.date }}</td>
+                    <td class="py-5">{{ row.period }}</td>
+                    <td class="text-right-py5">{{ row.eps_est }}</td>
+                    <td class="text-right-py5">{{ row.eps_act }}</td>
+                    <td class="text-right-py5 {{ row.surprise_class }}">{{ row.surprise }}</td>
+                    <td class="text-right-py5">{{ row.rev_est }}</td>
+                    <td class="text-right-py5">{{ row.rev_act }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+        {% endif %}
 
         {% if stock.quote_type not in ['ETF', 'MUTUALFUND'] %}
         <div id="reverse-dcf">

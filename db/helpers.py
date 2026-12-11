@@ -629,7 +629,8 @@ def article_summary(publisher: Optional[str], summary: Optional[str], repeated: 
 def get_next_earnings_dates(tickers: List[str]) -> dict:
     """{ticker: {"company_name", "next_earnings_date"}} from stock_signals for `tickers` — the
     single shared read of the value written nightly by the Quant Scan (quant/quant_signals.py) and
-    weekly by the Universe Fundamentals sync, both from Yahoo's earningsTimestamp field. Callers
+    weekly by the Universe Fundamentals sync, both through data_sources.earnings.next_earnings()
+    (Yahoo's earningsTimestamp fields and the finviz / LSE Data dates the Data Source Collector stores). Callers
     checking "does this ticker have earnings soon" must use this instead of re-deriving the date
     via a live yahoo_engine.get_ticker_info()/get_earnings_dates() call."""
     if not tickers:

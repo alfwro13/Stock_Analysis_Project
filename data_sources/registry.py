@@ -10,6 +10,9 @@ ADAPTERS: dict = {"yahoo": YahooAdapter(), "lsedata": LSEDATA_ADAPTER, "finviz":
 
 ROUTES: dict[tuple[Dataset, Market], tuple[str, ...]] = {(dataset, market): ("yahoo",) for dataset in Dataset for market in Market}
 
+# stock_signals.next_earnings_date: stored upcoming dates (never fetched by the writers), first upcoming one wins.
+NEXT_EARNINGS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yahoo", "lsedata"), Market.UK: ("yahoo", "lsedata"), Market.OTHER: ("yahoo",)}
+
 
 def market_of(ticker: str) -> Market:
     """Suffix-only classification: resolve_ticker_exchange() without suffix_only would call a plain ticker like AAPL a LSE ticker."""

@@ -7,7 +7,9 @@ import time_engine
 from config import HISTORICAL_DIR, INTRADAY_DIR
 from db.database import get_connection
 from db.account_store import get_holding_price_limits_for_ticker
-from utils import measure_request_stage, safe_ticker_filename
+from data_sources.earnings import TIMING_TEXT, eps_text
+from db.data_source_stores import earnings_event, earnings_history
+from utils import measure_request_stage, safe_ticker_filename, upcoming_iso_date
 from visuals.ticker_charts import (
     create_macro_chart,
     create_intraday_chart,
@@ -36,6 +38,34 @@ def earnings_timing(stock_data, ticker):
     except Exception:
         logger.warning("Could not parse next_earnings_date for %s: %s", ticker, stock_data.get('next_earnings_date'))
         return None, None
+
+
+_EARNINGS_HISTORY_QUARTERS = 8
+def earnings_panel(ticker, stock_data):
+    """Next report's timing and EPS estimate plus the last reported quarters, as display strings."""
+    upcoming = {}
+    next_date = upcoming_iso_date(stock_data.get("next_earnings_date"))
+    if next_date:
+        event = earnings_event(ticker, next_date)
+        upcoming = {
+            "timing": TIMING_TEXT.get(event.get("timing")),
+            "eps_est": eps_text(event["eps_est"], event.get("currency")) if event.get("eps_est") is not None else None,
+        }
+    rows = []
+    for quarter in earnings_history(ticker, _EARNINGS_HISTORY_QUARTERS):
+        currency = quarter["currency"]
+        surprise = quarter["eps_surprise"]
+        rows.append({
+            "date": quarter["report_date"],
+            "period": quarter["fiscal_period"] or "\u2014",
+            "eps_est": eps_text(quarter["eps_est"]),
+            "eps_act": eps_text(quarter["eps_act"]),
+            "surprise": "\u2014" if surprise is None else f"{surprise * 100:+.1f}%",
+            "surprise_class": "" if not surprise else ("text-success" if surprise > 0 else "text-danger"),
+            "rev_est": "\u2014" if quarter["rev_est"] is None else _dcf_money(quarter["rev_est"], currency),
+            "rev_act": "\u2014" if quarter["rev_act"] is None else _dcf_money(quarter["rev_act"], currency),
+        })
+    return {"upcoming": upcoming, "rows": rows}
 
 
 def position_targets(ticker, stock_data, user_asset, is_in_watchlist):
