@@ -18,11 +18,13 @@ from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_saf
 from notifications.notification_engine import notify
 from universe.profile_engine import load_blacklist
 from time_engine import fmt_stored_utc, parse_stored_utc
+from data_sources import provenance
+from data_sources.types import Dataset
 from data_sources.yahoo_transport import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
 from universe.universe_deep_sync_engine import _get_universe_target_tickers
 from utils import (
     contained_ticker_path, ex_dividend_iso_date, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch, listing_identity, listing_name,
-    next_earnings_iso_date, normalize_ticker, save_fundamentals_dump,
+    normalize_ticker, save_fundamentals_dump,
 )
 
 logger = logging.getLogger(__name__)
@@ -466,7 +468,8 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
     fifty_two_week_low    = info.get('fiftyTwoWeekLow')
     fifty_two_week_high   = info.get('fiftyTwoWeekHigh')
 
-    next_earnings_date = next_earnings_iso_date(info)
+    from data_sources.earnings import next_earnings as resolve_next_earnings  # at module level this is circular: data_sources.registry imports daily_history_writer, whose imports reach this module
+    next_earnings = resolve_next_earnings(ticker, info)
 
     peter_lynch_peg = calculate_peter_lynch_peg(
         forward_pe=forward_pe,
@@ -542,11 +545,12 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
             _clean(price_to_sales), _clean(free_cash_flow), _clean(market_cap),
             _clean(profit_margin), _clean(roe), _clean(revenue_growth), _clean(debt_to_equity), _clean(current_ratio),
             _clean(operating_cash_flow), _clean(dividend_yield), ex_dividend_date,
-            _clean(target_price), analyst_rating, next_earnings_date,
+            _clean(target_price), analyst_rating, next_earnings.value,
             _clean(short_interest), _clean(institutional_ownership), _clean(beta),
             int(score), signal, notes_html,
             'UNIVERSE_FUNDAMENTALS',
         ))
+        provenance.record(conn, Dataset.EARNINGS_DATES, ticker, {"next_earnings_date": next_earnings})
         conn.commit()
     finally:
         if conn:

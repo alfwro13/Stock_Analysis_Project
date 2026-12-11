@@ -1,4 +1,5 @@
 # GUI name: "LSE Data (London Strategic Edge)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
+"""LSE Data REST adapter; the vendor's Python client (https://github.com/londonstrategicedge/lse-data) is never imported, since its own requests and retries would bypass ProviderGate, but its source is the reference for behaviour the vendor docs leave out (null markers, the websocket protocol)."""
 import csv
 import io
 import json
@@ -164,6 +165,27 @@ def _bars_frame(rows: list[dict]) -> pd.DataFrame:
     return frame.sort_index()
 
 
+def _number(text: Optional[str]) -> Optional[float]:
+    try:
+        return float(text) if text is not None else None
+    except ValueError:
+        return None
+
+
+def earnings_rows(rows: list[dict], today: str) -> list[dict]:
+    """The vendor keeps a moved report date beside its new one: a past date without an actual never happened and is dropped, and of the upcoming dates only the one it updated last is kept."""
+    events = [{
+        "date": r.get("date"), "updated": r.get("last_updated") or "",
+        "eps_est": _number(r.get("eps_estimated")), "eps_act": _number(r.get("eps_actual")),
+        "rev_est": _number(r.get("revenue_estimated")), "rev_act": _number(r.get("revenue_actual")),
+    } for r in rows if r.get("date")]
+    reported = [e for e in events if e["date"] <= today and e["eps_act"] is not None]
+    upcoming = [e for e in events if e["date"] >= today and e["eps_act"] is None]
+    if upcoming:
+        reported.append(max(upcoming, key=lambda e: (e["updated"], e["date"])))
+    return [{k: v for k, v in e.items() if k != "updated"} for e in sorted(reported, key=lambda e: e["date"])]
+
+
 class LseDataAdapter:
     """LSE Data over REST; UK daily bars only on the router, since its US bars carry extended-hours closes and its UK prices are its own derivation."""
 
@@ -242,6 +264,19 @@ class LseDataAdapter:
                 "period": row.get("period"), "reported_currency": row.get("reported_currency"), "data": data,
             })
         return reports
+
+    def earnings_calendar(self, ticker: str) -> Optional[list[dict]]:
+        """A Yahoo-style ticker's earnings events (EPS and revenue estimate vs actual in the company's reporting currency); [] when the vendor has none, None when the call failed."""
+        try:
+            body, _ = request("reference/export", {"dataset": "earnings_calendar", "symbol": ticker, "format": "csv"}, dataset=Dataset.EARNINGS_DATES.value, download=True)
+        except LseDataError as e:
+            if e.code == "data-unavailable":
+                return []
+            logger.info("LSE Data earnings calendar for %s: %s", ticker, e)
+            return None
+        except (BreakerOpenError, GateBusyError):
+            return None
+        return earnings_rows(_csv_rows(body), utc_today_iso())
 
     def find_pair(self, ticker: str) -> Optional[dict]:
         """The active /v3/pairs entry for the first matching spelling; {} when none matches, None when a lookup failed."""

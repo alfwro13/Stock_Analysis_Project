@@ -13,6 +13,7 @@ from pages.page_data_stock_panels import (
     anomaly_panel,
     reverse_dcf_panel,
     bubble_detail,
+    earnings_panel,
     earnings_timing,
     fx_breakdown_for,
     is_dip_monitored,
@@ -68,6 +69,7 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
     anomaly_chart_html, anomaly_percentile, anomaly_radar_html = anomaly_panel(ticker, stock_data, config_data)
     pillar_confluence, regime_weighted, buy_recommendation = score_panels(ticker)
     reverse_dcf = reverse_dcf_panel(ticker)
+    earnings = earnings_panel(ticker, stock_data)
 
     return time_request_call("template", templates.TemplateResponse,
         request=request, name="stock_detail.html",
@@ -110,5 +112,6 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
             "risk_paused": get_all_scope_heat_tier() == "RED",
             "etf_predictor_config": etf_predictor_config,
             "reverse_dcf": reverse_dcf,
+            "earnings": earnings,
         }
     )

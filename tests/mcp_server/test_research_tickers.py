@@ -229,6 +229,14 @@ class TestWorker:
         assert json.loads(row["new_state"]) == {"steps": _DONE}
         assert research.get_run(run_id, caller.Caller("key", keys.match(MCP_KEY), "x")).items[0].status == "done"
 
+    def test_the_uk_earnings_export_runs_before_the_refresh(self, mcp_client, thread, monkeypatch):
+        order = []
+        monkeypatch.setattr("data_sources.earnings.research_uk_earnings", lambda ticker: order.append(("earnings", ticker)))
+        thread.refresh.side_effect = lambda ticker: order.append(("refresh", ticker)) or _DONE
+        queued(mcp_client, [A])
+        thread.run()
+        assert order == [("earnings", A), ("refresh", A)]
+
     def test_a_ticker_with_no_done_step_fails(self, mcp_client, thread):
         thread.refresh.return_value = _NOTHING
         queued(mcp_client, [A])

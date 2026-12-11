@@ -11,12 +11,14 @@ import pyarrow.parquet as pq
 import ta
 
 from config import HISTORICAL_DIR, FUNDAMENTALS_DIR
+from data_sources import provenance
+from data_sources.types import Dataset, Fetched
 from db.database import get_connection, get_universe_tickers, log_score_event
 from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction, log_price_to_book_replacements
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
 )
-from utils import age_bounded_info, contained_ticker_path, ex_dividend_iso_date, is_synthetic_ticker, listing_identity, listing_name, next_earnings_iso_date, normalize_ticker
+from utils import age_bounded_info, contained_ticker_path, ex_dividend_iso_date, is_synthetic_ticker, listing_identity, listing_name, normalize_ticker
 from constants import (
     DAILY_BAR_COLUMNS, MACRO_HIGH_IMPACT, QUANT_SCAN_ALWAYS_TICKERS,
     RSI_HEALTHY_MIN, RSI_HEALTHY_MAX,
@@ -581,7 +583,8 @@ class QuantEngine:
             target_price = info.get('targetMeanPrice', None)
             analyst_rating = (info.get('recommendationKey') or 'None').upper()
             
-            next_earnings_date = next_earnings_iso_date(info)
+            from data_sources.earnings import next_earnings as resolve_next_earnings  # at module level this is circular: data_sources.registry imports daily_history_writer, whose imports reach this module
+            next_earnings = resolve_next_earnings(ticker, info)
 
             short_interest = info.get('shortPercentOfFloat', None)
             institutional_ownership = info.get('heldPercentInstitutions', None)
@@ -753,7 +756,7 @@ class QuantEngine:
                 price_to_sales, free_cash_flow, market_cap,
                 profit_margin, roe, revenue_growth, debt_to_equity, current_ratio, operating_cash_flow,
                 ytd_return, total_assets, nav_price, expense_ratio,
-                dividend_yield, ex_dividend_date, target_price, analyst_rating, next_earnings_date,
+                dividend_yield, ex_dividend_date, target_price, analyst_rating, next_earnings,
                 short_interest, institutional_ownership, beta, yield_correlation,
                 score, signal, notes_html, tags_json
             )
@@ -778,7 +781,7 @@ class QuantEngine:
                    ytd_return: Optional[float], total_assets: Optional[float], nav_price: Optional[float],
                    expense_ratio: Optional[float],
                    dividend_yield: Optional[float], ex_dividend_date: Optional[str], target_price: Optional[float],
-                   analyst_rating: str, next_earnings_date: Optional[str], short_interest: Optional[float],
+                   analyst_rating: str, next_earnings: Fetched, short_interest: Optional[float],
                    institutional_ownership: Optional[float], beta: Optional[float], yield_correlation: Optional[float],
                    score: int, signal: str, notes: str, tags_json: str) -> None:
         
@@ -868,12 +871,13 @@ class QuantEngine:
                     _clean(price_to_sales), _clean(free_cash_flow), _clean(market_cap),
                     _clean(profit_margin), _clean(roe), _clean(revenue_growth), _clean(debt_to_equity), _clean(current_ratio), _clean(operating_cash_flow),
                     _clean(ytd_return), _clean(total_assets), _clean(nav_price), _clean(expense_ratio),
-                    _clean(dividend_yield), ex_dividend_date, _clean(target_price), analyst_rating, next_earnings_date,
+                    _clean(dividend_yield), ex_dividend_date, _clean(target_price), analyst_rating, next_earnings.value,
                     _clean(short_interest), _clean(institutional_ownership), _clean(beta), _clean(yield_correlation),
                     int(score), signal, notes, tags_json
                 )
                 
                 cursor.execute(query, values)
+                provenance.record(conn, Dataset.EARNINGS_DATES, ticker, {"next_earnings_date": next_earnings})
 
                 cleaned_stop_loss = _clean(stop_loss)
                 if cleaned_stop_loss is not None:

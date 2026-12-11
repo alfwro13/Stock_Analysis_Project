@@ -235,3 +235,71 @@ class TestReturnValues:
         assert ok is True
         rows = _read_all(db_path, "SELECT * FROM system_notifications")
         assert len(rows) == 1
+
+
+@pytest.mark.restore_tables("earnings_events")
+class TestEarningsDetail:
+    TICKER = "ZZEDET"
+
+    def _seed(self, source, report_date, **fields):
+        from db import data_source_stores as stores
+        from db import data_sources as store
+        from datetime import datetime, timezone
+        row = (report_date, fields.get("timing"), None, None, fields.get("eps_est"), fields.get("eps_act"), fields.get("eps_surprise"), None, None, fields.get("currency"))
+        stores.save_earnings_events(self.TICKER, source, store.utc_stamp(datetime.now(timezone.utc)), [row])
+
+    def _clean(self):
+        from db.database import get_connection
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM earnings_events WHERE ticker = ?", (self.TICKER,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def setup_method(self):
+        self._clean()
+
+    def teardown_method(self):
+        self._clean()
+
+    def test_a_ticker_without_stored_rows_adds_nothing(self):
+        from alerts.earnings_engine import earnings_detail
+        assert earnings_detail(self.TICKER, "2031-03-20") == ""
+
+    def test_timing_estimate_and_last_report_lines(self):
+        from alerts.earnings_engine import earnings_detail
+        self._seed("finviz", "2031-03-20", timing="AMC", eps_est=1.25, currency="USD")
+        self._seed("finviz", "2030-12-18", eps_est=1.0, eps_act=1.1, eps_surprise=0.1, currency="USD")
+        assert earnings_detail(self.TICKER, "2031-03-20").split("\n") == [
+            "", "Timing: after the close", "EPS estimate: 1.25 USD",
+            "Last report (2030-12-18): EPS 1.10 USD vs 1.00 USD estimated (+10.0%)"]
+
+    def test_only_the_known_parts_are_listed(self):
+        from alerts.earnings_engine import earnings_detail
+        self._seed("lsedata", "2031-03-20", timing="BMO")
+        assert earnings_detail(self.TICKER, "2031-03-20") == "\nTiming: before the open"
+
+    def test_a_last_report_without_an_estimate_is_left_out(self):
+        from alerts.earnings_engine import earnings_detail
+        self._seed("lsedata", "2030-12-18", eps_act=1.1)
+        assert earnings_detail(self.TICKER, "2031-03-20") == ""
+
+    def test_the_alert_text_carries_the_detail_only_for_a_ticker_with_stored_rows(self, db_path):
+        when = (date.today() + timedelta(days=3)).strftime("%Y-%m-%d")
+        self._seed("finviz", when, timing="BMO", eps_est=2.0)
+        _seed_signal(db_path, self.TICKER, "Detail Corp", when)
+        _seed_signal(db_path, "ZZEPLAIN", "Plain Corp", when)
+        cfg = _base_cfg()
+        with patch("alerts.earnings_engine.load_config", return_value=cfg), \
+             patch("accounts.accounts_engine.get_combined_holdings", return_value=_combined([self.TICKER, "ZZEPLAIN"])), \
+             patch("alerts.earnings_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("notifications.notification_engine.load_config", return_value=cfg), \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True):
+            run_earnings_alert()
+        texts = {r["message_text"] for r in _read_all(db_path, "SELECT message_text FROM system_notifications")}
+        detailed = next(t for t in texts if self.TICKER in t)
+        plain = next(t for t in texts if "ZZEPLAIN" in t)
+        assert detailed.endswith("\nTiming: before the open\nEPS estimate: 2.00")
+        assert plain.endswith("(in 3 days)")

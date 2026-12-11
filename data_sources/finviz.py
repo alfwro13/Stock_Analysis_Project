@@ -15,6 +15,7 @@ import pandas as pd
 import requests
 from finvizfinance import util as finviz_util
 from finvizfinance.quote import Statements, finvizfinance
+from finvizfinance.screener.financial import Financial
 
 from config import load_config
 from constants import DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS, FINVIZ_MIN_REQUEST_INTERVAL_SECONDS
@@ -35,7 +36,7 @@ COOLDOWN_SECONDS = 120.0
 MAX_COOLDOWN_SECONDS = 86400
 MAX_BODY_BYTES = 4 * 1024 * 1024
 # The paths finvizfinance builds, as finviz serves them today: its old paths answer with two redirects, each a request finviz counts.
-PATH_REWRITES = {"/quote.ashx": "/stock", "/api/statement.ashx": "/api/statement"}
+PATH_REWRITES = {"/quote.ashx": "/stock", "/api/statement.ashx": "/api/statement", "/screener.ashx": "/screener/stocks"}
 # Yahoo-style US symbols (class shares as BRK-B); anything else never reaches finviz.
 _SYMBOL = re.compile(r"[A-Z][A-Z0-9]{0,5}(-[A-Z]{1,2})?")
 _WALL_MARKERS = ("Just a moment", "cf-chl", "challenge-platform")
@@ -43,6 +44,9 @@ _WALL_MARKERS = ("Just a moment", "cf-chl", "challenge-platform")
 REQUIRED_SNAPSHOT_FIELDS = ("Price", "Prev Close", "52W High", "52W Low", "Volume")
 STATEMENT_KINDS = frozenset({"I", "B", "C"})
 STATEMENT_PERIODS = frozenset({"A", "Q"})
+# The earnings screener's furthest windows: together they cover the next 7 to 13 days, beyond the Earnings alert's look-ahead.
+CALENDAR_PERIODS = ("This Week", "Next Week")
+_CALENDAR_TIMING = {"b": "BMO", "a": "AMC"}
 
 GATE = ProviderGate(SOURCE, cooldown_seconds=COOLDOWN_SECONDS, persist_cooldown=True)
 
@@ -127,6 +131,7 @@ class _GateSession:
 
     def __init__(self) -> None:
         self.interface: Optional[str] = None
+        self.answered = 0
 
     def get(self, url: str, params: Optional[dict] = None, headers: Optional[dict] = None, timeout: Any = None,
             proxies: Any = None, stream: bool = False) -> _Response:
@@ -152,6 +157,7 @@ class _GateSession:
             except (requests.RequestException, FetchRefused, OSError) as e:
                 GATE.record_call(interface, "failed", dataset=SOURCE)
                 raise FinvizError(None, type(e).__name__) from None
+        self.answered += 1
         return _Response(body, response_headers)
 
     def _refused(self, error: requests.HTTPError, headers: dict) -> None:
@@ -426,6 +432,18 @@ def insider_rows(frame: Optional[pd.DataFrame], reference: date) -> list[dict]:
     return rows
 
 
+def calendar_rows(frame: Optional[pd.DataFrame], reference: date) -> list[dict]:
+    """The earnings screener's `Dec 14/b` cells (no year; b before the open, a after the close) as ISO dates in the year nearest `reference`, an Eastern date."""
+    rows = []
+    for row in _records(frame):
+        day, _, tag = str(row.get("Earnings") or "").strip().partition("/")
+        when = nearest_year(day.strip(), "%b %d", reference) if day.strip() else None
+        ticker = str(row.get("Ticker") or "").strip().upper()
+        if ticker and when is not None:
+            rows.append({"ticker": ticker, "date": when.date().isoformat(), "timing": _CALENDAR_TIMING.get(tag.strip().lower())})
+    return rows
+
+
 @dataclass(frozen=True)
 class QuotePage:
     """Every dataset one finviz quote page carries, parsed once (Data Sources plan: one page, many datasets). `found` False is finviz's authoritative "not listed" (404 or its not-found page); every dataset is then empty."""
@@ -548,8 +566,45 @@ def statements(ticker: str, kind: str = "I", period: str = "A") -> Optional[pd.D
     return frame
 
 
+def _record_answered(session: _GateSession, parsed: bool) -> None:
+    """One screener call spans several pages: every answered page is a call, and the last one failed when the answer did not parse."""
+    for index in range(session.answered):
+        GATE.record_call(session.interface, "ok" if parsed or index < session.answered - 1 else "failed", dataset="earnings_calendar")
+
+
+def earnings_calendar(periods: tuple = CALENDAR_PERIODS) -> Optional[list[dict]]:
+    """Upcoming earnings dates of every US listing from finviz's earnings screener (20 rows a request); [] when the windows hold no reports, None when a request failed, the gate is cooling down or a page did not parse. Job threads only: the 4 s pacing does not fit a web request."""
+    reference = utc_to_exchange_local(datetime.now(timezone.utc), EXCHANGE).date()
+    rows: list[dict] = []
+    with _gate_session() as session:
+        for period in periods:
+            screen = Financial()
+            screen.set_filter(filters_dict={"Earnings Date": period})
+            try:
+                frame = screen.screener_view(order="Earnings Date", verbose=0, sleep_sec=0)
+            except (FinvizError, BreakerOpenError, GateBusyError) as e:
+                _record_answered(session, True)
+                logger.info("finviz earnings calendar (%s): %s", period, e)
+                return None
+            except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+                _record_answered(session, False)
+                logger.warning("finviz earnings calendar (%s) did not parse (%s); finviz may have changed its pages", period, type(e).__name__)
+                health.parse_failed(SOURCE, LABEL)
+                return None
+            parsed = calendar_rows(frame, reference)
+            if frame is not None and not frame.empty and not parsed:
+                _record_answered(session, False)
+                logger.warning("finviz earnings calendar (%s) listed %d rows without a readable ticker and date; finviz may have changed its pages", period, len(frame))
+                health.parse_failed(SOURCE, LABEL)
+                return None
+            rows.extend(parsed)
+    _record_answered(session, True)
+    health.parse_ok(SOURCE)
+    return rows
+
+
 class FinvizAdapter:
-    """finviz quote pages and statements for US listings, through finvizfinance on the gate session; no router datasets yet (the Data Sources plan routes finviz in Phase C)."""
+    """finviz quote pages, statements and the earnings calendar for US listings, through finvizfinance on the gate session; no router datasets yet (the Data Sources plan routes finviz in Phase C)."""
 
     name = SOURCE
     label = LABEL
@@ -567,6 +622,7 @@ class FinvizAdapter:
 
     quote_page = staticmethod(quote_page)
     statements = staticmethod(statements)
+    earnings_calendar = staticmethod(earnings_calendar)
 
 
 ADAPTER = FinvizAdapter()

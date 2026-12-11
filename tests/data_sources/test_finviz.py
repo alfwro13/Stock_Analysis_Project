@@ -6,6 +6,7 @@ import json
 from datetime import date, datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -471,7 +472,7 @@ class TestGateSession:
     def test_an_unexpected_url_is_refused_without_fetching(self, monkeypatch):
         fake = serve(monkeypatch)
         session = finviz._GateSession()
-        for url in ("https://finviz.com/api/chart.ashx?t=AAPL", "https://finviz.com/screener.ashx", "https://example.com/quote.ashx?t=AAPL", "http://finviz.com/quote.ashx?t=AAPL"):
+        for url in ("https://finviz.com/api/chart.ashx?t=AAPL", "https://finviz.com/futures.ashx", "https://example.com/quote.ashx?t=AAPL", "http://finviz.com/quote.ashx?t=AAPL"):
             with pytest.raises(finviz.FinvizError) as caught:
                 session.get(url)
             assert caught.value.reason == "unexpected-url"
@@ -568,3 +569,82 @@ class TestAdapter:
         assert finviz.ADAPTER.capabilities == {}
         with pytest.raises(ValueError):
             finviz.ADAPTER.fetch("daily_bars", "AAPL")
+
+
+SCREENER = "screener_earnings_nextweek.html"
+
+
+@pytest.fixture
+def captured_clock(monkeypatch):
+    """The calendar infers each date's year from today's Eastern date; pin it to the saved page's capture time."""
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromtimestamp(CAPTURED_AT, tz)
+
+    monkeypatch.setattr(finviz, "datetime", Fixed)
+
+
+class TestCalendarRows:
+    def test_dates_get_the_year_nearest_the_reference_and_tags_become_timing(self):
+        frame = pd.DataFrame({"Ticker": ["zdge", "ORCL", "ABC"], "Earnings": ["Dec 14/b", "Dec 14/a", "Dec 15"]})
+        assert finviz.calendar_rows(frame, date(2026, 12, 10)) == [
+            {"ticker": "ZDGE", "date": "2026-12-14", "timing": "BMO"},
+            {"ticker": "ORCL", "date": "2026-12-14", "timing": "AMC"},
+            {"ticker": "ABC", "date": "2026-12-15", "timing": None},
+        ]
+
+    def test_a_january_date_in_late_december_is_next_year(self):
+        frame = pd.DataFrame({"Ticker": ["ABC"], "Earnings": ["Jan 05/a"]})
+        assert finviz.calendar_rows(frame, date(2026, 12, 28))[0]["date"] == "2027-01-05"
+
+    def test_rows_without_a_ticker_or_a_readable_date_are_dropped(self):
+        frame = pd.DataFrame({"Ticker": ["ABC", "", "DEF"], "Earnings": ["Dec 14/b", "Dec 14/b", "-"]})
+        assert [r["ticker"] for r in finviz.calendar_rows(frame, REFERENCE)] == ["ABC"]
+
+    def test_no_frame_gives_no_rows(self):
+        assert finviz.calendar_rows(None, REFERENCE) == [] and finviz.calendar_rows(pd.DataFrame(), REFERENCE) == []
+
+
+class TestEarningsCalendar:
+    def test_the_saved_screener_pages_are_parsed(self, monkeypatch, captured_clock):
+        fake = serve(monkeypatch, *[page(SCREENER)] * 6)
+        rows = finviz.earnings_calendar(("Next Week",))
+        assert {"ticker": "ZDGE", "date": "2026-12-14", "timing": "BMO"} in rows and {"ticker": "ORCL", "date": "2026-12-14", "timing": "AMC"} in rows
+        assert len(rows) == 40
+        assert {r["timing"] for r in rows} == {"BMO", "AMC"}
+        assert len(fake.calls) == 2
+        assert all(c["url"].startswith("https://finviz.com/screener/stocks?") for c in fake.calls)
+        assert "earningsdate_nextweek" in fake.calls[0]["url"]
+
+    def test_every_answered_page_is_one_recorded_call(self, monkeypatch, captured_clock):
+        fake = serve(monkeypatch, *[page(SCREENER)] * 6)
+        finviz.earnings_calendar(("Next Week",))
+        assert sum(r["ok"] for r in stats()) == len(fake.calls) and not sum(r["failed"] for r in stats())
+
+    def test_both_windows_are_asked_by_default(self, monkeypatch, captured_clock):
+        fake = serve(monkeypatch, *[page(SCREENER)] * 8)
+        finviz.earnings_calendar()
+        urls = [c["url"] for c in fake.calls]
+        assert any("earningsdate_thisweek" in u for u in urls) and any("earningsdate_nextweek" in u for u in urls)
+
+    def test_an_empty_window_is_an_empty_list_not_a_parse_failure(self, monkeypatch, captured_clock):
+        serve(monkeypatch, "<html><body><p>No results</p></body></html>")
+        with patch.object(finviz.health, "parse_failed") as failed:
+            assert finviz.earnings_calendar(("Next Week",)) == []
+        failed.assert_not_called()
+
+    def test_a_page_without_the_columns_is_none_and_a_parse_failure(self, monkeypatch, captured_clock):
+        serve(monkeypatch, page(SCREENER).replace(">Earnings<", ">Report<"))
+        with patch.object(finviz.health, "parse_failed") as failed:
+            assert finviz.earnings_calendar(("Next Week",)) is None
+        failed.assert_called_once()
+
+    def test_a_failed_request_is_none(self, monkeypatch, captured_clock):
+        serve(monkeypatch, requests.Timeout("slow"))
+        assert finviz.earnings_calendar(("Next Week",)) is None
+
+    def test_a_cooling_gate_is_none_without_a_request(self, monkeypatch, captured_clock):
+        fake = serve(monkeypatch)
+        finviz.GATE.trip("blocked", cooldown_seconds=5)
+        assert finviz.earnings_calendar(("Next Week",)) is None and fake.calls == []

@@ -5,25 +5,30 @@ from unittest.mock import patch
 
 import pandas as pd
 import pytest
+import requests
 from starlette.background import BackgroundTasks
 
 from constants import DATA_SOURCE_NOT_LISTED_RECHECK_DAYS
-from data_sources import collector, finviz
+from data_sources import collector, earnings, finviz, lsedata
 from data_sources import gate as gate_module
 from data_sources.gate import ProviderGate
 from db import data_source_stores as stores
 from db import data_sources as store
 from db.database import get_connection
 from scheduling import scheduler_engine, scheduler_jobs
-from scheduling.scheduler_manifest import JOB_GRAPH, display_name_for_config_key
+from scheduling.scheduler_manifest import JOB_GRAPH, data_source_collector_scheduled, display_name_for_config_key
 
-from .test_finviz import CAPTURED_AT, FakeFinviz, http_error, page
+from .test_finviz import CAPTURED_AT, SCREENER, FakeFinviz, captured_clock, http_error, page
+from .test_lsedata import KEY, FakeVendor, earnings_csv
+from .test_lsedata import http_error as http_error_lse
 
 STORES = ("fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events")
 pytestmark = pytest.mark.restore_tables(*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state",
                                         "data_source_symbols", "alert_state", "system_notifications", "scheduler_run_log")
 
 LIMITS = {"enabled": True, "calls_per_minute": 13}
+LSE_LIMITS = {"enabled": True, "calls_per_minute": 0, "rows_per_day": 0, "concurrent_downloads": 0}
+REAL_FINVIZ_CALENDAR = earnings.collect_finviz_calendar
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +38,8 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(finviz, "GATE", fresh)
     monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": dict(LIMITS)}})
     monkeypatch.setattr(finviz.time, "time", lambda: CAPTURED_AT)
+    monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": {**LSE_LIMITS, "enabled": False}}})
+    monkeypatch.setattr(earnings, "collect_finviz_calendar", lambda now: 0)
     conn = get_connection()
     try:
         for table in (*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols"):
@@ -42,6 +49,29 @@ def _isolated(monkeypatch):
         conn.close()
     yield
     gate_module.flush()
+
+
+@pytest.fixture
+def calendar_on(monkeypatch, captured_clock):
+    """The tests about finviz's earnings calendar run the real fetch; the others stand it in."""
+    monkeypatch.setattr(earnings, "collect_finviz_calendar", REAL_FINVIZ_CALENDAR)
+
+
+@pytest.fixture
+def lsedata_on(monkeypatch):
+    fresh = ProviderGate("lsedata", cooldown_seconds=60, persist_cooldown=False)
+    monkeypatch.setattr(lsedata, "GATE", fresh)
+    monkeypatch.setattr(lsedata, "_auth_refused", False)
+    monkeypatch.setenv("LSE_DATA_API_KEY", KEY)
+    monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": dict(LSE_LIMITS)}})
+    yield
+    gate_module.flush()
+
+
+def serve_lsedata(monkeypatch, *responses):
+    fake = FakeVendor(*responses)
+    monkeypatch.setattr(lsedata, "fetch_body", fake)
+    return fake
 
 
 def serve(monkeypatch, *responses):
@@ -179,14 +209,15 @@ class TestCollect:
         monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": {**LIMITS, "enabled": False}}})
         fake = serve(monkeypatch, page("AAPL.html"))
         counts = collector.run_collector(["AAPL"])
-        assert fake.calls == [] and counts["tickers"] == 0 and counts["stopped"] == collector._UNAVAILABLE_TEXT["disabled"]
+        assert fake.calls == [] and counts["tickers"] == 0 and counts["ran"] is False
+        assert counts["stopped"] == f"{collector._FINVIZ_TEXT['disabled']}, and {collector._LSEDATA_TEXT['disabled']}"
         assert collector.summary(counts).startswith("Data Source Collector did not run")
 
     def test_a_cooldown_mid_run_stops_without_further_requests(self, monkeypatch, local_data):
         fake = serve(monkeypatch, page("AAPL.html"), http_error(403, {"cf-mitigated": "challenge"}), page("SPY.html"))
         counts = collector.run_collector(["AAPL", "MSFT", "SPY"])
         assert len(fake.calls) == 2
-        assert counts["stored"] == 1 and counts["failed"] == 1 and counts["stopped"] == collector._UNAVAILABLE_TEXT["cooling down"]
+        assert counts["stored"] == 1 and counts["failed"] == 1 and counts["stopped"] == collector._FINVIZ_TEXT["cooling down"]
         assert counts["tickers"] == 3
         assert "stopped early" in collector.summary(counts)
 
@@ -262,7 +293,7 @@ class TestRunner:
             yield
 
     def test_the_runner_records_the_run_and_notifies(self):
-        counts = {**collector._empty_counts(), "tickers": 2, "stored": 2}
+        counts = {**collector._empty_counts(), "ran": True, "tickers": 2, "stored": 2}
         sent = []
         with patch("data_sources.collector.run_collector", return_value=counts), \
              patch("scheduling.scheduler_jobs.log_sched_notification", side_effect=lambda t, m: sent.append((t, m))), \
@@ -272,7 +303,7 @@ class TestRunner:
         recorded.assert_called_once_with("data_source_collector_job")
 
     def test_failed_pages_are_a_warning(self):
-        counts = {**collector._empty_counts(), "tickers": 2, "stored": 1, "failed": 1}
+        counts = {**collector._empty_counts(), "ran": True, "tickers": 2, "stored": 1, "failed": 1}
         with patch("data_sources.collector.run_collector", return_value=counts), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_data_source_collector_job()
@@ -340,8 +371,16 @@ class TestSettingsAndRoute:
         monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": {**LIMITS, "enabled": False}}})
         with patch.object(BackgroundTasks, "add_task") as add_task:
             resp = client.post("/api/data-sources/collector/run")
-        assert resp.status_code == 409 and resp.json()["message"] == collector._UNAVAILABLE_TEXT["disabled"] + "."
+        assert resp.status_code == 409
+        assert resp.json()["message"] == f"{collector._FINVIZ_TEXT['disabled']}, and {collector._LSEDATA_TEXT['disabled']}."
         add_task.assert_not_called()
+
+    def test_run_now_is_queued_while_only_lsedata_is_on(self, client, monkeypatch, lsedata_on):
+        monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": {**LIMITS, "enabled": False}}})
+        with patch.object(BackgroundTasks, "add_task") as add_task:
+            resp = client.post("/api/data-sources/collector/run")
+        assert resp.status_code == 200
+        add_task.assert_called_once()
 
     def test_run_now_queues_the_job(self, client):
         with patch.object(BackgroundTasks, "add_task") as add_task:
@@ -353,3 +392,81 @@ class TestSettingsAndRoute:
         html = client.get("/settings").text
         for needle in ("DATA_SOURCE_COLLECTOR_ENABLED", "DATA_SOURCE_COLLECTOR_TIME", "data-source-collector-run"):
             assert needle in html
+
+
+class TestFinvizCalendar:
+    def test_the_calendar_follows_the_quote_pages_into_earnings_events(self, monkeypatch, calendar_on):
+        fake = serve(monkeypatch, *[page(SCREENER)] * 4)
+        counts = collector.run_collector([])
+        assert len(fake.calls) == 4 and all("/screener/stocks" in c["url"] for c in fake.calls)
+        assert counts["calendar_dates"] == 80 and counts["calendar_failed"] is False and counts["ran"] is True
+        [row] = [r for r in rows("earnings_events", "ZDGE")]
+        assert row["source"] == "finviz" and row["report_date"] == "2026-12-14" and row["timing"] == "BMO"
+        assert row["eps_est"] is None and row["eps_act"] is None
+        assert "finviz earnings calendar: 80 upcoming dates" in collector.summary(counts)
+        assert not collector.trouble(counts)
+
+    def test_a_failed_calendar_is_trouble_and_stores_nothing(self, monkeypatch, calendar_on):
+        serve(monkeypatch, requests.Timeout("slow"))
+        counts = collector.run_collector([])
+        assert counts["calendar_failed"] is True and counts["calendar_dates"] is None and count("earnings_events") == 0
+        assert collector.trouble(counts) and "finviz earnings calendar failed" in collector.summary(counts)
+
+    def test_a_cooldown_before_the_calendar_skips_it(self, monkeypatch, local_data, calendar_on):
+        fake = serve(monkeypatch, http_error(403, {"cf-mitigated": "challenge"}))
+        counts = collector.run_collector(["AAPL"])
+        assert len(fake.calls) == 1 and counts["stopped"] == collector._FINVIZ_TEXT["cooling down"] and counts["calendar_dates"] is None
+
+
+class TestLseDataPart:
+    def test_finviz_off_and_lsedata_on_runs_only_the_lsedata_part(self, monkeypatch, lsedata_on):
+        monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": {**LIMITS, "enabled": False}}})
+        finviz_fake = serve(monkeypatch)
+        vendor = serve_lsedata(monkeypatch, earnings_csv(("2020-12-05", "0.3", "0.28", "\\N", "\\N", "2020-12-06 08:00:00"),
+                                                         ("2099-03-20", "0.5", "\\N", "\\N", "\\N", "2099-01-01 08:00:00")))
+        counts = collector.run_collector(["BP.L"])
+        assert finviz_fake.calls == [] and counts["ran"] is True and counts["finviz_off"] == collector._FINVIZ_TEXT["disabled"]
+        assert len(vendor.calls) == 1 and "symbol=BP.L" in vendor.calls[0]["url"]
+        assert (counts["lsedata_tickers"], counts["lsedata_stored"], counts["lsedata_events"], counts["lsedata_failed"]) == (1, 1, 2, 0)
+        assert sorted(r["report_date"] for r in rows("earnings_events", "BP.L")) == ["2020-12-05", "2099-03-20"]
+        assert {r["source"] for r in rows("earnings_events", "BP.L")} == {"lsedata"}
+        text = collector.summary(counts)
+        assert f"finviz skipped ({collector._FINVIZ_TEXT['disabled']})" in text and "LSE Data earnings events for 1 of 1 tickers (2 new reports)" in text
+        assert not collector.trouble(counts)
+
+    def test_lsedata_off_makes_no_lsedata_request(self, monkeypatch, local_data):
+        serve(monkeypatch, page("AAPL.html"))
+        counts = collector.run_collector(["AAPL"])
+        assert counts["ran"] is True and counts["lsedata_off"] == collector._LSEDATA_TEXT["disabled"] and counts["lsedata_tickers"] == 0
+        assert f"LSE Data skipped ({collector._LSEDATA_TEXT['disabled']})" in collector.summary(counts)
+
+    def test_both_parts_run_and_the_summary_names_each(self, monkeypatch, local_data, lsedata_on, calendar_on):
+        serve(monkeypatch, page("AAPL.html"), *[page(SCREENER)] * 4)
+        body = earnings_csv(("2020-12-05", "0.3", "0.28", "\\N", "\\N", "2020-12-06 08:00:00"))
+        serve_lsedata(monkeypatch, body, body)
+        counts = collector.run_collector(["AAPL", "BP.L"])
+        assert counts["tickers"] == 1 and counts["lsedata_tickers"] == 2
+        text = collector.summary(counts)
+        assert "1 of 1 finviz pages stored" in text and "LSE Data earnings events for" in text and "finviz earnings calendar" in text
+
+    def test_a_failed_lsedata_call_is_counted_and_is_trouble(self, monkeypatch, lsedata_on):
+        serve_lsedata(monkeypatch, http_error_lse(500))
+        counts = collector.run_collector(["BP.L"])
+        assert counts["lsedata_failed"] == 1 and counts["lsedata_stored"] == 0 and collector.trouble(counts)
+        assert "1 failed" in collector.summary(counts)
+
+    def test_lsedata_tickers_are_uk_and_us_only(self, monkeypatch):
+        monkeypatch.setattr("db.helpers.get_portfolio_watchlist_tickers", lambda: ["AAPL", "BP.L", "^GSPC", "SAP.DE", "GBPUSD=X"])
+        assert collector.lsedata_tickers() == ["AAPL", "BP.L"]
+
+
+class TestSchedulingFlag:
+    @pytest.mark.parametrize("finviz_on, lsedata_on, expected", [(True, False, True), (False, True, True), (True, True, True), (False, False, False)])
+    def test_scheduled_while_either_source_is_on(self, finviz_on, lsedata_on, expected):
+        config = {"SCHEDULING": {"DATA_SOURCE_COLLECTOR": {"ENABLED": True}},
+                  "DATA_SOURCES": {"finviz": {"enabled": finviz_on}, "lsedata": {"enabled": lsedata_on}}}
+        assert data_source_collector_scheduled(config) is expected
+
+    def test_never_scheduled_while_the_collector_is_off(self):
+        config = {"SCHEDULING": {"DATA_SOURCE_COLLECTOR": {"ENABLED": False}}, "DATA_SOURCES": {"lsedata": {"enabled": True}}}
+        assert data_source_collector_scheduled(config) is False

@@ -111,10 +111,11 @@ class TestAfterCollector:
             scheduler_engine.reload_scheduler()
 
     @pytest.mark.parametrize("counts_update, chained", [
-        ({"tickers": 3, "stored": 3}, True),
-        ({"tickers": 0}, True),
-        ({"tickers": 0, "stopped": "Finviz is switched off"}, False),
-        ({"tickers": 2, "stopped": "Finviz refused requests and is cooling down"}, True),
+        ({"ran": True, "tickers": 3, "stored": 3}, True),
+        ({"ran": True, "tickers": 0}, True),
+        ({"ran": True, "tickers": 0, "finviz_off": "Finviz is switched off", "lsedata_tickers": 2}, True),
+        ({"tickers": 0, "stopped": "Finviz is switched off, and LSE Data is switched off"}, False),
+        ({"ran": True, "tickers": 2, "stopped": "Finviz refused requests and is cooling down"}, True),
     ])
     def test_the_collector_queues_the_check_only_when_it_ran(self, counts_update, chained):
         from data_sources import collector
