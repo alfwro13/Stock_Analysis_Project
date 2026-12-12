@@ -12,13 +12,17 @@ def _check_purpose(purpose: str) -> None:
         raise ValueError(f"purpose must be one of {sorted(PURPOSES)}, got {purpose!r}")
 
 
-def _usable_sources(dataset: Dataset, market: Market, only: Optional[str] = None) -> list:
+def _usable(names: tuple, dataset: Dataset, market: Market) -> list:
     sources = []
-    for name in ((only,) if only else registry.chain(dataset, market)):
+    for name in names:
         adapter = registry.ADAPTERS[name]
         if market in adapter.capabilities.get(dataset, ()) and not adapter.unavailable():
             sources.append(adapter)
     return sources
+
+
+def _usable_sources(dataset: Dataset, market: Market, only: Optional[str] = None) -> list:
+    return _usable((only,) if only else registry.chain(dataset, market), dataset, market)
 
 
 def _walk(sources: list, dataset: Dataset, ticker: str, params: dict) -> Optional[Fetched]:
@@ -62,4 +66,34 @@ def get_many(dataset: Dataset, tickers: list[str], *, purpose: str, **params) ->
             fetched = _walk(rest, dataset, ticker, params)
             if fetched is not None:
                 found[ticker] = fetched
+    return found
+
+
+def background_tickers(dataset: Dataset, tickers: list[str]) -> list[str]:
+    """The tickers a background fallback source could answer now (switched on and not cooling down)."""
+    ignored = ignored_tickers_set()
+    usable: dict[Market, bool] = {}
+    found = []
+    for ticker in dict.fromkeys(tickers):
+        if is_excluded_from_yahoo_fetch(ticker, ignored):
+            continue
+        market = registry.market_of(ticker)
+        if market not in usable:
+            usable[market] = bool(_usable(registry.BACKGROUND_FALLBACKS.get((dataset, market), ()), dataset, market))
+        if usable[market]:
+            found.append(ticker)
+    return found
+
+
+def get_background(dataset: Dataset, tickers: list[str]) -> dict[str, Fetched]:
+    """Bulk answers from the background fallback sources. Background workers only: their pacing does not fit a web request."""
+    by_market: dict[Market, list[str]] = {}
+    for ticker in background_tickers(dataset, tickers):
+        by_market.setdefault(registry.market_of(ticker), []).append(ticker)
+    found: dict[str, Fetched] = {}
+    for market, group in by_market.items():
+        for source in _usable(registry.BACKGROUND_FALLBACKS[(dataset, market)], dataset, market):
+            missing = [t for t in group if t not in found]
+            if missing:
+                found.update(source.fetch_many(dataset, missing))
     return found

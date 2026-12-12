@@ -43,7 +43,7 @@ def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = N
         if cached["used_fallback"]:
             day_change, day_change_pct = last_session_change(ticker, cached["price"]) or (None, None)
         return {
-            "value": rounded(cached["price"], PRICE_PLACES), "currency": currency, "source": "nightly_price" if cached["used_fallback"] else "shared_cache",
+            "value": rounded(cached["price"], PRICE_PLACES), "currency": currency, "source": "nightly_price" if cached["used_fallback"] else cached["quote_source"] or "shared_cache",
             "as_of": None if epoch is None else iso_utc(epoch), "stale": cached["is_stale"],
             "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
         }, _pulse_extended(cached), epoch

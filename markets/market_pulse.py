@@ -4,6 +4,7 @@ from typing import List, Dict, Any, Optional
 
 from config import load_config
 from constants import QUOTE_CLOSE_GRACE_SECONDS
+from data_sources.types import Dataset
 from db.database import get_connection, get_ticker_registry
 from db.helpers import get_latest_sentiment_scores, get_mutual_fund_tickers, parse_utc_epoch, resolve_live_price
 from markets.market_session_helpers import (
@@ -85,6 +86,18 @@ def is_price_fresh(last_updated: float, price: float, refresh_rate: int, market_
     if not market_open:
         return session_floor is None or last_updated >= session_floor - QUOTE_CLOSE_GRACE_SECONDS
     return (time.time() - last_updated) <= max(refresh_rate * 2, open_floor_seconds)
+
+
+def _quote_sources() -> Dict[str, tuple]:
+    """{ticker: (source id, display name)} of cached prices that do not come from Yahoo."""
+    from data_sources import provenance, registry  # registry imports daily_history_writer, which imports the market session helpers
+
+    try:
+        recorded = provenance.lookup_all(Dataset.QUOTE_SNAPSHOT, "price")
+    except Exception as e:
+        logger.error("[MARKET PULSE] Failed to read quote sources: %s", e)
+        return {}
+    return {t: (source, registry.ADAPTERS[source].label if source in registry.ADAPTERS else source) for t, source in recorded.items()}
 
 
 class QuoteSessionJudge:
@@ -242,6 +255,7 @@ def get_all_cached_pulse() -> Dict[str, Dict[str, Any]]:
     refresh_rate: int = int(config_data.get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
 
     judge = QuoteSessionJudge([row['ticker'] for row in rows])
+    sources = _quote_sources()
     cache: Dict[str, Dict[str, Any]] = {}
     for row in rows:
         market_open, floor = judge.session(row['ticker'], row['currency'])
@@ -249,6 +263,7 @@ def get_all_cached_pulse() -> Dict[str, Dict[str, Any]]:
             row['price'], row['last_updated'], row['fallback_price'], row['fallback_last_updated'], live_floor_epoch=floor,
         )
         price_as_of = (parse_utc_epoch(row['fallback_last_updated']) or None) if used_fallback else row['last_updated']
+        source, source_label = (None, None) if used_fallback else sources.get(row['ticker'], (None, None))
         cache[row['ticker']] = {
             "ticker": row['ticker'],
             "name": row['name'],
@@ -261,6 +276,8 @@ def get_all_cached_pulse() -> Dict[str, Dict[str, Any]]:
             "quote_time": None if used_fallback else row['regular_quote_time'],
             "market_state": row['market_state'],
             "used_fallback": used_fallback,
+            "quote_source": source,
+            "quote_source_label": source_label,
             "extended_price": row['extended_price'],
             "extended_change_pts": row['extended_change_pts'],
             "extended_change_pct": row['extended_change_pct'],
@@ -375,6 +392,7 @@ def get_cached_pulse_from_db(asset_tickers: List[str], refresh_rate: int) -> Dic
 
     db_map: Dict[str, Any] = {row['ticker']: row for row in rows}
     judge = QuoteSessionJudge(requested_assets, registry_exchange_map)
+    sources = _quote_sources()
     exchange_state_memo: Dict[Any, bool] = {}
     session_memo: Dict[Any, tuple] = {}
 
@@ -416,6 +434,7 @@ def get_cached_pulse_from_db(asset_tickers: List[str], refresh_rate: int) -> Dic
                 "extended_change_pts": row['extended_change_pts'],
                 "extended_change_pct": row['extended_change_pct'],
                 "extended_session": row['extended_session'],
+                "quote_source_label": None if used_fallback else sources.get(t, (None, None))[1],
             }
         else:
             data_obj = {
@@ -436,6 +455,7 @@ def get_cached_pulse_from_db(asset_tickers: List[str], refresh_rate: int) -> Dic
                 "extended_change_pts": None,
                 "extended_change_pct": None,
                 "extended_session": None,
+                "quote_source_label": None,
             }
 
         if t in pulse_index_tickers:

@@ -216,6 +216,16 @@ class TestHeldTicker:
         assert price["as_of"] == datetime.fromtimestamp(book["live_epoch"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         yahoo.get_quote_snapshot.assert_not_called()
 
+    def test_a_cached_price_from_another_source_names_it(self, mcp_client, book, yahoo):
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES ('quote_snapshot', ?, 'price', 'finviz', '2026-12-01 00:00:00')", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        assert _snapshot(mcp_client)["data"]["price"]["source"] == "finviz"
+        yahoo.get_quote_snapshot.assert_not_called()
+
     def test_units_state_the_per_exchange_staleness_rule_with_its_grace_minutes(self, mcp_client, book):
         units = _snapshot(mcp_client)["units"]["price.stale"]
         assert "own exchange session" in units and "15 minutes" in units and "{" not in units

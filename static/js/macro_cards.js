@@ -215,6 +215,12 @@ function updateAssetPrices(assets) {
 
             priceEl.innerText = formattedPrice;
 
+            const sourceEl = document.getElementById('quote-source-' + asset.ticker);
+            if (sourceEl) {
+                sourceEl.firstElementChild.textContent = asset.quote_source_label || '';
+                sourceEl.classList.toggle('d-none', !asset.quote_source_label);
+            }
+
             const extEl = document.getElementById('extended-' + asset.ticker);
             if (extEl) {
                 if (asset.extended_session && window.SHOW_EXTENDED_HOURS) {

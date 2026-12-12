@@ -948,6 +948,26 @@ def test_workflow_monitor_graph_page_renders_without_navbar(client):
 
 
 @pytest.mark.pages
+@pytest.mark.restore_tables("market_pulse_cache", "stock_signals", "data_provenance")
+@pytest.mark.parametrize("source, hidden", [("finviz", False), (None, True)], ids=["finviz", "yahoo"])
+def test_stock_detail_names_the_source_of_a_price_that_is_not_from_yahoo(client, source, hidden):
+    import time
+    from db.database import get_connection
+
+    conn = get_connection()
+    try:
+        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, last_updated, currency, quote_type, current_price) VALUES ('ZZQSRC', '2026-12-01 00:00:00', 'USD', 'EQUITY', 99.0)")
+        conn.execute("INSERT OR REPLACE INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated) VALUES ('ZZQSRC', 'Q', 100.0, 1.0, 1.0, 1, ?)", (time.time(),))
+        if source:
+            conn.execute("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES ('quote_snapshot', 'ZZQSRC', 'price', ?, '2026-12-01 00:00:00')", (source,))
+        conn.commit()
+    finally:
+        conn.close()
+    html = client.get("/stock/ZZQSRC").text
+    badge = html.split('id="quote-source-ZZQSRC"', 1)[1].split("</span>", 1)[0]
+    assert ("d-none" in badge) is hidden and ("Finviz" in badge) is not hidden
+
+
 def test_stock_detail_embed_mode_still_shows_back_button(client):
     """Embed mode hides the full anchor nav (Verdict/Charts/Glossary etc.) and macro cards,
     but a bare Back button must still render — otherwise an embedded iframe (e.g. Home

@@ -339,6 +339,7 @@
                             N/A
                         {% endif %}
                     </span>
+                    <span id="quote-source-{{ stock.ticker }}" class="badge-source-fallback ml-15 {% if not (cp and cp.quote_source_label) %}d-none{% endif %}"><abbr title="Yahoo Finance gave no live quote, so this price comes from another source. It is the regular-session price and can be a few minutes old.">{{ cp.quote_source_label if cp and cp.quote_source_label else '' }}</abbr></span>
                     <span id="change-{{ stock.ticker }}" class="ml-15 font-bold-16">
                         {% if cp and cp.change_pct is not none %}
                             {% set sign = '+' if cp.is_positive else '' %}

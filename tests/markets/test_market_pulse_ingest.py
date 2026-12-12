@@ -2,7 +2,7 @@ import threading
 import sys
 import sqlite3
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from datetime import datetime, timedelta, timezone
 
 import pandas as pd
@@ -17,7 +17,7 @@ from markets import market_pulse_write as _mw
 from data_sources import provenance as _provenance
 from data_sources.types import Dataset, Fetched
 
-pytestmark = pytest.mark.restore_tables("market_pulse_sparkline", "market_pulse_cache", "data_provenance")
+pytestmark = pytest.mark.restore_tables("market_pulse_sparkline", "market_pulse_cache", "data_provenance", "alert_state")
 
 
 MUTUAL_FUND = "0P00018XAR.L"
@@ -320,18 +320,20 @@ class TestEmptyDailyPath:
         assert row["price"] == 0.0
         assert row["last_updated"] == 0
 
-    def test_existing_price_is_marked_fresh_on_transient_outage(self):
-        """Known-good price with temporary data outage must be stamped fresh, not stale."""
-        _seed_cache(NORMAL_TICKER, price=150.0, last_updated=0)
-
-        before = datetime.now(timezone.utc).timestamp() - 5
-        p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
-        with p1, p2, patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None):
-            _mw.fetch_and_save_pulse([NORMAL_TICKER])
-
+    def test_a_failed_fetch_keeps_the_price_and_its_age(self):
+        """A failed fetch is no update: stamping the row would show an old price as fresh and keep the stale-price alert from ever firing."""
+        _seed_cache(NORMAL_TICKER, price=150.0, last_updated=1_795_174_200.0)
+        self._failed_fetch()
         row = _read_cache(NORMAL_TICKER)
-        assert row["last_updated"] > before, "Established ticker was not marked fresh on transient outage"
-        assert row["price"] == pytest.approx(150.0)
+        assert (row["price"], row["last_updated"]) == (150.0, 1_795_174_200.0)
+
+    def test_a_failed_ticker_is_not_asked_again_until_the_retry_delay_passed(self):
+        """Its row stays stale, so without the back-off every poll would ask Yahoo again during an outage."""
+        _seed_cache(NORMAL_TICKER, price=150.0, last_updated=1.0)
+        assert self._failed_fetch().call_count == 1
+        assert self._failed_fetch().call_count == 0
+        _mw._failed_at[NORMAL_TICKER] -= 3600
+        assert self._failed_fetch().call_count == 1
 
     def test_existing_zero_price_stays_stale_to_retry(self):
         """Zero-price placeholder with no incoming data must stay stale so the next poll retries."""
@@ -343,70 +345,200 @@ class TestEmptyDailyPath:
         row = _read_cache(NORMAL_TICKER)
         assert row["last_updated"] == 0
 
-    def test_persistently_failing_ticker_during_market_hours_fires_notification(self):
-        """Regression test for the LCJP.L scenario: a held ticker whose fetch has been failing
-        for well over the alert threshold, during its own market's trading hours, must notify
-        once — not sit silently stale forever."""
-        import time as _time
-        _seed_cache(NORMAL_TICKER, price=150.0, last_updated=_time.time() - 3600)  # 1 hour stale
-
-        p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
-        with p1, p2, \
-             patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
+    def _failed_fetch(self, *tickers, market_open=True, session_open_ago=6 * 3600):
+        """One pulse fetch Yahoo answers with nothing; returns the history mock, with the notify mock as .notify."""
+        opened = datetime.now(timezone.utc) - timedelta(seconds=session_open_ago)
+        with patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value={}), \
+             patch("markets.market_pulse_write.yahoo_engine.get_intraday", return_value={}), \
+             patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None) as history, \
              patch("markets.market_pulse_write.ticker_exchange", return_value="LSE"), \
-             patch("markets.market_pulse_write.is_trading_session", return_value=True), \
-             patch("markets.market_pulse_write.notification_engine.notify") as mock_notify:
-            _mw.fetch_and_save_pulse([NORMAL_TICKER])
+             patch("markets.market_pulse_write.is_trading_session", return_value=market_open), \
+             patch("markets.market_pulse_write.last_session_open_utc", return_value=opened), \
+             patch("markets.market_pulse_write.notification_engine.notify") as notify:
+            _mw.fetch_and_save_pulse(list(tickers) or [NORMAL_TICKER])
+        history.notify = notify
+        return history
 
-        mock_notify.assert_called_once()
-        assert mock_notify.call_args[0][0] == "stale_price_alert"
-        assert NORMAL_TICKER in mock_notify.call_args[0][2]
+    def _retry_allowed(self):
+        _mw._failed_at.clear()
 
-    def test_persistently_failing_ticker_does_not_notify_twice_same_day(self):
-        import time as _time
-        _seed_cache(NORMAL_TICKER, price=150.0, last_updated=_time.time() - 3600)
+    def test_a_price_without_an_update_for_over_thirty_minutes_notifies_once_per_episode(self):
+        """Consecutive failures, a new UTC day included, are one episode; only a price write re-arms the alert (Rule 19)."""
+        old = datetime.now(timezone.utc).timestamp() - 3600
+        _seed_cache(NORMAL_TICKER, price=150.0, last_updated=old)
+        notify = self._failed_fetch().notify
+        notify.assert_called_once()
+        assert notify.call_args[0][0] == "stale_price_alert" and NORMAL_TICKER in notify.call_args[0][2]
 
-        p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
-        with p1, p2, \
+        conn = _conn()
+        conn.execute("UPDATE alert_state SET state_date = '2026-01-01' WHERE engine = 'stale_price' AND ticker = ?", (NORMAL_TICKER,))
+        conn.commit()
+        conn.close()
+        self._retry_allowed()
+        self._failed_fetch().notify.assert_not_called()
+        conn = _conn()
+        assert conn.execute("SELECT state_date FROM alert_state WHERE engine = 'stale_price' AND ticker = ?", (NORMAL_TICKER,)).fetchone()[0] > "2026-01-01"
+        conn.close()
+
+        _mw.upsert_live_price(NORMAL_TICKER, "Test Co", 151.0, 150.0)
+        _seed_cache(NORMAL_TICKER, price=151.0, last_updated=old)
+        self._retry_allowed()
+        self._failed_fetch().notify.assert_called_once()
+
+    def test_an_outage_is_one_notification_naming_at_most_ten_tickers(self):
+        tickers = [f"_PULSE_OUT_{i:02d}" for i in range(12)]
+        try:
+            for ticker in tickers:
+                _seed_cache(ticker, price=150.0, last_updated=datetime.now(timezone.utc).timestamp() - 3600)
+            notify = self._failed_fetch(*tickers).notify
+        finally:
+            _clear_cache(*tickers)
+        notify.assert_called_once()
+        text = notify.call_args[0][2]
+        assert "12 ticker(s)" in text and tickers[9] in text and tickers[10] not in text and "and 2 more" in text
+
+    @pytest.mark.parametrize("age, kwargs", [
+        (3600, {"market_open": False}),
+        (60, {}),
+        (16 * 3600, {"session_open_ago": 300}),
+    ], ids=["market closed", "updated a minute ago", "last night's price just after the open"])
+    def test_no_notification(self, age, kwargs):
+        _seed_cache(NORMAL_TICKER, price=150.0, last_updated=datetime.now(timezone.utc).timestamp() - age)
+        self._failed_fetch(**kwargs).notify.assert_not_called()
+
+
+class TestQuoteFallback:
+    """Tickers Yahoo did not answer are priced by a background source, never on the fetching thread."""
+    TICKER = "_PULSE_FB_TEST"
+
+    @pytest.fixture(autouse=True)
+    def _wired(self, monkeypatch):
+        self.queued, self.asked = [], []
+        self.answers = {self.TICKER: 101.0}
+        self.open, self.premarket = True, False
+        monkeypatch.setattr(_mw.router, "background_tickers", lambda dataset, tickers: list(tickers))
+        monkeypatch.setattr(_mw.router, "get_background", self._answer)
+        monkeypatch.setattr(_mw, "request_cache_refresh", lambda key, run: self.queued.append(run))
+        monkeypatch.setattr(_mw, "is_trading_session", lambda exchange, include_premarket=False: self.open or (include_premarket and self.premarket))
+        monkeypatch.setattr(_mw, "is_exchange_open", lambda *a, **k: self.open)
+        monkeypatch.setattr(_mw, "last_settled_session_close_utc", lambda exchange: datetime.now(timezone.utc) - timedelta(hours=1))
+        yield
+        _clear_cache(self.TICKER)
+
+    def _answer(self, dataset, tickers):
+        self.asked.append(list(tickers))
+        return {t: Fetched(value=_snapshot(self.answers[t], regular_change=1.0, regular_change_pct=self.answers[t] - 100.0, regular_previous_close=100.0),
+                           source="finviz", fetched_at=1.0) for t in tickers if t in self.answers}
+
+    def _seed(self, age):
+        _seed_cache(self.TICKER, price=99.0, last_updated=datetime.now(timezone.utc).timestamp() - age)
+
+    def _yahoo_down(self, error=None):
+        with patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value={}, side_effect=error), \
+             patch("markets.market_pulse_write.yahoo_engine.get_intraday", return_value={}), \
              patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
-             patch("markets.market_pulse_write.ticker_exchange", return_value="LSE"), \
-             patch("markets.market_pulse_write.is_trading_session", return_value=True), \
-             patch("markets.market_pulse_write.notification_engine.notify") as mock_notify:
-            _mw.fetch_and_save_pulse([NORMAL_TICKER])
-            # The first call bumped last_updated to "now" (transient-outage leniency), so
-            # re-seed an old timestamp to simulate a second failed attempt later the same day.
-            _seed_cache(NORMAL_TICKER, price=150.0, last_updated=_time.time() - 3600)
-            _mw.fetch_and_save_pulse([NORMAL_TICKER])
+             patch("markets.market_pulse_write.notification_engine.notify"):
+            _mw.fetch_and_save_pulse([self.TICKER])
 
-        mock_notify.assert_called_once()
+    @pytest.mark.parametrize("error", [None, RuntimeError("breaker open")], ids=["no answer", "batch raised"])
+    def test_an_outage_queues_a_round_and_the_fetch_itself_asks_nobody(self, error):
+        self._seed(600)
+        self._yahoo_down(error)
+        assert len(self.queued) == 1 and self.asked == []
+        self.queued[0]()
+        row = _read_cache(self.TICKER)
+        assert (row["price"], row["change_pct"], row["regular_quote_time"]) == (101.0, 1.0, None)
+        assert row["last_updated"] > datetime.now(timezone.utc).timestamp() - 60
+        assert _provenance_rows(self.TICKER)["price"] == "finviz"
+        assert _mp.get_all_cached_pulse()[self.TICKER]["quote_source_label"] == "Finviz"
 
-    def test_no_notification_when_market_closed(self):
-        import time as _time
-        _seed_cache(NORMAL_TICKER, price=150.0, last_updated=_time.time() - 3600)
+    def test_an_answered_ticker_queues_nothing(self):
+        p1, p2 = _pulse_patches(self.TICKER, _flat_daily_df([100.0, 100.5]), _flat_live_df(101.0))
+        with p1, p2, patch("markets.market_pulse_write.router.get", return_value=Fetched(value=_snapshot(101.0, 0.5, 0.5, "REGULAR"), source="yahoo", fetched_at=1.0)):
+            _mw.fetch_and_save_pulse([self.TICKER])
+        assert self.queued == []
 
-        p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
-        with p1, p2, \
+    def test_rounds_keep_their_distance_and_the_next_one_takes_the_waiting_tickers(self):
+        self._seed(600)
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        self._seed(600)
+        _mw._request_fallback_quotes([self.TICKER])
+        assert self.queued == []
+        _mw._fallback_round_at -= _mw.DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS
+        _mw._request_fallback_quotes(["_PULSE_FB_OTHER"])
+        self.queued.pop()()
+        assert self.asked[-1] == ["_PULSE_FB_OTHER", self.TICKER]
+
+    def test_a_failing_fallback_queue_does_not_break_the_fetch(self, monkeypatch):
+        self._seed(600)
+        monkeypatch.setattr(_mw.router, "background_tickers", MagicMock(side_effect=RuntimeError("db locked")))
+        self._yahoo_down()
+        assert self.queued == [] and _read_cache(self.TICKER)["price"] == 99.0
+
+    @pytest.mark.parametrize("wait_seconds, asked", [(None, 0), (5, 1)], ids=["poll", "caller that waits"])
+    def test_only_a_caller_that_waits_asks_yahoo_again_within_the_back_off(self, wait_seconds, asked):
+        self._seed(600)
+        self._yahoo_down()
+        with patch("markets.market_pulse_write._download_frames", return_value=({}, {}, set())) as download, \
              patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
-             patch("markets.market_pulse_write.ticker_exchange", return_value="LSE"), \
-             patch("markets.market_pulse_write.is_trading_session", return_value=False), \
-             patch("markets.market_pulse_write.notification_engine.notify") as mock_notify:
-            _mw.fetch_and_save_pulse([NORMAL_TICKER])
+             patch("markets.market_pulse_write.notification_engine.notify"):
+            _mw.fetch_and_save_pulse([self.TICKER], wait_seconds=wait_seconds)
+        assert download.call_args[0][0] == [self.TICKER] * asked
 
-        mock_notify.assert_not_called()
+    def test_one_failed_yahoo_call_is_not_an_outage(self):
+        self._seed(70)
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        assert self.asked == [] and _mw._fallback_round_at is None
 
-    def test_no_notification_when_within_threshold(self):
-        import time as _time
-        _seed_cache(NORMAL_TICKER, price=150.0, last_updated=_time.time() - 60)  # only 1 min stale
+    @pytest.mark.parametrize("premarket, age, asked", [(False, 2 * 3600, 1), (False, 1800, 0), (True, 2 * 3600, 0)],
+                             ids=["older than the close", "taken after the close", "before the open"])
+    def test_outside_the_session_only_a_missed_close_is_fetched(self, premarket, age, asked):
+        self.open, self.premarket = False, premarket
+        self._seed(age)
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        assert len(self.asked) == asked
 
-        p1, p2 = _pulse_patches(NORMAL_TICKER, pd.DataFrame(), pd.DataFrame())
-        with p1, p2, \
-             patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None), \
-             patch("markets.market_pulse_write.ticker_exchange", return_value="LSE"), \
-             patch("markets.market_pulse_write.is_trading_session", return_value=True), \
-             patch("markets.market_pulse_write.notification_engine.notify") as mock_notify:
-            _mw.fetch_and_save_pulse([NORMAL_TICKER])
+    def test_a_yahoo_quote_written_during_the_round_is_kept(self, monkeypatch):
+        self._seed(600)
 
-        mock_notify.assert_not_called()
+        def answer_late(dataset, tickers):
+            _mw.upsert_live_price(self.TICKER, self.TICKER, 105.0, 100.0)
+            return self._answer(dataset, tickers)
+
+        monkeypatch.setattr(_mw.router, "get_background", answer_late)
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        assert _read_cache(self.TICKER)["price"] == 105.0 and _provenance_rows(self.TICKER) == {}
+
+    def test_an_implausible_move_is_not_written(self):
+        self.answers[self.TICKER] = 200.0
+        self._seed(600)
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        assert _read_cache(self.TICKER)["price"] == 99.0
+
+    def test_after_the_close_the_after_hours_quote_already_stored_is_left_alone(self):
+        self.open = False
+        self._seed(2 * 3600)
+        conn = _conn()
+        conn.execute("UPDATE market_pulse_cache SET extended_price = 98.0, extended_session = 'post' WHERE ticker = ?", (self.TICKER,))
+        conn.commit()
+        conn.close()
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        row = _read_cache(self.TICKER)
+        assert (row["price"], row["extended_price"]) == (101.0, 98.0)
+        assert _provenance_rows(self.TICKER) == {"price": "finviz"}
+
+    def test_the_next_yahoo_quote_takes_the_label_away(self):
+        self._seed(600)
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        _mw.upsert_live_price(self.TICKER, self.TICKER, 102.0, 100.0)
+        assert _mp.get_all_cached_pulse()[self.TICKER]["quote_source_label"] is None
 
 
 class TestNormalIntradayPath:

@@ -75,3 +75,15 @@ def test_forget_deletes_every_field_of_the_key_only():
         conn.close()
     assert _rows() == {}
     assert set(_rows("ZZKEEP")) == {"pe"}
+
+
+def test_lookup_all_lists_only_the_non_yahoo_keys_of_one_field():
+    conn = get_connection()
+    try:
+        provenance.record(conn, DS, "ZZPV", {"pe": Fetched(1.0, "finviz", 1.0), "roe": Fetched(1.0, "lsedata", 1.0)})
+        provenance.record(conn, DS, "ZZPW", {"pe": Fetched(1.0, "yahoo", 1.0)})
+        conn.commit()
+    finally:
+        conn.close()
+    found = provenance.lookup_all(DS, "pe")
+    assert found["ZZPV"] == "finviz" and "ZZPW" not in found

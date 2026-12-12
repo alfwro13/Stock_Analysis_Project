@@ -24,5 +24,10 @@ def lookup(dataset: Dataset, key: str, fields: Iterable[str]) -> Dict[str, str]:
     return {field: recorded.get(field, YAHOO) for field in fields}
 
 
+def lookup_all(dataset: Dataset, field: str) -> Dict[str, str]:
+    """{key: source} of every value of one field that does not come from Yahoo; a key left out is Yahoo's."""
+    return store.provenance_sources_by_key(dataset.value, field)
+
+
 def forget(conn, dataset: Dataset, key: str) -> None:
     store.delete_provenance_key(conn, dataset.value, key)
