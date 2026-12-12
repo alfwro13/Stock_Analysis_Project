@@ -96,6 +96,33 @@ class TestSettledClose:
         assert IntradayOrchestrator()._settled_close(df) == 100.0
 
 
+class TestCorporateActionToday:
+    """A dividend or split today holds back the crash alert; a day without any answer is asked again, never remembered as "none"."""
+
+    @staticmethod
+    def _ask(answers):
+        from data_sources.types import Fetched
+        from alerts import intraday_orchestrator as module
+
+        today = pd.Timestamp(datetime.now(timezone.utc).date())
+        frames = {
+            "today": pd.DataFrame({"Stock Splits": [4.0]}, index=[today]), "today_local": pd.DataFrame({"Stock Splits": [4.0]}, index=[today.tz_localize("Europe/London")]),
+            "old": pd.DataFrame({"Dividends": [0.5]}, index=[today - pd.Timedelta(days=30)]), "empty": pd.DataFrame(),
+        }
+        replies = [None if a is None else Fetched(value=frames[a], source="lsedata", fetched_at=0.0) for a in answers]
+        with patch.object(module.router, "get", side_effect=replies) as get:
+            orchestrator = IntradayOrchestrator()
+            found = [orchestrator._has_corporate_action_today("ZZACT") for _ in range(2)]
+        return found, get.call_count
+
+    @pytest.mark.parametrize("answer,expected", [("today", True), ("today_local", True), ("old", False), ("empty", False)])
+    def test_an_answer_is_kept_for_the_day(self, answer, expected):
+        assert self._ask([answer]) == ([expected, expected], 1)
+
+    def test_no_answer_is_asked_again(self):
+        assert self._ask([None, "today"]) == ([False, True], 2)
+
+
 class TestBulkChangePct:
     @staticmethod
     def _frame(closes, minutes_ago_last=10):

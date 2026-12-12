@@ -437,17 +437,17 @@ def _get_pending_tickers(batch_size: int, freetrade_firewall: bool = False) -> l
 def _upsert_fundamentals(ticker: str, info: dict) -> None:
     quote_type, currency = listing_identity(info, ticker)
     company_name = listing_name(info, ticker)
-    sector = info.get('sector') or info.get('category') or ('Fund' if quote_type in ('ETF', 'MUTUALFUND') else None)
-
-    country_raw = info.get('country') or None
-    country = "UK" if country_raw == "United Kingdom" else ("US" if country_raw == "United States" else country_raw)
-
     current_price = info.get('regularMarketPrice') or info.get('previousClose')
 
     # At module level these are circular: data_sources.registry imports daily_history_writer, whose imports reach this module.
     from data_sources.earnings import next_earnings as resolve_next_earnings
     from data_sources.fundamentals import resolve_fundamentals
-    fundamentals = resolve_fundamentals(ticker, info, quote_type, currency)
+    from data_sources.profiles import fill_blank
+    identity = fill_blank(ticker, quote_type, {"sector": info.get('sector') or info.get('category'), "country": info.get('country')})
+    sector = identity["sector"].value or ('Fund' if quote_type in ('ETF', 'MUTUALFUND') else None)
+    country_raw = identity["country"].value
+    country = "UK" if country_raw == "United Kingdom" else ("US" if country_raw == "United States" else country_raw)
+    fundamentals = {**resolve_fundamentals(ticker, info, quote_type, currency), **identity}
     next_earnings = resolve_next_earnings(ticker, info)
 
     def figure(column: str):

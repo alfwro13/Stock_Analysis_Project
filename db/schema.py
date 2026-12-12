@@ -1973,6 +1973,33 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS dividend_events (
+                ticker       TEXT NOT NULL,
+                source       TEXT NOT NULL,
+                ex_date      TEXT NOT NULL,
+                amount       REAL,
+                currency     TEXT,
+                frequency    TEXT,
+                record_date  TEXT,
+                pay_date     TEXT,
+                fetched_at   TEXT NOT NULL,
+                PRIMARY KEY (ticker, source, ex_date)
+            )
+        ''')
+
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS source_profiles (
+                ticker            TEXT PRIMARY KEY,
+                source            TEXT,
+                sector            TEXT,
+                industry          TEXT,
+                country           TEXT,
+                business_summary  TEXT,
+                fetched_at        TEXT NOT NULL
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS accounts (
                 id              INTEGER PRIMARY KEY AUTOINCREMENT,
                 name            TEXT NOT NULL,

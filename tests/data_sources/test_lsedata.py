@@ -284,8 +284,8 @@ class TestRequest:
 
 
 class TestAdapterState:
-    def test_capabilities_are_uk_daily_bars_only(self):
-        assert lsedata.ADAPTER.capabilities == {Dataset.DAILY_BARS: frozenset({Market.UK})}
+    def test_capabilities_are_uk_daily_bars_and_corporate_actions(self):
+        assert lsedata.ADAPTER.capabilities == {Dataset.DAILY_BARS: frozenset({Market.UK}), Dataset.CORPORATE_ACTIONS: frozenset({Market.UK, Market.US})}
 
     def test_unavailable_states(self, monkeypatch):
         adapter = lsedata.ADAPTER
@@ -581,3 +581,18 @@ class TestEarningsCalendar:
     def test_a_live_request_is_blocked_by_the_suite_guard(self):
         with pytest.raises(AssertionError, match="live LSE Data request is blocked"):
             lsedata.ADAPTER.earnings_calendar("BP.L")
+
+
+class TestCompanyProfile:
+    def test_the_newest_row_without_the_vendors_null_markers(self, monkeypatch):
+        sent = []
+        monkeypatch.setattr(lsedata, "request", lambda path, params, **kw: sent.append(params) or ("symbol,sector,ceo\nZZ.L,Energy,\\N\n", {}))
+        assert lsedata.ADAPTER.company_profile("ZZ.L") == {"symbol": "ZZ.L", "sector": "Energy", "ceo": None}
+        assert sent == [{"dataset": "company_profiles", "symbol": "ZZ.L", "format": "csv"}]
+
+    @pytest.mark.parametrize("code,expected", [("data-unavailable", {}), ("row-budget-spent", None)])
+    def test_unknown_is_empty_and_a_failure_is_none(self, monkeypatch, code, expected):
+        def refuse(*a, **k):
+            raise lsedata.LseDataError(404, code)
+        monkeypatch.setattr(lsedata, "request", refuse)
+        assert lsedata.ADAPTER.company_profile("ZZ.L") == expected

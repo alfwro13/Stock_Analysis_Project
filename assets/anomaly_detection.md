@@ -37,6 +37,8 @@ The anomaly detection engine is an **unsupervised early-warning layer** that sit
 
 Crash Alerts (the Crash side of Crash & Moonshot Alerts) correct for an ex-dividend drop that Yahoo has not yet folded into the stored daily history, using `helpers.price_history_helpers.dividend_adjusted()` (rules in `assets/bull_bear_trap_monitor.md`, section 2), so a dividend drop is not read as a gap down, a multi-day bleed or a fall below the SMA/EMA. A genuine fall still alerts.
 
+Before a price gap over 10% becomes a Crash or Moonshot alert, the engine checks for a dividend or split today: Yahoo first, LSE Data (US and UK tickers) when Yahoo's call fails. An answer is kept for the day; when no source answers, the next scan asks again.
+
 The key design principle is multi-dimensional detection. Traditional risk engines fire on a single threshold — for example, "volume > 1.5× rolling mean". The anomaly engine detects compound states that are individually unremarkable but statistically unusual in combination: a volume spike alongside an RSI divergence alongside an SMA break, for instance. These compound signals frequently precede significant price moves before any single-dimension threshold is reached.
 
 ---

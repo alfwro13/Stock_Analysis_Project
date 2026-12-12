@@ -10,6 +10,8 @@ import pandas as pd
 from datetime import datetime, timedelta, timezone
 from config import load_config, INTRADAY_DIR, HISTORICAL_DIR, PORT, SERVER_URL
 from data_sources.health import NOTIFICATION_SOURCE as DATA_SOURCE_HEALTH_ENGINE
+from data_sources import router
+from data_sources.types import Dataset
 from data_sources.yahoo_engine import yahoo_engine
 import time_engine
 from markets import markets_engine
@@ -582,23 +584,21 @@ class IntradayOrchestrator:
             logger.error("Failed to prune alert_state: %s", e)
 
     def _has_corporate_action_today(self, ticker: str) -> bool:
-        """Returns True if Yahoo Finance reports a dividend or split today; memoised per calendar day to avoid redundant HTTP calls."""
+        """True if Yahoo, or LSE Data when Yahoo's call fails, reports a dividend or split today. An answer is kept for the day; when no source answers the next scan asks again, so one failed call cannot let a split through as a crash all day."""
         today_date = datetime.now(timezone.utc).date()
         cache_key = (ticker, today_date.isoformat())
         if cache_key in self._corp_action_cache:
             return self._corp_action_cache[cache_key]
 
-        result = False
         try:
-            actions = yahoo_engine.get_ticker_actions(ticker)
-            if actions is not None and not actions.empty:
-                if actions.index.tz is not None:
-                    actions.index = actions.index.tz_localize(None)
-
-                if today_date in set(actions.index.date.tolist()):
-                    result = True
+            fetched = router.get(Dataset.CORPORATE_ACTIONS, ticker, purpose="store")
+            if fetched is None:
+                logger.warning("No source answered whether %s has a dividend or split today", ticker)
+                return False
+            result = not fetched.value.empty and today_date in set(fetched.value.index.date.tolist())
         except Exception:
             logger.error("Failed to check corporate actions for %s", ticker, exc_info=True)
+            return False
 
         self._corp_action_cache[cache_key] = result
         return result
@@ -986,6 +986,7 @@ class IntradayOrchestrator:
                     upsert_live_price(ticker, metadata.get(ticker, {}).get('company_name') or ticker, current_price, float(last_hist_close), conn=conn)
                     raw_gap_pct = abs((current_price - last_hist_close) / last_hist_close) * 100.0
                     if raw_gap_pct > _CORP_ACTION_GAP_PCT:
+                        conn.commit()  # the check may wait on the network; the write lock must not wait with it
                         if self._has_corporate_action_today(ticker):
                             logger.info("Corporate action detected for %s; suppressing alert evaluation.", ticker)
                             continue

@@ -551,11 +551,6 @@ class QuantEngine:
                 except Exception as ex:
                     logger.debug("Failed to fetch database fallback name for %s: %s", ticker, ex)
             
-            sector = (info.get('category') or info.get('sector') or 'Fund') if is_fund else (info.get('sector') or None)
-            
-            country_raw = info.get('country') or None
-            country = "UK" if country_raw == "United Kingdom" else ("US" if country_raw == "United States" else country_raw)
-            
             ytd_return = info.get('ytdReturn', None)
             total_assets = info.get('totalAssets', None)
             nav_price = info.get('navPrice', None)
@@ -563,7 +558,12 @@ class QuantEngine:
             # At module level these are circular: data_sources.registry imports daily_history_writer, whose imports reach this module.
             from data_sources.earnings import next_earnings as resolve_next_earnings
             from data_sources.fundamentals import resolve_fundamentals
-            fundamentals = resolve_fundamentals(ticker, info, quote_type, currency)
+            from data_sources.profiles import fill_blank
+            identity = fill_blank(ticker, quote_type, {"sector": info.get('sector'), "country": info.get('country')})
+            sector = (info.get('category') or info.get('sector') or 'Fund') if is_fund else identity["sector"].value
+            country_raw = identity["country"].value
+            country = "UK" if country_raw == "United Kingdom" else ("US" if country_raw == "United States" else country_raw)
+            fundamentals = {**resolve_fundamentals(ticker, info, quote_type, currency), **identity}
             next_earnings = resolve_next_earnings(ticker, info)
 
             score = 0
