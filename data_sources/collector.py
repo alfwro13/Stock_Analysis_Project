@@ -7,7 +7,7 @@ from typing import Optional
 import pandas as pd
 
 from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_SYMBOL_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
-from data_sources import bar_fills, dividends, earnings, finviz, lsedata, statements
+from data_sources import bar_fills, dividends, earnings, finviz, lsedata, statements, yields
 from data_sources.registry import DAILY_BARS_ORDER, market_of
 from data_sources.splice import iso_days, yahoo_bars
 from data_sources.symbol_checks import names_agree, prices_agree
@@ -120,7 +120,7 @@ def _empty_counts() -> dict:
             "snapshots": 0, "analyst_actions": 0, "insider_transactions": 0, "earnings_events": 0, "stopped": None,
             "bar_gaps": 0, "bars_filled": 0, "bar_tickers_filled": 0, "bar_gaps_left": 0, "finviz_off": None, "calendar_dates": None, "calendar_failed": False,
             "ran": False, "symbols_checked": 0, "symbols_verified": 0, "symbols_failed": 0, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None,
-            "statements_stored": 0, "statements_failed": 0, "dividends_stored": 0, "dividends_failed": 0}
+            "statements_stored": 0, "statements_failed": 0, "dividends_stored": 0, "dividends_failed": 0, "yields_stored": 0, "yields_failed": 0}
 
 
 def settled_bars(page: finviz.QuotePage) -> pd.DataFrame:
@@ -287,6 +287,11 @@ def _collect_lsedata(tickers: list[str], counts: dict) -> None:
     _collect_statements(tickers, counts)
 
 
+def _collect_yields(counts: dict) -> None:
+    for series in yields.SERIES:
+        counts["yields_failed" if yields.collect(series) is None else "yields_stored"] += 1
+
+
 def _collect_dividends(tickers: list[str], counts: dict) -> None:
     for ticker in tickers:
         if not dividends.collectable(ticker):
@@ -345,13 +350,15 @@ def run_collector(tickers: Optional[list[str]] = None) -> dict:
     if lsedata_reason:
         counts["lsedata_off"] = lsedata_reason
     else:
+        if tickers is None:
+            _collect_yields(counts)
         _collect_lsedata(lsedata_tickers() if tickers is None else tickers, counts)
     return counts
 
 
 def trouble(counts: dict) -> bool:
     return bool(counts["failed"] or counts["unverified"] or counts["stopped"] or counts["calendar_failed"] or counts["bar_gaps_left"]
-                or counts["symbols_failed"] or counts["lsedata_failed"] or counts["statements_failed"] or counts["dividends_failed"] or counts["lsedata_stopped"])
+                or counts["symbols_failed"] or counts["lsedata_failed"] or counts["statements_failed"] or counts["dividends_failed"] or counts["yields_failed"] or counts["lsedata_stopped"])
 
 
 def summary(counts: dict) -> str:
@@ -397,6 +404,8 @@ def summary(counts: dict) -> str:
             text += f", annual statements for {counts['statements_stored']} tickers"
             if counts["statements_failed"]:
                 text += f" ({counts['statements_failed']} failed)"
+        if counts["yields_failed"]:
+            text += f", {counts['yields_failed']} bond yield series failed"
         if counts["lsedata_stopped"]:
             text += f", stopped early: {counts['lsedata_stopped']}"
         parts.append(text)

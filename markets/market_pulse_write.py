@@ -28,7 +28,7 @@ from markets.market_session_helpers import (
 )
 from time_engine import is_trading_session, last_session_open_utc, last_settled_session_close_utc, reported_bar_still_forming, reported_window_open, ticker_exchange
 from utils import is_daily_bar_still_forming
-from data_sources import provenance, router
+from data_sources import provenance, router, yields
 from data_sources.types import Dataset, Fetched
 from data_sources.yahoo_engine import yahoo_engine
 
@@ -406,21 +406,25 @@ def _write_sparkline(cursor: Any, ticker: str, t_live: pd.DataFrame) -> None:
         logger.error("[MARKET PULSE] Failed to write sparkline for %s: %s", ticker, e)
 
 
-def _live_gilt_quote(parquet_path: Any) -> tuple[Optional[float], Optional[float], bool]:
-    """(yield, change in points or None, from_feed); from_feed is True only for a fresh FT reading, never the Parquet fallback, which has no change."""
+def _live_gilt_quote(parquet_path: Any) -> tuple[Optional[float], Optional[float], bool, str]:
+    """(yield, change in points or None, from_feed, source for data_provenance); from_feed is True only for a fresh FT reading, never a fallback, which has no change. LSE Data's stored close comes before the Bank of England's, whose series is on another basis (3-10 bp below the FT's)."""
     quote = GiltDataService().fetch_live_ft_quote()
     if quote is not None:
-        return quote[0], quote[1], True
+        return quote[0], quote[1], True, provenance.YAHOO
+    stored = yields.latest(yields.UK10Y)
+    if stored is not None:
+        logger.info("Live FT scrape returned None. Falling back to the LSE Data close: %s", stored.value)
+        return stored.value, None, False, stored.source
     if parquet_path.exists():
         try:
             df_gilt_hist = pd.read_parquet(parquet_path)
             if not df_gilt_hist.empty:
                 fallback_yield = float(df_gilt_hist['Close'].iloc[-1])
                 logger.info("Live FT scrape returned None. Falling back to Parquet value: %s", fallback_yield)
-                return fallback_yield, None, False
+                return fallback_yield, None, False, provenance.YAHOO
         except Exception as ex:
             logger.error("Failed to read Parquet fallback for market pulse: %s", ex)
-    return None, None, False
+    return None, None, False, provenance.YAHOO
 
 
 def _append_gilt_sparkline(cursor: Any, price: float, now: float) -> None:
@@ -442,7 +446,7 @@ def _append_gilt_sparkline(cursor: Any, price: float, now: float) -> None:
 def _save_gilt_pulse(cursor: Any, index_tickers: dict, current_time: float) -> None:
     try:
         parquet_path = HISTORICAL_DIR / "UK_GILT_BASELINE.parquet"
-        live_gilt_yield, gilt_change_pts, from_feed = _live_gilt_quote(parquet_path)
+        live_gilt_yield, gilt_change_pts, from_feed, source = _live_gilt_quote(parquet_path)
 
         if live_gilt_yield is not None:
             gilt_prev_close = None if gilt_change_pts is None else live_gilt_yield - gilt_change_pts
@@ -454,6 +458,7 @@ def _save_gilt_pulse(cursor: Any, index_tickers: dict, current_time: float) -> N
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             ''', ("UK10YG", index_tickers.get("UK10YG", "UK 10Y Gilt"), live_gilt_yield, gilt_change_pts,
                   gilt_change_pct, int(gilt_change_pts is None or gilt_change_pts >= 0), current_time))
+            _record_quote_source(cursor.connection, "UK10YG", source, live_gilt_yield, ("price",), current_time)
             if from_feed:
                 _append_gilt_sparkline(cursor, live_gilt_yield, current_time)
         else:

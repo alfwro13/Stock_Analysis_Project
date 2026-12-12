@@ -1,6 +1,6 @@
 from data_sources.finviz import ADAPTER as FINVIZ_ADAPTER
 from data_sources.lsedata import ADAPTER as LSEDATA_ADAPTER
-from data_sources.types import Dataset, Market
+from data_sources.types import UNROUTED, Dataset, Market
 from data_sources.yahoo import YahooAdapter
 from daily_history_writer import history_exchange
 
@@ -8,7 +8,7 @@ US_EXCHANGES = frozenset({"NYSE"})
 
 ADAPTERS: dict = {"yahoo": YahooAdapter(), "lsedata": LSEDATA_ADAPTER, "finviz": FINVIZ_ADAPTER}
 
-ROUTES: dict[tuple[Dataset, Market], tuple[str, ...]] = {(dataset, market): ("yahoo",) for dataset in Dataset if dataset is not Dataset.PROFILE for market in Market}
+ROUTES: dict[tuple[Dataset, Market], tuple[str, ...]] = {(dataset, market): ("yahoo",) for dataset in Dataset if dataset not in UNROUTED for market in Market}
 ROUTES.update({(Dataset.CORPORATE_ACTIONS, market): ("yahoo", "lsedata") for market in (Market.US, Market.UK)})
 
 # Asked only by a background worker for tickers the ROUTES sources did not answer, never on a request path: finviz paces 4 s between requests.

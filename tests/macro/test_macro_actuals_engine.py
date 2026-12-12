@@ -20,10 +20,16 @@ import pandas as pd
 import pytest
 
 from constants import MACRO_ACTUALS_BACKFILL_DAYS
+from data_sources import gate as gate_module
+from data_sources import lsedata, provenance
+from data_sources.gate import ProviderGate
+from data_sources.types import Dataset
+from db.database import get_connection
 from macro.macro_actuals_engine import (
-    ACTUAL_SOURCES, _load_actual_series, _series_as_of, fill_released_actuals, has_actual_source, resolve_actual,
+    ACTUAL_SOURCES, LSEDATA_COUNTRIES, LSEDATA_EVENTS, _load_actual_series, _series_as_of, fill_released_actuals, has_actual_source, resolve_actual,
 )
 from macro.macro_calendar_engine import upsert_calendar_events
+from tests.data_sources.test_lsedata import KEY, LIMITS
 from time_engine import parse_stored_utc
 
 pytestmark = pytest.mark.restore_tables("macro_calendar")
@@ -112,6 +118,14 @@ class TestSeriesAsOf:
             _vint("2026-10", date(2026, 11, 6), 100.5),
         ]
         assert _series_as_of({"S": rows}, "S", date(2026, 11, 6)) == {pd.Period("2026-09", "M"): 100.2, pd.Period("2026-10", "M"): 100.5}
+
+    def test_a_print_that_repeated_the_last_estimate_uses_the_vintage_in_force_on_the_release_day(self):
+        rows = [_vint("2030Q1", date(2030, 1, 1), 1.0, end=date(2030, 4, 9)), _vint("2030Q1", date(2030, 4, 10), 1.2)]
+        quarter = pd.Period("2030Q1", "Q")
+        assert _series_as_of({"S": rows}, "S", date(2030, 3, 28)) == {quarter: 1.0}
+        assert _series_as_of({"S": rows}, "S", date(2030, 4, 3)) == {quarter: 1.2}
+        assert _series_as_of({"S": rows}, "S", date(2030, 4, 5)) == {quarter: 1.2}
+        assert _series_as_of({"S": rows}, "S", date(2030, 4, 11)) == {}
 
     def test_plain_series_are_returned_as_they_are(self):
         assert _series_as_of({"D7G7": {pd.Period("2026-10", "M"): 3.6}}, "D7G7", date(2026, 11, 18)) == {pd.Period("2026-10", "M"): 3.6}
@@ -366,3 +380,165 @@ class TestFillReleasedActuals:
             fill_released_actuals()
             upsert_calendar_events([_make_row(event_id="rate", actual=None)])
         assert self._actuals(cal_db_path)["rate"] == 4.2
+
+
+class TestLseDataMappings:
+
+    def test_every_lsedata_event_has_a_known_country(self):
+        assert {currency for currency, _ in LSEDATA_EVENTS} <= set(LSEDATA_COUNTRIES)
+
+    def test_every_officially_sourced_event_has_an_lsedata_name(self):
+        assert set(ACTUAL_SOURCES) <= set(LSEDATA_EVENTS)
+
+
+NOW = datetime(2030, 6, 12, 15, 0, tzinfo=timezone.utc)
+STAMP = "%Y-%m-%d %H:%M:%S"
+MAY = pd.Period("2030-05", "M")
+APRIL = pd.Period("2030-04", "M")
+
+
+class FrozenDatetime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW
+
+
+class TestLseDataFill:
+    """fill_released_actuals() against the shared test DB, the clock frozen so no case depends on the hour; LSE Data answers from `lse` by country (None = the call failed), the official sources from `official`."""
+
+    pytestmark = pytest.mark.restore_tables("macro_calendar", "data_provenance")
+
+    @pytest.fixture(autouse=True)
+    def world(self, monkeypatch):
+        monkeypatch.setattr("macro.macro_actuals_engine.datetime", FrozenDatetime)
+        monkeypatch.setattr(lsedata, "GATE", ProviderGate("lsedata", cooldown_seconds=60, persist_cooldown=False))
+        monkeypatch.setattr(lsedata, "_auth_refused", False)
+        monkeypatch.setenv("LSE_DATA_API_KEY", KEY)
+        monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": dict(LIMITS)}})
+        self.lse = {"US": [], "UK": []}
+        self.official = {}
+        self.lse_calls, self.official_calls = [], []
+
+        def economic_calendar(country, start, end):
+            self.lse_calls.append(country)
+            return self.lse[country]
+
+        def load(specs, since, now):
+            self.official_calls.append(specs)
+            return self.official
+
+        monkeypatch.setattr(lsedata.ADAPTER, "economic_calendar", economic_calendar)
+        monkeypatch.setattr("macro.macro_actuals_engine._load_actual_series", load)
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM macro_calendar")
+            conn.commit()
+        finally:
+            conn.close()
+        yield
+        gate_module.flush()
+
+    def seed(self, event_id, currency, name, ago):
+        """An unfilled event `ago` before NOW; returns its datetime."""
+        when = NOW - ago
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name) VALUES (?, ?, ?, 'High', ?)", (event_id, when.strftime(STAMP), currency, name))
+            conn.commit()
+        finally:
+            conn.close()
+        return when
+
+    def listed(self, country, when, event, actual, created="2030-06-12 00:00:00"):
+        self.lse[country].append({"datetime": when.strftime(STAMP), "event": event, "created_at": created, "actual": actual})
+
+    def actuals(self):
+        conn = get_connection()
+        try:
+            return dict(conn.execute("SELECT event_id, actual_val FROM macro_calendar").fetchall())
+        finally:
+            conn.close()
+
+    def source(self, event_id):
+        return provenance.non_yahoo(Dataset.MACRO_EVENT, event_id).get("actual_val")
+
+    def test_the_newest_row_with_an_actual_wins_and_the_text_is_parsed(self):
+        ism = self.seed("ism", "USD", "ISM Manufacturing PMI", timedelta(hours=2))
+        jolts = self.seed("jolts", "USD", "JOLTS Job Openings", timedelta(hours=2, minutes=5))
+        sentiment = self.seed("uom", "USD", "Prelim UoM Inflation Expectations", timedelta(hours=3))
+        self.listed("US", ism, "ISM Manufacturing PMI", "52.3", "2030-06-12 11:00:00")
+        self.listed("US", ism, "ISM Manufacturing PMI", "", "2030-06-12 12:00:00")
+        self.listed("US", ism, "ISM Manufacturing PMI", "50.1", "2030-06-12 10:00:00")
+        self.listed("US", jolts, "JOLTs Job Openings", "7.739M")
+        self.listed("US", sentiment, "Michigan 1 Year Inflation Expectations", "0.2%")
+        assert fill_released_actuals() == 3
+        assert self.actuals() == {"ism": 52.3, "jolts": pytest.approx(7_739_000), "uom": 0.2}
+
+    def test_an_lsedata_only_event_is_filled_once_30_minutes_have_passed(self):
+        early = self.seed("early", "USD", "ISM Manufacturing PMI", timedelta(minutes=29))
+        settled = self.seed("settled", "USD", "ISM Services PMI", timedelta(minutes=30))
+        self.listed("US", early, "ISM Manufacturing PMI", "50.0")
+        self.listed("US", settled, "ISM Services PMI", "51.0")
+        assert fill_released_actuals() == 1
+        assert self.actuals() == {"early": None, "settled": 51.0}
+        assert self.source("settled") == "lsedata" and self.source("early") is None
+
+    def test_an_official_value_wins_and_leaves_no_lsedata_provenance(self):
+        today = self.seed("today", "USD", "Unemployment Rate", timedelta(hours=2))
+        self.official = {"UNRATE": [_vint(str(MAY), today.date(), 4.2)]}
+        self.listed("US", today, "Unemployment Rate", "4.3%")
+        assert fill_released_actuals() == 1
+        assert self.actuals() == {"today": 4.2} and self.lse_calls == [] and self.source("today") is None
+
+    def test_without_an_official_value_lsedata_fills_the_day_after_not_on_the_release_day(self):
+        today = self.seed("today", "USD", "Unemployment Rate", timedelta(hours=2))
+        yesterday = self.seed("yesterday", "USD", "Unemployment Rate", timedelta(days=1, hours=2))
+        self.listed("US", today, "Unemployment Rate", "4.3%")
+        self.listed("US", yesterday, "Unemployment Rate", "4.4%")
+        assert fill_released_actuals() == 1
+        assert self.actuals() == {"today": None, "yesterday": 4.4}
+        assert self.source("yesterday") == "lsedata" and self.source("today") is None
+
+    def test_a_late_gdp_or_claimant_fill_takes_lsedata_first_and_does_not_read_the_official_source(self):
+        uk = self.seed("uk", "GBP", "GDP m/m", timedelta(days=10))
+        us = self.seed("us", "USD", "Final GDP q/q", timedelta(days=10))
+        self.official = {"ECYX": {APRIL: 0.9}, "A191RL1Q225SBEA": [_vint("2030Q1", (NOW - timedelta(days=10)).date(), 9.9)]}
+        self.listed("UK", uk, "Gross Domestic Product MoM", "0.3%")
+        self.listed("US", us, "GDP Growth Rate QoQ", "2.1%")
+        assert fill_released_actuals() == 2
+        assert self.actuals() == {"uk": 0.3, "us": 2.1} and self.official_calls == []
+        assert self.source("uk") == self.source("us") == "lsedata"
+
+    def test_a_late_fill_lsedata_has_no_figure_for_is_filled_by_the_official_source(self):
+        self.seed("uk", "GBP", "GDP m/m", timedelta(days=10))
+        self.official = {"ECYX": {APRIL: 0.5}}
+        assert fill_released_actuals() == 1
+        assert self.actuals() == {"uk": 0.5} and self.source("uk") is None
+
+    def test_a_late_fill_whose_lsedata_call_fails_stays_empty_and_other_events_still_fill(self):
+        self.seed("uk", "GBP", "GDP m/m", timedelta(days=10))
+        rate = self.seed("rate", "USD", "Unemployment Rate", timedelta(days=1, hours=2))
+        self.official = {"ECYX": {APRIL: 0.5}, "UNRATE": [_vint(str(MAY), rate.date(), 4.2)]}
+        self.lse["UK"] = None
+        assert fill_released_actuals() == 1
+        assert self.actuals() == {"uk": None, "rate": 4.2}
+
+    def test_a_recent_uk_release_takes_the_official_source_first(self):
+        uk = self.seed("uk", "GBP", "GDP m/m", timedelta(days=3))
+        self.official = {"ECYX": {APRIL: 0.5}}
+        self.listed("UK", uk, "Gross Domestic Product MoM", "0.9%")
+        assert fill_released_actuals() == 1
+        assert self.actuals() == {"uk": 0.5} and self.lse_calls == [] and self.source("uk") is None
+
+    def test_with_lsedata_off_only_the_official_sources_fill(self, monkeypatch):
+        monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": {**LIMITS, "enabled": False}}})
+        self.seed("ism", "USD", "ISM Manufacturing PMI", timedelta(hours=2))
+        self.seed("uk", "GBP", "GDP m/m", timedelta(days=10))
+        self.official = {"ECYX": {APRIL: 0.5}}
+        assert fill_released_actuals() == 1
+        assert self.actuals() == {"ism": None, "uk": 0.5} and self.lse_calls == []
+
+    def test_an_lsedata_only_event_has_a_source_only_while_lsedata_is_configured(self, monkeypatch):
+        assert has_actual_source("USD", "ISM Manufacturing PMI") and has_actual_source("USD", "CPI y/y")
+        monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": {**LIMITS, "enabled": False}}})
+        assert not has_actual_source("USD", "ISM Manufacturing PMI") and has_actual_source("USD", "CPI y/y")

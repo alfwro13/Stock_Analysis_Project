@@ -310,7 +310,7 @@ def anomaly_panel(ticker, stock_data, config_data):
 
 
 _ANCHOR_LABELS = {ANCHOR_FCF: "FCF CAGR", "revenue_cagr": "Revenue CAGR"}
-_RATE_SOURCE_LABELS = {"UK_GILT_BASELINE": "UK 10Y gilt", "TNX_BASELINE": "US 10Y Treasury", "config": "Configured rate"}
+_RATE_SOURCE_LABELS = {"UK_GILT_BASELINE": "UK 10Y gilt", "TNX_BASELINE": "US 10Y Treasury", "lsedata_UK10Y": "UK 10Y gilt (LSE Data)", "lsedata_US10Y": "US 10Y Treasury (LSE Data)", "config": "Configured rate"}
 _FCF_BASE_LABELS = {"ttm": "TTM", "normalised_3y": "Normalised (3Y median margin)"}
 _TARGET_MARGIN_LABELS = {"own_best_3y": "Company's best margin in last 3 years", "sector_median": "Sector median margin"}
 

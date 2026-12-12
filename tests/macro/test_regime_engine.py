@@ -22,8 +22,14 @@ from macro.regime_engine import (
     _IF_FEATURE_COLS,
 )
 from constants import REGIME_CRASH_VOL, REGIME_VOLATILE_VOL
+from data_sources import gate as gate_module
+from data_sources import lsedata, provenance
+from data_sources.gate import ProviderGate
+from data_sources.types import Dataset
+from db import data_source_stores
+from tests.data_sources.test_lsedata import KEY, LIMITS, FakeVendor, http_error
 
-pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("macro_indicators", "macro_regimes", "market_regimes", "price_hmm_states", "market_stress_states", "system_notifications", "data_migrations")]
+pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("macro_indicators", "macro_regimes", "market_regimes", "price_hmm_states", "market_stress_states", "system_notifications", "data_migrations", "bond_yields", "data_provenance", "data_source_call_stats", "data_source_call_log", "data_source_state", "alert_state")]
 
 
 def _make_spy_vix_ftse(spy_daily_std, ftse_daily_std=None, n=252):
@@ -384,6 +390,78 @@ class TestMacroThreatFailedFetches:
         self._run(live_gilt=4.6, gilt_history=[("2025-06-09", 4.0)])
         rerun = self._run(live_gilt=4.0, gilt_history=[("2025-06-09", 4.0)])
         assert rerun["uk_gilt_close"] == 4.0 and rerun["uk_threat_level"] == "GREEN"
+
+
+class TestMacroThreatLseDataStandIn:
+    """^TNX or the FT gilt yield missing: LSE Data's stored closes stand in and data_provenance names them. Closes are dated by the real clock (the readers use it), always yesterday and earlier."""
+
+    _EMPTY = pd.DataFrame()
+    _run = TestMacroThreatFailedFetches._run
+    _row = staticmethod(TestMacroThreatFailedFetches._row)
+
+    @pytest.fixture(autouse=True)
+    def lsedata_on(self, monkeypatch, isolated_regime_tables):
+        monkeypatch.setattr(lsedata, "GATE", ProviderGate("lsedata", cooldown_seconds=60, persist_cooldown=False))
+        monkeypatch.setattr(lsedata, "_auth_refused", False)
+        monkeypatch.setenv("LSE_DATA_API_KEY", KEY)
+        monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": dict(LIMITS)}})
+        conn = database.get_connection()
+        try:
+            conn.execute("DELETE FROM bond_yields")
+            conn.commit()
+        finally:
+            conn.close()
+        yield
+        gate_module.flush()
+
+    @staticmethod
+    def vendor(monkeypatch, *responses):
+        fake = FakeVendor(*responses)
+        monkeypatch.setattr(lsedata, "fetch_body", fake)
+        return fake
+
+    @staticmethod
+    def days(count):
+        today = pd.Timestamp.now(tz="UTC").normalize().tz_localize(None)
+        return [(today - pd.Timedelta(days=n)).strftime("%Y-%m-%d") for n in range(count, 0, -1)]
+
+    def closes_csv(self, last, base=4.0):
+        days = self.days(8)
+        return '"date","close"\n' + "".join('"%s",%s\n' % (d, last if d == days[-1] else base) for d in days)
+
+    def test_an_empty_tnx_is_replaced_by_lsedata_closes_and_the_provenance_says_so(self, monkeypatch):
+        self.vendor(monkeypatch, self.closes_csv(4.6), http_error(500))
+        self._run(empty=("^TNX",))
+        day = self.days(1)[0]
+        row = self._row(day)
+        assert row["tnx_close"] == 4.6 and row["us_threat_level"] == "RED" and row["uk_gilt_close"] is None
+        assert provenance.non_yahoo(Dataset.MACRO_REGIME, day) == {"tnx_close": "lsedata"}
+
+    def test_a_missing_ft_gilt_yield_uses_the_stored_lsedata_close(self, monkeypatch):
+        self.vendor(monkeypatch, http_error(500))
+        data_source_stores.save_bond_yields("UK10Y", "lsedata", "2030-01-01 00:00:00", [(self.days(1)[0], 4.33)])
+        row = self._run()
+        assert row["uk_gilt_close"] == 4.33 and row["tnx_close"] == 4.3
+        assert provenance.non_yahoo(Dataset.MACRO_REGIME, row["date"]) == {"uk_gilt_close": "lsedata"}
+
+    def test_both_sources_failing_keeps_the_previous_behaviour(self, monkeypatch):
+        self.vendor(monkeypatch, http_error(500), http_error(500))
+        self._run(empty=("^TNX",))
+        conn = database.get_connection()
+        try:
+            assert conn.execute("SELECT COUNT(*) FROM macro_regimes").fetchone()[0] == 0
+            assert conn.execute("SELECT COUNT(*) FROM data_provenance WHERE dataset = 'macro_regime'").fetchone()[0] == 0
+        finally:
+            conn.close()
+        self.vendor(monkeypatch, http_error(500))
+        row = self._run()
+        assert row["uk_gilt_close"] is None and row["uk_threat_level"] is None and row["us_threat_level"] == "YELLOW"
+
+    def test_a_normal_run_writes_no_provenance_row(self, monkeypatch):
+        fake = self.vendor(monkeypatch)
+        row = self._run(live_gilt=4.5)
+        assert row["uk_gilt_close"] == 4.5 and fake.calls == []
+        assert provenance.non_yahoo(Dataset.MACRO_REGIME, row["date"]) == {}
 
 
 class TestClassifyRegime:

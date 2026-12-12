@@ -1989,6 +1989,17 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS bond_yields (
+                series      TEXT NOT NULL,
+                source      TEXT NOT NULL,
+                date        TEXT NOT NULL,
+                close       REAL NOT NULL,
+                fetched_at  TEXT NOT NULL,
+                PRIMARY KEY (series, source, date)
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS source_profiles (
                 ticker            TEXT PRIMARY KEY,
                 source            TEXT,
@@ -3831,6 +3842,25 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to clear the USD macro calendar actuals: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'macro_calendar_revised_actuals_cleared'")
+        if cursor.fetchone() is None:
+            conn.commit()
+            # ONS serves only today's figures and an unchanged GDP estimate has no FRED vintage of its own, so releases
+            # filled weeks late hold revised or later figures; the daily run refills them, LSE Data's first print first.
+            cursor.execute(
+                "UPDATE macro_calendar SET actual_val = NULL WHERE (currency = 'GBP' AND event_name IN ('GDP m/m', 'Claimant Count Change')) "
+                "OR (currency = 'USD' AND event_name IN ('Advance GDP q/q', 'Prelim GDP q/q', 'Final GDP q/q'))"
+            )
+            cleared = cursor.rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('macro_calendar_revised_actuals_cleared')")
+            conn.commit()
+            if cleared:
+                logger.info("[MIGRATION] Cleared %d UK and US macro calendar actual(s) for a first-print refill.", cleared)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to clear the revised macro calendar actuals: %s", e)
 
     try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'macro_indicators_future_rows_removed'")

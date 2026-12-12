@@ -14,10 +14,12 @@ from db import database as _db
 from db import connection as _connection_layer
 from markets import market_pulse as _mp
 from markets import market_pulse_write as _mw
+from data_sources import lsedata as _lsedata
 from data_sources import provenance as _provenance
+from db import data_source_stores as _stores
 from data_sources.types import Dataset, Fetched
 
-pytestmark = pytest.mark.restore_tables("market_pulse_sparkline", "market_pulse_cache", "data_provenance", "alert_state")
+pytestmark = pytest.mark.restore_tables("market_pulse_sparkline", "market_pulse_cache", "data_provenance", "alert_state", "bond_yields")
 
 
 MUTUAL_FUND = "0P00018XAR.L"
@@ -1674,6 +1676,49 @@ class TestGiltPulse:
         self._run(tmp_path, None)
 
         assert [p["price"] for p in _read_sparkline("UK10YG")] == [pytest.approx(4.35)]
+
+    @pytest.fixture
+    def lsedata_close(self, monkeypatch):
+        """LSE Data switched on with yesterday's UK 10Y close of 4.33 stored."""
+        monkeypatch.setattr(_lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": {"enabled": True, "calls_per_minute": 0, "rows_per_day": 0, "concurrent_downloads": 0}}})
+        monkeypatch.setenv("LSE_DATA_API_KEY", "sentinel-key-4f8a91c2")
+        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat()
+        _stores.save_bond_yields("UK10Y", "lsedata", "2030-01-01 00:00:00", [(yesterday, 4.33)])
+
+    @staticmethod
+    def _price_source():
+        return _provenance.non_yahoo(Dataset.QUOTE_SNAPSHOT, "UK10YG").get("price")
+
+    def test_failed_ft_scrape_falls_back_to_the_lsedata_close_before_the_baseline(self, tmp_path, lsedata_close):
+        self._write_baseline(tmp_path, [4.30, 4.40])
+        self._seed_sparkline([(self._utc_day_start(), 4.35)])
+        self._run(tmp_path, None)
+
+        row = _read_cache("UK10YG")
+        assert row["price"] == pytest.approx(4.33)
+        assert row["change_pts"] is None and row["change_pct"] is None
+        assert self._price_source() == "lsedata"
+        assert [p["price"] for p in _read_sparkline("UK10YG")] == [pytest.approx(4.35)]
+
+    def test_without_an_lsedata_close_the_baseline_is_used_and_an_lsedata_source_is_gone(self, tmp_path):
+        conn = _conn()
+        _provenance.record(conn, Dataset.QUOTE_SNAPSHOT, "UK10YG", {"price": Fetched(value=4.2, source="lsedata", fetched_at=1.0)})
+        conn.commit()
+        conn.close()
+        assert self._price_source() == "lsedata"
+        self._write_baseline(tmp_path, [4.30, 4.40])
+        self._run(tmp_path, None)
+
+        assert _read_cache("UK10YG")["price"] == pytest.approx(4.40)
+        assert self._price_source() is None
+
+    def test_a_later_ft_success_clears_the_lsedata_source(self, tmp_path, lsedata_close):
+        self._run(tmp_path, None)
+        assert self._price_source() == "lsedata"
+        self._run(tmp_path, 4.50, change_pts=0.10)
+
+        assert _read_cache("UK10YG")["price"] == pytest.approx(4.50)
+        assert self._price_source() is None
 
 
 class TestExtendedQuoteFromSnapshot:

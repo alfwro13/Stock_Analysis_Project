@@ -50,6 +50,12 @@ def test_panel_ok_row_builds_display_strings_chart_and_grid():
     assert bases.count(True) == 1 and bases[4] is True
 
 
+@pytest.mark.parametrize("source, label", [("lsedata_UK10Y", "UK 10Y gilt (LSE Data)"), ("lsedata_US10Y", "US 10Y Treasury (LSE Data)")])
+def test_panel_names_an_lsedata_risk_free_source(source, label):
+    _insert(ticker="ZZDCF3", risk_free_source=source)
+    assert reverse_dcf_panel("ZZDCF3")["risk_free_source"] == label
+
+
 def test_panel_ok_row_without_anchor_and_missing_values_render_na():
     _insert(ticker="ZZDCF2", historical_cagr=None, anchor_type=None, expectation_gap=None, verdict=None, beta=None)
     panel = reverse_dcf_panel("ZZDCF2")

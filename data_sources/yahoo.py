@@ -1,7 +1,7 @@
 import time
 from typing import Optional
 
-from data_sources.types import Dataset, Fetched, Market
+from data_sources.types import UNROUTED, Dataset, Fetched, Market
 from data_sources.yahoo_engine import yahoo_engine
 
 
@@ -15,7 +15,7 @@ class YahooAdapter:
 
     name = "yahoo"
     label = "Yahoo Finance"
-    capabilities = {dataset: frozenset(Market) for dataset in Dataset if dataset is not Dataset.PROFILE}
+    capabilities = {dataset: frozenset(Market) for dataset in Dataset if dataset not in UNROUTED}
 
     def unavailable(self) -> Optional[str]:
         return None

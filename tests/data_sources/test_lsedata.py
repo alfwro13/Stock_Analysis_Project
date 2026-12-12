@@ -583,6 +583,52 @@ class TestEarningsCalendar:
             lsedata.ADAPTER.earnings_calendar("BP.L")
 
 
+CALENDAR_HEADER = '"datetime","event","created_at","actual"\n'
+
+
+class TestReferenceExports:
+    def test_economic_calendar_is_asked_for_the_country_and_window_and_parsed(self, monkeypatch):
+        fake = vendor(monkeypatch, CALENDAR_HEADER + '"2030-01-10 13:30:00","Inflation Rate YoY","2030-01-10 13:31:00","3.1%"\n')
+        rows = lsedata.ADAPTER.economic_calendar("UK", "2030-01-01", "2030-01-12")
+        assert rows == [{"datetime": "2030-01-10 13:30:00", "event": "Inflation Rate YoY", "created_at": "2030-01-10 13:31:00", "actual": "3.1%"}]
+        url = fake.calls[0]["url"]
+        assert all(part in url for part in ("dataset=economic_calendar", "country=UK", "from=2030-01-01", "to=2030-01-12", "format=csv"))
+
+    def test_bond_yields_are_asked_for_the_symbol_and_window_and_parsed(self, monkeypatch):
+        fake = vendor(monkeypatch, '"date","close"\n"2030-01-09",4.51\n"2030-01-10",4.55\n')
+        assert lsedata.ADAPTER.bond_yields("UK10Y", "2030-01-01", "2030-01-12") == [("2030-01-09", 4.51), ("2030-01-10", 4.55)]
+        url = fake.calls[0]["url"]
+        assert all(part in url for part in ("dataset=bond_yields", "symbol=UK10Y", "from=2030-01-01", "to=2030-01-12"))
+
+    def test_a_bond_row_without_a_close_is_dropped(self, monkeypatch):
+        vendor(monkeypatch, '"date","close"\n"2030-01-09",\\N\n"2030-01-10",4.55\n')
+        assert lsedata.ADAPTER.bond_yields("UK10Y", "2030-01-01", "2030-01-12") == [("2030-01-10", 4.55)]
+
+    def test_data_unavailable_is_empty_and_another_failure_is_none(self, monkeypatch):
+        vendor(monkeypatch, http_error(404, "data-unavailable"), http_error(500), http_error(404, "data-unavailable"), http_error(500))
+        assert lsedata.ADAPTER.economic_calendar("US", "2030-01-01", "2030-01-02") == []
+        assert lsedata.ADAPTER.economic_calendar("US", "2030-01-01", "2030-01-02") is None
+        assert lsedata.ADAPTER.bond_yields("US10Y", "2030-01-01", "2030-01-02") == []
+        assert lsedata.ADAPTER.bond_yields("US10Y", "2030-01-01", "2030-01-02") is None
+
+
+class TestConfigured:
+    def test_on_with_a_key(self):
+        assert lsedata.configured() is True
+
+    def test_off_or_without_a_key(self, monkeypatch):
+        set_limits(monkeypatch, enabled=False)
+        assert lsedata.configured() is False
+        set_limits(monkeypatch)
+        monkeypatch.setenv("LSE_DATA_API_KEY", "")
+        assert lsedata.configured() is False
+
+    def test_a_cooldown_still_counts_as_configured(self):
+        lsedata.GATE.trip("slow", cooldown_seconds=30)
+        assert lsedata.ADAPTER.unavailable() == "cooling down"
+        assert lsedata.configured() is True
+
+
 class TestCompanyProfile:
     def test_the_newest_row_without_the_vendors_null_markers(self, monkeypatch):
         sent = []
