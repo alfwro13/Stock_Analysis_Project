@@ -13,7 +13,9 @@ from constants import (
 )
 from data_sources.yahoo_engine import yahoo_engine
 from db.database import get_connection, log_notification
-from db.helpers import get_latest_fundamentals_refresh_run, get_portfolio_watchlist_tickers, record_fundamentals_refresh_run
+from db.helpers import (
+    get_index_tickers_added_after_refresh, get_latest_fundamentals_refresh_run, get_portfolio_watchlist_tickers, record_fundamentals_refresh_run,
+)
 from helpers.fundamentals_helpers import log_price_to_book_replacements
 from notifications.notification_engine import notify
 from universe.profile_engine import load_blacklist
@@ -161,7 +163,7 @@ def _freshness_status(counts: dict, missing_counts: bool) -> str:
 
 
 def _freshness_snapshot() -> tuple:
-    """(scope, rows, attention): dump-age buckets for the tickers the refresh would fetch, grouped like its own due list (other-scope tickers get no missing dump fetched, so their No dump is neutral); attention is every flagged ticker, oldest first."""
+    """(scope, rows, attention): dump-age buckets for the tickers the refresh would fetch, grouped like its own due list (other-scope tickers get no missing dump fetched, so their No dump is neutral and left out of the Total; a new index member without a dump is Due until a refresh has run); attention is every flagged ticker, oldest first."""
     from quant.quant_signals import QuantEngine
     scope = QuantEngine._scan_scope()
     blacklist = load_blacklist()
@@ -176,6 +178,7 @@ def _freshness_snapshot() -> tuple:
     portfolio_watchlist = fetchable(get_portfolio_watchlist_tickers())
     index = fetchable(_get_universe_target_tickers(freetrade_firewall=False)) - portfolio_watchlist
     other = fetchable(scope or ()) - portfolio_watchlist - index
+    awaiting_first_refresh = {normalize_ticker(t) for t in get_index_tickers_added_after_refresh(FUNDAMENTALS_OVERDUE_DAYS)}
     members = {"portfolio_watchlist": portfolio_watchlist, "index": index, "other": other}
 
     rows, attention = [], []
@@ -187,6 +190,8 @@ def _freshness_snapshot() -> tuple:
             path = contained_ticker_path(FUNDAMENTALS_DIR, ticker, ".json")
             age = fundamentals_dump_age(path) if path is not None and os.path.exists(path) else None
             bucket = _freshness_bucket(age)
+            if bucket == "no_dump" and key == "index" and ticker in awaiting_first_refresh:
+                bucket = "due"
             counts[bucket] += 1
             if bucket in ("overdue", "expired") or (bucket == "no_dump" and key != "other"):
                 attention.append({
@@ -196,7 +201,8 @@ def _freshness_snapshot() -> tuple:
         status = _freshness_status(counts, missing_counts=key != "other")
         rows.append({"key": key, "label": label, "tickers": len(members[key]), **counts, "status": status})
         for bucket in _FRESHNESS_BUCKETS:
-            total[bucket] += counts[bucket]
+            if bucket != "no_dump" or key != "other":
+                total[bucket] += counts[bucket]
         if _STATUS_RANK[status] > _STATUS_RANK[total_status]:
             total_status = status
     rows.append({"key": "total", "label": "Total", "tickers": sum(len(m) for m in members.values()), **total, "status": total_status})

@@ -36,7 +36,8 @@ A long-lived connection (held open across network work) makes the drain time out
 
 #### `market_universe`
 * **Purpose:** The master tracker of all ~4,000+ available equities, ETFs, and Mutual Funds.
-* **Key Columns:** `ticker` (PK), `company_name`, `sector`, `industry`, `country`, `exchange`, `is_freetrade`, `freetrade_url` (KIID link), `isin`, `freetrade_enriched_at`, `freetrade_page_missing_at`, `last_updated`.
+* **Key Columns:** `ticker` (PK), `company_name`, `sector`, `industry`, `country`, `exchange`, `is_freetrade`, `freetrade_url` (KIID link), `isin`, `freetrade_enriched_at`, `freetrade_page_missing_at`, `is_index`, `index_membership`, `index_added_at`, `last_updated`.
+* **`index_added_at`:** UTC `YYYY-MM-DD HH:MM:SS` when the Index Constituents Scraper first marked the ticker as an index member; later scrapes keep it, and it is NULL when the join time is unknown. `db.helpers.get_index_tickers_added_after_refresh()` reads it so Fundamentals Freshness shows a new member without a dump as Due until a fundamentals refresh has run.
 * **Freetrade columns:** the Freetrade sync sets `is_freetrade`. Freetrade Data Enrichment writes `isin`, `freetrade_url`, subtitle and `quote_type`, fills `company_name` only when empty, and stamps `freetrade_enriched_at` (UTC; `NULL` = never enriched). `freetrade_page_missing_at` (UTC) marks a Freetrade page that answered 404 or had no instrument record; the page is not fetched again for `FREETRADE_PAGE_MISSING_RETRY_DAYS` days and the stamp clears on the next good read.
 * **`freetrade_listings`:** one row per EU instrument of Freetrade's sitemap (FR, DE, IT, FI, NL, BE, AT, PT, SE) and per UK fund (country `GB`, `symbol` = the fund's ISIN). Key `(country, symbol)`; `status` is `pending`, `resolved`, `unresolved` or `manual`; `ticker` (the flagged Yahoo ticker), `isin`, `venue_mic`, `currency`, `company_name`, `reason` (why unresolved), `checked_at`, `page_missing_at`. Written by the Freetrade sync (new entries, pending; UK fund resolution), Freetrade Data Enrichment (resolution) and `POST /api/universe/freetrade-mapping` (manual mapping).
 
@@ -292,7 +293,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Purpose:** One row per run of the fundamentals refresh, for the last-refresh line of the Fundamentals Freshness table in Settings → System Diagnostics.
 * **Key Columns:** `id` (PK, autoincrement), `started_at`, `finished_at` (TEXT UTC `YYYY-MM-DD HH:MM:SS`), `due` (INTEGER, dumps due at the start; NULL when the due dumps could not be listed), `refreshed` (INTEGER, dumps refetched; NULL together with `due` when the run could not list them), `stopped_early` (INTEGER 0/1, the run stopped at `FUNDAMENTALS_REFRESH_MAX_RATE_LIMITS`), `rate_limits` (INTEGER, Yahoo 429 trips during the run).
 * **Writes:** `universe.universe_fundamentals_engine.refresh_due_fundamentals()` through `db.helpers.record_fundamentals_refresh_run()` at the end of each run inside the Quantamental Analysis Engine.
-* **Reads:** `db.helpers.get_latest_fundamentals_refresh_run()` for `GET /api/system/fundamentals-freshness`.
+* **Reads:** `db.helpers.get_latest_fundamentals_refresh_run()` and `db.helpers.get_index_tickers_added_after_refresh()` for `GET /api/system/fundamentals-freshness`.
 * **Retention:** 90 days (`FUNDAMENTALS_REFRESH_RUNS_RETENTION_DAYS`); `MaintenanceEngine.prune_fundamentals_refresh_runs()` runs in the weekly Database & File Maintenance job.
 
 #### `scheduler_run_log`

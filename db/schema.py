@@ -673,7 +673,8 @@ def init_db() -> None:
                 quote_type TEXT,
                 isin TEXT,
                 freetrade_enriched_at TEXT,
-                freetrade_page_missing_at TEXT
+                freetrade_page_missing_at TEXT,
+                index_added_at TEXT
             )
         ''')
 
@@ -2699,7 +2700,8 @@ def migrate_db(conn, cursor) -> None:
         'quote_type': 'TEXT',
         'isin': 'TEXT',
         'freetrade_enriched_at': 'TEXT',
-        'freetrade_page_missing_at': 'TEXT'
+        'freetrade_page_missing_at': 'TEXT',
+        'index_added_at': 'TEXT'
     }
 
     for col_name, data_type in required_universe_columns.items():

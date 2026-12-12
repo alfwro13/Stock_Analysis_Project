@@ -996,6 +996,7 @@ table.dataTable tbody tr td { color: #ccc; }
 .diag-table td.fund-fresh-green { color: #4caf50; }
 .diag-table td.fund-fresh-amber { color: #ffaa00; }
 .diag-table td.fund-fresh-red { color: #ff4d4d; }
+.diag-table td.fund-fresh-expected { color: #888; }
 .diag-table tr.fund-fresh-total td { font-weight: bold; border-top: 1px solid #555; }
 .fund-fresh-details { margin-bottom: 10px; }
 .fund-fresh-details > summary { cursor: pointer; color: #4da6ff; font-size: var(--font-size-body); margin-bottom: 10px; }

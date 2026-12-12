@@ -180,7 +180,8 @@ def db_path(tmp_path):
             is_index      INTEGER DEFAULT 0,
             is_freetrade  INTEGER DEFAULT 0,
             index_membership TEXT,
-            last_updated  TEXT
+            last_updated  TEXT,
+            index_added_at TEXT
         );
     """)
     conn.commit()
@@ -229,6 +230,26 @@ class TestUpsertIndexAssets:
             upsert_index_assets(records)
         row = _read(db_path, "SELECT is_freetrade FROM market_universe WHERE ticker='AAPL'")
         assert row["is_freetrade"] == 1, "is_freetrade must not be overwritten by index upsert"
+
+    @pytest.mark.parametrize("is_index, stored, expect_new_stamp", [
+        pytest.param(0, None, True, id="joins"),
+        pytest.param(1, "2026-01-01 03:00:00", False, id="stays-keeps-its-join-time"),
+        pytest.param(1, None, False, id="member-with-unknown-join-time"),
+    ])
+    def test_index_added_at_is_stamped_only_when_a_ticker_joins(self, db_path, is_index, stored, expect_new_stamp):
+        setup = _get_conn(db_path)
+        setup.execute("INSERT INTO market_universe (ticker, is_index, index_added_at) VALUES ('AAPL', ?, ?)", (is_index, stored))
+        setup.commit()
+        setup.close()
+
+        records = [{"ticker": t, "company_name": t, "sector": "Tech", "index_membership": "SP500"} for t in ("AAPL", "BRANDNEW")]
+        with patch("markets.index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+            assert upsert_index_assets(records) is True
+
+        row = _read(db_path, "SELECT index_added_at, last_updated FROM market_universe WHERE ticker='AAPL'")
+        assert row["index_added_at"] == (row["last_updated"] if expect_new_stamp else stored)
+        new = _read(db_path, "SELECT index_added_at, last_updated FROM market_universe WHERE ticker='BRANDNEW'")
+        assert new["index_added_at"] == new["last_updated"] is not None
 
     def test_index_membership_concatenated(self, db_path):
         """A ticker already in SP500 that joins FTSE100 gets both memberships concatenated."""

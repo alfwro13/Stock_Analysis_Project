@@ -2758,7 +2758,7 @@ Session-authenticated and read-only. Feeds the Fundamentals Freshness table in S
 
 | Field | Description |
 |---|---|
-| `rows` | One object per row: Portfolio & Watchlist, Index universe (others), Other scan scope, Total. `current` is a dump up to `refresh_days` old, `due` up to `overdue_days`, `overdue` up to `max_age_days`, `expired` older (figures hidden from every reader), `no_dump` has no file. `status` is `red` (any `expired`, or `no_dump` in the first two rows), `amber` (any `overdue`) or `green`; `no_dump` in Other scan scope is by design and never changes its status |
+| `rows` | One object per row: Portfolio & Watchlist, Index universe (others), Other scan scope, Total. `current` is a dump up to `refresh_days` old, `due` up to `overdue_days` (or an index ticker without a dump that joined after the last refresh run started, for at most `overdue_days`), `overdue` up to `max_age_days`, `expired` older (figures hidden from every reader), `no_dump` has no file. `status` is `red` (any `expired`, or `no_dump` in the first two rows), `amber` (any `overdue`) or `green`; `no_dump` in Other scan scope is by design: it never changes the status and is left out of the Total row's `no_dump`, so the Total's buckets add up to less than its `tickers` |
 | `attention` | Tickers needing attention: missing dumps in the first two rows first, then overdue/expired, oldest first; at most `FUNDAMENTALS_FRESHNESS_LIST_MAX` (200) entries. `age_days` is null for a missing dump |
 | `attention_total` | Number of tickers needing attention before the list cap |
 | `scope_available` | `false` when the scan scope could not be listed |

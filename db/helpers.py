@@ -2004,6 +2004,22 @@ def record_fundamentals_refresh_run(started_at: str, due: Optional[int], refresh
     write_or_defer("Fundamentals refresh run record", write)
 
 
+def get_index_tickers_added_after_refresh(max_days: int) -> set:
+    """Index tickers that joined within `max_days` and after the last fundamentals refresh that could list its due dumps started, so no run has tried to fetch them yet."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT ticker FROM market_universe WHERE is_index = 1 AND index_added_at >= datetime('now', ?) "
+            "AND index_added_at > COALESCE((SELECT MAX(started_at) FROM fundamentals_refresh_runs WHERE due IS NOT NULL), '')",
+            (f"-{max_days} days",),
+        ).fetchall()
+        return {row["ticker"] for row in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
 def get_latest_fundamentals_refresh_run() -> Optional[dict]:
     conn = None
     try:
