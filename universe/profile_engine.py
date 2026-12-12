@@ -8,9 +8,12 @@ import threading
 from pathlib import Path
 from datetime import datetime, timezone
 from config import load_config, HISTORICAL_DIR, FUNDAMENTALS_DIR
-from constants import UNIVERSE_HISTORY_EMPTY_NIGHTS_TO_BLACKLIST
+from constants import DATA_SOURCE_PROFILE_FILL_BATCH, UNIVERSE_HISTORY_EMPTY_NIGHTS_TO_BLACKLIST
 from db.database import get_connection, get_all_account_tickers, get_registry_spot_future_tickers
+from data_sources import provenance
+from data_sources.types import Dataset
 from data_sources.yahoo_engine import yahoo_engine
+from db import data_source_stores as stores
 from db.helpers import get_portfolio_watchlist_tickers
 from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, listing_name, normalize_ticker, safe_ticker_filename
 from typing import Optional, List, Dict, Iterable
@@ -63,7 +66,7 @@ def remove_from_blacklist(tickers: List[str]) -> tuple:
             raise OSError("Failed to write the blacklist file.")
     return removed, sorted(wanted - {normalize_ticker(e) for e in removed})
 
-_PURGED_TABLES = ("market_universe", "asset_profiles", "stock_signals", "quant_signals", "profile_empty_strikes")
+_PURGED_TABLES = ("market_universe", "asset_profiles", "stock_signals", "quant_signals", "profile_empty_strikes", "source_profiles")
 
 
 def _purge_ticker_rows(cursor, ticker: str) -> int:
@@ -238,20 +241,22 @@ def update_single_profile(ticker: str) -> bool:
         company_name = listing_name(info, ticker)
         if company_name:
             company_name = company_name.replace(" - Common Stock", "").replace(" Common Stock", "").strip() or None
-        sector = info.get('sector') or None
-        industry = info.get('industry') or None
-        country = info.get('country') or None
         exchange = info.get('exchange') or None
         currency = info.get('currency') or None
         quote_type = info.get('quoteType') or None
-        summary = info.get('longBusinessSummary') or None
+        from data_sources import profiles  # circular at module level: data_sources.registry imports daily_history_writer, whose imports reach this module
+        profile = profiles.fill_blank(ticker, quote_type, {
+            "sector": info.get('sector'), "industry": info.get('industry'), "country": info.get('country'), "business_summary": info.get('longBusinessSummary'),
+        })
         last_verified = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
         cursor.execute('''
             INSERT OR REPLACE INTO asset_profiles
             (ticker, company_name, sector, industry, country, exchange, currency, quote_type, business_summary, last_verified_date)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (ticker, company_name, sector, industry, country, exchange, currency, quote_type, summary, last_verified))
+        ''', (ticker, company_name, profile["sector"].value, profile["industry"].value, profile["country"].value, exchange, currency, quote_type,
+              profile["business_summary"].value, last_verified))
+        provenance.record(conn, Dataset.PROFILE, ticker, profile)
 
         cursor.execute("UPDATE profile_empty_strikes SET strikes = 0 WHERE ticker = ?", (ticker,))
         cursor.execute("DELETE FROM profile_empty_strikes WHERE ticker = ? AND history_strikes = 0", (ticker,))
@@ -315,7 +320,58 @@ def _profile_queue() -> tuple:
     return rows, excluded, freetrade_only
 
 
+def fill_blank_profiles(limit: int = DATA_SOURCE_PROFILE_FILL_BATCH) -> int:
+    """Asks LSE Data, then finviz, for the shares whose Yahoo profile lacks a sector, industry, country or summary, Portfolio/Watchlist first and each once, and fills asset_profiles; stock_signals takes the sector and country at its next analysis."""
+    from data_sources import profiles
+
+    now = datetime.now(timezone.utc)
+    priority = set(get_portfolio_watchlist_tickers())
+    skipped = load_blacklist() | ignored_tickers_set()
+    rows = [
+        row for row in stores.blank_profiles()
+        if row["ticker"] not in skipped and profiles.any_source_available(row["ticker"]) and profiles.due(row["ticker"], {"source": row["source"], "fetched_at": row["asked_at"]} if row["asked_at"] else None, now)
+    ]
+    rows.sort(key=lambda row: (row["ticker"] not in priority, row["ticker"]))
+    filled = 0
+    for row in rows[:limit]:
+        ticker = row["ticker"]
+        if not profiles.any_source_available(ticker):
+            continue
+        try:
+            if profiles.collect(ticker, row["company_name"]):
+                _write_filled_profile(ticker, profiles.fill_blank(ticker, row["quote_type"], {field: row[field] for field in profiles.FIELDS}))
+                filled += 1
+        except Exception as e:
+            logger.error("Filling the blank profile of %s failed: %s", ticker, e)
+    if rows:
+        logger.info("Blank profiles: %d of %d filled from another source, %d left for later runs.", filled, min(len(rows), limit), max(len(rows) - limit, 0))
+    return filled
+
+
+def _write_filled_profile(ticker: str, profile: dict) -> None:
+    fields = {field: fetched for field, fetched in profile.items() if fetched.source != provenance.YAHOO}
+    if not fields:
+        return
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(
+            f"UPDATE asset_profiles SET {', '.join(f'{field} = ?' for field in fields)} WHERE ticker = ?",
+            (*(fetched.value for fetched in fields.values()), ticker),
+        )
+        provenance.record(conn, Dataset.PROFILE, ticker, fields)
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
 def run_profile_audit(limit: int = DEFAULT_BATCH_SIZE):
+    _refresh_profiles(limit)
+    fill_blank_profiles()
+
+
+def _refresh_profiles(limit: int) -> None:
     logger.info("Initiating Asset Profile Audit (limit: %d)...", limit)
     try:
         purge_blacklisted_tickers()

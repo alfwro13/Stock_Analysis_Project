@@ -18,6 +18,8 @@ class Dataset(str, Enum):
     OPTIONS_CHAIN = "options_chain"  # (calls DataFrame, puts DataFrame) for one expiry
     NEWS = "news"  # list of yfinance news items (read with news_item_text / news_item_published_at)
     FX_RATE = "fx_rate"  # float: units of the quote currency per unit of the base currency
+    CORPORATE_ACTIONS = "corporate_actions"  # DataFrame indexed by ex-date: Dividends (per share), Stock Splits (new shares per old), 0 when none
+    PROFILE = "profile"  # asset_profiles sector, industry, country, business_summary (provenance only, not routed)
     STATEMENTS = "statements"  # (balance sheet, income statement, cash flow) annual DataFrames, any may be None
 
 

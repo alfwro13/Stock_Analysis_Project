@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from constants import EX_DIVIDEND_STALE_DAYS
-from data_sources import finviz
+from data_sources import dividends, finviz
 from data_sources.registry import FUNDAMENTALS_ORDER, market_of
 from data_sources.types import Fetched
 from db.data_source_checks import newest_snapshot
@@ -94,7 +94,7 @@ def _blank(field: str, value: Any) -> bool:
 
 
 def resolve_fundamentals(ticker: str, info: dict, quote_type: Optional[str], currency: Optional[str]) -> Dict[str, Fetched]:
-    """{stock_signals column: value with its source}: Yahoo's info dict first, then a US ticker's stored finviz quote page (never a fetch) for what GAP_FIELDS and WHOLE_DUMP_FIELDS allow. Every column is returned, so provenance.record() clears the source of one that is Yahoo's again."""
+    """{stock_signals column: value with its source}: Yahoo's info dict first, then a US ticker's stored finviz quote page (never a fetch) for what GAP_FIELDS and WHOLE_DUMP_FIELDS allow, and the stored LSE Data dividends for a UK ticker's blank ex-dividend date. Every column is returned, so provenance.record() clears the source of one that is Yahoo's again."""
     now = datetime.now(timezone.utc)
     values = _yahoo_columns(ticker, info, quote_type, currency)
     resolved = {field: Fetched(value=value, source=YAHOO, fetched_at=now.timestamp()) for field, value in values.items()}
@@ -108,6 +108,8 @@ def resolve_fundamentals(ticker: str, info: dict, quote_type: Optional[str], cur
         resolved.update({
             field: Fetched(value=stored[field], source=finviz.SOURCE, fetched_at=fetched_at) for field in fillable if stored[field] is not None
         })
+    if resolved["ex_dividend_date"].value is None:
+        resolved["ex_dividend_date"] = dividends.ex_dividend_date(ticker, now.date()) or resolved["ex_dividend_date"]
     resolved["peter_lynch_peg"] = Fetched(
         value=calculate_peter_lynch_peg(resolved["forward_pe"].value, resolved["trailing_pe"].value, info.get("earningsGrowth"), resolved["dividend_yield"].value),
         source=YAHOO, fetched_at=now.timestamp(),

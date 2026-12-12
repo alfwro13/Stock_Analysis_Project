@@ -72,8 +72,9 @@ def earnings_panel(ticker, stock_data):
 
 
 def fundamental_source_labels(ticker):
-    """{stock_signals column: source name} of the fundamentals that do not come from Yahoo."""
-    return {field: analyst.source_label(source) for field, source in provenance.non_yahoo(Dataset.INFO, ticker).items()}
+    """{stock_signals column, or the profile's business_summary: source name} of the values that do not come from Yahoo."""
+    sources = {**provenance.non_yahoo(Dataset.PROFILE, ticker), **provenance.non_yahoo(Dataset.INFO, ticker)}
+    return {field: analyst.source_label(source) for field, source in sources.items()}
 
 
 def analyst_panel(ticker, stock_data):

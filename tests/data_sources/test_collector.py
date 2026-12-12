@@ -9,7 +9,7 @@ import requests
 from starlette.background import BackgroundTasks
 
 from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS
-from data_sources import bar_fills, collector, earnings, finviz, lsedata, statements
+from data_sources import bar_fills, collector, dividends, earnings, finviz, lsedata, statements
 from data_sources import gate as gate_module
 from data_sources.gate import ProviderGate
 from data_sources.splice import FilledBar
@@ -42,6 +42,7 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": {**LSE_LIMITS, "enabled": False}}})
     monkeypatch.setattr(earnings, "collect_finviz_calendar", lambda now: 0)
     monkeypatch.setattr(statements, "collection_due", lambda ticker, now: False)
+    monkeypatch.setattr(dividends, "collectable", lambda ticker: False)
     conn = get_connection()
     try:
         for table in (*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols"):
@@ -707,3 +708,13 @@ class TestAnnualStatements:
 
         monkeypatch.setattr(forensic_engine, "score_ticker", lambda ticker, stamp: 1 / 0)
         assert collector.run_collector(["BP.L", "ZZEMPTY"])["statements_stored"] == 2
+
+
+def test_dividends_are_collected_for_verified_uk_tickers_and_a_failure_is_trouble(monkeypatch):
+    monkeypatch.setattr(dividends, "collectable", lambda ticker: ticker.endswith(".L"))
+    monkeypatch.setattr(collector, "_lsedata_unavailable", lambda: None)
+    monkeypatch.setattr(dividends, "collect", lambda ticker: None if ticker == "BBB.L" else 3)
+    counts = {**collector._empty_counts(), "ran": True, "lsedata_tickers": 3, "lsedata_stored": 3}
+    collector._collect_dividends(["AAA", "AAA.L", "BBB.L"], counts)
+    assert (counts["dividends_stored"], counts["dividends_failed"]) == (1, 1)
+    assert collector.trouble(counts) and "dividends for 1 UK tickers (1 failed)" in collector.summary(counts)

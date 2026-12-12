@@ -178,7 +178,7 @@
 
                 <div class="settings-panel border-left-green">
                     <h4 class="settings-panel-header text-green">📊 Fundamentals Data Profiler</h4>
-                    <p class="settings-desc-sm">Refreshes each ticker's static asset profile (sector, industry, country, exchange, currency, business summary) from Yahoo Finance every 90 days. Portfolio and Watchlist tickers are refreshed first.</p>
+                    <p class="settings-desc-sm">Refreshes each ticker's static asset profile (sector, industry, country, exchange, currency, business summary) from Yahoo Finance every 90 days. Portfolio and Watchlist tickers are refreshed first. Afterwards, up to 60 shares per run whose Yahoo profile lacks a sector, industry, country or summary are asked once of LSE Data, then Finviz (US only), when the company name agrees; Yahoo's own values always win, and a share no source knows is asked again after 90 days.</p>
                     <div class="profiler-breakdown mb-15">
                         <div class="profiler-tile">
                             <span class="profiler-tile-label">Eligible</span>

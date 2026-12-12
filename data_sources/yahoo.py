@@ -15,7 +15,7 @@ class YahooAdapter:
 
     name = "yahoo"
     label = "Yahoo Finance"
-    capabilities = {dataset: frozenset(Market) for dataset in Dataset}
+    capabilities = {dataset: frozenset(Market) for dataset in Dataset if dataset is not Dataset.PROFILE}
 
     def unavailable(self) -> Optional[str]:
         return None
@@ -56,6 +56,8 @@ class YahooAdapter:
             return yahoo_engine.get_news(ticker, **params)
         if dataset is Dataset.FX_RATE:
             return yahoo_engine.get_fx_rate(ticker, **params)
+        if dataset is Dataset.CORPORATE_ACTIONS:
+            return yahoo_engine.get_ticker_actions(ticker)
         if dataset is Dataset.STATEMENTS:
             return _statements(ticker, **params)
         raise ValueError(f"Yahoo does not serve {dataset}")

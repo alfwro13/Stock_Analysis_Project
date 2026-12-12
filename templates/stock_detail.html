@@ -10,7 +10,7 @@
 <script src="/static/vendor/plotly/plotly-3.5.0.min.js"></script>
 {% endblock %}
 
-{% from "partials/_macros.html" import display_price, pattern_tags, fx_cache_notice %}
+{% from "partials/_macros.html" import display_price, pattern_tags, fx_cache_notice, source_badge %}
 
 {% block content %}
 {{ fx_cache_notice(position_sizing.fx_status) }}
@@ -48,7 +48,7 @@
     <button class="btn btn-sm btn-outline-danger" onclick="saveNameOverride(true)">Reset to default</button>
     {% endif %}
 </div>
-<p class="text-muted mb-2">Type: {{ stock.quote_type }}{% if stock.industry %} | Industry: {{ stock.industry }}{% endif %} | Sector/Category: {{ stock.sector }} | Currency: {{ stock.currency }} | Country: {{ stock.country }}{% if stock.index_membership %} | Index: {{ stock.index_membership }}{% endif %}</p>
+<p class="text-muted mb-2">Type: {{ stock.quote_type }}{% if stock.industry %} | Industry: {{ stock.industry }}{{ source_badge(fundamental_sources.industry) }}{% endif %} | Sector/Category: {{ stock.sector }}{{ source_badge(fundamental_sources.sector) }} | Currency: {{ stock.currency }} | Country: {{ stock.country }}{{ source_badge(fundamental_sources.country) }}{% if stock.index_membership %} | Index: {{ stock.index_membership }}{% endif %}</p>
 
 {% if embed %}
 <nav class="sd-anchor-nav d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -379,7 +379,7 @@
                         &#127970; Company Profile <span class="profile-hint">(Click to expand)</span>
                     </summary>
                     <div class="profile-content">
-                        {{ stock.business_summary }}
+                        {{ stock.business_summary }}{{ source_badge(fundamental_sources.business_summary) }}
                     </div>
                 </details>
                 {% endif %}

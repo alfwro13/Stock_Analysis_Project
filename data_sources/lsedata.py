@@ -186,12 +186,24 @@ def earnings_rows(rows: list[dict], today: str) -> list[dict]:
     return [{k: v for k, v in e.items() if k != "updated"} for e in sorted(reported, key=lambda e: e["date"])]
 
 
+def actions_frame(found: dict) -> pd.DataFrame:
+    """corporate_actions() in the shape of Yahoo's Ticker.actions."""
+    rows: dict = {}
+    for dividend in found["dividends"]:
+        rows.setdefault(dividend["ex_date"], {})["Dividends"] = _number(str(dividend.get("amount")))
+    for split in found["splits"]:
+        rows.setdefault(split["date"], {})["Stock Splits"] = split["volume_factor"]
+    frame = pd.DataFrame.from_dict(rows, orient="index", columns=["Dividends", "Stock Splits"]).fillna(0.0)
+    frame.index = pd.DatetimeIndex(frame.index)
+    return frame.sort_index()
+
+
 class LseDataAdapter:
-    """LSE Data over REST; UK daily bars only on the router, since its US bars carry extended-hours closes and its UK prices are its own derivation."""
+    """LSE Data over REST; on the router it serves dividends and splits, and daily bars for the UK only, since its US bars carry extended-hours closes and its UK prices are its own derivation."""
 
     name = SOURCE
     label = LABEL
-    capabilities = {Dataset.DAILY_BARS: frozenset({Market.UK})}
+    capabilities = {Dataset.DAILY_BARS: frozenset({Market.UK}), Dataset.CORPORATE_ACTIONS: frozenset({Market.UK, Market.US})}
 
     def unavailable(self) -> Optional[str]:
         if not limits()["enabled"]:
@@ -206,6 +218,9 @@ class LseDataAdapter:
         return None
 
     def fetch(self, dataset: Dataset, ticker: str, **params) -> Optional[Fetched]:
+        if dataset is Dataset.CORPORATE_ACTIONS:
+            found = self.corporate_actions(ticker)
+            return None if found is None else Fetched(value=actions_frame(found), source=SOURCE, fetched_at=time.time(), currency=found["unit"])
         if dataset is not Dataset.DAILY_BARS:
             raise ValueError(f"LSE Data does not serve {dataset.value} on the router")
         frame = self.daily_bars(ticker, **params)
@@ -277,6 +292,43 @@ class LseDataAdapter:
         except (BreakerOpenError, GateBusyError):
             return None
         return earnings_rows(_csv_rows(body), utc_today_iso())
+
+    def corporate_actions(self, ticker: str) -> Optional[dict]:
+        """{unit, dividends, splits} as the vendor lists them, amounts in `unit` (GBX is pence; a UK share paying in dollars is converted to pence by the vendor); None when the call failed or a UK ticker's symbol is not verified."""
+        market = market_for(ticker)
+        symbol = market_symbol_candidates(ticker)[0]
+        if market == UK_MARKET:
+            mapped = store.get_symbol(ticker, SOURCE)
+            if not mapped or mapped["status"] != "verified":
+                return None
+            symbol = mapped["source_symbol"]
+        try:
+            body, _ = request("factors", {"market": market, "symbol": symbol}, dataset=Dataset.CORPORATE_ACTIONS.value)
+            answer = json.loads(body)
+            dividends = answer["dividends"]
+            return {"unit": dividends.get("unit"), "dividends": dividends.get("rows") or [], "splits": answer.get("splits") or []}
+        except LseDataError as e:
+            logger.info("LSE Data dividends and splits for %s: %s", ticker, e)
+            return None
+        except (BreakerOpenError, GateBusyError):
+            return None
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            logger.warning("LSE Data dividends and splits for %s did not parse (%s)", ticker, type(e).__name__)
+            return None
+
+    def company_profile(self, ticker: str) -> Optional[dict]:
+        """The company_profiles row of a Yahoo-style ticker; {} when it has none, None when the call failed."""
+        try:
+            body, _ = request("reference/export", {"dataset": "company_profiles", "symbol": ticker, "format": "csv"}, dataset=Dataset.PROFILE.value, download=True)
+        except LseDataError as e:
+            if e.code == "data-unavailable":
+                return {}
+            logger.info("LSE Data profile for %s: %s", ticker, e)
+            return None
+        except (BreakerOpenError, GateBusyError):
+            return None
+        rows = _csv_rows(body)
+        return rows[-1] if rows else {}
 
     def find_pair(self, ticker: str) -> Optional[dict]:
         """The active /v3/pairs entry for the first matching spelling; {} when none matches, None when a lookup failed."""

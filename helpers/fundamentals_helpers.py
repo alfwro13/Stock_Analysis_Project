@@ -47,9 +47,30 @@ def earnings_surprise(actual: Optional[float], estimate: Optional[float]) -> Opt
     return (actual - estimate) / abs(estimate)
 
 
-# Sector and country names other sources print differently from the Yahoo names stored in stock_signals and asset_profiles.
+# Sector, country and industry names other sources print differently from the Yahoo names stored in stock_signals and asset_profiles.
 _YAHOO_SECTOR_NAMES = {"Financial": "Financial Services"}
-_YAHOO_COUNTRY_NAMES = {"USA": "United States"}
+_YAHOO_COUNTRY_NAMES = {
+    "USA": "United States",
+    "US": "United States", "GB": "United Kingdom", "CA": "Canada", "CN": "China", "IL": "Israel", "SG": "Singapore", "HK": "Hong Kong",
+    "JP": "Japan", "IE": "Ireland", "CH": "Switzerland", "DE": "Germany", "BM": "Bermuda", "AU": "Australia", "BR": "Brazil",
+    "NL": "Netherlands", "GR": "Greece", "FR": "France", "MX": "Mexico", "GG": "Guernsey", "JE": "Jersey", "ZA": "South Africa",
+    "IT": "Italy", "KY": "Cayman Islands", "KR": "South Korea", "AR": "Argentina", "TW": "Taiwan", "LU": "Luxembourg",
+    "VG": "British Virgin Islands", "ES": "Spain", "MY": "Malaysia", "IM": "Isle of Man", "IN": "India", "CY": "Cyprus", "DK": "Denmark",
+    "AE": "United Arab Emirates", "SE": "Sweden", "CL": "Chile", "FI": "Finland", "BE": "Belgium", "PE": "Peru", "MC": "Monaco",
+    "CO": "Colombia", "UY": "Uruguay", "TR": "Turkey", "NO": "Norway", "ID": "Indonesia", "VN": "Vietnam", "PT": "Portugal", "PL": "Poland",
+    "PH": "Philippines", "PA": "Panama", "MO": "Macau", "LT": "Lithuania", "KZ": "Kazakhstan", "GI": "Gibraltar", "ZM": "Zambia",
+    "LK": "Sri Lanka", "NG": "Nigeria", "NZ": "New Zealand", "MZ": "Mozambique", "LR": "Liberia", "JO": "Jordan", "HU": "Hungary",
+    "GE": "Georgia", "BS": "Bahamas", "AZ": "Azerbaijan", "AT": "Austria", "TH": "Thailand", "CZ": "Czech Republic", "MT": "Malta",
+    "IS": "Iceland", "EG": "Egypt", "KE": "Kenya", "PR": "Puerto Rico", "CR": "Costa Rica", "MU": "Mauritius", "MH": "Marshall Islands",
+    "RO": "Romania", "EE": "Estonia", "LV": "Latvia", "SI": "Slovenia", "SK": "Slovakia", "UA": "Ukraine", "SA": "Saudi Arabia",
+    "QA": "Qatar", "KW": "Kuwait", "BH": "Bahrain", "GH": "Ghana", "TZ": "Tanzania", "NA": "Namibia", "BW": "Botswana",
+}
+_YAHOO_INDUSTRY_NAMES = {
+    "Auto - Manufacturers": "Auto Manufacturers", "Construction Materials": "Building Materials", "Diversified Utilities": "Utilities - Diversified",
+    "Financial - Conglomerates": "Financial Conglomerates", "Industrial - Machinery": "Specialty Industrial Machinery",
+    "Media & Entertainment": "Entertainment", "Other Precious Metals": "Other Precious Metals & Mining",
+    "Real Estate - Services": "Real Estate Services", "Telecommunications Services": "Telecom Services",
+}
 
 
 def debt_to_equity_percent_scale(ratio: Optional[float]) -> Optional[float]:
@@ -62,7 +83,18 @@ def yahoo_sector_name(sector: Optional[str]) -> Optional[str]:
 
 
 def yahoo_country_name(country: Optional[str]) -> Optional[str]:
-    return _YAHOO_COUNTRY_NAMES.get(country, country) if country else None
+    """Yahoo's name for a country another source names or gives as an ISO code; an unknown code is None."""
+    if not country:
+        return None
+    return _YAHOO_COUNTRY_NAMES.get(country, None if len(country) == 2 else country)
+
+
+def yahoo_industry_name(industry: Optional[str]) -> Optional[str]:
+    if not industry:
+        return None
+    if industry.startswith("Asset Management - "):
+        return "Asset Management"
+    return _YAHOO_INDUSTRY_NAMES.get(industry, industry)
 
 
 _price_to_book_replacements: list = []

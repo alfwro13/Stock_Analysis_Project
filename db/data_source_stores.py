@@ -1,4 +1,4 @@
-"""SQL accessors for the Data Sources point-in-time stores: fundamentals_snapshots, analyst_actions, insider_transactions, earnings_events."""
+"""SQL accessors for the Data Sources point-in-time stores: fundamentals_snapshots, analyst_actions, insider_transactions, earnings_events, dividend_events, source_profiles."""
 import hashlib
 import json
 from typing import Iterable, Optional
@@ -251,6 +251,81 @@ def analyst_actions(ticker: str, source: str, since_date: Optional[str] = None, 
             sql += " LIMIT ?"
             params.append(limit)
         return [dict(row) for row in conn.execute(sql, params).fetchall()]
+    finally:
+        if conn:
+            conn.close()
+
+
+def save_dividends(ticker: str, source: str, seen_at: str, today: str, rows: list[tuple]) -> int:
+    """(ex_date, amount, currency, frequency, record_date, pay_date) rows; an announced dividend missing from the newest answer was moved or cancelled, so upcoming rows are replaced."""
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute("DELETE FROM dividend_events WHERE ticker = ? AND source = ? AND ex_date >= ?", (ticker, source, today))
+        conn.executemany(
+            "INSERT OR REPLACE INTO dividend_events (ticker, source, ex_date, amount, currency, frequency, record_date, pay_date, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(ticker, source, *row, seen_at) for row in rows],
+        )
+        conn.commit()
+        return len(rows)
+    finally:
+        if conn:
+            conn.close()
+
+
+def next_or_last_dividend(ticker: str, source: str, today: str, seen_since: str) -> Optional[dict]:
+    """{ex_date, fetched_at} of the earliest dividend from today on, else the latest past one, among rows fetched since `seen_since`."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute(
+            "SELECT ex_date, fetched_at FROM dividend_events WHERE ticker = ? AND source = ? AND fetched_at >= ? "
+            "ORDER BY ex_date < ?, CASE WHEN ex_date >= ? THEN ex_date END, ex_date DESC LIMIT 1",
+            (ticker, source, seen_since, today, today),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
+def save_profile(ticker: str, source: Optional[str], seen_at: str, fields: dict) -> None:
+    """source None records that no source knows the ticker."""
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(
+            "INSERT OR REPLACE INTO source_profiles (ticker, source, sector, industry, country, business_summary, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (ticker, source, fields.get("sector"), fields.get("industry"), fields.get("country"), fields.get("business_summary"), seen_at),
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def profile(ticker: str) -> Optional[dict]:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT * FROM source_profiles WHERE ticker = ?", (ticker,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
+def blank_profiles() -> list[dict]:
+    """asset_profiles rows of shares Yahoo gave no sector, industry, country or summary for, each with the source_profiles answer it already has (`asked_at` NULL when never asked)."""
+    conn = None
+    try:
+        conn = get_connection()
+        return [dict(row) for row in conn.execute(
+            "SELECT p.ticker, p.company_name, p.quote_type, p.sector, p.industry, p.country, p.business_summary, s.source, s.fetched_at AS asked_at "
+            "FROM asset_profiles p LEFT JOIN source_profiles s ON s.ticker = p.ticker "
+            "WHERE COALESCE(p.quote_type, 'EQUITY') = 'EQUITY' "
+            "AND (p.sector IS NULL OR p.industry IS NULL OR p.country IS NULL OR p.business_summary IS NULL) ORDER BY p.ticker"
+        ).fetchall()]
     finally:
         if conn:
             conn.close()

@@ -715,8 +715,16 @@ class TestFinvizConverters:
         assert yahoo_sector_name(None) is None
         assert yahoo_sector_name("") is None
 
+    def test_yahoo_industry_name(self):
+        from helpers.fundamentals_helpers import yahoo_industry_name
+        assert yahoo_industry_name("Asset Management - Income") == "Asset Management"
+        assert yahoo_industry_name("Telecommunications Services") == "Telecom Services"
+        assert yahoo_industry_name("Biotechnology") == "Biotechnology"
+        assert yahoo_industry_name(None) is None
+
     def test_yahoo_country_name(self):
         from helpers.fundamentals_helpers import yahoo_country_name
         assert yahoo_country_name("USA") == "United States"
         assert yahoo_country_name("Ireland") == "Ireland"
+        assert (yahoo_country_name("GB"), yahoo_country_name("JE"), yahoo_country_name("ZZ")) == ("United Kingdom", "Jersey", None)
         assert yahoo_country_name(None) is None

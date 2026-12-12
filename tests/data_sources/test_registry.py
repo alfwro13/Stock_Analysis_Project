@@ -19,25 +19,25 @@ def test_market_of(ticker, market):
     assert registry.market_of(ticker) is market
 
 
-def test_every_dataset_and_market_routes_to_yahoo_only():
-    for dataset in Dataset:
+def test_every_routed_pair_is_yahoo_only_except_dividends_and_splits_of_us_and_uk_shares():
+    with_lsedata = {(Dataset.CORPORATE_ACTIONS, Market.US), (Dataset.CORPORATE_ACTIONS, Market.UK)}
+    for dataset in set(Dataset) - {Dataset.PROFILE}:
         for market in Market:
-            assert registry.chain(dataset, market) == ("yahoo",)
+            assert registry.chain(dataset, market) == (("yahoo", "lsedata") if (dataset, market) in with_lsedata else ("yahoo",))
+
+
+def test_profiles_are_never_on_the_router():
+    assert all(registry.chain(Dataset.PROFILE, market) == () for market in Market)
 
 
 def test_chain_is_empty_for_an_unrouted_pair(fake_sources):
     assert registry.chain(Dataset.FX_RATE, registry.market_of("GBPUSD=X")) == ()
 
 
-def test_the_yahoo_adapter_declares_every_dataset_for_every_market():
+def test_the_yahoo_adapter_declares_every_routed_dataset_for_every_market():
     caps = registry.ADAPTERS["yahoo"].capabilities
-    assert set(caps) == set(Dataset)
+    assert set(caps) == set(Dataset) - {Dataset.PROFILE}
     assert all(markets == frozenset(Market) for markets in caps.values())
-
-
-def test_no_route_chain_names_lsedata_and_the_adapter_is_registered():
-    assert "lsedata" in registry.ADAPTERS
-    assert all("lsedata" not in names for names in registry.ROUTES.values())
 
 
 def test_finviz_serves_only_us_quotes_and_only_as_a_background_fallback():
