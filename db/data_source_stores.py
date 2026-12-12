@@ -1,4 +1,4 @@
-"""SQL accessors for the Data Sources point-in-time stores: fundamentals_snapshots, analyst_actions, insider_transactions, earnings_events, dividend_events, source_profiles."""
+"""SQL accessors for the Data Sources point-in-time stores: fundamentals_snapshots, analyst_actions, insider_transactions, earnings_events, dividend_events, source_profiles, bond_yields."""
 import hashlib
 import json
 from typing import Iterable, Optional
@@ -326,6 +326,34 @@ def blank_profiles() -> list[dict]:
             "WHERE COALESCE(p.quote_type, 'EQUITY') = 'EQUITY' "
             "AND (p.sector IS NULL OR p.industry IS NULL OR p.country IS NULL OR p.business_summary IS NULL) ORDER BY p.ticker"
         ).fetchall()]
+    finally:
+        if conn:
+            conn.close()
+
+
+def save_bond_yields(series: str, source: str, seen_at: str, rows: list[tuple]) -> int:
+    """(date, close) rows; a re-read day takes the newest figure."""
+    conn = None
+    try:
+        conn = get_connection()
+        conn.executemany(
+            "INSERT OR REPLACE INTO bond_yields (series, source, date, close, fetched_at) VALUES (?, ?, ?, ?, ?)",
+            [(series, source, day, close, seen_at) for day, close in rows],
+        )
+        conn.commit()
+        return len(rows)
+    finally:
+        if conn:
+            conn.close()
+
+
+def bond_yield_closes(series: str, source: str, since: str) -> list[dict]:
+    """{date, close} from `since` on, oldest first."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute("SELECT date, close FROM bond_yields WHERE series = ? AND source = ? AND date >= ? ORDER BY date", (series, source, since)).fetchall()
+        return [dict(r) for r in rows]
     finally:
         if conn:
             conn.close()

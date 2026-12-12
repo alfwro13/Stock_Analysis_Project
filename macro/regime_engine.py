@@ -14,6 +14,8 @@ from config import HISTORICAL_DIR
 from markets.gilt_engine import GiltDataService
 from news.sentiment_engine import get_latest_fear_greed
 from utils import write_parquet_atomic
+from data_sources import lsedata, provenance, yields
+from data_sources.types import Dataset, Fetched
 from data_sources.yahoo_engine import yahoo_engine
 from constants import (
     MACRO_HMM_N_ITER, MACRO_HMM_N_STATES, MACRO_HMM_STATE_MAX_AGE_DAYS, REGIME_CRASH_VOL, REGIME_VOLATILE_VOL,
@@ -734,12 +736,27 @@ def _round_or_none(value: Optional[float], digits: int) -> Optional[float]:
     return None if value is None else round(value, digits)
 
 
-def _gilt_readings(latest_date: str) -> tuple[Optional[float], Optional[float]]:
-    """Live FT 10Y gilt yield and the one stored in macro_regimes 4-10 days earlier (one series, so no FT-vs-BoE basis); None for a reading that is unavailable."""
+def _lsedata_us10y() -> pd.DataFrame:
+    """LSE Data's last 10 days of US 10Y closes as a ^TNX frame, asked for only when Yahoo has none."""
+    yields.collect(yields.US10Y)
+    closes = yields.recent_closes(yields.US10Y)
+    if closes.empty:
+        return pd.DataFrame()
+    return closes[closes.index > closes.index[-1] - pd.Timedelta(days=10)].to_frame("Close")
+
+
+def _gilt_readings(latest_date: str) -> tuple[Optional[float], Optional[float], str]:
+    """(10Y gilt yield, the one stored in macro_regimes 4-10 days earlier, the first one's source for data_provenance): the live FT yield, else LSE Data's newest close, which tracks the FT within a few basis points (the Bank of England series does not, so it is never used); None for a reading that is unavailable."""
+    source = provenance.YAHOO
     curr_gilt = GiltDataService().fetch_live_ft_yield()
     if curr_gilt is None:
-        logger.warning("Live FT gilt yield unavailable. UK yield threat not computed.")
-        return None, None
+        yields.collect(yields.UK10Y)
+        stored = yields.latest(yields.UK10Y)
+        if stored is None:
+            logger.warning("Live FT gilt yield unavailable. UK yield threat not computed.")
+            return None, None, source
+        logger.warning("Live FT gilt yield unavailable. Using the LSE Data close.")
+        curr_gilt, source = stored.value, stored.source
     conn = None
     try:
         conn = get_connection()
@@ -752,7 +769,7 @@ def _gilt_readings(latest_date: str) -> tuple[Optional[float], Optional[float]]:
     finally:
         if conn:
             conn.close()
-    return curr_gilt, None if row is None else float(row["uk_gilt_close"])
+    return curr_gilt, None if row is None else float(row["uk_gilt_close"]), source
 
 
 def calculate_systemic_macro_threat() -> None:
@@ -763,7 +780,10 @@ def calculate_systemic_macro_threat() -> None:
         )
         tyx, tnx, dxy, gbpusd = (_closed_bars(_macro_dfs.get(t)) for t in ("^TYX", "^TNX", "DX-Y.NYB", "GBPUSD=X"))
 
-        if tnx.empty or len(tnx) < 4:
+        tnx_source = provenance.YAHOO
+        if len(tnx) < 4:
+            tnx, tnx_source = _lsedata_us10y(), lsedata.SOURCE
+        if len(tnx) < 4:
             logger.warning("Insufficient ^TNX data for macro threat evaluation.")
             return
 
@@ -777,7 +797,7 @@ def calculate_systemic_macro_threat() -> None:
         curr_dxy = _last_close(dxy)
         curr_gbpusd = _last_close(gbpusd)
         latest_date = tnx.index[-1].strftime('%Y-%m-%d')
-        curr_gilt, past_gilt = _gilt_readings(latest_date)
+        curr_gilt, past_gilt, gilt_source = _gilt_readings(latest_date)
 
         unavailable = [name for name, value in (("^TYX", curr_tyx), ("DX-Y.NYB", curr_dxy), ("GBPUSD=X", curr_gbpusd)) if value is None]
         if unavailable:
@@ -843,6 +863,11 @@ def calculate_systemic_macro_threat() -> None:
                 _round_or_none(gilt_velocity_bps, 2),
                 uk_threat_level
             ))
+            now = datetime.now(timezone.utc).timestamp()
+            sources = {"tnx_close": Fetched(value=curr_tnx, source=tnx_source, fetched_at=now)}
+            if curr_gilt is not None:
+                sources["uk_gilt_close"] = Fetched(value=curr_gilt, source=gilt_source, fetched_at=now)
+            provenance.record(conn, Dataset.MACRO_REGIME, latest_date, sources)
             conn.commit()
             us_summary = "n/a" if us_velocity_bps is None else "%s (Vel: %+.2f bps, Lvl: %.2f%%)" % (us_threat_level, us_velocity_bps, curr_tnx)
             uk_summary = "n/a" if gilt_velocity_bps is None else "%s (Vel: %+.2f bps, Lvl: %.2f%%)" % (uk_threat_level, gilt_velocity_bps, curr_gilt)

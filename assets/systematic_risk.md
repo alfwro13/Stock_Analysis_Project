@@ -22,9 +22,9 @@ The terminal implements **three** distinct, independently-scoped engines around 
 
 Runs once per day (as part of the `market_regime_job`, alongside `calculate_market_regime()`). Unlike the old unified model, the **US and UK sides are scored and stored completely independently** — there is no single blended `systemic_threat_level`; there are `us_threat_level` and `uk_threat_level` columns, each with its own thresholds.
 
-**US side** is derived from **`^TNX` (the 10-Year US Treasury Note), not `^TYX` (the 30-Year Bond)**. `^TYX` is still fetched and stored (`tyx_close`) for display/reference, but it does not feed the threat classification.
+**US side** is derived from **`^TNX` (the 10-Year US Treasury Note), not `^TYX` (the 30-Year Bond)**. `^TYX` is still fetched and stored (`tyx_close`) for display/reference, but it does not feed the threat classification. When `^TNX` gives fewer than 4 closes, LSE Data's stored US 10Y closes (at most 5 days old) stand in, with a `data_provenance` row (dataset `macro_regime`).
 
-**UK side** is derived from one series, FT.com's live 10-year gilt yield (`markets.gilt_engine.GiltDataService.fetch_live_ft_yield()`, fetched once per run by `macro.regime_engine._gilt_readings()`). The reference for the velocity is the FT yield an earlier run stored in `macro_regimes.uk_gilt_close`: the newest row dated 4 to 10 days before the run's date (the 10-day bound matches the `^TNX` window, so a long FT outage cannot stretch the velocity over weeks). The Bank of England series in `UK_GILT_BASELINE.parquet` sits a few basis points from FT's, so it is never mixed into the velocity or the level. There is no fallback: when FT's yield cannot be read, `uk_gilt_close`, `uk_yield_velocity` and `uk_threat_level` are stored as `NULL` (the UK threat level is never derived from `^TNX` or from a Bank of England print).
+**UK side** is derived from one series, FT.com's live 10-year gilt yield (`markets.gilt_engine.GiltDataService.fetch_live_ft_yield()`, fetched once per run by `macro.regime_engine._gilt_readings()`). The reference for the velocity is the FT yield an earlier run stored in `macro_regimes.uk_gilt_close`: the newest row dated 4 to 10 days before the run's date (the 10-day bound matches the `^TNX` window, so a long FT outage cannot stretch the velocity over weeks). The Bank of England series in `UK_GILT_BASELINE.parquet` sits a few basis points from FT's, so it is never mixed into the velocity or the level. When FT's yield cannot be read, LSE Data's stored 10Y close (at most 5 days old) stands in, with a `data_provenance` row (dataset `macro_regime`); without one, `uk_gilt_close`, `uk_yield_velocity` and `uk_threat_level` are stored as `NULL` (the UK threat level is never derived from `^TNX` or from a Bank of England print).
 
 **UK side without a prior reading:** when `macro_regimes` holds no FT yield dated 4 to 10 days back, the velocity cannot be measured, so `uk_yield_velocity` and `uk_threat_level` are stored as `NULL` while `uk_gilt_close` is still written (it is the reference for later runs). FT's yield has two decimals, so the velocity moves in steps of about 1 bp.
 
@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS macro_regimes (
     tyx_close REAL,              -- US 30Y Treasury close yield (display/reference only — not used in threat classification)
     tnx_close REAL,              -- US 10Y Treasury close yield (drives us_threat_level)
     dxy_close REAL,              -- US Dollar Index close (NULL when the fetch failed)
-    uk_gilt_close REAL,          -- UK 10Y Gilt yield read from FT.com (drives uk_threat_level; NULL when FT's yield could not be read)
+    uk_gilt_close REAL,          -- UK 10Y Gilt yield read from FT.com, else LSE Data's close (drives uk_threat_level; NULL when neither could be read)
     gbpusd_close REAL,           -- GBP/USD exchange rate (NULL when the fetch failed)
     us_yield_velocity REAL,      -- 3-day US yield rate of change, in basis points
     us_threat_level TEXT,        -- GREEN, YELLOW, or RED

@@ -330,6 +330,27 @@ class LseDataAdapter:
         rows = _csv_rows(body)
         return rows[-1] if rows else {}
 
+    def _reference_rows(self, params: dict, label: str) -> Optional[list[dict]]:
+        try:
+            body, _ = request("reference/export", {**params, "format": "csv"}, dataset=params["dataset"], download=True)
+        except LseDataError as e:
+            if e.code == "data-unavailable":
+                return []
+            logger.info("LSE Data %s: %s", label, e)
+            return None
+        except (BreakerOpenError, GateBusyError):
+            return None
+        return _csv_rows(body)
+
+    def economic_calendar(self, country: str, start: str, end: str) -> Optional[list[dict]]:
+        """A country's (US or UK) releases from `start` to `end` (ISO dates): UTC `datetime`, `event`, `created_at`, and `actual` as the vendor prints it ('0.2%', '7.739M'). A release is often listed several times, earlier rows with an outdated or no actual. [] when there are none, None when the call failed."""
+        return self._reference_rows({"dataset": "economic_calendar", "country": country, "from": start, "to": end}, f"economic calendar ({country})")
+
+    def bond_yields(self, symbol: str, start: str, end: str) -> Optional[list[tuple]]:
+        """(date, close in percent) per day of a government bond yield such as UK10Y; [] when there are none, None when the call failed."""
+        rows = self._reference_rows({"dataset": "bond_yields", "symbol": symbol, "from": start, "to": end}, f"yields of {symbol}")
+        return None if rows is None else [(r["date"], close) for r in rows if r.get("date") and (close := _number(r.get("close"))) is not None]
+
     def find_pair(self, ticker: str) -> Optional[dict]:
         """The active /v3/pairs entry for the first matching spelling; {} when none matches, None when a lookup failed."""
         market = market_for(ticker)
@@ -350,6 +371,11 @@ class LseDataAdapter:
 
 
 ADAPTER = LseDataAdapter()
+
+
+def configured() -> bool:
+    """Switched on with a key saved; a cooldown or an earlier refusal does not count, so it says whether LSE Data is meant to supply a value."""
+    return bool(limits()["enabled"] and api_key())
 
 
 def verify_symbol(ticker: str) -> str:

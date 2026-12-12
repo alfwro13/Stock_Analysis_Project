@@ -10,7 +10,7 @@ from typing import Callable, Optional
 from helpers import fundamentals_helpers as fh
 from config import FORENSIC_DIR, FUNDAMENTALS_DIR, load_config
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
-from data_sources import statements
+from data_sources import statements, yields
 from db.database import get_connection
 from db.helpers import get_portfolio_watchlist_tickers
 from utils import (
@@ -54,6 +54,7 @@ VERDICT_CLASSES = {
 }
 
 RATE_SOURCES = {"GBP": "UK_GILT_BASELINE", "USD": "TNX_BASELINE"}
+RATE_FALLBACKS = {"GBP": yields.UK10Y, "USD": yields.US10Y}
 RATE_MAX_AGE_DAYS = 10
 _EXCLUDED_SECTORS = {"financial services", "real estate"}
 
@@ -76,16 +77,20 @@ _MAX_FISCAL_YEAR_DAYS = 400
 
 
 def risk_free_rate(currency: Optional[str]) -> tuple:
-    """(annual rate as a fraction, source): the stored 10-year gilt for GBP or US Treasury for USD while recent, else the configured RISK_FREE_RATE."""
+    """(annual rate as a fraction, source): the stored 10-year gilt for GBP or US Treasury for USD while recent, else LSE Data's stored close (source `lsedata_<series>`), else the configured RISK_FREE_RATE."""
     from helpers.price_history_helpers import load_daily_close
 
-    series_name = RATE_SOURCES.get(normalize_currency_bucket(currency) or "")
+    bucket = normalize_currency_bucket(currency) or ""
+    series_name = RATE_SOURCES.get(bucket)
     if series_name:
         close = load_daily_close(series_name, read_only=True, tail=1)
         if close is not None and not close.empty:
             last = close.index[-1].to_pydatetime().replace(tzinfo=timezone.utc)
             if datetime.now(timezone.utc) - last <= timedelta(days=RATE_MAX_AGE_DAYS):
                 return float(close.iloc[-1]) / 100.0, series_name
+        stored = yields.latest(RATE_FALLBACKS[bucket])
+        if stored is not None:
+            return stored.value / 100.0, f"lsedata_{RATE_FALLBACKS[bucket]}"
     return float(load_config().get("RISK_FREE_RATE", 0.045)), "config"
 
 

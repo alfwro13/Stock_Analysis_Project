@@ -20,7 +20,12 @@ class Dataset(str, Enum):
     FX_RATE = "fx_rate"  # float: units of the quote currency per unit of the base currency
     CORPORATE_ACTIONS = "corporate_actions"  # DataFrame indexed by ex-date: Dividends (per share), Stock Splits (new shares per old), 0 when none
     PROFILE = "profile"  # asset_profiles sector, industry, country, business_summary (provenance only, not routed)
+    MACRO_EVENT = "macro_event"  # macro_calendar, keyed by event_id (provenance only, not routed)
+    MACRO_REGIME = "macro_regime"  # macro_regimes yields, keyed by date (provenance only, not routed)
     STATEMENTS = "statements"  # (balance sheet, income statement, cash flow) annual DataFrames, any may be None
+
+
+UNROUTED = frozenset({Dataset.PROFILE, Dataset.MACRO_EVENT, Dataset.MACRO_REGIME})
 
 
 class Market(str, Enum):

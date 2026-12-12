@@ -25,7 +25,7 @@ from .test_lsedata import http_error as http_error_lse
 
 STORES = ("fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events")
 pytestmark = pytest.mark.restore_tables(*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state",
-                                        "data_source_symbols", "alert_state", "system_notifications", "scheduler_run_log", "daily_bar_fills", "data_provenance")
+                                        "data_source_symbols", "alert_state", "system_notifications", "scheduler_run_log", "daily_bar_fills", "data_provenance", "bond_yields")
 
 LIMITS = {"enabled": True, "calls_per_minute": 13}
 LSE_LIMITS = {"enabled": True, "calls_per_minute": 0, "rows_per_day": 0, "concurrent_downloads": 0}
@@ -590,6 +590,26 @@ class TestLseDataPart:
     def test_lsedata_tickers_are_uk_and_us_only(self, monkeypatch):
         monkeypatch.setattr("db.helpers.get_portfolio_watchlist_tickers", lambda: ["AAPL", "BP.L", "^GSPC", "SAP.DE", "GBPUSD=X"])
         assert collector.lsedata_tickers() == ["AAPL", "BP.L"]
+
+
+class TestBondYields:
+    CLOSES = '"date","close"\n"2030-01-09",4.50\n'
+
+    def test_a_full_run_collects_both_series_and_a_tickers_run_does_not(self, monkeypatch, lsedata_on, finviz_off):
+        monkeypatch.setattr(collector, "lsedata_tickers", lambda: [])
+        vendor = serve_lsedata(monkeypatch, self.CLOSES, self.CLOSES)
+        counts = collector.run_collector()
+        assert [c["url"].split("symbol=")[1].split("&")[0] for c in vendor.calls] == ["UK10Y", "US10Y"]
+        assert (counts["yields_stored"], counts["yields_failed"]) == (2, 0) and not collector.trouble(counts)
+        counts = collector.run_collector([])
+        assert len(vendor.calls) == 2 and counts["yields_stored"] == 0
+
+    def test_a_failed_series_is_trouble_and_in_the_summary(self, monkeypatch, lsedata_on, finviz_off):
+        monkeypatch.setattr(collector, "lsedata_tickers", lambda: [])
+        serve_lsedata(monkeypatch, self.CLOSES, http_error_lse(500))
+        counts = collector.run_collector()
+        assert (counts["yields_stored"], counts["yields_failed"]) == (1, 1) and collector.trouble(counts)
+        assert "1 bond yield series failed" in collector.summary(counts)
 
 
 class TestLseDataSymbolVerification:

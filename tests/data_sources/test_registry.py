@@ -1,7 +1,7 @@
 import pytest
 
 from data_sources import registry
-from data_sources.types import Dataset, Market
+from data_sources.types import UNROUTED, Dataset, Market
 
 
 @pytest.mark.parametrize("ticker, market", [
@@ -21,13 +21,13 @@ def test_market_of(ticker, market):
 
 def test_every_routed_pair_is_yahoo_only_except_dividends_and_splits_of_us_and_uk_shares():
     with_lsedata = {(Dataset.CORPORATE_ACTIONS, Market.US), (Dataset.CORPORATE_ACTIONS, Market.UK)}
-    for dataset in set(Dataset) - {Dataset.PROFILE}:
+    for dataset in set(Dataset) - UNROUTED:
         for market in Market:
             assert registry.chain(dataset, market) == (("yahoo", "lsedata") if (dataset, market) in with_lsedata else ("yahoo",))
 
 
-def test_profiles_are_never_on_the_router():
-    assert all(registry.chain(Dataset.PROFILE, market) == () for market in Market)
+def test_unrouted_datasets_are_never_on_the_router():
+    assert all(registry.chain(dataset, market) == () for dataset in UNROUTED for market in Market)
 
 
 def test_chain_is_empty_for_an_unrouted_pair(fake_sources):
@@ -36,7 +36,7 @@ def test_chain_is_empty_for_an_unrouted_pair(fake_sources):
 
 def test_the_yahoo_adapter_declares_every_routed_dataset_for_every_market():
     caps = registry.ADAPTERS["yahoo"].capabilities
-    assert set(caps) == set(Dataset) - {Dataset.PROFILE}
+    assert set(caps) == set(Dataset) - UNROUTED
     assert all(markets == frozenset(Market) for markets in caps.values())
 
 

@@ -1178,6 +1178,35 @@ def test_migrate_db_clears_usd_first_print_actuals_once_and_leaves_other_rows():
 
 
 @pytest.mark.db
+def test_migrate_db_clears_revised_uk_and_us_gdp_and_claimant_actuals_once_and_leaves_other_rows():
+    rows = [
+        ("ZZMIGREV1", "GBP", "GDP m/m", 0.2), ("ZZMIGREV2", "GBP", "Claimant Count Change", 12000.0),
+        ("ZZMIGREV3", "USD", "Advance GDP q/q", 2.1), ("ZZMIGREV4", "USD", "Prelim GDP q/q", 2.2), ("ZZMIGREV5", "USD", "Final GDP q/q", 2.3),
+        ("ZZMIGREV6", "GBP", "CPI y/y", 3.6), ("ZZMIGREV7", "USD", "CPI y/y", 3.1),
+    ]
+    conn = _conn()
+    try:
+        conn.execute("DELETE FROM data_migrations WHERE name = 'macro_calendar_revised_actuals_cleared'")
+        conn.executemany(
+            "INSERT OR REPLACE INTO macro_calendar (event_id, event_date, currency, event_name, actual_val) VALUES (?, '2099-01-01 12:00:00', ?, ?, ?)",
+            rows,
+        )
+        conn.commit()
+        cursor = conn.cursor()
+        db_schema.migrate_db(conn, cursor)
+        stored = {r["event_id"]: r["actual_val"] for r in conn.execute("SELECT event_id, actual_val FROM macro_calendar WHERE event_id LIKE 'ZZMIGREV%'")}
+        assert stored == {"ZZMIGREV1": None, "ZZMIGREV2": None, "ZZMIGREV3": None, "ZZMIGREV4": None, "ZZMIGREV5": None, "ZZMIGREV6": 3.6, "ZZMIGREV7": 3.1}
+        conn.execute("UPDATE macro_calendar SET actual_val = 0.4 WHERE event_id = 'ZZMIGREV1'")
+        conn.commit()
+        db_schema.migrate_db(conn, cursor)
+        assert conn.execute("SELECT actual_val FROM macro_calendar WHERE event_id = 'ZZMIGREV1'").fetchone()[0] == 0.4
+    finally:
+        conn.execute("DELETE FROM macro_calendar WHERE event_id LIKE 'ZZMIGREV%'")
+        conn.commit()
+        conn.close()
+
+
+@pytest.mark.db
 def test_migrate_db_removes_future_macro_indicator_rows_and_keeps_today():
     today = time_engine.now_local().date()
     dates = {"past": today - timedelta(days=3), "today": today, "future": today + timedelta(days=4)}

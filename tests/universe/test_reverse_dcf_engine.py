@@ -10,6 +10,7 @@ import pytest
 
 from helpers import fundamentals_helpers as fh
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
+from data_sources.types import Fetched
 from db.database import get_connection
 from universe import reverse_dcf_engine as eng
 
@@ -286,6 +287,26 @@ class TestRiskFreeRate:
         with patch("helpers.price_history_helpers.load_daily_close", return_value=None), \
              patch.object(eng, "load_config", return_value={"RISK_FREE_RATE": 0.031}):
             assert eng.risk_free_rate("GBP") == (0.031, "config")
+
+    @pytest.mark.parametrize("currency,series", [("GBP", "UK10Y"), ("USD", "US10Y")])
+    @pytest.mark.parametrize("stored", [None, 11])
+    def test_a_stale_or_missing_series_takes_the_lsedata_close(self, currency, series, stored):
+        found = Fetched(value=4.1, source="lsedata", fetched_at=1.0)
+        with patch("helpers.price_history_helpers.load_daily_close", return_value=None if stored is None else self._close(4.25, stored)), \
+             patch.object(eng.yields, "latest", return_value=found) as latest:
+            assert eng.risk_free_rate(currency) == (pytest.approx(0.041), f"lsedata_{series}")
+        assert latest.call_args.args[0] == series
+
+    def test_a_fresh_series_never_asks_lsedata(self):
+        with patch("helpers.price_history_helpers.load_daily_close", return_value=self._close(4.25, 2)), \
+             patch.object(eng.yields, "latest", side_effect=AssertionError):
+            assert eng.risk_free_rate("GBP") == (pytest.approx(0.0425), "UK_GILT_BASELINE")
+
+    def test_without_an_lsedata_close_the_config_rate_is_used(self):
+        with patch("helpers.price_history_helpers.load_daily_close", return_value=None), \
+             patch.object(eng.yields, "latest", return_value=None), \
+             patch.object(eng, "load_config", return_value={"RISK_FREE_RATE": 0.031}):
+            assert eng.risk_free_rate("USD") == (0.031, "config")
 
     @pytest.mark.parametrize("currency", ["EUR", None])
     def test_other_currencies_use_config_without_loading(self, currency):

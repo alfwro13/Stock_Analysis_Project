@@ -3,7 +3,9 @@ import os
 import pandas as pd
 from typing import Dict, Optional, List, Tuple
 from datetime import date, datetime, timedelta, timezone
-from constants import MACRO_ACTUALS_BACKFILL_DAYS
+from constants import MACRO_ACTUALS_BACKFILL_DAYS, MACRO_ACTUALS_FIRST_PRINT_DAYS, MACRO_ACTUALS_LSEDATA_SETTLE_MINUTES
+from data_sources import lsedata, provenance
+from data_sources.types import Dataset, Fetched
 from db.database import get_connection, write_or_defer
 from macro.macro_data_engine import fetch_boe_data, fetch_fred_api, fetch_fred_vintages, fetch_ons_observations, get_retry_session
 from time_engine import parse_stored_utc, utc_to_exchange_local
@@ -43,8 +45,42 @@ ACTUAL_SOURCES = {
     ("GBP", "Official Bank Rate"): ("boe", BOE_RATE_SERIES, "level", "D+0"),
 }
 
+# LSE Data's name of each release: the only source of those without an ACTUAL_SOURCES entry, the fallback of the others.
+LSEDATA_COUNTRIES = {"USD": "US", "GBP": "UK"}
+LSEDATA_EVENTS = {
+    ("USD", "CPI m/m"): "Inflation Rate MoM",
+    ("USD", "Core CPI m/m"): "Core Inflation Rate MoM",
+    ("USD", "CPI y/y"): "Inflation Rate YoY",
+    ("USD", "Core CPI y/y"): "Core Inflation Rate YoY",
+    ("USD", "Unemployment Rate"): "Unemployment Rate",
+    ("USD", "Non-Farm Employment Change"): "Non Farm Payrolls",
+    ("USD", "Average Hourly Earnings m/m"): "Average Hourly Earnings MoM",
+    ("USD", "PPI m/m"): "Producer Price Index MoM",
+    ("USD", "Core PPI m/m"): "Core PPI MoM",
+    ("USD", "Core PCE Price Index m/m"): "Core PCE Price Index MoM",
+    ("USD", "Retail Sales m/m"): "Retail Sales MoM",
+    ("USD", "Core Retail Sales m/m"): "Retail Sales Ex Autos MoM",
+    ("USD", "Advance GDP q/q"): "GDP Growth Rate QoQ",
+    ("USD", "Prelim GDP q/q"): "GDP Growth Rate QoQ",
+    ("USD", "Final GDP q/q"): "GDP Growth Rate QoQ",
+    ("USD", "Federal Funds Rate"): "Fed Interest Rate Decision",
+    ("USD", "ADP Non-Farm Employment Change"): "ADP Employment Change",
+    ("USD", "ISM Manufacturing PMI"): "ISM Manufacturing PMI",
+    ("USD", "ISM Services PMI"): "ISM Services PMI",
+    ("USD", "JOLTS Job Openings"): "JOLTs Job Openings",
+    ("USD", "Prelim UoM Consumer Sentiment"): "Michigan Consumer Sentiment",
+    ("USD", "Prelim UoM Inflation Expectations"): "Michigan 1 Year Inflation Expectations",
+    ("GBP", "CPI y/y"): "Inflation Rate YoY",
+    ("GBP", "GDP m/m"): "Gross Domestic Product MoM",
+    ("GBP", "Claimant Count Change"): "Claimant Count Change",
+    ("GBP", "Official Bank Rate"): "BoE Interest Rate Decision",
+    ("GBP", "Flash Manufacturing PMI"): "S&P Global Manufacturing PMI",
+    ("GBP", "Flash Services PMI"): "S&P Global Services PMI",
+}
+
 def has_actual_source(currency: str, event_name: str) -> bool:
-    return (currency, event_name) in ACTUAL_SOURCES
+    key = (currency, event_name)
+    return key in ACTUAL_SOURCES or (key in LSEDATA_EVENTS and lsedata.configured())
 
 def _daily_values(frame: pd.DataFrame, column: str) -> Dict[date, float]:
     if frame.empty or column not in frame.columns:
@@ -81,7 +117,7 @@ def _load_actual_series(specs: set, since: datetime, now: datetime) -> Dict[str,
     return data
 
 def _series_as_of(data: Dict[str, object], series: str, release_day: date) -> dict:
-    """{period: value} of `series`; for FRED vintage rows, the first vintage published on or after `release_day` (the release's own print)."""
+    """{period: value} of `series`; for FRED vintage rows, the first vintage published on or after `release_day` (the release's own print). A print that repeats the last estimate gets no vintage of its own, so when the next one comes over a week later the one in force on `release_day` counts."""
     if series in DERIVED_SERIES:
         minuend, subtrahend = (_series_as_of(data, part, release_day) for part in DERIVED_SERIES[series])
         return {period: value - subtrahend[period] for period, value in minuend.items() if period in subtrahend}
@@ -92,6 +128,8 @@ def _series_as_of(data: Dict[str, object], series: str, release_day: date) -> di
     if not starts:
         return {}
     vintage = min(starts)
+    if vintage > release_day + timedelta(days=7):
+        vintage = release_day
     return {period: value for period, start, end, value in rows if start <= vintage <= end}
 
 def _reference_period(event_dt: datetime, reference: str) -> pd.Period:
@@ -117,18 +155,51 @@ def resolve_actual(spec: Tuple[str, str, str, str], event_dt: datetime, data: Di
     # + 0.0 turns a rounded -0.0 into 0.0, the way the feed prints it.
     return round((current / prior - 1) * 100, 1) + 0.0
 
-def _write_actuals(updates: List[Tuple[float, str]]) -> None:
+def _first_print_first(spec: Optional[tuple], event_dt: datetime, now: datetime) -> bool:
+    """A release whose official source may hold a revision by now: ONS serves only today's figures, and GDP estimates replace each other."""
+    return spec is not None and (spec[0] == "ons" or spec[1] == US_GDP_SERIES) and now - event_dt > timedelta(days=MACRO_ACTUALS_FIRST_PRINT_DAYS)
+
+def _lsedata_actuals(events: List[tuple], now: datetime) -> Dict[str, Optional[float]]:
+    """{event_id: first print, None when LSE Data lists none yet}; an event whose country's call failed is left out."""
+    from macro.macro_calendar_engine import clean_value
+
+    found: Dict[str, Optional[float]] = {}
+    for currency, country in LSEDATA_COUNTRIES.items():
+        wanted = [e for e in events if e[2][0] == currency]
+        if not wanted or lsedata.ADAPTER.unavailable():
+            continue
+        days = [event_dt.date() for _, event_dt, _ in wanted]
+        rows = lsedata.ADAPTER.economic_calendar(country, min(days).isoformat(), max(days).isoformat())
+        if rows is None:
+            continue
+        # The vendor adds a new row when a release is updated and keeps the old ones, so the newest row with an actual is the release's own.
+        newest: Dict[tuple, tuple] = {}
+        for row in rows:
+            key, created = (row.get("datetime"), row.get("event")), row.get("created_at") or ""
+            if row.get("actual") and created >= newest.get(key, ("",))[0]:
+                newest[key] = (created, row["actual"])
+        for event_id, event_dt, key in wanted:
+            listed = newest.get((event_dt.strftime(STAMP_FORMAT), LSEDATA_EVENTS[key]))
+            settled = now - event_dt >= timedelta(minutes=MACRO_ACTUALS_LSEDATA_SETTLE_MINUTES)
+            found[event_id] = clean_value(listed[1], key[1]) if listed and settled else None
+    return found
+
+def _write_actuals(updates: List[Tuple[float, str]], lsedata_ids: frozenset) -> None:
     conn = None
     try:
         conn = get_connection()
-        conn.executemany("UPDATE macro_calendar SET actual_val = ? WHERE event_id = ? AND actual_val IS NULL", updates)
+        fetched_at = datetime.now(timezone.utc).timestamp()
+        for actual, event_id in updates:
+            written = conn.execute("UPDATE macro_calendar SET actual_val = ? WHERE event_id = ? AND actual_val IS NULL", (actual, event_id)).rowcount
+            if written and event_id in lsedata_ids:
+                provenance.record(conn, Dataset.MACRO_EVENT, event_id, {"actual_val": Fetched(value=actual, source=lsedata.SOURCE, fetched_at=fetched_at)})
         conn.commit()
     finally:
         if conn:
             conn.close()
 
 def fill_released_actuals() -> int:
-    """The feed carries no actual, so every released event of the last MACRO_ACTUALS_BACKFILL_DAYS days that still has none gets it from FRED (the first print), ONS and the Bank of England; returns the number filled."""
+    """The feed carries no actual, so every released event of the last MACRO_ACTUALS_BACKFILL_DAYS days that still has none gets it from FRED (the first print), ONS and the Bank of England, or from LSE Data: at once for a release only it has, the day after for one its official source still lacks, and first for a late UK or US GDP fill (_first_print_first). Returns the number filled."""
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=MACRO_ACTUALS_BACKFILL_DAYS)).replace(hour=0, minute=0, second=0, microsecond=0)
     conn = None
@@ -144,19 +215,33 @@ def fill_released_actuals() -> int:
             conn.close()
     pending = []
     for row in rows:
-        spec = ACTUAL_SOURCES.get((row["currency"], row["event_name"]))
+        key = (row["currency"], row["event_name"])
         event_dt = parse_stored_utc(row["event_date"])
-        if spec and event_dt:
-            pending.append((row["event_id"], event_dt, spec))
+        if event_dt and has_actual_source(*key):
+            pending.append((row["event_id"], event_dt, key))
     if not pending:
         return 0
-    data = _load_actual_series({spec for _, _, spec in pending}, min(event_dt for _, event_dt, _ in pending), now)
-    updates = []
-    for event_id, event_dt, spec in pending:
-        actual = resolve_actual(spec, event_dt, data)
-        if actual is not None:
-            updates.append((actual, event_id))
+
+    use_lsedata = lsedata.configured()
+    late = [e for e in pending if use_lsedata and _first_print_first(ACTUAL_SOURCES.get(e[2]), e[1], now)]
+    actuals = _lsedata_actuals(late, now)
+    # A late fill whose LSE Data call failed waits for the next run rather than storing a figure that may be revised.
+    waiting = {event_id for event_id, _, _ in late if event_id not in actuals}
+    official = [(event_id, event_dt, ACTUAL_SOURCES[key]) for event_id, event_dt, key in pending
+                if key in ACTUAL_SOURCES and event_id not in waiting and actuals.get(event_id) is None]
+    from_lsedata = {event_id for event_id, actual in actuals.items() if actual is not None}
+    if official:
+        data = _load_actual_series({spec for _, _, spec in official}, min(event_dt for _, event_dt, _ in official), now)
+        actuals.update({event_id: resolve_actual(spec, event_dt, data) for event_id, event_dt, spec in official})
+    if use_lsedata:
+        asked = {event_id for event_id, _, _ in late}
+        rest = [e for e in pending if e[0] not in asked and actuals.get(e[0]) is None
+                and (e[2] not in ACTUAL_SOURCES or e[1].date() < now.date())]
+        fallback = {event_id: actual for event_id, actual in _lsedata_actuals(rest, now).items() if actual is not None}
+        actuals.update(fallback)
+        from_lsedata |= set(fallback)
+    updates = [(actual, event_id) for event_id, actual in actuals.items() if actual is not None]
     if updates:
-        write_or_defer("Macro calendar actuals", lambda: _write_actuals(updates))
-    logger.info("Macro actuals: %s of %s released events filled.", len(updates), len(pending))
+        write_or_defer("Macro calendar actuals", lambda: _write_actuals(updates, frozenset(from_lsedata)))
+    logger.info("Macro actuals: %s of %s released events filled, %s from LSE Data.", len(updates), len(pending), len(from_lsedata))
     return len(updates)
