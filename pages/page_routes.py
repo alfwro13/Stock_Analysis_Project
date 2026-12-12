@@ -447,6 +447,17 @@ def data_source_check_log_page(request: Request):
     )
 
 
+@page_router.get("/data-sources/reverse-dcf-comparison", response_class=HTMLResponse)
+def reverse_dcf_comparison_page(request: Request):
+    from pages.page_data_stock_panels import reverse_dcf_comparison
+    rows = reverse_dcf_comparison()
+    return templates.TemplateResponse(
+        request=request,
+        name="reverse_dcf_comparison.html",
+        context={"unread_count": get_unread_count(), "rows": rows, "changed": sum(1 for r in rows if r["verdict_changed"])},
+    )
+
+
 @page_router.get("/dip-radar", response_class=HTMLResponse)
 def dip_radar_page(request: Request):
     return templates.TemplateResponse(

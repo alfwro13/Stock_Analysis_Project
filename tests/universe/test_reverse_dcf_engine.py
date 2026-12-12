@@ -13,7 +13,7 @@ from constants import FUNDAMENTALS_MAX_AGE_DAYS
 from db.database import get_connection
 from universe import reverse_dcf_engine as eng
 
-pytestmark = [pytest.mark.restore_tables("reverse_dcf"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("reverse_dcf", "reverse_dcf_shadow"), pytest.mark.usefixtures("offline_yahoo")]
 
 RATE = 0.04
 BETA = 1.0
@@ -453,3 +453,86 @@ class TestSingleTickerSectorMedians:
         with patch.object(eng, "_scope", return_value=["ZZDCFALONE"]):
             eng.run_reverse_dcf(["ZZDCFALONE"])
         assert _stored("ZZDCFALONE")["target_margin_source"] != eng.TARGET_SECTOR
+
+
+def _statements(fcf, revenue, currency="USD"):
+    return {
+        "currency": currency, "balance_sheet": {"x": {}},
+        "cashflow": {f"{y}-12-31": {"Free Cash Flow": v} for y, v in fcf.items()},
+        "financials": {f"{y}-12-31": {"Total Revenue": v} for y, v in revenue.items()},
+    }
+
+
+class TestTenYearShadow:
+    """The shadow repeats the live calculation on LSE Data's longer history and never touches the live row."""
+
+    LIVE = {2023: 80.0, 2024: 90.0, 2025: 100.0}
+    LONG = {y: 20.0 * 1.2 ** (y - 2016) for y in range(2016, 2026)}
+
+    @pytest.fixture
+    def shadow_on(self, dirs, monkeypatch):
+        self.stored = {}
+        monkeypatch.setattr(eng.statements, "in_use", lambda: True)
+        monkeypatch.setattr(eng.statements, "load", lambda ticker: self.stored.get(ticker))
+        monkeypatch.setattr(eng, "get_portfolio_watchlist_tickers", lambda: ["ZZSHA", "ZZSHB"])
+        return dirs
+
+    def _run(self, dirs, ticker="ZZSHA", long=None, tickers=True, info=None, currency="USD"):
+        fundamentals, forensic = dirs
+        _write_dump(fundamentals, ticker, info or _info())
+        (forensic / f"{ticker}.json").write_text(json.dumps(_statements(self.LIVE, {y: v * 10 for y, v in self.LIVE.items()})))
+        long = self.LONG if long is None else long
+        self.stored[ticker] = _statements(long, {y: v * 10 for y, v in long.items()}, currency)
+        eng.run_reverse_dcf([ticker] if tickers else None)
+
+    def test_the_shadow_uses_the_long_history_and_the_live_row_is_unchanged(self, shadow_on, monkeypatch):
+        self._run(shadow_on)
+        shadowed = _stored("ZZSHA")
+        monkeypatch.setattr(eng.statements, "in_use", lambda: False)
+        eng.run_reverse_dcf(["ZZSHA"])
+        live = _stored("ZZSHA")
+        assert {k: v for k, v in shadowed.items() if k != "computed_at"} == {k: v for k, v in live.items() if k != "computed_at"}
+        row = eng.get_shadow("ZZSHA")
+        assert row["historical_cagr"] == pytest.approx(0.2) and row["live_historical_cagr"] == pytest.approx((100 / 80) ** 0.5 - 1)
+        assert (row["anchor_years"], row["anchor_first_period"], row["anchor_last_period"], row["live_anchor_years"]) == (10, "2016-12-31", "2025-12-31", 3)
+        assert row["verdict_changed"] == (row["verdict"] != live["verdict"]) and row["source"] == "lsedata"
+
+    def test_a_missing_year_ends_the_history(self, shadow_on):
+        self._run(shadow_on, long={y: v for y, v in self.LONG.items() if y != 2020})
+        row = eng.get_shadow("ZZSHA")
+        assert row["anchor_years"] == 5 and row["historical_cagr"] == pytest.approx(0.2)
+
+    def test_statements_in_another_currency_give_no_shadow(self, shadow_on):
+        self._run(shadow_on, currency="EUR")
+        assert eng.get_shadow("ZZSHA") is None and _stored("ZZSHA")["status"] == "ok"
+
+    def test_not_applicable_and_unlisted_tickers_give_no_shadow(self, shadow_on):
+        self._run(shadow_on, info=_info(sector="Financial Services"))
+        self._run(shadow_on, ticker="ZZSHUNIVERSE")
+        assert eng.get_comparison() == [] and _stored("ZZSHUNIVERSE")["status"] == "ok"
+
+    def test_a_shadow_failure_leaves_the_live_row(self, shadow_on, monkeypatch):
+        monkeypatch.setattr(eng, "_shadow_row", lambda *a: 1 / 0)
+        self._run(shadow_on)
+        assert _stored("ZZSHA")["status"] == "ok" and eng.get_shadow("ZZSHA") is None
+
+    def test_the_full_run_drops_tickers_that_left_the_portfolio_and_watchlist(self, shadow_on, monkeypatch):
+        self._run(shadow_on, ticker="ZZSHB")
+        monkeypatch.setattr(eng, "get_portfolio_watchlist_tickers", lambda: ["ZZSHA"])
+        with patch.object(eng, "_scope", return_value=["ZZSHA", "ZZSHB"]):
+            self._run(shadow_on, tickers=False)
+        assert [r["ticker"] for r in eng.get_comparison()] == ["ZZSHA"]
+
+    def test_the_full_run_drops_a_comparison_that_stopped_applying(self, shadow_on):
+        self._run(shadow_on)
+        self.stored.clear()
+        with patch.object(eng, "_scope", return_value=["ZZSHA"]):
+            eng.run_reverse_dcf()
+        assert eng.get_shadow("ZZSHA") is None and _stored("ZZSHA")["status"] == "ok"
+
+    def test_the_full_run_keeps_the_comparison_of_a_ticker_that_failed(self, shadow_on, monkeypatch):
+        self._run(shadow_on)
+        monkeypatch.setattr(eng, "_shadow_row", lambda *a: 1 / 0)
+        with patch.object(eng, "_scope", return_value=["ZZSHA"]):
+            eng.run_reverse_dcf()
+        assert eng.get_shadow("ZZSHA") is not None

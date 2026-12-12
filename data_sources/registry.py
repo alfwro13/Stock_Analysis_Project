@@ -28,6 +28,9 @@ FUNDAMENTALS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "finvi
 # data/historical: a later source only fills the sessions Yahoo has no bar for, converted onto Yahoo's adjusted basis (data_sources/splice.py), from pages the Data Source Collector fetched. LSE Data's US bars include extended hours and must never be listed.
 DAILY_BARS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "finviz"), Market.UK: ("yahoo",), Market.OTHER: ("yahoo",)}
 
+# Annual statements: a ticker's Forensic scores come from one source's whole set, a later source only where Yahoo has no annual statements (data_sources/statements.py).
+STATEMENTS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "lsedata"), Market.UK: ("yahoo", "lsedata"), Market.OTHER: ("yahoo",)}
+
 
 def market_of(ticker: str) -> Market:
     """Suffix-only classification: resolve_ticker_exchange() without suffix_only would call a plain ticker like AAPL a LSE ticker."""

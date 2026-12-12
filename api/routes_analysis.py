@@ -587,6 +587,10 @@ def get_forensic_scores(request: Request):
     conn = None
     try:
         from accounts.accounts_engine import get_combined_holdings
+        from data_sources import provenance
+        from data_sources.registry import ADAPTERS
+        from data_sources.types import Dataset
+        from universe.forensic_engine import PROVENANCE_FIELD
         engine = DataEngine()
         portfolio_tickers = {normalize_ticker(t) for t in get_combined_holdings().keys() if t}
         watchlist_tickers = {
@@ -607,6 +611,7 @@ def get_forensic_scores(request: Request):
             ORDER BY ss.ticker
         """)
         rows = cursor.fetchall()
+        other_sources = provenance.lookup_all(Dataset.STATEMENTS, PROVENANCE_FIELD)
         results = []
         for r in rows:
             f = r['piotroski_f_score']
@@ -628,6 +633,7 @@ def get_forensic_scores(request: Request):
                 "flag_altman":          z is not None and z < ALTMAN_Z_DISTRESS,
                 "flag_beneish":         m is not None and m > -1.78,
                 "source":               source,
+                "statements_source":    ADAPTERS[other_sources[t]].label if t in other_sources else None,
             })
         return JSONResponse(content={"status": "success", "results": results})
     except Exception as e:

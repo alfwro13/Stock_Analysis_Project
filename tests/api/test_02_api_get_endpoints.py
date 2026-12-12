@@ -1292,10 +1292,20 @@ def test_get_forensic_scores_flags_altman_only_in_distress_zone(client):
         rows = {r["ticker"]: r for r in _json(client.get("/api/forensic-scores"))["results"]}
         assert rows["ZZALTGREY"]["flag_altman"] is False
         assert rows["ZZALTDISTRESS"]["flag_altman"] is True
+        assert rows["ZZALTDISTRESS"]["statements_source"] is None
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES ('statements', 'ZZALTGREY', 'forensic_scores', 'lsedata', '2026-12-12 23:30:00')")
+            conn.commit()
+        finally:
+            conn.close()
+        rows = {r["ticker"]: r for r in _json(client.get("/api/forensic-scores"))["results"]}
+        assert rows["ZZALTGREY"]["statements_source"] == "LSE Data (London Strategic Edge)"
     finally:
         conn = get_connection()
         try:
             conn.execute("DELETE FROM stock_signals WHERE ticker IN ('ZZALTGREY', 'ZZALTDISTRESS')")
+            conn.execute("DELETE FROM data_provenance WHERE dataset = 'statements' AND key = 'ZZALTGREY'")
             conn.commit()
         finally:
             conn.close()

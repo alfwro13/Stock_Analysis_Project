@@ -1,5 +1,5 @@
 # GUI name: "Data Source Collector". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
-"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar, the LSE Data symbols of UK Portfolio/Watchlist tickers (verified weekly) and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events. A page's daily bars fill the sessions Yahoo has no bar for."""
+"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar, the LSE Data symbols of UK Portfolio/Watchlist tickers (verified weekly) and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events and, monthly, annual statements. A page's daily bars fill the sessions Yahoo has no bar for."""
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -7,7 +7,7 @@ from typing import Optional
 import pandas as pd
 
 from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_SYMBOL_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
-from data_sources import bar_fills, earnings, finviz, lsedata
+from data_sources import bar_fills, earnings, finviz, lsedata, statements
 from data_sources.registry import DAILY_BARS_ORDER, market_of
 from data_sources.splice import iso_days, yahoo_bars
 from data_sources.symbol_checks import names_agree, prices_agree
@@ -119,7 +119,8 @@ def _empty_counts() -> dict:
     return {"tickers": 0, "stored": 0, "not_listed": 0, "skipped_not_listed": 0, "unverified": 0, "failed": 0,
             "snapshots": 0, "analyst_actions": 0, "insider_transactions": 0, "earnings_events": 0, "stopped": None,
             "bar_gaps": 0, "bars_filled": 0, "bar_tickers_filled": 0, "bar_gaps_left": 0, "finviz_off": None, "calendar_dates": None, "calendar_failed": False,
-            "ran": False, "symbols_checked": 0, "symbols_verified": 0, "symbols_failed": 0, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None}
+            "ran": False, "symbols_checked": 0, "symbols_verified": 0, "symbols_failed": 0, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None,
+            "statements_stored": 0, "statements_failed": 0}
 
 
 def settled_bars(page: finviz.QuotePage) -> pd.DataFrame:
@@ -282,6 +283,36 @@ def _collect_lsedata(tickers: list[str], counts: dict) -> None:
         else:
             counts["lsedata_stored"] += 1
             counts["lsedata_events"] += new
+    _collect_statements(tickers, counts)
+
+
+def _collect_statements(tickers: list[str], counts: dict) -> None:
+    """The due annual statements; a company Yahoo has none for gets its Forensic scores from them at once, without the alert the monthly job sends."""
+    from universe import forensic_engine
+
+    non_equity = forensic_engine.non_equity_tickers()
+    for ticker in tickers:
+        now = datetime.now(timezone.utc)
+        if ticker in non_equity or not statements.collection_due(ticker, now):
+            continue
+        reason = _lsedata_unavailable()
+        if reason:
+            counts["lsedata_stopped"] = reason
+            return
+        try:
+            years = statements.collect(ticker, now)
+        except Exception as e:
+            logger.error("Storing LSE Data statements of %s failed: %s", ticker, e)
+            years = None
+        if years is None:
+            counts["statements_failed"] += 1
+            continue
+        counts["statements_stored"] += 1
+        if years and not forensic_engine.has_yahoo_statements(ticker):
+            try:
+                forensic_engine.score_ticker(ticker, store.utc_stamp(now))
+            except Exception as e:
+                logger.error("Forensic scoring of %s from LSE Data statements failed: %s", ticker, e)
 
 
 def run_collector(tickers: Optional[list[str]] = None) -> dict:
@@ -307,7 +338,7 @@ def run_collector(tickers: Optional[list[str]] = None) -> dict:
 
 def trouble(counts: dict) -> bool:
     return bool(counts["failed"] or counts["unverified"] or counts["stopped"] or counts["calendar_failed"] or counts["bar_gaps_left"]
-                or counts["symbols_failed"] or counts["lsedata_failed"] or counts["lsedata_stopped"])
+                or counts["symbols_failed"] or counts["lsedata_failed"] or counts["statements_failed"] or counts["lsedata_stopped"])
 
 
 def summary(counts: dict) -> str:
@@ -345,6 +376,10 @@ def summary(counts: dict) -> str:
                     + (f", {counts['symbols_failed']} lookups failed" if counts["symbols_failed"] else "") + "), " + text)
         if counts["lsedata_failed"]:
             text += f", {counts['lsedata_failed']} failed"
+        if counts["statements_stored"] or counts["statements_failed"]:
+            text += f", annual statements for {counts['statements_stored']} tickers"
+            if counts["statements_failed"]:
+                text += f" ({counts['statements_failed']} failed)"
         if counts["lsedata_stopped"]:
             text += f", stopped early: {counts['lsedata_stopped']}"
         parts.append(text)

@@ -9,7 +9,7 @@
     Flags structural insolvency risk (<abbr title="9-point scoring model evaluating profitability, leverage, liquidity, and operating efficiency. Score &lt; 4 signals fundamental decay.">Piotroski F-Score</abbr>),
     bankruptcy risk (<abbr title="Altman Z' (non-manufacturer model). Zones: &gt;2.6 safe, 1.1–2.6 grey area, &lt;1.1 distress. Uses working capital, retained earnings, EBIT, and book equity.">Altman Z-Score</abbr>),
     and earnings manipulation (<abbr title="8-variable Beneish M-Score. M &gt; −1.78 flags possible earnings manipulation. Requires two years of annual financial statements.">Beneish M-Score</abbr>).
-    Scores are computed monthly from annual financial statements via Yahoo Finance. Run the <strong>Fetch</strong> job first, then <strong>Score</strong>.
+    Scores are computed monthly from annual financial statements from Yahoo Finance, or from LSE Data for a company Yahoo has none for while LSE Data is on. Run the <strong>Fetch</strong> job first, then <strong>Score</strong>.
 </p>
 
 <a href="/tools" class="btn btn-outline-secondary btn-sm mb-3">&#8592; Back to Tools</a>
@@ -19,7 +19,7 @@
         <div class="card h-100">
             <div class="card-body">
                 <h6 class="card-title mb-3">Step 1 — Forensic Quarterly Data Fetch</h6>
-                <p class="text-muted small mb-2">Downloads annual financial statements from Yahoo Finance for all portfolio and watchlist tickers. Caches results to disk; skips tickers refreshed within the last 30 days.</p>
+                <p class="text-muted small mb-2">Downloads annual financial statements from Yahoo Finance for all portfolio and watchlist tickers (a company Yahoo has none for is scored from the LSE Data statements the Data Source Collector stores, while LSE Data is on). Caches results to disk; skips tickers refreshed within the last 30 days.</p>
                 <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
                     <span class="text-secondary small">Last run: <strong id="fetch-last-run">{{ fetch_last_run or 'Never' }}</strong></span>
                     <button id="btn-run-fetch" class="btn btn-outline-primary btn-sm">Run Now</button>

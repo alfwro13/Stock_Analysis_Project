@@ -1,0 +1,8 @@
+{% set s = dcf.shadow %}
+<div class="data-card mb-3">
+    <p class="mb-1"><abbr title="The same calculation with up to 10 years of statements from LSE Data instead of Yahoo's 4 to 5. It is shown for comparison only and does not change the verdict above.">On 10-year history</abbr> ({{ s.source }}):
+        {% if s.long.verdict %}<span class="dcf-badge {{ s.long.verdict_class }}">{{ s.long.verdict }}</span>{% else %}{{ s.long.reason or 'N/A' }}{% endif %}
+        {% if s.long.years %}&middot; {{ s.long.anchor_label }} {{ s.long.historical }} over {{ s.first_year }}&ndash;{{ s.last_year }}{% endif %}
+        {% if s.long.verdict %}&middot; expectation gap {{ s.long.gap }}{% endif %}</p>
+    <p class="dcf-computed mb-0"><a href="/data-sources/reverse-dcf-comparison">Reverse DCF Comparison</a></p>
+</div>

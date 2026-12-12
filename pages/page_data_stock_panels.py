@@ -22,7 +22,7 @@ from visuals.ticker_charts import (
     create_anomaly_feature_radar,
     create_reverse_dcf_chart,
 )
-from universe.reverse_dcf_engine import ANCHOR_FCF, VERDICT_CLASSES, get_reverse_dcf
+from universe.reverse_dcf_engine import ANCHOR_FCF, STATUS_REASONS, VERDICT_CLASSES, get_comparison, get_reverse_dcf, get_shadow
 from helpers.portfolio_service import get_rate_from_base, get_fx_cache_status
 from tools.fx_drag_engine import compute_fx_breakdown
 from quant.quant_signals import get_candlestick_patterns
@@ -329,21 +329,52 @@ def _dcf_money(value, currency):
     return f"{value:,.0f} {currency or ''}".strip()
 
 
+def _dcf_gap(gap):
+    return "N/A" if gap is None else f"{gap * 100:+.1f} pp"
+
+
+def _dcf_side(row, prefix=""):
+    """One side (live or 10-year) of a Reverse DCF comparison as display strings beside their sort values."""
+    anchor, gap, verdict = row[prefix + "historical_cagr"], row[prefix + "expectation_gap"], row[prefix + "verdict"]
+    return {
+        "historical": _dcf_pct(anchor), "historical_sort": anchor, "anchor_label": _ANCHOR_LABELS.get(row[prefix + "anchor_type"]),
+        "years": row["live_anchor_years" if prefix else "anchor_years"],
+        "implied": _dcf_pct(row[prefix + "implied_fcf_cagr"]), "implied_sort": row[prefix + "implied_fcf_cagr"],
+        "gap": _dcf_gap(gap), "gap_sort": gap, "verdict": verdict, "verdict_class": VERDICT_CLASSES.get(verdict, ""),
+        "reason": STATUS_REASONS.get(row[prefix + "status"]),
+    }
+
+
+def _shadow_view(row):
+    return {
+        "ticker": row["ticker"], "company_name": row["company_name"] or row["ticker"], "verdict_changed": row["verdict_changed"],
+        "source": analyst.source_label(row["source"]), "live": _dcf_side(row, "live_"), "long": _dcf_side(row),
+        "first_year": (row["anchor_first_period"] or "")[:4], "last_year": (row["anchor_last_period"] or "")[:4],
+        "computed_at": time_engine.fmt_stored_utc(row["computed_at"]),
+    }
+
+
+def reverse_dcf_comparison():
+    """The Reverse DCF Comparison page's rows: the live result beside the one on LSE Data's longer history."""
+    return [_shadow_view(row) for row in get_comparison()]
+
+
 def reverse_dcf_panel(ticker):
     row = get_reverse_dcf(ticker)
     if row is None:
         return {"row": None}
+    shadow = get_shadow(ticker)
     currency = row["currency"]
     anchor_label = _ANCHOR_LABELS.get(row["anchor_type"])
-    gap = row["expectation_gap"]
     panel = {
         "row": row,
+        "shadow": _shadow_view(shadow) if shadow else None,
         "chart_html": None,
         "verdict_class": VERDICT_CLASSES.get(row["verdict"], ""),
         "implied": _dcf_pct(row["implied_fcf_cagr"]),
         "historical": _dcf_pct(row["historical_cagr"]),
         "anchor_label": anchor_label,
-        "gap": "N/A" if gap is None else f"{gap * 100:+.1f} pp",
+        "gap": _dcf_gap(row["expectation_gap"]),
         "fcf_base": _dcf_money(row["fcf_base"], currency),
         "fcf_base_label": _FCF_BASE_LABELS.get(row["fcf_base_type"]),
         "market_cap": _dcf_money(row["market_cap"], currency),

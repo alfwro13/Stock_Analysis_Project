@@ -4074,11 +4074,14 @@ Returns the latest forensic scores for all portfolio and watchlist tickers.
       "forensic_last_updated": "2026-06-01 07:12:00",
       "flag_piotroski": false,
       "flag_altman": false,
-      "flag_beneish": false
+      "flag_beneish": false,
+      "statements_source": null
     }
   ]
 }
 ```
+
+`statements_source` is `null` when the scores come from Yahoo Finance's statements, else the name of the other source (`"LSE Data (London Strategic Edge)"`): a company Yahoo has no annual statements for is scored from LSE Data's while LSE Data is on (never a Financial Services or unknown-sector company; no Beneish M-Score for UK companies). The Forensic Screener shows it as a badge beside the F-Score.
 
 Flag thresholds: `flag_piotroski` = true when score < 4; `flag_altman` = true when Z' < 1.1 (the distress zone); `flag_beneish` = true when M > −1.78.
 
@@ -4086,7 +4089,7 @@ Flag thresholds: `flag_piotroski` = true when score < 4; `flag_altman` = true wh
 
 ### `POST /api/forensic-scores/run-fetch`
 
-Triggers an immediate background run of the **Forensic Quarterly Data Fetch** job, which downloads annual financial statements from Yahoo Finance and caches them to `data/fundamentals/quarterly/`. Incremental — skips tickers with a cache file younger than 30 days.
+Triggers an immediate background run of the **Forensic Quarterly Data Fetch** job, which downloads annual financial statements from Yahoo Finance and caches them to `data/fundamentals/quarterly/` (LSE Data's statements for companies Yahoo has none for are fetched by the Data Source Collector instead). Incremental — skips tickers with a cache file younger than 30 days.
 
 **Auth:** Required (session cookie + CSRF token).
 
@@ -4096,7 +4099,7 @@ Triggers an immediate background run of the **Forensic Quarterly Data Fetch** jo
 
 ### `POST /api/forensic-scores/run-score`
 
-Triggers an immediate background run of the **Forensic Accounting Scores** job, which loads cached annual statements, computes all three forensic scores, writes them to `stock_signals`, and fires Nextcloud alerts for any holding breaching distress thresholds.
+Triggers an immediate background run of the **Forensic Accounting Scores** job, which loads cached annual statements (Yahoo's, or LSE Data's for a company Yahoo has none for), computes all three forensic scores, writes them to `stock_signals`, and fires Nextcloud alerts for any holding breaching distress thresholds.
 
 **Auth:** Required (session cookie + CSRF token).
 

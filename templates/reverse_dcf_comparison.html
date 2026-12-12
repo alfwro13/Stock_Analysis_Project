@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block title %}Quantamental - Reverse DCF Comparison{% endblock %}
+
+{% macro side_cells(side) %}
+                <td data-sort="{{ side.historical_sort if side.historical_sort is not none else -999 }}">{{ side.historical }}{% if side.anchor_label %} <span class="text-muted small">{{ side.anchor_label }}{% if side.years %}, {{ side.years }} years{% endif %}</span>{% endif %}</td>
+                <td data-sort="{{ side.implied_sort if side.implied_sort is not none else -999 }}">{{ side.implied }}</td>
+                <td data-sort="{{ side.gap_sort if side.gap_sort is not none else -999 }}">{{ side.gap }}</td>
+                <td>{% if side.verdict %}<span class="dcf-badge {{ side.verdict_class }}">{{ side.verdict }}</span>{% else %}<abbr title="{{ side.reason or 'No verdict has been computed.' }}">N/A</abbr>{% endif %}</td>
+{% endmacro %}
+
+{% block content %}
+<h1 class="mb-1">Reverse DCF Comparison</h1>
+<p class="page-subtitle mb-3">The live Reverse DCF uses the 4 to 5 years of statements Yahoo gives. The 10-year side repeats it with up to 10 years from LSE Data, for Portfolio and Watchlist companies. It is for comparison only: verdicts everywhere else come from the live side.</p>
+
+<div class="mb-3">
+    <a href="/settings#data-sources-card" class="btn btn-outline-secondary btn-sm">&#8592; Back to Settings</a>
+</div>
+
+{% if not rows %}
+<div class="data-card">
+    <p class="mb-0">Nothing to compare yet. With LSE Data switched on in Settings, the Data Source Collector stores the statements and the next Quantamental Analysis Engine run fills this page.</p>
+</div>
+{% else %}
+<p class="mb-3"><strong>{{ changed }}</strong> of {{ rows|length }} verdicts differ.</p>
+<table id="rdcTable" class="table table-hover w-100">
+    <thead>
+        <tr>
+            <th>Ticker</th>
+            <th>Company</th>
+            <th><abbr title="Whether the verdict on 10-year history differs from the live one.">Differs</abbr></th>
+            <th><abbr title="The company's own yearly growth in Yahoo's statements, the yardstick of the live verdict.">Live growth</abbr></th>
+            <th><abbr title="Yearly free cash flow growth over the next 10 years that today's price implies, live.">Live implied</abbr></th>
+            <th><abbr title="Implied growth minus the company's own growth, in percentage points, live.">Live gap</abbr></th>
+            <th>Live verdict</th>
+            <th><abbr title="The company's own yearly growth in up to 10 years of LSE Data statements.">10-year growth</abbr></th>
+            <th><abbr title="Implied growth on the 10-year side. It differs from the live one only when the starting cash flow is normalised from the statements.">10-year implied</abbr></th>
+            <th><abbr title="Implied growth minus the company's own growth, in percentage points, on 10-year history.">10-year gap</abbr></th>
+            <th>10-year verdict</th>
+            <th>Years used</th>
+            <th>Computed</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for r in rows %}
+        <tr>
+            <td><a href="/stock/{{ r.ticker|urlencode }}" class="ticker-link">{{ r.ticker }}</a></td>
+            <td>{{ r.company_name }}</td>
+            <td>{{ 'Yes' if r.verdict_changed else 'No' }}</td>
+            {{ side_cells(r.live) }}
+            {{ side_cells(r.long) }}
+            <td>{% if r.first_year %}{{ r.first_year }}&ndash;{{ r.last_year }}{% else %}N/A{% endif %}</td>
+            <td>{{ r.computed_at or 'N/A' }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if rows %}
+<script>
+$(function () {
+    $('#rdcTable').DataTable({
+        responsive: true,
+        pageLength: 50,
+        order: [[2, 'desc'], [0, 'asc']],
+        columnDefs: [
+            { responsivePriority: 1, targets: [0] },
+            { responsivePriority: 2, targets: [6, 10] },
+            { responsivePriority: 3, targets: [2] },
+            { responsivePriority: 4, targets: [3, 7] },
+            { responsivePriority: 5, targets: [5, 9] },
+            { responsivePriority: 6, targets: [4, 8, 11] },
+            { responsivePriority: 7, targets: [1, 12] },
+        ],
+    });
+});
+</script>
+{% endif %}
+{% endblock %}

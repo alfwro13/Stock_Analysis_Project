@@ -10,7 +10,7 @@ import pytest
 from db.database import get_connection
 from universe import forensic_engine as eng
 
-pytestmark = [pytest.mark.restore_tables("stock_signals", "asset_profiles"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("stock_signals", "asset_profiles", "data_provenance"), pytest.mark.usefixtures("offline_yahoo")]
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
 
@@ -55,7 +55,7 @@ class TestScoreTicker:
     def test_writes_the_three_scores_for_a_new_ticker(self, forensic_dir):
         _write_statements(forensic_dir, "ZZFORNEW")
         result = _score("ZZFORNEW")
-        assert result == {"company_name": "ZZFORNEW", "piotroski": 7, "altman": 3.2, "beneish": -2.5}
+        assert result == {"company_name": "ZZFORNEW", "piotroski": 7, "altman": 3.2, "beneish": -2.5, "source_label": "Yahoo Finance"}
         row = _signals("ZZFORNEW")
         assert (row["piotroski_f_score"], row["altman_z_score"], row["beneish_m_score"]) == (7, 3.2, -2.5)
         assert row["forensic_last_updated"] == "2026-12-04 12:00:00"
@@ -113,3 +113,46 @@ class TestNonEquityTickers:
             conn.close()
         found = eng.non_equity_tickers()
         assert "ZZFORETF" in found and "ZZFOREQ" not in found
+
+
+class TestLseDataFallback:
+    """LSE Data's statements are scored only where Yahoo has none, never for financial companies, and without Beneish for UK companies."""
+
+    @pytest.fixture
+    def lse_statements(self, forensic_dir, monkeypatch):
+        data = {"fetched_utc": "2026-12-04 11:00:00", "balance_sheet": {"2025-12-31": {"Total Assets": 10.0}}, "financials": {}, "cashflow": {}}
+        monkeypatch.setattr(eng.statements, "load", lambda ticker: data)
+
+    def _sector(self, ticker, sector):
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO stock_signals (ticker, sector) VALUES (?, ?)", (ticker, sector))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _source(self, ticker):
+        return eng.provenance.non_yahoo(eng.Dataset.STATEMENTS, ticker)
+
+    def test_a_us_company_without_yahoo_statements_is_scored_and_marked(self, lse_statements):
+        self._sector("ZZFORLSE", "Energy")
+        result = _score("ZZFORLSE")
+        assert result["beneish"] == -2.5 and result["source_label"] == "LSE Data (London Strategic Edge)"
+        assert self._source("ZZFORLSE") == {"forensic_scores": "lsedata"}
+
+    def test_a_uk_company_gets_no_beneish_score(self, lse_statements):
+        self._sector("ZZFORLSE.L", "Industrials")
+        result = _score("ZZFORLSE.L")
+        assert (result["piotroski"], result["altman"], result["beneish"]) == (7, 3.2, None)
+        assert _signals("ZZFORLSE.L")["beneish_m_score"] is None
+
+    @pytest.mark.parametrize("sector", ["Financial Services", None])
+    def test_financial_and_unknown_sectors_stay_unscored(self, lse_statements, sector):
+        self._sector("ZZFORBANK", sector)
+        assert _score("ZZFORBANK") is None and _signals("ZZFORBANK")["piotroski_f_score"] is None
+
+    def test_yahoo_statements_win_and_clear_the_mark(self, lse_statements, forensic_dir):
+        self._sector("ZZFORBACK", "Energy")
+        _score("ZZFORBACK")
+        _write_statements(forensic_dir, "ZZFORBACK")
+        assert _score("ZZFORBACK")["source_label"] == "Yahoo Finance" and self._source("ZZFORBACK") == {}

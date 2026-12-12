@@ -1,20 +1,27 @@
 # GUI name: "Forensic Quarterly Data Fetch" / "Forensic Accounting Scores". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import json
 import logging
-from datetime import datetime
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Optional, Tuple
 
 import pandas as pd
 
 from config import FORENSIC_DIR
+from data_sources import provenance, statements
+from data_sources.registry import ADAPTERS, market_of
+from data_sources.types import Dataset, Fetched, Market
 from db.database import get_connection
 from helpers.fundamentals_helpers import calculate_altman_z_score, calculate_beneish_m_score, calculate_piotroski_f_score
-from utils import safe_ticker_filename
 from data_sources.yahoo_engine import yahoo_engine
+from time_engine import parse_stored_utc
+from utils import safe_ticker_filename
 
 logger = logging.getLogger(__name__)
 
 FORENSIC_STATEMENTS_FRESH_DAYS = 30
+PROVENANCE_FIELD = "forensic_scores"
+# LSE Data lists current assets and liabilities for banks and insurers, which would give them a distress-level Altman score where Yahoo gives none.
+_NO_FALLBACK_SECTOR = "financial services"
 
 
 def non_equity_tickers() -> set:
@@ -39,6 +46,11 @@ def statements_are_fresh(ticker: str, now_utc: datetime) -> bool:
     except OSError:
         return False
     return age_days < FORENSIC_STATEMENTS_FRESH_DAYS
+
+
+def has_yahoo_statements(ticker: str) -> bool:
+    safe_ticker = safe_ticker_filename(ticker)
+    return bool(safe_ticker) and (FORENSIC_DIR / f"{safe_ticker}.json").exists()
 
 
 def fetch_statements(ticker: str, now_utc: datetime) -> bool:
@@ -70,18 +82,35 @@ def _statement_frame(data: dict, key: str) -> pd.DataFrame:
     return frame
 
 
+def _load_statements(ticker: str) -> Tuple[Optional[dict], str]:
+    """(statements, source): Yahoo's file, else LSE Data's where the ticker's sector is known and is not financial; never a mix of the two."""
+    from db.helpers import get_sectors
+
+    if has_yahoo_statements(ticker):
+        with open(FORENSIC_DIR / f"{safe_ticker_filename(ticker)}.json", 'r') as f:
+            return json.load(f), provenance.YAHOO
+    sector = get_sectors([ticker]).get(ticker)
+    if not sector or sector.lower() == _NO_FALLBACK_SECTOR:
+        return None, statements.SOURCE
+    return statements.load(ticker), statements.SOURCE
+
+
+def _record_source(conn, ticker: str, data: dict, source: str) -> None:
+    fetched = parse_stored_utc(data.get("fetched_utc"))
+    newest = max(data.get("balance_sheet") or {}, default=None)
+    as_of = parse_stored_utc(f"{newest[:10]} 00:00:00") if newest else None
+    provenance.record(conn, Dataset.STATEMENTS, ticker, {PROVENANCE_FIELD: Fetched(
+        value=None, source=source, fetched_at=(fetched or datetime.now(timezone.utc)).timestamp(), as_of=as_of.timestamp() if as_of else None,
+    )})
+
+
 def score_ticker(ticker: str, now_ts: str) -> Optional[dict]:
-    """Scores the stored statements into stock_signals; None when the ticker has no statements file."""
+    """Scores the stored statements into stock_signals; None when no source has statements for the ticker."""
     from universe.universe_fundamentals_engine import _fetch_info
 
-    safe_ticker = safe_ticker_filename(ticker)
-    if not safe_ticker:
+    data, source = _load_statements(ticker)
+    if data is None:
         return None
-    cache_path = FORENSIC_DIR / f"{safe_ticker}.json"
-    if not cache_path.exists():
-        return None
-    with open(cache_path, 'r') as f:
-        data = json.load(f)
     bs = _statement_frame(data, 'balance_sheet')
     fin = _statement_frame(data, 'financials')
     cf = _statement_frame(data, 'cashflow')
@@ -89,7 +118,8 @@ def score_ticker(ticker: str, now_ts: str) -> Optional[dict]:
     info = _fetch_info(ticker)
     piotroski = calculate_piotroski_f_score(bs, fin, cf)
     altman = calculate_altman_z_score(info, bs, fin)
-    beneish = calculate_beneish_m_score(bs, fin, cf)
+    # LSE Data splits a UK company's costs differently from Yahoo, enough to push a clean company over the Beneish threshold.
+    beneish = None if source != provenance.YAHOO and market_of(ticker) is Market.UK else calculate_beneish_m_score(bs, fin, cf)
 
     company_name = ticker
     conn = None
@@ -105,6 +135,7 @@ def score_ticker(ticker: str, now_ts: str) -> Optional[dict]:
                 "INSERT OR IGNORE INTO stock_signals (ticker, piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated, score_method) VALUES (?,?,?,?,?,'FORENSIC')",
                 (ticker, piotroski, altman, beneish, now_ts),
             )
+        _record_source(conn, ticker, data, source)
         conn.commit()
         row = conn.execute("SELECT company_name FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()
         if row and row[0]:
@@ -112,5 +143,5 @@ def score_ticker(ticker: str, now_ts: str) -> Optional[dict]:
     finally:
         if conn:
             conn.close()
-    return {"company_name": company_name, "piotroski": piotroski, "altman": altman, "beneish": beneish}
+    return {"company_name": company_name, "piotroski": piotroski, "altman": altman, "beneish": beneish, "source_label": ADAPTERS[source].label}
 

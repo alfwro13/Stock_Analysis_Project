@@ -2116,6 +2116,7 @@ def test_no_page_route_returns_500(client):
         ("/treasury-auctions",  "Sovereign Debt Auction Monitor"),
         ("/data-sources/usage", "Data Sources API Usage"),
         ("/data-sources/check-log", "Data Source Check Log"),
+        ("/data-sources/reverse-dcf-comparison", "Reverse DCF Comparison"),
         ("/pairs-spread",       "Pairs Spread Monitor"),
         ("/sector-relative-momentum", "Sector-Relative Momentum"),
         ("/predicted-movers",   "Predicted Movers"),
