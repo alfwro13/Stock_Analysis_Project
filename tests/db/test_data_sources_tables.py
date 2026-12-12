@@ -2,7 +2,7 @@
 from db import database as _db_module, schema as _db_schema
 
 _TABLES = ("data_source_state", "data_source_call_stats", "data_source_call_log", "data_provenance", "data_source_symbols",
-           "fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events", "data_source_check_runs", "data_source_checks")
+           "fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events", "data_source_check_runs", "data_source_checks", "daily_bar_fills")
 _COLUMNS = {
     "data_source_state": {"source", "cooldown_until", "reason", "consecutive_refusals", "auth_failed_at", "last_success_at"},
     "data_source_call_stats": {"date", "source", "interface", "calls", "ok", "rate_limited", "failed", "lib_logged_errors", "rows"},
@@ -14,6 +14,7 @@ _COLUMNS = {
     "insider_transactions": {"ticker", "source", "trade_date", "insider", "txn_type", "shares", "relationship", "price", "value", "shares_after", "filed_at", "filing_url", "first_seen_at"},
     "data_source_check_runs": {"run_id", "started_at", "checked_on", "finished_at", "tickers", "compared", "agreed", "disagreed", "not_compared", "opened", "stopped"},
     "data_source_checks": {"run_id", "checked_on", "ticker", "source", "field", "as_of", "value", "yahoo_value", "diff", "tolerance", "verdict", "notifies"},
+    "daily_bar_fills": {"ticker", "bar_date", "source", "close", "close_ratio", "volume_ratio", "dividend_factor", "filled_at", "replaced_at", "yahoo_close", "rebuilt_at"},
     "earnings_events": {"ticker", "source", "report_date", "timing", "fiscal_period", "fiscal_end_date", "eps_est", "eps_act", "eps_surprise", "rev_est", "rev_act", "currency", "fetched_at"},
 }
 
@@ -29,6 +30,8 @@ def _tables(conn):
 def test_migrate_db_creates_the_tables_and_is_idempotent():
     conn = _db_module.get_connection()
     try:
+        for table, columns in _COLUMNS.items():
+            assert _columns(conn, table) == columns
         for table in _TABLES:
             conn.execute(f"DROP TABLE {table}")
         conn.commit()

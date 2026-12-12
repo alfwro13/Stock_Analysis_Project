@@ -11,6 +11,7 @@ import ta
 from sklearn.ensemble import IsolationForest
 
 from config import ANOMALY_MODELS_DIR
+from data_sources.bar_fills import first_open_days
 from db.database import get_connection
 from ml.model_compatibility_engine import dump_sklearn_artifact, load_sklearn_artifact
 from utils import clamp_beta, safe_ticker_filename
@@ -126,6 +127,7 @@ class AnomalyEngine:
                     self._discard_model_file(model_path)
                     logger.info("Removed anomaly model for out-of-scope ticker %s", model_path.stem)
         trained, skipped = 0, 0
+        first_fills = first_open_days()
         for ticker in tickers:
             path = _ticker_file(parquet_dir, ticker, ".parquet")
             if path is None:
@@ -139,6 +141,8 @@ class AnomalyEngine:
                 continue
             try:
                 df = _flatten_columns(pd.read_parquet(path))
+                if ticker in first_fills:
+                    df = df[df.index < pd.Timestamp(first_fills[ticker])]
                 self.train_one(ticker, df)
                 trained += 1
             except Exception:

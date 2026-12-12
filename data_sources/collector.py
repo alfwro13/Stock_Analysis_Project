@@ -1,18 +1,21 @@
 # GUI name: "Data Source Collector". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
-"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar, the LSE Data symbols of UK Portfolio/Watchlist tickers (verified weekly) and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events."""
+"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar, the LSE Data symbols of UK Portfolio/Watchlist tickers (verified weekly) and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events. A page's daily bars fill the sessions Yahoo has no bar for."""
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from constants import DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_SYMBOL_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
-from data_sources import earnings, finviz, lsedata
-from data_sources.registry import market_of
+import pandas as pd
+
+from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_SYMBOL_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
+from data_sources import bar_fills, earnings, finviz, lsedata
+from data_sources.registry import DAILY_BARS_ORDER, market_of
+from data_sources.splice import iso_days, yahoo_bars
 from data_sources.symbol_checks import names_agree, prices_agree
 from data_sources.types import Market
 from db import data_source_stores as stores
 from db import data_sources as store
 from helpers.fundamentals_helpers import earnings_surprise
-from time_engine import parse_stored_utc
+from time_engine import parse_stored_utc, session_close_utc
 
 logger = logging.getLogger(__name__)
 
@@ -53,16 +56,27 @@ def _recently_not_listed(ticker: str, now: datetime) -> bool:
     return checked is not None and now - checked < timedelta(days=DATA_SOURCE_NOT_LISTED_RECHECK_DAYS)
 
 
+def _stored_history(ticker: str) -> Optional[pd.DataFrame]:
+    from data_engine import load_or_fetch_daily_history
+
+    history = load_or_fetch_daily_history(ticker, read_only=True)
+    return None if history is None or history.empty else history
+
+
 def verify_page(ticker: str, page: finviz.QuotePage) -> str:
-    """finviz uses Yahoo's US symbols as written, so its symbol check runs on the page itself: company name and recent closes against the local data."""
+    """finviz uses Yahoo's US symbols as written, so its symbol check runs on the page itself: company name and recent closes against the bars Yahoo supplied (never against the source's own fills)."""
     from db.helpers import get_company_names
-    from helpers.price_history_helpers import load_daily_close
 
     if not names_agree(page.snapshot.get("Company"), get_company_names([ticker]).get(ticker)):
         return "name_mismatch"
     if page.bars is None or page.bars.empty:
         return "unchecked"
-    verdict = prices_agree(page.bars["Close"].dropna().tail(DATA_SOURCE_VERIFY_BARS), load_daily_close(ticker, read_only=True))
+    stored = _stored_history(ticker)
+    yahoo = yahoo_bars(stored, bar_fills.open_fills(ticker))["Close"].dropna() if stored is not None else None
+    closes = page.bars["Close"].dropna()
+    if yahoo is not None and not yahoo.empty:
+        closes = closes[iso_days(closes.to_frame()) <= iso_days(yahoo.to_frame())[-1]]
+    verdict = prices_agree(closes.tail(DATA_SOURCE_VERIFY_BARS), yahoo)
     return "verified" if verdict else ("price_mismatch" if verdict is False else "unchecked")
 
 
@@ -104,32 +118,72 @@ def _as_of_date(page: finviz.QuotePage) -> str:
 def _empty_counts() -> dict:
     return {"tickers": 0, "stored": 0, "not_listed": 0, "skipped_not_listed": 0, "unverified": 0, "failed": 0,
             "snapshots": 0, "analyst_actions": 0, "insider_transactions": 0, "earnings_events": 0, "stopped": None,
-            "finviz_off": None, "calendar_dates": None, "calendar_failed": False,
+            "bar_gaps": 0, "bars_filled": 0, "bar_tickers_filled": 0, "bar_gaps_left": 0, "finviz_off": None, "calendar_dates": None, "calendar_failed": False,
             "ran": False, "symbols_checked": 0, "symbols_verified": 0, "symbols_failed": 0, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None}
 
 
-def collect_ticker(ticker: str, counts: dict, now: datetime) -> None:
+def settled_bars(page: finviz.QuotePage) -> pd.DataFrame:
+    """The page's bars without a session that was still trading (or only just closed) when the page was fetched."""
+    bars = page.bars
+    while not bars.empty:
+        close = session_close_utc(finviz.EXCHANGE, bars.index[-1].date()) + timedelta(minutes=DATA_SOURCE_BAR_SETTLE_MINUTES)
+        if page.fetched_at >= close.timestamp():
+            break
+        bars = bars.iloc[:-1]
+    return bars
+
+
+def _lacks_newest_bar(ticker: str, bars: pd.DataFrame) -> bool:
+    stored = _stored_history(ticker)
+    return stored is not None and not bars.empty and iso_days(bars)[-1] > iso_days(stored)[-1]
+
+
+def _fill_daily_bars(pages: list, counts: dict) -> None:
+    """Yahoo is asked again first: its nightly download may have run before the US close, and its own bar always wins."""
+    from daily_history_writer import persist_fallback_bars
+    from data_engine import DataEngine
+
+    counts["bar_gaps"] = len(pages)
+    if not pages:
+        return
+    DataEngine.__new__(DataEngine).bulk_download_historical([page.ticker for page, _ in pages])
+    for page, bars in pages:
+        if not _lacks_newest_bar(page.ticker, bars):
+            continue
+        try:
+            filled = persist_fallback_bars(page.ticker, SOURCE, bars, page.dividends, page.fetched_at)
+        except Exception:
+            logger.exception("Daily bars of %s could not be filled", page.ticker)
+            filled = 0
+        counts["bars_filled"] += filled
+        counts["bar_tickers_filled"] += bool(filled)
+        counts["bar_gaps_left"] += not filled
+
+
+def collect_ticker(ticker: str, counts: dict, now: datetime) -> Optional[finviz.QuotePage]:
+    """The page when it was verified and stored, else None."""
     page = finviz.quote_page(ticker)
     stamp = store.utc_stamp(now)
     if page is None:
         counts["failed"] += 1
-        return
+        return None
     if not page.found:
         store.save_symbol(ticker, SOURCE, None, None, "not_found", stamp)
         counts["not_listed"] += 1
-        return
+        return None
     status = verify_page(ticker, page)
     store.save_symbol(ticker, SOURCE, page.ticker, "USD", status, stamp)
     if status != "verified":
         counts["unverified"] += 1
         logger.info("Data Source Collector: finviz page for %s not stored (%s)", ticker, status)
-        return
+        return None
     new = stores.save_page(ticker, SOURCE, _as_of_date(page), stamp, page.snapshot,
                            _analyst_rows(page), _insider_rows(page), _earnings_rows(page))
     counts["stored"] += 1
     counts["snapshots"] += int(new["snapshot"])
     for key in ("analyst_actions", "insider_transactions", "earnings_events"):
         counts[key] += new[key]
+    return page
 
 
 _FINVIZ_TEXT = {"disabled": "Finviz is switched off in Settings → Data Sources", "cooling down": "Finviz refused requests and is cooling down"}
@@ -155,8 +209,9 @@ def unavailable() -> Optional[str]:
     return f"{finviz_reason}, and {lsedata_reason}" if finviz_reason and lsedata_reason else None
 
 
-def _collect_finviz(tickers: list[str], counts: dict) -> None:
-    counts["tickers"] = len(tickers)
+def _collect_pages(tickers: list[str], counts: dict) -> list:
+    """Stores every ticker's page; returns the (page, settled bars) whose newest session is missing from data/historical."""
+    lacking = []
     for ticker in tickers:
         now = datetime.now(timezone.utc)
         if _recently_not_listed(ticker, now):
@@ -165,8 +220,21 @@ def _collect_finviz(tickers: list[str], counts: dict) -> None:
         reason = _finviz_unavailable()
         if reason:
             counts["stopped"] = reason
-            return
-        collect_ticker(ticker, counts, now)
+            break
+        page = collect_ticker(ticker, counts, now)
+        if page is None or ticker in bar_fills.NEVER_FILLED or SOURCE not in DAILY_BARS_ORDER[market_of(ticker)]:
+            continue
+        bars = settled_bars(page)
+        if _lacks_newest_bar(ticker, bars):
+            lacking.append((page, bars))
+    return lacking
+
+
+def _collect_finviz(tickers: list[str], counts: dict) -> None:
+    counts["tickers"] = len(tickers)
+    _fill_daily_bars(_collect_pages(tickers, counts), counts)
+    if counts["stopped"]:
+        return
     reason = _finviz_unavailable()
     if reason:
         counts["stopped"] = reason
@@ -238,7 +306,7 @@ def run_collector(tickers: Optional[list[str]] = None) -> dict:
 
 
 def trouble(counts: dict) -> bool:
-    return bool(counts["failed"] or counts["unverified"] or counts["stopped"] or counts["calendar_failed"]
+    return bool(counts["failed"] or counts["unverified"] or counts["stopped"] or counts["calendar_failed"] or counts["bar_gaps_left"]
                 or counts["symbols_failed"] or counts["lsedata_failed"] or counts["lsedata_stopped"])
 
 
@@ -256,6 +324,10 @@ def summary(counts: dict) -> str:
             ("unverified", "not matching the local name or prices"), ("failed", "failed")) if counts[k]]
         if extras:
             text += ", " + ", ".join(extras)
+        if counts["bars_filled"]:
+            text += f", {counts['bars_filled']} daily bar(s) Yahoo lacks filled for {counts['bar_tickers_filled']} ticker(s)"
+        if counts["bar_gaps_left"]:
+            text += f", {counts['bar_gaps_left']} ticker(s) still without the newest daily bar"
         if counts["stopped"]:
             text += f", stopped early: {counts['stopped']}"
         elif counts["calendar_failed"]:

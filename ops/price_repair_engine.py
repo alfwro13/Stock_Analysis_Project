@@ -18,6 +18,7 @@ from db.database import get_connection
 from quant.quant_signals import QuantEngine
 from reports.reports_engine import mark_quant_signals_written
 from utils import normalize_ticker, safe_ticker_filename, write_parquet_atomic
+from data_sources import bar_fills
 from data_sources.yahoo_engine import yahoo_engine
 
 
@@ -279,6 +280,7 @@ def remove_daily_bar(ticker, bar_date, fingerprint):
                 conn = get_connection()
                 conn.execute("DELETE FROM quant_signals WHERE ticker=? AND date=?", (ticker, bar_date))
                 conn.execute("DELETE FROM score_history WHERE ticker=? AND date=?", (ticker, bar_date))
+                bar_fills.forget(conn, ticker, bar_date)
                 conn.commit()
             finally:
                 if conn:

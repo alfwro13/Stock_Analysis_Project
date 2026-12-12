@@ -1264,7 +1264,7 @@ def run_gfetcher_job():
 
 
 def run_data_source_collector_job():
-    """Data Source Collector: finviz quote pages for the US Portfolio/Watchlist, finviz's earnings calendar and LSE Data earnings events into the point-in-time stores."""
+    """Data Source Collector: finviz quote pages for the US Portfolio/Watchlist, finviz's earnings calendar and LSE Data earnings events into the point-in-time stores, and fills missing US daily bars from the page."""
     from data_sources.collector import run_collector, summary, trouble
     _mark_job_started(job_label("data_source_collector_job"))
     ran = False

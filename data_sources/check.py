@@ -10,8 +10,9 @@ import pandas as pd
 
 from constants import (DAILY_DIVIDEND_COLUMN, DATA_SOURCE_CHECK_DIGEST_MAX_LINES, DATA_SOURCE_CHECK_SNAPSHOT_MAX_SESSIONS,
                        DATA_SOURCE_CHECK_UK_DAYS)
-from data_sources import collector, finviz, lsedata, provenance, router
+from data_sources import bar_fills, collector, finviz, lsedata, provenance, router
 from data_sources.registry import market_of
+from data_sources.splice import yahoo_bars
 from data_sources.types import Dataset, Market
 from db import data_source_checks as checks
 from db import data_sources as store
@@ -277,7 +278,7 @@ def run_data_source_check() -> dict:
             continue
         counts["tickers"] += 1
         history = load_or_fetch_daily_history(ticker, read_only=True)
-        closes = history["Close"] if history is not None and "Close" in history.columns else None
+        closes = yahoo_bars(history, bar_fills.open_fills(ticker))["Close"] if history is not None and "Close" in history.columns else None
         add(ticker, finviz.SOURCE, finviz_rows(ticker, snapshot, signals.get(ticker, {}), load_fundamentals_dump(ticker), closes))
 
     if lsedata.ADAPTER.unavailable() is None:

@@ -1,17 +1,21 @@
 import logging
 import os
+import sqlite3
+import threading
 import time
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
 
 from config import HISTORICAL_DIR
 from constants import DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN
+from data_sources import bar_fills
+from data_sources.splice import iso_days, scale_prices, splice
 from db.database import upsert_instrument_session
 from markets.market_session_helpers import cached_registry_exchange_map, has_reported_session, reported_session, resolve_ticker_exchange, stored_sessions
 from ops.price_repair_engine import apply_saved_repairs
-from utils import is_daily_bar_still_forming, is_excluded_from_yahoo_fetch, safe_ticker_filename, write_parquet_atomic
+from utils import contained_ticker_path, is_daily_bar_still_forming, is_excluded_from_yahoo_fetch, safe_ticker_filename, write_parquet_atomic
 from data_sources.yahoo_engine import yahoo_engine
 import time_engine
 
@@ -29,6 +33,8 @@ STORED_PREFIX_RATIO_RANGE = (0.9, 1.1)
 _PRICE_COLUMNS = ("Open", "High", "Low", "Close")
 
 _session_lookup_failed: Dict[str, float] = {}
+# Every write reads the stored file first; two interleaved writers would drop the other's bars.
+_history_write_lock = threading.Lock()
 
 
 def history_exchange(ticker: str) -> str:
@@ -167,13 +173,102 @@ def _prepend_stored_bars(ticker: str, older: pd.DataFrame, stored: pd.DataFrame,
     return trim_listing_break(ticker, pd.concat([kept, df]).sort_index())
 
 
+def _open_fills(ticker: str) -> Dict[str, Optional[float]]:
+    try:
+        return bar_fills.open_fills(ticker)
+    except sqlite3.Error as e:
+        logger.error("Daily bar fills of %s could not be read; Yahoo's bars are stored without them: %s", ticker, e)
+        return {}
+
+
+def _keep_open_fills(ticker: str, df: pd.DataFrame, stored: pd.DataFrame, fills: Dict[str, Optional[float]]) -> pd.DataFrame:
+    """Filled bars Yahoo's answer still lacks stay in the history, on the answer's basis, so a refresh during an outage does not reopen the gap. Fills after Yahoo's newest bar keep their prices and the answer takes their dividend factors; an older one follows the bar before it."""
+    answered = set(iso_days(df))
+    days = iso_days(stored)
+    kept = stored[[day in fills and day not in answered for day in days]]
+    kept = kept[kept.index > df.index[0]]
+    common = df.index.intersection(stored.index[~np.isin(days, list(fills))])
+    if kept.empty or common.empty:
+        return df
+    low, high = STORED_PREFIX_RATIO_RANGE
+    factor = float(np.prod([fills[day] or 1.0 for day in iso_days(kept[kept.index > df.index[-1]])]))
+    scaled = df.copy()
+    scale_prices(scaled, scaled.index, factor)
+    rows = []
+    for stamp in kept.index:
+        before = common[common < stamp]
+        if before.empty:
+            continue
+        ratio = float(scaled.at[before[-1], "Close"] / stored.at[before[-1], "Close"])
+        if not low <= ratio <= high:
+            logger.info("Dropped the filled daily bar of %s on %s: Yahoo restated the bars before it.", ticker, stamp.date())
+            return df
+        row = kept.loc[[stamp]].copy()
+        if stamp < df.index[-1]:
+            scale_prices(row, row.index, ratio)
+        rows.append(row)
+    return pd.concat([scaled, *rows]).sort_index() if rows else df
+
+
+def _mark_replaced_fills(ticker: str, answer: pd.DataFrame, fills: Dict[str, Optional[float]]) -> None:
+    closes = {day: float(close) for day, close in zip(iso_days(answer), answer["Close"]) if day in fills}
+    if not closes:
+        return
+    try:
+        bar_fills.mark_replaced(ticker, closes)
+    except sqlite3.Error as e:
+        logger.error("Daily bar fills of %s replaced by Yahoo could not be marked: %s", ticker, e)
+
+
+def persist_fallback_bars(ticker: str, source: str, bars: pd.DataFrame, dividends: List[dict], fetched_at: float) -> int:
+    """Fills the settled sessions after Yahoo's newest stored bar from another source's unadjusted bars and returns how many are new. The file keeps its modification time, the age of Yahoo's last answer, so readers still ask Yahoo for the real bars."""
+    path = contained_ticker_path(HISTORICAL_DIR, ticker, ".parquet")
+    if path is None or ticker in bar_fills.NEVER_FILLED:
+        return 0
+    try:
+        before = os.stat(path)
+        stored = pd.read_parquet(path)
+    except (OSError, ValueError):
+        return 0
+    spliced = splice(stored, bar_fills.open_fills(ticker), bars, dividends)
+    if spliced is None:
+        return 0
+    frame, filled = spliced
+    frame = prepare_daily_history(ticker, frame, None)
+    kept_days, stored_days = set(iso_days(frame)), set(iso_days(stored))
+    filled = [bar for bar in filled if bar.bar_date in kept_days]
+    new = [bar.bar_date for bar in filled if bar.bar_date not in stored_days]
+    if not new:
+        return 0
+    bar_fills.record(ticker, source, filled, fetched_at)
+    with _history_write_lock:
+        now = os.stat(path)
+        if (now.st_ino, now.st_mtime_ns) != (before.st_ino, before.st_mtime_ns):
+            logger.info("Daily bars of %s not filled: the history was rewritten meanwhile.", ticker)
+            return 0
+        write_parquet_atomic(frame, path)
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    logger.info("Filled %s daily bar(s) of %s from %s: %s.", len(new), ticker, source, ", ".join(new))
+    return len(new)
+
+
 def write_daily_history(df: pd.DataFrame, path) -> pd.DataFrame:
+    """Stores one Yahoo answer: marks the fallback fills it replaces and keeps the ones it still lacks. Returns the frame written."""
+    ticker = os.path.basename(path)[:-len(".parquet")]
+    with _history_write_lock:
+        fills = _open_fills(ticker)
+        written = _merge_and_write(ticker, df, path, fills)
+        if fills:
+            _mark_replaced_fills(ticker, df, fills)
+    return written
+
+
+def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Dict[str, Optional[float]]) -> pd.DataFrame:
     """Yahoo answers with a symbol's last bar alone once its listing is gone or damaged (found 2026-10-16: replacing the file erased 475-508 stored bars for 23 tickers); when the answer fails to cover at least as many stored in-window bars as it carries, the stored bars are kept and the answer is merged in. Returns the frame written."""
     try:
         stored = pd.read_parquet(path)
     except (OSError, ValueError):
         stored = None
-    ticker = os.path.basename(path)[:-len(".parquet")]
     if stored is not None and not stored.empty and not df.empty:
         window_start = df.index[-1] - pd.DateOffset(years=HISTORY_YEARS)
         uncovered = len(stored[(stored.index >= window_start) & (stored.index < df.index[0])])
@@ -183,6 +278,8 @@ def write_daily_history(df: pd.DataFrame, path) -> pd.DataFrame:
             logger.info("Kept %s stored daily bars for %s: Yahoo returned only its newest bar(s).", uncovered, ticker)
         elif uncovered:
             df = _prepend_stored_bars(ticker, stored[(stored.index >= window_start) & (stored.index < df.index[0])], stored, df)
+        if fills:
+            df = _keep_open_fills(ticker, df, stored, fills)
         stored_in_window = stored[stored.index >= df.index[-1] - pd.DateOffset(years=HISTORY_YEARS)]
         if len(df) < len(stored_in_window):
             logger.warning(
