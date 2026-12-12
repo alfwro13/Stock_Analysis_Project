@@ -665,7 +665,7 @@ def earnings_vol_cutoff() -> str:
 
 
 def get_ex_dividend_dates(tickers: List[str]) -> dict:
-    """{ticker: {"company_name", "ex_dividend_date", "last_updated"}} from stock_signals for `tickers`; the date is Yahoo's latest or next ex-dividend date as YYYY-MM-DD, so it can be in the past."""
+    """{ticker: {"company_name", "ex_dividend_date", "last_updated"}} from stock_signals for `tickers`; the date is the latest or next ex-dividend date as YYYY-MM-DD, so it can be in the past."""
     if not tickers:
         return {}
     conn = None

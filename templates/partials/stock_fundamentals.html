@@ -1,3 +1,4 @@
+{% from "partials/_macros.html" import source_badge %}
 {% from "partials/_macros.html" import display_price %}
 <div class="fundamentals-grid">
     <div class="data-card card-risk">
@@ -144,16 +145,16 @@
         {% if fundamentals_extra.market_cap_fmt %}
         <div class="data-row">
             <span class="data-label"><abbr title="Total market value of all outstanding shares.">Market Cap:</abbr></span>
-            <span class="data-value">{{ fundamentals_extra.market_cap_fmt }}</span>
+            <span class="data-value">{{ fundamentals_extra.market_cap_fmt }}{{ source_badge(fundamental_sources.market_cap) }}</span>
         </div>
         {% endif %}
         <div class="data-row">
             <span class="data-label"><abbr title="Current Price divided by Last Year's Earnings.">Trailing P/E:</abbr></span>
-            <span class="data-value">{% if stock.trailing_pe %}{{ stock.trailing_pe|round(2) }}{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.trailing_pe %}{{ stock.trailing_pe|round(2) }}{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.trailing_pe) }}</span>
         </div>
         <div class="data-row">
             <span class="data-label"><abbr title="Current Price divided by Next Year's Estimated Earnings.">Forward P/E:</abbr></span>
-            <span class="data-value">{% if stock.forward_pe %}{{ stock.forward_pe|round(2) }}{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.forward_pe %}{{ stock.forward_pe|round(2) }}{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.forward_pe) }}</span>
         </div>
         <div class="data-row">
             <span class="data-label"><abbr title="Custom Calculation: P/E divided by earnings growth plus dividend yield. Blank when the latest quarter's growth is above 100%, a one-off rebound.">Peter Lynch PEG:</abbr></span>
@@ -161,7 +162,7 @@
         </div>
         <div class="data-row">
             <span class="data-label"><abbr title="Price divided by the literal net asset value of the company.">Price-to-Book:</abbr></span>
-            <span class="data-value">{% if stock.price_to_book %}{{ stock.price_to_book|round(2) }}{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.price_to_book %}{{ stock.price_to_book|round(2) }}{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.price_to_book) }}</span>
         </div>
         {% if fundamentals_extra.trailing_eps is not none %}
         <div class="divider-line"></div>
@@ -182,11 +183,11 @@
         <h3>Profitability &amp; Growth</h3>
         <div class="data-row">
             <span class="data-label">Profit Margin:</span>
-            <span class="data-value">{% if stock.profit_margin %}{{ (stock.profit_margin * 100)|round(1) }}%{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.profit_margin %}{{ (stock.profit_margin * 100)|round(1) }}%{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.profit_margin) }}</span>
         </div>
         <div class="data-row">
             <span class="data-label"><abbr title="Return on Equity: How well management generates returns on your investment.">ROE:</abbr></span>
-            <span class="data-value">{% if stock.roe %}{{ (stock.roe * 100)|round(1) }}%{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.roe %}{{ (stock.roe * 100)|round(1) }}%{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.roe) }}</span>
         </div>
         {% if fundamentals_extra.roa is not none %}
         <div class="data-row">
@@ -196,7 +197,7 @@
         {% endif %}
         <div class="data-row">
             <span class="data-label">Revenue Growth (YoY):</span>
-            <span class="data-value">{% if stock.revenue_growth %}{{ (stock.revenue_growth * 100)|round(1) }}%{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.revenue_growth %}{{ (stock.revenue_growth * 100)|round(1) }}%{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.revenue_growth) }}</span>
         </div>
         {% if fundamentals_extra.earnings_growth is not none %}
         <div class="data-row">
@@ -210,11 +211,11 @@
         <h3>Financial Health</h3>
         <div class="data-row">
             <span class="data-label"><abbr title="Total Debt divided by Total Equity. > 2.0 can be risky in high interest environments.">Debt-to-Equity:</abbr></span>
-            <span class="data-value">{% if stock.debt_to_equity %}{{ stock.debt_to_equity|round(2) }}{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.debt_to_equity %}{{ stock.debt_to_equity|round(2) }}{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.debt_to_equity) }}</span>
         </div>
         <div class="data-row">
             <span class="data-label"><abbr title="Current Assets divided by Current Liabilities. > 1.0 means they can pay short-term bills.">Current Ratio:</abbr></span>
-            <span class="data-value">{% if stock.current_ratio %}{{ stock.current_ratio|round(2) }}{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.current_ratio %}{{ stock.current_ratio|round(2) }}{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.current_ratio) }}</span>
         </div>
         {% if fundamentals_extra.quick_ratio is not none %}
         <div class="data-row">
@@ -269,7 +270,7 @@
         {% if fundamentals_extra.ex_dividend_date_fmt %}
         <div class="data-row">
             <span class="data-label">Ex-Dividend Date:</span>
-            <span class="data-value">{{ fundamentals_extra.ex_dividend_date_fmt }}</span>
+            <span class="data-value">{{ fundamentals_extra.ex_dividend_date_fmt }}{{ source_badge(fundamental_sources.ex_dividend_date) }}</span>
         </div>
         {% endif %}
     </div>
@@ -278,19 +279,19 @@
         <h3>Market Sentiment</h3>
         <div class="data-row">
             <span class="data-label">Wall Street Target:</span>
-            <span class="data-value">{{ display_price(stock.target_price, stock.currency) }}</span>
+            <span class="data-value">{{ display_price(stock.target_price, stock.currency) }}{{ source_badge(fundamental_sources.target_price) }}</span>
         </div>
         <div class="data-row">
             <span class="data-label">Analyst Rating:</span>
-            <span class="data-value">{{ stock.analyst_rating }}</span>
+            <span class="data-value">{{ stock.analyst_rating }}{{ source_badge(fundamental_sources.analyst_rating) }}</span>
         </div>
         <div class="data-row">
             <span class="data-label"><abbr title="Percentage of shares shorted. >10% indicates high pessimism and volatility risk.">Short Interest:</abbr></span>
-            <span class="data-value">{% if stock.short_interest %}{{ (stock.short_interest * 100)|round(2) }}%{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.short_interest %}{{ (stock.short_interest * 100)|round(2) }}%{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.short_interest) }}</span>
         </div>
         <div class="data-row">
             <span class="data-label"><abbr title="Percentage owned by 'Smart Money' (Hedge funds, mutual funds).">Inst. Ownership:</abbr></span>
-            <span class="data-value">{% if stock.institutional_ownership %}{{ (stock.institutional_ownership * 100)|round(1) }}%{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.institutional_ownership %}{{ (stock.institutional_ownership * 100)|round(1) }}%{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.institutional_ownership) }}</span>
         </div>
         {% if fundamentals_extra.insider_ownership is not none %}
         <div class="data-row">
@@ -300,7 +301,7 @@
         {% endif %}
         <div class="data-row">
             <span class="data-label"><abbr title="Volatility relative to the S&P500. Beta > 1 is more volatile, Beta < 1 is safer.">Beta (Risk):</abbr></span>
-            <span class="data-value">{% if stock.beta %}{{ stock.beta|round(2) }}{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.beta is not none %}{{ stock.beta|round(2) }}{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.beta) }}</span>
         </div>
         {% if fundamentals_extra.average_volume_fmt %}
         <div class="data-row">

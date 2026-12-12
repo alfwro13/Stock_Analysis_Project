@@ -20,8 +20,13 @@ def record(conn, dataset: Dataset, key: str, fields: Dict[str, Fetched]) -> None
 
 
 def lookup(dataset: Dataset, key: str, fields: Iterable[str]) -> Dict[str, str]:
-    recorded = store.provenance_sources(dataset.value, key)
+    recorded = non_yahoo(dataset, key)
     return {field: recorded.get(field, YAHOO) for field in fields}
+
+
+def non_yahoo(dataset: Dataset, key: str) -> Dict[str, str]:
+    """{field: source} of the key's values that do not come from Yahoo."""
+    return store.provenance_sources(dataset.value, key)
 
 
 def lookup_all(dataset: Dataset, field: str) -> Dict[str, str]:

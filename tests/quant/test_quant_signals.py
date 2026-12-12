@@ -14,6 +14,7 @@ import pytest
 
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
 from data_sources import provenance
+from data_sources.fundamentals import GAP_FIELDS, WHOLE_DUMP_FIELDS
 from data_sources.types import Dataset, Fetched
 from db import database as _db
 from quant import quant_signals
@@ -136,19 +137,19 @@ def test_run_all_still_analyses_a_file_it_cannot_read(tmp_path):
     assert {c.args[0] for c in mock_analyze.call_args_list} == {"BROKEN"}
 
 
+def _fundamentals(**values):
+    """The resolver's answer for a ticker with no figures, with `values` on top, all from Yahoo."""
+    columns = {**{field: None for field in GAP_FIELDS + WHOLE_DUMP_FIELDS}, "free_cash_flow": None, "operating_cash_flow": None,
+               "peter_lynch_peg": None, "analyst_rating": "NONE", **values}
+    return {field: Fetched(value=value, source="yahoo", fetched_at=0.0) for field, value in columns.items()}
+
+
 _SAVE_TO_DB_DEFAULTS = dict(
     company_name="Test Co", sector="Technology", country="US", currency="USD", quote_type="EQUITY",
     price=100.0, ma5=None, ma10=None, ma21=None, ma50=None, ma200=None,
     trend_50d="Neutral", trend_200d="Neutral", rsi=None, stop_loss=None,
-    fifty_two_week_low=None, fifty_two_week_high=None,
-    trailing_pe=None, forward_pe=None, peter_lynch_peg=None, price_to_book=None,
-    price_to_sales=None, free_cash_flow=None, market_cap=None,
-    profit_margin=None, roe=None, revenue_growth=None, debt_to_equity=None, current_ratio=None,
-    operating_cash_flow=None,
-    ytd_return=None, total_assets=None, nav_price=None, expense_ratio=None,
-    dividend_yield=None, ex_dividend_date=None, target_price=None, analyst_rating="none",
-    next_earnings=Fetched(value=None, source="yahoo", fetched_at=0.0),
-    short_interest=None, institutional_ownership=None, beta=None, yield_correlation=None,
+    fundamentals=_fundamentals(), ytd_return=None, total_assets=None, nav_price=None,
+    next_earnings=Fetched(value=None, source="yahoo", fetched_at=0.0), yield_correlation=None,
     score=50, signal="NEUTRAL", notes="", tags_json="[]",
 )
 
@@ -256,10 +257,10 @@ class TestSaveToDbStoresMarketCap:
             conn.close()
 
     def test_stores_the_market_cap_and_a_later_missing_one_writes_null(self):
-        QuantEngine().save_to_db(self.TICKER, **dict(_SAVE_TO_DB_DEFAULTS, market_cap=2.5e9))
+        QuantEngine().save_to_db(self.TICKER, **dict(_SAVE_TO_DB_DEFAULTS, fundamentals=_fundamentals(market_cap=2.5e9)))
         assert self._stored() == 2.5e9
 
-        QuantEngine().save_to_db(self.TICKER, **dict(_SAVE_TO_DB_DEFAULTS, market_cap=None))
+        QuantEngine().save_to_db(self.TICKER, **_SAVE_TO_DB_DEFAULTS)
         assert self._stored() is None
 
 

@@ -891,6 +891,14 @@ def test_clamp_beta_clamps_low():
 
 
 @pytest.mark.utils
+def test_clamp_beta_scales_a_negative_beta_by_its_size():
+    from utils import clamp_beta
+    assert clamp_beta(-3.83) == pytest.approx(2.0)
+    assert clamp_beta(-1.2) == pytest.approx(1.2)
+    assert clamp_beta(-0.209) == pytest.approx(0.5)
+
+
+@pytest.mark.utils
 def test_clamp_beta_none_returns_default():
     from utils import clamp_beta
     assert clamp_beta(None) == pytest.approx(1.0)

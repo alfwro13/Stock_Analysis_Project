@@ -10,7 +10,7 @@ import pandas as pd
 
 from constants import (DAILY_DIVIDEND_COLUMN, DATA_SOURCE_CHECK_DIGEST_MAX_LINES, DATA_SOURCE_CHECK_SNAPSHOT_MAX_SESSIONS,
                        DATA_SOURCE_CHECK_UK_DAYS)
-from data_sources import collector, finviz, lsedata, router
+from data_sources import collector, finviz, lsedata, provenance, router
 from data_sources.registry import market_of
 from data_sources.types import Dataset, Market
 from db import data_source_checks as checks
@@ -262,6 +262,9 @@ def run_data_source_check() -> dict:
     run_id = checks.start_run(store.utc_stamp(now), checked_on)
     us, uk = check_tickers()
     signals = checks.signal_rows(us)
+    for ticker, row in signals.items():
+        for field in provenance.non_yahoo(Dataset.INFO, ticker):
+            row[field] = None  # filled by finviz because Yahoo gave none: there is no Yahoo value to compare
     rows: list[tuple] = []
 
     def add(ticker: str, source: str, found: list[tuple]) -> None:

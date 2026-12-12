@@ -574,11 +574,11 @@ def sanitize_floats(obj):
 
 
 def clamp_beta(raw: Any, lo: float = 0.5, hi: float = 2.0, default: float = 1.0) -> float:
-    """Guards against empty strings / SQLite None for the beta column, which raises ValueError inside float()."""
+    """A beta's size as a threshold multiplier: an inverse fund (beta -3.8) swings as widely as its positive twin, so the sign is dropped. `default` when the beta is missing or unreadable (SQLite NULL, empty string)."""
     try:
         if raw is None:
             return default
-        return max(lo, min(hi, float(raw)))
+        return max(lo, min(hi, abs(float(raw))))
     except (TypeError, ValueError):
         return default
 

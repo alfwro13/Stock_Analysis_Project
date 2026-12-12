@@ -164,8 +164,12 @@ def _format_fundamentals_extra(raw: dict) -> dict:
     }
 
 
-def _load_fundamentals_extra(ticker: str) -> dict:
+def _load_fundamentals_extra(ticker: str, stock_data: Optional[dict] = None) -> dict:
+    """Display values of the Yahoo dump's extras; market cap and ex-dividend date fall back to the stored stock_signals ones, which another source may have filled."""
     raw = cached_fundamentals_extra(ticker) or {}
+    for field in ("market_cap", "ex_dividend_date"):
+        if raw.get(field) is None:
+            raw[field] = (stock_data or {}).get(field)
     try:
         return _format_fundamentals_extra(raw)
     except Exception:

@@ -8,8 +8,9 @@ from config import HISTORICAL_DIR, INTRADAY_DIR
 from db.database import get_connection
 from db.account_store import get_holding_price_limits_for_ticker
 from constants import ANALYST_ACTIONS_SHOWN
-from data_sources import analyst
+from data_sources import analyst, provenance
 from data_sources.earnings import TIMING_TEXT, eps_text
+from data_sources.types import Dataset
 from db.data_source_stores import earnings_event, earnings_history
 from utils import measure_request_stage, safe_ticker_filename, upcoming_iso_date
 from visuals.ticker_charts import (
@@ -68,6 +69,11 @@ def earnings_panel(ticker, stock_data):
             "rev_act": "\u2014" if quarter["rev_act"] is None else _dcf_money(quarter["rev_act"], currency),
         })
     return {"upcoming": upcoming, "rows": rows}
+
+
+def fundamental_source_labels(ticker):
+    """{stock_signals column: source name} of the fundamentals that do not come from Yahoo."""
+    return {field: analyst.source_label(source) for field, source in provenance.non_yahoo(Dataset.INFO, ticker).items()}
 
 
 def analyst_panel(ticker, stock_data):

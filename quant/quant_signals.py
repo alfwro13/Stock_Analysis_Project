@@ -14,11 +14,11 @@ from config import HISTORICAL_DIR, FUNDAMENTALS_DIR
 from data_sources import provenance
 from data_sources.types import Dataset, Fetched
 from db.database import get_connection, get_universe_tickers, log_score_event
-from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction, log_price_to_book_replacements
+from helpers.fundamentals_helpers import log_price_to_book_replacements
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
 )
-from utils import age_bounded_info, contained_ticker_path, ex_dividend_iso_date, is_synthetic_ticker, listing_identity, listing_name, normalize_ticker
+from utils import age_bounded_info, contained_ticker_path, is_synthetic_ticker, listing_identity, listing_name, normalize_ticker
 from constants import (
     DAILY_BAR_COLUMNS, MACRO_HIGH_IMPACT, QUANT_SCAN_ALWAYS_TICKERS,
     RSI_HEALTHY_MIN, RSI_HEALTHY_MAX,
@@ -553,51 +553,18 @@ class QuantEngine:
             
             sector = (info.get('category') or info.get('sector') or 'Fund') if is_fund else (info.get('sector') or None)
             
-            fifty_two_week_low = info.get('fiftyTwoWeekLow', None)
-            fifty_two_week_high = info.get('fiftyTwoWeekHigh', None)
-            
             country_raw = info.get('country') or None
             country = "UK" if country_raw == "United Kingdom" else ("US" if country_raw == "United States" else country_raw)
             
             ytd_return = info.get('ytdReturn', None)
             total_assets = info.get('totalAssets', None)
             nav_price = info.get('navPrice', None)
-            expense_ratio = info.get('expenseRatio', info.get('annualReportExpenseRatio', None))
 
-            trailing_pe = None if is_fund else info.get('trailingPE')
-            forward_pe = info.get('forwardPE', None)
-            price_to_book, price_to_sales = currency_safe_price_ratios(info, currency, ticker)
-            free_cash_flow = info.get('freeCashflow', None)
-            market_cap = info.get('marketCap', None)
-            profit_margin = info.get('profitMargins', None)
-            roe = info.get('returnOnEquity', None)
-            revenue_growth = info.get('revenueGrowth', None)
-            earnings_growth = info.get('earningsGrowth', None)
-            debt_to_equity = info.get('debtToEquity', None)
-            current_ratio = info.get('currentRatio', None)
-            operating_cash_flow = info.get('operatingCashflow', None)
-            
-            dividend_yield = dividend_yield_fraction(info)
-
-            ex_dividend_date = ex_dividend_iso_date(info)
-            target_price = info.get('targetMeanPrice', None)
-            analyst_rating = (info.get('recommendationKey') or 'None').upper()
-            
-            from data_sources.earnings import next_earnings as resolve_next_earnings  # at module level this is circular: data_sources.registry imports daily_history_writer, whose imports reach this module
+            # At module level these are circular: data_sources.registry imports daily_history_writer, whose imports reach this module.
+            from data_sources.earnings import next_earnings as resolve_next_earnings
+            from data_sources.fundamentals import resolve_fundamentals
+            fundamentals = resolve_fundamentals(ticker, info, quote_type, currency)
             next_earnings = resolve_next_earnings(ticker, info)
-
-            short_interest = info.get('shortPercentOfFloat', None)
-            institutional_ownership = info.get('heldPercentInstitutions', None)
-            beta = info.get('beta', None)
-
-            # Compute canonical Peter Lynch PEG via shared helper to ensure
-            # identical math across portfolio/watchlist + universe pipelines.
-            peter_lynch_peg = calculate_peter_lynch_peg(
-                forward_pe=forward_pe,
-                trailing_pe=trailing_pe,
-                earnings_growth=earnings_growth,
-                dividend_yield=dividend_yield,
-            )
 
             score = 0
             breakdown = []
@@ -751,13 +718,7 @@ class QuantEngine:
             self.save_to_db(
                 ticker, company_name, sector, country, currency, quote_type,
                 current_price, ma5, ma10, ma21, ma50, ma200, trend_50d, trend_200d, rsi_val, stop_loss,
-                fifty_two_week_low, fifty_two_week_high,
-                trailing_pe, forward_pe, peter_lynch_peg, price_to_book,
-                price_to_sales, free_cash_flow, market_cap,
-                profit_margin, roe, revenue_growth, debt_to_equity, current_ratio, operating_cash_flow,
-                ytd_return, total_assets, nav_price, expense_ratio,
-                dividend_yield, ex_dividend_date, target_price, analyst_rating, next_earnings,
-                short_interest, institutional_ownership, beta, yield_correlation,
+                fundamentals, ytd_return, total_assets, nav_price, next_earnings, yield_correlation,
                 score, signal, notes_html, tags_json
             )
 
@@ -772,17 +733,8 @@ class QuantEngine:
                    price: Optional[float], ma5: Optional[float], ma10: Optional[float], ma21: Optional[float],
                    ma50: Optional[float], ma200: Optional[float],
                    trend_50d: Optional[str], trend_200d: Optional[str], rsi: Optional[float], stop_loss: Optional[float],
-                   fifty_two_week_low: Optional[float], fifty_two_week_high: Optional[float],
-                   trailing_pe: Optional[float], forward_pe: Optional[float],
-                   peter_lynch_peg: Optional[float], price_to_book: Optional[float],
-                   price_to_sales: Optional[float], free_cash_flow: Optional[float], market_cap: Optional[float],
-                   profit_margin: Optional[float], roe: Optional[float], revenue_growth: Optional[float],
-                   debt_to_equity: Optional[float], current_ratio: Optional[float], operating_cash_flow: Optional[float],
-                   ytd_return: Optional[float], total_assets: Optional[float], nav_price: Optional[float],
-                   expense_ratio: Optional[float],
-                   dividend_yield: Optional[float], ex_dividend_date: Optional[str], target_price: Optional[float],
-                   analyst_rating: str, next_earnings: Fetched, short_interest: Optional[float],
-                   institutional_ownership: Optional[float], beta: Optional[float], yield_correlation: Optional[float],
+                   fundamentals: Dict[str, Fetched], ytd_return: Optional[float], total_assets: Optional[float], nav_price: Optional[float],
+                   next_earnings: Fetched, yield_correlation: Optional[float],
                    score: int, signal: str, notes: str, tags_json: str) -> None:
         
         def _clean(v: Any) -> Any:
@@ -801,6 +753,9 @@ class QuantEngine:
             if isinstance(v, (float, int)) and (pd.isna(v) or np.isinf(v)): 
                 return None
             return v
+
+        def figure(column: str) -> Any:
+            return _clean(fundamentals[column].value)
 
         try:
             conn = get_connection()
@@ -866,18 +821,19 @@ class QuantEngine:
                 values = (
                     ticker, timestamp, company_name, sector, country, currency, quote_type,
                     _clean(price), _clean(ma5), _clean(ma10), _clean(ma21), _clean(ma50), _clean(ma200), trend_50d, trend_200d, _clean(rsi), _clean(stop_loss),
-                    _clean(fifty_two_week_low), _clean(fifty_two_week_high),
-                    _clean(trailing_pe), _clean(forward_pe), _clean(peter_lynch_peg), _clean(price_to_book),
-                    _clean(price_to_sales), _clean(free_cash_flow), _clean(market_cap),
-                    _clean(profit_margin), _clean(roe), _clean(revenue_growth), _clean(debt_to_equity), _clean(current_ratio), _clean(operating_cash_flow),
-                    _clean(ytd_return), _clean(total_assets), _clean(nav_price), _clean(expense_ratio),
-                    _clean(dividend_yield), ex_dividend_date, _clean(target_price), analyst_rating, next_earnings.value,
-                    _clean(short_interest), _clean(institutional_ownership), _clean(beta), _clean(yield_correlation),
+                    figure("fifty_two_week_low"), figure("fifty_two_week_high"),
+                    figure("trailing_pe"), figure("forward_pe"), figure("peter_lynch_peg"), figure("price_to_book"),
+                    figure("price_to_sales"), figure("free_cash_flow"), figure("market_cap"),
+                    figure("profit_margin"), figure("roe"), figure("revenue_growth"), figure("debt_to_equity"), figure("current_ratio"), figure("operating_cash_flow"),
+                    _clean(ytd_return), _clean(total_assets), _clean(nav_price), figure("expense_ratio"),
+                    figure("dividend_yield"), fundamentals["ex_dividend_date"].value, figure("target_price"), fundamentals["analyst_rating"].value, next_earnings.value,
+                    figure("short_interest"), figure("institutional_ownership"), figure("beta"), _clean(yield_correlation),
                     int(score), signal, notes, tags_json
                 )
                 
                 cursor.execute(query, values)
                 provenance.record(conn, Dataset.EARNINGS_DATES, ticker, {"next_earnings_date": next_earnings})
+                provenance.record(conn, Dataset.INFO, ticker, fundamentals)
 
                 cleaned_stop_loss = _clean(stop_loss)
                 if cleaned_stop_loss is not None:

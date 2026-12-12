@@ -23,6 +23,23 @@ def dividend_yield_fraction(info: dict) -> Optional[float]:
     return raw / 100.0 if raw is not None else None
 
 
+def fund_expense_ratio_fraction(info: dict) -> Optional[float]:
+    """A fund's yearly fee: Yahoo's `netExpenseRatio` is a percent (0.08 = 0.08%); stored as a fraction."""
+    raw = info.get('netExpenseRatio')
+    return raw / 100.0 if raw is not None else None
+
+
+# Upper bounds of Yahoo's recommendationKey on the 1 (strong buy) to 5 (sell) analyst mean.
+_RATING_BANDS = ((1.5, "STRONG_BUY"), (2.5, "BUY"), (3.5, "HOLD"), (4.5, "UNDERPERFORM"))
+
+
+def analyst_rating_from_mean(mean: Optional[float]) -> Optional[str]:
+    """The analyst_rating Yahoo would give for a mean recommendation on its 1-5 scale."""
+    if mean is None or not 1 <= mean <= 5:
+        return None
+    return next((rating for bound, rating in _RATING_BANDS if mean <= bound), "SELL")
+
+
 def earnings_surprise(actual: Optional[float], estimate: Optional[float]) -> Optional[float]:
     """Actual vs estimate as a fraction of the estimate's size (0.05 = beat by 5%); None without both or with a zero estimate."""
     if actual is None or estimate is None or estimate == 0:

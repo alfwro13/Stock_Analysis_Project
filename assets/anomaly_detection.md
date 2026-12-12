@@ -76,7 +76,7 @@ Each observation is a 6-dimensional vector. The features are computed identicall
 | 3 | `daily_return_pct` | `(Close_t - Close_{t-1}) / Close_{t-1} × 100` | Parquet Close pct_change | `(current_price - df_hist['Close'].iloc[-1]) / df_hist['Close'].iloc[-1] × 100` |
 | 4 | `sma50_dist_pct` | `(Close - SMA50) / SMA50 × 100` | `ta.trend.SMAIndicator`, window=50 | `(current_price - asset_meta['sma_50']) / asset_meta['sma_50'] × 100` |
 | 5 | `hist_vol_20` | `std(log_returns, 20) × √252` | Rolling log-return std, annualised | `asset_meta['hist_vol_20']` from `quant_signals` |
-| 6 | `beta` | Clamped to `[0.5, 2.0]` | `clamp_beta(beta)` from `stock_signals` | `clamp_beta(asset_meta['beta'])` |
+| 6 | `beta` | Absolute value, clamped to `[0.5, 2.0]` | `clamp_beta(beta)` from `stock_signals` | `clamp_beta(asset_meta['beta'])` |
 
 **Feature design rationale:**
 
@@ -86,7 +86,7 @@ Each observation is a 6-dimensional vector. The features are computed identicall
 - `daily_return_pct` is the raw price shock magnitude.
 - `sma50_dist_pct` captures distance from the institutional reference level. A -5% distance (well below SMA50) combined with high volume is structurally different from the same volume at SMA50.
 - `hist_vol_20` provides the volatility regime context. A 5% daily return in a low-vol regime is more anomalous than the same move in a high-vol regime.
-- `beta` normalises market sensitivity. High-beta stocks naturally exhibit larger moves; without beta, a 2× market-beta stock would always score more anomalous than a 0.5× stock during macro events.
+- `beta` normalises market sensitivity. High-beta stocks naturally exhibit larger moves; without beta, a 2× market-beta stock would always score more anomalous than a 0.5× stock during macro events. `utils.clamp_beta()` drops the sign, because an inverse fund (beta -3.8) swings as widely as its positive twin; Crash and Moonshot thresholds are multiplied by the same figure. `beta` in `stock_signals` is Yahoo's, or Finviz's for a US ticker Yahoo gives none for (`data_sources.fundamentals.resolve_fundamentals()`).
 
 **Missing value handling:**  
 If any live feature is unavailable (e.g. `rsi_14` is `None` because the ticker was added before the first overnight quant scan), the following neutral defaults are used:
