@@ -40,6 +40,7 @@ def test_no_route_chain_names_lsedata_and_the_adapter_is_registered():
     assert all("lsedata" not in names for names in registry.ROUTES.values())
 
 
-def test_the_finviz_adapter_is_registered_and_routes_nothing():
+def test_finviz_serves_only_us_quotes_and_only_as_a_background_fallback():
     assert "finviz" in registry.ADAPTERS
     assert all("finviz" not in names for names in registry.ROUTES.values())
+    assert registry.BACKGROUND_FALLBACKS == {(Dataset.QUOTE_SNAPSHOT, Market.US): ("finviz",)}

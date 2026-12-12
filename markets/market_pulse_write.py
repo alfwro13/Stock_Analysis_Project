@@ -9,9 +9,11 @@ from typing import Any, List, NamedTuple, Optional
 import pandas as pd
 
 from notifications import notification_engine
-from config import HISTORICAL_DIR
+from config import HISTORICAL_DIR, load_config
+from constants import DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import upsert_fx_quote
+from helpers.cache_refresh_helpers import request_cache_refresh
 from markets.gilt_engine import GiltDataService
 from markets.market_pulse import SPARKLINE_MAX_POINTS, get_index_tickers
 from markets.market_session_helpers import (
@@ -24,7 +26,7 @@ from markets.market_session_helpers import (
     reported_session,
     resolve_ticker_exchange,
 )
-from time_engine import is_trading_session, last_session_open_utc, reported_bar_still_forming, reported_window_open, ticker_exchange
+from time_engine import is_trading_session, last_session_open_utc, last_settled_session_close_utc, reported_bar_still_forming, reported_window_open, ticker_exchange
 from utils import is_daily_bar_still_forming
 from data_sources import provenance, router
 from data_sources.types import Dataset, Fetched
@@ -33,11 +35,20 @@ from data_sources.yahoo_engine import yahoo_engine
 logger = logging.getLogger(__name__)
 
 _STALE_ALERT_THRESHOLD_SECONDS = 1800
+_STALE_ALERT_MAX_TICKERS = 10
+_STALE_PRICE_ENGINE = "stale_price"
+_FALLBACK_EXCHANGE = "NYSE"  # every ticker a background source quotes today is a US listing
 
 # Non-blocking lock prevents duplicate concurrent fetches without a check-then-set race.
 _FETCH_LOCK = threading.Lock()
 _PENDING_LOCK = threading.Lock()
 _pending_tickers: set = set()
+# Monotonic time of each ticker's last fetch that brought no bars at all: its row stays stale, so every poll would ask Yahoo again during an outage.
+_failed_at: dict = {}
+
+_FALLBACK_LOCK = threading.Lock()
+_fallback_waiting: set = set()
+_fallback_round_at: Optional[float] = None
 
 
 class _Quote(NamedTuple):
@@ -94,6 +105,7 @@ def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn:
                 "UPDATE market_pulse_cache SET extended_price = NULL, extended_change_pts = NULL, extended_change_pct = NULL, "
                 "extended_session = NULL, extended_quote_time = NULL WHERE ticker = ?", (ticker,))
         _record_quote_source(conn, ticker, source, price, ("price", "extended_price") if regular_session else ("price",), time.time())
+        _rearm_stale_alert(conn, ticker)
         if ticker.endswith("=X"):
             upsert_fx_quote(ticker, float(price), time.time(), conn=conn)
         conn.commit()
@@ -139,39 +151,41 @@ def clear_stale_extended_quotes() -> int:
             conn.close()
 
 
-def _maybe_alert_stale_ticker(ticker: str, prior_last_updated: float, now: float, conn: Any) -> None:
-    """Fires a once-per-day notification when a held ticker's fetch has been failing for a
-    while during its own market hours — otherwise a persistently-failing ticker (e.g. a genuine
-    Yahoo Finance data gap) just sits silently stale forever with only a log line no one sees.
-    Checked against the cache row's age *before* this call's own fetch attempt, so a ticker that
-    has simply never been fetched yet (age 0) doesn't false-positive on its very first try."""
-    if ticker in get_index_tickers():
+def _alert_stale_tickers(prior_last_updated: dict, conn: Any) -> None:
+    """One warning per batch naming the tickers whose price has had no update for over _STALE_ALERT_THRESHOLD_SECONDS of their own exchange's open session ({ticker: age epoch before this fetch}). Presence ledger: a ticker is named once, its alert_state row is kept alive while it keeps failing and deleted by its next price write, never re-armed by the calendar day."""
+    now = datetime.now(timezone.utc)
+    overdue: dict = {}
+    for ticker, last_updated in prior_last_updated.items():
+        if last_updated <= 0 or ticker in get_index_tickers():
+            continue
+        exchange = ticker_exchange(ticker)
+        if not is_trading_session(exchange):
+            continue
+        age = now.timestamp() - max(last_updated, last_session_open_utc(exchange).timestamp())
+        if age > _STALE_ALERT_THRESHOLD_SECONDS:
+            overdue[ticker] = round(age / 60)
+    if not overdue:
         return
-    if prior_last_updated <= 0 or (now - prior_last_updated) <= _STALE_ALERT_THRESHOLD_SECONDS:
-        return
-    exchange = ticker_exchange(ticker)
-    if not is_trading_session(exchange):
-        return
-
-    today = datetime.now(timezone.utc).date().isoformat()
-    cursor = conn.cursor()
-    cursor.execute("SELECT state_date FROM alert_state WHERE engine = 'stale_price' AND ticker = ?", (ticker,))
-    row = cursor.fetchone()
-    if row and row["state_date"] == today:
-        return
-
-    cursor.execute(
-        """INSERT INTO alert_state (engine, ticker, last_fired_utc, state_date)
-           VALUES ('stale_price', ?, ?, ?)
-           ON CONFLICT(engine, ticker) DO UPDATE SET last_fired_utc = excluded.last_fired_utc, state_date = excluded.state_date""",
-        (ticker, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), today),
+    today = now.date().isoformat()
+    warned = {row["ticker"] for row in conn.execute("SELECT ticker FROM alert_state WHERE engine = ?", (_STALE_PRICE_ENGINE,))}
+    new = sorted(set(overdue) - warned)
+    conn.executemany(
+        "INSERT INTO alert_state (engine, ticker, last_fired_utc, state_date) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(engine, ticker) DO UPDATE SET state_date = excluded.state_date",
+        [(_STALE_PRICE_ENGINE, ticker, now.strftime("%Y-%m-%d %H:%M:%S"), today) for ticker in overdue],
     )
-    age_minutes = round((now - prior_last_updated) / 60)
-    notification_engine.notify(
-        "stale_price_alert", "Warning",
-        f"{ticker}'s live price hasn't updated in {age_minutes} minutes despite {exchange} being open — the data fetch may be failing for this ticker.",
-        level="warning", conn=conn,
-    )
+    if new:
+        shown = ", ".join(f"{t} ({overdue[t]} min)" for t in new[:_STALE_ALERT_MAX_TICKERS])
+        extra = f" and {len(new) - _STALE_ALERT_MAX_TICKERS} more" if len(new) > _STALE_ALERT_MAX_TICKERS else ""
+        notification_engine.notify(
+            "stale_price_alert", "Warning",
+            f"No live price update for {len(new)} ticker(s) while their exchange is open: {shown}{extra}. The price fetch is failing; the last known price stays on show, marked stale.",
+            level="warning", conn=conn,
+        )
+
+
+def _rearm_stale_alert(conn: Any, ticker: str) -> None:
+    conn.execute("DELETE FROM alert_state WHERE engine = ? AND ticker = ?", (_STALE_PRICE_ENGINE, ticker))
 
 
 def _quote_from_snapshot(ticker: str, snapshot: dict, t_daily: pd.DataFrame, source: str) -> _Quote:
@@ -274,11 +288,11 @@ def _derive_quote(ticker: str, t_daily: pd.DataFrame, t_live: pd.DataFrame,
     return _quote_from_live_feed(ticker, t_daily, t_live, registry_exchange_map)
 
 
-def _quote_is_plausible(ticker: str, quote: _Quote, t_daily: pd.DataFrame) -> bool:
+def _quote_is_plausible(ticker: str, quote: _Quote, t_daily: Optional[pd.DataFrame] = None) -> bool:
     if ticker.endswith("=X") and (not math.isfinite(quote.price) or quote.price <= 0):
         return False
     if abs(quote.change_pct) > 50.0 and not ticker.startswith("^"):
-        daily_closes = [(d.date().isoformat(), round(float(c), 4)) for d, c in t_daily['Close'].tail(2).items()]
+        daily_closes = [(d.date().isoformat(), round(float(c), 4)) for d, c in t_daily['Close'].tail(2).items()] if t_daily is not None else []
         logger.warning(
             "Skipping %s: implausible daily change %.1f%% (possible split mismatch); price=%s change=%s "
             "regular_previous_close=%s market_state=%s daily_closes=%s",
@@ -299,20 +313,18 @@ def _download_frames(tickers: List[str]) -> tuple[dict, dict, set]:
     return daily_dfs, live_dfs, set(mutual_funds)
 
 
-def _load_existing_cache(cursor: Any, tickers: List[str]) -> tuple[dict, dict]:
-    """One query for every ticker's cached price and age, avoiding N+1 lookups."""
-    prices: dict = {}
+def _load_cache_ages(cursor: Any, tickers: List[str]) -> dict:
+    """One query for every ticker's cached age, avoiding N+1 lookups."""
     last_updated: dict = {}
     if tickers:
         placeholders = ','.join('?' for _ in tickers)
         cursor.execute(
-            f"SELECT ticker, price, last_updated FROM market_pulse_cache WHERE ticker IN ({placeholders})",
+            f"SELECT ticker, last_updated FROM market_pulse_cache WHERE ticker IN ({placeholders})",
             tickers,
         )
         for row in cursor.fetchall():
-            prices[row['ticker']] = row['price']
             last_updated[row['ticker']] = row['last_updated']
-    return prices, last_updated
+    return last_updated
 
 
 def _frames_for_ticker(ticker: str, daily_dfs: dict, live_dfs: dict, index_tickers: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -334,16 +346,13 @@ def _frames_for_ticker(ticker: str, daily_dfs: dict, live_dfs: dict, index_ticke
     return t_daily, t_live
 
 
-def _touch_unfetched_ticker(cursor: Any, ticker: str, index_tickers: dict, existing_cache: dict, current_time: float) -> None:
-    if ticker in existing_cache and existing_cache[ticker]:
-        cursor.execute("UPDATE market_pulse_cache SET last_updated = ? WHERE ticker = ?", (current_time, ticker))
-    elif ticker in existing_cache:
-        cursor.execute("UPDATE market_pulse_cache SET last_updated = 0 WHERE ticker = ?", (ticker,))
-    else:
-        cursor.execute(
-            "INSERT INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (ticker, index_tickers.get(ticker, ticker), 0.0, 0.0, 0.0, 1, 0)
-        )
+def _seed_unfetched_ticker(cursor: Any, ticker: str, index_tickers: dict) -> None:
+    """A failed fetch leaves a stored price and its age untouched; only a ticker with no row yet gets an empty one."""
+    cursor.execute(
+        "INSERT INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated) VALUES (?, ?, 0.0, 0.0, 0.0, 1, 0) "
+        "ON CONFLICT(ticker) DO NOTHING",
+        (ticker, index_tickers.get(ticker, ticker)),
+    )
 
 
 def _write_pulse_row(cursor: Any, conn: Any, ticker: str, name: str, quote: _Quote, current_time: float) -> None:
@@ -371,6 +380,7 @@ def _write_pulse_row(cursor: Any, conn: Any, ticker: str, name: str, quote: _Quo
           quote.market_state, quote.extended_price, quote.extended_change_pts, quote.extended_change_pct,
           quote.extended_session, quote.extended_quote_time, quote.quote_time))
     _record_quote_source(conn, ticker, quote.source, quote.price, ("price", "extended_price"), current_time)
+    _rearm_stale_alert(conn, ticker)
     if ticker.endswith("=X"):
         upsert_fx_quote(ticker, quote.price, time.time(), conn=conn)
 
@@ -457,9 +467,78 @@ def _save_gilt_pulse(cursor: Any, index_tickers: dict, current_time: float) -> N
         logger.error("[MARKET PULSE BACKGROUND] FT Gilt pipeline execution failed: %s", ex)
 
 
-def fetch_and_save_pulse(tickers_to_fetch: List[str], wait_seconds: Optional[float] = None) -> bool:
-    """Fetches live ticks from Yahoo Finance and saves to DB; UK10YG is sourced exclusively from FT.com. While another fetch runs, the tickers are queued for that fetch to take after its own batch instead of being dropped (one poll fires a held and a Markets refresh at once). With wait_seconds a caller that needs the quotes waits up to that long for the running fetch, which has taken its tickers by the time it lets go; True when the tickers were fetched, False when they were only queued. A ticker asked for again after the running fetch already took it counts as fetched (its quote is seconds old) and is not fetched twice."""
+def _skip_recent_failures(tickers: List[str]) -> List[str]:
+    retry_seconds = load_config()["PERFORMANCE"]["CACHE_REFRESH_RETRY_SECONDS"]
+    now = time.monotonic()
     with _PENDING_LOCK:
+        for ticker in [t for t, failed in _failed_at.items() if now - failed >= retry_seconds]:
+            del _failed_at[ticker]
+        return [t for t in tickers if t not in _failed_at]
+
+
+def _request_fallback_quotes(tickers: List[str]) -> None:
+    """Hands tickers Yahoo did not answer to the background worker that asks the next source, at most one round per DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS; tickers missed between two rounds wait for the next one. No caller waits for the answer."""
+    wanted = router.background_tickers(Dataset.QUOTE_SNAPSHOT, tickers)
+    if not wanted:
+        return
+    with _FALLBACK_LOCK:
+        _fallback_waiting.update(wanted)
+        if _fallback_round_at is not None and time.monotonic() - _fallback_round_at < DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS:
+            return
+    request_cache_refresh("quote_fallback", _run_fallback_round)
+
+
+def _fallback_due(tickers: List[str]) -> List[str]:
+    """Tickers whose cached price still needs a fallback: over two refresh intervals old while the exchange is open (one failed Yahoo call is not an outage), taken before the last close while it is shut. Judged on the exchange calendar, since the cached Yahoo session state is as old as the outage. Before the open nothing is due: the source's price and change are not known to be the last session's then."""
+    market_open = is_trading_session(_FALLBACK_EXCHANGE)
+    if not market_open and is_trading_session(_FALLBACK_EXCHANGE, include_premarket=True):
+        return []
+    if market_open:
+        refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
+        needed_since = time.time() - 2 * refresh_rate
+    else:
+        needed_since = last_settled_session_close_utc(_FALLBACK_EXCHANGE).timestamp()
+    conn = None
+    try:
+        conn = get_connection()
+        ages = _load_cache_ages(conn.cursor(), tickers)
+    finally:
+        if conn:
+            conn.close()
+    return [t for t in tickers if ages.get(t, 0) < needed_since]
+
+
+def _run_fallback_round() -> bool:
+    global _fallback_round_at
+    with _FALLBACK_LOCK:
+        waiting = sorted(_fallback_waiting)
+        _fallback_waiting.clear()
+    due = _fallback_due(waiting)
+    if not due:
+        return True
+    with _FALLBACK_LOCK:
+        _fallback_round_at = time.monotonic()
+    found = router.get_background(Dataset.QUOTE_SNAPSHOT, due)
+    written = 0
+    for ticker, fetched in found.items():
+        snapshot = fetched.value
+        quote = _Quote(snapshot["regular_price"], snapshot["regular_change"], snapshot["regular_change_pct"],
+                       regular_previous_close=snapshot["regular_previous_close"], source=fetched.source)
+        # A Yahoo quote written while the round ran is newer than the one this round asked for.
+        if not _fallback_due([ticker]) or not _quote_is_plausible(ticker, quote):
+            continue
+        upsert_live_price(ticker, ticker, quote.price, quote.regular_previous_close, source=fetched.source, quote_time=snapshot["regular_market_time"])
+        written += 1
+    logger.info("[MARKET PULSE] Background source quotes: %d of %d ticker(s) Yahoo did not answer were priced", written, len(due))
+    return True
+
+
+def fetch_and_save_pulse(tickers_to_fetch: List[str], wait_seconds: Optional[float] = None) -> bool:
+    """Fetches live ticks from Yahoo Finance and saves to DB; UK10YG is sourced exclusively from FT.com. While another fetch runs, the tickers are queued for that fetch to take after its own batch instead of being dropped (one poll fires a held and a Markets refresh at once). With wait_seconds a caller that needs the quotes waits up to that long for the running fetch, which has taken its tickers by the time it lets go; True when the tickers were fetched, False when they were only queued. A ticker asked for again after the running fetch already took it counts as fetched (its quote is seconds old) and is not fetched twice. A caller that waits also asks Yahoo again for a ticker held back after a failed fetch."""
+    with _PENDING_LOCK:
+        if wait_seconds is not None:
+            for ticker in tickers_to_fetch:
+                _failed_at.pop(ticker, None)
         _pending_tickers.update(tickers_to_fetch)
     while True:
         acquired = _FETCH_LOCK.acquire(blocking=False) or (wait_seconds is not None and _FETCH_LOCK.acquire(timeout=wait_seconds))
@@ -483,12 +562,20 @@ def fetch_and_save_pulse(tickers_to_fetch: List[str], wait_seconds: Optional[flo
                 return True
 
 
+def _hold_back(tickers: List[str]) -> None:
+    now = time.monotonic()
+    with _PENDING_LOCK:
+        _failed_at.update(dict.fromkeys(tickers, now))
+
+
 def _fetch_batch(tickers_to_fetch: List[str]) -> None:
     conn = None
+    handle_gilt = "UK10YG" in tickers_to_fetch
+    tickers_to_fetch = _skip_recent_failures([t for t in tickers_to_fetch if t != "UK10YG"])
+    with_bars: set = set()
+    answered: set = set()
     try:
         index_tickers = get_index_tickers()
-        handle_gilt = "UK10YG" in tickers_to_fetch
-        tickers_to_fetch = [t for t in tickers_to_fetch if t != "UK10YG"]
 
         registry_exchange_map = build_registry_exchange_map()
         daily_dfs, live_dfs, mutual_funds = _download_frames(tickers_to_fetch)
@@ -496,7 +583,7 @@ def _fetch_batch(tickers_to_fetch: List[str]) -> None:
         conn = get_connection()
         cursor = conn.cursor()
         current_time: float = time.time()
-        existing_cache, existing_last_updated = _load_existing_cache(cursor, tickers_to_fetch)
+        existing_last_updated = _load_cache_ages(cursor, tickers_to_fetch)
 
         for ticker in tickers_to_fetch:
             try:
@@ -504,12 +591,13 @@ def _fetch_batch(tickers_to_fetch: List[str]) -> None:
 
                 if t_daily.empty:
                     # No daily data at all — transient outage or genuinely invalid ticker.
-                    _maybe_alert_stale_ticker(ticker, existing_last_updated.get(ticker, 0), current_time, conn)
-                    _touch_unfetched_ticker(cursor, ticker, index_tickers, existing_cache, current_time)
+                    _seed_unfetched_ticker(cursor, ticker, index_tickers)
                     continue
+                with_bars.add(ticker)
 
                 quote = _derive_quote(ticker, t_daily, t_live, registry_exchange_map, ticker in mutual_funds)
                 if quote is not None:
+                    answered.add(ticker)
                     if not _quote_is_plausible(ticker, quote, t_daily):
                         continue
                     _write_pulse_row(cursor, conn, ticker, index_tickers.get(ticker, ticker), quote, current_time)
@@ -528,8 +616,15 @@ def _fetch_batch(tickers_to_fetch: List[str]) -> None:
             _save_gilt_pulse(cursor, index_tickers, current_time)
 
         conn.commit()
+        _alert_stale_tickers({t: existing_last_updated.get(t, 0) for t in tickers_to_fetch if t not in answered}, conn)
+        conn.commit()
     except Exception as e:
         logger.error("[MARKET PULSE BACKGROUND] Batch download failed: %s", e)
     finally:
         if conn:
             conn.close()
+        _hold_back([t for t in tickers_to_fetch if t not in with_bars])
+        try:
+            _request_fallback_quotes([t for t in tickers_to_fetch if t not in answered])
+        except Exception as e:
+            logger.error("[MARKET PULSE] Background source quotes could not be queued: %s", e)

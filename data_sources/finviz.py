@@ -15,12 +15,15 @@ import pandas as pd
 import requests
 from finvizfinance import util as finviz_util
 from finvizfinance.quote import Statements, finvizfinance
+from finvizfinance.screener.custom import Custom
 from finvizfinance.screener.financial import Financial
 
 from config import load_config
 from constants import DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS, FINVIZ_MIN_REQUEST_INTERVAL_SECONDS
 from data_sources import health
 from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
+from data_sources.types import Dataset, Fetched, Market, QuoteSnapshot
+from db.data_sources import verified_symbols
 from helpers.fundamentals_helpers import yahoo_country_name, yahoo_sector_name
 from helpers.outbound_fetch_helpers import FetchRedirected, FetchRefused, fetch_body
 from time_engine import localize_naive_to_utc, utc_to_exchange_local
@@ -36,7 +39,10 @@ COOLDOWN_SECONDS = 120.0
 MAX_COOLDOWN_SECONDS = 86400
 MAX_BODY_BYTES = 4 * 1024 * 1024
 # The paths finvizfinance builds, as finviz serves them today: its old paths answer with two redirects, each a request finviz counts.
-PATH_REWRITES = {"/quote.ashx": "/stock", "/api/statement.ashx": "/api/statement", "/screener.ashx": "/screener/stocks"}
+PATH_REWRITES = {"/quote.ashx": "/stock", "/api/statement.ashx": "/api/statement", "/screener.ashx": "/screener/stocks", "/screener/etf": "/screener/etf"}
+QUOTE_SCREENS = (Custom.url, f"https://{HOST}/screener/etf")  # the stock screener leaves ETFs out
+QUOTE_COLUMNS = (1, 65, 66, 81)  # Ticker, Price, Change, Previous Close
+QUOTE_EMPTY_ROUND_TICKERS = 5  # an empty answer for fewer tickers than this may be delistings, for this many it is a changed page
 # Yahoo-style US symbols (class shares as BRK-B); anything else never reaches finviz.
 _SYMBOL = re.compile(r"[A-Z][A-Z0-9]{0,5}(-[A-Z]{1,2})?")
 _WALL_MARKERS = ("Just a moment", "cf-chl", "challenge-platform")
@@ -577,10 +583,10 @@ def statements(ticker: str, kind: str = "I", period: str = "A") -> Optional[pd.D
     return frame
 
 
-def _record_answered(session: _GateSession, parsed: bool) -> None:
+def _record_answered(session: _GateSession, parsed: bool, dataset: str = "earnings_calendar") -> None:
     """One screener call spans several pages: every answered page is a call, and the last one failed when the answer did not parse."""
     for index in range(session.answered):
-        GATE.record_call(session.interface, "ok" if parsed or index < session.answered - 1 else "failed", dataset="earnings_calendar")
+        GATE.record_call(session.interface, "ok" if parsed or index < session.answered - 1 else "failed", dataset=dataset)
 
 
 def earnings_calendar(periods: tuple = CALENDAR_PERIODS) -> Optional[list[dict]]:
@@ -614,12 +620,65 @@ def earnings_calendar(periods: tuple = CALENDAR_PERIODS) -> Optional[list[dict]]
     return rows
 
 
+def quote_rows(frame: Optional[pd.DataFrame]) -> dict[str, QuoteSnapshot]:
+    """{ticker: regular-session quote} of one screener page; it prints no session, extended-hours or trade time, so those stay None."""
+    found: dict[str, QuoteSnapshot] = {}
+    for row in _records(frame):
+        ticker = str(row.get("Ticker") or "").strip().upper()
+        price, previous = _number_or_none(row.get("Price")), _number_or_none(row.get("Prev Close"))
+        if not ticker or not price or not previous or price <= 0 or previous <= 0:
+            continue
+        change = price - previous
+        found[ticker] = {
+            "market_state": None, "regular_price": price, "regular_change": change, "regular_change_pct": change / previous * 100.0,
+            "regular_previous_close": previous, "regular_market_time": None,
+            "pre_market_price": None, "pre_market_change": None, "pre_market_change_pct": None, "pre_market_time": None,
+            "post_market_price": None, "post_market_change": None, "post_market_change_pct": None, "post_market_time": None,
+        }
+    return found
+
+
+def quotes(tickers: list[str]) -> dict[str, QuoteSnapshot]:
+    """Regular-session quotes, 20 tickers a request: the stock screener first, then the ETF screener for the tickers it left out. A failed request or page ends the round with the quotes read so far. Background workers only: the 4 s pacing does not fit a web request."""
+    found: dict[str, QuoteSnapshot] = {}
+    wanted = [t for t in dict.fromkeys(tickers) if _SYMBOL.fullmatch(t)]
+    with _gate_session() as session:
+        for url in QUOTE_SCREENS:
+            missing = [t for t in wanted if t not in found]
+            for start in range(0, len(missing), Custom.size):
+                screen = Custom()
+                screen.url = url
+                screen.set_filter(ticker=",".join(missing[start:start + Custom.size]))
+                try:
+                    frame = screen.screener_view(columns=list(QUOTE_COLUMNS), verbose=0, sleep_sec=0)
+                    rows = quote_rows(frame)
+                    if not rows and frame is not None and not frame.empty:
+                        raise ValueError("no readable quote")
+                except (FinvizError, BreakerOpenError, GateBusyError) as e:
+                    _record_answered(session, True, Dataset.QUOTE_SNAPSHOT.value)
+                    logger.info("finviz quotes: %s", e)
+                    return found
+                except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+                    _record_answered(session, False, Dataset.QUOTE_SNAPSHOT.value)
+                    logger.warning("finviz quotes did not parse (%s); finviz may have changed its pages", type(e).__name__)
+                    health.parse_failed(SOURCE, LABEL)
+                    return found
+                found.update(rows)
+        _record_answered(session, True, Dataset.QUOTE_SNAPSHOT.value)
+    if found:
+        health.parse_ok(SOURCE)
+    elif session.answered and len(wanted) >= QUOTE_EMPTY_ROUND_TICKERS:
+        logger.warning("finviz listed none of %d verified tickers; finviz may have changed its pages", len(wanted))
+        health.parse_failed(SOURCE, LABEL)
+    return found
+
+
 class FinvizAdapter:
-    """finviz quote pages, statements and the earnings calendar for US listings, through finvizfinance on the gate session; no router datasets yet (the Data Sources plan routes finviz in Phase C)."""
+    """finviz quote pages, statements, the earnings calendar and quotes for US listings, through finvizfinance on the gate session. Quotes are its one router dataset, as a background fallback (registry.BACKGROUND_FALLBACKS)."""
 
     name = SOURCE
     label = LABEL
-    capabilities: dict = {}
+    capabilities = {Dataset.QUOTE_SNAPSHOT: frozenset({Market.US})}
 
     def unavailable(self) -> Optional[str]:
         if not limits()["enabled"]:
@@ -628,8 +687,17 @@ class FinvizAdapter:
             return "cooling down"
         return None
 
-    def fetch(self, dataset, ticker: str, **params):
-        raise ValueError(f"finviz does not serve {getattr(dataset, 'value', dataset)} on the router")
+    def fetch(self, dataset: Dataset, ticker: str, **params) -> Optional[Fetched]:
+        return self.fetch_many(dataset, [ticker]).get(ticker)
+
+    def fetch_many(self, dataset: Dataset, tickers: list[str], **params) -> dict[str, Fetched]:
+        """Only tickers whose finviz symbol the Data Source Collector verified: an unchecked symbol could be another company's."""
+        if dataset is not Dataset.QUOTE_SNAPSHOT:
+            raise ValueError(f"finviz does not serve {getattr(dataset, 'value', dataset)} on the router")
+        verified = verified_symbols(SOURCE, tickers)
+        found = quotes([t for t in tickers if t in verified]) if verified else {}
+        now = time.time()
+        return {ticker: Fetched(value=value, source=SOURCE, fetched_at=now) for ticker, value in found.items()}
 
     quote_page = staticmethod(quote_page)
     statements = staticmethod(statements)

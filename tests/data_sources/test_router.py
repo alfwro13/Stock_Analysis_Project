@@ -114,3 +114,31 @@ def test_get_many_drops_excluded_tickers_and_keeps_the_rest(fake_sources):
     got = router.get_many(Dataset.DAILY_BARS, ["AAA.L", "UK10YG"], purpose="store")
     assert set(got) == {"AAA.L"}
     assert bulk.calls[0][2] == ["AAA.L"]
+
+
+class TestBackgroundFallback:
+    """Sources in registry.BACKGROUND_FALLBACKS are asked only through get_background(), never by get() or get_many()."""
+
+    @pytest.fixture
+    def slow(self, fake_sources, monkeypatch):
+        source = fake_sources.add("slow", bulk=True, routed=False)
+        monkeypatch.setattr(router.registry, "BACKGROUND_FALLBACKS", {(D, Market.US): ("slow",)})
+        source.answer(D, {"regular_price": 3.0}, ticker="AAPL")
+        return source
+
+    def test_get_never_asks_a_background_source(self, fake_sources, slow):
+        fake_sources.route(D, Market.US, "main")
+        fake_sources.add("main").fail(D)
+        assert router.get(D, "AAPL", purpose="store") is None
+        assert router.get_many(D, ["AAPL"], purpose="store") == {}
+        assert slow.calls == []
+
+    def test_only_markets_with_a_background_source_are_asked(self, slow):
+        assert router.background_tickers(D, ["AAPL", "VOD.L", "^GSPC", "UK10YG", "AAPL"]) == ["AAPL"]
+        assert {t: f.source for t, f in router.get_background(D, ["AAPL", "MSFT", "VOD.L"]).items()} == {"AAPL": "slow"}
+        assert [c[2] for c in slow.calls] == [["AAPL", "MSFT"]]
+
+    def test_an_unavailable_background_source_gets_nothing(self, slow):
+        slow.unavailable_reason = "disabled"
+        assert router.background_tickers(D, ["AAPL"]) == [] and router.get_background(D, ["AAPL"]) == {}
+        assert slow.calls == []

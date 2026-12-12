@@ -301,6 +301,7 @@ DATA_SOURCE_UPCOMING_EARNINGS_MAX_AGE_DAYS = 4   # an upcoming earnings date cou
 DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS = 4        # Insider Trading Alerts, Analyst Action Alerts and the Stock Detail Analyst actions table use a US ticker's stored finviz rows only while its newest finviz quote page is this many days old or newer (Friday's collector run still counts on Monday); otherwise Yahoo's
 ANALYST_ALERT_DIGEST_MAX_LINES = 30              # Analyst Action Alerts: actions listed by name in one digest before "and N more"
 ANALYST_ACTIONS_SHOWN = 20                       # Stock Detail Analyst actions table: newest stored actions shown
+DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS = 300   # live quotes: shortest time between two rounds of background-source (finviz) quotes for tickers Yahoo did not answer
 DATA_SOURCE_CHECK_UK_DAYS = 14                 # Data Source Check: calendar days of LSE Data UK daily bars fetched per ticker (about 10 sessions; the free key publishes UK days 1-4 days late)
 DATA_SOURCE_CHECK_SNAPSHOT_MAX_SESSIONS = 1    # Data Source Check: NYSE sessions a stored finviz snapshot may trail the newest one and still be compared
 DATA_SOURCE_CHECK_RETENTION_DAYS = 90          # Data Source Check: days data_source_checks and data_source_check_runs rows are kept (Database & File Maintenance)
@@ -343,7 +344,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.281" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.282" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

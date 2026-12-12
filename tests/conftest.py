@@ -504,3 +504,18 @@ def fake_sources(monkeypatch):
     monkeypatch.setattr(registry, "ROUTES", {})
     monkeypatch.setattr(registry, "ADAPTERS", {})
     return FakeSources()
+
+
+@pytest.fixture(autouse=True)
+def _no_quote_fetch_memory():
+    """The live-quote back-off and fallback round clock are process-wide: one test's failed fetch would silence the next test's fetch of the same ticker."""
+    def clear():
+        pulse_write = sys.modules.get("markets.market_pulse_write")
+        if pulse_write is not None:
+            pulse_write._failed_at.clear()
+            pulse_write._fallback_waiting.clear()
+            pulse_write._fallback_round_at = None
+
+    clear()
+    yield
+    clear()

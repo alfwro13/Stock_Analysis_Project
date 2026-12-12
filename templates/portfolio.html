@@ -226,6 +226,7 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
                         N/A
                     {% endif %}
                 </span>
+                <span id="quote-source-{{ item.ticker }}" class="badge-source-fallback {% if not (cp and cp.quote_source_label) %}d-none{% endif %}"><abbr title="Yahoo Finance gave no live quote, so this price comes from another source. It is the regular-session price and can be a few minutes old.">{{ cp.quote_source_label if cp and cp.quote_source_label else '' }}</abbr></span>
                 <br>
                 <small id="extended-{{ item.ticker }}" class="cell-sub extended-hours-cell {% if not show_extended %}d-none{% endif %}">
                     {% if cp and cp.extended_session %}

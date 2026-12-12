@@ -65,7 +65,7 @@ _PLACES = {field: places for places, fields in _PLACES_BY_KIND for field in fiel
 
 _UNITS = {
     "price.value": PRICE_VALUE_UNITS,
-    "price.source": "shared_cache: the Market Pulse cache; nightly_price: the nightly stock_signals price, used when the cache predates the exchange's last close, trails the nightly price or has none; yahoo_live: one live Yahoo quote, only when nothing is cached (then saved to the cache)",
+    "price.source": "shared_cache: the Market Pulse cache; finviz: the same cache, filled from Finviz because Yahoo gave no quote; nightly_price: the nightly stock_signals price, used when the cache predates the exchange's last close, trails the nightly price or has none; yahoo_live: one live Yahoo quote, only when nothing is cached (then saved to the cache)",
     "price.day_change/day_change_pct": PRICE_DAY_CHANGE_UNITS,
     "price.stale": f"judged on the ticker's own exchange session: while open, older than the refresh floor (5 minutes or twice the refresh interval); while closed, taken over {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close. Mutual funds (one NAV a day) and Markets-registry instruments are never stale for being past the close; yahoo_live is never stale",
     "price.market_state": "Yahoo's session state (REGULAR, PRE, POST, CLOSED ...); yahoo_live only",

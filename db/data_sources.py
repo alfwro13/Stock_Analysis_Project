@@ -120,6 +120,18 @@ def get_symbol(ticker: str, source: str) -> Optional[dict]:
             conn.close()
 
 
+def verified_symbols(source: str, tickers: Iterable[str]) -> set:
+    wanted = set(tickers)
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute("SELECT ticker FROM data_source_symbols WHERE source = ? AND status = 'verified'", (source,)).fetchall()
+        return {row["ticker"] for row in rows} & wanted
+    finally:
+        if conn:
+            conn.close()
+
+
 def save_symbol(ticker: str, source: str, source_symbol: Optional[str], currency: Optional[str], status: str, checked_at: str) -> None:
     """A `verified` row stamps verified_at; any other status keeps the symbol for diagnosis and is never used to fetch."""
     conn = None
@@ -268,6 +280,17 @@ def provenance_sources(dataset: str, key: str) -> Dict[str, str]:
         conn = get_connection()
         rows = conn.execute("SELECT field, source FROM data_provenance WHERE dataset = ? AND key = ?", (dataset, key)).fetchall()
         return {row["field"]: row["source"] for row in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
+def provenance_sources_by_key(dataset: str, field: str) -> Dict[str, str]:
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute("SELECT key, source FROM data_provenance WHERE dataset = ? AND field = ?", (dataset, field)).fetchall()
+        return {row["key"]: row["source"] for row in rows}
     finally:
         if conn:
             conn.close()

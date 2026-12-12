@@ -17,6 +17,7 @@ from finvizfinance.quote import finvizfinance
 from data_sources import finviz
 from data_sources import gate as gate_module
 from data_sources.gate import ProviderGate
+from data_sources.types import Dataset, Market
 from db.database import get_connection
 from helpers.outbound_fetch_helpers import FetchRedirected
 
@@ -565,10 +566,10 @@ class TestAdapter:
         finviz.GATE.trip("blocked", cooldown_seconds=5)
         assert finviz.ADAPTER.unavailable() == "cooling down"
 
-    def test_fetch_is_refused_and_no_capabilities(self):
-        assert finviz.ADAPTER.capabilities == {}
+    def test_only_us_quotes_are_served(self):
+        assert finviz.ADAPTER.capabilities == {Dataset.QUOTE_SNAPSHOT: frozenset({Market.US})}
         with pytest.raises(ValueError):
-            finviz.ADAPTER.fetch("daily_bars", "AAPL")
+            finviz.ADAPTER.fetch(Dataset.DAILY_BARS, "AAPL")
 
 
 SCREENER = "screener_earnings_nextweek.html"
@@ -648,3 +649,77 @@ class TestEarningsCalendar:
         fake = serve(monkeypatch)
         finviz.GATE.trip("blocked", cooldown_seconds=5)
         assert finviz.earnings_calendar(("Next Week",)) is None and fake.calls == []
+
+
+STOCK_QUOTES, ETF_QUOTES = "screener_quotes_stocks.html", "screener_quotes_etfs.html"
+STOCKS = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "BRK-B", "JPM", "V", "XOM", "UNH", "PG", "JNJ", "HD", "KO", "PEP", "WMT"]
+
+
+def verify(*tickers, status="verified"):
+    conn = get_connection()
+    try:
+        conn.executemany("INSERT INTO data_source_symbols (ticker, source, source_symbol, status, checked_at) VALUES (?, 'finviz', ?, ?, '2026-12-11 23:30:00')",
+                         [(t, t, status) for t in tickers])
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestQuotes:
+    """screener_quotes_*.html: the stock and the ETF screener filtered to generic tickers, fetched on Saturday 2026-12-12."""
+
+    def test_stocks_come_from_one_page_and_the_etfs_it_leaves_out_from_the_etf_screener(self, monkeypatch):
+        fake = serve(monkeypatch, page(STOCK_QUOTES), page(ETF_QUOTES))
+        found = finviz.quotes(STOCKS + ["SPY", "QQQ"])
+        assert set(STOCKS + ["SPY", "QQQ"]) <= set(found)
+        assert [c["url"].split("?")[0] for c in fake.calls] == ["https://finviz.com/screener/stocks", "https://finviz.com/screener/etf"]
+        assert "t=SPY%2CQQQ" in fake.calls[1]["url"]
+        assert sum(r["ok"] for r in stats()) == 2
+
+    def test_a_quote_is_the_regular_session_with_no_session_tick_or_trade_time(self, monkeypatch):
+        serve(monkeypatch, page(STOCK_QUOTES))
+        quote = finviz.quotes(["AAPL"])["AAPL"]
+        assert (quote["regular_price"], quote["regular_previous_close"]) == (338.65, 341.43)
+        assert quote["regular_change_pct"] == pytest.approx(-0.814, abs=0.001)
+        assert all(quote[k] is None for k in quote if k not in ("regular_price", "regular_change", "regular_change_pct", "regular_previous_close"))
+
+    def test_twenty_tickers_go_into_one_request(self, monkeypatch):
+        fake = serve(monkeypatch, page(STOCK_QUOTES), page(STOCK_QUOTES), page(ETF_QUOTES))
+        finviz.quotes(STOCKS + ["AAA", "BBB", "CCC"])
+        assert [c["url"].count("%2C") for c in fake.calls if "/stocks" in c["url"]][:1] == [19 + 4]
+        assert len(fake.calls) == 3
+
+    def test_a_failed_request_keeps_the_quotes_already_read(self, monkeypatch):
+        serve(monkeypatch, page(STOCK_QUOTES), requests.Timeout("slow"))
+        assert set(finviz.quotes(STOCKS + ["SPY"])) >= set(STOCKS)
+
+    def test_rows_without_a_readable_price_are_a_parse_failure(self, monkeypatch):
+        serve(monkeypatch, page(STOCK_QUOTES).replace(">Prev Close<", ">Other<"))
+        with patch.object(finviz.health, "parse_failed") as failed:
+            assert finviz.quotes(["AAPL"]) == {}
+        failed.assert_called_once()
+
+    @pytest.mark.parametrize("tickers, failures", [(["AAPL"], 0), (["AAPL", "MSFT", "NVDA", "AMZN", "META"], 1)], ids=["one delisted ticker", "a whole round"])
+    def test_an_empty_answer_is_a_parse_failure_only_for_a_whole_round(self, monkeypatch, tickers, failures):
+        serve(monkeypatch, *["<html><body><p>No results</p></body></html>"] * 2)
+        with patch.object(finviz.health, "parse_failed") as failed:
+            assert finviz.quotes(tickers) == {}
+        assert failed.call_count == failures
+
+    def test_a_cooling_gate_sends_nothing(self, monkeypatch):
+        fake = serve(monkeypatch)
+        finviz.GATE.trip("blocked", cooldown_seconds=5)
+        assert finviz.quotes(["AAPL"]) == {} and fake.calls == []
+
+    def test_the_adapter_asks_only_for_verified_symbols(self, monkeypatch):
+        verify("AAPL")
+        verify("MSFT", status="name_mismatch")
+        fake = serve(monkeypatch, page(STOCK_QUOTES))
+        with patch.object(finviz, "quotes", wraps=finviz.quotes) as quotes:
+            found = finviz.ADAPTER.fetch_many(Dataset.QUOTE_SNAPSHOT, ["AAPL", "MSFT", "NVDA"])
+        quotes.assert_called_once_with(["AAPL"])
+        assert found["AAPL"].source == "finviz" and len(fake.calls) == 1
+
+    def test_no_verified_symbol_sends_nothing(self, monkeypatch):
+        fake = serve(monkeypatch)
+        assert finviz.ADAPTER.fetch_many(Dataset.QUOTE_SNAPSHOT, ["AAPL"]) == {} and fake.calls == []
