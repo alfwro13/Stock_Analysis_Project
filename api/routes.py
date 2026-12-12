@@ -68,7 +68,7 @@ from quant.quant_engine import run_daily_quant_scan
 from risk.earnings_vol_engine import run_earnings_vol_scan
 from universe.universe_engine import update_market_universe
 from reports.reports_engine import get_screener_rows, get_sector_trends, get_mean_reversion_setups, get_leaders_laggards, get_dividend_harvest_setups, get_quality_compounders, get_garp_tenbaggers, get_quality_on_sale
-from tools.options_engine import fetch_options_chain, calculate_payoff_matrix
+from tools.options_engine import fetch_finviz_chain, fetch_options_chain, calculate_payoff_matrix
 from ml.ml_backfill_engine import run_historical_backfill
 from risk.risk_engine import update_all_tail_risks
 from universe.profile_engine import get_profiler_queue_breakdown
@@ -357,6 +357,14 @@ def api_options_chain(request: Request, ticker: str = PathParam(..., pattern=r"^
     if "error" in data:
         return JSONResponse(status_code=400, content=data)
     return JSONResponse(content=data)
+
+
+@api_router.get("/options/finviz-chain/{ticker}")
+@limiter.limit("120/minute")
+def api_options_finviz_chain(request: Request, ticker: str = PathParam(..., pattern=r"^[A-Z0-9.\-\^=]{1,20}$"),
+                             expiry: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    return JSONResponse(content=fetch_finviz_chain(ticker, expiry))
+
 
 @api_router.post("/options/payoff")
 @limiter.limit("60/minute")

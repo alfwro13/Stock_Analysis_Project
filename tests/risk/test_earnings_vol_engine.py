@@ -1,13 +1,14 @@
 # Guards against re-introducing a live yahoo_engine.get_ticker_info/get_earnings_dates
 # call per ticker for date detection — next_earnings_date must come from stock_signals.
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from data_sources.options import OptionsChain
 from db import helpers as db_helpers
 from risk.earnings_vol_engine import (
     _earnings_history_gap,
@@ -17,6 +18,7 @@ from risk.earnings_vol_engine import (
     get_earnings_drift_accuracy_summary,
     get_historical_earnings_drift,
     get_historical_earnings_move,
+    get_implied_straddle_move,
     log_near_earnings_predictions,
     run_earnings_vol_scan,
 )
@@ -103,6 +105,11 @@ def db_path(tmp_path):
             message_text TEXT,
             is_read BOOLEAN DEFAULT 0,
             status TEXT NOT NULL DEFAULT 'sent'
+        );
+        CREATE TABLE data_provenance (
+            dataset TEXT NOT NULL, key TEXT NOT NULL, field TEXT NOT NULL,
+            source TEXT NOT NULL, fetched_at TEXT, as_of TEXT,
+            PRIMARY KEY (dataset, key, field)
         );
         CREATE TABLE earnings_volatility_history (
             ticker        TEXT NOT NULL,
@@ -301,7 +308,7 @@ class TestCachedEarningsDateFilter:
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("risk.earnings_vol_engine.yahoo_engine.get_earnings_dates", return_value=future_only), \
              patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
-             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(6.0, 500, expiry)):
+             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(6.0, 500, expiry, "yahoo")):
             run_earnings_vol_scan(["ET"])
         row = _read_all(db_path, "SELECT * FROM earnings_volatility")[0]
         assert row["implied_move_pct"] is not None
@@ -390,7 +397,7 @@ class TestCachedEarningsDateFilter:
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
              patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value=fake_drift), \
-             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(None, 0, None)):
+             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(None, None, None, "yahoo")):
             failed = run_earnings_vol_scan(["OK1"])
         assert failed == {}
 
@@ -410,7 +417,7 @@ class TestCachedEarningsDateFilter:
              patch("risk.earnings_vol_engine.yahoo_engine.get_ticker_info") as mock_info, \
              patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
              patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value=fake_drift), \
-             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(6.5, 500, expiry_str)):
+             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(6.5, 500, expiry_str, "yahoo")):
             run_earnings_vol_scan(["NVDA"])
 
         mock_info.assert_not_called()
@@ -445,7 +452,7 @@ class TestCachedEarningsDateFilter:
              patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
              patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
              patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value=fake_drift), \
-             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(None, 0, None)):
+             patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(None, None, None, "yahoo")):
             run_earnings_vol_scan(["ILLQ"])
 
         rows = _read_all(db_path, "SELECT * FROM earnings_volatility")
@@ -833,3 +840,39 @@ class TestGetLatestResolvedEarningsDrift:
         with patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
             result = db_helpers.get_latest_resolved_earnings_drift("GLR3B")
         assert result == {1: None, 5: None, 20: None}
+
+
+def _chain(strikes_calls, strikes_puts, source="yahoo", open_interest=10.0):
+    side = lambda strikes: pd.DataFrame({"strike": strikes, "bid": 2.0, "ask": 3.0, "openInterest": open_interest})
+    return OptionsChain("2026-12-18", side(strikes_calls), side(strikes_puts), source)
+
+
+class TestImpliedStraddleSource:
+    REPORT = datetime(2026, 12, 16, tzinfo=timezone.utc)
+
+    def test_the_chain_is_asked_for_the_first_expiry_on_or_after_the_report(self):
+        with patch("risk.earnings_vol_engine.options.job_chain", return_value=_chain([100.0], [100.0], "finviz")) as job_chain:
+            assert get_implied_straddle_move("AAPL", 100.0, self.REPORT) == (5.0, 20, "2026-12-18", "finviz")
+        ticker, on_or_after, complete = job_chain.call_args.args
+        assert (ticker, on_or_after) == ("AAPL", "2026-12-16")
+        both, call_only, put_only = _chain([95.0, 100.0], [95.0, 100.0]), _chain([95.0, 100.0], [95.0]), _chain([95.0], [95.0, 100.0])
+        assert [complete(c.calls, c.puts) for c in (both, call_only, put_only)] == [True, False, False]
+
+    def test_unknown_open_interest_keeps_the_move(self):
+        with patch("risk.earnings_vol_engine.options.job_chain", return_value=_chain([100.0], [100.0], open_interest=float("nan"))):
+            assert get_implied_straddle_move("AAPL", 100.0, self.REPORT) == (5.0, None, "2026-12-18", "yahoo")
+
+    def test_a_strike_listed_for_one_side_only_stays_blank(self):
+        with patch("risk.earnings_vol_engine.options.job_chain", return_value=_chain([95.0, 100.0], [95.0])):
+            assert get_implied_straddle_move("AAPL", 100.0, self.REPORT) == (None, None, None, "yahoo")
+
+    def test_the_scan_records_a_finviz_move_and_a_yahoo_one_clears_it(self, db_path):
+        _seed(db_path, "AAPL", (date.today() + timedelta(days=5)).strftime("%Y-%m-%d"))
+        expiry = (date.today() + timedelta(days=7)).strftime("%Y-%m-%d")
+        for source, expected in (("finviz", {("implied_move_pct", "finviz"), ("options_volume", "finviz")}), ("yahoo", set())):
+            with patch("risk.earnings_vol_engine.load_or_fetch_daily_history", return_value=_fake_hist()), \
+                 patch("risk.earnings_vol_engine.get_historical_earnings_drift", return_value={h: {"avg_abs_pct": 4.0, "avg_pct": 1.0, "up_count": 2, "sample_size": 4} for h in (1, 5, 20)}), \
+                 patch("risk.earnings_vol_engine.get_implied_straddle_move", return_value=(6.0, 500, expiry, source)):
+                _run(db_path, ["AAPL"])
+            rows = _read_all(db_path, "SELECT field, source FROM data_provenance WHERE dataset = 'options_chain' AND key = 'AAPL'")
+            assert {tuple(r) for r in rows} == expected

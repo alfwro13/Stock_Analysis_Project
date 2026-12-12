@@ -187,7 +187,22 @@ CARDS = [
 <p>There are two types:</p>
 <p>Options let traders express a view on direction with limited downside (just the premium paid), or protect an existing portfolio against a drop. They are also used to generate income (selling options to collect premiums). However, they expire worthless if your forecast is wrong — option buyers lose more often than they win, but can win big when they do.</p>
 <p><strong>Implied Volatility (IV)</strong> is the key variable in option pricing — it represents the market's expectation of how much the stock will move before expiry. High IV means expensive options; low IV means cheap options. This app's Earnings Volatility engine compares IV-implied moves to historical actual moves to find mispricing opportunities around earnings.</p>""",
+    },    {
+        "term_key": "greeks",
+        "section_id": "market-fundamentals",
+        "term_title": "Greeks (Delta, Gamma, Theta, Vega)",
+        "question": "What does an option's Theta measure?",
+        "answer": "The value the option loses each day just from time passing",
+        "distractors": [
+            "How much the option price moves when the stock rises $1",
+            "How much the option price moves when implied volatility rises one point",
+            "How much delta changes when the stock rises $1",
+        ],
+        "explanation": """<p>Greeks are four numbers that describe how an option's price reacts to changes. <strong>Delta</strong> is how many dollars the option gains when the stock rises $1 (a call's delta runs from 0 to 1, a put's from -1 to 0); it also hints at the odds of finishing in the money. <strong>Gamma</strong> is how much delta itself changes when the stock rises $1, so it is highest for options close to the stock price and close to expiry.</p>
+<p><strong>Theta</strong> is the value an option loses each day just from time passing; it is negative for a bought option and works in favour of the seller. <strong>Vega</strong> is how much the option price changes when implied volatility moves by one percentage point; bought options gain when implied volatility rises and lose when it falls, which is why they lose value after earnings (the volatility crush).</p>
+<p>In the Options Sandbox, Delta, Gamma, Theta and Vega come from Finviz for US listings (Finviz switched on in Settings &rarr; Data Sources); the Strategy Greeks table adds the Greeks of all legs for 100 shares per contract, with short legs counted negative.</p>""",
     },
+
     {
         "term_key": "dividends-dividend-yield",
         "section_id": "market-fundamentals",

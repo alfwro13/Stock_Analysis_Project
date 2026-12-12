@@ -52,6 +52,10 @@ QUOTE_EMPTY_ROUND_TICKERS = 5  # an empty answer for fewer tickers than this may
 # Yahoo-style US symbols (class shares as BRK-B); anything else never reaches finviz.
 _SYMBOL = re.compile(r"[A-Z][A-Z0-9]{0,5}(-[A-Z]{1,2})?")
 _WALL_MARKERS = ("Just a moment", "cf-chl", "challenge-platform")
+# The options page's contract fields -> yahoo_engine's chain columns, then the Greeks, which only finviz has.
+OPTION_COLUMNS = {"strike": "strike", "lastClose": "lastPrice", "bidPrice": "bid", "askPrice": "ask", "lastVolume": "volume", "openInterest": "openInterest",
+                  "iv": "impliedVolatility", "delta": "delta", "gamma": "gamma", "theta": "theta", "vega": "vega"}
+_NEVER_TRADED = "2000-01-01"
 # Quote-page fields every listed stock and ETF carries; a page without them means finviz changed its HTML.
 REQUIRED_SNAPSHOT_FIELDS = ("Price", "Prev Close", "52W High", "52W Low", "Volume")
 STATEMENT_KINDS = frozenset({"I", "B", "C"})
@@ -589,6 +593,62 @@ def statements(ticker: str, kind: str = "I", period: str = "A") -> Optional[pd.D
     return frame
 
 
+@dataclass(frozen=True)
+class OptionsPage:
+    """One expiry of finviz's options chain: calls and puts in yahoo_engine's columns plus the Greeks (per share; theta per day, vega per volatility point). A stock without options, or not listed on finviz, has empty frames."""
+
+    ticker: str
+    fetched_at: float
+    expiry: Optional[str] = None
+    expirations: list = field(default_factory=list)
+    underlying: Optional[float] = None
+    calls: pd.DataFrame = field(default_factory=pd.DataFrame)
+    puts: pd.DataFrame = field(default_factory=pd.DataFrame)
+
+
+def parse_options_page(ticker: str, soup: Any, fetched_at: float) -> OptionsPage:
+    """`expiry` is the one finviz served: it answers an expiry it does not list with another one. Its expiry list keeps past dates, left out here."""
+    payload = json.loads(soup.find("script", id="route-init-data").string)
+    expiry, contracts = payload["currentExpiry"], payload["options"]
+    today = utc_to_exchange_local(datetime.fromtimestamp(fetched_at, timezone.utc), EXCHANGE).date().isoformat()
+    expirations = [e for e in payload["expiries"] if e >= today]
+    underlying = _float(payload.get("lastClose"))
+    if not contracts:
+        return OptionsPage(ticker=ticker, fetched_at=fetched_at, underlying=underlying)
+    frame = pd.DataFrame(contracts)
+    if set(frame["exDate"].astype(str)) != {expiry.replace("-", "")[2:]}:
+        raise ValueError("contracts of another expiry")
+    chain = frame[list(OPTION_COLUMNS)].apply(pd.to_numeric).astype(float).rename(columns=OPTION_COLUMNS)
+    chain.loc[frame["lastTime"].astype(str).str.startswith(_NEVER_TRADED), "lastPrice"] = float("nan")
+    sides = [chain[frame["type"] == side].sort_values("strike").reset_index(drop=True) for side in ("call", "put")]
+    if all(side.empty for side in sides):
+        raise ValueError("no calls or puts")
+    return OptionsPage(ticker=ticker, fetched_at=fetched_at, expiry=expiry, expirations=expirations, underlying=underlying, calls=sides[0], puts=sides[1])
+
+
+def options_page(ticker: str, expiry: Optional[str] = None) -> Optional[OptionsPage]:
+    """One expiry (default: the nearest live one), one request; None when the request failed, the gate is cooling down or the page did not parse. Job threads and background workers only: the 4 s pacing does not fit a web request."""
+    symbol = check_symbol(ticker)
+    fetched_at = time.time()
+    params = {"t": symbol, "ty": "oc", **({"e": expiry} if expiry else {})}
+    with _gate_session() as session:
+        try:
+            page = parse_options_page(symbol, finviz_util.web_scrap(f"https://{HOST}/quote.ashx", params), fetched_at)
+        except FinvizNotListed:
+            return OptionsPage(ticker=symbol, fetched_at=fetched_at)
+        except (FinvizError, BreakerOpenError, GateBusyError) as e:
+            logger.info("finviz options for %s: %s", symbol, e)
+            return None
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            GATE.record_call(session.interface, "failed", dataset=Dataset.OPTIONS_CHAIN.value)
+            logger.warning("finviz options for %s did not parse (%s); finviz may have changed its pages", symbol, type(e).__name__)
+            health.parse_failed(SOURCE, LABEL)
+            return None
+    GATE.record_call(session.interface, "ok", dataset=Dataset.OPTIONS_CHAIN.value)
+    health.parse_ok(SOURCE)
+    return page
+
+
 def _record_answered(session: _GateSession, parsed: bool, dataset: str = "earnings_calendar") -> None:
     """One screener call spans several pages: every answered page is a call, and the last one failed when the answer did not parse."""
     for index in range(session.answered):
@@ -730,7 +790,7 @@ def quotes(tickers: list[str]) -> dict[str, QuoteSnapshot]:
 
 
 class FinvizAdapter:
-    """finviz quote pages, statements, the earnings calendar and quotes for US listings, some futures and currency pairs, through finvizfinance on the gate session. Quotes are its one router dataset, as a background fallback (registry.BACKGROUND_FALLBACKS)."""
+    """finviz quote pages, statements, the earnings calendar, options chains and quotes for US listings, some futures and currency pairs, through finvizfinance on the gate session. Quotes are its one router dataset, as a background fallback (registry.BACKGROUND_FALLBACKS)."""
 
     name = SOURCE
     label = LABEL
@@ -767,6 +827,7 @@ class FinvizAdapter:
     quote_page = staticmethod(quote_page)
     statements = staticmethod(statements)
     earnings_calendar = staticmethod(earnings_calendar)
+    options_page = staticmethod(options_page)
 
 
 ADAPTER = FinvizAdapter()

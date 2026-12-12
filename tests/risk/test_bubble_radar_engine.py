@@ -13,6 +13,8 @@ from unittest.mock import patch, MagicMock
 import pytest
 
 from db import database as db
+from data_sources import provenance
+from data_sources.types import Dataset, Fetched
 from risk.bubble_radar_engine import (
     _score_sma_ext,
     _score_rsi,
@@ -257,12 +259,14 @@ def test_compute_iv_skew_returns_none_without_price():
 @patch("tools.options_engine.fetch_front_month_chain")
 def test_compute_iv_skew_uses_front_month_chain(mock_fetch):
     mock_fetch.return_value = {
+        "source": "finviz",
         "calls": [{"strike": 110.0, "impliedVolatility": 0.6}],
         "puts": [{"strike": 90.0, "impliedVolatility": 0.4}],
     }
     result = _compute_iv_skew("AAPL", 100.0)
     mock_fetch.assert_called_once_with("AAPL")
-    assert result == pytest.approx(0.6 / 0.4, rel=1e-3)
+    assert result.value == pytest.approx(0.6 / 0.4, rel=1e-3)
+    assert result.source == "finviz"
 
 
 @patch("tools.options_engine.fetch_front_month_chain", return_value={"error": "no data"})
@@ -303,6 +307,22 @@ def test_run_bubble_scan_returns_dict(mock_bf, mock_us, mock_iv, mock_spread, co
     conn.execute("DELETE FROM quant_signals WHERE ticker=?", (ticker,))
     conn.execute("DELETE FROM stock_signals WHERE ticker=?", (ticker,))
     conn.commit()
+
+
+def test_the_scan_records_a_finviz_skew_and_a_yahoo_one_clears_it(conn):
+    ticker, key = "SCANFV", "SCANFV:" + datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    try:
+        for skew, expected in ((Fetched(1.3, "finviz", 1.0), {"iv_call_skew": "finviz"}), (Fetched(1.3, "yahoo", 1.0), {}), (Fetched(1.3, "finviz", 1.0), {"iv_call_skew": "finviz"}), (None, {})):
+            with patch("risk.bubble_radar_engine._compute_iv_skew", return_value=skew), patch("risk.bubble_radar_engine._is_us_ticker", return_value=True), \
+                 patch("risk.bubble_radar_engine._get_spy_rsp_spread", return_value=None), patch("risk.bubble_radar_engine._backfill_outcomes"):
+                run_bubble_scan([ticker])
+            assert provenance.non_yahoo(Dataset.OPTIONS_CHAIN, key) == expected
+            stored = conn.execute("SELECT iv_call_skew FROM bubble_radar_metrics WHERE ticker=?", (ticker,)).fetchone()[0]
+            assert stored == (skew.value if skew else None)
+    finally:
+        conn.execute("DELETE FROM bubble_radar_metrics WHERE ticker=?", (ticker,))
+        conn.execute("DELETE FROM data_provenance WHERE key=?", (key,))
+        conn.commit()
 
 
 # ── API endpoints ─────────────────────────────────────────────────────────────

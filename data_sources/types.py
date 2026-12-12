@@ -15,7 +15,7 @@ class Dataset(str, Enum):
     EARNINGS_DATES = "earnings_dates"  # yfinance earnings_dates DataFrame
     INSIDER_TX = "insider_tx"  # yfinance insider_transactions DataFrame
     ANALYST_ACTIONS = "analyst_actions"  # yfinance upgrades_downgrades DataFrame
-    OPTIONS_CHAIN = "options_chain"  # (calls DataFrame, puts DataFrame) for one expiry
+    OPTIONS_CHAIN = "options_chain"  # (calls DataFrame, puts DataFrame) for one expiry; provenance of implied_move_pct, options_volume and iv_call_skew
     NEWS = "news"  # list of yfinance news items (read with news_item_text / news_item_published_at)
     FX_RATE = "fx_rate"  # float: units of the quote currency per unit of the base currency
     CORPORATE_ACTIONS = "corporate_actions"  # DataFrame indexed by ex-date: Dividends (per share), Stock Splits (new shares per old), 0 when none
