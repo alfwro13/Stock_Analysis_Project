@@ -122,6 +122,7 @@ def test_remove_interior_bar_clears_direct_records_and_saved_override(tmp_path):
     try:
         conn.execute("INSERT OR REPLACE INTO quant_signals (ticker,date,close_price,volume) VALUES (?,?,?,?)", ("LCJP.L", "2026-10-05", 21, 0))
         conn.execute("INSERT OR REPLACE INTO score_history (ticker,date,close_price,score,signal) VALUES (?,?,?,?,?)", ("LCJP.L", "2026-10-05", 21, 50, "HOLD"))
+        conn.execute("INSERT INTO daily_bar_fills (ticker, bar_date, source, close, close_ratio, volume_ratio, filled_at) VALUES ('LCJP.L', '2026-10-05', 'finviz', 21, 1, 1, '2026-10-05 22:30:00')")
         conn.commit()
     finally:
         conn.close()
@@ -143,6 +144,7 @@ def test_remove_interior_bar_clears_direct_records_and_saved_override(tmp_path):
     try:
         assert conn.execute("SELECT 1 FROM quant_signals WHERE ticker='LCJP.L' AND date='2026-10-05'").fetchone() is None
         assert conn.execute("SELECT 1 FROM score_history WHERE ticker='LCJP.L' AND date='2026-10-05'").fetchone() is None
+        assert conn.execute("SELECT 1 FROM daily_bar_fills WHERE ticker='LCJP.L'").fetchone() is None
     finally:
         conn.close()
 

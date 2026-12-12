@@ -295,6 +295,7 @@ DATA_SOURCE_PACING_HEADROOM = 0.9             # share of a source's calls_per_mi
 DATA_SOURCE_SLOT_TIMEOUT_SECONDS = 120        # longest wait for a concurrency slot before a call gives up
 DATA_SOURCE_LAYOUT_FAILURES_TO_ALERT = 3       # finviz pages failing to parse in a row before Data Source Health warns that its layout may have changed
 DATA_SOURCE_NOT_LISTED_RECHECK_DAYS = 7        # Data Source Collector: days before a ticker finviz does not list is asked for again
+DATA_SOURCE_BAR_SETTLE_MINUTES = 15          # Data Source Collector: a session's finviz bar counts as final this long after the close (closing auction, late volume)
 DATA_SOURCE_VERIFY_BARS = 15                   # Data Source Collector: newest finviz daily closes compared with the local closes before a page is stored (unadjusted vs adjusted prices agree over a few weeks)
 DATA_SOURCE_SYMBOL_RECHECK_DAYS = 7            # Data Source Collector: days before a UK ticker's LSE Data symbol is verified again (a failed lookup stores nothing and is retried the next run)
 DATA_SOURCE_UPCOMING_EARNINGS_MAX_AGE_DAYS = 4   # an upcoming earnings date counts only from a source's newest fetch for the ticker, made within this many days (a moved date's old row is ignored; Friday's collector run still counts on Monday)

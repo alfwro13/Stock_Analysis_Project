@@ -8,10 +8,11 @@ import pytest
 import requests
 from starlette.background import BackgroundTasks
 
-from constants import DATA_SOURCE_NOT_LISTED_RECHECK_DAYS
-from data_sources import collector, earnings, finviz, lsedata
+from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS
+from data_sources import bar_fills, collector, earnings, finviz, lsedata
 from data_sources import gate as gate_module
 from data_sources.gate import ProviderGate
+from data_sources.splice import FilledBar
 from db import data_source_stores as stores
 from db import data_sources as store
 from db.database import get_connection
@@ -24,7 +25,7 @@ from .test_lsedata import http_error as http_error_lse
 
 STORES = ("fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events")
 pytestmark = pytest.mark.restore_tables(*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state",
-                                        "data_source_symbols", "alert_state", "system_notifications", "scheduler_run_log")
+                                        "data_source_symbols", "alert_state", "system_notifications", "scheduler_run_log", "daily_bar_fills", "data_provenance")
 
 LIMITS = {"enabled": True, "calls_per_minute": 13}
 LSE_LIMITS = {"enabled": True, "calls_per_minute": 0, "rows_per_day": 0, "concurrent_downloads": 0}
@@ -88,13 +89,19 @@ def aapl_closes(monkeypatch):
     return pd.Series(closes.values, index=pd.DatetimeIndex(closes.index, tz="UTC"))
 
 
+def history_of(closes):
+    """A stored daily history whose closes are `closes` (the other columns only need to exist)."""
+    return pd.DataFrame({"Open": closes, "High": closes, "Low": closes, "Close": closes, "Volume": 1_000_000.0, "Dividends": 0.0})
+
+
 @pytest.fixture
 def local_data(monkeypatch, aapl_closes):
     names = {"AAPL": "Apple Inc.", "SPY": "SPDR S&P 500 ETF Trust"}
     monkeypatch.setattr("db.helpers.get_company_names", lambda tickers: {t: names[t] for t in tickers if t in names})
-    monkeypatch.setattr("helpers.price_history_helpers.load_daily_close", lambda ticker, **kw: aapl_closes)
+    history = history_of(aapl_closes)
+    monkeypatch.setattr(collector, "_stored_history", lambda ticker: history)
     gate_module.flush()
-    return {"names": names, "closes": aapl_closes}
+    return {"names": names, "closes": aapl_closes, "history": history}
 
 
 def rows(table, ticker="AAPL"):
@@ -218,7 +225,8 @@ class TestCollect:
         assert symbol()["status"] == "name_mismatch"
 
     def test_a_price_mismatch_stores_nothing(self, monkeypatch, local_data):
-        monkeypatch.setattr("helpers.price_history_helpers.load_daily_close", lambda ticker, **kw: local_data["closes"] * 3)
+        tripled = history_of(local_data["closes"] * 3)
+        monkeypatch.setattr(collector, "_stored_history", lambda ticker: tripled)
         serve(monkeypatch, page("AAPL.html"))
         counts = collector.run_collector(["AAPL"])
         assert counts["unverified"] == 1 and counts["stored"] == 0
@@ -226,7 +234,7 @@ class TestCollect:
         assert symbol()["status"] == "price_mismatch"
 
     def test_a_page_without_local_closes_is_unchecked_and_not_stored(self, monkeypatch, local_data):
-        monkeypatch.setattr("helpers.price_history_helpers.load_daily_close", lambda ticker, **kw: None)
+        monkeypatch.setattr(collector, "_stored_history", lambda ticker: None)
         serve(monkeypatch, page("AAPL.html"))
         counts = collector.run_collector(["AAPL"])
         assert counts["unverified"] == 1 and symbol()["status"] == "unchecked"
@@ -252,6 +260,96 @@ class TestCollect:
         assert counts["stored"] == 1 and counts["failed"] == 1 and counts["stopped"] == collector._FINVIZ_TEXT["cooling down"]
         assert counts["tickers"] == 3
         assert "stopped early" in collector.summary(counts)
+
+
+def _bar_page(fetched_at, days=("2026-12-08", "2026-12-09")):
+    bars = pd.DataFrame({"Open": 1.0, "High": 1.0, "Low": 1.0, "Close": [10.0 + i for i in range(len(days))], "Volume": 5.0}, index=pd.DatetimeIndex(days))
+    return finviz.QuotePage(ticker="AAPL", found=True, fetched_at=fetched_at, bars=bars)
+
+
+def _utc(text):
+    return datetime.fromisoformat(text).replace(tzinfo=timezone.utc).timestamp()
+
+
+class TestSettledBars:
+    """2026-12-09 is a NYSE session closing at 21:00 UTC."""
+
+    def test_a_session_still_trading_when_the_page_was_fetched_is_dropped(self):
+        bars = collector.settled_bars(_bar_page(_utc("2026-12-09 20:00:00")))
+        assert [d.strftime("%Y-%m-%d") for d in bars.index] == ["2026-12-08"]
+
+    def test_a_session_closed_less_than_the_settle_minutes_ago_is_dropped(self):
+        fetched = _utc("2026-12-09 21:00:00") + (DATA_SOURCE_BAR_SETTLE_MINUTES - 1) * 60
+        assert len(collector.settled_bars(_bar_page(fetched))) == 1
+
+    def test_a_session_closed_for_the_settle_minutes_is_kept(self):
+        fetched = _utc("2026-12-09 21:00:00") + DATA_SOURCE_BAR_SETTLE_MINUTES * 60 + 60
+        assert len(collector.settled_bars(_bar_page(fetched))) == 2
+
+    def test_every_unsettled_session_is_dropped_from_the_end(self):
+        bars = collector.settled_bars(_bar_page(_utc("2026-12-08 12:00:00")))
+        assert [d.strftime("%Y-%m-%d") for d in bars.index] == []
+
+
+class TestDailyBarFill:
+    @pytest.fixture
+    def lacking(self, monkeypatch, local_data):
+        """Yahoo's stored history ends one session before the page's newest settled bar."""
+        state = {"history": local_data["history"].iloc[:-1]}
+        monkeypatch.setattr(collector, "_stored_history", lambda ticker: state["history"])
+        state["full"] = local_data["history"]
+        return state
+
+    def test_a_page_with_a_newer_bar_asks_yahoo_first_and_fills_nothing_when_yahoo_has_it(self, monkeypatch, lacking):
+        serve(monkeypatch, page("AAPL.html"))
+
+        def yahoo_answers(self, tickers):
+            lacking["history"] = lacking["full"]
+
+        with patch("data_engine.DataEngine.bulk_download_historical", yahoo_answers), \
+             patch("daily_history_writer.persist_fallback_bars") as persist:
+            counts = collector.run_collector(["AAPL"])
+        persist.assert_not_called()
+        assert counts["stored"] == 1 and counts["bar_gaps"] == 1 and counts["bars_filled"] == 0 and counts["bar_gaps_left"] == 0
+        assert not collector.trouble(counts)
+
+    def test_the_bar_is_filled_when_yahoo_still_lacks_it_and_the_summary_says_so(self, monkeypatch, lacking):
+        serve(monkeypatch, page("AAPL.html"))
+        with patch("data_engine.DataEngine.bulk_download_historical") as yahoo, \
+             patch("daily_history_writer.persist_fallback_bars", return_value=1) as persist:
+            counts = collector.run_collector(["AAPL"])
+        yahoo.assert_called_once_with(["AAPL"])
+        assert persist.call_args.args[:2] == ("AAPL", "finviz")
+        assert counts["bars_filled"] == 1 and counts["bar_tickers_filled"] == 1 and counts["bar_gaps_left"] == 0
+        assert "1 daily bar(s) Yahoo lacks filled for 1 ticker(s)" in collector.summary(counts)
+        assert not collector.trouble(counts)
+
+    def test_a_gap_left_open_is_trouble_and_in_the_summary(self, monkeypatch, lacking):
+        serve(monkeypatch, page("AAPL.html"))
+        with patch("data_engine.DataEngine.bulk_download_historical"), \
+             patch("daily_history_writer.persist_fallback_bars", return_value=0):
+            counts = collector.run_collector(["AAPL"])
+        assert counts["bar_gaps_left"] == 1 and counts["bars_filled"] == 0
+        assert collector.trouble(counts)
+        assert "1 ticker(s) still without the newest daily bar" in collector.summary(counts)
+
+    def test_no_gap_means_no_yahoo_retry(self, monkeypatch, local_data):
+        serve(monkeypatch, page("AAPL.html"))
+        with patch("data_engine.DataEngine.bulk_download_historical") as yahoo:
+            counts = collector.run_collector(["AAPL"])
+        yahoo.assert_not_called()
+        assert counts["bar_gaps"] == 0 and not collector.trouble(counts)
+
+    def test_a_page_is_verified_against_yahoos_bars_not_against_the_fills(self, monkeypatch, local_data):
+        history = local_data["history"].copy()
+        filled_days = list(history.index[-20:])
+        history.loc[filled_days, ["Open", "High", "Low", "Close"]] *= 3
+        monkeypatch.setattr(collector, "_stored_history", lambda ticker: history)
+        bar_fills.record("AAPL", "finviz", [FilledBar(d.strftime("%Y-%m-%d"), 1.0, 1.0, 1.0, None) for d in filled_days], 1_700_000_000.0)
+        serve(monkeypatch, page("AAPL.html"))
+        counts = collector.run_collector(["AAPL"])
+        assert counts["stored"] == 1 and counts["unverified"] == 0
+        assert symbol()["status"] == "verified"
 
 
 class TestEarningsRows:

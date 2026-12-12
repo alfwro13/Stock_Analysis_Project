@@ -15,7 +15,8 @@ from db import data_sources as store
 from db.database import get_connection
 
 pytestmark = pytest.mark.restore_tables("data_source_checks", "data_source_check_runs", "alert_state", "fundamentals_snapshots",
-                                        "stock_signals", "data_source_symbols", "system_notifications", "scheduler_run_log", "data_provenance")
+                                        "stock_signals", "data_source_symbols", "system_notifications", "scheduler_run_log", "data_provenance",
+                                        "daily_bar_fills")
 
 FIELDS = {c.field: c for c in check.FINVIZ_FIELDS}
 AS_OF = "2026-12-09"
@@ -270,6 +271,19 @@ class TestRunner:
         world["router_get"].return_value = None
         counts, _ = _run()
         assert counts["uk_failed"] == 1 and "LSE Data fetches failed" in check.summary(counts)
+
+    def test_a_filled_as_of_day_is_not_compared_with_its_own_fill(self, world):
+        world["close"] = 120.0
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO daily_bar_fills (ticker, bar_date, source, close, close_ratio, volume_ratio, filled_at) "
+                         "VALUES ('ZZA', ?, 'finviz', 100.0, 1.0, 1.0, '2026-12-10 01:00:00')", (AS_OF,))
+            conn.commit()
+        finally:
+            conn.close()
+        _run()
+        price = checks.check_log(ticker="ZZA", field="price")
+        assert [r["verdict"] for r in price] == ["not_compared"]
 
     def test_a_value_filled_from_finviz_is_not_compared_with_itself(self, world):
         _signal(short_interest=0.04, beta=1.1)

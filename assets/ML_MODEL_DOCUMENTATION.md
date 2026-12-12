@@ -80,6 +80,9 @@ After applying the 252-day momentum warmup constraint and `dropna()`:
 - Approximately 82,633 rows across 350 tickers
 - Average ~236 rows per ticker
 
+### Filled daily bars
+When Yahoo has no daily bar for a settled US session, the Data Source Collector can fill it from a Finviz quote page (`daily_bar_fills`). Global Model Training (Walk-Forward) leaves out a ticker's rows from the first filled day on, and the 10-day labels that reach into it, until Yahoo's own bar has replaced the fill and the nightly data update has recomputed the ticker's `quant_signals` indicator rows from that day on.
+
 ### Key consistency requirement
 All data must use `auto_adjust=True` consistently across backfill, training, and inference. Using `auto_adjust=False` during backfill and `auto_adjust=True` during inference causes systematic feature distribution shift after any stock split.
 

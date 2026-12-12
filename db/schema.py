@@ -1915,6 +1915,23 @@ def init_db() -> None:
             )
         ''')
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS daily_bar_fills (
+                ticker          TEXT NOT NULL,
+                bar_date        TEXT NOT NULL,
+                source          TEXT NOT NULL,
+                close           REAL NOT NULL,
+                close_ratio     REAL NOT NULL,
+                volume_ratio    REAL NOT NULL,
+                dividend_factor REAL,
+                filled_at       TEXT NOT NULL,
+                replaced_at     TEXT,
+                yahoo_close     REAL,
+                rebuilt_at      TEXT,
+                PRIMARY KEY (ticker, bar_date)
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS earnings_events (
                 ticker          TEXT NOT NULL,
                 source          TEXT NOT NULL,
@@ -3242,6 +3259,23 @@ def migrate_db(conn, cursor) -> None:
                 PRIMARY KEY (ticker, trade_date, insider, txn_type, shares, source)
             )
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS daily_bar_fills (
+                ticker          TEXT NOT NULL,
+                bar_date        TEXT NOT NULL,
+                source          TEXT NOT NULL,
+                close           REAL NOT NULL,
+                close_ratio     REAL NOT NULL,
+                volume_ratio    REAL NOT NULL,
+                dividend_factor REAL,
+                filled_at       TEXT NOT NULL,
+                replaced_at     TEXT,
+                yahoo_close     REAL,
+                rebuilt_at      TEXT,
+                PRIMARY KEY (ticker, bar_date)
+            )
+        """)
+
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS earnings_events (
                 ticker          TEXT NOT NULL,

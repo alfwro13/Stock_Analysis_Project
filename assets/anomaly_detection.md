@@ -160,6 +160,8 @@ Normalising against a single live point has no statistical meaning. The training
 **Entry point:** `AnomalyEngine.train_all(tickers, parquet_dir)`  
 **Triggered by:** `run_anomaly_training_job()` in `scheduling/scheduler_jobs.py` (nightly 18:30, registered in `scheduling.scheduler_engine.reload_scheduler()`) or the "Train Models Now" button in Settings → Machine Learning & AI Engine. It is also queued within seconds of startup when `ml/model_compatibility_engine.py` detects that the saved Isolation Forest family was trained by a different scikit-learn version.
 
+**Filled bars:** Isolation Forest Anomaly Detection trains on the bars before a ticker's first open fill (a daily bar the Data Source Collector filled from Finviz because Yahoo had none), so a filled bar never enters training.
+
 **Stale-model cleanup:** `train_all` deletes the saved model (and its `.sklearn-version` and `.trained-at.json` sidecars) for any ticker outside the training list, and `train_all`/`train_one` delete it for a ticker that can no longer be trained (missing Parquet, missing columns, too few clean rows, degenerate score range). This stops an outdated artifact from being rejected on every scoring pass after a scikit-learn upgrade. An empty ticker list prunes nothing.
 
 ```

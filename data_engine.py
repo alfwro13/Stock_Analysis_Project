@@ -271,6 +271,15 @@ class DataEngine:
         steps = fetch_single_ticker_data(ticker)
         return steps.get("prices", ("failed",))[0] == "done" or steps.get("intraday", ("failed",))[0] == "done"
 
+    @staticmethod
+    def _rebuild_replaced_fills() -> None:
+        from ml.ml_backfill_engine import rebuild_replaced_fills
+
+        try:
+            rebuild_replaced_fills()
+        except Exception as e:
+            logger.error("Recomputing indicator rows on replaced daily bars failed: %s", e)
+
     def update_all_data(self) -> None:
         self.fetch_market_baseline()
 
@@ -281,6 +290,7 @@ class DataEngine:
             return
 
         self.bulk_download_historical([*tickers, *self.in_scope_fx_pairs(tickers)])
+        self._rebuild_replaced_fills()
         self.bulk_download_intraday(tickers)
         self.drip_feed_fundamentals(tickers)
 

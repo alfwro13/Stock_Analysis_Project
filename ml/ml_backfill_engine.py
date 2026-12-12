@@ -5,6 +5,7 @@ from typing import List, Optional, Tuple
 
 import pandas as pd
 
+from data_sources import bar_fills
 from data_engine import DataEngine, load_or_fetch_daily_history
 from quant.indicators import NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame
 from db.database import get_connection, log_notification
@@ -161,6 +162,30 @@ def rebuild_quant_history(ticker: str, df: pd.DataFrame, from_date: str, spy_df:
         if conn:
             conn.close()
     return len(records)
+
+
+def rebuild_replaced_fills() -> int:
+    """Recomputes the quant_signals rows that rested on filled daily bars Yahoo has since replaced, which lets ML training read them again; returns the number of tickers done. A ticker waits while SPY's history ends before its replaced bars."""
+    waiting = bar_fills.awaiting_rebuild()
+    if not waiting:
+        return 0
+    spy = download_spy_benchmark()
+    if spy is None:
+        return 0
+    spy_end = spy.index[-1].strftime("%Y-%m-%d")
+    done = 0
+    for ticker, days in waiting.items():
+        history = load_or_fetch_daily_history(ticker, read_only=True)
+        if history is None or history.empty or spy_end < days[-1]:
+            continue
+        try:
+            rebuild_quant_history(ticker, history, days[0], spy_df=spy)
+            bar_fills.mark_rebuilt(ticker, days)
+            done += 1
+        except Exception:
+            logger.exception("Indicator rows of %s on replaced daily bars could not be recomputed", ticker)
+    logger.info("Recomputed the indicator rows of %s ticker(s) whose filled daily bars Yahoo replaced.", done)
+    return done
 
 
 def run_historical_backfill(tickers: Optional[List[str]] = None) -> None:

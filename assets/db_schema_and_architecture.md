@@ -641,6 +641,12 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Key Columns:** `id` (PK autoincrement), `call_time` (TEXT UTC `YYYY-MM-DD HH:MM:SS`), `date` (TEXT UTC, indexed), `source`, `interface`, `status` (`ok` / `rate_limited` / `failed`), `job_id` (raw APScheduler job id, `NULL` outside a tracked job), `action_context` (free text), `dataset` (`NULL` when the call is not tied to a dataset), `lib_logged_errors` (INTEGER, default 0).
 * **Writes:** Same writer thread and `db.data_sources.record_call()` as `data_source_call_stats`. Rows older than 8 days are deleted by `db.data_sources.prune_call_log()`, throttled to once per hour.
 
+#### `daily_bar_fills`
+* **Purpose:** Daily bars the Data Source Collector filled from a Finviz quote page where Yahoo had none, for US Portfolio and Watchlist tickers. Rows are kept after Yahoo replaces a fill, so `close` against `yahoo_close` measures the source.
+* **Key Columns:** `ticker`, `bar_date` (TEXT `YYYY-MM-DD`; PK `(ticker, bar_date)`), `source`, `close`, `close_ratio` (Yahoo/Finviz median close ratio used), `volume_ratio`, `dividend_factor` (NULL without a dividend in the gap), `filled_at`, `replaced_at` (NULL while the fill is open), `yahoo_close` (Yahoo's close once it replaced the fill), `rebuilt_at` (when the ticker's `quant_signals` indicator rows from that day on were recomputed; NULL until then).
+* **Writes:** `data_sources.bar_fills.record()` (fill), `mark_replaced()` (Yahoo's bar arrived) and `mark_rebuilt()` (set by `ml.ml_backfill_engine.rebuild_replaced_fills()` in the nightly data update; `score_history` is left alone). Each open fill also has a `data_provenance` row (dataset `daily_bars`, key `TICKER:DATE`).
+* **Reads:** `data_sources.bar_fills.open_fills()`, `first_open_days()` and `awaiting_rebuild()`. Global Model Training and the quantile models leave out a ticker's rows from its first unrebuilt filled day on, and the 10-day labels that reach into it; Isolation Forest training uses the bars before the first open fill; the Data Source Check does not compare filled days.
+
 #### `data_provenance`
 * **Purpose:** Records which source supplied a stored value when that source is not Yahoo. Yahoo is the unrecorded default, so a field with no row is a Yahoo value.
 * **Key Columns:** `dataset`, `key` (the ticker or other dataset key), `field` (PK `(dataset, key, field)`), `source`, `fetched_at` (TEXT UTC), `as_of` (TEXT UTC, nullable — the time the value describes).

@@ -283,6 +283,7 @@ _FEATURE_SELECT = """
     LEFT JOIN stock_signals  ss ON qs.ticker = ss.ticker
 """
 
+# A ticker's rows stop at its first filled daily bar (until Yahoo's bar replaced it and the rows were recomputed): the label's forward shift then finds no exit for the rows before it either.
 TRAINING_HISTORY_QUERY = _FEATURE_SELECT + """
     WHERE qs.mom_1m           IS NOT NULL
       AND qs.mom_12m_skip1m   IS NOT NULL
@@ -290,6 +291,10 @@ TRAINING_HISTORY_QUERY = _FEATURE_SELECT + """
       AND qs.hist_vol_20      IS NOT NULL
       AND qs.rel_strength_5d  IS NOT NULL
       AND qs.rel_strength_20d IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM daily_bar_fills f
+          WHERE f.ticker = qs.ticker AND f.rebuilt_at IS NULL AND f.bar_date <= qs.date
+      )
     ORDER BY qs.date ASC
 """
 
