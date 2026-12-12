@@ -20,7 +20,7 @@ from universe.universe_fundamentals_engine import (
     _upsert_fundamentals,
 )
 
-pytestmark = pytest.mark.restore_tables("alert_state", "data_provenance", "fundamentals_refresh_runs", "stock_signals")
+pytestmark = pytest.mark.restore_tables("alert_state", "data_provenance", "fundamentals_refresh_runs", "market_universe", "stock_signals")
 
 
 # ---------------------------------------------------------------------------
@@ -661,7 +661,64 @@ class TestFundamentalsFreshness:
         other = self._row(result, "other")
         assert (other["no_dump"], other["status"]) == (1, "green")
         assert self._row(result, "total")["status"] == "amber"
-        assert self._row(result, "total")["no_dump"] == 1
+        assert self._row(result, "total")["no_dump"] == 0
+        assert self._row(result, "total")["tickers"] == 3
+
+    @staticmethod
+    def _add_index_member(ticker, days_ago):
+        conn = _db.get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO market_universe (ticker, is_index, index_added_at) VALUES (?, 1, datetime('now', ?))",
+                (ticker, f"-{days_ago} days"),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _record_run(days_ago, due=0):
+        conn = _db.get_connection()
+        try:
+            conn.execute("DELETE FROM fundamentals_refresh_runs")
+            conn.execute(
+                "INSERT INTO fundamentals_refresh_runs (started_at, finished_at, due, refreshed, stopped_early, rate_limits) "
+                "VALUES (datetime('now', ?), datetime('now', ?), ?, ?, 0, 0)",
+                (f"-{days_ago} days", f"-{days_ago} days", due, due),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    @pytest.mark.parametrize("added_days_ago, run_days_ago, run_due, bucket", [
+        pytest.param(1, 2, 0, "due", id="joined-after-the-last-run"),
+        pytest.param(2, 1, 0, "no_dump", id="a-run-has-had-its-chance"),
+        pytest.param(2, 1, None, "due", id="that-run-could-not-list-its-dumps"),
+        pytest.param(FUNDAMENTALS_OVERDUE_DAYS + 1, FUNDAMENTALS_OVERDUE_DAYS + 5, 0, "no_dump", id="no-run-for-too-long"),
+    ])
+    def test_a_new_index_member_is_due_until_a_refresh_has_run(self, freshness, added_days_ago, run_days_ago, run_due, bucket):
+        self._add_index_member("ZZNEWIDX", added_days_ago)
+        self._record_run(run_days_ago, run_due)
+        freshness.index = ["ZZNEWIDX"]
+        freshness.scope = {"ZZNEWIDX"}
+
+        result = freshness.call()
+
+        index = self._row(result, "index")
+        assert index[bucket] == 1
+        assert index["status"] == self._row(result, "total")["status"] == ("green" if bucket == "due" else "red")
+        assert [a["ticker"] for a in result["attention"]] == ([] if bucket == "due" else ["ZZNEWIDX"])
+
+    def test_an_established_index_member_without_a_dump_is_not_excused_by_a_new_one(self, freshness):
+        self._add_index_member("ZZNEWIDX", 1)
+        self._record_run(2)
+        freshness.index = ["ZZNEWIDX", "ZZWIPED"]
+        freshness.scope = set(freshness.index)
+
+        result = freshness.call()
+
+        index = self._row(result, "index")
+        assert (index["due"], index["no_dump"], index["status"]) == (1, 1, "red")
 
     def test_a_portfolio_ticker_without_a_dump_is_red_and_so_is_the_total(self, freshness):
         freshness.pw = ["HELD"]

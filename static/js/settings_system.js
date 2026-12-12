@@ -186,7 +186,8 @@ async function fetchFundamentalsFreshness() {
             if (row.key === 'total') tr.className = 'fund-fresh-total';
             tr.append(
                 fundFreshCell(row.label),
-                ...['tickers', 'current', 'due', 'overdue', 'expired', 'no_dump'].map((k) => fundFreshCell(row[k].toLocaleString(), 'sub-val-col')),
+                ...['tickers', 'current', 'due', 'overdue', 'expired'].map((k) => fundFreshCell(row[k].toLocaleString(), 'sub-val-col')),
+                fundFreshCell(row.no_dump.toLocaleString(), row.key === 'other' ? 'sub-val-col fund-fresh-expected' : 'sub-val-col'),
                 fundFreshCell(FUND_FRESH_STATUS_LABELS[row.status], `fund-fresh-status fund-fresh-${row.status}`),
             );
             return tr;

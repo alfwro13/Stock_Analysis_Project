@@ -105,7 +105,7 @@ def upsert_index_assets(records: List[Dict[str, str]]) -> bool:
     upsert_data = [
         (
             r["ticker"], r["company_name"], r["sector"],
-            r["index_membership"], current_time
+            r["index_membership"], current_time, current_time
         )
         for r in records
     ]
@@ -117,11 +117,12 @@ def upsert_index_assets(records: List[Dict[str, str]]) -> bool:
 
         query = '''
             INSERT INTO market_universe (
-                ticker, company_name, sector, is_index, index_membership, last_updated
-            ) VALUES (?, ?, ?, 1, ?, ?)
+                ticker, company_name, sector, is_index, index_membership, last_updated, index_added_at
+            ) VALUES (?, ?, ?, 1, ?, ?, ?)
             ON CONFLICT(ticker) DO UPDATE SET
                 company_name = excluded.company_name,
                 sector = excluded.sector,
+                index_added_at = CASE WHEN market_universe.is_index = 1 THEN market_universe.index_added_at ELSE excluded.index_added_at END,
                 is_index = 1,
                 last_updated = excluded.last_updated,
                 index_membership = CASE 

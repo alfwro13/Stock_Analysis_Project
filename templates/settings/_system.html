@@ -83,10 +83,10 @@
                             <th>Scope</th>
                             <th>Tickers</th>
                             <th><abbr title="Dump younger than the refresh interval.">Current</abbr></th>
-                            <th><abbr title="Past the refresh interval and waiting for the next run; normal over a weekend.">Due</abbr></th>
+                            <th><abbr title="Waiting for the next run: past the refresh interval (normal over a weekend), or a new index member with no dump yet.">Due</abbr></th>
                             <th><abbr title="Older than a healthy refresh cycle allows, so at least one refresh of it failed.">Overdue</abbr></th>
                             <th><abbr title="Past the maximum age: no page serves its figures until it is refetched.">Expired</abbr></th>
-                            <th><abbr title="No dump on disk. Other scan scope tickers get no missing dump fetched, so there it is by design.">No dump</abbr></th>
+                            <th><abbr title="No dump on disk. In Other scan scope this is by design (missing dumps are not fetched there), so it is grey and left out of the Total.">No dump</abbr></th>
                             <th>Status</th>
                         </tr></thead>
                         <tbody id="fund-fresh-body"><tr><td colspan="8">--</td></tr></tbody>
