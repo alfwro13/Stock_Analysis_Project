@@ -87,3 +87,13 @@ def test_lookup_all_lists_only_the_non_yahoo_keys_of_one_field():
         conn.close()
     found = provenance.lookup_all(DS, "pe")
     assert found["ZZPV"] == "finviz" and "ZZPW" not in found
+
+
+def test_non_yahoo_returns_only_the_recorded_fields_of_one_key():
+    conn = get_connection()
+    try:
+        provenance.record(conn, DS, "ZZPVN", {"pe": Fetched(value=1.0, source="finviz", fetched_at=1.0), "roe": Fetched(value=1.0, source="yahoo", fetched_at=1.0)})
+        conn.commit()
+    finally:
+        conn.close()
+    assert provenance.non_yahoo(DS, "ZZPVN") == {"pe": "finviz"} and provenance.non_yahoo(DS, "ZZPVO") == {}

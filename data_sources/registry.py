@@ -21,6 +21,9 @@ INSIDER_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yahoo"), 
 # Analyst Action Alerts, Refresh Values and the Stock Detail table: same rule as INSIDER_ORDER.
 ANALYST_ACTIONS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yahoo"), Market.UK: ("yahoo",), Market.OTHER: ("yahoo",)}
 
+# The fundamental columns of stock_signals (data_sources/fundamentals.py): a later source fills what Yahoo leaves blank, from stored pages only.
+FUNDAMENTALS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "finviz"), Market.UK: ("yahoo",), Market.OTHER: ("yahoo",)}
+
 
 def market_of(ticker: str) -> Market:
     """Suffix-only classification: resolve_ticker_exchange() without suffix_only would call a plain ticker like AAPL a LSE ticker."""

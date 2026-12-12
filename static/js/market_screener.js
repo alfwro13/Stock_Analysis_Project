@@ -277,7 +277,7 @@ $(document).ready(function() {
                 }
             },
             { data: 'implied_revenue_cagr', defaultContent: '—', render: dcfNumberRender(100, 1, '%', false, false) },
-            { data: 'expense_ratio', render: function(data, type) { return data ? (type === 'display' ? escapeHtml(data) : data) + '%' : 'N/A'; } },
+            { data: 'expense_ratio', render: function(data, type) { if (data === null || data === undefined) return type === 'display' ? 'N/A' : null; return type === 'display' ? escapeHtml((data * 100).toFixed(2)) + '%' : data * 100; } },
             { data: 'freetrade_url', render: function(data) { const href = safeHttpUrl(data); return href ? '<a href="' + escapeHtml(href) + '" target="_blank" class="text-accent-purple">KIID Document</a>' : 'N/A'; } }
         ]
     });

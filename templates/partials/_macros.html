@@ -6,6 +6,10 @@
     {% endif %}
 {% endmacro %}
 
+{% macro source_badge(label) -%}
+    {%- if label %} <span class="badge-source-fallback"><abbr title="Yahoo Finance has no value for this field, so it comes from {{ label }}.">{{ label }}</abbr></span>{% endif -%}
+{%- endmacro %}
+
 {% macro pattern_tags(tags) %}
     {% for tag in tags %}
         <div class="inline-block">

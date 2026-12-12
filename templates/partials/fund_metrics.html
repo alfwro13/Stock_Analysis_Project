@@ -1,3 +1,4 @@
+{% from "partials/_macros.html" import source_badge %}
 {% from "partials/_macros.html" import display_price %}
 <div class="fundamentals-grid">
     <div class="data-card card-risk">
@@ -110,7 +111,7 @@
         <h3>Fund Metrics</h3>
         <div class="data-row">
             <span class="data-label">Expense Ratio:</span>
-            <span class="data-value">{% if stock.expense_ratio %}{{ (stock.expense_ratio * 100)|round(2) }}%{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.expense_ratio is not none %}{{ (stock.expense_ratio * 100)|round(2) }}%{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.expense_ratio) }}</span>
         </div>
         <div class="data-row">
             <span class="data-label">YTD Return:</span>
@@ -126,8 +127,20 @@
         </div>
         <div class="data-row">
             <span class="data-label">Dividend Yield:</span>
-            <span class="data-value">{% if stock.dividend_yield %}{{ (stock.dividend_yield * 100)|round(2) }}%{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.dividend_yield %}{{ (stock.dividend_yield * 100)|round(2) }}%{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.dividend_yield) }}</span>
         </div>
+        {% if fundamentals_extra.ex_dividend_date_fmt %}
+        <div class="data-row">
+            <span class="data-label">Ex-Dividend Date:</span>
+            <span class="data-value">{{ fundamentals_extra.ex_dividend_date_fmt }}{{ source_badge(fundamental_sources.ex_dividend_date) }}</span>
+        </div>
+        {% endif %}
+        {% if stock.beta is not none %}
+        <div class="data-row">
+            <span class="data-label"><abbr title="How far the fund moves when the S&P 500 moves 1%. A negative beta moves the opposite way. Crash &amp; Moonshot Alerts scale their thresholds by its size.">Beta (Risk):</abbr></span>
+            <span class="data-value">{{ stock.beta|round(2) }}{{ source_badge(fundamental_sources.beta) }}</span>
+        </div>
+        {% endif %}
     </div>
 
     {% if top_holdings %}

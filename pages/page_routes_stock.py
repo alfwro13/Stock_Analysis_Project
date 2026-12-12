@@ -16,6 +16,7 @@ from pages.page_data_stock_panels import (
     earnings_panel,
     analyst_panel,
     earnings_timing,
+    fundamental_source_labels,
     fx_breakdown_for,
     is_dip_monitored,
     position_sizing_for,
@@ -45,7 +46,7 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
     is_in_watchlist = ticker in get_watchlist_tickers()
 
     stock_data, earnings_vol = load_stock_row(ticker)
-    fundamentals_extra = _load_fundamentals_extra(ticker)
+    fundamentals_extra = _load_fundamentals_extra(ticker, stock_data)
     data_status, last_updated_str = data_freshness(stock_data)
     top_holdings = parse_json_field(stock_data, 'top_holdings', ticker)
     sector_weightings = parse_json_field(stock_data, 'sector_weightings', ticker)
@@ -106,6 +107,7 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
             "earnings_vol": earnings_vol,
             "latest_resolved_drift": latest_resolved_drift,
             "fundamentals_extra": fundamentals_extra,
+            "fundamental_sources": fundamental_source_labels(ticker),
             "bubble_data": bubble_detail(ticker),
             "ticker_risk": ticker_risk_row(ticker),
             "pillar_confluence": pillar_confluence,

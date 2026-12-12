@@ -1,0 +1,115 @@
+"""The fundamental columns of stock_signals: both writers (Quantamental Analysis Engine and Universe Deep Sync) read them through resolve_fundamentals()."""
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Optional
+
+from constants import EX_DIVIDEND_STALE_DAYS
+from data_sources import finviz
+from data_sources.registry import FUNDAMENTALS_ORDER, market_of
+from data_sources.types import Fetched
+from db.data_source_checks import newest_snapshot
+from helpers.fundamentals_helpers import (
+    analyst_rating_from_mean, calculate_peter_lynch_peg, currency_safe_price_ratios, debt_to_equity_percent_scale, dividend_yield_fraction,
+    fund_expense_ratio_fraction,
+)
+from time_engine import parse_stored_utc
+from utils import ex_dividend_iso_date
+
+YAHOO = "yahoo"
+NO_RATING = "NONE"
+_FUND_TYPES = ("ETF", "MUTUALFUND")
+
+# Filled whenever Yahoo leaves them blank.
+GAP_FIELDS = ("beta", "ex_dividend_date", "analyst_rating", "short_interest", "expense_ratio")
+# Filled only when Yahoo gives no figure at all (dump missing or over age): a single blank among current figures is usually Yahoo's own
+# judgement that the ratio means nothing (a tiny equity base, a bank's leverage), and another source's number would distort reports and ML inputs.
+WHOLE_DUMP_FIELDS = (
+    "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "market_cap", "profit_margin", "roe", "revenue_growth", "current_ratio",
+    "debt_to_equity", "target_price", "dividend_yield", "institutional_ownership", "fifty_two_week_high", "fifty_two_week_low",
+)
+
+
+def _yahoo_columns(ticker: str, info: dict, quote_type: Optional[str], currency: Optional[str]) -> Dict[str, Any]:
+    price_to_book, price_to_sales = currency_safe_price_ratios(info, currency, ticker)
+    return {
+        "fifty_two_week_low": info.get("fiftyTwoWeekLow"),
+        "fifty_two_week_high": info.get("fiftyTwoWeekHigh"),
+        "trailing_pe": None if quote_type in _FUND_TYPES else info.get("trailingPE"),
+        "forward_pe": info.get("forwardPE"),
+        "price_to_book": price_to_book,
+        "price_to_sales": price_to_sales,
+        "free_cash_flow": info.get("freeCashflow"),
+        "market_cap": info.get("marketCap"),
+        "profit_margin": info.get("profitMargins"),
+        "roe": info.get("returnOnEquity"),
+        "revenue_growth": info.get("revenueGrowth"),
+        "debt_to_equity": info.get("debtToEquity"),
+        "current_ratio": info.get("currentRatio"),
+        "operating_cash_flow": info.get("operatingCashflow"),
+        "expense_ratio": fund_expense_ratio_fraction(info),
+        "dividend_yield": dividend_yield_fraction(info),
+        "ex_dividend_date": ex_dividend_iso_date(info),
+        "target_price": info.get("targetMeanPrice"),
+        "analyst_rating": (info.get("recommendationKey") or NO_RATING).upper(),
+        "short_interest": info.get("shortPercentOfFloat"),
+        "institutional_ownership": info.get("heldPercentInstitutions"),
+        "beta": info.get("beta"),
+    }
+
+
+def _finviz_columns(ticker: str, payload: dict, info: dict, quote_type: Optional[str], currency: Optional[str], today) -> Dict[str, Any]:
+    """The stored quote page in stock_signals units; never ROA, insider ownership, PEG, free cash flow or fund assets, which finviz defines differently from Yahoo."""
+    price_to_book, price_to_sales = currency_safe_price_ratios({
+        "financialCurrency": info.get("financialCurrency"), "priceToBook": payload.get("P/B"), "priceToSalesTrailing12Months": payload.get("P/S"),
+        "trailingPE": payload.get("P/E"), "returnOnEquity": payload.get("ROE"), "profitMargins": payload.get("Profit Margin"),
+    }, currency, ticker)
+    ex_dividend_date = payload.get("Dividend Ex-Date")
+    if ex_dividend_date and ex_dividend_date < (today - timedelta(days=EX_DIVIDEND_STALE_DAYS)).isoformat():
+        ex_dividend_date = None
+    return {
+        "fifty_two_week_low": payload.get("52W Low"),
+        "fifty_two_week_high": payload.get("52W High"),
+        "trailing_pe": None if quote_type in _FUND_TYPES else payload.get("P/E"),
+        "forward_pe": payload.get("Forward P/E"),
+        "price_to_book": price_to_book,
+        "price_to_sales": price_to_sales,
+        "market_cap": payload.get("Market Cap"),
+        "profit_margin": payload.get("Profit Margin"),
+        "roe": payload.get("ROE"),
+        "revenue_growth": payload.get("Sales Q/Q"),
+        "debt_to_equity": debt_to_equity_percent_scale(payload.get("Debt/Eq")),
+        "current_ratio": payload.get("Current Ratio"),
+        "expense_ratio": payload.get("Expense"),
+        "dividend_yield": payload.get("Dividend Est. Yield"),
+        "ex_dividend_date": ex_dividend_date or None,
+        "target_price": payload.get("Target Price"),
+        "analyst_rating": analyst_rating_from_mean(payload.get("Recom")),
+        "short_interest": payload.get("Short Float"),
+        "institutional_ownership": payload.get("Inst Own"),
+        "beta": payload.get("Beta"),
+    }
+
+
+def _blank(field: str, value: Any) -> bool:
+    return value is None or (field == "analyst_rating" and value == NO_RATING)
+
+
+def resolve_fundamentals(ticker: str, info: dict, quote_type: Optional[str], currency: Optional[str]) -> Dict[str, Fetched]:
+    """{stock_signals column: value with its source}: Yahoo's info dict first, then a US ticker's stored finviz quote page (never a fetch) for what GAP_FIELDS and WHOLE_DUMP_FIELDS allow. Every column is returned, so provenance.record() clears the source of one that is Yahoo's again."""
+    now = datetime.now(timezone.utc)
+    values = _yahoo_columns(ticker, info, quote_type, currency)
+    resolved = {field: Fetched(value=value, source=YAHOO, fetched_at=now.timestamp()) for field, value in values.items()}
+    fillable = [field for field in GAP_FIELDS if _blank(field, values[field])]
+    if all(_blank(field, value) for field, value in values.items()):
+        fillable += WHOLE_DUMP_FIELDS
+    if fillable and finviz.SOURCE in FUNDAMENTALS_ORDER[market_of(ticker)] and finviz.stored_page_current(ticker):
+        snapshot = newest_snapshot(ticker, finviz.SOURCE)
+        stored = _finviz_columns(ticker, snapshot["payload"], info, quote_type, currency, now.date())
+        fetched_at = parse_stored_utc(snapshot["last_seen_at"]).timestamp()
+        resolved.update({
+            field: Fetched(value=stored[field], source=finviz.SOURCE, fetched_at=fetched_at) for field in fillable if stored[field] is not None
+        })
+    resolved["peter_lynch_peg"] = Fetched(
+        value=calculate_peter_lynch_peg(resolved["forward_pe"].value, resolved["trailing_pe"].value, info.get("earningsGrowth"), resolved["dividend_yield"].value),
+        source=YAHOO, fetched_at=now.timestamp(),
+    )
+    return resolved

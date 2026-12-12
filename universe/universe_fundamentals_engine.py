@@ -14,7 +14,7 @@ from constants import (
 from data_sources.yahoo_engine import yahoo_engine
 from db.database import get_connection, log_notification
 from db.helpers import get_latest_fundamentals_refresh_run, get_portfolio_watchlist_tickers, record_fundamentals_refresh_run
-from helpers.fundamentals_helpers import calculate_peter_lynch_peg, currency_safe_price_ratios, dividend_yield_fraction, log_price_to_book_replacements
+from helpers.fundamentals_helpers import log_price_to_book_replacements
 from notifications.notification_engine import notify
 from universe.profile_engine import load_blacklist
 from time_engine import fmt_stored_utc, parse_stored_utc
@@ -23,7 +23,7 @@ from data_sources.types import Dataset
 from data_sources.yahoo_transport import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
 from universe.universe_deep_sync_engine import _get_universe_target_tickers
 from utils import (
-    contained_ticker_path, ex_dividend_iso_date, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch, listing_identity, listing_name,
+    contained_ticker_path, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch, listing_identity, listing_name,
     normalize_ticker, save_fundamentals_dump,
 )
 
@@ -444,39 +444,14 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
 
     current_price = info.get('regularMarketPrice') or info.get('previousClose')
 
-    trailing_pe    = None if quote_type in ('ETF', 'MUTUALFUND') else info.get('trailingPE')
-    forward_pe     = info.get('forwardPE')
-    price_to_book, price_to_sales = currency_safe_price_ratios(info, currency, ticker)
-    free_cash_flow = info.get('freeCashflow')
-    market_cap     = info.get('marketCap')
-    profit_margin  = info.get('profitMargins')
-    roe            = info.get('returnOnEquity')
-    revenue_growth = info.get('revenueGrowth')
-    earnings_growth = info.get('earningsGrowth')
-    debt_to_equity = info.get('debtToEquity')
-    current_ratio  = info.get('currentRatio')
-    operating_cash_flow = info.get('operatingCashflow')
-    dividend_yield = dividend_yield_fraction(info)
-
-    ex_dividend_date = ex_dividend_iso_date(info)
-
-    target_price          = info.get('targetMeanPrice')
-    analyst_rating        = (info.get('recommendationKey') or 'none').upper()
-    short_interest        = info.get('shortPercentOfFloat')
-    institutional_ownership = info.get('heldPercentInstitutions')
-    beta                  = info.get('beta')
-    fifty_two_week_low    = info.get('fiftyTwoWeekLow')
-    fifty_two_week_high   = info.get('fiftyTwoWeekHigh')
-
-    from data_sources.earnings import next_earnings as resolve_next_earnings  # at module level this is circular: data_sources.registry imports daily_history_writer, whose imports reach this module
+    # At module level these are circular: data_sources.registry imports daily_history_writer, whose imports reach this module.
+    from data_sources.earnings import next_earnings as resolve_next_earnings
+    from data_sources.fundamentals import resolve_fundamentals
+    fundamentals = resolve_fundamentals(ticker, info, quote_type, currency)
     next_earnings = resolve_next_earnings(ticker, info)
 
-    peter_lynch_peg = calculate_peter_lynch_peg(
-        forward_pe=forward_pe,
-        trailing_pe=trailing_pe,
-        earnings_growth=earnings_growth,
-        dividend_yield=dividend_yield,
-    )
+    def figure(column: str):
+        return _clean(fundamentals[column].value)
 
     score, signal, notes_html = _compute_fundamental_score(info)
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -499,7 +474,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 trailing_pe, forward_pe, peter_lynch_peg, price_to_book,
                 price_to_sales, free_cash_flow, market_cap,
                 profit_margin, roe, revenue_growth, debt_to_equity, current_ratio,
-                operating_cash_flow, dividend_yield, ex_dividend_date,
+                operating_cash_flow, expense_ratio, dividend_yield, ex_dividend_date,
                 target_price, analyst_rating, next_earnings_date,
                 short_interest, institutional_ownership, beta,
                 composite_score, overall_signal, educational_notes,
@@ -511,7 +486,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?, ?, ?,
-                ?, ?, ?,
+                ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?,
@@ -528,7 +503,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 market_cap=excluded.market_cap,
                 profit_margin=excluded.profit_margin, roe=excluded.roe, revenue_growth=excluded.revenue_growth,
                 debt_to_equity=excluded.debt_to_equity, current_ratio=excluded.current_ratio,
-                operating_cash_flow=excluded.operating_cash_flow, dividend_yield=excluded.dividend_yield,
+                operating_cash_flow=excluded.operating_cash_flow, expense_ratio=excluded.expense_ratio, dividend_yield=excluded.dividend_yield,
                 ex_dividend_date=excluded.ex_dividend_date,
                 target_price=excluded.target_price, analyst_rating=excluded.analyst_rating,
                 next_earnings_date=excluded.next_earnings_date,
@@ -540,17 +515,18 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
         """, (
             ticker, timestamp, company_name, sector, country, currency, quote_type,
             _clean(current_price),
-            _clean(fifty_two_week_low), _clean(fifty_two_week_high),
-            _clean(trailing_pe), _clean(forward_pe), _clean(peter_lynch_peg), _clean(price_to_book),
-            _clean(price_to_sales), _clean(free_cash_flow), _clean(market_cap),
-            _clean(profit_margin), _clean(roe), _clean(revenue_growth), _clean(debt_to_equity), _clean(current_ratio),
-            _clean(operating_cash_flow), _clean(dividend_yield), ex_dividend_date,
-            _clean(target_price), analyst_rating, next_earnings.value,
-            _clean(short_interest), _clean(institutional_ownership), _clean(beta),
+            figure("fifty_two_week_low"), figure("fifty_two_week_high"),
+            figure("trailing_pe"), figure("forward_pe"), figure("peter_lynch_peg"), figure("price_to_book"),
+            figure("price_to_sales"), figure("free_cash_flow"), figure("market_cap"),
+            figure("profit_margin"), figure("roe"), figure("revenue_growth"), figure("debt_to_equity"), figure("current_ratio"),
+            figure("operating_cash_flow"), figure("expense_ratio"), figure("dividend_yield"), fundamentals["ex_dividend_date"].value,
+            figure("target_price"), fundamentals["analyst_rating"].value, next_earnings.value,
+            figure("short_interest"), figure("institutional_ownership"), figure("beta"),
             int(score), signal, notes_html,
             'UNIVERSE_FUNDAMENTALS',
         ))
         provenance.record(conn, Dataset.EARNINGS_DATES, ticker, {"next_earnings_date": next_earnings})
+        provenance.record(conn, Dataset.INFO, ticker, fundamentals)
         conn.commit()
     finally:
         if conn:
