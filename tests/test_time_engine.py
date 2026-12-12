@@ -13,6 +13,7 @@ from time_engine import (
     market_window_utc,
     is_market_open,
     is_trading_session,
+    last_fx_trading_instant,
     last_session_open_utc,
     last_settled_session_close_utc,
     last_reported_session_end_utc,
@@ -784,6 +785,23 @@ class TestLastSettledSessionClose:
         with patch("time_engine.datetime", _fake_datetime(datetime(2026, 7, 18, 12, 0, tzinfo=timezone.utc))), \
              patch("time_engine._get_exchange_calendar", return_value=None):
             assert last_settled_session_close_utc("LSE") == datetime(2026, 7, 17, 15, 45, tzinfo=timezone.utc)
+
+
+class TestLastFxTradingInstant:
+    FRIDAY_CLOSE = datetime(2026, 12, 11, 22, 0, tzinfo=timezone.utc)
+
+    @pytest.mark.parametrize("now,expected", [
+        (datetime(2026, 12, 9, 3, 0, tzinfo=timezone.utc), None),
+        (datetime(2026, 12, 11, 21, 59, tzinfo=timezone.utc), None),
+        (datetime(2026, 12, 11, 22, 30, tzinfo=timezone.utc), FRIDAY_CLOSE),
+        (datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc), FRIDAY_CLOSE),
+        (datetime(2026, 12, 13, 21, 59, tzinfo=timezone.utc), FRIDAY_CLOSE),
+        (datetime(2026, 12, 13, 22, 0, tzinfo=timezone.utc), None),
+        (datetime(2026, 7, 11, 12, 0, tzinfo=timezone.utc), datetime(2026, 7, 10, 21, 0, tzinfo=timezone.utc)),
+        (datetime(2026, 3, 8, 21, 0, tzinfo=timezone.utc), None),
+    ], ids=["weekday", "friday before the close", "friday after the close", "saturday", "sunday before reopening", "sunday reopening", "summer time", "sunday the clocks change"])
+    def test_now_or_fridays_new_york_close(self, now, expected):
+        assert last_fx_trading_instant(now) == (expected or now)
 
 
 class TestLastSessionOpen:

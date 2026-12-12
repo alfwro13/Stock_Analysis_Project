@@ -515,6 +515,42 @@ class TestQuoteFallback:
         self.queued.pop()()
         assert _read_cache(self.TICKER)["price"] == 105.0 and _provenance_rows(self.TICKER) == {}
 
+    def test_a_future_is_judged_on_its_own_session_and_moved_onto_yahoos_contract(self, monkeypatch):
+        self.open = False  # NYSE shut: futures still trade
+        self.TICKER = "ES=F"
+        self.answers = {"ES=F": 101.0}
+        monkeypatch.setattr(_mw, "quote_session_floor", lambda ticker: (True, 0.0))
+        _clear_cache(self.TICKER)
+        _seed_cache(self.TICKER, price=99.0, last_updated=datetime.now(timezone.utc).timestamp() - 600)
+        conn = _conn()
+        conn.execute("UPDATE market_pulse_cache SET change_pts = 1.0 WHERE ticker = ?", (self.TICKER,))
+        conn.commit()
+        conn.close()
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        row = _read_cache(self.TICKER)
+        assert row["price"] == pytest.approx(98.98)
+        assert row["change_pct"] == pytest.approx(1.0) and _provenance_rows(self.TICKER)["price"] == "finviz"
+
+    def test_a_future_shown_converted_only_keeps_yahoos_price_when_no_ratio_can_be_measured(self, monkeypatch):
+        self.TICKER = "NIY=F"
+        self.answers = {"NIY=F": 101.0}
+        monkeypatch.setattr(_mw, "quote_session_floor", lambda ticker: (True, 0.0))
+        _clear_cache(self.TICKER)
+        self._seed(2 * 3600)
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        assert self.asked == [["NIY=F"]]
+        assert _read_cache(self.TICKER)["price"] == 99.0 and _provenance_rows(self.TICKER) == {}
+
+    def test_a_stand_in_tile_price_never_becomes_the_rate_that_values_holdings(self):
+        self.TICKER = "AUDUSD=X"
+        _clear_cache(self.TICKER)
+        _mw.upsert_live_price(self.TICKER, self.TICKER, 0.65, 0.64, source="finviz")
+        assert _read_cache(self.TICKER)["price"] == 0.65 and _read_cache(self.TICKER)["fx_rate"] is None
+        _mw.upsert_live_price(self.TICKER, self.TICKER, 0.66, 0.64)
+        assert _read_cache(self.TICKER)["fx_rate"] == 0.66
+
     def test_an_implausible_move_is_not_written(self):
         self.answers[self.TICKER] = 200.0
         self._seed(600)
@@ -1497,7 +1533,7 @@ def test_live_fx_writer_preserves_successful_snapshot(price):
             assert quote["rate"] == price
             assert quote["updated_at"] > 100.0
         else:
-            assert quote == {"rate": 0.8, "updated_at": 100.0}
+            assert quote == {"rate": 0.8, "updated_at": 100.0, "stored_pair": ticker}
     finally:
         _clear_cache(ticker)
 

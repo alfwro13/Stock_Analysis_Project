@@ -220,9 +220,10 @@ $(document).ready(function () {
             row.className = quote.stale ? 'text-warning mb-2' : 'mb-2';
             const state = !quote.available ? 'conversion unavailable' : quote.stale ? 'using cached rate' : 'rate up to date';
             const updated = quote.updated_display ? `Last successful update: ${quote.updated_display}.` : 'No successful update cached.';
+            const source = quote.source_label ? `Yahoo Finance gave no rate, so this one comes from ${quote.source_label}. ` : '';
             const outcome = outcomes.get(quote.pair);
             const next = outcome || (quote.stale ? 'Refresh requested in the background; reload to see updated values.' : '');
-            row.textContent = `FX ${quote.pair}: ${state}. ${updated} ${next}`;
+            row.textContent = `FX ${quote.pair}: ${state}. ${updated} ${source}${next}`;
             details.appendChild(row);
         });
         refreshButton.disabled = refreshing || !quotes.length;

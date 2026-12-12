@@ -284,8 +284,9 @@ class TestRequest:
 
 
 class TestAdapterState:
-    def test_capabilities_are_uk_daily_bars_and_corporate_actions(self):
-        assert lsedata.ADAPTER.capabilities == {Dataset.DAILY_BARS: frozenset({Market.UK}), Dataset.CORPORATE_ACTIONS: frozenset({Market.UK, Market.US})}
+    def test_capabilities_are_uk_daily_bars_corporate_actions_and_fx_rates(self):
+        assert lsedata.ADAPTER.capabilities == {Dataset.DAILY_BARS: frozenset({Market.UK}), Dataset.CORPORATE_ACTIONS: frozenset({Market.UK, Market.US}),
+                                                Dataset.FX_RATE: frozenset({Market.OTHER})}
 
     def test_unavailable_states(self, monkeypatch):
         adapter = lsedata.ADAPTER
@@ -642,3 +643,59 @@ class TestCompanyProfile:
             raise lsedata.LseDataError(404, code)
         monkeypatch.setattr(lsedata, "request", refuse)
         assert lsedata.ADAPTER.company_profile("ZZ.L") == expected
+
+
+def preview_json(*candles):
+    """candles: (UTC stamp, close) pairs, as the vendor lists its newest one-minute prices."""
+    return json.dumps({"market": "forex", "timeframe": "1m", "rows": [{"time": t, "open": c, "high": c, "low": c, "close": c, "volume": 0, "trades": 3} for t, c in candles]})
+
+
+class TestFxRate:
+    AT = "2030-01-09 12:00:00"  # a Wednesday
+
+    @pytest.fixture(autouse=True)
+    def _market_clock(self, monkeypatch):
+        self.market = lsedata.parse_stored_utc("2030-01-09 12:05:00")
+        monkeypatch.setattr(lsedata, "last_fx_trading_instant", lambda: self.market)
+
+    def _serve(self, monkeypatch, *responses):
+        fake = FakeVendor(*responses)
+        monkeypatch.setattr(lsedata, "fetch_body", fake)
+        return fake
+
+    @pytest.mark.parametrize("pair, legs", [
+        ("GBPUSD=X", [("GBP_USD", False)]), ("USDGBP=X", [("GBP_USD", True)]), ("DKKGBP=X", [("USD_DKK", True), ("GBP_USD", True)]),
+        ("CNYGBP=X", []), ("CNHGBP=X", [("USD_CNH", True), ("GBP_USD", True)]), ("KRWGBP=X", []), ("TWDGBP=X", []), ("ES=F", []),
+    ])
+    def test_a_pair_is_direct_inverted_or_crossed_and_onshore_yuan_is_never_the_offshore_one(self, pair, legs):
+        assert lsedata.fx_legs(pair) == legs
+
+    def test_an_inverted_pair_uses_the_newest_candle_whatever_their_order(self, monkeypatch):
+        fake = self._serve(monkeypatch, preview_json((self.AT, 1.25), ("2030-01-09 11:59:00", 9.0)))
+        fetched = lsedata.ADAPTER.fetch(Dataset.FX_RATE, "USDGBP=X")
+        assert fetched.value == pytest.approx(0.8) and fetched.as_of == lsedata.parse_stored_utc(self.AT).timestamp()
+        assert "preview?market=forex&symbol=GBP_USD" in fake.calls[0]["url"]
+
+    def test_a_cross_multiplies_both_legs_and_is_as_old_as_the_older_one(self, monkeypatch):
+        self._serve(monkeypatch, preview_json((self.AT, 8.0)), preview_json(("2030-01-09 12:03:00", 1.25)))
+        rate, as_of = lsedata.ADAPTER.fx_rate("DKKGBP=X")
+        assert rate == pytest.approx(0.1) and as_of == lsedata.parse_stored_utc(self.AT).timestamp()
+
+    def test_a_price_behind_the_market_is_refused(self, monkeypatch):
+        self._serve(monkeypatch, preview_json(("2030-01-09 11:49:00", 1.25)))
+        assert lsedata.ADAPTER.fx_rate("USDGBP=X") is None
+
+    def test_at_the_weekend_fridays_last_price_is_current(self, monkeypatch):
+        self.market = lsedata.parse_stored_utc("2030-01-11 22:00:00")
+        self._serve(monkeypatch, preview_json(("2030-01-11 21:59:00", 1.25)))
+        assert lsedata.ADAPTER.fx_rate("GBPUSD=X")[0] == 1.25
+
+    @pytest.mark.parametrize("answer", [json.dumps({"rows": []}), preview_json((AT, 0)), json.dumps({}), "not json", http_error(503, "exports-busy")],
+                             ids=["no candles", "zero price", "no rows key", "not json", "refused"])
+    def test_an_unusable_answer_is_a_failure(self, monkeypatch, answer):
+        self._serve(monkeypatch, answer)
+        assert lsedata.ADAPTER.fx_rate("GBPUSD=X") is None
+
+    def test_a_pair_without_a_backup_costs_no_call(self, monkeypatch):
+        fake = self._serve(monkeypatch)
+        assert lsedata.ADAPTER.fetch(Dataset.FX_RATE, "KRWGBP=X") is None and fake.calls == []

@@ -253,7 +253,7 @@ def offline_yahoo():
         "get_options_expirations": None, "get_options_chain": None, "get_news": None,
         "get_insider_transactions": None, "get_upgrades_downgrades": None, "get_earnings_dates": None, "get_fund_holdings": None,
         "get_fund_sector_weightings": None, "get_ticker_actions": None, "get_unadjusted_history": None,
-        "get_annual_financials": (None, None, None), "_fetch_fx_rate": None,
+        "get_annual_financials": (None, None, None), "fetch_fx_rate": None,
         "get_single_ticker_history": None, "search_ticker": None,
     }
     with contextlib.ExitStack() as stack:
@@ -515,6 +515,7 @@ def _no_quote_fetch_memory():
             pulse_write._failed_at.clear()
             pulse_write._fallback_waiting.clear()
             pulse_write._fallback_round_at = None
+            pulse_write.futures._ratios.clear()
 
     clear()
     yield

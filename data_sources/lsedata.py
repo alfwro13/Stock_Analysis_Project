@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -15,13 +16,14 @@ import pandas as pd
 import requests
 
 from config import load_config
-from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS
+from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_FX_MAX_AGE_SECONDS, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS
 from data_sources import health
 from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
 from data_sources.symbol_checks import names_agree, prices_agree
 from data_sources.types import Dataset, Fetched, Market
 from db import data_sources as store
 from helpers.outbound_fetch_helpers import FetchRefused, fetch_body
+from time_engine import last_fx_trading_instant, parse_stored_utc
 from tools.network_engine import single_route
 from utils import utc_today_iso
 
@@ -42,6 +44,15 @@ VERIFY_LOOKBACK_DAYS = 21
 AUTH_CODES = frozenset({"key-missing", "key-unknown", "key-withheld", "plan-ended"})
 # Vendor `stock_details.price_unit` as the app's currency codes (pence are GBp, as Yahoo quotes them).
 PRICE_UNIT_CURRENCY = {"GBX": "GBp"}
+FOREX_MARKET = "forex"
+# The vendor's currency pairs (/v3/pairs, market forex). It has no onshore yuan: USD_CNH is the offshore rate and never stands in for CNY.
+FOREX_PAIRS = frozenset(
+    "AUD_CHF AUD_HKD AUD_JPY AUD_NZD AUD_USD CAD_HKD CAD_JPY CHF_HKD CHF_JPY CHF_ZAR EUR_AUD EUR_CAD EUR_CHF EUR_CZK EUR_DKK EUR_GBP EUR_HKD EUR_HUF "
+    "EUR_JPY EUR_NOK EUR_NZD EUR_PLN EUR_SEK EUR_SGD EUR_TRY EUR_USD EUR_ZAR GBP_AUD GBP_CAD GBP_CHF GBP_HKD GBP_JPY GBP_NZD GBP_PLN GBP_SGD GBP_USD "
+    "GBP_ZAR HKD_JPY NZD_CAD NZD_CHF NZD_HKD NZD_JPY NZD_USD SGD_CHF SGD_JPY USD_CAD USD_CHF USD_CNH USD_CZK USD_DKK USD_HKD USD_HUF USD_JPY USD_MXN "
+    "USD_NOK USD_PLN USD_SEK USD_SGD USD_TRY USD_ZAR".split()
+)
+_YAHOO_FX_PAIR = re.compile(r"([A-Z]{3})([A-Z]{3})=X")
 
 GATE = ProviderGate(SOURCE, cooldown_seconds=60.0, persist_cooldown=True)
 # Set when the vendor refuses the key; a key can only change through the save route (which clears it) or an .env edit and restart.
@@ -198,12 +209,47 @@ def actions_frame(found: dict) -> pd.DataFrame:
     return frame.sort_index()
 
 
+def _newest_price(answer: dict) -> tuple:
+    """(close, epoch) of the newest one-minute candle of a preview answer."""
+    newest = max(answer["rows"], key=lambda candle: candle["time"])
+    price, traded_at = float(newest["close"]), parse_stored_utc(newest["time"])
+    if traded_at is None or not math.isfinite(price) or price <= 0:
+        raise ValueError("no usable price")
+    return price, traded_at.timestamp()
+
+
+def _direct_leg(base: str, quote: str) -> Optional[tuple]:
+    """(vendor symbol, whether its price must be inverted) for one listed pair."""
+    if f"{base}_{quote}" in FOREX_PAIRS:
+        return f"{base}_{quote}", False
+    if f"{quote}_{base}" in FOREX_PAIRS:
+        return f"{quote}_{base}", True
+    return None
+
+
+def fx_legs(pair: str) -> list[tuple]:
+    """The vendor symbols that give a Yahoo pair (USDGBP=X): the pair itself, else a cross over USD or EUR; [] when there is no way."""
+    match = _YAHOO_FX_PAIR.fullmatch(pair)
+    if not match:
+        return []
+    base, quote = match.groups()
+    direct = _direct_leg(base, quote)
+    if direct:
+        return [direct]
+    for via in ("USD", "EUR"):
+        legs = [_direct_leg(base, via), _direct_leg(via, quote)]
+        if all(legs):
+            return legs
+    return []
+
+
 class LseDataAdapter:
-    """LSE Data over REST; on the router it serves dividends and splits, and daily bars for the UK only, since its US bars carry extended-hours closes and its UK prices are its own derivation."""
+    """LSE Data over REST; on the router it serves dividends and splits, currency rates, and daily bars for the UK only, since its US bars carry extended-hours closes and its UK prices are its own derivation."""
 
     name = SOURCE
     label = LABEL
-    capabilities = {Dataset.DAILY_BARS: frozenset({Market.UK}), Dataset.CORPORATE_ACTIONS: frozenset({Market.UK, Market.US})}
+    capabilities = {Dataset.DAILY_BARS: frozenset({Market.UK}), Dataset.CORPORATE_ACTIONS: frozenset({Market.UK, Market.US}),
+                    Dataset.FX_RATE: frozenset({Market.OTHER})}
 
     def unavailable(self) -> Optional[str]:
         if not limits()["enabled"]:
@@ -221,6 +267,9 @@ class LseDataAdapter:
         if dataset is Dataset.CORPORATE_ACTIONS:
             found = self.corporate_actions(ticker)
             return None if found is None else Fetched(value=actions_frame(found), source=SOURCE, fetched_at=time.time(), currency=found["unit"])
+        if dataset is Dataset.FX_RATE:
+            quote = self.fx_rate(ticker)
+            return None if quote is None else Fetched(value=quote[0], source=SOURCE, fetched_at=time.time(), as_of=quote[1])
         if dataset is not Dataset.DAILY_BARS:
             raise ValueError(f"LSE Data does not serve {dataset.value} on the router")
         frame = self.daily_bars(ticker, **params)
@@ -252,6 +301,32 @@ class LseDataAdapter:
         frame = _bars_frame(_csv_rows(body))
         frame.attrs["currency"] = mapped["currency"]
         return frame
+
+    def fx_rate(self, pair: str) -> Optional[tuple]:
+        """(rate, epoch of its oldest price) of a Yahoo pair from the vendor's newest one-minute prices; None when it cannot give the pair, a call failed, or a price is over DATA_SOURCE_FX_MAX_AGE_SECONDS behind the market."""
+        legs = fx_legs(pair)
+        if not legs:
+            return None
+        oldest_allowed = last_fx_trading_instant().timestamp() - DATA_SOURCE_FX_MAX_AGE_SECONDS
+        rate, as_of = 1.0, float("inf")
+        for symbol, inverted in legs:
+            try:
+                body, _ = request("preview", {"market": FOREX_MARKET, "symbol": symbol}, dataset=Dataset.FX_RATE.value)
+                price, epoch = _newest_price(json.loads(body))
+            except LseDataError as e:
+                logger.info("LSE Data price of %s: %s", symbol, e)
+                return None
+            except (BreakerOpenError, GateBusyError):
+                return None
+            except (ValueError, KeyError, TypeError, AttributeError) as e:
+                logger.warning("LSE Data price of %s did not parse (%s)", symbol, type(e).__name__)
+                return None
+            if epoch < oldest_allowed:
+                logger.info("LSE Data price of %s is %.0f minutes behind the market; not used", symbol, (oldest_allowed + DATA_SOURCE_FX_MAX_AGE_SECONDS - epoch) / 60)
+                return None
+            rate *= 1 / price if inverted else price
+            as_of = min(as_of, epoch)
+        return rate, as_of
 
     def statements(self, ticker: str, report_type: Optional[str] = None, period: Optional[str] = None) -> Optional[list[dict]]:
         """financial_reports rows for a Yahoo-style ticker (the reference collections use Yahoo spellings), each with its JSON `data` parsed; filtered locally as the vendor client does. data_sources.statements maps them onto Yahoo's line labels."""

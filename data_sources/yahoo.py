@@ -55,7 +55,7 @@ class YahooAdapter:
         if dataset is Dataset.NEWS:
             return yahoo_engine.get_news(ticker, **params)
         if dataset is Dataset.FX_RATE:
-            return yahoo_engine.get_fx_rate(ticker, **params)
+            return yahoo_engine.fetch_fx_rate(ticker)  # get_fx_rate() runs the route itself
         if dataset is Dataset.CORPORATE_ACTIONS:
             return yahoo_engine.get_ticker_actions(ticker)
         if dataset is Dataset.STATEMENTS:

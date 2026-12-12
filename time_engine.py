@@ -463,6 +463,17 @@ def local_hm_from_epoch(epoch: float, tz_name: str) -> str:
     return datetime.fromtimestamp(epoch, tz=ZoneInfo(tz_name)).strftime("%H:%M")
 
 
+def last_fx_trading_instant(now: Optional[datetime] = None) -> datetime:
+    """The latest instant the currency market traded: now, or Friday 17:00 New York during the weekend closure that ends Sunday 17:00 (holidays are not modelled)."""
+    now = now or datetime.now(timezone.utc)
+    local = utc_to_exchange_local(now, "NYSE")
+    days_since_friday = (local.weekday() - 4) % 7
+    friday_close = datetime.combine(local.date() - timedelta(days=days_since_friday), dtime(17, 0))
+    closed_since = localize_naive_to_utc(friday_close, "NYSE")
+    reopens = localize_naive_to_utc(friday_close + timedelta(days=2), "NYSE")
+    return closed_since if closed_since <= now < reopens else now
+
+
 def reported_window_open(tz_name: str, regular_end: str) -> bool:
     """True while the local time of day in *tz_name* has not passed *regular_end*; the start, weekends and holidays are not modelled, so these tickers count as open all weekend (accepted 2026-10-16: an extra refresh of an unchanged price, never a wrong one)."""
     return datetime.now(timezone.utc).astimezone(ZoneInfo(tz_name)).time() <= _parse_hm(regular_end)

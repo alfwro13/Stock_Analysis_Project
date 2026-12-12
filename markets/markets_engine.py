@@ -244,6 +244,7 @@ def assemble_markets_payload(view: str) -> Dict[str, Any]:
                         # independent side-by-side cards, each colored by its own freshness
                         # rather than by whichever side resolve_tile() currently treats as active.
                         "is_stale": spot_cached.get("is_stale", True),
+                        "quote_source_label": spot_cached.get("quote_source_label"),
                         "sparkline": market_pulse.get_intraday_points(row["ticker"]),
                     },
                     "future": {
@@ -255,6 +256,7 @@ def assemble_markets_payload(view: str) -> Dict[str, Any]:
                         "is_positive": future_cached.get("is_positive", True),
                         "is_active": is_future,
                         "is_stale": future_cached.get("is_stale", True),
+                        "quote_source_label": future_cached.get("quote_source_label"),
                         "sparkline": market_pulse.get_intraday_points(row["future_ticker"]),
                     },
                 }
@@ -284,6 +286,7 @@ def assemble_markets_payload(view: str) -> Dict[str, Any]:
                 "is_stale": is_stale,
                 "stale_data": is_stale and market_state == "open",
                 "needs_refresh": cached.get("needs_refresh", True),
+                "quote_source_label": cached.get("quote_source_label"),
                 "sparkline": market_pulse.get_intraday_points(ticker),
                 "dual_instrument": dual_instrument,
             })

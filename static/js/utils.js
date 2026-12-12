@@ -92,3 +92,8 @@ async function postJobTrigger(url) {
     const data = await res.json().catch(() => ({}));
     return { ok: res.ok, message: data.message || '' };
 }
+
+function quoteSourceBadgeHTML(label) {
+    if (!label) return '';
+    return `<div class="mt-10"><span class="badge-source-fallback"><abbr title="The usual source gave no live quote, so this price comes from another source and can be older.">${escapeHtml(label)}</abbr></span></div>`;
+}
