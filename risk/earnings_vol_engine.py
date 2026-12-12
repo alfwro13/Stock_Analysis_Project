@@ -12,6 +12,8 @@ from data_engine import load_or_fetch_daily_history
 from db.database import get_connection, log_notification
 from db.helpers import filter_equity_tickers, get_next_earnings_dates
 from utils import trading_days_forward
+from data_sources import options, provenance
+from data_sources.types import Dataset, Fetched
 from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
@@ -267,25 +269,21 @@ def get_earnings_drift_accuracy_summary() -> dict:
     return data
 
 
-def get_implied_straddle_move(ticker: str, underlying_price: float, target_date: datetime) -> Tuple[Optional[float], int, Optional[str]]:
+def _lists_atm_strike(calls: pd.DataFrame, puts: pd.DataFrame, underlying_price: float) -> bool:
+    """Yahoo sometimes lists the strike nearest the price for only one side; the straddle needs both."""
+    strikes = pd.concat([calls['strike'], puts['strike']])
+    nearest = strikes.iloc[(strikes - underlying_price).abs().argmin()]
+    return bool((calls['strike'] == nearest).any() and (puts['strike'] == nearest).any())
+
+
+def get_implied_straddle_move(ticker: str, underlying_price: float, target_date: datetime) -> Tuple[Optional[float], Optional[int], Optional[str], str]:
+    """(move in percent, ATM open interest, expiry, source) of the first expiry on or after the report date."""
+    nothing = (None, None, None, provenance.YAHOO)
     try:
-        options = yahoo_engine.get_options_expirations(ticker)
-        if not options:
-            return None, 0, None
-
-        valid_expiries = [opt for opt in options if datetime.strptime(opt, '%Y-%m-%d').replace(tzinfo=timezone.utc) >= target_date]
-        if not valid_expiries:
-            return None, 0, None
-
-        target_expiry = valid_expiries[0]
-        chain_result = yahoo_engine.get_options_chain(ticker, target_expiry)
-        if chain_result is None:
-            return None, 0, None
-
-        calls, puts = chain_result
-
-        if calls.empty or puts.empty:
-            return None, 0, None
+        chain = options.job_chain(ticker, target_date.strftime('%Y-%m-%d'), lambda calls, puts: _lists_atm_strike(calls, puts, underlying_price))
+        if chain is None:
+            return nothing
+        calls, puts = chain.calls, chain.puts
 
         atm_strike = calls.iloc[(calls['strike'] - underlying_price).abs().argsort()[:1]]['strike'].values[0]
 
@@ -302,17 +300,17 @@ def get_implied_straddle_move(ticker: str, underlying_price: float, target_date:
         put_price = get_price(atm_put)
 
         if call_price is None or put_price is None:
-            return None, 0, None
+            return nothing
 
         # Straddle cost / underlying = literal market-priced move; OI not volume as proxy (OI persists outside hours)
         implied_move_pct = (call_price + put_price) / underlying_price * 100.0
-        volume = int(atm_call.get('openInterest', 0)) + int(atm_put.get('openInterest', 0))
+        open_interest = atm_call['openInterest'] + atm_put['openInterest']
 
-        return implied_move_pct, volume, target_expiry
+        return implied_move_pct, None if pd.isna(open_interest) else int(open_interest), chain.expiry, chain.source
 
     except Exception as e:
         logger.debug("Error calculating implied straddle: %s", e)
-        return None, 0, None
+        return nothing
 
 def run_earnings_vol_scan(ticker_list: List[str]) -> Dict[str, str]:
     """{ticker: reason} for tickers due within 14 days that failed in a way a retry can fix; a ticker Yahoo answered with no usable earnings history still gets a row without drift or Historical Avg Move and is only logged."""
@@ -385,7 +383,7 @@ def run_earnings_vol_scan(ticker_list: List[str]) -> Dict[str, str]:
                 # Options leg is optional now the page's primary content is drift/ML-band, not
                 # options mispricing — a ticker with no liquid ATM straddle still gets a row with
                 # implied_move_pct/edge_score/options_volume left NULL.
-                implied_move_pct, opt_volume, target_expiry = get_implied_straddle_move(ticker, underlying_price, earnings_date)
+                implied_move_pct, opt_volume, target_expiry, options_source = get_implied_straddle_move(ticker, underlying_price, earnings_date)
 
                 isolated_implied_move = None
                 edge_score = None
@@ -429,6 +427,9 @@ def run_earnings_vol_scan(ticker_list: List[str]) -> Dict[str, str]:
                     round(drift[20]["avg_pct"], 2) if drift[20]["avg_pct"] is not None else None,
                     drift[20]["up_count"], drift[20]["sample_size"],
                 ))
+
+                fetched = Fetched(value=isolated_implied_move, source=options_source, fetched_at=time.time())
+                provenance.record(conn, Dataset.OPTIONS_CHAIN, ticker, {"implied_move_pct": fetched, "options_volume": fetched})
 
                 if edge_score is not None or drift[5]["avg_pct"] is not None:
                     cursor.execute('''

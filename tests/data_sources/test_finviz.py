@@ -774,3 +774,54 @@ class TestPerformanceQuotes:
     def test_of_the_other_markets_only_mapped_instruments_are_served(self):
         assert all(finviz.ADAPTER.serves(t) for t in ("ES=F", "NIY=F", "EURUSD=X", "AAPL", "BRK-B"))
         assert not any(finviz.ADAPTER.serves(t) for t in ("ZC=F", "USDGBP=X", "^GSPC", "SAP.DE", "DX-Y.NYB"))
+
+
+OPTIONS = "options_KO.html"
+OPTIONS_AT = datetime(2026, 12, 12, 20, 0, tzinfo=timezone.utc).timestamp()
+
+
+class TestOptionsPage:
+    @pytest.fixture(autouse=True)
+    def _clock(self, monkeypatch):
+        monkeypatch.setattr(finviz.time, "time", lambda: OPTIONS_AT)
+
+    def test_the_saved_page_is_one_expiry_in_yahoo_columns_with_greeks(self, monkeypatch):
+        fake = serve(monkeypatch, page(OPTIONS))
+        result = finviz.options_page("KO")
+        assert (result.expiry, result.underlying, result.expirations[0]) == ("2026-12-18", 94.18, "2026-12-18")
+        call, put = (side[side["strike"] == 94.0].iloc[0] for side in (result.calls, result.puts))
+        assert (call["bid"], call["ask"], call["lastPrice"], call["openInterest"], call["volume"]) == (1.13, 1.29, 1.2, 959, 163)
+        assert call["impliedVolatility"] == pytest.approx(0.2271, abs=1e-4) and call["delta"] == pytest.approx(0.5359, abs=1e-4) and put["delta"] < 0
+        assert len(result.calls) + len(result.puts) == 116
+        assert [c["url"] for c in fake.calls] == ["https://finviz.com/stock?t=KO&ty=oc"]
+        assert [(r["interface"] is not None, r["ok"], r["failed"]) for r in stats()] == [(True, 1, 0)]
+
+    def test_a_contract_that_never_traded_has_no_last_price(self, monkeypatch):
+        serve(monkeypatch, page(OPTIONS))
+        puts = finviz.options_page("KO").puts
+        assert pd.isna(puts[puts["strike"] == 82.0].iloc[0]["lastPrice"])
+
+    def test_the_expiry_is_the_one_finviz_served_not_the_one_asked_for(self, monkeypatch):
+        fake = serve(monkeypatch, page(OPTIONS))
+        assert finviz.options_page("KO", "2026-12-14").expiry == "2026-12-18"
+        assert fake.calls[0]["url"].endswith("&e=2026-12-14")
+
+    def test_a_stock_without_options_is_an_empty_answer(self, monkeypatch):
+        payload = {"expiries": [], "currentExpiry": "2026-12-12", "ticker": "SEB", "options": [], "lastClose": 3376.1}
+        serve(monkeypatch, f'<html><script id="route-init-data" type="application/json">{json.dumps(payload)}</script></html>')
+        with patch.object(finviz.health, "parse_failed") as failed:
+            result = finviz.options_page("SEB")
+        assert result.expiry is None and result.calls.empty and result.puts.empty
+        failed.assert_not_called()
+
+    def test_not_listed_is_an_empty_answer_and_a_failed_request_is_none(self, monkeypatch):
+        serve(monkeypatch, http_error(404), http_error(500))
+        assert finviz.options_page("LVMUY").calls.empty
+        assert finviz.options_page("KO") is None
+
+    @pytest.mark.parametrize("change", [("route-init-data", "other-data"), ('"bidPrice"', '"bidNow"'), ('"exDate":261218', '"exDate":261224')])
+    def test_a_changed_page_is_a_parse_failure(self, monkeypatch, change):
+        serve(monkeypatch, page(OPTIONS).replace(*change))
+        with patch.object(finviz.health, "parse_failed") as failed:
+            assert finviz.options_page("KO") is None
+        failed.assert_called_once()

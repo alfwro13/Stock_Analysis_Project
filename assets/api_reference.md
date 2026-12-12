@@ -1173,7 +1173,7 @@ Surrounding whitespace in a `ticker` cell is stripped (case is kept). A row whos
 
 ### `GET /api/options/chain/{ticker}`
 
-Fetches the live options chain for a ticker from Yahoo Finance. Returns expiry dates, strike prices, calls and puts with Greeks.
+Fetches the live options chain for a ticker from Yahoo Finance. Returns expiry dates, strike prices and calls and puts with implied volatility. Greeks are not part of this response; they come from `GET /api/options/finviz-chain/{ticker}`.
 
 **Path parameter**
 
@@ -1181,7 +1181,7 @@ Fetches the live options chain for a ticker from Yahoo Finance. Returns expiry d
 |-----------|---------|---------|
 | `ticker` | `^[A-Z0-9.\-\^=]{1,20}$` | `AAPL` |
 
-**Response (success):** Options chain data from Yahoo Finance (structure follows yfinance format).
+**Response (success):** `source` is `yahoo` with the chain data (structure follows yfinance format). When Yahoo Finance has no chain for a US ticker and Finviz is switched on in Settings → Data Sources, `source` is `finviz` with empty `expirations` and `chains`: the page then polls `GET /api/options/finviz-chain/{ticker}`. UK and other markets stay Yahoo Finance only.
 
 **Response (failure)**
 
@@ -1190,6 +1190,32 @@ Fetches the live options chain for a ticker from Yahoo Finance. Returns expiry d
   "error": "No options data available for FAKEXYZ."
 }
 ```
+
+---
+
+### `GET /api/options/finviz-chain/{ticker}?expiry=YYYY-MM-DD`
+
+Rate limit 120/minute. Returns the Finviz options chain and Greeks of a US listing without waiting for Finviz (which is read in the background, 4 seconds between requests, and kept in memory for 15 minutes); the caller polls until `state` is `ready`. `expiry` is optional: omitted, the nearest expiry is loaded first and up to four more follow in the background.
+
+**Path parameter:** `ticker`, same pattern as above.
+
+**Response**
+
+```json
+{
+  "status": "success",
+  "state": "ready",
+  "expiry": "2026-12-18",
+  "expirations": ["2026-12-18", "2027-01-15"],
+  "current_price": 62.4,
+  "chain": {
+    "calls": [{"strike": 62.5, "lastPrice": 1.1, "bid": 1.05, "ask": 1.15, "volume": 410, "openInterest": 2300, "impliedVolatility": 0.19, "delta": 0.48, "gamma": 0.09, "theta": -0.03, "vega": 0.07}],
+    "puts": []
+  }
+}
+```
+
+`state` is `ready`, `loading` (poll again) or `unavailable` (Finviz switched off, not a US listing, or no chain). Row fields are `null` when unknown. `theta` is per day and `vega` per volatility point, both per share.
 
 ---
 
@@ -3164,6 +3190,7 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `GET` | `/api/universe/imports/list` | List importable CSV files |
 | `POST` | `/api/universe/import/server` | Import universe from CSV |
 | `GET` | `/api/options/chain/{ticker}` | Live options chain |
+| `GET` | `/api/options/finviz-chain/{ticker}` | Finviz options chain and Greeks |
 | `POST` | `/api/options/payoff` | Options payoff matrix |
 | `GET` | `/api/ai-prompt/market-regime` | AI prompt for Market Regime HMM page |
 | `GET` | `/api/ai-prompt/market-sentiment/us` | AI prompt for US Market Sentiment |

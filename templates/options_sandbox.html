@@ -23,6 +23,7 @@
                 <select id="expSelect" class="filter-select d-none" onchange="renderTables()"></select>
                 <span id="currentPriceDisplay" class="price-display"></span>
             </div>
+            <p id="optionsStatus" class="text-muted-small" role="status"></p>
 
             <div id="payoff-chart" class="chart-container-dark"></div>
 
@@ -31,7 +32,14 @@
                     <h3 class="text-accent-cyan">Calls</h3>
                     <div class="chain-table-container">
                         <table class="chain-table" id="callsTable">
-                            <thead><tr><th>Strike</th><th>Last</th><th>Bid</th><th>Ask</th><th>Add</th></tr></thead>
+                            <thead><tr>
+                                <th>Strike</th><th>Last</th><th>Bid</th><th>Ask</th>
+                                <th><abbr title="How much the option price moves for a $1 move in the stock.">Delta</abbr></th>
+                                <th><abbr title="How much delta changes for a $1 move in the stock.">Gamma</abbr></th>
+                                <th><abbr title="How much value the option loses per day, all else equal. Shown in dollars per share.">Theta</abbr></th>
+                                <th><abbr title="How much the option price moves when implied volatility changes by one percentage point.">Vega</abbr></th>
+                                <th>Add</th>
+                            </tr></thead>
                             <tbody></tbody>
                         </table>
                     </div>
@@ -40,7 +48,14 @@
                     <h3 class="text-danger">Puts</h3>
                     <div class="chain-table-container">
                         <table class="chain-table" id="putsTable">
-                            <thead><tr><th>Strike</th><th>Last</th><th>Bid</th><th>Ask</th><th>Add</th></tr></thead>
+                            <thead><tr>
+                                <th>Strike</th><th>Last</th><th>Bid</th><th>Ask</th>
+                                <th><abbr title="How much the option price moves for a $1 move in the stock.">Delta</abbr></th>
+                                <th><abbr title="How much delta changes for a $1 move in the stock.">Gamma</abbr></th>
+                                <th><abbr title="How much value the option loses per day, all else equal. Shown in dollars per share.">Theta</abbr></th>
+                                <th><abbr title="How much the option price moves when implied volatility changes by one percentage point.">Vega</abbr></th>
+                                <th>Add</th>
+                            </tr></thead>
                             <tbody></tbody>
                         </table>
                     </div>
@@ -56,6 +71,18 @@
             <p class="text-muted-small">Add legs from the chain. Default calculation uses the Mid Price.</p>
 
             <div id="strategyLegs"></div>
+
+            <div id="netGreeks" class="d-none mt-2">
+                <h3 class="text-accent-cyan"><abbr title="The Greeks of all legs added up, for 100 shares per contract. A short leg counts negative. A dash means Finviz has no Greeks for one of the legs.">Strategy Greeks</abbr></h3>
+                <table class="chain-table">
+                    <tbody>
+                        <tr><th><abbr title="Dollars gained or lost when the stock rises $1. Also the number of shares the strategy behaves like.">Delta</abbr></th><td id="net-delta"></td></tr>
+                        <tr><th><abbr title="How much the strategy's delta changes when the stock rises $1.">Gamma</abbr></th><td id="net-gamma"></td></tr>
+                        <tr><th><abbr title="Dollars gained or lost per day from the passing of time alone.">Theta</abbr></th><td id="net-theta"></td></tr>
+                        <tr><th><abbr title="Dollars gained or lost when implied volatility rises by one percentage point.">Vega</abbr></th><td id="net-vega"></td></tr>
+                    </tbody>
+                </table>
+            </div>
 
             <button class="btn btn-save btn-save-sm" onclick="calculatePayoff()">Plot Payoff</button>
         </div>
@@ -111,6 +138,15 @@
                     </ul>
                 </li>
             </ol>
+        </div>
+    </div>
+
+    <div class="manual-section">
+        <h2 class="manual-header">Greeks and Strategy Greeks</h2>
+        <div class="manual-text">
+            <p>The <strong>Delta, Gamma, Theta and Vega</strong> columns show how each option's price reacts to changes. Delta is the dollars gained when the stock rises $1, Gamma is how much that delta changes, Theta is the dollars lost per share each day from time passing, and Vega is the dollars gained per share when implied volatility rises one percentage point.</p>
+            <p>The Greeks come from Finviz and exist only for US listings while Finviz is switched on in Settings &rarr; Data Sources. They load in the background for the expiry you are viewing, so the columns show a dash for a moment before they fill in. The <strong>Strategy Greeks</strong> table adds up the Greeks of all legs in your strategy for 100 shares per contract, counting short legs as negative, so you can see at a glance how much the whole position gains or loses per $1 move, per day and per volatility point.</p>
+            <p>Yahoo Finance supplies the chain. When it has none for a US ticker, the whole chain loads from Finviz in the background (the nearest expiry first, then up to four more) and a status line under the ticker names the source. Finviz is paced, so this can take several seconds; the page keeps checking and never blocks.</p>
         </div>
     </div>
 

@@ -35,6 +35,9 @@ DAILY_BARS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "finviz"
 # Annual statements: a ticker's Forensic scores come from one source's whole set, a later source only where Yahoo has no annual statements (data_sources/statements.py).
 STATEMENTS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "lsedata"), Market.UK: ("yahoo", "lsedata"), Market.OTHER: ("yahoo",)}
 
+# Options chains (data_sources/options.py): finviz paces 4 s between requests, so only job threads and background workers ask it, never a web request.
+OPTIONS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "finviz"), Market.UK: ("yahoo",), Market.OTHER: ("yahoo",)}
+
 
 def market_of(ticker: str) -> Market:
     """Suffix-only classification: resolve_ticker_exchange() without suffix_only would call a plain ticker like AAPL a LSE ticker."""

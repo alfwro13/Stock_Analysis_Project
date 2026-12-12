@@ -1,11 +1,14 @@
 # GUI name: "Bubble Radar". Canonical scheduled-job name lives in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
+import time
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
 import pandas as pd
 
 from config import HISTORICAL_DIR, load_config
+from data_sources import provenance
+from data_sources.types import Dataset, Fetched
 from db.database import get_connection
 
 logger = logging.getLogger(__name__)
@@ -189,7 +192,7 @@ def _is_us_ticker(ticker: str, conn) -> bool:
     return currency == "USD" and exchange not in ("LSE", "XETRA", "TSE", "ASX")
 
 
-def _compute_iv_skew(ticker: str, current_price: Optional[float]) -> Optional[float]:
+def _compute_iv_skew(ticker: str, current_price: Optional[float]) -> Optional[Fetched]:
     if not current_price:
         return None
     try:
@@ -205,7 +208,7 @@ def _compute_iv_skew(ticker: str, current_price: Optional[float]) -> Optional[fl
         otm_put_iv = sum(p["impliedVolatility"] for p in puts) / len(puts)
         if otm_put_iv <= 0:
             return None
-        return round(otm_call_iv / otm_put_iv, 3)
+        return Fetched(value=round(otm_call_iv / otm_put_iv, 3), source=chain["source"], fetched_at=time.time())
     except Exception as e:
         logger.debug("IV skew fetch failed for %s: %s", ticker, e)
         return None
@@ -311,7 +314,8 @@ def run_bubble_scan(tickers: list[str]) -> dict:
 
     # Phase 3: network I/O — options chain fetches — no DB connection held.
     for ticker, data in ticker_data.items():
-        data["iv_skew"] = _compute_iv_skew(ticker, data.get("price")) if data.get("is_us") else None
+        data["iv_fetched"] = _compute_iv_skew(ticker, data.get("price")) if data.get("is_us") else None
+        data["iv_skew"] = data["iv_fetched"].value if data["iv_fetched"] else None
 
     # Phase 4: compute scores (pure CPU, no I/O).
     results: dict[str, dict] = {}
@@ -352,6 +356,9 @@ def run_bubble_scan(tickers: list[str]) -> dict:
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                 row,
             )
+        for ticker in results:
+            skew = ticker_data[ticker]["iv_fetched"] or Fetched(value=None, source=provenance.YAHOO, fetched_at=time.time())
+            provenance.record(conn, Dataset.OPTIONS_CHAIN, f"{ticker}:{scan_date}", {"iv_call_skew": skew})
         for ticker, scan_date_, flag, price in history_rows:
             _record_history(ticker, scan_date_, flag, price, conn)
         conn.commit()
