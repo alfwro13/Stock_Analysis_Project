@@ -175,6 +175,7 @@ function renderMacroCards(data) {
                     <div class="macro-change ${changeClass} ${staleText}">
                         ${sign}${formattedChange}%
                     </div>
+                    ${quoteSourceBadgeHTML(index.quote_source_label)}
                     ${sentBadgeHTML}
                 </div>
             </a>

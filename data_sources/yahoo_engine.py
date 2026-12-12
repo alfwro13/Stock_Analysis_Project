@@ -854,14 +854,23 @@ class YahooEngine:
         limit = policy["FX_MAX_USABLE_SECONDS"] if max_age is None else min(max_age, policy["FX_MAX_USABLE_SECONDS"])
         usable = age is not None and age <= limit
         if stale and refresh:
-            request_cache_refresh("fx:" + pair, lambda: self._fetch_fx_rate(pair))
+            request_cache_refresh("fx:" + pair, lambda: self._refresh_fx_rate(pair))
         return {
             "pair": pair,
             "rate": quote["rate"] if usable else None,
             "updated_at": quote["updated_at"] if quote else None,
             "stale": stale,
             "available": usable,
+            "stored_pair": quote["stored_pair"] if quote else None,
         }
+
+    @staticmethod
+    def fx_source_label(stored_pair: Optional[str]) -> Optional[str]:
+        """Display name of the source of a stored rate, None when it is Yahoo's."""
+        from data_sources import provenance, registry
+
+        source = provenance.non_yahoo(Dataset.FX_RATE, stored_pair).get("fx_rate") if stored_pair else None
+        return registry.ADAPTERS[source].label if source in registry.ADAPTERS else source
 
     def get_fx_rate(self, pair: str, *, force=False) -> Optional[float]:
         from helpers.cache_refresh_helpers import await_cache_refresh
@@ -871,24 +880,34 @@ class YahooEngine:
             cached = self._get(key)
             if cached is not None:
                 return cached
-        return await_cache_refresh("fx:" + pair, lambda: self._fetch_fx_rate(pair), force=force)
+        return await_cache_refresh("fx:" + pair, lambda: self._refresh_fx_rate(pair), force=force)
 
-    def _fetch_fx_rate(self, pair: str) -> Optional[float]:
+    def _refresh_fx_rate(self, pair: str) -> Optional[float]:
+        """Yahoo, then the pair's other sources (registry.ROUTES). A stand-in rate is cached like Yahoo's own, or every page view of an outage would ask again."""
         from config import load_config
+        from data_sources import router
         from db.helpers import upsert_fx_quote
 
+        fetched = router.get(Dataset.FX_RATE, pair, purpose="store")
+        if fetched is None:
+            return None
+        if fetched.source != "yahoo":
+            logger.info("FX rate for %s comes from %s: Yahoo gave none", pair, fetched.source)
+        upsert_fx_quote(pair, fetched.value, fetched.fetched_at, fetched=fetched)
+        self._set(f"fx_rate:{pair}", fetched.value, load_config()["PERFORMANCE"]["FX_FRESH_SECONDS"])
+        return fetched.value
+
+    def fetch_fx_rate(self, pair: str) -> Optional[float]:
+        """Yahoo's own answer, neither stored nor cached; callers use get_fx_rate()."""
         try:
             df = _yahoo_call(f"FX Rate: {pair}", lambda session: yf.Ticker(pair, session=session).history(period="1d"), dataset=Dataset.FX_RATE.value)
             if not df.empty:
                 rate = float(df["Close"].iloc[-1])
-                if not math.isfinite(rate) or rate <= 0:
-                    logger.warning("Invalid FX rate received for %s", pair)
-                    return None
-                upsert_fx_quote(pair, rate, time.time())
-                self._set(f"fx_rate:{pair}", rate, load_config()["PERFORMANCE"]["FX_FRESH_SECONDS"])
-                return rate
+                if math.isfinite(rate) and rate > 0:
+                    return rate
+                logger.warning("Invalid FX rate received for %s", pair)
         except Exception:
-            logger.error("get_fx_rate failed for %s", pair, exc_info=True)
+            logger.error("fetch_fx_rate failed for %s", pair, exc_info=True)
         return None
 
     def get_single_ticker_history(self, ticker: str, period: str = "5d") -> Optional[pd.DataFrame]:

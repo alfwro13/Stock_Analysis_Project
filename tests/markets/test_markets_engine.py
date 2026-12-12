@@ -244,7 +244,7 @@ class TestAssembleMarketsPayload:
         for field in ("ticker", "registry_ticker", "display_name", "region", "exchange", "is_future", "price", "currency",
                       "change_pts", "change_pct", "is_positive", "invert_color", "asset_type",
                       "sentiment_score", "market_state", "is_stale", "stale_data", "needs_refresh",
-                      "sparkline", "dual_instrument"):
+                      "sparkline", "dual_instrument", "quote_source_label"):
             assert field in tile, f"tile missing field {field}"
 
     def test_dual_instrument_tile_carries_both_spot_and_future_prices(self):
@@ -269,6 +269,16 @@ class TestAssembleMarketsPayload:
         assert "is_stale" in dual["future"]
         assert "sparkline" in dual["spot"]
         assert "sparkline" in dual["future"]
+
+    def test_tile_and_each_side_name_the_source_of_their_own_price(self, monkeypatch):
+        monkeypatch.setattr(markets_engine.market_pulse, "get_cached_pulse_from_db", lambda tickers, refresh_rate: {
+            "indexes": [{"ticker": "^GSPC", "quote_source_label": None}, {"ticker": "ES=F", "quote_source_label": "Finviz"}], "assets": []})
+        payload = markets_engine.assemble_markets_payload("static")
+        us_region = next(r for r in payload["regions"] if r["region"] == "US")
+        tile = next(t for t in us_region["tiles"] if t["registry_ticker"] == "^GSPC")
+        dual = tile["dual_instrument"]
+        assert (dual["spot"]["quote_source_label"], dual["future"]["quote_source_label"]) == (None, "Finviz")
+        assert tile["quote_source_label"] == ("Finviz" if tile["is_future"] else None)
 
     def test_non_dual_instrument_tile_has_no_dual_instrument_data(self):
         payload = markets_engine.assemble_markets_payload("static")

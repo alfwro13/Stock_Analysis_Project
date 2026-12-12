@@ -1843,7 +1843,7 @@ def get_cached_fx_quote(pair: str):
         for row in rows:
             rate, updated = row["fx_rate"], row["fx_updated_at"]
             if rate is not None and updated is not None:
-                quotes.append({"rate": rate if row["ticker"] == pair else 1 / rate, "updated_at": updated})
+                quotes.append({"rate": rate if row["ticker"] == pair else 1 / rate, "updated_at": updated, "stored_pair": row["ticker"]})
         return max(quotes, key=lambda quote: quote["updated_at"]) if quotes else None
     finally:
         if conn:
@@ -1856,18 +1856,25 @@ _FX_QUOTE_UPSERT = """INSERT INTO market_pulse_cache (ticker, price, last_update
 _FX_QUOTE_NEWER_ONLY = " WHERE market_pulse_cache.fx_updated_at IS NULL OR excluded.fx_updated_at >= market_pulse_cache.fx_updated_at"
 
 
-def upsert_fx_quote(pair: str, rate: float, updated_at: float, conn=None):
-    """With no `conn` the write commits itself and, if the database stays locked, is retried later; a retried quote never replaces a newer one, so `fx_rate` and `fx_updated_at` stay paired."""
-    params = (pair, rate, updated_at, rate, updated_at)
+def _write_fx_quote(conn, sql: str, pair: str, rate: float, updated_at: float, fetched) -> None:
+    from data_sources import provenance
+    from data_sources.types import Dataset, Fetched
+
+    if conn.execute(sql, (pair, rate, updated_at, rate, updated_at)).rowcount:
+        provenance.record(conn, Dataset.FX_RATE, pair, {"fx_rate": fetched or Fetched(value=rate, source=provenance.YAHOO, fetched_at=updated_at)})
+
+
+def upsert_fx_quote(pair: str, rate: float, updated_at: float, conn=None, fetched=None):
+    """With no `conn` the write commits itself and, if the database stays locked, is retried later; a retried quote never replaces a newer one, so `fx_rate` and `fx_updated_at` stay paired. `fetched` names the source of a rate that is not Yahoo's; every write records or clears it."""
     if conn is not None:
-        conn.execute(_FX_QUOTE_UPSERT, params)
+        _write_fx_quote(conn, _FX_QUOTE_UPSERT, pair, rate, updated_at, fetched)
         return
 
     def write():
         own_conn = None
         try:
             own_conn = get_connection()
-            own_conn.execute(_FX_QUOTE_UPSERT + (_FX_QUOTE_NEWER_ONLY if replaying_deferred_write() else ""), params)
+            _write_fx_quote(own_conn, _FX_QUOTE_UPSERT + (_FX_QUOTE_NEWER_ONLY if replaying_deferred_write() else ""), pair, rate, updated_at, fetched)
             own_conn.commit()
         finally:
             if own_conn:

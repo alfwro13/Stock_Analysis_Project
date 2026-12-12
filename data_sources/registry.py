@@ -10,9 +10,10 @@ ADAPTERS: dict = {"yahoo": YahooAdapter(), "lsedata": LSEDATA_ADAPTER, "finviz":
 
 ROUTES: dict[tuple[Dataset, Market], tuple[str, ...]] = {(dataset, market): ("yahoo",) for dataset in Dataset if dataset not in UNROUTED for market in Market}
 ROUTES.update({(Dataset.CORPORATE_ACTIONS, market): ("yahoo", "lsedata") for market in (Market.US, Market.UK)})
+ROUTES[(Dataset.FX_RATE, Market.OTHER)] = ("yahoo", "lsedata")
 
 # Asked only by a background worker for tickers the ROUTES sources did not answer, never on a request path: finviz paces 4 s between requests.
-BACKGROUND_FALLBACKS: dict[tuple[Dataset, Market], tuple[str, ...]] = {(Dataset.QUOTE_SNAPSHOT, Market.US): ("finviz",)}
+BACKGROUND_FALLBACKS: dict[tuple[Dataset, Market], tuple[str, ...]] = {(Dataset.QUOTE_SNAPSHOT, market): ("finviz",) for market in (Market.US, Market.OTHER)}
 
 # stock_signals.next_earnings_date: stored upcoming dates (never fetched by the writers), first upcoming one wins.
 NEXT_EARNINGS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yahoo", "lsedata"), Market.UK: ("yahoo", "lsedata"), Market.OTHER: ("yahoo",)}

@@ -1759,10 +1759,11 @@ def test_get_learn_overview_returns_200(client):
 def test_fx_status_reads_persisted_fresh_stale_and_missing_quotes(client, monkeypatch):
     import time
     from db.helpers import upsert_fx_quote
+    from data_sources.types import Fetched
     from data_sources.yahoo_engine import yahoo_engine
 
     upsert_fx_quote("USDGBP=X", 0.75, time.time())
-    upsert_fx_quote("EURGBP=X", 0.86, time.time() - 3600)
+    upsert_fx_quote("EURGBP=X", 0.86, time.time() - 3600, fetched=Fetched(value=0.86, source="lsedata", fetched_at=time.time() - 3600))
     monkeypatch.setattr(yahoo_engine, "get_fx_rate", lambda *args, **kwargs: pytest.fail("status must not fetch"))
     data = client.get("/api/fx/status?currencies=USD,EUR,ZZZ,GBP,GBp").json()
     assert data["status"] == "success"
@@ -1771,6 +1772,8 @@ def test_fx_status_reads_persisted_fresh_stale_and_missing_quotes(client, monkey
     assert not quotes["USDGBP=X"]["stale"]
     assert quotes["EURGBP=X"]["stale"] and quotes["EURGBP=X"]["available"]
     assert quotes["ZZZGBP=X"]["updated_display"] is None
+    assert [quotes[pair]["source_label"] for pair in ("USDGBP=X", "EURGBP=X", "ZZZGBP=X")] == [None, "LSE Data (London Strategic Edge)", None]
+    assert all("stored_pair" not in quote for quote in data["quotes"])
     assert not quotes["ZZZGBP=X"]["available"]
 
 

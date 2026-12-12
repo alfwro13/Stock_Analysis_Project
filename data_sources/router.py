@@ -69,18 +69,24 @@ def get_many(dataset: Dataset, tickers: list[str], *, purpose: str, **params) ->
     return found
 
 
+def _serves(adapter, ticker: str) -> bool:
+    """An adapter that covers only part of a market (finviz: a few futures and currency pairs of OTHER) says so in `serves`."""
+    serves = getattr(adapter, "serves", None)
+    return serves is None or serves(ticker)
+
+
 def background_tickers(dataset: Dataset, tickers: list[str]) -> list[str]:
     """The tickers a background fallback source could answer now (switched on and not cooling down)."""
     ignored = ignored_tickers_set()
-    usable: dict[Market, bool] = {}
+    usable: dict[Market, list] = {}
     found = []
     for ticker in dict.fromkeys(tickers):
         if is_excluded_from_yahoo_fetch(ticker, ignored):
             continue
         market = registry.market_of(ticker)
         if market not in usable:
-            usable[market] = bool(_usable(registry.BACKGROUND_FALLBACKS.get((dataset, market), ()), dataset, market))
-        if usable[market]:
+            usable[market] = _usable(registry.BACKGROUND_FALLBACKS.get((dataset, market), ()), dataset, market)
+        if any(_serves(adapter, ticker) for adapter in usable[market]):
             found.append(ticker)
     return found
 

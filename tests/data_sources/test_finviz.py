@@ -566,8 +566,8 @@ class TestAdapter:
         finviz.GATE.trip("blocked", cooldown_seconds=5)
         assert finviz.ADAPTER.unavailable() == "cooling down"
 
-    def test_only_us_quotes_are_served(self):
-        assert finviz.ADAPTER.capabilities == {Dataset.QUOTE_SNAPSHOT: frozenset({Market.US})}
+    def test_only_quotes_are_served(self):
+        assert finviz.ADAPTER.capabilities == {Dataset.QUOTE_SNAPSHOT: frozenset({Market.US, Market.OTHER})}
         with pytest.raises(ValueError):
             finviz.ADAPTER.fetch(Dataset.DAILY_BARS, "AAPL")
 
@@ -723,3 +723,54 @@ class TestQuotes:
     def test_no_verified_symbol_sends_nothing(self, monkeypatch):
         fake = serve(monkeypatch)
         assert finviz.ADAPTER.fetch_many(Dataset.QUOTE_SNAPSHOT, ["AAPL"]) == {} and fake.calls == []
+
+
+def performance_page(kind, rows):
+    return '<html><body><script id="%s-perf-init-data" type="application/json">%s</script></body></html>' % (kind, json.dumps({"rows": rows}))
+
+
+FUTURE_ROWS = [{"ticker": "ES", "label": "S&P 500", "last": 5050.0, "perfDayPct": 1.0, "perfDayRawPct": 0.5},
+               {"ticker": "QA", "label": "Crude Oil Brent", "last": 94.0, "perfDayPct": -6, "perfDayRawPct": -5},
+               {"ticker": "NKD", "label": "Nikkei 225", "last": 40000, "perfDayPct": 0.4, "perfDayRawPct": 0.4}]
+FOREX_ROWS = [{"ticker": "GBPUSD", "label": "GBP/USD", "last": 1.2625, "perfDayPct": 1.0}]
+
+
+class TestPerformanceQuotes:
+    def test_futures_take_one_request_whatever_their_number_and_give_the_day_change_in_percent(self, monkeypatch):
+        fake = serve(monkeypatch, performance_page("futures", FUTURE_ROWS))
+        found = finviz.performance_quotes(["ES=F", "BZ=F"])
+        assert len(fake.calls) == 1
+        assert found["ES=F"]["regular_price"] == 5050.0 and found["ES=F"]["regular_previous_close"] == pytest.approx(5000.0)
+        assert found["BZ=F"]["regular_change_pct"] == pytest.approx(-6.0) and found["BZ=F"]["regular_previous_close"] == pytest.approx(100.0)
+        assert found["ES=F"]["regular_market_time"] is None
+
+    def test_currencies_come_out_in_percent_too(self, monkeypatch):
+        serve(monkeypatch, performance_page("forex", FOREX_ROWS))
+        quote = finviz.performance_quotes(["GBPUSD=X"])["GBPUSD=X"]
+        assert quote["regular_change_pct"] == pytest.approx(1.0) and quote["regular_previous_close"] == pytest.approx(1.25)
+
+    def test_the_addresses_asked_are_the_ones_finviz_serves_today(self, monkeypatch):
+        asked = []
+        pages = {"futures": performance_page("futures", FUTURE_ROWS), "forex": performance_page("forex", FOREX_ROWS)}
+
+        def fetch(url, headers, **kwargs):
+            asked.append(url)
+            return pages["futures" if "futures" in url else "forex"]
+
+        monkeypatch.setattr(finviz, "fetch_body", fetch)
+        assert set(finviz.performance_quotes(["ES=F", "GBPUSD=X"])) == {"ES=F", "GBPUSD=X"}
+        assert asked == ["https://finviz.com/futures/performance", "https://finviz.com/forex/performance"]
+
+    def test_a_page_without_the_wanted_rows_is_a_parse_failure_and_the_other_page_is_still_read(self, monkeypatch):
+        serve(monkeypatch, performance_page("futures", []), performance_page("forex", FOREX_ROWS))
+        with patch.object(finviz.health, "parse_failed") as failed:
+            assert set(finviz.performance_quotes(["ES=F", "GBPUSD=X"])) == {"GBPUSD=X"}
+        failed.assert_called_once()
+
+    def test_a_failed_request_ends_the_round(self, monkeypatch):
+        fake = serve(monkeypatch, requests.Timeout("slow"))
+        assert finviz.performance_quotes(["ES=F", "GBPUSD=X"]) == {} and len(fake.calls) == 1
+
+    def test_of_the_other_markets_only_mapped_instruments_are_served(self):
+        assert all(finviz.ADAPTER.serves(t) for t in ("ES=F", "NIY=F", "EURUSD=X", "AAPL", "BRK-B"))
+        assert not any(finviz.ADAPTER.serves(t) for t in ("ZC=F", "USDGBP=X", "^GSPC", "SAP.DE", "DX-Y.NYB"))

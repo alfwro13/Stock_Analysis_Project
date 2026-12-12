@@ -345,11 +345,11 @@ class TestFxQuoteWrites:
             with patch.object(db_helpers, "get_connection", _raise_once_then(_db.get_connection)):
                 db_helpers.upsert_fx_quote(self.PAIR, 0.5, 1000.0)
             _conn._run_due_deferred(now=_FOREVER)
-            assert db_helpers.get_cached_fx_quote(self.PAIR) == {"rate": 0.9, "updated_at": 2000.0}
+            assert db_helpers.get_cached_fx_quote(self.PAIR) == {"rate": 0.9, "updated_at": 2000.0, "stored_pair": self.PAIR}
             with patch.object(db_helpers, "get_connection", _raise_once_then(_db.get_connection)):
                 db_helpers.upsert_fx_quote(self.PAIR, 0.95, 3000.0)
             _conn._run_due_deferred(now=_FOREVER)
-            assert db_helpers.get_cached_fx_quote(self.PAIR) == {"rate": 0.95, "updated_at": 3000.0}
+            assert db_helpers.get_cached_fx_quote(self.PAIR) == {"rate": 0.95, "updated_at": 3000.0, "stored_pair": self.PAIR}
         finally:
             self._cleanup()
 
@@ -359,7 +359,7 @@ class TestFxQuoteWrites:
                 db_helpers.upsert_fx_quote(self.PAIR, 0.8, 4000.0)
             assert db_helpers.get_cached_fx_quote(self.PAIR) is None
             _conn._run_due_deferred(now=_FOREVER)
-            assert db_helpers.get_cached_fx_quote(self.PAIR) == {"rate": 0.8, "updated_at": 4000.0}
+            assert db_helpers.get_cached_fx_quote(self.PAIR) == {"rate": 0.8, "updated_at": 4000.0, "stored_pair": self.PAIR}
         finally:
             self._cleanup()
 

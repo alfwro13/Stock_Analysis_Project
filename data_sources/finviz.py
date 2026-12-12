@@ -14,6 +14,8 @@ from urllib.parse import urlencode, urlsplit
 import pandas as pd
 import requests
 from finvizfinance import util as finviz_util
+from finvizfinance.forex import Forex
+from finvizfinance.future import Future
 from finvizfinance.quote import Statements, finvizfinance
 from finvizfinance.screener.custom import Custom
 from finvizfinance.screener.financial import Financial
@@ -39,7 +41,11 @@ COOLDOWN_SECONDS = 120.0
 MAX_COOLDOWN_SECONDS = 86400
 MAX_BODY_BYTES = 4 * 1024 * 1024
 # The paths finvizfinance builds, as finviz serves them today: its old paths answer with two redirects, each a request finviz counts.
-PATH_REWRITES = {"/quote.ashx": "/stock", "/api/statement.ashx": "/api/statement", "/screener.ashx": "/screener/stocks", "/screener/etf": "/screener/etf"}
+PATH_REWRITES = {"/quote.ashx": "/stock", "/api/statement.ashx": "/api/statement", "/screener.ashx": "/screener/stocks", "/screener/etf": "/screener/etf",
+                 "/forex_performance.ashx": "/forex/performance", "/futures_performance.ashx": "/futures/performance"}
+# Yahoo ticker -> finviz symbol; data_sources.futures converts the price onto Yahoo's contract.
+FUTURES = {"ES=F": "ES", "NQ=F": "NQ", "YM=F": "YM", "RTY=F": "ER2", "CL=F": "CL", "BZ=F": "QA", "GC=F": "GC", "SI=F": "SI", "HG=F": "HG", "NIY=F": "NKD"}
+FOREX = {f"{pair}=X": pair for pair in ("AUDUSD", "EURGBP", "EURUSD", "GBPJPY", "GBPUSD", "NZDUSD", "USDCAD", "USDCHF", "USDJPY")}
 QUOTE_SCREENS = (Custom.url, f"https://{HOST}/screener/etf")  # the stock screener leaves ETFs out
 QUOTE_COLUMNS = (1, 65, 66, 81)  # Ticker, Price, Change, Previous Close
 QUOTE_EMPTY_ROUND_TICKERS = 5  # an empty answer for fewer tickers than this may be delistings, for this many it is a changed page
@@ -620,21 +626,71 @@ def earnings_calendar(periods: tuple = CALENDAR_PERIODS) -> Optional[list[dict]]
     return rows
 
 
+def _is_positive(value: Any) -> bool:
+    return isinstance(value, (int, float)) and math.isfinite(value) and value > 0
+
+
+def _regular_quote(price: float, previous: float) -> QuoteSnapshot:
+    """finviz's quote lists print no session, extended-hours or trade time, so those stay None."""
+    change = price - previous
+    return {
+        "market_state": None, "regular_price": price, "regular_change": change, "regular_change_pct": change / previous * 100.0,
+        "regular_previous_close": previous, "regular_market_time": None,
+        "pre_market_price": None, "pre_market_change": None, "pre_market_change_pct": None, "pre_market_time": None,
+        "post_market_price": None, "post_market_change": None, "post_market_change_pct": None, "post_market_time": None,
+    }
+
+
 def quote_rows(frame: Optional[pd.DataFrame]) -> dict[str, QuoteSnapshot]:
-    """{ticker: regular-session quote} of one screener page; it prints no session, extended-hours or trade time, so those stay None."""
+    """{ticker: regular-session quote} of one screener page."""
     found: dict[str, QuoteSnapshot] = {}
     for row in _records(frame):
         ticker = str(row.get("Ticker") or "").strip().upper()
         price, previous = _number_or_none(row.get("Price")), _number_or_none(row.get("Prev Close"))
         if not ticker or not price or not previous or price <= 0 or previous <= 0:
             continue
-        change = price - previous
-        found[ticker] = {
-            "market_state": None, "regular_price": price, "regular_change": change, "regular_change_pct": change / previous * 100.0,
-            "regular_previous_close": previous, "regular_market_time": None,
-            "pre_market_price": None, "pre_market_change": None, "pre_market_change_pct": None, "pre_market_time": None,
-            "post_market_price": None, "post_market_change": None, "post_market_change_pct": None, "post_market_time": None,
-        }
+        found[ticker] = _regular_quote(price, previous)
+    return found
+
+
+def _future_changes() -> dict[str, tuple]:
+    """{finviz symbol: (price, day change as a fraction)}; the library passes the page's percent through."""
+    return {row["ticker"]: (row["last"], row["perfDayPct"] / 100.0) for row in _records(Future().performance()) if row.get("perfDayPct") is not None}
+
+
+def _forex_changes() -> dict[str, tuple]:
+    """Same shape as _future_changes(); here the library has already turned percent into fractions."""
+    return {row["Ticker"]: (row["Price"], row["Perf Day"]) for row in _records(Forex().performance()) if row.get("Perf Day") is not None}
+
+
+def performance_quotes(tickers: list[str]) -> dict[str, QuoteSnapshot]:
+    """Quotes of the mapped futures and currency pairs, one request per page whatever the number of tickers; the previous close follows from the day change. Background workers only, like quotes()."""
+    found: dict[str, QuoteSnapshot] = {}
+    for symbols, read in ((FUTURES, _future_changes), (FOREX, _forex_changes)):
+        wanted = {ticker: symbols[ticker] for ticker in tickers if ticker in symbols}
+        if not wanted:
+            continue
+        with _gate_session() as session:
+            try:
+                changes = read()
+                rows = {
+                    ticker: _regular_quote(float(changes[symbol][0]), changes[symbol][0] / (1.0 + changes[symbol][1]))
+                    for ticker, symbol in wanted.items()
+                    if symbol in changes and _is_positive(changes[symbol][0]) and _is_positive(1.0 + changes[symbol][1])
+                }
+                if not rows:
+                    raise ValueError("no readable quote")
+            except (FinvizError, BreakerOpenError, GateBusyError) as e:
+                logger.info("finviz futures and currencies: %s", e)
+                return found
+            except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+                _record_answered(session, False, Dataset.QUOTE_SNAPSHOT.value)
+                logger.warning("finviz futures and currencies did not parse (%s); finviz may have changed its pages", type(e).__name__)
+                health.parse_failed(SOURCE, LABEL)
+                continue
+            _record_answered(session, True, Dataset.QUOTE_SNAPSHOT.value)
+            health.parse_ok(SOURCE)
+            found.update(rows)
     return found
 
 
@@ -674,11 +730,11 @@ def quotes(tickers: list[str]) -> dict[str, QuoteSnapshot]:
 
 
 class FinvizAdapter:
-    """finviz quote pages, statements, the earnings calendar and quotes for US listings, through finvizfinance on the gate session. Quotes are its one router dataset, as a background fallback (registry.BACKGROUND_FALLBACKS)."""
+    """finviz quote pages, statements, the earnings calendar and quotes for US listings, some futures and currency pairs, through finvizfinance on the gate session. Quotes are its one router dataset, as a background fallback (registry.BACKGROUND_FALLBACKS)."""
 
     name = SOURCE
     label = LABEL
-    capabilities = {Dataset.QUOTE_SNAPSHOT: frozenset({Market.US})}
+    capabilities = {Dataset.QUOTE_SNAPSHOT: frozenset({Market.US, Market.OTHER})}
 
     def unavailable(self) -> Optional[str]:
         if not limits()["enabled"]:
@@ -687,15 +743,24 @@ class FinvizAdapter:
             return "cooling down"
         return None
 
+    @staticmethod
+    def serves(ticker: str) -> bool:
+        """Of Market.OTHER only the mapped futures and currency pairs."""
+        return ticker in FUTURES or ticker in FOREX or _SYMBOL.fullmatch(ticker) is not None
+
     def fetch(self, dataset: Dataset, ticker: str, **params) -> Optional[Fetched]:
         return self.fetch_many(dataset, [ticker]).get(ticker)
 
     def fetch_many(self, dataset: Dataset, tickers: list[str], **params) -> dict[str, Fetched]:
-        """Only tickers whose finviz symbol the Data Source Collector verified: an unchecked symbol could be another company's."""
+        """A US listing only once the Data Source Collector verified its finviz symbol: an unchecked one could be another company's."""
         if dataset is not Dataset.QUOTE_SNAPSHOT:
             raise ValueError(f"finviz does not serve {getattr(dataset, 'value', dataset)} on the router")
-        verified = verified_symbols(SOURCE, tickers)
-        found = quotes([t for t in tickers if t in verified]) if verified else {}
+        mapped = [t for t in tickers if t in FUTURES or t in FOREX]
+        found = performance_quotes(mapped) if mapped else {}
+        listings = [t for t in tickers if t not in found and t not in mapped]
+        verified = verified_symbols(SOURCE, listings) if listings else set()
+        if verified:
+            found.update(quotes([t for t in listings if t in verified]))
         now = time.time()
         return {ticker: Fetched(value=value, source=SOURCE, fetched_at=now) for ticker, value in found.items()}
 

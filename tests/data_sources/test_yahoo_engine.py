@@ -1285,7 +1285,7 @@ class TestGetFxRate:
         release = threading.Event()
         monkeypatch.setattr(refresh_helpers, "CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS", 0.2)
         try:
-            with patch.object(self.eng, "_fetch_fx_rate", side_effect=lambda pair: release.wait(10) or 1.1):
+            with patch.object(self.eng, "_refresh_fx_rate", side_effect=lambda pair: release.wait(10) or 1.1):
                 assert self.eng.get_fx_rate("ZZSTUCK=X") is None
         finally:
             release.set()
@@ -1886,7 +1886,7 @@ def test_persisted_fx_age_policy(age, available, stale, monkeypatch):
     upsert_fx_quote("AUDCHF=X", 0.6, now - age)
     monkeypatch.setattr("data_sources.yahoo_engine.time.time", lambda: now)
     engine = YahooEngine()
-    with patch.object(engine, "_fetch_fx_rate", side_effect=AssertionError("interactive network")):
+    with patch.object(engine, "_refresh_fx_rate", side_effect=AssertionError("interactive network")):
         quote = engine.get_cached_fx_rate("AUDCHF=X", refresh=False)
     assert quote["available"] is available
     assert quote["stale"] is stale
@@ -1900,7 +1900,7 @@ def test_cached_fx_max_age_tightens_usable_window_but_never_widens_it():
 
     upsert_fx_quote("SEKNOK=X", 1.1, time.time() - 7200)
     engine = YahooEngine()
-    with patch.object(engine, "_fetch_fx_rate", side_effect=AssertionError("interactive network")):
+    with patch.object(engine, "_refresh_fx_rate", side_effect=AssertionError("interactive network")):
         assert engine.get_cached_fx_rate("SEKNOK=X", refresh=False)["rate"] == pytest.approx(1.1)
         tight = engine.get_cached_fx_rate("SEKNOK=X", refresh=False, max_age=3600)
         assert tight["rate"] is None
@@ -1928,8 +1928,8 @@ def test_fx_failed_refresh_retains_quote_and_backs_off(monkeypatch):
     engine = YahooEngine()
     upsert_fx_quote("NOKSEK=X", 0.95, time.time() - 3600)
     monkeypatch.setattr(refresh_helpers, "request_cache_refresh", refresh_helpers.submit_cache_refresh)
-    with patch.object(engine, "_fetch_fx_rate", return_value=None) as fetch:
-        future = refresh_helpers.submit_cache_refresh("fx:NOKSEK=X", lambda: engine._fetch_fx_rate("NOKSEK=X"), force=True)
+    with patch.object(engine, "_refresh_fx_rate", return_value=None) as fetch:
+        future = refresh_helpers.submit_cache_refresh("fx:NOKSEK=X", lambda: engine._refresh_fx_rate("NOKSEK=X"), force=True)
         assert future.result(timeout=5) is None
         for _ in range(5):
             quote = engine.get_cached_fx_rate("NOKSEK=X")
@@ -1952,7 +1952,7 @@ def test_simultaneous_cached_fx_readers_share_blocked_refresh(monkeypatch):
         release.wait(10)
         return None
     monkeypatch.setattr(refresh_helpers, "request_cache_refresh", refresh_helpers.submit_cache_refresh)
-    with patch.object(engine, "_fetch_fx_rate", side_effect=lambda pair: stalled()) as fetch:
+    with patch.object(engine, "_refresh_fx_rate", side_effect=lambda pair: stalled()) as fetch:
         try:
             with ThreadPoolExecutor(max_workers=8) as readers:
                 quotes = list(readers.map(lambda _: engine.get_cached_fx_rate("DKKJPY=X"), range(20)))
@@ -1967,7 +1967,7 @@ def test_simultaneous_cached_fx_readers_share_blocked_refresh(monkeypatch):
 
 def test_missing_cached_fx_is_unavailable_without_network():
     engine = YahooEngine()
-    with patch.object(engine, "_fetch_fx_rate", side_effect=AssertionError("interactive network")):
+    with patch.object(engine, "_refresh_fx_rate", side_effect=AssertionError("interactive network")):
         quote = engine.get_cached_fx_rate("MXNPLN=X", refresh=False)
     assert quote["rate"] is None
     assert quote["updated_at"] is None
@@ -1987,7 +1987,7 @@ def test_force_fx_refresh_awaits_and_persists_success():
         release.wait(10)
         upsert_fx_quote(pair, 1.5, time.time())
         return 1.5
-    with patch.object(engine, "_fetch_fx_rate", side_effect=refresh), ThreadPoolExecutor(max_workers=1) as callers:
+    with patch.object(engine, "_refresh_fx_rate", side_effect=refresh), ThreadPoolExecutor(max_workers=1) as callers:
         try:
             pending = callers.submit(engine.get_fx_rate, "CADAUD=X", force=True)
             assert started.wait(2)
@@ -2048,3 +2048,49 @@ def test_intraday_concurrent_scanner_and_chart_share_yahoo_download():
             result = second.result(timeout=5)
     assert network.call_count == 1
     assert time.time() - result["STEP4YAHOO"].attrs["yahoo_fetched_at"] < 5
+
+
+class TestFxFallback:
+    """Yahoo's failure hands the pair to the next source inside the same refresh; the rate is cached, stored with its source, and Yahoo's next answer clears that source."""
+    pytestmark = pytest.mark.restore_tables("market_pulse_cache", "data_provenance")
+    PAIR = "SEKCHF=X"
+
+    @pytest.fixture(autouse=True)
+    def _sources(self, monkeypatch):
+        from data_sources import lsedata
+        from data_sources.types import Dataset, Fetched
+        from data_sources.yahoo_engine import yahoo_engine
+        from helpers import cache_refresh_helpers as refresh_helpers
+
+        self.engine, self.calls, self.yahoo_rate = YahooEngine(), [], None
+        monkeypatch.setattr(yahoo_engine, "fetch_fx_rate", lambda pair: self.yahoo_rate)
+        monkeypatch.setattr(lsedata.ADAPTER, "unavailable", lambda: None)
+
+        def stand_in(dataset, pair, **params):
+            assert dataset is Dataset.FX_RATE
+            self.calls.append(pair)
+            return Fetched(value=0.09, source="lsedata", fetched_at=__import__("time").time(), as_of=1.0)
+
+        monkeypatch.setattr(lsedata.ADAPTER, "fetch", stand_in)
+        refresh_helpers._retry_after.pop("fx:" + self.PAIR, None)
+
+    def _label(self):
+        return YahooEngine.fx_source_label(self.engine.get_cached_fx_rate(self.PAIR, refresh=False)["stored_pair"])
+
+    def test_the_stand_in_is_stored_labelled_and_asked_once(self):
+        assert [self.engine.get_fx_rate(self.PAIR) for _ in range(5)] == [0.09] * 5
+        assert self.calls == [self.PAIR]
+        quote = self.engine.get_cached_fx_rate(self.PAIR, refresh=False)
+        assert quote["rate"] == 0.09 and not quote["stale"]
+        assert self._label() == "LSE Data (London Strategic Edge)"
+
+    def test_yahoos_next_answer_replaces_the_rate_and_its_label(self):
+        self.engine.get_fx_rate(self.PAIR)
+        self.yahoo_rate = 0.1
+        assert self.engine.get_fx_rate(self.PAIR, force=True) == 0.1
+        assert self._label() is None and self.calls == [self.PAIR]
+
+    def test_the_source_of_an_inverse_rate_is_found(self):
+        self.engine.get_fx_rate(self.PAIR)
+        inverse = self.engine.get_cached_fx_rate("CHFSEK=X", refresh=False)
+        assert YahooEngine.fx_source_label(inverse["stored_pair"]) == "LSE Data (London Strategic Edge)"

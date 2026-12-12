@@ -557,7 +557,7 @@ def test_cached_navigation_completes_while_upstream_is_blocked(client, tmp_path,
         started.set()
         release.wait(10)
         return None
-    monkeypatch.setattr(yahoo_engine, "_fetch_fx_rate", stalled)
+    monkeypatch.setattr(yahoo_engine, "_refresh_fx_rate", stalled)
     monkeypatch.setattr(data_engine, "fetch_daily_history", stalled)
     try:
         started_at = time.perf_counter()

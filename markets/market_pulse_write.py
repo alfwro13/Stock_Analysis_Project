@@ -21,14 +21,16 @@ from markets.market_session_helpers import (
     build_registry_exchange_map,
     cached_registry_exchange_map,
     extended_quote_from_snapshot,
+    has_reported_session,
     is_exchange_open,
+    quote_session_floor,
     regular_change_from_snapshot,
     reported_session,
     resolve_ticker_exchange,
 )
 from time_engine import is_trading_session, last_session_open_utc, last_settled_session_close_utc, reported_bar_still_forming, reported_window_open, ticker_exchange
 from utils import is_daily_bar_still_forming
-from data_sources import provenance, router, yields
+from data_sources import futures, provenance, router, yields
 from data_sources.types import Dataset, Fetched
 from data_sources.yahoo_engine import yahoo_engine
 
@@ -37,7 +39,7 @@ logger = logging.getLogger(__name__)
 _STALE_ALERT_THRESHOLD_SECONDS = 1800
 _STALE_ALERT_MAX_TICKERS = 10
 _STALE_PRICE_ENGINE = "stale_price"
-_FALLBACK_EXCHANGE = "NYSE"  # every ticker a background source quotes today is a US listing
+_FALLBACK_EXCHANGE = "NYSE"  # every listing a background source quotes is a US one; futures and currencies are judged on their own session
 
 # Non-blocking lock prevents duplicate concurrent fetches without a check-then-set race.
 _FETCH_LOCK = threading.Lock()
@@ -106,7 +108,8 @@ def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn:
                 "extended_session = NULL, extended_quote_time = NULL WHERE ticker = ?", (ticker,))
         _record_quote_source(conn, ticker, source, price, ("price", "extended_price") if regular_session else ("price",), time.time())
         _rearm_stale_alert(conn, ticker)
-        if ticker.endswith("=X"):
+        # The rate that values holdings has its own sources (YahooEngine.get_fx_rate()); a stand-in tile price never feeds it.
+        if ticker.endswith("=X") and source == provenance.YAHOO:
             upsert_fx_quote(ticker, float(price), time.time(), conn=conn)
         conn.commit()
     except Exception as e:
@@ -493,16 +496,22 @@ def _request_fallback_quotes(tickers: List[str]) -> None:
     request_cache_refresh("quote_fallback", _run_fallback_round)
 
 
+def _needed_since(ticker: str, outage_start: float) -> Optional[float]:
+    """The epoch a price must be newer than; None when no fallback is due whatever its age."""
+    if has_reported_session(ticker):
+        session_open, last_close = quote_session_floor(ticker)
+        return outage_start if session_open else last_close
+    if is_trading_session(_FALLBACK_EXCHANGE):
+        return outage_start
+    if is_trading_session(_FALLBACK_EXCHANGE, include_premarket=True):
+        return None
+    return last_settled_session_close_utc(_FALLBACK_EXCHANGE).timestamp()
+
+
 def _fallback_due(tickers: List[str]) -> List[str]:
-    """Tickers whose cached price still needs a fallback: over two refresh intervals old while the exchange is open (one failed Yahoo call is not an outage), taken before the last close while it is shut. Judged on the exchange calendar, since the cached Yahoo session state is as old as the outage. Before the open nothing is due: the source's price and change are not known to be the last session's then."""
-    market_open = is_trading_session(_FALLBACK_EXCHANGE)
-    if not market_open and is_trading_session(_FALLBACK_EXCHANGE, include_premarket=True):
-        return []
-    if market_open:
-        refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
-        needed_since = time.time() - 2 * refresh_rate
-    else:
-        needed_since = last_settled_session_close_utc(_FALLBACK_EXCHANGE).timestamp()
+    """Tickers whose cached price still needs a fallback: over two refresh intervals old while their session is open (one failed Yahoo call is not an outage), taken before the last close while it is shut. Judged on the calendar, since the cached Yahoo session state is as old as the outage. Before the US open no listing is due: the source's price and change are not known to be the last session's then."""
+    outage_start = time.time() - 2 * int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
+    needed_since = {ticker: _needed_since(ticker, outage_start) for ticker in tickers}
     conn = None
     try:
         conn = get_connection()
@@ -510,7 +519,21 @@ def _fallback_due(tickers: List[str]) -> List[str]:
     finally:
         if conn:
             conn.close()
-    return [t for t in tickers if ages.get(t, 0) < needed_since]
+    return [t for t in tickers if needed_since[t] is not None and ages.get(t, 0) < needed_since[t]]
+
+
+def _stored_quote(ticker: str) -> Optional[futures.StoredQuote]:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT price, change_pts, last_updated FROM market_pulse_cache WHERE ticker = ?", (ticker,)).fetchone()
+    finally:
+        if conn:
+            conn.close()
+    if row is None or not row["price"] or row["change_pts"] is None:
+        return None
+    source = provenance.lookup(Dataset.QUOTE_SNAPSHOT, ticker, ("price",))["price"]
+    return futures.StoredQuote(row["price"], row["price"] - row["change_pts"], row["last_updated"], source)
 
 
 def _run_fallback_round() -> bool:
@@ -527,8 +550,13 @@ def _run_fallback_round() -> bool:
     written = 0
     for ticker, fetched in found.items():
         snapshot = fetched.value
-        quote = _Quote(snapshot["regular_price"], snapshot["regular_change"], snapshot["regular_change_pct"],
-                       regular_previous_close=snapshot["regular_previous_close"], source=fetched.source)
+        price, previous_close = snapshot["regular_price"], snapshot["regular_previous_close"]
+        if ticker.endswith("=F"):
+            converted = futures.on_yahoo_contract(ticker, price, previous_close, _stored_quote(ticker))
+            if converted is None:
+                continue
+            price, previous_close = converted
+        quote = _Quote(price, price - previous_close, snapshot["regular_change_pct"], regular_previous_close=previous_close, source=fetched.source)
         # A Yahoo quote written while the round ran is newer than the one this round asked for.
         if not _fallback_due([ticker]) or not _quote_is_plausible(ticker, quote):
             continue

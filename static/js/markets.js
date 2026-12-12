@@ -66,7 +66,7 @@ function marketsCardVisualState(isPositive, invertColor, isForex, isStale, marke
     return { cardClass: isPositive ? 'positive' : 'negative', changeClass: isPositive ? 'positive' : 'negative', stale: false };
 }
 
-function marketsCardHTML(ticker, displayName, price, changePct, currency, sparkline, sentimentScore, badgeText, visual) {
+function marketsCardHTML(ticker, displayName, price, changePct, currency, sparkline, sentimentScore, badgeText, visual, sourceLabel) {
     const sign = changePct >= 0 ? '+' : '';
     const prefix = MARKETS_CURRENCY_PREFIX[currency] || '';
     const formattedPrice = prefix + Number(price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -83,6 +83,7 @@ function marketsCardHTML(ticker, displayName, price, changePct, currency, sparkl
                 <div class="macro-price ${staleText}">${formattedPrice}</div>
                 <div class="macro-change ${visual.changeClass} ${staleText}">${sign}${formattedChange}%</div>
                 ${badgeHTML}
+                ${quoteSourceBadgeHTML(sourceLabel)}
                 ${sentimentHTML}
             </div>
         </a>
@@ -97,18 +98,18 @@ function marketsTileHTML(tile) {
         // never ambiguous which instrument a price belongs to.
         const spot = tile.dual_instrument.spot;
         const spotVisual = marketsCardVisualState(spot.is_positive, tile.invert_color, isForex, spot.is_stale, tile.market_state === 'open');
-        const spotCardHTML = marketsCardHTML(spot.ticker, spot.display_name, spot.price, spot.change_pct, tile.currency, spot.sparkline, tile.sentiment_score, 'Index', spotVisual);
+        const spotCardHTML = marketsCardHTML(spot.ticker, spot.display_name, spot.price, spot.change_pct, tile.currency, spot.sparkline, tile.sentiment_score, 'Index', spotVisual, spot.quote_source_label);
 
         if (tile.region === 'US' && marketsHideUsFutures) return spotCardHTML;
 
         const future = tile.dual_instrument.future;
         const futureVisual = marketsCardVisualState(future.is_positive, tile.invert_color, isForex, future.is_stale, null);
-        return spotCardHTML + marketsCardHTML(future.ticker, future.display_name, future.price, future.change_pct, tile.currency, future.sparkline, undefined, 'Futures', futureVisual);
+        return spotCardHTML + marketsCardHTML(future.ticker, future.display_name, future.price, future.change_pct, tile.currency, future.sparkline, undefined, 'Futures', futureVisual, future.quote_source_label);
     }
 
     const marketOpen = tile.market_state === 'open';
     const visual = marketsCardVisualState(tile.is_positive, tile.invert_color, isForex, tile.stale_data, marketOpen);
-    return marketsCardHTML(tile.ticker, tile.display_name, tile.price, tile.change_pct, tile.currency, tile.sparkline, tile.sentiment_score, null, visual);
+    return marketsCardHTML(tile.ticker, tile.display_name, tile.price, tile.change_pct, tile.currency, tile.sparkline, tile.sentiment_score, null, visual, tile.quote_source_label);
 }
 
 function marketsRegionSectionHTML(region) {

@@ -88,6 +88,7 @@ def get_fx_cache_status(currencies, *, from_base=False, include_fresh=False):
     for pair in sorted(pair for pair in pairs if pair):
         status = yahoo_engine.get_cached_fx_rate(pair, refresh=False)
         if include_fresh or status["stale"]:
+            status["source_label"] = yahoo_engine.fx_source_label(status.pop("stored_pair", None))
             status["updated_display"] = time_engine.fmt_datetime(
                 datetime.fromtimestamp(status["updated_at"], timezone.utc)
             ) if status["updated_at"] is not None else None

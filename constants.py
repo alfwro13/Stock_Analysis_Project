@@ -311,6 +311,9 @@ DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS = 4        # Insider Trading Alerts, Analys
 ANALYST_ALERT_DIGEST_MAX_LINES = 30              # Analyst Action Alerts: actions listed by name in one digest before "and N more"
 ANALYST_ACTIONS_SHOWN = 20                       # Stock Detail Analyst actions table: newest stored actions shown
 DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS = 300   # live quotes: shortest time between two rounds of background-source (finviz) quotes for tickers Yahoo did not answer
+DATA_SOURCE_FX_MAX_AGE_SECONDS = 900            # an LSE Data currency price stands in for Yahoo's only while it is at most this much older than the market's last trading instant
+DATA_SOURCE_FUTURE_RATIO_MAX_AGE_SECONDS = 3600  # finviz futures: the stored quote that gives the ratio between the two contract months may be this old
+DATA_SOURCE_FUTURE_RATIO_TOLERANCE = 0.01       # finviz futures: the ratios of previous closes and of prices must agree this closely, else the stored quote is from another trading day
 DATA_SOURCE_CHECK_UK_DAYS = 14                 # Data Source Check: calendar days of LSE Data UK daily bars fetched per ticker (about 10 sessions; the free key publishes UK days 1-4 days late)
 DATA_SOURCE_CHECK_SNAPSHOT_MAX_SESSIONS = 1    # Data Source Check: NYSE sessions a stored finviz snapshot may trail the newest one and still be compared
 DATA_SOURCE_CHECK_RETENTION_DAYS = 90          # Data Source Check: days data_source_checks and data_source_check_runs rows are kept (Database & File Maintenance)
@@ -353,7 +356,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.285" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.286" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

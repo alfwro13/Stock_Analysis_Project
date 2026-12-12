@@ -59,11 +59,11 @@ def test_single_ticker_mappings(dataset, method, value, params, call):
     assert (m.call_args.args, m.call_args.kwargs) == call
 
 
-def test_fx_rate_uses_the_pair_and_force():
-    with patched("get_fx_rate", return_value=1.27) as m:
-        fetched = router.get(Dataset.FX_RATE, "GBPUSD=X", purpose="store", force=True)
-    assert fetched.value == 1.27
-    m.assert_called_once_with("GBPUSD=X", force=True)
+def test_fx_rate_asks_yahoo_itself_never_the_cached_entry_point_that_runs_the_route():
+    with patched("fetch_fx_rate", return_value=1.27) as m, patched("get_fx_rate", side_effect=AssertionError("would wait on its own refresh")):
+        fetched = router.get(Dataset.FX_RATE, "GBPUSD=X", purpose="store")
+    assert (fetched.value, fetched.source) == (1.27, "yahoo")
+    m.assert_called_once_with("GBPUSD=X")
 
 
 def test_statements_returns_the_triple_unchanged():
