@@ -239,7 +239,7 @@ class LseDataAdapter:
         return frame
 
     def statements(self, ticker: str, report_type: Optional[str] = None, period: Optional[str] = None) -> Optional[list[dict]]:
-        """financial_reports rows for a Yahoo-style ticker (the reference collections use Yahoo spellings), each with its JSON `data` parsed; filtered locally as the vendor client does. Mapping into yahoo_engine's statement frames is step 14 of the Data Sources plan."""
+        """financial_reports rows for a Yahoo-style ticker (the reference collections use Yahoo spellings), each with its JSON `data` parsed; filtered locally as the vendor client does. data_sources.statements maps them onto Yahoo's line labels."""
         try:
             body, _ = request("reference/export", {"dataset": "financial_reports", "symbol": ticker, "format": "csv"}, dataset=Dataset.STATEMENTS.value, download=True)
         except LseDataError as e:

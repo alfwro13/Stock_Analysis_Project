@@ -1850,7 +1850,7 @@ def run_forensic_scores_job():
                         "",
                     ] + flag_lines + [
                         "",
-                        f"Scores are derived from annual financial statements via Yahoo Finance. "
+                        f"Scores are derived from annual financial statements via {result['source_label']}. "
                         f"Review the latest annual report before acting. "
                         f"Source: Forensic Accounting Scores engine.",
                     ]

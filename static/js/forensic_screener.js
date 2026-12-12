@@ -76,7 +76,7 @@
                 <td><a href="/stock/${escapeHtml(r.ticker)}" class="text-decoration-none fw-bold">${escapeHtml(r.ticker)}</a></td>
                 <td>${escapeHtml(r.company_name)}</td>
                 <td><span class="text-secondary small">${escapeHtml(r.sector)}</span></td>
-                <td>${fscoreBadge(r.piotroski_f_score)}</td>
+                <td>${fscoreBadge(r.piotroski_f_score)}${r.statements_source ? ` <span class="badge-source-fallback">${escapeHtml(r.statements_source)}</span>` : ''}</td>
                 <td>${altmanCell(r.altman_z_score)}</td>
                 <td>${beneishCell(r.beneish_m_score)}</td>
                 <td>${flagBadges(r)}</td>

@@ -1297,6 +1297,28 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS reverse_dcf_shadow (
+                ticker               TEXT PRIMARY KEY,
+                computed_at          TEXT NOT NULL,
+                source               TEXT NOT NULL,
+                status               TEXT NOT NULL,
+                na_reason            TEXT,
+                implied_fcf_cagr     REAL,
+                historical_cagr      REAL,
+                anchor_type          TEXT,
+                expectation_gap      REAL,
+                verdict              TEXT,
+                fcf_base             REAL,
+                fcf_base_type        TEXT,
+                currency             TEXT,
+                anchor_years         INTEGER,
+                anchor_first_period  TEXT,
+                anchor_last_period   TEXT,
+                live_anchor_years    INTEGER
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS trap_phase_history (
                 id                    INTEGER PRIMARY KEY AUTOINCREMENT,
                 ticker                TEXT NOT NULL,

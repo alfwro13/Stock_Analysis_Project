@@ -4,7 +4,7 @@ import pytest
 from db import database as db
 from pages.page_data_stock_panels import reverse_dcf_panel
 
-pytestmark = pytest.mark.restore_tables("reverse_dcf")
+pytestmark = pytest.mark.restore_tables("reverse_dcf", "reverse_dcf_shadow")
 
 _OK_ROW = {
     "ticker": "ZZDCF1", "computed_at": "2026-11-28 02:00:00", "status": "ok", "na_reason": None,
@@ -116,3 +116,59 @@ def test_stock_detail_explains_missing_reverse_dcf_row(client):
             conn.commit()
         finally:
             conn.close()
+
+
+def _insert_shadow(**overrides):
+    row = {
+        "ticker": "ZZDCF1", "computed_at": "2026-12-12 02:00:00", "source": "lsedata", "status": "ok", "na_reason": None, "implied_fcf_cagr": 0.0864,
+        "historical_cagr": 0.12, "anchor_type": "fcf_cagr", "expectation_gap": -0.0336, "verdict": "Low Hurdle", "fcf_base": 1.0e9,
+        "fcf_base_type": "ttm", "currency": "USD", "anchor_years": 10, "anchor_first_period": "2016-12-31", "anchor_last_period": "2025-12-31",
+        "live_anchor_years": 4, **overrides,
+    }
+    conn = db.get_connection()
+    try:
+        conn.execute(f"INSERT OR REPLACE INTO reverse_dcf_shadow ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_the_ten_year_line_sits_beside_an_unchanged_live_panel():
+    _insert()
+    assert reverse_dcf_panel("ZZDCF1")["shadow"] is None
+    live = {k: v for k, v in reverse_dcf_panel("ZZDCF1").items() if k not in ("shadow", "chart_html")}
+    _insert_shadow()
+    panel = reverse_dcf_panel("ZZDCF1")
+    assert {k: v for k, v in panel.items() if k not in ("shadow", "chart_html")} == live
+    long = panel["shadow"]["long"]
+    assert (long["historical"], long["gap"], long["verdict"], long["years"]) == ("12.0%", "-3.4 pp", "Low Hurdle", 10)
+    assert (panel["shadow"]["first_year"], panel["shadow"]["last_year"]) == ("2016", "2025")
+
+
+def test_stock_detail_shows_the_ten_year_line(client):
+    _insert()
+    _insert_shadow()
+    text = client.get("/stock/ZZDCF1").text
+    assert "On 10-year history" in text and "Low Hurdle" in text and "2016&ndash;2025" in text
+
+
+def test_the_comparison_page_shows_both_sides_and_counts_changed_verdicts(client):
+    _insert()
+    _insert_shadow()
+    _insert(ticker="ZZDCF2", status="negative_fcf", verdict=None, historical_cagr=None, anchor_type=None, expectation_gap=None, implied_fcf_cagr=None)
+    _insert_shadow(ticker="ZZDCF2", status="negative_fcf", verdict=None, historical_cagr=None, anchor_type=None, expectation_gap=None,
+                   implied_fcf_cagr=None, anchor_years=None, anchor_first_period=None, anchor_last_period=None, live_anchor_years=None)
+    text = client.get("/data-sources/reverse-dcf-comparison").text
+    assert "<strong>1</strong> of 2 verdicts differ" in text
+    assert "Stretched" in text and "Low Hurdle" in text and "FCF CAGR, 10 years" in text and "FCF CAGR, 4 years" in text
+    assert "Free cash flow is zero or negative" in text
+
+
+def test_the_comparison_page_explains_an_empty_table(client):
+    conn = db.get_connection()
+    try:
+        conn.execute("DELETE FROM reverse_dcf_shadow")
+        conn.commit()
+    finally:
+        conn.close()
+    assert "Nothing to compare yet" in client.get("/data-sources/reverse-dcf-comparison").text

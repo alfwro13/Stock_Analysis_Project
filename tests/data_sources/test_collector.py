@@ -9,7 +9,7 @@ import requests
 from starlette.background import BackgroundTasks
 
 from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS
-from data_sources import bar_fills, collector, earnings, finviz, lsedata
+from data_sources import bar_fills, collector, earnings, finviz, lsedata, statements
 from data_sources import gate as gate_module
 from data_sources.gate import ProviderGate
 from data_sources.splice import FilledBar
@@ -41,6 +41,7 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(finviz.time, "time", lambda: CAPTURED_AT)
     monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": {**LSE_LIMITS, "enabled": False}}})
     monkeypatch.setattr(earnings, "collect_finviz_calendar", lambda now: 0)
+    monkeypatch.setattr(statements, "collection_due", lambda ticker, now: False)
     conn = get_connection()
     try:
         for table in (*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols"):
@@ -677,3 +678,32 @@ class TestSchedulingFlag:
     def test_never_scheduled_while_the_collector_is_off(self):
         config = {"SCHEDULING": {"DATA_SOURCE_COLLECTOR": {"ENABLED": False}}, "DATA_SOURCES": {"lsedata": {"enabled": True}}}
         assert data_source_collector_scheduled(config) is False
+
+
+class TestAnnualStatements:
+    """The LSE Data part ends with the due annual statements; a company Yahoo has none for is scored from them at once."""
+
+    @pytest.fixture
+    def collected(self, monkeypatch, lsedata_on, finviz_off):
+        from universe import forensic_engine
+
+        scored, answers = [], {"AAPL": 10, "BP.L": 10, "ZZFUND": 10, "ZZFAIL": None, "ZZEMPTY": 0}
+        monkeypatch.setattr(earnings, "collect_lsedata_earnings", lambda ticker, now: 0)
+        monkeypatch.setattr(collector, "symbol_check_due", lambda ticker, now: False)
+        monkeypatch.setattr(statements, "collection_due", lambda ticker, now: ticker != "ZZFRESH")
+        monkeypatch.setattr(statements, "collect", lambda ticker, now: answers[ticker])
+        monkeypatch.setattr(forensic_engine, "non_equity_tickers", lambda: {"ZZFUND"})
+        monkeypatch.setattr(forensic_engine, "has_yahoo_statements", lambda ticker: ticker == "AAPL")
+        monkeypatch.setattr(forensic_engine, "score_ticker", lambda ticker, stamp: scored.append(ticker))
+        return scored
+
+    def test_due_companies_are_stored_and_only_those_without_yahoo_statements_are_scored(self, collected):
+        counts = collector.run_collector(["AAPL", "BP.L", "ZZFUND", "ZZFRESH", "ZZFAIL", "ZZEMPTY"])
+        assert (counts["statements_stored"], counts["statements_failed"]) == (3, 1) and collected == ["BP.L"]
+        assert collector.trouble(counts) and "annual statements for 3 tickers (1 failed)" in collector.summary(counts)
+
+    def test_a_scoring_failure_does_not_stop_the_collector(self, collected, monkeypatch):
+        from universe import forensic_engine
+
+        monkeypatch.setattr(forensic_engine, "score_ticker", lambda ticker, stamp: 1 / 0)
+        assert collector.run_collector(["BP.L", "ZZEMPTY"])["statements_stored"] == 2
