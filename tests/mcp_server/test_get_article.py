@@ -107,3 +107,15 @@ def test_list_meaning_is_in_the_tool_description(mcp_client):
     tools = {t["name"]: t for t in rpc(mcp_client, "tools/list").json()["result"]["tools"]}
     assert f"- list: {ARTICLE_LIST_UNITS}" in tools["get_article"]["description"]
     assert f"- list: {ARTICLE_LIST_UNITS}" in tools["get_news"]["description"]
+
+
+def test_a_finviz_article_names_its_feed_and_day_precision(mcp_client, news_tables):
+    row_id = _store("zzga-fv", "Body.", feed="finviz", precision="day", ticker="MARKET", source="market")
+    data = _article(mcp_client, row_id)
+    assert (data["data"]["feed"], data["data"]["published_precision"]) == ("finviz", "day")
+    assert data["missing"] == []
+
+
+def test_the_units_name_the_finviz_feed(mcp_client):
+    from .helpers import tool_units
+    assert "finviz" in tool_units(mcp_client, "get_article")["feed"]

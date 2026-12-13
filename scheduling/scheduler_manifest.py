@@ -50,6 +50,7 @@ JOB_GRAPH: dict[str, dict] = {
     "sentiment_scan_job":             {"label": "NLP Market Sentiment Engine",                    "category": "sentiment",   "engine": "news/huggingface_engine.py",         "produces": ["sentiment"],                                                  "consumes": ["news_articles"],                                                    "settings_anchor": "ml-ai-card"},
     "news_feed_job":                  {"label": "News Feed",                                      "category": "sentiment",   "engine": "news/news_feed_engine.py",           "produces": ["news_articles", "sentiment"],                                 "consumes": ["yahoo_price_data"],                                                 "settings_anchor": "news-rss-card"},
     "gfetcher_job":                   {"label": "Google News Fetcher",                            "category": "sentiment",   "engine": "news/gfetcher/",                "produces": ["news_articles", "sentiment"],                                 "consumes": ["google_finance_news", "portfolio", "watchlist_items"],             "settings_anchor": "news-rss-card"},
+    "finviz_news_job":                {"label": "Finviz News Fetcher",                            "category": "sentiment",   "engine": "news/finviz_news.py",            "produces": ["news_articles", "sentiment"],                                 "consumes": ["finviz_data", "portfolio", "watchlist_items", "data_source_stores"], "settings_anchor": "news-rss-card"},
     "gfetcher_probe_source":          {"label": "Google News Fetcher (Symbol Probe)",             "category": "manual",      "engine": "news/gfetcher/pipeline.py",     "produces": ["gfetcher_symbol_map"],                                        "consumes": ["google_finance_news", "portfolio", "watchlist_items"],             "non_job": True, "settings_anchor": "news-rss-card"},
     "market_sentiment_job":           {"label": "Market Sentiment (Fear & Greed)",                "category": "alert",       "engine": "news/sentiment_engine.py",           "produces": ["fear_greed_history"],                                         "consumes": ["sentiment", "market_regimes"],                                      "settings_anchor": "alerts-briefings-card"},
     "cb_nlp_alert_job":               {"label": "Central Bank NLP Alert",                         "category": "alert",       "engine": "news/huggingface_engine.py",         "produces": [],                                                             "consumes": ["macro_calendar"],                                                   "settings_anchor": "ml-ai-card"},
@@ -191,6 +192,7 @@ CONFIG_KEY_TO_JOB: dict[str, str] = {
     "CB_NLP_ALERT":       "cb_nlp_alert_job",
     "NEWS_FEED":          "news_feed_job",
     "GFETCHER":           "gfetcher_job",
+    "FINVIZ_NEWS":        "finviz_news_job",
     "SYSTEM_CHECK":       "system_check_job",
     "TRAP_MONITORS":      "trap_monitor_job",
     "BUBBLE_RADAR":       "bubble_radar_job",
@@ -216,6 +218,12 @@ def data_source_collector_scheduled(config: dict) -> bool:
     sources = config.get("DATA_SOURCES", {})
     return bool(config.get("SCHEDULING", {}).get("DATA_SOURCE_COLLECTOR", {}).get("ENABLED", False)
                 and any(sources.get(source, {}).get("enabled", False) for source in ("finviz", "lsedata")))
+
+
+def finviz_news_scheduled(config: dict) -> bool:
+    """The Finviz News Fetcher has a cron job only while it is enabled and finviz is on."""
+    return bool(config.get("SCHEDULING", {}).get("FINVIZ_NEWS", {}).get("ENABLED", False)
+                and config.get("DATA_SOURCES", {}).get("finviz", {}).get("enabled", False))
 
 
 def chained_parent(job_id: str, config: dict) -> str | None:

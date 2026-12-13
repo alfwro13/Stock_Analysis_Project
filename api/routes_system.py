@@ -314,6 +314,14 @@ class GfetcherScheduleConfig(FiniteModel):
     MAX_AGE_DAYS: Optional[int] = Field(default=None, ge=1, le=30)
 
 
+class FinvizNewsScheduleConfig(FiniteModel):
+    ENABLED: Optional[bool] = None
+    FREQUENCY: Optional[Literal["mon-fri", "*"]] = None
+    START_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+    END_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+    INTERVAL_HOURS: Optional[Literal[1, 2, 3, 4, 6]] = None
+
+
 class SchedulingConfig(FiniteModel):
     SYNC_INDICES: Optional[ScheduleItemConfig] = None
     PROFILER_ENGINE: Optional[ScheduleItemConfig] = None
@@ -337,6 +345,7 @@ class SchedulingConfig(FiniteModel):
     AI_CONTAGION: Optional[ScheduleItemConfig] = None
     NEWS_FEED: Optional[ScheduleItemConfig] = None
     GFETCHER: Optional[GfetcherScheduleConfig] = None
+    FINVIZ_NEWS: Optional[FinvizNewsScheduleConfig] = None
     TRAP_MONITORS: Optional[ScheduleItemConfig] = None
     BUBBLE_RADAR: Optional[ScheduleItemConfig] = None
     PAIRS_SPREAD_MONITOR: Optional[ScheduleItemConfig] = None

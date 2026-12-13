@@ -1311,6 +1311,22 @@ def run_data_source_check_job():
         record_job_run("data_source_check_job")
 
 
+def run_finviz_news_job():
+    """Finviz News Fetcher: one run; only a partly failed or crashed run is notified."""
+    from news.finviz_news import run_fetch, summary, trouble
+    _mark_job_started(job_label("finviz_news_job"))
+    try:
+        counts = run_fetch()
+        if trouble(counts):
+            log_sched_notification("Warning", summary(counts))
+    except Exception as e:
+        logger.exception("Finviz News Fetcher failed: %s", e)
+        log_sched_notification("Error", f"Finviz News Fetcher failed: {e}")
+    finally:
+        _mark_job_done(job_label("finviz_news_job"))
+        record_job_run("finviz_news_job")
+
+
 def run_gfetcher_probe():
     """On demand only (Settings): checks the Google symbol of every index in scope and of every ticker without a found mapping."""
     from news.gfetcher import probe_symbols, settings_from_config

@@ -372,6 +372,13 @@ async function saveSettings(silent = false) {
                 "MAX_PER_TICKER": parseInt(document.getElementById('GFETCHER_MAX_PER').value) || 10,
                 "MAX_AGE_DAYS": parseInt(document.getElementById('GFETCHER_MAX_AGE').value) || 7
             },
+            "FINVIZ_NEWS": {
+                "ENABLED": document.getElementById('FINVIZ_NEWS_ENABLED').checked,
+                "FREQUENCY": document.getElementById('FINVIZ_NEWS_FREQ').value,
+                "START_TIME": document.getElementById('FINVIZ_NEWS_START').value,
+                "END_TIME": document.getElementById('FINVIZ_NEWS_END').value,
+                "INTERVAL_HOURS": parseInt(document.getElementById('FINVIZ_NEWS_INTERVAL').value) || 1
+            },
             "CRASH_ALERTS": {
                 "ENABLED": document.getElementById('CRASH_ALERTS_SCHED_ENABLED').checked,
                 "FREQUENCY": document.getElementById('CRASH_ALERTS_FREQ').value,

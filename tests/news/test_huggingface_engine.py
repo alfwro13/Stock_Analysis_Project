@@ -6,12 +6,16 @@ Coverage:
                              online fallback, HF_TOKEN injection, failure → None
   TestScoreText            — positive / negative / neutral label mapping,
                              text truncation at NLP_TEXT_TRUNCATE_CHARS
-  TestFetchAndScoreNews    — no headlines -> None, unavailable fetch/scoring -> error,
+  TestFetchAndScoreNews    — no headlines -> (None, "empty"), unavailable fetch/scoring -> error,
                              age cutoff, NLP_NEWS_FETCH_LIMIT cap, blank-item skipping,
                              nested-content vs flat payloads
   TestUpdateAllSentiment   — macro ticker injection, early-exit on no analyzer,
                              UPDATE path, upsert path (rowcount == 0), NULL write for no
                              headlines, untouched row when unavailable, degraded-scan alert
+  TestFinvizHeadlines      — stored Finviz articles joining the Yahoo average: once per story,
+                             alone when Yahoo is empty or failed, age and naming filters
+  TestFinvizBackup         — Finviz-alone scores, Google only without a score, degraded alert
+                             on Yahoo coverage alone
   TestGoogleBackup         — Google News only without a Yahoo score, stored score kept
                              after a failure, degraded alert on Yahoo coverage alone
   TestScoreGoogleNews      — age limit, ticker-mention filter, headline de-duplication
@@ -34,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from news import huggingface_engine
 from news.huggingface_engine import (
+    HeadlineScore,
     SentimentUnavailableError,
     _get_finbert_analyzer,
     _score_text,
@@ -43,7 +48,7 @@ from news.huggingface_engine import (
     update_all_sentiment,
 )
 from constants import (
-    NLP_CB_TONE_THRESHOLD, NLP_FINBERT_REVISION, NLP_NEWS_FETCH_LIMIT, NLP_TEXT_TRUNCATE_CHARS,
+    NLP_CB_TONE_THRESHOLD, NLP_FINBERT_REVISION, NLP_FINVIZ_ROWS_SCANNED, NLP_NEWS_FETCH_LIMIT, NLP_TEXT_TRUNCATE_CHARS,
 )
 
 pytestmark = pytest.mark.restore_tables("system_notifications", "quant_signals")
@@ -195,7 +200,7 @@ class TestFetchAndScoreNews:
         with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = []
             result = fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
-        assert result is None
+        assert result == (None, "empty")
         analyzer.assert_not_called()
 
     def test_raises_when_news_fetch_failed(self):
@@ -219,7 +224,7 @@ class TestFetchAndScoreNews:
         with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = news
             result = fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
-        assert result == pytest.approx(0.2)
+        assert result.score == pytest.approx(0.2) and result.yahoo == "scored"
 
     def test_a_repeated_publisher_summary_is_left_out_of_the_scored_text(self):
         analyzer = _mock_analyzer("positive", 0.9)
@@ -242,7 +247,7 @@ class TestFetchAndScoreNews:
         with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = news
             result = fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
-        assert result == pytest.approx(0.9)
+        assert result.score == pytest.approx(0.9)
         assert analyzer.call_count == 1
 
     def test_returns_none_when_every_headline_is_stale(self):
@@ -251,7 +256,7 @@ class TestFetchAndScoreNews:
         with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = news
             result = fetch_and_score_news("NWG.L", analyzer, MAX_AGE_DAYS)
-        assert result is None
+        assert result == (None, "empty")
         analyzer.assert_not_called()
 
     def test_headline_without_a_timestamp_is_not_counted(self):
@@ -259,7 +264,7 @@ class TestFetchAndScoreNews:
         undated = {"content": {"title": "Undated", "summary": "x", "provider": {"displayName": "AP"}}}
         with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = [undated]
-            assert fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS) is None
+            assert fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS) == (None, "empty")
 
     def test_respects_nlp_news_fetch_limit(self):
         analyzer = _mock_analyzer("positive", 0.5)
@@ -275,7 +280,7 @@ class TestFetchAndScoreNews:
         with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = [blank]
             result = fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
-        assert result is None
+        assert result == (None, "empty")
         analyzer.assert_not_called()
 
     def test_handles_flat_payload_without_content_key(self):
@@ -285,7 +290,7 @@ class TestFetchAndScoreNews:
         with patch("news.huggingface_engine.yahoo_engine") as mock_yf:
             mock_yf.get_news.return_value = [flat_item]
             result = fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
-        assert result == pytest.approx(0.7)
+        assert result.score == pytest.approx(0.7)
 
     def test_raises_when_every_fresh_headline_fails_to_score(self):
         analyzer = MagicMock(side_effect=RuntimeError("model error"))
@@ -296,7 +301,121 @@ class TestFetchAndScoreNews:
                 fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
 
 
+# ─── TestFinvizHeadlines ─────────────────────────────────────────────────────
+
+def _finviz_row(headline, days_ago=0.1, summary=None, company="Apple Inc.", publisher="Wire"):
+    return {"headline": headline, "summary": summary, "publisher": publisher, "company_name": company,
+            "published_at": time.time() - days_ago * 86400}
+
+
+def _text_scorer(scores):
+    """An analyzer whose label and confidence follow the first word of the text it is given."""
+    def analyze(text, **kwargs):
+        value = scores[text.split()[0].strip(".")]
+        return [{"label": "positive" if value > 0 else "negative", "score": abs(value)}]
+    return MagicMock(side_effect=analyze)
+
+
+class TestFinvizHeadlines:
+    def _score(self, yahoo_news, finviz_rows, analyzer):
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine.fetch_articles", return_value=(finviz_rows, len(finviz_rows))) as mock_fetch:
+            mock_yf.get_news.return_value = yahoo_news
+            result = fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS)
+        return result, mock_fetch
+
+    def test_yahoo_and_finviz_headlines_are_averaged_newest_first(self):
+        analyzer = _text_scorer({"Yahoo": 0.8, "Finviz": -0.4})
+        result, _ = self._score([_news_item("Yahoo AAPL story", summary="", days_ago=0.5)], [_finviz_row("Finviz AAPL story", days_ago=0.1)], analyzer)
+        assert result.score == pytest.approx(0.2) and result.yahoo == "scored"
+        assert [c.args[0].split()[0] for c in analyzer.call_args_list] == ["Finviz", "Yahoo"]
+
+    def test_finviz_rows_are_asked_for_by_ticker_without_their_bodies_and_with_the_scan_limit(self):
+        _, mock_fetch = self._score([_news_item()], [], _mock_analyzer())
+        assert mock_fetch.call_args.kwargs == {"ticker": "AAPL", "on_finviz": True, "include_full_text": False, "limit": NLP_FINVIZ_ROWS_SCANNED}
+
+    def test_a_story_yahoo_carries_is_counted_once(self):
+        analyzer = _mock_analyzer("positive", 0.6)
+        result, _ = self._score([_news_item("AAPL surges on record sales!", summary="")], [_finviz_row("aapl surges, on record sales")], analyzer)
+        assert analyzer.call_count == 1 and result.score == pytest.approx(0.6) and result.yahoo == "scored"
+
+    def test_the_same_story_twice_in_finviz_is_counted_once(self):
+        analyzer = _mock_analyzer("positive", 0.6)
+        result, _ = self._score([], [_finviz_row("AAPL up"), _finviz_row("AAPL Up!", days_ago=0.2)], analyzer)
+        assert analyzer.call_count == 1
+
+    def test_finviz_alone_scores_when_yahoo_has_no_headline(self):
+        analyzer = _mock_analyzer("positive", 0.7)
+        result, _ = self._score([], [_finviz_row("AAPL launches a product")], analyzer)
+        assert result.score == pytest.approx(0.7) and result.yahoo == "empty"
+
+    def test_finviz_alone_scores_when_yahoo_only_has_blank_items(self):
+        blank = {"content": {"title": "", "summary": "", "pubDate": _pub_date(), "provider": {"displayName": ""}}}
+        result, _ = self._score([blank], [_finviz_row("AAPL launches a product")], _mock_analyzer("positive", 0.7))
+        assert result.score == pytest.approx(0.7) and result.yahoo == "empty"
+
+    def test_finviz_alone_scores_when_yahoo_failed(self):
+        result, _ = self._score(None, [_finviz_row("AAPL launches a product")], _mock_analyzer("negative", 0.5))
+        assert result.score == pytest.approx(-0.5) and result.yahoo == "failed"
+
+    def test_a_failed_yahoo_with_no_finviz_headline_is_unavailable(self):
+        with pytest.raises(SentimentUnavailableError):
+            self._score(None, [], _mock_analyzer())
+
+    def test_a_failed_yahoo_with_only_unusable_finviz_rows_is_unavailable(self):
+        rows = [_finviz_row("AAPL way back", days_ago=MAX_AGE_DAYS + 1), _finviz_row("Weather is mild")]
+        with pytest.raises(SentimentUnavailableError):
+            self._score(None, rows, _mock_analyzer())
+
+    def test_finviz_rows_older_than_the_age_limit_are_ignored(self):
+        analyzer = _mock_analyzer()
+        result, _ = self._score([], [_finviz_row("AAPL way back", days_ago=MAX_AGE_DAYS + 1)], analyzer)
+        assert result == (None, "empty")
+        analyzer.assert_not_called()
+
+    def test_finviz_rows_that_do_not_name_the_ticker_are_ignored(self):
+        analyzer = _mock_analyzer()
+        result, _ = self._score([], [_finviz_row("Weather is mild", company="Other Corp"), _finviz_row("Markets shrug off news", company=None)], analyzer)
+        assert result == (None, "empty")
+        analyzer.assert_not_called()
+
+    def test_a_row_naming_the_company_counts(self):
+        result, _ = self._score([], [_finviz_row("Apple launches a product")], _mock_analyzer("positive", 0.7))
+        assert result.score == pytest.approx(0.7)
+
+    def test_a_repeated_publisher_summary_is_left_out_of_a_finviz_text(self):
+        analyzer = _mock_analyzer("positive", 0.9)
+        with patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine.fetch_articles", return_value=([_finviz_row("AAPL story", summary="Today's big story: teaser", publisher="trefis.com")], 1)):
+            mock_yf.get_news.return_value = []
+            fetch_and_score_news("AAPL", analyzer, MAX_AGE_DAYS, frozenset({("trefis.com", "Today's big story: teaser")}))
+        assert "teaser" not in analyzer.call_args[0][0] and "AAPL story" in analyzer.call_args[0][0]
+
+    def test_without_finviz_rows_the_yahoo_order_and_score_are_exactly_the_headline_order(self):
+        analyzer = _text_scorer({"First": 0.9, "Second": -0.3, "Third": 0.3})
+        news = [_news_item("First", summary="", days_ago=2), _news_item("Second", summary="", days_ago=1), _news_item("Third", summary="", days_ago=2.5)]
+        result, _ = self._score(news, [], analyzer)
+        assert [c.args[0].split()[0].strip(".") for c in analyzer.call_args_list] == ["First", "Second", "Third"]
+        assert result == HeadlineScore(pytest.approx(0.3), "scored")
+
+    def test_the_fetch_limit_applies_to_the_combined_list(self):
+        analyzer = _mock_analyzer("positive", 0.5)
+        rows = [_finviz_row(f"AAPL finviz {i}") for i in range(NLP_NEWS_FETCH_LIMIT)]
+        self._score([_news_item(f"Headline {i}") for i in range(NLP_NEWS_FETCH_LIMIT)], rows, analyzer)
+        assert analyzer.call_count == NLP_NEWS_FETCH_LIMIT
+
+
 # ─── TestUpdateAllSentiment ──────────────────────────────────────────────────
+
+def _as_headline_score(fetch):
+    """A test fetch that returns a bare score (a Yahoo score, or None for no Yahoo headline) answers like fetch_and_score_news."""
+    def wrapped(*args):
+        value = fetch(*args)
+        if isinstance(value, HeadlineScore):
+            return value
+        return HeadlineScore(value, "empty" if value is None else "scored")
+    return wrapped
+
 
 MACRO_TICKERS = {"^GSPC", "^NDX", "^FTSE", "^FTMC", "GBPUSD=X", "DX-Y.NYB"}
 
@@ -316,7 +435,7 @@ class TestUpdateAllSentiment:
     def _run(self, tickers, fetch, rowcount: int = 1, google=lambda *a: None):
         conn, cursor = self._make_conn(rowcount)
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.fetch_and_score_news", side_effect=fetch), \
+             patch("news.huggingface_engine.fetch_and_score_news", side_effect=_as_headline_score(fetch)), \
              patch("news.huggingface_engine.score_google_news", side_effect=google), \
              patch("news.huggingface_engine.get_connection", return_value=conn), \
              patch("news.huggingface_engine.notify") as mock_notify, \
@@ -397,7 +516,7 @@ class TestUpdateAllSentiment:
             return 0.25
 
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.fetch_and_score_news", side_effect=_fetch), \
+             patch("news.huggingface_engine.fetch_and_score_news", side_effect=_as_headline_score(_fetch)), \
              patch("news.huggingface_engine.score_google_news", return_value=None), \
              patch("news.huggingface_engine.notify"), \
              patch("news.huggingface_engine.time") as mock_time:
@@ -477,7 +596,60 @@ class TestGoogleBackup:
         _, _, mock_notify = self._run(_unavailable, lambda *a: 0.4)
         message = mock_notify.call_args.args[2]
         assert "Yahoo headlines for only 0 of 7 tickers" in message
-        assert "Google News stood in for 7" in message
+        assert "Finviz stood in for 0 and Google News for 7" in message
+
+
+class TestFinvizBackup:
+    @pytest.fixture(autouse=True)
+    def _rearm(self):
+        huggingface_engine._scan_degraded_alerted = False
+        yield
+        huggingface_engine._scan_degraded_alerted = False
+
+    def _run(self, fetch, google=lambda *a: None, tickers=("AAPL",)):
+        return TestUpdateAllSentiment()._run(list(tickers), fetch, google=google)
+
+    @pytest.mark.parametrize("yahoo", ["empty", "failed"])
+    def test_a_finviz_score_is_written_and_google_is_not_asked(self, yahoo):
+        google = MagicMock()
+        _, cursor, _ = self._run(lambda *a: HeadlineScore(0.35, yahoo), google)
+        google.assert_not_called()
+        assert _updates(cursor)["AAPL"] == 0.35
+
+    def test_google_is_asked_when_neither_yahoo_nor_finviz_scored(self):
+        google = MagicMock(return_value=0.1)
+        _, cursor, _ = self._run(lambda *a: HeadlineScore(None, "empty"), google)
+        google.assert_called()
+        assert _updates(cursor)["AAPL"] == 0.1
+
+    def test_google_is_asked_when_yahoo_failed_and_finviz_has_nothing(self):
+        _, cursor, _ = self._run(_unavailable, lambda *a: 0.4)
+        assert _updates(cursor)["AAPL"] == 0.4
+
+    def test_a_mixed_score_counts_as_yahoo_coverage_and_does_not_alert(self):
+        google = MagicMock()
+        _, cursor, mock_notify = self._run(lambda *a: HeadlineScore(0.2, "scored"), google)
+        google.assert_not_called()
+        mock_notify.assert_not_called()
+        assert _updates(cursor)["AAPL"] == 0.2
+
+    def test_degraded_alert_still_fires_when_finviz_covers_every_ticker(self):
+        _, _, mock_notify = self._run(lambda *a: HeadlineScore(0.3, "empty"))
+        message = mock_notify.call_args.args[2]
+        assert mock_notify.call_args.args[0] == "sentiment_scan_degraded"
+        assert "Yahoo headlines for only 0 of 7 tickers" in message
+        assert "7 had none within the age limit, 0 could not be fetched" in message
+        assert "Finviz stood in for 7 and Google News for 0" in message
+
+    def test_degraded_alert_counts_a_failed_yahoo_call_apart_from_an_empty_one(self):
+        _, _, mock_notify = self._run(lambda *a: HeadlineScore(0.3, "failed"))
+        assert "0 had none within the age limit, 7 could not be fetched" in mock_notify.call_args.args[2]
+
+    def test_the_degraded_alert_reports_finviz_and_google_separately(self):
+        def fetch(ticker, *a):
+            return HeadlineScore(0.3, "empty") if ticker == "AAPL" else HeadlineScore(None, "empty")
+        _, _, mock_notify = self._run(fetch, lambda *a: 0.1)
+        assert "Finviz stood in for 1 and Google News for 6" in mock_notify.call_args.args[2]
 
 
 def _google_row(headline, days_ago=0.1, summary=None, company="Apple Inc."):

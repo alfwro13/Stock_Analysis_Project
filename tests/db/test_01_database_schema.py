@@ -892,6 +892,33 @@ def test_migrate_db_adds_the_mcp_audit_log_client_columns_and_keeps_rows():
 
 
 @pytest.mark.db
+@pytest.mark.restore_tables("news_articles")
+def test_migrate_db_adds_the_news_articles_on_finviz_flag_off_for_old_rows():
+    conn = _conn()
+    try:
+        conn.execute("ALTER TABLE news_articles DROP COLUMN on_finviz")
+        conn.execute("INSERT INTO news_articles (article_id, ticker, source_list, headline, published_at, fetched_at) VALUES ('zzmig-1', 'ZZMIG', 'portfolio', 'H', 1, 1)")
+        conn.commit()
+        db_schema.migrate_db(conn, conn.cursor())
+        db_schema.migrate_db(conn, conn.cursor())
+        columns = {r["name"]: r for r in conn.execute("PRAGMA table_info(news_articles)").fetchall()}
+        assert columns["on_finviz"]["type"] == "INTEGER" and columns["on_finviz"]["notnull"] == 1 and columns["on_finviz"]["dflt_value"] == "0"
+        assert conn.execute("SELECT on_finviz FROM news_articles WHERE article_id = 'zzmig-1'").fetchone()["on_finviz"] == 0
+    finally:
+        conn.close()
+
+
+@pytest.mark.db
+def test_a_fresh_news_articles_table_has_the_on_finviz_flag_off_by_default():
+    conn = _conn()
+    try:
+        columns = {r["name"]: r for r in conn.execute("PRAGMA table_info(news_articles)").fetchall()}
+        assert columns["on_finviz"]["notnull"] == 1 and columns["on_finviz"]["dflt_value"] == "0"
+    finally:
+        conn.close()
+
+
+@pytest.mark.db
 @pytest.mark.restore_tables("freetrade_listings")
 def test_migrate_db_renames_the_old_freetrade_listings_table_and_keeps_rows():
     conn = _conn()

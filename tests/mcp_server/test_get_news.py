@@ -259,15 +259,15 @@ class TestSharedNewsFeedQuery:
         assert fetch_articles(limit=1, offset=1)[0][0]["ticker"] in {"ZZNW1", "ZZNW2"}
 
 
-def _google_article(ticker="ZZGN1", source="index", precision="hour"):
+def _google_article(ticker="ZZGN1", source="index", precision="hour", feed="google", headline="Google headline"):
     published = int(time.time()) - 3600
     conn = get_connection()
     try:
         conn.execute(
             """INSERT INTO news_articles (article_id, ticker, source_list, headline, summary, full_text, body_fetched, url, publisher,
                                           published_at, fetched_at, feed_source, published_precision)
-               VALUES (?, ?, ?, 'Google headline', 'Lead.', ?, 1, 'https://example.invalid/g', 'Zacks', ?, ?, 'google', ?)""",
-            (f"zzgn-{ticker}", ticker, source, BODY, published, published, precision),
+               VALUES (?, ?, ?, ?, 'Lead.', ?, 1, 'https://example.invalid/g', 'Zacks', ?, ?, ?, ?)""",
+            (f"zzgn-{feed}-{ticker}", ticker, source, headline, BODY, published, published, feed, precision),
         )
         conn.commit()
     finally:
@@ -312,6 +312,58 @@ class TestGoogleArticles:
         assert [a["feed_source"] for a in google] == ["google"]
         assert [a["ticker"] for a in client.get("/api/news-feed?source=index").json()["articles"]] == ["ZZGN1"]
         assert client.get("/api/news-feed?feed=bing").status_code == 422
+
+
+class TestFinvizArticles:
+    def _finviz(self, **kwargs):
+        _google_article(feed="finviz", headline="Finviz headline", **kwargs)
+
+    def test_a_finviz_article_carries_its_feed_and_list(self, mcp_client, news_tables):
+        self._finviz(ticker="ZZFV1", source="portfolio", precision=None)
+        with _lists(held=["ZZFV1"]):
+            article = tool_data(call(mcp_client, "get_news", {}))["data"]["articles"][0]
+        assert (article["feed"], article["list"], article["ticker"]) == ("finviz", "portfolio", "ZZFV1")
+        assert "published_precision" not in article
+
+    def test_a_date_only_market_article_says_day(self, mcp_client, news_tables):
+        self._finviz(ticker="MARKET", source="market", precision="day")
+        rows = tool_data(call(mcp_client, "get_news", {"ticker": "MARKET"}))["data"]["articles"]
+        assert [(r["feed"], r["published_precision"]) for r in rows] == [("finviz", "day")]
+
+    def test_all_three_feeds_are_listed_together(self, mcp_client, news_tables):
+        _article(1)
+        _google_article()
+        self._finviz(ticker="ZZFV1", source="portfolio")
+        assert {a["feed"] for a in tool_data(call(mcp_client, "get_news", {"limit": 10}))["data"]["articles"]} == {"yahoo", "google", "finviz"}
+
+    def test_the_news_jobs_include_the_finviz_news_fetcher(self):
+        from mcp_server.tools.get_news import NEWS_JOB_IDS
+        assert "finviz_news_job" in NEWS_JOB_IDS
+
+    def test_as_of_is_the_newest_run_of_any_news_job(self, mcp_client, news_tables):
+        _record_news_run("2026-01-01 00:00:00")
+        recent = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
+        _record_news_run(recent, job_id="finviz_news_job")
+        self._finviz(ticker="ZZFV1", source="portfolio")
+        assert tool_data(call(mcp_client, "get_news", {}))["as_of"] == recent.replace(" ", "T") + "Z"
+
+    def test_a_finviz_only_install_is_not_reported_as_never_run(self, mcp_client, news_tables):
+        _record_news_run(time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), job_id="finviz_news_job")
+        self._finviz(ticker="ZZFV1", source="portfolio")
+        assert tool_data(call(mcp_client, "get_news", {}))["missing"] == []
+
+    def test_with_no_run_and_no_article_the_gap_does_not_name_one_feed(self, mcp_client, news_tables):
+        missing = tool_data(call(mcp_client, "get_news", {}))["missing"]
+        assert missing and all("Google" not in line and "Yahoo" not in line for line in missing)
+
+    def test_the_units_name_the_finviz_feed(self, mcp_client):
+        units = tool_units(mcp_client, "get_news")
+        assert "finviz" in units["feed"] and "Finviz" in units["articles"] and "Finviz" in units["ticker"]
+
+    def test_the_page_route_filters_by_the_finviz_feed(self, client, news_tables):
+        _article(1)
+        self._finviz(ticker="ZZFV1", source="portfolio")
+        assert [a["feed_source"] for a in client.get("/api/news-feed?feed=finviz").json()["articles"]] == ["finviz"]
 
 
 class TestScheduleAwareFreshness:

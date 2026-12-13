@@ -310,6 +310,42 @@ class TestSentimentCheckedAt:
             update_all_sentiment(["SENTCHK_1"])
         assert self._checked_at("SENTCHK_1") == ["2026-01-01 00:00:00"]
 
+    def _scan(self, ticker, score, google=None):
+        from news.huggingface_engine import SentimentUnavailableError, update_all_sentiment
+
+        def fetch(symbol, *a):
+            if symbol != ticker:
+                raise SentimentUnavailableError(symbol)
+            return score
+
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=object()), \
+             patch("news.huggingface_engine.fetch_and_score_news", side_effect=fetch), \
+             patch("news.huggingface_engine.score_google_news", side_effect=lambda symbol, *a: google if symbol == ticker else None) as google_scan, \
+             patch("news.huggingface_engine.time"), \
+             patch("news.huggingface_engine.notify"):
+            update_all_sentiment([ticker])
+        return google_scan
+
+    def test_a_finviz_score_stamps_both_times_and_skips_google(self):
+        from news.huggingface_engine import HeadlineScore
+        self._seed("SENTCHK_1", score=None, checked_at="2026-01-01 00:00:00")
+        google = self._scan("SENTCHK_1", HeadlineScore(0.3, "empty"))
+        conn = _conn()
+        row = conn.execute("SELECT sentiment_score, sentiment_scored_at, sentiment_checked_at FROM quant_signals WHERE ticker = 'SENTCHK_1'").fetchone()
+        conn.close()
+        assert row["sentiment_score"] == pytest.approx(0.3)
+        assert row["sentiment_scored_at"] is not None and row["sentiment_checked_at"] == row["sentiment_scored_at"]
+        assert "SENTCHK_1" not in [c.args[0] for c in google.call_args_list]
+
+    def test_no_headline_anywhere_clears_the_score_and_stamps_the_check(self):
+        from news.huggingface_engine import HeadlineScore
+        self._seed("SENTCHK_1", scored_at=_utc(20))
+        self._scan("SENTCHK_1", HeadlineScore(None, "empty"))
+        conn = _conn()
+        row = conn.execute("SELECT sentiment_score, sentiment_scored_at, sentiment_checked_at FROM quant_signals WHERE ticker = 'SENTCHK_1'").fetchone()
+        conn.close()
+        assert row["sentiment_score"] is None and row["sentiment_scored_at"] is None and row["sentiment_checked_at"] is not None
+
     def test_get_sentiment_checked_at_is_the_max_across_rows(self):
         self._seed("SENTCHK_1", date="2099-01-01", checked_at="2026-02-01 00:00:00")
         self._seed("SENTCHK_1", date="2099-01-02", checked_at="2026-03-01 00:00:00")

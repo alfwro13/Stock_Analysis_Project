@@ -43,7 +43,7 @@ from db.database import (
 )
 from db.helpers import add_ticker_note, update_ticker_note, delete_ticker_note, get_all_ticker_notes_grouped, get_company_names, get_latest_quant_date
 from accounts.accounts_engine import add_watchlist_ticker, list_scope_accounts_with_values, queue_ticker_data
-from scheduling.scheduler_engine import run_update_pipeline, run_ghostfolio_sync, run_freetrade_sync, reload_scheduler, run_sentiment_scan, run_index_scraper, run_fundamentals_profiler, run_universe_deep_sync_job, get_all_job_last_runs, run_xray_risk_cache_job, run_anomaly_training_job, record_job_run, run_maintenance_engine, run_manual_job, build_workflow_graph, detect_workflow_conflicts, CONFIG_KEY_TO_JOB
+from scheduling.scheduler_engine import run_update_pipeline, run_ghostfolio_sync, run_freetrade_sync, reload_scheduler, run_sentiment_scan, run_finviz_news_job, run_index_scraper, run_fundamentals_profiler, run_universe_deep_sync_job, get_all_job_last_runs, run_xray_risk_cache_job, run_anomaly_training_job, record_job_run, run_maintenance_engine, run_manual_job, build_workflow_graph, detect_workflow_conflicts, CONFIG_KEY_TO_JOB
 from ops.maintenance_engine import MaintenanceEngine
 from risk.xray_engine import XRAY_SCOPE_MESSAGES, XRayScopeUnavailable, assemble_xray_report
 from risk.performance_analytics_engine import assemble_performance_report
@@ -56,6 +56,7 @@ from alerts.insider_engine import run_insider_alert
 from ai_prompts.ai_engine import AIPromptEngine
 from ai_prompts.ai_regime_engine import AIRegimePromptEngine
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine
+from news.finviz_news import unavailable as finviz_news_unavailable
 from news.news_feed_engine import fetch_articles, run_news_feed_job
 from alerts.intraday_bottom_engine import USER_ACTIVATED_BY, IntradayBottomEngine
 from data_engine import DataEngine, load_or_fetch_intraday_history, refresh_single_ticker
@@ -712,7 +713,7 @@ def get_fx_drag(
 def get_news_feed(
     request: Request,
     source: str = Query(default="all", pattern=r"^(all|portfolio|watchlist|both|index|market)$"),
-    feed: str = Query(default="all", pattern=r"^(all|yahoo|google)$"),
+    feed: str = Query(default="all", pattern=r"^(all|yahoo|google|finviz)$"),
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ):
@@ -734,6 +735,19 @@ def run_news_feed_now(background_tasks: BackgroundTasks):
         "status": "success",
         "message": "News feed fetch queued. New articles will appear shortly.",
     })
+
+
+@api_router.post("/finviz-news/run-now")
+@limiter.limit("6/minute")
+def run_finviz_news_now(request: Request, background_tasks: BackgroundTasks):
+    busy = job_busy_response("finviz_news_job")
+    if busy:
+        return busy
+    reason = finviz_news_unavailable()
+    if reason:
+        return JSONResponse(status_code=409, content={"status": "disabled", "message": f"{reason}."})
+    background_tasks.add_task(run_manual_job, "finviz_news_job", run_finviz_news_job)
+    return JSONResponse(content={"status": "success", "message": "Finviz News Fetcher run queued."})
 
 
 # ---------------------------------------------------------------------------

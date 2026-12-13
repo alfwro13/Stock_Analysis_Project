@@ -540,6 +540,20 @@ async function triggerGfetcherRun() {
     }
 }
 
+async function triggerFinvizNewsRun() {
+    const btn = document.getElementById('finviz-news-run-btn');
+    btn.disabled = true;
+    setStatus('finviz-news-status-msg', 'info', 'Queuing...');
+    try {
+        const { ok, message } = await postJobTrigger('/api/finviz-news/run-now');
+        setStatus('finviz-news-status-msg', ok ? 'success' : 'warning', message || (ok ? 'Queued.' : 'Not started.'));
+    } catch (error) {
+        setStatus('finviz-news-status-msg', 'error', 'Network error — check server logs.');
+    } finally {
+        setTimeout(() => { btn.disabled = false; }, 4000);
+    }
+}
+
 const GFETCHER_POLICIES = [['allow', 'Allow'], ['block_paywall', 'Paywall (drop)'], ['block_bots', 'Bot block (headline only)']];
 
 function _gfetcherTable(headers, rows) {

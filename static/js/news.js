@@ -20,8 +20,9 @@ function sourceBadge(src) {
 }
 
 function feedBadge(feed) {
-    const label = {google: 'Google', yahoo: 'Yahoo'};
-    return `<span class="art-feed-badge art-feed-${escapeHtml(feed || '')}" title="Fetched by the ${feed === 'google' ? 'Google News Fetcher' : 'News Feed'}">${escapeHtml(label[feed] || feed || '')}</span>`;
+    const label = {google: 'Google', yahoo: 'Yahoo', finviz: 'Finviz'};
+    const fetcher = {google: 'Google News Fetcher', finviz: 'Finviz News Fetcher'};
+    return `<span class="art-feed-badge art-feed-${escapeHtml(feed || '')}" title="Fetched by the ${fetcher[feed] || 'News Feed'}">${escapeHtml(label[feed] || feed || '')}</span>`;
 }
 
 function sentimentBadge(label, score) {
@@ -155,6 +156,8 @@ function selectArticle(id) {
         + (a.published_precision ? ` (approx., to the ${a.published_precision})` : '');
     const missingNote = a.feed_source === 'google'
         ? '(Article text not downloaded: the site is paywalled or blocks automated downloads — open the original)'
+        : a.feed_source === 'finviz'
+        ? '(Finviz lists the headline only — open the original for the article)'
         : '(Full text unavailable — open original for the complete article)';
     const bodyHtml = a.body_fetched && a.full_text
         ? `<div class="reader-body">${formatArticleBody(a.full_text, a.ticker)}</div>`

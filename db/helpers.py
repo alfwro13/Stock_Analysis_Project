@@ -197,7 +197,7 @@ def get_latest_hist_vol(tickers: list) -> dict:
 
 
 def get_news_counts_since(tickers: list, since_epoch: float) -> tuple:
-    """([{ticker, articles, newest_at}] busiest first, oldest published_at epoch of any stored article or None): stored articles of both feeds published at or after `since_epoch` for `tickers`; a read failure raises."""
+    """([{ticker, articles, newest_at}] busiest first, oldest published_at epoch of any stored article or None): stored articles of all feeds published at or after `since_epoch` for `tickers`; a read failure raises."""
     conn = None
     try:
         conn = get_connection()

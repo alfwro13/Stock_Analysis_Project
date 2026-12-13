@@ -25,9 +25,9 @@ _FEED_COLUMNS = (
 
 def fetch_articles(
     source: str = "all", ticker: Optional[str] = None, limit: int = 50, offset: int = 0, include_full_text: bool = True,
-    feed: str = "all", row_id: Optional[int] = None,
+    feed: str = "all", row_id: Optional[int] = None, on_finviz: bool = False,
 ) -> tuple[list, int]:
-    """Newest-first `news_articles` rows and the total matching count, for the News page/API (`GET /api/news-feed`), the MCP Server's `get_news` and `get_article` and the NLP Market Sentiment Engine's Google News backup; `include_full_text=False` never selects the article body, `feed` is `yahoo`, `google` or `all`, `row_id` picks one row by its `id`."""
+    """Newest-first `news_articles` rows and the total matching count, for the News page/API (`GET /api/news-feed`), the MCP Server's `get_news` and `get_article` and the NLP Market Sentiment Engine's Finviz and Google News headlines; `include_full_text=False` never selects the article body, `feed` is `yahoo`, `google`, `finviz` or `all`, `on_finviz` keeps every article finviz listed, whichever feed stored it, `row_id` picks one row by its `id`."""
     columns = [c for c in _FEED_COLUMNS if include_full_text or c != "full_text"]
     clauses = []
     params: list = []
@@ -40,6 +40,8 @@ def fetch_articles(
     if feed != "all":
         clauses.append("feed_source = ?")
         params.append(feed)
+    if on_finviz:
+        clauses.append("on_finviz = 1")
     if row_id is not None:
         clauses.append("id = ?")
         params.append(row_id)
@@ -104,6 +106,11 @@ def mentions_ticker(ticker: str, company_name: Optional[str], headline: Optional
     if significant and len(significant[0]) >= _MIN_NAME_WORD_CHARS and significant[0].isalpha() and significant[0] not in _COMMON_FIRST_WORDS:
         names.add(significant[0])
     return any(len(n) >= _MIN_MATCH_CHARS and re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])", lowered) for n in names)
+
+
+def headline_key(headline: Optional[str]) -> str:
+    """The headline's words in lower case: equal for one story under two links."""
+    return " ".join(re.findall(r"\w+", (headline or "").lower()))
 
 
 def _build_ticker_source_map() -> Dict[str, str]:
