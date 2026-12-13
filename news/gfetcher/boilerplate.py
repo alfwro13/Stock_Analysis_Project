@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable, Optional
 
+from helpers.outbound_fetch_helpers import is_block_page
 from utils import publisher_from_url
 
 from . import store
@@ -60,7 +61,9 @@ def _covers(rule: Rule, host: str) -> bool:
 
 
 def strip_known(host: str, text: str) -> str:
-    """`text` without the preambles RULES knows for `host`; empty when it was a wall."""
+    """`text` without the preambles RULES knows for `host`; empty when it was a wall or a bot-protection page."""
+    if is_block_page(text):
+        return ""
     for rule in RULES:
         lines = _lines(text)
         if not lines or not _covers(rule, host) or (rule.first and not re.match(rule.first, lines[0])):

@@ -4124,6 +4124,31 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to remove off-topic Yahoo news articles: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'news_articles_block_pages_cleared'")
+        if cursor.fetchone() is None:
+            from helpers.outbound_fetch_helpers import is_block_page
+            rows = cursor.execute("SELECT id, summary, full_text FROM news_articles WHERE summary LIKE '%Incapsula incident ID%' OR full_text LIKE '%Incapsula incident ID%'").fetchall()
+            blocked = [(is_block_page(r["summary"]), is_block_page(r["full_text"]), r["id"]) for r in rows]
+            blocked = [b for b in blocked if b[0] or b[1]]
+            cursor.executemany(
+                "UPDATE news_articles SET summary = CASE WHEN ? THEN NULL ELSE summary END, "
+                "full_text = CASE WHEN ? THEN NULL ELSE full_text END, "
+                "body_fetched = CASE WHEN ? THEN 0 ELSE body_fetched END, sentiment_score = NULL, sentiment_label = NULL WHERE id = ?",
+                [(s_, f_, f_, i) for s_, f_, i in blocked],
+            )
+            cursor.execute(
+                "UPDATE gfetcher_publishers SET policy = 'block_bots', reason = 'bot-protection page instead of the article' "
+                "WHERE domain = 'zacks.com' AND policy = 'allow' AND source = 'manual' AND reason = 'full text'"
+            )
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('news_articles_block_pages_cleared')")
+            conn.commit()
+            if blocked:
+                logger.info("[MIGRATION] Cleared the bot-protection page stored as text of %d news article(s) and queued them for headline-only sentiment scoring.", len(blocked))
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to clear bot-protection pages from news articles: %s", e)
+
+    try:
         from db.helpers import refresh_job_average_duration
         refresh_job_average_duration(cursor)
     except Exception as e:

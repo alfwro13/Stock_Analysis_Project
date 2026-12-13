@@ -29,7 +29,8 @@ NOW = client._now()
     ("https://www.barrons.com/a", DROP),
     ("https://www.benzinga.com/a", HEADLINE_ONLY),
     ("https://uk.investing.com/a", HEADLINE_ONLY),
-    ("https://www.zacks.com/a", FETCH),
+    ("https://www.zacks.com/a", HEADLINE_ONLY),
+    ("https://www.fool.com/a", FETCH),
     ("https://never-seen.example/a", FETCH),
 ])
 def test_seeded_rules(url, decision):

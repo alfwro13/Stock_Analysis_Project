@@ -10,7 +10,7 @@ from config import load_config
 from data_sources.yahoo_engine import yahoo_engine, news_item_published_at, news_item_text
 from db.database import get_connection, get_watchlist_tickers
 from db.helpers import article_summary, get_repeated_news_summaries
-from helpers.outbound_fetch_helpers import fetch_body, preserved_warning_filters
+from helpers.outbound_fetch_helpers import fetch_body, is_block_page, preserved_warning_filters
 
 logger = logging.getLogger(__name__)
 
@@ -78,11 +78,18 @@ _COMMON_FIRST_WORDS = frozenset({
 _MIN_MATCH_CHARS = 3
 _CASE_INSENSITIVE_SYMBOL_CHARS = 4
 _MIN_NAME_WORD_CHARS = 5
+_CURRENCY_CODES = frozenset({
+    "AED", "AUD", "BRL", "CAD", "CHF", "CLP", "CNY", "COP", "CZK", "DKK", "EGP", "EUR", "GBP", "HKD", "HUF", "IDR",
+    "ILS", "INR", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD", "PEN", "PHP", "PLN", "RON", "RUB", "SAR", "SEK", "SGD",
+    "THB", "TRY", "TWD", "USD", "ZAR",
+})
+_YEAR = r"(?:19|20)\d\d(?![\d.,]*\d)"
+_NOT_MONEY = r"(?:%|(?:percent|pct|pc|points?|weeks?|days?|months?|years?|shares?|stock|calls?|puts?|options?)\b)"
 _MAGNITUDE = r"(?:thousand|million|billion|bill|trillion|mln|bln|mn|bn|tn|k|m|b)\b"
 
 
 def mentions_ticker(ticker: str, company_name: Optional[str], headline: Optional[str], summary: Optional[str]) -> bool:
-    """True when the headline or summary names the ticker's symbol (whole word, at least 3 characters, exchange suffix dropped, exact case for a 3-character symbol and any case from 4, not as a currency amount such as `49B NOK`) or its company name before any corporate suffix (first two words, those words run together as in `JPMorgan`, or the first word alone when it has 5+ letters and is not a common word); False means none appears, not that the article is unrelated (an article may call the company by another name)."""
+    """True when the headline or summary names the ticker's symbol (whole word, at least 3 characters, exchange suffix dropped, exact case for a 3-character symbol and any case from 4, not as a currency amount such as `49B NOK`, or `NOK 58.42` when the symbol is also a currency code) or its company name before any corporate suffix (first two words, those words run together as in `JPMorgan`, or the first word alone when it has 5+ letters and is not a common word); False means none appears, not that the article is unrelated (an article may call the company by another name)."""
     text = f"{headline or ''} {summary or ''}"
     symbol = ticker.split(".")[0]
     if len(symbol) >= _MIN_MATCH_CHARS:
@@ -91,6 +98,10 @@ def mentions_ticker(ticker: str, company_name: Optional[str], headline: Optional
         as_amount = re.compile(rf"(?<![A-Za-z0-9]){sym}\s+{amount}(?![A-Za-z0-9])|(?<![A-Za-z0-9.,]){amount}\s+{sym}(?![A-Za-z0-9])", re.IGNORECASE)
         whole_word = re.compile(rf"(?<![A-Za-z0-9]){sym}(?![A-Za-z0-9])", re.IGNORECASE if len(symbol) >= _CASE_INSENSITIVE_SYMBOL_CHARS else 0)
         amount_spans = [m.span() for m in as_amount.finditer(text)]
+        if symbol.upper() in _CURRENCY_CODES:
+            money = rf"(?!{_YEAR})(?:\d{{2,}}|\d[.,]\d)[\d.,]*(?![\d.,]*\d|\s*[-–]?\s*{_NOT_MONEY})"
+            bare_amount = re.compile(rf"(?<![A-Za-z0-9]){sym}\s+{money}|(?<![A-Za-z0-9.,]){money}\s+{sym}(?![A-Za-z0-9]|\s+{_NOT_MONEY})", re.IGNORECASE)
+            amount_spans += [m.span() for m in bare_amount.finditer(text)]
         for m in whole_word.finditer(text):
             if not any(a <= m.start() and m.end() <= b for a, b in amount_spans):
                 return True
@@ -149,7 +160,8 @@ def _fetch_full_text(url: str) -> str | None:
         if not html or not html.strip():
             logger.debug("Article body empty for %s", url)
             return None
-        return trafilatura.extract(html, include_comments=False, include_tables=False)
+        text = trafilatura.extract(html, include_comments=False, include_tables=False)
+        return None if is_block_page(text) else text
     except Exception as e:
         logger.debug("Article body fetch failed for %s: %s", url, e)
         return None

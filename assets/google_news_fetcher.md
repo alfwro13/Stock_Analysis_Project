@@ -93,8 +93,9 @@ When neither Yahoo nor the Finviz News Fetcher gives a ticker a sentiment score 
 
 ## Text cleaning
 
-`boilerplate.clean()` removes what a publisher puts in front of an article before `full_text` and `summary` are written, so that the News page, FinBERT sentiment and the MCP Server read the article rather than a cookie banner, a menu or a wall. It works in two steps:
+`boilerplate.clean()` removes what a publisher puts in front of an article before `full_text` and `summary` are written, so that the News page, FinBERT sentiment and the MCP Server read the article rather than a cookie banner, a menu or a wall. It works in these steps:
 
+0. **Bot-protection page.** A text that is only the Imperva/Incapsula answer `Request unsuccessful. Incapsula incident ID: <number>` (`helpers.outbound_fetch_helpers.is_block_page()`; publishers serve it with HTTP 200 in place of the article) leaves nothing, on any host. The Yahoo and Finviz feeds apply the same test to the text they download and store no text for it.
 1. **Known preambles** (the `RULES` table). A rule covers its domains and their subdomains and, when it has a `first` pattern, only a text whose first line matches it. It cuts everything up to and including the first line that matches `until`, looked for in the first `within` lines (20 unless the rule says otherwise); without such a line the text stays whole. A rule with no `until` is a **wall**: the page holds no article. Rules apply in order, each to what the rules before it left.
 2. **Shared openings.** The first 6,000 characters (`LEAD_CHARS`) of what the rules leave are saved in `gfetcher_leads`. A leading block of whole lines, at least 3 lines and 200 characters long, that the same publisher host (without `www.`) put on the article and on stored articles under at least two other headlines (3 different headlines in all, compared without case) is cut. Nobody has to know the block in advance.
 
@@ -116,8 +117,8 @@ Known limits:
 | Policy | Article | Seeded examples |
 |---|---|---|
 | `block_paywall` | dropped: no text, and the headline is usually a teaser | barrons.com, marketwatch.com, reuters.com, wsj.com |
-| `block_bots` | kept with the headline only, no download | benzinga.com, bloomberg.com, ft.com, investing.com, seekingalpha.com |
-| `allow` | text downloaded | zacks.com, cnbc.com, fool.com, tradingview.com |
+| `block_bots` | kept with the headline only, no download | benzinga.com, bloomberg.com, ft.com, investing.com, seekingalpha.com, zacks.com (bot-protection page) |
+| `allow` | text downloaded | cnbc.com, fool.com, tradingview.com |
 
 Seeded rows are `manual` and never change policy. A domain the fetcher meets for the first time is learned (`auto`): two refused downloads (HTTP 401/402 paywall, 403/429 blocked, connection reset, an empty or whitespace-only body such as a bot-block answer with HTTP 2xx, or a page that holds only a wall, counted as blocked) with no success block it, as `block_paywall` when paywall answers dominate, otherwise `block_bots`; one success allows it again. A learned block is retried with one download after 14 days. An article whose download answers with a paywall is not stored; a page whose `<html lang>` is not English is dropped.
 
