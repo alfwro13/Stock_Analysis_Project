@@ -1327,6 +1327,22 @@ def run_finviz_news_job():
         record_job_run("finviz_news_job")
 
 
+def run_sector_performance_job(force: bool = False):
+    """Sector & Industry Performance: one run; `force` (Run Now) fetches even when the session's final figures are stored. Only a failed run is notified."""
+    from markets.sector_performance_engine import run_fetch, summary
+    _mark_job_started(job_label("sector_performance_job"))
+    try:
+        result = run_fetch(force)
+        if result["outcome"] == "failed":
+            log_sched_notification("Warning", summary(result))
+    except Exception as e:
+        logger.exception("Sector & Industry Performance failed: %s", e)
+        log_sched_notification("Error", f"Sector & Industry Performance failed: {e}")
+    finally:
+        _mark_job_done(job_label("sector_performance_job"))
+        record_job_run("sector_performance_job")
+
+
 def run_gfetcher_probe():
     """On demand only (Settings): checks the Google symbol of every index in scope and of every ticker without a found mapping."""
     from news.gfetcher import probe_symbols, settings_from_config

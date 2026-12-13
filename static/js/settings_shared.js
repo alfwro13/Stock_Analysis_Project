@@ -617,6 +617,10 @@ async function saveSettings(silent = false) {
                 "DAY_OF_MONTH": 1,
                 "TIME": "07:00"
             },
+            "SECTOR_PERFORMANCE": {
+                "ENABLED": document.getElementById('SECTOR_PERFORMANCE_ENABLED').checked,
+                "INTERVAL_MINUTES": parseInt(document.getElementById('SECTOR_PERFORMANCE_INTERVAL').value) || 60
+            },
             "DATA_SOURCE_COLLECTOR": {
                 "ENABLED": document.getElementById('DATA_SOURCE_COLLECTOR_ENABLED').checked,
                 "TIME": document.getElementById('DATA_SOURCE_COLLECTOR_TIME').value

@@ -2001,6 +2001,44 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS sector_performance (
+                group_type      TEXT NOT NULL,
+                name            TEXT NOT NULL,
+                session_date    TEXT NOT NULL,
+                source          TEXT NOT NULL,
+                sector          TEXT,
+                market_cap      REAL,
+                stocks          INTEGER,
+                change_pct      REAL,
+                perf_week       REAL,
+                perf_month      REAL,
+                perf_quarter    REAL,
+                perf_half       REAL,
+                perf_year       REAL,
+                perf_ytd        REAL,
+                pe              REAL,
+                forward_pe      REAL,
+                peg             REAL,
+                ps              REAL,
+                pb              REAL,
+                pc              REAL,
+                pfcf            REAL,
+                dividend_yield  REAL,
+                eps_past_5y     REAL,
+                eps_next_5y     REAL,
+                sales_past_5y   REAL,
+                short_float     REAL,
+                analyst_rating  REAL,
+                avg_volume      REAL,
+                rel_volume      REAL,
+                volume          REAL,
+                is_final        INTEGER NOT NULL,
+                fetched_at      TEXT NOT NULL,
+                PRIMARY KEY (group_type, name, session_date, source)
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS source_profiles (
                 ticker            TEXT PRIMARY KEY,
                 source            TEXT,

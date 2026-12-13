@@ -38,6 +38,7 @@ JOB_GRAPH: dict[str, dict] = {
     "data_source_check_job":          {"label": "Data Source Check",                              "category": "data",        "engine": "data_sources/check.py",              "produces": ["data_source_checks"],                                         "consumes": ["data_source_stores", "lsedata_data", "stock_signals", "historical_parquet", "portfolio", "watchlist_items"],  "settings_anchor": "data-sources-card"},
     "overnight_quant_scan_job":       {"label": "Daily Quant Screener (Portfolio & Watchlist)",   "category": "quant",       "engine": "quant/quant_engine.py",               "produces": ["quant_signals", "tail_risk", "earnings_drift_predictions"],  "consumes": ["historical_parquet"],                                               "settings_anchor": "automation-schedulers-card"},
     "quant_analysis_job":             {"label": "Quantamental Analysis Engine",                   "category": "quant",       "engine": "quant/quant_signals.py",              "produces": ["historical_parquet", "stock_signals", "quant_signals", "market_regimes", "price_hmm_states", "market_stress_states", "macro_regimes", "etf_holdings_cache", "fundamentals", "fundamentals_refresh_runs", "reverse_dcf", "reverse_dcf_shadow"], "consumes": ["portfolio", "stock_signals", "macro_indicators", "yahoo_price_data", "price_repairs", "market_universe", "forensic_quarterly_cache", "data_source_stores", "lsedata_statements", "lsedata_data"], "settings_anchor": "automation-schedulers-card"},
+    "sector_performance_job":         {"label": "Sector & Industry Performance",                  "category": "data",        "engine": "markets/sector_performance_engine.py", "produces": ["sector_performance"],                                         "consumes": ["finviz_data", "asset_profiles"],                                   "settings_anchor": "markets-registry-card"},
     "weekend_earnings_vol_scan_job":  {"label": "Earnings Volatility Engine",                     "category": "quant",       "engine": "risk/earnings_vol_engine.py",        "produces": ["earnings_volatility", "earnings_volatility_history"],        "consumes": ["historical_parquet", "yahoo_price_data", "finviz_data"],                           "settings_anchor": "automation-schedulers-card"},
     "earnings_vol_retry_job":         {"label": "Earnings Volatility Retry",                      "category": "quant",       "engine": "risk/earnings_vol_engine.py",        "produces": ["earnings_volatility", "earnings_volatility_history"],        "consumes": ["historical_parquet", "yahoo_price_data", "finviz_data"],                           "settings_anchor": "automation-schedulers-card"},
     "ml_backfill_job":                {"label": "Historical Data Backfill & Sync",                "category": "ml",          "engine": "ml/ml_backfill_engine.py",         "produces": ["ml_features"],                                                "consumes": ["historical_parquet", "quant_signals"],                              "settings_anchor": "ml-ai-card"},
@@ -110,7 +111,7 @@ JOB_GRAPH: dict[str, dict] = {
 
     # Markets page — not a scheduled job; refresh is page-traffic-driven (same pattern as Market
     # Pulse itself), triggered inline from GET /api/markets whenever a tile's cache is stale.
-    "markets_page_source":           {"label": "Markets Page",                                   "category": "manual",      "engine": "markets/markets_engine.py",             "produces": ["market_pulse_cache", "market_pulse_sparkline"],              "consumes": ["yahoo_price_data", "finviz_data", "data_source_stores"],                                                 "non_job": True, "settings_anchor": "markets-registry-card"},
+    "markets_page_source":           {"label": "Markets Page",                                   "category": "manual",      "engine": "markets/markets_engine.py",             "produces": ["market_pulse_cache", "market_pulse_sparkline"],              "consumes": ["yahoo_price_data", "finviz_data", "data_source_stores", "sector_performance"],                           "non_job": True, "settings_anchor": "markets-registry-card"},
 
     # Home Assistant's passive coordinator poll of GET /api/system/market-status — not a scheduled
     # job, but the only reliable background warm-up for the Markets registry on installs that never
@@ -206,6 +207,7 @@ CONFIG_KEY_TO_JOB: dict[str, str] = {
     "ANALYST_ACTIONS":          "analyst_alert_job",
     "FORENSIC_QUARTERLY_FETCH": "forensic_quarterly_fetch_job",
     "FORENSIC_SCORES":          "forensic_scores_job",
+    "SECTOR_PERFORMANCE":       "sector_performance_job",
     "DATA_SOURCE_COLLECTOR":    "data_source_collector_job",
     "DATA_SOURCE_CHECK":        "data_source_check_job",
     "MACRO_AUCTIONS":           "macro_auction_job_am",
@@ -223,6 +225,12 @@ def data_source_collector_scheduled(config: dict) -> bool:
 def finviz_news_scheduled(config: dict) -> bool:
     """The Finviz News Fetcher has a cron job only while it is enabled and finviz is on."""
     return bool(config.get("SCHEDULING", {}).get("FINVIZ_NEWS", {}).get("ENABLED", False)
+                and config.get("DATA_SOURCES", {}).get("finviz", {}).get("enabled", False))
+
+
+def sector_performance_scheduled(config: dict) -> bool:
+    """Sector & Industry Performance has a cron job only while it is enabled and finviz is on."""
+    return bool(config.get("SCHEDULING", {}).get("SECTOR_PERFORMANCE", {}).get("ENABLED", False)
                 and config.get("DATA_SOURCES", {}).get("finviz", {}).get("enabled", False))
 
 

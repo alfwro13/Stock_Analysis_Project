@@ -112,6 +112,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Column lists | 200 keys per list (the registry holds about 100 per page), key 64 characters | `POST /api/ui-preferences/columns`, a View's `columns`/`column_order` |
 | Google News Fetcher settings (`SCHEDULING.GFETCHER`) | interval 15/20/30/60 min; scopes `portfolio`/`watchlist`/`indexes`; tickers per run 1-50 (`GFETCHER_MAX_TICKERS_PER_RUN`); daily request budget 1-1,000 (`GFETCHER_MAX_REQUESTS_PER_DAY`); minimum gap 3-60 s (`GFETCHER_MIN_DELAY_SECONDS`, `GFETCHER_MAX_DELAY_SECONDS`); articles per ticker 1-30 (`GFETCHER_MAX_PER_TICKER`); retention 1-30 days (`422`) | `POST /api/settings` |
 | Finviz News Fetcher settings (`SCHEDULING.FINVIZ_NEWS`) | `ENABLED` boolean; `FREQUENCY` `mon-fri` or `*`; `START_TIME` and `END_TIME` `HH:MM`; `INTERVAL_HOURS` one of 1, 2, 3, 4, 6 (`422`) | `POST /api/settings` |
+| Sector & Industry Performance settings (`SCHEDULING.SECTOR_PERFORMANCE`) | `ENABLED` boolean; `INTERVAL_MINUTES` one of 15, 30, 60 (`422`) | `POST /api/settings` |
 | Google News Fetcher publisher domain | 253 characters (`GFETCHER_DOMAIN_MAX_CHARS`), a host name; `policy` one of three values (`422`) | `POST /api/gfetcher/publishers`, `DELETE /api/gfetcher/publishers/{domain}` |
 
 ### Ticker format
@@ -1772,6 +1773,8 @@ Signs out every browser and device, including the caller's: raises the session e
 | `GET` | `/api/market-regime/current` | Market Health sensors (regime) |
 | `GET` | `/api/macro-conditions` | Market Health sensors (yields, auctions, Fear & Greed) |
 | `GET` | `/api/markets` | Markets sensors |
+| `GET` | `/api/markets/sector-performance` | Sector & Industry Performance figures, market returns and rotation paths |
+| `POST` | `/api/markets/sector-performance/run` | Run Sector & Industry Performance now (409 while it runs, or while Finviz is switched off or cooling down; 4/minute) |
 
 **Adding an endpoint to the Home Assistant integration.** A new call from the integration fails with `403` until every step below is done, in the same change:
 
@@ -5378,6 +5381,32 @@ Net-new, generalized market-status endpoint covering every exchange referenced b
 ```
 
 `regions` values are `open` (every constituent exchange open), `partial` ("Some Open"), `pre`, or `closed` — see `markets.markets_engine.get_region_state()`. Every exchange is holiday-aware via `time_engine.is_exchange_holiday()` (backed by `exchange_calendars`), consulted by `markets.market_session_helpers.is_exchange_open()` as a veto ahead of its Yahoo `marketState` proxy lookup for NYSE/LSE/XETRA/TSE/HKEX/SSE/ASX/Euronext, and inside `time_engine`'s own weekday+hours heuristic for every other exchange — which itself sources the day's actual open/close from `exchange_calendars` (`time_engine.market_window_utc()`), correctly shortening the window on a real early-close/half-day rather than assuming the static full-day hours in `exchange_hours.json`.
+
+---
+
+### `GET /api/markets/sector-performance`
+
+Session cookie required. Returns the newest stored session of the Sector & Industry Performance panel on the Markets page (`assets/markets_page.md` §8c). Reads only `sector_performance`; it never calls Finviz.
+
+**Response:** `{"status": "success", "data": {...}}` with
+
+| Key | Meaning |
+|---|---|
+| `session_date` | `YYYY-MM-DD` New York session the figures describe; `null` while nothing is stored |
+| `is_final` | `true` once the session's closing figures are stored |
+| `is_behind` | `true` when `session_date` is older than the last US session |
+| `fetched_at`, `fetched_at_text` | UTC time of the fetch and its display text |
+| `unavailable` | Fixed sentence saying why Finviz cannot be asked now (switched off, cooling down), else `null` |
+| `market` | The whole market's return per period (`change_pct`, `perf_week`, `perf_month`, `perf_quarter`, `perf_half`, `perf_year`, `perf_ytd`), fractions; the sectors' returns weighted by market value at the start of the period; `null` when unknown |
+| `groups` | One row per sector (11) and industry (144): `group_type` (`sector` or `industry`), `name`, `sector` (an industry's sector; `null` when no stored company profile gives one), `market_cap` (USD), `stocks`, the seven returns above, the valuation and size figures `pe`, `forward_pe`, `peg`, `ps`, `pb`, `pc`, `pfcf`, `dividend_yield`, `eps_past_5y`, `eps_next_5y`, `sales_past_5y`, `short_float`, `analyst_rating` (1 strong buy to 5 strong sell), `avg_volume`, `rel_volume`, `volume`. Percentages are fractions; a figure Finviz does not give is `null` |
+| `rotation` | One entry per sector: `name` and `points`, oldest first, each `{session_date, x, y}` where `x` is the sector's quarter return minus the market's and `y` its month return minus the market's (fractions). The points cover the newest session and up to 20 earlier finished sessions that are stored |
+
+### `POST /api/markets/sector-performance/run`
+
+Queues one Sector & Industry Performance run (`sector_performance_job`) that fetches whether or not the session's final figures are stored. Session cookie and CSRF token required; limited to 4 requests per minute. Answers `409` `{"status": "busy", ...}` while the job runs and `409` `{"status": "disabled", ...}` while Finviz is switched off in Settings → Data Sources or is cooling down.
+
+**Request body:** none  
+**Response:** `{"status": "success", "message": "Sector & Industry Performance run queued."}`
 
 ---
 

@@ -109,6 +109,7 @@ EXPECTED_TABLES = [
     "data_source_call_stats",
     "data_source_call_log",
     "data_provenance",
+    "sector_performance",
 ]
 
 

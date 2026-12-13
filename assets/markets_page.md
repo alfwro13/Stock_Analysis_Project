@@ -18,6 +18,7 @@
 7. [Sparkline Persistence](#7-sparkline-persistence)
 8. [Market Pulse Integration](#8-market-pulse-integration)
 8b. [ETF Crash-Alert Benchmark Resolution](#8b-etf-crash-alert-benchmark-resolution)
+8c. [Sector & Industry Performance](#8c-sector--industry-performance)
 9. [Index Detail Page Data Lifecycle](#9-index-detail-page-data-lifecycle)
 10. [API Endpoints](#10-api-endpoints)
 11. [Settings](#11-settings)
@@ -156,6 +157,23 @@ Market Pulse tiles have no sparklines; they appear on the Markets page only, whi
 
 ---
 
+## 8c. Sector & Industry Performance
+
+A panel on the Markets page (`templates/partials/sector_performance.html`, `static/js/sector_performance.js`, anchor `#sector-performance`) below the regional tiles. It shows the returns and valuation of the 11 US sectors and 144 industries from Finviz's groups pages, which cover every US-listed company (NYSE, NASDAQ, AMEX). Over longer periods the figures therefore differ from S&P 500 sector ETFs such as XLK. The Sector Trends report (`/sector-trends`, average RSI and similar figures from the app's own data) is a separate feature; the two pages link to each other.
+
+**Views.** The browser remembers the last view, period and table rows.
+- *Heatmap:* a treemap sized by market value and coloured by the return of the chosen period (day, week, month, quarter, half year, year, YTD); clicking a sector zooms into its industries.
+- *Rotation:* one bubble per sector, with the quarter return against the market across and the month return against the market up. The quadrants are Leading (both above the market), Weakening (quarter above, month below), Lagging (both below) and Improving (quarter below, month above). A trail shows the sector's position over the last 20 finished sessions (`SECTOR_ROTATION_TRAIL_SESSIONS`); it grows as sessions are stored.
+- *Table:* sectors or industries, with shaded returns, stocks, market cap, forward P/E, analyst rating (1 strong buy to 5 strong sell) and short interest.
+
+**Market return.** The market's return over a period is the sectors' returns weighted by market value at the start of the period (`market_return()`).
+
+**Fetch.** `markets/sector_performance_engine.py` `run_fetch()` calls `data_sources.finviz.group_performance()` for the sector page and the industry page (one request each, two per run, on the Finviz gate's pacing and call limit). A run stores both pages or nothing; a failed or unparsable page leaves the stored figures as they are. Rows go into `sector_performance` (`assets/db_schema_and_architecture.md`) with `is_final` 0 while the session runs and 1 from 15 minutes after the close; a later run of the same session overwrites the earlier rows. An industry's sector comes from the stored company profiles.
+
+**Schedule.** Job `sector_performance_job` (`SCHEDULING.SECTOR_PERFORMANCE`: `ENABLED` default on, `INTERVAL_MINUTES` 15, 30 or 60, default 60) runs Monday to Friday between 09:05 and 17:59 New York time, at the chosen interval (hourly runs fall at :05) and is scheduled only while Finviz is switched on in Settings → Data Sources. A scheduled run is skipped when the session's final figures are already stored (holidays, evenings). Run Now (Settings → Markets & Market Pulse) fetches regardless; it answers 409 while Finviz is off or cooling down.
+
+---
+
 ## 9. Index Detail Page Data Lifecycle
 
 `/index/{ticker}` (`templates/index_detail.html` + `pages.page_routes_macro.index_detail()`) shows an Intraday Pulse chart, a Macro Trend chart (2Y daily), and a Technicals & Risk panel (RSI/MACD/SMA/momentum/VaR/CVaR/sentiment from `quant_signals`).
@@ -184,6 +202,8 @@ See `assets/api_reference.md` §24 (Markets) for full request/response shapes. S
 | `POST /api/markets/registry` | Create a registry row |
 | `PUT /api/markets/registry/{ticker}` | Update a registry row |
 | `DELETE /api/markets/registry/{ticker}` | Soft-disable a registry row |
+| `GET /api/markets/sector-performance` | Sector & Industry Performance figures for the panel |
+| `POST /api/markets/sector-performance/run` | Run Sector & Industry Performance now |
 
 Refresh is page-traffic-driven, exactly like Market Pulse today — `GET /api/markets` computes `needs_refresh` per tile and fires a `fetch_and_save_pulse()` background task inline. A tile's `needs_refresh` covers only the ticker `resolve_tile()` picked, and the page draws a dual-instrument tile's spot and future as two cards, so the route also adds `markets.market_pulse.registry_tickers_needing_refresh(markets_engine.registry_lookup_tickers(), REFRESH_RATE)` — every registry spot and future ticker that is due and settled — to the same fetch (otherwise `ES=F`/`NQ=F`/`YM=F`/`RTY=F` would never be fetched by page traffic while NYSE is open and would show the stale stripes). There is no scheduler job for it; `scheduling.scheduler_manifest.JOB_GRAPH["markets_page_source"]` is a `non_job` entry for Workflow Monitor visibility.
 
@@ -201,6 +221,7 @@ Refresh is page-traffic-driven, exactly like Market Pulse today — `GET /api/ma
 
 Settings → Markets & Market Pulse (`templates/settings/_markets.html`, `static/js/settings_markets.js`):
 - Market Pulse Tile Selection: dynamic-view toggle, desktop/mobile tile counts (saved with the rest of the settings form).
+- Sector & Industry Performance: enable switch, interval (15, 30 or 60 minutes) and a Run Now button.
 - Ticker Registry: add/edit/delete rows, mirroring the ETF Predictor CRUD's structural pattern (inline edit-toggle per row, an inline "+ Add Ticker" form) since no prior "structured add/edit/remove list" widget existed in Settings for this shape of data.
 
 ---
