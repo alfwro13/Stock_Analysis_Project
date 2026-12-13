@@ -307,12 +307,14 @@ class TestGetMarketRegime:
 
     def test_crash_veto_is_omitted_while_it_is_off(self, mcp_client):
         _seed_everything()
-        assert "crash_veto" not in self._regime(mcp_client)["data"]["market_regime"]
+        with patch("config.load_config", return_value={}):
+            assert "crash_veto" not in self._regime(mcp_client)["data"]["market_regime"]
 
     def test_crash_veto_gives_the_cause_in_words_while_it_is_on(self, mcp_client):
         _seed_everything()
         _stress(_day(), score=0.9)
-        part = self._regime(mcp_client)["data"]["market_regime"]
+        with patch("config.load_config", return_value={}):
+            part = self._regime(mcp_client)["data"]["market_regime"]
         assert part["crash_veto"] == "the market stress score, 0.90, is at or above the 0.75 threshold"
         assert part["label"] == "Bull"
 
