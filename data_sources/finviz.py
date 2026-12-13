@@ -8,14 +8,15 @@ import warnings
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Optional
-from urllib.parse import urlencode, urlsplit
+from typing import Any, NamedTuple, Optional
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 import pandas as pd
 import requests
 from finvizfinance import util as finviz_util
 from finvizfinance.forex import Forex
 from finvizfinance.future import Future
+from finvizfinance.news import News
 from finvizfinance.quote import Statements, finvizfinance
 from finvizfinance.screener.custom import Custom
 from finvizfinance.screener.financial import Financial
@@ -30,6 +31,7 @@ from helpers.fundamentals_helpers import yahoo_country_name, yahoo_sector_name
 from helpers.outbound_fetch_helpers import FetchRedirected, FetchRefused, fetch_body
 from time_engine import localize_naive_to_utc, utc_to_exchange_local
 from tools.network_engine import single_route
+from utils import publisher_from_url
 
 logger = logging.getLogger(__name__)
 
@@ -42,12 +44,15 @@ MAX_COOLDOWN_SECONDS = 86400
 MAX_BODY_BYTES = 4 * 1024 * 1024
 # The paths finvizfinance builds, as finviz serves them today: its old paths answer with two redirects, each a request finviz counts.
 PATH_REWRITES = {"/quote.ashx": "/stock", "/api/statement.ashx": "/api/statement", "/screener.ashx": "/screener/stocks", "/screener/etf": "/screener/etf",
-                 "/forex_performance.ashx": "/forex/performance", "/futures_performance.ashx": "/futures/performance"}
+                 "/forex_performance.ashx": "/forex/performance", "/futures_performance.ashx": "/futures/performance", "/news.ashx": "/news"}
 # Yahoo ticker -> finviz symbol; data_sources.futures converts the price onto Yahoo's contract.
 FUTURES = {"ES=F": "ES", "NQ=F": "NQ", "YM=F": "YM", "RTY=F": "ER2", "CL=F": "CL", "BZ=F": "QA", "GC=F": "GC", "SI=F": "SI", "HG=F": "HG", "NIY=F": "NKD"}
 FOREX = {f"{pair}=X": pair for pair in ("AUDUSD", "EURGBP", "EURUSD", "GBPJPY", "GBPUSD", "NZDUSD", "USDCAD", "USDCHF", "USDJPY")}
 QUOTE_SCREENS = (Custom.url, f"https://{HOST}/screener/etf")  # the stock screener leaves ETFs out
 QUOTE_COLUMNS = (1, 65, 66, 81)  # Ticker, Price, Change, Previous Close
+NEWS_VIEW = "321"  # the screener view listing each ticker's 10 newest headlines
+NEWS_PAGE_TICKERS = 5
+_QUOTE_PATHS = frozenset({"/quote", "/quote.ashx", "/stock"})
 QUOTE_EMPTY_ROUND_TICKERS = 5  # an empty answer for fewer tickers than this may be delistings, for this many it is a changed page
 # Yahoo-style US symbols (class shares as BRK-B); anything else never reaches finviz.
 _SYMBOL = re.compile(r"[A-Z][A-Z0-9]{0,5}(-[A-Z]{1,2})?")
@@ -424,6 +429,11 @@ def ratings_rows(frame: Optional[pd.DataFrame]) -> list[dict]:
     return rows
 
 
+def _article_url(link: Any) -> Optional[str]:
+    """finviz links its hosted press releases relative to its own host."""
+    return urljoin(f"https://{HOST}/", str(link)) if link else None
+
+
 def news_rows(frame: Optional[pd.DataFrame]) -> list[dict]:
     """Headlines with their US Eastern publish time as UTC epoch seconds."""
     rows = []
@@ -432,8 +442,71 @@ def news_rows(frame: Optional[pd.DataFrame]) -> list[dict]:
         rows.append({
             "published_at": _eastern_to_epoch(stamp.to_pydatetime()) if stamp is not None else None,
             "title": " ".join(str(row.get("Title") or "").split()) or None,
-            "url": row.get("Link") or None,
+            "url": _article_url(row.get("Link")),
             "publisher": row.get("Source") or None,
+        })
+    return rows
+
+
+def _card_ticker(table: Any) -> str:
+    """The ticker whose card holds a headline table: the nearest enclosing element with a quote link must name exactly one, else headlines would be credited to the wrong company."""
+    for parent in table.parents:
+        named = set()
+        for link in parent.select('a[href*="t="]'):
+            parts = urlsplit(link["href"])
+            if parts.path in _QUOTE_PATHS:
+                named.update(t.upper() for t in parse_qs(parts.query).get("t", []))
+        if named:
+            if len(named) > 1:
+                raise ValueError("a headline table belongs to several tickers")
+            return named.pop()
+    raise ValueError("a headline table names no ticker")
+
+
+def screener_news_rows(soup: Any, reference: date) -> dict[str, list[dict]]:
+    """{ticker: headlines, newest first} of one screener news page; a row without a date continues the day of the row above it. Raises ValueError when a listed headline cannot be read."""
+    found: dict[str, list[dict]] = {}
+    for table in soup.select("table.news-table"):
+        rows = found.setdefault(_card_ticker(table), [])
+        day: Optional[date] = None
+        for tr in table.find_all("tr"):
+            cell, link = tr.find("td"), tr.find("a", href=True)
+            if cell is None or link is None:
+                continue
+            stamp = cell.get_text(" ", strip=True)
+            day_text, _, clock = stamp.rpartition(" ")
+            if day_text:
+                day = reference if day_text.lower() == "today" else datetime.strptime(day_text, "%b-%d-%y").date()
+            if day is None:
+                raise ValueError("a headline has no date")
+            source = tr.select_one(".news-link-right")
+            rows.append({
+                "published_at": _eastern_to_epoch(datetime.combine(day, datetime.strptime(clock, "%I:%M%p").time())),
+                "title": " ".join(link.get_text(" ", strip=True).split()) or None,
+                "url": _article_url(link["href"]),
+                "publisher": source.get_text(" ", strip=True).strip("()") or None if source else None,
+            })
+    return found
+
+
+def market_news_rows(frame: Optional[pd.DataFrame], fetched_at: float) -> list[dict]:
+    """Headlines of the market news page: today's rows carry an Eastern clock time, older ones only `Dec-12`, stored as noon with precision `day`."""
+    now_eastern = utc_to_exchange_local(datetime.fromtimestamp(fetched_at, timezone.utc), EXCHANGE)
+    rows = []
+    for row in _records(frame):
+        text = str(row.get("Date") or "").strip()
+        day = nearest_year(text, "%b-%d", now_eastern.date())
+        if day is not None:
+            published, precision = _eastern_to_epoch(day.replace(hour=12)), "day"
+        else:
+            published, precision = _eastern_to_epoch(datetime.combine(now_eastern.date(), datetime.strptime(text, "%I:%M%p").time())), None
+        url = _article_url(row.get("Link"))
+        rows.append({
+            "published_at": min(published, fetched_at),
+            "published_precision": precision,
+            "title": " ".join(str(row.get("Title") or "").split()) or None,
+            "url": url,
+            "publisher": publisher_from_url(url) or None,
         })
     return rows
 
@@ -789,8 +862,67 @@ def quotes(tickers: list[str]) -> dict[str, QuoteSnapshot]:
     return found
 
 
+class TickerNews(NamedTuple):
+    headlines: dict[str, list[dict]]
+    complete: bool
+
+
+def ticker_news(tickers: list[str]) -> TickerNews:
+    """The 10 newest headlines of each ticker, 5 tickers a request: the stock screener first, then the ETF screener for the tickers it left out. A failed request or page ends the round with the headlines read so far (`complete` False). Job threads only: the 4 s pacing does not fit a web request."""
+    found: dict[str, list[dict]] = {}
+    wanted = [t for t in dict.fromkeys(tickers) if _SYMBOL.fullmatch(t)]
+    reference = utc_to_exchange_local(datetime.now(timezone.utc), EXCHANGE).date()
+    with _gate_session() as session:
+        for url in QUOTE_SCREENS:
+            missing = [t for t in wanted if t not in found]
+            for start in range(0, len(missing), NEWS_PAGE_TICKERS):
+                asked = missing[start:start + NEWS_PAGE_TICKERS]
+                try:
+                    soup = finviz_util.web_scrap(url, {"v": NEWS_VIEW, "t": ",".join(asked)})
+                    page = screener_news_rows(soup, reference)
+                except (FinvizError, FinvizNotListed, BreakerOpenError, GateBusyError) as e:
+                    _record_answered(session, True, Dataset.NEWS.value)
+                    logger.info("finviz headlines: %s", str(e) or type(e).__name__)
+                    return TickerNews(found, False)
+                except (ValueError, KeyError, TypeError, AttributeError) as e:
+                    _record_answered(session, False, Dataset.NEWS.value)
+                    logger.warning("finviz headlines did not parse (%s); finviz may have changed its pages", type(e).__name__)
+                    health.parse_failed(SOURCE, LABEL)
+                    return TickerNews(found, False)
+                found.update({t: rows for t, rows in page.items() if t in asked})
+        _record_answered(session, True, Dataset.NEWS.value)
+    if found:
+        health.parse_ok(SOURCE)
+    elif len(wanted) >= QUOTE_EMPTY_ROUND_TICKERS:
+        logger.warning("finviz listed headlines for none of %d verified tickers; finviz may have changed its pages", len(wanted))
+        health.parse_failed(SOURCE, LABEL)
+        return TickerNews(found, False)
+    return TickerNews(found, True)
+
+
+def market_news() -> Optional[list[dict]]:
+    """The market-wide news list of finviz's news page (its blogs are left out), one request; None when the request failed, the gate is cooling down or the page did not parse. Job threads only."""
+    fetched_at = time.time()
+    with _gate_session() as session:
+        try:
+            rows = market_news_rows(News().get_news()["news"], fetched_at)
+            if not rows:
+                raise ValueError("no headlines")
+        except (FinvizError, FinvizNotListed, BreakerOpenError, GateBusyError) as e:
+            logger.info("finviz market news: %s", str(e) or type(e).__name__)
+            return None
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+            _record_answered(session, False, Dataset.NEWS.value)
+            logger.warning("finviz market news did not parse (%s); finviz may have changed its pages", type(e).__name__)
+            health.parse_failed(SOURCE, LABEL)
+            return None
+    _record_answered(session, True, Dataset.NEWS.value)
+    health.parse_ok(SOURCE)
+    return rows
+
+
 class FinvizAdapter:
-    """finviz quote pages, statements, the earnings calendar, options chains and quotes for US listings, some futures and currency pairs, through finvizfinance on the gate session. Quotes are its one router dataset, as a background fallback (registry.BACKGROUND_FALLBACKS)."""
+    """finviz quote pages, statements, the earnings calendar, options chains, news and quotes for US listings, some futures and currency pairs, through finvizfinance on the gate session. Quotes are its one router dataset, as a background fallback (registry.BACKGROUND_FALLBACKS)."""
 
     name = SOURCE
     label = LABEL
@@ -828,6 +960,8 @@ class FinvizAdapter:
     statements = staticmethod(statements)
     earnings_calendar = staticmethod(earnings_calendar)
     options_page = staticmethod(options_page)
+    ticker_news = staticmethod(ticker_news)
+    market_news = staticmethod(market_news)
 
 
 ADAPTER = FinvizAdapter()

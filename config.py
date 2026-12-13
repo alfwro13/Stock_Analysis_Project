@@ -312,6 +312,13 @@ DEFAULT_CONFIG = {
             "MAX_PER_TICKER": 10,
             "MAX_AGE_DAYS": 7
         },
+        "FINVIZ_NEWS": {
+            "ENABLED": False,
+            "FREQUENCY": "mon-fri",
+            "START_TIME": "07:00",
+            "END_TIME": "22:00",
+            "INTERVAL_HOURS": 1
+        },
         "TRAP_MONITORS": {
             "ENABLED": False,
             "BULL_TRAP": True,

@@ -419,6 +419,41 @@
                         <div id="gfetcher-publishers"></div>
                     </details>
                 </div>
+
+                {% set fn = config.SCHEDULING.FINVIZ_NEWS %}
+                <div class="settings-panel-sm border-left-green" id="finviz-news-panel" data-search-keywords="finviz news fetcher, finviz headlines, market news, sentiment headlines">
+                    <h4 class="settings-panel-header text-green">📊 Finviz News Fetcher</h4>
+                    <p class="settings-desc-sm">Fetches Finviz headlines for your US Portfolio and Watchlist tickers (5 tickers per request) and its market-wide news list. Only headlines that name the ticker are kept, and an article another feed already stored is not repeated. The sentiment score averages them with Yahoo's headlines. Needs Finviz switched on in Data Sources; a new ticker is included once the Data Source Collector has checked its Finviz page. Articles are kept as long as the News Feed's.</p>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="FINVIZ_NEWS_ENABLED" {% if fn.ENABLED %}checked{% endif %}>
+                        <label for="FINVIZ_NEWS_ENABLED">Enable the Finviz News Fetcher</label>
+                    </div>
+                    <div class="flex-gap-15 mb-10">
+                        <div class="form-group flex-1">
+                            <label>Active Days</label>
+                            <select id="FINVIZ_NEWS_FREQ" class="form-select">
+                                <option value="mon-fri" {% if fn.FREQUENCY == 'mon-fri' %}selected{% endif %}>Mon-Fri</option>
+                                <option value="*" {% if fn.FREQUENCY == '*' %}selected{% endif %}>Every Day</option>
+                            </select>
+                        </div>
+                        <div class="form-group flex-1">
+                            <label>Start Time</label>
+                            <input type="time" id="FINVIZ_NEWS_START" class="form-control" value="{{ fn.START_TIME | default('07:00') }}">
+                        </div>
+                        <div class="form-group flex-1">
+                            <label>End Time</label>
+                            <input type="time" id="FINVIZ_NEWS_END" class="form-control" value="{{ fn.END_TIME | default('22:00') }}">
+                        </div>
+                        <div class="form-group flex-1">
+                            <label>Interval</label>
+                            <select id="FINVIZ_NEWS_INTERVAL" class="form-select">
+                                {% for h in [1, 2, 3, 4, 6] %}<option value="{{ h }}" {% if fn.INTERVAL_HOURS == h %}selected{% endif %}>{{ h }} h</option>{% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-primary mt-0" id="finviz-news-run-btn" onclick="triggerFinvizNewsRun()">▶ Run Now</button>
+                    <span id="finviz-news-status-msg" class="ms-2 text-sm"></span>
+                </div>
             </details>
 
             <details class="settings-card" id="macro-data-card">

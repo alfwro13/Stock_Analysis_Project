@@ -999,7 +999,8 @@ def init_db() -> None:
                 sentiment_score REAL,
                 sentiment_label TEXT,
                 feed_source     TEXT NOT NULL DEFAULT 'yahoo',
-                published_precision TEXT
+                published_precision TEXT,
+                on_finviz       INTEGER NOT NULL DEFAULT 0
             )
         ''')
         cursor.execute('''
@@ -2858,7 +2859,8 @@ def migrate_db(conn, cursor) -> None:
         cursor.execute("PRAGMA table_info(news_articles)")
         news_cols = [c['name'] for c in cursor.fetchall()]
         for col, dtype in [("sentiment_score", "REAL"), ("sentiment_label", "TEXT"),
-                           ("feed_source", "TEXT NOT NULL DEFAULT 'yahoo'"), ("published_precision", "TEXT")]:
+                           ("feed_source", "TEXT NOT NULL DEFAULT 'yahoo'"), ("published_precision", "TEXT"),
+                           ("on_finviz", "INTEGER NOT NULL DEFAULT 0")]:
             if col not in news_cols:
                 cursor.execute(f"ALTER TABLE news_articles ADD COLUMN {col} {dtype}")
                 logger.info("[MIGRATION] Added column %s to news_articles.", col)

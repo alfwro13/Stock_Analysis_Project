@@ -10,7 +10,7 @@ from utils import clean_display_text
 from ..discovery import article_list, list_flags
 from ..envelope import ARTICLE_LIST_UNITS, envelope, iso_utc, split_units
 from ..server import READ_ONLY, server
-from .get_news import ARTICLE_URL_UNITS, article_url
+from .get_news import ARTICLE_URL_UNITS, FEED_UNITS, article_url
 
 ArticleIdArg = Annotated[int, Field(ge=1)]
 
@@ -22,7 +22,7 @@ EXTERNAL_CONTENT_NOTICE = (
 _UNITS = {
     "article_id": "the article_id get_news returned",
     "list": ARTICLE_LIST_UNITS,
-    "feed": "yahoo (the News Feed) or google (the Google News Fetcher)",
+    "feed": FEED_UNITS,
     "published_at": "UTC publish time, YYYY-MM-DDTHH:MM:SSZ; see published_precision",
     "published_precision": "null when exact; else the unit it is good to (minute ... year), as Google Finance gives only relative ages",
     "external_content.text": f"article text from the publisher's page, line breaks and control characters removed, cut to {MCP_ARTICLE_TEXT_MAX_CHARS} characters (truncated says whether); null when none was downloaded (paywall, bot block, empty page)",

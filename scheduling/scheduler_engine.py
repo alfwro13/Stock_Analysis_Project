@@ -1009,6 +1009,25 @@ def reload_scheduler():
         except Exception as e:
             logger.error("Failed to schedule Google News Fetcher: %s", e)
 
+    if finviz_news_scheduled(config):
+        finviz_news_cfg = scheduling["FINVIZ_NEWS"]
+        try:
+            start_h = int(finviz_news_cfg.get("START_TIME", "07:00").split(":")[0])
+            end_h = int(finviz_news_cfg.get("END_TIME", "22:00").split(":")[0])
+            hours = int(finviz_news_cfg.get("INTERVAL_HOURS", 1))
+            freq = finviz_news_cfg.get("FREQUENCY", "mon-fri")
+            scheduler.add_job(
+                run_finviz_news_job,
+                # Minute 41 keeps it off the hourly News Feed and the Google News Fetcher's minute 11.
+                CronTrigger(day_of_week=freq, hour=f"{start_h}-{end_h}/{hours}", minute=41, timezone=user_tz),
+                id="finviz_news_job",
+                replace_existing=True,
+                misfire_grace_time=600,
+            )
+            logger.info("Finviz News Fetcher scheduled (%s %02d:41-%02d:41 every %dh).", freq, start_h, end_h, hours)
+        except Exception as e:
+            logger.error("Failed to schedule Finviz News Fetcher: %s", e)
+
     bubble_cfg = scheduling.get("BUBBLE_RADAR", {})
     if bubble_cfg.get("ENABLED", False):
         try:
@@ -1438,7 +1457,7 @@ def scheduler_quiesced():
 # import from this module at their top level without a circular-import error.
 from scheduling.scheduler_manifest import (
     JOB_GRAPH, CONFIG_KEY_TO_JOB, job_label, job_id_for_label, display_name_for_config_key,
-    scheduler_display_names, _DYNAMIC_ETF_RE, _resolve_manifest, chained_parent, data_source_collector_scheduled,
+    scheduler_display_names, _DYNAMIC_ETF_RE, _resolve_manifest, chained_parent, data_source_collector_scheduled, finviz_news_scheduled,
 )
 from scheduling.scheduler_monitor import build_schedule_timeline, build_workflow_graph, detect_workflow_conflicts, timeline_days, timeline_window_start, _job_status
 from scheduling.scheduler_jobs import (
@@ -1454,7 +1473,7 @@ from scheduling.scheduler_jobs import (
     run_intraday_dip_reset, _build_contagion_feed_text, _build_contagion_message,
     run_ai_contagion_job, run_trap_monitor_job, run_trap_accuracy_fill_job,
     run_bubble_radar_job, run_pairs_spread_monitor_job, run_pairs_spread_universe_scan,
-    run_sector_relative_momentum_job, run_stable_shortlist_job, run_gfetcher_job, run_gfetcher_probe, run_data_source_collector_job, run_data_source_check_job,
+    run_sector_relative_momentum_job, run_stable_shortlist_job, run_gfetcher_job, run_gfetcher_probe, run_finviz_news_job, run_data_source_collector_job, run_data_source_check_job,
     run_pattern_detection_job, run_pattern_detection_accuracy_fill_job, run_pattern_detection_backfill_job,
     run_market_regime_hmm_job, run_universe_csv_import_scan, run_etf_predictor_job, run_etf_predictor_fill_actuals_job,
     register_etf_predictor_jobs, unregister_etf_predictor_jobs,

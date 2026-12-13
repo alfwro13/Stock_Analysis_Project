@@ -1333,6 +1333,7 @@ details[open].xray-rec-group .xray-rec-group-summary::before { transform: rotate
 .art-source-market     { background: rgba(170,170,170,0.18); color: #c8c8c8; }
 .art-feed-badge { border-radius: 3px; padding: 1px 5px; font-size: 0.72em; border: 1px solid #555; color: #aaa; }
 .art-feed-google { border-color: #4da6ff; color: #4da6ff; }
+.art-feed-finviz { border-color: #4ec957; color: #4ec957; }
 .reader-fulltext-note { font-size: 0.85em; color: #666; font-style: italic; }
 .gfetcher-subsection > summary { cursor: pointer; color: #ccc; font-size: var(--font-size-body); font-weight: 600; margin-bottom: 8px; }
 .gfetcher-subsection .diag-table select { min-width: 150px; }

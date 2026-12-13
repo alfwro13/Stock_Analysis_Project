@@ -111,6 +111,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | MCP public host | 253 characters (`MCP_PUBLIC_HOST_MAX_CHARS`); allowed networks 16 (`MCP_REMOTE_CIDRS_MAX`) (`422`) | `POST /api/settings` |
 | Column lists | 200 keys per list (the registry holds about 100 per page), key 64 characters | `POST /api/ui-preferences/columns`, a View's `columns`/`column_order` |
 | Google News Fetcher settings (`SCHEDULING.GFETCHER`) | interval 15/20/30/60 min; scopes `portfolio`/`watchlist`/`indexes`; tickers per run 1-50 (`GFETCHER_MAX_TICKERS_PER_RUN`); daily request budget 1-1,000 (`GFETCHER_MAX_REQUESTS_PER_DAY`); minimum gap 3-60 s (`GFETCHER_MIN_DELAY_SECONDS`, `GFETCHER_MAX_DELAY_SECONDS`); articles per ticker 1-30 (`GFETCHER_MAX_PER_TICKER`); retention 1-30 days (`422`) | `POST /api/settings` |
+| Finviz News Fetcher settings (`SCHEDULING.FINVIZ_NEWS`) | `ENABLED` boolean; `FREQUENCY` `mon-fri` or `*`; `START_TIME` and `END_TIME` `HH:MM`; `INTERVAL_HOURS` one of 1, 2, 3, 4, 6 (`422`) | `POST /api/settings` |
 | Google News Fetcher publisher domain | 253 characters (`GFETCHER_DOMAIN_MAX_CHARS`), a host name; `policy` one of three values (`422`) | `POST /api/gfetcher/publishers`, `DELETE /api/gfetcher/publishers/{domain}` |
 
 ### Ticker format
@@ -671,7 +672,7 @@ Scans for upcoming earnings events and calculates implied vs historical volatili
 
 ### `POST /api/trigger-sentiment-scan`
 
-Runs the FinBERT NLP sentiment pipeline across all tickers — fetches recent news headlines and scores each one on a scale from -1.0 (panic) to +1.0 (euphoria). Headlines come from Yahoo Finance; when Yahoo gives a ticker no score, its stored Google News Fetcher articles that name it are scored instead. Headlines older than `SCHEDULING.SENTIMENT_ENGINE.MAX_NEWS_AGE_DAYS` are ignored. A ticker neither source can score keeps its previous score if fetching or scoring failed, and otherwise gets no score (`NULL`).
+Runs the FinBERT NLP sentiment pipeline across all tickers — fetches recent news headlines and scores each one on a scale from -1.0 (panic) to +1.0 (euphoria). Headlines come from Yahoo Finance together with the stored Finviz News Fetcher headlines that name the ticker and that Yahoo does not carry (the Finviz headlines alone when Yahoo's call fails); when neither has a headline, the ticker's stored Google News Fetcher articles that name it are scored instead. Headlines older than `SCHEDULING.SENTIMENT_ENGINE.MAX_NEWS_AGE_DAYS` are ignored. A ticker no source can score keeps its previous score if fetching or scoring failed, and otherwise gets no score (`NULL`).
 
 **Request body:** none  
 **Response:** standard background task response
@@ -3222,6 +3223,7 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `GET` | `/api/news-feed` | Paginated news articles from local store |
 | `POST` | `/api/news-feed/run-now` | Trigger immediate news feed refresh |
 | `GET` | `/api/gfetcher/status` | Google News Fetcher health: routes and their cooldowns, last 24 h of requests, stored articles, publisher rules |
+| `POST` | `/api/finviz-news/run-now` | Run the Finviz News Fetcher now (409 while it runs, while Finviz is switched off or while it cools down; 6/minute) |
 | `POST` | `/api/gfetcher/run-now` | Run the Google News Fetcher now (409 while it runs or while it is disabled) |
 | `GET` | `/api/gfetcher/symbols` | Google News Fetcher symbol mappings (app ticker → Google symbol:exchange, status, page title) |
 | `POST` | `/api/gfetcher/probe` | Re-check the Google symbols (409 while the fetcher or a probe runs, or while it is disabled) |
@@ -3590,14 +3592,14 @@ Stores and retrieves news articles for portfolio and watchlist tickers. Articles
 
 ### `GET /api/news-feed`
 
-Returns news articles from the local `news_articles` table, newest first, from both the News Feed (`feed_source: "yahoo"`) and the Google News Fetcher (`"google"`). `published_precision` is `null` for an exact time and otherwise the unit a Google estimate is good to (see `assets/google_news_fetcher.md`). An invalid `source` or `feed` is `422`.
+Returns news articles from the local `news_articles` table, newest first, from the News Feed (`feed_source: "yahoo"`), the Google News Fetcher (`"google"`) and the Finviz News Fetcher (`"finviz"`). `published_precision` is `null` for an exact time and otherwise the unit an estimate is good to (a Google age such as "3 hours ago", or `day` for a Finviz market row that carries only a date; see `assets/google_news_fetcher.md` and the Finviz News Fetcher in `assets/system_architecture.md`). An invalid `source` or `feed` is `422`.
 
 **Query parameters**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `source` | string | `"all"` | Filter by list: `"portfolio"`, `"watchlist"` (both also match `"both"` rows), `"both"`, `"index"` (Markets indexes, Google News Fetcher), `"market"` (Google's market-wide list, ticker `MARKET`) or `"all"` |
-| `feed` | string | `"all"` | `"yahoo"` (News Feed), `"google"` (Google News Fetcher) or `"all"` |
+| `source` | string | `"all"` | Filter by list: `"portfolio"`, `"watchlist"` (both also match `"both"` rows), `"both"`, `"index"` (Markets indexes, Google News Fetcher), `"market"` (the market-wide lists of Google and Finviz, ticker `MARKET`) or `"all"` |
+| `feed` | string | `"all"` | `"yahoo"` (News Feed), `"google"` (Google News Fetcher), `"finviz"` (Finviz News Fetcher) or `"all"` |
 | `limit` | int | `50` | Rows to return, 1-500 |
 | `offset` | int | `0` | Rows to skip |
 
@@ -3696,6 +3698,13 @@ Returns the stored comparisons of the Data Source Check, newest run first (at mo
 Returns the open Data Source Disagreements (System Diagnostics → Open Data Source Disagreements), newest first: each row is the newest disagreeing comparison of one source, ticker and field with `opened_at` (when the alert opened) and the `rows[]` fields of the log above.
 
 **Response:** `{"status": "success", "rows": [...]}`
+
+### `POST /api/finviz-news/run-now`
+
+Queues one Finviz News Fetcher run (`finviz_news_job`). Session cookie and CSRF token required; limited to 6 requests per minute. Answers `409` `{"status": "busy", ...}` while the job runs and `409` `{"status": "disabled", ...}` while Finviz is switched off in Settings → Data Sources or is cooling down after a refusal. The job itself is scheduled only while `SCHEDULING.FINVIZ_NEWS.ENABLED` and the Finviz switch are both on; a manual run needs only the Finviz switch.
+
+**Request body:** none  
+**Response:** `{"status": "success", "message": "Finviz News Fetcher run queued."}`
 
 ### `POST /api/gfetcher/run-now`
 

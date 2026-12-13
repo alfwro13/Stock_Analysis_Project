@@ -166,7 +166,7 @@ def test_trigger_endpoint_answers_409_busy_while_the_job_is_running(client, endp
     "/api/pattern-detection/backfill", "/api/market-regime/run", "/api/sector-relative-momentum/run",
     "/api/predicted-movers/shortlist/run", "/api/forensic-scores/run-fetch", "/api/forensic-scores/run-score",
     "/api/xray/trigger", "/api/accounts/value-snapshot/trigger",
-    "/api/accounts/treasury-bills/maturity-sweep/trigger", "/api/gfetcher/run-now", "/api/gfetcher/probe",
+    "/api/accounts/treasury-bills/maturity-sweep/trigger", "/api/gfetcher/run-now", "/api/gfetcher/probe", "/api/finviz-news/run-now",
     "/api/trigger-freetrade-enrichment", "/api/data-sources/collector/run", "/api/data-sources/check/run",
     "/api/test-analyst-alert",
 ])
