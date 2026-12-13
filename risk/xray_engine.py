@@ -3,6 +3,7 @@
 import json
 import logging
 import datetime
+import re
 import numpy as np
 import pandas as pd
 import requests
@@ -17,7 +18,7 @@ from db.account_store import get_account
 from helpers.fundamentals_helpers import get_instrument_type as _get_instrument_type
 from accounts.accounts_engine import derive_account_holdings, market_values_for_xray, get_combined_holdings
 from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
-from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, normalize_ticker, sanitize_floats
+from utils import cached_fundamentals_extra, ignored_tickers_set, is_excluded_from_yahoo_fetch, normalize_ticker, sanitize_floats
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +121,57 @@ def _suffix_country(symbol: Optional[str]) -> Optional[str]:
 
 def _country_code_continent(country_name: Optional[str]) -> Tuple[str, str]:
     return _COUNTRY_NAME_TO_CODE_CONTINENT.get(country_name or "", ("", "Other"))
+
+
+_EURO_COUNTRY_CODES: frozenset = frozenset({
+    "AT", "BE", "BG", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR", "IE", "IT", "LT", "LU", "LV", "MC", "MT", "NL", "PT", "SI", "SK",
+})
+_COUNTRY_CODE_TO_CURRENCY: Dict[str, str] = {
+    **{code: "EUR" for code in _EURO_COUNTRY_CODES},
+    "US": "USD", "PA": "USD", "CA": "CAD", "MX": "MXN", "GB": "GBP", "IM": "GBP", "GG": "GBP", "JE": "GBP",
+    "CH": "CHF", "SE": "SEK", "DK": "DKK", "NO": "NOK", "PL": "PLN", "CZ": "CZK", "HU": "HUF", "IS": "ISK", "RO": "RON", "RU": "RUB",
+    "CN": "CNY", "JP": "JPY", "KR": "KRW", "HK": "HKD", "TW": "TWD", "SG": "SGD", "IN": "INR", "ID": "IDR", "MY": "MYR",
+    "TH": "THB", "PH": "PHP", "VN": "VND", "IL": "ILS", "AE": "AED", "SA": "SAR", "QA": "QAR", "KW": "KWD",
+    "AU": "AUD", "NZ": "NZD", "BR": "BRL", "CL": "CLP", "CO": "COP", "PE": "PEN", "AR": "ARS", "ZA": "ZAR", "EG": "EGP", "NG": "NGN",
+    "UY": "UYU", "AZ": "AZN", "GE": "GEL", "MO": "MOP", "BM": "BMD", "KY": "KYD", "BS": "BSD", "VG": "USD",
+}
+_HEDGED_NAME_RE = re.compile(r"(?:\b([A-Z]{3})[ -]+)?\b(?:Hedged|HEDGED|hedged|Hdg|HDG)\b|\b([A-Z]{3})H\b")
+_UNKNOWN_CURRENCY = "UNKNOWN"
+
+
+def _hedged_currency(fund_name: Optional[str], recorded_currency: str) -> Optional[str]:
+    """The currency a fund's full name says it is hedged to (`GBP Hdg`, `GBPH`), its recorded currency when the name only says hedged, None for an unhedged fund."""
+    for match in _HEDGED_NAME_RE.finditer(fund_name or ""):
+        code = match.group(1) or match.group(2)
+        if code in _CURRENCY_SYMBOLS:
+            return code
+        if match.group(2) is None:
+            return recorded_currency
+    return None
+
+
+def _currency_look_through(holdings: List[Dict]) -> List[Dict]:
+    """Weight per currency with each ETF or fund split by the currencies of its holdings' countries (a hedged one counts fully in its hedge currency); a share or Treasury Bill keeps its recorded currency."""
+    totals: Dict[str, float] = {}
+    for h in holdings:
+        recorded = (h.get("currency") or "").upper() or _UNKNOWN_CURRENCY
+        parts = [(recorded, 1.0)]
+        if _get_instrument_type(h["asset_class"], h["asset_sub_class"]) in ("ETF", "Mutual Fund"):
+            hedged = _hedged_currency((cached_fundamentals_extra(h["symbol"]) or {}).get("long_name"), recorded)
+            if hedged:
+                parts = [(hedged, 1.0)]
+            else:
+                parts = [
+                    (_COUNTRY_CODE_TO_CURRENCY.get((c.get("code") or "").upper(), _UNKNOWN_CURRENCY), float(c.get("weight") or 0))
+                    for c in h.get("countries") or []
+                ]
+                parts.append((_UNKNOWN_CURRENCY, max(0.0, 1.0 - sum(weight for _, weight in parts))))
+        for currency, weight in parts:
+            totals[currency] = totals.get(currency, 0.0) + weight * h["weight"]
+    return sorted(
+        [{"currency": k, "weight": round(v, 4)} for k, v in totals.items() if round(v, 4) > 0],
+        key=lambda x: x["weight"], reverse=True,
+    )
 
 
 def _country_allocation(holdings: List[Dict]) -> List[Dict]:
@@ -234,7 +286,12 @@ XRAY_TOOLTIPS: Dict[str, str] = {
     "fx_exposure": (
         "FX / Currency Exposure: percentage of invested capital denominated in each currency. "
         "USD-denominated holdings move with GBP/USD; FX swings add a hidden return driver. "
-        "Only the direct holding currency is shown — not the look-through of ETF constituents."
+        "Only the direct holding currency is shown: a GBP-listed S&P 500 ETF counts as GBP."
+    ),
+    "currency_look_through": (
+        "Look-through Currency Exposure: an ETF or fund is split by the currencies of its top-10 holdings' "
+        "countries, rescaled to 100%; a currency-hedged fund counts in the currency it is hedged to. "
+        "Shares and Treasury Bills keep their own currency. Unresolved funds appear as 'UNKNOWN'."
     ),
     "marginal_risk_contribution": (
         "Marginal Risk Contribution: each holding's proportional contribution to total portfolio "
@@ -1586,6 +1643,8 @@ def assemble_xray_report(account_id: str) -> Dict:
         key=lambda x: x["weight"], reverse=True,
     )
 
+    currency_look_through = _currency_look_through(holdings_sorted)
+
     # Euler decomposition (MRC_i = Σ·w_i/σ_p·w_i·√252): sum of all MRC_i = portfolio annualised vol.
     if portfolio_vol is not None and len(corr_tickers) >= 2 and corr_matrix:
         sigma_daily_full = np.outer(dv_arr, dv_arr) * np.array(corr_matrix)
@@ -1769,6 +1828,7 @@ def assemble_xray_report(account_id: str) -> Dict:
             "dividend_covered_weight": dividend_covered_weight,
         },
         "fx_exposure": fx_exposure,
+        "currency_look_through": currency_look_through,
         "correlation_matrix": {
             "tickers": corr_tickers,
             "matrix": corr_matrix,

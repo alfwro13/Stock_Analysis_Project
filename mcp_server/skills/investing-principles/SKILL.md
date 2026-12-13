@@ -15,7 +15,7 @@ These principles sit under the operator's own policy and above any single signal
 
 ## 2. Diversification and concentration
 
-- Check every buy against the policy's caps per position, per index (count funds that track the same index together), per sector and per currency, using `get_xray` weights and `get_holdings` allocations for the account in question, each account on its own.
+- Check every buy against the policy's caps per position, per index (count funds that track the same index together), per sector and per currency, using `get_xray` weights (`currency_look_through` for a look-through currency cap) and `get_holdings` allocations for the account in question, each account on its own.
 - Prefer an idea that fills a gap the X-ray shows (an under-weight sector or region, a low correlation to what is held) over one that adds to an existing cluster.
 - Correlation that is null is unknown, not low.
 

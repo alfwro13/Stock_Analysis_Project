@@ -543,12 +543,20 @@ function _renderXray(data, macroData) {
     var hasFX = data.fx_exposure && data.fx_exposure.length > 0;
     html += '<div class="xray-section">'
         + '<h3 class="xray-section-title">' + _abbr('Allocation Overview', tips.weights_note) + '</h3>'
-        + '<div class="' + (hasFX ? 'xray-row-2x2' : 'xray-row-3col') + '">'
+        + '<div class="xray-row-3col">'
         + '<div class="xray-chart-box"><div class="xray-chart-label">' + _abbr('Instrument Type', tips.instrument_type) + '</div><div id="xray-c-assetclass" class="xray-chart-el"></div></div>'
         + '<div class="xray-chart-box"><div class="xray-chart-label">' + _abbr('True Sector Exposure', tips.sector_lookthrough) + ' <span class="xray-badge">look-through</span></div><div id="xray-c-sector" class="xray-chart-el"></div></div>'
         + '<div class="xray-chart-box"><div class="xray-chart-label">Geographic Exposure</div><div id="xray-c-geo" class="xray-chart-el"></div></div>'
-        + (hasFX ? '<div class="xray-chart-box"><div class="xray-chart-label">' + _abbr('FX / Currency Exposure', tips.fx_exposure) + '</div><div id="xray-c-fx" class="xray-chart-el"></div></div>' : '')
         + '</div></div>';
+
+    if (hasFX) {
+        html += '<div class="xray-section">'
+            + '<h3 class="xray-section-title">' + _abbr('Currency Exposure', tips.weights_note) + '</h3>'
+            + '<div class="xray-row-2x2">'
+            + '<div class="xray-chart-box"><div class="xray-chart-label">' + _abbr('FX / Currency Exposure', tips.fx_exposure) + '</div><div id="xray-c-fx" class="xray-chart-el"></div></div>'
+            + '<div class="xray-chart-box"><div class="xray-chart-label">' + _abbr('Look-through Currency Exposure', tips.currency_look_through) + ' <span class="xray-badge">look-through</span></div><div id="xray-c-fx-lookthrough" class="xray-chart-el"></div></div>'
+            + '</div></div>';
+    }
 
     var hasCountries = data.country_allocation && data.country_allocation.length > 0;
     if (hasCountries) {
@@ -667,6 +675,7 @@ function _renderXray(data, macroData) {
     _plotDonut('xray-c-geo', data.geographic_allocation, 'Regions');
     if (hasFX) {
         _plotDonut('xray-c-fx', data.fx_exposure.map(function (e) { return { name: e.currency, weight: e.weight }; }), 'Currency');
+        _plotDonut('xray-c-fx-lookthrough', data.currency_look_through.map(function (e) { return { name: e.currency, weight: e.weight }; }), 'Currency');
     }
     if (hasCountries) { _plotCountries('xray-c-country', data.country_allocation); }
     _plotConcentration('xray-c-concentration', data.holdings, conc);

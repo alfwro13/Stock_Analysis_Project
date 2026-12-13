@@ -22,6 +22,7 @@ from markets.market_pulse import get_all_cached_pulse
 from pages.page_data_signal_rows import fetch_watchlist_signal_rows
 from quant.score_analysis import (
     compute_regime_weighted_score_batch,
+    crash_veto_reason,
     evaluate_buy_recommendation_batch,
     evaluate_pillar_confluence_batch,
 )
@@ -56,7 +57,7 @@ _UNITS = {
     "pillar_confluence": "bullish or bearish when at least two of the technical, statistical and ML pillars agree over the last 5 trading days and none disagrees; omitted means no confluence, not missing data",
     "buy_recommendation": "only for a bullish confluence with reward:risk inputs; recommended is true when risk_reward (a ratio) reaches the Settings minimum; omitted otherwise",
     "bullish_confluence_count/buy_recommended_count": "Watchlist tickers passing scope and min_composite_score (all pages, ignoring only_buy_recommended) with a bullish confluence, and with a recommended Buy Recommendation. When bullish_confluence_count is 0, buy_recommendation is omitted on every row by design",
-    "regime_weighted_score": "0-100 Regime-Weighted Conviction Score; null when the regime vetoes it (Crash, or market stress at the threshold), no regime exists yet, or composite score or ML confidence is missing",
+    "regime_weighted_score": "0-100 Regime-Weighted Conviction Score; null when the Crash Veto blanks every score (expected names the cause), no regime exists yet, or composite score or ML confidence is missing",
     "implied_fcf_cagr/expectation_gap/dcf_verdict": REVERSE_DCF_COLUMNS_UNITS,
     "position_targets": "the Watchlist's low_limit (buy) and high_limit (sell) prices in price.currency; each limit and the whole key omitted when unset",
     "next_earnings_date": NEXT_EARNINGS_UNITS,
@@ -275,6 +276,9 @@ def get_watchlist(
                 f"{len(group)} Watchlist ticker(s) have no week52_pct on their newest Quant Scan row, so week52_pct is null "
                 f"(it needs {WEEK52_MIN_BARS} daily bars)" + ("; these have fewer stored bars" if gap is ExpectedGap else "") + ": " + ", ".join(group)
             ))
+    veto = None if targets_view or not entries else crash_veto_reason()
+    if veto:
+        missing.append(ExpectedGap(f"regime_weighted_score is null on every row: the Crash Veto is on because {veto} (Settings)"))
     if no_ml and not freshness.pending("ml_confidence"):
         short = short_history_tickers(no_ml, ML_MIN_BARS)
         for group, gap in (([t for t in no_ml if t not in short], str), ([t for t in no_ml if t in short], ExpectedGap)):
