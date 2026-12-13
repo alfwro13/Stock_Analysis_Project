@@ -1773,8 +1773,6 @@ Signs out every browser and device, including the caller's: raises the session e
 | `GET` | `/api/market-regime/current` | Market Health sensors (regime) |
 | `GET` | `/api/macro-conditions` | Market Health sensors (yields, auctions, Fear & Greed) |
 | `GET` | `/api/markets` | Markets sensors |
-| `GET` | `/api/markets/sector-performance` | Sector & Industry Performance figures, market returns and rotation paths |
-| `POST` | `/api/markets/sector-performance/run` | Run Sector & Industry Performance now (409 while it runs, or while Finviz is switched off or cooling down; 4/minute) |
 
 **Adding an endpoint to the Home Assistant integration.** A new call from the integration fails with `403` until every step below is done, in the same change:
 
