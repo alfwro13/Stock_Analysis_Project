@@ -538,6 +538,39 @@ class TestEnrichments:
         assert "Crash" in units["regime_weighted_score"]
 
 
+class TestCrashVetoLine:
+    _REASON = "the market stress score, 0.90, is at or above the 0.75 threshold"
+
+    @staticmethod
+    def _line(data, key="expected"):
+        return next((line for line in data[key] if "Crash Veto is on" in line), None)
+
+    def test_a_veto_adds_one_expected_line_with_the_cause_and_no_missing_line(self, mcp_client, watchlist):
+        with patch("mcp_server.tools.get_watchlist.crash_veto_reason", return_value=self._REASON):
+            data = _watchlist(mcp_client)
+        assert self._line(data) == f"regime_weighted_score is null on every row: the Crash Veto is on because {self._REASON} (Settings)"
+        assert sum("Crash Veto is on" in line for line in data["expected"]) == 1
+        assert self._line(data, "missing") is None
+
+    def test_no_veto_adds_no_line(self, mcp_client, watchlist):
+        with patch("mcp_server.tools.get_watchlist.crash_veto_reason", return_value=None):
+            data = _watchlist(mcp_client)
+        assert self._line(data) is None
+
+    def test_the_targets_view_does_not_read_the_veto(self, mcp_client, watchlist):
+        with patch("mcp_server.tools.get_watchlist.crash_veto_reason", return_value=self._REASON) as reason:
+            data = _watchlist(mcp_client, view="targets")
+        assert not reason.called and self._line(data) is None
+
+    def test_an_empty_page_does_not_read_the_veto(self, mcp_client, watchlist):
+        with patch("mcp_server.tools.get_watchlist.crash_veto_reason", return_value=self._REASON) as reason:
+            data = _watchlist(mcp_client, offset=MCP_WATCHLIST_MAX_OFFSET)
+        assert not reason.called and self._line(data) is None
+
+    def test_the_units_name_the_expected_line_as_the_cause(self, mcp_client, watchlist):
+        assert "expected names the cause" in _watchlist(mcp_client)["units"]["regime_weighted_score"]
+
+
 class TestReadOnly:
     def test_tool_leaves_the_database_unchanged(self, mcp_client, watchlist):
         before = table_counts()

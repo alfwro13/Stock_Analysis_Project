@@ -136,6 +136,8 @@ Regime is read from `macro.regime_engine.get_latest_regime()`'s `price_hmm_label
 
 A High Volatility state whose fitted mean return is at or above the floor is scored with its own weight row.
 
+`quant.score_analysis.crash_veto_reason()` states in words which of the first two conditions holds (the fitted return and the floor, or the stress score and the threshold) and is `None` when the veto is off; the same private check decides the veto, so the sentence and the blanked scores cannot disagree. MCP `get_watchlist` shows it as an `expected` line and `get_market_regime` as `market_regime.crash_veto`.
+
 None of the four inputs were validated to mean anything during a genuine crash regime, and the
 market-stress score itself is non-directional (high = unusual, not bullish/bearish), so it
 can't be folded into the weighted blend as a fifth input — a hard veto is more honest than

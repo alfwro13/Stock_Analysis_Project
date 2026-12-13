@@ -17,7 +17,7 @@ XRAY_MAX_FINDINGS = 10
 _XRAY_UNITS = {
     "amounts": "BASE_CURRENCY (base_currency); cash balances are excluded everywhere",
     "weights": "fraction of invested capital (0.25 = 25%); ETFs are looked through for sector and geography; UK Treasury Bills count as invested capital and appear as 'Cash & Equivalents' in sector, geographic and country exposure",
-    "exposure_lists": f"sector_exposure, geographic_exposure, country_exposure and currency_exposure list the largest {XRAY_TOP_EXPOSURES}; a last 'All others' entry carries the rest's combined weight and count, so each list adds up to 1",
+    "exposure_lists": f"sector_exposure, geographic_exposure, country_exposure, currency_exposure and currency_look_through list the largest {XRAY_TOP_EXPOSURES}; a last 'All others' entry carries the rest's combined weight and count, so each list adds up to 1",
     "risk.annualized_vol": "fraction (0.2 = 20% a year)",
     "risk.max_drawdown": "fraction, negative (-0.18 = an 18% fall from the peak)",
     "risk.var_95_1d": "BASE_CURRENCY: parametric 1-day 95% Value at Risk",
@@ -25,7 +25,8 @@ _XRAY_UNITS = {
     "correlation": "-1 to 1, from the cached pairwise matrix",
     "geographic_exposure": "by continent (look-through); see country_exposure",
     "country_exposure": "by country (look-through): a stock counts fully toward its Yahoo country; an ETF or fund is split by its top-10 holdings' countries rescaled to 100% (from the stored profile, else the exchange suffix); 'Unknown' has no known country; code is ISO 3166-1 alpha-2 ('' when not mapped)",
-    "currency_exposure": "weight by the currency each position is recorded in",
+    "currency_exposure": "weight by the currency each position is recorded in (a GBP-listed S&P 500 ETF counts as GBP)",
+    "currency_look_through": "weight by underlying currency, an estimate: an ETF or fund is split by its country_exposure countries' currencies, a currency-hedged one counts in its hedge currency; shares and T-Bills keep their recorded currency; 'UNKNOWN' could not be resolved",
     "income.weighted_dividend_yield": "fraction (0.02 = 2%): sum of weight x yield over holdings with a known yield (a non-payer counts as 0); null when none is known",
     "income.projected_annual_income": "BASE_CURRENCY per year: sum of value x yield over holdings with a known yield; null when none is known",
     "income.dividend_covered_weight": "fraction of invested capital with a known yield (the yield and income figures leave the rest out); UK Treasury Bills pay no dividend and are never covered (expected, not missing)",
@@ -105,6 +106,9 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
     unknown_country = next((c["weight"] for c in report["country_allocation"] if c["name"] == "Unknown"), 0.0)
     if unknown_country > 0:
         missing.append(f"country_exposure.Unknown: {unknown_country:.1%} of invested capital has no known country")
+    unknown_currency = next((c["weight"] for c in report["currency_look_through"] if c["currency"] == "UNKNOWN"), 0.0)
+    if unknown_currency > 0:
+        missing.append(f"currency_look_through.UNKNOWN: the underlying currency of {unknown_currency:.1%} of invested capital is not known")
     income = report["income"]
     missing += _income_gaps(income, holdings)
     data = {
@@ -131,6 +135,7 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
         "geographic_exposure": _top_exposures(report["geographic_allocation"], "name", ("name", "weight")),
         "country_exposure": _top_exposures(report["country_allocation"], "name", ("name", "code", "weight")),
         "currency_exposure": _top_exposures(report["fx_exposure"], "currency", ("currency", "weight")),
+        "currency_look_through": _top_exposures(report["currency_look_through"], "currency", ("currency", "weight")),
         "income": {key: income[key] for key in ("weighted_dividend_yield", "projected_annual_income", "dividend_covered_weight")},
         "targets_checked": checked,
         "findings_total": len(findings),

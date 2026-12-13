@@ -37,6 +37,7 @@ def _fake_report(**overrides):
             {"name": f"Country {i}", "code": f"C{i}", "continent": "Europe", "weight": 0.1} for i in range(12)
         ],
         "fx_exposure": [{"currency": "GBP", "weight": 1.0}],
+        "currency_look_through": [{"currency": "USD", "weight": 0.6}, {"currency": "GBP", "weight": 0.4}],
         "risk_metrics": {
             "portfolio_beta": 1.1, "annualized_vol": 0.2, "max_drawdown": -0.1, "var_95_1d": 20.0, "sharpe_ratio": 0.5,
             "benchmark": "SWDA.L", "cache_date": "2026-10-15", "avg_pairwise_correlation": 0.3, "max_pairwise_correlation": 0.6,
@@ -82,6 +83,7 @@ class TestGetXray:
         assert concentration["hhi"] == pytest.approx(sum(w * w for w in weights), abs=1e-4)
         assert concentration["top5_weight"] == pytest.approx(1.0, abs=1e-4)
         assert body["currency_exposure"] == [{"currency": "GBP", "weight": 1.0}]
+        assert sum(c["weight"] for c in body["currency_look_through"]) == pytest.approx(1.0, abs=1e-3)
         assert body["geographic_exposure"] and body["sector_exposure"]
         assert body["country_exposure"] and set(body["country_exposure"][0]) == {"name", "code", "weight"}
         assert "holdings" not in body and "correlation_matrix" not in body
@@ -313,6 +315,28 @@ class TestAllOthersExposure:
         last = body["currency_exposure"][-1]
         assert last == {"currency": "All others", "weight": 0.2, "count": 2}
         assert "name" not in last
+
+    def test_currency_look_through_is_capped_with_all_others(self):
+        look = [{"currency": f"C{i}", "weight": 0.1} for i in range(9)] + [{"currency": "UNKNOWN", "weight": 0.1}]
+        body, _ = get_xray_tool._xray_summary(_fake_report(currency_look_through=look))
+        assert len(body["currency_look_through"]) == get_xray_tool.XRAY_TOP_EXPOSURES + 1
+        assert body["currency_look_through"][-1] == {"currency": "All others", "weight": 0.2, "count": 2}
+        assert body["currency_exposure"] == [{"currency": "GBP", "weight": 1.0}]
+
+    def test_currency_look_through_without_unknown_has_no_missing_line(self):
+        body, missing = get_xray_tool._xray_summary(_fake_report())
+        assert body["currency_look_through"] == [{"currency": "USD", "weight": 0.6}, {"currency": "GBP", "weight": 0.4}]
+        assert missing == []
+
+    def test_unknown_underlying_currency_is_listed_as_missing(self):
+        look = [{"currency": "USD", "weight": 0.7}, {"currency": "UNKNOWN", "weight": 0.3}]
+        _, missing = get_xray_tool._xray_summary(_fake_report(currency_look_through=look))
+        assert missing == ["currency_look_through.UNKNOWN: the underlying currency of 30.0% of invested capital is not known"]
+
+    def test_units_describe_the_look_through_currency_list(self):
+        units = get_xray_tool._XRAY_UNITS
+        assert "currency_look_through" in units["exposure_lists"]
+        assert "hedge currency" in units["currency_look_through"] and "UNKNOWN" in units["currency_look_through"]
 
     def test_eight_or_fewer_get_no_extra_entry(self):
         sectors = [{"name": f"S{i}", "weight": 0.125} for i in range(8)]

@@ -305,6 +305,20 @@ class TestGetMarketRegime:
             configured = self._regime(mcp_client)["data"]["market_stress"]["crash_veto_threshold"]
         assert (default, configured) == (0.75, 0.9)
 
+    def test_crash_veto_is_omitted_while_it_is_off(self, mcp_client):
+        _seed_everything()
+        assert "crash_veto" not in self._regime(mcp_client)["data"]["market_regime"]
+
+    def test_crash_veto_gives_the_cause_in_words_while_it_is_on(self, mcp_client):
+        _seed_everything()
+        _stress(_day(), score=0.9)
+        part = self._regime(mcp_client)["data"]["market_regime"]
+        assert part["crash_veto"] == "the market stress score, 0.90, is at or above the 0.75 threshold"
+        assert part["label"] == "Bull"
+
+    def test_crash_veto_unit_is_listed_for_the_regime_part(self, mcp_client):
+        assert "omitted while it is off" in tool._REGIME_UNITS["market_regime.crash_veto"]
+
     def test_market_pulse_is_limited_to_the_registry_tiles(self, mcp_client):
         _pulse("ZZMRA")
         conn = get_connection()

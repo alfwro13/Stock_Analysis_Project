@@ -11,6 +11,7 @@ from quant.score_analysis import (
     buy_recommendation_label,
     compute_regime_weighted_score,
     compute_regime_weighted_score_batch,
+    crash_veto_reason,
     evaluate_buy_recommendation,
     evaluate_buy_recommendation_batch,
     evaluate_pillar_confluence,
@@ -457,6 +458,52 @@ def _patched_regime(regime, market_stress_score=0.1, meta_scoring=None, mean_ret
         patch("macro.regime_engine.get_latest_regime", return_value=regime_row),
         patch("config.load_config", return_value=cfg),
     )
+
+
+class TestCrashVetoReason:
+    def test_a_falling_high_volatility_regime_names_the_value_and_the_floor(self):
+        patches = _patched_regime("High Volatility", mean_return=-0.1234)
+        with patches[0], patches[1]:
+            reason = crash_veto_reason()
+        assert "High Volatility" in reason and "-0.1234%" in reason and "below the 0% floor" in reason
+
+    def test_a_missing_fitted_mean_return_is_named(self):
+        patches = _patched_regime("High Volatility", mean_return=None)
+        with patches[0], patches[1]:
+            assert "was not stored" in crash_veto_reason()
+
+    def test_stress_at_the_threshold_vetoes(self):
+        patches = _patched_regime("Bull", market_stress_score=0.75)
+        with patches[0], patches[1]:
+            reason = crash_veto_reason()
+        assert "market stress score, 0.75," in reason and "0.75 threshold" in reason
+
+    def test_stress_just_below_the_threshold_does_not_veto(self):
+        patches = _patched_regime("Bull", market_stress_score=0.74)
+        with patches[0], patches[1]:
+            assert crash_veto_reason() is None
+
+    def test_high_volatility_with_a_positive_mean_return_is_not_vetoed(self):
+        patches = _patched_regime("High Volatility", mean_return=0.05)
+        with patches[0], patches[1]:
+            assert crash_veto_reason() is None
+
+    def test_bull_is_not_vetoed(self):
+        patches = _patched_regime("Bull")
+        with patches[0], patches[1]:
+            assert crash_veto_reason() is None
+
+    def test_no_regime_is_not_a_veto(self):
+        patches = _patched_regime(None)
+        with patches[0], patches[1]:
+            assert crash_veto_reason() is None
+
+    def test_a_stress_veto_blanks_the_score_and_a_reason_exists(self):
+        _seed_stock_signals("CVR", 50, 0.8)
+        patches = _patched_regime("Bull", market_stress_score=0.9)
+        with patches[0], patches[1]:
+            assert crash_veto_reason() is not None
+            assert compute_regime_weighted_score_batch(["CVR"]) == {"CVR": None}
 
 
 class TestComputeRegimeWeightedScore:

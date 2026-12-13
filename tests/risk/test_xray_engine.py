@@ -33,6 +33,8 @@ from risk.xray_engine import (
     _overlap_correlation,
     XRayScopeUnavailable,
     _country_allocation,
+    _currency_look_through,
+    _hedged_currency,
     _generate_xray_recommendations,
     assemble_xray_report,
     resolve_scope_holdings,
@@ -1602,6 +1604,103 @@ class TestFundSectorGeoLookThrough:
 
         sectors = {s["name"]: s["weight"] for s in result["sector_allocation"]}
         assert sectors["Technology"] == pytest.approx(1.0, abs=0.01)
+
+
+class TestHedgedCurrency:
+    @pytest.mark.parametrize("name, recorded, expected", [
+        ("Invesco EQQQ NASDAQ-100 UCITS ETF (GBP Hdg)", "GBP", "GBP"),
+        ("iShares Core S&P 500 ETF GBPH Dist", "USD", "GBP"),
+        ("X UCITS ETF EUR Hedged (Acc)", "GBP", "EUR"),
+        ("abrdn Euro High Yield Bond Fund Hedged Inc", "GBP", "GBP"),
+        ("X Unhedged ETF", "GBP", None),
+        ("Vanguard FTSE Global All Cp Idx \u00a3 Acc", "GBP", None),
+        (None, "GBP", None),
+    ])
+    def test_hedge_currency_from_the_fund_name(self, name, recorded, expected):
+        assert _hedged_currency(name, recorded) == expected
+
+
+def _lt_holding(symbol, weight, currency, asset_class="EQUITY", sub_class="STOCK", countries=None):
+    return {"symbol": symbol, "weight": weight, "currency": currency,
+            "asset_class": asset_class, "asset_sub_class": sub_class, "countries": countries or []}
+
+
+class TestCurrencyLookThrough:
+    @staticmethod
+    def _buy(name, ticker, currency="GBP"):
+        aid = create_account(name, "GBP")
+        add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency=currency,
+                         quantity=10, unit_price=80, exchange_rate=1.0)
+        return aid
+
+    @staticmethod
+    def _report(aid, long_name=None):
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
+                patch("risk.xray_engine.cached_fundamentals_extra", return_value={"long_name": long_name} if long_name else None):
+            return assemble_xray_report(f"acct:{aid}")
+
+    @staticmethod
+    def _seed_us_japan_fund(ticker, prefix):
+        _seed_fund_signal(ticker, 100.0, "GBP", "ETF", top_holdings=json.dumps([
+            {"symbol": f"{prefix}_US", "name": "US Co", "weight": 0.6},
+            {"symbol": f"{prefix}_JP", "name": "JP Co", "weight": 0.4},
+        ]))
+        _seed_asset_profile(ticker, "Unknown", None, quote_type="ETF")
+        _seed_asset_profile(f"{prefix}_US", "Technology", "United States")
+        _seed_asset_profile(f"{prefix}_JP", "Industrials", "Japan")
+
+    def test_a_gbp_listed_fund_is_split_by_its_holdings_country_currencies(self):
+        self._seed_us_japan_fund("XRAY_CCY_ETF1", "XRAY_CCY1")
+        result = self._report(self._buy("XrayCcyAcc1", "XRAY_CCY_ETF1"))
+        look = {c["currency"]: c["weight"] for c in result["currency_look_through"]}
+        assert look["USD"] == pytest.approx(0.6, abs=0.01)
+        assert look["JPY"] == pytest.approx(0.4, abs=0.01)
+        assert "GBP" not in look
+        assert sum(look.values()) == pytest.approx(1.0, abs=0.001)
+        assert [c["currency"] for c in result["currency_look_through"]][0] == "USD"
+
+    def test_fx_exposure_keeps_the_recorded_currency(self):
+        self._seed_us_japan_fund("XRAY_CCY_ETF2", "XRAY_CCY2")
+        result = self._report(self._buy("XrayCcyAcc2", "XRAY_CCY_ETF2"))
+        assert result["fx_exposure"] == [{"currency": "GBP", "weight": pytest.approx(1.0, abs=0.001)}]
+
+    def test_a_hedged_fund_counts_fully_in_its_hedge_currency(self):
+        self._seed_us_japan_fund("XRAY_CCY_ETF3", "XRAY_CCY3")
+        result = self._report(self._buy("XrayCcyAcc3", "XRAY_CCY_ETF3"), long_name="Invesco EQQQ NASDAQ-100 UCITS ETF (GBP Hdg)")
+        assert result["currency_look_through"] == [{"currency": "GBP", "weight": pytest.approx(1.0, abs=0.001)}]
+
+    def test_a_pence_quoted_share_counts_as_pounds(self):
+        ticker = "XRAY_CCY_SHARE"
+        _seed_stock_signal(ticker, 100.0, "GBp")
+        _seed_asset_profile(ticker, "Financials", "United Kingdom")
+        result = self._report(self._buy("XrayCcyAcc4", ticker))
+        assert result["currency_look_through"] == [{"currency": "GBP", "weight": pytest.approx(1.0, abs=0.001)}]
+
+    def test_a_fund_without_top_holdings_is_unknown(self):
+        _seed_fund_signal("XRAY_CCY_ETF5", 100.0, "GBP", "ETF")
+        _seed_asset_profile("XRAY_CCY_ETF5", "Unknown", None, quote_type="ETF")
+        result = self._report(self._buy("XrayCcyAcc5", "XRAY_CCY_ETF5"))
+        assert result["currency_look_through"] == [{"currency": "UNKNOWN", "weight": pytest.approx(1.0, abs=0.001)}]
+
+    def test_a_pence_recorded_holding_counts_as_pounds(self):
+        assert _currency_look_through([_lt_holding("X", 1.0, "GBp")]) == [{"currency": "GBP", "weight": 1.0}]
+
+    def test_a_treasury_bill_keeps_its_recorded_currency(self):
+        holdings = [_lt_holding("TB", 0.3, "GBP", "CASH", ""), _lt_holding("ABC", 0.7, "usd")]
+        assert _currency_look_through(holdings) == [{"currency": "USD", "weight": 0.7}, {"currency": "GBP", "weight": 0.3}]
+
+    def test_partial_country_coverage_leaves_the_rest_unknown(self):
+        fund = _lt_holding("F", 1.0, "GBP", "ETF", "ETF", countries=[{"code": "US", "weight": 0.5}, {"code": "", "weight": 0.2}])
+        with patch("risk.xray_engine.cached_fundamentals_extra", return_value=None):
+            result = _currency_look_through([fund])
+        assert {c["currency"]: c["weight"] for c in result} == {"UNKNOWN": 0.5, "USD": 0.5}
+
+    def test_euro_area_countries_share_one_currency_and_a_mixed_book_sums_to_one(self):
+        fund = _lt_holding("F", 0.5, "GBP", "ETF", "ETF", countries=[
+            {"code": "DE", "weight": 0.4}, {"code": "FR", "weight": 0.4}, {"code": "GB", "weight": 0.2}])
+        with patch("risk.xray_engine.cached_fundamentals_extra", return_value=None):
+            result = _currency_look_through([fund, _lt_holding("ABC", 0.5, "USD")])
+        assert result == [{"currency": "USD", "weight": 0.5}, {"currency": "EUR", "weight": 0.4}, {"currency": "GBP", "weight": 0.1}]
 
 
 class TestGetScopeReturnSeries:

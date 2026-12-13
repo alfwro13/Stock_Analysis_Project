@@ -50,7 +50,16 @@ Six scannable single-number cards, each with a `?` tooltip explaining the metric
 | **True Sector Exposure** | ETFs are decomposed into their underlying sector weights (look-through). A global ETF that is 30% Technology contributes 30% of *its portfolio weight* to the Technology slice. Labelled **look-through** to make it unambiguous. |
 | **Geographic Exposure** | Regional breakdown by continent, also look-through via Ghostfolio's `countries[]` data. |
 
-Below the donuts, a **Country Exposure** horizontal bar chart lists the 15 largest countries (the rest are summed as *Other countries*) from the same look-through data. A holding with no known country appears as an *Unknown* bar, so the bars add up to 100% of invested capital. The report carries it as `country_allocation` (`[{name, code, continent, weight}]`, descending); `_country_allocation()` is the one aggregation, shared with the *Country Concentration* targets.
+Below the Currency Exposure section (next heading), a **Country Exposure** horizontal bar chart lists the 15 largest countries (the rest are summed as *Other countries*) from the same look-through data. A holding with no known country appears as an *Unknown* bar, so the bars add up to 100% of invested capital. The report carries it as `country_allocation` (`[{name, code, continent, weight}]`, descending); `_country_allocation()` is the one aggregation, shared with the *Country Concentration* targets.
+
+### Currency Exposure
+
+Two donuts under the **Currency Exposure** heading, drawn when the scope has holdings:
+
+| Chart | What it shows |
+|---|---|
+| **FX / Currency Exposure** | Weight by the currency each position is recorded in; a GBP-listed S&P 500 ETF counts as GBP. Report key `fx_exposure`. |
+| **Look-through Currency Exposure** | An estimate of the underlying currency. An ETF or fund is split by the currencies of its top-10 holdings' countries (the same countries as Country Exposure, rescaled to 100%; euro-area countries share EUR). A fund whose stored full name says it is currency-hedged (`GBP Hdg`, `GBPH`, `Hedged`) counts fully in its hedge currency, or in its recorded currency when the name names none. Shares and Treasury Bills keep their recorded currency. Capital whose currency cannot be resolved is `UNKNOWN`. Report key `currency_look_through` (`[{currency, weight}]`), built by `_currency_look_through()`. |
 
 ### Row 3 — Position Concentration
 
