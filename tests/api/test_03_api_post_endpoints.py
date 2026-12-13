@@ -167,7 +167,7 @@ def test_trigger_endpoint_answers_409_busy_while_the_job_is_running(client, endp
     "/api/predicted-movers/shortlist/run", "/api/forensic-scores/run-fetch", "/api/forensic-scores/run-score",
     "/api/xray/trigger", "/api/accounts/value-snapshot/trigger",
     "/api/accounts/treasury-bills/maturity-sweep/trigger", "/api/gfetcher/run-now", "/api/gfetcher/probe", "/api/finviz-news/run-now",
-    "/api/trigger-freetrade-enrichment", "/api/data-sources/collector/run", "/api/data-sources/check/run",
+    "/api/markets/sector-performance/run", "/api/trigger-freetrade-enrichment", "/api/data-sources/collector/run", "/api/data-sources/check/run",
     "/api/test-analyst-alert",
 ])
 def test_other_trigger_endpoints_answer_409_busy_while_the_job_is_running(client, endpoint):
@@ -2516,15 +2516,23 @@ def test_post_learn_session_with_study_all_includes_locked_levels(client):
         level1_total = next(
             lvl["total"] for lvl in overview_result["levels"] if lvl["section_id"] == "market-fundamentals"
         )
-        assert level1_total < 30, "test assumes level 1 alone can't fill a size=30 session"
+        studied = max(level1_total - 25, 0)
+        conn.execute(
+            """INSERT INTO learn_term_state (term_key, box, total_reviews, due_at)
+               SELECT term_key, 1, 1, '2999-01-01 00:00:00' FROM learn_cards WHERE section_id = 'market-fundamentals' ORDER BY term_key LIMIT ?""",
+            (studied,))
+        conn.commit()
+        assert studied / level1_total < glossary_learn_engine.UNLOCK_THRESHOLD, "the studied cards must not unlock level 2"
 
         gated_resp = client.post("/api/learn/session?size=30")
-        assert len(gated_resp.json()["cards"]) == level1_total
+        assert len(gated_resp.json()["cards"]) == level1_total - studied
 
         unlocked_resp = client.post("/api/learn/session?size=30&study_all=true")
         assert unlocked_resp.status_code == 200
         assert len(unlocked_resp.json()["cards"]) == 30
     finally:
+        conn.execute("DELETE FROM learn_term_state")
+        conn.commit()
         conn.close()
 
 

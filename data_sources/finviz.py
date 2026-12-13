@@ -16,6 +16,7 @@ import requests
 from finvizfinance import util as finviz_util
 from finvizfinance.forex import Forex
 from finvizfinance.future import Future
+from finvizfinance.group.custom import Custom as GroupCustom
 from finvizfinance.news import News
 from finvizfinance.quote import Statements, finvizfinance
 from finvizfinance.screener.custom import Custom
@@ -44,7 +45,8 @@ MAX_COOLDOWN_SECONDS = 86400
 MAX_BODY_BYTES = 4 * 1024 * 1024
 # The paths finvizfinance builds, as finviz serves them today: its old paths answer with two redirects, each a request finviz counts.
 PATH_REWRITES = {"/quote.ashx": "/stock", "/api/statement.ashx": "/api/statement", "/screener.ashx": "/screener/stocks", "/screener/etf": "/screener/etf",
-                 "/forex_performance.ashx": "/forex/performance", "/futures_performance.ashx": "/futures/performance", "/news.ashx": "/news"}
+                 "/forex_performance.ashx": "/forex/performance", "/futures_performance.ashx": "/futures/performance", "/news.ashx": "/news",
+                 "/groups.ashx": "/groups"}
 # Yahoo ticker -> finviz symbol; data_sources.futures converts the price onto Yahoo's contract.
 FUTURES = {"ES=F": "ES", "NQ=F": "NQ", "YM=F": "YM", "RTY=F": "ER2", "CL=F": "CL", "BZ=F": "QA", "GC=F": "GC", "SI=F": "SI", "HG=F": "HG", "NIY=F": "NKD"}
 FOREX = {f"{pair}=X": pair for pair in ("AUDUSD", "EURGBP", "EURUSD", "GBPJPY", "GBPUSD", "NZDUSD", "USDCAD", "USDCHF", "USDJPY")}
@@ -61,6 +63,12 @@ _WALL_MARKERS = ("Just a moment", "cf-chl", "challenge-platform")
 OPTION_COLUMNS = {"strike": "strike", "lastClose": "lastPrice", "bidPrice": "bid", "askPrice": "ask", "lastVolume": "volume", "openInterest": "openInterest",
                   "iv": "impliedVolatility", "delta": "delta", "gamma": "gamma", "theta": "theta", "vega": "vega"}
 _NEVER_TRADED = "2000-01-01"
+# The groups page's custom view -> stored figures; every percentage is a fraction, perf_* are returns up to the page's session.
+GROUP_COLUMNS = {"Market Cap": "market_cap", "Stocks": "stocks", "Change %": "change_pct", "Perf Week": "perf_week", "Perf Month": "perf_month", "Perf Quart": "perf_quarter",
+                 "Perf Half": "perf_half", "Perf Year": "perf_year", "Perf YTD": "perf_ytd", "P/E": "pe", "Fwd P/E": "forward_pe", "PEG": "peg", "P/S": "ps", "P/B": "pb",
+                 "P/C": "pc", "P/FCF": "pfcf", "Dividend": "dividend_yield", "EPS past 5Y": "eps_past_5y", "EPS next 5Y": "eps_next_5y", "Sales past 5Y": "sales_past_5y",
+                 "Float Short": "short_float", "Recom": "analyst_rating", "Avg Volume": "avg_volume", "Rel Volume": "rel_volume", "Volume": "volume"}
+GROUP_MINIMUM = {"Sector": 11, "Industry": 100}  # fewer rows than this means finviz changed the page
 # Quote-page fields every listed stock and ETF carries; a page without them means finviz changed its HTML.
 REQUIRED_SNAPSHOT_FIELDS = ("Price", "Prev Close", "52W High", "52W Low", "Volume")
 STATEMENT_KINDS = frozenset({"I", "B", "C"})
@@ -921,8 +929,39 @@ def market_news() -> Optional[list[dict]]:
     return rows
 
 
+def group_rows(frame: pd.DataFrame, group: str) -> list[dict]:
+    """The groups table in numbers; raises KeyError or ValueError when columns, rows or the returns are missing."""
+    rows = []
+    for record in frame.to_dict("records"):
+        name = str(record["Name"]).strip()
+        row = {field: _number_or_none(record[column]) for column, field in GROUP_COLUMNS.items()}
+        if name and row["change_pct"] is not None and row["market_cap"] is not None:
+            rows.append({"name": yahoo_sector_name(name) if group == "Sector" else name, **row})
+    if len(rows) < GROUP_MINIMUM[group]:
+        raise ValueError("too few groups")
+    return rows
+
+
+def group_performance(group: str) -> Optional[list[dict]]:
+    """Returns and valuation of every US sector (`Sector`) or industry (`Industry`), over all US-listed companies, one request; None when the request failed, the gate is cooling down or the page did not parse. Job threads only."""
+    with _gate_session() as session:
+        try:
+            rows = group_rows(GroupCustom().screener_view(group=group, columns=list(range(len(GROUP_COLUMNS) + 2))), group)
+        except (FinvizError, FinvizNotListed, BreakerOpenError, GateBusyError) as e:
+            logger.info("finviz %s groups: %s", group.lower(), str(e) or type(e).__name__)
+            return None
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+            _record_answered(session, False, "sector_performance")
+            logger.warning("finviz %s groups did not parse (%s); finviz may have changed its pages", group.lower(), type(e).__name__)
+            health.parse_failed(SOURCE, LABEL)
+            return None
+    _record_answered(session, True, "sector_performance")
+    health.parse_ok(SOURCE)
+    return rows
+
+
 class FinvizAdapter:
-    """finviz quote pages, statements, the earnings calendar, options chains, news and quotes for US listings, some futures and currency pairs, through finvizfinance on the gate session. Quotes are its one router dataset, as a background fallback (registry.BACKGROUND_FALLBACKS)."""
+    """finviz quote pages, statements, the earnings calendar, sector and industry performance, options chains, news and quotes for US listings, some futures and currency pairs, through finvizfinance on the gate session. Quotes are its one router dataset, as a background fallback (registry.BACKGROUND_FALLBACKS)."""
 
     name = SOURCE
     label = LABEL
@@ -962,6 +1001,7 @@ class FinvizAdapter:
     options_page = staticmethod(options_page)
     ticker_news = staticmethod(ticker_news)
     market_news = staticmethod(market_news)
+    group_performance = staticmethod(group_performance)
 
 
 ADAPTER = FinvizAdapter()

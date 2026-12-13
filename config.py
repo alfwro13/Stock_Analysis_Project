@@ -433,6 +433,10 @@ DEFAULT_CONFIG = {
             "DAY_OF_MONTH": 1,
             "TIME": "07:00"
         },
+        "SECTOR_PERFORMANCE": {
+            "ENABLED": True,
+            "INTERVAL_MINUTES": 60
+        },
         "DATA_SOURCE_COLLECTOR": {
             "ENABLED": True,
             "TIME": "23:30"

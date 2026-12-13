@@ -488,7 +488,8 @@ class TestQuoteFallback:
             _mw.fetch_and_save_pulse([self.TICKER], wait_seconds=wait_seconds)
         assert download.call_args[0][0] == [self.TICKER] * asked
 
-    def test_one_failed_yahoo_call_is_not_an_outage(self):
+    def test_one_failed_yahoo_call_is_not_an_outage(self, monkeypatch):
+        monkeypatch.setattr(_mw, "load_config", lambda: {"UI_PREFERENCES": {"REFRESH_RATE": 60}})
         self._seed(70)
         _mw._request_fallback_quotes([self.TICKER])
         self.queued.pop()()

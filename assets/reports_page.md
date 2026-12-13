@@ -24,6 +24,8 @@ The 7 screener reports are standalone pages, each with its own guide-card tile o
 | Mean Reversion Screener | `/mean-reversion` | `templates/mean_reversion.html` | `static/js/mean_reversion.js` |
 | Dividend Harvest | `/dividend-harvest` | `templates/dividend_harvest.html` | `static/js/dividend_harvest.js` |
 
+The Sector Trends page links to the Sector & Industry Performance panel on the Markets page (`/markets#sector-performance`), which shows Finviz's sector and industry returns over all US-listed companies; the panel links back to Sector Trends.
+
 Each page route in `pages/page_routes.py` renders its template with the `unread_count`/`config` context (Mean Reversion and Dividend Harvest still read their default filter values from `config.get('REPORTS_DEFAULTS', {})`).
 
 ## 2. Shared JS helpers

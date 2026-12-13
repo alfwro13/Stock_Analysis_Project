@@ -322,6 +322,11 @@ class FinvizNewsScheduleConfig(FiniteModel):
     INTERVAL_HOURS: Optional[Literal[1, 2, 3, 4, 6]] = None
 
 
+class SectorPerformanceScheduleConfig(FiniteModel):
+    ENABLED: Optional[bool] = None
+    INTERVAL_MINUTES: Optional[Literal[15, 30, 60]] = None
+
+
 class SchedulingConfig(FiniteModel):
     SYNC_INDICES: Optional[ScheduleItemConfig] = None
     PROFILER_ENGINE: Optional[ScheduleItemConfig] = None
@@ -354,6 +359,7 @@ class SchedulingConfig(FiniteModel):
     PATTERN_DETECTION: Optional[PatternDetectionScheduleConfig] = None
     FORENSIC_QUARTERLY_FETCH: Optional[ScheduleItemConfig] = None
     FORENSIC_SCORES: Optional[ScheduleItemConfig] = None
+    SECTOR_PERFORMANCE: Optional[SectorPerformanceScheduleConfig] = None
     DATA_SOURCE_COLLECTOR: Optional[DataSourceCollectorScheduleConfig] = None
     DATA_SOURCE_CHECK: Optional[DataSourceCheckScheduleConfig] = None
     MACRO_AUCTIONS: Optional[ScheduleItemConfig] = None
@@ -731,6 +737,30 @@ def api_markets(background_tasks: BackgroundTasks, view: str = "dynamic"):
     if needs_fetch:
         background_tasks.add_task(fetch_and_save_pulse, list(needs_fetch))
     return JSONResponse(content={"status": "success", "data": payload})
+
+
+@system_router.get("/markets/sector-performance")
+def get_sector_performance():
+    from markets.sector_performance_engine import assemble_payload
+    try:
+        return JSONResponse(content={"status": "success", "data": assemble_payload()})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.post("/markets/sector-performance/run")
+@limiter.limit("4/minute")
+def trigger_sector_performance(request: Request, background_tasks: BackgroundTasks):
+    from markets.sector_performance_engine import unavailable
+    from scheduling.scheduler_engine import run_manual_job, run_sector_performance_job
+    busy = job_busy_response("sector_performance_job")
+    if busy:
+        return busy
+    reason = unavailable()
+    if reason:
+        return JSONResponse(status_code=409, content={"status": "disabled", "message": f"{reason}."})
+    background_tasks.add_task(run_manual_job, "sector_performance_job", run_sector_performance_job, True)
+    return JSONResponse(content={"status": "success", "message": "Sector & Industry Performance run queued."})
 
 
 @system_router.get("/system/market-status/all")

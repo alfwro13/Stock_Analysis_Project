@@ -807,3 +807,171 @@ assert.deepEqual(r.cards.map(c => c.open), [true, true], 'an empty-to-empty inpu
 
 def test_settings_auto_collapse_closes_other_cards():
     _s5_2_run_node(_SETTINGS_AUTO_COLLAPSE_SCRIPT, _s5_2_js('settings_shared.js'))
+
+
+_SECTOR_PERFORMANCE_SCRIPT = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const payload = '<img src=x onerror=alert(1)>';
+const files = process.argv.slice(1);
+const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+const SESSION = '2026-12-11';
+const figures = {market_cap: null, stocks: 10, change_pct: 0.01, perf_week: 0.02, perf_month: 0.03, perf_quarter: 0.04, perf_half: 0.05,
+                 perf_year: 0.06, perf_ytd: 0.07, forward_pe: 20, analyst_rating: 2, short_float: 0.03};
+const group = (type, name, sector, cap) => ({group_type: type, name, sector, ...figures, market_cap: cap});
+const data = {
+    session_date: SESSION, is_final: true, is_behind: false, fetched_at: '2026-12-11 21:30:00', fetched_at_text: '11 Dec 2026, 21:30',
+    unavailable: null, market: {change_pct: 0.01, perf_week: 0.02, perf_month: 0.03, perf_quarter: 0.04, perf_half: 0.05, perf_year: 0.06, perf_ytd: 0.07},
+    groups: [
+        group('sector', payload, payload, 5e12), group('sector', 'Energy', 'Energy', 3580246792.0),
+        group('industry', payload, payload, 1234567890.4), group('industry', 'Oil', 'Energy', 1234567890.4),
+        group('industry', 'Gas', 'Energy', 2345678901.6), group('industry', 'Orphan', null, 777.5),
+    ],
+    rotation: [
+        {name: payload, points: [{session_date: '2026-12-10', x: 0.01, y: 0.02}, {session_date: SESSION, x: 0.02, y: -0.01}]},
+        {name: 'Energy', points: [{session_date: '2026-12-10', x: -0.01, y: 0.01}, {session_date: SESSION, x: -0.02, y: 0.03}]},
+    ],
+};
+
+function boot(storage, view) {
+    const byId = {};
+    const listeners = {};
+    const buttons = [];
+    const calls = {react: [], purge: 0};
+    const tables = [];
+    const element = id => {
+        if (!byId[id]) {
+            const handlers = {};
+            byId[id] = {
+                id, textContent: '', innerHTML: '', handlers, dataset: {},
+                classList: {add() {}, remove() {}, toggle() {}, contains: () => false},
+                addEventListener(type, fn) { handlers[type] = fn; }, setAttribute() {}, on() {},
+            };
+        }
+        return byId[id];
+    };
+    const tableApi = {
+        clear() { return {rows: {add: rows => { tableApi.rows = rows; }}}; },
+        column() { return {visible() {}}; },
+        columns: {adjust: () => ({draw() {}})},
+        responsive: {recalc() {}},
+    };
+    const context = {
+        console, setInterval() {}, setTimeout, URL, encodeURIComponent,
+        window: {innerWidth: 1400, innerHeight: 900, addEventListener() {}},
+        localStorage: {
+            getItem: key => (key in storage ? storage[key] : null),
+            setItem: (key, value) => { storage[key] = String(value); },
+        },
+        Plotly: {purge() { calls.purge += 1; }, react(el, traces, layout) { calls.react.push({traces, layout}); return Promise.resolve(); }},
+        ChartFullscreen: {toggle() {}, relayoutForCurrentState() {}},
+        $: () => ({DataTable: cfg => { tables.push(cfg); tableApi.rows = cfg.data; return tableApi; }}),
+        document: {
+            getElementById: element, addEventListener(type, fn) { listeners[type] = fn; },
+            querySelectorAll: () => buttons,
+        },
+        fetch: async () => ({ok: true, json: async () => ({status: 'success', data})}),
+    };
+    vm.createContext(context);
+    for (const file of files) vm.runInContext(fs.readFileSync(file, 'utf8'), context);
+    return {context, calls, tables, byId, buttons, start: async () => { listeners.DOMContentLoaded(); await settle(); }};
+}
+
+const noRaw = (text, label) => {
+    assert.ok(!text.includes('<img'), label + ': ' + text);
+    assert.ok(text.includes('&lt;img'), label + ': ' + text);
+};
+
+(async () => {
+    // Treemap: labels escaped, totals exact.
+    let app = boot({});
+    await app.start();
+    assert.equal(app.calls.react.length, 1, 'the heatmap is the default view');
+    let trace = app.calls.react[0].traces[0];
+    assert.equal(trace.type, 'treemap');
+    assert.ok(trace.labels.some(label => label.includes('&lt;img')), 'no escaped label');
+    trace.labels.forEach(label => assert.ok(!label.includes('<img'), 'raw label: ' + label));
+    assert.ok(!trace.hovertemplate.includes('<img') && !trace.texttemplate.includes('<img'));
+    const value = id => trace.values[trace.ids.indexOf(id)];
+    const childrenSum = id => trace.ids.reduce((sum, child, i) => sum + (trace.parents[i] === id ? trace.values[i] : 0), 0);
+    for (const id of trace.ids) {
+        if (trace.parents.includes(id)) assert.equal(value(id), childrenSum(id), 'total of ' + id);
+    }
+    assert.equal(value('sector:Energy'), Math.round(1234567890.4) + Math.round(2345678901.6));
+    assert.equal(value('sector:Other industries'), Math.round(777.5));
+    assert.equal(value('sector:' + payload), Math.round(1234567890.4));
+    assert.equal(value('market'), value('sector:Energy') + value('sector:Other industries') + value('sector:' + payload));
+
+    // Rotation: text and hovertemplate escaped.
+    app = boot({sector_performance_panel: JSON.stringify({view: 'rotation'})});
+    await app.start();
+    assert.equal(app.calls.react.length, 1);
+    const traces = app.calls.react[0].traces;
+    assert.ok(traces.length >= 3, 'trails and the current positions');
+    const names = traces[traces.length - 1];
+    assert.ok(names.text.some(text => text.includes('&lt;img')));
+    names.text.forEach(text => assert.ok(!text.includes('<img'), text));
+    assert.ok(!names.hovertemplate.includes('<img'));
+    const trails = traces.slice(0, -1);
+    assert.ok(trails.some(t => t.hovertemplate.includes('&lt;img')), 'trail hovertemplate');
+    trails.forEach(t => assert.ok(!t.hovertemplate.includes('<img'), t.hovertemplate));
+
+    // Table: names and sectors escaped for display only.
+    app = boot({sector_performance_panel: JSON.stringify({view: 'table', level: 'industry'})});
+    await app.start();
+    assert.equal(app.calls.react.length, 0, 'no chart in the table view');
+    assert.equal(app.tables.length, 1);
+    const columns = app.tables[0].columns;
+    const nameColumn = columns.find(c => c.data === 'name');
+    const sectorColumn = columns.find(c => c.data === 'sector' && c.name === 'sector');
+    assert.ok(nameColumn && sectorColumn);
+    noRaw(nameColumn.render(payload, 'display', {group_type: 'industry', name: payload}), 'industry name');
+    const link = nameColumn.render(payload, 'display', {group_type: 'sector', name: payload});
+    noRaw(link, 'sector name link');
+    assert.ok(link.includes('sector=' + encodeURIComponent(payload)), link);
+    noRaw(sectorColumn.render(payload, 'display', {}), 'sector');
+    assert.equal(nameColumn.render(payload, 'sort', {group_type: 'sector'}), payload);
+    assert.equal(nameColumn.render(payload, 'filter', {group_type: 'industry'}), payload);
+    assert.equal(sectorColumn.render(payload, 'sort', {}), payload);
+    assert.equal(sectorColumn.render(payload, 'filter', {}), payload);
+    assert.equal(sectorColumn.render(null, 'display', {}), '—');
+    assert.deepEqual(app.tables[0].data.map(row => row.group_type), ['industry', 'industry', 'industry', 'industry']);
+
+    // A click on a view button is remembered and a fresh load starts with it.
+    const storage = {};
+    app = boot(storage);
+    await app.start();
+    assert.equal(app.calls.react[0].traces[0].type, 'treemap');
+    const click = (key, value) => app.byId['sector-performance'].handlers.click({target: {closest: () => ({dataset: {spKey: key, spValue: value}})}});
+    click('view', 'table');
+    assert.equal(JSON.parse(storage.sector_performance_panel).view, 'table');
+    assert.equal(app.tables.length, 1, 'the click drew the table');
+    click('period', 'perf_year');
+    assert.equal(JSON.parse(storage.sector_performance_panel).period, 'perf_year');
+    const reopened = boot(storage);
+    await reopened.start();
+    assert.equal(reopened.calls.react.length, 0);
+    assert.equal(reopened.tables.length, 1, 'a fresh load starts in the saved view');
+    click('view', 'rotation');
+    assert.equal(JSON.parse(storage.sector_performance_panel).view, 'rotation');
+    const again = boot(storage);
+    await again.start();
+    assert.equal(again.tables.length, 0);
+    assert.equal(again.calls.react[0].traces[0].mode, 'lines+markers');
+
+    // Corrupt or foreign storage falls back to the heatmap.
+    for (const bad of ['{not json', 'null', '[]', JSON.stringify({view: '<img src=x>', period: 5, level: {}})]) {
+        const fallback = boot({sector_performance_panel: bad});
+        await fallback.start();
+        assert.equal(fallback.tables.length, 0, bad);
+        assert.equal(fallback.calls.react.length, 1, bad);
+        assert.equal(fallback.calls.react[0].traces[0].type, 'treemap', bad);
+        assert.ok(fallback.calls.react[0].layout.title.text.endsWith('Day'), bad);
+    }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+
+
+def test_sector_performance_panel_escapes_group_names_and_keeps_treemap_totals_exact():
+    _s5_2_run_node(_SECTOR_PERFORMANCE_SCRIPT, _s5_2_js('utils.js'), _s5_2_js('sector_performance.js'))

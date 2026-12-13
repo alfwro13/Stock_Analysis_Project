@@ -28,6 +28,26 @@
                     <p class="settings-desc-sm mt-10">Saved with the rest of this page by the Save button at the bottom.</p>
                 </div>
 
+                {% set sp = config.SCHEDULING.SECTOR_PERFORMANCE %}
+                <div class="settings-panel border-left-green" id="sector-performance-settings" data-search-keywords="sector performance, industry performance, heatmap, sector rotation, finviz groups">
+                    <h4 class="settings-panel-header text-green">Sector &amp; Industry Performance</h4>
+                    <p class="settings-desc-sm">Fetches the returns and valuation of every US sector and industry from Finviz for the Markets page: two requests per run, Monday to Friday during US market hours, and a last run after the close whose figures are kept for every session. Needs Finviz switched on in Data Sources.</p>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="SECTOR_PERFORMANCE_ENABLED" {% if sp.ENABLED %}checked{% endif %}>
+                        <label for="SECTOR_PERFORMANCE_ENABLED">Fetch sector and industry figures</label>
+                    </div>
+                    <div class="flex-gap-15 mb-10">
+                        <div class="form-group flex-1 min-w-140">
+                            <label for="SECTOR_PERFORMANCE_INTERVAL">Interval</label>
+                            <select id="SECTOR_PERFORMANCE_INTERVAL" class="form-select">
+                                {% for m in [15, 30, 60] %}<option value="{{ m }}" {% if sp.INTERVAL_MINUTES == m %}selected{% endif %}>{{ m }} min</option>{% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-primary mt-0" id="sector-performance-run-btn" onclick="triggerSectorPerformanceRun()">▶ Run Now</button>
+                    <span id="sector-performance-status-msg" class="ms-2 text-sm"></span>
+                </div>
+
                 <div class="settings-panel border-left-purple" id="markets-registry-section">
                     <h4 class="settings-panel-header text-purple">Ticker Registry</h4>
                     <p class="settings-desc-sm">Every index, commodity, and FX instrument tracked by the Markets page and Market Pulse. Add a ticker here to make it available in both places immediately — no restart needed.</p>

@@ -274,6 +274,35 @@ CARDS = [
         "explanation": """<p>Some major indexes — the S&amp;P 500, Nasdaq 100, Dow Jones, Russell 2000, and Nikkei 225 — trade two ways: a <strong>cash/spot</strong> price only available while that exchange's regular session is open, and a <strong>futures</strong> contract that trades almost continuously, including outside regular hours. The Markets page shows both as two adjacent tiles, labeled "Index" and "Futures", so it's never ambiguous which instrument a price belongs to — the futures tile is colored purely by how fresh its own data is (it has no "market closed" state of its own, since it trades near-continuously), while the index tile still greys out while its cash market is shut. A "Hide Futures" checkbox in the United States section header (saved in a cookie, so it stays hidden on your next visit) drops the four US futures tiles (S&amp;P 500, Nasdaq 100, Dow, Russell 2000) if you'd rather only see the cash indexes — it has no effect on the Nikkei 225 futures tile in the Asia section. The compact Market Pulse widget (Portfolio/Watchlist/Stock Detail) is different: it shows only one of the two, automatically swapping to the futures price and label whenever the cash market is closed or in pre-market, since it has room for a single summary tile per index rather than a pair.</p>""",
     },
     {
+        "term_key": "sector-industry-performance",
+        "section_id": "market-fundamentals",
+        "term_title": "Sector & Industry Performance",
+        "question": "Why can the sector returns in the Sector & Industry Performance panel differ from a sector fund such as XLK over longer periods?",
+        "answer": "The panel covers every company listed on the NYSE, NASDAQ and AMEX, while the fund holds only S&P 500 companies",
+        "distractors": [
+            "The panel uses closing prices from a different year than the fund",
+            "The panel leaves out the biggest companies in each sector",
+            "The fund pays out its profits while the panel does not",
+        ],
+        "explanation": """<p>The <strong>Sector &amp; Industry Performance</strong> panel on the <a href="/markets#sector-performance">Markets page</a> shows how the 11 US <strong>sectors</strong> (broad groups of companies such as Technology or Energy) and 144 <strong>industries</strong> (narrower groups inside a sector, such as Semiconductors) have moved. It reads the figures from Finviz, which counts every company listed on the NYSE, NASDAQ and AMEX and gives bigger companies more weight. Sector funds such as XLK (Technology) hold only companies in the S&amp;P 500, an index of about 500 large US companies, so over weeks and months their returns differ from these figures.</p>
+<p>Three views are available. The <strong>Heatmap</strong> is a patchwork of boxes: a bigger box is a group with a larger total market value, green means it rose over the period you pick (a day, week, month, quarter, half year, year or the year so far) and red means it fell; click a sector to see its industries. The <strong>Rotation</strong> view is the <a href="#sector-rotation-map">Sector Rotation Map</a>. The <strong>Table</strong> lists sectors or industries with their returns, number of stocks, total market value, the forward P/E (the share price divided by the profit analysts expect next year), the average analyst rating from 1 (strong buy) to 5 (strong sell) and short interest (the share of shares that traders have borrowed to bet on a fall). The panel remembers the view, period and table rows you last chose.</p>
+<p>The figures are fetched from Finviz on a schedule during US market hours and only while Finviz is switched on in Settings → Data Sources; after the close the final figures of the day are kept. The separate <a href="/sector-trends">Sector Trends</a> report works from the app's own data instead (for example the average RSI of the sector's stocks).</p>""",
+    },
+    {
+        "term_key": "sector-rotation-map",
+        "section_id": "market-fundamentals",
+        "term_title": "Sector Rotation Map",
+        "question": "On the Sector Rotation Map, what does a sector in the Weakening corner mean?",
+        "answer": "It did better than the market over the last quarter but has fallen behind the market over the last month",
+        "distractors": [
+            "It did worse than the market over the last quarter but has beaten it over the last month",
+            "It has done worse than the market over both the last quarter and the last month",
+            "It has beaten the market over both the last quarter and the last month",
+        ],
+        "explanation": """<p>The <strong>Sector Rotation Map</strong> shows which parts of the US market are gaining or losing strength compared with the market as a whole. Each bubble is one sector. How far to the right it sits is the sector's return over the last quarter minus the market's return over the same quarter; how high it sits is the same difference for the last month. The market's return is the sectors' returns added together, with each sector counting in proportion to its size at the start of the period.</p>
+<p>The map has four corners. <strong>Leading</strong> (top right) is a sector doing better than the market over both periods. <strong>Weakening</strong> (bottom right) did better over the quarter but has slipped behind this month. <strong>Lagging</strong> (bottom left) is behind over both periods. <strong>Improving</strong> (top left) is behind over the quarter but doing better than the market this month. Sectors tend to drift around the map clockwise, from Improving through Leading and Weakening to Lagging, but that is a habit, not a rule. A thin trail behind each bubble shows where the sector stood over the last 20 finished trading days; it grows longer as the app stores more days. The map describes what has already happened and does not predict what comes next.</p>""",
+    },
+    {
         "term_key": "pre-market-after-hours-price",
         "section_id": "market-fundamentals",
         "term_title": "Pre-Market / After-Hours Price",

@@ -2,6 +2,10 @@
 
 {% block title %}Quantamental - Markets{% endblock %}
 
+{% block extra_head %}
+<script src="/static/vendor/plotly/plotly-3.5.0.min.js"></script>
+{% endblock %}
+
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-1 gap-2">
     <h1 class="mb-0">Markets</h1>
@@ -23,10 +27,17 @@
 
 <div id="markets-regions-container"></div>
 
+{% include "partials/sector_performance.html" %}
+
 <script>
 window.MARKETS_DEFAULT_VIEW = {{ default_view | tojson }};
 window.MARKETS_HIDE_US_FUTURES = {{ hide_us_futures | tojson }};
 window.REFRESH_RATE_MS = {{ config.UI_PREFERENCES.REFRESH_RATE | default(60) }} * 1000;
 </script>
 <script src="/static/js/markets.js?v={{ css_version }}"></script>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/chart_fullscreen.js?v={{ css_version }}"></script>
+<script src="/static/js/sector_performance.js?v={{ css_version }}"></script>
 {% endblock %}

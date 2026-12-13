@@ -212,6 +212,20 @@ async function deleteRegistryTicker(ticker) {
     } catch (e) { alert(e.message); }
 }
 
+async function triggerSectorPerformanceRun() {
+    const btn = document.getElementById('sector-performance-run-btn');
+    btn.disabled = true;
+    setStatus('sector-performance-status-msg', 'info', 'Queuing...');
+    try {
+        const { ok, message } = await postJobTrigger('/api/markets/sector-performance/run');
+        setStatus('sector-performance-status-msg', ok ? 'success' : 'warning', message || (ok ? 'Queued.' : 'Not started.'));
+    } catch (error) {
+        setStatus('sector-performance-status-msg', 'error', 'Network error — check server logs.');
+    } finally {
+        setTimeout(() => { btn.disabled = false; }, 4000);
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     const list = document.getElementById('markets-registry-list');
     if (!list) return;
