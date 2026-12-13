@@ -68,3 +68,22 @@ def test_the_error_body_is_capped_at_4_kb():
     with pytest.raises(requests.HTTPError) as caught:
         _fetch(_response(500, b"x" * 20000))
     assert len(caught.value.error_body) == 4096
+
+
+@pytest.mark.parametrize("text", [
+    "Request unsuccessful. Incapsula incident ID: 577000450309695573-123",
+    "  Request unsuccessful. Incapsula incident ID: 12-3\n",
+])
+def test_a_bot_protection_page_is_recognised(text):
+    assert fetch_helpers.is_block_page(text)
+
+
+@pytest.mark.parametrize("text", [
+    None,
+    "",
+    "Request unsuccessful. Incapsula incident ID: abc",
+    "Shares fell. Request unsuccessful. Incapsula incident ID: 1-2",
+    "Request unsuccessful. Incapsula incident ID: 1-2 and a real article follows.",
+])
+def test_other_text_is_not_a_bot_protection_page(text):
+    assert not fetch_helpers.is_block_page(text)

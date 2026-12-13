@@ -38,6 +38,7 @@ SEED = {
     "share-talk.com": (BLOCK_BOTS, "HTTP 403 bot block"),
     "theguardian.com": (BLOCK_BOTS, "HTTP 403 bot block"),
     "upi.com": (BLOCK_BOTS, "HTTP 403 bot block"),
+    "zacks.com": (BLOCK_BOTS, "bot-protection page instead of the article"),
     "247wallst.com": (ALLOW, "full text"),
     "ad-hoc-news.de": (ALLOW, "full text"),
     "cnbc.com": (ALLOW, "full text"),
@@ -45,7 +46,6 @@ SEED = {
     "fool.com": (ALLOW, "full text"),
     "tradersunion.com": (ALLOW, "full text"),
     "tradingview.com": (ALLOW, "full text"),
-    "zacks.com": (ALLOW, "full text"),
 }
 
 

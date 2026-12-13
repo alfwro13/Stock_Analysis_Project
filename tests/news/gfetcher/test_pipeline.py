@@ -11,7 +11,7 @@ import pytest
 import requests
 
 from db.database import get_connection
-from news.gfetcher import article_text, boilerplate, client, pipeline, run_notices, store
+from news.gfetcher import article_text, boilerplate, client, pipeline, publishers, run_notices, store
 from news.gfetcher.client import IPV4, IPV6, Route
 from news.gfetcher.pipeline import FetchSettings, run_fetch
 from news.gfetcher.publishers import ALLOW, AUTO, BLOCK_BOTS, MANUAL
@@ -72,20 +72,20 @@ def _run(**kwargs):
 
 def test_a_run_stores_one_row_per_ticker_and_article(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio", "MSFT": "watchlist"}, indexes=["^FTSE", "GBPUSD=X"])
-    shared = card("https://zacks.com/shared", "Big tech rallies")
+    shared = card("https://fool.com/shared", "Big tech rallies")
     monkeypatch.setattr(client, "fetch_body", FakeGoogle({
-        "AAPL:NASDAQ": quote_page(cards=[card("https://zacks.com/aapl", "Apple beats", "Zacks"), shared]),
+        "AAPL:NASDAQ": quote_page(cards=[card("https://fool.com/aapl", "Apple beats", "Zacks"), shared]),
         "MSFT:NASDAQ": quote_page(cards=[shared]),
         "UKX:INDEXFTSE": quote_page(title="FTSE 100 - Google Finance", cards=[card("https://cnbc.com/ftse", "FTSE falls", "CNBC")]),
     }))
     calls = _publishers(monkeypatch)
     result = _run()
     assert result.status == "ok" and result.tickers_fetched == 3 and result.articles_new == 4
-    assert sorted(calls) == ["https://cnbc.com/ftse", "https://zacks.com/aapl", "https://zacks.com/shared"]
+    assert sorted(calls) == ["https://cnbc.com/ftse", "https://fool.com/aapl", "https://fool.com/shared"]
     rows = _rows()
     assert [(r["ticker"], r["source_list"], r["url"]) for r in rows] == [
-        ("AAPL", "portfolio", "https://zacks.com/aapl"), ("AAPL", "portfolio", "https://zacks.com/shared"),
-        ("MSFT", "watchlist", "https://zacks.com/shared"), ("^FTSE", "index", "https://cnbc.com/ftse"),
+        ("AAPL", "portfolio", "https://fool.com/aapl"), ("AAPL", "portfolio", "https://fool.com/shared"),
+        ("MSFT", "watchlist", "https://fool.com/shared"), ("^FTSE", "index", "https://cnbc.com/ftse"),
     ]
     first = rows[0]
     assert first["body_fetched"] == 1 and first["summary"] == first["full_text"][:pipeline.SUMMARY_CHARS]
@@ -95,11 +95,11 @@ def test_a_run_stores_one_row_per_ticker_and_article(monkeypatch):
 
 def test_a_second_run_downloads_nothing_already_stored(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio"})
-    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://zacks.com/a", "A")])}))
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://fool.com/a", "A")])}))
     calls = _publishers(monkeypatch)
     _run()
     assert _run(min_refetch_minutes=0).articles_new == 0
-    assert calls == ["https://zacks.com/a"]
+    assert calls == ["https://fool.com/a"]
 
 
 def test_paywalled_articles_are_dropped_and_bot_blocked_ones_kept_without_a_body(monkeypatch):
@@ -130,7 +130,7 @@ def test_articles_seen_only_in_fallback_lists_go_to_market(monkeypatch):
 
 def test_the_run_stops_at_the_first_refusal_and_keeps_what_it_got(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio", "KO": "portfolio", "MSFT": "portfolio"})
-    fake = FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://zacks.com/a", "A")]), "KO:": http_error(429)})
+    fake = FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://fool.com/a", "A")]), "KO:": http_error(429)})
     monkeypatch.setattr(client, "fetch_body", fake)
     _publishers(monkeypatch)
     result = _run()
@@ -178,7 +178,7 @@ def test_rotation_is_fair_and_respects_the_refetch_floor(monkeypatch):
 def test_old_articles_are_not_stored_and_expired_google_rows_are_pruned(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio"})
     monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[
-        card("https://zacks.com/new", "New", age="1 hour ago"), card("https://zacks.com/old", "Old", age="2 weeks ago"),
+        card("https://fool.com/new", "New", age="1 hour ago"), card("https://fool.com/old", "Old", age="2 weeks ago"),
     ])}))
     _publishers(monkeypatch)
     conn = get_connection()
@@ -202,7 +202,7 @@ def test_old_articles_are_not_stored_and_expired_google_rows_are_pruned(monkeypa
 def test_the_page_date_replaces_a_coarse_estimate(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio"})
     day = (datetime.now(timezone.utc) - timedelta(days=2)).date()
-    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://zacks.com/a", "A", age="3 days ago")])}))
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://fool.com/a", "A", age="3 days ago")])}))
     _publishers(monkeypatch, article_html(date=f"{day.isoformat()}T08:00:00Z"))
     _run()
     row = _rows()[0]
@@ -219,7 +219,7 @@ def test_a_valid_page_with_no_news_three_runs_running_is_a_layout_suspect(monkey
 
 def test_scoring_runs_only_when_articles_were_added(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio"})
-    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://zacks.com/a", "A")])}))
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://fool.com/a", "A")])}))
     _publishers(monkeypatch)
     scored = []
     monkeypatch.setattr(store, "score_unscored_articles", lambda: scored.append(1))
@@ -231,7 +231,7 @@ def test_scoring_runs_only_when_articles_were_added(monkeypatch):
 def test_a_dual_stack_run_carries_on_over_ipv6_after_ipv4_is_refused(monkeypatch):
     monkeypatch.setattr(client, "configured_routes", lambda: [Route(IPV4, socket.AF_INET), Route(IPV6, socket.AF_INET6, "2001:db8::10")])
     _lists(monkeypatch, {"AAPL": "portfolio", "KO": "portfolio", "MSFT": "portfolio"})
-    page = quote_page(cards=[card("https://zacks.com/x", "X")])
+    page = quote_page(cards=[card("https://fool.com/x", "X")])
     fake = FakeGoogle({"": {socket.AF_INET: http_error(429), socket.AF_INET6: page}})
     monkeypatch.setattr(client, "fetch_body", fake)
     _publishers(monkeypatch)
@@ -292,7 +292,12 @@ def _stories(monkeypatch, pages):
     monkeypatch.setattr(article_text, "fetch_body", fetch)
 
 
+def _allow_zacks():
+    publishers.set_rule("zacks.com", ALLOW, client._now())
+
+
 def test_a_banner_is_removed_before_the_text_and_summary_are_stored(monkeypatch):
+    _allow_zacks()
     _stories(monkeypatch, {"https://zacks.com/a": _page(ZACKS_BANNER + BODY)})
     result = _run()
     row = _rows()[0]
@@ -302,6 +307,7 @@ def test_a_banner_is_removed_before_the_text_and_summary_are_stored(monkeypatch)
 
 
 def test_the_full_or_short_status_is_judged_on_the_cleaned_text(monkeypatch):
+    _allow_zacks()
     long_banner = ZACKS_BANNER[:2] + [f"Cookie category {i}: partners may use this data for measurement." for i in range(8)]
     page = _page(long_banner + ZACKS_BANNER[2:] + BODY[:1])
     _stories(monkeypatch, {"https://zacks.com/a": page})
@@ -322,6 +328,15 @@ def test_walls_are_stored_headline_only_and_teach_the_publisher(monkeypatch):
     assert result.text_statuses == {"blocked": 2}
     publisher = store.load_publishers()["thetimes.com"]
     assert (publisher["blocked_count"], publisher["policy"], publisher["source"]) == (2, BLOCK_BOTS, AUTO)
+
+
+def test_a_bot_protection_page_is_stored_headline_only_as_blocked(monkeypatch):
+    block = "Request unsuccessful. Incapsula incident ID: 577000450309695573-123"
+    _stories(monkeypatch, {"https://fool.com/a": _page([block])})
+    result = _run()
+    row = _rows()[0]
+    assert (row["headline"], row["full_text"], row["summary"], row["body_fetched"]) == ("Story a", None, None, 0)
+    assert result.text_statuses == {"blocked": 1}
 
 
 def test_one_wall_does_not_block_a_new_publisher(monkeypatch):

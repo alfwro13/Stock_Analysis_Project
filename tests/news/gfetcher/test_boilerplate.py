@@ -147,6 +147,16 @@ def test_a_preamble_with_nothing_after_it_leaves_nothing():
     assert strip_known("zacks.com", ZACKS_BANNER) == ""
 
 
+@pytest.mark.parametrize("host", ["zacks.com", "www.fool.com", "never-seen.example"])
+def test_a_bot_protection_page_leaves_nothing_on_any_host(host):
+    assert strip_known(host, "Request unsuccessful. Incapsula incident ID: 577000450309695573-123") == ""
+
+
+def test_an_article_quoting_the_bot_protection_phrase_is_kept():
+    text = "The site showed 'Request unsuccessful. Incapsula incident ID: 5-1' to readers.\n" + ARTICLE
+    assert strip_known("fool.com", text) == text
+
+
 def test_empty_text_stays_empty():
     assert strip_known("zacks.com", "") == ""
 

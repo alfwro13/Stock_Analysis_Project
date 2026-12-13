@@ -1,4 +1,5 @@
 import ipaddress
+import re
 import socket
 import sys
 import threading
@@ -14,7 +15,13 @@ DEFAULT_MAX_BODY_BYTES = 2 * 1024 * 1024
 _REQUEST_TIMEOUT_SECONDS = 15
 _MAX_ADDRESS_ATTEMPTS = 3
 _ERROR_BODY_MAX_BYTES = 4096
+_BLOCK_PAGE_RE = re.compile(r"\s*Request unsuccessful\. Incapsula incident ID: [\d-]+\s*")
 _import_lock = threading.Lock()
+
+
+def is_block_page(text: Optional[str]) -> bool:
+    """True when the extracted text is a bot-protection page that a publisher serves with HTTP 200 in place of the article."""
+    return bool(text) and _BLOCK_PAGE_RE.fullmatch(text) is not None
 
 
 class FetchRefused(ValueError):

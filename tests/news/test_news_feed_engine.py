@@ -16,7 +16,7 @@ from unittest.mock import patch, MagicMock
 import pytest
 import requests
 
-pytestmark = pytest.mark.restore_tables("data_migrations", "news_articles")
+pytestmark = pytest.mark.restore_tables("data_migrations", "news_articles", "gfetcher_publishers")
 
 from db import database
 from db import schema as _db_schema
@@ -136,6 +136,18 @@ class TestFetchFullText:
         with patch("news.news_feed_engine.fetch_body", return_value=""), caplog.at_level(logging.DEBUG):
             assert _fetch_full_text("https://publisher.example/a") is None
         assert not [r for r in caplog.records if r.name.startswith("trafilatura")]
+
+    def test_a_bot_protection_page_returns_none(self):
+        block = "Request unsuccessful. Incapsula incident ID: 577000450309695573-123"
+        with patch("news.news_feed_engine.fetch_body", return_value="<html>x</html>"), \
+             patch("trafilatura.extract", return_value=block):
+            assert _fetch_full_text("https://publisher.example/a") is None
+
+    def test_an_article_quoting_the_bot_protection_phrase_is_kept(self):
+        text = "Readers saw Request unsuccessful. Incapsula incident ID: 1-2 on the site."
+        with patch("news.news_feed_engine.fetch_body", return_value="<html>x</html>"), \
+             patch("trafilatura.extract", return_value=text):
+            assert _fetch_full_text("https://publisher.example/a") == text
 
     def test_fetch_failure_returns_none(self):
         with patch("news.news_feed_engine.fetch_body", side_effect=Exception("TLS handshake failed")):
@@ -314,6 +326,29 @@ class TestMentionsTickerCurrencyAmounts:
     def test_a_real_symbol_mention_still_counts(self, headline):
         assert mentions_ticker("NOK", self.NOK, headline, "")
 
+    @pytest.mark.parametrize("headline", [
+        "CFO buys approximately NOK 300,000 worth of shares in Appear through related party",
+        "IDEX Contemplates Raising NOK 80M at NOK 11 per Share",
+        "Acceptances For 15,921,658 Shares At NOK 58.42 Per Share",
+        "Technologies To Buy Shares At NOK 25.00 Per Share In Offering",
+        "Priced at 58.42 NOK per share",
+    ])
+    def test_a_bare_money_amount_is_not_a_mention(self, headline):
+        assert not mentions_ticker("NOK", self.NOK, headline, "")
+
+    @pytest.mark.parametrize("headline", [
+        "NOK 5% higher on 5G deal",
+        "NOK 5.5% higher",
+        "NOK 2026 outlook raised",
+        "NOK 52-week high",
+        "NOK 5.83 a share, says Nokia",
+    ])
+    def test_a_figure_that_is_not_money_keeps_the_mention(self, headline):
+        assert mentions_ticker("NOK", self.NOK, headline, "")
+
+    def test_a_symbol_that_is_not_a_currency_code_is_unaffected(self):
+        assert mentions_ticker("MSFT", "Microsoft Corporation", "MSFT 300 price target", "")
+
     def test_an_amount_and_a_real_mention_in_the_same_text_counts(self):
         assert mentions_ticker("NOK", self.NOK, "Hydro targets 49B NOK; NOK shares rally", "")
 
@@ -491,6 +526,73 @@ class TestFetchTickerNews:
         assert [r.getMessage() for r in caplog.records if "skipped" in r.getMessage()] == [
             "News Feed: skipped 2 Yahoo article(s) for ZZNEWSF that name neither its symbol nor its company."
         ]
+
+
+class TestBlockPageMigration:
+    _NAME = "news_articles_block_pages_cleared"
+    _BLOCK = "Request unsuccessful. Incapsula incident ID: 577000450309695573-123"
+
+    def _insert(self, conn, article_id, summary, full_text, score):
+        conn.execute(
+            "INSERT INTO news_articles (article_id, ticker, company_name, source_list, headline, summary, full_text, body_fetched, "
+            "sentiment_score, sentiment_label, url, publisher, published_at, is_premium, fetched_at) "
+            "VALUES (?, 'ZZBLK', 'Blk Co', 'portfolio', 'h', ?, ?, 1, ?, 'Neutral', '', 'zacks.com', 1, 0, 1)",
+            (article_id, summary, full_text, score),
+        )
+
+    def _set_rule(self, conn, policy, source, reason):
+        conn.execute("DELETE FROM gfetcher_publishers WHERE domain = 'zacks.com'")
+        conn.execute(
+            "INSERT INTO gfetcher_publishers (domain, policy, source, reason, updated_at) VALUES ('zacks.com', ?, ?, ?, 'x')",
+            (policy, source, reason),
+        )
+
+    def _rule(self, conn):
+        row = conn.execute("SELECT policy, source, reason FROM gfetcher_publishers WHERE domain = 'zacks.com'").fetchone()
+        return tuple(row)
+
+    def test_clears_block_pages_and_the_untouched_seed_rule_once(self):
+        conn = database.get_connection()
+        try:
+            conn.execute("DELETE FROM data_migrations WHERE name = ?", (self._NAME,))
+            self._insert(conn, "zzblk-1", self._BLOCK, self._BLOCK, 0.1)
+            self._insert(conn, "zzblk-2", "A real summary.", "A real article text.", 0.4)
+            self._insert(conn, "zzblk-3", "Quotes Request unsuccessful. Incapsula incident ID: 1-2 inside.", "Longer real text.", 0.2)
+            self._insert(conn, "zzblk-5", "Yahoo summary kept.", self._BLOCK, 0.5)
+            self._set_rule(conn, "allow", "manual", "full text")
+            conn.commit()
+            _db_schema.migrate_db(conn, conn.cursor())
+
+            def stored(article_id):
+                row = conn.execute("SELECT summary, full_text, body_fetched, sentiment_score, sentiment_label FROM news_articles WHERE article_id = ?", (article_id,)).fetchone()
+                return tuple(row)
+
+            assert stored("zzblk-1") == (None, None, 0, None, None)
+            assert stored("zzblk-2") == ("A real summary.", "A real article text.", 1, 0.4, "Neutral")
+            assert stored("zzblk-3")[3] == 0.2
+            assert stored("zzblk-5") == ("Yahoo summary kept.", None, 0, None, None)
+            assert self._rule(conn) == ("block_bots", "manual", "bot-protection page instead of the article")
+            assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = ?", (self._NAME,)).fetchone()[0] == 1
+
+            self._insert(conn, "zzblk-4", self._BLOCK, self._BLOCK, 0.3)
+            self._set_rule(conn, "allow", "manual", "full text")
+            conn.commit()
+            _db_schema.migrate_db(conn, conn.cursor())
+            assert stored("zzblk-4")[0] == self._BLOCK
+            assert self._rule(conn)[0] == "allow"
+        finally:
+            conn.close()
+
+    def test_keeps_a_rule_the_operator_set(self):
+        conn = database.get_connection()
+        try:
+            conn.execute("DELETE FROM data_migrations WHERE name = ?", (self._NAME,))
+            self._set_rule(conn, "allow", "manual", "set in Settings")
+            conn.commit()
+            _db_schema.migrate_db(conn, conn.cursor())
+            assert self._rule(conn) == ("allow", "manual", "set in Settings")
+        finally:
+            conn.close()
 
 
 class TestOffTopicYahooMigration:
