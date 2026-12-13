@@ -133,6 +133,7 @@ _COUNTRY_CODE_TO_CURRENCY: Dict[str, str] = {
     "CN": "CNY", "JP": "JPY", "KR": "KRW", "HK": "HKD", "TW": "TWD", "SG": "SGD", "IN": "INR", "ID": "IDR", "MY": "MYR",
     "TH": "THB", "PH": "PHP", "VN": "VND", "IL": "ILS", "AE": "AED", "SA": "SAR", "QA": "QAR", "KW": "KWD",
     "AU": "AUD", "NZ": "NZD", "BR": "BRL", "CL": "CLP", "CO": "COP", "PE": "PEN", "AR": "ARS", "ZA": "ZAR", "EG": "EGP", "NG": "NGN",
+    "UY": "UYU", "AZ": "AZN", "GE": "GEL", "MO": "MOP", "BM": "BMD", "KY": "KYD", "BS": "BSD", "VG": "USD",
 }
 _HEDGED_NAME_RE = re.compile(r"(?:\b([A-Z]{3})[ -]+)?\b(?:Hedged|HEDGED|hedged|Hdg|HDG)\b|\b([A-Z]{3})H\b")
 _UNKNOWN_CURRENCY = "UNKNOWN"
