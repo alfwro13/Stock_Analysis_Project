@@ -33,7 +33,7 @@ lxml
 cssselect
 html5lib
 trafilatura>=2.4.0
-transformers>=5.26.0
+transformers>=5.27.0
 torch>=2.15.0
 hmmlearn>=0.3.3
 psutil>=7.2.2
