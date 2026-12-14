@@ -27,7 +27,7 @@ matplotlib==3.11.2
 pillow>=13.0.0
 scipy>=1.18.1
 joblib==1.6.0
-scikit-learn==1.9.1
+scikit-learn==1.10.0
 xgboost>=3.4.1
 lxml
 cssselect
