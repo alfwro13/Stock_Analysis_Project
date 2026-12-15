@@ -576,6 +576,27 @@ class TestLiveSessionWeekChange:
         frame = self._frame(end="2026-11-23")
         assert self._change(frame, 150.0, in_session=False) is None
 
+    def _fund_change(self, frame, price, previous_close, **kwargs):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame), ExitStack() as stack:
+            for ctx in self._clock(in_session=False, today=date(2026, 11, 24), after_close=True):
+                stack.enter_context(ctx)
+            return session_window_change_pct("AAA", price, previous_close=previous_close, **kwargs)
+
+    def test_a_price_one_session_ahead_of_stored_history_measures_from_the_close_five_sessions_before_its_session(self):
+        frame = self._frame()
+        assert frame["Close"].iloc[-1] == 190.0 and frame["Close"].iloc[-5] == 150.0
+        assert self._fund_change(frame, 195.0, previous_close=190.0) == (30.0, True)
+        assert self._fund_change(frame, 195.0, previous_close=190.0 * (1 + 5e-5)) == (30.0, True)
+
+    def test_none_when_the_previous_close_is_not_the_last_stored_close(self):
+        assert self._fund_change(self._frame(), 195.0, previous_close=185.0) is None
+
+    def test_none_without_a_previous_close(self):
+        assert self._fund_change(self._frame(), 195.0, previous_close=None) is None
+
+    def test_none_when_the_history_is_shorter_than_the_window_for_an_ahead_price(self):
+        assert self._fund_change(self._frame(periods=4), 195.0, previous_close=190.0 - 60.0) is None
+
     def test_portfolio_five_day_anchor_is_the_same_close_in_session_and_after_the_close_and_the_sixth_bar_back_otherwise(self, anchor_files):
         frame = self._frame()
         today = self.SESSION_DAY

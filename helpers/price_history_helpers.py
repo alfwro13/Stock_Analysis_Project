@@ -202,8 +202,8 @@ def last_session_change(ticker: str, price: float, sessions: int = 1) -> Optiona
     return _settled_change(load_daily_close(ticker, read_only=True, tail=sessions + 1), price, sessions)
 
 
-def session_window_change_pct(ticker: str, price: float, sessions: int = MCP_WEEK_CHANGE_SESSIONS) -> Optional[Tuple[float, bool]]:
-    """(change %, is_live) over `sessions` sessions: the settled move when stored history ends at `price` (is_live False), else the move from the close `sessions` sessions before today's session while today's session is open or closed but not yet stored (is_live True: the price is not a stored close), else the settled move ending at the stored bar `price` equals among the newest LAGGING_PRICE_MAX_BARS bars before the last (is_live False: a fund NAV reaches the stored history at the nightly write before the Market Pulse catches up), else the live move when today's stored bar is not at `price` (is_live True: the first nightly write after the close can store a close the Market Pulse has not reached); None otherwise."""
+def session_window_change_pct(ticker: str, price: float, sessions: int = MCP_WEEK_CHANGE_SESSIONS, previous_close: Optional[float] = None) -> Optional[Tuple[float, bool]]:
+    """(change %, is_live) over `sessions` sessions: the settled move when stored history ends at `price` (is_live False), else the move from the close `sessions` sessions before today's session while today's session is open or closed but not yet stored (is_live True: the price is not a stored close), else the settled move ending at the stored bar `price` equals among the newest LAGGING_PRICE_MAX_BARS bars before the last (is_live False: a fund NAV reaches the stored history at the nightly write before the Market Pulse catches up), else the live move when today's stored bar is not at `price` (is_live True: the first nightly write after the close can store a close the Market Pulse has not reached), else the move from the close `sessions` sessions before the quote's session when `previous_close` (the quote's own previous close) is the last stored close (is_live True: a fund NAV reaches the Market Pulse one session before its bar is stored); None otherwise."""
     close = load_daily_close(ticker, read_only=True, tail=sessions + 1 + LAGGING_PRICE_MAX_BARS)
     settled = _settled_change(None if close is None else close.tail(sessions + 1), price, sessions)
     if settled is not None:
@@ -220,6 +220,10 @@ def session_window_change_pct(ticker: str, price: float, sessions: int = MCP_WEE
     if close is not None and len(close) > sessions and close.index[-1].date() == exchange_local_date(history_exchange(ticker)):
         anchor = _live_session_anchor(ticker, close.iloc[:-1].tail(sessions), sessions)
         if anchor is not None and anchor > 0:
+            return round(pct_from_anchor(price, anchor), 6), True
+    if previous_close is not None and close is not None and len(close) >= sessions and math.isclose(float(close.iloc[-1]), previous_close, rel_tol=1e-4):
+        anchor = float(close.iloc[-sessions])
+        if anchor > 0:
             return round(pct_from_anchor(price, anchor), 6), True
     return None
 
