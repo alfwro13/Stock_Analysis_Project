@@ -212,6 +212,24 @@ class TestRequest:
         assert len(fake.calls) == 2
         assert stats()[0]["failed"] == 1
 
+    def test_data_unavailable_is_recorded_ok_and_the_caller_gets_no_data(self, monkeypatch):
+        vendor(monkeypatch, http_error(404, "data-unavailable"))
+        assert lsedata.ADAPTER.earnings_calendar("BP.L") == []
+        row = stats()[0]
+        assert (row["calls"], row["ok"], row["failed"]) == (1, 1, 0)
+
+    def test_data_unavailable_still_raises_from_request(self, monkeypatch):
+        vendor(monkeypatch, http_error(404, "data-unavailable"))
+        with pytest.raises(lsedata.LseDataError) as raised:
+            lsedata.request("reference/export", {}, dataset="earnings_dates")
+        assert raised.value.code == "data-unavailable"
+
+    def test_a_server_error_is_still_recorded_failed(self, monkeypatch):
+        vendor(monkeypatch, http_error(500))
+        assert lsedata.ADAPTER.earnings_calendar("BP.L") is None
+        row = stats()[0]
+        assert (row["calls"], row["ok"], row["failed"]) == (1, 0, 1)
+
     def test_the_key_never_reaches_logs_or_exception_text(self, monkeypatch, caplog):
         vendor(monkeypatch, http_error(401, "key-unknown"), requests.ConnectionError("connect failed for key " + KEY))
         caplog.set_level(logging.DEBUG)

@@ -1679,7 +1679,7 @@ Returns daily call counts of one data source (`yahoo`, `finviz` or `lsedata`) fo
 | `total_calls` | Calls counted by the source's gate |
 | `ipv4_calls` / `ipv6_calls` | Calls routed via IPv4 or IPv6 |
 | `rate_limited` | Calls that received a rate-limit answer. For Yahoo Finance this includes calls that returned normally because `yf.download` swallowed a per-ticker 429 (the 429 circuit breaker tripped while the call ran, so every call overlapping a trip is counted) |
-| `failed` | Calls that raised a non-rate-limit error |
+| `failed` | Calls that raised a non-rate-limit error; an LSE Data answer that it has no data for the symbol (`data-unavailable`) is an answered call, counted as ok |
 | `lib_logged_errors` | Yahoo Finance only: ERROR-level lines the `yfinance` library itself logged during a call without raising (for example no data for the requested range); they never count as `failed` but explain "yfinance" ERROR lines in the Log Viewer |
 | `rows` | LSE Data only: rows the vendor charged that day |
 
