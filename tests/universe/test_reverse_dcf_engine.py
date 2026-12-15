@@ -256,14 +256,29 @@ class TestLoadStatementHistory:
             "balance_sheet": {},
         }
         (tmp_path / "ZZHIST.json").write_text(json.dumps(data))
-        with patch.object(eng, "FORENSIC_DIR", tmp_path):
+        with patch("universe.forensic_engine.FORENSIC_DIR", tmp_path):
             history = eng.load_statement_history("ZZHIST")
         assert history["fcf"] == [10.0, 30.0]
         assert history["revenue"] == [100.0, 150.0, 200.0]
         assert history["margins"] == pytest.approx([0.1, 0.15])
 
+    def test_revenue_comes_from_a_file_without_total_revenue(self, tmp_path):
+        data = {
+            "cashflow": {"2022-12-31": {"Free Cash Flow": 10.0}, "2023-12-31": {"Free Cash Flow": 30.0}},
+            "financials": {
+                "2022-12-31": {"Gross Profit": 40.0, "Cost Of Revenue": 60.0},
+                "2023-12-31": {"Operating Revenue": 200.0},
+            },
+            "balance_sheet": {},
+        }
+        (tmp_path / "ZZHISTREV.json").write_text(json.dumps(data))
+        with patch("universe.forensic_engine.FORENSIC_DIR", tmp_path):
+            history = eng.load_statement_history("ZZHISTREV")
+        assert history["revenue"] == [100.0, 200.0]
+        assert history["margins"] == pytest.approx([0.1, 0.15])
+
     def test_missing_file_gives_empty_lists(self, tmp_path):
-        with patch.object(eng, "FORENSIC_DIR", tmp_path):
+        with patch("universe.forensic_engine.FORENSIC_DIR", tmp_path):
             assert eng.load_statement_history("ZZNONE") == _history()
 
 
@@ -343,7 +358,7 @@ def dirs(tmp_path, monkeypatch):
     fundamentals.mkdir()
     forensic.mkdir()
     monkeypatch.setattr(eng, "FUNDAMENTALS_DIR", fundamentals)
-    monkeypatch.setattr(eng, "FORENSIC_DIR", forensic)
+    monkeypatch.setattr("universe.forensic_engine.FORENSIC_DIR", forensic)
     monkeypatch.setattr("config.FUNDAMENTALS_DIR", fundamentals)
     monkeypatch.setattr(eng, "risk_free_rate", _rate)
     return fundamentals, forensic

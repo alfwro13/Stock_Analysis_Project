@@ -2,8 +2,8 @@
 import logging
 import math
 import threading
-from datetime import datetime
-from typing import Optional
+from datetime import date, datetime
+from typing import Callable, Optional
 
 try:
     import pandas as pd
@@ -178,6 +178,39 @@ def calculate_peter_lynch_peg(
         return None
 
     return pe_for_lynch / total_growth_yield
+
+
+# A 52/53-week fiscal year ends a few days off the calendar date another source lists.
+_REVENUE_BACKUP_MATCH_DAYS = 14
+
+
+def _finite(value) -> Optional[float]:
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(f) or math.isinf(f) else f
+
+
+def with_total_revenue(financials: dict, backup: Optional[Callable[[], dict]] = None) -> dict:
+    """A stored Yahoo income statement ({period: {line: value}}) with Total Revenue filled in each year Yahoo omits it: Gross Profit + Cost Of Revenue, else Operating Revenue (both matched Yahoo's own Total Revenue within 0.1%; Operating Revenue alone differs for some companies, so the sum comes first), else the revenue `backup()` gives ({period end: value}, read only when needed) for a fiscal year ending within _REVENUE_BACKUP_MATCH_DAYS."""
+    backup_dates = None
+    filled = {}
+    for period, items in financials.items():
+        items = dict(items or {})
+        if _finite(items.get("Total Revenue")) is None:
+            gross, cost = _finite(items.get("Gross Profit")), _finite(items.get("Cost Of Revenue"))
+            rebuilt = gross + cost if gross is not None and cost is not None else _finite(items.get("Operating Revenue"))
+            if rebuilt is None and backup is not None:
+                if backup_dates is None:
+                    backup_dates = {date.fromisoformat(str(k)[:10]): v for k, v in backup().items() if _finite(v) is not None}
+                end = date.fromisoformat(str(period)[:10])
+                near = [v for d, v in backup_dates.items() if abs((d - end).days) <= _REVENUE_BACKUP_MATCH_DAYS]
+                rebuilt = float(near[0]) if len(near) == 1 else None
+            if rebuilt is not None:
+                items["Total Revenue"] = rebuilt
+        filled[period] = items
+    return filled
 
 
 def _fs(df, key: str, col: int = 0) -> Optional[float]:
