@@ -64,7 +64,7 @@
 
             <div class="term-box">
                 <span class="term-title">Data Source Health Warning</span>
-                <p>A <strong>Data Source Health Warning</strong> is a notification from Finviz or LSE Data about a problem that needs attention: a refusal that starts a cooldown (Finviz 403, 429 or a block page; LSE Data 429), LSE Data refusing the API key, or Finviz changing its page layout (a redirect, or three page parses failing in a row). It fires once per problem episode and is not repeated while the episode lasts. The episode ends, and the warning can fire again, only when the source next succeeds, or, for a refused key, when a new key is saved; a new day does not re-arm it. It goes to the log and the in-app notification centre by default, not to Nextcloud Talk, and can be routed in Notification Settings.</p>
+                <p>A <strong>Data Source Health Warning</strong> is a notification from Finviz or LSE Data about a problem that needs attention: a refusal that starts a cooldown (Finviz 403, 429 or a block page; LSE Data 429), LSE Data refusing the API key, or Finviz changing its page layout or addresses (three requests redirected, or three page parses failing, in a row). It fires once per problem episode and is not repeated while the episode lasts. The episode ends, and the warning can fire again, only when the source next succeeds, or, for a refused key, when a new key is saved; a new day does not re-arm it. It goes to the log and the in-app notification centre by default, not to Nextcloud Talk, and can be routed in Notification Settings.</p>
             </div>
 
             <div class="term-box">

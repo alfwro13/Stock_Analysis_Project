@@ -17,6 +17,7 @@ SUCCESS_CLEARS = (COOLDOWN, KEY_REFUSED)
 _lock = threading.Lock()
 _open: Optional[set] = None
 _parse_failures: dict = {}
+_redirects: dict = {}
 
 
 def _open_episodes() -> set:
@@ -71,6 +72,20 @@ def parse_failed(source: str, label: str) -> None:
     if failures >= DATA_SOURCE_LAYOUT_FAILURES_TO_ALERT:
         report(source, LAYOUT, f"{label} pages failed to parse {failures} times in a row: the site may have changed its page layout, "
                                f"and {label} data fails until the parser is updated.")
+
+
+def redirected(source: str, label: str) -> None:
+    """One redirected page is usually a single moved or renamed listing; a run of them means the site's addresses changed."""
+    with _lock:
+        _redirects[source] = _redirects.get(source, 0) + 1
+        redirects = _redirects[source]
+    if redirects >= DATA_SOURCE_LAYOUT_FAILURES_TO_ALERT:
+        report(source, LAYOUT, f"{label} redirected {redirects} requests in a row: its page addresses may have changed, and {label} data fails until the adapter is updated.")
+
+
+def answered(source: str) -> None:
+    with _lock:
+        _redirects[source] = 0
 
 
 def parse_ok(source: str) -> None:

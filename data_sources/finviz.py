@@ -191,13 +191,14 @@ class _GateSession:
                 self._refused(e, response_headers)
             except FetchRedirected:
                 GATE.record_call(interface, "failed", dataset=SOURCE)
-                logger.warning("finviz redirected a request; its URLs may have changed (data_sources.finviz.PATH_REWRITES)")
-                health.report(SOURCE, health.LAYOUT, f"{LABEL} redirected a request: its page addresses may have changed, and {LABEL} data fails until the adapter is updated.")
+                logger.info("finviz redirected a request; if it repeats, its URLs may have changed (data_sources.finviz.PATH_REWRITES)")
+                health.redirected(SOURCE, LABEL)
                 raise FinvizError(None, "redirected") from None
             except (requests.RequestException, FetchRefused, OSError) as e:
                 GATE.record_call(interface, "failed", dataset=SOURCE)
                 raise FinvizError(None, type(e).__name__) from None
         self.answered += 1
+        health.answered(SOURCE)
         return _Response(body, response_headers)
 
     def _refused(self, error: requests.HTTPError, headers: dict) -> None:
@@ -205,6 +206,7 @@ class _GateSession:
         body = (getattr(error, "error_body", b"") or b"").decode("utf-8", "replace")
         if status == 404:
             GATE.record_call(self.interface, "ok", dataset=SOURCE)
+            health.answered(SOURCE)
             raise FinvizNotListed() from None
         if status in (403, 429) or _is_wall(status or 0, headers, body):
             self._blocked(status, headers)
