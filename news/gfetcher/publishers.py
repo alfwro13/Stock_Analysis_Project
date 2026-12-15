@@ -114,6 +114,11 @@ class PublisherPolicy:
 POLICIES = (ALLOW, BLOCK_PAYWALL, BLOCK_BOTS)
 
 
+def refuses_text(url: str, now: datetime) -> bool:
+    """True when the publisher rules keep the article text from being downloaded (headline only or dropped)."""
+    return PublisherPolicy(now).decide(url) != FETCH
+
+
 def list_rules(now: datetime) -> list[dict]:
     """Every publisher rule, the seeded ones included, sorted by domain."""
     policy = PublisherPolicy(now)
