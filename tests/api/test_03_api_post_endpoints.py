@@ -530,6 +530,29 @@ def test_post_settings_with_risk_orchestrator(client, step_up_headers):
 
 
 @pytest.mark.api
+def test_post_settings_anomaly_alerts_round_trips(client, step_up_headers):
+    """NOTIFICATIONS.ANOMALY_ALERTS ENABLED and THRESHOLD must persist without dropping sibling keys."""
+    import config as _config
+    original = _config.load_config().get("NOTIFICATIONS", {}).get("ANOMALY_ALERTS", {})
+    try:
+        resp = client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {"ENABLED": False, "THRESHOLD": 0.55}}}, headers=step_up_headers)
+        assert resp.status_code == 200, resp.text
+        saved = _config.load_config()["NOTIFICATIONS"]
+        assert saved["ANOMALY_ALERTS"]["ENABLED"] is False
+        assert saved["ANOMALY_ALERTS"]["THRESHOLD"] == 0.55
+        assert "CRASH_ALERTS" in saved
+    finally:
+        client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {k: original[k] for k in ("ENABLED", "THRESHOLD") if k in original}}}, headers=step_up_headers)
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("value", [1.5, -0.1])
+def test_post_settings_rejects_out_of_range_anomaly_threshold(client, step_up_headers, value):
+    resp = client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {"THRESHOLD": value}}}, headers=step_up_headers)
+    assert resp.status_code == 422, resp.text
+
+
+@pytest.mark.api
 def test_post_settings_with_xray_risk_cache_time_round_trips(client, step_up_headers):
     """SCHEDULING.XRAY_RISK_CACHE must be a field of SchedulingConfig, or Pydantic drops the X-ray Risk Cache run time on every save."""
     import config as _config
