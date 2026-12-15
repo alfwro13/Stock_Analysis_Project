@@ -193,11 +193,44 @@ class TestFinviz:
         finviz.quote_page("AAPL")
         assert alert_rows() == ["finviz:cooldown"]
 
-    def test_a_redirect_reports_layout(self, notes, finviz_env, monkeypatch):
+    def test_a_single_redirect_reports_nothing(self, notes, finviz_env, monkeypatch):
         tf.serve(monkeypatch, tf.FetchRedirected("redirect", "https://finviz.com/elsewhere"))
         assert finviz.quote_page("AAPL") is None
+        assert alert_rows() == [] and notes == []
+
+    def test_two_redirects_in_a_row_report_nothing_and_the_third_reports_layout(self, notes, finviz_env, monkeypatch):
+        moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")
+        tf.serve(monkeypatch, moved, moved)
+        finviz.quote_page("AAPL")
+        finviz.quote_page("AAPL")
+        assert alert_rows() == [] and notes == []
+        tf.serve(monkeypatch, moved)
+        finviz.quote_page("AAPL")
         assert alert_rows() == ["finviz:layout"]
         assert len(notes) == 1
+        assert "redirected 3 requests in a row" in notes[0][2]
+
+    def test_an_answered_request_resets_the_redirect_count(self, notes, finviz_env, monkeypatch):
+        moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")
+        tf.serve(monkeypatch, moved, moved)
+        finviz.quote_page("AAPL")
+        finviz.quote_page("AAPL")
+        tf.serve(monkeypatch, tf.page("AAPL.html"))
+        assert finviz.quote_page("AAPL") is not None
+        tf.serve(monkeypatch, moved)
+        finviz.quote_page("AAPL")
+        assert alert_rows() == [] and notes == []
+
+    def test_a_404_between_redirects_resets_the_redirect_count(self, notes, finviz_env, monkeypatch):
+        moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")
+        tf.serve(monkeypatch, moved, moved)
+        finviz.quote_page("AAPL")
+        finviz.quote_page("AAPL")
+        tf.serve(monkeypatch, tf.http_error(404))
+        finviz.quote_page("AAPL")
+        tf.serve(monkeypatch, moved)
+        finviz.quote_page("AAPL")
+        assert alert_rows() == [] and notes == []
 
     def test_three_unparseable_quote_pages_report_layout_and_a_good_one_closes_it(self, notes, finviz_env, monkeypatch):
         broken = tf.page("AAPL.html").replace(">Prev Close<", ">Previous Close<", 1)

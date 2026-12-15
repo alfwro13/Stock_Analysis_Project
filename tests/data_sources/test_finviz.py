@@ -406,11 +406,12 @@ class TestBlocks:
         assert finviz.quote_page("AAPL") is None
         assert seen == [finviz.MAX_COOLDOWN_SECONDS]
 
-    def test_a_redirect_is_a_failure_with_a_warning(self, monkeypatch, caplog):
+    def test_a_redirect_is_a_failure_logged_at_info(self, monkeypatch, caplog):
         serve(monkeypatch, FetchRedirected("redirect", "https://finviz.com/elsewhere"))
-        with caplog.at_level("WARNING", logger="data_sources.finviz"):
+        with caplog.at_level("INFO", logger="data_sources.finviz"):
             assert finviz.quote_page("AAPL") is None
         assert "redirected" in caplog.text
+        assert {r.levelname for r in caplog.records if "redirected" in r.getMessage()} == {"INFO"}
         assert not finviz.GATE.cooling
         assert stats()[0]["failed"] == 1
 
