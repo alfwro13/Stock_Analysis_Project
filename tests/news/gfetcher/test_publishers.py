@@ -37,6 +37,16 @@ def test_seeded_rules(url, decision):
     assert PublisherPolicy(NOW).decide(url) == decision
 
 
+@pytest.mark.parametrize("url,refused", [
+    ("https://www.barrons.com/a", True),
+    ("https://www.zacks.com/a", True),
+    ("https://www.fool.com/a", False),
+    ("https://never-seen.example/a", False),
+])
+def test_refuses_text(url, refused):
+    assert publishers.refuses_text(url, NOW) is refused
+
+
 def test_the_seed_is_written_once_and_manual_rules_are_not_relearned():
     policy = PublisherPolicy(NOW)
     policy.record("https://www.benzinga.com/a", "full")
