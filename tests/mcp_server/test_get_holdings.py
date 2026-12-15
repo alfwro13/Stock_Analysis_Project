@@ -89,7 +89,7 @@ class TestGetHoldings:
         assert "0.07 = 7%" in units and "fraction points" in units and "equity-based" in units and "Priced for Perfection" in units
 
     def test_week_change_is_the_five_session_move_with_a_live_flag(self, mcp_client, holdings_book):
-        def change(ticker, price, sessions):
+        def change(ticker, price, sessions, previous_close=None):
             assert sessions == 5
             return (12.3456789, False) if ticker == "ZZMCPA" else (-3.21, True) if ticker == "ZZMCPU" else None
         with patch("mcp_server.tools.get_holdings.session_window_change_pct", side_effect=change):
@@ -102,6 +102,16 @@ class TestGetHoldings:
         line = next(m for m in data["missing"] if "week_change_pct" in m)
         assert "ZZMCPB" in line and "ZZMCPA" not in line
         assert "week_change_pct" in tool_units(mcp_client, "get_holdings") and "week_change_is_live" in tool_units(mcp_client, "get_holdings")
+
+    def test_week_change_is_given_the_quotes_previous_close(self, mcp_client, holdings_book):
+        seen = {}
+
+        def change(ticker, price, sessions, previous_close=None):
+            seen[ticker] = (price, previous_close)
+            return None
+        with patch("mcp_server.tools.get_holdings.session_window_change_pct", side_effect=change):
+            self._rows(mcp_client)
+        assert seen["ZZMCPA"][0] == 120.0 and seen["ZZMCPA"][1] == pytest.approx(118.5)
 
     def test_week_change_missing_line_names_only_tickers_without_a_value(self, mcp_client, holdings_book):
         with patch("mcp_server.tools.get_holdings.session_window_change_pct", return_value=None):
