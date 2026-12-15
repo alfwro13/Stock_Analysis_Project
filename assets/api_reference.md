@@ -108,6 +108,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | MCP problem resolution | `resolution` at most 500 characters (`MCP_PROBLEM_RESOLUTION_MAX_CHARS`) (`422`) | `POST /api/mcp-problems/{id}/status`, `POST /api/mcp-problems/dismiss` |
 | MCP problem bulk dismissal | `ids` 1 to 200 integers (`MCP_PROBLEM_ROWS`), each 1 to 2147483647 (`422`) | `POST /api/mcp-problems/dismiss` |
 | MCP report arguments | `observed` and `why` of the MCP tool `report_data_issue`: at most 4000 characters each (`MCP_REPORT_ARG_MAX_CHARS`); `field` at most 64 (`MCP_REPORT_FIELD_MAX_CHARS`); stored clipped to one line | MCP tool `report_data_issue` |
+| Anomaly alert threshold | `NOTIFICATIONS.ANOMALY_ALERTS.THRESHOLD` from 0 to 1 (`422`) | `POST /api/settings` |
 | MCP public host | 253 characters (`MCP_PUBLIC_HOST_MAX_CHARS`); allowed networks 16 (`MCP_REMOTE_CIDRS_MAX`) (`422`) | `POST /api/settings` |
 | Column lists | 200 keys per list (the registry holds about 100 per page), key 64 characters | `POST /api/ui-preferences/columns`, a View's `columns`/`column_order` |
 | Google News Fetcher settings (`SCHEDULING.GFETCHER`) | interval 15/20/30/60 min; scopes `portfolio`/`watchlist`/`indexes`; tickers per run 1-50 (`GFETCHER_MAX_TICKERS_PER_RUN`); daily request budget 1-1,000 (`GFETCHER_MAX_REQUESTS_PER_DAY`); minimum gap 3-60 s (`GFETCHER_MIN_DELAY_SECONDS`, `GFETCHER_MAX_DELAY_SECONDS`); articles per ticker 1-30 (`GFETCHER_MAX_PER_TICKER`); retention 1-30 days (`422`) | `POST /api/settings` |

@@ -650,6 +650,10 @@ async function saveSettings(silent = false) {
             }
         },
         "NOTIFICATIONS": {
+            "ANOMALY_ALERTS": {
+                "ENABLED": document.getElementById('ANOMALY_ALERTS_ENABLED').checked,
+                "THRESHOLD": parseFloat(document.getElementById('ANOMALY_ALERTS_THRESHOLD').value)
+            },
             "MARKET_SENTIMENT": {
                 "ENABLED": document.getElementById('FNG_ENABLED').checked,
                 "TIME": document.getElementById('FNG_TIME').value,
