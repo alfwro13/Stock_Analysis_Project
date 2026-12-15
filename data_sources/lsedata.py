@@ -131,6 +131,8 @@ def request(path: str, params: dict, *, dataset: str, download: bool = False) ->
                 GATE.trip(code, cooldown_seconds=wait)
                 GATE.record_call(interface, "rate_limited", dataset=dataset)
                 health.report(SOURCE, health.COOLDOWN, f"{LABEL} refused requests (HTTP 429, {code}); its calls pause for {wait:.0f} s and then resume.")
+            elif code == "data-unavailable":
+                GATE.record_call(interface, "ok", dataset=dataset)
             else:
                 GATE.record_call(interface, "failed", dataset=dataset)
             if status == 401 or code in AUTH_CODES:
