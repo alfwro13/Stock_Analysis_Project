@@ -121,6 +121,51 @@ class TestTrimListingBreak:
         assert writer.trim_listing_break("TEST", df) is df
 
 
+class TestTrimDeadQuote:
+    def _dead(self, dead_closes, traded_closes, before=15):
+        history = _bars([250.0 + i for i in range(before)], volume=50_000.0)
+        dead = _bars(dead_closes, volume=0.0, start="2026-02-02")
+        traded = _bars(traded_closes, volume=202.0, start="2026-04-13")
+        return pd.concat([history, dead, traded]), before + len(dead_closes)
+
+    def test_drops_everything_before_a_newest_traded_bar_that_follows_a_long_dead_run(self):
+        df, first = self._dead([264.98] * 30, [636.25])
+        trimmed = writer.trim_listing_break("TEST", df)
+        assert len(trimmed) == len(df) - first == 1
+        assert trimmed["Close"].tolist() == pytest.approx([636.25])
+
+    def test_a_resumed_suspension_keeps_its_history(self):
+        df, _ = self._dead([264.98] * 25, [529.96] + [530.0 + i for i in range(10)])
+        assert writer.trim_listing_break("TEST", df) is df
+
+    def test_a_downward_jump_is_trimmed_too(self):
+        df, first = self._dead([264.98] * 30, [100.0])
+        trimmed = writer.trim_listing_break("TEST", df)
+        assert len(trimmed) == len(df) - first
+        assert trimmed["Close"].iloc[0] == pytest.approx(100.0)
+
+    def test_a_dead_run_just_at_the_minimum_length_is_trimmed(self):
+        df, first = self._dead([264.98] * writer.DEAD_QUOTE_MIN_BARS, [636.25])
+        assert len(writer.trim_listing_break("TEST", df)) == len(df) - first
+
+    def test_a_dead_run_shorter_than_the_minimum_is_kept(self):
+        df, _ = self._dead([264.98] * (writer.DEAD_QUOTE_MIN_BARS - 1), [636.25])
+        assert writer.trim_listing_break("TEST", df) is df
+
+    def test_zero_volume_bars_with_varying_closes_are_kept(self):
+        df, _ = self._dead([264.98 + i / 100 for i in range(25)], [636.25])
+        assert writer.trim_listing_break("TEST", df) is df
+
+    def test_a_traded_bar_within_the_jump_ratio_is_kept(self):
+        df, _ = self._dead([264.98] * 25, [264.98 * 1.10])
+        assert writer.trim_listing_break("TEST", df) is df
+
+    def test_a_dead_run_that_ends_in_a_zero_volume_bar_is_kept(self):
+        df, _ = self._dead([264.98] * 25, [])
+        df = pd.concat([df, _bars([636.25], volume=0.0, start="2026-04-13")])
+        assert writer.trim_listing_break("TEST", df) is df
+
+
 class TestWriterPaths:
     def test_prepare_daily_history_runs_both_cleaning_steps(self):
         df, _ = TestTrimListingBreak()._listing()
@@ -304,6 +349,19 @@ class TestStoredBarCleanup:
         clean_stored_bar_artifacts(tmp_path)
         assert clean_stored_bar_artifacts(tmp_path) == 0
 
+    def test_a_dead_quote_file_is_rewritten_and_its_quant_rows_are_cleared(self, tmp_path):
+        history = _bars(_long_series(40, 250.0), volume=50_000.0)
+        dead = _bars([264.98] * 30, volume=0.0, start="2026-03-02")
+        traded = _bars([636.25], volume=202.0, start="2026-04-13")
+        pd.concat([history, dead, traded]).to_parquet(tmp_path / "HLTW.L.parquet")
+        _seed_quant_row("HLTW.L")
+
+        assert clean_stored_bar_artifacts(tmp_path) == 1
+
+        assert pd.read_parquet(tmp_path / "HLTW.L.parquet")["Close"].tolist() == pytest.approx([636.25])
+        assert _quant_rows("HLTW.L") == []
+        assert clean_stored_bar_artifacts(tmp_path) == 0
+
     def test_a_missing_folder_is_a_no_op(self, tmp_path):
         assert clean_stored_bar_artifacts(tmp_path / "absent") == 0
 
@@ -325,6 +383,20 @@ class TestMigrationRunsOnce:
                 _bars(flipped).to_parquet(tmp_path / "UIGB.L.parquet")
                 db_schema.migrate_db(conn, conn.cursor())
                 assert pd.read_parquet(tmp_path / "UIGB.L.parquet")["Close"].iloc[50] == pytest.approx(flipped[50])
+        finally:
+            conn.close()
+
+    def test_migrate_db_drops_dead_quote_runs_once(self, tmp_path):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM data_migrations WHERE name = 'stored_bar_dead_quotes'")
+            conn.commit()
+            frame = pd.concat([_bars([250.0] * 5, volume=1.0), _bars([264.98] * 25, volume=0.0, start="2026-01-12"), _bars([636.25], volume=202.0, start="2026-02-16")])
+            frame.to_parquet(tmp_path / "HLTW.L.parquet")
+            with patch("db.schema.HISTORICAL_DIR", tmp_path):
+                db_schema.migrate_db(conn, conn.cursor())
+            assert len(pd.read_parquet(tmp_path / "HLTW.L.parquet")) == 1
+            assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = 'stored_bar_dead_quotes'").fetchone()[0] == 1
         finally:
             conn.close()
 

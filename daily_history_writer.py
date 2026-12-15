@@ -28,6 +28,9 @@ UNIT_FLIP_RATIO_RANGE = (70.0, 150.0)
 UNIT_FLIP_PERSISTENT_BARS = 20
 LISTING_BREAK_RATIO = 150.0
 LISTING_BREAK_MIN_ZERO_VOLUME_BARS = 5
+# Yahoo can serve a line's daily history as one dead quote (same close, no volume) for months, with only its newest bar live and reverted by the next download; RSI then reads that one bar as a run of pure gains. A suspended share that resumes keeps trading, so its jump stops being the newest bar and its history is kept.
+DEAD_QUOTE_MIN_BARS = 20
+DEAD_QUOTE_JUMP_RATIO = 1.25
 # Overlapping closes within this band are the same listing re-adjusted for dividends; outside it (split, unit flip, reissued symbol) they cannot be joined.
 STORED_PREFIX_RATIO_RANGE = (0.9, 1.1)
 _PRICE_COLUMNS = ("Open", "High", "Low", "Close")
@@ -109,7 +112,7 @@ def fix_unit_flips(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
 
 
 def trim_listing_break(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
-    """A symbol reissued to another company keeps the earlier company's bars, then a run of zero-volume prints, then a jump of more than LISTING_BREAK_RATIO to the first traded bar; the bars before that jump cannot be compared with the new listing's, so they are dropped."""
+    """A symbol reissued to another company keeps the earlier company's bars, then a run of zero-volume prints, then a jump of more than LISTING_BREAK_RATIO to the first traded bar; a dead quote is at least DEAD_QUOTE_MIN_BARS zero-volume bars at one close, then a newest bar traded more than DEAD_QUOTE_JUMP_RATIO away. The bars before either jump cannot be compared with the traded bar, so they are dropped."""
     if len(df) < 2 or "Volume" not in df.columns:
         return df
     close = df["Close"].to_numpy(float)
@@ -117,13 +120,17 @@ def trim_listing_break(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
     with np.errstate(divide="ignore", invalid="ignore"):
         ratio = close[1:] / close[:-1]
     usable = (close[:-1] > 0) & (close[1:] > 0) & (volume[1:] > 0)
-    jumps = np.flatnonzero(usable & ((ratio > LISTING_BREAK_RATIO) | (ratio < 1 / LISTING_BREAK_RATIO))) + 1
+    jumps = np.flatnonzero(usable & ((ratio > DEAD_QUOTE_JUMP_RATIO) | (ratio < 1 / DEAD_QUOTE_JUMP_RATIO))) + 1
     for i in jumps[::-1]:
         zero_bars = 0
         while zero_bars < i and volume[i - 1 - zero_bars] == 0:
             zero_bars += 1
-        if zero_bars >= LISTING_BREAK_MIN_ZERO_VOLUME_BARS:
+        step = close[i] / close[i - 1]
+        if zero_bars >= LISTING_BREAK_MIN_ZERO_VOLUME_BARS and (step > LISTING_BREAK_RATIO or step < 1 / LISTING_BREAK_RATIO):
             logger.info("Listing break for %s: dropped %s daily bars before %s.", ticker, i, df.index[i].date())
+            return df.iloc[i:]
+        if i == len(df) - 1 and zero_bars >= DEAD_QUOTE_MIN_BARS and np.allclose(close[i - zero_bars:i], close[i - 1], rtol=1e-9, atol=0.0):
+            logger.info("Dead quote for %s: dropped %s daily bars before %s.", ticker, i, df.index[i].date())
             return df.iloc[i:]
     return df
 
