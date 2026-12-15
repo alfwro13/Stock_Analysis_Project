@@ -221,6 +221,37 @@ class TestSignalFlips:
         missing = changes(mcp_client)["missing"]
         assert any(f"Signal history starts between {day(5)} and {day(3)} for 2 of 3 tickers, so their change covers fewer than 7 days" in line for line in missing)
 
+    def test_a_late_signal_history_of_a_recent_listing_is_expected_and_of_an_established_ticker_missing(self, mcp_client, book):
+        score("ZZCHA", 8, 40, "Hold")
+        score("ZZCHA", 0, 71, "Buy")
+        score("ZZCHB", 3, 40, "Hold")
+        score("ZZCHB", 0, 45, "Hold")
+        late = f"Signal history starts on {day(3)} for 1 of 2 tickers, so their change covers 3 days"
+        with patch("mcp_server.tools.get_changes.short_history_tickers", return_value={"ZZCHB"}):
+            answer = changes(mcp_client)
+        assert [line for line in answer["expected"] if "Signal history starts" in line] == [late.replace("2 tickers,", "2 tickers (recent listings),")]
+        assert not any("Signal history starts" in line for line in answer["missing"])
+        with patch("mcp_server.tools.get_changes.short_history_tickers", return_value={"ZZCHA"}):
+            answer = changes(mcp_client)
+        assert any(late in line for line in answer["missing"])
+        assert not any("Signal history starts" in line for line in answer["expected"])
+
+    def test_a_mixed_late_signal_history_gives_one_line_in_each_list(self, mcp_client, book):
+        score("ZZCHA", 8, 40, "Hold")
+        score("ZZCHA", 0, 71, "Buy")
+        score("ZZCHB", 3, 40, "Hold")
+        score("ZZCHB", 0, 45, "Hold")
+        score("ZZCHC", 5, 40, "Hold")
+        score("ZZCHC", 0, 45, "Hold")
+        with patch("mcp_server.tools.get_changes.short_history_tickers", return_value={"ZZCHB"}):
+            answer = changes(mcp_client)
+        assert [line for line in answer["expected"] if "Signal history starts" in line] == [
+            f"Signal history starts on {day(3)} for 1 of 3 tickers (recent listings), so their change covers 3 days"
+        ]
+        assert [line for line in answer["missing"] if "Signal history starts" in line] == [
+            f"Signal history starts on {day(5)} for 1 of 3 tickers, so their change covers 5 days"
+        ]
+
     def test_flips_are_capped_by_the_largest_score_change_with_totals_and_pairs(self, mcp_client, book, monkeypatch):
         monkeypatch.setattr("mcp_server.tools.get_changes.MCP_CHANGES_FLIPS_MAX_ROWS", 2)
         for ticker, start, start_signal, end, end_signal in (
@@ -369,6 +400,18 @@ class TestBigMoves:
         assert row["from_date"] == day(2) and row["move_pct"] == 30.0
         assert any(f"Daily close history starts after {day(7)} for ZZCHA" in line for line in answer["missing"])
 
+    def test_a_short_price_history_of_a_recent_listing_is_expected_and_of_an_established_ticker_missing(self, mcp_client, book):
+        vol("ZZCHA", 0.20)
+        vol("ZZCHB", 0.20)
+        series = {"ZZCHA": closes(100.0, 110.0, 130.0), "ZZCHB": closes(100.0, 110.0, 130.0)}
+        with patch("mcp_server.tools.get_changes.load_daily_close", self._series(series)), \
+             patch("mcp_server.tools.get_changes.short_history_tickers", return_value={"ZZCHA"}):
+            answer = changes(mcp_client, days=7)
+        expected = [line for line in answer["expected"] if "Daily close history starts after" in line]
+        assert len(expected) == 1 and "ZZCHA" in expected[0] and "ZZCHB" not in expected[0] and expected[0].endswith("; these are recent listings")
+        missing = [line for line in answer["missing"] if "Daily close history starts after" in line]
+        assert len(missing) == 1 and "ZZCHB" in missing[0] and "ZZCHA" not in missing[0] and "recent listings" not in missing[0]
+
     def test_tickers_without_two_closes_are_named_not_zero_moves(self, mcp_client, book):
         series = {"ZZCHA": closes(100.0)}
         with patch("mcp_server.tools.get_changes.load_daily_close", self._series(series)):
@@ -506,8 +549,15 @@ class TestWatchlistAndTargets:
 
     def test_a_log_that_starts_inside_the_window_says_so(self, mcp_client, book):
         self._record("watchlist_add", "ZZCHA", "dashboard", offset=3)
-        missing = changes(mcp_client, days=7)["missing"]
-        assert f"Watchlist and Position Target change log starts on {day(3)}, so changes before it are not listed" in missing
+        expected = changes(mcp_client, days=7)["expected"]
+        assert f"Watchlist and Position Target change log starts on {day(3)}, so changes before it are not listed" in expected
+
+    def test_the_log_start_line_is_expected_not_missing(self, mcp_client, book):
+        self._record("watchlist_add", "ZZCHA", "dashboard", offset=3)
+        answer = changes(mcp_client, days=7)
+        line = f"Watchlist and Position Target change log starts on {day(3)}, so changes before it are not listed"
+        assert line in answer["expected"]
+        assert not any("change log starts on" in entry for entry in answer["missing"])
 
     def test_a_log_row_older_than_the_window_start_adds_no_start_line(self, mcp_client, book):
         self._record("watchlist_add", "ZZCHA", "dashboard", offset=20)

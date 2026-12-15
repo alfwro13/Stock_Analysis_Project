@@ -82,20 +82,24 @@ def _days_between(first: str, last: str) -> int:
     return (date.fromisoformat(last) - date.fromisoformat(first)).days
 
 
-def _history_notes(name: str, series: dict, window: _Window, unit: str, missing: list) -> dict:
-    """Adds the lines for a history that starts late or has too few points to `missing` (a list the caller may pass as the part's own notes), and returns the entries that can be compared."""
+def _history_notes(name: str, series: dict, window: _Window, unit: str, missing: list, recent: frozenset = frozenset()) -> dict:
+    """Adds the lines for a history that starts late or has too few points to `missing` (a list the caller may pass as the part's own notes), and returns the entries that can be compared; a late start of a key in `recent` (a recent listing) is an expected gap."""
     if not series:
         missing.append(f"{name} history is empty, so no change can be computed")
         return {}
     last_date = max(v["last"]["date"] for v in series.values())
     late = {k: v["first"]["date"] for k, v in series.items() if not v["anchored"]}
-    if late:
-        starts = sorted(set(late.values()))
-        share, its = ("", "its") if len(late) == len(series) else (f" for {len(late)} of {len(series)} {unit}", "their")
+    for group, gap in (({k: d for k, d in late.items() if k not in recent}, str), ({k: d for k, d in late.items() if k in recent}, ExpectedGap)):
+        if not group:
+            continue
+        starts = sorted(set(group.values()))
+        share, its = ("", "its") if len(group) == len(series) else (f" for {len(group)} of {len(series)} {unit}", "their")
+        if gap is ExpectedGap:
+            share += " (recent listings)"
         if len(starts) == 1:
-            missing.append(f"{name} history starts on {starts[0]}{share}, so {its} change covers {_days_between(starts[0], last_date)} days")
+            missing.append(gap(f"{name} history starts on {starts[0]}{share}, so {its} change covers {_days_between(starts[0], last_date)} days"))
         else:
-            missing.append(f"{name} history starts between {starts[0]} and {starts[-1]}{share}, so {its} change covers fewer than {window.days} days")
+            missing.append(gap(f"{name} history starts between {starts[0]} and {starts[-1]}{share}, so {its} change covers fewer than {window.days} days"))
     single = [k for k, v in series.items() if v["first"]["date"] == v["last"]["date"]]
     if single:
         missing.append(f"{name} has a single stored point for {_named(str(k) or name for k in single)}, so its change is null")
@@ -143,7 +147,7 @@ def _signal_flips(window: _Window, missing: list) -> dict:
     absent = [t for t in window.tickers if t not in series]
     if series and absent:
         _split_short(absent, missing, lambda names, short: f"No Signal history for {names}, so their signal change is null; the Quant Scan scores a ticker only once it has {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none" + ("; these have fewer stored bars" if short else ""))
-    comparable = _history_notes("Signal", series, window, "tickers", missing)
+    comparable = _history_notes("Signal", series, window, "tickers", missing, frozenset(short_history_tickers(list(series))))
     flips, moves = [], []
     from_date = min((v["first"]["date"] for v in comparable.values()), default=None)
     to_date = max((v["last"]["date"] for v in comparable.values()), default=None)
@@ -238,7 +242,7 @@ def _big_moves(window: _Window, missing: list) -> dict:
     if no_history:
         missing.append(f"No move for {_named(no_history)}: the stored daily closes do not give two closes inside or before the window")
     if late:
-        missing.append(f"Daily close history starts after {window.since} for {_named(late)}, so their move covers fewer than {window.days} days")
+        _split_short(late, missing, lambda names, short: f"Daily close history starts after {window.since} for {names}, so their move covers fewer than {window.days} days" + ("; these are recent listings" if short else ""))
     no_vol = [r["ticker"] for r in rows if r["normal_move_pct"] is None]
     if no_vol:
         _split_short(no_vol, missing, lambda names, short: f"No hist_vol_20 for {names}, so their normal move and sigma are null and they are never flagged as big; hist_vol_20 comes from the Quant Scan, which scores a ticker only once it has {QUANT_SCAN_MIN_BARS} daily bars" + ("; these have fewer stored bars" if short else ""))
@@ -343,7 +347,7 @@ def _change_log(window: _Window, missing: list) -> dict:
         missing.append("The change log is pruned before the start of the window")
     first = first_change_at()
     if first is not None and first > window.since_stamp:
-        missing.append(f"Watchlist and Position Target change log starts on {iso_from_stored_utc(first)[:10]}, so changes before it are not listed")
+        missing.append(ExpectedGap(f"Watchlist and Position Target change log starts on {iso_from_stored_utc(first)[:10]}, so changes before it are not listed"))
     payload = {"rows": rows, "truncated": len(fetched) > MCP_CHANGES_LOG_MAX_ROWS}
     if payload["truncated"]:
         payload["note"] = _hidden_note(len(rows), None, "")
