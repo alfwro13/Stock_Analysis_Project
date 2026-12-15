@@ -186,7 +186,7 @@ def refresh_downstream(ticker, from_date, history):
 
 
 def clean_stored_bar_artifacts(directory):
-    """One-time cleanup run by db.schema.migrate_db: applies the unit-flip rescale and listing-break trim to the stored daily bars, then rebuilds the quant_signals rows of each changed ticker that has any (all deleted first when its history was trimmed); SPY comes from the same folder so it never reaches Yahoo. Returns the number of files rewritten."""
+    """Cleanup run once per migration marker by db.schema.migrate_db: applies the unit-flip rescale and the listing-break and dead-quote trim to the stored daily bars, then rebuilds the quant_signals rows of each changed ticker that has any (all deleted first when its history was trimmed); SPY comes from the same folder so it never reaches Yahoo. Returns the number of files rewritten."""
     from daily_history_writer import fix_unit_flips, trim_listing_break
     from ml.ml_backfill_engine import rebuild_quant_history, spy_benchmark_frame
 
