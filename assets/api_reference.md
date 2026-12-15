@@ -4091,7 +4091,7 @@ HTML page. Renders the detail view for a single predictor: accuracy metrics, pre
 
 ## 23. Forensic Screener
 
-Monthly accounting forensics across portfolio and watchlist tickers. Computes Piotroski F-Score (0–9), Altman Z-Score (bankruptcy risk), and Beneish M-Score (earnings manipulation) from annual financial statements. A ticker newly added to the Watchlist or first traded is scored at once without waiting for the monthly run (the forensic alert still comes only from the monthly run). Scores are stored in the `stock_signals` table and displayed at `/forensic-screener`.
+Monthly accounting forensics across portfolio and watchlist tickers. Computes Piotroski F-Score (0–9), Altman Z-Score (bankruptcy risk), and Beneish M-Score (earnings manipulation) from annual financial statements (a year in which Yahoo omits `Total Revenue` gets it from Gross Profit plus Cost Of Revenue, else Operating Revenue, else LSE Data's revenue while LSE Data is on, never for a Financial Services company). A ticker newly added to the Watchlist or first traded is scored at once without waiting for the monthly run (the forensic alert still comes only from the monthly run). Scores are stored in the `stock_signals` table and displayed at `/forensic-screener`.
 
 ### `GET /api/forensic-scores`
 

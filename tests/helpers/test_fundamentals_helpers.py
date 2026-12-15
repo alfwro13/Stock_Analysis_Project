@@ -728,3 +728,64 @@ class TestFinvizConverters:
         assert yahoo_country_name("Ireland") == "Ireland"
         assert (yahoo_country_name("GB"), yahoo_country_name("JE"), yahoo_country_name("ZZ")) == ("United Kingdom", "Jersey", None)
         assert yahoo_country_name(None) is None
+
+
+class TestWithTotalRevenue:
+    @staticmethod
+    def _fn():
+        from helpers.fundamentals_helpers import with_total_revenue
+        return with_total_revenue
+
+    def test_present_total_revenue_is_kept_and_input_untouched(self):
+        fin = {"2025-12-31": {"Total Revenue": 90.0, "Gross Profit": 40.0, "Cost Of Revenue": 60.0}}
+        out = self._fn()(fin)
+        assert out["2025-12-31"]["Total Revenue"] == 90.0
+        assert out is not fin and out["2025-12-31"] is not fin["2025-12-31"]
+
+    def test_gross_profit_plus_cost_of_revenue(self):
+        out = self._fn()({"2025-12-31": {"Gross Profit": 40.0, "Cost Of Revenue": 60.0, "Operating Revenue": 150.0}})
+        assert out["2025-12-31"]["Total Revenue"] == 100.0
+
+    @pytest.mark.parametrize("items", [{"Gross Profit": 40.0, "Operating Revenue": 150.0}, {"Cost Of Revenue": 60.0, "Operating Revenue": 150.0}, {"Operating Revenue": 150.0}])
+    def test_operating_revenue_when_the_sum_is_impossible(self, items):
+        assert self._fn()({"2025-12-31": items})["2025-12-31"]["Total Revenue"] == 150.0
+
+    def test_nan_total_revenue_is_missing(self):
+        out = self._fn()({"2025-12-31": {"Total Revenue": float("nan"), "Operating Revenue": 150.0}})
+        assert out["2025-12-31"]["Total Revenue"] == 150.0
+
+    def test_nothing_to_rebuild_leaves_the_year_without_revenue(self):
+        assert "Total Revenue" not in self._fn()({"2025-12-31": {"Net Income": 1.0}})["2025-12-31"]
+
+    def test_backup_fills_a_year_within_14_days(self):
+        out = self._fn()({"2025-12-31": {"Net Income": 1.0}}, lambda: {"2025-12-28": 300.0})
+        assert out["2025-12-31"]["Total Revenue"] == 300.0
+
+    def test_backup_not_used_20_days_apart(self):
+        out = self._fn()({"2025-12-31": {"Net Income": 1.0}}, lambda: {"2025-12-11": 300.0})
+        assert "Total Revenue" not in out["2025-12-31"]
+
+    def test_backup_not_used_when_two_years_match(self):
+        out = self._fn()({"2025-12-31": {"Net Income": 1.0}}, lambda: {"2025-12-28": 300.0, "2026-01-05": 310.0})
+        assert "Total Revenue" not in out["2025-12-31"]
+
+    def test_backup_ignores_non_finite_values(self):
+        out = self._fn()({"2025-12-31": {"Net Income": 1.0}}, lambda: {"2025-12-28": None, "2025-12-30": 300.0})
+        assert out["2025-12-31"]["Total Revenue"] == 300.0
+
+    def test_backup_not_called_when_every_year_is_complete_or_rebuildable(self):
+        def boom():
+            raise AssertionError("backup called")
+        fin = {"2025-12-31": {"Total Revenue": 1.0}, "2024-12-31": {"Operating Revenue": 2.0}}
+        assert self._fn()(fin, boom)["2024-12-31"]["Total Revenue"] == 2.0
+
+    def test_backup_called_once_for_several_years(self):
+        calls = []
+
+        def backup():
+            calls.append(1)
+            return {"2025-12-28": 300.0, "2024-12-29": 250.0}
+
+        out = self._fn()({"2025-12-31": {}, "2024-12-31": {}}, backup)
+        assert len(calls) == 1
+        assert (out["2025-12-31"]["Total Revenue"], out["2024-12-31"]["Total Revenue"]) == (300.0, 250.0)

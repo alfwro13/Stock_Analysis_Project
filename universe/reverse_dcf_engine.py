@@ -1,6 +1,5 @@
 # GUI name: "Reverse DCF". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 """Market-implied growth per in-scope equity from the stored `.info` dumps and annual statements; the sole writer of `reverse_dcf` and of `reverse_dcf_shadow`, the same calculation on LSE Data's longer history, which never feeds the live figures."""
-import json
 import logging
 import os
 import statistics
@@ -8,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from helpers import fundamentals_helpers as fh
-from config import FORENSIC_DIR, FUNDAMENTALS_DIR, load_config
+from config import FUNDAMENTALS_DIR, load_config
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
 from data_sources import statements, yields
 from db.database import get_connection
@@ -19,7 +18,6 @@ from utils import (
     load_fundamentals_dump,
     normalize_currency_bucket,
     normalize_ticker,
-    safe_ticker_filename,
 )
 
 logger = logging.getLogger(__name__)
@@ -129,12 +127,10 @@ def _history(fcf: dict, revenue: dict) -> dict:
 
 def load_statement_history(ticker: str) -> dict:
     """{'fcf': [...], 'revenue': [...], 'margins': [...]} oldest year first from Yahoo's annual statements file; empty lists when absent."""
-    safe = safe_ticker_filename(ticker)
-    path = FORENSIC_DIR / f"{safe}.json" if safe else None
-    if path is None or not path.exists():
-        return _history({}, {})
-    with open(path) as f:
-        return _history(*_annual_series(json.load(f)))
+    from universe.forensic_engine import load_yahoo_statements
+
+    data = load_yahoo_statements(ticker)
+    return _history(*_annual_series(data)) if data else _history({}, {})
 
 
 def _unbroken(series: dict) -> dict:

@@ -11,10 +11,10 @@ from data_sources import provenance, statements
 from data_sources.registry import ADAPTERS, market_of
 from data_sources.types import Dataset, Fetched, Market
 from db.database import get_connection
-from helpers.fundamentals_helpers import calculate_altman_z_score, calculate_beneish_m_score, calculate_piotroski_f_score
+from helpers.fundamentals_helpers import calculate_altman_z_score, calculate_beneish_m_score, calculate_piotroski_f_score, with_total_revenue
 from data_sources.yahoo_engine import yahoo_engine
 from time_engine import parse_stored_utc
-from utils import safe_ticker_filename
+from utils import load_fundamentals_dump, normalize_currency_bucket, safe_ticker_filename
 
 logger = logging.getLogger(__name__)
 
@@ -82,13 +82,36 @@ def _statement_frame(data: dict, key: str) -> pd.DataFrame:
     return frame
 
 
+def _revenue_backup(ticker: str) -> dict:
+    """LSE Data's revenue by fiscal year end, for a non-financial company whose LSE Data statements are in Yahoo's reporting currency (banks' revenue differs by definition, about 2x)."""
+    from db.helpers import get_sectors
+
+    sector = get_sectors([ticker]).get(ticker)
+    if not sector or sector.lower() == _NO_FALLBACK_SECTOR:
+        return {}
+    data = statements.load(ticker)
+    info = load_fundamentals_dump(ticker) or {}
+    if data is None or normalize_currency_bucket(data["currency"]) != normalize_currency_bucket(info.get("financialCurrency") or info.get("currency")):
+        return {}
+    return {period: (items or {}).get("Total Revenue") for period, items in (data.get("financials") or {}).items()}
+
+
+def load_yahoo_statements(ticker: str) -> Optional[dict]:
+    """Yahoo's stored annual statements, with Total Revenue filled where Yahoo omits it (helpers.fundamentals_helpers.with_total_revenue); None when there is no file."""
+    if not has_yahoo_statements(ticker):
+        return None
+    with open(FORENSIC_DIR / f"{safe_ticker_filename(ticker)}.json", 'r') as f:
+        data = json.load(f)
+    data["financials"] = with_total_revenue(data.get("financials") or {}, lambda: _revenue_backup(ticker))
+    return data
+
+
 def _load_statements(ticker: str) -> Tuple[Optional[dict], str]:
     """(statements, source): Yahoo's file, else LSE Data's where the ticker's sector is known and is not financial; never a mix of the two."""
     from db.helpers import get_sectors
 
     if has_yahoo_statements(ticker):
-        with open(FORENSIC_DIR / f"{safe_ticker_filename(ticker)}.json", 'r') as f:
-            return json.load(f), provenance.YAHOO
+        return load_yahoo_statements(ticker), provenance.YAHOO
     sector = get_sectors([ticker]).get(ticker)
     if not sector or sector.lower() == _NO_FALLBACK_SECTOR:
         return None, statements.SOURCE

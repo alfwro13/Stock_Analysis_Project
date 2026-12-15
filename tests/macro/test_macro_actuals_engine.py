@@ -342,9 +342,10 @@ class TestFillReleasedActuals:
         return out
 
     def test_released_events_still_without_an_actual_get_it_and_nothing_else_changes(self, cal_db_path):
+        backfill_stamp = self._stamp(40)
         self._seed(cal_db_path, [
             ("rate", self._stamp(1), "USD", "Unemployment Rate", None, None),
-            ("backfill", self._stamp(40), "USD", "Unemployment Rate", None, None),
+            ("backfill", backfill_stamp, "USD", "Unemployment Rate", None, None),
             ("speech", self._stamp(1), "USD", "Fed Chairman Warsh Speaks", None, None),
             ("known", self._stamp(1), "USD", "CPI y/y", 3.3, None),
             ("beyond", self._stamp(MACRO_ACTUALS_BACKFILL_DAYS + 5), "USD", "Unemployment Rate", None, None),
@@ -356,7 +357,7 @@ class TestFillReleasedActuals:
             assert fill_released_actuals() == 2
         assert self._actuals(cal_db_path) == {"rate": 4.2, "backfill": 4.4, "speech": None, "known": 3.3, "beyond": None, "future": None, "split": None}
         assert load.call_args.args[0] == {ACTUAL_SOURCES[("USD", "Unemployment Rate")]}
-        assert load.call_args.args[1] == parse_stored_utc(self._stamp(40))
+        assert load.call_args.args[1] == parse_stored_utc(backfill_stamp)
 
     def test_a_source_without_the_value_leaves_the_actual_null_for_the_next_run(self, cal_db_path):
         self._seed(cal_db_path, [("rate", self._stamp(1), "USD", "Unemployment Rate", None, None)])

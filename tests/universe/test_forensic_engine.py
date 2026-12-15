@@ -156,3 +156,75 @@ class TestLseDataFallback:
         _score("ZZFORBACK")
         _write_statements(forensic_dir, "ZZFORBACK")
         assert _score("ZZFORBACK")["source_label"] == "Yahoo Finance" and self._source("ZZFORBACK") == {}
+
+
+class TestLoadYahooStatements:
+    """Yahoo omits Total Revenue from annual income statements: it is rebuilt from the file, else taken from LSE Data for a non-financial company reporting in the same currency."""
+
+    def _file(self, directory, ticker, financials):
+        (directory / f"{ticker}.json").write_text(json.dumps({"balance_sheet": {}, "financials": financials, "cashflow": {}}))
+
+    def _sector(self, ticker, sector):
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO stock_signals (ticker, sector) VALUES (?, ?)", (ticker, sector))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _backup(self, monkeypatch, currency="USD", dump_currency="USD"):
+        lse = {"currency": currency, "financials": {"2025-12-28": {"Total Revenue": 500.0}}}
+        monkeypatch.setattr(eng.statements, "load", lambda ticker: lse)
+        monkeypatch.setattr(eng, "load_fundamentals_dump", lambda ticker: {"financialCurrency": dump_currency})
+
+    def test_no_file_gives_none(self, forensic_dir):
+        assert eng.load_yahoo_statements("ZZFORNOYF") is None
+
+    def test_rebuilds_revenue_from_the_file(self, forensic_dir):
+        self._file(forensic_dir, "ZZFORREB", {"2025-12-31": {"Gross Profit": 40.0, "Cost Of Revenue": 60.0}})
+        assert eng.load_yahoo_statements("ZZFORREB")["financials"]["2025-12-31"]["Total Revenue"] == 100.0
+
+    def test_rebuilt_revenue_reaches_the_scores(self, forensic_dir):
+        def period(year, revenue):
+            return {"Gross Profit": revenue * 0.4, "Cost Of Revenue": revenue * 0.6, "Operating Income": 20.0, "Net Income": 10.0}
+
+        def bs(assets):
+            return {"Total Assets": assets, "Current Assets": 50.0, "Current Liabilities": 30.0, "Retained Earnings": 40.0,
+                    "Stockholders Equity": 60.0, "Total Liabilities Net Minority Interest": 40.0, "Accounts Receivable": 10.0}
+
+        (forensic_dir / "ZZFORSCORE.json").write_text(json.dumps({
+            "balance_sheet": {"2025-12-31": bs(100.0), "2024-12-31": bs(90.0)},
+            "financials": {"2025-12-31": period(2025, 200.0), "2024-12-31": period(2024, 180.0)},
+            "cashflow": {"2025-12-31": {"Operating Cash Flow": 25.0}, "2024-12-31": {"Operating Cash Flow": 22.0}},
+        }))
+        with patch("universe.universe_fundamentals_engine._fetch_info", return_value={"marketCap": 500.0}):
+            result = eng.score_ticker("ZZFORSCORE", "2026-12-04 12:00:00")
+        assert result["altman"] is not None and result["beneish"] is not None
+
+    def test_lse_data_revenue_fills_a_year_with_no_rebuild(self, forensic_dir, monkeypatch):
+        self._file(forensic_dir, "ZZFORLB", {"2025-12-31": {"Net Income": 1.0}})
+        self._sector("ZZFORLB", "Energy")
+        self._backup(monkeypatch)
+        assert eng.load_yahoo_statements("ZZFORLB")["financials"]["2025-12-31"]["Total Revenue"] == 500.0
+
+    def test_financial_services_get_no_backup(self, forensic_dir, monkeypatch):
+        self._file(forensic_dir, "ZZFORLBK", {"2025-12-31": {"Net Income": 1.0}})
+        self._sector("ZZFORLBK", "Financial Services")
+        self._backup(monkeypatch)
+        assert "Total Revenue" not in eng.load_yahoo_statements("ZZFORLBK")["financials"]["2025-12-31"]
+
+    def test_unknown_sector_gets_no_backup(self, forensic_dir, monkeypatch):
+        self._file(forensic_dir, "ZZFORLBU", {"2025-12-31": {"Net Income": 1.0}})
+        self._backup(monkeypatch)
+        assert "Total Revenue" not in eng.load_yahoo_statements("ZZFORLBU")["financials"]["2025-12-31"]
+
+    def test_currency_mismatch_gets_no_backup(self, forensic_dir, monkeypatch):
+        self._file(forensic_dir, "ZZFORLBC", {"2025-12-31": {"Net Income": 1.0}})
+        self._sector("ZZFORLBC", "Energy")
+        self._backup(monkeypatch, currency="EUR", dump_currency="USD")
+        assert "Total Revenue" not in eng.load_yahoo_statements("ZZFORLBC")["financials"]["2025-12-31"]
+
+    def test_backup_is_not_read_when_every_year_rebuilds(self, forensic_dir, monkeypatch):
+        self._file(forensic_dir, "ZZFORLBN", {"2025-12-31": {"Operating Revenue": 7.0}})
+        monkeypatch.setattr(eng, "_revenue_backup", lambda ticker: pytest.fail("backup read"))
+        assert eng.load_yahoo_statements("ZZFORLBN")["financials"]["2025-12-31"]["Total Revenue"] == 7.0
