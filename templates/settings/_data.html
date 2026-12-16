@@ -322,7 +322,7 @@
                 {% set gf = config.SCHEDULING.GFETCHER %}
                 <div class="settings-panel-sm border-left-blue" id="gfetcher-panel" data-search-keywords="google news fetcher, gfetcher, google finance, google news">
                     <h4 class="settings-panel-header text-blue">🌐 Google News Fetcher</h4>
-                    <p class="settings-desc-sm">Reads the news list on Google Finance quote pages for your Portfolio, Watchlist and the Markets indexes, downloads the article text and stores it next to the News Feed's articles, so the News page, sentiment and the MCP Server see it. Google Finance has no public API and its terms do not allow automated access, so requests are few and spaced 3-6 s apart at random; when Google refuses an address it pauses (1 h, then 6 h, then 24 h) and the run carries on over the other address of Advanced Network's IPv4/IPv6 setting. Paywalled sites are skipped and bot-blocking sites keep their headline only.</p>
+                    <p class="settings-desc-sm">Asks Google Finance's page API, in batches of tickers, for the news of your Portfolio, Watchlist and the Markets indexes, downloads the article text and stores it next to the News Feed's articles, so the News page, sentiment and the MCP Server see it. Google Finance has no public API and its terms do not allow automated access, so requests are few and spaced 3-6 s apart at random; when Google refuses an address it pauses (1 h, then 6 h, then 24 h) and the run carries on over the other address of Advanced Network's IPv4/IPv6 setting. Paywalled sites are skipped and bot-blocking sites keep their headline only.</p>
                     <div class="checkbox-group">
                         <input type="checkbox" id="GFETCHER_ENABLED" {% if gf.ENABLED %}checked{% endif %}>
                         <label for="GFETCHER_ENABLED">Enable the Google News Fetcher</label>
@@ -372,6 +372,10 @@
                         <div class="form-group flex-1">
                             <label><abbr title="Tickers fetched per run; the oldest fetch goes first, so a short interval with a small cap spreads the requests.">Tickers / Run</abbr></label>
                             <input type="number" id="GFETCHER_MAX_TICKERS" class="form-control" value="{{ gf.MAX_TICKERS_PER_RUN | default(12) }}" min="1" max="{{ gfetcher_limits.max_tickers }}">
+                        </div>
+                        <div class="form-group flex-1">
+                            <label><abbr title="Tickers whose news one Google request asks for; Google answers each ticker separately, so fewer requests cover the same tickers.">Tickers / Call</abbr></label>
+                            <input type="number" id="GFETCHER_PER_CALL" class="form-control" value="{{ gf.TICKERS_PER_CALL | default(10) }}" min="1" max="{{ gfetcher_limits.max_per_call }}">
                         </div>
                         <div class="form-group flex-1">
                             <label><abbr title="Most requests to Google in any 24 hours, over every address together.">Daily Request Budget</abbr></label>

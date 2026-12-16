@@ -37,7 +37,7 @@
 
             <div class="term-box">
                 <span class="term-title">Google News Fetcher</span>
-                <p>The <strong>Google News Fetcher</strong> is an optional second news source, off by default (Settings → News &amp; RSS). On its own schedule it reads the news list Google Finance shows on each quote page for your Portfolio, your Watchlist and the Markets indexes, downloads the article text from the publisher and stores the articles next to the News Feed's, where the News page, FinBERT sentiment and the MCP Server read them.</p>
+                <p>The <strong>Google News Fetcher</strong> is an optional second news source, off by default (Settings → News &amp; RSS). On its own schedule it asks Google Finance's page API for the news of your Portfolio, your Watchlist and the Markets indexes, downloads the article text from the publisher and stores the articles next to the News Feed's, where the News page, FinBERT sentiment and the MCP Server read them.</p>
                 <p>Google Finance has no public API and its terms do not allow automated access, so the fetcher behaves politely: a few tickers per run, a random gap of 3-6 seconds between requests, a daily request budget, and an immediate pause for any address Google refuses (1 hour, then 6, then 24). With IPv4 and IPv6 both enabled in Advanced Network it alternates the two addresses and carries on over the other when one is paused; it never tries to get around a block. Paywalled sites are skipped, and sites that block automated downloads keep their headline only.</p>
             </div>
 

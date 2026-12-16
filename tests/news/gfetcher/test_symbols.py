@@ -50,7 +50,19 @@ def test_the_first_exchange_with_a_page_is_stored_and_reused(monkeypatch):
     row = store.get_symbol("KO")
     assert (row.google_symbol, row.google_exchange, row.last_probe_status) == ("KO", "NYSE", "found")
     fake.urls.clear()
-    symbols.resolve("KO", _client(), now)
+    again = symbols.resolve("KO", _client(), now)
+    assert (again.symbol, again.exchange) == ("KO", "NYSE")
+    assert fake.urls == []
+
+
+def test_a_found_mapping_is_checked_again_only_when_forced(monkeypatch):
+    fake = FakeGoogle({"KO:NYSE": quote_page(title="Coca-Cola (KO) - Google Finance")})
+    monkeypatch.setattr(client, "fetch_body", fake)
+    now = client._now()
+    store.save_symbol("KO", "KO", "NYSE", "listing", now, "Coca-Cola", "found")
+    assert symbols.resolve("KO", _client(), now) == symbols.Resolved("KO", "NYSE")
+    assert fake.urls == []
+    assert symbols.resolve("KO", _client(), now, force=True) == symbols.Resolved("KO", "NYSE")
     assert fake.urls == ["https://www.google.com/finance/quote/KO:NYSE?hl=en"]
 
 

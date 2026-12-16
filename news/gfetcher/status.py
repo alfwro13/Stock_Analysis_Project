@@ -6,7 +6,7 @@ from . import store
 from .client import configured_routes
 from .pipeline import RunResult
 
-LAYOUT_HINT = "Google may have changed the quote page layout (the selectors at the top of news/gfetcher/parse.py)."
+LAYOUT_HINT = "Google may have changed its news call (the call ID and item fields at the top of news/gfetcher/parse.py)."
 
 
 def _when(dt) -> str:
@@ -29,7 +29,7 @@ def run_notices(result: RunResult) -> list[tuple[str, str]]:
     if result.status == "budget_spent" and result.google_requests:
         notices.append(("Warning", "Google News Fetcher: the daily request budget is spent; requests resume as the 24-hour window frees them."))
     if result.layout_suspects:
-        notices.append(("Warning", f"Google News Fetcher: a valid page showed no news three runs in a row for "
+        notices.append(("Warning", f"Google News Fetcher: Google answered with no news three runs in a row for "
                                    f"{', '.join(result.layout_suspects)}. {LAYOUT_HINT}"))
     if result.crashed_downloads:
         notices.append(("Error", f"Google News Fetcher: {result.crashed_downloads} article downloads failed unexpectedly and "

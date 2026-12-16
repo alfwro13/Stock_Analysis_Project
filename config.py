@@ -306,6 +306,7 @@ DEFAULT_CONFIG = {
             "INTERVAL_MINUTES": 30,
             "SCOPES": ["portfolio", "watchlist", "indexes"],
             "MAX_TICKERS_PER_RUN": 12,
+            "TICKERS_PER_CALL": 10,
             "MAX_REQUESTS_PER_DAY": 300,
             "GOOGLE_DELAY_SECONDS": 3,
             "FETCH_FULL_TEXT": True,

@@ -1,7 +1,9 @@
 """client: Google requests go through fetch_body over the Advanced Network routes (IPv4/IPv6 alternating), spaced 3-6 s apart at random,
 budgeted and logged; a refusal cools down only the route it came on, and the run ends only when every route is cooling."""
+import logging
 import socket
 from datetime import timedelta
+from urllib.parse import quote
 
 import pytest
 import requests
@@ -12,7 +14,9 @@ from news.gfetcher.client import IPV4, IPV6, Route
 from helpers.outbound_fetch_helpers import FetchRedirected, FetchRefused
 from tools.network_engine import NetworkRouting
 
-from .helpers import TABLES, FakeGoogle, http_error, quote_page
+from news.gfetcher.parse import news_request_body, parse_news_answer
+
+from .helpers import TABLES, FakeGoogle, card, http_error, quote_page
 
 pytestmark = pytest.mark.restore_tables(*TABLES)
 
@@ -36,7 +40,7 @@ def _log():
     conn = get_connection()
     try:
         return [dict(r) for r in conn.execute(
-            "SELECT ticker, interface, http_status, outcome, retry_after_s FROM gfetcher_request_log ORDER BY id")]
+            "SELECT ticker, interface, kind, http_status, outcome, retry_after_s FROM gfetcher_request_log ORDER BY id")]
     finally:
         conn.close()
 
@@ -53,7 +57,34 @@ def test_a_page_is_fetched_through_the_vetted_fetch_over_ipv4(monkeypatch):
     assert c.get_quote_page("AAPL", "AAPL", "NASDAQ") == quote_page()
     assert fake.urls == ["https://www.google.com/finance/quote/AAPL:NASDAQ?hl=en"]
     assert fake.calls[0]["family"] == socket.AF_INET and fake.calls[0]["source_address"] is None
-    assert _log() == [{"ticker": "AAPL", "interface": "ipv4", "http_status": 200, "outcome": "ok", "retry_after_s": None}]
+    assert fake.calls[0]["form"] is None
+    assert _log() == [{"ticker": "AAPL", "interface": "ipv4", "kind": "quote_page", "http_status": 200, "outcome": "ok", "retry_after_s": None}]
+
+
+def test_the_news_of_a_batch_is_posted_as_a_form_and_logged_once(monkeypatch):
+    fake = FakeGoogle({"MU:NASDAQ": quote_page(cards=[card("https://a.test/1", "One")]), "TSCO:LON": quote_page()})
+    monkeypatch.setattr(client, "fetch_body", fake)
+    c, _ = _client()
+    body = c.get_news(["MU", "TSCO.L"], [("MU", "NASDAQ"), ("TSCO", "LON")])
+    [url], [call] = fake.urls, fake.calls
+    path, query = url.split("?")
+    assert path == client.NEWS_URL == "https://www.google.com/finance/_/FinHubUi/data/batchexecute"
+    params = dict(p.split("=") for p in query.split("&"))
+    assert (params["rpcids"], params["hl"], params["rt"]) == ("kA4MVd", "en", "c") and params["_reqid"].isdigit()
+    assert call["form"] == "f.req=" + quote(news_request_body([("MU", "NASDAQ"), ("TSCO", "LON")]), safe="") + "&"
+    assert fake.news_calls == [[("MU", "NASDAQ"), ("TSCO", "LON")]]
+    assert {k: v for k, v in call.items() if k != "form"} == {"max_bytes": client.MAX_PAGE_BYTES, "family": socket.AF_INET, "source_address": None}
+    assert fake.headers == [client.NEWS_HEADERS]
+    assert [(k, len(v)) for k, v in parse_news_answer(body).items()] == [(1, 1), (2, 0)]
+    assert _log() == [{"ticker": "MU,TSCO.L", "interface": "ipv4", "kind": "news", "http_status": 200, "outcome": "ok", "retry_after_s": None}]
+
+
+def test_a_news_call_that_google_refuses_cools_the_route_down(monkeypatch):
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({}, news_script=[http_error(429)]))
+    c, _ = _client()
+    with pytest.raises(client.GoogleRefused):
+        c.get_news(["MU"], [("MU", "NASDAQ")])
+    assert _log()[0]["kind"] == "news" and store.get_state(IPV4).cooldown_until is not None
 
 
 def test_dual_stack_alternates_and_binds_ipv6_to_its_address(monkeypatch):
@@ -176,6 +207,26 @@ def test_other_failures_are_logged_errors_not_refusals(monkeypatch, error):
     assert c.get_quote_page("AAPL", "AAPL", "NASDAQ") is None
     assert _log()[0]["outcome"] == "error" and c.active == [V4]
     assert store.get_state(IPV4).cooldown_until is None
+
+
+def test_a_redirect_that_is_not_a_captcha_is_logged_with_host_and_path_but_no_query(monkeypatch, caplog):
+    error = FetchRedirected("redirected", "https://consent.example.com/ml?continue=https://www.google.com/finance&token=secret")
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"": error}))
+    c, _ = _client()
+    with caplog.at_level(logging.INFO, logger=client.logger.name):
+        assert c.get_quote_page("AAPL", "AAPL", "NASDAQ") is None
+    [record] = [r for r in caplog.records if r.name == client.logger.name]
+    assert record.levelno == logging.INFO
+    assert "consent.example.com/ml" in record.getMessage() and "secret" not in record.getMessage() and "?" not in record.getMessage()
+    assert "quote_page" in record.getMessage() and "AAPL" in record.getMessage()
+
+
+def test_a_captcha_redirect_is_not_logged_as_a_redirect(monkeypatch, caplog):
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"": FetchRedirected("redirected", "https://www.google.com/sorry/index?continue=x")}))
+    c, _ = _client()
+    with caplog.at_level(logging.INFO, logger=client.logger.name), pytest.raises(client.GoogleRefused):
+        c.get_quote_page("AAPL", "AAPL", "NASDAQ")
+    assert not [r for r in caplog.records if "redirected" in r.getMessage()]
 
 
 def test_the_daily_budget_counts_requests_on_both_routes(monkeypatch):

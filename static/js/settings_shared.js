@@ -366,6 +366,7 @@ async function saveSettings(silent = false) {
                 "SCOPES": [['portfolio', 'GFETCHER_SCOPE_PORTFOLIO'], ['watchlist', 'GFETCHER_SCOPE_WATCHLIST'], ['indexes', 'GFETCHER_SCOPE_INDEXES']]
                     .filter(([, id]) => document.getElementById(id).checked).map(([scope]) => scope),
                 "MAX_TICKERS_PER_RUN": parseInt(document.getElementById('GFETCHER_MAX_TICKERS').value) || 12,
+                "TICKERS_PER_CALL": parseInt(document.getElementById('GFETCHER_PER_CALL').value) || 10,
                 "MAX_REQUESTS_PER_DAY": parseInt(document.getElementById('GFETCHER_MAX_REQUESTS').value) || 300,
                 "GOOGLE_DELAY_SECONDS": parseFloat(document.getElementById('GFETCHER_DELAY').value) || 3,
                 "FETCH_FULL_TEXT": document.getElementById('GFETCHER_FULL_TEXT').checked,

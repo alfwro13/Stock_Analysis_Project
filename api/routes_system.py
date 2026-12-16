@@ -29,7 +29,7 @@ from config import (
 )
 from constants import (
     DATA_SOURCE_CHECK_FILTER_MAX_CHARS, DEPENDENCY_INSTALL_RESUME_RETRIES, DEPENDENCY_INSTALL_TIMEOUT_SECONDS, GFETCHER_MAX_DELAY_SECONDS, GFETCHER_MAX_PER_TICKER,
-    GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS,
+    GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_CALL, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS,
 )
 from db.database import get_connection, get_nextcloud_talk_today, get_ticker_registry, get_ticker_registry_row, upsert_ticker_registry_row, soft_delete_ticker_registry_row
 from accounts.ghostfolio_sync import purge_ghostfolio_files
@@ -307,6 +307,7 @@ class GfetcherScheduleConfig(FiniteModel):
     INTERVAL_MINUTES: Optional[Literal[15, 20, 30, 60]] = None
     SCOPES: Optional[List[Literal["portfolio", "watchlist", "indexes"]]] = Field(default=None, max_length=3)
     MAX_TICKERS_PER_RUN: Optional[int] = Field(default=None, ge=1, le=GFETCHER_MAX_TICKERS_PER_RUN)
+    TICKERS_PER_CALL: Optional[int] = Field(default=None, ge=1, le=GFETCHER_MAX_TICKERS_PER_CALL)
     MAX_REQUESTS_PER_DAY: Optional[int] = Field(default=None, ge=1, le=GFETCHER_MAX_REQUESTS_PER_DAY)
     GOOGLE_DELAY_SECONDS: Optional[float] = Field(default=None, ge=GFETCHER_MIN_DELAY_SECONDS, le=GFETCHER_MAX_DELAY_SECONDS)
     FETCH_FULL_TEXT: Optional[bool] = None
