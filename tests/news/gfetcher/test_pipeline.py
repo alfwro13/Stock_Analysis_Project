@@ -5,7 +5,7 @@ stopping at the first refusal, merging, market-wide articles, the publisher poli
 """
 import logging
 import socket
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time as dt_time, timedelta, timezone
 
 import pytest
 import requests
@@ -13,10 +13,11 @@ import requests
 from db.database import get_connection
 from news.gfetcher import article_text, boilerplate, client, pipeline, publishers, run_notices, store
 from news.gfetcher.client import IPV4, IPV6, Route
+from news.gfetcher.parse import Card
 from news.gfetcher.pipeline import FetchSettings, run_fetch
 from news.gfetcher.publishers import ALLOW, AUTO, BLOCK_BOTS, MANUAL
 
-from .helpers import NOT_FOUND_PAGE, TABLES, FakeGoogle, article_html, card, http_error, quote_page
+from .helpers import NOT_FOUND_PAGE, TABLES, FakeGoogle, article_html, card, http_error, news_body, quote_page
 
 pytestmark = pytest.mark.restore_tables(*TABLES)
 
@@ -73,14 +74,16 @@ def _run(**kwargs):
 def test_a_run_stores_one_row_per_ticker_and_article(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio", "MSFT": "watchlist"}, indexes=["^FTSE", "GBPUSD=X"])
     shared = card("https://fool.com/shared", "Big tech rallies")
-    monkeypatch.setattr(client, "fetch_body", FakeGoogle({
+    fake = FakeGoogle({
         "AAPL:NASDAQ": quote_page(cards=[card("https://fool.com/aapl", "Apple beats", "Zacks"), shared]),
         "MSFT:NASDAQ": quote_page(cards=[shared]),
         "UKX:INDEXFTSE": quote_page(title="FTSE 100 - Google Finance", cards=[card("https://cnbc.com/ftse", "FTSE falls", "CNBC")]),
-    }))
+    })
+    monkeypatch.setattr(client, "fetch_body", fake)
     calls = _publishers(monkeypatch)
     result = _run()
     assert result.status == "ok" and result.tickers_fetched == 3 and result.articles_new == 4
+    assert len(fake.news_calls) == 1 and sorted(fake.news_calls[0]) == [("AAPL", "NASDAQ"), ("MSFT", "NASDAQ"), ("UKX", "INDEXFTSE")]
     assert sorted(calls) == ["https://cnbc.com/ftse", "https://fool.com/aapl", "https://fool.com/shared"]
     rows = _rows()
     assert [(r["ticker"], r["source_list"], r["url"]) for r in rows] == [
@@ -89,7 +92,7 @@ def test_a_run_stores_one_row_per_ticker_and_article(monkeypatch):
     ]
     first = rows[0]
     assert first["body_fetched"] == 1 and first["summary"] == first["full_text"][:pipeline.SUMMARY_CHARS]
-    assert (first["publisher"], first["published_precision"]) == ("Zacks", "hour")
+    assert (first["publisher"], first["published_precision"]) == ("Zacks", None)
     assert store.get_state("ipv4").last_success_at is not None
 
 
@@ -128,16 +131,80 @@ def test_articles_seen_only_in_fallback_lists_go_to_market(monkeypatch):
     assert {r["source_list"] for r in rows} == {"market"}
 
 
-def test_the_run_stops_at_the_first_refusal_and_keeps_what_it_got(monkeypatch):
+def test_a_refusal_while_resolving_stops_the_run_before_any_news_call(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio", "KO": "portfolio", "MSFT": "portfolio"})
     fake = FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://fool.com/a", "A")]), "KO:": http_error(429)})
     monkeypatch.setattr(client, "fetch_body", fake)
     _publishers(monkeypatch)
     result = _run()
     assert result.status == "refused" and result.refused_reason == "ipv4: HTTP 429"
-    assert not any("MSFT" in u for u in fake.urls)
-    assert [r["ticker"] for r in _rows()] == ["AAPL"]
+    assert not any("MSFT" in u for u in fake.urls) and fake.news_calls == [] and _rows() == []
     assert [r["route"] for r in result.refused_routes] == ["ipv4"]
+
+
+def _batch_of_three(monkeypatch, **fake_kwargs):
+    _lists(monkeypatch, {"AAPL": "portfolio", "KO": "portfolio", "MSFT": "portfolio"})
+    pages = {f"{t}:NASDAQ": quote_page(cards=[card(f"https://fool.com/{t}", f"{t} news")]) for t in ("AAPL", "KO", "MSFT")}
+    fake = FakeGoogle(pages, **fake_kwargs)
+    monkeypatch.setattr(client, "fetch_body", fake)
+    _publishers(monkeypatch)
+    return fake
+
+
+def test_tickers_are_asked_for_in_batches_after_every_symbol_is_resolved(monkeypatch):
+    fake = _batch_of_three(monkeypatch)
+    result = _run(tickers_per_call=2)
+    assert result.status == "ok" and result.tickers_fetched == 3 and result.articles_new == 3
+    assert len(fake.news_calls) == 2 and [len(c) for c in fake.news_calls] == [2, 1]
+    assert sorted(c for call in fake.news_calls for c in call) == [("AAPL", "NASDAQ"), ("KO", "NASDAQ"), ("MSFT", "NASDAQ")]
+    assert ["batchexecute" in u for u in fake.urls] == [False] * 3 + [True, True]
+    assert result.google_requests == 5
+
+
+def test_a_stored_symbol_needs_no_page_request(monkeypatch):
+    _lists(monkeypatch, {"AAPL": "portfolio"})
+    store.save_symbol("AAPL", "AAPL", "NASDAQ", "listing", datetime.now(timezone.utc), "Apple", "found")
+    fake = FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://fool.com/a", "A")])})
+    monkeypatch.setattr(client, "fetch_body", fake)
+    _publishers(monkeypatch)
+    assert _run().articles_new == 1
+    assert len(fake.urls) == 1 and "batchexecute" in fake.urls[0]
+
+
+def test_a_refusal_of_a_later_batch_stops_the_run_and_keeps_the_earlier_one(monkeypatch):
+    first = news_body({"1": [card("https://fool.com/one", "One")], "2": [card("https://fool.com/two", "Two")]})
+    fake = _batch_of_three(monkeypatch, news_script=[first, http_error(429)])
+    result = _run(tickers_per_call=2)
+    assert result.status == "refused" and result.refused_reason == "ipv4: HTTP 429"
+    assert len(fake.news_calls) == 2 and result.tickers_fetched == 2
+    assert [r["headline"] for r in _rows()] == ["One", "Two"]
+
+
+def test_a_failed_batch_is_skipped_and_the_next_one_still_runs(monkeypatch):
+    fake = _batch_of_three(monkeypatch, news_script=[http_error(500)])
+    result = _run(tickers_per_call=2)
+    assert result.status == "ok" and len(fake.news_calls) == 2 and result.tickers_fetched == 1
+    assert [r["headline"] for r in _rows()] == ["MSFT news"]
+
+
+def _streaks():
+    conn = get_connection()
+    try:
+        return {r["ticker"]: r["empty_streak"] for r in conn.execute("SELECT ticker, empty_streak FROM gfetcher_ticker_state")}
+    finally:
+        conn.close()
+
+
+def test_only_tickers_google_answered_count_and_may_be_empty_suspects(monkeypatch):
+    _lists(monkeypatch, {"AAPL": "portfolio", "KO": "portfolio", "MSFT": "portfolio"})
+    pages = {f"{t}:NASDAQ": quote_page() for t in ("AAPL", "KO", "MSFT")}
+    # Never-fetched tickers come first, so once AAPL has a stored fetch it moves from position 1 to position 3.
+    first, later = news_body({"1": [], "3": None}), news_body({"3": []})
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle(pages, news_script=[first, later, later, later]))
+    results = [_run(min_refetch_minutes=0) for _ in range(4)]
+    assert [r.layout_suspects for r in results] == [[], [], ["AAPL"], []]
+    assert all(r.tickers_fetched == 1 for r in results)
+    assert set(_streaks()) == {"AAPL"} and _streaks()["AAPL"] == 4
 
 
 def test_a_run_during_a_cooldown_sends_nothing(monkeypatch):
@@ -178,7 +245,7 @@ def test_rotation_is_fair_and_respects_the_refetch_floor(monkeypatch):
 def test_old_articles_are_not_stored_and_expired_google_rows_are_pruned(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio"})
     monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[
-        card("https://fool.com/new", "New", age="1 hour ago"), card("https://fool.com/old", "Old", age="2 weeks ago"),
+        card("https://fool.com/new", "New", hours=1), card("https://fool.com/old", "Old", hours=24 * 14),
     ])}))
     _publishers(monkeypatch)
     conn = get_connection()
@@ -199,18 +266,33 @@ def test_old_articles_are_not_stored_and_expired_google_rows_are_pruned(monkeypa
         conn.close()
 
 
-def test_the_page_date_replaces_a_coarse_estimate(monkeypatch):
+def test_the_page_date_is_used_only_when_google_gave_no_time(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio"})
     day = (datetime.now(timezone.utc) - timedelta(days=2)).date()
-    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://fool.com/a", "A", age="3 days ago")])}))
+    cards = [card("https://fool.com/untimed", "Untimed", hours=None), card("https://fool.com/timed", "Timed", hours=3)]
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=cards)}))
     _publishers(monkeypatch, article_html(date=f"{day.isoformat()}T08:00:00Z"))
     _run()
-    row = _rows()[0]
-    assert row["published_precision"] == "day"
-    assert datetime.fromtimestamp(row["published_at"], tz=timezone.utc).date() == day
+    timed, untimed = _rows()
+    assert (untimed["headline"], untimed["published_precision"]) == ("Untimed", "day")
+    assert datetime.fromtimestamp(untimed["published_at"], tz=timezone.utc).date() == day
+    assert (timed["headline"], timed["published_precision"]) == ("Timed", None)
+    assert abs(timed["published_at"] - (datetime.now(timezone.utc) - timedelta(hours=3)).timestamp()) < 120
 
 
-def test_a_valid_page_with_no_news_three_runs_running_is_a_layout_suspect(monkeypatch):
+def test_published_prefers_google_s_exact_time_then_the_page_day_then_nothing():
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    exact = datetime(2026, 12, 16, 7, 41, 55, tzinfo=timezone.utc)
+    day = exact.date() - timedelta(days=1)
+    stamped = datetime.combine(day, dt_time(12, 0), tzinfo=timezone.utc)
+    timed, untimed = Card("A", "https://a.test/1", "Zacks", exact), Card("B", "https://a.test/2", "Zacks", None)
+    assert pipeline._published(timed, day, now) == (exact, None)
+    assert pipeline._published(untimed, day, now) == (stamped, "day")
+    assert pipeline._published(untimed, now.date() + timedelta(days=1), now) == (None, None)
+    assert pipeline._published(untimed, None, now) == (None, None)
+
+
+def test_an_answer_with_no_news_three_runs_running_is_a_layout_suspect(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio"})
     monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page()}))
     results = [_run(min_refetch_minutes=0) for _ in range(4)]
@@ -237,8 +319,8 @@ def test_a_dual_stack_run_carries_on_over_ipv6_after_ipv4_is_refused(monkeypatch
     _publishers(monkeypatch)
     result = _run()
     assert result.status == "ok" and [r["route"] for r in result.refused_routes] == ["ipv4"]
-    assert [k["family"] for k in fake.calls] == [socket.AF_INET, socket.AF_INET6, socket.AF_INET6]
-    assert result.tickers_fetched == 2
+    assert [k["family"] for k in fake.calls] == [socket.AF_INET, socket.AF_INET6, socket.AF_INET6, socket.AF_INET6]
+    assert result.tickers_fetched == 2 and fake.news_calls == [[("KO", "NASDAQ"), ("MSFT", "NASDAQ")]]
     assert store.get_state(IPV4).cooldown_until is not None
     assert store.get_state(IPV6).last_success_at is not None
 
@@ -282,7 +364,7 @@ def _page(lines):
 def _stories(monkeypatch, pages):
     """One AAPL quote page listing `pages` (url -> HTML or exception), newest first, headlines named after the path."""
     _lists(monkeypatch, {"AAPL": "portfolio"})
-    cards = [card(url, f"Story {url.rsplit('/', 1)[1]}", age=f"{i + 1} hours ago") for i, url in enumerate(pages)]
+    cards = [card(url, f"Story {url.rsplit('/', 1)[1]}", hours=i + 1) for i, url in enumerate(pages)]
     monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=cards)}))
 
     def fetch(url, headers, **kwargs):
@@ -504,7 +586,7 @@ def test_a_run_with_text_stores_a_held_article_and_clears_its_counter(monkeypatc
 
 def test_a_held_url_that_would_store_no_row_is_not_counted_as_left_for_later(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio"})
-    cards = [card(_site("a"), "A"), card(_site("b"), "B"), card(_site("c"), "C", age="")]
+    cards = [card(_site("a"), "A"), card(_site("b"), "B"), card(_site("c"), "C", hours=None)]
     monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=cards)}))
     _publishers(monkeypatch, RuntimeError("boom"))
     result = _run()
@@ -589,11 +671,11 @@ def test_a_wall_is_dated_by_the_card_not_by_its_page(monkeypatch):
         "<head>", f'<head><meta property="article:published_time" content="{page_day.isoformat()}T08:00:00Z">')
     url = "https://thetimes.com/a"
     _lists(monkeypatch, {"AAPL": "portfolio"})
-    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card(url, "A", age="3 days ago")])}))
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card(url, "A", hours=72)])}))
     _publishers(monkeypatch, wall)
     assert article_text.fetch_article(url).page_date == page_day
     result = _run()
     assert result.text_statuses == {"blocked": 1} and result.articles_new == 1
     row = _rows()[0]
-    assert row["published_precision"] == "day" and row["full_text"] is None
+    assert row["published_precision"] is None and row["full_text"] is None
     assert datetime.fromtimestamp(row["published_at"], tz=timezone.utc).date() == (now - timedelta(days=3)).date()

@@ -4,7 +4,7 @@ from typing import Optional
 
 from . import store
 from .client import GoogleClient
-from .parse import QuotePage, parse_quote_page
+from .parse import parse_quote_page
 
 SUFFIX_TO_EXCHANGE = {
     "L": "LON", "DE": "ETR", "PA": "EPA", "AS": "AMS", "MI": "BIT", "MC": "BME", "SW": "SWX",
@@ -39,7 +39,6 @@ NOT_FOUND_RETRY = timedelta(days=7)
 class Resolved:
     symbol: str
     exchange: str
-    page: QuotePage
 
 
 def candidates(ticker: str) -> list[tuple[str, str]]:
@@ -59,8 +58,10 @@ def kind_of(ticker: str) -> str:
 
 
 def resolve(ticker: str, client: GoogleClient, now: datetime, force: bool = False) -> Optional[Resolved]:
-    """The quote page for `ticker`, trying the stored mapping first; None when Google has no page for it; `force` (the Settings probe) skips the week a not-found ticker is otherwise left alone."""
+    """The Google listing for `ticker`: a found mapping as stored, else the first candidate whose quote page exists; None when Google has no page for it; `force` (the Settings probe) checks the page even for a found mapping and skips the week a not-found ticker is otherwise left alone."""
     stored = store.get_symbol(ticker)
+    if not force and stored and stored.last_probe_status == "found" and stored.google_symbol and stored.google_exchange:
+        return Resolved(stored.google_symbol, stored.google_exchange)
     if not force and stored and stored.last_probe_status == "not_found" and stored.verified_at and now - stored.verified_at < NOT_FOUND_RETRY:
         return None
     tried = []
@@ -73,9 +74,9 @@ def resolve(ticker: str, client: GoogleClient, now: datetime, force: bool = Fals
         html = client.get_quote_page(ticker, symbol, exchange)
         if html is None:
             return None
-        page = parse_quote_page(html, now)
+        page = parse_quote_page(html)
         if page.found:
             store.save_symbol(ticker, symbol, exchange, kind_of(ticker), now, page.title, "found")
-            return Resolved(symbol, exchange, page)
+            return Resolved(symbol, exchange)
     store.save_symbol(ticker, None, None, kind_of(ticker), now, None, "not_found")
     return None

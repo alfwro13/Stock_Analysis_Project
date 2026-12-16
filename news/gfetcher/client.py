@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlencode, urlsplit
 
 import requests
 
@@ -14,16 +14,26 @@ from helpers.outbound_fetch_helpers import FetchRedirected, FetchRefused, fetch_
 from tools.network_engine import network_routing
 
 from . import store
+from .parse import NEWS_RPC_ID, news_request_body
 
 logger = logging.getLogger(__name__)
 
 QUOTE_URL = "https://www.google.com/finance/quote/{symbol}:{exchange}?hl=en"
+NEWS_URL = "https://www.google.com/finance/_/FinHubUi/data/batchexecute"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
     "Accept-Language": "en-US,en;q=0.9",
     # Skips the EU consent page that would otherwise replace the quote page.
     "Cookie": "CONSENT=YES+",
 }
+NEWS_HEADERS = {
+    **HEADERS,
+    "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
+    "Origin": "https://www.google.com",
+    "X-Same-Domain": "1",
+}
+KIND_QUOTE_PAGE = "quote_page"
+KIND_NEWS = "news"
 MIN_DELAY_SECONDS = GFETCHER_MIN_DELAY_SECONDS
 # The gap before each request is drawn from [delay, delay * DELAY_SPREAD], so requests never tick at a fixed rate.
 DELAY_SPREAD = 2.0
@@ -133,6 +143,16 @@ class GoogleClient:
 
     def get_quote_page(self, ticker: str, symbol: str, exchange: str) -> Optional[str]:
         """The quote page HTML, or None when this request failed (the run goes on over the routes still usable)."""
+        url = QUOTE_URL.format(symbol=quote(symbol, safe="."), exchange=quote(exchange, safe=""))
+        return self._send(ticker, KIND_QUOTE_PAGE, url, HEADERS)
+
+    def get_news(self, tickers: list[str], listings: list[tuple[str, str]]) -> Optional[str]:
+        """Google's answer to one news call for every (symbol, exchange) in `listings`, or None when the request failed."""
+        query = urlencode({"rpcids": NEWS_RPC_ID, "hl": "en", "_reqid": random.randint(100000, 999999), "rt": "c"})
+        form = urlencode({"f.req": news_request_body(listings)}) + "&"
+        return self._send(",".join(tickers), KIND_NEWS, f"{NEWS_URL}?{query}", NEWS_HEADERS, form)
+
+    def _send(self, ticker: str, kind: str, url: str, headers: dict, form: Optional[str] = None) -> Optional[str]:
         if not self.active:
             raise self.refusal() if self.cooling else NoRoute()
         if self.remaining <= 0:
@@ -142,19 +162,23 @@ class GoogleClient:
         self._wait()
         self.remaining -= 1
         self.requests_made += 1
-        url = QUOTE_URL.format(symbol=quote(symbol, safe="."), exchange=quote(exchange, safe=""))
         started = self._clock()
         status: Optional[int] = None
         retry_after: Optional[int] = None
         outcome = "ok"
         html: Optional[str] = None
         try:
-            html = fetch_body(url, HEADERS, max_bytes=MAX_PAGE_BYTES, family=route.family, source_address=route.source_address)
+            html = fetch_body(url, headers, max_bytes=MAX_PAGE_BYTES, family=route.family, source_address=route.source_address,
+                              form=form)
             status = 200
             if _UNUSUAL_TRAFFIC in html.lower():
                 outcome = "captcha"
         except FetchRedirected as e:
             outcome = "captcha" if e.location and _SORRY_PATH in e.location else "error"
+            if outcome == "error":
+                target = urlsplit(e.location or "")
+                logger.info("Google News Fetcher: Google redirected the %s request for %s over %s to %s%s.",
+                            kind, ticker, route.name, target.netloc or "nowhere", target.path)
         except requests.HTTPError as e:
             status = e.response.status_code if e.response is not None else None
             retry_after = _retry_after_seconds(e.response)
@@ -169,7 +193,7 @@ class GoogleClient:
         finally:
             self._last = self._clock()
         now = _now()
-        store.record_request(now, ticker, route.name, "quote_page", status, outcome, int((self._last - started) * 1000), retry_after)
+        store.record_request(now, ticker, route.name, kind, status, outcome, int((self._last - started) * 1000), retry_after)
         if outcome in ("captcha", "rate_limited"):
             reason = f"HTTP {status}" if outcome == "rate_limited" else "CAPTCHA page"
             until = enter_cooldown(route.name, reason, retry_after, now)

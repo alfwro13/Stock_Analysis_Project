@@ -27,7 +27,7 @@ _UNITS = {
     "list": ARTICLE_LIST_UNITS,
     "feed": FEED_UNITS,
     "published_at": "UTC publish time, YYYY-MM-DDTHH:MM:SSZ; see published_precision",
-    "published_precision": "null when exact; else the unit it is good to (minute ... year), as Google Finance gives only relative ages",
+    "published_precision": "null when exact; else the unit it is good to (minute ... year)",
     "external_content.text": f"article text from the publisher's page, line breaks and control characters removed, cut to {MCP_ARTICLE_TEXT_MAX_CHARS} characters (truncated says whether); null when none was downloaded (paywall, bot block, empty page)",
     "sentiment.score": "FinBERT -1 (negative) to 1 (positive) for the headline plus the start of the text; null when not scored yet",
     "external_content.url": ARTICLE_URL_UNITS,

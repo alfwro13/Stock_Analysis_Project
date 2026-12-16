@@ -13,7 +13,7 @@ from utils import ignored_tickers_set, is_synthetic_ticker, is_valid_ticker, pub
 from . import boilerplate, store, symbols
 from .article_text import ArticleText, fetch_article, text_status
 from .client import BudgetSpent, GoogleClient, GoogleRefused, NoRoute
-from .parse import Card, looks_english_title
+from .parse import Card, looks_english_title, parse_news_answer
 from .publishers import DROP, FETCH, SUCCESS, PublisherPolicy
 
 logger = logging.getLogger(__name__)
@@ -39,13 +39,13 @@ LEADS_PER_PUBLISHER = 50
 CRASH_ALARM = 3
 CRASH_RETRIES = 3
 CRASH_RETENTION = timedelta(days=30)
-_PAGE_DATE_UNITS = ("day", "week", "month", "year")
 
 
 @dataclass
 class FetchSettings:
     scopes: tuple = SCOPES
     max_tickers_per_run: int = 12
+    tickers_per_call: int = 10
     min_refetch_minutes: int = 60
     max_requests_per_day: int = 300
     google_delay_seconds: float = 3.0
@@ -62,6 +62,7 @@ def settings_from_config(block: dict) -> FetchSettings:
     return FetchSettings(
         scopes=scopes,
         max_tickers_per_run=int(block.get("MAX_TICKERS_PER_RUN", defaults.max_tickers_per_run)),
+        tickers_per_call=int(block.get("TICKERS_PER_CALL", defaults.tickers_per_call)),
         max_requests_per_day=int(block.get("MAX_REQUESTS_PER_DAY", defaults.max_requests_per_day)),
         google_delay_seconds=float(block.get("GOOGLE_DELAY_SECONDS", defaults.google_delay_seconds)),
         fetch_full_text=bool(block.get("FETCH_FULL_TEXT", defaults.fetch_full_text)),
@@ -160,11 +161,12 @@ def article_id(ticker: str, url: str) -> str:
 
 
 def _published(card: Card, page_date, now: datetime) -> tuple[Optional[datetime], Optional[str]]:
-    if page_date and (card.precision is None or card.precision in _PAGE_DATE_UNITS):
+    """Google's exact publish time; the article page's date (good to the day) only when Google gave none."""
+    if card.published is None and page_date:
         stamped = datetime.combine(page_date, dt_time(12, 0), tzinfo=timezone.utc)
         if stamped <= now:
             return stamped, "day"
-    return card.published, card.precision
+    return card.published, None
 
 
 def _download(card: Card, now: datetime) -> ArticleText:
@@ -195,6 +197,19 @@ def _hold_crashed(rows: list, crashed: set, result: RunResult, now: datetime) ->
     return [row for row in rows if row["url"] not in held]
 
 
+def _until_stopped(result: RunResult, call: Callable):
+    """The call's value, or None with `result.status` set when Google refused every route, the budget is spent or no route connects."""
+    try:
+        return call()
+    except GoogleRefused as e:
+        result.status, result.refused_reason, result.cooldown_until = "refused", e.reason, e.until
+    except BudgetSpent:
+        result.status = "budget_spent"
+    except NoRoute:
+        result.status = "unreachable"
+    return None
+
+
 def run_fetch(settings: FetchSettings, *, sleep: Callable[[float], None] = time.sleep) -> RunResult:
     """One run of the Google News Fetcher; stops at Google's first refusal and leaves stored rows as they are on any failure."""
     from news.news_feed_engine import _get_company_name
@@ -215,26 +230,31 @@ def run_fetch(settings: FetchSettings, *, sleep: Callable[[float], None] = time.
     source_lists = dict(due)
     cards_by_ticker: dict = {}
     cutoff = now - timedelta(days=settings.max_age_days)
+    listed = []
     for ticker, source_list in due:
-        try:
-            resolved = symbols.resolve(ticker, client, now)
-        except GoogleRefused as e:
-            result.status, result.refused_reason, result.cooldown_until = "refused", e.reason, e.until
+        resolved = _until_stopped(result, lambda: symbols.resolve(ticker, client, now))
+        if result.status != "ok":
             break
-        except BudgetSpent:
-            result.status = "budget_spent"
+        if resolved is not None:
+            listed.append((ticker, source_list, resolved))
+    per_call = max(1, settings.tickers_per_call)
+    for start in range(0, len(listed) if result.status == "ok" else 0, per_call):
+        batch = listed[start:start + per_call]
+        body = _until_stopped(result, lambda: client.get_news([t for t, _, _ in batch], [(r.symbol, r.exchange) for _, _, r in batch]))
+        if result.status != "ok":
             break
-        except NoRoute:
-            result.status = "unreachable"
-            break
-        if resolved is None:
+        if body is None:
             continue
-        cards = [c for c in resolved.page.cards
-                 if looks_english_title(c.title) and (c.published is None or c.published >= cutoff)][: settings.max_per_ticker]
-        result.tickers_fetched += 1
-        if store.save_ticker_fetch(ticker, source_list, now, len(resolved.page.cards)) == EMPTY_STREAK_ALARM:
-            result.layout_suspects.append(ticker)
-        cards_by_ticker[ticker] = cards
+        answers = parse_news_answer(body)
+        for position, (ticker, source_list, _) in enumerate(batch, start=1):
+            listed_cards = answers.get(position)
+            if listed_cards is None:
+                continue
+            result.tickers_fetched += 1
+            if store.save_ticker_fetch(ticker, source_list, now, len(listed_cards)) == EMPTY_STREAK_ALARM:
+                result.layout_suspects.append(ticker)
+            cards_by_ticker[ticker] = [c for c in listed_cards if looks_english_title(c.title)
+                                       and (c.published is None or c.published >= cutoff)][: settings.max_per_ticker]
     result.google_requests = client.requests_made
     result.refused_routes = client.refused_now
     result.unreachable_routes = sorted(client.dropped)

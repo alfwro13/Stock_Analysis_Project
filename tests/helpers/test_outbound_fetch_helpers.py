@@ -1,4 +1,4 @@
-"""fetch_body response_headers and error_body, with requests.Session replaced so no socket is opened."""
+"""fetch_body response_headers, error_body and form POSTs, with requests.Session replaced so no socket is opened."""
 import io
 from unittest.mock import patch
 
@@ -22,7 +22,8 @@ def _response(status, body=b"", headers=None):
 
 class _Session:
     def __init__(self, response):
-        self.response = response
+        self.responses = list(response) if isinstance(response, list) else [response]
+        self.requests = []
 
     def __enter__(self):
         return self
@@ -33,13 +34,15 @@ class _Session:
     def mount(self, *args):
         pass
 
-    def get(self, *args, **kwargs):
-        return self.response
+    def request(self, method, url, **kwargs):
+        self.requests.append((method, url, kwargs))
+        return self.responses.pop(0)
 
 
-def _fetch(response, **kwargs):
+def _fetch(response, session=None, **kwargs):
+    session = session or _Session(response)
     with patch.object(fetch_helpers, "_resolve", return_value=[PUBLIC_IP]), \
-         patch.object(fetch_helpers.requests, "Session", return_value=_Session(response)):
+         patch.object(fetch_helpers.requests, "Session", return_value=session):
         return fetch_helpers.fetch_body(URL, {}, **kwargs)
 
 
@@ -48,6 +51,22 @@ def test_response_headers_are_filled_with_lower_case_names():
     body = _fetch(_response(200, b"a,b\n", {"X-Export-Rows": "7", "Retry-After": "5"}), response_headers=seen)
     assert body == "a,b\n"
     assert seen == {"x-export-rows": "7", "retry-after": "5"}
+
+
+def test_a_request_without_a_form_is_a_get_without_a_body():
+    session = _Session(_response(200, b"ok"))
+    _fetch(None, session)
+    [(method, url, kwargs)] = session.requests
+    assert method == "GET" and kwargs["data"] is None and url == f"https://{PUBLIC_IP}:443/v3/export?x=1"
+
+
+def test_a_form_is_posted_as_the_body_on_the_first_hop_only():
+    redirect = _response(302, headers={"Location": "https://api.example.test/next"})
+    session = _Session([redirect, _response(200, b"done")])
+    assert _fetch(None, session, form="f.req=%5B%5D&", max_redirects=1) == "done"
+    (first, _, first_kwargs), (second, second_url, second_kwargs) = session.requests
+    assert (first, first_kwargs["data"]) == ("POST", "f.req=%5B%5D&")
+    assert (second, second_kwargs["data"], second_url) == ("GET", None, f"https://{PUBLIC_IP}:443/next")
 
 
 def test_headers_are_optional():

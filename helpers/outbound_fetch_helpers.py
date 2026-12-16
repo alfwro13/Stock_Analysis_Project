@@ -109,13 +109,14 @@ def _decode_body(body: bytes, encoding: str) -> str:
 
 
 def _get_pinned(hostname: str, port: int, address: str, target: str, headers: dict, max_bytes: int,
-                source_address: Optional[str] = None, response_headers: Optional[dict] = None) -> str:
+                source_address: Optional[str] = None, response_headers: Optional[dict] = None,
+                form: Optional[str] = None) -> str:
     netloc = f"[{address}]" if ":" in address else address
     with requests.Session() as session:
         session.mount("https://", _PinnedAdapter(hostname, source_address))
-        resp = session.get(
-            f"https://{netloc}:{port}{target}", headers=headers, timeout=_REQUEST_TIMEOUT_SECONDS,
-            allow_redirects=False, stream=True,
+        resp = session.request(
+            "GET" if form is None else "POST", f"https://{netloc}:{port}{target}", headers=headers, data=form,
+            timeout=_REQUEST_TIMEOUT_SECONDS, allow_redirects=False, stream=True,
         )
         if 300 <= resp.status_code < 400:
             raise _Redirected(resp.headers.get("Location"))
@@ -147,6 +148,7 @@ def _get_pinned(hostname: str, port: int, address: str, target: str, headers: di
 def _fetch_hop(
     url: str, headers: dict, allowed_hosts: frozenset, refused_hint: str, max_bytes: int,
     family: int = 0, source_address: Optional[str] = None, response_headers: Optional[dict] = None,
+    form: Optional[str] = None,
 ) -> str:
     parts, port, error = parse_https_url(url)
     if error:
@@ -161,7 +163,8 @@ def _fetch_hop(
     last_error = None
     for address in addresses[:_MAX_ADDRESS_ATTEMPTS]:
         try:
-            return _get_pinned(host, port, address, target, request_headers, max_bytes, source_address, response_headers=response_headers)
+            return _get_pinned(host, port, address, target, request_headers, max_bytes, source_address,
+                               response_headers=response_headers, form=form)
         except requests.ConnectionError as e:
             last_error = e
     raise last_error
@@ -178,12 +181,14 @@ def fetch_body(
     family: int = 0,
     source_address: Optional[str] = None,
     response_headers: Optional[dict] = None,
+    form: Optional[str] = None,
 ) -> str:
-    """https-only GET that refuses non-public addresses unless the requested host is allow-listed, connects to the vetted IP and re-vets every redirect hop; `family` (socket.AF_INET/AF_INET6) and `source_address` pick the IP stack and local address; `response_headers`, when given, is filled with the final response's headers (lower-case names), also on an HTTP error, whose `requests.HTTPError` carries the first 4 KB of the body as `error_body`."""
+    """https-only GET (POST of the url-encoded `form` body when given; a followed redirect is fetched with GET) that refuses non-public addresses unless the requested host is allow-listed, connects to the vetted IP and re-vets every redirect hop; `family` (socket.AF_INET/AF_INET6) and `source_address` pick the IP stack and local address; `response_headers`, when given, is filled with the final response's headers (lower-case names), also on an HTTP error, whose `requests.HTTPError` carries the first 4 KB of the body as `error_body`."""
     allowed = frozenset(normalise_host(h) for h in allowed_hosts)
     for hop in range(max_redirects + 1):
         try:
-            return _fetch_hop(url, headers, allowed, refused_hint, max_bytes, family, source_address, response_headers)
+            return _fetch_hop(url, headers, allowed, refused_hint, max_bytes, family, source_address, response_headers,
+                              form if hop == 0 else None)
         except _Redirected as redirect:
             if hop == max_redirects:
                 raise FetchRedirected(

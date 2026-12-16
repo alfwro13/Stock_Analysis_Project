@@ -378,7 +378,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 
 #### `gfetcher_request_log`
 * **Purpose:** One row per request the Google News Fetcher sends to google.com — the input of its rate-limit monitoring and daily budget. Pruned to 30 days at the start of each run.
-* **Key Columns:** `id` (PK autoincrement), `requested_at` (UTC), `ticker`, `interface` (`ipv4`, `ipv6`: the route it went over), `kind` (`quote_page`), `http_status` (`NULL` when no answer arrived), `outcome` (`ok`, `rate_limited`, `captcha`, `error`), `duration_ms`, `retry_after_s` (Google's `Retry-After`, `NULL` when not sent).
+* **Key Columns:** `id` (PK autoincrement), `requested_at` (UTC), `ticker`, `interface` (`ipv4`, `ipv6`: the route it went over), `kind` (`quote_page` or `news`; a `news` row stores the batch's tickers comma-joined in `ticker`), `http_status` (`NULL` when no answer arrived), `outcome` (`ok`, `rate_limited`, `captcha`, `error`), `duration_ms`, `retry_after_s` (Google's `Retry-After`, `NULL` when not sent).
 
 #### `gfetcher_state`
 * **Purpose:** The fetcher's circuit breaker, one row per route (Settings → Advanced Network). A route inside `cooldown_until` gets no request; a run with every route cooling sends nothing.

@@ -6,7 +6,7 @@ from starlette.background import BackgroundTasks
 
 from scheduling import scheduler_engine
 from scheduling import scheduler_jobs
-from constants import GFETCHER_MAX_REQUESTS_PER_DAY
+from constants import GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_CALL
 from news.gfetcher.pipeline import FetchSettings, RunResult
 from scheduling.scheduler_manifest import JOB_GRAPH, display_name_for_config_key
 
@@ -15,7 +15,7 @@ from .helpers import TABLES
 pytestmark = pytest.mark.restore_tables(*TABLES, "scheduler_run_log", "system_notifications")
 
 ENABLED = {"SCHEDULING": {"GFETCHER": {"ENABLED": True, "FREQUENCY": "mon-fri", "START_TIME": "07:00", "END_TIME": "22:00",
-                                       "INTERVAL_MINUTES": 20, "SCOPES": ["indexes"], "MAX_TICKERS_PER_RUN": 4}}}
+                                       "INTERVAL_MINUTES": 20, "SCOPES": ["indexes"], "MAX_TICKERS_PER_RUN": 4, "TICKERS_PER_CALL": 6}}}
 
 
 def test_the_runner_runs_with_the_configured_settings_and_notifies_problems():
@@ -28,6 +28,7 @@ def test_the_runner_runs_with_the_configured_settings_and_notifies_problems():
         scheduler_jobs.run_gfetcher_job()
     settings = run.call_args.args[0]
     assert isinstance(settings, FetchSettings) and settings.scopes == ("indexes",) and settings.max_tickers_per_run == 4
+    assert settings.tickers_per_call == 6
     assert [t for t, _ in sent] == ["Warning"] and "refused ipv4" in sent[0][1]
     recorded.assert_called_once_with("gfetcher_job")
 
@@ -118,7 +119,7 @@ def test_status_route_answers_the_health_read(client):
 
 
 VALID_BLOCK = {"ENABLED": False, "FREQUENCY": "*", "START_TIME": "06:30", "END_TIME": "23:00", "INTERVAL_MINUTES": 60,
-               "SCOPES": ["portfolio", "indexes"], "MAX_TICKERS_PER_RUN": 8, "MAX_REQUESTS_PER_DAY": 200,
+               "SCOPES": ["portfolio", "indexes"], "MAX_TICKERS_PER_RUN": 8, "TICKERS_PER_CALL": 5, "MAX_REQUESTS_PER_DAY": 200,
                "GOOGLE_DELAY_SECONDS": 4.5, "FETCH_FULL_TEXT": True, "MAX_PER_TICKER": 12, "MAX_AGE_DAYS": 5}
 
 
@@ -132,6 +133,7 @@ def test_settings_save_round_trips_the_block(client, step_up_headers):
 @pytest.mark.parametrize("field,value", [
     ("INTERVAL_MINUTES", 45), ("GOOGLE_DELAY_SECONDS", 1), ("GOOGLE_DELAY_SECONDS", "Infinity"),
     ("SCOPES", ["portfolio", "universe"]), ("MAX_REQUESTS_PER_DAY", GFETCHER_MAX_REQUESTS_PER_DAY + 1),
+    ("TICKERS_PER_CALL", 0), ("TICKERS_PER_CALL", GFETCHER_MAX_TICKERS_PER_CALL + 1),
     ("START_TIME", "7am"), ("FREQUENCY", "sat"),
 ])
 def test_settings_save_refuses_a_bad_value(client, step_up_headers, field, value):

@@ -164,7 +164,7 @@ class TestFetchBodyCharset:
         response.encoding = requests.utils.get_encoding_from_headers(response.headers)
         response.raw = io.BytesIO(body)
         with patch.object(outbound_fetch_helpers, "_resolve", return_value=["93.184.216.34"]), \
-             patch("requests.Session.get", return_value=response):
+             patch("requests.Session.request", return_value=response):
             return outbound_fetch_helpers.fetch_body("https://publisher.example/a", {})
 
     @pytest.mark.parametrize("charset", ["utf-8mb4", "x-unknown", "base64", "rot13", "idna", "undefined"])

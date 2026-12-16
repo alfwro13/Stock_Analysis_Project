@@ -163,6 +163,7 @@ MCP_ARTICLE_TEXT_MAX_CHARS  = 8000             # article text returned by get_ar
 GFETCHER_MIN_DELAY_SECONDS  = 3.0              # Google News Fetcher: shortest gap between Google requests; the gap is drawn from [delay, 2 x delay]
 GFETCHER_MAX_DELAY_SECONDS  = 60.0             # largest delay Settings accepts for the Google News Fetcher
 GFETCHER_MAX_TICKERS_PER_RUN = 50              # tickers one Google News Fetcher run may fetch
+GFETCHER_MAX_TICKERS_PER_CALL = 20             # tickers one Google news call may ask for
 GFETCHER_MAX_REQUESTS_PER_DAY = 10000           # rolling 24-hour Google request budget Settings accepts
 GFETCHER_MAX_PER_TICKER     = 30               # articles kept per ticker and run (Google lists 10-22)
 GFETCHER_DOMAIN_MAX_CHARS   = 253              # publisher domain of a Google News Fetcher rule (the DNS limit)
@@ -358,7 +359,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.291" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.292" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

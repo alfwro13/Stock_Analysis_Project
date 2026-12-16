@@ -111,7 +111,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Anomaly alert threshold | `NOTIFICATIONS.ANOMALY_ALERTS.THRESHOLD` from 0 to 1 (`422`) | `POST /api/settings` |
 | MCP public host | 253 characters (`MCP_PUBLIC_HOST_MAX_CHARS`); allowed networks 16 (`MCP_REMOTE_CIDRS_MAX`) (`422`) | `POST /api/settings` |
 | Column lists | 200 keys per list (the registry holds about 100 per page), key 64 characters | `POST /api/ui-preferences/columns`, a View's `columns`/`column_order` |
-| Google News Fetcher settings (`SCHEDULING.GFETCHER`) | interval 15/20/30/60 min; scopes `portfolio`/`watchlist`/`indexes`; tickers per run 1-50 (`GFETCHER_MAX_TICKERS_PER_RUN`); daily request budget 1-1,000 (`GFETCHER_MAX_REQUESTS_PER_DAY`); minimum gap 3-60 s (`GFETCHER_MIN_DELAY_SECONDS`, `GFETCHER_MAX_DELAY_SECONDS`); articles per ticker 1-30 (`GFETCHER_MAX_PER_TICKER`); retention 1-30 days (`422`) | `POST /api/settings` |
+| Google News Fetcher settings (`SCHEDULING.GFETCHER`) | interval 15/20/30/60 min; scopes `portfolio`/`watchlist`/`indexes`; tickers per run 1-50 (`GFETCHER_MAX_TICKERS_PER_RUN`); tickers per Google call 1-20 (`GFETCHER_MAX_TICKERS_PER_CALL`); daily request budget 1-1,000 (`GFETCHER_MAX_REQUESTS_PER_DAY`); minimum gap 3-60 s (`GFETCHER_MIN_DELAY_SECONDS`, `GFETCHER_MAX_DELAY_SECONDS`); articles per ticker 1-30 (`GFETCHER_MAX_PER_TICKER`); retention 1-30 days (`422`) | `POST /api/settings` |
 | Finviz News Fetcher settings (`SCHEDULING.FINVIZ_NEWS`) | `ENABLED` boolean; `FREQUENCY` `mon-fri` or `*`; `START_TIME` and `END_TIME` `HH:MM`; `INTERVAL_HOURS` one of 1, 2, 3, 4, 6 (`422`) | `POST /api/settings` |
 | Sector & Industry Performance settings (`SCHEDULING.SECTOR_PERFORMANCE`) | `ENABLED` boolean; `INTERVAL_MINUTES` one of 15, 30, 60 (`422`) | `POST /api/settings` |
 | Google News Fetcher publisher domain | 253 characters (`GFETCHER_DOMAIN_MAX_CHARS`), a host name; `policy` one of three values (`422`) | `POST /api/gfetcher/publishers`, `DELETE /api/gfetcher/publishers/{domain}` |
@@ -3594,7 +3594,7 @@ Stores and retrieves news articles for portfolio and watchlist tickers. Articles
 
 ### `GET /api/news-feed`
 
-Returns news articles from the local `news_articles` table, newest first, from the News Feed (`feed_source: "yahoo"`), the Google News Fetcher (`"google"`) and the Finviz News Fetcher (`"finviz"`). `published_precision` is `null` for an exact time and otherwise the unit an estimate is good to (a Google age such as "3 hours ago", or `day` for a Finviz market row that carries only a date; see `assets/google_news_fetcher.md` and the Finviz News Fetcher in `assets/system_architecture.md`). An invalid `source` or `feed` is `422`.
+Returns news articles from the local `news_articles` table, newest first, from the News Feed (`feed_source: "yahoo"`), the Google News Fetcher (`"google"`) and the Finviz News Fetcher (`"finviz"`). `published_precision` is `null` for an exact time and otherwise the unit an estimate is good to (`day` for a Google article whose time is the article page's date or for a Finviz market row that carries only a date; Google's own times are exact; see `assets/google_news_fetcher.md` and the Finviz News Fetcher in `assets/system_architecture.md`). An invalid `source` or `feed` is `422`.
 
 **Query parameters**
 

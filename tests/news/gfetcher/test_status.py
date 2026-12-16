@@ -60,6 +60,12 @@ def test_other_events(result, kind, text):
     assert len(notices) == 1 and notices[0][0] == kind and text in notices[0][1]
 
 
+def test_a_layout_suspect_notice_names_the_news_call_not_the_page():
+    [(kind, text)] = status.run_notices(RunResult("ok", layout_suspects=["AAPL"]))
+    assert text == ("Google News Fetcher: Google answered with no news three runs in a row for AAPL. Google may have changed its news call "
+                    "(the call ID and item fields at the top of news/gfetcher/parse.py).")
+
+
 def test_crashed_downloads_are_one_error_giving_both_counts():
     [(kind, text)] = status.run_notices(RunResult("ok", crashed_downloads=5, articles_held=4))
     assert kind == "Error"
@@ -101,8 +107,8 @@ def test_an_expired_cooldown_reads_as_available():
 
 
 def test_settings_come_from_the_config_block():
-    got = settings_from_config({"SCOPES": ["portfolio", "bogus"], "MAX_TICKERS_PER_RUN": 5, "GOOGLE_DELAY_SECONDS": 4.5,
+    got = settings_from_config({"SCOPES": ["portfolio", "bogus"], "MAX_TICKERS_PER_RUN": 5, "TICKERS_PER_CALL": 7, "GOOGLE_DELAY_SECONDS": 4.5,
                                 "FETCH_FULL_TEXT": False, "MAX_PER_TICKER": 8, "MAX_AGE_DAYS": 3, "MAX_REQUESTS_PER_DAY": 50})
-    assert got == FetchSettings(scopes=("portfolio",), max_tickers_per_run=5, max_requests_per_day=50, google_delay_seconds=4.5,
+    assert got == FetchSettings(scopes=("portfolio",), max_tickers_per_run=5, tickers_per_call=7, max_requests_per_day=50, google_delay_seconds=4.5,
                                 fetch_full_text=False, max_per_ticker=8, max_age_days=3)
-    assert settings_from_config({}) == FetchSettings()
+    assert settings_from_config({}) == FetchSettings() and FetchSettings().tickers_per_call == 10

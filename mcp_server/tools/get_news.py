@@ -61,7 +61,7 @@ _UNITS = {
     "article_id": "pass to get_article for the (capped) text",
     "feed": FEED_UNITS,
     "published_at": "UTC publish time, YYYY-MM-DDTHH:MM:SSZ; see published_precision",
-    "published_precision": "omitted when exact; else the unit it is good to (minute, hour, day, week, month, year): Google Finance gives only relative ages ('3 hours ago'); day means only a date was given",
+    "published_precision": "omitted when exact; else the unit it is good to (minute, hour, day, week, month, year); day means only a date was given",
     "ticker": "the list ticker the feed returned the article for (feeds add loosely related headlines, so check mentions_ticker); MARKET is the market-wide list (Google and Finviz)",
     "mentions_ticker": "true when the headline or summary names the symbol (3+ characters; a 3-character symbol only in capitals) or the company name (first two words, run together, or a distinctive first word) (a summary repeated under several headlines is ignored); false is not proof of no relation (another name or brand may be used)",
     "publisher": "publisher name when the feed sent one, else the link's host (Yahoo's per-ticker RSS sends none; finance.yahoo.com = hosted by Yahoo)",
