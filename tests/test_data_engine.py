@@ -53,6 +53,46 @@ def test_update_all_data_downloads_fx_pair_histories_but_keeps_them_out_of_the_o
     fundamentals.assert_called_once_with(["AAPL"])
 
 
+def test_update_all_data_can_leave_the_fundamentals_drip_feed_to_the_caller():
+    from data_engine import DataEngine
+
+    engine = DataEngine.__new__(DataEngine)
+    with patch.object(engine, "fetch_market_baseline"), \
+         patch.object(engine, "get_all_tickers", return_value=["AAPL"]), \
+         patch.object(DataEngine, "in_scope_fx_pairs", return_value=[]), \
+         patch.object(engine, "bulk_download_historical"), \
+         patch.object(engine, "bulk_download_intraday"), \
+         patch.object(engine, "drip_feed_fundamentals") as fundamentals:
+        engine.update_all_data(drip_feed=False)
+    fundamentals.assert_not_called()
+
+
+def test_universe_download_logs_one_timing_line_per_batch_and_a_summary(caplog):
+    import logging
+    import pandas as pd
+    from data_engine import DataEngine
+
+    frame = pd.DataFrame({"Close": [1.0]})
+    engine = DataEngine.__new__(DataEngine)
+    tickers = [f"T{i}" for i in range(5)]
+    with patch("data_engine.UNIVERSE_HISTORY_BATCH", 2), \
+         patch("data_engine.yahoo_engine.get_price_history", side_effect=lambda batch, **k: {t: frame for t in batch}), \
+         patch("data_engine.persist_daily_history", return_value=True), \
+         patch.object(DataEngine, "_pace_universe_batch", return_value=0), \
+         patch("data_engine.yahoo_rate_limit_trips", return_value=0), \
+         patch.object(DataEngine, "_report_universe_history"), \
+         patch("data_engine.profile_engine.record_universe_history_night"), \
+         caplog.at_level(logging.INFO, logger="data_engine"):
+        engine._bulk_download_universe(tickers)
+
+    batches = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Universe history batch ")]
+    assert len(batches) == 3
+    assert batches[0].startswith("Universe history batch 1 (attempt 1): 2 tickers, download ")
+    assert "pacing wait" in batches[0]
+    summary = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Universe history timing: ")]
+    assert len(summary) == 1 and "3 batches" in summary[0] and "per asset" in summary[0]
+
+
 # ── market baseline files ─────────────────────────────────────────────────────
 
 def _baseline_frame():

@@ -316,13 +316,14 @@ def _scheduled_tracker(fn):
 
 
 class TestRunUpdatePipelineUniverseTail:
-    def _run(self, order, regime=None, child_side_effect=None, srm_enabled=True, srm_side_effect=None, tracker=None):
+    def _run(self, order, regime=None, child_side_effect=None, srm_enabled=True, srm_side_effect=None, tracker=None, drip_side_effect=None, on_quant=None, on_notify=None):
         engine = MagicMock()
         engine.get_all_tickers.return_value = ["AAPL"]
         engine.get_universe_history_pool.return_value = ["NVDA", "VOD.L"]
-        engine.update_all_data.side_effect = lambda: order.append("update_all_data")
+        engine.update_all_data.side_effect = lambda **k: order.append(("update_all_data", k))
+        engine.drip_feed_fundamentals.side_effect = drip_side_effect or (lambda tickers: order.append(("drip", tickers)))
         quant = MagicMock()
-        quant.run_all.side_effect = lambda **k: order.append(("quant", k))
+        quant.run_all.side_effect = lambda **k: (order.append(("quant", k)), on_quant and on_quant())
         child = MagicMock(side_effect=child_side_effect or (lambda job, **k: order.append(("child", job))))
         with patch("scheduling.scheduler_jobs.DataEngine", return_value=engine), \
              patch("scheduling.scheduler_jobs.QuantEngine", return_value=quant), \
@@ -333,7 +334,7 @@ class TestRunUpdatePipelineUniverseTail:
                    side_effect=lambda t: order.append("etf_holdings")), \
              patch("universe.universe_fundamentals_engine.refresh_due_fundamentals") as refresh, \
              patch("scheduling.scheduler_jobs.record_job_run") as record, \
-             patch("scheduling.scheduler_jobs.notify") as notify, \
+             patch("scheduling.scheduler_jobs.notify", side_effect=on_notify) as notify, \
              patch("scheduling.scheduler_jobs.IntradayOrchestrator") as orch, \
              patch("scheduling.scheduler_jobs.get_connection"), \
              patch("scheduling.scheduler_jobs.load_config", return_value={"SCHEDULING": {"SECTOR_RELATIVE_MOMENTUM": {"ENABLED": srm_enabled}}}), \
@@ -343,26 +344,94 @@ class TestRunUpdatePipelineUniverseTail:
             (tracker or _manual_tracker)(scheduler_jobs.run_update_pipeline)
         return engine, refresh, record, log, notify
 
-    def test_universe_tail_runs_in_the_child_after_the_first_quant_pass_and_not_in_the_parent(self):
-        """The parent keeps update_all_data, the first quant pass and the ETF holdings sync; the pool download,
-        fundamentals refresh and second quant pass belong to the update_pipeline_universe child."""
+    def test_universe_tail_runs_in_the_child_and_not_in_the_parent(self):
+        """The parent keeps update_all_data, the fundamentals drip-feed, its own quant pass and the ETF holdings sync;
+        the pool download, fundamentals refresh and pool quant pass belong to the update_pipeline_universe child."""
         order = []
         engine, refresh, record, _log, _notify = self._run(order)
 
         pool = frozenset({"NVDA", "VOD.L"})
-        assert order == ["update_all_data", ("quant", {"exclude": pool}), "etf_holdings", ("child", "update_pipeline_universe"), "srm"]
+        parent_steps = [x for x in order if not (isinstance(x, tuple) and x[0] == "child")]
+        assert parent_steps == [("update_all_data", {"drip_feed": False}), ("drip", ["AAPL"]), ("quant", {"exclude": pool}), "etf_holdings", "srm"]
+        assert order.count(("child", "update_pipeline_universe")) == 1
         engine.bulk_download_historical.assert_not_called()
         refresh.assert_not_called()
         record.assert_called_once_with("quant_analysis_job")
 
-    def test_hmm_regime_alert_still_fires_from_the_parent_before_the_child_starts(self):
+    def test_the_parent_scan_and_the_alerts_run_while_the_child_is_still_running(self):
+        import threading
         order = []
+        child_started, release_child = threading.Event(), threading.Event()
         hmm = {"state": 1, "previous_state": 0, "label": "Bull", "previous_label": "Bear", "probability": 0.8, "date": "2026-01-02"}
-        _engine, _refresh, _record, _log, notify = self._run(order, regime={"hmm": hmm})
+
+        def child(job, **k):
+            child_started.set()
+            assert release_child.wait(5)
+            order.append("child_done")
+
+        def drip(tickers):
+            assert child_started.wait(5)
+            order.append("drip_done")
+
+        def alert(*a, **k):
+            order.append("alert")
+            release_child.set()
+
+        _engine, _r, _rec, _log, notify = self._run(
+            order, regime={"hmm": hmm}, child_side_effect=child, drip_side_effect=drip, on_notify=alert)
+
+        quant_at = next(i for i, x in enumerate(order) if isinstance(x, tuple) and x[0] == "quant")
+        etf_at = order.index("etf_holdings")
+        assert order.index("drip_done") < quant_at < etf_at < order.index("alert") < order.index("child_done")
+        assert order[-1] == "srm"
+
+    def test_a_drip_feed_error_is_reported_as_an_error_and_skips_the_parent_quant_pass(self):
+        order = []
+
+        def drip(tickers):
+            raise RuntimeError("fundamentals store unreadable")
+
+        _engine, _refresh, record, log, _notify = self._run(order, drip_side_effect=drip)
+
+        errors = [c.args[1] for c in log.call_args_list if c.args[0] == "Error"]
+        assert len(errors) == 1 and "fundamentals store unreadable" in errors[0]
+        assert not any(isinstance(x, tuple) and x[0] == "quant" for x in order)
+        record.assert_called_once_with("quant_analysis_job")
+        self.srm.assert_not_called()
+
+    def test_a_failed_child_does_not_stop_the_parent_quant_pass(self):
+        order = []
+        self._run(order, child_side_effect=scheduler_jobs.ChildJobFailed("killed"))
+        assert any(isinstance(x, tuple) and x[0] == "quant" for x in order)
+
+    def test_hmm_regime_alert_fires_before_the_child_is_joined(self):
+        import threading
+        order = []
+        alert_fired = threading.Event()
+        hmm = {"state": 1, "previous_state": 0, "label": "Bull", "previous_label": "Bear", "probability": 0.8, "date": "2026-01-02"}
+
+        def child(job, **k):
+            assert alert_fired.wait(5)
+            order.append(("child", job))
+
+        _engine, _refresh, _record, _log, notify = self._run(order, regime={"hmm": hmm}, child_side_effect=child, on_notify=lambda *a, **k: alert_fired.set())
 
         notify.assert_called_once()
         assert notify.call_args.args[0] == "hmm_regime_alert"
-        assert order[-2] == ("child", "update_pipeline_universe")
+        assert ("child", "update_pipeline_universe") in order
+
+    def test_a_parent_side_error_waits_for_the_child_and_logs_the_childs_own_error(self, caplog):
+        import logging
+        order = []
+
+        def drip(tickers):
+            raise RuntimeError("fundamentals store unreadable")
+
+        with caplog.at_level(logging.ERROR, logger="scheduling.scheduler_jobs"):
+            _e, _r, _rec, log, _n = self._run(order, drip_side_effect=drip, child_side_effect=scheduler_jobs.ChildJobFailed("killed"))
+
+        assert any("The universe child also failed: killed" in r.getMessage() for r in caplog.records)
+        assert [c.args[1] for c in log.call_args_list if c.args[0] == "Error"][0].endswith("fundamentals store unreadable")
 
     def test_a_failed_child_is_reported_as_an_error_and_the_job_run_is_still_recorded(self):
         order = []
