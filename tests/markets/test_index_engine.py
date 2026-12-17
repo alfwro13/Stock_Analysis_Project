@@ -20,7 +20,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from markets import index_engine
-from markets.index_engine import fetch_index_constituents, upsert_index_assets, sync_all_indices, INDEX_REGISTRY
+from markets.index_engine import fetch_index_constituents, upsert_index_assets, sync_all_indices, prune_index_members, INDEX_REGISTRY
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -183,6 +183,12 @@ def db_path(tmp_path):
             last_updated  TEXT,
             index_added_at TEXT
         );
+        CREATE TABLE index_membership_misses (
+            ticker TEXT NOT NULL,
+            index_key TEXT NOT NULL,
+            missed_scrapes INTEGER NOT NULL,
+            PRIMARY KEY (ticker, index_key)
+        );
     """)
     conn.commit()
     conn.close()
@@ -333,3 +339,88 @@ class TestSyncAllIndices:
             sync_all_indices()
         calls = [str(c) for c in mock_notify.call_args_list]
         assert any("Warning" in c for c in calls)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 4. prune_index_members()
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _scrape(index_key, n, skip=()):
+    return [
+        {"ticker": f"T{i}", "company_name": "x", "sector": "y", "index_membership": index_key}
+        for i in range(n) if f"T{i}" not in skip
+    ]
+
+
+def _seed(db_path, ticker, membership):
+    conn = _get_conn(db_path)
+    conn.execute(
+        "INSERT INTO market_universe (ticker, is_index, index_membership, index_added_at) VALUES (?, 1, ?, '2026-01-01 00:00:00')",
+        (ticker, membership),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _prune(db_path, index_key, records):
+    with patch("markets.index_engine.get_connection", side_effect=lambda: _get_conn(db_path)):
+        return prune_index_members(index_key, records)
+
+
+def _misses(db_path, ticker, index_key="SP500"):
+    row = _read(db_path, "SELECT missed_scrapes FROM index_membership_misses WHERE ticker=? AND index_key=?", ticker, index_key)
+    return row["missed_scrapes"] if row else 0
+
+
+class TestPruneIndexMembers:
+
+    def test_miss_counts_up_and_scrape_resets(self, db_path):
+        _seed(db_path, "GONE", "SP500")
+        assert _prune(db_path, "SP500", _scrape("SP500", 500)) == 0
+        assert _prune(db_path, "SP500", _scrape("SP500", 500)) == 0
+        assert _misses(db_path, "GONE") == 2
+        back = _scrape("SP500", 499) + [{"ticker": "GONE", "company_name": "x", "sector": "y", "index_membership": "SP500"}]
+        assert _prune(db_path, "SP500", back) == 0
+        assert _misses(db_path, "GONE") == 0
+        assert _read(db_path, "SELECT is_index FROM market_universe WHERE ticker='GONE'")["is_index"] == 1
+
+    def test_third_miss_removes_and_clears_flags(self, db_path):
+        _seed(db_path, "GONE", "SP500")
+        assert [_prune(db_path, "SP500", _scrape("SP500", 500)) for _ in range(3)] == [0, 0, 1]
+        row = _read(db_path, "SELECT is_index, index_membership, index_added_at FROM market_universe WHERE ticker='GONE'")
+        assert (row["is_index"], row["index_membership"], row["index_added_at"]) == (0, None, None)
+        assert _misses(db_path, "GONE") == 0
+
+    @pytest.mark.parametrize("count", [479, 521, 0])
+    def test_incomplete_scrape_prunes_nothing(self, db_path, count, caplog):
+        _seed(db_path, "GONE", "SP500")
+        for _ in range(4):
+            assert _prune(db_path, "SP500", _scrape("SP500", count)) == 0
+        assert _misses(db_path, "GONE") == 0
+        assert _read(db_path, "SELECT is_index FROM market_universe WHERE ticker='GONE'")["is_index"] == 1
+        assert "no ex-members pruned" in caplog.text
+
+    def test_multi_index_ticker_keeps_is_index(self, db_path):
+        _seed(db_path, "BOTH", "SP500,FTSE100")
+        for _ in range(3):
+            _prune(db_path, "SP500", _scrape("SP500", 500))
+        row = _read(db_path, "SELECT is_index, index_membership, index_added_at FROM market_universe WHERE ticker='BOTH'")
+        assert (row["is_index"], row["index_membership"]) == (1, "FTSE100")
+        assert row["index_added_at"] is not None
+
+    def test_other_index_scrape_does_not_count_a_miss(self, db_path):
+        _seed(db_path, "UKCO", "FTSE100")
+        _prune(db_path, "SP500", _scrape("SP500", 500))
+        assert _misses(db_path, "UKCO", "FTSE100") == 0 and _misses(db_path, "UKCO") == 0
+
+    def test_sync_prunes_after_upsert(self):
+        cfg = {"SCHEDULING": {"SYNC_INDICES": {"INDICES": ["SP500"]}}}
+        records = _scrape("SP500", 3)
+        with patch("markets.index_engine.load_config", return_value=cfg), \
+             patch("markets.index_engine.fetch_index_constituents", return_value=records), \
+             patch("markets.index_engine.upsert_index_assets", return_value=True), \
+             patch("markets.index_engine.prune_index_members", return_value=2) as prune, \
+             patch("markets.index_engine.log_notification") as notify:
+            sync_all_indices()
+        prune.assert_called_once_with("SP500", records)
+        assert "removed 2 ex-members" in str(notify.call_args)

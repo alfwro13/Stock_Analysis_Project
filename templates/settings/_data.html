@@ -110,7 +110,7 @@
 
                 <div class="settings-panel border-left-purple">
                     <h4 class="settings-panel-header text-purple">📈 Index Constituents Scraper</h4>
-                    <p class="settings-desc-sm">Scrapes Wikipedia natively for index members and tags them for foundational profiling.</p>
+                    <p class="settings-desc-sm">Scrapes Wikipedia natively for index members and tags them for foundational profiling; a member missing from three complete scrapes in a row is untagged.</p>
                     <div class="checkbox-group mb-10">
                         <input type="checkbox" id="SYNC_INDICES_ENABLED" {% if sync_indices.ENABLED %}checked{% endif %}>
                         <label for="SYNC_INDICES_ENABLED">Auto-scrape Index Constituents</label>
