@@ -575,7 +575,7 @@ class SettingsConfig(FiniteModel):
 
 
 _requirements_changed_pending = False
-_sklearn_change_pending: dict[str, str] | None = None
+_model_library_changes_pending: list[dict[str, str]] = []
 _dependency_install_lock = threading.Lock()
 _dependency_install: dict[str, Any] = {"state": "idle", "command": None}
 
@@ -1485,9 +1485,18 @@ def _held_back_for_models(old_lock: str) -> JSONResponse | None:
     })
 
 
+def _merge_model_library_changes(pending: list[dict[str, str]], changes: dict[str, dict[str, str]]) -> list[dict[str, str]]:
+    """Pending entries updated with the new changes: the earliest from_version per package, the latest to_version; a package back at its first version is dropped."""
+    merged = {entry["package"]: entry for entry in pending}
+    for package, change in changes.items():
+        earlier = merged.get(package)
+        merged[package] = {"package": package, "from_version": earlier["from_version"] if earlier else change["from_version"], "to_version": change["to_version"]}
+    return [entry for entry in merged.values() if entry["from_version"] != entry["to_version"]]
+
+
 @system_router.post("/system/git-pull", dependencies=[Depends(require_step_up)])
 def git_pull_update(background_tasks: BackgroundTasks, apply_now: bool = False):
-    global _requirements_changed_pending, _sklearn_change_pending
+    global _requirements_changed_pending, _model_library_changes_pending
     try:
         lock_path = requirements_lock_path()
         old_lock = (lock_path if lock_path.exists() else BASE_DIR / "requirements.txt").read_text()
@@ -1507,14 +1516,10 @@ def git_pull_update(background_tasks: BackgroundTasks, apply_now: bool = False):
         changed_files = diff.stdout.splitlines()
         requirements_changed = lock_path.name in changed_files
         _requirements_changed_pending = _requirements_changed_pending or requirements_changed
-        old_sklearn = dependency_update.pinned_version(old_lock, "scikit-learn")
-        new_sklearn = dependency_update.pinned_version(lock_path.read_text(), "scikit-learn")
-        sklearn_changed = requirements_changed and old_sklearn != new_sklearn
-        if sklearn_changed:
-            _sklearn_change_pending = {
-                "from_version": old_sklearn or "not installed",
-                "to_version": new_sklearn or "removed",
-            }
+        model_library_changes = dependency_update.model_package_changes(old_lock, lock_path.read_text()) if requirements_changed else {}
+        if model_library_changes:
+            _model_library_changes_pending = _merge_model_library_changes(_model_library_changes_pending, model_library_changes)
+            model_library_changes = {c["package"]: c for c in _model_library_changes_pending if c["package"] in model_library_changes}
         if changed_files:
             message = _pull_summary(old_head, changed_files)
         elif old_head and _git_head() == old_head:
@@ -1541,10 +1546,10 @@ def git_pull_update(background_tasks: BackgroundTasks, apply_now: bool = False):
             message += "\n\nNo restart needed: only documentation or tests changed."
         if requirements_changed:
             message += "\n\n⚠️ requirements.lock changed — dependencies will be reinstalled automatically before the next restart."
-        if sklearn_changed:
+        if model_library_changes:
             message += (
-                f"\n\n⚠️ scikit-learn changed from {old_sklearn or 'not installed'} "
-                f"to {new_sklearn or 'removed'}. After restart, affected model retraining "
+                f"\n\n⚠️ Model libraries changed: {dependency_update.describe(model_library_changes)}. "
+                "After restart, affected model retraining "
                 "will begin automatically during startup, normally within seconds, and "
                 "will run one model family at a time."
             )
@@ -1552,8 +1557,7 @@ def git_pull_update(background_tasks: BackgroundTasks, apply_now: bool = False):
             "status": "success",
             "message": message,
             "requirements_changed": requirements_changed,
-            "scikit_learn_changed": sklearn_changed,
-            "scikit_learn_change": _sklearn_change_pending if sklearn_changed else None,
+            "model_library_changes": _model_library_changes_pending if model_library_changes else [],
             "restarting": restarting,
             "installing": installing,
         })
@@ -1581,7 +1585,7 @@ def get_active_jobs_status():
         "restart_pending": bool(_RUNNING_HEAD and current_head and _RUNNING_HEAD != current_head),
         "requirements_changed_pending": _reinstall_needed(),
         "dependency_install": dict(_dependency_install),
-        "scikit_learn_change_pending": _sklearn_change_pending,
+        "model_library_changes": _model_library_changes_pending,
         "scheduled_dependency_update": _scheduled_update_status(),
     })
 
