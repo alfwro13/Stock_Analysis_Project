@@ -372,6 +372,15 @@ def _block_yahoo_session_lookup():
 
 
 @pytest.fixture(autouse=True)
+def _reset_holdings_list_cache():
+    from accounts import portfolio_metrics_engine
+
+    portfolio_metrics_engine.invalidate_holdings_list_cache()
+    yield
+    portfolio_metrics_engine.invalidate_holdings_list_cache()
+
+
+@pytest.fixture(autouse=True)
 def _block_navigation_cache_refresh():
     from helpers import cache_refresh_helpers
 

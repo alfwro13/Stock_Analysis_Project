@@ -22,8 +22,8 @@ from accounts.account_scraper_engine import (
     config_error, header_error, import_price_csv, price_as_of, run_scrape_for_account, test_scrape,
 )
 from accounts.portfolio_metrics_engine import (
-    account_metrics_list, cached_portfolio_totals, holdings_with_metrics_all_accounts,
-    invalidate_portfolio_totals_cache, other_accounts_list, queue_portfolio_totals_refresh,
+    account_metrics_list, cached_holdings_list, cached_portfolio_totals,
+    invalidate_portfolio_totals_cache, other_accounts_list, queue_holdings_list_refresh, queue_portfolio_totals_refresh,
     PositionTargetError, set_position_target,
 )
 from notifications import notification_engine
@@ -977,6 +977,7 @@ def maybe_trigger_price_refresh(background_tasks: BackgroundTasks) -> None:
     if stale:
         background_tasks.add_task(fetch_and_save_pulse, stale)
         background_tasks.add_task(queue_portfolio_totals_refresh)
+        background_tasks.add_task(queue_holdings_list_refresh)
 
 
 @accounts_router.get("/accounts/portfolio-totals")
@@ -1008,7 +1009,7 @@ def api_holdings_list(background_tasks: BackgroundTasks):
     try:
         maybe_trigger_price_refresh(background_tasks)
         with persisted_fx_reads(), measure_request_stage("metrics"):
-            result = holdings_with_metrics_all_accounts()
+            result = cached_holdings_list()
         return JSONResponse(content={"status": "success", **result})
     except Exception as e:
         logger.error("api_holdings_list failed: %s", e)

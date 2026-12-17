@@ -1208,3 +1208,185 @@ def test_position_target_on_a_watched_ticker():
     add_watchlist_item(wl, "ZZPT2")
     assert portfolio_metrics_engine.set_position_target(wl, "zzpt2", low_limit=3.0) == "ZZPT2"
     assert _stored(wl, "ZZPT2") == {"low_limit": 3.0, "high_limit": None}
+
+
+@pytest.fixture
+def counted_holdings(monkeypatch):
+    """Wraps the uncached holdings_with_metrics_all_accounts() so cache hits are observable."""
+    calls = []
+    real = portfolio_metrics_engine.holdings_with_metrics_all_accounts
+
+    def counting():
+        calls.append(1)
+        return real()
+
+    monkeypatch.setattr(portfolio_metrics_engine, "holdings_with_metrics_all_accounts", counting)
+    return calls
+
+
+def _seed_held_ticker(ticker, name):
+    _seed_stock_signal(ticker, 10.0, "GBP", "2026-01-05 10:00:00")
+    aid = create_account(name, "GBP")
+    add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
+                    quantity=1, unit_price=10, exchange_rate=1.0)
+    return aid
+
+
+def _holding_row(ticker):
+    return next(r for r in portfolio_metrics_engine.cached_holdings_list()["holdings"] if r["ticker"] == ticker)
+
+
+def _write(sql, params=()):
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(sql, params)
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def _assert_served_stale_then_refreshed(ticker, counted, queued, change, field, expected):
+    before = _holding_row(ticker)
+    assert len(counted) == 1 and queued == []
+    change()
+    assert _holding_row(ticker) == before
+    assert len(counted) == 1
+    assert [key for key, _ in queued] == ["holdings_list"]
+    assert queued[0][1]() is True
+    assert _holding_row(ticker)[field] == expected
+    assert len(counted) == 2 and len(queued) == 1
+
+
+@pytest.mark.db
+def test_cached_holdings_list_cold_start_computes_once_then_reuses(counted_holdings, queued_refreshes):
+    _seed_held_ticker("ZZHCOLD", "HoldCacheCold")
+    first = portfolio_metrics_engine.cached_holdings_list()
+    assert portfolio_metrics_engine.cached_holdings_list() == first
+    assert len(counted_holdings) == 1
+    assert queued_refreshes == []
+    assert any(r["ticker"] == "ZZHCOLD" for r in first["holdings"])
+
+
+@pytest.mark.db
+def test_cached_holdings_list_recomputes_inline_after_a_ledger_write(counted_holdings, queued_refreshes):
+    aid = _seed_held_ticker("ZZHLEDGER", "HoldCacheLedger")
+    assert _holding_row("ZZHLEDGER")["shares"] == 1
+    add_transaction(aid, "Buy", "2026-01-06", ticker="ZZHLEDGER", currency="GBP", quantity=2, unit_price=10, exchange_rate=1.0)
+    assert _holding_row("ZZHLEDGER")["shares"] == 3
+    assert len(counted_holdings) == 2
+    assert queued_refreshes == []
+
+
+@pytest.mark.db
+def test_cached_holdings_list_recomputes_inline_on_a_new_utc_day(counted_holdings, queued_refreshes):
+    _seed_held_ticker("ZZHDAY", "HoldCacheDay")
+    portfolio_metrics_engine.cached_holdings_list()
+    key, computed_at, result = portfolio_metrics_engine._holdings_cache
+    portfolio_metrics_engine._holdings_cache = ((key[0], "2000-01-01") + key[2:], computed_at, result)
+    portfolio_metrics_engine.cached_holdings_list()
+    assert len(counted_holdings) == 2
+    assert queued_refreshes == []
+
+
+@pytest.mark.db
+def test_cached_holdings_list_reflects_a_position_target_change_at_once(counted_holdings, queued_refreshes):
+    aid = _seed_held_ticker("ZZHLIMIT", "HoldCacheLimit")
+    assert _holding_row("ZZHLIMIT")["low_limit"] is None
+    portfolio_metrics_engine.set_position_target(aid, "ZZHLIMIT", low_limit=5.0)
+    assert _holding_row("ZZHLIMIT")["low_limit"] == 5.0
+    assert len(counted_holdings) == 2
+    assert queued_refreshes == []
+
+
+@pytest.mark.db
+def test_cached_holdings_list_serves_stale_and_refreshes_when_the_price_changes(counted_holdings, queued_refreshes):
+    import time
+    _seed_held_ticker("ZZHPRICE", "HoldCachePrice")
+    _write("INSERT OR REPLACE INTO market_pulse_cache (ticker, price, last_updated) VALUES ('ZZHPRICE', 10.0, ?)", (time.time(),))
+    try:
+        _assert_served_stale_then_refreshed(
+            "ZZHPRICE", counted_holdings, queued_refreshes,
+            lambda: _write("UPDATE market_pulse_cache SET price = 12.0 WHERE ticker = 'ZZHPRICE'"), "market_price", 12.0)
+    finally:
+        _delete_pulse_rows("ZZHPRICE")
+
+
+@pytest.mark.db
+def test_cached_holdings_list_serves_stale_and_refreshes_when_the_day_change_moves(counted_holdings, queued_refreshes):
+    import time
+    _seed_held_ticker("ZZHCHG", "HoldCacheChange")
+    _write("INSERT OR REPLACE INTO market_pulse_cache (ticker, price, change_pts, change_pct, last_updated) VALUES ('ZZHCHG', 10.0, 1.0, 10.0, ?)", (time.time(),))
+    try:
+        _assert_served_stale_then_refreshed(
+            "ZZHCHG", counted_holdings, queued_refreshes,
+            lambda: _write("UPDATE market_pulse_cache SET change_pts = 2.0, change_pct = 20.0 WHERE ticker = 'ZZHCHG'"), "market_change_pct_24h", 20.0)
+    finally:
+        _delete_pulse_rows("ZZHCHG")
+
+
+@pytest.mark.db
+def test_cached_holdings_list_serves_stale_and_refreshes_when_an_extended_quote_lands(counted_holdings, queued_refreshes):
+    import time
+    _seed_held_ticker("ZZHEXT", "HoldCacheExt")
+    _write("INSERT OR REPLACE INTO market_pulse_cache (ticker, price, last_updated) VALUES ('ZZHEXT', 10.0, ?)", (time.time(),))
+    try:
+        _assert_served_stale_then_refreshed(
+            "ZZHEXT", counted_holdings, queued_refreshes,
+            lambda: _write("UPDATE market_pulse_cache SET extended_session = 'pre', extended_change_pct = 1.5, extended_quote_time = ? WHERE ticker = 'ZZHEXT'", (time.time(),)),
+            "pre_market_change_pct", 1.5)
+    finally:
+        _delete_pulse_rows("ZZHEXT")
+
+
+@pytest.mark.db
+def test_cached_holdings_list_serves_stale_and_refreshes_when_stock_signals_change(counted_holdings, queued_refreshes):
+    _seed_held_ticker("ZZHSIG", "HoldCacheSignals")
+    _assert_served_stale_then_refreshed(
+        "ZZHSIG", counted_holdings, queued_refreshes,
+        lambda: _write("UPDATE stock_signals SET rsi_14 = 61.0, last_updated = '2026-01-06 10:00:00' WHERE ticker = 'ZZHSIG'"), "rsi", 61.0)
+
+
+@pytest.mark.db
+def test_cached_holdings_list_serves_stale_and_refreshes_when_an_fx_quote_lands(counted_holdings, queued_refreshes):
+    import time
+    from db.helpers import upsert_fx_quote
+    _seed_held_ticker("ZZHFX", "HoldCacheFx")
+    portfolio_metrics_engine.cached_holdings_list()
+    try:
+        upsert_fx_quote("ZZHCFX=X", 0.8, time.time())
+        portfolio_metrics_engine.cached_holdings_list()
+        assert len(counted_holdings) == 1
+        assert [key for key, _ in queued_refreshes] == ["holdings_list"]
+        assert queued_refreshes[0][1]() is True
+        assert len(counted_holdings) == 2
+    finally:
+        _delete_pulse_rows("ZZHCFX=X")
+
+
+@pytest.mark.db
+def test_cached_holdings_list_serves_an_expired_answer_then_recomputes_beyond_the_stale_limit(counted_holdings, queued_refreshes, monkeypatch):
+    _seed_held_ticker("ZZHAGE", "HoldCacheAge")
+    first = portfolio_metrics_engine.cached_holdings_list()
+    key, computed_at, result = portfolio_metrics_engine._holdings_cache
+    expired = computed_at - portfolio_metrics_engine.PORTFOLIO_TOTALS_CACHE_MAX_AGE_SECONDS - 1
+    portfolio_metrics_engine._holdings_cache = (key, expired, result)
+    assert portfolio_metrics_engine.cached_holdings_list() == first
+    assert len(counted_holdings) == 1
+    assert [k for k, _ in queued_refreshes] == ["holdings_list"]
+    too_old = computed_at - portfolio_metrics_engine.PORTFOLIO_TOTALS_STALE_MAX_AGE_SECONDS - 1
+    portfolio_metrics_engine._holdings_cache = (key, too_old, result)
+    portfolio_metrics_engine.cached_holdings_list()
+    assert len(counted_holdings) == 2
+    assert len(queued_refreshes) == 1
+
+
+@pytest.mark.db
+def test_cached_holdings_list_bypasses_the_cache_when_the_fingerprint_is_unreadable(counted_holdings, monkeypatch):
+    _seed_held_ticker("ZZHBYP", "HoldCacheBypass")
+    monkeypatch.setattr(portfolio_metrics_engine, "_holdings_fingerprint", lambda: None)
+    portfolio_metrics_engine.cached_holdings_list()
+    portfolio_metrics_engine.cached_holdings_list()
+    assert len(counted_holdings) == 2
+    assert portfolio_metrics_engine._holdings_cache is None
