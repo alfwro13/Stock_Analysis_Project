@@ -25,6 +25,7 @@ EXIT_STEP_FAILED = 3
 _CHILD_COMMAND = [sys.executable, "-c", "import sys, job_process; sys.exit(job_process.child_main())"]
 _CHILD_LINE_FORMAT = "%(levelname)s|%(name)s|%(message)s"
 _CHILD_LINE = re.compile(r"^(DEBUG|INFO|WARNING|ERROR|CRITICAL)\|([^|]*)\|(.*)$")
+CHILD_RESULT_PREFIX = "@@child-result@@ "
 
 # Two heavy children side by side can exhaust the host's RAM, so a second one waits for the first.
 _child_slot = threading.Lock()
@@ -65,19 +66,34 @@ def _update_universe() -> bool:
     return True
 
 
+def _collect_data_sources() -> dict:
+    from data_sources.collector import run_collector
+
+    return run_collector()
+
+
 # Entry points import their engines inside the child, so the web process never loads those stacks for them.
 # Third field: seconds without a log line after which the child counts as hung and is killed (None: no limit).
+# An entry returns True/False (success/failure, no result) or a JSON-serialisable result, which counts as success and reaches the caller of run_child_job.
 CHILD_JOBS = {
     "global_model_training": (job_label("ml_training_job"), _train_global_models, None),
     "tail_risk_scan": ("Tail Risk (VaR) Scan", _scan_tail_risk, None),
     "update_pipeline_universe": (job_label("quant_analysis_job"), _update_universe, CHILD_JOB_SILENCE_KILL_SECONDS),
+    "data_source_collector": (job_label("data_source_collector_job"), _collect_data_sources, CHILD_JOB_SILENCE_KILL_SECONDS),
 }
 
 
-def _relay_child_output(stream, label: str, last_output: list) -> None:
+def _relay_child_output(stream, label: str, last_output: list, result: list | None = None) -> None:
     for raw in stream:
         last_output[0] = time.monotonic()
         line = raw.rstrip("\r\n")
+        if line.startswith(CHILD_RESULT_PREFIX):
+            if result is not None:
+                try:
+                    result[:] = [json.loads(line[len(CHILD_RESULT_PREFIX):])]
+                except ValueError:
+                    logger.error("%s child sent a result that is not valid JSON.", label)
+            continue
         match = _CHILD_LINE.match(line)
         if match:
             level, name, message = match.groups()
@@ -102,8 +118,8 @@ def _failure_reason(label: str, returncode: int, killed_by_watchdog: str | None)
     return f"the {label} process exited with code {returncode}"
 
 
-def run_child_job(job: str, **kwargs) -> None:
-    """Runs a CHILD_JOBS entry in a fresh interpreter so its memory goes back to the OS and a kill cannot take the web server down."""
+def run_child_job(job: str, **kwargs):
+    """Runs a CHILD_JOBS entry in a fresh interpreter so its memory goes back to the OS and a kill cannot take the web server down; returns the entry's result, None when it returned none."""
     global _running_label
     label, _entry, silence_limit = CHILD_JOBS[job]
     if not _child_slot.acquire(blocking=False):
@@ -111,15 +127,16 @@ def run_child_job(job: str, **kwargs) -> None:
         _child_slot.acquire()
     _running_label = label
     try:
-        _supervise(job, label, kwargs, silence_limit)
+        return _supervise(job, label, kwargs, silence_limit)
     finally:
         _running_label = None
         _child_slot.release()
 
 
-def _supervise(job: str, label: str, kwargs: dict, silence_limit: int | None = None) -> None:
+def _supervise(job: str, label: str, kwargs: dict, silence_limit: int | None = None):
     started = time.monotonic()
     last_output = [started]
+    result: list = []
     process = subprocess.Popen(
         _CHILD_COMMAND,
         cwd=BASE_DIR,
@@ -131,7 +148,7 @@ def _supervise(job: str, label: str, kwargs: dict, silence_limit: int | None = N
         errors="replace",
         env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"},
     )
-    relay = threading.Thread(target=_relay_child_output, args=(process.stdout, label, last_output), name="child-job-log-relay", daemon=True)
+    relay = threading.Thread(target=_relay_child_output, args=(process.stdout, label, last_output, result), name="child-job-log-relay", daemon=True)
     relay.start()
     logger.info("%s child started (pid %d).", label, process.pid)
     try:
@@ -178,6 +195,7 @@ def _supervise(job: str, label: str, kwargs: dict, silence_limit: int | None = N
     )
     if returncode != 0:
         raise ChildJobFailed(_failure_reason(label, returncode, killed_by_watchdog))
+    return result[0] if result else None
 
 
 def child_main() -> int:
@@ -193,4 +211,15 @@ def child_main() -> int:
     request = json.load(sys.stdin)
     set_job_source(request.get("job_source"))
     entry = CHILD_JOBS[request["job"]][1]
-    return 0 if entry(**request["kwargs"]) else EXIT_STEP_FAILED
+    try:
+        outcome = entry(**request["kwargs"])
+    finally:
+        from data_sources import gate
+
+        gate.flush()  # call log, cooldown and success records are queued to a daemon writer thread that dies with this process
+    if isinstance(outcome, bool) or outcome is None:
+        return 0 if outcome else EXIT_STEP_FAILED
+    # A leading newline keeps the tagged line apart from a log line another thread left unterminated.
+    sys.stdout.write("\n" + CHILD_RESULT_PREFIX + json.dumps(outcome) + "\n")
+    sys.stdout.flush()
+    return 0

@@ -18,6 +18,7 @@ QUEUE_MAX = 10000
 CALL_LOG_RETENTION_DAYS = 8
 PRUNE_INTERVAL_SECS = 3600.0
 SUCCESS_PERSIST_INTERVAL_SECS = 300.0
+STORED_COOLDOWN_REREAD_SECS = 30.0
 
 _queue: "queue.Queue" = queue.Queue(maxsize=QUEUE_MAX)
 _writer_started = False
@@ -129,19 +130,25 @@ class ProviderGate:
         self._has_refusals = False
         self._last_success_persist: Optional[float] = None
         self._loaded = not persist_cooldown
+        self._last_reread = 0.0
         self._load_lock = threading.Lock()
         self._slots = threading.Condition()
         self._in_flight = 0
 
     def _ensure_loaded(self) -> None:
-        """Reads the stored cooldown on first use, not at construction: module-level gates are built at import, before init_db() has run."""
-        if self._loaded:
-            return
-        with self._load_lock:
-            if self._loaded:
-                return
-            self._loaded = True
-            self._load_state()
+        """Reads the stored cooldown on first use, not at construction: module-level gates are built at import, before init_db() has run. While the breaker is closed it reads again every STORED_COOLDOWN_REREAD_SECS, so a cooldown another process (the Data Source Collector child) started is honoured here too."""
+        if not self._loaded:
+            with self._load_lock:
+                if not self._loaded:
+                    self._loaded = True
+                    self._last_reread = time.monotonic()
+                    self._load_state()
+                    return
+        if self.persist_cooldown and self._ready.is_set() and time.monotonic() - self._last_reread >= STORED_COOLDOWN_REREAD_SECS:
+            with self._load_lock:
+                if time.monotonic() - self._last_reread >= STORED_COOLDOWN_REREAD_SECS:
+                    self._last_reread = time.monotonic()
+                    self._load_state()
 
     def _load_state(self) -> None:
         try:
@@ -154,7 +161,7 @@ class ProviderGate:
         self._has_refusals = bool(state["consecutive_refusals"])
         until = parse_stored_utc(state["cooldown_until"])
         remaining = (until - datetime.now(timezone.utc)).total_seconds() if until else 0.0
-        if remaining > 0:
+        if remaining > 0 and self._ready.is_set():
             self._ready.clear()
             self._start_reset(remaining)
 
