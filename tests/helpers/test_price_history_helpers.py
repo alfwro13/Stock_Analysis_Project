@@ -600,6 +600,25 @@ class TestLiveSessionWeekChange:
     def test_none_without_a_previous_close(self):
         assert self._fund_change(self._frame(), 195.0, previous_close=None) is None
 
+    def _preopen_change(self, frame, price, previous_close):
+        """Monday 07:43 UTC, before the LSE opens: the quote is a session ahead of history that ends the Friday before."""
+        now = datetime(2026, 11, 23, 7, 43, tzinfo=timezone.utc)
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame), \
+             patch("helpers.price_history_helpers.exchange_local_date", return_value=date(2026, 11, 23)), \
+             patch("helpers.price_history_helpers.is_trading_session", return_value=False), \
+             patch("helpers.price_history_helpers.exchange_had_session", return_value=True), \
+             patch("helpers.price_history_helpers.session_close_utc", return_value=datetime(2026, 11, 23, 16, 30, tzinfo=timezone.utc)), \
+             patch("helpers.price_history_helpers.datetime", wraps=datetime, **{"now.return_value": now}):
+            return session_window_change_pct("AAA", price, previous_close=previous_close)
+
+    def test_before_the_open_a_quote_one_bar_ahead_whose_previous_close_is_the_last_stored_close_has_a_week_change(self):
+        frame = self._frame()
+        assert frame["Close"].iloc[-1] == 190.0 and frame["Close"].iloc[-5] == 150.0
+        assert self._preopen_change(frame, 195.0, previous_close=190.0) == (30.0, True)
+
+    def test_before_the_open_a_quote_whose_previous_close_matches_no_stored_close_has_no_week_change(self):
+        assert self._preopen_change(self._frame(), 195.0, previous_close=185.0) is None
+
     def test_none_when_the_history_is_shorter_than_the_window_for_an_ahead_price(self):
         assert self._fund_change(self._frame(periods=4), 195.0, previous_close=190.0 - 60.0) is None
 

@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pandas as pd
 import pytest
 
@@ -8,7 +10,7 @@ from db.database import (
     add_transaction,
 )
 
-pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "account_value_history", "account_value_history_currency", "market_pulse_cache", "scheduler_run_log", "stock_signals", "system_notifications", "treasury_bills")
+pytestmark = pytest.mark.restore_tables("asset_profiles", "watchlist_target_changes", "account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "account_value_history", "account_value_history_currency", "market_pulse_cache", "scheduler_run_log", "stock_signals", "system_notifications", "treasury_bills")
 
 
 def _seed_stock_signal(ticker: str, price: float, currency: str, last_updated: str = None) -> None:
@@ -2629,3 +2631,38 @@ def test_newest_quote_epoch_takes_the_newest_and_ignores_unpriced_and_empty_inpu
     assert accounts_engine.newest_quote_epoch(["ZZQOLD2", "ZZQNOSUCH2"]) == parse_utc_epoch("2026-10-01 09:00:00")
     assert accounts_engine.newest_quote_epoch(["ZZQNOSUCH2"]) is None
     assert accounts_engine.newest_quote_epoch([]) is None
+
+
+@pytest.mark.db
+def test_fund_named_as_its_ticker_takes_the_asset_profiles_name():
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, company_name) VALUES (?, ?)", ("0PZZFUND.L", "Example Global Equity Fund"))
+        conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, company_name) VALUES (?, ?)", ("ZZNAMED", "Profile Name"))
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+    aid = create_account("FundName", "GBP")
+    add_transaction(aid, "Buy", "2026-01-05", ticker="0PZZFUND.L", company_name=None, currency="GBP", quantity=10, unit_price=2)
+    add_transaction(aid, "Buy", "2026-01-06", ticker="ZZNAMED", company_name="Ledger Name", currency="GBP", quantity=1, unit_price=2)
+    add_transaction(aid, "Buy", "2026-01-07", ticker="ZZNONAME", company_name="zznoname", currency="GBP", quantity=1, unit_price=2)
+    add_transaction(aid, "Buy", "2026-01-08", ticker="ZZSOLD", company_name=None, currency="GBP", quantity=1, unit_price=2)
+    add_transaction(aid, "Sell", "2026-01-09", ticker="ZZSOLD", company_name=None, currency="GBP", quantity=1, unit_price=3)
+
+    holdings = accounts_engine.derive_account_holdings(aid)
+    assert holdings["0PZZFUND.L"]["company_name"] == "Example Global Equity Fund"
+    assert holdings["ZZNAMED"]["company_name"] == "Ledger Name"
+    assert holdings["ZZNONAME"]["company_name"] == "zznoname"
+    assert accounts_engine.closed_positions(aid)[0]["company_name"] == "ZZSOLD"
+
+
+@pytest.mark.db
+def test_ledger_skips_the_profile_name_lookup_when_asked_for_valuation_only():
+    aid = create_account("FundNameSkip", "GBP")
+    add_transaction(aid, "Buy", "2026-01-05", ticker="ZZNONAME2", company_name=None, currency="GBP", quantity=1, unit_price=2)
+    with patch("accounts.accounts_engine.get_profile_names", return_value={"ZZNONAME2": "X"}) as lookup:
+        accounts_engine._ledger_for_account(aid, as_of_date="2026-01-06", with_names=False)
+        lookup.assert_not_called()
+        assert accounts_engine._ledger_for_account(aid)[0]["ZZNONAME2"]["company_name"] == "X"

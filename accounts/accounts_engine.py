@@ -14,7 +14,7 @@ import pandas as pd
 import time_engine
 from markets import market_session_helpers
 from config import BASE_CURRENCY, HISTORICAL_DIR, PORTFOLIO_PATH, load_config
-from db.helpers import get_mutual_fund_tickers, parse_utc_epoch, resolve_live_price
+from db.helpers import get_mutual_fund_tickers, get_profile_names, parse_utc_epoch, resolve_live_price
 from db.account_store import (
     add_price_history, add_transaction, add_watchlist_item, delete_stale_holding_price_limits, delete_transaction, get_account, get_accounts,
     get_pending_topup, get_price_as_of, get_price_history, get_transaction, get_transactions,
@@ -162,12 +162,13 @@ def _cash_delta(txn) -> float:
     return 0.0
 
 
-def _ledger_for_account(account_id: int, as_of_date: Optional[str] = None, transactions: Optional[list] = None):
+def _ledger_for_account(account_id: int, as_of_date: Optional[str] = None, transactions: Optional[list] = None, with_names: bool = True):
     """Average-cost pass per ticker → (open_holdings, closed_positions, realized_total_base,
     realized_by_txn_id). `as_of_date` restricts the pass to transactions on/before that date (used
     by the historical backfill); `transactions` lets a caller reuse an already-fetched list across
     many dates. `realized_by_txn_id` keys each individual Sell row's own realized P&L by `id`, for
-    callers (e.g. the CSV export) that want per-transaction rather than per-ticker figures."""
+    callers (e.g. the CSV export) that want per-transaction rather than per-ticker figures. `with_names=False` skips the
+    asset_profiles name lookup for valuation-only callers (the per-date backfill loops)."""
     by_ticker: dict[str, list] = {}
     for txn in (transactions if transactions is not None else get_transactions(account_id)):
         if as_of_date and txn["txn_date"] > as_of_date:
@@ -180,6 +181,7 @@ def _ledger_for_account(account_id: int, as_of_date: Optional[str] = None, trans
     closed: list[dict] = []
     realized_total = 0.0
     realized_by_txn_id: dict[int, float] = {}
+    names: dict[str, Optional[str]] = {}
 
     for ticker, rows in by_ticker.items():
         shares = 0.0
@@ -213,6 +215,7 @@ def _ledger_for_account(account_id: int, as_of_date: Optional[str] = None, trans
                 sold += qty
                 realized_by_txn_id[txn["id"]] = round(sell_realized, 2)
 
+        names[ticker] = company
         realized_total += realized
         if shares > 1e-6:
             open_holdings[ticker] = {
@@ -236,6 +239,13 @@ def _ledger_for_account(account_id: int, as_of_date: Optional[str] = None, trans
                 "first_date": rows[0]["txn_date"],
                 "last_date": rows[-1]["txn_date"],
             })
+
+    unnamed = [t for t, name in names.items() if not name or name.strip().casefold() == t.strip().casefold()]
+    if unnamed and with_names:
+        profile_names = get_profile_names(unnamed)
+        for entry in (*open_holdings.values(), *closed):
+            if entry["ticker"] in profile_names:
+                entry["company_name"] = profile_names[entry["ticker"]]
 
     return open_holdings, closed, round(realized_total, 2), realized_by_txn_id
 
@@ -1329,7 +1339,7 @@ def snapshot_all_accounts(scheduled: bool = True) -> int:
     for acc in get_accounts():
         aid = acc["id"]
         try:
-            open_holdings, _closed, _realized, _realized_by_txn = _ledger_for_account(aid)
+            open_holdings, _closed, _realized, _realized_by_txn = _ledger_for_account(aid, with_names=False)
             equity, breakdown = _equity_value_for_account_with_breakdown(acc, open_holdings)
             # Pension/House have no real cash sub-ledger — cash_balance() would just return initial_cash
             # as a phantom baseline, double-counting money already represented in equity_value.
@@ -1367,7 +1377,7 @@ def _value_as_of_date(account_id: int, date_str: str) -> Optional[dict]:
     from accounts.treasury_bill_engine import accreted_price, parse_tbill_buy_txn_id
 
     open_holdings, _closed, _realized, _realized_by_txn = _ledger_for_account(
-        account_id, as_of_date=date_str, transactions=transactions
+        account_id, as_of_date=date_str, transactions=transactions, with_names=False
     )
     cash = 0.0 if acc["account_type"] == "Pension" else _cash_balance_as_of(acc, transactions, date_str)
     ticker_currency = native_currencies(list(open_holdings.keys()))
@@ -1420,7 +1430,7 @@ def resnapshot_account(account_id: int) -> None:
     if not acc:
         return
     today = datetime.now(timezone.utc).date().isoformat()
-    open_holdings, _closed, _realized, _realized_by_txn = _ledger_for_account(account_id)
+    open_holdings, _closed, _realized, _realized_by_txn = _ledger_for_account(account_id, with_names=False)
     equity, breakdown = _equity_value_for_account_with_breakdown(acc, open_holdings)
     cash = 0.0 if acc["account_type"] in ("Pension", "House") else cash_balance(account_id)
     contributions = net_contributions(account_id)
@@ -1483,7 +1493,7 @@ def backfill_value_history(account_id: int) -> int:
     written = 0
     for date_str in pd.date_range(start_date, end_date, freq="D").strftime("%Y-%m-%d"):
         open_holdings, _closed, _realized, _realized_by_txn = _ledger_for_account(
-            account_id, as_of_date=date_str, transactions=transactions
+            account_id, as_of_date=date_str, transactions=transactions, with_names=False
         )
         cash = 0.0 if acc["account_type"] == "Pension" else _cash_balance_as_of(acc, transactions, date_str)
 
@@ -1629,7 +1639,7 @@ def record_pension_contribution(account_id: int, txn_date: str, amount: float, u
 def pension_units_as_of(account_id: int, date_str: str) -> float:
     from accounts.account_scraper_engine import pension_ticker
     ticker = pension_ticker(account_id)
-    open_holdings, _closed, _realized, _realized_by_txn = _ledger_for_account(account_id, as_of_date=date_str)
+    open_holdings, _closed, _realized, _realized_by_txn = _ledger_for_account(account_id, as_of_date=date_str, with_names=False)
     return open_holdings.get(ticker, {}).get("shares", 0.0)
 
 
