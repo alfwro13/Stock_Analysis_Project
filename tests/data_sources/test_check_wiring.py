@@ -72,7 +72,7 @@ class TestScheduling:
             assert (job is not None) is registered
             if job:
                 fields = {f.name: str(f) for f in job.trigger.fields}
-                assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("mon-fri", "21", "55")
+                assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("tue-sat", "21", "55")
         finally:
             scheduler_engine.reload_scheduler()
 
@@ -87,6 +87,17 @@ class TestAfterCollector:
     def test_the_default_is_on(self):
         import config as _config
         assert _config.DEFAULT_CONFIG["SCHEDULING"]["DATA_SOURCE_CHECK"]["AFTER_COLLECTOR"] is True
+
+    def test_the_own_time_default_is_after_midnight_and_the_check_runs_tue_to_sat(self):
+        import config as _config
+        assert _config.DEFAULT_CONFIG["SCHEDULING"]["DATA_SOURCE_CHECK"]["TIME"] == "00:15"
+        try:
+            with patch("scheduling.scheduler_engine.load_config", return_value={"SCHEDULING": {"DATA_SOURCE_CHECK": {"ENABLED": True}}}), patch("data_sources.check.unavailable", return_value=None):
+                scheduler_engine.reload_scheduler()
+                fields = {f.name: str(f) for f in scheduler_engine.scheduler.get_job("data_source_check_job").trigger.fields}
+            assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("tue-sat", "0", "15")
+        finally:
+            scheduler_engine.reload_scheduler()
 
     @pytest.mark.parametrize("after, finviz_on, collector_on, unavailable, check_cron", [
         (True, True, True, None, False),
@@ -120,7 +131,7 @@ class TestAfterCollector:
     def test_the_collector_queues_the_check_only_when_it_ran(self, counts_update, chained):
         from data_sources import collector
         counts = {**collector._empty_counts(), **counts_update}
-        with patch("data_sources.collector.run_collector", return_value=counts), patch("scheduling.scheduler_jobs.log_sched_notification"), \
+        with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts), patch("scheduling.scheduler_jobs.log_sched_notification"), \
              patch("scheduling.scheduler_jobs.record_job_run"), patch("scheduling.scheduler_jobs.chain_after_run") as chain:
             scheduler_jobs.run_data_source_collector_job()
         if chained:
@@ -129,7 +140,7 @@ class TestAfterCollector:
             chain.assert_not_called()
 
     def test_a_collector_crash_does_not_queue_the_check(self):
-        with patch("data_sources.collector.run_collector", side_effect=RuntimeError("boom")), patch("scheduling.scheduler_jobs.log_sched_notification"), \
+        with patch("scheduling.scheduler_jobs.run_child_job", side_effect=RuntimeError("boom")), patch("scheduling.scheduler_jobs.log_sched_notification"), \
              patch("scheduling.scheduler_jobs.record_job_run"), patch("scheduling.scheduler_jobs.chain_after_run") as chain:
             scheduler_jobs.run_data_source_collector_job()
         chain.assert_not_called()

@@ -653,7 +653,7 @@
                 </div>
                 <div class="form-group mb-10">
                     <label for="DATA_SOURCE_COLLECTOR_TIME">Time</label>
-                    <input type="time" id="DATA_SOURCE_COLLECTOR_TIME" class="form-control" value="{{ dsc.TIME or '23:30' }}">
+                    <input type="time" id="DATA_SOURCE_COLLECTOR_TIME" class="form-control" value="{{ dsc.TIME or '23:45' }}">
                 </div>
                 <button type="button" class="btn btn-primary mt-0" id="data-source-collector-run">&#9654; Run Now</button>
                 <div id="data-source-collector-msg" class="status-msg-sm d-none"></div>
@@ -665,7 +665,7 @@
                 <p class="settings-desc-sm">Once per trading day, compares the values other sources report with Yahoo's for Portfolio and Watchlist tickers: the stored Finviz snapshots for US tickers and LSE Data daily closes for UK tickers. Each field has its own tolerance; a disagreement seen on two runs in a row sends one Data Source Disagreement notice and stays quiet until the values agree again. It only reports and never changes data. Runs only while Finviz or LSE Data is switched on above. <a href="/data-sources/check-log">Data Source Check Log</a></p>
                 <div class="checkbox-group mb-10">
                     <input type="checkbox" id="DATA_SOURCE_CHECK_ENABLED" {% if dsk.ENABLED %}checked{% endif %}>
-                    <label for="DATA_SOURCE_CHECK_ENABLED">Run Monday to Friday</label>
+                    <label for="DATA_SOURCE_CHECK_ENABLED">Run after each trading day</label>
                 </div>
                 <div class="checkbox-group mb-10">
                     <input type="checkbox" id="DATA_SOURCE_CHECK_AFTER_COLLECTOR" {% if dsk.AFTER_COLLECTOR is not defined or dsk.AFTER_COLLECTOR %}checked{% endif %}>
@@ -673,7 +673,7 @@
                 </div>
                 <div class="form-group mb-10{% if dsk.AFTER_COLLECTOR is not defined or dsk.AFTER_COLLECTOR %} d-none{% endif %}" id="DATA_SOURCE_CHECK_TIME_GROUP">
                     <label for="DATA_SOURCE_CHECK_TIME">Time</label>
-                    <input type="time" id="DATA_SOURCE_CHECK_TIME" class="form-control" value="{{ dsk.TIME or '23:55' }}">
+                    <input type="time" id="DATA_SOURCE_CHECK_TIME" class="form-control" value="{{ dsk.TIME or '00:15' }}">
                 </div>
                 <button type="button" class="btn btn-primary mt-0" id="data-source-check-run">&#9654; Run Now</button>
                 <div id="data-source-check-msg" class="status-msg-sm d-none"></div>

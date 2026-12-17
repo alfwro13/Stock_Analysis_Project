@@ -427,7 +427,7 @@ class TestRunner:
     def test_the_runner_records_the_run_and_notifies(self):
         counts = {**collector._empty_counts(), "ran": True, "tickers": 2, "stored": 2}
         sent = []
-        with patch("data_sources.collector.run_collector", return_value=counts), \
+        with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts), \
              patch("scheduling.scheduler_jobs.log_sched_notification", side_effect=lambda t, m: sent.append((t, m))), \
              patch("scheduling.scheduler_jobs.record_job_run") as recorded:
             scheduler_jobs.run_data_source_collector_job()
@@ -436,24 +436,64 @@ class TestRunner:
 
     def test_failed_pages_are_a_warning(self):
         counts = {**collector._empty_counts(), "ran": True, "tickers": 2, "stored": 1, "failed": 1}
-        with patch("data_sources.collector.run_collector", return_value=counts), \
+        with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_data_source_collector_job()
         assert notify.call_args.args[0] == "Warning"
 
     def test_a_pass_that_never_started_is_a_warning(self):
         counts = {**collector._empty_counts(), "stopped": "Finviz refused requests and is cooling down"}
-        with patch("data_sources.collector.run_collector", return_value=counts), \
+        with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_data_source_collector_job()
         assert notify.call_args.args == ("Warning", "Data Source Collector did not run: Finviz refused requests and is cooling down.")
 
     def test_a_crash_is_an_error_and_still_records_the_run(self):
-        with patch("data_sources.collector.run_collector", side_effect=RuntimeError("boom")), \
+        with patch("scheduling.scheduler_jobs.run_child_job", side_effect=RuntimeError("boom")), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run") as recorded:
             scheduler_jobs.run_data_source_collector_job()
         notify.assert_called_once_with("Error", "Data Source Collector failed: boom")
         recorded.assert_called_once_with("data_source_collector_job")
+
+    def test_the_pass_runs_in_the_collector_child(self):
+        counts = {**collector._empty_counts(), "ran": True}
+        with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts) as child, \
+             patch("scheduling.scheduler_jobs.log_sched_notification"), patch("scheduling.scheduler_jobs.record_job_run"):
+            scheduler_jobs.run_data_source_collector_job()
+        child.assert_called_once_with("data_source_collector")
+
+    def test_a_child_that_sent_no_counts_is_an_error_and_queues_no_check(self):
+        with patch("scheduling.scheduler_jobs.run_child_job", return_value=None), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run") as recorded, \
+             patch("scheduling.scheduler_jobs.chain_after_run") as chain:
+            scheduler_jobs.run_data_source_collector_job()
+        assert notify.call_args.args[0] == "Error" and "without sending its result" in notify.call_args.args[1]
+        recorded.assert_called_once_with("data_source_collector_job")
+        chain.assert_not_called()
+
+    def test_a_failed_child_is_an_error_with_its_reason(self):
+        from job_process import ChildJobFailed
+        with patch("scheduling.scheduler_jobs.run_child_job", side_effect=ChildJobFailed("the process was killed (signal 9)")), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run"):
+            scheduler_jobs.run_data_source_collector_job()
+        notify.assert_called_once_with("Error", "Data Source Collector failed: the process was killed (signal 9)")
+
+    def test_a_pass_that_ran_queues_the_chained_check(self):
+        counts = {**collector._empty_counts(), "ran": True, "tickers": 1, "stored": 1}
+        with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts), \
+             patch("scheduling.scheduler_jobs.log_sched_notification"), patch("scheduling.scheduler_jobs.record_job_run"), \
+             patch("scheduling.scheduler_jobs.chain_after_run") as chain:
+            scheduler_jobs.run_data_source_collector_job()
+        chain.assert_called_once_with(scheduler_jobs._run_chained_data_source_check)
+
+    def test_the_counts_keep_their_summary_through_the_child_result_channel(self):
+        import json
+        counts = {key: (3 if isinstance(value, int) and not isinstance(value, bool) else value) for key, value in collector._empty_counts().items()}
+        counts.update(ran=True, stopped="Finviz refused requests and is cooling down", finviz_off="Finviz is switched off", calendar_dates=5, calendar_failed=True,
+                      lsedata_off="LSE Data is switched off", lsedata_stopped="LSE Data refused requests")
+        received = json.loads(json.dumps(counts))
+        assert received == counts
+        assert collector.summary(received) == collector.summary(counts) and collector.trouble(received) == collector.trouble(counts)
 
 
 def _config(collector_enabled, finviz_enabled):

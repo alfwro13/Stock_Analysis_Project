@@ -440,11 +440,11 @@ DEFAULT_CONFIG = {
         },
         "DATA_SOURCE_COLLECTOR": {
             "ENABLED": True,
-            "TIME": "23:30"
+            "TIME": "23:45"
         },
         "DATA_SOURCE_CHECK": {
             "ENABLED": True,
-            "TIME": "23:55",
+            "TIME": "00:15",
             "AFTER_COLLECTOR": True
         },
         "BACKUP": {

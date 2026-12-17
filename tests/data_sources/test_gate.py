@@ -223,6 +223,17 @@ class TestPersistedCooldown:
         assert not gate.cooling
         assert reads == ["t_lazy"]
 
+    def test_a_cooldown_another_process_stored_is_honoured_after_the_reread_interval(self, monkeypatch):
+        gate = ProviderGate("t_other_process", cooldown_seconds=1, persist_cooldown=True)
+        assert not gate.cooling
+        until = (datetime.now(timezone.utc) + timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+        monkeypatch.setattr(gate_module.store, "get_state", lambda source: {"consecutive_refusals": 1, "cooldown_until": until})
+        assert not gate.cooling
+        gate._last_reread -= gate_module.STORED_COOLDOWN_REREAD_SECS
+        assert gate.cooling
+        with pytest.raises(BreakerOpenError):
+            gate.raise_if_cooling()
+
     def test_a_stale_reset_thread_does_not_reopen_a_newer_cooldown(self):
         gate = ProviderGate("t_stale", cooldown_seconds=0.2)
         old = gate._ready

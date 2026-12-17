@@ -19,7 +19,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from unittest.mock import MagicMock, mock_open, patch
+from unittest.mock import MagicMock, Mock, mock_open, patch
 
 import pytest
 
@@ -274,12 +274,13 @@ def test_no_silence_limit_never_kills_a_quiet_child(fast_poll):
         proc._supervise(JOB, "Test", {}, silence_limit=None)
 
 
-def test_only_the_universe_child_has_a_silence_limit():
+def test_only_the_universe_and_collector_children_have_a_silence_limit():
     limits = {name: spec[2] for name, spec in proc.CHILD_JOBS.items()}
     assert limits == {
         "global_model_training": None,
         "tail_risk_scan": None,
         UNIVERSE_JOB: proc.CHILD_JOB_SILENCE_KILL_SECONDS,
+        "data_source_collector": proc.CHILD_JOB_SILENCE_KILL_SECONDS,
     }
 
 
@@ -328,3 +329,88 @@ def test_update_universe_entry_runs_the_five_steps_in_order_with_the_pool():
         "pool", ("download", ([],), {"universe": ["NVDA", "VOD.L"]}), "fundamentals", ("quant", {"only": {"NVDA", "VOD.L"}}),
         ("reverse_dcf", (), {}),
     ]
+
+
+def test_a_result_line_reaches_the_caller_and_is_not_relayed_as_a_log_line(fast_poll, caplog):
+    code = f"import json; print('INFO|x|working'); print({proc.CHILD_RESULT_PREFIX!r} + json.dumps({{'ran': True, 'n': [1, 2]}}))"
+    with patch.object(proc, "_CHILD_COMMAND", _child(code)), caplog.at_level(logging.INFO):
+        result = proc._supervise(JOB, "Test", {})
+    assert result == {"ran": True, "n": [1, 2]}
+    assert "working" in caplog.text and "child-result" not in caplog.text
+
+
+def test_a_child_without_a_result_line_gives_none(fast_poll):
+    with patch.object(proc, "_CHILD_COMMAND", _child("print('INFO|x|done')")):
+        assert proc._supervise(JOB, "Test", {}) is None
+
+
+def test_a_result_line_that_is_not_json_gives_none_and_is_logged(fast_poll, caplog):
+    code = f"print({proc.CHILD_RESULT_PREFIX!r} + 'not json')"
+    with patch.object(proc, "_CHILD_COMMAND", _child(code)), caplog.at_level(logging.ERROR):
+        assert proc._supervise(JOB, "Test", {}) is None
+    assert "not valid JSON" in caplog.text
+
+
+def test_run_child_job_returns_the_supervised_result():
+    with patch.object(proc, "_supervise", return_value={"ran": True}):
+        assert proc.run_child_job("data_source_collector") == {"ran": True}
+
+
+def _run_child_main(job, outcome, capsys):
+    request = {"job": job, "kwargs": {}, "job_source": None}
+    with patch.object(proc.sys, "stdin", io.StringIO(json.dumps(request))), \
+            patch.object(proc, "open", mock_open(), create=True), \
+            patch.object(proc.logging, "basicConfig"), \
+            patch.dict(proc.CHILD_JOBS, {job: ("Test", lambda: outcome, None)}):
+        code = proc.child_main()
+    return code, capsys.readouterr().out
+
+
+def test_child_main_writes_a_returned_value_as_one_result_line_and_exits_zero(capsys):
+    code, out = _run_child_main("custom_job", {"ran": True, "stopped": None}, capsys)
+    lines = [line for line in out.splitlines() if line.startswith(proc.CHILD_RESULT_PREFIX)]
+    assert code == 0 and len(lines) == 1
+    assert json.loads(lines[0][len(proc.CHILD_RESULT_PREFIX):]) == {"ran": True, "stopped": None}
+
+
+def test_an_empty_result_still_counts_as_success_and_is_sent(capsys):
+    code, out = _run_child_main("custom_job", {}, capsys)
+    assert code == 0 and proc.CHILD_RESULT_PREFIX + "{}" in out
+
+
+@pytest.mark.parametrize("outcome, exit_code", [(True, 0), (False, proc.EXIT_STEP_FAILED), (None, proc.EXIT_STEP_FAILED)])
+def test_child_main_keeps_the_boolean_contract_without_a_result_line(outcome, exit_code, capsys):
+    code, out = _run_child_main("custom_job", outcome, capsys)
+    assert code == exit_code and proc.CHILD_RESULT_PREFIX not in out
+
+
+def test_the_collector_child_returns_the_counts():
+    with patch("data_sources.collector.run_collector", return_value={"ran": True}):
+        assert proc._collect_data_sources() == {"ran": True}
+
+
+def test_child_main_flushes_the_gate_writer_even_when_the_entry_raises():
+    request = {"job": "custom_job", "kwargs": {}, "job_source": None}
+    with patch.object(proc.sys, "stdin", io.StringIO(json.dumps(request))), \
+            patch.object(proc, "open", mock_open(), create=True), \
+            patch.object(proc.logging, "basicConfig"), \
+            patch.dict(proc.CHILD_JOBS, {"custom_job": ("Test", Mock(side_effect=RuntimeError("boom")), None)}), \
+            patch("data_sources.gate.flush") as flushed:
+        with pytest.raises(RuntimeError):
+            proc.child_main()
+    flushed.assert_called_once()
+
+
+def test_a_childs_queued_gate_records_reach_the_store_before_it_exits():
+    from data_sources import gate
+    from db import data_sources as store
+    stored = []
+    request = {"job": "custom_job", "kwargs": {}, "job_source": None}
+    entry = lambda: gate.ProviderGate("fixture", cooldown_seconds=1.0).record_call("page", "ok", dataset="x") or True  # noqa: E731
+    with patch.object(proc.sys, "stdin", io.StringIO(json.dumps(request))), \
+            patch.object(proc, "open", mock_open(), create=True), \
+            patch.object(proc.logging, "basicConfig"), \
+            patch.dict(proc.CHILD_JOBS, {"custom_job": ("Test", entry, None)}), \
+            patch.object(store, "record_call", side_effect=lambda *a: stored.append(a)):
+        assert proc.child_main() == 0
+        assert len(stored) == 1 and stored[0][1] == "fixture"
