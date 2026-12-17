@@ -30,7 +30,7 @@ from macro.macro_actuals_engine import fill_released_actuals
 from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
 from ops.maintenance_engine import MaintenanceEngine
-from notifications.notification_engine import clear_job_source, notify, set_job_source
+from notifications.notification_engine import clear_job_source, current_job_source, notify, set_job_source
 from accounts.portfolio_metrics_engine import queue_portfolio_totals_refresh
 from ml.ml_backfill_engine import run_historical_backfill
 from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
@@ -294,6 +294,25 @@ def market_stress_alert_text(stress: dict) -> str:
     )
 
 
+class _BackgroundStep(_threading.Thread):
+    """Runs fn on its own thread under the caller's job source; `error` holds what fn raised once the thread is joined."""
+
+    def __init__(self, fn, *args):
+        super().__init__(daemon=True)
+        self._fn, self._args = fn, args
+        self._source = current_job_source()
+        self.error = None
+
+    def run(self):
+        set_job_source(self._source)
+        try:
+            self._fn(*self._args)
+        except BaseException as e:
+            self.error = e
+        finally:
+            clear_job_source()
+
+
 def run_update_pipeline():
     universe_refreshed = False
     _mark_job_started(job_label("quant_analysis_job"))
@@ -301,60 +320,72 @@ def run_update_pipeline():
         log_sched_notification("Scheduler", f"Started {job_label('quant_analysis_job')}...")
         logger.info("Background update initiated.")
         data_engine = DataEngine()
-        data_engine.update_all_data()
+        data_engine.update_all_data(drip_feed=False)
         from macro.regime_engine import calculate_systemic_macro_threat, calculate_market_regime
         calculate_systemic_macro_threat()
         regime_result = calculate_market_regime()
-        QuantEngine().run_all(exclude=frozenset(data_engine.get_universe_history_pool()))
-        from universe.universe_fundamentals_engine import sync_etf_holdings_cache
-        sync_etf_holdings_cache(data_engine.get_all_tickers())
-        logger.info("Background update complete.")
-        log_sched_notification("Success", f"{job_label('quant_analysis_job')} completed successfully.")
+        pool = frozenset(data_engine.get_universe_history_pool())
+        # The universe tail is CPU-heavy for over an hour; in the web process it starves request threads, so it is a child process.
+        # It scans only the pool, which holds no nightly ticker, so it never reads the fundamentals dumps the drip-feed writes.
+        child = _BackgroundStep(run_child_job, "update_pipeline_universe")
+        child.start()
+        try:
+            data_engine.drip_feed_fundamentals(data_engine.get_all_tickers())
+            QuantEngine().run_all(exclude=pool)
+            from universe.universe_fundamentals_engine import sync_etf_holdings_cache
+            sync_etf_holdings_cache(data_engine.get_all_tickers())
+            logger.info("Background update complete.")
+            log_sched_notification("Success", f"{job_label('quant_analysis_job')} completed successfully.")
 
-        # Fire Nextcloud alert when HMM regime transitions to a new state
-        hmm = (regime_result or {}).get("hmm", {})
-        if (
-            hmm
-            and hmm.get("state") is not None
-            and hmm.get("previous_state") is not None
-            and hmm["state"] != hmm["previous_state"]
-        ):
-            msg = (
-                f"HMM REGIME CHANGE: {hmm['previous_label']} → {hmm['label']} "
-                f"(confidence: {hmm['probability']:.0%}) | {hmm['date']}"
-            )
-            orch = IntradayOrchestrator()
-            conn_alert = None
-            try:
-                conn_alert = get_connection()
-                if not orch._evaluate_alert_gate("HMM", "SPY", None, f"REGIME_{hmm['label']}", conn_alert):
-                    notify("hmm_regime_alert", "HMM Regime", msg, conn=conn_alert)
-                    orch.record_alert_fired("HMM", "SPY", None, f"REGIME_{hmm['label']}", conn_alert)
-            except Exception as _e:
-                logger.error("HMM alert gate error: %s", _e)
-            finally:
-                if conn_alert:
-                    conn_alert.close()
+            # Fire Nextcloud alert when HMM regime transitions to a new state
+            hmm = (regime_result or {}).get("hmm", {})
+            if (
+                hmm
+                and hmm.get("state") is not None
+                and hmm.get("previous_state") is not None
+                and hmm["state"] != hmm["previous_state"]
+            ):
+                msg = (
+                    f"HMM REGIME CHANGE: {hmm['previous_label']} → {hmm['label']} "
+                    f"(confidence: {hmm['probability']:.0%}) | {hmm['date']}"
+                )
+                orch = IntradayOrchestrator()
+                conn_alert = None
+                try:
+                    conn_alert = get_connection()
+                    if not orch._evaluate_alert_gate("HMM", "SPY", None, f"REGIME_{hmm['label']}", conn_alert):
+                        notify("hmm_regime_alert", "HMM Regime", msg, conn=conn_alert)
+                        orch.record_alert_fired("HMM", "SPY", None, f"REGIME_{hmm['label']}", conn_alert)
+                except Exception as _e:
+                    logger.error("HMM alert gate error: %s", _e)
+                finally:
+                    if conn_alert:
+                        conn_alert.close()
 
-        # Fire notification when market stress IF detects sustained systemic anomaly
-        stress = (regime_result or {}).get("market_stress", {})
-        if stress and stress.get("alert"):
-            msg = market_stress_alert_text(stress)
-            orch = IntradayOrchestrator()
-            conn_alert = None
-            try:
-                conn_alert = get_connection()
-                if not orch._evaluate_alert_gate("MarketStress", "MARKET", None, "STRESS_ELEVATED", conn_alert):
-                    notify("market_stress_alert", "Market Stress", msg, conn=conn_alert)
-                    orch.record_alert_fired("MarketStress", "MARKET", None, "STRESS_ELEVATED", conn_alert)
-            except Exception as _e:
-                logger.error("Market stress alert gate error: %s", _e)
-            finally:
-                if conn_alert:
-                    conn_alert.close()
-
-        # The universe tail is CPU-heavy for over an hour; in the web process it starves request threads.
-        run_child_job("update_pipeline_universe")
+            # Fire notification when market stress IF detects sustained systemic anomaly
+            stress = (regime_result or {}).get("market_stress", {})
+            if stress and stress.get("alert"):
+                msg = market_stress_alert_text(stress)
+                orch = IntradayOrchestrator()
+                conn_alert = None
+                try:
+                    conn_alert = get_connection()
+                    if not orch._evaluate_alert_gate("MarketStress", "MARKET", None, "STRESS_ELEVATED", conn_alert):
+                        notify("market_stress_alert", "Market Stress", msg, conn=conn_alert)
+                        orch.record_alert_fired("MarketStress", "MARKET", None, "STRESS_ELEVATED", conn_alert)
+                except Exception as _e:
+                    logger.error("Market stress alert gate error: %s", _e)
+                finally:
+                    if conn_alert:
+                        conn_alert.close()
+        except BaseException:
+            child.join()
+            if child.error is not None:
+                logger.error("The universe child also failed: %s", child.error)
+            raise
+        child.join()
+        if child.error is not None:
+            raise child.error
         universe_refreshed = True
 
     except Exception as e:

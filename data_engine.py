@@ -158,21 +158,43 @@ class DataEngine:
         last_started: Optional[float] = None
         written: Set[str] = set()
         pending = tickers
+        batch_count = 0
+        download_total = write_total = wait_total = 0.0
+        started = time.monotonic()
         for attempt in (1, 2):
             for i in range(0, len(pending), UNIVERSE_HISTORY_BATCH):
                 batch = pending[i:i + UNIVERSE_HISTORY_BATCH]
+                wait_started = time.monotonic()
                 trips_seen = self._pace_universe_batch(last_started, trips_seen)
                 last_started = time.monotonic()
+                wait_seconds = last_started - wait_started
+                download_seconds = write_seconds = 0.0
                 try:
-                    for ticker, df in yahoo_engine.get_price_history(batch, period="2y", interval="1d", force_refresh=True, repair=True).items():
+                    frames = yahoo_engine.get_price_history(batch, period="2y", interval="1d", force_refresh=True, repair=True)
+                    download_seconds = time.monotonic() - last_started
+                    for ticker, df in frames.items():
                         if df is not None and not df.empty and persist_daily_history(ticker, df, None):
                             written.add(ticker)
+                    write_seconds = time.monotonic() - last_started - download_seconds
                 except Exception as e:
                     logger.error('Universe history batch failed: %s', e)
+                batch_count += 1
+                download_total += download_seconds
+                write_total += write_seconds
+                wait_total += wait_seconds
+                logger.info(
+                    'Universe history batch %d (attempt %d): %d tickers, download %.1fs, write %.1fs, pacing wait %.1fs.',
+                    batch_count, attempt, len(batch), download_seconds, write_seconds, wait_seconds,
+                )
             pending = [t for t in pending if t not in written]
             if not pending or attempt == 2:
                 break
             logger.info('Retrying %s universe assets that came back without history...', len(pending))
+        elapsed = time.monotonic() - started
+        logger.info(
+            'Universe history timing: %d batches, download %.0fs, write %.0fs, pacing wait %.0fs, total %.0fs, %.2fs per asset.',
+            batch_count, download_total, write_total, wait_total, elapsed, elapsed / len(tickers) if tickers else 0.0,
+        )
         rate_limit_pauses = yahoo_rate_limit_trips() - trips_at_start
         self._report_universe_history(len(written), len(tickers), pending, rate_limit_pauses)
         if not rate_limit_pauses and len(written) / len(tickers) >= UNIVERSE_HISTORY_MIN_WRITTEN:
@@ -280,7 +302,8 @@ class DataEngine:
         except Exception as e:
             logger.error("Recomputing indicator rows on replaced daily bars failed: %s", e)
 
-    def update_all_data(self) -> None:
+    def update_all_data(self, drip_feed: bool = True) -> None:
+        """`drip_feed=False` leaves the fundamentals JSON fetch to the caller, which runs it beside the universe child."""
         self.fetch_market_baseline()
 
         tickers = self.get_all_tickers()
@@ -292,7 +315,8 @@ class DataEngine:
         self.bulk_download_historical([*tickers, *self.in_scope_fx_pairs(tickers)])
         self._rebuild_replaced_fills()
         self.bulk_download_intraday(tickers)
-        self.drip_feed_fundamentals(tickers)
+        if drip_feed:
+            self.drip_feed_fundamentals(tickers)
 
         logger.info("Massive data pipeline ingestion completed successfully.")
 
