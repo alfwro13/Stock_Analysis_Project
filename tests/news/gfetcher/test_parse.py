@@ -32,27 +32,33 @@ def test_the_request_body_asks_for_each_listing_by_its_position():
 def test_a_real_answer_is_read_by_position_with_google_s_exact_time_and_source():
     answers = parse_news_answer(REAL_ANSWER)
     assert sorted(answers) == [1, 2]
-    assert [c.source for c in answers[1]] == ["Nacionale", "TradingView", "Nasdaq"]
-    assert answers[1][0].title.startswith("What time does Micron report earnings on Thursday")
-    assert answers[1][0].url.startswith("https://www.nacionale.com/en/articles/")
-    assert [c.published for c in answers[1]] == [
+    assert [c.source for c in answers[1].cards] == ["Nacionale", "TradingView", "Nasdaq"]
+    assert answers[1].cards[0].title.startswith("What time does Micron report earnings on Thursday")
+    assert answers[1].cards[0].url.startswith("https://www.nacionale.com/en/articles/")
+    assert [c.published for c in answers[1].cards] == [
         datetime(2026, 12, 16, 7, 41, 55, tzinfo=timezone.utc), datetime(2026, 12, 16, 5, 56, tzinfo=timezone.utc),
         datetime(2026, 12, 16, 5, 20, tzinfo=timezone.utc)]
-    assert [(c.source, c.published) for c in answers[2]] == [
+    assert [(c.source, c.published) for c in answers[2].cards] == [
         ("Yahoo Finance UK", datetime(2026, 12, 16, 7, 1, tzinfo=timezone.utc)),
         ("Yahoo Finance UK", datetime(2026, 12, 15, 8, 0, tzinfo=timezone.utc))]
-    assert answers[2][0].title == "Tesco: here’s the latest dividend and share price forecast for the next 12 months"
+    assert answers[2].cards[0].title == "Tesco: here’s the latest dividend and share price forecast for the next 12 months"
 
 
 def test_the_order_of_the_answers_does_not_matter():
     a, b = card("https://a.test/1", "One"), card("https://b.test/2", "Two")
     answers = parse_news_answer(news_body({"2": [b], "1": [a]}))
-    assert [c.url for c in answers[1]] == ["https://a.test/1"] and [c.url for c in answers[2]] == ["https://b.test/2"]
+    assert [c.url for c in answers[1].cards] == ["https://a.test/1"] and [c.url for c in answers[2].cards] == ["https://b.test/2"]
 
 
 def test_a_failed_call_is_absent_while_an_empty_answer_is_an_empty_list():
     answers = parse_news_answer(news_body({"1": [], "2": None, "3": [card("https://a.test/1", "One")]}))
-    assert answers[1] == [] and 2 not in answers and len(answers[3]) == 1
+    assert answers[1].cards == [] and 2 not in answers and len(answers[3].cards) == 1
+
+
+def test_no_items_is_a_quiet_ticker_but_items_none_of_which_read_are_unreadable():
+    bad = [card("http://a.test/1", "Plain"), card("https://a.test/2", "  ")]
+    answers = parse_news_answer(news_body({"1": [], "2": bad, "3": bad + [card("https://a.test/3", "Ok")]}))
+    assert [answers[i].unreadable for i in (1, 2, 3)] == [False, True, False]
 
 
 def test_a_tag_that_is_not_a_position_is_ignored():
@@ -62,16 +68,16 @@ def test_a_tag_that_is_not_a_position_is_ignored():
 def test_duplicate_non_https_and_untitled_items_are_skipped():
     items = [card("https://a.test/1", "One"), card("https://a.test/1", "One again"), card("http://a.test/2", "Plain"),
              card("https://a.test/3", "  ")]
-    assert [c.title for c in parse_news_answer(news_body({"1": items}))[1]] == ["One"]
+    assert [c.title for c in parse_news_answer(news_body({"1": items}))[1].cards] == ["One"]
 
 
 def test_an_item_without_a_time_has_none():
-    [c] = parse_news_answer(news_body({"1": [card("https://a.test/1", "One", hours=None)]}))[1]
+    [c] = parse_news_answer(news_body({"1": [card("https://a.test/1", "One", hours=None)]}))[1].cards
     assert c.published is None
 
 
 def test_an_out_of_range_time_has_none_and_keeps_the_item():
-    [c] = parse_news_answer(news_body({"1": [("https://a.test/1", "One", "Example News", type("Far", (), {"timestamp": lambda self: 10**15})())]}))[1]
+    [c] = parse_news_answer(news_body({"1": [("https://a.test/1", "One", "Example News", type("Far", (), {"timestamp": lambda self: 10**15})())]}))[1].cards
     assert c.published is None and c.title == "One"
 
 

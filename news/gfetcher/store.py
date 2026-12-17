@@ -170,8 +170,8 @@ def ticker_last_fetched(tickers: Iterable[str]) -> dict:
     return {r["ticker"]: parse_stored_utc(r["last_fetched_at"]) for r in rows}
 
 
-def save_ticker_fetch(ticker: str, scope: str, now: datetime, article_count: int) -> int:
-    """Returns the ticker's empty streak after this fetch: runs in a row with a valid page but no news cards."""
+def save_ticker_fetch(ticker: str, scope: str, now: datetime, article_count: int, unreadable: bool = False) -> int:
+    """Returns the ticker's streak after this fetch: runs in a row in which Google sent news items and none could be read."""
     conn = None
     try:
         conn = get_connection()
@@ -179,8 +179,8 @@ def save_ticker_fetch(ticker: str, scope: str, now: datetime, article_count: int
             "INSERT INTO gfetcher_ticker_state (ticker, scope, last_fetched_at, last_article_count, empty_streak) "
             "VALUES (?, ?, ?, ?, ?) ON CONFLICT(ticker) DO UPDATE SET scope = excluded.scope, "
             "last_fetched_at = excluded.last_fetched_at, last_article_count = excluded.last_article_count, "
-            "empty_streak = CASE WHEN excluded.last_article_count = 0 THEN gfetcher_ticker_state.empty_streak + 1 ELSE 0 END",
-            (ticker, scope, stamp(now), article_count, 1 if article_count == 0 else 0),
+            "empty_streak = CASE WHEN excluded.empty_streak > 0 THEN gfetcher_ticker_state.empty_streak + 1 ELSE 0 END",
+            (ticker, scope, stamp(now), article_count, 1 if unreadable else 0),
         )
         conn.commit()
         return conn.execute("SELECT empty_streak FROM gfetcher_ticker_state WHERE ticker = ?", (ticker,)).fetchone()[0]

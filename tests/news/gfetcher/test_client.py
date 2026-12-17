@@ -75,7 +75,7 @@ def test_the_news_of_a_batch_is_posted_as_a_form_and_logged_once(monkeypatch):
     assert fake.news_calls == [[("MU", "NASDAQ"), ("TSCO", "LON")]]
     assert {k: v for k, v in call.items() if k != "form"} == {"max_bytes": client.MAX_PAGE_BYTES, "family": socket.AF_INET, "source_address": None}
     assert fake.headers == [client.NEWS_HEADERS]
-    assert [(k, len(v)) for k, v in parse_news_answer(body).items()] == [(1, 1), (2, 0)]
+    assert [(k, len(v.cards)) for k, v in parse_news_answer(body).items()] == [(1, 1), (2, 0)]
     assert _log() == [{"ticker": "MU,TSCO.L", "interface": "ipv4", "kind": "news", "http_status": 200, "outcome": "ok", "retry_after_s": None}]
 
 

@@ -3135,6 +3135,18 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to clear empty asset_profiles sector/industry values: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'gfetcher_empty_streak_reset'")
+        if cursor.fetchone() is None:
+            # Streaks counted answers with no cards under an earlier news call; they now count only unreadable news items.
+            cursor.execute("UPDATE gfetcher_ticker_state SET empty_streak = 0 WHERE empty_streak != 0")
+            reset = cursor.rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('gfetcher_empty_streak_reset')")
+            conn.commit()
+            logger.info("[MIGRATION] Reset %d Google News Fetcher empty streaks.", reset)
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to reset Google News Fetcher empty streaks: %s", e)
+
+    try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'asset_profiles_nameless_requeued'")
         if cursor.fetchone() is None:
             # Nulling ticker-equal names left the rows inside the Fundamentals Profiler's 90-day window; Yahoo's longName fills most on a fresh fetch.
