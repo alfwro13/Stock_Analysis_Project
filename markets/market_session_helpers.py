@@ -7,8 +7,8 @@ from constants import INTRADAY_VOLUME_CURVES, INTRADAY_VOLUME_MIN_SHARE, QUOTE_C
 from db.database import get_connection, get_instrument_sessions, get_ticker_registry
 from time_engine import (
     EXCHANGE_HOURS, is_exchange_holiday, is_trading_session, last_reported_session_end_utc,
-    last_settled_session_close_utc, market_window_utc, reported_window_open,
-    ticker_exchange, ticker_exchange_from_suffix, ticker_exchange_or_none,
+    last_session_open_utc, last_settled_session_close_utc, market_window_utc, reported_window_open,
+    session_close_utc, session_neighbours, ticker_exchange, ticker_exchange_from_suffix, ticker_exchange_or_none,
 )
 
 logger = logging.getLogger(__name__)
@@ -68,6 +68,32 @@ def regular_change_from_snapshot(snapshot: dict, ticker: str = "") -> Optional[t
     return derived, derived_pct
 
 
+def _fresh_market_state(exchange: str, proxy: str) -> Optional[str]:
+    """The proxy ticker's cached Yahoo marketState, or None when none is cached or it was stored before the exchange's latest open or close (a Yahoo outage across a boundary would otherwise keep reporting the old session); callers then use the exchange calendar."""
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT market_state, market_state_updated_at FROM market_pulse_cache WHERE ticker = ?", (proxy,))
+        row = cursor.fetchone()
+    except Exception as e:
+        logger.error("[MARKET PULSE] Failed to read market_state for %s: %s", proxy, e)
+        return None
+    finally:
+        if conn:
+            conn.close()
+
+    if row is None or row["market_state"] is None or row["market_state_updated_at"] is None:
+        return None
+    boundary = last_session_open_utc(exchange)
+    last_session = session_neighbours(exchange)["last_session"]
+    if last_session is not None:
+        boundary = max(boundary, session_close_utc(exchange, last_session))
+    if row["market_state_updated_at"] < boundary.timestamp():
+        return None
+    return row["market_state"]
+
+
 def is_exchange_open(exchange: str, include_premarket: bool = False) -> bool:
     """Market-open check, holiday-vetoed first via time_engine.is_exchange_holiday()
     (exchange_calendars — the one canonical holiday source, checked even for the 8 exchanges
@@ -92,23 +118,11 @@ def is_exchange_open(exchange: str, include_premarket: bool = False) -> bool:
 
     honor_premarket = include_premarket and "premarket_open" in EXCHANGE_HOURS.get(exchange, {})
 
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT market_state FROM market_pulse_cache WHERE ticker = ?", (proxy,))
-        row = cursor.fetchone()
-    except Exception as e:
-        logger.error("[MARKET PULSE] Failed to read market_state for %s: %s", proxy, e)
-        return is_trading_session(exchange, include_premarket=honor_premarket)
-    finally:
-        if conn:
-            conn.close()
-
-    if row is None or row["market_state"] is None:
+    state = _fresh_market_state(exchange, proxy)
+    if state is None:
         return is_trading_session(exchange, include_premarket=honor_premarket)
     allowed_states = OPEN_MARKET_STATES | PRE_MARKET_STATES if honor_premarket else OPEN_MARKET_STATES
-    return row["market_state"] in allowed_states
+    return state in allowed_states
 
 
 def is_extended_session(exchange: str) -> bool:
@@ -136,20 +150,7 @@ def get_exchange_session_state(exchange: str) -> str:
             return "open"
         return "pre" if is_trading_session(exchange, include_premarket=True) else "closed"
 
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT market_state FROM market_pulse_cache WHERE ticker = ?", (proxy,))
-        row = cursor.fetchone()
-    except Exception as e:
-        logger.error("[MARKET PULSE] Failed to read market_state for %s: %s", proxy, e)
-        row = None
-    finally:
-        if conn:
-            conn.close()
-
-    state = row["market_state"] if row and row["market_state"] is not None else None
+    state = _fresh_market_state(exchange, proxy)
     if state is None:
         if is_trading_session(exchange):
             return "open"

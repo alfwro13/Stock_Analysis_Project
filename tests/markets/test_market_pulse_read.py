@@ -62,15 +62,16 @@ def _conn():
 
 def _seed_pulse(ticker: str, price: float = 100.0, change_pts: float = 1.0,
                 change_pct: float = 1.0, is_positive: int = 1,
-                last_updated: float | None = None, quote_time: float | None = None, market_state: str | None = None):
+                last_updated: float | None = None, quote_time: float | None = None, market_state: str | None = None,
+                market_state_updated_at: float | None = None):
     if last_updated is None:
         last_updated = time.time()
     c = _conn()
     c.execute(
         "INSERT OR REPLACE INTO market_pulse_cache "
-        "(ticker, name, price, change_pts, change_pct, is_positive, last_updated, regular_quote_time, market_state) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (ticker, f"Name_{ticker}", price, change_pts, change_pct, is_positive, last_updated, quote_time, market_state),
+        "(ticker, name, price, change_pts, change_pct, is_positive, last_updated, regular_quote_time, market_state, market_state_updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (ticker, f"Name_{ticker}", price, change_pts, change_pct, is_positive, last_updated, quote_time, market_state, market_state_updated_at),
     )
     c.commit()
     c.close()
@@ -934,16 +935,60 @@ class TestIsPriceFresh:
 
 # ── is_exchange_open ──────────────────────────────────────────────────────────
 
-def _set_market_state(ticker: str, state: str | None):
+def _set_market_state(ticker: str, state: str | None, stored_at: float | None = ...):
+    """stored_at defaults to now (a fresh state); None leaves the state without a timestamp."""
+    stamp = time.time() if stored_at is ... else stored_at
     c = _conn()
     c.execute(
         "INSERT INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, "
-        "is_positive, last_updated, market_state) VALUES (?, ?, 0, 0, 0, 1, 0, ?) "
-        "ON CONFLICT(ticker) DO UPDATE SET market_state = excluded.market_state",
-        (ticker, f"Name_{ticker}", state),
+        "is_positive, last_updated, market_state, market_state_updated_at) VALUES (?, ?, 0, 0, 0, 1, 0, ?, ?) "
+        "ON CONFLICT(ticker) DO UPDATE SET market_state = excluded.market_state, "
+        "market_state_updated_at = excluded.market_state_updated_at",
+        (ticker, f"Name_{ticker}", state, stamp),
     )
     c.commit()
     c.close()
+
+
+class TestStaleMarketState:
+    """A cached marketState stored before the exchange's latest open or close is ignored for the calendar."""
+
+    @pytest.fixture(autouse=True)
+    def _no_holiday_boundaries(self):
+        now = datetime.now(timezone.utc)
+        with patch("markets.market_session_helpers.is_exchange_holiday", return_value=False), \
+             patch("markets.market_session_helpers.last_session_open_utc", return_value=now - timedelta(hours=2)), \
+             patch("markets.market_session_helpers.session_neighbours", return_value={"last_session": None}):
+            yield
+        _clear("^GSPC")
+
+    def test_state_stored_after_the_boundary_is_kept(self):
+        _set_market_state("^GSPC", "PRE", stored_at=time.time() - 3600)
+        with patch("markets.market_session_helpers.is_trading_session", return_value=True):
+            assert _ms.get_exchange_session_state("NYSE") == "pre"
+            assert _ms.is_exchange_open("NYSE", include_premarket=True) is True
+            assert _ms.is_exchange_open("NYSE") is False
+
+    def test_state_stored_before_the_open_uses_the_calendar(self):
+        _set_market_state("^GSPC", "PRE", stored_at=time.time() - 3 * 3600)
+        with patch("markets.market_session_helpers.is_trading_session", return_value=True):
+            assert _ms.get_exchange_session_state("NYSE") == "open"
+            assert _ms.is_exchange_open("NYSE") is True
+
+    def test_state_stored_before_the_last_close_uses_the_calendar(self):
+        _set_market_state("^GSPC", "REGULAR", stored_at=time.time() - 3 * 3600)
+        closed_at = datetime.now(timezone.utc) - timedelta(hours=1)
+        with patch("markets.market_session_helpers.session_neighbours", return_value={"last_session": "d"}), \
+             patch("markets.market_session_helpers.session_close_utc", return_value=closed_at), \
+             patch("markets.market_session_helpers.is_trading_session", return_value=False):
+            assert _ms.is_exchange_open("NYSE") is False
+            assert _ms.get_exchange_session_state("NYSE") == "closed"
+
+    def test_state_without_a_timestamp_uses_the_calendar(self):
+        _set_market_state("^GSPC", "PRE", stored_at=None)
+        with patch("markets.market_session_helpers.is_trading_session", return_value=True):
+            assert _ms.get_exchange_session_state("NYSE") == "open"
+            assert _ms.is_exchange_open("NYSE") is True
 
 
 class TestIsExchangeOpen:
@@ -1166,18 +1211,30 @@ class TestProxyTickersNeedingRefresh:
 
     def test_fresh_row_is_not_flagged(self):
         for ticker in self.ALL_PROXIES:
-            _seed_pulse(ticker, last_updated=time.time())
+            _seed_pulse(ticker, last_updated=time.time(), market_state_updated_at=time.time())
         assert _mp.proxy_tickers_needing_refresh() == []
 
     def test_stale_row_is_flagged(self):
         for ticker in self.ALL_PROXIES:
-            _seed_pulse(ticker, last_updated=time.time())
-        _seed_pulse("^GSPC", last_updated=time.time() - 3600)
+            _seed_pulse(ticker, last_updated=time.time(), market_state_updated_at=time.time())
+        _seed_pulse("^GSPC", last_updated=time.time(), market_state_updated_at=time.time() - 3600)
         assert _mp.proxy_tickers_needing_refresh() == ["^GSPC"]
+
+    def test_fresh_last_updated_with_old_state_stamp_is_flagged(self):
+        for ticker in self.ALL_PROXIES:
+            _seed_pulse(ticker, last_updated=time.time(), market_state_updated_at=time.time())
+        _seed_pulse("^FTSE", last_updated=time.time(), market_state="REGULAR", market_state_updated_at=time.time() - 3600)
+        assert _mp.proxy_tickers_needing_refresh() == ["^FTSE"]
+
+    def test_fresh_last_updated_with_null_state_stamp_is_flagged(self):
+        for ticker in self.ALL_PROXIES:
+            _seed_pulse(ticker, last_updated=time.time(), market_state_updated_at=time.time())
+        _seed_pulse("^GDAXI", last_updated=time.time(), market_state="REGULAR")
+        assert _mp.proxy_tickers_needing_refresh() == ["^GDAXI"]
 
     def test_custom_max_age_respected(self):
         for ticker in self.ALL_PROXIES:
-            _seed_pulse(ticker, last_updated=time.time() - 120)
+            _seed_pulse(ticker, last_updated=time.time(), market_state_updated_at=time.time() - 120)
         assert set(_mp.proxy_tickers_needing_refresh(max_age_seconds=60)) == self.ALL_PROXIES
         assert _mp.proxy_tickers_needing_refresh(max_age_seconds=300) == []
 

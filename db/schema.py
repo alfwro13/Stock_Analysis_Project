@@ -503,7 +503,8 @@ def init_db() -> None:
                 extended_quote_time REAL,
                 regular_quote_time REAL,
                 fx_rate REAL,
-                fx_updated_at REAL
+                fx_updated_at REAL,
+                market_state_updated_at REAL
             )
         ''')
 
@@ -2501,6 +2502,7 @@ def migrate_db(conn, cursor) -> None:
         ('extended_price', 'REAL'), ('extended_change_pts', 'REAL'),
         ('extended_change_pct', 'REAL'), ('extended_session', 'TEXT'), ('extended_quote_time', 'REAL'),
         ('regular_quote_time', 'REAL'), ('fx_rate', 'REAL'), ('fx_updated_at', 'REAL'),
+        ('market_state_updated_at', 'REAL'),
     ):
         if extended_col not in existing_pulse_columns:
             try:
