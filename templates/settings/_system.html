@@ -765,6 +765,10 @@
 
             <div id="restart-pending-banner" class="box-warning d-none mb-15">🔁 <strong>Restart pending</strong> — an update has been applied but the service has not been restarted, so it is still running the previous code. Press <strong>Restart Service</strong> to load it; until then, pages that depend on the update may fail.</div>
 
+            <div id="scheduled-update-banner" class="box-warning d-none mb-15">🕑 <strong><abbr title="A pull that changes scikit-learn or XGBoost is held back until a quiet stretch long enough to reinstall, restart and retrain the models, so no job waits behind the retraining.">Scheduled Dependency Update</abbr></strong> — <span id="scheduled-update-text"></span>
+                <button type="button" class="btn btn-primary mt-10" onclick="applyScheduledUpdateNow()">Apply now</button>
+            </div>
+
             <div id="requirements-changed-banner" class="box-warning d-none mb-15">⚠️ The last pull updated requirements.lock. Dependencies will be reinstalled automatically before the service restarts.</div>
 
             <div id="active-jobs-panel" class="mt-10 mb-15">

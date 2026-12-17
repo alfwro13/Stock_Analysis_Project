@@ -213,6 +213,43 @@ def run_mcp_pairing_window_check(armed_until: str):
     finally:
         record_job_run('mcp_pairing_window_check_job')
 
+def run_scheduled_dependency_update():
+    """Pulls the update held back for the models, then reinstalls and restarts through the Settings pull path; a running job moves it back by SCHEDULED_UPDATE_RETRY_SEC."""
+    import asyncio
+    import json
+
+    from fastapi import BackgroundTasks
+
+    from api.routes_system import git_pull_update  # api imports scheduling.scheduler_engine, which imports this module
+    from constants import SCHEDULED_UPDATE_RETRY_SEC
+    from ops import dependency_update
+    from scheduling.scheduler_engine import get_active_jobs
+
+    plan = dependency_update.pending()
+    if plan is None:
+        return
+    tasks = BackgroundTasks()
+    try:
+        active = get_active_jobs()
+        if active:
+            retry_at = datetime.now(timezone.utc) + timedelta(seconds=SCHEDULED_UPDATE_RETRY_SEC)
+            dependency_update.schedule(plan["changes"], retry_at)
+            logger.info("Scheduled Dependency Update waits for %s; trying again at %s UTC.", ", ".join(active), retry_at.strftime("%H:%M"))
+            return
+        response = git_pull_update(tasks, apply_now=True)
+        body = json.loads(response.body)
+        if response.status_code != 200:
+            start = dependency_update.schedule(plan["changes"])
+            log_sched_notification("Error", f"Scheduled Dependency Update could not pull ({dependency_update.describe(plan['changes'])}); planned again for {time_engine.fmt_datetime(start)}.")
+            return
+        if not body.get("restarting"):
+            log_sched_notification("Warning", f"Scheduled Dependency Update pulled {dependency_update.describe(plan['changes'])} but did not restart: {body.get('message', '')}")
+            return
+        log_sched_notification("Scheduler", f"Scheduled Dependency Update pulled {dependency_update.describe(plan['changes'])}; reinstalling dependencies and restarting, then retraining the models.")
+    finally:
+        record_job_run('scheduled_dependency_update_job')
+    asyncio.run(tasks())
+
 def run_treasury_bill_maturity_sweep():
     try:
         result = sweep_matured_bills()

@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
 from api.deps import FiniteModel, job_busy_response, limiter, reject_non_finite, require_step_up, restore_busy_response, _error_500
+from ops import dependency_update
 from ops.backup_engine import check_local_backup_path, check_nfs_path, check_nfs_server
 
 from config import (
@@ -577,14 +578,6 @@ _requirements_changed_pending = False
 _sklearn_change_pending: dict[str, str] | None = None
 _dependency_install_lock = threading.Lock()
 _dependency_install: dict[str, Any] = {"state": "idle", "command": None}
-
-
-def _pinned_requirement_version(contents: str, package: str) -> str | None:
-    match = re.search(
-        rf"(?im)^{re.escape(package)}\s*==\s*([^\s;#]+)",
-        contents,
-    )
-    return match.group(1) if match else None
 
 
 def _git_head() -> str | None:
@@ -1469,12 +1462,41 @@ def _pull_summary(old_head: str, changed_files: list[str]) -> str:
     return "\n".join(lines)
 
 
+def _held_back_for_models(old_lock: str) -> JSONResponse | None:
+    """Plans the pull for a quiet stretch instead when it would change a package the persisted models depend on; None to pull now."""
+    incoming = dependency_update.incoming_lock()
+    if incoming is None:
+        return None
+    changes = dependency_update.model_package_changes(old_lock, incoming)
+    if not changes:
+        return None
+    start = dependency_update.schedule(changes)
+    return JSONResponse(content={
+        "status": "success",
+        "message": (
+            f"Not pulled yet: this update changes {dependency_update.describe(changes)}, which makes the trained models unusable until they are retrained. "
+            f"The Scheduled Dependency Update pulls it, reinstalls the dependencies, restarts the service and retrains the models at {time_engine.fmt_datetime(start)}, "
+            "the first stretch long enough for Global Model Training with no other long job planned. Use Apply now to update at once instead."
+        ),
+        "scheduled_update": {"scheduled_for": time_engine.fmt_datetime(start), "changes": changes},
+        "requirements_changed": False,
+        "restarting": False,
+        "installing": False,
+    })
+
+
 @system_router.post("/system/git-pull", dependencies=[Depends(require_step_up)])
-def git_pull_update(background_tasks: BackgroundTasks):
+def git_pull_update(background_tasks: BackgroundTasks, apply_now: bool = False):
     global _requirements_changed_pending, _sklearn_change_pending
     try:
         lock_path = requirements_lock_path()
         old_lock = (lock_path if lock_path.exists() else BASE_DIR / "requirements.txt").read_text()
+        if apply_now:
+            dependency_update.clear()
+        else:
+            held = _held_back_for_models(old_lock)
+            if held is not None:
+                return held
         old_head = _git_head() or ""
         result = subprocess.run(["git", "pull"], capture_output=True, text=True, timeout=15, cwd=str(BASE_DIR))
         if result.returncode != 0:
@@ -1485,8 +1507,8 @@ def git_pull_update(background_tasks: BackgroundTasks):
         changed_files = diff.stdout.splitlines()
         requirements_changed = lock_path.name in changed_files
         _requirements_changed_pending = _requirements_changed_pending or requirements_changed
-        old_sklearn = _pinned_requirement_version(old_lock, "scikit-learn")
-        new_sklearn = _pinned_requirement_version(lock_path.read_text(), "scikit-learn")
+        old_sklearn = dependency_update.pinned_version(old_lock, "scikit-learn")
+        new_sklearn = dependency_update.pinned_version(lock_path.read_text(), "scikit-learn")
         sklearn_changed = requirements_changed and old_sklearn != new_sklearn
         if sklearn_changed:
             _sklearn_change_pending = {
@@ -1539,6 +1561,13 @@ def git_pull_update(background_tasks: BackgroundTasks):
         return _error_500(e)
 
 
+def _scheduled_update_status() -> dict | None:
+    plan = dependency_update.pending()
+    if plan is None or plan["scheduled_for"] is None:
+        return None
+    return {"scheduled_for": time_engine.fmt_datetime(plan["scheduled_for"]), "changes": dependency_update.describe(plan["changes"])}
+
+
 @system_router.get("/system/active-jobs")
 def get_active_jobs_status():
     from scheduling.scheduler_engine import get_active_job_average_durations, get_active_jobs
@@ -1553,6 +1582,7 @@ def get_active_jobs_status():
         "requirements_changed_pending": _reinstall_needed(),
         "dependency_install": dict(_dependency_install),
         "scikit_learn_change_pending": _sklearn_change_pending,
+        "scheduled_dependency_update": _scheduled_update_status(),
     })
 
 

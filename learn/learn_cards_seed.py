@@ -4014,6 +4014,19 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "explanation": """<p>The Fundamentals Freshness table in Settings → System Diagnostics shows how old the stored Yahoo fundamentals dumps are for the tickers the nightly fundamentals refresh would fetch. Rows are Portfolio &amp; Watchlist, Index universe (others), Other scan scope and Total. <strong>Current</strong> is a dump up to 6 days old, <strong>Due</strong> is up to 10 days (normal over a weekend) or a new index member with no dump that is waiting for its first refresh, <strong>Overdue</strong> is up to 21 days (a refresh failed), <strong>Expired</strong> is older (its figures are hidden from every reader) and <strong>No dump</strong> has no file. The status is red when any dump is Expired, or when the first two rows have a missing dump; amber when any is Overdue; otherwise green. A missing dump in Other scan scope is by design: it is shown in grey, left out of the Total and does not change the status. An expandable list below names the tickers needing attention, oldest first, and the last refresh result shows how many dumps were due, how many were refreshed and whether the run stopped early after Yahoo rate limits. Blacklisted, ignored and Yahoo-excluded tickers are left out. File age shows when a dump was written, not whether Yahoo's figures changed, and a few symbols Yahoo never answers can keep the status red. After every refresh run, the Fundamentals Refresh Degraded alert warns once when 10 or more Portfolio, Watchlist or index dumps are Overdue, Expired or missing, naming up to 10 tickers oldest first, and re-arms when the count falls below 10. A pipeline that does not run sends no alert.</p>""",
     },
     {
+        "term_key": "scheduled-dependency-update",
+        "section_id": "workflow-monitor",
+        "term_title": "Scheduled Dependency Update",
+        "question": "Why does Pull Latest from GitHub sometimes plan an update for later instead of pulling at once?",
+        "answer": "The update changes scikit-learn or XGBoost, which makes the trained models unusable until the hours-long retraining finishes, so it waits for a quiet stretch",
+        "distractors": [
+            "The update contains only documentation changes that do not need a restart",
+            "The GitHub repository could not be reached, so the pull is retried hourly",
+            "Another user is signed in and must log out before the code can change",
+        ],
+        "explanation": """<p>A <strong>Scheduled Dependency Update</strong> is how Pull Latest from GitHub handles an update that changes scikit-learn or XGBoost. Those packages make every trained model of theirs unusable until it is retrained, and retraining Global Model Training takes hours and holds up other jobs. So the pull changes nothing at first: the dashboard plans the whole update (pull, dependency reinstall, restart and the retraining that follows) for the first quiet stretch within the next 7 days, at least 10 minutes ahead, long enough for the reinstall plus the longest recent Global Model Training run with a margin, with no planned run of any job that typically takes 5 minutes or more. If no stretch fits, it plans at the end of the 7 days. Settings → System Updates &amp; Power shows the planned time with an <strong>Apply now</strong> button that updates at once instead. If a job is still running at the planned time, the update waits 10 minutes and tries again. The plan is stored and survives a restart. Meanwhile the running models keep working, because nothing was pulled. A pull that changes neither package, or one where the upstream pin file cannot be read, goes ahead as usual.</p>""",
+    },
+    {
         "term_key": "notification-settings-term",
         "section_id": "notification-routing",
         "term_title": "Notification Settings",
