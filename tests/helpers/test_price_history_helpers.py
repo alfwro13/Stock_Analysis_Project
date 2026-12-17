@@ -588,6 +588,12 @@ class TestLiveSessionWeekChange:
         assert self._fund_change(frame, 195.0, previous_close=190.0) == (30.0, True)
         assert self._fund_change(frame, 195.0, previous_close=190.0 * (1 + 5e-5)) == (30.0, True)
 
+    def test_a_provisional_last_bar_off_the_quote_measures_from_the_close_five_sessions_before_it(self):
+        """The nightly write stored a provisional bar for the quote's own session (190) while the quote holds the official close (192) and its previous close is the bar before (180)."""
+        frame = self._frame()
+        assert frame["Close"].iloc[-2] == 180.0 and frame["Close"].iloc[-6] == 140.0
+        assert self._fund_change(frame, 192.0, previous_close=180.0) == (round((192.0 - 140.0) / 140.0 * 100, 6), True)
+
     def test_none_when_the_previous_close_is_not_the_last_stored_close(self):
         assert self._fund_change(self._frame(), 195.0, previous_close=185.0) is None
 
