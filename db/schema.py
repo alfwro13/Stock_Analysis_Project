@@ -677,6 +677,14 @@ def init_db() -> None:
                 index_added_at TEXT
             )
         ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS index_membership_misses (
+                ticker TEXT NOT NULL,
+                index_key TEXT NOT NULL,
+                missed_scrapes INTEGER NOT NULL,
+                PRIMARY KEY (ticker, index_key)
+            )
+        ''')
 
         _rename_freetrade_listings(cursor)
         # One row per EU sitemap entry and per UK fund (country GB, symbol = ISIN); status pending -> resolved | unresolved | manual. An unresolved entry is

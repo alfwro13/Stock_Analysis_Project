@@ -10,7 +10,11 @@ from db.database import get_connection, log_notification
 
 logger = logging.getLogger(__name__)
 
+# Missed complete scrapes in a row before a ticker leaves an index.
+INDEX_PRUNE_AFTER_MISSES = 3
+
 # To add a new index: add an entry here; no other code changes needed.
+# size_band: (min, max) distinct tickers of a complete scrape; an index without one is never pruned.
 INDEX_REGISTRY: Dict[str, Dict] = {
     "SP500": {
         "url": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
@@ -18,6 +22,7 @@ INDEX_REGISTRY: Dict[str, Dict] = {
         "col_ticker": "Symbol",
         "col_company": "Security",
         "col_sector": "GICS Sector",
+        "size_band": (480, 520),
         # S&P tickers sometimes use '.' instead of '-' (e.g., BRK.B -> BRK-B) for Yahoo Finance
         "ticker_formatter": lambda t: str(t).strip().replace('.', '-')
     },
@@ -27,6 +32,7 @@ INDEX_REGISTRY: Dict[str, Dict] = {
         "col_ticker": "Ticker",
         "col_company": "Company",
         "col_sector": "FTSE industry classification benchmark sector", # Updated Wikipedia Header
+        "size_band": (95, 105),
         # LSE tickers require the '.L' suffix for Yahoo Finance
         "ticker_formatter": lambda t: str(t).strip().replace('.', '-') + ".L"
     }
@@ -144,6 +150,70 @@ def upsert_index_assets(records: List[Dict[str, str]]) -> bool:
             conn.close()
 
 
+def prune_index_members(index_key: str, records: List[Dict[str, str]]) -> int:
+    """Drop an index from tickers missing from INDEX_PRUNE_AFTER_MISSES complete scrapes in a row; returns the number removed."""
+    band = INDEX_REGISTRY.get(index_key, {}).get("size_band")
+    scraped = {r["ticker"] for r in records}
+    if not band or not band[0] <= len(scraped) <= band[1]:
+        logger.warning(
+            "Index %s scrape returned %d tickers (expected %s); no ex-members pruned.",
+            index_key, len(scraped), band,
+        )
+        return 0
+
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.executemany(
+            "DELETE FROM index_membership_misses WHERE index_key = ? AND ticker = ?",
+            [(index_key, t) for t in scraped],
+        )
+        cursor.execute(
+            "SELECT ticker, index_membership FROM market_universe WHERE is_index = 1 AND index_membership IS NOT NULL"
+        )
+        removed = 0
+        for ticker, membership in cursor.fetchall():
+            keys = [k for k in membership.split(",") if k]
+            if index_key not in keys or ticker in scraped:
+                continue
+            cursor.execute(
+                """INSERT INTO index_membership_misses (ticker, index_key, missed_scrapes) VALUES (?, ?, 1)
+                   ON CONFLICT(ticker, index_key) DO UPDATE SET missed_scrapes = missed_scrapes + 1""",
+                (ticker, index_key),
+            )
+            cursor.execute(
+                "SELECT missed_scrapes FROM index_membership_misses WHERE ticker = ? AND index_key = ?",
+                (ticker, index_key),
+            )
+            if cursor.fetchone()[0] < INDEX_PRUNE_AFTER_MISSES:
+                continue
+            remaining = [k for k in keys if k != index_key]
+            if remaining:
+                cursor.execute(
+                    "UPDATE market_universe SET index_membership = ? WHERE ticker = ?",
+                    (",".join(remaining), ticker),
+                )
+            else:
+                cursor.execute(
+                    "UPDATE market_universe SET is_index = 0, index_membership = NULL, index_added_at = NULL WHERE ticker = ?",
+                    (ticker,),
+                )
+            cursor.execute(
+                "DELETE FROM index_membership_misses WHERE ticker = ? AND index_key = ?", (ticker, index_key)
+            )
+            removed += 1
+            logger.info("Removed %s from %s after %d missed scrapes.", ticker, index_key, INDEX_PRUNE_AFTER_MISSES)
+        conn.commit()
+        return removed
+    except Exception:
+        logger.exception("Failed to prune ex-members of %s.", index_key)
+        return 0
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def sync_all_indices() -> None:
     """Scheduler entry point: reads active indices from config and runs the scrape pipeline."""
     config_data = load_config()
@@ -155,16 +225,18 @@ def sync_all_indices() -> None:
         return
 
     total_scraped = 0
-    
+    total_removed = 0
+
     for index_key in active_indices:
         records = fetch_index_constituents(index_key)
         if records:
             if upsert_index_assets(records):
                 total_scraped += len(records)
                 logger.info("Database upsert complete for %s.", index_key)
+                total_removed += prune_index_members(index_key, records)
 
     if total_scraped > 0:
-        log_notification("Success", f"Index Scraper successfully injected/updated {total_scraped} high-quality constituents into the Market Universe.")
+        log_notification("Success", f"Index Scraper successfully injected/updated {total_scraped} high-quality constituents into the Market Universe and removed {total_removed} ex-members.")
     else:
         log_notification("Warning", "Index Scraper executed, but no constituents were found or updated.")
 
