@@ -247,11 +247,12 @@ def run_fetch(settings: FetchSettings, *, sleep: Callable[[float], None] = time.
             continue
         answers = parse_news_answer(body)
         for position, (ticker, source_list, _) in enumerate(batch, start=1):
-            listed_cards = answers.get(position)
-            if listed_cards is None:
+            answer = answers.get(position)
+            if answer is None:
                 continue
+            listed_cards = answer.cards
             result.tickers_fetched += 1
-            if store.save_ticker_fetch(ticker, source_list, now, len(listed_cards)) == EMPTY_STREAK_ALARM:
+            if store.save_ticker_fetch(ticker, source_list, now, len(listed_cards), answer.unreadable) == EMPTY_STREAK_ALARM:
                 result.layout_suspects.append(ticker)
             cards_by_ticker[ticker] = [c for c in listed_cards if looks_english_title(c.title)
                                        and (c.published is None or c.published >= cutoff)][: settings.max_per_ticker]

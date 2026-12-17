@@ -62,7 +62,7 @@ def test_other_events(result, kind, text):
 
 def test_a_layout_suspect_notice_names_the_news_call_not_the_page():
     [(kind, text)] = status.run_notices(RunResult("ok", layout_suspects=["AAPL"]))
-    assert text == ("Google News Fetcher: Google answered with no news three runs in a row for AAPL. Google may have changed its news call "
+    assert text == ("Google News Fetcher: Google sent news items that could not be read three runs in a row for AAPL. Google may have changed its news call "
                     "(the call ID and item fields at the top of news/gfetcher/parse.py).")
 
 

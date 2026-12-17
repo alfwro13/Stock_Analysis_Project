@@ -199,7 +199,8 @@ def test_only_tickers_google_answered_count_and_may_be_empty_suspects(monkeypatc
     _lists(monkeypatch, {"AAPL": "portfolio", "KO": "portfolio", "MSFT": "portfolio"})
     pages = {f"{t}:NASDAQ": quote_page() for t in ("AAPL", "KO", "MSFT")}
     # Never-fetched tickers come first, so once AAPL has a stored fetch it moves from position 1 to position 3.
-    first, later = news_body({"1": [], "3": None}), news_body({"3": []})
+    bad = [card("http://a.test/1", "Plain")]
+    first, later = news_body({"1": bad, "3": None}), news_body({"3": bad})
     monkeypatch.setattr(client, "fetch_body", FakeGoogle(pages, news_script=[first, later, later, later]))
     results = [_run(min_refetch_minutes=0) for _ in range(4)]
     assert [r.layout_suspects for r in results] == [[], [], ["AAPL"], []]
@@ -292,11 +293,33 @@ def test_published_prefers_google_s_exact_time_then_the_page_day_then_nothing():
     assert pipeline._published(untimed, None, now) == (None, None)
 
 
-def test_an_answer_with_no_news_three_runs_running_is_a_layout_suspect(monkeypatch):
+def test_an_answer_with_no_news_items_is_never_a_layout_suspect(monkeypatch):
     _lists(monkeypatch, {"AAPL": "portfolio"})
     monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page()}))
     results = [_run(min_refetch_minutes=0) for _ in range(4)]
+    assert [r.layout_suspects for r in results] == [[], [], [], []]
+    assert _streaks() == {"AAPL": 0}
+
+
+def test_news_items_that_cannot_be_read_three_runs_running_are_a_layout_suspect(monkeypatch):
+    _lists(monkeypatch, {"AAPL": "portfolio"})
+    unreadable = news_body({"1": [card("http://a.test/1", "Plain")]})
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page()}, news_script=[unreadable] * 4))
+    results = [_run(min_refetch_minutes=0) for _ in range(4)]
     assert [r.layout_suspects for r in results] == [[], [], ["AAPL"], []]
+    assert _streaks() == {"AAPL": 4}
+
+
+def test_a_quiet_answer_or_a_readable_one_resets_the_streak(monkeypatch):
+    _lists(monkeypatch, {"AAPL": "portfolio"})
+    unreadable = news_body({"1": [card("http://a.test/1", "Plain")]})
+    quiet, good = news_body({"1": []}), news_body({"1": [card("https://a.test/2", "Ok")]})
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"AAPL:NASDAQ": quote_page()}, news_script=[unreadable, unreadable, quiet, unreadable, good]))
+    streaks = []
+    for _ in range(5):
+        _run(min_refetch_minutes=0)
+        streaks.append(_streaks()["AAPL"])
+    assert streaks == [1, 2, 0, 1, 0]
 
 
 def test_scoring_runs_only_when_articles_were_added(monkeypatch):

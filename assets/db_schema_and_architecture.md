@@ -394,7 +394,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 
 #### `gfetcher_ticker_state`
 * **Purpose:** Per-ticker fetch queue state: who is due, and the layout-change signal.
-* **Key Columns:** `ticker` (PK), `scope` (the `source_list` value), `last_fetched_at` (UTC), `last_article_count` (cards on the page), `empty_streak` (runs in a row with a valid page and no cards; 3 makes the ticker a layout suspect).
+* **Key Columns:** `ticker` (PK), `scope` (the `source_list` value), `last_fetched_at` (UTC), `last_article_count` (cards on the page), `empty_streak` (runs in a row in which Google sent news items and none could be read; an answer with no items or a readable item resets it to 0; 3 makes the ticker a layout suspect).
 
 #### `gfetcher_leads`
 * **Purpose:** The opening of each article text the Google News Fetcher downloads, compared across a publisher's headlines to find a shared preamble (`news/gfetcher/boilerplate.py`). Written and read only by the fetcher. Pruned at the start of each run: rows older than 30 days, and rows beyond the newest 50 of their `domain`.

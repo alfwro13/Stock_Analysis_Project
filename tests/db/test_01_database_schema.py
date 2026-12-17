@@ -1455,6 +1455,26 @@ def test_migrate_db_requeues_nameless_profiles_once_and_nulls_empty_sectors():
 
 
 @pytest.mark.db
+@pytest.mark.restore_tables("gfetcher_ticker_state", "data_migrations")
+def test_migrate_db_resets_gfetcher_empty_streaks_once():
+    conn = _conn()
+    try:
+        cursor = conn.cursor()
+        conn.execute("DELETE FROM data_migrations WHERE name = 'gfetcher_empty_streak_reset'")
+        conn.execute("INSERT OR REPLACE INTO gfetcher_ticker_state (ticker, scope, last_fetched_at, last_article_count, empty_streak) "
+                     "VALUES ('ZZGF1', 'portfolio', '2026-12-10 05:00:00', 0, 2)")
+        conn.commit()
+        db_schema.migrate_db(conn, cursor)
+        assert conn.execute("SELECT empty_streak FROM gfetcher_ticker_state WHERE ticker = 'ZZGF1'").fetchone()[0] == 0
+        conn.execute("UPDATE gfetcher_ticker_state SET empty_streak = 2 WHERE ticker = 'ZZGF1'")
+        conn.commit()
+        db_schema.migrate_db(conn, cursor)
+        assert conn.execute("SELECT empty_streak FROM gfetcher_ticker_state WHERE ticker = 'ZZGF1'").fetchone()[0] == 2
+    finally:
+        conn.close()
+
+
+@pytest.mark.db
 @pytest.mark.restore_tables("asset_profiles", "stock_signals")
 def test_migrate_db_nulls_sector_country_fund_pe_and_summary_placeholders_idempotently():
     conn = _conn()

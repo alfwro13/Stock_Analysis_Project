@@ -26,6 +26,13 @@ class Card:
 
 
 @dataclass
+class NewsAnswer:
+    cards: list
+    # Items came back but none could be read: the item layout changed. No items at all is a quiet ticker.
+    unreadable: bool = False
+
+
+@dataclass
 class QuotePage:
     found: bool
     title: str
@@ -64,9 +71,9 @@ def _card(item) -> Optional[Card]:
     return Card(" ".join(title.split()), url, source if isinstance(source, str) else "", when)
 
 
-def parse_news_answer(body: str) -> dict[int, list[Card]]:
-    """{1-based position: cards} for every listing Google answered; a listing missing from the result got no answer, which is not an empty list."""
-    answers: dict[int, list[Card]] = {}
+def parse_news_answer(body: str) -> dict[int, NewsAnswer]:
+    """{1-based position: answer} for every listing Google answered; a listing missing from the result got no answer, which is not an empty answer."""
+    answers: dict[int, NewsAnswer] = {}
     for line in (body or "").splitlines():
         if not line.startswith("[["):
             continue
@@ -92,7 +99,7 @@ def parse_news_answer(body: str) -> dict[int, list[Card]]:
                 if card is not None and card.url not in seen:
                     seen.add(card.url)
                     cards.append(card)
-            answers[int(tag)] = cards
+            answers[int(tag)] = NewsAnswer(cards, unreadable=bool(items) and not cards)
     return answers
 
 

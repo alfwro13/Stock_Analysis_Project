@@ -32,7 +32,7 @@ The job runner (`scheduling.scheduler_jobs.run_gfetcher_job()`) records every ru
 | Google refused every route (no request until the earliest pause ends) | Warning |
 | No route could connect | Error |
 | The daily budget was spent during the run | Warning |
-| Google answered with no news three runs in a row for a ticker (fired on the third run only; it counts only tickers Google answered) | Warning |
+| Google sent news items for a ticker that could not be read, three runs in a row (fired on the third run only; a ticker with no news items is quiet, not a fault, and resets the count) | Warning |
 | Article downloads failed unexpectedly: 3 or more in the run raised an exception and no download returned text (**One run**, step 8). Sent by every such run; it gives the number of failures and of articles left for a later run | Error |
 | A route that had been refused answered again | Info |
 | The run failed with an exception | Error |
@@ -147,7 +147,7 @@ An IPv6 hard fault latched by the Yahoo connection (`GLOBAL_IPV6_STATUS`) takes 
 
 ## Call change
 
-Google can change its news call without notice. A ticker for which Google answers with no news three runs in a row is returned in `RunResult.layout_suspects`; when that happens for tickers that normally have news, check the call ID and the item fields at the top of `parse.py`.
+Google can change its news call without notice. A ticker for which Google sends news items that cannot be read, three runs in a row, is returned in `RunResult.layout_suspects`; when that happens for tickers that normally have news, check the call ID and the item fields at the top of `parse.py`.
 
 ## Removal
 
