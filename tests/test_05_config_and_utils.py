@@ -2032,3 +2032,59 @@ class TestDataSourcesConfig:
     def test_the_api_key_is_a_sensitive_key_and_never_written_to_config_json(self):
         import config
         assert "LSE_DATA_API_KEY" in config.SENSITIVE_KEYS
+
+
+@pytest.fixture
+def restore_gc_state():
+    import gc
+    thresholds = gc.get_threshold()
+    yield
+    gc.set_threshold(*thresholds)
+    gc.unfreeze()
+
+
+@pytest.mark.config
+def test_lifespan_freezes_startup_objects_and_raises_the_full_collection_threshold(restore_gc_state, caplog):
+    import gc
+    import logging
+    from unittest.mock import patch
+    from fastapi.testclient import TestClient
+    from constants import GC_GEN0_THRESHOLD, GC_GEN1_THRESHOLD, GC_GEN2_THRESHOLD
+    with (
+        patch("main.run_yfinance_smoke_test"),
+        patch("main.start_scheduler"),
+        patch("main.reload_scheduler"),
+        patch("main.shutdown_scheduler"),
+        patch("main.resume_interrupted_scans"),
+        patch("main.start_model_compatibility_guard"),
+        patch("main.init_db"),
+        patch("main.harden_runtime_permissions"),
+        patch("main.gc.set_threshold", wraps=gc.set_threshold) as set_threshold,
+        caplog.at_level(logging.INFO, logger="main"),
+    ):
+        import main
+        with TestClient(main.app, raise_server_exceptions=False):
+            set_threshold.assert_called_once_with(GC_GEN0_THRESHOLD, GC_GEN1_THRESHOLD, GC_GEN2_THRESHOLD)
+            assert gc.get_threshold()[:2] == (GC_GEN0_THRESHOLD, GC_GEN1_THRESHOLD)
+            assert gc.get_freeze_count() > 0
+    assert any(r.getMessage().startswith("gc_tuned frozen_objects=") for r in caplog.records)
+
+
+@pytest.mark.config
+def test_gc_callback_logs_only_full_collections_over_the_limit(monkeypatch, caplog):
+    import logging
+    import threading
+    import main
+    from constants import GC_SLOW_FULL_COLLECTION_SECONDS
+    slow = GC_SLOW_FULL_COLLECTION_SECONDS + 0.05
+    ticks = iter([0.0, slow, 10.0, 10.0 + slow, 20.0, 20.0 + GC_SLOW_FULL_COLLECTION_SECONDS / 2])
+    real_clock = main.perf_counter
+    test_thread = threading.get_ident()
+    monkeypatch.setattr(main, "perf_counter", lambda: next(ticks) if threading.get_ident() == test_thread else real_clock())
+    sampler = main._EventLoopLagSampler(loop_thread_id=0)
+    with caplog.at_level(logging.INFO, logger="main"):
+        for generation in (2, 1, 2):
+            sampler._on_gc("start", {"generation": generation})
+            sampler._on_gc("stop", {"generation": generation, "collected": 7, "uncollectable": 0})
+    messages = [r.getMessage() for r in caplog.records if r.getMessage().startswith("gc_full_collection")]
+    assert messages == ["gc_full_collection duration_ms=150 collected=7 uncollectable=0"]

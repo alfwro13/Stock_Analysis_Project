@@ -93,6 +93,10 @@ PENSION_BENCHMARK_WATCHLIST_NOTE = (
 SCHEDULER_RUN_HISTORY_LIMIT = 20  # runs kept per job in scheduler_run_history; avg_duration_sec is the mean of the successful ones
 
 DEPENDENCY_INSTALL_TIMEOUT_SECONDS = 1800  # a torch upgrade pulls several GB of CUDA wheels; the old 300 s limit killed it mid-download
+GC_GEN0_THRESHOLD = 2000  # allocations before a young collection (the interpreter default)
+GC_GEN1_THRESHOLD = 10  # gen-0 collections before a gen-1 collection (the interpreter default)
+GC_GEN2_THRESHOLD = 50  # gen-1 collections before a full collection; the default 10 ran a 325-600 ms full pass about twice an hour over a multi-million-object heap
+GC_SLOW_FULL_COLLECTION_SECONDS = 0.1  # a full collection longer than this is logged at INFO
 GRACEFUL_SHUTDOWN_SECONDS = 30  # open requests uvicorn waits for on a restart before cancelling them
 DEPENDENCY_INSTALL_RESUME_RETRIES = 10     # pip --resume-retries: re-attempts for an interrupted wheel download
 MODEL_BREAKING_PACKAGES = ("scikit-learn", "xgboost")  # a change makes every persisted model of theirs unloadable until retrained

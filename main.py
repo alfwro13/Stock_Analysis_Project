@@ -22,7 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette_csrf import CSRFMiddleware
 
-from constants import GRACEFUL_SHUTDOWN_SECONDS
+from constants import GC_GEN0_THRESHOLD, GC_GEN1_THRESHOLD, GC_GEN2_THRESHOLD, GC_SLOW_FULL_COLLECTION_SECONDS, GRACEFUL_SHUTDOWN_SECONDS
 from config import ALLOWED_HOSTS, BASE_DIR, BIND_HOST, FRAME_ANCESTORS, MCP_PUBLIC_HOST, PORT, SERVER_URL, load_config
 from api.deps import API_KEY_ROUTES, RestoreInProgress, restore_busy_response
 from auth import COOKIE_NAME, cookie_secure, verify_session_token, verify_embed_token
@@ -93,8 +93,11 @@ class _EventLoopLagSampler:
         if phase == "start":
             self._gc_started = perf_counter()
         elif self._gc_started is not None:
-            self.gc_seconds += perf_counter() - self._gc_started
+            elapsed = perf_counter() - self._gc_started
+            self.gc_seconds += elapsed
             self._gc_started = None
+            if info.get("generation") == 2 and elapsed > GC_SLOW_FULL_COLLECTION_SECONDS:
+                logger.info("gc_full_collection duration_ms=%.0f collected=%d uncollectable=%d", elapsed * 1000, info.get("collected", 0), info.get("uncollectable", 0))
 
     def arm(self, deadline):
         with self._condition:
@@ -218,6 +221,10 @@ async def lifespan(app: FastAPI):
     start_scheduler()
     reload_scheduler()
     start_model_compatibility_guard()
+    gc.collect()
+    gc.freeze()
+    gc.set_threshold(GC_GEN0_THRESHOLD, GC_GEN1_THRESHOLD, GC_GEN2_THRESHOLD)
+    logger.info("gc_tuned frozen_objects=%d thresholds=%d,%d,%d", gc.get_freeze_count(), GC_GEN0_THRESHOLD, GC_GEN1_THRESHOLD, GC_GEN2_THRESHOLD)
     threading.Thread(target=resume_interrupted_scans, daemon=True).start()
     lag_task = asyncio.create_task(_watch_event_loop_lag())
     try:
