@@ -118,7 +118,9 @@ def tickers_needing_refresh(tickers: List[str], max_age_seconds: int = 300) -> L
     proxy_tickers_needing_refresh() (the 8 exchange-state proxies) and any other caller that
     wants to self-trigger a background refresh for a fixed ticker list — the needs_refresh
     pattern GET /api/market-pulse and the accounts endpoints already use, generalized to an
-    arbitrary ticker list so it isn't reimplemented per caller (see AGENTS.md rule 16)."""
+    arbitrary ticker list so it isn't reimplemented per caller (see AGENTS.md rule 16).
+    A proxy ticker is dated by market_state_updated_at (NULL = stale), not last_updated: the live-price
+    write advances last_updated without refreshing the state."""
     if not tickers:
         return []
     conn = None
@@ -127,10 +129,10 @@ def tickers_needing_refresh(tickers: List[str], max_age_seconds: int = 300) -> L
         cursor = conn.cursor()
         placeholders = ','.join('?' for _ in tickers)
         cursor.execute(
-            f"SELECT ticker, last_updated FROM market_pulse_cache WHERE ticker IN ({placeholders})",
+            f"SELECT ticker, last_updated, market_state_updated_at FROM market_pulse_cache WHERE ticker IN ({placeholders})",
             tickers,
         )
-        last_updated_map = {row['ticker']: row['last_updated'] for row in cursor.fetchall()}
+        rows = {row['ticker']: row for row in cursor.fetchall()}
     except Exception as e:
         logger.error("[MARKET PULSE] Failed to check ticker staleness: %s", e)
         return list(tickers)
@@ -138,16 +140,20 @@ def tickers_needing_refresh(tickers: List[str], max_age_seconds: int = 300) -> L
         if conn:
             conn.close()
 
+    proxies = set(MARKET_STATUS_PROXY.values())
     now = time.time()
-    return [
-        t for t in tickers
-        if now - last_updated_map.get(t, 0) > max_age_seconds
-    ]
+    stale = []
+    for t in tickers:
+        row = rows.get(t)
+        stamp = None if row is None else (row['market_state_updated_at'] if t in proxies else row['last_updated'])
+        if stamp is None or now - stamp > max_age_seconds:
+            stale.append(t)
+    return stale
 
 
 def proxy_tickers_needing_refresh(max_age_seconds: int = 300) -> List[str]:
-    """Which of the NYSE/LSE proxy tickers (see MARKET_STATUS_PROXY) have a missing or stale
-    market_state row — lets GET /api/system/market-status self-trigger a background refresh.
+    """Which of the NYSE/LSE proxy tickers (see MARKET_STATUS_PROXY) have a missing row or a
+    market_state older than max_age_seconds — lets GET /api/system/market-status self-trigger a background refresh.
     Without this, is_exchange_open() would only ever see fresh data when something else (the
     market-sentiment page's JS polling) happens to be fetching these tickers too — a caller that
     only ever polls market-status (e.g. Home Assistant) would keep falling back to the naive

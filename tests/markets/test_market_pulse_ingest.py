@@ -1882,6 +1882,33 @@ class TestUpsertLivePriceMarketState:
         assert row["price"] == 8010.0 and row["market_state"] == "REGULAR"
 
 
+class TestMarketStateUpdatedAt:
+    """Only a pulse write that carries a Yahoo marketState dates it; a shared price never does."""
+
+    def _write(self, ticker, state, at):
+        conn = _conn()
+        cursor = conn.cursor()
+        _mw._write_pulse_row(cursor, conn, ticker, "Idx", _mw._Quote(10.0, 1.0, 1.0, state), at)
+        conn.commit()
+        conn.close()
+
+    def test_stamped_with_the_write_time_when_the_state_is_present(self):
+        self._write("^FTSE", "REGULAR", 1000.0)
+        assert _read_cache("^FTSE")["market_state_updated_at"] == 1000.0
+
+    def test_a_write_without_a_state_keeps_the_old_state_and_its_stamp(self):
+        self._write("^FTSE", "REGULAR", 1000.0)
+        self._write("^FTSE", None, 2000.0)
+        row = _read_cache("^FTSE")
+        assert row["market_state"] == "REGULAR" and row["market_state_updated_at"] == 1000.0
+
+    def test_a_shared_price_leaves_the_stamp_untouched(self):
+        self._write("^FTSE", "REGULAR", 1000.0)
+        _mw.upsert_live_price("^FTSE", "FTSE 100", 8010.0, 7900.0)
+        row = _read_cache("^FTSE")
+        assert row["market_state"] == "REGULAR" and row["market_state_updated_at"] == 1000.0
+
+
 class TestFetchAndSavePulseQueue:
     """A call made while another fetch runs is queued for that fetch instead of dropped."""
 

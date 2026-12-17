@@ -363,8 +363,8 @@ def _write_pulse_row(cursor: Any, conn: Any, ticker: str, name: str, quote: _Quo
         INSERT INTO market_pulse_cache
         (ticker, name, price, change_pts, change_pct, is_positive, last_updated,
          market_state, extended_price, extended_change_pts, extended_change_pct, extended_session, extended_quote_time,
-         regular_quote_time)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         regular_quote_time, market_state_updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(ticker) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -378,10 +378,12 @@ def _write_pulse_row(cursor: Any, conn: Any, ticker: str, name: str, quote: _Quo
             extended_change_pct = excluded.extended_change_pct,
             extended_session = excluded.extended_session,
             extended_quote_time = excluded.extended_quote_time,
-            regular_quote_time = excluded.regular_quote_time
+            regular_quote_time = excluded.regular_quote_time,
+            market_state_updated_at = COALESCE(excluded.market_state_updated_at, market_pulse_cache.market_state_updated_at)
     ''', (ticker, name, quote.price, quote.change_pts, quote.change_pct, int(quote.change_pts >= 0), current_time,
           quote.market_state, quote.extended_price, quote.extended_change_pts, quote.extended_change_pct,
-          quote.extended_session, quote.extended_quote_time, quote.quote_time))
+          quote.extended_session, quote.extended_quote_time, quote.quote_time,
+          current_time if quote.market_state is not None else None))
     _record_quote_source(conn, ticker, quote.source, quote.price, ("price", "extended_price"), current_time)
     _rearm_stale_alert(conn, ticker)
     if ticker.endswith("=X"):
