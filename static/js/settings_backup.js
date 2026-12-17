@@ -19,6 +19,14 @@ async function refreshActiveJobs() {
                     : '⚠️ requirements.lock and the installed packages differ. Dependencies will be reinstalled automatically before the service restarts.';
             }
         }
+        const scheduledBanner = document.getElementById('scheduled-update-banner');
+        if (scheduledBanner) {
+            const plan = data.scheduled_dependency_update;
+            scheduledBanner.classList.toggle('d-none', !plan);
+            if (plan) {
+                document.getElementById('scheduled-update-text').textContent = `${plan.changes} is held back. At ${plan.scheduled_for} the update is pulled, the dependencies reinstalled, the service restarted and the models retrained.`;
+            }
+        }
         const el = document.getElementById('active-jobs-display');
         if (!el) return;
         if (!data.busy) {
@@ -222,7 +230,12 @@ async function confirmTerminate() {
     btn.innerText = "Confirm — Terminate All Listed Jobs";
 }
 
-async function gitPull() {
+async function applyScheduledUpdateNow() {
+    if (!confirm('Pull the held-back update now? The service restarts, and the models are retrained at once, so other jobs wait behind the retraining.')) return;
+    await gitPull(true);
+}
+
+async function gitPull(applyNow = false) {
     const btn = document.querySelector('button[onclick="gitPull()"]');
     btn.disabled = true;
     document.getElementById('git-status-msg').innerText = "";
@@ -233,7 +246,7 @@ async function gitPull() {
     }
     btn.innerText = "Pulling repository...";
     try {
-        const response = await stepUpFetch('/api/system/git-pull', { method: 'POST' });
+        const response = await stepUpFetch(applyNow ? '/api/system/git-pull?apply_now=true' : '/api/system/git-pull', { method: 'POST' });
         const result = await response.json();
         if (response.ok && result.restarting) {
             if (result.installing && !(await waitForDependencyInstall('git-status-msg', result.message))) {

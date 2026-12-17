@@ -1868,6 +1868,86 @@ def test_git_pull_warns_when_scikit_learn_pin_changes(client, step_up_headers, p
     api.routes_system._sklearn_change_pending = None
 
 
+_API_TEST_TABLES = ("watchlist_target_changes", "account_transactions", "alert_state", "asset_profiles", "freetrade_listings", "market_pulse_cache", "market_universe", "quant_scan_states", "stock_signals", "system_notifications", "xray_returns_cache", "data_source_call_log", "data_source_call_stats")
+
+
+def _lock_with_other_scikit_learn():
+    from config import BASE_DIR
+    from ops.dependency_update import pinned_version
+
+    lock = (BASE_DIR / "requirements.lock").read_text()
+    return lock.replace(f"scikit-learn=={pinned_version(lock, 'scikit-learn')}", "scikit-learn==0.0.1", 1)
+
+
+@pytest.fixture
+def clean_scheduled_update():
+    from ops import dependency_update
+    from scheduling.scheduler_engine import scheduler
+
+    dependency_update.clear()
+    yield dependency_update
+    dependency_update.clear()
+    while scheduler.get_job(dependency_update.JOB_ID) is not None:
+        scheduler.remove_job(dependency_update.JOB_ID)
+
+
+@pytest.mark.api
+@pytest.mark.restore_tables("scheduled_dependency_update", *_API_TEST_TABLES)
+def test_git_pull_holds_back_an_update_that_changes_scikit_learn(client, step_up_headers, pull_restart, clean_scheduled_update):
+    from datetime import datetime, timezone
+
+    planned = datetime(2031, 3, 4, 2, 0, tzinfo=timezone.utc)
+    with patch("api.routes_system.subprocess.run", side_effect=AssertionError("nothing may be pulled")) as run, \
+         patch("ops.dependency_update.incoming_lock", return_value=_lock_with_other_scikit_learn()), \
+         patch("ops.dependency_update.plan_start", return_value=planned):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    assert resp.status_code == 200
+    run.assert_not_called()
+    pull_restart.assert_not_called()
+    body = _json(resp)
+    assert body["restarting"] is False and body["installing"] is False and body["requirements_changed"] is False
+    assert "Not pulled yet" in body["message"]
+    assert list(body["scheduled_update"]["changes"]) == ["scikit-learn"]
+    assert body["scheduled_update"]["changes"]["scikit-learn"]["to_version"] == "0.0.1"
+    stored = clean_scheduled_update.pending()
+    assert stored["scheduled_for"] == planned and list(stored["changes"]) == ["scikit-learn"]
+
+    status = _json(client.get("/api/system/active-jobs"))["scheduled_dependency_update"]
+    assert status["scheduled_for"] == body["scheduled_update"]["scheduled_for"]
+    assert "scikit-learn" in status["changes"]
+
+
+@pytest.mark.api
+@pytest.mark.restore_tables("scheduled_dependency_update", *_API_TEST_TABLES)
+def test_git_pull_pulls_when_the_incoming_lock_leaves_the_model_packages_alone(client, step_up_headers, pull_restart, clean_scheduled_update):
+    from config import BASE_DIR
+
+    with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")), \
+         patch("ops.dependency_update.incoming_lock", return_value=(BASE_DIR / "requirements.lock").read_text()):
+        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+    assert "scheduled_update" not in _json(resp)
+    assert clean_scheduled_update.pending() is None
+
+
+@pytest.mark.api
+@pytest.mark.restore_tables("scheduled_dependency_update", *_API_TEST_TABLES)
+def test_git_pull_apply_now_pulls_and_clears_the_plan(client, step_up_headers, pull_restart, clean_scheduled_update):
+    from datetime import datetime, timedelta, timezone
+
+    clean_scheduled_update.schedule({"scikit-learn": {"from_version": "1", "to_version": "2"}}, datetime.now(timezone.utc) + timedelta(hours=5))
+    assert clean_scheduled_update.pending() is not None
+    with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")) as run, \
+         patch("ops.dependency_update.incoming_lock", side_effect=AssertionError("apply_now must not ask for the incoming lock")):
+        resp = client.post("/api/system/git-pull?apply_now=true", headers=step_up_headers)
+    assert resp.status_code == 200
+    assert any(call.args[0][:2] == ["git", "pull"] for call in run.call_args_list)
+    body = _json(resp)
+    assert body["restarting"] is True and "scheduled_update" not in body
+    pull_restart.assert_called_once()
+    assert clean_scheduled_update.pending() is None
+    assert _json(client.get("/api/system/active-jobs"))["scheduled_dependency_update"] is None
+
+
 @pytest.mark.api
 def test_git_pull_does_not_flag_unrelated_changes(client, step_up_headers, pull_restart):
     """POST /api/system/git-pull must not flag requirements_changed when requirements.lock wasn't touched; the input file alone changes nothing that is installed."""

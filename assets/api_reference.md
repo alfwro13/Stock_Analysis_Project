@@ -2857,7 +2857,11 @@ Pulls the latest code from the Git remote. The raw git output is written to the 
 
 **Requires:** a password step-up (see `POST /api/step-up`).
 
+**Query parameter:** `apply_now` (bool, default `false`). `true` discards any planned Scheduled Dependency Update and pulls at once.
+
 **Request body:** none
+
+**Scheduled Dependency Update.** Unless `apply_now` is `true`, the route first reads the `requirements.lock` the upstream branch carries (`git fetch` then `git show`; nothing is merged). When that lock changes the pinned version of `scikit-learn` or `xgboost` (`constants.MODEL_BREAKING_PACKAGES`), nothing is pulled: the update (pull, dependency reinstall, restart and the retraining the startup compatibility scan queues) is planned as the one-off `scheduled_dependency_update_job` for the first quiet stretch. The stretch starts at least 10 minutes ahead and within 7 days (`SCHEDULED_UPDATE_HORIZON_DAYS`), is long enough for the install allowance (`SCHEDULED_UPDATE_INSTALL_ALLOWANCE_SEC`, 30 minutes) plus the longer of the mean and the last five run times of Global Model Training times 1.2, and has no planned run of a job whose typical run is 300 seconds or longer; when none fits, the plan is the end of the horizon. The answer then carries `scheduled_update` (`scheduled_for` in display time, `changes` as `{package: {from_version, to_version}}`) with `requirements_changed`, `restarting` and `installing` all `false`. A second pull replaces the plan. If the upstream lock cannot be read, the pull proceeds. At the planned time a running job moves the update back 10 minutes (`SCHEDULED_UPDATE_RETRY_SEC`); a failed pull is planned again with an Error notification. The plan is stored in `scheduled_dependency_update` and re-armed after a restart.
 
 **Response (success)**
 
@@ -2872,6 +2876,8 @@ Pulls the latest code from the Git remote. The raw git output is written to the 
   "scikit_learn_change": null
 }
 ```
+
+When the update is held back, the body is `{"status": "success", "message": "Not pulled yet: ...", "scheduled_update": {"scheduled_for": "2000-01-02 03:00:00", "changes": {"scikit-learn": {"from_version": "1.0.0", "to_version": "1.1.0"}}}, "requirements_changed": false, "restarting": false, "installing": false}`.
 
 ---
 
@@ -2928,11 +2934,12 @@ Returns a snapshot of all scheduler jobs that are currently executing. The regis
   "restart_pending": false,
   "requirements_changed_pending": false,
   "dependency_install": { "state": "idle", "command": null },
-  "scikit_learn_change_pending": null
+  "scikit_learn_change_pending": null,
+  "scheduled_dependency_update": null
 }
 ```
 
-`active_jobs` is an empty object `{}` when the server is idle. Timestamps are UTC ISO-8601 strings representing when each job started. `active_job_avg_sec` has the same keys and gives each running job's average duration in seconds — the mean of its last 20 successful runs, the same `avg_duration_sec` the Workflow Monitor shows — or `null` when the job has no successful run on record; the Settings **Active processes** list shows it beside the running time. `restart_pending` is `true` when the git commit currently checked out on disk differs from the commit the running process started on (recorded at startup) — an update was pulled, by the Settings button or manually, but the service has not been restarted. It is computed on every call, so it survives a second "Pull Latest" click that reports "Already up to date", and it is `false` whenever either commit cannot be read. The Settings page uses it to show the "Restart pending" banner in System Updates & Power. `requirements_changed_pending` is `true` when the last `POST /api/system/git-pull` changed `requirements.lock` (an in-memory flag) **or** an installed package differs from a `requirements.lock` pin (transitive packages included) — the Settings page polls this endpoint every 30 seconds to display a live status indicator and the "dependencies will be reinstalled on restart" warning banner. `dependency_install.state` is `idle`, `running` (pip is installing), `failed` (the restart was cancelled; `command` is the interpreter-based command to run by hand) or `restarting` (pip succeeded); `command` is `null` until an installation has been attempted in this process. `scikit_learn_change_pending` is either `null` or the pending `from_version`/`to_version` pair used to expand that banner with the automatic retraining timing.
+`active_jobs` is an empty object `{}` when the server is idle. Timestamps are UTC ISO-8601 strings representing when each job started. `active_job_avg_sec` has the same keys and gives each running job's average duration in seconds — the mean of its last 20 successful runs, the same `avg_duration_sec` the Workflow Monitor shows — or `null` when the job has no successful run on record; the Settings **Active processes** list shows it beside the running time. `restart_pending` is `true` when the git commit currently checked out on disk differs from the commit the running process started on (recorded at startup) — an update was pulled, by the Settings button or manually, but the service has not been restarted. It is computed on every call, so it survives a second "Pull Latest" click that reports "Already up to date", and it is `false` whenever either commit cannot be read. The Settings page uses it to show the "Restart pending" banner in System Updates & Power. `requirements_changed_pending` is `true` when the last `POST /api/system/git-pull` changed `requirements.lock` (an in-memory flag) **or** an installed package differs from a `requirements.lock` pin (transitive packages included) — the Settings page polls this endpoint every 30 seconds to display a live status indicator and the "dependencies will be reinstalled on restart" warning banner. `dependency_install.state` is `idle`, `running` (pip is installing), `failed` (the restart was cancelled; `command` is the interpreter-based command to run by hand) or `restarting` (pip succeeded); `command` is `null` until an installation has been attempted in this process. `scikit_learn_change_pending` is either `null` or the pending `from_version`/`to_version` pair used to expand that banner with the automatic retraining timing. `scheduled_dependency_update` is `null` or `{scheduled_for, changes}` (display time and a text such as `scikit-learn 1.0.0 → 1.1.0`) while a Scheduled Dependency Update is planned; Settings shows it as a banner with an Apply now button (`POST /api/system/git-pull?apply_now=true`).
 
 ---
 
@@ -3214,7 +3221,7 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `GET` | `/api/system/fundamentals-freshness` | Age of the stored Yahoo fundamentals dumps by scope group, tickers needing attention, last refresh result |
 | `GET` | `/api/system/active-jobs` | Currently executing scheduler jobs (busy indicator) |
 | `GET` | `/api/system/scheduler-jobs/{job_id}/runs` | Latest 20 scheduled/manual executions for a scheduler job |
-| `POST` | `/api/system/git-pull` | Pull latest code from git; restarts the service after a pull that changed code |
+| `POST` | `/api/system/git-pull` | Pull latest code from git; restarts the service after a pull that changed code. A pull that changes scikit-learn or XGBoost is planned as a Scheduled Dependency Update instead (`?apply_now=true` pulls at once) |
 | `POST` | `/api/system/restart` | Graceful application restart (409 if jobs running or a backup restore is running) |
 | `POST` | `/api/system/force-restart` | Graceful application restart, skips active-jobs check (409 during a backup restore) |
 | `POST` | `/api/test-sentiment-alert` | Test Nextcloud sentiment alert |

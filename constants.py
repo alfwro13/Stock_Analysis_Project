@@ -95,6 +95,13 @@ SCHEDULER_RUN_HISTORY_LIMIT = 20  # runs kept per job in scheduler_run_history; 
 DEPENDENCY_INSTALL_TIMEOUT_SECONDS = 1800  # a torch upgrade pulls several GB of CUDA wheels; the old 300 s limit killed it mid-download
 GRACEFUL_SHUTDOWN_SECONDS = 30  # open requests uvicorn waits for on a restart before cancelling them
 DEPENDENCY_INSTALL_RESUME_RETRIES = 10     # pip --resume-retries: re-attempts for an interrupted wheel download
+MODEL_BREAKING_PACKAGES = ("scikit-learn", "xgboost")  # a change makes every persisted model of theirs unloadable until retrained
+SCHEDULED_UPDATE_INSTALL_ALLOWANCE_SEC = 1800  # pip install plus restart, on top of the Global Model Training run
+SCHEDULED_UPDATE_TRAINING_FALLBACK_SEC = 18000  # Global Model Training length assumed before it has a recorded run
+SCHEDULED_UPDATE_TRAINING_MARGIN = 1.2
+SCHEDULED_UPDATE_HEAVY_JOB_MIN_SEC = 300  # jobs this long or longer must not overlap the update; shorter ones run beside it
+SCHEDULED_UPDATE_HORIZON_DAYS = 7
+SCHEDULED_UPDATE_RETRY_SEC = 600  # wait before trying again when a job is still running at the planned time
 
 CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS = 30  # longest a request or job thread waits on an awaited cache refresh; an unbounded wait on a stuck Yahoo call exhausts the web worker pool (rule 10)
 SINGLE_TICKER_REFRESH_WAITS = 2  # Refresh Values waits this many CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS periods on a running price fetch before continuing on stored data
@@ -359,7 +366,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.292" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.293" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

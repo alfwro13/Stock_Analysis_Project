@@ -19,7 +19,7 @@ import pytest
 
 from scheduling import scheduler_jobs
 
-pytestmark = pytest.mark.restore_tables("buy_recommendation_history", "macro_calendar", "quant_scan_states", "quant_signals", "scheduler_run_history", "scheduler_run_log", "system_notifications")
+pytestmark = pytest.mark.restore_tables("buy_recommendation_history", "macro_calendar", "quant_scan_states", "quant_signals", "scheduler_run_history", "scheduled_dependency_update", "scheduler_run_log", "system_notifications")
 
 
 class TestRunMlInferenceWiresPredictedMovers:
@@ -659,3 +659,94 @@ class TestTriggerSentimentReport:
         notify, record = self._run((True, "sent"))
         notify.assert_not_called()
         record.assert_called_once_with("market_sentiment_job")
+
+
+class TestRunScheduledDependencyUpdate:
+    CHANGES = {"scikit-learn": {"from_version": "1.9.0", "to_version": "1.9.1"}}
+
+    @pytest.fixture(autouse=True)
+    def _clean(self):
+        from ops import dependency_update
+        from scheduling.scheduler_engine import scheduler
+
+        dependency_update.clear()
+        yield
+        dependency_update.clear()
+        while scheduler.get_job(dependency_update.JOB_ID) is not None:
+            scheduler.remove_job(dependency_update.JOB_ID)
+
+    def _plan(self):
+        from ops import dependency_update
+
+        at = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=1)
+        dependency_update.schedule(self.CHANGES, at)
+        return at
+
+    def test_without_a_plan_nothing_happens(self):
+        with patch("api.routes_system.git_pull_update") as pull, patch("scheduling.scheduler_engine.get_active_jobs") as active:
+            scheduler_jobs.run_scheduled_dependency_update()
+        pull.assert_not_called()
+        active.assert_not_called()
+
+    def test_a_running_job_moves_the_update_back_by_the_retry_wait(self):
+        from constants import SCHEDULED_UPDATE_RETRY_SEC
+        from ops import dependency_update
+
+        planned = self._plan()
+        before = datetime.now(timezone.utc)
+        with patch("api.routes_system.git_pull_update") as pull, patch("scheduling.scheduler_engine.get_active_jobs", return_value={"Global Model Training": 1.0}):
+            scheduler_jobs.run_scheduled_dependency_update()
+        pull.assert_not_called()
+        retry = dependency_update.pending()
+        assert retry["changes"] == self.CHANGES
+        assert abs((retry["scheduled_for"] - before).total_seconds() - SCHEDULED_UPDATE_RETRY_SEC) < 30
+        assert retry["scheduled_for"] != planned
+
+    def test_idle_service_pulls_with_apply_now_and_runs_the_restart_tasks(self):
+        from fastapi.responses import JSONResponse
+
+        ran = []
+
+        def fake_pull(tasks, apply_now=False):
+            tasks.add_task(ran.append, "restart")
+            return JSONResponse(content={"status": "success", "restarting": True, "message": "ok"})
+
+        self._plan()
+        with patch("api.routes_system.git_pull_update", side_effect=fake_pull) as pull, \
+             patch("scheduling.scheduler_engine.get_active_jobs", return_value={}), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notified:
+            scheduler_jobs.run_scheduled_dependency_update()
+        assert pull.call_args.kwargs["apply_now"] is True
+        assert ran == ["restart"]
+        assert "restarting" in notified.call_args.args[1]
+
+    def test_a_pull_that_does_not_restart_leaves_the_tasks_unrun_and_warns(self):
+        from fastapi.responses import JSONResponse
+
+        ran = []
+
+        def fake_pull(tasks, apply_now=False):
+            tasks.add_task(ran.append, "restart")
+            return JSONResponse(content={"status": "success", "restarting": False, "message": "Already up to date."})
+
+        self._plan()
+        with patch("api.routes_system.git_pull_update", side_effect=fake_pull), \
+             patch("scheduling.scheduler_engine.get_active_jobs", return_value={}), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notified:
+            scheduler_jobs.run_scheduled_dependency_update()
+        assert ran == []
+        assert notified.call_args.args[0] == "Warning"
+
+    def test_a_failed_pull_plans_the_update_again(self):
+        from fastapi.responses import JSONResponse
+        from ops import dependency_update
+
+        self._plan()
+        later = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=9)
+        with patch("api.routes_system.git_pull_update", return_value=JSONResponse(status_code=500, content={"status": "error"})), \
+             patch("scheduling.scheduler_engine.get_active_jobs", return_value={}), \
+             patch("ops.dependency_update.plan_start", return_value=later), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notified:
+            scheduler_jobs.run_scheduled_dependency_update()
+        assert dependency_update.pending()["scheduled_for"] == later
+        assert notified.call_args.args[0] == "Error"

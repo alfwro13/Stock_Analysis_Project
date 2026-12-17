@@ -507,3 +507,61 @@ def test_chained_job_has_no_timeline_row_but_stays_in_the_dependency_graph(monke
     tl = _timeline()
     assert "sector_relative_momentum_job" not in {j["id"] for j in tl["jobs"]}
     assert QUANT in {j["id"] for j in tl["jobs"]}
+
+
+class TestQuietWindowStart:
+    EARLIEST = datetime(2026, 11, 23, 0, 0, tzinfo=timezone.utc)
+    HOUR = 3600
+
+    def _at_utc(self, job_id, hour, minute=0):
+        return SimpleNamespace(id=job_id, next_run_time=None, trigger=CronTrigger(hour=hour, minute=minute, timezone=timezone.utc))
+
+    def _find(self, need_sec, horizon=timedelta(days=1), heavy_min=300):
+        return scheduler_monitor.quiet_window_start(need_sec, self.EARLIEST, horizon, heavy_min)
+
+    def test_no_jobs_starts_at_earliest(self, monkeypatch):
+        _set_jobs(monkeypatch)
+        assert self._find(self.HOUR) == self.EARLIEST
+
+    def test_gap_that_fits_before_a_heavy_job_is_used(self, monkeypatch):
+        _log_avg("heavy_job", 2 * self.HOUR)
+        _set_jobs(monkeypatch, self._at_utc("heavy_job", 1))
+        assert self._find(self.HOUR) == self.EARLIEST
+
+    def test_waits_for_the_end_of_a_heavy_job_that_does_not_leave_room(self, monkeypatch):
+        _log_avg("heavy_job", 2 * self.HOUR)
+        _set_jobs(monkeypatch, self._at_utc("heavy_job", 1))
+        assert self._find(2 * self.HOUR) == datetime(2026, 11, 23, 3, 0, tzinfo=timezone.utc)
+
+    def test_heavy_job_already_running_at_earliest_is_waited_out(self, monkeypatch):
+        _log_avg("heavy_job", 2 * self.HOUR)
+        _set_jobs(monkeypatch, self._at_utc("heavy_job", 23))
+        earliest = datetime(2026, 11, 23, 23, 30, tzinfo=timezone.utc)
+        assert scheduler_monitor.quiet_window_start(self.HOUR, earliest, timedelta(days=2), 300) == datetime(2026, 11, 24, 1, 0, tzinfo=timezone.utc)
+
+    def test_short_jobs_are_ignored(self, monkeypatch):
+        _log_avg("short_job", 60)
+        _set_jobs(monkeypatch, self._at_utc("short_job", 0, 30))
+        assert self._find(self.HOUR) == self.EARLIEST
+
+    def test_job_without_any_recorded_run_is_ignored(self, monkeypatch):
+        _set_jobs(monkeypatch, self._at_utc("unrecorded_job", 0, 30))
+        assert self._find(self.HOUR) == self.EARLIEST
+
+    def test_none_when_heavy_jobs_cover_the_whole_horizon(self, monkeypatch):
+        _log_avg("always_job", 2 * self.HOUR)
+        _set_jobs(monkeypatch, SimpleNamespace(id="always_job", next_run_time=None, trigger=CronTrigger(minute=0, timezone=timezone.utc)))
+        assert self._find(self.HOUR, horizon=timedelta(days=1)) is None
+
+    def test_a_longer_recent_run_counts_instead_of_the_mean(self, monkeypatch):
+        _log_avg("heavy_job", 600)
+        _set_jobs(monkeypatch, self._at_utc("heavy_job", 1))
+        assert self._find(2 * self.HOUR) == datetime(2026, 11, 23, 1, 10, tzinfo=timezone.utc)
+        _log_history("heavy_job", "2026-11-20 01:00:00", 2 * self.HOUR)
+        assert self._find(2 * self.HOUR) == datetime(2026, 11, 23, 3, 0, tzinfo=timezone.utc)
+
+    def test_failed_runs_do_not_lengthen_a_job(self, monkeypatch):
+        _log_avg("heavy_job", 600)
+        _log_history("heavy_job", "2026-11-20 01:00:00", 2 * self.HOUR, status="error")
+        _set_jobs(monkeypatch, self._at_utc("heavy_job", 1))
+        assert self._find(2 * self.HOUR) == datetime(2026, 11, 23, 1, 10, tzinfo=timezone.utc)

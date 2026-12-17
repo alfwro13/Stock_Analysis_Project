@@ -759,3 +759,31 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
             for (p, c), v in sorted(dep_vias.items())
         ],
     }
+
+
+def quiet_window_start(need_sec: float, earliest: datetime, horizon: timedelta, heavy_min_sec: float) -> datetime | None:
+    """First instant at or after *earliest* from which *need_sec* passes with no planned run of a job whose typical run lasts *heavy_min_sec* or more; a job's run is as long as the longer of its mean and its longest recent successful run. None when no such stretch starts within *horizon*."""
+    from scheduling.scheduler_engine import scheduler, get_all_job_last_runs, get_all_job_run_history
+    last_runs = get_all_job_last_runs()
+    recent: dict[str, list[float]] = defaultdict(list)
+    for row in get_all_job_run_history():
+        if row["status"] == "success" and len(recent[row["job_id"]]) < _RECENT_MAX_RUNS:
+            recent[row["job_id"]].append(row["duration_sec"])
+    end = earliest + horizon + timedelta(seconds=need_sec)
+    busy = []
+    for job in scheduler.get_jobs():
+        typical = max([last_runs.get(job.id, {}).get("avg_duration_sec") or 0, *recent[job.id]])
+        if typical < heavy_min_sec:
+            continue
+        span = timedelta(seconds=typical)
+        busy.extend((f, f + span) for f in _walk_fires(job.trigger, earliest - span, end))
+    busy.sort()
+    need = timedelta(seconds=need_sec)
+    candidate = earliest
+    for start, stop in busy:
+        if stop <= candidate:
+            continue
+        if start >= candidate + need:
+            break
+        candidate = stop
+    return candidate if candidate <= earliest + horizon else None

@@ -124,6 +124,12 @@ class _SessionTestClient(TestClient):
 
 
 @pytest.fixture(autouse=True)
+def _no_upstream_lock_fetch(monkeypatch):
+    """The Settings pull asks git for the upstream requirements.lock first; tests never fetch, so the pull proceeds unless a test supplies a lock."""
+    monkeypatch.setattr("ops.dependency_update.incoming_lock", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _restore_marked_tables(request):
     """A file marked `pytest.mark.restore_tables("t1", ...)` gets those tables put back after every test, so rows a test adds are removed and rows it overwrites or deletes are restored."""
     marker = request.node.get_closest_marker("restore_tables")

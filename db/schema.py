@@ -826,6 +826,15 @@ def init_db() -> None:
         )
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS scheduled_dependency_update (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                scheduled_for TEXT NOT NULL,
+                changes TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS scheduler_run_log (
                 job_id TEXT PRIMARY KEY,
                 last_run TEXT NOT NULL,

@@ -306,6 +306,12 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Key Columns:** `job_id` (PK), `last_run`, `last_started`, `last_duration_sec`, `avg_duration_sec` (plain mean of the job's last 20 successful runs in `scheduler_run_history`; failed runs are excluded, and a job with no successful run keeps its previous value), `last_status` (`success`/`error`).
 * **Written by:** each job's `record_job_run()` (`last_run`) plus the shared scheduler execution wrapper (`last_started`, duration, status) used by scheduled and Settings **Run Now** paths. `db.helpers.refresh_job_average_duration()` recomputes `avg_duration_sec` after every run and once per `migrate_db()`; the Workflow Monitor and the Settings **Active processes** list both read this one value. The 20-run window is `constants.SCHEDULER_RUN_HISTORY_LIMIT`.
 
+#### `scheduled_dependency_update`
+* **Purpose:** The pending Scheduled Dependency Update: a pull held back because it changes `scikit-learn` or `xgboost`, planned for a quiet stretch.
+* **Key Columns:** `id` (PK, always 1: at most one plan), `scheduled_for` (UTC text), `changes` (JSON text, `{package: {from_version, to_version}}`), `created_at` (UTC text).
+* **Written by:** `ops.dependency_update.schedule()` (replaces the row) and `clear()` (deletes it, also at the start of the update and on `apply_now`).
+* **Reads:** `ops.dependency_update.pending()` for `GET /api/system/active-jobs` and the job; `restore_on_startup()` re-arms the one-off `scheduled_dependency_update_job` after `reload_scheduler()` and plans afresh when the stored time passed while the service was down. The planner reads `scheduler_run_history` for typical run times.
+
 #### `scheduler_run_history`
 * **Purpose:** Stores per-execution details for the run-history window opened by clicking a job name in Settings → System Diagnostics → Master APScheduler Matrix.
 * **Key Columns:** `id` (PK autoincrement), `job_id`, `started_at` (UTC), `finished_at` (UTC), `duration_sec`, `trigger_source` (`scheduled`/`manual`), `status` (`success`/`error`), `error_detail`.

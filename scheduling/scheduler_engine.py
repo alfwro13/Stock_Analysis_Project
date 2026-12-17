@@ -191,6 +191,11 @@ def get_all_job_last_runs() -> dict:
 
 
 _model_retraining_queue: list[str] = []
+_model_retraining_expected: dict[str, float] = {}
+# The startup scan queues every family before the shortest one is dispatched.
+_model_retraining_held = False
+# The market stress model is refitted by the Quantamental Analysis Engine run itself, so a queued extra run would only repeat the nightly pipeline.
+_RETRAINED_BY_OWN_RUN = frozenset({"quant_analysis_job"})
 _model_retraining_queued: set[str] = set()
 _model_retraining_current: str | None = None
 _model_retraining_lock = _threading.Lock()
@@ -227,12 +232,24 @@ def _dispatch_next_model_retraining() -> None:
 
 def queue_model_retraining(job_id: str, artifact_path, original_version: str) -> None:
     """Queue an affected training job once and run model families sequentially."""
+    if job_id in _RETRAINED_BY_OWN_RUN:
+        notify(
+            "system_update_status",
+            "Warning",
+            f"{job_label(job_id)} uses a model trained with {original_version}. Its next scheduled run retrains it.",
+            level="warning",
+        )
+        logger.warning("Incompatible model %s is retrained by the next scheduled %s run", artifact_path, job_id)
+        return
+    expected = get_all_job_last_runs().get(job_id, {}).get("avg_duration_sec")
     with _model_retraining_lock:
         if job_id == _model_retraining_current or job_id in _model_retraining_queued:
             return
+        _model_retraining_expected[job_id] = float("inf") if expected is None else expected
         _model_retraining_queue.append(job_id)
+        _model_retraining_queue.sort(key=lambda queued: _model_retraining_expected[queued])
         _model_retraining_queued.add(job_id)
-        should_dispatch = _model_retraining_current is None
+        should_dispatch = _model_retraining_current is None and not _model_retraining_held
 
     notify(
         "system_update_status",
@@ -268,8 +285,14 @@ def start_model_compatibility_guard() -> None:
     """Register automatic retraining and inspect persisted models after scheduler startup."""
     from ml.model_compatibility_engine import scan_model_compatibility, set_retraining_callback
 
-    set_retraining_callback(queue_model_retraining)
-    scan_model_compatibility()
+    global _model_retraining_held
+    _model_retraining_held = True
+    try:
+        set_retraining_callback(queue_model_retraining)
+        scan_model_compatibility()
+    finally:
+        _model_retraining_held = False
+        _dispatch_next_model_retraining()
 
 
 
@@ -1399,6 +1422,7 @@ def reload_scheduler():
             logger.error("Failed to schedule System Configuration Check: %s", e)
 
     rearm_mcp_pairing_window_check()
+    rearm_scheduled_dependency_update()
 
 
 def arm_mcp_pairing_window_check(until: str) -> None:
@@ -1425,6 +1449,27 @@ def rearm_mcp_pairing_window_check() -> None:
             arm_mcp_pairing_window_check(until)
     except Exception as e:
         logger.error("Failed to re-arm the MCP Pairing Window Check: %s", e)
+
+
+def arm_scheduled_dependency_update(run_at: datetime) -> None:
+    """One-shot Scheduled Dependency Update at `run_at` (aware UTC); a later plan replaces it."""
+    scheduler.add_job(
+        run_scheduled_dependency_update,
+        DateTrigger(run_date=run_at, timezone=timezone.utc),
+        id="scheduled_dependency_update_job",
+        replace_existing=True,
+        misfire_grace_time=3600,
+    )
+
+
+def rearm_scheduled_dependency_update() -> None:
+    """reload_scheduler removes every job, so a planned update is armed again (and planned afresh if its time passed while the service was down)."""
+    from ops.dependency_update import restore_on_startup
+
+    try:
+        restore_on_startup()
+    except Exception as e:
+        logger.error("Failed to re-arm the Scheduled Dependency Update: %s", e)
 
 
 def start_scheduler():
@@ -1498,7 +1543,7 @@ from scheduling.scheduler_jobs import (
     register_account_topup_job, unregister_account_topup_job, _run_account_topup_job,
     register_account_reminder_job, unregister_account_reminder_job, _run_account_reminder_job,
     run_backup_job, run_treasury_bill_maturity_sweep, run_account_performance_refresh_job, run_mcp_pairing_window_check,
-    run_memory_telemetry_job, run_extended_hours_quote_refresh,
+    run_memory_telemetry_job, run_extended_hours_quote_refresh, run_scheduled_dependency_update,
 )
 
 
