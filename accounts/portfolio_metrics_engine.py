@@ -388,6 +388,98 @@ def invalidate_portfolio_totals_cache() -> None:
     global _totals_cache
     with _totals_cache_lock:
         _totals_cache = None
+    invalidate_holdings_list_cache()
+
+
+_holdings_cache_lock = threading.Lock()
+_holdings_cache: Optional[tuple] = None
+_HOLDINGS_REFRESH_KEY = "holdings_list"
+
+
+def _holdings_fingerprint() -> Optional[tuple]:
+    """Everything holdings_with_metrics_all_accounts() reads besides the ledger, in a few aggregate queries: the held tickers' price, change and extended-session columns, their stock_signals write times, the newest FX quote and the Position Target limits; None when it cannot be read."""
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT COUNT(*), MAX(last_updated), TOTAL(price), TOTAL(change_pts), TOTAL(change_pct), COUNT(extended_session), "
+            "TOTAL(extended_session = 'pre'), TOTAL(extended_change_pct), TOTAL(extended_quote_time) "
+            f"FROM market_pulse_cache WHERE ticker IN ({_HELD_TRADING_TICKERS_SQL})")
+        pulse = tuple(cursor.fetchone())
+        cursor.execute(f"SELECT COUNT(*), MAX(last_updated) FROM stock_signals WHERE ticker IN ({_HELD_TRADING_TICKERS_SQL})")
+        signals = tuple(cursor.fetchone())
+        cursor.execute("SELECT MAX(fx_updated_at) FROM market_pulse_cache")
+        fx = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*), MAX(updated_at), TOTAL(low_limit), TOTAL(high_limit) FROM holding_price_limits")
+        limits = tuple(cursor.fetchone())
+        return limits, (pulse, signals, fx)
+    except Exception as e:
+        logger.error("Failed to read the holdings list cache fingerprint: %s", e)
+        return None
+    finally:
+        if conn:
+            conn.close()
+
+
+def _holdings_key() -> Optional[tuple]:
+    """(ledger revision, UTC day, limits) must match to serve a cached answer without a recompute; the price, change, signals and FX part may differ while a refresh runs."""
+    fingerprint = _holdings_fingerprint()
+    if fingerprint is None:
+        return None
+    limits, prices = fingerprint
+    return (ledger_revision(), datetime.now(timezone.utc).date().isoformat(), limits, prices)
+
+
+def _compute_and_store_holdings(key: tuple) -> dict:
+    global _holdings_cache
+    started = time.monotonic()
+    result = holdings_with_metrics_all_accounts()
+    if result["holdings"]:
+        with _holdings_cache_lock:
+            _holdings_cache = (key, started, result)
+    return result
+
+
+def refresh_holdings_list() -> bool:
+    """Recomputes and stores the answer unless it is already current; for work off the request path, reading the persisted FX quote as the endpoint does."""
+    key = _holdings_key()
+    if key is None:
+        return False
+    with _holdings_cache_lock:
+        cached = _holdings_cache
+    if cached and cached[0] == key and time.monotonic() - cached[1] < PORTFOLIO_TOTALS_CACHE_MAX_AGE_SECONDS:
+        return True
+    with persisted_fx_reads():
+        return bool(_compute_and_store_holdings(key)["holdings"])
+
+
+def queue_holdings_list_refresh() -> None:
+    request_cache_refresh(_HOLDINGS_REFRESH_KEY, refresh_holdings_list)
+
+
+def cached_holdings_list() -> dict:
+    """Reuses holdings_with_metrics_all_accounts() until a ledger write, a new UTC day or a Position Target change; a price, change, signals or FX change, or an answer older than the fresh limit, is served (up to the stale limit) while a background recompute runs. Both limits are the portfolio totals cache's."""
+    key = _holdings_key()
+    if key is None:
+        return holdings_with_metrics_all_accounts()
+    with _holdings_cache_lock:
+        cached = _holdings_cache
+    if cached:
+        cached_key, computed_at, result = cached
+        age = time.monotonic() - computed_at
+        if cached_key == key and age < PORTFOLIO_TOTALS_CACHE_MAX_AGE_SECONDS:
+            return result
+        if cached_key[:3] == key[:3] and age < PORTFOLIO_TOTALS_STALE_MAX_AGE_SECONDS:
+            queue_holdings_list_refresh()
+            return result
+    return _compute_and_store_holdings(key)
+
+
+def invalidate_holdings_list_cache() -> None:
+    global _holdings_cache
+    with _holdings_cache_lock:
+        _holdings_cache = None
 
 
 def account_metrics_list(refresh_missing: bool = True) -> dict:
