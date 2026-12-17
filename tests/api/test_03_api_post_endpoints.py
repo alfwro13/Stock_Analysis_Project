@@ -1827,10 +1827,7 @@ def test_git_pull_flags_requirements_lock_change(client, step_up_headers, pull_r
     api.routes_system._requirements_changed_pending = False
 
 
-@pytest.mark.api
-def test_git_pull_warns_when_scikit_learn_pin_changes(client, step_up_headers, pull_restart):
-    import api.routes_system
-
+def _pull_with_locks(client, step_up_headers, old_lock, new_lock):
     def fake_run(cmd, **kwargs):
         if cmd[:2] == ["git", "rev-parse"]:
             return MagicMock(returncode=0, stdout="oldsha\n", stderr="")
@@ -1842,30 +1839,73 @@ def test_git_pull_warns_when_scikit_learn_pin_changes(client, step_up_headers, p
             return MagicMock(returncode=0, stdout="", stderr="")
         raise AssertionError(f"Unexpected subprocess call: {cmd}")
 
-    api.routes_system._requirements_changed_pending = False
-    api.routes_system._sklearn_change_pending = None
     with (
         patch("api.routes_system.subprocess.run", side_effect=fake_run),
-        patch(
-            "api.routes_system.Path.read_text",
-            side_effect=["scikit-learn==1.9.0\n", "scikit-learn==1.9.1\n"],
-        ),
+        patch("api.routes_system.Path.read_text", side_effect=[old_lock, new_lock]),
     ):
-        resp = client.post("/api/system/git-pull", headers=step_up_headers)
+        return client.post("/api/system/git-pull", headers=step_up_headers)
+
+
+@pytest.fixture
+def clean_model_library_changes():
+    import api.routes_system
+    api.routes_system._requirements_changed_pending = False
+    api.routes_system._model_library_changes_pending = []
+    yield
+    api.routes_system._requirements_changed_pending = False
+    api.routes_system._model_library_changes_pending = []
+
+
+@pytest.mark.api
+def test_git_pull_warns_when_scikit_learn_pin_changes(client, step_up_headers, pull_restart, clean_model_library_changes):
+    resp = _pull_with_locks(client, step_up_headers, "scikit-learn==1.9.0\n", "scikit-learn==1.9.1\n")
 
     body = _json(resp)
     assert resp.status_code == 200
-    assert body["scikit_learn_changed"] is True
-    assert body["scikit_learn_change"] == {
-        "from_version": "1.9.0",
-        "to_version": "1.9.1",
-    }
+    assert body["model_library_changes"] == [{"package": "scikit-learn", "from_version": "1.9.0", "to_version": "1.9.1"}]
+    assert "scikit-learn 1.9.0 → 1.9.1" in body["message"]
     assert "normally within seconds" in body["message"]
+    assert "scikit_learn_changed" not in body
 
     status = _json(client.get("/api/system/active-jobs"))
-    assert status["scikit_learn_change_pending"] == body["scikit_learn_change"]
-    api.routes_system._requirements_changed_pending = False
-    api.routes_system._sklearn_change_pending = None
+    assert status["model_library_changes"] == body["model_library_changes"]
+    assert "scikit_learn_change_pending" not in status
+
+
+@pytest.mark.api
+def test_git_pull_warns_when_only_xgboost_pin_changes(client, step_up_headers, pull_restart, clean_model_library_changes):
+    resp = _pull_with_locks(client, step_up_headers, "scikit-learn==1.9.0\nxgboost==3.0.0\n", "scikit-learn==1.9.0\nxgboost==3.1.0\n")
+
+    body = _json(resp)
+    assert body["model_library_changes"] == [{"package": "xgboost", "from_version": "3.0.0", "to_version": "3.1.0"}]
+    assert "xgboost 3.0.0 → 3.1.0" in body["message"]
+    assert "normally within seconds" in body["message"]
+    assert _json(client.get("/api/system/active-jobs"))["model_library_changes"] == body["model_library_changes"]
+
+
+@pytest.mark.api
+def test_git_pull_lists_both_model_libraries_and_keeps_earliest_pending_version(client, step_up_headers, pull_restart, clean_model_library_changes):
+    both = _pull_with_locks(client, step_up_headers, "scikit-learn==1.9.0\nxgboost==3.0.0\n", "scikit-learn==1.9.1\nxgboost==3.1.0\n")
+    assert [c["package"] for c in _json(both)["model_library_changes"]] == ["scikit-learn", "xgboost"]
+
+    again = _pull_with_locks(client, step_up_headers, "scikit-learn==1.9.1\nxgboost==3.1.0\n", "scikit-learn==1.9.1\nxgboost==3.2.0\n")
+    assert _json(again)["model_library_changes"] == [
+        {"package": "scikit-learn", "from_version": "1.9.0", "to_version": "1.9.1"},
+        {"package": "xgboost", "from_version": "3.0.0", "to_version": "3.2.0"},
+    ]
+
+
+@pytest.mark.api
+def test_git_pull_drops_model_library_that_returns_to_its_first_version(client, step_up_headers, pull_restart, clean_model_library_changes):
+    _pull_with_locks(client, step_up_headers, "scikit-learn==1.9.0\nxgboost==3.0.0\n", "scikit-learn==1.9.1\nxgboost==3.1.0\n")
+    back = _pull_with_locks(client, step_up_headers, "scikit-learn==1.9.1\nxgboost==3.1.0\n", "scikit-learn==1.9.0\nxgboost==3.1.0\n")
+
+    body = _json(back)
+    assert body["model_library_changes"] == []
+    assert "normally within seconds" not in body["message"]
+    assert _json(client.get("/api/system/active-jobs"))["model_library_changes"] == [
+        {"package": "xgboost", "from_version": "3.0.0", "to_version": "3.1.0"}
+    ]
 
 
 _API_TEST_TABLES = ("watchlist_target_changes", "account_transactions", "alert_state", "asset_profiles", "freetrade_listings", "market_pulse_cache", "market_universe", "quant_scan_states", "stock_signals", "system_notifications", "xray_returns_cache", "data_source_call_log", "data_source_call_stats")

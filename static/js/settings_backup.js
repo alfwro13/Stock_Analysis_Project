@@ -8,14 +8,14 @@ async function refreshActiveJobs() {
         if (requirementsBanner) {
             const install = data.dependency_install || {};
             requirementsBanner.classList.toggle('d-none', !(data.requirements_changed_pending || install.state === 'failed'));
-            const change = data.scikit_learn_change_pending;
+            const changes = data.model_library_changes || [];
             if (install.state === 'failed') {
                 requirementsBanner.textContent = `⚠️ Dependency installation failed and the service was not restarted. Run this in a shell on the server, then restart the service: ${install.command}`;
             } else if (install.state === 'running') {
                 requirementsBanner.textContent = '⚠️ Dependencies are being installed. The service restarts automatically when the installation finishes.';
             } else {
-                requirementsBanner.textContent = change
-                    ? `⚠️ scikit-learn will change from ${change.from_version} to ${change.to_version}. Dependencies will be reinstalled before restart. After the app starts, affected model retraining will begin automatically, normally within seconds, and run one model family at a time.`
+                requirementsBanner.textContent = changes.length
+                    ? `⚠️ ${changes.map(c => `${c.package} will change from ${c.from_version} to ${c.to_version}`).join('; ')}. Dependencies will be reinstalled before restart. After the app starts, affected model retraining will begin automatically, normally within seconds, and run one model family at a time.`
                     : '⚠️ requirements.lock and the installed packages differ. Dependencies will be reinstalled automatically before the service restarts.';
             }
         }
