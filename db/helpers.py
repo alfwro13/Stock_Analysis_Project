@@ -765,6 +765,27 @@ def get_company_names(tickers: List[str]) -> dict:
             conn.close()
 
 
+def get_profile_names(tickers: List[str]) -> dict:
+    """{ticker: company_name} from asset_profiles for `tickers`; the profile keeps the real name of a mutual fund whose Yahoo listing name is its ticker."""
+    if not tickers:
+        return {}
+    conn = None
+    try:
+        conn = get_connection()
+        placeholders = ",".join("?" * len(tickers))
+        rows = conn.execute(
+            f"SELECT ticker, company_name FROM asset_profiles WHERE ticker IN ({placeholders})",
+            list(tickers),
+        ).fetchall()
+        return {r["ticker"]: r["company_name"] for r in rows if r["company_name"] and r["company_name"].strip().casefold() != r["ticker"].strip().casefold()}
+    except Exception as e:
+        logger.error("Failed to fetch profile names: %s", e)
+        return {}
+    finally:
+        if conn:
+            conn.close()
+
+
 def get_sectors(tickers: List[str]) -> dict:
     """{ticker: sector} from stock_signals for `tickers`; tickers without a sector are absent."""
     if not tickers:

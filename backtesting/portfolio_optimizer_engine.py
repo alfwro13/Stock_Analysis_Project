@@ -8,7 +8,7 @@ from scipy.optimize import minimize
 
 from accounts.accounts_engine import native_currencies
 from config import load_config
-from db.database import get_connection
+from db.helpers import get_profile_names
 from db.account_store import get_watchlist_tickers
 from backtesting.fx_conversion_helpers import BaseCurrencyConverter, cached_fx_close
 from utils import normalize_currency_bucket
@@ -35,26 +35,6 @@ NOT_ENOUGH_DATA_WARNING = (
 )
 
 
-def _ticker_names(tickers: List[str]) -> Dict[str, str]:
-    if not tickers:
-        return {}
-    conn = None
-    try:
-        conn = get_connection()
-        placeholders = ",".join("?" * len(tickers))
-        rows = conn.execute(
-            f"SELECT ticker, company_name FROM asset_profiles WHERE ticker IN ({placeholders})",
-            tickers,
-        ).fetchall()
-        return {row["ticker"]: row["company_name"] for row in rows if row["company_name"]}
-    except Exception as e:
-        logger.error("Portfolio Optimizer asset_profiles name lookup failed: %s", e)
-        return {}
-    finally:
-        if conn:
-            conn.close()
-
-
 def _history_days(tickers: List[str]) -> Dict[str, int]:
     """Cache-only so listing candidates never triggers a Yahoo fetch."""
     returns = fetch_close_returns_from_parquet(tickers, cache_only=True)
@@ -72,7 +52,7 @@ def list_candidates(account_id: str) -> Dict:
     held = [h for h in holdings if h.get("weight", 0) > 0]
     held_symbols = {h["symbol"] for h in held}
     watchlist_symbols = [t for t in get_watchlist_tickers() if t not in held_symbols]
-    names = _ticker_names(watchlist_symbols)
+    names = get_profile_names(watchlist_symbols)
 
     candidates = [
         {
@@ -479,7 +459,7 @@ def optimize_portfolio(
         if w_strategy is None:
             data_warnings.append(f"{STRATEGIES[strategy].label} has no target mix for this candidate set: {reason}")
 
-    names = _ticker_names([t for t in resolved_tickers if t not in held])
+    names = get_profile_names([t for t in resolved_tickers if t not in held])
     for ticker in resolved_tickers:
         if ticker in held:
             names[ticker] = held[ticker].get("name") or ticker
