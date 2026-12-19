@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}Quantamental - Seasonal Calendar{% endblock %}
+
+{% block extra_head %}
+<script src="/static/vendor/plotly/plotly-3.5.0.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<h1 class="mb-1">&#128197; Seasonal Calendar</h1>
+<p class="text-muted mb-3">
+    Calendar and seasonal market windows such as the Santa Claus Rally, Turn-of-the-Month and the September Effect:
+    when each usually happens, how often it
+    <abbr title="Share of past years the window beat the index's normal drift (bearish windows: lagged it). Historical figures, not a forecast.">worked in the past</abbr>,
+    and when it next opens.
+</p>
+
+<a href="/tools" class="btn btn-outline-secondary btn-sm mb-3">&#8592; Back to Tools</a>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <label for="sc-index" class="text-secondary mb-0">Index</label>
+    <select id="sc-index" class="form-select w-auto"></select>
+    <span id="sc-status" class="text-secondary"></span>
+</div>
+
+<p id="sc-message" class="text-secondary d-none"></p>
+
+<div id="sc-body" class="d-none">
+    <div class="chart-wrapper sw-chart-wrapper" id="sc-timeline-wrapper">
+        <button type="button" class="fullscreen-btn" id="sc-timeline-fs">&#9638; Fullscreen</button>
+        <div id="sc-timeline"></div>
+    </div>
+
+    <h3 class="mt-2" id="sc-barometers-heading">Barometers</h3>
+    <div id="sc-barometers" class="d-flex flex-wrap gap-3 mb-4"></div>
+
+    <h3>All windows</h3>
+    <div class="table-responsive">
+        <table class="table table-hover w-100 sw-table" id="sc-table">
+            <thead>
+                <tr>
+                    <th>Window</th>
+                    <th>Direction</th>
+                    <th class="d-none d-md-table-cell">Usual dates</th>
+                    <th>Next / now</th>
+                    <th><abbr title="Share of past years the window did what its direction suggests, measured against the index's normal drift.">Hit rate</abbr></th>
+                    <th><abbr title="Typical return over the window; for relative windows, the index minus its benchmark. For October Volatility it is the change in volatility.">Median</abbr></th>
+                    <th class="d-none d-md-table-cell">Years</th>
+                    <th><abbr title="Whether the hit rate is statistically convincing after correcting for the number of windows tested.">Verdict</abbr></th>
+                    <th class="d-none d-lg-table-cell">Why</th>
+                </tr>
+            </thead>
+            <tbody id="sc-tbody"></tbody>
+        </table>
+    </div>
+    <p class="text-secondary text-sm">Click a row or a bar for the year-by-year detail. Historical figures, not a forecast.</p>
+</div>
+
+{% include "partials/seasonal_detail_modal.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/chart_fullscreen.js?v={{ css_version }}"></script>
+<script src="/static/js/seasonal_detail.js?v={{ css_version }}"></script>
+<script src="/static/js/seasonal_calendar.js?v={{ css_version }}"></script>
+{% endblock %}

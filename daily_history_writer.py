@@ -184,6 +184,29 @@ def prepare_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.Da
     return apply_saved_repairs(ticker, df)
 
 
+def write_extended_history(tickers: List[str], period: str, directory) -> tuple[List[str], List[str]]:
+    """Longer-than-2y daily history for a separate cache directory (never data/historical): one Yahoo download, the shared cleaning path, an atomic write per ticker; a ticker Yahoo does not answer keeps its stored file."""
+    prepared, failed = [], []
+    frames = yahoo_engine.get_price_history(tickers, period=period, interval="1d", force_refresh=True)
+    os.makedirs(directory, exist_ok=True)
+    for ticker in tickers:
+        df = frames.get(ticker)
+        filename = safe_ticker_filename(ticker)
+        if df is None or df.empty or not filename:
+            failed.append(ticker)
+            continue
+        df = df.copy()
+        if df.index.tz is not None:
+            df.index = df.index.tz_convert(None)
+        df = prepare_daily_history(ticker, df, None)
+        if df.empty:
+            failed.append(ticker)
+            continue
+        write_parquet_atomic(df, os.path.join(str(directory), f"{filename}.parquet"))
+        prepared.append(ticker)
+    return prepared, failed
+
+
 def _prepend_stored_bars(ticker: str, older: pd.DataFrame, stored: pd.DataFrame, df: pd.DataFrame) -> pd.DataFrame:
     """Yahoo can drop a new listing's first sessions from a full answer; the stored bars before its first bar are kept, rescaled to its adjustment, when the overlapping closes agree."""
     overlap = df.index.intersection(stored.index)

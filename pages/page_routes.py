@@ -626,6 +626,15 @@ def fx_drag_page(request: Request):
     )
 
 
+@page_router.get("/seasonal-calendar", response_class=HTMLResponse)
+def seasonal_calendar_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="seasonal_calendar.html",
+        context={"unread_count": get_unread_count(), "css_version": CSS_VERSION},
+    )
+
+
 @page_router.get("/monte-carlo", response_class=HTMLResponse)
 def monte_carlo_page(request: Request):
     return templates.TemplateResponse(

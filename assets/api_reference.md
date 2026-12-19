@@ -5417,6 +5417,49 @@ Queues one Sector & Industry Performance run (`sector_performance_job`) that fet
 
 ---
 
+### `GET /api/seasonality/radar`
+
+Session cookie required (not an `X-API-Key` route). Windows that are open today or open within 20 exchange sessions, each on its first index (`assets/seasonality.md` §7). Reads stored statistics and the exchange calendar; it never fetches prices.
+
+**Response:** `{"status": "success", "data": {"cards": [...], "computed_at", "computed_at_text", "horizon_sessions"}}`. `computed_at` is the newest UTC `computed_at` of the stored statistics (`null` before the first run) and `computed_at_text` its display text. Open windows come first, then by sessions until opening. Barometers are not listed.
+
+A card:
+
+| Key | Meaning |
+|---|---|
+| `window_id`, `name`, `kind` | Window id, GUI name and `bullish`, `bearish`, `volatility` or `barometer` |
+| `pooled`, `info_only` | `true` for a window counted per occurrence several times a year; `true` for a context-only window (no test, no badge) |
+| `index`, `index_name`, `benchmark`, `benchmark_name` | Index the window is measured on; the large cap index a relative window is measured against, else `null` |
+| `usual`, `drivers` | Usual dates and the commonly given reasons, as text |
+| `state` | `status` (`active`, `upcoming` or `unknown`), `exchange`, `today`, `text`; while open `start`, `end`, `day`, `sessions`; `next` (`start`, `end`, `sessions`, `sessions_until`, `start_label`, `text`); `previous` (`start`, `end`); `this_year` (the occurrences of the current year) |
+| `stats` | The stored `seasonal_window_stats` figures (`instances`, `years`, `first_year`, `last_year`, `hit_rate`, `raw_positive_rate`, `median_return`, `winsorized_mean`, `p25_return`, `p75_return`, `long_hit_rate`, `recent_hit_rate`, `p_value`, `q_value`, `badge`, `computed_at`), fractions; `null` when the window is not measured on the index yet |
+| `current` | Only while open: `start`, `end`, `through`, `return` and `points` (`session_offset`, `value`), the occurrence's cumulative return from the 2-year daily cache; `null` when the cache does not cover it |
+
+### `GET /api/seasonality/calendar`
+
+**Query params:** `index` (default `^GSPC`, at most 20 characters).
+
+Session cookie required. Every window and barometer measured on one index. `404` `{"status": "error", ...}` when no window is measured on it.
+
+**Response:** `{"status": "success", "data": {"index", "index_name", "today", "windows": [...], "barometers": [...], "indices": [{"index", "name"}], "computed_at", "computed_at_text"}}`. `windows` and `barometers` hold cards in the radar's shape. Each barometer card adds `reading`: `after_up` and `after_down` (`count` of years and `rest_up_rate`, the share of those years whose rest of the year was up, `null` without years) and `this_year` (`signal_return`, `complete`, `through`; `null` before the signal has started).
+
+### `GET /api/seasonality/window/{window_id}`
+
+**Query params:** `index` (required, at most 20 characters).
+
+Session cookie required. The detail of one window on one index. `404` for an unknown window or an index it is not measured on.
+
+**Response:** `{"status": "success", "data": {...}}` with the card shape above plus `years` (one row per occurrence: `start_date`, `end_date`, `year`, `raw_return`, `abnormal_return`, `hit`), `cone` (per session offset `p25`, `median`, `p75`, `failed_median`), `current` (the open or the latest occurrence's path, with `active`; `null` when unavailable) and `other_indices` (the indices the window is measured on). For a barometer `raw_return` is the signal return and `abnormal_return` the rest-of-year return; for October Volatility `abnormal_return` is the volatility ratio minus 1.
+
+### `POST /api/seasonality/run`
+
+Queues one Seasonal Windows run (`seasonality_job`). Session cookie and CSRF token required; limited to 4 requests per minute. Answers `409` `{"status": "busy", ...}` while the job runs.
+
+**Request body:** none  
+**Response:** `{"status": "success", "message": "Seasonal Windows run queued."}`
+
+---
+
 ### `POST /api/index/refresh`
 
 **Body:** `{"ticker": "^GSPC"}`

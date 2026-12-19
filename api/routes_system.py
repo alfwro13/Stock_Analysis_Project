@@ -329,6 +329,12 @@ class SectorPerformanceScheduleConfig(FiniteModel):
     INTERVAL_MINUTES: Optional[Literal[15, 30, 60]] = None
 
 
+class SeasonalityScheduleConfig(FiniteModel):
+    ENABLED: Optional[bool] = None
+    DAYS: Optional[List[str]] = None
+    TIME: Optional[str] = None
+
+
 class SchedulingConfig(FiniteModel):
     SYNC_INDICES: Optional[ScheduleItemConfig] = None
     PROFILER_ENGINE: Optional[ScheduleItemConfig] = None
@@ -362,6 +368,7 @@ class SchedulingConfig(FiniteModel):
     FORENSIC_QUARTERLY_FETCH: Optional[ScheduleItemConfig] = None
     FORENSIC_SCORES: Optional[ScheduleItemConfig] = None
     SECTOR_PERFORMANCE: Optional[SectorPerformanceScheduleConfig] = None
+    SEASONALITY: Optional[SeasonalityScheduleConfig] = None
     DATA_SOURCE_COLLECTOR: Optional[DataSourceCollectorScheduleConfig] = None
     DATA_SOURCE_CHECK: Optional[DataSourceCheckScheduleConfig] = None
     MACRO_AUCTIONS: Optional[ScheduleItemConfig] = None
@@ -755,6 +762,48 @@ def trigger_sector_performance(request: Request, background_tasks: BackgroundTas
         return JSONResponse(status_code=409, content={"status": "disabled", "message": f"{reason}."})
     background_tasks.add_task(run_manual_job, "sector_performance_job", run_sector_performance_job, True)
     return JSONResponse(content={"status": "success", "message": "Sector & Industry Performance run queued."})
+
+
+@system_router.get("/seasonality/radar")
+def get_seasonal_radar():
+    from markets.seasonality_reads import radar
+    try:
+        return JSONResponse(content={"status": "success", "data": radar()})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.get("/seasonality/calendar")
+def get_seasonal_calendar(index: str = Query("^GSPC", max_length=20)):
+    from markets.seasonality_reads import UnknownSeasonalWindow, calendar
+    try:
+        return JSONResponse(content={"status": "success", "data": calendar(index)})
+    except UnknownSeasonalWindow:
+        return JSONResponse(status_code=404, content={"status": "error", "message": "No seasonal windows are measured on that index."})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.get("/seasonality/window/{window_id}")
+def get_seasonal_window(window_id: str, index: str = Query(..., max_length=20)):
+    from markets.seasonality_reads import UnknownSeasonalWindow, window_detail
+    try:
+        return JSONResponse(content={"status": "success", "data": window_detail(window_id, index)})
+    except UnknownSeasonalWindow:
+        return JSONResponse(status_code=404, content={"status": "error", "message": "Unknown seasonal window or index."})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.post("/seasonality/run")
+@limiter.limit("4/minute")
+def trigger_seasonality(request: Request, background_tasks: BackgroundTasks):
+    from scheduling.scheduler_engine import run_manual_job, run_seasonality_job
+    busy = job_busy_response("seasonality_job")
+    if busy:
+        return busy
+    background_tasks.add_task(run_manual_job, "seasonality_job", run_seasonality_job)
+    return JSONResponse(content={"status": "success", "message": "Seasonal Windows run queued."})
 
 
 @system_router.get("/system/market-status/all")

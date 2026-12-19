@@ -889,3 +889,20 @@ class TestHomeExchangeDayStart:
             assert time_engine.home_exchange_day_start_utc(date(2026, 7, 15)) == datetime(2026, 7, 15, 4, 0, tzinfo=timezone.utc)
         with patch("time_engine._load_config", return_value={"HOME_EXCHANGE": "LSE"}):
             assert time_engine.home_exchange_day_start_utc(date(2026, 7, 15)) == datetime(2026, 7, 14, 23, 0, tzinfo=timezone.utc)
+
+
+class TestExchangeSessions:
+    def test_an_exchange_holiday_and_the_weekend_are_skipped(self):
+        sessions = time_engine.exchange_sessions("NYSE", datetime(2026, 12, 23).date(), datetime(2026, 12, 28).date())
+        assert sessions == [datetime(2026, 12, 23).date(), datetime(2026, 12, 24).date(), datetime(2026, 12, 28).date()]
+
+    def test_an_unmapped_exchange_falls_back_to_every_weekday(self):
+        sessions = time_engine.exchange_sessions("NO_SUCH_EXCHANGE", datetime(2026, 12, 24).date(), datetime(2026, 12, 28).date())
+        assert sessions == [datetime(2026, 12, 24).date(), datetime(2026, 12, 25).date(), datetime(2026, 12, 28).date()]
+
+    def test_a_range_outside_the_calendar_gives_no_sessions(self):
+        assert time_engine.exchange_sessions("NYSE", datetime(1900, 1, 1).date(), datetime(1900, 1, 10).date()) == []
+
+    def test_a_range_starting_before_the_calendar_is_clipped_to_it(self):
+        sessions = time_engine.exchange_sessions("NYSE", datetime(1900, 1, 1).date(), datetime(2026, 12, 28).date())
+        assert sessions and sessions[0].year > 1900 and sessions[-1] == datetime(2026, 12, 28).date()

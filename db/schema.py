@@ -2067,6 +2067,55 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS seasonal_window_stats (
+                window_id           TEXT NOT NULL,
+                index_ticker        TEXT NOT NULL,
+                instances           INTEGER NOT NULL,
+                years               INTEGER NOT NULL,
+                first_year          INTEGER,
+                last_year           INTEGER,
+                hit_rate            REAL,
+                raw_positive_rate   REAL,
+                median_return       REAL,
+                winsorized_mean     REAL,
+                p25_return          REAL,
+                p75_return          REAL,
+                long_hit_rate       REAL,
+                recent_hit_rate     REAL,
+                p_value             REAL,
+                q_value             REAL,
+                badge               TEXT,
+                computed_at         TEXT NOT NULL,
+                PRIMARY KEY (window_id, index_ticker)
+            )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS seasonal_window_years (
+                window_id           TEXT NOT NULL,
+                index_ticker        TEXT NOT NULL,
+                start_date          TEXT NOT NULL,
+                end_date            TEXT NOT NULL,
+                year                INTEGER NOT NULL,
+                raw_return          REAL NOT NULL,
+                abnormal_return     REAL,
+                hit                 INTEGER,
+                PRIMARY KEY (window_id, index_ticker, start_date)
+            )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS seasonal_window_paths (
+                window_id           TEXT NOT NULL,
+                index_ticker        TEXT NOT NULL,
+                session_offset      INTEGER NOT NULL,
+                p25                 REAL,
+                median              REAL,
+                p75                 REAL,
+                failed_median       REAL,
+                PRIMARY KEY (window_id, index_ticker, session_offset)
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS source_profiles (
                 ticker            TEXT PRIMARY KEY,
                 source            TEXT,

@@ -38,6 +38,7 @@ LEVELS = [
     ("performance-analytics", "Portfolio Tearsheet"),
     ("portfolio-optimizer", "Portfolio Optimizer"),
     ("strategy-backtester", "Strategy Backtester"),
+    ("seasonal-windows", "Seasonal Windows"),
     ("stress-tester", "Stress Tester"),
     ("etf-predictor", "ETF Predictor"),
     ("sovereign-debt-auction", "Sovereign Debt Auction"),
@@ -3331,6 +3332,122 @@ CARDS = [
 <p>Instead, the monitor computes the average bid-to-cover ratio and average yield tail for the previous <em>6 auctions of that specific maturity</em>. This rolling baseline adapts to each maturity's own demand patterns and adjusts automatically for structural shifts in the Treasury market over time. An alert only fires when the current auction is meaningfully worse than the recent specific-maturity history — not just lower than some abstract universal standard.</p>
 <p>The 6-auction window is deliberately short. Using 12 or 24 auctions would make the baseline too slow to reflect current market conditions. Using only 2 or 3 would make it too volatile and noisy. Six auctions (typically covering 3–6 months for most maturities) provides a balance between recency and statistical stability.</p>
 <p>Reopened auctions are pooled with the original issue — a "29-year 10-month" reopening counts as a 30-year. Inflation-linked (TIPS) and floating-rate (FRN) auctions each get their own baseline, because their demand is not comparable with ordinary fixed-rate auctions.</p>""",
+    },
+    {
+        "term_key": "seasonal-radar",
+        "section_id": "seasonal-windows",
+        "term_title": "Seasonal Radar",
+        "question": "What does the percentage on a Seasonal Radar card mean?",
+        "answer": "A historical base rate: how often the window worked in past years, not a forecast",
+        "distractors": [
+            "The model's predicted probability that the window will work this time",
+            "The chance the index closes higher today",
+            "The share of the Portfolio currently exposed to the window",
+        ],
+        "explanation": """<p>The <strong>Seasonal Radar</strong> is a section of the <a href="/markets">Markets</a> page. It lists the calendar windows that are open today or open within the next 20 exchange sessions, each measured on its home index (for example the Santa Claus Rally on the S&amp;P 500 and the ISA &amp; SIPP Season on the FTSE 250). A card shows a countdown in exchange sessions together with the date, and how often the window has worked in the past.</p>
+<p>The percentage on a card is a <strong>historical base rate</strong>, not a forecast: the app has no model that predicts the next window. Click a card for the year-by-year results and the range of paths past occurrences took.</p>""",
+    },
+    {
+        "term_key": "seasonal-calendar",
+        "section_id": "seasonal-windows",
+        "term_title": "Seasonal Calendar",
+        "question": "Where does the Seasonal Calendar get its figures?",
+        "answer": "From statistics stored by the weekly Seasonal Windows job; the page itself never fetches data",
+        "distractors": [
+            "It downloads fresh prices every time the page opens",
+            "From analyst forecasts of each month's return",
+            "From the user's own transaction history",
+        ],
+        "explanation": """<p>The <strong>Seasonal Calendar</strong> is a page under Tools (<a href="/seasonal-calendar">/seasonal-calendar</a>). Pick an index and it shows a timeline of every window's dates this year, the three barometers, and a table of all windows with direction, usual dates, hit rate, median return, years measured and a verdict.</p>
+<p>The figures come from the weekly Seasonal Windows job, which downloads each index's full daily history and recomputes every window's statistics. The calendar reads stored results and never fetches data itself.</p>""",
+    },
+    {
+        "term_key": "seasonal-hit-rate",
+        "section_id": "seasonal-windows",
+        "term_title": "Seasonal Hit Rate",
+        "question": "Why is a seasonal window's return compared with the index's normal drift instead of with zero?",
+        "answer": "Because markets rise over time, so counting every positive window as a success would flatter bullish windows",
+        "distractors": [
+            "Because drift removes dividends from the return",
+            "Because zero is not a valid return for an index",
+            "Because the drift is the window's own average return",
+        ],
+        "explanation": """<p>The <strong>hit rate</strong> is the share of past occurrences in which a window did what its direction suggests, measured against the index's normal drift. Markets rise over time, so counting every positive window as a success would flatter bullish windows; the drift is what the index would have earned anyway.</p>
+<div class="rule">Abnormal return = window log return − window length in sessions × average daily log return over the up to 1,260 sessions before the window (at least 252 are needed). Bullish window: hit when abnormal return is above zero. Bearish window: hit when it is below zero.</div>
+<p>Three windows are measured differently. October Volatility compares the daily volatility inside the window with the previous 252 sessions and hits when it is higher. The January Effect is the small and mid cap index minus the large cap index. The barometers compare a signal with the rest of the year.</p>
+<p>Windows that repeat many times a year (Turn-of-the-Month, Pre-Holiday Drift, Post-Triple-Witching Week) count every occurrence, not every year. A hit rate is shown only once a window has at least 15 measured years.</p>""",
+    },
+    {
+        "term_key": "fading-seasonal-window",
+        "section_id": "seasonal-windows",
+        "term_title": "Fading Seasonal Window",
+        "question": "When is a seasonal window marked Fading?",
+        "answer": "When its 20-year hit rate is at least 60% but its recency-weighted rate is at least 20 points lower",
+        "distractors": [
+            "When its latest occurrence was a loss",
+            "When fewer than 15 years of history exist",
+            "When its q-value is above 0.10",
+        ],
+        "explanation": """<p>A window is marked <strong>Fading</strong> when its 20-year hit rate is at least 60% but its recency-weighted hit rate is at least 20 percentage points lower. The recency-weighted rate halves the weight of a year for every 3.5 years it lies in the past, so recent years count most.</p>
+<p>A fading window worked over the long run but has stopped working lately. That can mean the effect is being traded away once it is widely known, or that it was partly chance. The Fading badge takes precedence over Significant, because a long record that the recent years contradict is a weaker reason to expect the pattern.</p>""",
+    },
+    {
+        "term_key": "multiple-testing-seasonality-fdr",
+        "section_id": "seasonal-windows",
+        "term_title": "Multiple Testing in Seasonality (FDR)",
+        "question": "Why are seasonal p-values converted into Benjamini-Hochberg q-values?",
+        "answer": "Because testing many windows guarantees some look good by chance, and q-values control the share of false finds",
+        "distractors": [
+            "To convert p-values into hit rates",
+            "To give recent years more weight than old years",
+            "To remove outlier years from the median",
+        ],
+        "explanation": """<p>Testing many windows on many indices guarantees that some look good by chance alone. To limit that, each window gets a one-sided Wilcoxon signed-rank test on its abnormal returns, and the p-values of all tested windows are converted into <strong>q-values</strong> with the Benjamini-Hochberg method, which controls the false discovery rate.</p>
+<div class="rule">Significant = q-value below 0.10 and the median abnormal return points in the window's direction. A q-value of 0.10 means that about one in ten windows flagged Significant is expected to be a false find. Everything else with enough years is Not significant; fewer than 15 years is Too few years.</div>
+<p>The barometers and the Pre-Election Year are shown for context only: they are not tested and get no badge.</p>""",
+    },
+    {
+        "term_key": "santa-claus-rally-barometer",
+        "section_id": "seasonal-windows",
+        "term_title": "Santa Claus Rally & Barometer",
+        "question": "How is the Santa Claus Barometer judged a hit in a given year?",
+        "answer": "When the rally's sign and the return of the rest of the new year have the same sign",
+        "distractors": [
+            "When the rally beats the index's normal drift",
+            "When December ends higher than November",
+            "When the rally lasts more than 7 sessions",
+        ],
+        "explanation": """<p>The <strong>Santa Claus Rally</strong> covers the last 5 sessions of December and the first 2 of January. Explanations include the end of tax-loss selling, thin holiday order books and short-covering before year-end books close.</p>
+<p>The <strong>Santa Claus Barometer</strong> asks whether the rally's sign says something about the rest of the new year. Two sister signals work the same way: the First Five Days of January against the rest of the year, and the January Barometer (January against February to December). For each signal the Seasonal Calendar shows how often the rest of the year was up after an up reading and after a down reading.</p>
+<div class="rule">Barometer hit = the signal and the rest of the year have the same sign. Barometers have one reading per year, are not significance-tested and get no badge.</div>""",
+    },
+    {
+        "term_key": "turn-of-the-month",
+        "section_id": "seasonal-windows",
+        "term_title": "Turn-of-the-Month",
+        "question": "Why do Turn-of-the-Month statistics have far more occurrences than years?",
+        "answer": "The window repeats every month and each occurrence counts separately in its hit rate",
+        "distractors": [
+            "Because it is measured on twelve indices at once",
+            "Because it covers the whole of every month",
+            "Because the history is downloaded monthly",
+        ],
+        "explanation": """<p>The <strong>Turn-of-the-Month</strong> window is the last session of a month plus the first 3 sessions of the next. It repeats twelve times a year, so it has many more occurrences than annual windows. Payroll pension contributions, dividend reinvestment and monthly model-portfolio inflows arrive on fixed dates, which is the usual explanation.</p>
+<p>Every occurrence counts separately in its hit rate, so the number of occurrences is far larger than the number of years shown.</p>""",
+    },
+    {
+        "term_key": "isa-sipp-season",
+        "section_id": "seasonal-windows",
+        "term_title": "ISA & SIPP Season",
+        "question": "Which UK deadline explains the ISA & SIPP Season?",
+        "answer": "The 5 April deadline to use the tax year's ISA and SIPP allowances",
+        "distractors": [
+            "The 31 January self-assessment deadline",
+            "The end of the UK financial reporting year in December",
+            "The quarterly dividend payment dates",
+        ],
+        "explanation": """<p>The <strong>ISA &amp; SIPP Season</strong> runs from 20 February to 15 April and is measured on the FTSE 250 and the FTSE 100. UK ISA and SIPP allowances must be used by 5 April, and new-year allowances are often paid in on 6 April, so contributions can support UK shares in the weeks before.</p>
+<p>Like the other windows it is judged against the index's normal drift, and its hit rate is a historical base rate, not a forecast.</p>""",
     },
     {
         "term_key": "built-in-accounts-what-it-solves",

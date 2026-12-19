@@ -622,6 +622,11 @@ async function saveSettings(silent = false) {
                 "ENABLED": document.getElementById('SECTOR_PERFORMANCE_ENABLED').checked,
                 "INTERVAL_MINUTES": parseInt(document.getElementById('SECTOR_PERFORMANCE_INTERVAL').value) || 60
             },
+            "SEASONALITY": {
+                "ENABLED": document.getElementById('SEASONALITY_ENABLED').checked,
+                "DAYS": [document.getElementById('SEASONALITY_DAY').value],
+                "TIME": document.getElementById('SEASONALITY_TIME').value
+            },
             "DATA_SOURCE_COLLECTOR": {
                 "ENABLED": document.getElementById('DATA_SOURCE_COLLECTOR_ENABLED').checked,
                 "TIME": document.getElementById('DATA_SOURCE_COLLECTOR_TIME').value

@@ -46,6 +46,7 @@ FORENSIC_DIR = DATA_DIR / "fundamentals" / "quarterly"
 LSEDATA_STATEMENTS_DIR = DATA_DIR / "fundamentals" / "lsedata_statements"
 ANOMALY_MODELS_DIR = DATA_DIR / "anomaly_models"
 BACKTEST_HISTORY_DIR = DATA_DIR / "backtest_history"
+SEASONAL_HISTORY_DIR = DATA_DIR / "seasonal_history"
 BACKTEST_RUNS_DIR = DATA_DIR / "strategy_backtests"
 
 DB_PATH = DATA_DIR / "analysis.db"
@@ -60,6 +61,7 @@ FORENSIC_DIR.mkdir(parents=True, exist_ok=True)
 LSEDATA_STATEMENTS_DIR.mkdir(parents=True, exist_ok=True)
 ANOMALY_MODELS_DIR.mkdir(parents=True, exist_ok=True)
 BACKTEST_HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+SEASONAL_HISTORY_DIR.mkdir(parents=True, exist_ok=True)
 BACKTEST_RUNS_DIR.mkdir(parents=True, exist_ok=True)
 
 PORT = 8090
@@ -437,6 +439,11 @@ DEFAULT_CONFIG = {
         "SECTOR_PERFORMANCE": {
             "ENABLED": True,
             "INTERVAL_MINUTES": 60
+        },
+        "SEASONALITY": {
+            "ENABLED": True,
+            "DAYS": ["sun"],
+            "TIME": "07:30"
         },
         "DATA_SOURCE_COLLECTOR": {
             "ENABLED": True,
