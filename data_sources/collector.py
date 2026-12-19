@@ -10,7 +10,7 @@ from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_REC
 from data_sources import bar_fills, dividends, earnings, finviz, lsedata, statements, yields
 from data_sources.registry import DAILY_BARS_ORDER, market_of
 from data_sources.splice import iso_days, yahoo_bars
-from data_sources.symbol_checks import names_agree, prices_agree
+from data_sources.symbol_checks import names_agree, prices_agree, redirect_recent
 from data_sources.types import Market
 from db import data_source_stores as stores
 from db import data_sources as store
@@ -116,7 +116,7 @@ def _as_of_date(page: finviz.QuotePage) -> str:
 
 
 def _empty_counts() -> dict:
-    return {"tickers": 0, "stored": 0, "not_listed": 0, "skipped_not_listed": 0, "unverified": 0, "failed": 0,
+    return {"tickers": 0, "stored": 0, "not_listed": 0, "skipped_not_listed": 0, "skipped_redirected": 0, "unverified": 0, "failed": 0,
             "snapshots": 0, "analyst_actions": 0, "insider_transactions": 0, "earnings_events": 0, "stopped": None,
             "bar_gaps": 0, "bars_filled": 0, "bar_tickers_filled": 0, "bar_gaps_left": 0, "finviz_off": None, "calendar_dates": None, "calendar_failed": False,
             "ran": False, "symbols_checked": 0, "symbols_verified": 0, "symbols_failed": 0, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None,
@@ -213,10 +213,14 @@ def unavailable() -> Optional[str]:
 def _collect_pages(tickers: list[str], counts: dict) -> list:
     """Stores every ticker's page; returns the (page, settled bars) whose newest session is missing from data/historical."""
     lacking = []
+    redirected = store.redirected_symbols(SOURCE, tickers)
     for ticker in tickers:
         now = datetime.now(timezone.utc)
         if _recently_not_listed(ticker, now):
             counts["skipped_not_listed"] += 1
+            continue
+        if redirect_recent(redirected.get(ticker), now):
+            counts["skipped_redirected"] += 1
             continue
         reason = _finviz_unavailable()
         if reason:
@@ -372,6 +376,7 @@ def summary(counts: dict) -> str:
                 f"{counts['insider_transactions']} insider trades, {counts['earnings_events']} earnings events)")
         extras = [f"{counts[k]} {label}" for k, label in (
             ("not_listed", "not listed on finviz"), ("skipped_not_listed", "skipped (not listed, re-checked weekly)"),
+            ("skipped_redirected", "skipped (page redirected, re-checked weekly)"),
             ("unverified", "not matching the local name or prices"), ("failed", "failed")) if counts[k]]
         if extras:
             text += ", " + ", ".join(extras)

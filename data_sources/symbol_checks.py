@@ -1,12 +1,21 @@
 """Checks that a source's symbol names the same listing as the local Yahoo data (name words and recent closes); used by every adapter's symbol verification."""
 import re
+from datetime import datetime, timedelta
 from typing import Optional
 
 import pandas as pd
 
+from constants import DATA_SOURCE_REDIRECT_RETRY_DAYS
+from time_engine import parse_stored_utc
+
 VERIFY_OVERLAP_DAYS = 3
 VERIFY_PRICE_TOLERANCE = 0.05
 _NAME_NOISE = frozenset({"plc", "p", "l", "c", "ltd", "limited", "group", "the", "inc", "holdings", "co", "company", "and", "corp", "corporation", "sa", "nv", "se", "ag", "trust", "fund"})
+
+
+def redirect_recent(redirected_at: Optional[str], now: datetime) -> bool:
+    """True while a source's quote page for a ticker redirected less than DATA_SOURCE_REDIRECT_RETRY_DAYS ago: the ticker is not asked again."""
+    return bool(redirected_at) and now - parse_stored_utc(redirected_at) < timedelta(days=DATA_SOURCE_REDIRECT_RETRY_DAYS)
 
 
 def _name_words(name: Optional[str]) -> set:
