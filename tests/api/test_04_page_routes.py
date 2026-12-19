@@ -150,7 +150,7 @@ def test_settings_inline_handlers_resolve_to_loaded_scripts(client):
                     "forensic-screener-card"):
         assert f'id="{card_id}"' in resp.text
     scripts = re.findall(r'<script src="/static/js/([\w.]+\.js)', resp.text)
-    for name in ("settings_system.js", "settings_account.js", "settings_backup.js"):
+    for name in ("settings_system.js", "settings_data_sources.js", "settings_account.js", "settings_backup.js"):
         assert name in scripts
     static_js = Path(__file__).resolve().parents[2] / "static" / "js"
     source = "\n".join((static_js / name).read_text(encoding="utf-8") for name in scripts)
