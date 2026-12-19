@@ -1563,3 +1563,33 @@ def test_migrate_db_rebuilds_quant_signal_scores_from_score_history_once():
         conn.execute("DELETE FROM score_history WHERE ticker = ?", (ticker,))
         conn.commit()
         conn.close()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("market_pulse_cache", "data_migrations")
+def test_migrate_db_clears_unstamped_pulse_market_state_once():
+    conn = _conn()
+    try:
+        conn.execute("DELETE FROM data_migrations WHERE name = 'market_pulse_unstamped_market_state_cleared'")
+        conn.executemany(
+            "INSERT OR REPLACE INTO market_pulse_cache (ticker, market_state, market_state_updated_at) VALUES (?, ?, ?)",
+            [("ZZPULSE1", "REGULAR", None), ("ZZPULSE2", "REGULAR", 1_700_000_000.0), ("ZZPULSE3", None, None)],
+        )
+        conn.commit()
+        db_schema.migrate_db(conn, conn.cursor())
+
+        def states():
+            return {r["ticker"]: (r["market_state"], r["market_state_updated_at"]) for r in conn.execute(
+                "SELECT ticker, market_state, market_state_updated_at FROM market_pulse_cache WHERE ticker LIKE 'ZZPULSE%'")}
+
+        assert states() == {"ZZPULSE1": (None, None), "ZZPULSE2": ("REGULAR", 1_700_000_000.0), "ZZPULSE3": (None, None)}
+        assert conn.execute("SELECT 1 FROM data_migrations WHERE name = 'market_pulse_unstamped_market_state_cleared'").fetchone()
+
+        conn.execute("UPDATE market_pulse_cache SET market_state = 'PRE' WHERE ticker = 'ZZPULSE1'")
+        conn.commit()
+        db_schema.migrate_db(conn, conn.cursor())
+        assert states()["ZZPULSE1"] == ("PRE", None)
+    finally:
+        conn.execute("DELETE FROM market_pulse_cache WHERE ticker LIKE 'ZZPULSE%'")
+        conn.commit()
+        conn.close()
