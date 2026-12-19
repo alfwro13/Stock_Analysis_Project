@@ -855,6 +855,101 @@ class TestGetQuoteSnapshot:
         assert result is None
 
 
+class TestGetQuoteSnapshotChartFallback:
+    """An index whose .info raises (yfinance's trailing-PEG request 404s) gets a price-only snapshot from chart metadata."""
+
+    def setup_method(self):
+        self.eng = YahooEngine()
+
+    @staticmethod
+    def _ticker(meta=None, meta_error=None):
+        tk = MagicMock()
+        type(tk).info = property(lambda self: (_ for _ in ()).throw(RuntimeError("Failed to generate key for symbol=^HSI")))
+        if meta_error:
+            tk.get_history_metadata.side_effect = meta_error
+        else:
+            tk.get_history_metadata.return_value = meta
+        return tk
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_info_failure_builds_snapshot_from_chart_metadata(self, mock_ctx, caplog):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        meta = {"regularMarketPrice": 25500.0, "previousClose": 25000.0, "chartPreviousClose": 24000.0,
+                "regularMarketTime": pd.Timestamp("2026-12-14 08:00", tz="UTC")}
+
+        with patch("data_sources.yahoo_engine.yf.Ticker", return_value=self._ticker(meta)), caplog.at_level("DEBUG"):
+            result = self.eng.get_quote_snapshot("^HSI")
+
+        assert result["regular_price"] == 25500.0
+        assert result["regular_previous_close"] == 25000.0
+        assert result["regular_change"] == 500.0
+        assert result["regular_change_pct"] == pytest.approx(2.0)
+        assert result["regular_market_time"] == pd.Timestamp("2026-12-14 08:00", tz="UTC").timestamp()
+        assert result["market_state"] is None
+        assert all(v is None for k, v in result.items() if k.startswith(("pre_market", "post_market")))
+        assert [r.levelname for r in caplog.records if "^HSI" in r.getMessage()] == ["WARNING"]
+        assert not any(r.exc_info for r in caplog.records)
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_no_snapshot_without_previous_close(self, mock_ctx):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+
+        with patch("data_sources.yahoo_engine.yf.Ticker", return_value=self._ticker({"regularMarketPrice": 100.0, "chartPreviousClose": 90.0})):
+            result = self.eng.get_quote_snapshot("^AXJO")
+
+        assert result is None
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_fallback_snapshot_is_cached(self, mock_ctx):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+
+        with patch("data_sources.yahoo_engine.yf.Ticker", return_value=self._ticker({"regularMarketPrice": 100.0, "previousClose": 98.0})) as tk_cls:
+            self.eng.get_quote_snapshot("^HSI")
+            self.eng.get_quote_snapshot("^HSI")
+
+        assert tk_cls.call_count == 2
+
+    @pytest.mark.parametrize("meta,meta_error", [({}, None), ({"regularMarketPrice": None}, None), (None, RuntimeError("boom")), ({"regularMarketPrice": 100.0}, None)])
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_both_failing_returns_none_with_one_warning(self, mock_ctx, caplog, meta, meta_error):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+
+        with patch("data_sources.yahoo_engine.yf.Ticker", return_value=self._ticker(meta, meta_error)), caplog.at_level("DEBUG"):
+            result = self.eng.get_quote_snapshot("GSPX.L")
+
+        assert result is None
+        assert [r.levelname for r in caplog.records if "GSPX.L" in r.getMessage()] == ["WARNING"]
+        assert not any(r.exc_info for r in caplog.records)
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_working_info_never_touches_chart_metadata(self, mock_ctx):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+
+        with patch("data_sources.yahoo_engine.yf.Ticker") as tk_cls:
+            tk_cls.return_value.info = {"marketState": "REGULAR", "regularMarketPrice": 101.5}
+            result = self.eng.get_quote_snapshot("AAPL")
+
+        assert result["market_state"] == "REGULAR"
+        tk_cls.return_value.get_history_metadata.assert_not_called()
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_rate_limited_info_does_not_fall_back(self, mock_ctx, caplog):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        tk = MagicMock()
+        type(tk).info = property(lambda self: (_ for _ in ()).throw(yahoo_engine_module._RateLimitedError("429")))
+
+        with patch("data_sources.yahoo_engine.yf.Ticker", return_value=tk):
+            assert self.eng.get_quote_snapshot("^HSI") is None
+
+        tk.get_history_metadata.assert_not_called()
+
+
 class TestGetOptionsExpirations:
 
     def setup_method(self):
