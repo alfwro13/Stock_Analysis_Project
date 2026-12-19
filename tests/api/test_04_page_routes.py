@@ -2748,6 +2748,15 @@ def test_account_request_timing_keeps_response_contract(client):
     assert "metrics;dur=" in response.headers["Server-Timing"]
 
 
+def test_holdings_list_timing_reports_handler_and_refresh_stages(client):
+    response = client.get("/api/accounts/holdings-list")
+    assert response.status_code == 200
+    assert response.json()["status"] == "success"
+    timing = response.headers["Server-Timing"]
+    for stage in ("handler", "price_refresh", "refresh_config", "held_tickers", "refresh_check", "metrics"):
+        assert f"{stage};dur=" in timing
+
+
 def test_intraday_timing_measures_stubbed_upstream(client):
     import time
 

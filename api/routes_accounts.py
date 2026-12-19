@@ -971,9 +971,12 @@ def maybe_trigger_price_refresh(background_tasks: BackgroundTasks) -> None:
     Yahoo Finance on every call — the same needs_refresh pattern GET /api/market-pulse already
     uses for the live-ticking widget, extended here to cover every held ticker rather than only
     ones rendered on screen."""
-    refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
-    tickers = held_tickers_lightweight()
-    stale = tickers_needing_refresh(tickers, refresh_rate)
+    with measure_request_stage("refresh_config"):
+        refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
+    with measure_request_stage("held_tickers"):
+        tickers = held_tickers_lightweight()
+    with measure_request_stage("refresh_check"):
+        stale = tickers_needing_refresh(tickers, refresh_rate)
     if stale:
         background_tasks.add_task(fetch_and_save_pulse, stale)
         background_tasks.add_task(queue_portfolio_totals_refresh)
@@ -1007,10 +1010,12 @@ def api_accounts_list_with_metrics(background_tasks: BackgroundTasks):
 @accounts_router.get("/accounts/holdings-list")
 def api_holdings_list(background_tasks: BackgroundTasks):
     try:
-        maybe_trigger_price_refresh(background_tasks)
-        with persisted_fx_reads(), measure_request_stage("metrics"):
-            result = cached_holdings_list()
-        return JSONResponse(content={"status": "success", **result})
+        with measure_request_stage("handler"):
+            with measure_request_stage("price_refresh"):
+                maybe_trigger_price_refresh(background_tasks)
+            with persisted_fx_reads(), measure_request_stage("metrics"):
+                result = cached_holdings_list()
+            return JSONResponse(content={"status": "success", **result})
     except Exception as e:
         logger.error("api_holdings_list failed: %s", e)
         return _error_500(e)
