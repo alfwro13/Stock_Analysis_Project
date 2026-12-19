@@ -3447,3 +3447,37 @@ def test_stock_detail_page_renders_neither_label_when_price_vs_sma_is_unknown(cl
     _seed_sma_ticker("ZZSMAPAGE2", 100.0, None, None)
     text = _stock_page_text(client, "ZZSMAPAGE2")
     assert "SMA 50:" in text and "&#9650; Above" not in text and "&#9660; Below" not in text
+
+
+def _seed_index_quant_rows(ticker, rows):
+    from db.database import get_connection
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM quant_signals WHERE ticker = ?", (ticker,))
+        for day, score in rows:
+            conn.execute(
+                "INSERT INTO quant_signals (ticker, date, close_price, composite_score) VALUES (?, ?, 100.0, ?)",
+                (ticker, day, score),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.pages
+@pytest.mark.restore_tables("quant_signals")
+def test_index_detail_shows_latest_non_null_quant_score_when_newest_row_is_unscored(client):
+    _seed_index_quant_rows("^ZZIDXSCORE", [("2026-12-16", 71.5), ("2026-12-17", None)])
+    resp = client.get("/index/%5EZZIDXSCORE")
+    assert resp.status_code == 200
+    assert "Quant Score:" in resp.text
+    assert "<strong>71.5</strong>" in resp.text
+
+
+@pytest.mark.pages
+@pytest.mark.restore_tables("quant_signals")
+def test_index_detail_hides_quant_score_when_no_row_is_scored(client):
+    _seed_index_quant_rows("^ZZIDXNOSCORE", [("2026-12-16", None), ("2026-12-17", None)])
+    resp = client.get("/index/%5EZZIDXNOSCORE")
+    assert resp.status_code == 200
+    assert "Quant Score:" not in resp.text
