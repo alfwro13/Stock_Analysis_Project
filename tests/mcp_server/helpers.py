@@ -130,3 +130,29 @@ def prompt_text(response):
 def prompt_error(response):
     assert response.status_code == 200, response.text
     return response.json()["error"]["message"]
+
+
+SEASONAL_COMPUTED_AT = "2026-12-14 03:10:00"
+
+
+def seasonal_stat(badge="Significant", hit_rate=0.72347, recent_hit_rate=0.6, median_return=0.01234, years=30):
+    return {"instances": years, "years": years, "hit_rate": hit_rate, "recent_hit_rate": recent_hit_rate, "median_return": median_return,
+            "badge": badge, "computed_at": SEASONAL_COMPUTED_AT}
+
+
+def seasonal_card(window_id="santa_claus_rally", name="Santa Claus Rally", kind="bullish", index="^GSPC", active=False, stats=None, pooled=False, info_only=False, so_far=None):
+    if active:
+        state = {"status": "active", "start": "2026-12-24", "end": "2027-01-05", "day": 3, "sessions": 7}
+    else:
+        state = {"status": "upcoming", "next": {"start": "2026-12-24", "end": "2027-01-05", "sessions": 7, "sessions_until": 4}}
+    return {"window_id": window_id, "name": name, "kind": kind, "pooled": pooled, "info_only": info_only, "index": index, "state": state,
+            "stats": stats, "current": {"return": so_far} if active and so_far is not None else None}
+
+
+@contextmanager
+def seasonal_data(cards, stats=None, computed_at=SEASONAL_COMPUTED_AT):
+    from unittest.mock import patch
+
+    with patch("mcp_server.seasonal.radar", return_value={"cards": cards, "computed_at": computed_at}), \
+         patch("mcp_server.seasonal.stored_stats", return_value=stats or {}):
+        yield

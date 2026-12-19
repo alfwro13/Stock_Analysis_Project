@@ -66,6 +66,10 @@ COMPOSITE_SCORE_UNITS = "-100 to +100 Quant Scan composite score (negative is be
 DEBT_TO_EQUITY_UNITS = "Yahoo's scale: 30 means 30% (not 0.30)"
 PEG_UNITS = "the dashboard's PEG: P/E / (earnings growth + dividend yield); 1.0 or below is Lynch's fair value; not computed when last quarter's earnings growth is over 100%"
 NEXT_EARNINGS_UNITS = "YYYY-MM-DD; null when unknown or Yahoo has no date after the last report (never a past date)"
+SEASONAL_FIGURES_UNITS = (
+    "past base rates, not forecasts: hit_rate fraction 0-1 of past occurrences beating the index's trailing drift "
+    "(bearish: falling short; volatility: higher volatility); badge Significant passed the false-discovery test"
+)
 VOLUME_SURGE_UNITS = "1 when the latest volume is over 1.5x its 20-day average, else 0"
 LIST_SCOPE_UNITS = "all, new (neither held nor watched), watchlist (watched, not held) or portfolio (held); each row carries list (held wins over watched). New rows follow the Settings Freetrade switch"
 IMPLIED_FCF_CAGR_UNITS = (

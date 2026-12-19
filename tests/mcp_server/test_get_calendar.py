@@ -10,7 +10,7 @@ from db.database import add_transaction, create_account, get_connection
 from db.account_store import add_watchlist_item, get_watchlist_account
 from scheduling.scheduler_engine import job_label
 
-from .helpers import ACCOUNT_TABLES, call, emptied_tables, rpc, table_counts, tool_data
+from .helpers import ACCOUNT_TABLES, SEASONAL_COMPUTED_AT, call, emptied_tables, rpc, seasonal_card, seasonal_data, seasonal_stat, table_counts, tool_data
 
 HELD, WATCHED, FAR, UNKNOWN, PAST = "ZZCALH", "ZZCALW", "ZZCALF", "ZZCALU", "ZZCALP"
 _TICKERS = (HELD, WATCHED, FAR, UNKNOWN, PAST)
@@ -508,6 +508,85 @@ class TestArgumentsAndCaps:
             conn.close()
         macro = _calendar(mcp_client)["data"]["macro_events"]
         assert len(macro["rows"]) == MCP_CALENDAR_MAX_ROWS and macro["truncated"] is True
+
+
+class TestSeasonalWindows:
+    def test_a_row_carries_the_dates_the_sessions_and_the_figures_with_null_keys_left_out(self, mcp_client, calendar):
+        card = seasonal_card(stats=seasonal_stat())
+        with seasonal_data([card]):
+            part = _calendar(mcp_client)["data"]["seasonal_windows"]
+        assert part["rows"] == [{
+            "name": "Santa Claus Rally", "kind": "bullish", "index": "^GSPC", "status": "upcoming", "start": "2026-12-24", "end": "2027-01-05",
+            "sessions": 7, "sessions_until": 4, "hit_rate": 0.723, "recent_hit_rate": 0.6, "median_return": 0.0123, "years": 30, "badge": "Significant",
+        }]
+        assert part["truncated"] is False and part["as_of"] == "2026-12-14T03:10:00Z"
+
+    def test_an_open_window_has_its_day_and_return_so_far_and_no_sessions_until(self, mcp_client, calendar):
+        card = seasonal_card(active=True, stats=seasonal_stat(), so_far=0.0123456, pooled=True, info_only=True)
+        with seasonal_data([card]):
+            row = _calendar(mcp_client)["data"]["seasonal_windows"]["rows"][0]
+        assert row["status"] == "active" and row["day"] == 3 and row["sessions"] == 7 and row["so_far"] == 0.0123
+        assert row["pooled"] is True and row["context_only"] is True and "sessions_until" not in row
+
+    def test_a_window_with_too_few_years_leaves_out_the_hit_rates(self, mcp_client, calendar):
+        with seasonal_data([seasonal_card(stats=seasonal_stat(badge="Too few years", years=4))]):
+            row = _calendar(mcp_client)["data"]["seasonal_windows"]["rows"][0]
+        assert row["years"] == 4 and row["badge"] == "Too few years"
+        assert not {"hit_rate", "recent_hit_rate", "median_return"} & set(row)
+
+    def test_a_window_without_statistics_has_no_figures(self, mcp_client, calendar):
+        with seasonal_data([seasonal_card(stats=None)]):
+            row = _calendar(mcp_client)["data"]["seasonal_windows"]["rows"][0]
+        assert not {"hit_rate", "years", "badge"} & set(row)
+
+    def test_a_us_window_also_measured_on_the_ftse_gets_a_uk_block(self, mcp_client, calendar):
+        stats = {("santa_claus_rally", "^FTSE"): seasonal_stat(hit_rate=0.55, recent_hit_rate=0.5, median_return=0.004, years=25, badge="Not significant")}
+        with seasonal_data([seasonal_card(stats=seasonal_stat())], stats):
+            row = _calendar(mcp_client)["data"]["seasonal_windows"]["rows"][0]
+        assert row["uk"] == {"index": "^FTSE", "hit_rate": 0.55, "recent_hit_rate": 0.5, "median_return": 0.004, "years": 25, "badge": "Not significant"}
+
+    def test_no_uk_block_without_a_ftse_statistic_or_for_a_london_primary_window(self, mcp_client, calendar):
+        with seasonal_data([seasonal_card(stats=seasonal_stat())]):
+            assert "uk" not in _calendar(mcp_client)["data"]["seasonal_windows"]["rows"][0]
+        london = seasonal_card("sell_in_may_st_leger", "Sell in May to St Leger", "bearish", "^FTSE", stats=seasonal_stat())
+        with seasonal_data([london], {("sell_in_may_st_leger", "^FTMC"): seasonal_stat()}):
+            assert "uk" not in _calendar(mcp_client)["data"]["seasonal_windows"]["rows"][0]
+
+    def test_rows_are_capped_and_say_truncated(self, mcp_client, calendar):
+        cards = [seasonal_card(name=f"Window {i}", stats=seasonal_stat()) for i in range(MCP_CALENDAR_MAX_ROWS + 3)]
+        with seasonal_data(cards):
+            part = _calendar(mcp_client)["data"]["seasonal_windows"]
+        assert len(part["rows"]) == MCP_CALENDAR_MAX_ROWS and part["truncated"] is True
+
+    def test_the_days_argument_sets_the_calendar_day_horizon(self, mcp_client, calendar):
+        with patch("mcp_server.seasonal.radar", return_value={"cards": [], "computed_at": SEASONAL_COMPUTED_AT}) as radar, patch("mcp_server.seasonal.stored_stats", return_value={}):
+            _calendar(mcp_client, days=12)
+        radar.assert_called_once_with(until_days=12)
+
+    def test_no_statistics_and_no_pending_feature_is_listed_as_missing(self, mcp_client, calendar):
+        with seasonal_data([], computed_at=None), patch("mcp_server.seasonal.freshness.pending", return_value=None):
+            body = _calendar(mcp_client)
+        assert "Seasonal window statistics have not been computed yet" in body["missing"] and body["incomplete"] is True
+        assert body["data"]["seasonal_windows"]["rows"] == [] and body["data"]["seasonal_windows"]["as_of"] is None
+
+    def test_a_pending_feature_is_not_a_missing_line(self, mcp_client, calendar):
+        pending = {"feature": "Seasonal Windows", "reason": "new", "next_update": None}
+        with seasonal_data([], computed_at=None), patch("mcp_server.seasonal.freshness.pending", return_value=pending):
+            body = _calendar(mcp_client)
+        assert "Seasonal window statistics have not been computed yet" not in body["missing"]
+
+    def test_the_part_does_not_move_the_envelope_as_of(self, mcp_client, calendar):
+        with seasonal_data([], computed_at=None):
+            without = _calendar(mcp_client)["as_of"]
+        with seasonal_data([seasonal_card(stats=seasonal_stat())], computed_at="2030-01-01 00:00:00"):
+            assert _calendar(mcp_client)["as_of"] == without
+
+    def test_the_units_explain_the_part(self, mcp_client, calendar):
+        with seasonal_data([seasonal_card(stats=seasonal_stat())]):
+            units = _calendar(mcp_client)["units"]
+        assert {"seasonal_windows", "seasonal_windows.kind", "seasonal_windows.median_return", "seasonal_windows.day",
+                "seasonal_windows.so_far", "seasonal_windows.badge"} <= set(units)
+        assert "not forecasts" in units["seasonal_windows"]
 
 
 class TestEmptyAndReadOnly:

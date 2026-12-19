@@ -28,7 +28,7 @@ def deploy_cash(
         f'3. Call get_holdings(account="{scope}") for the positions I could top up and their weights.\n'
         f'4. Call get_xray(account="{scope}") for the sector, currency, continent and concentration weights and the target breaches the cash could ease.\n'
         "5. Call get_heat_index() for the current Portfolio Heat Index (it always covers all accounts combined).\n"
-        "6. Call get_market_regime() for the market regime, stress and Fear & Greed.\n"
+        "6. Call get_market_regime() for the market regime, stress, Fear & Greed and the seasonal windows open now (a Significant one may argue for buying in stages, never for a buy on its own).\n"
         "7. Call get_watchlist(only_buy_recommended=true) for the tickers I already watch that the dashboard rates a buy.\n"
         f'8. Call find_candidates(goal="diversify", account="{scope}") for tickers I neither hold nor watch that would spread the portfolio.\n'
         f"9. Pick the two or three best options across steps 3, 7 and 8. Call research_tickers(tickers=[...]) for the ones whose data is missing or behind, {RESEARCH_STEP_TEXT}\n"

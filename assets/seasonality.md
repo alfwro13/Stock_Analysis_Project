@@ -15,15 +15,15 @@ Code: `markets/seasonality_engine.py` (window definitions, statistics, storage, 
 
 | Index | Ticker | Windows measured on it |
 |---|---|---|
-| S&P 500 | `^GSPC` | all windows except the January Effect and the ISA & SIPP Season |
-| Nasdaq 100 | `^NDX` | all windows except the January Effect and the ISA & SIPP Season |
-| Russell 2000 | `^RUT` | all windows except the ISA & SIPP Season |
-| FTSE 100 | `^FTSE` | all windows except the four US-only windows and the January Effect |
-| FTSE 250 | `^FTMC` | all windows except the four US-only windows |
-| DAX | `^GDAXI` | all windows except the four US-only windows, the January Effect and the ISA & SIPP Season |
-| Euro Stoxx 50 | `^STOXX50E` | all windows except the four US-only windows, the January Effect and the ISA & SIPP Season |
+| S&P 500 | `^GSPC` | all windows except the January Effect, the ISA & SIPP Season and Sell in May to St Leger |
+| Nasdaq 100 | `^NDX` | all windows except the January Effect, the ISA & SIPP Season and Sell in May to St Leger |
+| Russell 2000 | `^RUT` | all windows except the ISA & SIPP Season and Sell in May to St Leger |
+| FTSE 100 | `^FTSE` | all windows except the four US-only windows and the January Effect (includes Sell in May to St Leger) |
+| FTSE 250 | `^FTMC` | all windows except the four US-only windows (includes Sell in May to St Leger) |
+| DAX | `^GDAXI` | all windows except the four US-only windows, the January Effect, the ISA & SIPP Season and Sell in May to St Leger |
+| Euro Stoxx 50 | `^STOXX50E` | all windows except the four US-only windows, the January Effect, the ISA & SIPP Season and Sell in May to St Leger |
 
-US-only windows are April Tailwind, Early-July Bounce, Post-Triple-Witching Week and Pre-Election Year. The January Effect is measured only on `^RUT` and `^FTMC`; the ISA & SIPP Season only on `^FTMC` and `^FTSE`. The Seasonal Radar shows each window on the first index of its list: the S&P 500 for every window measured on all indices or only on US indices, the Russell 2000 for the January Effect and the FTSE 250 for the ISA & SIPP Season. The Seasonal Calendar shows every index.
+US-only windows are April Tailwind, Early-July Bounce, Post-Triple-Witching Week and Pre-Election Year. The January Effect is measured only on `^RUT` and `^FTMC`; the ISA & SIPP Season only on `^FTMC` and `^FTSE`; Sell in May to St Leger only on `^FTSE` and `^FTMC` (UK-only). The Seasonal Radar shows each window on the first index of its list: the S&P 500 for every window measured on all indices or only on US indices, the Russell 2000 for the January Effect, the FTSE 250 for the ISA & SIPP Season and the FTSE 100 for Sell in May to St Leger. The Seasonal Calendar shows every index.
 
 Index names and exchanges come from the market ticker registry; sessions come from the exchange calendar (`time_engine.exchange_sessions(exchange, start, end)`, which falls back to Monday to Friday for an unmapped exchange).
 
@@ -45,6 +45,7 @@ A window is a span of consecutive trading sessions of the index's own bar dates.
 | Pre-Holiday Drift | bullish | the 2 sessions before each exchange holiday, a gap of one or two weekdays without a session (pooled) | all |
 | September Effect | bearish | 1 to 30 September | all |
 | Sell in May | bearish | 1 May to 31 October | all |
+| Sell in May to St Leger | bearish | 1 May to St Leger's Day, the UK form of the saying (see below) | `^FTSE`, `^FTMC` |
 | October Volatility | volatility | 1 to 28 October; measures volatility, not direction | all |
 | Post-Triple-Witching Week | bearish | the 5 sessions after the third Friday of March, June, September and December (pooled) | US |
 | February Slump | bearish | 1 February to 28/29 February | all |
@@ -52,6 +53,8 @@ A window is a span of consecutive trading sessions of the index's own bar dates.
 | Santa Claus Barometer | barometer | Santa Claus Rally sign against the rest of the new year | all |
 | First Five Days | barometer | first 5 sessions of January against the rest of the year | all |
 | January Barometer | barometer | January against February to December | all |
+
+The St Leger window ends on the last session on or before St Leger's Day, the Saturday from 10 to 16 September on which Doncaster runs the St Leger; its start matches like a date-range window. On the two UK indices it runs beside Sell in May (1 May to 31 October), and the two windows overlap. Each window added to the tested set shifts every q-value slightly on the next weekly run.
 
 A date-range window matches the first session on or after its start date and the last session on or before its end date; an occurrence is skipped when either end lies more than 7 calendar days from the target (for example a gap in the history).
 
@@ -148,5 +151,16 @@ All four are session-cookie routes and are not in `api.deps.API_KEY_ROUTES`. Sha
 - **Pooled windows count per occurrence**, not per year (see §2).
 - **Small samples.** An annual window has one occurrence per year, so even the S&P 500 has well under 100 observations per window; a hit rate of 60% over 30 years is weak evidence. The q-value exists to make that visible.
 - **Past patterns can fade.** A pattern that was found in old data can be traded away once known; the Fading badge flags a recent drop.
-- **Overlapping windows are not independent.** Windows that share days (Best Six Months and the Santa Claus Rally, for example) are tested separately, and the q-value correction does not model that overlap.
+- **Overlapping windows are not independent.** Windows that share days (Best Six Months and the Santa Claus Rally, or Sell in May and Sell in May to St Leger, for example) are tested separately, and the q-value correction does not model that overlap.
 - **Historical base rates, not predictions.** The figures say how often a window worked, not whether it will work this time.
+
+---
+
+## 9. MCP Server
+
+Two MCP tools read the stored statistics (`mcp_server/seasonal.py`, shared by both; `assets/mcp_integration.md`). Neither fetches, and both use `markets.seasonality_reads.radar()` and `stored_stats()`.
+
+- `get_calendar` returns the part `seasonal_windows`: windows open today or opening within `days` calendar days, each on its main index as on the Radar, plus a `uk` block with the FTSE 100 or FTSE 250 figures where a US-primary window is also measured there. Each row has `name`, `kind`, `index`, `status`, `start`, `end`, `day`, `sessions`, `sessions_until`, `so_far`, `pooled`, `context_only`, `hit_rate`, `recent_hit_rate`, `median_return`, `years` and `badge`; a Too few years row has no hit rates. Rows are capped, with `truncated`.
+- `get_market_regime` returns the same part with only the windows open today.
+- The part's `as_of` is when the weekly statistics were computed and its freshness is judged against the Seasonal Windows job; it does not age the rest of the answer. Until the job first succeeds after a deploy, the answer lists "Seasonal Windows" in `pending_features`.
+- The skill `investing-principles` holds the one rule for weighing seasonal windows: only Significant counts, never the sole reason for a trade, quote the years, use the holding's own market index (the `uk` block for London tickers).

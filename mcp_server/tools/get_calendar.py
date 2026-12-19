@@ -14,7 +14,8 @@ from utils import is_iso_date
 
 from .. import freshness
 from ..discovery import list_flags
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, PERCENT_PLACES, PROBABILITY_PLACES, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units, without_null_keys
+from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, PERCENT_PLACES, SEASONAL_FIGURES_UNITS, PROBABILITY_PLACES, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units, without_null_keys
+from ..seasonal import FEATURE as SEASONAL_FEATURE, seasonal_part
 from ..server import READ_ONLY, server
 
 DaysArg = Annotated[int, Field(ge=1, le=MCP_CALENDAR_MAX_DAYS)]
@@ -34,7 +35,13 @@ _UNITS = {
     "macro_events.note": "only on a weekend (your timezone) when the feed's week is over or ends before the window: next week's releases arrive with the Sunday evening or Monday run; not a fault",
     "macro_events.ai_consensus_miss_probability": "0-1: the dashboard's model of how likely the release misses the consensus; null until scored (it scores the next 48 hours) and always null on Medium rows",
     "macro_events.ai_volatility_forecast_pct": "the model's absolute S&P 500 move after the release, in percent, direction unknown; null with the probability or while that model is untrained",
-    "<part>.as_of": "oldest source time behind that part (last stock-row update, or last Macro Calendar run)",
+    "seasonal_windows": f"calendar windows (Seasonal Windows) open today or opening within days, each on its main index, with uk for the FTSE 100 or 250 where also measured; {SEASONAL_FIGURES_UNITS}",
+    "seasonal_windows.kind": "bullish, bearish or volatility (October: volatility against the year before, not direction)",
+    "seasonal_windows.median_return": "fraction: median return against that drift (volatility: ratio minus 1); recent_hit_rate weights recent years more",
+    "seasonal_windows.day": "open window: session day of sessions; upcoming: sessions_until it opens; start and end are session dates",
+    "seasonal_windows.so_far": "open window: this occurrence's raw index return so far, fraction",
+    "seasonal_windows.badge": "Significant, Fading (recent years far below), Not significant or Too few years (hit rates left out); pooled windows count every occurrence, several a year; context_only has no test",
+    "<part>.as_of": "oldest source time behind that part (last stock-row update, or last Macro Calendar run); seasonal_windows: when the statistics were computed",
 }
 
 
@@ -134,7 +141,7 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
     return part, run_epoch
 
 
-_DESCRIPTION_TEXT = "What is coming up in the next `days` days (default 7, at most 30): earnings and ex-dividend dates of the Portfolio and Watchlist tickers, and the High- and Medium-impact US and UK macro releases (central-bank decisions, CPI, jobs, PMIs; each row's impact is High or Medium and only High rows get the surprise model) with forecast, previous value, the actual once a source holds it (US CPI, jobs, UK CPI, policy rates) and the dashboard's surprise model; macro events also reach back a few days so a recent release shows its result. Reading only. The macro calendar covers the current week, so later releases are reported as missing (on a Saturday or Sunday, as macro_events.note)."
+_DESCRIPTION_TEXT = "What is coming up in the next `days` days (default 7, at most 30): earnings and ex-dividend dates of the Portfolio and Watchlist tickers, and the High- and Medium-impact US and UK macro releases (central-bank decisions, CPI, jobs, PMIs; each row's impact is High or Medium and only High rows get the surprise model) with forecast, previous value, the actual once a source holds it (US CPI, jobs, UK CPI, policy rates) and the dashboard's surprise model; and the seasonal calendar windows open or opening, with their historical hit rates; macro events also reach back a few days so a recent release shows its result. Reading only. The macro calendar covers the current week, so later releases are reported as missing (on a Saturday or Sunday, as macro_events.note)."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS, inline=True)  # most chats never call this tool, so its units stay out of tools/list
 
 
@@ -158,5 +165,8 @@ def get_calendar(days: DaysArg = 7) -> dict[str, Any]:
         "ex_dividends": _part(ex_div_epochs, ex_div_rows, NIGHTLY_STALE_AFTER_SECONDS),
         "macro_events": macro,
     }
+    # weekly statistics carry their own freshness against seasonality_job, so they do not age the answer
+    seasonal = seasonal_part(missing, days)
+    data["seasonal_windows"] = {**seasonal, **_limited(seasonal["rows"])}
     known = [e for e in (*earnings_epochs, *ex_div_epochs, macro_epoch) if e is not None]
-    return envelope(data, as_of=max(known) if known else None, freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS)
+    return envelope(data, as_of=max(known) if known else None, freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=(SEASONAL_FEATURE,))

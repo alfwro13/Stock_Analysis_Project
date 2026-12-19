@@ -18,6 +18,7 @@ FEATURES = {
     "ml_confidence": {"label": "ML Confidence", "since": "ml_confidence_rank_beta_calibration", "job": "ml_inference_job"},
     "heat_index_history": {"label": "Heat Index history", "since": LIVE_SINCE_PREFIX + "heat_index_history", "job": "risk_orchestrator_job"},
     "buy_recommendation_history": {"label": "Buy Recommendation history", "since": LIVE_SINCE_PREFIX + "buy_recommendation_history", "job": "ml_inference_job"},
+    "seasonal_windows": {"label": "Seasonal Windows", "since": LIVE_SINCE_PREFIX + "seasonal_windows", "job": "seasonality_job"},
 }
 
 

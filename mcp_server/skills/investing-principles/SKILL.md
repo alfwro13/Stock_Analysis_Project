@@ -55,6 +55,7 @@ These principles sit under the operator's own policy and above any single signal
 
 - The market regime, the Heat Index tier, Fear & Greed and selloff flags are inputs to weigh, not a veto on every idea. A Red Heat Index argues for smaller, risk-reducing buys, not for never buying.
 - Look at both sides: valuation, quality, momentum, seasonality and signs of a bottom (selling slowing, breadth improving) against regime and risk. State which you weigh more and why.
+- Seasonal windows (in `get_market_regime` for windows open now, `get_calendar` for those opening soon) are historical base rates, not forecasts. Count a window only when its badge is Significant; Fading or Not significant is context at most, and Too few years is noise. Never buy or sell on a window alone: use a Significant one to time or stage a trade the other evidence already supports, for example buying in two steps across a historically weak stretch, or not rushing a trim just before a historically strong one. Quote the hit rate with its years, and use the index of the holding's market (the uk figures for London holdings). A bearish window's hit rate is how often the index lagged its usual drift, not the chance it falls.
 
 ## 10. Behavioural checks
 

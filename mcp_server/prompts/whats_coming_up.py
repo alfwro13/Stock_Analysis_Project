@@ -10,7 +10,7 @@ from .shared import DATA_GAPS_SECTION, GROUND_RULES, policy_step, scope_text, va
 
 @server.prompt(
     name="whats_coming_up", title="What's coming up?",
-    description="Lists the earnings, ex-dividend dates and macro releases ahead, and what each means for my positions and the investment policy. Read-only analysis.",
+    description="Lists the earnings, ex-dividend dates, macro releases and seasonal windows ahead, and what each means for my positions and the investment policy. Read-only analysis.",
 )
 def whats_coming_up(
     days: Annotated[DaysArg, Field(description="Look-ahead window in days, 1 to 30 (default 7)")] = 7,
@@ -23,7 +23,7 @@ def whats_coming_up(
         "Do these steps in this order:\n"
         f"1. {policy_step()}\n"
         f"2. Call get_calendar(days={days}) for the earnings dates, ex-dividend dates and High- and Medium-impact US and UK macro releases (each row has its impact). "
-        "Its macro calendar only covers the current week: if it says later releases are not published yet, say so instead of assuming none, and read covered_to to tell a quiet day from the end of the feed. Releases of the last two days carry their actual once the source holds it; say so when one is still due.\n"
+        "Its macro calendar only covers the current week: if it says later releases are not published yet, say so instead of assuming none, and read covered_to to tell a quiet day from the end of the feed. Releases of the last two days carry their actual once the source holds it; say so when one is still due. It also lists the seasonal windows open or opening in the period, with historical hit rates on each window's main index (uk for the FTSE where also measured).\n"
         f'3. Call get_holdings(account="{scope}") for the size of each position that has an earnings or ex-dividend date, and which of those I hold versus only watch.\n'
         "4. Call get_market_regime() for the market regime, stress and Fear & Greed that the macro releases land in.\n"
         "5. Call get_news(ticker=...) for the few held tickers with the nearest earnings date.\n\n"
@@ -31,7 +31,8 @@ def whats_coming_up(
         "1. Timeline: every dated event in order, one line each (date, ticker or release, what it is, held or watched), with the as_of of the calendar.\n"
         "2. Positions at risk: held tickers reporting earnings, with the position weight, and any policy limit that a surprise move could breach or \"no policy\".\n"
         "3. Macro to watch: the releases that matter most for the regime and for my holdings, with forecast against previous and the surprise probability when the tool gives one.\n"
-        "4. Dividends: held tickers going ex-dividend in the window; remind me that the price drops by about the dividend on that date, and mark any tax wrapper rule from the policy.\n"
-        "5. Preparation: concrete things I could decide before each event (size, limits, orders to review), each tied to a policy rule or marked \"no policy\". You cannot place any of them.\n"
-        f"6. {DATA_GAPS_SECTION}"
+        "4. Seasonal windows: each window open or opening, with its dates, hit rate, years and badge. Only a Significant one may shape the preparation below, and only for holdings in that market; a historical base rate, never a forecast or a reason to trade on its own.\n"
+        "5. Dividends: held tickers going ex-dividend in the window; remind me that the price drops by about the dividend on that date, and mark any tax wrapper rule from the policy.\n"
+        "6. Preparation: concrete things I could decide before each event (size, limits, orders to review), each tied to a policy rule or marked \"no policy\". You cannot place any of them.\n"
+        f"7. {DATA_GAPS_SECTION}"
     )

@@ -28,7 +28,7 @@ def sell_or_trim(
         "4. Call get_xray(account=\"all\"), then get_xray(account=<scope_id>) for each account with a breach, and list every cap that is broken or close to full with the figure and the limit.\n"
         "5. Call get_heat_index() for the tier and the five holdings that add most to it (top_risk_contributors: share of the portfolio's VaR, highest correlation with another holding, distance to the ATR stop). Drawdown is a portfolio figure only.\n"
         "6. Call get_alerts() for Trap Monitor phases, selloff flags and forensic flags on my holdings (a forensic flag is a statistical signal to check, not a finding), then get_alerts(ticker=<ticker>) for the full rows of a holding that has one.\n"
-        "7. Call get_market_regime(); it sets how urgent a trim is, not whether to answer.\n"
+        "7. Call get_market_regime(); it sets how urgent a trim is, not whether to answer. A Significant open seasonal window can bear on when to trim, never on whether to.\n"
         "8. For each candidate from steps 3 to 6 (a crossed or near target, a broken cap, a top Heat Index contributor, a weak or falling signal, or an alert), "
         "call get_ticker_snapshot(ticker=<ticker>) for valuation, Reverse DCF, fundamentals, ML Confidence and price band, trend and ATR stop, "
         "and get_news(ticker=<ticker>) for recent events. Decide whether the reason for owning it still holds.\n"

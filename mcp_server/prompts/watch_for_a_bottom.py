@@ -44,7 +44,7 @@ def watch_for_a_bottom(
         f"1. {policy_step()}\n"
         "2. Call get_dip_radar() for the monitors already running and the limits (mcp_may_start, mcp_monitors_running, "
         "mcp_monitors_max, days_max).\n"
-        "3. Call get_market_regime(). A broad selloff or high market stress means a bottom may take longer.\n"
+        "3. Call get_market_regime(). A broad selloff or high market stress means a bottom may take longer; so may a Significant bearish or volatile seasonal window open now.\n"
         f"{find}"
         "Start a monitor on a Portfolio or Watchlist ticker with change_dip_radar(action=\"start\", ticker=<ticker>, days=7), never more "
         "than days_max. For a ticker I do not follow, ask me whether to add it to the Watchlist and watch it.\n\n"
