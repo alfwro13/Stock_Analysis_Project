@@ -22,6 +22,7 @@ CORE_RETAIL_SERIES = "RSAFS-RSMVPD"
 DERIVED_SERIES = {CORE_RETAIL_SERIES: ("RSAFS", "RSMVPD")}
 # (source, series, how, reference period). "alfred" reads the FRED vintage published on the release day, so a late fill
 # still stores the first print the forecast refers to; ONS has no vintage query, so its latest values are read.
+# ONS keys a 3-month labour-market figure by the window's middle month (MGSX) or end month (KAC3), so their references differ.
 ACTUAL_SOURCES = {
     ("USD", "CPI m/m"): ("alfred", "CPIAUCSL", "mom", "M-1"),
     ("USD", "Core CPI m/m"): ("alfred", "CPILFESL", "mom", "M-1"),
@@ -42,6 +43,8 @@ ACTUAL_SOURCES = {
     ("GBP", "CPI y/y"): ("ons", "D7G7", "level", "M-1"),
     ("GBP", "GDP m/m"): ("ons", "ECYX", "level", "M-2"),
     ("GBP", "Claimant Count Change"): ("ons", "BCJD", "change", "M-1"),
+    ("GBP", "Unemployment Rate"): ("ons", "MGSX", "level", "M-3"),
+    ("GBP", "Average Earnings Index 3m/y"): ("ons", "KAC3", "level", "M-2"),
     ("GBP", "Official Bank Rate"): ("boe", BOE_RATE_SERIES, "level", "D+0"),
 }
 
@@ -223,7 +226,9 @@ def fill_released_actuals() -> int:
         return 0
 
     use_lsedata = lsedata.configured()
-    late = [e for e in pending if use_lsedata and _first_print_first(ACTUAL_SOURCES.get(e[2]), e[1], now)]
+    # An event without an LSE Data name has no second source: it is read from the official source whatever its age.
+    named = [e for e in pending if e[2] in LSEDATA_EVENTS]
+    late = [e for e in named if use_lsedata and _first_print_first(ACTUAL_SOURCES.get(e[2]), e[1], now)]
     actuals = _lsedata_actuals(late, now)
     # A late fill whose LSE Data call failed waits for the next run rather than storing a figure that may be revised.
     waiting = {event_id for event_id, _, _ in late if event_id not in actuals}
@@ -235,7 +240,7 @@ def fill_released_actuals() -> int:
         actuals.update({event_id: resolve_actual(spec, event_dt, data) for event_id, event_dt, spec in official})
     if use_lsedata:
         asked = {event_id for event_id, _, _ in late}
-        rest = [e for e in pending if e[0] not in asked and actuals.get(e[0]) is None
+        rest = [e for e in named if e[0] not in asked and actuals.get(e[0]) is None
                 and (e[2] not in ACTUAL_SOURCES or e[1].date() < now.date())]
         fallback = {event_id: actual for event_id, actual in _lsedata_actuals(rest, now).items() if actual is not None}
         actuals.update(fallback)
