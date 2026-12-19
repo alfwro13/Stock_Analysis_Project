@@ -100,6 +100,7 @@ def get_accounts(include_deleted: bool = False) -> list:
         return [_public_account(row) for row in cursor.fetchall()]
     except Exception as e:
         logger.error("Failed to get accounts: %s", e)
+        note_read_failure("accounts")
         return []
     finally:
         if conn:
@@ -119,6 +120,7 @@ def get_account(account_id: int) -> Optional[dict]:
         return _public_account(row) if row else None
     except Exception as e:
         logger.error("Failed to get account %s: %s", account_id, e)
+        note_read_failure("account")
         return None
     finally:
         if conn:
@@ -234,6 +236,7 @@ def get_transactions(account_id: int) -> list:
         return [dict(row) for row in cursor.fetchall()]
     except Exception as e:
         logger.error("Failed to get transactions for account %s: %s", account_id, e)
+        note_read_failure("account_transactions")
         return []
     finally:
         if conn:
@@ -759,6 +762,7 @@ def get_price_history(account_id: int) -> list:
         return [dict(row) for row in cursor.fetchall()]
     except Exception as e:
         logger.error("Failed to get price history for account %s: %s", account_id, e)
+        note_read_failure("account_price_history")
         return []
     finally:
         if conn:
