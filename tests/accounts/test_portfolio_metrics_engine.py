@@ -1471,6 +1471,61 @@ def test_failed_price_limits_read_makes_the_holdings_build_degraded(held_zz_tick
     assert "degraded read of holding_price_limits" in caplog.text
 
 
+class _SqlFailingConnection:
+    def __init__(self, conn, fragment):
+        self._conn = conn
+        self._fragment = fragment
+
+    def cursor(self):
+        real = self._conn.cursor()
+        fragment = self._fragment
+
+        class Cursor:
+            def execute(self, sql, *args):
+                if fragment in sql:
+                    raise sqlite3.OperationalError("database is locked")
+                return real.execute(sql, *args)
+
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+        return Cursor()
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+
+_ACCOUNT_STORE_READERS = [
+    ("accounts", "FROM accounts WHERE deleted_at", lambda aid: account_store.get_accounts(), []),
+    ("account", "FROM accounts WHERE id = ?", lambda aid: account_store.get_account(aid), None),
+    ("account_transactions", "FROM account_transactions WHERE account_id", lambda aid: account_store.get_transactions(aid), []),
+    ("account_price_history", "FROM account_price_history WHERE account_id", lambda aid: account_store.get_price_history(aid), []),
+]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("source, fragment, read, empty", _ACCOUNT_STORE_READERS, ids=[r[0] for r in _ACCOUNT_STORE_READERS])
+def test_failed_account_store_read_is_reported_only_inside_a_tracked_build(held_zz_ticker, monkeypatch, source, fragment, read, empty):
+    aid = account_store.get_accounts()[0]["id"]
+    real = account_store.get_connection
+    monkeypatch.setattr(account_store, "get_connection", lambda: _SqlFailingConnection(real(), fragment))
+    assert read(aid) == empty
+    with track_read_failures() as failures:
+        assert read(aid) == empty
+    assert failures == [source]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("source, fragment", [(r[0], r[1]) for r in _ACCOUNT_STORE_READERS if r[0] != "account_price_history"],
+                         ids=[r[0] for r in _ACCOUNT_STORE_READERS if r[0] != "account_price_history"])
+def test_failed_account_store_read_makes_the_holdings_build_degraded(held_zz_ticker, monkeypatch, caplog, source, fragment):
+    real = account_store.get_connection
+    monkeypatch.setattr(account_store, "get_connection", lambda: _SqlFailingConnection(real(), fragment))
+    portfolio_metrics_engine.cached_holdings_list()
+    assert portfolio_metrics_engine._holdings_cache is None
+    assert f"degraded read of {source}" in caplog.text
+
+
 @pytest.mark.db
 def test_degraded_holdings_build_does_not_replace_a_good_cached_entry(held_zz_ticker, monkeypatch):
     good = portfolio_metrics_engine.cached_holdings_list()
