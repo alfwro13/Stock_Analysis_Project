@@ -4,7 +4,7 @@ tests/test_strategy_backtest_runs.py — Strategy Backtester data layer, run lif
 Covers:
   • Basket rules: one currency per run (or conversion to the base currency with dated FX), minimum tickers, benchmark currency match
   • Price-matrix assembly: known-closure carry-forward vs unexpected gaps (run marked Incomplete)
-  • Extended-history cache: preferred when current, ignored when stale, written through the canonical cleaning path
+  • Extended-history cache: preferred when current, ignored when stale, written through the canonical cleaning path, never holding bars before a ticker's stored history cut
   • Run lifecycle against the real SQLite fixture: queued → completed/failed, Parquet artifacts,
     immutable config, deterministic input digest, retention pruning, interrupted-run expiry
   • The /api/strategy-backtester endpoints end to end
@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from data_sources import bar_fills
 from db import database as db
 from backtesting import strategy_backtest_data as sbd
 from backtesting import strategy_backtest_reads as sbq
@@ -26,7 +27,7 @@ from db.database import add_transaction, create_account
 from backtesting.strategy_backtest_engine import InsufficientHistory
 from risk.xray_engine import resolve_scope_holdings
 
-pytestmark = [pytest.mark.restore_tables("account_transactions", "market_pulse_cache", "stock_signals", "system_notifications", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("account_transactions", "market_pulse_cache", "stock_signals", "system_notifications", "data_source_call_log", "data_source_call_stats", "daily_history_cuts"), pytest.mark.usefixtures("offline_yahoo")]
 
 SBT_A, SBT_B, SBT_C, SBT_USD, SBT_BENCH = "SBT_A", "SBT_B", "SBT_C", "SBT_USD", "SBT_BENCH"
 DAYS = 400
@@ -320,6 +321,24 @@ class TestExtendedHistory:
         assert result == {"prepared": [SBT_A], "failed": [SBT_B]}
         assert len(pd.read_parquet(sbd._extended_path(SBT_A))) == 300
         assert sbd._prepare_state[SBT_A] == "ready" and sbd._prepare_state[SBT_B] == "failed"
+
+    def test_prepared_history_has_no_bars_before_the_stored_cut(self):
+        frame = self._long(300)
+        cut = frame.index[100]
+        bar_fills.record_history_cut(SBT_A, cut.date().isoformat(), "listing_break")
+        with patch("backtesting.strategy_backtest_data.yahoo_engine.get_price_history", return_value={SBT_A: frame, SBT_B: frame}):
+            sbd.prepare_history_blocking([SBT_A, SBT_B])
+        assert sbd._read_extended(SBT_A).index[0] == cut
+        assert sbd._read_extended(SBT_B).index[0] == frame.index[0]
+
+    def test_cut_recorded_after_preparation_applies_when_the_file_is_read(self, histories):
+        extended = self._long()
+        extended.to_parquet(sbd._extended_path(SBT_A))
+        cut = extended.index[200]
+        bar_fills.record_history_cut(SBT_A, cut.date().isoformat(), "dead_quote")
+        loaded = sbd.load_close_series(SBT_A, "extended")
+        assert loaded["source"] == "extended" and loaded["start"] == cut.strftime("%Y-%m-%d")
+        assert sbd.history_status([SBT_A])[SBT_A]["extended"]["start"] == cut.strftime("%Y-%m-%d")
 
     def test_prepare_with_nothing_fetched_reports_failure_to_the_coordinator(self):
         with patch("backtesting.strategy_backtest_data.yahoo_engine.get_price_history", return_value={}):
