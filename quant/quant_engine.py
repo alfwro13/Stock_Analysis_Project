@@ -10,7 +10,7 @@ from data_engine import load_or_fetch_daily_history
 from quant.indicators import NEWEST_BAR_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame
 from ml.ml_backfill_engine import download_spy_benchmark
 
-from db.database import get_connection, log_notification
+from db.database import get_connection, log_notification, stamp_scores_from_history
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +101,7 @@ def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
         c_mom_1m, c_mom_3m, c_mom_6m, c_mom_12m_skip1m,
         c_hist_vol_20, c_rel_strength_5d, c_rel_strength_20d,
     ))
+    stamp_scores_from_history(cursor, ticker, last_date)
     return "written"
 
 

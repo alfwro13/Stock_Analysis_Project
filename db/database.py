@@ -78,6 +78,7 @@ from db.etf import (  # noqa: E402
 )
 from db.helpers import (  # noqa: E402
     log_score_event,
+    stamp_scores_from_history,
     get_universe_tickers,
     get_ml_inference_tickers,
     get_stock_signal_tickers,
@@ -164,6 +165,7 @@ __all__ = [
     "get_etf_accuracy",
     "get_recent_prediction_errors",
     "log_score_event",
+    "stamp_scores_from_history",
     "get_universe_tickers",
     "get_ml_inference_tickers",
     "get_stock_signal_tickers",

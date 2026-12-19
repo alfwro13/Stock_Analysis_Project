@@ -268,6 +268,28 @@ class TestRebuildQuantHistory:
             if conn:
                 conn.close()
 
+    @pytest.mark.restore_tables("system_notifications", "quant_signals", "score_history")
+    def test_new_rows_take_their_score_from_score_history_and_stored_scores_stay(self):
+        from ml.ml_backfill_engine import rebuild_quant_history
+
+        ticker = "ZZREBUILDSC"
+        df = _fake_ohlcv(n=320)
+        dates = [d.strftime("%Y-%m-%d") for d in df.index]
+        conn = _db_module.get_connection()
+        try:
+            conn.executemany("INSERT INTO score_history (ticker, date, score, signal) VALUES (?, ?, ?, ?)",
+                             [(ticker, dates[290], 31, "NEUTRAL"), (ticker, dates[291], 32, "NEUTRAL")])
+            conn.execute("INSERT INTO quant_signals (ticker, date, composite_score, overall_signal) VALUES (?, ?, 77, 'STRONG BUY')", (ticker, dates[291]))
+            conn.commit()
+        finally:
+            conn.close()
+        with patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=self._spy(df)):
+            rebuild_quant_history(ticker, df, dates[0])
+        rows = self._rows(ticker)
+        assert rows[dates[290]]["composite_score"] == 31
+        assert rows[dates[291]]["composite_score"] == 77
+        assert rows[dates[292]]["composite_score"] is None
+
     def test_rebuilds_only_rows_from_repair_date_and_keeps_stamped_composites(self):
         from ml.ml_backfill_engine import rebuild_quant_history
 
