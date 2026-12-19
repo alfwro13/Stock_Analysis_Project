@@ -5,6 +5,8 @@ import json
 import logging
 import re
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from statistics import median
 from typing import Callable, Dict, List, Optional, Tuple
@@ -29,6 +31,25 @@ from utils import csv_safe_cell, has_cached_fundamentals, is_excluded_from_yahoo
 from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
+
+_read_failures: ContextVar[Optional[list]] = ContextVar("read_failures", default=None)
+
+
+@contextmanager
+def track_read_failures():
+    """Collects the names of the swallowed database reads inside the block, so a cache can refuse to store an answer built from a failed read."""
+    failures: list = []
+    token = _read_failures.set(failures)
+    try:
+        yield failures
+    finally:
+        _read_failures.reset(token)
+
+
+def note_read_failure(source: str) -> None:
+    failures = _read_failures.get()
+    if failures is not None:
+        failures.append(source)
 
 _EPS = 1e-9
 
@@ -803,6 +824,7 @@ def _price_map_with_quote_epochs(tickers: list) -> dict:
                 live_prices[r["ticker"]] = (r["price"], r["last_updated"])
     except Exception as e:
         logger.error("Failed to load live prices from market_pulse_cache: %s", e)
+        note_read_failure("market_pulse_cache prices")
     finally:
         if conn:
             conn.close()
@@ -832,6 +854,7 @@ def _price_map_with_quote_epochs(tickers: list) -> dict:
             result[r["ticker"]] = (price, r["currency"], quote_epoch)
     except Exception as e:
         logger.error("Failed to load current prices: %s", e)
+        note_read_failure("stock_signals prices")
     finally:
         if conn:
             conn.close()

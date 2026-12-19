@@ -6,7 +6,8 @@ from typing import Optional
 
 from accounts.accounts_engine import (
     _EPS, _fx, _gross_base, AccountInputs, account_summary, derive_account_holdings,
-    holdings_with_market_value, refresh_performance_cache, scraped_price_performance, total_value,
+    holdings_with_market_value, note_read_failure, refresh_performance_cache, scraped_price_performance,
+    total_value, track_read_failures,
 )
 from helpers.cache_refresh_helpers import request_cache_refresh
 from config import BASE_CURRENCY
@@ -41,6 +42,7 @@ def _stock_signals_map(tickers: list) -> dict:
         return {r["ticker"]: dict(r) for r in cursor.fetchall()}
     except Exception as e:
         logger.error("Failed to load stock_signals map: %s", e)
+        note_read_failure("stock_signals technicals")
         return {}
     finally:
         if conn:
@@ -76,6 +78,7 @@ def _market_pulse_change_map(tickers: list) -> dict:
         }
     except Exception as e:
         logger.error("Failed to load market_pulse_cache change map: %s", e)
+        note_read_failure("market_pulse_cache changes")
         return {}
     finally:
         if conn:
@@ -342,7 +345,11 @@ def _totals_key() -> Optional[tuple]:
 def _compute_and_store_totals(key: tuple) -> dict:
     global _totals_cache
     started = time.monotonic()
-    result = portfolio_totals()
+    with track_read_failures() as failures:
+        result = portfolio_totals()
+    if failures:
+        logger.warning("Portfolio totals not cached: degraded read of %s", ", ".join(sorted(set(failures))))
+        return result
     if result["account_count"]:
         with _totals_cache_lock:
             _totals_cache = (key, started, result)
@@ -359,7 +366,10 @@ def refresh_portfolio_totals() -> bool:
     if cached and cached[0] == key and time.monotonic() - cached[1] < PORTFOLIO_TOTALS_CACHE_MAX_AGE_SECONDS:
         return True
     with persisted_fx_reads():
-        return bool(_compute_and_store_totals(key)["account_count"])
+        _compute_and_store_totals(key)
+    # A degraded or empty answer is not stored: report failure so the refresh coordinator backs off before retrying.
+    with _totals_cache_lock:
+        return _totals_cache is not cached
 
 
 def queue_portfolio_totals_refresh() -> None:
@@ -434,7 +444,11 @@ def _holdings_key() -> Optional[tuple]:
 def _compute_and_store_holdings(key: tuple) -> dict:
     global _holdings_cache
     started = time.monotonic()
-    result = holdings_with_metrics_all_accounts()
+    with track_read_failures() as failures:
+        result = holdings_with_metrics_all_accounts()
+    if failures:
+        logger.warning("Holdings list not cached: degraded read of %s", ", ".join(sorted(set(failures))))
+        return result
     if result["holdings"]:
         with _holdings_cache_lock:
             _holdings_cache = (key, started, result)
@@ -451,7 +465,10 @@ def refresh_holdings_list() -> bool:
     if cached and cached[0] == key and time.monotonic() - cached[1] < PORTFOLIO_TOTALS_CACHE_MAX_AGE_SECONDS:
         return True
     with persisted_fx_reads():
-        return bool(_compute_and_store_holdings(key)["holdings"])
+        _compute_and_store_holdings(key)
+    # A degraded or empty answer is not stored: report failure so the refresh coordinator backs off before retrying.
+    with _holdings_cache_lock:
+        return _holdings_cache is not cached
 
 
 def queue_holdings_list_refresh() -> None:
