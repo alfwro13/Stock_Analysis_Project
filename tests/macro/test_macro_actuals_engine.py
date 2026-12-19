@@ -488,6 +488,15 @@ class TestLseDataFill:
         assert fill_released_actuals() == 3
         assert self.actuals() == {"ism": 52.3, "jolts": pytest.approx(7_739_000), "uom": 0.2}
 
+    def test_uk_retail_sales_is_filled_from_lsedata_in_percent_points(self):
+        sales = self.seed("sales", "GBP", "Retail Sales m/m", timedelta(hours=2))
+        self.listed("UK", sales, "Retail Sales MoM", "0.3%")
+        self.listed("UK", sales, "Retail Sales YoY", "4.2%")
+        assert has_actual_source("GBP", "Retail Sales m/m")
+        assert fill_released_actuals() == 1
+        assert self.actuals() == {"sales": 0.3}
+        assert self.source("sales") == "lsedata"
+
     def test_an_lsedata_only_event_is_filled_once_30_minutes_have_passed(self):
         early = self.seed("early", "USD", "ISM Manufacturing PMI", timedelta(minutes=29))
         settled = self.seed("settled", "USD", "ISM Services PMI", timedelta(minutes=30))
