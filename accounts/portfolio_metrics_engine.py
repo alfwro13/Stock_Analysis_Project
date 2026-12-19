@@ -6,9 +6,10 @@ from typing import Optional
 
 from accounts.accounts_engine import (
     _EPS, _fx, _gross_base, AccountInputs, account_summary, derive_account_holdings,
-    holdings_with_market_value, note_read_failure, refresh_performance_cache, scraped_price_performance,
-    total_value, track_read_failures,
+    holdings_with_market_value, refresh_performance_cache, scraped_price_performance,
+    total_value,
 )
+from helpers.read_failure_helpers import note_read_failure, track_read_failures
 from helpers.cache_refresh_helpers import request_cache_refresh
 from config import BASE_CURRENCY
 from constants import PORTFOLIO_TOTALS_CACHE_MAX_AGE_SECONDS, PORTFOLIO_TOTALS_STALE_MAX_AGE_SECONDS

@@ -5,8 +5,6 @@ import json
 import logging
 import re
 import time
-from contextlib import contextmanager
-from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from statistics import median
 from typing import Callable, Dict, List, Optional, Tuple
@@ -27,29 +25,11 @@ from db.account_store import (
 from db.database import get_connection
 from backtesting.fx_conversion_helpers import cached_fx_close, fx_level_on
 from helpers.portfolio_service import get_rate_to_base
+from helpers.read_failure_helpers import note_read_failure
 from utils import csv_safe_cell, has_cached_fundamentals, is_excluded_from_yahoo_fetch, listing_name, normalize_ticker, ignored_tickers_set, safe_ticker_filename
 from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
-
-_read_failures: ContextVar[Optional[list]] = ContextVar("read_failures", default=None)
-
-
-@contextmanager
-def track_read_failures():
-    """Collects the names of the swallowed database reads inside the block, so a cache can refuse to store an answer built from a failed read."""
-    failures: list = []
-    token = _read_failures.set(failures)
-    try:
-        yield failures
-    finally:
-        _read_failures.reset(token)
-
-
-def note_read_failure(source: str) -> None:
-    failures = _read_failures.get()
-    if failures is not None:
-        failures.append(source)
 
 _EPS = 1e-9
 

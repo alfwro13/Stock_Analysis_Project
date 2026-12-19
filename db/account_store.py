@@ -6,6 +6,7 @@ from typing import Callable, Iterable, Optional
 
 from db.change_history import record_change, validate_source
 from db.database import get_connection
+from helpers.read_failure_helpers import note_read_failure
 from utils import is_currency_code, is_iso_date, is_valid_ticker
 
 logger = logging.getLogger(__name__)
@@ -603,6 +604,7 @@ def get_all_holding_price_limits(with_reset: bool = False) -> dict:
         return {(r["account_id"], r["ticker"]): _limits_of(r, with_reset) for r in cursor.fetchall()}
     except Exception as e:
         logger.error("Failed to get all holding price limits: %s", e)
+        note_read_failure("holding_price_limits")
         return {}
     finally:
         if conn:
