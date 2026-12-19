@@ -819,3 +819,133 @@ class TestRunScheduledDependencyUpdate:
             scheduler_jobs.run_scheduled_dependency_update()
         assert dependency_update.pending()["scheduled_for"] == later
         assert notified.call_args.args[0] == "Error"
+
+
+def _marker_rows():
+    from db.database import get_connection
+    conn = get_connection()
+    try:
+        return [tuple(r) for r in conn.execute(
+            "SELECT scan_date, status FROM quant_scan_states WHERE scan_type = 'universe_routine'").fetchall()]
+    finally:
+        conn.close()
+
+
+def _seed_marker(started: str, status: str = "IN_PROGRESS"):
+    from db.database import get_connection
+    conn = get_connection()
+    conn.execute("DELETE FROM quant_scan_states WHERE scan_type = 'universe_routine'")
+    conn.execute("INSERT INTO quant_scan_states (scan_date, scan_type, last_processed_ticker, status) "
+                 "VALUES (?, 'universe_routine', '', ?)", (started, status))
+    conn.commit()
+    conn.close()
+
+
+def _universe_runs():
+    from db.database import get_connection
+    conn = get_connection()
+    try:
+        return [dict(r) for r in conn.execute(
+            "SELECT started_at, status, error_detail FROM scheduler_run_history WHERE job_id = 'universe_routine_job'").fetchall()]
+    finally:
+        conn.close()
+
+
+@pytest.fixture
+def london(monkeypatch):
+    from zoneinfo import ZoneInfo
+    monkeypatch.setattr("time_engine.get_user_tz", lambda: ZoneInfo("Europe/London"))
+
+
+class TestWeekendUniverseRoutineMarker:
+    def _run(self, **overrides):
+        with patch("scheduling.scheduler_jobs.update_market_universe"), \
+             patch("scheduling.scheduler_jobs.get_universe_tickers", return_value=["AAPL"]), \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan"), \
+             patch("scheduling.scheduler_jobs.update_all_sentiment", **overrides), \
+             patch("scheduling.scheduler_jobs.run_historical_backfill"), \
+             patch("scheduling.scheduler_jobs.log_sched_notification"):
+            scheduler_jobs.run_weekend_universe_routine()
+
+    def test_marker_is_in_progress_while_running_and_cleared_on_finish(self):
+        seen = []
+        self._run(side_effect=lambda tickers: seen.append(_marker_rows()))
+        assert [status for _, status in seen[0]] == ["IN_PROGRESS"]
+        assert [status for _, status in _marker_rows()] == ["COMPLETED"]
+
+    def test_marker_is_cleared_when_the_routine_fails(self):
+        self._run(side_effect=RuntimeError("boom"))
+        assert [status for _, status in _marker_rows()] == ["COMPLETED"]
+
+    def test_resumed_run_keeps_the_original_start(self):
+        _seed_marker("2026-12-12 04:00:00")
+        self._run()
+        assert _marker_rows() == [("2026-12-12 04:00:00", "COMPLETED")]
+
+
+class TestResumeInterruptedWeekendUniverseRoutine:
+    def _resume(self, now, running=False):
+        with patch("scheduling.scheduler_jobs._threading.Thread") as thread, \
+             patch("scheduling.scheduler_jobs.is_job_running", return_value=running), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
+            result = scheduler_jobs.resume_interrupted_weekend_universe_routine(now)
+        return result, thread, notify
+
+    def test_no_marker_does_nothing(self, london):
+        result, thread, _ = self._resume(datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc))
+        assert result is False
+        thread.assert_not_called()
+
+    def test_saturday_run_resumes_on_saturday_through_the_tracked_path(self, london):
+        _seed_marker("2026-12-19 04:00:00")
+        result, thread, notify = self._resume(datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc))
+        assert result is True
+        kwargs = thread.call_args.kwargs
+        assert kwargs["args"] == ("universe_routine_job", "scheduled", scheduler_jobs.run_weekend_universe_routine)
+        thread.return_value.start.assert_called_once()
+        assert notify.call_args.args[0] == "Info"
+        assert [status for _, status in _marker_rows()] == ["IN_PROGRESS"]
+        assert _universe_runs() == []
+
+    def test_saturday_run_still_resumes_on_sunday_morning(self, london):
+        _seed_marker("2026-12-19 04:00:00")
+        result, _, _ = self._resume(datetime(2026, 12, 20, 17, 59, tzinfo=timezone.utc))
+        assert result is True
+
+    def test_sunday_after_cutoff_records_an_interrupted_run_and_clears_the_marker(self, london):
+        _seed_marker("2026-12-19 04:00:00")
+        result, thread, notify = self._resume(datetime(2026, 12, 20, 18, 0, tzinfo=timezone.utc))
+        assert result is False
+        thread.assert_not_called()
+        assert notify.call_args.args[0] == "Warning"
+        runs = _universe_runs()
+        assert [(r["started_at"], r["status"]) for r in runs] == [("2026-12-19 04:00:00", "error")]
+        assert "not resumed" in runs[0]["error_detail"]
+        assert [status for _, status in _marker_rows()] == ["COMPLETED"]
+
+    def test_marker_from_an_earlier_week_is_recorded_not_resumed(self, london):
+        _seed_marker("2026-12-12 04:00:00")
+        result, thread, _ = self._resume(datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc))
+        assert result is False
+        thread.assert_not_called()
+        assert len(_universe_runs()) == 1
+
+    def test_weekday_start_is_never_resumed(self, london):
+        _seed_marker("2026-12-18 10:00:00")
+        result, thread, _ = self._resume(datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc))
+        assert result is False
+        thread.assert_not_called()
+
+    def test_no_resume_while_the_routine_is_running(self, london):
+        _seed_marker("2026-12-19 04:00:00")
+        result, thread, _ = self._resume(datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc), running=True)
+        assert result is False
+        thread.assert_not_called()
+        assert [status for _, status in _marker_rows()] == ["IN_PROGRESS"]
+        assert _universe_runs() == []
+
+    def test_completed_marker_does_nothing(self, london):
+        _seed_marker("2026-12-19 04:00:00", status="COMPLETED")
+        result, thread, _ = self._resume(datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc))
+        assert result is False
+        thread.assert_not_called()

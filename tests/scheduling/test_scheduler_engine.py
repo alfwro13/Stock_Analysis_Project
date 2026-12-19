@@ -497,12 +497,14 @@ class TestResumeInterruptedScans:
             import time; time.sleep(0.1)
             mock_fn.assert_called_once()
 
-    def test_in_progress_universe_dispatches_weekend_routine(self):
+    def test_resume_check_hands_the_weekend_routine_to_its_own_marker(self):
         _seed_scan_state('universe', 'IN_PROGRESS')
-        with patch("scheduling.scheduler_jobs.run_weekend_universe_routine") as mock_fn:
+        with patch("scheduling.scheduler_jobs.resume_interrupted_weekend_universe_routine", return_value=False) as marker_check, \
+             patch("scheduling.scheduler_jobs.run_weekend_universe_routine") as mock_fn:
             resume_interrupted_scans()
-            import time; time.sleep(0.1)
-            mock_fn.assert_called_once()
+            import time; time.sleep(0.05)
+            marker_check.assert_called_once_with()
+            mock_fn.assert_not_called()
 
     def test_deep_sync_stage_present_dispatches_deep_sync(self):
         _seed_scan_state('deep_sync_s1', 'COMPLETED')
