@@ -90,7 +90,7 @@ class TestGuards:
 
     def test_watchlist_tickers_are_read_when_enabled(self):
         with patch("alerts.analyst_engine.load_config", return_value=_cfg(portfolio=False, watchlist=True)), \
-             patch("alerts.insider_engine.get_watchlist_tickers", return_value=["AAPL"]) as wl, \
+             patch("db.database.get_watchlist_tickers", return_value=["AAPL"]) as wl, \
              patch("alerts.analyst_engine.recent_actions", return_value=None):
             run_analyst_alert()
         wl.assert_called_once()
