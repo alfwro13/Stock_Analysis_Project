@@ -20,6 +20,7 @@ EASTERN_PARSER_FIRST_EVENT = "2026-06-08 00:00:00"
 TARGET_CURRENCIES = {'USD', 'GBP'}
 TARGET_IMPACTS = ('High', 'Medium')
 VOTE_SPLIT_RE = re.compile(r'\d+-\d+(-\d+)?')
+UNIT_WORD_RE = re.compile(r'\s*(points|pts)$', re.IGNORECASE)
 def vote_split_text(val_str: Optional[str]) -> Optional[str]:
     """Return a central-bank vote split such as '7-0-2' as written in the feed, or None for any other value."""
     if not isinstance(val_str, str):
@@ -28,7 +29,7 @@ def vote_split_text(val_str: Optional[str]) -> Optional[str]:
     return val_str if VOTE_SPLIT_RE.fullmatch(val_str) else None
 
 def clean_value(val_str: Optional[str], event_name: str = "") -> Optional[float]:
-    """Parse financial magnitude strings (K/M/B/T/%) to raw float, or None if unparseable (a vote split is text, not a number)."""
+    """Parse financial magnitude strings (K/M/B/T/%, a trailing 'Points') to raw float, or None if unparseable (a vote split is text, not a number)."""
     if not val_str or not isinstance(val_str, str):
         return None
 
@@ -36,7 +37,7 @@ def clean_value(val_str: Optional[str], event_name: str = "") -> Optional[float]
     if val_str in ('', '-') or vote_split_text(val_str):
         return None
 
-    val_str = val_str.replace(',', '')
+    val_str = UNIT_WORD_RE.sub('', val_str).replace(',', '')
     multiplier = 1.0
 
     if val_str.endswith('%'):

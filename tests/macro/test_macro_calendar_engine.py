@@ -54,11 +54,15 @@ class TestCleanValue:
         ("-0.5",     -0.5),
         ("1,234.5",   1234.5),
         ("0",         0.0),
+        ("51.5Points", 51.5),
+        ("50.5Points", 50.5),
+        ("-2.5 points", -2.5),
+        ("48pts",      48.0),
     ])
     def test_valid_strings(self, val, expected):
         assert clean_value(val) == pytest.approx(expected)
 
-    @pytest.mark.parametrize("val", [None, "", "   ", "-", "abc", 42])
+    @pytest.mark.parametrize("val", [None, "", "   ", "-", "abc", 42, "Points", "5Pointsx", "Flat"])
     def test_non_parseable_returns_none(self, val):
         assert clean_value(val) is None
 
