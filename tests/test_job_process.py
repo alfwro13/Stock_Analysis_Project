@@ -9,6 +9,7 @@ Covers:
   • the hang monitor kills a child with a silence limit that logs nothing for too long, and not one that keeps logging or has no limit
   • the request carries the caller's job source and the child restores it
   • the update_pipeline_universe entry runs the pool download, fundamentals refresh and quant pass in order
+  • the child ignores only yfinance's bool-inversion DeprecationWarning, not the same text from other code or other yfinance warnings
   • the real child command starts a second interpreter, imports the engine and exits with the mapped code
 """
 
@@ -18,6 +19,7 @@ import logging
 import sys
 import threading
 import time
+import warnings
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, mock_open, patch
 
@@ -414,3 +416,14 @@ def test_a_childs_queued_gate_records_reach_the_store_before_it_exits():
             patch.object(store, "record_call", side_effect=lambda *a: stored.append(a)):
         assert proc.child_main() == 0
         assert len(stored) == 1 and stored[0][1] == "fixture"
+
+
+def test_the_child_ignores_only_yfinances_bool_inversion_warning():
+    text = "Bitwise inversion '~' on bool is deprecated and will be removed in Python 3.16"
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        proc._ignore_known_library_warnings()
+        warnings.warn_explicit(text, DeprecationWarning, "history.py", 1534, module="yfinance.scrapers.history")
+        warnings.warn_explicit(text, DeprecationWarning, "engine.py", 1, module="quant.engine")
+        warnings.warn_explicit("Ticker.news is deprecated", DeprecationWarning, "base.py", 1, module="yfinance.base")
+    assert [(str(w.message)[:9], w.filename) for w in caught] == [("Bitwise i", "engine.py"), ("Ticker.ne", "base.py")]

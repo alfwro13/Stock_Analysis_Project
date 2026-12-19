@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 
 import memory_helpers
 from config import BASE_DIR
@@ -198,7 +199,13 @@ def _supervise(job: str, label: str, kwargs: dict, silence_limit: int | None = N
     return result[0] if result else None
 
 
+def _ignore_known_library_warnings() -> None:
+    # yfinance's unit-switch repair emits this on every repaired download; the result is correct until Python 3.16.
+    warnings.filterwarnings("ignore", message=r"Bitwise inversion '~' on bool is deprecated", category=DeprecationWarning, module=r"yfinance\.")
+
+
 def child_main() -> int:
+    _ignore_known_library_warnings()
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(SafeFormatter(_CHILD_LINE_FORMAT))
     logging.basicConfig(level=logging.INFO, handlers=[handler])
