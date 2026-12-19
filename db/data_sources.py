@@ -120,6 +120,22 @@ def get_symbol(ticker: str, source: str) -> Optional[dict]:
             conn.close()
 
 
+def mark_symbol_redirected(ticker: str, source: str, stamp: str) -> None:
+    """Stamps the ticker's page on this source as redirected (an `unchecked` row when none exists); status and symbol stay as they are."""
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(
+            "INSERT INTO data_source_symbols (ticker, source, status, checked_at, redirected_at) VALUES (?, ?, 'unchecked', ?, ?) "
+            "ON CONFLICT(ticker, source) DO UPDATE SET redirected_at = excluded.redirected_at",
+            (ticker, source, stamp, stamp),
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
 def verified_symbols(source: str, tickers: Iterable[str]) -> set:
     wanted = set(tickers)
     conn = None

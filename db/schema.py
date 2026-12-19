@@ -1874,6 +1874,7 @@ def init_db() -> None:
                 status        TEXT NOT NULL,
                 checked_at    TEXT NOT NULL,
                 verified_at   TEXT,
+                redirected_at TEXT,
                 PRIMARY KEY (ticker, source)
             )
         ''')
@@ -2537,6 +2538,14 @@ def migrate_db(conn, cursor) -> None:
                 cursor.execute(f"ALTER TABLE profile_empty_strikes ADD COLUMN {strike_col} {strike_type}")
             except Exception as e:
                 logger.error("[MIGRATION ERROR] Failed on profile_empty_strikes.%s: %s", strike_col, e)
+
+    cursor.execute("PRAGMA table_info(data_source_symbols)")
+    if "redirected_at" not in {info['name'] for info in cursor.fetchall()}:
+        try:
+            logger.info("[MIGRATION] Adding column: redirected_at to data_source_symbols...")
+            cursor.execute("ALTER TABLE data_source_symbols ADD COLUMN redirected_at TEXT")
+        except Exception as e:
+            logger.error("[MIGRATION ERROR] Failed on data_source_symbols.redirected_at: %s", e)
 
     try:
         cursor.execute("PRAGMA table_info(intraday_volume_coverage)")
@@ -3310,6 +3319,7 @@ def migrate_db(conn, cursor) -> None:
                 status        TEXT NOT NULL,
                 checked_at    TEXT NOT NULL,
                 verified_at   TEXT,
+                redirected_at TEXT,
                 PRIMARY KEY (ticker, source)
             )
         """)

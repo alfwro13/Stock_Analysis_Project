@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
-from constants import DATA_SOURCE_PROFILE_RECHECK_DAYS
+from constants import DATA_SOURCE_PROFILE_RECHECK_DAYS, DATA_SOURCE_REDIRECT_RETRY_DAYS
 from data_sources import finviz, lsedata
 from data_sources.registry import ADAPTERS, PROFILE_ORDER, market_of
 from data_sources.symbol_checks import names_agree
@@ -90,8 +90,11 @@ def collect(ticker: str, company_name: Optional[str], now: Optional[datetime] = 
     return True
 
 
-def due(ticker: str, stored: Optional[dict], now: datetime) -> bool:
+def due(ticker: str, stored: Optional[dict], now: datetime, redirected_at: Optional[str] = None) -> bool:
+    """`redirected_at`: when finviz's quote page for the ticker last redirected; the ticker is not asked again for DATA_SOURCE_REDIRECT_RETRY_DAYS."""
     if len(PROFILE_ORDER[market_of(ticker)]) < 2:
+        return False
+    if redirected_at and now - parse_stored_utc(redirected_at) < timedelta(days=DATA_SOURCE_REDIRECT_RETRY_DAYS):
         return False
     if stored is None:
         return True

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from constants import DATA_SOURCE_PROFILE_RECHECK_DAYS
+from constants import DATA_SOURCE_PROFILE_RECHECK_DAYS, DATA_SOURCE_REDIRECT_RETRY_DAYS
 from data_sources import finviz, lsedata, profiles, provenance
 from data_sources.types import Dataset
 from db import data_source_stores as stores
@@ -15,7 +15,7 @@ from quant.quant_signals import QuantEngine
 from universe import profile_engine
 from universe.universe_fundamentals_engine import _upsert_fundamentals
 
-pytestmark = pytest.mark.restore_tables("asset_profiles", "source_profiles", "data_provenance", "stock_signals", "quant_signals", "profile_empty_strikes", "atr_stop_history", "score_history")
+pytestmark = pytest.mark.restore_tables("asset_profiles", "source_profiles", "data_provenance", "stock_signals", "quant_signals", "profile_empty_strikes", "atr_stop_history", "score_history", "data_source_symbols")
 
 NOW = datetime.now(timezone.utc)
 UK, US = "ZZPRA.L", "ZZPRB"
@@ -145,6 +145,22 @@ class TestFillBlankProfiles:
         assert not profiles.due(UK, {**old, "fetched_at": store.utc_stamp(NOW)}, NOW)
         assert not profiles.due(UK, {**old, "source": "lsedata"}, NOW)
         assert not profiles.due("ZZPR.DE", None, NOW)
+
+    def test_a_ticker_whose_finviz_page_redirected_is_skipped_until_the_retry_days_pass(self, sources):
+        seed(US, "Zed Corp")
+        sources.pages[US] = page(US)
+        store.mark_symbol_redirected(US, "finviz", store.utc_stamp(datetime.now(timezone.utc) - timedelta(days=DATA_SOURCE_REDIRECT_RETRY_DAYS - 1)))
+        assert profile_engine.fill_blank_profiles() == 0 and sources.asked == []
+        store.mark_symbol_redirected(US, "finviz", store.utc_stamp(datetime.now(timezone.utc) - timedelta(days=DATA_SOURCE_REDIRECT_RETRY_DAYS, minutes=1)))
+        assert profile_engine.fill_blank_profiles() == 1
+        assert ("finviz", US) in sources.asked
+
+    def test_the_redirect_stamp_holds_back_only_that_ticker(self, sources):
+        seed(US, "Zed Corp")
+        seed("ZZPRC", "Zed Other")
+        store.mark_symbol_redirected(US, "finviz", store.utc_stamp(datetime.now(timezone.utc)))
+        profile_engine.fill_blank_profiles()
+        assert {t for _, t in sources.asked} == {"ZZPRC"}
 
     def test_a_failed_or_switched_off_source_leaves_the_ticker_due(self, sources):
         seed(UK, "Zed Trust")

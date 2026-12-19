@@ -1,6 +1,7 @@
 """Data Source Health: one warning per problem episode, closed by the source's next success, never by a day rollover."""
 import pytest
 
+from constants import FINVIZ_SYMBOL_REDIRECTS_AS_LAYOUT
 from data_sources import finviz, health, lsedata
 from data_sources import gate as gate_module
 from data_sources.gate import ProviderGate
@@ -11,7 +12,7 @@ from tests.data_sources import test_finviz as tf
 from tests.data_sources import test_lsedata as tl
 
 pytestmark = pytest.mark.restore_tables(
-    "alert_state", "data_source_state", "data_source_call_stats", "data_source_call_log", "system_notifications")
+    "alert_state", "data_source_state", "data_source_call_stats", "data_source_call_log", "system_notifications", "data_source_symbols")
 
 KEY = "sentinel-key-77c1d0e9"
 
@@ -195,17 +196,17 @@ class TestFinviz:
 
     def test_a_single_redirect_reports_nothing(self, notes, finviz_env, monkeypatch):
         tf.serve(monkeypatch, tf.FetchRedirected("redirect", "https://finviz.com/elsewhere"))
-        assert finviz.quote_page("AAPL") is None
+        assert finviz.statements("AAPL") is None
         assert alert_rows() == [] and notes == []
 
     def test_two_redirects_in_a_row_report_nothing_and_the_third_reports_layout(self, notes, finviz_env, monkeypatch):
         moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")
         tf.serve(monkeypatch, moved, moved)
-        finviz.quote_page("AAPL")
-        finviz.quote_page("AAPL")
+        finviz.statements("AAPL")
+        finviz.statements("AAPL")
         assert alert_rows() == [] and notes == []
         tf.serve(monkeypatch, moved)
-        finviz.quote_page("AAPL")
+        finviz.statements("AAPL")
         assert alert_rows() == ["finviz:layout"]
         assert len(notes) == 1
         assert "redirected 3 requests in a row" in notes[0][2]
@@ -213,24 +214,71 @@ class TestFinviz:
     def test_an_answered_request_resets_the_redirect_count(self, notes, finviz_env, monkeypatch):
         moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")
         tf.serve(monkeypatch, moved, moved)
-        finviz.quote_page("AAPL")
-        finviz.quote_page("AAPL")
+        finviz.statements("AAPL")
+        finviz.statements("AAPL")
         tf.serve(monkeypatch, tf.page("AAPL.html"))
         assert finviz.quote_page("AAPL") is not None
         tf.serve(monkeypatch, moved)
-        finviz.quote_page("AAPL")
+        finviz.statements("AAPL")
         assert alert_rows() == [] and notes == []
 
     def test_a_404_between_redirects_resets_the_redirect_count(self, notes, finviz_env, monkeypatch):
         moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")
         tf.serve(monkeypatch, moved, moved)
-        finviz.quote_page("AAPL")
-        finviz.quote_page("AAPL")
+        finviz.statements("AAPL")
+        finviz.statements("AAPL")
         tf.serve(monkeypatch, tf.http_error(404))
-        finviz.quote_page("AAPL")
+        finviz.statements("AAPL")
         tf.serve(monkeypatch, moved)
-        finviz.quote_page("AAPL")
+        finviz.statements("AAPL")
         assert alert_rows() == [] and notes == []
+
+    def test_redirected_quote_pages_of_symbols_never_report_layout(self, notes, finviz_env, monkeypatch):
+        moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")
+        tf.serve(monkeypatch, moved, moved, moved, moved)
+        for symbol in ("GLMD", "PHGE", "YYGH", "GLMD"):
+            assert finviz.quote_page(symbol) is None
+        assert alert_rows() == [] and notes == []
+
+    def test_a_long_run_of_symbol_redirects_counts_as_an_address_change(self, notes, finviz_env, monkeypatch):
+        moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")
+        runs = FINVIZ_SYMBOL_REDIRECTS_AS_LAYOUT + 2
+        tf.serve(monkeypatch, *([moved] * runs))
+        for i in range(runs):
+            finviz.quote_page(f"S{i}")
+        assert alert_rows() == ["finviz:layout"]
+
+    def test_an_answered_quote_page_restarts_the_symbol_redirect_run(self, notes, finviz_env, monkeypatch):
+        moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")
+        for _ in range(3):
+            tf.serve(monkeypatch, *([moved] * (FINVIZ_SYMBOL_REDIRECTS_AS_LAYOUT - 1)))
+            for i in range(FINVIZ_SYMBOL_REDIRECTS_AS_LAYOUT - 1):
+                finviz.quote_page(f"S{i}")
+            tf.serve(monkeypatch, tf.http_error(404))
+            finviz.quote_page("GONE")
+        assert alert_rows() == []
+
+    def test_a_symbol_redirect_neither_adds_to_the_layout_count_nor_resets_it(self, notes, finviz_env, monkeypatch):
+        moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")
+        tf.serve(monkeypatch, moved, moved)
+        finviz.statements("AAPL")
+        finviz.statements("AAPL")
+        tf.serve(monkeypatch, moved, moved)
+        finviz.quote_page("GLMD")
+        finviz.quote_page("PHGE")
+        assert alert_rows() == []
+        tf.serve(monkeypatch, moved)
+        finviz.statements("AAPL")
+        assert alert_rows() == ["finviz:layout"]
+
+    def test_a_symbol_redirect_stamps_the_ticker_without_touching_its_status(self, notes, finviz_env, monkeypatch):
+        store.save_symbol("GLMD", "finviz", "GLMD", "USD", "verified", "2026-12-01 05:00:00")
+        tf.serve(monkeypatch, tf.FetchRedirected("redirect", "https://finviz.com/elsewhere"), tf.FetchRedirected("redirect", "https://finviz.com/elsewhere"))
+        finviz.quote_page("GLMD")
+        finviz.quote_page("PHGE")
+        kept, fresh = store.get_symbol("GLMD", "finviz"), store.get_symbol("PHGE", "finviz")
+        assert kept["status"] == "verified" and kept["source_symbol"] == "GLMD" and kept["redirected_at"]
+        assert fresh["status"] == "unchecked" and fresh["redirected_at"]
 
     def test_three_unparseable_quote_pages_report_layout_and_a_good_one_closes_it(self, notes, finviz_env, monkeypatch):
         broken = tf.page("AAPL.html").replace(">Prev Close<", ">Previous Close<", 1)

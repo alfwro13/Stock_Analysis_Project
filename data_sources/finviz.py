@@ -23,11 +23,11 @@ from finvizfinance.screener.custom import Custom
 from finvizfinance.screener.financial import Financial
 
 from config import load_config
-from constants import DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS, FINVIZ_MIN_REQUEST_INTERVAL_SECONDS
+from constants import DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS, FINVIZ_MIN_REQUEST_INTERVAL_SECONDS, FINVIZ_SYMBOL_REDIRECTS_AS_LAYOUT
 from data_sources import health
 from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
 from data_sources.types import Dataset, Fetched, Market, QuoteSnapshot
-from db.data_sources import verified_symbols
+from db.data_sources import mark_symbol_redirected, utc_stamp, verified_symbols
 from helpers.fundamentals_helpers import yahoo_country_name, yahoo_sector_name
 from helpers.outbound_fetch_helpers import FetchRedirected, FetchRefused, fetch_body
 from time_engine import localize_naive_to_utc, utc_to_exchange_local
@@ -103,6 +103,13 @@ class FinvizError(Exception):
         self.reason = reason
 
 
+class FinvizSymbolRedirected(FinvizError):
+    """A symbol's quote page redirected: a fault of that symbol (renamed, delisted), not of finviz's addresses."""
+
+    def __init__(self) -> None:
+        super().__init__(None, "symbol-redirected")
+
+
 class FinvizNotListed(Exception):
     """finviz answered 404: the symbol is not listed there (OTC, delisted, non-US)."""
 
@@ -152,6 +159,19 @@ def _current_url(url: str, params: Optional[dict]) -> str:
     return f"https://{HOST}{path}" + (f"?{query}" if query else "")
 
 
+_symbol_redirect_streak = 0  # consecutive symbol-page redirects; read and written only inside GATE.concurrency(1)
+
+
+def _reset_symbol_redirect_streak() -> None:
+    global _symbol_redirect_streak
+    _symbol_redirect_streak = 0
+
+
+def _is_symbol_page(url: str) -> bool:
+    parts = urlsplit(url)
+    return parts.path in _QUOTE_PATHS and bool(parse_qs(parts.query).get("t"))
+
+
 class _Response:
     """The parts of a requests.Response finvizfinance reads from a successful answer."""
 
@@ -189,15 +209,24 @@ class _GateSession:
                                   source_address=source_address, response_headers=response_headers)
             except requests.HTTPError as e:
                 self._refused(e, response_headers)
-            except FetchRedirected:
+            except FetchRedirected as e:
                 GATE.record_call(interface, "failed", dataset=SOURCE)
-                logger.info("finviz redirected a request; if it repeats, its URLs may have changed (data_sources.finviz.PATH_REWRITES)")
+                moved_to = urlsplit(e.location or "")
+                logger.info("finviz redirected a request to %s%s; if it repeats, its URLs may have changed (data_sources.finviz.PATH_REWRITES)",
+                            moved_to.netloc, moved_to.path)
+                global _symbol_redirect_streak
+                # A few dead symbols redirect on their own; a long run with no quote page answered between means the quote path moved.
+                if _is_symbol_page(target):
+                    _symbol_redirect_streak += 1
+                    if _symbol_redirect_streak < FINVIZ_SYMBOL_REDIRECTS_AS_LAYOUT:
+                        raise FinvizSymbolRedirected() from None
                 health.redirected(SOURCE, LABEL)
                 raise FinvizError(None, "redirected") from None
             except (requests.RequestException, FetchRefused, OSError) as e:
                 GATE.record_call(interface, "failed", dataset=SOURCE)
                 raise FinvizError(None, type(e).__name__) from None
         self.answered += 1
+        _reset_symbol_redirect_streak()
         health.answered(SOURCE)
         return _Response(body, response_headers)
 
@@ -206,6 +235,7 @@ class _GateSession:
         body = (getattr(error, "error_body", b"") or b"").decode("utf-8", "replace")
         if status == 404:
             GATE.record_call(self.interface, "ok", dataset=SOURCE)
+            _reset_symbol_redirect_streak()
             health.answered(SOURCE)
             raise FinvizNotListed() from None
         if status in (403, 429) or _is_wall(status or 0, headers, body):
@@ -626,8 +656,15 @@ def check_symbol(ticker: str) -> str:
     return symbol
 
 
+def _stamp_redirect(ticker: str) -> None:
+    try:
+        mark_symbol_redirected(ticker, SOURCE, utc_stamp(datetime.now(timezone.utc)))
+    except Exception as e:
+        logger.warning("Could not store the finviz redirect of %s: %s", ticker, e)
+
+
 def quote_page(ticker: str) -> Optional[QuotePage]:
-    """One quote-page request parsed into every dataset; None when the request failed, the gate is cooling down or the page did not parse. Job threads only: the 4 s pacing does not fit a web request."""
+    """One quote-page request parsed into every dataset; None when the request failed (a redirect also stamps the ticker in data_source_symbols.redirected_at), the gate is cooling down or the page did not parse. Job threads only: the 4 s pacing does not fit a web request."""
     symbol = check_symbol(ticker)
     fetched_at = time.time()
     with _gate_session() as session:
@@ -635,6 +672,10 @@ def quote_page(ticker: str) -> Optional[QuotePage]:
             quote = finvizfinance(symbol)
         except FinvizNotListed:
             return QuotePage(ticker=symbol, found=False, fetched_at=fetched_at)
+        except FinvizSymbolRedirected as e:
+            logger.info("finviz quote page for %s: %s", symbol, e)
+            _stamp_redirect(ticker)
+            return None
         except (FinvizError, BreakerOpenError, GateBusyError) as e:
             logger.info("finviz quote page for %s: %s", symbol, e)
             return None

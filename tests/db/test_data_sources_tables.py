@@ -8,7 +8,7 @@ _COLUMNS = {
     "data_source_call_stats": {"date", "source", "interface", "calls", "ok", "rate_limited", "failed", "lib_logged_errors", "rows"},
     "data_source_call_log": {"id", "call_time", "date", "source", "interface", "status", "job_id", "action_context", "dataset", "lib_logged_errors"},
     "data_provenance": {"dataset", "key", "field", "source", "fetched_at", "as_of"},
-    "data_source_symbols": {"ticker", "source", "source_symbol", "currency", "status", "checked_at", "verified_at"},
+    "data_source_symbols": {"ticker", "source", "source_symbol", "currency", "status", "checked_at", "verified_at", "redirected_at"},
     "fundamentals_snapshots": {"ticker", "source", "as_of_date", "payload_json", "payload_hash", "fetched_at", "last_seen_at"},
     "analyst_actions": {"ticker", "source", "action_date", "firm", "action", "rating_from", "rating_to", "pt_from", "pt_to", "first_seen_at"},
     "insider_transactions": {"ticker", "source", "trade_date", "insider", "txn_type", "shares", "relationship", "price", "value", "shares_after", "filed_at", "filing_url", "first_seen_at"},

@@ -316,13 +316,14 @@ def profile(ticker: str) -> Optional[dict]:
 
 
 def blank_profiles() -> list[dict]:
-    """asset_profiles rows of shares Yahoo gave no sector, industry, country or summary for, each with the source_profiles answer it already has (`asked_at` NULL when never asked)."""
+    """asset_profiles rows of shares Yahoo gave no sector, industry, country or summary for, each with the source_profiles answer it already has (`asked_at` NULL when never asked) and the time finviz's quote page for the share last redirected (`redirected_at`, NULL when it never did)."""
     conn = None
     try:
         conn = get_connection()
         return [dict(row) for row in conn.execute(
-            "SELECT p.ticker, p.company_name, p.quote_type, p.sector, p.industry, p.country, p.business_summary, s.source, s.fetched_at AS asked_at "
+            "SELECT p.ticker, p.company_name, p.quote_type, p.sector, p.industry, p.country, p.business_summary, s.source, s.fetched_at AS asked_at, d.redirected_at "
             "FROM asset_profiles p LEFT JOIN source_profiles s ON s.ticker = p.ticker "
+            "LEFT JOIN data_source_symbols d ON d.ticker = p.ticker AND d.source = 'finviz' "
             "WHERE COALESCE(p.quote_type, 'EQUITY') = 'EQUITY' "
             "AND (p.sector IS NULL OR p.industry IS NULL OR p.country IS NULL OR p.business_summary IS NULL) ORDER BY p.ticker"
         ).fetchall()]
