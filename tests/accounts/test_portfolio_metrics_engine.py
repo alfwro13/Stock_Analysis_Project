@@ -5,6 +5,8 @@ import pytest
 
 from accounts import accounts_engine
 from accounts import portfolio_metrics_engine
+from db import account_store
+from helpers.read_failure_helpers import note_read_failure, track_read_failures
 from db.account_store import add_watchlist_item, get_holding_price_limits_for_ticker, get_watchlist_account
 from db.database import (
     get_connection,
@@ -1404,7 +1406,7 @@ def _fail_reads(monkeypatch, *modules):
 def test_read_failure_is_tracked_only_inside_the_block(monkeypatch):
     _fail_reads(monkeypatch, portfolio_metrics_engine, accounts_engine)
     assert portfolio_metrics_engine._stock_signals_map(["ZZA"]) == {}
-    with accounts_engine.track_read_failures() as failures:
+    with track_read_failures() as failures:
         assert portfolio_metrics_engine._stock_signals_map(["ZZA"]) == {}
         assert portfolio_metrics_engine._market_pulse_change_map(["ZZA"]) == {}
         assert accounts_engine._price_map_with_quote_epochs(["ZZA"]) == {}
@@ -1434,6 +1436,41 @@ def test_cached_holdings_list_does_not_store_an_answer_built_from_a_failed_read(
     assert portfolio_metrics_engine.cached_holdings_list() is good
 
 
+class _LimitsFailingConnection:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def cursor(self):
+        real = self._conn.cursor()
+
+        class Cursor:
+            def execute(self, sql, *args):
+                if "FROM holding_price_limits" in sql and "account_id, ticker" in sql:
+                    raise sqlite3.OperationalError("database is locked")
+                return real.execute(sql, *args)
+
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+        return Cursor()
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+
+@pytest.mark.db
+def test_failed_price_limits_read_makes_the_holdings_build_degraded(held_zz_ticker, monkeypatch, caplog):
+    real = account_store.get_connection
+    monkeypatch.setattr(account_store, "get_connection", lambda: _LimitsFailingConnection(real()))
+    with track_read_failures() as failures:
+        assert account_store.get_all_holding_price_limits() == {}
+    assert failures == ["holding_price_limits"]
+    answer = portfolio_metrics_engine.cached_holdings_list()
+    assert any(h["ticker"] == held_zz_ticker for h in answer["holdings"])
+    assert portfolio_metrics_engine._holdings_cache is None
+    assert "degraded read of holding_price_limits" in caplog.text
+
+
 @pytest.mark.db
 def test_degraded_holdings_build_does_not_replace_a_good_cached_entry(held_zz_ticker, monkeypatch):
     good = portfolio_metrics_engine.cached_holdings_list()
@@ -1450,7 +1487,7 @@ def test_cached_portfolio_totals_does_not_store_an_answer_built_from_a_failed_re
     def stub():
         calls.append(1)
         if len(calls) == 1:
-            accounts_engine.note_read_failure("stock_signals prices")
+            note_read_failure("stock_signals prices")
         return {"account_count": 1, "current_value": float(len(calls))}
 
     portfolio_metrics_engine.invalidate_portfolio_totals_cache()
@@ -1471,7 +1508,7 @@ def test_cached_portfolio_totals_does_not_store_an_answer_built_from_a_failed_re
 @pytest.mark.db
 def test_refresh_portfolio_totals_reports_a_degraded_build_as_failed(monkeypatch):
     def stub():
-        accounts_engine.note_read_failure("stock_signals prices")
+        note_read_failure("stock_signals prices")
         return {"account_count": 1, "current_value": 1.0}
 
     portfolio_metrics_engine.invalidate_portfolio_totals_cache()
