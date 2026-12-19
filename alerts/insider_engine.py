@@ -5,8 +5,7 @@ from config import load_config
 from data_sources.insider import BUY, recent_trades
 from db import data_source_checks as ledger
 from db import data_sources as store
-from db.database import get_connection, get_watchlist_tickers
-from db.helpers import filter_equity_tickers
+from db.helpers import equity_alert_tickers, get_alert_signal_rows
 from notifications.notification_engine import notify
 
 logger = logging.getLogger(__name__)
@@ -19,39 +18,6 @@ def trade_key(ticker: str, trade: dict) -> str:
     """alert_state key of one trade; the name is case-folded so the same trade read from finviz and from Yahoo mostly keeps one key."""
     insider = " ".join(trade["insider"].casefold().split())
     return f"{ticker}:{trade['trade_date']}:{insider}:{trade['shares']:.0f}"
-
-
-def equity_alert_tickers(config: dict, enable_portfolio: bool, enable_watchlist: bool) -> list:
-    """Portfolio and/or Watchlist equities an alert job may ask Yahoo about: no funds, futures, FX, indices or ignored tickers."""
-    from accounts.accounts_engine import get_combined_holdings
-    from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch
-
-    ignored = ignored_tickers_set(config)
-    tickers = set()
-    if enable_portfolio:
-        tickers.update(get_combined_holdings().keys())
-    if enable_watchlist:
-        tickers.update(get_watchlist_tickers())
-    tickers = [
-        t for t in tickers
-        if t and not t.startswith(("0P", "^")) and not t.endswith(("=F", "=X")) and not is_excluded_from_yahoo_fetch(t, ignored)
-    ]
-    return filter_equity_tickers(tickers)
-
-
-def signal_rows(tickers: list) -> dict:
-    conn = None
-    try:
-        conn = get_connection()
-        placeholders = ",".join("?" for _ in tickers)
-        rows = conn.execute(
-            f"SELECT ticker, company_name, currency, composite_score, atr_stop_loss, current_price FROM stock_signals WHERE ticker IN ({placeholders})",
-            list(tickers),
-        ).fetchall()
-        return {row["ticker"]: dict(row) for row in rows}
-    finally:
-        if conn:
-            conn.close()
 
 
 def _message(ticker: str, trade: dict, signal: dict) -> str:
@@ -128,11 +94,11 @@ def run_insider_alert():
         if not enable_portfolio and not enable_watchlist:
             return True, "Insider checks skipped (Both toggles disabled)."
 
-        target_tickers = equity_alert_tickers(config, enable_portfolio, enable_watchlist)
+        target_tickers = equity_alert_tickers(enable_portfolio, enable_watchlist)
         if not target_tickers:
             return True, "No valid equity tickers found to check."
 
-        signals = signal_rows(target_tickers)
+        signals = get_alert_signal_rows(target_tickers)
         since_date = (datetime.now(timezone.utc) - timedelta(days=days_back)).date().isoformat()
         alerts_sent = 0
         for ticker in target_tickers:

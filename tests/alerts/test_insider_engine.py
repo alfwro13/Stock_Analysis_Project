@@ -88,7 +88,7 @@ class TestWatchlistSourcedFromDb:
 
     def test_enabled_watchlist_uses_get_watchlist_tickers(self):
         with patch("alerts.insider_engine.load_config", return_value=_cfg(portfolio=False, watchlist=True)), \
-             patch("alerts.insider_engine.get_watchlist_tickers", return_value=["AAPL"]) as mock_wl, \
+             patch("db.database.get_watchlist_tickers", return_value=["AAPL"]) as mock_wl, \
              patch("alerts.insider_engine.recent_trades", return_value=None):
             run_insider_alert()
         mock_wl.assert_called_once()

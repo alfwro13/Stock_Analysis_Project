@@ -6,7 +6,7 @@ from constants import ANALYST_ALERT_DIGEST_MAX_LINES
 from data_sources.analyst import DOWNGRADE, UPGRADE, rating_text, recent_actions, target_text
 from db import data_source_checks as ledger
 from db import data_sources as store
-from alerts.insider_engine import equity_alert_tickers, signal_rows
+from db.helpers import equity_alert_tickers, get_alert_signal_rows
 from notifications.notification_engine import notify
 
 logger = logging.getLogger(__name__)
@@ -48,11 +48,11 @@ def run_analyst_alert():
         if not enable_portfolio and not enable_watchlist:
             return True, "Analyst action checks skipped (Both toggles disabled)."
 
-        tickers = equity_alert_tickers(config, enable_portfolio, enable_watchlist)
+        tickers = equity_alert_tickers(enable_portfolio, enable_watchlist)
         if not tickers:
             return True, "No valid equity tickers found to check."
 
-        signals = signal_rows(tickers)
+        signals = get_alert_signal_rows(tickers)
         since_date = (datetime.now(timezone.utc) - timedelta(days=days_back)).date().isoformat()
         alerted = ledger.open_keys(ENGINE)
         opened, kept, lines = [], [], []

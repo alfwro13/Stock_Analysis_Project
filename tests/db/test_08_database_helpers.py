@@ -834,3 +834,45 @@ class TestGetTrackedSince:
     def test_a_ticker_never_watched_or_traded_is_absent(self, accounts):
         self._buy(accounts[0], "ZZTRKT", "2026-02-01")
         assert db_helpers.get_tracked_since(["ZZTRKT", "ZZTRKN"]) == {"ZZTRKT": "2026-02-01"}
+
+
+@pytest.mark.restore_tables("stock_signals")
+class TestGetAlertSignalRows:
+
+    def test_empty_list_returns_empty_dict(self):
+        assert db_helpers.get_alert_signal_rows([]) == {}
+
+    def test_row_is_read_back_keyed_by_ticker(self):
+        conn = _conn()
+        try:
+            conn.execute(
+                "INSERT INTO stock_signals (ticker, company_name, currency, composite_score, atr_stop_loss, current_price) "
+                "VALUES ('ZZALRT', 'Alert Co', 'USD', 71.5, 9.5, 10.0)"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        rows = db_helpers.get_alert_signal_rows(["ZZALRT", "ZZALRTNONE"])
+        assert rows == {"ZZALRT": {
+            "ticker": "ZZALRT", "company_name": "Alert Co", "currency": "USD",
+            "composite_score": 71.5, "atr_stop_loss": 9.5, "current_price": 10.0,
+        }}
+
+
+class TestEquityAlertTickers:
+
+    def _tickers(self, portfolio, watchlist, held=("AAPL", "0P0000ABC", "GBP=X"), watched=("MSFT", "AAPL", "^GSPC", "CL=F", "SKIPME")):
+        with patch("accounts.accounts_engine.get_combined_holdings", return_value={t: {} for t in held}), \
+             patch("db.database.get_watchlist_tickers", return_value=list(watched)), \
+             patch("utils.ignored_tickers_set", return_value={"SKIPME"}), \
+             patch.object(db_helpers, "filter_equity_tickers", side_effect=lambda t: t):
+            return sorted(db_helpers.equity_alert_tickers(portfolio, watchlist))
+
+    def test_flag_combinations(self):
+        assert self._tickers(False, False) == []
+        assert self._tickers(True, False) == ["AAPL"]
+        assert self._tickers(False, True) == ["AAPL", "MSFT"]
+        assert self._tickers(True, True) == ["AAPL", "MSFT"]
+
+    def test_funds_futures_fx_indices_and_ignored_are_dropped(self):
+        assert self._tickers(True, True) == ["AAPL", "MSFT"]

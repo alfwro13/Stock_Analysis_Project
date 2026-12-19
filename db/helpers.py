@@ -429,6 +429,31 @@ def get_portfolio_watchlist_tickers() -> List[str]:
     return sorted(held | watched)
 
 
+def equity_alert_tickers(enable_portfolio: bool, enable_watchlist: bool) -> list:
+    """Portfolio and/or Watchlist equities an alert job may ask Yahoo about: no funds, futures, FX, indices or ignored tickers."""
+    held, watched = _held_and_watched_tickers()
+    tickers = (held if enable_portfolio else set()) | (watched if enable_watchlist else set())
+    return filter_equity_tickers(sorted(t for t in tickers if not t.startswith(("0P", "^")) and not t.endswith(("=F", "=X"))))
+
+
+def get_alert_signal_rows(tickers: list) -> dict:
+    """stock_signals name, currency, score, ATR stop and price per ticker, for alert messages."""
+    if not tickers:
+        return {}
+    conn = None
+    try:
+        conn = get_connection()
+        placeholders = ",".join("?" for _ in tickers)
+        rows = conn.execute(
+            f"SELECT ticker, company_name, currency, composite_score, atr_stop_loss, current_price FROM stock_signals WHERE ticker IN ({placeholders})",
+            list(tickers),
+        ).fetchall()
+        return {row["ticker"]: dict(row) for row in rows}
+    finally:
+        if conn:
+            conn.close()
+
+
 def _ticker_scope(ticker: str, held: set, watched: set) -> str:
     if ticker in held:
         return "Portfolio"
