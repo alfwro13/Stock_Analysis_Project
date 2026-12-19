@@ -78,6 +78,9 @@ SEASONAL_WINDOWS: Tuple[SeasonalWindow, ...] = (
     SeasonalWindow("sell_in_may", "Sell in May", BEARISH, "date_range", ((5, 1), (10, 31)), ALL,
                    "1 May to 31 October",
                    "Thinner summer order books and no pension or tax contribution deadlines."),
+    SeasonalWindow("sell_in_may_st_leger", "Sell in May to St Leger", BEARISH, "st_leger", ((5, 1),), ("^FTSE", "^FTMC"),
+                   "1 May to St Leger's Day (the Saturday from 10 to 16 September)",
+                   "The UK form of the saying, 'sell in May and go away, come back on St Leger's Day': the same thin summer markets, with the return set at Doncaster's mid-September classic race."),
     SeasonalWindow("october_volatility", "October Volatility", VOLATILITY, "date_range", ((10, 1), (10, 28)), ALL,
                    "1 to 28 October (volatility, not direction)",
                    "Fund fiscal-year-end climax and third-quarter guidance resets; violent sell-offs here have often ended bear markets."),
@@ -148,16 +151,26 @@ def _covers(dates: pd.DatetimeIndex, end_idx: int, target: pd.Timestamp) -> bool
     return end_idx < len(dates) - 1 or dates[end_idx] >= target
 
 
-def _date_range(dates: pd.DatetimeIndex, start_md: tuple, end_md: tuple, years=None, partial_end: bool = False) -> List[Instance]:
+def st_leger_day(year: int) -> pd.Timestamp:
+    """The Saturday from 10 to 16 September, the day Doncaster runs the St Leger."""
+    tenth = pd.Timestamp(year, 9, 10)
+    return tenth + pd.Timedelta(days=(5 - tenth.weekday()) % 7)
+
+
+def _month_day_end(year: int, start_md: tuple, end_md: tuple) -> pd.Timestamp:
+    end_year = year + 1 if end_md < start_md else year
+    return pd.Timestamp(end_year, end_md[0], min(end_md[1], pd.Timestamp(end_year, end_md[0], 1).days_in_month))
+
+
+def _date_range(dates: pd.DatetimeIndex, start_md: tuple, end_md: Optional[tuple], years=None, partial_end: bool = False,
+                end_of_year=None) -> List[Instance]:
     out = []
     values = dates.values
     for year in range(dates[0].year, dates[-1].year + 1):
         if years is not None and year not in years:
             continue
-        end_year = year + 1 if end_md < start_md else year
         start_target = pd.Timestamp(year, *start_md)
-        end_day = min(end_md[1], pd.Timestamp(end_year, end_md[0], 1).days_in_month)
-        end_target = pd.Timestamp(end_year, end_md[0], end_day)
+        end_target = end_of_year(year) if end_of_year else _month_day_end(year, start_md, end_md)
         s = int(np.searchsorted(values, start_target.to_datetime64(), side="left"))
         e = int(np.searchsorted(values, end_target.to_datetime64(), side="right")) - 1
         if s == 0 or s >= len(dates) or e < s:
@@ -229,6 +242,8 @@ def window_instances(window: SeasonalWindow, dates: pd.DatetimeIndex, partial_en
         return _month_edge(dates, *p)
     if rule == "date_range":
         return _date_range(dates, *p, partial_end=partial_end)
+    if rule == "st_leger":
+        return _date_range(dates, p[0], None, partial_end=partial_end, end_of_year=st_leger_day)
     if rule == "election":
         return _date_range(dates, (1, 1), (12, 31), years={y for y in range(dates[0].year, dates[-1].year + 1) if y % 4 == p[0]}, partial_end=partial_end)
     if rule == "pre_holiday":

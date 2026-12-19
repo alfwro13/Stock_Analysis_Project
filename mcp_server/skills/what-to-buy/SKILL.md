@@ -10,7 +10,7 @@ Load the investing-principles skill as well; this playbook applies it. Use only 
 ## Steps
 
 1. **Policy.** Call `get_investment_policy`. Note each account's goal, horizon, caps, wrapper rules and never-do list.
-2. **Backdrop.** Call `get_market_regime` for the regime, market stress, Fear & Greed and Treasury auction health. This sets how cautious to be, not whether to answer.
+2. **Backdrop.** Call `get_market_regime` for the regime, market stress, Fear & Greed, Treasury auction health and the seasonal windows open now. This sets how cautious to be, not whether to answer.
 3. **Cash.** Call `get_accounts` for the cash in each Trading account. If no account has meaningful cash, say so and ask whether the operator wants to add money or to switch out of an existing holding before going on.
 4. **What is held.** Call `get_holdings` and `get_xray` for the weights per account, the sector, currency and country exposure and the clusters of correlated holdings. List the gaps the X-ray shows and the caps that are close to full.
 5. **Risk now.** Call `get_heat_index`. If it is Red, favour buys that lower it (low correlation, defensive sectors) and smaller sizes.
@@ -22,7 +22,7 @@ Load the investing-principles skill as well; this playbook applies it. Use only 
 7. **Shortlist.** Pick at most five names that appear from more than one angle or fill a clear gap. Drop anything the never-do list rules out, and say why each survivor made the cut.
 8. **Research.** Call `research_tickers` for the shortlisted names whose data is missing or behind: a ticker outside the Portfolio, Watchlist and market universe, or one whose snapshot shows stale signals, no ML Confidence, no Reverse DCF or old fundamentals. A ticker researched recently is skipped and served as it is. If the client tracks the call as a task, wait for it; otherwise check each ticker's `research` part in `get_ticker_snapshot`. If research is not enabled, carry on and list the missing data under "Data I wanted".
 9. **Check each name.** Call `get_ticker_snapshot` for each: valuation (Reverse DCF), fundamentals, ML Confidence, signals, trend, recent move; the quality grade comes from the discovery rows. Call `get_news` for the two or three you rank highest. Separate a dip from a broken story. A name worth owning whose price is still falling is a candidate to watch, not to buy today: recommend Dip Radar for it and follow the watch-for-a-bottom skill (start the monitor yourself if the name is on the Portfolio or Watchlist, otherwise ask before adding it).
-10. **Size and test.** Ask the operator for the amount they want to invest if they have not said. Propose an amount and account per name within the caps, then call `pretrade_check` with that amount for each finalist (pass account (a scope_id from get_accounts) when the operator names one; otherwise say the check covers all accounts). A warn or reject is part of the answer, not a reason to hide the name.
+10. **Size and test.** Ask the operator for the amount they want to invest if they have not said. Propose an amount and account per name within the caps, then call `pretrade_check` with that amount for each finalist (pass account (a scope_id from get_accounts) when the operator names one; otherwise say the check covers all accounts). A warn or reject is part of the answer, not a reason to hide the name. When a Significant seasonal window bears on a finalist's market, say whether it argues for buying in stages (investing-principles, section 9).
 
 ## Answer
 

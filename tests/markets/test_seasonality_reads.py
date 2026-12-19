@@ -115,6 +115,40 @@ class TestRadar:
         assert all(c["info_only"] is (c["window_id"] == "pre_election_year") for c in data["cards"])
 
 
+class TestRadarUntilDays:
+    def test_a_window_opening_inside_the_calendar_day_horizon_is_listed_and_one_beyond_is_not(self, closes):
+        near = reads.radar(TODAY, until_days=5)
+        assert "Santa Claus Rally" in [c["name"] for c in near["cards"]]
+        far = reads.radar(TODAY, until_days=4)
+        assert "Santa Claus Rally" not in [c["name"] for c in far["cards"]]
+
+    def test_zero_days_keeps_only_the_open_windows(self, closes):
+        cards = reads.radar(TODAY, until_days=0)["cards"]
+        assert cards and all(c["state"]["status"] == "active" for c in cards)
+
+    def test_a_long_horizon_reaches_windows_beyond_the_session_horizon(self, closes):
+        default = {c["name"] for c in reads.radar(TODAY)["cards"]}
+        wide = {c["name"] for c in reads.radar(TODAY, until_days=200)["cards"]}
+        assert default < wide
+
+    def test_the_default_horizon_stays_in_sessions(self, closes):
+        assert reads.radar(TODAY, until_days=None) == reads.radar(TODAY)
+
+
+class TestStoredStats:
+    def test_keys_are_window_and_index_pairs_with_public_figures(self):
+        seed("^GSPC", "santa_claus_rally")
+        seed("^FTSE", "santa_claus_rally")
+        stats = reads.stored_stats()
+        assert {("santa_claus_rally", "^GSPC"), ("santa_claus_rally", "^FTSE")} <= set(stats)
+        figures = stats[("santa_claus_rally", "^GSPC")]
+        assert figures["badge"] == "Significant" and figures["hit_rate"] == 0.7 and figures["computed_at"]
+        assert "window_id" not in figures
+
+    def test_no_stored_statistics_give_an_empty_mapping(self):
+        assert reads.stored_stats() == {}
+
+
 class TestCalendar:
     def test_every_window_measured_on_the_index_is_listed_with_barometers_apart(self, closes):
         seed("^GSPC", "santa_claus_rally")

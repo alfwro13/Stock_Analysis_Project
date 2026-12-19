@@ -142,8 +142,13 @@ def _computed_at(stats: Dict[tuple, dict]) -> Optional[str]:
     return max(stamps) if stamps else None
 
 
-def radar(today: Optional[date] = None) -> dict:
-    """Markets page: windows open now or opening within the horizon, each on its primary index."""
+def stored_stats() -> Dict[tuple, dict]:
+    """Public statistics of every measured (window_id, index) pair."""
+    return {key: _public_stats(stat) for key, stat in _stats_by_key().items()}
+
+
+def radar(today: Optional[date] = None, until_days: Optional[int] = None) -> dict:
+    """Markets page: windows open now or opening within the horizon, each on its primary index; `until_days` sets the horizon in calendar days instead of sessions."""
     stats = _stats_by_key()
     cards = []
     dates_cache: Dict[str, pd.DatetimeIndex] = {}
@@ -157,7 +162,11 @@ def radar(today: Optional[date] = None) -> dict:
             dates_cache[exchange] = _session_dates(exchange, local_today)
         state = live_state(window, index, local_today, dates_cache[exchange])
         nxt = state.get("next")
-        if state["status"] != "active" and (nxt is None or nxt["sessions_until"] > SEASONAL_RADAR_HORIZON_SESSIONS):
+        if until_days is None:
+            beyond = nxt is None or nxt["sessions_until"] > SEASONAL_RADAR_HORIZON_SESSIONS
+        else:
+            beyond = nxt is None or date.fromisoformat(nxt["start"]) > local_today + timedelta(days=until_days)
+        if state["status"] != "active" and beyond:
             continue
         card = _card(window, index, stats.get((window.id, index)), state)
         if state["status"] == "active":

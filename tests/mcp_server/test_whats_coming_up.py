@@ -26,9 +26,14 @@ class TestWhatsComingUp:
 
     def test_outputs_the_sections_in_order(self, mcp_client):
         text = prompt_text(get_prompt(mcp_client, "whats_coming_up"))
-        sections = ["1. Timeline", "2. Positions at risk", "3. Macro to watch", "4. Dividends", "5. Preparation", "6. Data I wanted but did not get"]
+        sections = ["1. Timeline", "2. Positions at risk", "3. Macro to watch", "4. Seasonal windows", "5. Dividends", "6. Preparation", "7. Data I wanted but did not get"]
         positions = [text.index(section) for section in sections]
         assert positions == sorted(positions)
+
+    def test_the_seasonal_windows_section_limits_them_to_significant_base_rates(self, mcp_client):
+        text = prompt_text(get_prompt(mcp_client, "whats_coming_up"))
+        section = text[text.index("4. Seasonal windows"):text.index("5. Dividends")]
+        assert "Significant" in section and "hit rate" in section and "forecast" in section
 
     def test_says_the_macro_calendar_covers_only_the_current_week(self, mcp_client):
         assert "only covers the current week" in prompt_text(get_prompt(mcp_client, "whats_coming_up"))

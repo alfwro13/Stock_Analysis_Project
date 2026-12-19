@@ -8,7 +8,8 @@ from macro.treasury_auction_engine import feed_status as auction_feed_status
 from quant.score_analysis import crash_veto_reason
 from utils import NON_YAHOO_REGISTRY_TICKERS
 
-from ..envelope import PERCENT_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, split_units
+from ..envelope import PERCENT_PLACES, PRICE_PLACES, SCORE_PLACES, SEASONAL_FIGURES_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, split_units
+from ..seasonal import FEATURE as SEASONAL_FEATURE, seasonal_part
 from ..server import READ_ONLY, server
 
 _REGIME_UNITS = {
@@ -33,6 +34,7 @@ _REGIME_UNITS = {
     "market_pulse.tiles.as_of": "UTC time the source stamped on the price (Yahoo regular-market time or last intraday bar), not the fetch time: the last session's time on a weekend or before the open; null when the source sent none (FT gilt yield) or for the nightly fallback",
     "market_pulse.tiles.change_bp": "yield (Rate) tiles only: change since the previous close in basis points (1 bp = 0.01 percentage point); change_pct is relative to the yield (0.30 on a 5.0% yield is 1.5 bp)",
     "market_pulse.tiles.extended": "pre- or post-market move, apart from price and change_pct; omitted outside extended hours and for indexes and yields. as_of is the tick's own UTC time (Yahoo preMarketTime / postMarketTime), null when Yahoo sent none",
+    "seasonal_windows": f"calendar windows open today; {SEASONAL_FIGURES_UNITS}",
     "<part>.as_of": "dated parts: the data date (YYYY-MM-DD); Market Pulse: the oldest tile's as_of; treasury_auctions: the latest auction",
 }
 _MISSING_REGIME = "Market Regime (HMM) has not been computed yet"
@@ -182,7 +184,7 @@ def _pulse_part(missing, epochs):
     return {"as_of": None if oldest is None else iso_utc(oldest), "stale": any(t["stale"] for t in tiles), "tiles": tiles}
 
 
-_DESCRIPTION_TEXT = "Market-wide context: Market Regime (HMM) with US/UK turbulence class, Market Stress score, US/UK sovereign-yield threat levels, Treasury auction health, Fear & Greed and the Market Pulse tiles. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing."
+_DESCRIPTION_TEXT = "Market-wide context: Market Regime (HMM) with US/UK turbulence class, Market Stress score, US/UK sovereign-yield threat levels, Treasury auction health, Fear & Greed, open seasonal windows and the Market Pulse tiles. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _REGIME_UNITS)
 
 
@@ -194,6 +196,7 @@ def get_market_regime() -> dict[str, Any]:
     stress = _stress_part(missing, epochs)
     threat, treasury, sentiment = _macro_parts(macro_conditions_snapshot(), missing, epochs)
     pulse = _pulse_part(missing, epochs)
+    seasonal = seasonal_part(missing, until_days=0, active_only=True)
     known = [e for e in epochs if e is not None]
     # Market Pulse tiles carry their own intraday stale flags; the answer is behind only when a nightly part is
     nightly = {"Market Regime": regime, "Market Stress": stress, "Macro threat": threat, "Fear & Greed": sentiment}
@@ -202,8 +205,9 @@ def get_market_regime() -> dict[str, Any]:
         {
             "market_regime": regime, "market_stress": stress, "macro_threat": threat,
             "treasury_auctions": treasury, "fear_greed": sentiment, "market_pulse": pulse,
+            "seasonal_windows": seasonal,
         },
-        as_of=max(known) if known else None, units=_INLINE_UNITS, missing=missing,
+        as_of=max(known) if known else None, units=_INLINE_UNITS, missing=missing, features=(SEASONAL_FEATURE,),
         behind=bool(behind_parts),
         behind_reason=f"Behind: {', '.join(behind_parts)} (each part's own freshness.reason says which run is late)" if behind_parts else None,
     )

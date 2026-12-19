@@ -81,6 +81,31 @@ class TestSessionRules:
         assert not any(s.year == 2022 for s, _ in spans("september_effect", dates))
         assert (date(2022, 9, 1), date(2022, 9, 15)) in spans("september_effect", dates, partial_end=True)
 
+    @pytest.mark.parametrize("year,day", [(2022, date(2022, 9, 10)), (2023, date(2023, 9, 16)), (2024, date(2024, 9, 14)), (2025, date(2025, 9, 13)), (2026, date(2026, 9, 12))])
+    def test_st_legers_day_is_the_saturday_from_10_to_16_september(self, year, day):
+        assert eng.st_leger_day(year).date() == day
+        assert day.weekday() == 5 and 10 <= day.day <= 16
+
+    def test_sell_in_may_to_st_leger_runs_from_the_first_may_session_to_the_friday_before_the_race(self):
+        dates = bdays("2021-01-01", "2025-12-31")
+        found = spans("sell_in_may_st_leger", dates)
+        assert (date(2022, 5, 2), date(2022, 9, 9)) in found
+        assert (date(2023, 5, 1), date(2023, 9, 15)) in found
+        assert (date(2024, 5, 1), date(2024, 9, 13)) in found
+        assert (date(2025, 5, 1), date(2025, 9, 12)) in found
+
+    def test_sell_in_may_to_st_leger_ends_on_the_last_session_on_or_before_the_race_day(self):
+        dates = bdays("2024-01-01", "2024-12-31", drop=["2024-09-13"])
+        assert (date(2024, 5, 1), date(2024, 9, 12)) in spans("sell_in_may_st_leger", dates)
+
+    def test_sell_in_may_to_st_leger_is_measured_on_the_ftse_indices_only(self):
+        assert WINDOWS_BY_ID["sell_in_may_st_leger"].indices == ("^FTSE", "^FTMC")
+
+    def test_sell_in_may_to_st_leger_before_the_race_is_incomplete_unless_partial_end_keeps_it(self):
+        dates = bdays("2021-01-01", "2024-08-20")
+        assert not any(s.year == 2024 for s, _ in spans("sell_in_may_st_leger", dates))
+        assert (date(2024, 5, 1), date(2024, 8, 20)) in spans("sell_in_may_st_leger", dates, partial_end=True)
+
     def test_post_triple_witching_is_the_five_sessions_after_the_third_friday(self):
         dates = bdays("2021-01-01", "2022-03-31")
         found = spans("post_triple_witching", dates)

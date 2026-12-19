@@ -37,7 +37,8 @@ The dashboard holds the operator's own accounts, Watchlist, signals and market d
 | Watch a ticker for a bottom, or is it a good time to buy a ticker that is still falling? | Load the watch-for-a-bottom skill. In short: the read tools that show it is falling and whether it is worth owning (`get_ticker_snapshot`, `get_changes`, `get_news`, `get_market_regime`), then `change_dip_radar` to watch it for a bottom; `change_watchlist` first for a ticker the operator does not follow yet |
 | How are the dips I asked you to watch? Follow up on Dip Radar | Load the watch-for-a-bottom skill and follow its Follow-up playbook. In short: `get_dip_radar` (every running monitor with its score and reasons, plus the MCP-started ones that ended or fired in the last 2 days), then `get_ticker_snapshot` for each ticker that shows a bottom |
 | What changed recently? | `get_changes` (1 to 30 days) |
-| What is coming up? | `get_calendar` |
+| What is coming up? | `get_calendar` (earnings, ex-dividends, macro releases and seasonal windows) |
+| Is this a good time of year to buy or sell? | `get_market_regime` (seasonal windows open now), then `get_calendar` with days 30 (windows opening soon); weigh them as the investing-principles skill says |
 | Tell me about one ticker | `get_ticker_snapshot`; for a company name, `find_ticker` first. A ticker the dashboard does not track, or whose data is behind: `research_tickers`, then `get_ticker_snapshot` |
 | Research a company outside my lists, or an idea from the news | `find_ticker` (name to ticker), `research_tickers` (at most the per-call limit), then `get_ticker_snapshot` for each once its research is done |
 | Brief me on my Watchlist | `get_watchlist`; for rows whose data is behind (stale signals, no ML Confidence, old fundamentals), `research_tickers` on the few that matter, then `get_ticker_snapshot` |
@@ -66,7 +67,7 @@ The operator can also pick a ready-made prompt (Review my portfolio, Pre-trade c
 
 ## Weighing signals
 
-The market regime, the Heat Index tier, Fear & Greed and selloff flags are inputs to weigh, not a veto on every idea. When they point one way and valuation, quality or momentum point the other, show both and say which you weigh more and why.
+The market regime, the Heat Index tier, Fear & Greed, seasonal windows and selloff flags are inputs to weigh, not a veto on every idea. When they point one way and valuation, quality or momentum point the other, show both and say which you weigh more and why.
 
 ## Changes
 

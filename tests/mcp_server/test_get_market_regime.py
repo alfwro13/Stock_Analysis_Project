@@ -9,7 +9,7 @@ import pytest
 from db.database import get_connection
 from mcp_server.tools import get_market_regime as tool
 
-from .helpers import call, table_counts, tool_data, tool_units
+from .helpers import call, seasonal_card, seasonal_data, seasonal_stat, table_counts, tool_data, tool_description, tool_units
 
 _TABLES = ("market_regimes", "macro_regimes", "treasury_auction_results", "price_hmm_states")
 _PULSE = {"ZZMRA": "Test Index A", "ZZMRB": "Test Index B"}
@@ -50,7 +50,7 @@ def regime_tables():
 
 @pytest.fixture(autouse=True)
 def _fixed_sources(regime_tables):
-    with patch("macro.regime_engine.get_latest_fear_greed", return_value=_NO_FEAR_GREED), \
+    with seasonal_data([]), patch("macro.regime_engine.get_latest_fear_greed", return_value=_NO_FEAR_GREED), \
          patch("mcp_server.tools.get_market_regime.get_pulse_index_tickers", return_value=_PULSE):
         yield
 
@@ -145,10 +145,10 @@ class TestGetMarketRegime:
         with patch("macro.regime_engine.get_latest_fear_greed", return_value={"value": 61.0, "label": "Greed", "as_of": _day()}):
             body = self._regime(mcp_client)
         data = body["data"]
-        assert set(data) == {"market_regime", "market_stress", "macro_threat", "treasury_auctions", "fear_greed", "market_pulse"}
+        assert set(data) == {"market_regime", "market_stress", "macro_threat", "treasury_auctions", "fear_greed", "market_pulse", "seasonal_windows"}
         assert body["missing"] == [] and body["stale"] is False
         assert body["freshness"]["status"] in ("current", "market_closed")
-        assert [n for n, part in data.items() if n != "market_pulse" and ("freshness" in part or "stale" in part)] == []
+        assert [n for n, part in data.items() if n not in ("market_pulse", "seasonal_windows") and ("freshness" in part or "stale" in part)] == []
         assert {k: v for k, v in data["market_regime"].items() if k != "next_update"} == {
             "as_of": _day(), "label": "Bull", "probability": 0.87,
             "turbulence_class": {"us": "Normal", "uk": "Volatile"},
@@ -196,7 +196,8 @@ class TestGetMarketRegime:
 
     def test_nothing_computed_yet_lists_every_part_as_missing(self, mcp_client):
         body = self._regime(mcp_client)
-        assert body["data"] == {key: None for key in ("market_regime", "market_stress", "macro_threat", "treasury_auctions", "fear_greed", "market_pulse")}
+        assert {k: v for k, v in body["data"].items() if k != "seasonal_windows"} == {key: None for key in ("market_regime", "market_stress", "macro_threat", "treasury_auctions", "fear_greed", "market_pulse")}
+        assert body["data"]["seasonal_windows"]["rows"] == []
         assert body["as_of"] is None and body["incomplete"] is True
         assert tool._MISSING_REGIME in body["missing"] and tool._MISSING_STRESS in body["missing"]
         assert tool._MISSING_MACRO in body["missing"] and tool._NO_AUCTIONS_STORED in body["missing"]
@@ -481,3 +482,49 @@ class TestGetMarketRegime:
         before = table_counts()
         self._regime(mcp_client)
         assert table_counts() == before
+
+
+class TestSeasonalWindows:
+    def _part(self, mcp_client):
+        return tool_data(call(mcp_client, "get_market_regime"))["data"]["seasonal_windows"]
+
+    def test_only_open_windows_are_listed_with_their_figures(self, mcp_client):
+        open_card = seasonal_card(active=True, stats=seasonal_stat(), so_far=-0.0215)
+        later = seasonal_card("sell_in_may", "Sell in May", "bearish", stats=seasonal_stat())
+        with seasonal_data([open_card, later]):
+            part = self._part(mcp_client)
+        assert [(r["name"], r["status"]) for r in part["rows"]] == [("Santa Claus Rally", "active")]
+        assert part["rows"][0]["so_far"] == -0.0215 and part["rows"][0]["hit_rate"] == 0.723
+        assert part["as_of"] == "2026-12-14T03:10:00Z"
+
+    def test_the_regime_asks_for_open_windows_only(self, mcp_client):
+        with patch("mcp_server.seasonal.radar", return_value={"cards": [], "computed_at": None}) as radar, patch("mcp_server.seasonal.stored_stats", return_value={}):
+            self._part(mcp_client)
+        radar.assert_called_once_with(until_days=0)
+
+    def test_a_too_few_years_window_has_no_hit_rates(self, mcp_client):
+        with seasonal_data([seasonal_card(active=True, stats=seasonal_stat(badge="Too few years", years=3))]):
+            row = self._part(mcp_client)["rows"][0]
+        assert row["years"] == 3 and "hit_rate" not in row and "median_return" not in row
+
+    def test_a_us_window_also_measured_on_the_ftse_carries_a_uk_block(self, mcp_client):
+        stats = {("santa_claus_rally", "^FTSE"): seasonal_stat(hit_rate=0.6)}
+        with seasonal_data([seasonal_card(active=True, stats=seasonal_stat())], stats):
+            assert self._part(mcp_client)["rows"][0]["uk"]["index"] == "^FTSE"
+
+    def test_missing_statistics_are_reported_unless_the_feature_is_pending(self, mcp_client):
+        with seasonal_data([], computed_at=None), patch("mcp_server.seasonal.freshness.pending", return_value=None):
+            body = tool_data(call(mcp_client, "get_market_regime"))
+        assert "Seasonal window statistics have not been computed yet" in body["missing"]
+        with seasonal_data([], computed_at=None), patch("mcp_server.seasonal.freshness.pending", return_value={"feature": "Seasonal Windows", "reason": "new", "next_update": None}):
+            body = tool_data(call(mcp_client, "get_market_regime"))
+        assert "Seasonal window statistics have not been computed yet" not in body["missing"]
+
+    def test_the_seasonal_windows_part_does_not_move_the_envelope_as_of(self, mcp_client):
+        _seed_everything()
+        with seasonal_data([], computed_at="2031-01-01 00:00:00"):
+            assert not tool_data(call(mcp_client, "get_market_regime"))["as_of"].startswith("2031")
+
+    def test_the_units_are_in_the_description_which_stays_under_the_limit(self, mcp_client):
+        assert "seasonal_windows" in tool_units(mcp_client, "get_market_regime")
+        assert len(tool_description(mcp_client, "get_market_regime")) <= 4000
