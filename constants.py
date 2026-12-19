@@ -330,6 +330,18 @@ DATA_SOURCE_FX_MAX_AGE_SECONDS = 900            # an LSE Data currency price sta
 DATA_SOURCE_FUTURE_RATIO_MAX_AGE_SECONDS = 3600  # finviz futures: the stored quote that gives the ratio between the two contract months may be this old
 DATA_SOURCE_FUTURE_RATIO_TOLERANCE = 0.01       # finviz futures: the ratios of previous closes and of prices must agree this closely, else the stored quote is from another trading day
 SECTOR_ROTATION_TRAIL_SESSIONS = 20            # Sector & Industry Performance: finished sessions shown as each sector's trail on the rotation map
+SEASONAL_INDICES = ("^GSPC", "^NDX", "^RUT", "^FTSE", "^FTMC", "^GDAXI", "^STOXX50E")  # Seasonal Windows: benchmark indices measured (names and exchanges come from market_ticker_registry)
+SEASONAL_HISTORY_PERIOD = "max"                 # Seasonal Windows: Yahoo period of the long-history cache in data/seasonal_history
+SEASONAL_MIN_START_YEAR = 1950                  # Seasonal Windows: earliest year measured (earlier S&P 500 daily bars are unreliable)
+SEASONAL_DRIFT_SESSIONS = 1260                  # Seasonal Windows: trailing sessions whose mean daily log return is the normal drift a window must beat
+SEASONAL_DRIFT_MIN_SESSIONS = 252               # Seasonal Windows: an instance with fewer earlier sessions has no drift and is not measured
+SEASONAL_MIN_YEARS = 15                         # Seasonal Windows: fewer measured years show no hit rate (badge "Too few years")
+SEASONAL_FDR_Q = 0.10                           # Seasonal Windows: Benjamini-Hochberg q below which a window is "Significant"
+SEASONAL_RECENT_HALF_LIFE_YEARS = 3.5           # Seasonal Windows: half-life of the recency-weighted hit rate compared with the 20-year rate
+SEASONAL_LONG_RATE_YEARS = 20                   # Seasonal Windows: years in the long hit rate
+SEASONAL_FADING_MIN_RATE = 0.60                 # Seasonal Windows: "Fading" needs at least this 20-year hit rate ...
+SEASONAL_FADING_DROP = 0.20                     # ... and a recent hit rate this much lower (fraction points)
+SEASONAL_RADAR_HORIZON_SESSIONS = 20            # Seasonal Radar: windows opening within this many sessions are shown
 DATA_SOURCE_CHECK_UK_DAYS = 14                 # Data Source Check: calendar days of LSE Data UK daily bars fetched per ticker (about 10 sessions; the free key publishes UK days 1-4 days late)
 DATA_SOURCE_CHECK_SNAPSHOT_MAX_SESSIONS = 1    # Data Source Check: NYSE sessions a stored finviz snapshot may trail the newest one and still be compared
 DATA_SOURCE_CHECK_RETENTION_DAYS = 90          # Data Source Check: days data_source_checks and data_source_check_runs rows are kept (Database & File Maintenance)
@@ -372,7 +384,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.294" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.295" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

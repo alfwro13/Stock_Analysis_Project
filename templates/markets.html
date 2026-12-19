@@ -27,6 +27,8 @@
 
 <div id="markets-regions-container"></div>
 
+{% include "partials/seasonal_radar.html" %}
+
 {% include "partials/sector_performance.html" %}
 
 <script>
@@ -39,5 +41,7 @@ window.REFRESH_RATE_MS = {{ config.UI_PREFERENCES.REFRESH_RATE | default(60) }} 
 
 {% block scripts %}
 <script src="/static/js/chart_fullscreen.js?v={{ css_version }}"></script>
+<script src="/static/js/seasonal_detail.js?v={{ css_version }}"></script>
+<script src="/static/js/seasonal_radar.js?v={{ css_version }}"></script>
 <script src="/static/js/sector_performance.js?v={{ css_version }}"></script>
 {% endblock %}

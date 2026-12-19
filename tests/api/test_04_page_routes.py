@@ -2102,6 +2102,7 @@ def test_no_page_route_returns_500(client):
         ("/dip-radar",          "Dip Radar Summary"),
         ("/forensic-screener",  "Forensic Screener"),
         ("/fx-drag",            "FX Drag Analyzer"),
+        ("/seasonal-calendar",  "Seasonal Calendar"),
         ("/monte-carlo",        "Monte Carlo Wealth Simulator"),
         ("/performance-analytics", "Portfolio Tearsheet"),
         ("/portfolio-optimizer", "Portfolio Optimizer"),

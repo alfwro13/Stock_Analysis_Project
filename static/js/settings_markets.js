@@ -226,6 +226,20 @@ async function triggerSectorPerformanceRun() {
     }
 }
 
+async function triggerSeasonalityRun() {
+    const btn = document.getElementById('seasonality-run-btn');
+    btn.disabled = true;
+    setStatus('seasonality-status-msg', 'info', 'Queuing...');
+    try {
+        const { ok, message } = await postJobTrigger('/api/seasonality/run');
+        setStatus('seasonality-status-msg', ok ? 'success' : 'warning', message || (ok ? 'Queued.' : 'Not started.'));
+    } catch (error) {
+        setStatus('seasonality-status-msg', 'error', 'Network error — check server logs.');
+    } finally {
+        setTimeout(() => { btn.disabled = false; }, 4000);
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     const list = document.getElementById('markets-registry-list');
     if (!list) return;

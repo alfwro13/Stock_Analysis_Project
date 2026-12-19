@@ -22,7 +22,7 @@ from helpers.price_history_helpers import normalized_close
 from backtesting.stable_shortlist_engine import SIGNAL_ML, SIGNAL_QUANT
 from backtesting.stable_shortlist_reads import get_shortlist
 from backtesting.strategy_backtest_engine import InsufficientHistory
-from utils import is_excluded_from_yahoo_fetch, normalize_currency_bucket, safe_ticker_filename, write_parquet_atomic
+from utils import is_excluded_from_yahoo_fetch, normalize_currency_bucket, safe_ticker_filename
 from risk.xray_engine import resolve_scope_holdings
 from data_sources.yahoo_engine import yahoo_engine
 
@@ -113,22 +113,7 @@ def prepare_history_blocking(tickers: List[str]) -> Optional[Dict]:
     tickers = _clean_tickers(tickers)
     prepared, failed = [], []
     try:
-        frames = yahoo_engine.get_price_history(tickers, period=EXTENDED_PERIOD, interval="1d", force_refresh=True)
-        Path(BACKTEST_HISTORY_DIR).mkdir(parents=True, exist_ok=True)
-        for ticker in tickers:
-            df = frames.get(ticker)
-            if df is None or df.empty:
-                failed.append(ticker)
-                continue
-            df = df.copy()
-            if df.index.tz is not None:
-                df.index = df.index.tz_convert(None)
-            df = daily_history_writer.prepare_daily_history(ticker, df, None)
-            if df.empty:
-                failed.append(ticker)
-                continue
-            write_parquet_atomic(df, _extended_path(ticker))
-            prepared.append(ticker)
+        prepared, failed = daily_history_writer.write_extended_history(tickers, EXTENDED_PERIOD, BACKTEST_HISTORY_DIR)
     finally:
         with _prepare_lock:
             for ticker in tickers:

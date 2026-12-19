@@ -363,6 +363,18 @@ def exchange_had_session(exchange: str, session_date) -> bool:
     return bool(calendar.is_session(pd.Timestamp(session_date)))
 
 
+def exchange_sessions(exchange: str, start, end) -> list:
+    """Local session dates of *exchange* in [start, end], clipped to the calendar's range (about 20 years back to 1 year ahead); unmapped exchanges fall back to Mon–Fri."""
+    calendar = _get_exchange_calendar(exchange)
+    if calendar is None:
+        return [d.date() for d in pd.bdate_range(start, end)]
+    first = max(pd.Timestamp(start), calendar.first_session)
+    last = min(pd.Timestamp(end), calendar.last_session)
+    if first > last:
+        return []
+    return [d.date() for d in calendar.sessions_in_range(first, last)]
+
+
 def session_neighbours(exchange: str) -> dict:
     """Today's local date on *exchange*, whether it holds a session today, the latest closed session (today once its close has passed) and the next session after today (None when none lies within 14 days)."""
     today = exchange_local_date(exchange)

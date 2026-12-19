@@ -1,0 +1,36 @@
+<div class="modal fade" id="sd-modal" tabindex="-1" aria-labelledby="sd-title" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="sd-title">Seasonal Window</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <label for="sd-index" class="text-secondary mb-0">Index</label>
+                    <select id="sd-index" class="form-select w-auto"></select>
+                    <span id="sd-direction"></span>
+                    <span id="sd-badge"></span>
+                </div>
+                <p id="sd-message" class="text-secondary d-none"></p>
+                <div id="sd-body" class="d-none">
+                    <p class="sw-detail-text mb-1"><strong>Usual dates:</strong> <span id="sd-usual"></span></p>
+                    <p class="sw-detail-text mb-1"><strong>State:</strong> <span id="sd-state"></span></p>
+                    <p class="sw-detail-text mb-3"><strong>Why it may happen:</strong> <span id="sd-drivers"></span></p>
+                    <table class="table table-sm sw-detail-stats w-auto mb-3">
+                        <tbody id="sd-stats"></tbody>
+                    </table>
+                    <div class="chart-wrapper sw-chart-wrapper" id="sd-cone-wrapper">
+                        <button type="button" class="fullscreen-btn" id="sd-cone-fs">&#9638; Fullscreen</button>
+                        <div id="sd-cone"></div>
+                    </div>
+                    <div class="chart-wrapper sw-chart-wrapper" id="sd-years-wrapper">
+                        <button type="button" class="fullscreen-btn" id="sd-years-fs">&#9638; Fullscreen</button>
+                        <div id="sd-years"></div>
+                    </div>
+                    <p class="text-secondary text-sm mb-0">Historical figures, not a forecast. Hit rates measure how often the window beat (or, for bearish windows, lagged) the index's normal drift.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

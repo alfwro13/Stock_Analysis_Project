@@ -975,3 +975,50 @@ const noRaw = (text, label) => {
 
 def test_sector_performance_panel_escapes_group_names_and_keeps_treemap_totals_exact():
     _s5_2_run_node(_SECTOR_PERFORMANCE_SCRIPT, _s5_2_js('utils.js'), _s5_2_js('sector_performance.js'))
+
+
+_SEASONAL_SCRIPT = _S5_2_DOM_PRELUDE + r"""
+const card = {
+    window_id: payload, name: payload, kind: 'bullish', pooled: false, index: payload, index_name: payload,
+    benchmark: null, benchmark_name: null, usual: payload, drivers: payload,
+    state: {status: 'active', text: payload, day: 2, sessions: 7, this_year: [{start: '2026-12-24', end: '2026-12-31'}]},
+    stats: {instances: 70, years: 70, hit_rate: 0.8, median_return: 0.01, p25_return: -0.01, p75_return: 0.03,
+        badge: payload, p_value: 0.01, q_value: 0.02},
+    current: {return: 0.012},
+};
+const calendar = {index: '^GSPC', index_name: payload, today: '2026-12-19', windows: [card],
+    barometers: [Object.assign({}, card, {kind: 'barometer', reading: {after_up: {count: 3, rest_up_rate: 0.5},
+        after_down: {count: 2, rest_up_rate: 0.5}, this_year: {signal_return: 0.02, complete: false, through: payload}}})],
+    indices: [{index: '^GSPC', name: payload}], computed_at_text: payload};
+const ready = [];
+el('sc-index').appendChild = () => {};
+const context = {
+    console, URL, URLSearchParams, Option: function (text, value) { this.text = text; this.value = value; },
+    window: {SeasonalDetail: null, location: {search: '', href: 'http://localhost/seasonal-calendar'}, innerWidth: 1200, addEventListener() {}},
+    document: {getElementById: el, addEventListener(type, fn) { ready.push(fn); }},
+    Plotly: {newPlot() {}},
+    fetch: async url => ({json: async () => ({status: 'success', data: url.includes('radar')
+        ? {cards: [card], computed_at_text: payload, horizon_sessions: 20} : calendar})}),
+};
+const sandbox = vm.createContext(context);
+const files = process.argv.slice(1);
+for (const file of files) vm.runInContext(fs.readFileSync(file, 'utf8'), sandbox);
+(async () => {
+    for (const fn of ready) fn();
+    await settle();
+    const shown = [els['sr-cards'], els['sc-tbody'], els['sc-barometers']];
+    for (const node of shown) {
+        assert.ok(node.innerHTML.length > 0);
+        assert.ok(!node.innerHTML.includes('<img'), node.innerHTML);
+        assert.ok(node.innerHTML.includes('&lt;img'), node.innerHTML);
+    }
+})().catch(error => {console.error(error); process.exitCode = 1;});
+"""
+
+
+def test_seasonal_pages_escape_server_text():
+    """Radar cards, the calendar table and the barometer boxes never parse server text as HTML."""
+    _s5_2_run_node(
+        _SEASONAL_SCRIPT, _s5_2_js('utils.js'), _s5_2_js('seasonal_detail.js'),
+        _s5_2_js('seasonal_radar.js'), _s5_2_js('seasonal_calendar.js'),
+    )

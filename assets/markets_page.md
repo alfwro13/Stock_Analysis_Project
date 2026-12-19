@@ -19,6 +19,7 @@
 8. [Market Pulse Integration](#8-market-pulse-integration)
 8b. [ETF Crash-Alert Benchmark Resolution](#8b-etf-crash-alert-benchmark-resolution)
 8c. [Sector & Industry Performance](#8c-sector--industry-performance)
+8d. [Seasonal Radar](#8d-seasonal-radar)
 9. [Index Detail Page Data Lifecycle](#9-index-detail-page-data-lifecycle)
 10. [API Endpoints](#10-api-endpoints)
 11. [Settings](#11-settings)
@@ -174,6 +175,18 @@ A panel on the Markets page (`templates/partials/sector_performance.html`, `stat
 
 ---
 
+## 8d. Seasonal Radar
+
+A section of the Markets page (`templates/partials/seasonal_radar.html`, `static/js/seasonal_radar.js`, anchor `#seasonal-radar`) that lists the calendar windows (Santa Claus Rally, Turn-of-the-Month, September Effect and others) open today or opening within the next 20 exchange sessions. It links to the Seasonal Calendar tool (`/seasonal-calendar`).
+
+- **Card.** Window name and direction, the index it is measured on, a state line ("Day 3 of 7" while open, "Opens in 4 sessions" with the opening date before), the historical hit rate with the years measured, the median and the 25-75% range of past occurrences, and a verdict badge (Significant, Fading, Not significant, Too few years). An open window also shows the current occurrence's return so far.
+- **Countdown.** Counted in sessions of the index's own exchange (`time_engine.exchange_sessions()`), shown together with the date.
+- **Historical, not a forecast.** The percentage is how often the window beat the index's normal drift in past years (bearish windows: lagged it). The app has no model that predicts the next window.
+- **Detail.** Clicking a card opens the shared detail modal: year-by-year bars, the cone of past paths and the current occurrence's path.
+- **Data.** The panel reads the stored statistics of the Seasonal Windows job through `GET /api/seasonality/radar` and never fetches. Before the first run it shows the windows without figures. Definitions, statistics and limits are in `assets/seasonality.md`.
+
+---
+
 ## 9. Index Detail Page Data Lifecycle
 
 `/index/{ticker}` (`templates/index_detail.html` + `pages.page_routes_macro.index_detail()`) shows an Intraday Pulse chart, a Macro Trend chart (2Y daily), and a Technicals & Risk panel (RSI/MACD/SMA/momentum/VaR/CVaR/sentiment from `quant_signals`).
@@ -204,6 +217,7 @@ See `assets/api_reference.md` §24 (Markets) for full request/response shapes. S
 | `DELETE /api/markets/registry/{ticker}` | Soft-disable a registry row |
 | `GET /api/markets/sector-performance` | Sector & Industry Performance figures for the panel |
 | `POST /api/markets/sector-performance/run` | Run Sector & Industry Performance now |
+| `GET /api/seasonality/radar` | Seasonal Radar cards (`assets/seasonality.md`) |
 
 Refresh is page-traffic-driven, exactly like Market Pulse today — `GET /api/markets` computes `needs_refresh` per tile and fires a `fetch_and_save_pulse()` background task inline. A tile's `needs_refresh` covers only the ticker `resolve_tile()` picked, and the page draws a dual-instrument tile's spot and future as two cards, so the route also adds `markets.market_pulse.registry_tickers_needing_refresh(markets_engine.registry_lookup_tickers(), REFRESH_RATE)` — every registry spot and future ticker that is due and settled — to the same fetch (otherwise `ES=F`/`NQ=F`/`YM=F`/`RTY=F` would never be fetched by page traffic while NYSE is open and would show the stale stripes). There is no scheduler job for it; `scheduling.scheduler_manifest.JOB_GRAPH["markets_page_source"]` is a `non_job` entry for Workflow Monitor visibility.
 
@@ -222,6 +236,7 @@ Refresh is page-traffic-driven, exactly like Market Pulse today — `GET /api/ma
 Settings → Markets & Market Pulse (`templates/settings/_markets.html`, `static/js/settings_markets.js`):
 - Market Pulse Tile Selection: dynamic-view toggle, desktop/mobile tile counts (saved with the rest of the settings form).
 - Sector & Industry Performance: enable switch, interval (15, 30 or 60 minutes) and a Run Now button.
+- Seasonal Windows: weekly enable switch, day, time and a Run Now button.
 - Ticker Registry: add/edit/delete rows, mirroring the ETF Predictor CRUD's structural pattern (inline edit-toggle per row, an inline "+ Add Ticker" form) since no prior "structured add/edit/remove list" widget existed in Settings for this shape of data.
 
 ---

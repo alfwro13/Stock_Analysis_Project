@@ -1413,6 +1413,21 @@ def run_sector_performance_job(force: bool = False):
         record_job_run("sector_performance_job")
 
 
+def run_seasonality_job():
+    """Seasonal Windows: refresh the long index history and recompute every window's statistics; a run with indices left unmeasured is a warning."""
+    from markets.seasonality_engine import run_seasonality, summary_text
+    _mark_job_started(job_label("seasonality_job"))
+    try:
+        result = run_seasonality()
+        log_sched_notification("Warning" if result["missing"] or result["fetch_failed"] else "Success", summary_text(result))
+    except Exception as e:
+        logger.exception("Seasonal Windows failed: %s", e)
+        log_sched_notification("Error", f"Seasonal Windows failed: {e}")
+    finally:
+        _mark_job_done(job_label("seasonality_job"))
+        record_job_run("seasonality_job")
+
+
 def run_gfetcher_probe():
     """On demand only (Settings): checks the Google symbol of every index in scope and of every ticker without a found mapping."""
     from news.gfetcher import probe_symbols, settings_from_config

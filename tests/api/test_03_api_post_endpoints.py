@@ -112,6 +112,7 @@ TRIGGER_ENDPOINTS = [
     ("/api/ml/trigger-inference",        "ML Inference"),
     ("/api/macro/init-pipeline",         "Macro Init Pipeline"),
     ("/api/macro/run-pipeline",          "Macro Run Pipeline"),
+    ("/api/seasonality/run",            "Seasonal Windows"),
     ("/api/universe/sync-indices",       "Sync Indices"),
     ("/api/universe/sync-profiler",      "Sync Profiler"),
     ("/api/universe/deep-sync",          "Universe Deep Sync"),
@@ -593,6 +594,17 @@ def test_post_settings_with_stable_shortlist_round_trips(client, step_up_headers
                        headers=step_up_headers)
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}\n{resp.text}"
     saved = _config.load_config()["SCHEDULING"]["STABLE_SHORTLIST"]
+    assert {k: saved[k] for k in block} == block
+
+
+@pytest.mark.api
+def test_post_settings_with_seasonality_round_trips(client, step_up_headers):
+    """POST /api/settings with SCHEDULING.SEASONALITY must persist every field and reload the scheduler."""
+    import config as _config
+    block = {"ENABLED": True, "DAYS": ["sat"], "TIME": "08:45"}
+    resp = client.post("/api/settings", json={"SCHEDULING": {"SEASONALITY": block}}, headers=step_up_headers)
+    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}\n{resp.text}"
+    saved = _config.load_config()["SCHEDULING"]["SEASONALITY"]
     assert {k: saved[k] for k in block} == block
 
 
