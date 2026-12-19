@@ -329,7 +329,7 @@ def fill_blank_profiles(limit: int = DATA_SOURCE_PROFILE_FILL_BATCH) -> int:
     skipped = load_blacklist() | ignored_tickers_set()
     rows = [
         row for row in stores.blank_profiles()
-        if row["ticker"] not in skipped and profiles.any_source_available(row["ticker"]) and profiles.due(row["ticker"], {"source": row["source"], "fetched_at": row["asked_at"]} if row["asked_at"] else None, now)
+        if row["ticker"] not in skipped and profiles.any_source_available(row["ticker"]) and profiles.due(row["ticker"], {"source": row["source"], "fetched_at": row["asked_at"]} if row["asked_at"] else None, now, row["redirected_at"])
     ]
     rows.sort(key=lambda row: (row["ticker"] not in priority, row["ticker"]))
     filled = 0

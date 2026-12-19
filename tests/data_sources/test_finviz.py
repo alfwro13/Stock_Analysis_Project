@@ -415,6 +415,12 @@ class TestBlocks:
         assert not finviz.GATE.cooling
         assert stats()[0]["failed"] == 1
 
+    def test_a_symbol_redirect_is_logged_at_info_too(self, monkeypatch, caplog):
+        serve(monkeypatch, FetchRedirected("redirect", "https://finviz.com/elsewhere"))
+        with caplog.at_level("INFO", logger="data_sources.finviz"):
+            finviz.quote_page("AAPL")
+        assert {r.levelname for r in caplog.records if "redirected" in r.getMessage()} == {"INFO"}
+
     def test_a_timeout_is_a_failure_without_a_trip(self, monkeypatch):
         serve(monkeypatch, requests.Timeout("slow"))
         assert finviz.quote_page("AAPL") is None
