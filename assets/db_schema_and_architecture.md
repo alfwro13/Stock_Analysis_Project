@@ -86,11 +86,12 @@ A long-lived connection (held open across network work) makes the drain time out
 * **AI Interaction:** The ML inference engine (`ml_inference_engine`) reads every complete row of every ticker inside the freshness window (after the universe indicator refresh writes the latest one), builds features over each usable date's full cross-section, scores each ticker's newest row on a usable date, calculates ML probabilities, and writes `ml_confidence_score`, `ml_scored_at`, `price_q10`, `price_q90` and `quantile_scored_at` back into it daily.
 
 #### `quant_scan_states`
-* **Purpose:** Composite-key state tracker for resumability in long-running jobs to prevent data gaps upon unexpected interruptions. On startup, `resume_interrupted_scans()` queries this table and re-fires any IN_PROGRESS scan automatically.
+* **Purpose:** Composite-key state tracker for resumability in long-running jobs to prevent data gaps upon unexpected interruptions. On startup, `resume_interrupted_scans()` queries this table and re-fires any IN_PROGRESS scan automatically (the Weekend Universe Routine through its own start marker, below).
 * **Key Columns:** `scan_date`, `scan_type` (Composite PK), `last_processed_ticker`, `status`.
 * **`scan_type` values:**
   - `'daily'` — overnight portfolio+watchlist quant scan (`quant/quant_engine.py`)
   - `'universe'` — weekend full-universe quant scan (`quant/quant_engine.py`)
+  - `'universe_routine'` — start marker of the whole Weekend Universe Routine: `scan_date` holds the run's UTC start (`YYYY-MM-DD HH:MM:SS`), `status` is `IN_PROGRESS` until the run ends (success or failure), then `COMPLETED`. A marker still `IN_PROGRESS` at startup means a restart interrupted the run: `resume_interrupted_weekend_universe_routine()` re-queues it through the scheduler's tracked path when the run started on a Saturday or Sunday (`USER_TIMEZONE`) and it is before Sunday 18:00 of that weekend (the resumed run keeps the original start, so repeated restarts never extend the window); otherwise it records an `error` run in `scheduler_run_history` and clears the marker. A resumed run skips the finished tickers of the Quant Scan (same UTC day) and the ML Historical Backfill, and repeats the universe refresh and the sentiment scan from the start
   - `'universe_deep_sync'` — technicals stage within the deep sync pipeline (`quant/quant_engine.py`)
   - `'ml_backfill'` — ML historical feature backfill per ticker (`ml/ml_backfill_engine.py`); date-agnostic lookup so cross-day restarts still resume
   - `'deep_sync_s*'` — per-stage checkpoints for the Universe Deep Sync pipeline (`universe/universe_deep_sync_engine.py`); the technicals stage uses `'universe_deep_sync'` above

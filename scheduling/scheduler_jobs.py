@@ -13,7 +13,7 @@ from ops.backup_engine import run_backup
 from config import load_config
 from constants import MACRO_HIGH_IMPACT
 from data_engine import DataEngine
-from db.database import get_account, get_connection, get_ml_inference_tickers, get_universe_tickers
+from db.database import get_account, get_connection, get_ml_inference_tickers, get_universe_tickers, write_or_defer
 from db.helpers import get_ticker_currency_map
 from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
@@ -91,10 +91,7 @@ def resume_interrupted_scans() -> None:
         _threading.Thread(target=run_overnight_quant_scan, daemon=True).start()
         dispatched = True
 
-    if today_states.get('universe') == 'IN_PROGRESS':
-        logger.info("Startup: detected interrupted Weekend Universe Routine — resuming immediately.")
-        log_sched_notification("Info", "Resuming interrupted Weekend Universe Routine after restart.")
-        _threading.Thread(target=run_weekend_universe_routine, daemon=True).start()
+    if resume_interrupted_weekend_universe_routine():
         dispatched = True
 
     if standalone_ml_in_progress and not deep_sync_active:
@@ -123,6 +120,108 @@ def resume_interrupted_scans() -> None:
 
     if not dispatched:
         logger.info("Startup resume check: no interrupted scans found.")
+
+
+UNIVERSE_ROUTINE_JOB_ID = "universe_routine_job"
+UNIVERSE_ROUTINE_MARKER = "universe_routine"
+# Sunday 18:00 user-local leaves the full-restart sentiment step hours to finish before Monday's 01:30 ML Inference.
+UNIVERSE_ROUTINE_RESUME_CUTOFF_WEEKDAY = 6
+UNIVERSE_ROUTINE_RESUME_CUTOFF_HOUR = 18
+
+
+def _start_universe_routine_marker() -> None:
+    """Records the routine as running in quant_scan_states; an existing IN_PROGRESS marker (a resumed run) is kept so the resume window stays anchored to the original start."""
+    started = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+    def write():
+        conn = None
+        try:
+            conn = get_connection()
+            has_marker = conn.execute(
+                "SELECT 1 FROM quant_scan_states WHERE scan_type = ? AND status = 'IN_PROGRESS'", (UNIVERSE_ROUTINE_MARKER,)
+            ).fetchone()
+            if not has_marker:
+                conn.execute(
+                    "INSERT OR REPLACE INTO quant_scan_states (scan_date, scan_type, last_processed_ticker, status) VALUES (?, ?, '', 'IN_PROGRESS')",
+                    (started, UNIVERSE_ROUTINE_MARKER),
+                )
+                conn.commit()
+        finally:
+            if conn:
+                conn.close()
+
+    try:
+        write_or_defer("Weekend Universe Routine start marker", write)
+    except Exception as e:
+        logger.error("Could not record the Weekend Universe Routine start marker: %s", e)
+
+
+def _finish_universe_routine_marker() -> None:
+    def write():
+        conn = None
+        try:
+            conn = get_connection()
+            conn.execute(
+                "UPDATE quant_scan_states SET status = 'COMPLETED' WHERE scan_type = ? AND status = 'IN_PROGRESS'",
+                (UNIVERSE_ROUTINE_MARKER,),
+            )
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+
+    try:
+        write_or_defer("Weekend Universe Routine finish marker", write)
+    except Exception as e:
+        logger.error("Could not clear the Weekend Universe Routine start marker: %s", e)
+
+
+def _universe_routine_resume_cutoff(started_utc: datetime):
+    """Sunday 18:00 user-local of the weekend the run started on; None when it started on a weekday."""
+    started_local = time_engine.to_local(started_utc)
+    if started_local.weekday() < 5:
+        return None
+    sunday = started_local.date() + timedelta(days=UNIVERSE_ROUTINE_RESUME_CUTOFF_WEEKDAY - started_local.weekday())
+    return datetime.combine(sunday, datetime.min.time(), tzinfo=started_local.tzinfo).replace(hour=UNIVERSE_ROUTINE_RESUME_CUTOFF_HOUR)
+
+
+def resume_interrupted_weekend_universe_routine(now: datetime | None = None) -> bool:
+    """Re-queues the Weekend Universe Routine when a restart interrupted it on the current weekend (until Sunday 18:00 user-local); an older interruption is recorded as an error run in the run history. Returns True when a resume was started."""
+    now = now or datetime.now(timezone.utc)
+
+    conn = None
+    try:
+        conn = get_connection()
+        marker = conn.execute(
+            "SELECT scan_date FROM quant_scan_states WHERE scan_type = ? AND status = 'IN_PROGRESS' ORDER BY scan_date DESC LIMIT 1",
+            (UNIVERSE_ROUTINE_MARKER,),
+        ).fetchone()
+    finally:
+        if conn:
+            conn.close()
+    if marker is None:
+        return False
+    if is_job_running(UNIVERSE_ROUTINE_JOB_ID):
+        return False
+
+    started = time_engine.parse_stored_utc(marker["scan_date"])
+    cutoff = _universe_routine_resume_cutoff(started) if started else None
+    if cutoff is not None and time_engine.to_local(now) < cutoff:
+        logger.info("Startup: detected interrupted Weekend Universe Routine — resuming immediately.")
+        log_sched_notification("Info", "Resuming interrupted Weekend Universe Routine after restart.")
+        _threading.Thread(
+            target=_run_tracked_job, args=(UNIVERSE_ROUTINE_JOB_ID, "scheduled", run_weekend_universe_routine), daemon=True
+        ).start()
+        return True
+
+    detail = "Interrupted by a restart; not resumed because the weekend resume window had passed."
+    if started:
+        stamp = started.strftime("%Y-%m-%d %H:%M:%S")
+        _record_job_duration(UNIVERSE_ROUTINE_JOB_ID, stamp, stamp, 0.0, "error", "scheduled", detail)
+    logger.warning("Startup: Weekend Universe Routine started %s was interrupted by a restart and is not resumed.", marker["scan_date"])
+    log_sched_notification("Warning", f"{job_label(UNIVERSE_ROUTINE_JOB_ID)} was interrupted by a restart and is not resumed; the next scheduled run starts it again.")
+    _finish_universe_routine_marker()
+    return False
 
 
 def trigger_sentiment_report():
@@ -612,6 +711,7 @@ def _run_earnings_vol_retry_job(tickers: list) -> None:
 
 def run_weekend_universe_routine():
     _mark_job_started(job_label("universe_routine_job"))
+    _start_universe_routine_marker()
     try:
         log_sched_notification("Scheduler", "Started Weekend Universe Routine...")
         logger.info("Weekend universe routine initiated.")
@@ -630,6 +730,7 @@ def run_weekend_universe_routine():
         logger.error("Weekend Universe Routine Failed: %s", e)
         log_sched_notification("Error", f"Weekend Universe Routine failed: {e}")
     finally:
+        _finish_universe_routine_marker()
         _mark_job_done(job_label("universe_routine_job"))
         record_job_run('universe_routine_job')
 
@@ -2058,5 +2159,5 @@ def run_treasury_auction_check(slot: str) -> None:
 # from this module, so importing it before they're all defined deadlocks the circular import.
 from scheduling.scheduler_engine import (
     scheduler, record_job_run, log_sched_notification,
-    _mark_job_started, _mark_job_done, _run_tracked_job, is_job_running, chain_after_run,
+    _mark_job_started, _mark_job_done, _run_tracked_job, _record_job_duration, is_job_running, chain_after_run,
 )
