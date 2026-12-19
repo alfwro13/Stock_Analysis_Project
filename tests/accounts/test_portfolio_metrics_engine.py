@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -1390,3 +1391,95 @@ def test_cached_holdings_list_bypasses_the_cache_when_the_fingerprint_is_unreada
     portfolio_metrics_engine.cached_holdings_list()
     assert len(counted_holdings) == 2
     assert portfolio_metrics_engine._holdings_cache is None
+
+
+def _fail_reads(monkeypatch, *modules):
+    def locked():
+        raise sqlite3.OperationalError("database is locked")
+
+    for module in modules:
+        monkeypatch.setattr(module, "get_connection", locked)
+
+
+def test_read_failure_is_tracked_only_inside_the_block(monkeypatch):
+    _fail_reads(monkeypatch, portfolio_metrics_engine, accounts_engine)
+    assert portfolio_metrics_engine._stock_signals_map(["ZZA"]) == {}
+    with accounts_engine.track_read_failures() as failures:
+        assert portfolio_metrics_engine._stock_signals_map(["ZZA"]) == {}
+        assert portfolio_metrics_engine._market_pulse_change_map(["ZZA"]) == {}
+        assert accounts_engine._price_map_with_quote_epochs(["ZZA"]) == {}
+    assert failures == ["stock_signals technicals", "market_pulse_cache changes",
+                        "market_pulse_cache prices", "stock_signals prices"]
+
+
+@pytest.fixture
+def held_zz_ticker():
+    _seed_stock_signal("ZZDEGRADE", 100.0, "GBP")
+    aid = create_account("DegradeAcc", "GBP")
+    add_transaction(aid, "Buy", "2026-01-05", ticker="ZZDEGRADE", currency="GBP", quantity=10, unit_price=90, exchange_rate=1.0)
+    portfolio_metrics_engine.invalidate_portfolio_totals_cache()
+    yield "ZZDEGRADE"
+    portfolio_metrics_engine.invalidate_portfolio_totals_cache()
+
+
+@pytest.mark.db
+def test_cached_holdings_list_does_not_store_an_answer_built_from_a_failed_read(held_zz_ticker, monkeypatch):
+    with monkeypatch.context() as degraded:
+        _fail_reads(degraded, accounts_engine)
+        answer = portfolio_metrics_engine.cached_holdings_list()
+        assert portfolio_metrics_engine._holdings_cache is None
+    assert any(h["ticker"] == held_zz_ticker for h in answer["holdings"])
+    good = portfolio_metrics_engine.cached_holdings_list()
+    assert portfolio_metrics_engine._holdings_cache[2] is good
+    assert portfolio_metrics_engine.cached_holdings_list() is good
+
+
+@pytest.mark.db
+def test_degraded_holdings_build_does_not_replace_a_good_cached_entry(held_zz_ticker, monkeypatch):
+    good = portfolio_metrics_engine.cached_holdings_list()
+    key = portfolio_metrics_engine._holdings_key()
+    _fail_reads(monkeypatch, portfolio_metrics_engine)
+    portfolio_metrics_engine._compute_and_store_holdings(key)
+    assert portfolio_metrics_engine._holdings_cache[2] is good
+
+
+@pytest.mark.db
+def test_cached_portfolio_totals_does_not_store_an_answer_built_from_a_failed_read(monkeypatch):
+    calls = []
+
+    def stub():
+        calls.append(1)
+        if len(calls) == 1:
+            accounts_engine.note_read_failure("stock_signals prices")
+        return {"account_count": 1, "current_value": float(len(calls))}
+
+    portfolio_metrics_engine.invalidate_portfolio_totals_cache()
+    monkeypatch.setattr(portfolio_metrics_engine, "portfolio_totals", stub)
+    try:
+        assert portfolio_metrics_engine.cached_portfolio_totals()["current_value"] == 1.0
+        good = portfolio_metrics_engine.cached_portfolio_totals()
+        assert good["current_value"] == 2.0
+        assert portfolio_metrics_engine.cached_portfolio_totals() is good
+        assert len(calls) == 2
+        calls.clear()
+        portfolio_metrics_engine._compute_and_store_totals(portfolio_metrics_engine._totals_key())
+        assert portfolio_metrics_engine._totals_cache[2] is good
+    finally:
+        portfolio_metrics_engine.invalidate_portfolio_totals_cache()
+
+
+@pytest.mark.db
+def test_refresh_portfolio_totals_reports_a_degraded_build_as_failed(monkeypatch):
+    def stub():
+        accounts_engine.note_read_failure("stock_signals prices")
+        return {"account_count": 1, "current_value": 1.0}
+
+    portfolio_metrics_engine.invalidate_portfolio_totals_cache()
+    monkeypatch.setattr(portfolio_metrics_engine, "portfolio_totals", stub)
+    try:
+        assert portfolio_metrics_engine.refresh_portfolio_totals() is False
+        assert portfolio_metrics_engine._totals_cache is None
+        monkeypatch.setattr(portfolio_metrics_engine, "portfolio_totals", lambda: {"account_count": 1, "current_value": 2.0})
+        assert portfolio_metrics_engine.refresh_portfolio_totals() is True
+    finally:
+        portfolio_metrics_engine.invalidate_portfolio_totals_cache()
