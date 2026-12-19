@@ -1511,3 +1511,49 @@ def test_migrate_db_nulls_sector_country_fund_pe_and_summary_placeholders_idempo
             assert summaries == {"ZZSPH1": None, "ZZSPH5": "Makes software."}
     finally:
         conn.close()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("quant_signals", "score_history", "data_migrations")
+def test_migrate_db_rebuilds_quant_signal_scores_from_score_history_once():
+    ticker = "ZZQSMIG"
+    conn = _conn()
+    try:
+        conn.execute("DELETE FROM data_migrations WHERE name = 'quant_signals_scores_from_score_history'")
+        conn.executemany(
+            "INSERT INTO quant_signals (ticker, date, composite_score, overall_signal) VALUES (?, ?, ?, ?)",
+            [(ticker, "2031-05-01", 10, "NEUTRAL"),
+             (ticker, "2031-05-02", 20, "BULLISH / HOLD"),
+             (ticker, "2031-05-03", None, None),
+             (ticker, "2031-05-04", 55, "STRONG BUY"),
+             (ticker, "2031-05-05", 30, "NEUTRAL")],
+        )
+        conn.executemany(
+            "INSERT INTO score_history (ticker, date, score, signal) VALUES (?, ?, ?, ?)",
+            [(ticker, "2031-05-02", 11, "NEUTRAL"), (ticker, "2031-05-03", 20, "BULLISH / HOLD"), (ticker, "2031-05-05", 30, "NEUTRAL")],
+        )
+        conn.commit()
+        db_schema.migrate_db(conn, conn.cursor())
+
+        def scores():
+            return {r["date"]: (r["composite_score"], r["overall_signal"]) for r in conn.execute(
+                "SELECT date, composite_score, overall_signal FROM quant_signals WHERE ticker = ?", (ticker,))}
+
+        assert scores() == {
+            "2031-05-01": (None, None),
+            "2031-05-02": (11, "NEUTRAL"),
+            "2031-05-03": (20, "BULLISH / HOLD"),
+            "2031-05-04": (None, None),
+            "2031-05-05": (30, "NEUTRAL"),
+        }
+        assert conn.execute("SELECT 1 FROM data_migrations WHERE name = 'quant_signals_scores_from_score_history'").fetchone()
+
+        conn.execute("UPDATE quant_signals SET composite_score = 99 WHERE ticker = ? AND date = '2031-05-01'", (ticker,))
+        conn.commit()
+        db_schema.migrate_db(conn, conn.cursor())
+        assert scores()["2031-05-01"] == (99, None)
+    finally:
+        conn.execute("DELETE FROM quant_signals WHERE ticker = ?", (ticker,))
+        conn.execute("DELETE FROM score_history WHERE ticker = ?", (ticker,))
+        conn.commit()
+        conn.close()

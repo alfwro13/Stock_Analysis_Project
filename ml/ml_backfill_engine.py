@@ -8,7 +8,7 @@ import pandas as pd
 from data_sources import bar_fills
 from data_engine import DataEngine, load_or_fetch_daily_history
 from quant.indicators import NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame
-from db.database import get_connection, log_notification
+from db.database import get_connection, log_notification, stamp_scores_from_history
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +157,7 @@ def rebuild_quant_history(ticker: str, df: pd.DataFrame, from_date: str, spy_df:
     try:
         conn = get_connection()
         conn.executemany(_QUANT_HISTORY_UPSERT, records)
+        stamp_scores_from_history(conn, ticker, records[0][1])
         conn.commit()
     finally:
         if conn:
@@ -250,8 +251,10 @@ def run_historical_backfill(tickers: Optional[List[str]] = None) -> None:
                     continue
 
                 cursor.executemany(_QUANT_HISTORY_UPSERT, records)
+                upserted = cursor.rowcount
+                stamp_scores_from_history(cursor, ticker, records[0][1])
                 conn.commit()
-                total_inserted += cursor.rowcount
+                total_inserted += upserted
 
                 cursor.execute(
                     "UPDATE quant_scan_states SET last_processed_ticker = ? WHERE scan_type = 'ml_backfill' AND status = 'IN_PROGRESS'",

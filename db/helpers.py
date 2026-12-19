@@ -325,6 +325,21 @@ def log_score_event(ticker: str, date: str, score: int, signal: str, close_price
             conn.close()
 
 
+def stamp_scores_from_history(cursor, ticker: str, from_date: str) -> None:
+    """Fills NULL composite_score/overall_signal on the ticker's quant_signals rows dated from_date on with the same-date score_history row; never overwrites a score. The caller commits."""
+    cursor.execute(
+        """UPDATE quant_signals
+           SET composite_score = (SELECT sh.score FROM score_history sh
+                                  WHERE sh.ticker = quant_signals.ticker AND sh.date = quant_signals.date),
+               overall_signal = (SELECT sh.signal FROM score_history sh
+                                 WHERE sh.ticker = quant_signals.ticker AND sh.date = quant_signals.date)
+           WHERE ticker = ? AND date >= ? AND composite_score IS NULL
+             AND EXISTS (SELECT 1 FROM score_history sh
+                         WHERE sh.ticker = quant_signals.ticker AND sh.date = quant_signals.date)""",
+        (ticker, from_date)
+    )
+
+
 def log_pretrade_check(
     ticker: str, scope: str, proposed_value: float, verdict: str,
     breached_constraint: Optional[str], phi_score: Optional[float],

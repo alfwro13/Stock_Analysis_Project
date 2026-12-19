@@ -714,16 +714,19 @@ class QuantEngine:
                 notes_html += "<strong><span class='risk-warning'>Warning:</span></strong> Stock is technically overbought (RSI > 70).<br>"
 
             tags_json = json.dumps(tags)
-            
+
+            event_date = None
+            if _has_tech and df is not None and not df.empty:
+                event_date = df.index[-1].strftime('%Y-%m-%d') if hasattr(df.index[-1], 'strftime') else str(df.index[-1])[:10]
+
             self.save_to_db(
                 ticker, company_name, sector, country, currency, quote_type,
                 current_price, ma5, ma10, ma21, ma50, ma200, trend_50d, trend_200d, rsi_val, stop_loss,
                 fundamentals, ytd_return, total_assets, nav_price, next_earnings, yield_correlation,
-                score, signal, notes_html, tags_json
+                score, signal, notes_html, tags_json, bar_date=event_date
             )
 
-            if _has_tech and df is not None and not df.empty:
-                event_date = df.index[-1].strftime('%Y-%m-%d') if hasattr(df.index[-1], 'strftime') else str(df.index[-1])[:10]
+            if event_date is not None:
                 log_score_event(ticker, event_date, score, signal, current_price)
 
         except Exception as e:
@@ -735,7 +738,7 @@ class QuantEngine:
                    trend_50d: Optional[str], trend_200d: Optional[str], rsi: Optional[float], stop_loss: Optional[float],
                    fundamentals: Dict[str, Fetched], ytd_return: Optional[float], total_assets: Optional[float], nav_price: Optional[float],
                    next_earnings: Fetched, yield_correlation: Optional[float],
-                   score: int, signal: str, notes: str, tags_json: str) -> None:
+                   score: int, signal: str, notes: str, tags_json: str, bar_date: Optional[str] = None) -> None:
         
         def _clean(v: Any) -> Any:
             if v is None: 
@@ -843,14 +846,12 @@ class QuantEngine:
                         ON CONFLICT(ticker, date) DO UPDATE SET atr_stop_loss=excluded.atr_stop_loss
                     ''', (ticker, timestamp.split(" ")[0], cleaned_stop_loss))
 
-                # Stamp the composite score onto the latest quant_signals row so
-                # it is part of the time series and available for future backtesting.
-                cursor.execute('''
-                    UPDATE quant_signals
-                    SET composite_score = ?, overall_signal = ?
-                    WHERE ticker = ?
-                      AND date = (SELECT MAX(date) FROM quant_signals WHERE ticker = ?)
-                ''', (int(score), signal, ticker, ticker))
+                # The row for the scored bar may not exist yet (the overnight scan creates it); it then picks the score up from score_history.
+                if bar_date is not None:
+                    cursor.execute(
+                        "UPDATE quant_signals SET composite_score = ?, overall_signal = ? WHERE ticker = ? AND date = ?",
+                        (int(score), signal, ticker, bar_date)
+                    )
 
                 conn.commit()
                 logger.info("[SUCCESS] Analyzed %s | Signal: %s | Score: %s/100", ticker, signal, score)

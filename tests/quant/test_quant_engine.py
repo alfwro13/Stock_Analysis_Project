@@ -465,3 +465,55 @@ class TestScreenerAndBackfillAgree:
         assert scan_row is not None and back_row is not None
         for column in self.SHARED:
             assert scan_row[column] == pytest.approx(back_row[column]), column
+
+
+class TestScanPicksUpTheAnalyzerScore:
+    """The Quant Scan creates the newest bar's row after the analyzer scored that bar; the score comes from score_history."""
+    TICKER = "ZZSCANSCORE"
+
+    def _scan(self, frame):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=frame), patch("quant.quant_engine.time"):
+            run_daily_quant_scan([self.TICKER], scan_type=f"scan_score_{id(frame)}")
+
+    def _row(self, date):
+        conn = database.get_connection()
+        try:
+            return conn.execute("SELECT composite_score, overall_signal FROM quant_signals WHERE ticker = ? AND date = ?", (self.TICKER, date)).fetchone()
+        finally:
+            conn.close()
+
+    def _seed_history(self, rows):
+        conn = database.get_connection()
+        try:
+            conn.executemany("INSERT OR REPLACE INTO score_history (ticker, date, score, signal) VALUES (?, ?, ?, ?)", rows)
+            conn.commit()
+        finally:
+            conn.close()
+
+    @pytest.mark.restore_tables("quant_scan_states", "quant_signals", "score_history", "system_notifications")
+    def test_new_row_for_the_bar_gets_that_bars_score_only(self):
+        frame = _fake_ohlcv(n=210)
+        last, previous = frame.index[-1].strftime("%Y-%m-%d"), frame.index[-2].strftime("%Y-%m-%d")
+        self._seed_history([(self.TICKER, last, 42, "NEUTRAL"), (self.TICKER, previous, 7, "BEARISH / CAUTION")])
+        self._scan(frame)
+        assert tuple(self._row(last)) == (42, "NEUTRAL")
+        assert self._row(previous) is None
+
+    @pytest.mark.restore_tables("quant_scan_states", "quant_signals", "score_history", "system_notifications")
+    def test_row_without_a_score_history_entry_stays_null(self):
+        frame = _fake_ohlcv(n=210)
+        self._scan(frame)
+        assert tuple(self._row(frame.index[-1].strftime("%Y-%m-%d"))) == (None, None)
+
+    @pytest.mark.restore_tables("quant_scan_states", "quant_signals", "score_history", "system_notifications")
+    def test_a_stored_score_is_not_overwritten(self):
+        frame = _fake_ohlcv(n=211)
+        last = frame.index[-1].strftime("%Y-%m-%d")
+        conn = database.get_connection()
+        conn.execute("INSERT INTO quant_signals (ticker, date, composite_score, overall_signal) VALUES (?, ?, 88, 'STRONG BUY')", (self.TICKER, last))
+        conn.commit()
+        conn.close()
+        self._seed_history([(self.TICKER, last, 42, "NEUTRAL")])
+        self._scan(frame)
+        assert tuple(self._row(last)) == (88, "STRONG BUY")

@@ -4040,6 +4040,24 @@ def migrate_db(conn, cursor) -> None:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to clear the market stress history: %s", e)
 
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'quant_signals_scores_from_score_history'")
+        if cursor.fetchone() is None:
+            conn.commit()
+            history_score = "(SELECT sh.score FROM score_history sh WHERE sh.ticker = quant_signals.ticker AND sh.date = quant_signals.date)"
+            history_signal = "(SELECT sh.signal FROM score_history sh WHERE sh.ticker = quant_signals.ticker AND sh.date = quant_signals.date)"
+            cursor.execute(
+                f"UPDATE quant_signals SET composite_score = {history_score}, overall_signal = {history_signal} "
+                f"WHERE composite_score IS NOT {history_score} OR overall_signal IS NOT {history_signal}"
+            )
+            restamped = cursor.rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('quant_signals_scores_from_score_history')")
+            conn.commit()
+            logger.info("[MIGRATION] Set the composite score and signal of %d quant_signals row(s) to the score_history values of the same date (NULL where score_history has none).", restamped)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to rebuild the quant_signals scores from score_history: %s", e)
+
     for migration, earlier_label, current_label in (
         ("ml_confidence_relative_label", ">3%", "beat-the-median"),
         ("ml_confidence_market_median_label", "pooled-median", "beat-its-exchange's-median"),

@@ -627,3 +627,50 @@ class TestSmaSlopeTrendIsNullWhenHistoryIsShort:
         args = _scan_args(tmp_path, 260, closes=[200.0 - i * 0.2 for i in range(260)])
         assert args[12] == "DOWN" and args[13] == "DOWN"
         assert any(isinstance(a, str) and "-10: 200D Trend DOWN" in a for a in args)
+
+
+class TestScoreStampsTheScoredBarDate:
+    TICKER = "TST_QS_STAMP"
+
+    def _seed(self, rows):
+        conn = _db.get_connection()
+        try:
+            conn.executemany("INSERT INTO quant_signals (ticker, date, close_price, composite_score, overall_signal) VALUES (?, ?, 1.0, ?, ?)", rows)
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _scores(self):
+        conn = _db.get_connection()
+        try:
+            return {r["date"]: (r["composite_score"], r["overall_signal"]) for r in conn.execute(
+                "SELECT date, composite_score, overall_signal FROM quant_signals WHERE ticker = ?", (self.TICKER,))}
+        finally:
+            conn.close()
+
+    def test_stamps_the_bar_date_row_and_not_the_newest_row(self):
+        self._seed([("TST_QS_STAMP", "2031-03-03", None, None), ("TST_QS_STAMP", "2031-03-04", None, None), ("TST_QS_STAMP", "2031-03-05", None, None)])
+        QuantEngine().save_to_db(self.TICKER, **_SAVE_TO_DB_DEFAULTS, bar_date="2031-03-04")
+        assert self._scores() == {"2031-03-03": (None, None), "2031-03-04": (50, "NEUTRAL"), "2031-03-05": (None, None)}
+
+    def test_stamps_nothing_when_the_bar_row_does_not_exist_yet(self):
+        self._seed([("TST_QS_STAMP", "2031-03-03", None, None)])
+        QuantEngine().save_to_db(self.TICKER, **_SAVE_TO_DB_DEFAULTS, bar_date="2031-03-04")
+        assert self._scores() == {"2031-03-03": (None, None)}
+
+    def test_stamps_nothing_without_a_bar_date(self):
+        self._seed([("TST_QS_STAMP", "2031-03-03", None, None)])
+        QuantEngine().save_to_db(self.TICKER, **_SAVE_TO_DB_DEFAULTS)
+        assert self._scores() == {"2031-03-03": (None, None)}
+
+    def test_analyze_ticker_passes_the_last_bar_date_and_none_without_technical_history(self, tmp_path):
+        (tmp_path / f"{self.TICKER}.json").write_text(json.dumps({"shortName": "Test Co", "currency": "USD", "quoteType": "EQUITY"}))
+        for bars, has_bar_date in ((60, True), (10, False)):
+            index = pd.date_range("2024-01-01", periods=bars, freq="B")
+            frame = pd.DataFrame({"Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.0, "Volume": 1_000_000.0}, index=index)
+            engine = QuantEngine()
+            with patch("quant.quant_signals.FUNDAMENTALS_DIR", tmp_path), patch.object(engine, "load_parquet", return_value=frame), \
+                    patch.object(engine, "save_to_db") as save, patch("quant.quant_signals.log_score_event") as log:
+                engine.analyze_ticker(self.TICKER)
+            assert save.call_args.kwargs["bar_date"] == (index[-1].strftime("%Y-%m-%d") if has_bar_date else None)
+            assert log.called is has_bar_date
