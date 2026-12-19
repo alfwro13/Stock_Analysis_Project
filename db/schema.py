@@ -4126,6 +4126,19 @@ def migrate_db(conn, cursor) -> None:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to rebuild the quant_signals scores from score_history: %s", e)
 
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'market_pulse_unstamped_market_state_cleared'")
+        if cursor.fetchone() is None:
+            conn.commit()
+            cursor.execute("UPDATE market_pulse_cache SET market_state = NULL WHERE market_state IS NOT NULL AND market_state_updated_at IS NULL")
+            cleared = cursor.rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('market_pulse_unstamped_market_state_cleared')")
+            conn.commit()
+            logger.info("[MIGRATION] Cleared the market_state of %d market_pulse_cache row(s) that carry no market_state_updated_at.", cleared)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to clear the unstamped market_pulse_cache market_state values: %s", e)
+
     for migration, earlier_label, current_label in (
         ("ml_confidence_relative_label", ">3%", "beat-the-median"),
         ("ml_confidence_market_median_label", "pooled-median", "beat-its-exchange's-median"),
