@@ -87,7 +87,7 @@ def test_universe_download_logs_one_timing_line_per_batch_and_a_summary(caplog):
 
     batches = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Universe history batch ")]
     assert len(batches) == 3
-    assert batches[0].startswith("Universe history batch 1 (attempt 1): 2 tickers, download ")
+    assert batches[0].startswith("Universe history batch 1 (attempt 1, repair off): 2 tickers, download ")
     assert "pacing wait" in batches[0]
     summary = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Universe history timing: ")]
     assert len(summary) == 1 and "3 batches" in summary[0] and "per asset" in summary[0]
@@ -1274,6 +1274,28 @@ def test_universe_history_is_downloaded_in_batches_without_live_bars(tmp_path):
     assert pd.read_parquet(tmp_path / "AAA.parquet")["Close"].tolist() == [10.0, 11.0]
 
 
+def test_universe_download_repairs_only_london_batches_and_keeps_it_on_retry(tmp_path):
+    frame = _ohlcv(["2026-07-01", "2026-07-02"], [10.0, 11.0])
+    engine = _universe_engine()
+    calls = []
+
+    def fake_history(batch, **kwargs):
+        calls.append((list(batch), kwargs["repair"]))
+        return {t: frame.copy() for t in batch if t not in {"GONE", "GONE.L"}}
+
+    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), patch("data_engine.UNIVERSE_HISTORY_BATCH", 2), \
+         patch("data_engine.time_engine.is_market_open", return_value=False), \
+         patch("data_engine.yahoo_engine.get_price_history", side_effect=fake_history), \
+         patch("data_engine.yahoo_engine.get_intraday") as intraday:
+        engine.bulk_download_historical([], universe=["AAA", "BBB.L", "GONE.L", "CCC", "GONE", "DDD.L"])
+
+    assert calls == [
+        (["AAA", "CCC"], False), (["GONE"], False), (["BBB.L", "GONE.L"], True), (["DDD.L"], True),
+        (["GONE"], False), (["GONE.L"], True),
+    ]
+    intraday.assert_not_called()
+
+
 def test_the_history_writers_ask_yahoo_for_repaired_bars_and_the_baselines_do_not(tmp_path):
     frame = _ohlcv(["2026-07-01", "2026-07-02"], [10.0, 11.0])
     engine = _universe_engine()
@@ -1289,12 +1311,13 @@ def test_the_history_writers_ask_yahoo_for_repaired_bars_and_the_baselines_do_no
          patch("data_engine.yahoo_engine.get_intraday", return_value={}), \
          patch("data_engine.get_mutual_fund_tickers", return_value=set()), \
          patch("data_engine.GiltDataService"):
-        engine.bulk_download_historical(["AAA"], universe=["BBB"])
+        engine.bulk_download_historical(["AAA"], universe=["BBB", "CCC.L"])
         engine.fetch_market_baseline()
 
     repair_by_first_ticker = {tickers[0]: repair for tickers, repair in calls}
     assert repair_by_first_ticker["AAA"] is True
-    assert repair_by_first_ticker["BBB"] is True
+    assert repair_by_first_ticker["BBB"] is False
+    assert repair_by_first_ticker["CCC.L"] is True
     assert repair_by_first_ticker["^GSPC"] is False
 
 

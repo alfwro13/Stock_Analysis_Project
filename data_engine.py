@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timezone
 from pathlib import Path
 import pandas as pd
-from typing import Set, List, Dict, Any, Optional, Sequence
+from typing import Set, List, Dict, Any, Optional, Sequence, Tuple
 
 from config import HISTORICAL_DIR, INTRADAY_DIR, FUNDAMENTALS_DIR, load_config
 from constants import (
@@ -152,7 +152,7 @@ class DataEngine:
     def _bulk_download_universe(self, tickers: List[str]) -> None:
         logger.info(
             'Bulk downloading 2Y Universe history for %s assets in %s batches...',
-            len(tickers), len(range(0, len(tickers), UNIVERSE_HISTORY_BATCH)),
+            len(tickers), len(self._universe_batches(tickers)),
         )
         trips_at_start = trips_seen = yahoo_rate_limit_trips()
         last_started: Optional[float] = None
@@ -162,15 +162,14 @@ class DataEngine:
         download_total = write_total = wait_total = 0.0
         started = time.monotonic()
         for attempt in (1, 2):
-            for i in range(0, len(pending), UNIVERSE_HISTORY_BATCH):
-                batch = pending[i:i + UNIVERSE_HISTORY_BATCH]
+            for batch, repair in self._universe_batches(pending):
                 wait_started = time.monotonic()
                 trips_seen = self._pace_universe_batch(last_started, trips_seen)
                 last_started = time.monotonic()
                 wait_seconds = last_started - wait_started
                 download_seconds = write_seconds = 0.0
                 try:
-                    frames = yahoo_engine.get_price_history(batch, period="2y", interval="1d", force_refresh=True, repair=True)
+                    frames = yahoo_engine.get_price_history(batch, period="2y", interval="1d", force_refresh=True, repair=repair)
                     download_seconds = time.monotonic() - last_started
                     for ticker, df in frames.items():
                         if df is not None and not df.empty and persist_daily_history(ticker, df, None):
@@ -183,8 +182,8 @@ class DataEngine:
                 write_total += write_seconds
                 wait_total += wait_seconds
                 logger.info(
-                    'Universe history batch %d (attempt %d): %d tickers, download %.1fs, write %.1fs, pacing wait %.1fs.',
-                    batch_count, attempt, len(batch), download_seconds, write_seconds, wait_seconds,
+                    'Universe history batch %d (attempt %d, repair %s): %d tickers, download %.1fs, write %.1fs, pacing wait %.1fs.',
+                    batch_count, attempt, 'on' if repair else 'off', len(batch), download_seconds, write_seconds, wait_seconds,
                 )
             pending = [t for t in pending if t not in written]
             if not pending or attempt == 2:
@@ -202,6 +201,17 @@ class DataEngine:
                 profile_engine.record_universe_history_night(pending)
             except Exception as e:
                 logger.error('Counting unwritten universe history tickers failed: %s', e)
+
+    @staticmethod
+    def _universe_batches(tickers: List[str]) -> List[Tuple[List[str], bool]]:
+        """Batches of tickers with whether yfinance repair applies: only London tickers need it (pence/pound unit flips) and it makes a batch about 4x slower, so they never share a batch with the rest."""
+        london = [t for t in tickers if t.endswith('.L')]
+        others = [t for t in tickers if not t.endswith('.L')]
+        return [
+            (group[i:i + UNIVERSE_HISTORY_BATCH], repair)
+            for group, repair in ((others, False), (london, True))
+            for i in range(0, len(group), UNIVERSE_HISTORY_BATCH)
+        ]
 
     @staticmethod
     def _pace_universe_batch(last_started: Optional[float], trips_seen: int) -> int:
