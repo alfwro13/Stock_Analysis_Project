@@ -1439,6 +1439,8 @@ def run_gfetcher_probe():
                 f"{len(summary['found'])} found, {len(summary['not_found'])} without a Google page")
         if summary["not_found"]:
             text += f" ({', '.join(summary['not_found'])})"
+        if summary["redirected"]:
+            text += f"; Google redirected {', '.join(summary['redirected'])}"
         if summary["reason"]:
             text += f"; {summary['reason']}"
         log_sched_notification("Warning" if summary["status"] != "ok" else "Success", text + ".")

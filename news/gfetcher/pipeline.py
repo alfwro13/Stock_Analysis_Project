@@ -88,6 +88,7 @@ class RunResult:
     text_statuses: dict = field(default_factory=dict)
     crashed_downloads: int = 0
     articles_held: int = 0
+    redirect_skipped: int = 0
 
 
 @dataclass
@@ -231,8 +232,9 @@ def run_fetch(settings: FetchSettings, *, sleep: Callable[[float], None] = time.
     cards_by_ticker: dict = {}
     cutoff = now - timedelta(days=settings.max_age_days)
     listed = []
+    redirect_skipped: list = []
     for ticker, source_list in due:
-        resolved = _until_stopped(result, lambda: symbols.resolve(ticker, client, now))
+        resolved = _until_stopped(result, lambda: symbols.resolve(ticker, client, now, skipped=redirect_skipped))
         if result.status != "ok":
             break
         if resolved is not None:
@@ -256,6 +258,10 @@ def run_fetch(settings: FetchSettings, *, sleep: Callable[[float], None] = time.
                 result.layout_suspects.append(ticker)
             cards_by_ticker[ticker] = [c for c in listed_cards if looks_english_title(c.title)
                                        and (c.published is None or c.published >= cutoff)][: settings.max_per_ticker]
+    result.redirect_skipped = len(redirect_skipped)
+    if redirect_skipped:
+        logger.info("Google News Fetcher: %d tickers skipped, their Google quote page redirected within the last %d days.",
+                    len(redirect_skipped), symbols.REDIRECT_RETRY.days)
     result.google_requests = client.requests_made
     result.refused_routes = client.refused_now
     result.unreachable_routes = sorted(client.dropped)
@@ -328,13 +334,13 @@ def probe_symbols(settings: FetchSettings, *, sleep: Callable[[float], None] = t
     client = GoogleClient(settings.google_delay_seconds, settings.max_requests_per_day, sleep=sleep)
     if not client.active:
         refused = client.refusal()
-        return {"status": "cooling_down", "reason": refused.reason, "checked": 0, "found": [], "not_found": []}
+        return {"status": "cooling_down", "reason": refused.reason, "checked": 0, "found": [], "not_found": [], "redirected": []}
     targets = []
     for ticker in sorted(scope_tickers(settings)):
         stored = store.get_symbol(ticker)
         if ticker in symbols.INDEX_SYMBOLS or stored is None or stored.last_probe_status != "found":
             targets.append(ticker)
-    summary = {"status": "ok", "reason": None, "checked": 0, "found": [], "not_found": []}
+    summary = {"status": "ok", "reason": None, "checked": 0, "found": [], "not_found": [], "redirected": []}
     for ticker in targets:
         try:
             resolved = symbols.resolve(ticker, client, now, force=True)
@@ -350,5 +356,7 @@ def probe_symbols(settings: FetchSettings, *, sleep: Callable[[float], None] = t
             summary["found"].append(f"{ticker} -> {resolved.symbol}:{resolved.exchange}")
         elif row is not None and row.last_probe_status == "not_found":
             summary["not_found"].append(ticker)
+        elif row is not None and row.last_probe_status == "redirected":
+            summary["redirected"].append(ticker)
     client.finish()
     return summary

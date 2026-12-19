@@ -142,13 +142,13 @@ def test_settings_save_refuses_a_bad_value(client, step_up_headers, field, value
 
 
 def test_the_probe_runner_reports_its_summary():
-    summary = {"status": "ok", "reason": None, "checked": 2, "found": ["^FTSE -> UKX:INDEXFTSE"], "not_found": ["^IBEX"]}
+    summary = {"status": "ok", "reason": None, "checked": 3, "found": ["^FTSE -> UKX:INDEXFTSE"], "not_found": ["^IBEX"], "redirected": ["BRK-B"]}
     with patch("scheduling.scheduler_jobs.load_config", return_value=ENABLED), \
          patch("news.gfetcher.probe_symbols", return_value=summary), \
          patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
         scheduler_jobs.run_gfetcher_probe()
     kind, text = notify.call_args.args
-    assert kind == "Success" and "2 checked, 1 found, 1 without a Google page (^IBEX)" in text
+    assert kind == "Success" and "3 checked, 1 found, 1 without a Google page (^IBEX); Google redirected BRK-B" in text
 
 
 def test_the_probe_route_queues_refuses_while_disabled_and_while_the_fetcher_runs(client):

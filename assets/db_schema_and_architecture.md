@@ -405,7 +405,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 
 #### `gfetcher_symbol_map`
 * **Purpose:** App ticker → Google Finance `symbol:exchange`, learned from the first request that found a page, so later runs need one request per ticker.
-* **Key Columns:** `ticker` (PK, as stored in the app), `google_symbol`, `google_exchange` (both `NULL` when Google has no page), `kind` (`listing`, `index`), `verified_at` (UTC), `verified_title` (the page title that confirmed it), `last_probe_status` (`found`, `not_found`; a `not_found` ticker is asked again after 7 days).
+* **Key Columns:** `ticker` (PK, as stored in the app), `google_symbol`, `google_exchange` (both `NULL` when Google has no page), `kind` (`listing`, `index`), `verified_at` (UTC), `verified_title` (the page title that confirmed it), `last_probe_status` (`found`, `not_found`, `redirected` when Google redirected the quote page; a `not_found` or `redirected` ticker is asked again after 7 days, `verified_at` being the stamp).
 
 #### `gfetcher_publishers`
 * **Purpose:** The fetcher's per-domain publisher policy: download the article text, keep the headline only, or drop the article.

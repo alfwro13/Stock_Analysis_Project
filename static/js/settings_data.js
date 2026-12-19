@@ -593,7 +593,7 @@ async function loadGfetcherSymbols() {
         box.replaceChildren(_gfetcherTable(['Ticker', 'Google', 'Status', 'Page title', 'Checked'], data.symbols.map(s => [
             s.ticker,
             s.google_symbol ? `${s.google_symbol}:${s.google_exchange}` : null,
-            s.last_probe_status === 'found' ? 'found' : 'no Google page',
+            ({found: 'found', redirected: 'Google redirected'})[s.last_probe_status] || 'no Google page',
             s.verified_title,
             _gfetcherTime(s.verified_at, true),
         ])));

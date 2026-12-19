@@ -702,3 +702,17 @@ def test_a_wall_is_dated_by_the_card_not_by_its_page(monkeypatch):
     row = _rows()[0]
     assert row["published_precision"] is None and row["full_text"] is None
     assert datetime.fromtimestamp(row["published_at"], tz=timezone.utc).date() == (now - timedelta(days=3)).date()
+
+
+def test_tickers_with_a_redirected_quote_page_are_skipped_with_one_log_line(monkeypatch, caplog):
+    _lists(monkeypatch, {"NSRGY": "portfolio", "LVMUY": "portfolio", "SBGSF": "watchlist"})
+    now = datetime.now(timezone.utc)
+    for ticker in ("NSRGY", "LVMUY", "SBGSF"):
+        store.save_symbol(ticker, None, None, "listing", now - timedelta(days=1), None, "redirected")
+    fake = FakeGoogle({})
+    monkeypatch.setattr(client, "fetch_body", fake)
+    _publishers(monkeypatch)
+    with caplog.at_level(logging.INFO, logger="news.gfetcher.pipeline"):
+        result = _run()
+    assert result.redirect_skipped == 3 and fake.urls == []
+    assert len([r for r in caplog.records if "quote page redirected" in r.getMessage()]) == 1
