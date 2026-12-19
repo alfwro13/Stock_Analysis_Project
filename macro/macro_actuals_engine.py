@@ -77,6 +77,7 @@ LSEDATA_EVENTS = {
     ("GBP", "GDP m/m"): "Gross Domestic Product MoM",
     ("GBP", "Claimant Count Change"): "Claimant Count Change",
     ("GBP", "Official Bank Rate"): "BoE Interest Rate Decision",
+    ("GBP", "Retail Sales m/m"): "Retail Sales MoM",
     ("GBP", "Flash Manufacturing PMI"): "S&P Global Manufacturing PMI",
     ("GBP", "Flash Services PMI"): "S&P Global Services PMI",
 }
