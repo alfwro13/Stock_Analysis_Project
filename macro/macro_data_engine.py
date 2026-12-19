@@ -30,7 +30,9 @@ ONS_TAXONOMY: Dict[str, str] = {
 
 # Read only for released-event actuals; a series in ONS_TAXONOMY is also ingested into macro_indicators.
 ONS_RELEASE_TAXONOMY: Dict[str, str] = {
-    "ECYX": "/economy/grossdomesticproductgdp/timeseries/ecyx/mgdp/data"
+    "ECYX": "/economy/grossdomesticproductgdp/timeseries/ecyx/mgdp/data",
+    "MGSX": "/employmentandlabourmarket/peoplenotinwork/unemployment/timeseries/mgsx/lms/data",
+    "KAC3": "/employmentandlabourmarket/peopleinwork/earningsandworkinghours/timeseries/kac3/lms/data"
 }
 
 # PN2 is the GDP first-estimate dataset: it publishes ~6 weeks after quarter end, unlike QNA/UKEA (~13 weeks).

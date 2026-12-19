@@ -166,6 +166,18 @@ class TestResolveActual:
         data = {"BCJD": {pd.Period("2026-09", "M"): 1600.0, pd.Period("2026-10", "M"): 1623.4}}
         assert resolve_actual(_spec("GBP", "Claimant Count Change"), _utc(2026, 11, 18, 7), data) == 23_400.0
 
+    def test_uk_unemployment_rate_is_the_window_centred_three_months_before_the_release_month(self):
+        data = {"MGSX": {pd.Period("2026-08", "M"): 4.6, pd.Period("2026-09", "M"): 4.7, pd.Period("2026-10", "M"): 9.9}}
+        assert resolve_actual(_spec("GBP", "Unemployment Rate"), _utc(2026, 12, 15, 7), data) == 4.7
+
+    def test_uk_average_earnings_is_the_window_ending_two_months_before_the_release_month(self):
+        data = {"KAC3": {pd.Period("2026-09", "M"): 3.6, pd.Period("2026-10", "M"): 3.3, pd.Period("2026-11", "M"): 9.9}}
+        assert resolve_actual(_spec("GBP", "Average Earnings Index 3m/y"), _utc(2026, 12, 15, 7), data) == 3.3
+
+    def test_uk_labour_actuals_stay_empty_until_ons_holds_the_reference_month(self):
+        assert resolve_actual(_spec("GBP", "Unemployment Rate"), _utc(2026, 12, 15, 7), {"MGSX": {pd.Period("2026-08", "M"): 4.6}}) is None
+        assert resolve_actual(_spec("GBP", "Average Earnings Index 3m/y"), _utc(2026, 12, 15, 7), {"KAC3": {pd.Period("2026-09", "M"): 3.6}}) is None
+
     def test_a_flat_series_gives_zero_not_negative_zero(self):
         data = {"PPIFIS": [_vint("2026-09", date(2026, 11, 13), 100.0), _vint("2026-10", date(2026, 11, 13), 99.99)]}
         result = resolve_actual(_spec("USD", "PPI m/m"), _utc(2026, 11, 13, 13), data)
@@ -237,7 +249,7 @@ class TestResolveActual:
         for spec in ACTUAL_SOURCES.values():
             assert len(spec) == 4
             assert spec[0] in {"alfred", "fred", "ons", "boe"}
-            assert spec[3] in {"M-1", "M-2", "Q-1", "D+1", "D+0"}
+            assert spec[3] in {"M-1", "M-2", "M-3", "Q-1", "D+1", "D+0"}
 
 
 class TestLoadActualSeries:
@@ -289,10 +301,11 @@ class TestLoadActualSeries:
         assert sorted(call.args[1] for call in fv.call_args_list) == ["RSAFS", "RSMVPD"]
 
     def test_each_ons_series_is_read_once(self):
-        specs = {_spec("GBP", "CPI y/y"), _spec("GBP", "GDP m/m"), _spec("GBP", "Claimant Count Change")}
+        specs = {_spec("GBP", "CPI y/y"), _spec("GBP", "GDP m/m"), _spec("GBP", "Claimant Count Change"),
+                 _spec("GBP", "Unemployment Rate"), _spec("GBP", "Average Earnings Index 3m/y")}
         _, fv, _, fo, _ = self._load(specs)
         fv.assert_not_called()
-        assert sorted(call.args[1] for call in fo.call_args_list) == ["BCJD", "D7G7", "ECYX"]
+        assert sorted(call.args[1] for call in fo.call_args_list) == ["BCJD", "D7G7", "ECYX", "KAC3", "MGSX"]
 
     def test_the_fed_rate_is_keyed_by_observation_date_and_the_bank_rate_is_read_without_lag(self):
         fed = pd.DataFrame({"DFEDTARU": [3.75, 4.0]}, index=pd.to_datetime(["2026-09-16", "2026-09-17"]))
@@ -388,8 +401,8 @@ class TestLseDataMappings:
     def test_every_lsedata_event_has_a_known_country(self):
         assert {currency for currency, _ in LSEDATA_EVENTS} <= set(LSEDATA_COUNTRIES)
 
-    def test_every_officially_sourced_event_has_an_lsedata_name(self):
-        assert set(ACTUAL_SOURCES) <= set(LSEDATA_EVENTS)
+    def test_every_officially_sourced_event_has_an_lsedata_name_except_the_uk_labour_releases(self):
+        assert set(ACTUAL_SOURCES) - set(LSEDATA_EVENTS) == {("GBP", "Unemployment Rate"), ("GBP", "Average Earnings Index 3m/y")}
 
 
 NOW = datetime(2030, 6, 12, 15, 0, tzinfo=timezone.utc)
@@ -523,6 +536,15 @@ class TestLseDataFill:
         self.lse["UK"] = None
         assert fill_released_actuals() == 1
         assert self.actuals() == {"uk": None, "rate": 4.2}
+
+    def test_uk_labour_releases_with_no_lsedata_name_are_filled_from_ons_even_when_late(self):
+        self.seed("unemp", "GBP", "Unemployment Rate", timedelta(days=10))
+        self.seed("earn", "GBP", "Average Earnings Index 3m/y", timedelta(days=10))
+        self.official = {"MGSX": {pd.Period("2030-02", "M"): 4.6, pd.Period("2030-03", "M"): 4.7},
+                         "KAC3": {pd.Period("2030-03", "M"): 3.6, pd.Period("2030-04", "M"): 3.3}}
+        assert fill_released_actuals() == 2
+        assert self.actuals() == {"unemp": 4.7, "earn": 3.3}
+        assert self.source("unemp") is None and self.source("earn") is None and self.lse_calls == []
 
     def test_a_recent_uk_release_takes_the_official_source_first(self):
         uk = self.seed("uk", "GBP", "GDP m/m", timedelta(days=3))

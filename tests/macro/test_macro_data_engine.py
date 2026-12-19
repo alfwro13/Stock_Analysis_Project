@@ -309,6 +309,14 @@ class TestFetchOnsObservations:
         assert fetch_ons_observations(session, "ECYX") == {pd.Period("2026-09", "M"): 0.1}
         assert "ECYX" in ONS_RELEASE_TAXONOMY and "ECYX" not in ONS_TAXONOMY
 
+    def test_three_month_window_rows_are_keyed_by_their_date_month_not_the_window_label(self):
+        payload = {"months": [{"date": "2026 SEP", "label": "2026 AUG-OCT", "value": "4.7"}]}
+        session = _mock_session(json_body=payload)
+        assert fetch_ons_observations(session, "MGSX") == {pd.Period("2026-09", "M"): 4.7}
+        session = _mock_session(json_body={"months": [{"date": "2026 OCT", "label": "2026 AUG-OCT", "value": "3.3"}]})
+        assert fetch_ons_observations(session, "KAC3") == {pd.Period("2026-10", "M"): 3.3}
+        assert {"MGSX", "KAC3"} <= set(ONS_RELEASE_TAXONOMY) and not {"MGSX", "KAC3"} & set(ONS_TAXONOMY)
+
     def test_unknown_series_is_empty_without_a_network_call(self):
         session = MagicMock()
         assert fetch_ons_observations(session, "UNKNOWN_SERIES") == {}
