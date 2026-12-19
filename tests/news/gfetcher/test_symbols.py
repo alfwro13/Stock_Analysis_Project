@@ -4,6 +4,7 @@ from datetime import timedelta
 import pytest
 
 from db.database import get_connection
+from helpers.outbound_fetch_helpers import FetchRedirected
 from news.gfetcher import client, store, symbols
 
 from .helpers import NOT_FOUND_PAGE, TABLES, FakeGoogle, quote_page
@@ -83,3 +84,54 @@ def test_a_transient_error_stores_nothing(monkeypatch):
     monkeypatch.setattr(client, "fetch_body", FakeGoogle({"": http_error(500)}))
     assert symbols.resolve("LLOY.L", _client(), client._now()) is None
     assert store.get_symbol("LLOY.L") is None
+
+
+SGSYNC = FetchRedirected("redirected", "https://www.google.com/sgsync?url=x")
+
+
+def test_a_redirected_quote_page_leaves_the_ticker_alone_for_a_week(monkeypatch):
+    fake = FakeGoogle({"": SGSYNC})
+    monkeypatch.setattr(client, "fetch_body", fake)
+    now = client._now()
+    skipped = []
+    assert symbols.resolve("NSRGY", _client(), now, skipped=skipped) is None
+    assert len(fake.urls) == 1 and skipped == []
+    assert store.get_symbol("NSRGY").last_probe_status == "redirected"
+    assert symbols.resolve("NSRGY", _client(), now + timedelta(days=6), skipped=skipped) is None
+    assert len(fake.urls) == 1 and skipped == ["NSRGY"]
+    assert symbols.resolve("NSRGY", _client(), now + timedelta(days=8), skipped=skipped) is None
+    assert len(fake.urls) == 2
+
+
+def test_a_page_answering_after_a_redirect_replaces_the_stamp(monkeypatch):
+    fake = FakeGoogle({"NSRGY:NASDAQ": quote_page(title="Nestle (NSRGY) - Google Finance")})
+    monkeypatch.setattr(client, "fetch_body", fake)
+    now = client._now()
+    store.save_symbol("NSRGY", None, None, "listing", now - timedelta(days=8), None, "redirected")
+    assert symbols.resolve("NSRGY", _client(), now) == symbols.Resolved("NSRGY", "NASDAQ")
+    assert store.get_symbol("NSRGY").last_probe_status == "found"
+
+
+def test_a_forced_check_that_is_redirected_keeps_a_found_mapping(monkeypatch):
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"": SGSYNC}))
+    now = client._now()
+    store.save_symbol("^FTSE", "UKX", "INDEXFTSE", "index", now, "FTSE 100", "found")
+    assert symbols.resolve("^FTSE", _client(), now, force=True) is None
+    row = store.get_symbol("^FTSE")
+    assert (row.google_symbol, row.last_probe_status) == ("UKX", "found")
+
+
+def test_a_forced_check_ignores_the_redirect_week(monkeypatch):
+    fake = FakeGoogle({"": SGSYNC})
+    monkeypatch.setattr(client, "fetch_body", fake)
+    now = client._now()
+    store.save_symbol("NSRGY", None, None, "listing", now, None, "redirected")
+    symbols.resolve("NSRGY", _client(), now, force=True)
+    assert len(fake.urls) == 1
+
+
+def test_a_captcha_redirect_cools_the_route_and_stamps_nothing(monkeypatch):
+    monkeypatch.setattr(client, "fetch_body", FakeGoogle({"": FetchRedirected("redirected", "https://www.google.com/sorry/index?continue=x")}))
+    with pytest.raises(client.GoogleRefused):
+        symbols.resolve("NSRGY", _client(), client._now())
+    assert store.get_symbol("NSRGY") is None

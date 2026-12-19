@@ -33,6 +33,7 @@ INDEX_SYMBOLS = {
     "^KS200": ("KOSPI", "KRX"),
 }
 NOT_FOUND_RETRY = timedelta(days=7)
+REDIRECT_RETRY = timedelta(days=7)
 
 
 @dataclass
@@ -57,12 +58,16 @@ def kind_of(ticker: str) -> str:
     return "index" if ticker in INDEX_SYMBOLS else "listing"
 
 
-def resolve(ticker: str, client: GoogleClient, now: datetime, force: bool = False) -> Optional[Resolved]:
-    """The Google listing for `ticker`: a found mapping as stored, else the first candidate whose quote page exists; None when Google has no page for it; `force` (the Settings probe) checks the page even for a found mapping and skips the week a not-found ticker is otherwise left alone."""
+def resolve(ticker: str, client: GoogleClient, now: datetime, force: bool = False, skipped: Optional[list] = None) -> Optional[Resolved]:
+    """The Google listing for `ticker`: a found mapping as stored, else the first candidate whose quote page exists; None when Google has no page for it; `force` (the Settings probe) checks the page even for a found mapping and skips the week a not-found or redirected ticker is otherwise left alone, a ticker left alone for a redirect is appended to `skipped`; a redirected quote page never replaces a found mapping."""
     stored = store.get_symbol(ticker)
     if not force and stored and stored.last_probe_status == "found" and stored.google_symbol and stored.google_exchange:
         return Resolved(stored.google_symbol, stored.google_exchange)
     if not force and stored and stored.last_probe_status == "not_found" and stored.verified_at and now - stored.verified_at < NOT_FOUND_RETRY:
+        return None
+    if not force and stored and stored.last_probe_status == "redirected" and stored.verified_at and now - stored.verified_at < REDIRECT_RETRY:
+        if skipped is not None:
+            skipped.append(ticker)
         return None
     tried = []
     if stored and stored.google_symbol and stored.google_exchange:
@@ -73,6 +78,8 @@ def resolve(ticker: str, client: GoogleClient, now: datetime, force: bool = Fals
     for symbol, exchange in tried:
         html = client.get_quote_page(ticker, symbol, exchange)
         if html is None:
+            if client.redirected and not (stored and stored.last_probe_status == "found"):
+                store.save_symbol(ticker, None, None, kind_of(ticker), now, None, "redirected")
             return None
         page = parse_quote_page(html)
         if page.found:

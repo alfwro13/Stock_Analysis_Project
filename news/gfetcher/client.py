@@ -128,6 +128,7 @@ class GoogleClient:
         self.succeeded: set = set()
         self.dropped: set = set()
         self.refused_now: list = []
+        self.redirected = False
 
     def refusal(self) -> GoogleRefused:
         reason = "; ".join(f"{name}: {why}" for name, (why, _) in sorted(self.cooling.items()))
@@ -157,6 +158,7 @@ class GoogleClient:
             raise self.refusal() if self.cooling else NoRoute()
         if self.remaining <= 0:
             raise BudgetSpent()
+        self.redirected = False
         route = self.active[self._turn % len(self.active)]
         self._turn += 1
         self._wait()
@@ -176,6 +178,7 @@ class GoogleClient:
         except FetchRedirected as e:
             outcome = "captcha" if e.location and _SORRY_PATH in e.location else "error"
             if outcome == "error":
+                self.redirected = True
                 target = urlsplit(e.location or "")
                 logger.info("Google News Fetcher: Google redirected the %s request for %s over %s to %s%s.",
                             kind, ticker, route.name, target.netloc or "nowhere", target.path)

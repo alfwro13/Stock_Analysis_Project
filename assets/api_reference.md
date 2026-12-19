@@ -3723,7 +3723,7 @@ Queues one Google News Fetcher run (`gfetcher_job`). Session cookie and CSRF tok
 
 ### `GET /api/gfetcher/symbols`
 
-`{"status": "success", "symbols": [{"ticker": "^FTSE", "google_symbol": "UKX", "google_exchange": "INDEXFTSE", "kind": "index", "verified_at": "2026-11-26 09:41:10", "verified_title": "FTSE 100 Index Price, Real-time Quote & News - Google Finance", "last_probe_status": "found"}]}`. `last_probe_status` is `found` or `not_found` (both Google fields `null`); `verified_at` is stored UTC. Session cookie required.
+`{"status": "success", "symbols": [{"ticker": "^FTSE", "google_symbol": "UKX", "google_exchange": "INDEXFTSE", "kind": "index", "verified_at": "2026-11-26 09:41:10", "verified_title": "FTSE 100 Index Price, Real-time Quote & News - Google Finance", "last_probe_status": "found"}]}`. `last_probe_status` is `found`, `not_found` or `redirected` (Google redirected the quote page; the last two have both Google fields `null`); `verified_at` is stored UTC. Session cookie required.
 
 ### `POST /api/gfetcher/probe`
 
