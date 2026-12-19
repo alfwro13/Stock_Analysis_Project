@@ -76,10 +76,11 @@ def _read_extended(ticker: str) -> Optional[pd.DataFrame]:
     if not path.exists():
         return None
     try:
-        return pd.read_parquet(path)
+        df = pd.read_parquet(path)
     except Exception as e:
         logger.error("Failed to read extended backtest history for %s: %s", ticker, e)
         return None
+    return daily_history_writer.after_cut(df, daily_history_writer.stored_cut(ticker))
 
 
 def _coverage(df: Optional[pd.DataFrame]) -> Optional[Dict]:

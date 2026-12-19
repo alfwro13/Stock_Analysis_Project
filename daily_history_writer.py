@@ -111,7 +111,7 @@ def fix_unit_flips(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
     return fixed
 
 
-def _stored_cut(ticker: str) -> Optional[pd.Timestamp]:
+def stored_cut(ticker: str) -> Optional[pd.Timestamp]:
     try:
         day = bar_fills.history_cut(ticker)
     except sqlite3.Error as e:
@@ -120,7 +120,7 @@ def _stored_cut(ticker: str) -> Optional[pd.Timestamp]:
     return pd.Timestamp(day) if day else None
 
 
-def _after_cut(df: pd.DataFrame, cut: Optional[pd.Timestamp]) -> pd.DataFrame:
+def after_cut(df: pd.DataFrame, cut: Optional[pd.Timestamp]) -> pd.DataFrame:
     if cut is None or df.empty:
         return df
     index = df.index.tz_localize(None) if df.index.tz is not None else df.index
@@ -168,7 +168,7 @@ def prepare_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.Da
         if col in df.columns:
             mask = (df[col] == 0) & (df["Close"] > 0)
             df.loc[mask, col] = df.loc[mask, "Close"]
-    df = trim_listing_break(ticker, fix_unit_flips(ticker, _after_cut(df, _stored_cut(ticker))))
+    df = trim_listing_break(ticker, fix_unit_flips(ticker, after_cut(df, stored_cut(ticker))))
     _learn_reported_session(ticker)
     session = reported_session(ticker)
     if session is not None:
@@ -324,11 +324,11 @@ def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Dict[str, Optio
         stored = pd.read_parquet(path)
     except (OSError, ValueError):
         stored = None
-    cut = _stored_cut(ticker)
+    cut = stored_cut(ticker)
     if cut is not None:
         if stored is not None:
-            stored = _after_cut(stored, cut)
-        cut_answer = _after_cut(df, cut)
+            stored = after_cut(stored, cut)
+        cut_answer = after_cut(df, cut)
         df = cut_answer if not cut_answer.empty else df
     if stored is not None and not stored.empty and not df.empty:
         window_start = df.index[-1] - pd.DateOffset(years=HISTORY_YEARS)
