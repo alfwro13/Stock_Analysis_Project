@@ -8,7 +8,7 @@ import pytest
 import requests
 from starlette.background import BackgroundTasks
 
-from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS
+from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_REDIRECT_RETRY_DAYS
 from data_sources import bar_fills, collector, dividends, earnings, finviz, lsedata, statements
 from data_sources import gate as gate_module
 from data_sources.gate import ProviderGate
@@ -217,6 +217,26 @@ class TestCollect:
             conn.close()
         counts = collector.run_collector(["ZZZZ"])
         assert len(fake.calls) == 2 and counts["not_listed"] == 1 and counts["skipped_not_listed"] == 0
+
+    def _stamp_redirect(self, ticker, days_ago):
+        store.mark_symbol_redirected(ticker, "finviz", store.utc_stamp(datetime.now(timezone.utc) - timedelta(days=days_ago)))
+
+    def test_a_recently_redirected_ticker_is_not_asked_again(self, monkeypatch, local_data):
+        fake = serve(monkeypatch, page("AAPL.html"))
+        self._stamp_redirect("ZZZZ", DATA_SOURCE_REDIRECT_RETRY_DAYS - 1)
+        counts = collector.run_collector(["ZZZZ", "AAPL"])
+        assert counts["skipped_redirected"] == 1 and counts["failed"] == 0 and counts["stored"] == 1
+        assert len(fake.calls) == 1 and "AAPL" in fake.calls[0]["url"]
+
+    def test_a_redirected_ticker_is_asked_again_after_the_retry_days(self, monkeypatch, local_data):
+        fake = serve(monkeypatch, http_error(404))
+        self._stamp_redirect("ZZZZ", DATA_SOURCE_REDIRECT_RETRY_DAYS + 1)
+        counts = collector.run_collector(["ZZZZ"])
+        assert len(fake.calls) == 1 and counts["skipped_redirected"] == 0 and counts["not_listed"] == 1
+
+    def test_the_summary_names_the_redirect_skips(self):
+        counts = collector._empty_counts() | {"ran": True, "skipped_redirected": 2}
+        assert "2 skipped (page redirected, re-checked weekly)" in collector.summary(counts)
 
     def test_a_name_mismatch_stores_nothing(self, monkeypatch, local_data):
         monkeypatch.setattr("db.helpers.get_company_names", lambda tickers: {"AAPL": "Barclays PLC"})

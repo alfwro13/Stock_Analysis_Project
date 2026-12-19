@@ -120,6 +120,19 @@ def get_symbol(ticker: str, source: str) -> Optional[dict]:
             conn.close()
 
 
+def redirected_symbols(source: str, tickers: Iterable[str]) -> Dict[str, str]:
+    """The given tickers whose page on this source redirected, each with its `redirected_at` stamp."""
+    wanted = set(tickers)
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute("SELECT ticker, redirected_at FROM data_source_symbols WHERE source = ? AND redirected_at IS NOT NULL", (source,)).fetchall()
+        return {row["ticker"]: row["redirected_at"] for row in rows if row["ticker"] in wanted}
+    finally:
+        if conn:
+            conn.close()
+
+
 def mark_symbol_redirected(ticker: str, source: str, stamp: str) -> None:
     """Stamps the ticker's page on this source as redirected (an `unchecked` row when none exists); status and symbol stay as they are."""
     conn = None
