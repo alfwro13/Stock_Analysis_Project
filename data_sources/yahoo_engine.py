@@ -586,8 +586,41 @@ class YahooEngine:
             }
             self._set(key, snapshot, _TTLS["quote_snapshot"])
             return snapshot
-        except Exception:
+        except _RateLimitedError:
             logger.error("get_quote_snapshot failed for %s", ticker, exc_info=True)
+        except Exception as e:
+            return self._quote_snapshot_from_chart_meta(ticker, key, type(e).__name__)
+        return None
+
+    def _quote_snapshot_from_chart_meta(self, ticker: str, key: str, info_error: str) -> Optional[dict]:
+        """Price-only snapshot from chart metadata for symbols whose .info fails (yfinance's own trailing-PEG request 404s on indices); the session state and pre/post ticks are unknown, so they stay None."""
+        try:
+            meta = _yahoo_call(f"Quote Snapshot (chart): {ticker}", lambda session: yf.Ticker(ticker, session=session).get_history_metadata(), dataset=Dataset.QUOTE_SNAPSHOT.value) or {}
+            price = meta.get("regularMarketPrice")
+            # chartPreviousClose is the close before the chart range, not yesterday's, so only previousClose is used. Without it
+            # the caller would measure the change against a daily bar that may be today's, so no snapshot is better.
+            prev = meta.get("previousClose")
+            if price is None or not prev:
+                logger.warning("Quote snapshot for %s unavailable: .info raised %s and chart metadata has no price or previous close", ticker, info_error)
+                return None
+            change = price - prev
+            change_pct = change / prev * 100.0
+            tick = meta.get("regularMarketTime")
+            snapshot = {
+                "market_state": None,
+                "regular_price": price,
+                "regular_change": change,
+                "regular_change_pct": change_pct,
+                "regular_previous_close": prev,
+                "regular_market_time": _epoch_or_none(tick.timestamp() if hasattr(tick, "timestamp") else tick),
+                "pre_market_price": None, "pre_market_change": None, "pre_market_change_pct": None, "pre_market_time": None,
+                "post_market_price": None, "post_market_change": None, "post_market_change_pct": None, "post_market_time": None,
+            }
+            logger.warning("Quote snapshot for %s built from chart metadata: .info raised %s", ticker, info_error)
+            self._set(key, snapshot, _TTLS["quote_snapshot"])
+            return snapshot
+        except Exception as e:
+            logger.warning("Quote snapshot for %s unavailable: .info raised %s and the chart fallback raised %s", ticker, info_error, type(e).__name__)
         return None
 
     def get_session_shape(self, ticker: str) -> Optional[dict]:
