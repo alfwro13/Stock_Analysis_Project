@@ -1974,6 +1974,15 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS daily_history_cuts (
+                ticker      TEXT PRIMARY KEY,
+                cut_before  TEXT NOT NULL,
+                reason      TEXT NOT NULL,
+                recorded_at TEXT NOT NULL
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS earnings_events (
                 ticker          TEXT NOT NULL,
                 source          TEXT NOT NULL,

@@ -10,11 +10,13 @@ import pandas as pd
 import pytest
 
 import daily_history_writer as writer
+import sqlite3
+from data_sources import bar_fills
 from db import schema as db_schema
 from db.database import get_connection
 from ops.price_repair_engine import clean_stored_bar_artifacts
 
-pytestmark = pytest.mark.restore_tables("quant_signals", "data_migrations")
+pytestmark = pytest.mark.restore_tables("quant_signals", "data_migrations", "daily_history_cuts")
 
 
 def _bars(closes, volume=0.0, start="2026-01-05"):
@@ -219,6 +221,99 @@ class TestStoredPrefix:
         path = self._stored(tmp_path)
         answer = _bars(_pence(15, 60.0), volume=5000.0, start="2026-12-08")
         assert len(writer.write_daily_history(answer, path)) == 15
+
+
+class TestPersistedCut:
+    def _dead(self):
+        return TestTrimDeadQuote()._dead([264.98] * 30, [636.25])
+
+    def _cut(self, ticker):
+        conn = get_connection()
+        try:
+            row = conn.execute("SELECT cut_before, reason, recorded_at FROM daily_history_cuts WHERE ticker = ?", (ticker,)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def test_a_dead_quote_trim_records_the_first_kept_bar(self):
+        df, first = self._dead()
+        writer.trim_listing_break("DEADQ.L", df)
+        row = self._cut("DEADQ.L")
+        assert row["cut_before"] == df.index[first].date().isoformat()
+        assert row["reason"] == "dead_quote" and row["recorded_at"]
+
+    def test_a_listing_break_records_its_reason(self):
+        df, first = TestTrimListingBreak()._listing()
+        writer.trim_listing_break("BRK.L", df)
+        assert self._cut("BRK.L") == {"cut_before": df.index[first].date().isoformat(), "reason": "listing_break", "recorded_at": self._cut("BRK.L")["recorded_at"]}
+
+    def test_an_untrimmed_frame_records_nothing(self):
+        writer.trim_listing_break("NOCUT.L", _bars([10.0 + i for i in range(30)], volume=100.0))
+        assert self._cut("NOCUT.L") is None
+
+    def test_a_later_full_answer_with_the_jump_no_longer_newest_keeps_only_bars_from_the_cut(self):
+        df, first = self._dead()
+        writer.prepare_daily_history("NIGHT.L", df, None)
+        later = pd.concat([df, _bars([640.0, 641.0], volume=300.0, start="2026-04-14")])
+        prepared = writer.prepare_daily_history("NIGHT.L", later, None)
+        assert prepared.index[0] == df.index[first]
+        assert len(prepared) == len(later) - first
+
+    def test_the_keep_stored_bars_merge_respects_the_cut(self, tmp_path, caplog):
+        df, first = self._dead()
+        path = tmp_path / "MERGE.L.parquet"
+        df.to_parquet(path)
+        bar_fills.record_history_cut("MERGE.L", df.index[first].date().isoformat(), "dead_quote")
+        newest = _bars([650.0], volume=100.0, start="2026-04-14")
+        with caplog.at_level("INFO", logger=writer.logger.name):
+            written = writer.write_daily_history(newest, path)
+        assert written.index[0] == df.index[first]
+        assert len(written) == 2
+        assert "Kept 1 stored" in caplog.text and "shrank" not in caplog.text
+        assert len(pd.read_parquet(path)) == 2
+
+    def test_a_full_answer_written_without_prepare_is_cut_too(self, tmp_path):
+        df, first = self._dead()
+        path = tmp_path / "FULL.L.parquet"
+        bar_fills.record_history_cut("FULL.L", df.index[first].date().isoformat(), "dead_quote")
+        assert len(writer.write_daily_history(df, path)) == len(df) - first
+
+    def test_an_answer_wholly_before_the_cut_prepares_to_an_empty_frame(self):
+        older = _bars([10.0 + i for i in range(30)], volume=100.0)
+        bar_fills.record_history_cut("OLD.L", "2026-12-01", "dead_quote")
+        assert writer.prepare_daily_history("OLD.L", older, _bars([20.0], volume=100.0, start="2026-02-20")).empty
+
+    def test_a_later_cut_replaces_an_earlier_one_but_never_moves_it_back(self):
+        bar_fills.record_history_cut("MOVE.L", "2026-03-02", "dead_quote")
+        bar_fills.record_history_cut("MOVE.L", "2026-02-02", "listing_break")
+        assert bar_fills.history_cut("MOVE.L") == "2026-03-02"
+        bar_fills.record_history_cut("MOVE.L", "2026-04-13", "listing_break")
+        assert self._cut("MOVE.L")["cut_before"] == "2026-04-13" and self._cut("MOVE.L")["reason"] == "listing_break"
+
+    def test_an_unreadable_cut_lets_the_write_proceed_untrimmed_by_it(self, tmp_path, caplog):
+        df, first = self._dead()
+        path = tmp_path / "FAIL.L.parquet"
+        bar_fills.record_history_cut("FAIL.L", df.index[first].date().isoformat(), "dead_quote")
+        with patch.object(bar_fills, "history_cut", side_effect=sqlite3.OperationalError("locked")):
+            written = writer.write_daily_history(df, path)
+        assert len(written) == len(df)
+        assert "could not be read" in caplog.text
+
+    def test_a_cut_that_cannot_be_recorded_does_not_stop_the_trim(self, caplog):
+        df, first = self._dead()
+        with patch.object(bar_fills, "record_history_cut", side_effect=sqlite3.OperationalError("locked")):
+            assert len(writer.trim_listing_break("NOREC.L", df)) == len(df) - first
+        assert "could not be recorded" in caplog.text
+
+    def test_the_shrink_warning_does_not_fire_for_a_cut_ticker(self, tmp_path, caplog):
+        df, first = self._dead()
+        path = tmp_path / "QUIET.L.parquet"
+        df.to_parquet(path)
+        bar_fills.record_history_cut("QUIET.L", df.index[first].date().isoformat(), "dead_quote")
+        answer = pd.concat([df.iloc[first:], _bars([650.0], volume=100.0, start="2026-04-14")])
+        with caplog.at_level("WARNING", logger=writer.logger.name):
+            writer.write_daily_history(answer, path)
+        assert "shrank" not in caplog.text
 
 
 class TestShrinkWarning:

@@ -100,6 +100,7 @@ EXPECTED_TABLES = [
     "market_ticker_registry",
     "market_pulse_sparkline",
     "instrument_sessions",
+    "daily_history_cuts",
     "learn_cards",
     "learn_term_state",
     "ticker_notes",
@@ -334,6 +335,11 @@ def test_market_pulse_sparkline_has_required_columns():
 
 
 @pytest.mark.db
+def test_daily_history_cuts_has_required_columns():
+    """daily_history_cuts must carry the first kept bar date, its reason and the record time per ticker."""
+    assert {"ticker", "cut_before", "reason", "recorded_at"} <= _columns("daily_history_cuts")
+
+
 def test_instrument_sessions_has_required_columns():
     """instrument_sessions must carry the Yahoo-reported timezone and window end per ticker."""
     cols = _columns("instrument_sessions")

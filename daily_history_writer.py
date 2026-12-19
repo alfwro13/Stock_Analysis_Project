@@ -111,8 +111,31 @@ def fix_unit_flips(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
     return fixed
 
 
+def _stored_cut(ticker: str) -> Optional[pd.Timestamp]:
+    try:
+        day = bar_fills.history_cut(ticker)
+    except sqlite3.Error as e:
+        logger.error("History cut of %s could not be read; its bars are stored without it: %s", ticker, e)
+        return None
+    return pd.Timestamp(day) if day else None
+
+
+def _after_cut(df: pd.DataFrame, cut: Optional[pd.Timestamp]) -> pd.DataFrame:
+    if cut is None or df.empty:
+        return df
+    index = df.index.tz_localize(None) if df.index.tz is not None else df.index
+    return df if index[0] >= cut else df[index >= cut]
+
+
+def _record_cut(ticker: str, first_kept: pd.Timestamp, reason: str) -> None:
+    try:
+        bar_fills.record_history_cut(ticker, first_kept.date().isoformat(), reason)
+    except sqlite3.Error as e:
+        logger.error("History cut of %s could not be recorded; a later download may restore the dropped bars: %s", ticker, e)
+
+
 def trim_listing_break(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
-    """A symbol reissued to another company keeps the earlier company's bars, then a run of zero-volume prints, then a jump of more than LISTING_BREAK_RATIO to the first traded bar; a dead quote is at least DEAD_QUOTE_MIN_BARS zero-volume bars at one close, then a newest bar traded more than DEAD_QUOTE_JUMP_RATIO away. The bars before either jump cannot be compared with the traded bar, so they are dropped."""
+    """A symbol reissued to another company keeps the earlier company's bars, then a run of zero-volume prints, then a jump of more than LISTING_BREAK_RATIO to the first traded bar; a dead quote is at least DEAD_QUOTE_MIN_BARS zero-volume bars at one close, then a newest bar traded more than DEAD_QUOTE_JUMP_RATIO away. The bars before either jump cannot be compared with the traded bar, so they are dropped, and the cut is stored so no later download or merge brings them back."""
     if len(df) < 2 or "Volume" not in df.columns:
         return df
     close = df["Close"].to_numpy(float)
@@ -128,9 +151,11 @@ def trim_listing_break(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
         step = close[i] / close[i - 1]
         if zero_bars >= LISTING_BREAK_MIN_ZERO_VOLUME_BARS and (step > LISTING_BREAK_RATIO or step < 1 / LISTING_BREAK_RATIO):
             logger.info("Listing break for %s: dropped %s daily bars before %s.", ticker, i, df.index[i].date())
+            _record_cut(ticker, df.index[i], "listing_break")
             return df.iloc[i:]
         if i == len(df) - 1 and zero_bars >= DEAD_QUOTE_MIN_BARS and np.allclose(close[i - zero_bars:i], close[i - 1], rtol=1e-9, atol=0.0):
             logger.info("Dead quote for %s: dropped %s daily bars before %s.", ticker, i, df.index[i].date())
+            _record_cut(ticker, df.index[i], "dead_quote")
             return df.iloc[i:]
     return df
 
@@ -143,7 +168,7 @@ def prepare_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.Da
         if col in df.columns:
             mask = (df[col] == 0) & (df["Close"] > 0)
             df.loc[mask, col] = df.loc[mask, "Close"]
-    df = trim_listing_break(ticker, fix_unit_flips(ticker, df))
+    df = trim_listing_break(ticker, fix_unit_flips(ticker, _after_cut(df, _stored_cut(ticker))))
     _learn_reported_session(ticker)
     session = reported_session(ticker)
     if session is not None:
@@ -276,6 +301,12 @@ def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Dict[str, Optio
         stored = pd.read_parquet(path)
     except (OSError, ValueError):
         stored = None
+    cut = _stored_cut(ticker)
+    if cut is not None:
+        if stored is not None:
+            stored = _after_cut(stored, cut)
+        cut_answer = _after_cut(df, cut)
+        df = cut_answer if not cut_answer.empty else df
     if stored is not None and not stored.empty and not df.empty:
         window_start = df.index[-1] - pd.DateOffset(years=HISTORY_YEARS)
         uncovered = len(stored[(stored.index >= window_start) & (stored.index < df.index[0])])

@@ -102,3 +102,26 @@ def mark_rebuilt(ticker: str, days: list[str]) -> None:
     finally:
         if conn:
             conn.close()
+
+
+def history_cut(ticker: str) -> Optional[str]:
+    """First kept bar date (YYYY-MM-DD) of the listing break or dead quote that cut the ticker's history, or None."""
+    rows = _rows("SELECT cut_before FROM daily_history_cuts WHERE ticker = ?", (ticker,))
+    return rows[0]["cut_before"] if rows else None
+
+
+def record_history_cut(ticker: str, cut_before: str, reason: str) -> None:
+    """A cut only moves later: bars older than an earlier cut are dropped anyway, so a re-found older break must not reopen them."""
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(
+            "INSERT INTO daily_history_cuts (ticker, cut_before, reason, recorded_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(ticker) DO UPDATE SET cut_before = excluded.cut_before, reason = excluded.reason, recorded_at = excluded.recorded_at "
+            "WHERE excluded.cut_before > daily_history_cuts.cut_before",
+            (ticker, cut_before, reason, _now()),
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
