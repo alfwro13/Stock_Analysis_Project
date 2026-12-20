@@ -10,6 +10,7 @@ Covers:
   • the request carries the caller's job source and the child restores it
   • the update_pipeline_universe entry runs the pool download, fundamentals refresh and quant pass in order
   • the child ignores only yfinance's bool-inversion DeprecationWarning, not the same text from other code or other yfinance warnings
+  • the two ML training children each run only their own trainer; run_ml_training_children runs both even when the first fails
   • the real child command starts a second interpreter, imports the engine and exits with the mapped code
 """
 
@@ -124,7 +125,7 @@ def _stdin(job=JOB, **kwargs):
     return patch.object(proc.sys, "stdin", io.StringIO(json.dumps({"job": job, "kwargs": kwargs})))
 
 
-def test_child_main_raises_its_oom_score_and_exits_zero_when_both_steps_finish():
+def test_child_main_raises_its_oom_score_and_exits_zero_when_the_classifier_finishes():
     opened = mock_open()
     with _stdin(), patch.object(proc, "open", opened, create=True), \
             patch.object(proc.logging, "basicConfig"), \
@@ -135,18 +136,29 @@ def test_child_main_raises_its_oom_score_and_exits_zero_when_both_steps_finish()
     opened.assert_called_once_with("/proc/self/oom_score_adj", "w")
     opened().write.assert_called_once_with(str(proc.CHILD_JOB_OOM_SCORE_ADJ))
     classifier.assert_called_once()
-    quantile.assert_called_once()
+    quantile.assert_not_called()
 
 
-@pytest.mark.parametrize("classifier_ok,quantile_ok", [(False, True), (True, False), (False, False)])
-def test_child_main_exits_with_the_failure_code_but_still_runs_the_second_step(classifier_ok, quantile_ok):
+def test_child_main_exits_with_the_failure_code_when_the_classifier_fails():
     with _stdin(), patch.object(proc, "open", mock_open(), create=True), \
             patch.object(proc.logging, "basicConfig"), \
-            patch("ml.ml_training_engine.train_global_ml_model", return_value=classifier_ok), \
-            patch("ml.ml_training_engine.train_quantile_models", return_value=quantile_ok) as quantile:
+            patch("ml.ml_training_engine.train_global_ml_model", return_value=False), \
+            patch("ml.ml_training_engine.train_quantile_models", return_value=True) as quantile:
         assert proc.child_main() == proc.EXIT_STEP_FAILED
 
-    quantile.assert_called_once()
+    quantile.assert_not_called()
+
+
+@pytest.mark.parametrize("quantile_ok,expected_exit", [(True, 0), (False, proc.EXIT_STEP_FAILED)])
+def test_quantile_entry_runs_only_the_quantile_trainer(quantile_ok, expected_exit):
+    with _stdin("quantile_model_training"), patch.object(proc, "open", mock_open(), create=True), \
+            patch.object(proc.logging, "basicConfig"), \
+            patch("ml.ml_training_engine.train_global_ml_model", return_value=True) as classifier, \
+            patch("ml.ml_training_engine.train_quantile_models", return_value=quantile_ok) as quantile:
+        assert proc.child_main() == expected_exit
+
+    quantile.assert_called_once_with()
+    classifier.assert_not_called()
 
 
 def test_child_main_still_runs_when_the_oom_score_cannot_be_written(caplog):
@@ -160,13 +172,60 @@ def test_child_main_still_runs_when_the_oom_score_cannot_be_written(caplog):
     assert any("Could not raise this process's OOM score" in r.getMessage() for r in caplog.records)
 
 
-def test_train_global_models_calls_both_training_steps_from_the_ml_package():
-    with patch("ml.ml_training_engine.train_global_ml_model", return_value=True) as classifier, \
-         patch("ml.ml_training_engine.train_quantile_models", return_value=True) as quantile:
-        assert proc._train_global_models() is True
+def test_each_training_entry_calls_only_its_own_trainer():
+    for job, own, other in (
+        ("global_model_training", "train_global_ml_model", "train_quantile_models"),
+        ("quantile_model_training", "train_quantile_models", "train_global_ml_model"),
+    ):
+        with patch(f"ml.ml_training_engine.{own}", return_value=True) as mine, \
+             patch(f"ml.ml_training_engine.{other}", return_value=True) as theirs:
+            assert proc.CHILD_JOBS[job][1]() is True
+        mine.assert_called_once_with()
+        theirs.assert_not_called()
 
-    classifier.assert_called_once_with()
-    quantile.assert_called_once_with()
+
+def test_the_quantile_child_has_its_own_label_and_no_silence_limit():
+    label, _, limit = proc.CHILD_JOBS["quantile_model_training"]
+    assert label == f"{proc.CHILD_JOBS[JOB][0]}: Quantile Regression"
+    assert limit is None
+
+
+def test_run_ml_training_children_runs_both_children_in_order():
+    with patch.object(proc, "run_child_job") as run:
+        assert proc.run_ml_training_children() is None
+    assert [c.args for c in run.call_args_list] == [("global_model_training",), ("quantile_model_training",)]
+
+
+def test_run_ml_training_children_still_runs_the_quantile_child_when_the_classifier_fails():
+    def run(job):
+        if job == "global_model_training":
+            raise proc.ChildJobFailed("classifier failed")
+
+    with patch.object(proc, "run_child_job", side_effect=run) as mocked:
+        with pytest.raises(proc.ChildJobFailed, match="classifier failed"):
+            proc.run_ml_training_children()
+    assert [c.args for c in mocked.call_args_list] == [("global_model_training",), ("quantile_model_training",)]
+
+
+def test_run_ml_training_children_reports_the_quantile_failure_after_a_clean_classifier():
+    def run(job):
+        if job == "quantile_model_training":
+            raise proc.ChildJobFailed("quantile failed")
+
+    with patch.object(proc, "run_child_job", side_effect=run):
+        with pytest.raises(proc.ChildJobFailed) as err:
+            proc.run_ml_training_children()
+    assert str(err.value) == "quantile failed"
+
+
+def test_run_ml_training_children_joins_both_failure_messages():
+    def run(job):
+        raise proc.ChildJobFailed(f"{job} failed")
+
+    with patch.object(proc, "run_child_job", side_effect=run):
+        with pytest.raises(proc.ChildJobFailed) as err:
+            proc.run_ml_training_children()
+    assert str(err.value) == "global_model_training failed; quantile_model_training failed"
 
 
 @pytest.mark.parametrize("steps_ok,expected_exit", [(True, 0), (False, proc.EXIT_STEP_FAILED)])
@@ -180,7 +239,6 @@ def test_real_child_command_imports_the_engine_and_maps_the_steps_to_its_exit_co
         "    e.logger.info('child reached the stubbed steps')\n"
         f"    return {steps_ok}\n"
         "e.train_global_ml_model = step\n"
-        "e.train_quantile_models = step\n"
         "sys.exit(m.child_main())\n"
     )
 
@@ -286,6 +344,7 @@ def test_only_the_universe_and_collector_children_have_a_silence_limit():
     limits = {name: spec[2] for name, spec in proc.CHILD_JOBS.items()}
     assert limits == {
         "global_model_training": None,
+        "quantile_model_training": None,
         "tail_risk_scan": None,
         UNIVERSE_JOB: proc.CHILD_JOB_SILENCE_KILL_SECONDS,
         "data_source_collector": proc.CHILD_JOB_SILENCE_KILL_SECONDS,

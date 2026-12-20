@@ -14,7 +14,8 @@ from helpers.cpu_helpers import compute_threads
 from ml.model_compatibility_engine import dump_sklearn_artifact
 from db.database import get_connection, log_notification
 from constants import (
-    ML_TRAINING_ABORT_AVAILABLE_GB, ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB, ML_TRAINING_SEARCH_ITERATIONS,
+    ML_TRAINING_ABORT_AVAILABLE_GB, ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB, ML_TRAINING_POST_LOAD_TABLE_MULTIPLE,
+    ML_TRAINING_SEARCH_ITERATIONS,
     ML_LABEL, ML_FEATURES, ML_CONFIDENCE_HIGH, ML_CONFIDENCE_LOW, PREDICTION_HORIZON_DAYS,
 )
 from ml.ml_calibration import ExchangeRankBetaEnsemble, calibrate, fit_exchange_calibrators, rank_quantile
@@ -68,7 +69,7 @@ def _memory_gate(label: str, avail_gb: float, minimum_gb: float, when: str = "")
         return True
     msg = (
         f"{label} aborted{when}: only {avail_gb:.1f} GB RAM available "
-        f"(minimum {minimum_gb} GB required). Free memory and retry."
+        f"(minimum {minimum_gb:.2f} GB required). Free memory and retry."
     )
     logger.error(msg)
     log_notification("Error", msg)
@@ -79,12 +80,20 @@ def _enough_memory_before_load(label: str) -> bool:
     return _memory_gate(label, memory_helpers.available_mib() / 1024, ML_TRAINING_ABORT_AVAILABLE_GB)
 
 
-def _enough_memory_after_load(label: str) -> bool:
-    """The pre-load gate cannot see the history's own footprint; 25 Oct 2026 passed it with 1.0 GB and died 39 s after the load."""
+def _enough_memory_after_load(label: str, history: pd.DataFrame) -> bool:
+    """The pre-load gate cannot see the history's own footprint, and the feature build grows the child in proportion to it: a fixed minimum passed a history that later outgrew the host."""
+    table_gb = history.memory_usage(deep=True).sum() / 1024**3
     return _memory_gate(
-        label, memory_helpers.available_mib() / 1024, ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB,
+        label, memory_helpers.available_mib() / 1024,
+        max(ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB, table_gb * ML_TRAINING_POST_LOAD_TABLE_MULTIPLE),
         " after loading the history",
     )
+
+
+def _model_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """Drops the raw columns before the label and the sort copy the frame; float32 features change no model, because RandomForest and XGBoost cast their input to float32 themselves."""
+    frame = df[FEATURE_COLS + ['ticker', 'date', 'close_price', 'exchange_group']]
+    return frame.astype({col: np.float32 for col in FEATURE_COLS})
 
 
 def _peak_rss_text() -> str:
@@ -350,7 +359,7 @@ def train_global_ml_model() -> bool:
             logger.warning("No data found in DB. Aborting ML training.")
             return False
 
-        if not _enough_memory_after_load("ML Training"):
+        if not _enough_memory_after_load("ML Training", df):
             return False
 
         logger.info('Extracting features from %s historical records...', len(df))
@@ -359,6 +368,8 @@ def train_global_ml_model() -> bool:
         _log_remaining_fundamental_nulls(df)
         _save_feature_stats(df)
 
+        df = _model_frame(df)
+        memory_helpers.log_sample("ML Training after the feature build")
         df.dropna(subset=FEATURE_COLS, inplace=True)
         df = _add_classifier_target(df)
 
@@ -370,6 +381,7 @@ def train_global_ml_model() -> bool:
 
         split = _temporal_split(df)
         del df
+        memory_helpers.log_sample("ML Training after the temporal split")
 
         cv_splits = _walk_forward_splits(split.train_dates)
         best_rf, best_xgb = _search_hyperparameters(split.X_train, split.y_train, cv_splits)
@@ -418,10 +430,11 @@ def train_quantile_models() -> bool:
             logger.warning("No data found for quantile training. Aborting.")
             return False
 
-        if not _enough_memory_after_load("Quantile training"):
+        if not _enough_memory_after_load("Quantile training", df):
             return False
 
-        df = build_model_features(df)
+        df = _model_frame(build_model_features(df))
+        memory_helpers.log_sample("Quantile training after the feature build")
         df.dropna(subset=FEATURE_COLS, inplace=True)
 
         df['return_target'] = _add_forward_return(df).clip(-1.0, 1.0)
@@ -449,6 +462,7 @@ def train_quantile_models() -> bool:
         logger.info(
             'Quantile temporal split — Train: %s rows | Test: %s rows', format(len(X_train), ','), format(len(X_test), ',')
         )
+        memory_helpers.log_sample("Quantile training after the temporal split")
 
         _xgb_params = dict(
             n_estimators=200, max_depth=5, learning_rate=0.05,

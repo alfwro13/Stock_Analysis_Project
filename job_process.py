@@ -39,12 +39,16 @@ class ChildJobFailed(RuntimeError):
     """The text is written for the Notifications tab; steps that fail on their own have already notified."""
 
 
-def _train_global_models() -> bool:
-    from ml.ml_training_engine import train_global_ml_model, train_quantile_models
+def _train_classifier() -> bool:
+    from ml.ml_training_engine import train_global_ml_model
 
-    classifier_ok = train_global_ml_model()
-    quantile_ok = train_quantile_models()
-    return classifier_ok and quantile_ok
+    return train_global_ml_model()
+
+
+def _train_quantile_models() -> bool:
+    from ml.ml_training_engine import train_quantile_models
+
+    return train_quantile_models()
 
 
 def _scan_tail_risk(tickers: list, scan_type: str | None, stored_only: bool = False) -> bool:
@@ -79,7 +83,8 @@ def _collect_data_sources() -> dict:
 # Third field: seconds without a log line after which the child counts as hung and is killed (None: no limit).
 # An entry returns True/False (success/failure, no result) or a JSON-serialisable result, which counts as success and reaches the caller of run_child_job.
 CHILD_JOBS = {
-    "global_model_training": (job_label("ml_training_job"), _train_global_models, None),
+    "global_model_training": (job_label("ml_training_job"), _train_classifier, None),
+    "quantile_model_training": (f"{job_label('ml_training_job')}: Quantile Regression", _train_quantile_models, None),
     "tail_risk_scan": ("Tail Risk (VaR) Scan", _scan_tail_risk, None),
     "update_pipeline_universe": (job_label("quant_analysis_job"), _update_universe, CHILD_JOB_SILENCE_KILL_SECONDS),
     "data_source_collector": (job_label("data_source_collector_job"), _collect_data_sources, CHILD_JOB_SILENCE_KILL_SECONDS),
@@ -134,6 +139,18 @@ def run_child_job(job: str, **kwargs):
     finally:
         _running_label = None
         _child_slot.release()
+
+
+def run_ml_training_children() -> None:
+    """The quantile models train in a second child: freed classifier heap is not returned to the OS, so reloading the history on top of it ran the host out of RAM. Both run even if one fails."""
+    failures = []
+    for job in ("global_model_training", "quantile_model_training"):
+        try:
+            run_child_job(job)
+        except ChildJobFailed as e:
+            failures.append(str(e))
+    if failures:
+        raise ChildJobFailed("; ".join(failures))
 
 
 def _supervise(job: str, label: str, kwargs: dict, silence_limit: int | None = None):

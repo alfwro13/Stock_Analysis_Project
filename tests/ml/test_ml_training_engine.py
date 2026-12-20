@@ -419,15 +419,100 @@ def test_training_refuses_to_start_below_the_pre_load_minimum_with_one_notificat
 
 
 @pytest.mark.parametrize("available_mib, enough", [(512.0, False), (1024.0, False), (1.4 * 1024, False), (1.5 * 1024, True), (4096.0, True)])
-def test_post_load_guard_requires_the_headroom_the_training_still_grows_into(available_mib, enough):
+def test_post_load_guard_falls_back_to_the_fixed_minimum_for_a_small_history(available_mib, enough):
     from ml import ml_training_engine as engine
     from constants import ML_TRAINING_ABORT_AVAILABLE_GB, ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB
 
     assert ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB > ML_TRAINING_ABORT_AVAILABLE_GB
+    history = pd.DataFrame({"close_price": [1.0, 2.0]})
     with patch.object(engine.memory_helpers, "available_mib", return_value=available_mib), \
          patch.object(engine, "log_notification") as notify:
-        assert engine._enough_memory_after_load("ML Training") is enough
+        assert engine._enough_memory_after_load("ML Training", history) is enough
     assert notify.called is (not enough)
+
+
+def test_post_load_guard_scales_with_the_loaded_table():
+    from ml import ml_training_engine as engine
+    from constants import ML_TRAINING_POST_LOAD_TABLE_MULTIPLE
+
+    rows = 1_500_000
+    history = pd.DataFrame({"close_price": np.zeros(rows), "volume": np.zeros(rows)})
+    table_gb = history.memory_usage(deep=True).sum() / 1024**3
+    needed_gb = table_gb * ML_TRAINING_POST_LOAD_TABLE_MULTIPLE
+    floor_gb = 0.01
+    assert needed_gb > floor_gb
+
+    between_gb = (floor_gb + needed_gb) / 2
+    with patch.object(engine, "ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB", floor_gb), \
+         patch.object(engine.memory_helpers, "available_mib", return_value=between_gb * 1024), \
+         patch.object(engine, "log_notification") as notify:
+        assert engine._enough_memory_after_load("ML Training", history) is False
+    assert f"(minimum {needed_gb:.2f} GB required)" in notify.call_args.args[1]
+
+    with patch.object(engine, "ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB", floor_gb), \
+         patch.object(engine.memory_helpers, "available_mib", return_value=(needed_gb + 0.1) * 1024), \
+         patch.object(engine, "log_notification") as notify:
+        assert engine._enough_memory_after_load("ML Training", history) is True
+    notify.assert_not_called()
+
+
+def _frame_with_extra_columns(n=6):
+    from ml.ml_training_engine import FEATURE_COLS
+
+    rng = np.random.default_rng(0)
+    data = {col: rng.normal(size=n) for col in FEATURE_COLS}
+    data.update(ticker=list("ABCABC")[:n], date=pd.date_range("2025-01-01", periods=n),
+                close_price=rng.uniform(1, 9, n), exchange_group="US",
+                open_price=1.0, volume=5, raw_extra="x")
+    return pd.DataFrame(data)
+
+
+def test_model_frame_keeps_only_the_model_columns_as_float32_with_order_and_nans():
+    from ml import ml_training_engine as engine
+
+    df = _frame_with_extra_columns()
+    df = df.sample(frac=1, random_state=1)
+    df.loc[df.index[2], engine.FEATURE_COLS[0]] = np.nan
+    out = engine._model_frame(df)
+
+    assert list(out.columns) == engine.FEATURE_COLS + ["ticker", "date", "close_price", "exchange_group"]
+    assert all(out[col].dtype == np.float32 for col in engine.FEATURE_COLS)
+    assert out["close_price"].dtype == np.float64
+    assert list(out.index) == list(df.index)
+    assert out[engine.FEATURE_COLS[0]].isna().tolist() == df[engine.FEATURE_COLS[0]].isna().tolist()
+    np.testing.assert_array_equal(
+        out[engine.FEATURE_COLS[1]].to_numpy(), df[engine.FEATURE_COLS[1]].to_numpy().astype(np.float32))
+
+
+def test_float32_features_leave_the_fitted_models_unchanged():
+    from sklearn.ensemble import RandomForestClassifier
+    from xgboost import XGBClassifier, XGBRegressor
+    from ml import ml_training_engine as engine
+
+    rng = np.random.default_rng(42)
+    X64 = pd.DataFrame(rng.normal(size=(3000, len(engine.FEATURE_COLS))) * 3.7, columns=engine.FEATURE_COLS)
+    y_class = (X64.iloc[:, 0] + rng.normal(size=3000) > 0).astype(int).to_numpy()
+    y_return = (X64.iloc[:, 1] * 0.01 + rng.normal(scale=0.02, size=3000)).to_numpy()
+    X32 = X64.astype(np.float32)
+
+    def fitted(make, X, y):
+        return make().fit(X, y)
+
+    for make in (
+        lambda: RandomForestClassifier(n_estimators=15, max_depth=6, random_state=7, n_jobs=1),
+        lambda: XGBClassifier(n_estimators=15, max_depth=3, random_state=7, n_jobs=1),
+    ):
+        a, b = fitted(make, X64, y_class), fitted(make, X32, y_class)
+        assert np.array_equal(a.predict_proba(X64), b.predict_proba(X32))
+        assert np.array_equal(a.predict_proba(X64), b.predict_proba(X64))
+
+    def quantile():
+        return XGBRegressor(objective="reg:quantileerror", quantile_alpha=0.9, n_estimators=15, max_depth=3,
+                            random_state=7, n_jobs=1)
+
+    a, b = fitted(quantile, X64, y_return), fitted(quantile, X32, y_return)
+    assert np.array_equal(a.predict(X64), b.predict(X32))
+    assert np.array_equal(a.predict(X64), b.predict(X64))
 
 
 @pytest.mark.parametrize("trainer", ["train_global_ml_model", "train_quantile_models"])

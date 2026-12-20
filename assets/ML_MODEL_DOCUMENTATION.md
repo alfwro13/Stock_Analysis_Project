@@ -176,12 +176,12 @@ LEFT JOIN stock_signals ss ON qs.ticker = ss.ticker
 | `ml/ml_backfill_engine.py` | Historical Data Backfill & Sync | SPY benchmark, target-ticker selection, `run_historical_backfill`, `rebuild_quant_history` |
 | `ml/ml_calibration.py` | — (shared) | Exchange-rank Beta calibration: `rank_quantile`, `fit_beta`, `apply_beta`, `fit_exchange_calibrators`, `calibrate` and the `ExchangeRankBetaEnsemble` that the training engine persists |
 | `ml/ml_training_engine.py` | Global Model Training (Walk-Forward) | `train_global_ml_model` (classifier), `train_quantile_models` (Q10/Q90); each returns `False` when training did not finish |
-| `job_process.py` | Global Model Training (Walk-Forward), Tail Risk (VaR) Scan, Quantamental Analysis Engine (universe tail), Data Source Collector | `run_child_job(job, **kwargs)` (the web process's supervisor: starts the child, relays its log, memory watchdog, optional hang monitor, one heavy child at a time; returns the entry's result), `CHILD_JOBS` (the registry of child entry points), `ChildJobFailed` |
+| `job_process.py` | Global Model Training (Walk-Forward), Tail Risk (VaR) Scan, Quantamental Analysis Engine (universe tail), Data Source Collector | `run_child_job(job, **kwargs)` (the web process's supervisor: starts the child, relays its log, memory watchdog, optional hang monitor, one heavy child at a time; returns the entry's result), `run_ml_training_children()` (the classifier child, then the quantile child), `CHILD_JOBS` (the registry of child entry points), `ChildJobFailed` |
 | `ml/ml_inference_engine.py` | Daily ML Inference | `update_daily_ml_predictions`, `score_quantile_predictions` |
 
 Classifier training, quantile training, classifier inference and quantile scoring all call `ml.ml_features.build_model_features()` (derived columns, fundamental winsorize/impute, inf-to-NaN, per-date, per-exchange cross-sectional z-scores) and read their rows through the two shared queries, so train and serve cannot drift apart. Training computes its feature statistics from the raw columns the builder leaves in place.
 
-`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `train_quantile_models()` shares three of them with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_add_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]) and `_embargoed_row_indices` (date regions that drop the last `PREDICTION_HORIZON_DAYS` dates of every region but the last; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators at the same points as before, so the memory profile described under "Training memory" is preserved.
+`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `train_quantile_models()` shares four of them with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_model_frame` (keeps the feature columns as float32 plus `ticker`, `date`, `close_price`, `exchange_group`), `_add_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]) and `_embargoed_row_indices` (date regions that drop the last `PREDICTION_HORIZON_DAYS` dates of every region but the last; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators at the same points as before, so the memory profile described under "Training memory" is preserved.
 
 ### 5.1 Base Estimators
 
@@ -645,10 +645,9 @@ Training runs outside the web process because a long-lived web process holds sev
 GB, so a memory-hungry history load inside it can make the kernel OOM-kill the dashboard.
 
 `scheduling.scheduler_jobs.run_ml_training()` and the manual `POST /api/ml/trigger-training`
-call `job_process.run_child_job()` for the Global Model Training (Walk-Forward) entry of `CHILD_JOBS`, which starts a fresh
-interpreter (`sys.executable -c ...`, request passed as JSON on stdin, not a fork of the large web process)
-that runs `train_global_ml_model()` and then `train_quantile_models()`. A step that
-fails does not stop the other. Consequences:
+call `job_process.run_ml_training_children()`, which runs two children one after the other: the `global_model_training` entry of `CHILD_JOBS` (`train_global_ml_model()`, the classifier) and then the `quantile_model_training` entry (`train_quantile_models()`, the Q10/Q90 models). Each child is a fresh
+interpreter (`sys.executable -c ...`, request passed as JSON on stdin, not a fork of the large web process).
+Freed classifier heap is not returned to the OS, so a second history load in the same process would stack on top of it; a separate child starts with an empty heap. The quantile child still runs when the classifier child fails, and the job fails if either child fails. Consequences:
 
 * The child's memory goes back to the OS when it exits, and the training stack
   (xgboost, scikit-learn) is imported only there.
@@ -668,22 +667,21 @@ fails does not stop the other. Consequences:
   by the web process and re-emitted through its own loggers, so `app.log` shows them
   in one place. A line without that prefix (a traceback, a library warning) is logged
   at INFO as `<label> child: ...`.
-* **Memory guards.** The classifier and quantile steps abort below
-  `constants.ML_TRAINING_ABORT_AVAILABLE_GB` (0.75 GB) before loading. Both steps check
+* **Memory guards.** The classifier and quantile children abort below
+  `constants.ML_TRAINING_ABORT_AVAILABLE_GB` (0.75 GB) before loading. Both children check
   again **after** the history load (`_enough_memory_after_load`) against
-  `ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB` (1.5 GB), because the child still grows by
-  about 1.2 GB between the load (about 1 GB resident) and its peak of about 2.1 GB, and
-  abort with an Error notification. While the child runs, the web process samples the host's
+  the larger of `ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB` (1.5 GB) and the loaded table's size times `ML_TRAINING_POST_LOAD_TABLE_MULTIPLE` (2.0), because the child still grows after the load while it builds features and fits, and
+  abort with an Error notification. After the feature build both children keep only the model columns, with float32 features, and log a memory sample after the feature build and after the split. While the child runs, the web process samples the host's
   available RAM (`memory_helpers.available_mib()`) every `CHILD_JOB_WATCHDOG_POLL_SECONDS` (2 s)
   and kills the child below `CHILD_JOB_WATCHDOG_MIN_AVAILABLE_MIB` (300 MiB), ahead of
   the kernel. A single allocation larger than the headroom can still reach the kernel first.
-  The Success notification of each step ends with `Peak RSS N MiB` (the child's own kernel
-  high-water mark, `VmHWM`), and the supervisor logs `Global Model Training child finished: exit code
+  The Success notification of each child ends with `Peak RSS N MiB` (the child's own kernel
+  high-water mark, `VmHWM`), and the supervisor logs `<label> child finished: exit code
   .. peak RSS .. lowest available RAM ..` for every outcome, including a kill. The supervisor reads
   the same `VmHWM` of the child on every poll (`memory_helpers.peak_rss_mib(pid)`), so a spike
   between two polls is still counted. Tune the thresholds from those figures.
-* **Outcome.** The child exits 0 when both steps finished and `EXIT_STEP_FAILED` (3)
-  when one returned `False`. Any non-zero exit (a step failure, a watchdog kill, a
+* **Outcome.** A child exits 0 when its step finished and `EXIT_STEP_FAILED` (3)
+  when it returned `False`. Any non-zero exit (a step failure, a watchdog kill, a
   signal, a crash) raises `ChildJobFailed`, so the scheduled job reports
   `ML Global Training failed: <reason>` (run history: error) instead of "completed
   successfully".

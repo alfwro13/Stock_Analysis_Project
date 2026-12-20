@@ -869,7 +869,7 @@ Rebuilds 2 years of historical feature rows used to train the ML model. Only nee
 
 ### `POST /api/ml/trigger-training`
 
-Trains the global XGBoost/RF ensemble and its per-exchange Beta calibration using the historical feature backfill (`train_global_ml_model()`, saved to `models/ml_ensemble.joblib`), then trains the Q10/Q90 quantile regressors (`train_quantile_models()`, saved to `models/quantile_q10.joblib`/`quantile_q90.joblib`) — matching the scheduled `ml_training_job`'s two-step behavior via `bg_execute_ml_training()`. Both steps run in one child process (`job_process.run_child_job()`), so an out-of-memory kill takes down the child and not the web server; a failed or killed child is reported as an `ML Global Training failed: ...` Error notification. Runs asynchronously — may take 10–30 minutes.
+Trains the global XGBoost/RF ensemble and its per-exchange Beta calibration using the historical feature backfill (`train_global_ml_model()`, saved to `models/ml_ensemble.joblib`), then trains the Q10/Q90 quantile regressors (`train_quantile_models()`, saved to `models/quantile_q10.joblib`/`quantile_q90.joblib`) — matching the scheduled `ml_training_job`'s two-step behavior via `bg_execute_ml_training()`. The two steps run in two child processes one after the other (`job_process.run_ml_training_children()`), so an out-of-memory kill takes down a child and not the web server, and the quantile step runs even when the classifier step fails; a failed or killed child is reported as an `ML Global Training failed: ...` Error notification. Runs asynchronously — may take 10–30 minutes.
 
 **Request body:** none  
 **Response:** standard background task response

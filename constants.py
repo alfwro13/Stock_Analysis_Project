@@ -395,7 +395,8 @@ CHILD_JOB_NICE = 10                            # a child job's CPU priority drop
 CPU_RESERVED_CORES_MAX = 64                    # upper bound of Settings → Cores Left Free
 
 ML_TRAINING_ABORT_AVAILABLE_GB = 0.75          # Global Model Training aborts before loading the history with less available RAM than this
-ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where the child still grows by about 1.2 GB before its ~2.1 GB peak
+ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load with less than this, or than the multiple below, whichever is larger
+ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, as a multiple of the loaded history table, that the feature build and fits still grow into; initial value, tune from the logged memory samples
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
