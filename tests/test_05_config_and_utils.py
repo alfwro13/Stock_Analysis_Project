@@ -2088,3 +2088,38 @@ def test_gc_callback_logs_only_full_collections_over_the_limit(monkeypatch, capl
             sampler._on_gc("stop", {"generation": generation, "collected": 7, "uncollectable": 0})
     messages = [r.getMessage() for r in caplog.records if r.getMessage().startswith("gc_full_collection")]
     assert messages == ["gc_full_collection duration_ms=150 collected=7 uncollectable=0"]
+
+
+class TestFinvizInsiderFeedConfig:
+    DEFAULTS = {"BUY": True, "SALE": True, "OPTION_EXERCISE": False, "PROPOSED_SALE": False}
+
+    @pytest.mark.config
+    def test_the_defaults_store_buys_and_sales_only(self):
+        import config
+        assert config.DEFAULT_CONFIG["FINVIZ_INSIDER_FEED"] == self.DEFAULTS
+        assert config.validate_finviz_insider_feed(dict(self.DEFAULTS)) == self.DEFAULTS
+
+    @pytest.mark.config
+    @pytest.mark.parametrize("value", [
+        None, [], {}, {"BUY": True}, {"BUY": True, "SALE": True, "OPTION_EXERCISE": False},
+        {**DEFAULTS, "GIFT": True}, {**DEFAULTS, "BUY": "yes"}, {**DEFAULTS, "SALE": 1}, {**DEFAULTS, "BUY": None},
+    ])
+    def test_the_validator_wants_exactly_the_four_keys_as_bools(self, value):
+        import config
+        with pytest.raises(ValueError):
+            config.validate_finviz_insider_feed(value)
+
+    @pytest.mark.config
+    def test_an_invalid_stored_block_falls_back_to_the_defaults_with_a_warning(self, private_config, capsys):
+        _config, path = private_config
+        path.write_text(json.dumps({"FINVIZ_INSIDER_FEED": {"BUY": "yes", "SALE": True}}))
+        _config._clear_config_cache()
+        assert _config.load_config()["FINVIZ_INSIDER_FEED"] == self.DEFAULTS
+        assert "FINVIZ_INSIDER_FEED" in capsys.readouterr().out
+
+    @pytest.mark.config
+    def test_a_stored_value_is_kept_and_missing_keys_are_filled(self, private_config):
+        _config, path = private_config
+        path.write_text(json.dumps({"FINVIZ_INSIDER_FEED": {"BUY": False, "PROPOSED_SALE": True}}))
+        _config._clear_config_cache()
+        assert _config.load_config()["FINVIZ_INSIDER_FEED"] == {**self.DEFAULTS, "BUY": False, "PROPOSED_SALE": True}

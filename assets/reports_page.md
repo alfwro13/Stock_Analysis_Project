@@ -26,6 +26,10 @@ The 7 screener reports are standalone pages, each with its own guide-card tile o
 
 The Sector Trends page links to the Sector & Industry Performance panel on the Markets page (`/markets#sector-performance`), which shows Finviz's sector and industry returns over all US-listed companies; the panel links back to Sector Trends.
 
+## 1b. Insider Activity
+
+A Reports menu page outside the seven screeners (`/insider-activity`, `templates/insider_activity.html`, `static/js/insider_activity.js`; engine `reports/insider_activity.py`, `JOB_GRAPH` entry `insider_activity_source`, a non-scheduled node that consumes `data_source_stores`, `portfolio` and `watchlist_items`). It lists the Finviz insider trades stored in `insider_transactions` (source `finviz`) from the Data Source Collector's market-wide lists (`assets/system_architecture.md`, Data Source Collector): ticker, insider, role, type, trade date, price, shares, value and a SEC Form 4 link. Filters: period (1 to 365 days, default 7), type (the types stored in the window) and minimum value. Portfolio and Watchlist tickers are marked. A **cluster buy** is `INSIDER_CLUSTER_MIN_INSIDERS` (2) or more distinct insiders buying the same ticker within `INSIDER_CLUSTER_DAYS` (7) days; it is counted over every stored buy, so a type or value filter does not hide part of a cluster. The page reads `GET /api/reports/insider-activity` and sends no alerts; Insider Trading Alerts (`alerts/insider_engine.py`) are unchanged.
+
 Each page route in `pages/page_routes.py` renders its template with the `unread_count`/`config` context (Mean Reversion and Dividend Harvest still read their default filter values from `config.get('REPORTS_DEFAULTS', {})`).
 
 ## 2. Shared JS helpers

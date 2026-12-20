@@ -114,6 +114,7 @@ JOB_GRAPH: dict[str, dict] = {
     # Markets page — not a scheduled job; refresh is page-traffic-driven (same pattern as Market
     # Pulse itself), triggered inline from GET /api/markets whenever a tile's cache is stale.
     "markets_page_source":           {"label": "Markets Page",                                   "category": "manual",      "engine": "markets/markets_engine.py",             "produces": ["market_pulse_cache", "market_pulse_sparkline"],              "consumes": ["yahoo_price_data", "finviz_data", "data_source_stores", "sector_performance", "seasonal_window_stats", "historical_parquet"],                           "non_job": True, "settings_anchor": "markets-registry-card"},
+    "insider_activity_source":       {"label": "Insider Activity",                               "category": "manual",      "engine": "reports/insider_activity.py",           "produces": [],                                                             "consumes": ["data_source_stores", "portfolio", "watchlist_items"],             "non_job": True, "settings_anchor": "data-sources-card"},
     "seasonal_calendar_source":      {"label": "Seasonal Calendar",                              "category": "manual",      "engine": "markets/seasonality_reads.py",          "produces": [],                                                             "consumes": ["seasonal_window_stats", "historical_parquet"],                     "non_job": True, "settings_anchor": None},
 
     # Home Assistant's passive coordinator poll of GET /api/system/market-status — not a scheduled

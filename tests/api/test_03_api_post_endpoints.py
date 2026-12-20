@@ -3162,3 +3162,32 @@ def test_post_settings_rejects_non_finite_data_sources_limits(client, step_up_he
     resp = client.post("/api/settings", content=body, headers={**step_up_headers, "Content-Type": "application/json"})
     assert resp.status_code == 422, resp.text
     assert _config.load_config()["DATA_SOURCES"] == data_sources_restored
+
+
+@pytest.fixture
+def insider_feed_restored(client, step_up_headers):
+    import config as _config
+    original = _config.load_config()["FINVIZ_INSIDER_FEED"]
+    yield original
+    client.post("/api/settings", json={"FINVIZ_INSIDER_FEED": original}, headers=step_up_headers)
+
+
+@pytest.mark.api
+def test_post_settings_with_the_insider_feed_round_trips(client, step_up_headers, insider_feed_restored):
+    import config as _config
+    block = {"BUY": False, "SALE": True, "OPTION_EXERCISE": True, "PROPOSED_SALE": True}
+    resp = client.post("/api/settings", json={"FINVIZ_INSIDER_FEED": block}, headers=step_up_headers)
+    assert resp.status_code == 200, resp.text
+    assert _config.load_config()["FINVIZ_INSIDER_FEED"] == block
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("block", [
+    {"BUY": True}, {"BUY": "yes", "SALE": True, "OPTION_EXERCISE": False, "PROPOSED_SALE": False},
+    {"BUY": True, "SALE": True, "OPTION_EXERCISE": False, "PROPOSED_SALE": False, "GIFT": True},
+], ids=["missing-keys", "non-bool", "unknown-key"])
+def test_post_settings_rejects_an_invalid_insider_feed_and_keeps_config(client, step_up_headers, insider_feed_restored, block):
+    import config as _config
+    resp = client.post("/api/settings", json={"FINVIZ_INSIDER_FEED": block}, headers=step_up_headers)
+    assert resp.status_code == 422, resp.text
+    assert _config.load_config()["FINVIZ_INSIDER_FEED"] == insider_feed_restored

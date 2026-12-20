@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}Quantamental - Insider Activity{% endblock %}
+
+{% block content %}
+<h1 class="mb-1 text-warning">Insider Activity</h1>
+<p class="page-subtitle mb-3">Insider trades across the whole US market from Finviz's insider lists, stored by the Data Source Collector. Which kinds are stored (buys and sales by default) is set in Settings &rarr; Data Sources.</p>
+
+<div class="mb-3">
+    <a href="/reports" class="btn btn-outline-secondary btn-sm">&#8592; Back to Reports</a>
+</div>
+
+<div class="report-section section-accent-warning">
+    <p><strong>How to use:</strong> Insiders file every trade with the SEC within two business days. Several different insiders buying the same stock close together (a <abbr title="Two or more different insiders buying the same stock within 7 days of each other.">cluster buy</abbr>, highlighted) is a stronger signal than one purchase; sales are often routine, so weigh them less. Trades in your Portfolio and Watchlist are marked.</p>
+
+    <div class="d-flex flex-wrap align-items-end gap-3 mb-3">
+        <div>
+            <label class="form-label small" for="iaDays">Period</label>
+            <select id="iaDays" class="form-select">
+                <option value="7" selected>Last 7 days</option>
+                <option value="14">Last 14 days</option>
+                <option value="30">Last 30 days</option>
+                <option value="90">Last 90 days</option>
+                <option value="365">Last 365 days</option>
+            </select>
+        </div>
+        <div>
+            <label class="form-label small" for="iaType">Type</label>
+            <select id="iaType" class="form-select">
+                <option value="" selected>All stored types</option>
+            </select>
+        </div>
+        <div>
+            <label class="form-label small" for="iaMinValue"><abbr title="Smallest trade value in US dollars to list.">Minimum value</abbr></label>
+            <select id="iaMinValue" class="form-select">
+                <option value="0" selected>Any</option>
+                <option value="100000">$100,000</option>
+                <option value="500000">$500,000</option>
+                <option value="1000000">$1,000,000</option>
+            </select>
+        </div>
+    </div>
+
+    <p id="iaNotice" class="text-secondary d-none"></p>
+
+    <table id="iaTable" class="table table-hover w-100">
+        <thead>
+            <tr>
+                <th>Ticker</th>
+                <th>Insider</th>
+                <th>Role</th>
+                <th>Type</th>
+                <th>Trade Date</th>
+                <th>Price</th>
+                <th>Shares</th>
+                <th>Value</th>
+                <th><abbr title="The SEC filing the trade was reported on.">Form 4</abbr></th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/insider_activity.js?v={{ css_version }}"></script>
+{% endblock %}

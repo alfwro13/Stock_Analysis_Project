@@ -1121,6 +1121,7 @@ details[open].xray-rec-group .xray-rec-group-summary::before { transform: rotate
 /* ── Tool detail page ────────────────────────────────────────────────────── */
 .btn-back { display: inline-block; margin-bottom: 20px; color: #888; font-size: var(--font-size-secondary); text-decoration: none; }
 .btn-back:hover { color: #ccc; }
+table.table tr.insider-cluster-row > td { background-color: #2a2000; }
 .badge-warn { display: inline-block; background: #3a2800; color: #ffaa00; border: 1px solid #ffaa00; border-radius: 4px; padding: 2px 8px; font-size: var(--font-size-badge); font-weight: 600; }
 .badge-source { display: inline-block; background: #1a2a1a; color: #4caf50; border: 1px solid #4caf50; border-radius: 4px; padding: 2px 8px; font-size: var(--font-size-badge); font-weight: 600; }
 .badge-source-fallback { display: inline-block; background: #2a2000; color: #ffaa00; border: 1px solid #ffaa00; border-radius: 4px; padding: 2px 8px; font-size: var(--font-size-badge); font-weight: 600; }

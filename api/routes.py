@@ -19,7 +19,7 @@ from fastapi import APIRouter, Request, BackgroundTasks, Depends, HTTPException,
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from api.deps import FiniteModel, job_busy_response, limiter, refuse_writes_during_restore, _error_500
 from constants import (
-    OPTION_LEGS_MAX, TABLE_COLUMN_KEY_MAX_CHARS, TABLE_COLUMN_KEYS_MAX, TABLE_FILTER_CONDITIONS_MAX,
+    INSIDER_ACTIVITY_DEFAULT_DAYS, INSIDER_ACTIVITY_MAX_DAYS, OPTION_LEGS_MAX, TABLE_COLUMN_KEY_MAX_CHARS, TABLE_COLUMN_KEYS_MAX, TABLE_FILTER_CONDITIONS_MAX,
     TABLE_FILTER_VALUE_MAX_CHARS, TABLE_VIEW_NAME_MAX_CHARS, TABLE_VIEWS_MAX,
 )
 from pydantic import BaseModel, Field, field_validator
@@ -584,6 +584,21 @@ def api_reports_leaders(request: Request):
         return JSONResponse(content={"data": data})
     except Exception as e:
         logger.exception("leaders report failed")
+        return _error_500(e)
+
+@api_router.get("/reports/insider-activity")
+@limiter.limit("30/minute")
+def api_reports_insider_activity(
+    request: Request,
+    days: int = Query(default=INSIDER_ACTIVITY_DEFAULT_DAYS, ge=1, le=INSIDER_ACTIVITY_MAX_DAYS),
+    min_value: float = Query(default=0.0, ge=0.0, le=1e12),
+    txn_type: Optional[str] = Query(default=None, max_length=40, pattern=r"^[A-Za-z ]+$"),
+):
+    try:
+        from reports.insider_activity import insider_activity
+        return JSONResponse(content={"status": "success", **insider_activity(days, min_value, txn_type)})
+    except Exception as e:
+        logger.exception("insider-activity report failed")
         return _error_500(e)
 
 @api_router.get("/reports/dividends")

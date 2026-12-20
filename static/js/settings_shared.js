@@ -909,6 +909,12 @@ async function saveSettings(silent = false) {
 
     const dataSources = collectDataSources();
     if (dataSources) payload.DATA_SOURCES = dataSources;
+    payload.FINVIZ_INSIDER_FEED = {
+        "BUY": document.getElementById('FINVIZ_INSIDER_FEED_BUY').checked,
+        "SALE": document.getElementById('FINVIZ_INSIDER_FEED_SALE').checked,
+        "OPTION_EXERCISE": document.getElementById('FINVIZ_INSIDER_FEED_OPTION_EXERCISE').checked,
+        "PROPOSED_SALE": document.getElementById('FINVIZ_INSIDER_FEED_PROPOSED_SALE').checked
+    };
 
     settingsSaving = true;
     stepUpDeclinedInSave = false;

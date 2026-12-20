@@ -193,6 +193,10 @@ if (spec.options === false) {
         "text": ["company_name", "sector", "ex_dividend_date"], "links": ["ticker"],
         "currency": ["close_price"], "rowSector": [], "url": False, "options": False,
     }),
+    ("insider_activity.js", {
+        "text": ["insider", "role", "type", "trade_date"], "links": ["ticker"],
+        "currency": ["price", "value"], "rowSector": [], "url": False, "options": False,
+    }),
     ("sector_trends.js", {
         "text": [], "links": ["sector"], "currency": [],
         "rowSector": ["pct_above_50d", "pct_bullish_cross"], "url": False,

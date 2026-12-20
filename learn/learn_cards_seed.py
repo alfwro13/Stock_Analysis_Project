@@ -290,6 +290,49 @@ CARDS = [
 <p>The figures are fetched from Finviz on a schedule during US market hours and only while Finviz is switched on in Settings → Data Sources; after the close the final figures of the day are kept. The separate <a href="/sector-trends">Sector Trends</a> report works from the app's own data instead (for example the average RSI of the sector's stocks).</p>""",
     },
     {
+        "term_key": "insider-activity",
+        "section_id": "market-fundamentals",
+        "term_title": "Insider Activity",
+        "question": "What does the Insider Activity page list?",
+        "answer": "Insider trades across the whole US market from Finviz, not only your own tickers",
+        "distractors": [
+            "Only the trades of companies in your Portfolio and Watchlist",
+            "The trades of professional fund managers filed each quarter",
+            "Price forecasts that company insiders publish for their own shares",
+        ],
+        "explanation": """<p>The <strong>Insider Activity</strong> page (Reports menu) lists trades that company insiders made in their own company's shares, taken from Finviz's market-wide insider lists for the whole US market. An <strong>insider</strong> is a director, an officer or an owner of more than 10% of a company; they must report each trade to the SEC on <strong>Form 4</strong> within two business days, and the page links each trade to its filing.</p>
+<p>Each row shows the ticker, the insider and their role, the type of trade, the date, the price, the number of shares and the value. Choose a period (1 to 365 days, 7 by default), a type and a minimum value to narrow the list. Tickers you hold or watch are marked Portfolio or Watchlist, and a <a href="#cluster-buy">cluster buy</a> is highlighted. Open-market buys and sales are stored by default; option exercises and Form 144 proposed sales (a notice of an intended sale, filed before it happens) can be switched on in Settings &rarr; Data Sources under Insider Activity. Insiders sell for many private reasons, so a sale says little; a purchase with their own money is the stronger signal.</p>
+<p>The Data Source Collector stores the lists once per US trading day, and only while Finviz is switched on in Settings &rarr; Data Sources. The page shows what is stored, so it can lag a trade by a day or more. It sends no alerts; the <a href="#insider-buying">Insider Buying</a> card on the Markets page shows the week's largest buys.</p>""",
+    },
+    {
+        "term_key": "insider-buying",
+        "section_id": "market-fundamentals",
+        "term_title": "Insider Buying",
+        "question": "What does the Insider Buying card on the Markets page show?",
+        "answer": "The 10 largest insider buys of the last 7 days across the US market",
+        "distractors": [
+            "The 10 US stocks that rose the most after an insider sold shares",
+            "Every insider purchase of the last 24 hours in your Portfolio",
+            "The 10 stocks with the highest number of shares held by insiders",
+        ],
+        "explanation": """<p>The <strong>Insider Buying</strong> card on the <a href="/markets#insider-buying">Markets page</a> lists the 10 largest <strong>insider buys</strong> (open-market purchases by a company's own directors and officers, reported on SEC Form 4) of the last 7 days across the US market, ranked by the dollar value of the trade. Each row shows the ticker, the insider's role, the value and the date, and the card links to the <a href="#insider-activity">Insider Activity</a> page for the full list with filters.</p>
+<p>A large purchase means an insider put a lot of their own money into the company, which some investors read as confidence; it is a hint to research the company, not a reason to buy. The card is empty until the Data Source Collector has stored buys, which needs Finviz switched on and Buys selected under Insider Activity in Settings &rarr; Data Sources.</p>""",
+    },
+    {
+        "term_key": "cluster-buy",
+        "section_id": "market-fundamentals",
+        "term_title": "Cluster Buy",
+        "question": "What makes an insider purchase a cluster buy?",
+        "answer": "Two or more different insiders bought the same stock within 7 days of each other",
+        "distractors": [
+            "One insider bought the same stock on two days in a row",
+            "An insider bought shares in two different companies in one week",
+            "An insider bought more than 10% of the company's shares in one trade",
+        ],
+        "explanation": """<p>A <strong>cluster buy</strong> is when two or more different insiders of the same company buy its shares within 7 days of each other. The <a href="#insider-activity">Insider Activity</a> page highlights these buys and shows how many insiders are in the cluster.</p>
+<p>Several people who know the company well putting in their own money at about the same time is seen as a stronger sign than a single purchase, which can be routine or driven by one person's circumstances. It is still no guarantee: insiders can be wrong, and the trade is reported up to two business days after it happens.</p>""",
+    },
+    {
         "term_key": "sector-rotation-map",
         "section_id": "market-fundamentals",
         "term_title": "Sector Rotation Map",

@@ -30,6 +30,7 @@ pytestmark = pytest.mark.restore_tables(*STORES, "data_source_call_stats", "data
 LIMITS = {"enabled": True, "calls_per_minute": 13}
 LSE_LIMITS = {"enabled": True, "calls_per_minute": 0, "rows_per_day": 0, "concurrent_downloads": 0}
 REAL_FINVIZ_CALENDAR = earnings.collect_finviz_calendar
+REAL_INSIDER_FEED = collector._collect_insider_feed
 
 
 @pytest.fixture(autouse=True)
@@ -41,6 +42,7 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(finviz.time, "time", lambda: CAPTURED_AT)
     monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": {**LSE_LIMITS, "enabled": False}}})
     monkeypatch.setattr(earnings, "collect_finviz_calendar", lambda now: 0)
+    monkeypatch.setattr(collector, "_collect_insider_feed", lambda counts: None)
     monkeypatch.setattr(statements, "collection_due", lambda ticker, now: False)
     monkeypatch.setattr(dividends, "collectable", lambda ticker: False)
     conn = get_connection()
@@ -608,6 +610,104 @@ class TestFinvizCalendar:
         fake = serve(monkeypatch, http_error(403, {"cf-mitigated": "challenge"}))
         counts = collector.run_collector(["AAPL"])
         assert len(fake.calls) == 1 and counts["stopped"] == collector._FINVIZ_TEXT["cooling down"] and counts["calendar_dates"] is None
+
+
+FEED_ON = {"FINVIZ_INSIDER_FEED": {"BUY": True, "SALE": True, "OPTION_EXERCISE": False, "PROPOSED_SALE": False}}
+FEED_OFF = {"FINVIZ_INSIDER_FEED": {"BUY": False, "SALE": False, "OPTION_EXERCISE": False, "PROPOSED_SALE": False}}
+SAME_TRADE_AS_AAPL_PAGE = (
+    '<table><tr><th>Ticker</th><th>Owner</th><th>Relationship</th><th>Date</th><th>Transaction</th><th>Cost</th><th>#Shares</th><th>Value ($)</th><th>#Shares Total</th><th>SEC Form 4</th></tr>'
+    '<tr><td data-boxover-ticker="AAPL"><span>A</span><a href="stock?t=AAPL&amp;b=2">AAPL</a></td><td><a href="insidertrading?oc=1780525&amp;tc=7">Newstead Jennifer</a></td>'
+    "<td>SVP, GC and Government Affairs</td><td>Dec 01 '26</td><td>Sale</td><td>350.93</td><td>2,398</td><td>841,530</td><td>20,404</td>"
+    '<td><a href="http://www.sec.gov/Archives/edgar/data/320193/000114036126046868/xslF345X06/form4.xml">Dec 03 06:35 PM</a></td></tr></table>'
+)
+
+
+@pytest.fixture
+def insider_on(monkeypatch):
+    monkeypatch.setattr(collector, "_collect_insider_feed", REAL_INSIDER_FEED)
+    monkeypatch.setattr(collector, "load_config", lambda: FEED_ON)
+
+
+def feed_rows():
+    conn = get_connection()
+    try:
+        return [dict(r) for r in conn.execute("SELECT * FROM insider_transactions WHERE source = 'finviz' ORDER BY ticker, trade_date, insider").fetchall()]
+    finally:
+        conn.close()
+
+
+class TestInsiderFeed:
+    def test_insider_trades_since_lists_one_sources_trades_newest_first(self):
+        stores.save_insider_feed("finviz", "2026-12-10 00:00:00", [
+            ("AAA", "2026-12-01", "Ann", "Buy", 10.0, "CEO", 2.0, 20.0, 10.0, None, None),
+            ("BBB", "2026-12-05", "Bob", "Sale", 5.0, "CFO", 3.0, 15.0, 5.0, None, None),
+            ("CCC", "2026-11-01", "Cy", "Buy", 1.0, "Dir", 1.0, 1.0, 1.0, None, None)])
+        assert [r["ticker"] for r in stores.insider_trades_since("finviz", "2026-11-15")] == ["BBB", "AAA"]
+        assert stores.insider_trades_since("other", "2026-01-01") == []
+
+    def test_the_market_wide_lists_follow_the_calendar_into_insider_transactions(self, monkeypatch, insider_on, captured_clock):
+        fake = serve(monkeypatch, page("insider_latest.html"), page("insider_latest.html"), page("insider_latest.html"), page("insider_latest.html"))
+        counts = collector.run_collector([])
+        assert len(fake.calls) == 4 and all("/insidertrading" in c["url"] for c in fake.calls)
+        stored = feed_rows()
+        assert [(r["ticker"], r["txn_type"]) for r in stored] == [("API", "Buy"), ("API", "Buy"), ("DAL", "Sale")]
+        assert counts["insider_feed_rows"] == 3 and counts["insider_feed_new"] == 3 and counts["insider_feed_failed"] == 0
+        assert "finviz market-wide insider trades: 3 read (3 new)" in collector.summary(counts)
+        assert not collector.trouble(counts)
+
+    def test_a_second_run_stores_no_new_rows(self, monkeypatch, insider_on, captured_clock):
+        serve(monkeypatch, *[page("insider_latest.html")] * 8)
+        collector.run_collector([])
+        counts = collector.run_collector([])
+        assert counts["insider_feed_new"] == 0 and len(feed_rows()) == 3
+
+    def test_a_trade_on_the_quote_page_and_in_the_feed_is_one_row(self, monkeypatch, local_data, insider_on, captured_clock):
+        serve(monkeypatch, page("AAPL.html"))
+        collector.collect_ticker("AAPL", collector._empty_counts(), datetime.now(timezone.utc))
+        def same_trade():
+            return [r for r in rows("insider_transactions") if r["insider"] == "Newstead Jennifer" and r["trade_date"] == "2026-12-01" and r["txn_type"] == "Sale"]
+        assert len(same_trade()) == 1
+        monkeypatch.setattr(collector, "load_config", lambda: {"FINVIZ_INSIDER_FEED": {**FEED_ON["FINVIZ_INSIDER_FEED"], "BUY": False}})
+        serve(monkeypatch, SAME_TRADE_AS_AAPL_PAGE, SAME_TRADE_AS_AAPL_PAGE)
+        counts = collector._empty_counts()
+        collector._collect_insider_feed(counts)
+        assert counts["insider_feed_rows"] == 1 and counts["insider_feed_new"] == 0
+        assert len(same_trade()) == 1
+
+    def test_finviz_off_fetches_nothing(self, monkeypatch, insider_on):
+        monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": {**LIMITS, "enabled": False}}})
+        fake = serve(monkeypatch)
+        counts = collector._empty_counts()
+        collector._collect_insider_feed(counts)
+        assert fake.calls == [] and counts["insider_feed_rows"] is None and feed_rows() == []
+
+    def test_every_switch_off_fetches_nothing(self, monkeypatch, insider_on):
+        monkeypatch.setattr(collector, "load_config", lambda: FEED_OFF)
+        fake = serve(monkeypatch)
+        counts = collector._empty_counts()
+        collector._collect_insider_feed(counts)
+        assert fake.calls == [] and counts["insider_feed_rows"] is None
+        assert "market-wide insider" not in collector.summary({**counts, "ran": True, "finviz_off": None, "lsedata_off": "off"})
+
+    def test_a_failed_list_is_trouble_and_leaves_the_stored_rows_untouched(self, monkeypatch, insider_on, captured_clock):
+        serve(monkeypatch, page("insider_latest.html"), page("insider_latest.html"), page("insider_latest.html"), page("insider_latest.html"))
+        collector.run_collector([])
+        stored = feed_rows()
+        serve(monkeypatch, requests.Timeout("slow"))
+        counts = collector.run_collector([])
+        assert counts["insider_feed_failed"] == 4 and counts["insider_feed_new"] == 0
+        assert collector.trouble(counts) and "4 insider list(s) failed" in collector.summary(counts)
+        assert feed_rows() == stored
+
+    def test_the_runner_notifies_the_feed_in_the_summary(self, monkeypatch, insider_on, captured_clock):
+        serve(monkeypatch, *[page("insider_latest.html")] * 4)
+        sent = []
+        with patch("scheduling.scheduler_jobs.chain_after_run"), patch("scheduling.scheduler_jobs.record_job_run"), \
+             patch("scheduling.scheduler_jobs.run_child_job", side_effect=lambda name: collector.run_collector([])), \
+             patch("scheduling.scheduler_jobs.log_sched_notification", side_effect=lambda t, m: sent.append((t, m))):
+            scheduler_jobs.run_data_source_collector_job()
+        assert len(feed_rows()) == 3
+        assert sent[0][0] == "Success" and "market-wide insider trades: 3 read (3 new)" in sent[0][1]
 
 
 class TestLseDataPart:

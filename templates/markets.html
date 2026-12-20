@@ -31,6 +31,8 @@
 
 {% include "partials/sector_performance.html" %}
 
+{% include "partials/insider_buying.html" %}
+
 <script>
 window.MARKETS_DEFAULT_VIEW = {{ default_view | tojson }};
 window.MARKETS_HIDE_US_FUTURES = {{ hide_us_futures | tojson }};
@@ -44,4 +46,5 @@ window.REFRESH_RATE_MS = {{ config.UI_PREFERENCES.REFRESH_RATE | default(60) }} 
 <script src="/static/js/seasonal_detail.js?v={{ css_version }}"></script>
 <script src="/static/js/seasonal_radar.js?v={{ css_version }}"></script>
 <script src="/static/js/sector_performance.js?v={{ css_version }}"></script>
+<script src="/static/js/insider_buying.js?v={{ css_version }}"></script>
 {% endblock %}
