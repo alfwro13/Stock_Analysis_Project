@@ -34,7 +34,7 @@ from universe.universe_engine import update_market_universe
 from utils import INVALID_TICKER_MESSAGE, is_valid_ticker
 from ml.ml_backfill_engine import run_historical_backfill
 from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
-from job_process import ChildJobFailed, run_child_job
+from job_process import ChildJobFailed, run_ml_training_children
 from accounts.freetrade_engine import enrichment_breakdown
 from accounts.freetrade_eu import MAPPING_MESSAGES, MappingError, YahooCheckFailed, eu_listings_for_review, is_fund_entry, set_manual_mapping
 from constants import FREETRADE_SYMBOL_MAX_CHARS
@@ -95,7 +95,7 @@ def bg_execute_universe_quant_scan():
 
 def bg_execute_ml_training():
     try:
-        run_child_job("global_model_training")
+        run_ml_training_children()
     except ChildJobFailed as e:
         logger.error("ML Global Training Failed: %s", e)
         log_sched_notification("Error", f"ML Global Training failed: {e}")

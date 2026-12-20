@@ -34,7 +34,7 @@ from notifications.notification_engine import clear_job_source, current_job_sour
 from accounts.portfolio_metrics_engine import queue_portfolio_totals_refresh
 from ml.ml_backfill_engine import run_historical_backfill
 from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
-from job_process import ChildJobFailed, run_child_job
+from job_process import ChildJobFailed, run_child_job, run_ml_training_children
 from quant.quant_engine import run_daily_quant_scan
 from quant.quant_signals import QuantEngine
 from news.sentiment_engine import run_nextcloud_alert
@@ -804,7 +804,7 @@ def run_ml_training():
     try:
         log_sched_notification("Scheduler", "Started ML Global Training...")
         logger.info("ML Global Training initiated.")
-        run_child_job("global_model_training")
+        run_ml_training_children()
         logger.info("ML Global Training complete.")
         log_sched_notification("Success", "ML Global Training completed successfully.")
     except Exception as e:

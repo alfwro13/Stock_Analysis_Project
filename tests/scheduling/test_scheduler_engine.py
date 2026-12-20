@@ -1515,24 +1515,24 @@ class TestCanonicalJobNames:
         """The Active-Jobs panel must show the canonical label, not a code-style literal."""
         captured = {}
 
-        def _fake_training(job):
+        def _fake_training():
             captured.update(get_active_jobs())
 
-        with patch("scheduling.scheduler_jobs.run_child_job", _fake_training):
+        with patch("scheduling.scheduler_jobs.run_ml_training_children", _fake_training):
             _sched_module.run_ml_training()
         assert "Global Model Training (Walk-Forward)" in captured
         assert "ML Global Training" not in captured
 
     def test_training_runner_reports_success_only_when_the_child_finished(self):
-        with patch("scheduling.scheduler_jobs.run_child_job") as child, patch("scheduling.scheduler_engine.notify") as notify:
+        with patch("scheduling.scheduler_jobs.run_ml_training_children") as child, patch("scheduling.scheduler_engine.notify") as notify:
             _sched_module.run_ml_training()
-        child.assert_called_once_with("global_model_training")
+        child.assert_called_once_with()
         assert [c.args[1] for c in notify.call_args_list] == ["Scheduler", "Success"]
 
     def test_training_runner_records_a_failed_child_as_an_error_not_a_success(self):
         from job_process import ChildJobFailed
 
-        with patch("scheduling.scheduler_jobs.run_child_job", side_effect=ChildJobFailed("the training process was killed (signal 9)")), \
+        with patch("scheduling.scheduler_jobs.run_ml_training_children", side_effect=ChildJobFailed("the training process was killed (signal 9)")), \
                 patch("scheduling.scheduler_engine.notify") as notify:
             run_manual_job("ml_training_job", _sched_module.run_ml_training)
         row = get_job_run_history("ml_training_job")[0]
