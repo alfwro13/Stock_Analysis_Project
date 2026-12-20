@@ -720,7 +720,7 @@
 
         <details class="settings-card" id="workflow-monitor-card">
             <summary>🔄 Workflow Monitor</summary>
-            <p class="settings-desc">Dependency flow-chart of every scheduled job, coloured by <abbr title="Green: ran recently. Amber: stale, never run, or due soon. Red: failed or overdue. Grey: disabled in config.">recency status</abbr>. The conflict engine flags jobs scheduled before or while the upstream job that feeds their data is still running, jobs whose upstream is disabled, and jobs that failed or have gone stale.</p>
+            <p class="settings-desc">Dependency flow-chart of every scheduled job, coloured by <abbr title="Green: ran recently. Amber: stale, never run, or due soon. Red: failed or overdue. Grey: disabled in config.">recency status</abbr>. The conflict engine flags jobs scheduled before or while the upstream job that feeds their data is still running, jobs whose upstream is disabled, and jobs that failed or have gone stale. Run times are judged by each job's latest successful run. Resolve conflicts works out new start times on the same day that clear the ordering and overlap conflicts and asks before filling them into their Settings fields; press Save to keep them.</p>
 
             <div class="settings-panel border-left-red">
                 <h4 class="settings-panel-header text-red">Detected Conflicts</h4>
@@ -729,8 +729,10 @@
                 </div>
             </div>
 
+            <p class="text-sm mb-0" id="workflow-resolve-status" role="status"></p>
             <div class="flex-gap-15 mt-10">
                 <button type="button" class="btn btn-primary mt-0" onclick="loadWorkflowMonitor()">🔄 Refresh</button>
+                <button type="button" class="btn btn-primary mt-0" onclick="resolveWorkflowConflicts()">🛠 Resolve conflicts</button>
                 <a href="/workflow-monitor/graph" target="_blank" rel="noopener" class="btn btn-primary mt-0 d-inline-block">⤢ Open full graph in new tab</a>
                 <a href="/workflow-monitor/timeline" target="_blank" rel="noopener" class="btn btn-primary mt-0 d-inline-block">📅 Open Job Scheduling Timeline</a>
             </div>

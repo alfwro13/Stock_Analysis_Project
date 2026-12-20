@@ -338,5 +338,5 @@ class TestManifest:
 
     def test_job_graph_entry(self):
         entry = JOB_GRAPH["insider_alert_job"]
-        assert entry["produces"] == ["data_source_stores"]
+        assert entry["produces"] == ["insider_transactions"]
         assert set(entry["consumes"]) == {"data_source_stores", "portfolio", "watchlist_items", "yahoo_price_data"}

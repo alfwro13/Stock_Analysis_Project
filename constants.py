@@ -144,6 +144,7 @@ TICKER_SEARCH_MAX_CHARS     = 100              # `q` of GET /api/ticker-search a
 TICKER_QUICK_SEARCH_RESULTS = 8                # local matches the navbar Search lists before Yahoo matches
 FREETRADE_SYMBOL_MAX_CHARS  = 32               # Freetrade sitemap symbol and Yahoo ticker of POST /api/universe/freetrade-mapping
 DATA_SOURCE_API_KEY_MAX_CHARS = 200           # API key of a Data Sources source (POST /api/data-sources/{source}/api-key)
+TIMELINE_OVERRIDES_MAX_CHARS = 4000            # `overrides` JSON of GET /api/workflow-monitor/timeline (proposed start times, job id -> HH:MM)
 MCP_KEY_NAME_MAX_CHARS    = 60               # name of an MCP connection: a key (McpKeyBody.name) or a Remote Access app (McpConnectionName.name)
 MCP_KEYS_MAX                = 20               # MCP Server keys that can exist at once
 MCP_KEY_LAST_USED_WRITE_SECONDS = 60           # an MCP key's last-used time is written at most this often
@@ -396,7 +397,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.297" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.298" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

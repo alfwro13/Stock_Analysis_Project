@@ -35,9 +35,11 @@ class TestClassifyDependencyGap:
     def test_ok_beyond_margin(self):
         assert classify_dependency_gap(60, float("inf"), 47.6 * 60)[0] == "ok"
 
-    def test_backwards_when_consumer_precedes_producer_and_data_is_a_day_old(self):
-        assert classify_dependency_gap(1440, 240, 600) == ("ok", True)
-        assert classify_dependency_gap(1439, 240, 600)[1] is False
+    def test_backwards_when_producer_follows_within_four_hours_and_last_ran_longer_ago(self):
+        assert classify_dependency_gap(1400, 40, 600) == ("ok", True)
+        assert classify_dependency_gap(241, 240, 600)[1] is True
+        assert classify_dependency_gap(240, 240, 600)[1] is False
+        assert classify_dependency_gap(1400, 241, 600)[1] is False
         assert classify_dependency_gap(1440, 241, 600)[1] is False
 
 
@@ -120,21 +122,21 @@ def test_block_from_day_before_window_start_is_drawn(monkeypatch):
 def test_overnight_chain_scenario(monkeypatch):
     _set_jobs(monkeypatch, _daily(QUANT, 22), _daily(XRAY, 23), _daily(ORCH, 23, 10), _daily(DIGEST, 23, 20))
     _log_avg(QUANT, 2856)
-    for day, dur in (("2026-11-25", 5016), ("2026-11-24", 2800), ("2026-11-23", 2900)):
+    for day, dur in (("2026-11-25", 2800), ("2026-11-24", 5016), ("2026-11-23", 2900)):
         _log_history(QUANT, f"{day} 22:00:00", dur)
     tl = _timeline()
     deps = {(d["from"], d["to"], d["consumer_start"]): d for d in tl["dependencies"]}
     dep = deps[(QUANT, XRAY, "2026-11-25 23:00:00")]
     assert dep["overlap"] == "ok" and dep["gap_min"] == 60.0 and dep["backwards"] is False
     assert dep["recent_overrun"] is True
-    assert dep["producer_start"] == "2026-11-25 22:00:00" and dep["producer_end"] == "2026-11-25 22:47:36"
+    assert dep["producer_start"] == "2026-11-25 22:00:00" and dep["producer_end"] == "2026-11-25 22:46:40"
     block = next(b for b in tl["blocks"] if b["job_id"] == QUANT and b["start"] == "2026-11-25 22:00:00")
-    assert block["end"] == "2026-11-25 22:47:36"
+    assert block["end"] == "2026-11-25 22:46:40"
     assert block["whisker_end"] == "2026-11-25 23:23:36"
     assert deps[(QUANT, ORCH, "2026-11-25 23:10:00")]["overlap"] == "ok"
     assert (ORCH, DIGEST, "2026-11-25 23:20:00") in deps
     assert _job(tl, QUANT)["recent_max_sec"] == 5016
-    assert [r["duration_sec"] for r in tl["runs"] if r["job_id"] == QUANT and r["start"].startswith("2026-11-25")] == [5016]
+    assert [r["duration_sec"] for r in tl["runs"] if r["job_id"] == QUANT and r["start"].startswith("2026-11-24")] == [5016]
 
 
 def test_no_whisker_when_recent_max_not_above_average(monkeypatch):
@@ -384,10 +386,16 @@ class TestFireCache:
 
 
 def test_reschedule_meta_and_job_fields(monkeypatch):
+    _set_jobs(monkeypatch, _daily(QUANT, 22), _daily(XRAY, 23))
+    tl = _timeline()
+    assert _job(tl, XRAY)["reschedule"] == {"config_key": "XRAY_RISK_CACHE", "field": "TIME", "input_id": "XRAY_RISK_CACHE_TIME", "editable": True}
+    assert _job(tl, QUANT)["label"] == "Quantamental Analysis Engine"
+
+
+def test_quant_start_time_is_pinned(monkeypatch):
+    """The Quantamental Analysis Engine must start after the US close, so neither the resolver nor a drag may move it."""
     _set_jobs(monkeypatch, _daily(QUANT, 22))
-    job = _job(_timeline(), QUANT)
-    assert job["reschedule"] == {"config_key": "QUANT_ANALYSIS", "field": "TIME", "editable": True}
-    assert job["label"] == "Quantamental Analysis Engine"
+    assert _job(_timeline(), QUANT)["reschedule"]["editable"] is False
 
 
 def test_reschedule_not_editable_for_weekday_restricted_or_frequent(monkeypatch):
@@ -435,13 +443,21 @@ class TestTimelineDays:
 
 
 def test_backwards_dependency_reports_the_producers_next_run(monkeypatch):
-    _set_jobs(monkeypatch, _daily(XRAY, 6), _daily(QUANT, 7, dow="mon"))
+    _set_jobs(monkeypatch, _daily(XRAY, 6), _daily(QUANT, 7))
     _log_avg(QUANT, 1800)
     tl = _timeline()
     dep = next(d for d in tl["dependencies"] if (d["from"], d["to"], d["consumer_start"]) == (QUANT, XRAY, "2026-11-23 06:00:00"))
     assert dep["backwards"] is True
     assert dep["producer_next_start"] == "2026-11-23 07:00:00"
     assert dep["producer_next_end"] == "2026-11-23 07:30:00"
+
+
+def test_weekly_producer_feeding_a_daily_consumer_is_not_backwards(monkeypatch):
+    """The daily job takes the weekly output on its next run, so the run just before the weekly one is not flagged."""
+    _set_jobs(monkeypatch, _daily(XRAY, 6), _daily(QUANT, 7, dow="mon"))
+    _log_avg(QUANT, 1800)
+    deps = [d for d in _timeline()["dependencies"] if d["from"] == QUANT and d["to"] == XRAY]
+    assert deps and not any(d["backwards"] for d in deps)
 
 
 def test_producer_next_end_is_null_without_a_known_duration(monkeypatch):
@@ -565,3 +581,32 @@ class TestQuietWindowStart:
         _log_history("heavy_job", "2026-11-20 01:00:00", 2 * self.HOUR, status="error")
         _set_jobs(monkeypatch, self._at_utc("heavy_job", 1))
         assert self._find(2 * self.HOUR) == datetime(2026, 11, 23, 1, 10, tzinfo=timezone.utc)
+
+
+def test_planned_duration_is_the_latest_successful_run(monkeypatch):
+    """A slower newest run moves the planned block end at once, though the 20-run mean barely changes."""
+    _set_jobs(monkeypatch, _daily(QUANT, 22), _daily(XRAY, 23))
+    _log_avg(QUANT, 1800)
+    _log_history(QUANT, "2026-11-20 22:00:00", 1800)
+    _log_history(QUANT, "2026-11-21 22:00:00", 4200)
+    _log_history(QUANT, "2026-11-22 22:00:00", 3000, status="error")
+    tl = _timeline()
+    quant = _job(tl, QUANT)
+    assert quant["planned_duration_sec"] == 4200 and quant["avg_duration_sec"] == 1800
+    assert {d["overlap"] for d in tl["dependencies"] if d["to"] == XRAY} == {"violation"}
+
+
+def test_planned_duration_falls_back_to_the_mean_without_history(monkeypatch):
+    _set_jobs(monkeypatch, _daily(QUANT, 22))
+    _log_avg(QUANT, 1800)
+    assert _job(_timeline(), QUANT)["planned_duration_sec"] == 1800
+
+
+def test_override_clears_a_daily_pair_in_the_wrong_order(monkeypatch):
+    """Risk Orchestrator before the X-ray cache it reads is flagged; the proposed X-ray time ahead of it clears the flag."""
+    _set_jobs(monkeypatch, _daily(XRAY, 23, 50, dow="mon-fri"), _daily(ORCH, 23, 10, dow="mon-fri"))
+    _log_avg(XRAY, 60)
+    base = _timeline()
+    assert any(d["backwards"] for d in base["dependencies"] if d["from"] == XRAY and d["to"] == ORCH)
+    moved = _timeline(overrides={XRAY: "23:00"})
+    assert not any(d["backwards"] for d in moved["dependencies"] if d["from"] == XRAY and d["to"] == ORCH)
