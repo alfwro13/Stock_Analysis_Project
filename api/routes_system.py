@@ -29,6 +29,7 @@ from config import (
     validate_xray_targets,
 )
 from constants import (
+    CPU_RESERVED_CORES_MAX,
     DATA_SOURCE_CHECK_FILTER_MAX_CHARS, DEPENDENCY_INSTALL_RESUME_RETRIES, DEPENDENCY_INSTALL_TIMEOUT_SECONDS, GFETCHER_MAX_DELAY_SECONDS, GFETCHER_MAX_PER_TICKER,
     GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_CALL, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS,
 )
@@ -507,6 +508,7 @@ class SettingsConfig(FiniteModel):
     YAHOO_USE_IPV6: Optional[bool] = None
     PORT: Optional[int] = None
     BIND_HOST: Optional[str] = None
+    CPU_RESERVED_CORES: Optional[int] = Field(default=None, ge=0, le=CPU_RESERVED_CORES_MAX)
     ALLOWED_HOSTS: Optional[List[str]] = None
     SCRAPER_ALLOWED_HOSTS: Optional[List[str]] = None
     COOKIE_SECURE: Optional[Literal["auto", "true", "false"]] = None

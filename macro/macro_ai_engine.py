@@ -33,6 +33,7 @@ from constants import (
     MACRO_XGB_N_ESTIMATORS,
 )
 from db.database import get_connection
+from helpers.cpu_helpers import compute_threads
 from ml.model_compatibility_engine import dump_sklearn_artifact, load_sklearn_artifact, remove_sklearn_artifact
 
 logger = logging.getLogger(__name__)
@@ -214,14 +215,14 @@ class MacroAIEngine:
             # CV score before final fit (accuracy is robust to class imbalance in sparse folds)
             tscv = TimeSeriesSplit(n_splits=MACRO_CV_N_SPLITS)
             cv_scores = cross_val_score(
-                RandomForestClassifier(n_estimators=MACRO_RF_N_ESTIMATORS, max_depth=MACRO_RF_MAX_DEPTH, random_state=42),
+                RandomForestClassifier(n_estimators=MACRO_RF_N_ESTIMATORS, max_depth=MACRO_RF_MAX_DEPTH, random_state=42, n_jobs=compute_threads()),
                 X, y, cv=tscv, scoring='accuracy',
             )
             logger.info("RF Consensus Miss CV accuracy: %.3f ± %.3f (n=%d; scores are noisy below ~100 samples)", cv_scores.mean(), cv_scores.std(), len(X))
             self._log_training_score('rf_consensus_miss', len(X), float(cv_scores.mean()), float(cv_scores.std()), 'accuracy')
 
             # Restrict depth to prevent overfitting on sparse early data
-            self.rf_model = RandomForestClassifier(n_estimators=MACRO_RF_N_ESTIMATORS, max_depth=MACRO_RF_MAX_DEPTH, random_state=42)
+            self.rf_model = RandomForestClassifier(n_estimators=MACRO_RF_N_ESTIMATORS, max_depth=MACRO_RF_MAX_DEPTH, random_state=42, n_jobs=compute_threads())
             self.rf_model.fit(X, y)
             dump_sklearn_artifact(self.rf_model, MACRO_RF_PATH)
 
@@ -316,7 +317,7 @@ class MacroAIEngine:
 
             tscv = TimeSeriesSplit(n_splits=MACRO_CV_N_SPLITS)
             cv_scores = cross_val_score(
-                xgb.XGBRegressor(n_estimators=MACRO_XGB_N_ESTIMATORS, max_depth=MACRO_XGB_MAX_DEPTH, learning_rate=MACRO_XGB_LEARNING_RATE, objective='reg:squarederror', random_state=42),
+                xgb.XGBRegressor(n_estimators=MACRO_XGB_N_ESTIMATORS, max_depth=MACRO_XGB_MAX_DEPTH, learning_rate=MACRO_XGB_LEARNING_RATE, objective='reg:squarederror', random_state=42, n_jobs=compute_threads()),
                 X, y, cv=tscv, scoring='neg_root_mean_squared_error',
             )
             rmse_scores = -cv_scores
@@ -328,7 +329,8 @@ class MacroAIEngine:
                 max_depth=MACRO_XGB_MAX_DEPTH,
                 learning_rate=MACRO_XGB_LEARNING_RATE,
                 objective='reg:squarederror',
-                random_state=42
+                random_state=42,
+                n_jobs=compute_threads(),
             )
             self.xgb_model.fit(X, y)
             dump_sklearn_artifact(self.xgb_model, MACRO_XGB_PATH)

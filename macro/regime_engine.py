@@ -9,6 +9,7 @@ import pandas as pd
 from sklearn.ensemble import IsolationForest
 
 from db.database import get_connection, get_auction_summary
+from helpers.cpu_helpers import compute_threads
 from ml.model_compatibility_engine import dump_sklearn_artifact
 from config import HISTORICAL_DIR
 from markets.gilt_engine import GiltDataService
@@ -280,7 +281,7 @@ def run_market_stress_if() -> dict:
         n_estimators=IF_STRESS_N_ESTIMATORS,
         contamination=IF_STRESS_CONTAMINATION,
         random_state=42,
-        n_jobs=-1,
+        n_jobs=compute_threads(),
     )
     model.fit(X)
     raw_scores = model.decision_function(X)

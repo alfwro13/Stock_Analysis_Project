@@ -471,6 +471,25 @@ def test_post_settings_rejects_non_bool_settings_auto_collapse(client, step_up_h
 
 
 @pytest.mark.api
+def test_post_settings_persists_cpu_reserved_cores(client, step_up_headers):
+    import config as _config
+    original = _config.load_config()["CPU_RESERVED_CORES"]
+    try:
+        resp = client.post("/api/settings", json={"CPU_RESERVED_CORES": 2}, headers=step_up_headers)
+        assert resp.status_code == 200, resp.text
+        assert _config.load_config()["CPU_RESERVED_CORES"] == 2
+    finally:
+        client.post("/api/settings", json={"CPU_RESERVED_CORES": original}, headers=step_up_headers)
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("value", [-1, 65])
+def test_post_settings_rejects_cpu_reserved_cores_out_of_range(client, step_up_headers, value):
+    resp = client.post("/api/settings", json={"CPU_RESERVED_CORES": value}, headers=step_up_headers)
+    assert resp.status_code == 422
+
+
+@pytest.mark.api
 def test_post_settings_with_account_currencies(client, step_up_headers):
     """POST /api/settings with ACCOUNT_CURRENCIES must persist and round-trip via load_config."""
     import config as _config

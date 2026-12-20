@@ -390,13 +390,15 @@ CHILD_JOB_WATCHDOG_MIN_AVAILABLE_MIB = 300     # the web process kills a child j
 CHILD_JOB_WATCHDOG_POLL_SECONDS = 2            # how often the web process samples a child job's memory
 CHILD_JOB_SILENCE_KILL_SECONDS = 3600         # a child job with a hang limit (job_process.CHILD_JOBS) is killed after this long without a log line; measures progress, not runtime, so a longer run on slower hardware does not trip it
 CHILD_JOB_OOM_SCORE_ADJ = 1000                 # a child job asks the kernel to pick it, not the web process, if memory runs out
+CHILD_JOB_NICE = 10                            # a child job's CPU priority drop, so the web server and database win a busy core
+CPU_RESERVED_CORES_MAX = 64                    # upper bound of Settings → Cores Left Free
 
 ML_TRAINING_ABORT_AVAILABLE_GB = 0.75          # Global Model Training aborts before loading the history with less available RAM than this
 ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where the child still grows by about 1.2 GB before its ~2.1 GB peak
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.297" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.298" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

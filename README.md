@@ -124,6 +124,8 @@ The Quantamental system features an automated configuration engine. You do not n
 
 **Font Sizes:** Adjust every UI font size in Settings → Core System & Currencies → Font Sizes. Fourteen elements are individually configurable — navigation menu items, screener tables, Portfolio/Watchlist tables, form controls, action buttons, section headers, body text, H1–H3 headings, badges and tags, secondary text, metric values, and hero numbers — each via a pixel-size dropdown. Changes persist across restarts via `config.json` and take effect on the next page load (no server restart required).
 
+**Cores Left Free:** Settings → Core System & Currencies holds "Cores Left Free" (default 1), the number of CPU cores kept free for the web server and database while models train. Every model fit uses the remaining cores, at least one, and background jobs run at a lower CPU priority. It applies from the next fit, with no restart.
+
 **Settings Auto-Collapse:** Settings → Core System & Currencies → Other holds the "Settings auto-collapse" checkbox (on by default). When on, opening a Settings section closes the one already open, so only one stays open; it does not apply while the search box has text (search opens every matching section), and clearing a non-empty search closes every section. When off, any number of sections can stay open.
 
 **Yahoo Finance Dual-Stack Routing:** The Advanced Network & Socket Binding panel in Settings exposes three routing modes for Yahoo Finance traffic:

@@ -11,11 +11,13 @@ import warnings
 import memory_helpers
 from config import BASE_DIR
 from constants import (
+    CHILD_JOB_NICE,
     CHILD_JOB_OOM_SCORE_ADJ,
     CHILD_JOB_SILENCE_KILL_SECONDS,
     CHILD_JOB_WATCHDOG_MIN_AVAILABLE_MIB,
     CHILD_JOB_WATCHDOG_POLL_SECONDS,
 )
+from helpers.cpu_helpers import thread_library_env
 from log_config import SafeFormatter
 from notifications.notification_engine import current_job_source, set_job_source
 from scheduling.scheduler_manifest import job_label
@@ -147,7 +149,7 @@ def _supervise(job: str, label: str, kwargs: dict, silence_limit: int | None = N
         text=True,
         encoding="utf-8",
         errors="replace",
-        env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"},
+        env={**os.environ, **thread_library_env(), "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"},
     )
     relay = threading.Thread(target=_relay_child_output, args=(process.stdout, label, last_output, result), name="child-job-log-relay", daemon=True)
     relay.start()
@@ -214,6 +216,7 @@ def child_main() -> int:
             score.write(str(CHILD_JOB_OOM_SCORE_ADJ))
     except OSError as e:
         logger.warning("Could not raise this process's OOM score: %s", e)
+    os.nice(CHILD_JOB_NICE)
 
     request = json.load(sys.stdin)
     set_job_source(request.get("job_source"))

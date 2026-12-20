@@ -10,6 +10,7 @@ from sklearn.base import clone
 from sklearn.model_selection import TimeSeriesSplit, RandomizedSearchCV
 
 import memory_helpers
+from helpers.cpu_helpers import compute_threads
 from ml.model_compatibility_engine import dump_sklearn_artifact
 from db.database import get_connection, log_notification
 from constants import (
@@ -234,12 +235,13 @@ def _search_hyperparameters(X_train, y_train, cv_splits):
         neg_count_train / pos_count_train if pos_count_train > 0 else 1.0
     )
 
+    # Threads share one copy of X_train; the searches stay at n_jobs=1 because worker processes would each copy it.
     rf_base = RandomForestClassifier(
-        class_weight='balanced', random_state=42, n_jobs=1
+        class_weight='balanced', random_state=42, n_jobs=compute_threads()
     )
     xgb_base = XGBClassifier(
         scale_pos_weight=scale_pos_weight_train,
-        random_state=42, n_jobs=1, eval_metric='logloss'
+        random_state=42, n_jobs=compute_threads(), eval_metric='logloss'
     )
 
     rf_param_dist = {
@@ -451,7 +453,7 @@ def train_quantile_models() -> bool:
         _xgb_params = dict(
             n_estimators=200, max_depth=5, learning_rate=0.05,
             subsample=0.8, colsample_bytree=0.8,
-            random_state=42, n_jobs=1,
+            random_state=42, n_jobs=compute_threads(),
         )
 
         q10 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=0.10, **_xgb_params)

@@ -81,6 +81,14 @@ def test_settings_workflow_monitor_card_links_to_the_job_scheduling_timeline(cli
 
 
 @pytest.mark.pages
+def test_settings_page_renders_the_cores_left_free_input(client):
+    import re
+    html = client.get("/settings").text
+    tag = re.search(r'<input[^>]*id="CPU_RESERVED_CORES"[^>]*>', html)
+    assert tag and 'type="number"' in tag.group(0)
+
+
+@pytest.mark.pages
 def test_settings_page_renders_auto_collapse_checkbox_checked_by_default(client):
     import re
     from config import DEFAULT_CONFIG

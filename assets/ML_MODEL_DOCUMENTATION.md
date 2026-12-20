@@ -190,7 +190,7 @@ Classifier training, quantile training, classifier inference and quantile scorin
 RandomForestClassifier(
     class_weight='balanced',   # Corrects for any class imbalance (about 50/50 by construction)
     random_state=42,
-    n_jobs=-1
+    n_jobs=compute_threads()   # host cores minus Cores Left Free, at least 1
 )
 ```
 Optimal hyperparameters found via RandomizedSearchCV (n_iter=10, cv=walk-forward splits):
@@ -204,7 +204,7 @@ XGBClassifier(
     scale_pos_weight=1.0,      # neg_count / pos_count, about 1 by construction
     eval_metric='logloss',
     random_state=42,
-    n_jobs=-1
+    n_jobs=compute_threads()   # host cores minus Cores Left Free, at least 1
 )
 ```
 Optimal hyperparameters:
@@ -656,6 +656,14 @@ fails does not stop the other. Consequences:
   (1000), so if the kernel does run out of memory it picks the child, not the
   web process (raising the score needs no privilege). If the write fails the child
   logs a warning and trains anyway.
+* **CPU use.** The child starts with `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS` and `MKL_NUM_THREADS`
+  set to the host's cores minus **Cores Left Free** (`CPU_RESERVED_CORES`, Settings → Core System &
+  Currencies, default 1; at least one thread), and calls `os.nice(constants.CHILD_JOB_NICE)` (10), so the
+  web server and database win a busy core. Every model fit (the Random Forest and XGBoost
+  classifiers, the Q10/Q90 quantile models, the market stress Isolation Forest, the per-ticker anomaly
+  models and the macro Random Forest and XGBoost models) sets `n_jobs=helpers.cpu_helpers.compute_threads()`,
+  read live at each fit. The hyperparameter searches stay at one worker: worker processes would each copy
+  the training data, while threads share one copy.
 * Its log lines (`LEVEL|logger|message`, newlines escaped by `SafeFormatter`) are read
   by the web process and re-emitted through its own loggers, so `app.log` shows them
   in one place. A line without that prefix (a traceback, a library warning) is logged

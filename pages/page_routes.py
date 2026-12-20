@@ -18,6 +18,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
 from config import load_config
+from helpers.cpu_helpers import host_cores
 import time_engine
 from db.database import get_connection, get_watchlist_tickers
 from db.helpers import CURRENT_EARNINGS_VOL_SQL, earnings_vol_cutoff
@@ -30,6 +31,7 @@ from visuals.ai import (
 )
 from tools.fx_drag_engine import portfolio_lifetime_fx_breakdown
 from constants import (
+    CPU_RESERVED_CORES_MAX,
     DATA_SOURCE_API_KEY_ENV,
     MCP_WRITE_CHANGES_ROWS,
     MCP_REPORTS_PER_HOUR_BOUNDS,
@@ -102,6 +104,8 @@ def settings_page(request: Request):
             "auction_am_input": auction_am_input,
             "auction_pm_input": auction_pm_input,
             "exchange_list": sorted(time_engine.EXCHANGE_HOURS.keys()),
+            "host_cores": host_cores(),
+            "cpu_reserved_cores_max": CPU_RESERVED_CORES_MAX,
             "unread_count": get_unread_count(),
             "mcp_key_name_max": MCP_KEY_NAME_MAX_CHARS,
             "mcp_write_limit_bounds": MCP_WRITE_LIMIT_BOUNDS,
