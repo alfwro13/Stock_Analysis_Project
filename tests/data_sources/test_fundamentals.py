@@ -110,6 +110,32 @@ class TestWhatIsFilled:
         assert (resolved["beta"].value, resolved["beta"].source) == (None, "yahoo")
         assert (resolved["analyst_rating"].value, resolved["analyst_rating"].source) == ("NONE", "yahoo")
 
+    def test_a_yahoo_zero_profit_margin_is_replaced_by_the_current_finviz_page(self):
+        seed()
+        resolved = resolve({**CURRENT, "profitMargins": 0})
+        assert resolved["profit_margin"].value == 0.2 and resolved["profit_margin"].source == finviz.SOURCE
+
+    def test_a_non_zero_yahoo_profit_margin_is_left_alone(self):
+        seed()
+        resolved = resolve({**CURRENT, "profitMargins": 0.1})
+        assert resolved["profit_margin"].value == 0.1 and resolved["profit_margin"].source == "yahoo"
+
+    def test_a_yahoo_zero_profit_margin_stays_without_a_stored_page(self):
+        resolved = resolve({**CURRENT, "profitMargins": 0})
+        assert resolved["profit_margin"].value == 0 and resolved["profit_margin"].source == "yahoo"
+
+    def test_a_yahoo_zero_profit_margin_stays_when_finviz_is_off_or_the_page_stale(self, finviz_on):
+        seed(days_ago=DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS + 5)
+        assert resolve({**CURRENT, "profitMargins": 0})["profit_margin"].value == 0
+        seed()
+        finviz_on["enabled"] = False
+        assert resolve({**CURRENT, "profitMargins": 0})["profit_margin"].value == 0
+
+    def test_a_uk_yahoo_zero_profit_margin_stays(self):
+        seed(UK)
+        resolved = resolve({**CURRENT, "profitMargins": 0}, UK)
+        assert resolved["profit_margin"].value == 0 and resolved["profit_margin"].source == "yahoo"
+
 
 class TestWhenFinvizIsUsed:
     def test_switched_off_fills_nothing(self, finviz_on):

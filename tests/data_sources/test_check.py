@@ -86,6 +86,73 @@ class TestFinvizRows:
         rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(Beta=1.5), {"beta": 3.0}, None, None))
         assert rows["beta"][6] == "disagree" and rows["beta"][7] == 0 and rows["price"][7] == 1
 
+    @pytest.mark.parametrize("field", ["fifty_two_week_high", "fifty_two_week_low", "trailing_pe", "forward_pe", "price_to_book", "roe",
+                                       "debt_to_equity", "target_price", "dividend_yield"])
+    def test_the_nine_silenced_fields_do_not_notify(self, field):
+        assert FIELDS[field].notifies is False
+
+    def test_the_silenced_fields_are_still_logged_with_their_verdict(self):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(**{"Target Price": 150.0}), {"target_price": 100.0}, None, None))
+        assert rows["target_price"][6] == "disagree" and rows["target_price"][7] == 0
+
+    @pytest.mark.parametrize("field, label, value, yahoo", [("profit_margin", "Profit Margin", 0.2, 0.5), ("price_to_sales", "P/S", 4.0, 9.0),
+                                                            ("revenue_growth", "Sales Q/Q", 0.1, 0.4), ("current_ratio", "Current Ratio", 1.5, 3.0)])
+    def test_a_financial_sector_field_is_logged_but_not_compared(self, field, label, value, yahoo):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(Price=100.0, **{label: value}),
+                                                {"sector": "Financial Services", field: yahoo}, {"currentPrice": 100.0}, None))
+        assert rows[field][6] == "not_compared" and rows[field][7] == 0 and rows[field][4] is None
+        assert rows[field][2] == pytest.approx(value) and rows[field][3] == yahoo
+
+    def test_a_non_financial_sector_is_still_compared(self):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(**{"Profit Margin": 0.2}), {"sector": "Technology", "profit_margin": 0.5}, None, None))
+        assert rows["profit_margin"][6] == "disagree" and rows["profit_margin"][7] == 1
+
+    def test_the_finviz_sector_decides_when_yahoo_has_none(self):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(Sector="Financial", **{"Current Ratio": 1.5}), {"current_ratio": 3.0}, None, None))
+        assert rows["current_ratio"][6] == "not_compared" and rows["current_ratio"][7] == 0
+
+    def test_other_fields_of_a_financial_company_are_still_compared(self):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(Beta=1.5, Price=100.0), {"sector": "Financial Services", "beta": 3.0}, None, None))
+        assert rows["beta"][6] == "disagree"
+
+    def test_the_sales_growth_of_a_non_usd_reporter_is_not_compared(self):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(**{"Sales Q/Q": 0.1}), {"revenue_growth": 0.4}, {"financialCurrency": "EUR"}, None))
+        assert rows["revenue_growth"][6] == "not_compared" and rows["revenue_growth"][7] == 0
+
+    @pytest.mark.parametrize("info", [{"financialCurrency": "USD"}, {}, None])
+    def test_the_sales_growth_of_a_usd_or_unknown_reporter_is_compared(self, info):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(**{"Sales Q/Q": 0.1}), {"revenue_growth": 0.4}, info, None))
+        assert rows["revenue_growth"][6] == "disagree" and rows["revenue_growth"][7] == 1
+
+    @pytest.mark.parametrize("field, label", [("profit_margin", "Profit Margin"), ("dividend_yield", "Dividend Est. Yield")])
+    def test_a_yahoo_zero_against_a_finviz_figure_is_not_compared(self, field, label):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(**{label: 0.05}), {field: 0.0}, None, None))
+        assert rows[field][6] == "not_compared" and rows[field][7] == 0 and rows[field][3] == 0.0
+
+    @pytest.mark.parametrize("finviz_value", [0.0, None])
+    def test_a_yahoo_zero_against_a_finviz_zero_or_blank_is_not_flagged_by_the_rule(self, finviz_value):
+        payload = {} if finviz_value is None else {"Profit Margin": finviz_value}
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(**payload), {"profit_margin": 0.0}, None, None))
+        assert rows["profit_margin"][6] == ("agree" if finviz_value == 0.0 else "not_compared") and rows["profit_margin"][7] == 1
+
+    def test_a_non_zero_yahoo_margin_is_compared(self):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(**{"Profit Margin": 0.2}), {"profit_margin": 0.5}, None, None))
+        assert rows["profit_margin"][6] == "disagree"
+
+    def test_the_zero_rule_does_not_reach_other_fields(self):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(**{"Current Ratio": 1.5}), {"current_ratio": 0.0}, None, None))
+        assert rows["current_ratio"][6] == "disagree"
+
+    @pytest.mark.parametrize("finviz_date, yahoo_date", [("2026-12-20", "2026-12-01"), ("2026-12-01", "2026-12-20")])
+    def test_an_ex_dividend_date_after_the_snapshot_date_on_one_side_only_is_not_compared(self, finviz_date, yahoo_date):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(**{"Dividend Ex-Date": finviz_date}), {"ex_dividend_date": yahoo_date}, None, None))
+        assert rows["ex_dividend_date"][6] == "not_compared" and rows["ex_dividend_date"][7] == 0
+
+    @pytest.mark.parametrize("finviz_date, yahoo_date", [("2026-12-02", "2026-12-01"), ("2026-12-20", "2026-12-21")])
+    def test_ex_dividend_dates_on_the_same_side_are_compared(self, finviz_date, yahoo_date):
+        rows = _rows_by_field(check.finviz_rows("ZZA", self.snapshot(**{"Dividend Ex-Date": finviz_date}), {"ex_dividend_date": yahoo_date}, None, None))
+        assert rows["ex_dividend_date"][6] == "disagree" and rows["ex_dividend_date"][7] == 1
+
 
 class TestUkCloseRows:
     def bars(self):
@@ -224,6 +291,33 @@ class TestLedger:
             notify.assert_not_called()
         assert _alert_keys() == []
         assert [r["notifies"] for r in checks.check_log(field="beta")] == [0, 0, 0]
+
+    def _open(self, *keys):
+        checks.update_ledger(check.NOTIFICATION_SOURCE, list(keys), [], [], "2026-12-09 22:00:00", "2026-12-09")
+
+    def test_an_open_entry_of_a_silenced_field_is_closed_and_an_unrelated_one_stays(self, world):
+        _signal(target_price=100.0)
+        _snapshot(Price=100.0, **{"Target Price": 150.0})
+        self._open("finviz:ZZA:target_price", "finviz:ZZB:price")
+        counts, notify = _run()
+        assert counts["closed"] == 1 and _alert_keys() == ["finviz:ZZB:price"]
+        notify.assert_not_called()
+
+    def test_an_open_entry_of_a_rule_skipped_key_is_closed(self, world):
+        _signal(sector="Financial Services", profit_margin=0.5)
+        _snapshot(Price=100.0, **{"Profit Margin": 0.2})
+        self._open("finviz:ZZA:profit_margin", "finviz:ZZB:price")
+        counts, _ = _run()
+        assert counts["closed"] == 1 and _alert_keys() == ["finviz:ZZB:price"]
+        assert [r["verdict"] for r in checks.check_log(field="profit_margin")] == ["not_compared"]
+
+    def test_a_silenced_field_never_opens_after_repeated_disagreement(self, world):
+        _signal(target_price=100.0)
+        _snapshot(Price=100.0, **{"Target Price": 150.0})
+        for _ in range(3):
+            _, notify = _run()
+            notify.assert_not_called()
+        assert _alert_keys() == []
 
 
 class TestRunner:

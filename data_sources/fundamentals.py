@@ -94,11 +94,13 @@ def _blank(field: str, value: Any) -> bool:
 
 
 def resolve_fundamentals(ticker: str, info: dict, quote_type: Optional[str], currency: Optional[str]) -> Dict[str, Fetched]:
-    """{stock_signals column: value with its source}: Yahoo's info dict first, then a US ticker's stored finviz quote page (never a fetch) for what GAP_FIELDS and WHOLE_DUMP_FIELDS allow, and the stored LSE Data dividends for a UK ticker's blank ex-dividend date. Every column is returned, so provenance.record() clears the source of one that is Yahoo's again."""
+    """{stock_signals column: value with its source}: Yahoo's info dict first, then a US ticker's stored finviz quote page (never a fetch) for what GAP_FIELDS and WHOLE_DUMP_FIELDS allow and for Yahoo's 0 profit margin, and the stored LSE Data dividends for a UK ticker's blank ex-dividend date. Every column is returned, so provenance.record() clears the source of one that is Yahoo's again."""
     now = datetime.now(timezone.utc)
     values = _yahoo_columns(ticker, info, quote_type, currency)
     resolved = {field: Fetched(value=value, source=YAHOO, fetched_at=now.timestamp()) for field, value in values.items()}
     fillable = [field for field in GAP_FIELDS if _blank(field, values[field])]
+    if values["profit_margin"] == 0:
+        fillable.append("profit_margin")  # Yahoo's 0 stands for a margin it does not publish (losses many times revenue), not a real 0
     if all(_blank(field, value) for field, value in values.items()):
         fillable += WHOLE_DUMP_FIELDS
     if fillable and finviz.SOURCE in FUNDAMENTALS_ORDER[market_of(ticker)] and finviz.stored_page_current(ticker):

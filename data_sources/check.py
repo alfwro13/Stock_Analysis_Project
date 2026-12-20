@@ -39,23 +39,23 @@ class FieldCheck:
 
 # Tolerances from the probe medians in audit/data_sources/1x_map_*.md (D39). `floor` is an absolute difference that always agrees,
 # for values near zero; `scaled` fields move with the price, so finviz's value is moved to the Yahoo dump's price first;
-# CLOSE fields (notifies False) differ by definition or settlement date and are stored and shown only (D37).
+# fields that do not notify differ by definition, analyst panel or update time and are stored and shown only (D37).
 FINVIZ_FIELDS = (
     FieldCheck("price", "Price", 0.005),
-    FieldCheck("fifty_two_week_high", "52W High", 0.005),
-    FieldCheck("fifty_two_week_low", "52W Low", 0.005),
+    FieldCheck("fifty_two_week_high", "52W High", 0.005, notifies=False),
+    FieldCheck("fifty_two_week_low", "52W Low", 0.005, notifies=False),
     FieldCheck("market_cap", "Market Cap", 0.03, scaled=True),
-    FieldCheck("trailing_pe", "P/E", 0.03, scaled=True),
-    FieldCheck("forward_pe", "Forward P/E", 0.03, scaled=True),
+    FieldCheck("trailing_pe", "P/E", 0.03, scaled=True, notifies=False),
+    FieldCheck("forward_pe", "Forward P/E", 0.03, scaled=True, notifies=False),
     FieldCheck("price_to_sales", "P/S", 0.03, scaled=True),
-    FieldCheck("price_to_book", "P/B", 0.03, scaled=True),
+    FieldCheck("price_to_book", "P/B", 0.03, scaled=True, notifies=False),
     FieldCheck("profit_margin", "Profit Margin", 0.05, floor=0.005),
-    FieldCheck("roe", "ROE", 0.05, floor=0.005),
+    FieldCheck("roe", "ROE", 0.05, floor=0.005, notifies=False),
     FieldCheck("revenue_growth", "Sales Q/Q", 0.05, floor=0.005),
     FieldCheck("current_ratio", "Current Ratio", 0.05, floor=0.02),
-    FieldCheck("debt_to_equity", "Debt/Eq", 0.05, floor=1.0, convert=debt_to_equity_percent_scale),
-    FieldCheck("target_price", "Target Price", 0.05),
-    FieldCheck("dividend_yield", "Dividend Est. Yield", 0.10, floor=0.0005),
+    FieldCheck("debt_to_equity", "Debt/Eq", 0.05, floor=1.0, convert=debt_to_equity_percent_scale, notifies=False),
+    FieldCheck("target_price", "Target Price", 0.05, notifies=False),
+    FieldCheck("dividend_yield", "Dividend Est. Yield", 0.10, floor=0.0005, notifies=False),
     FieldCheck("ex_dividend_date", "Dividend Ex-Date", None),
     FieldCheck("sector", "Sector", None, convert=yahoo_sector_name),
     FieldCheck("beta", "Beta", 0.25, notifies=False),
@@ -64,6 +64,11 @@ FINVIZ_FIELDS = (
     FieldCheck("recommendation_mean", "Recom", 0.25, notifies=False),
 )
 UK_CLOSE = FieldCheck("close", "Close", 0.02)
+FINANCIAL_SECTOR = "Financial Services"
+# Yahoo nets a lender's interest expense out of revenue and finviz does not, and a financial company's balance sheet has no current/non-current split.
+FINANCIALS_NOT_COMPARED = frozenset({"profit_margin", "price_to_sales", "revenue_growth", "current_ratio"})
+# Yahoo gives 0 for a margin it does not publish (losses many times revenue) and for no declared dividend, where finviz shows a figure or an estimate.
+YAHOO_ZERO_NOT_COMPARED = frozenset({"profit_margin", "dividend_yield"})
 FIELD_LABELS = {**{c.field: c.label for c in FINVIZ_FIELDS}, UK_CLOSE.field: "Daily close"}
 
 
@@ -87,6 +92,19 @@ def verdict(check: FieldCheck, value, yahoo_value) -> tuple[str, Optional[float]
     if gap <= check.floor or (relative is not None and relative <= check.tolerance):
         return AGREE, relative
     return DISAGREE, relative
+
+
+def _not_compared(field: str, value, yahoo_value, sector: Optional[str], report_currency: Optional[str], as_of: str) -> bool:
+    """A pair the two sources define differently, which is logged as not compared and never notifies."""
+    if field in FINANCIALS_NOT_COMPARED and sector == FINANCIAL_SECTOR:
+        return True
+    if field == "revenue_growth" and report_currency not in (None, "USD"):
+        return True  # finviz turns each quarter into USD first, Yahoo grows the reporting currency's figures
+    if field in YAHOO_ZERO_NOT_COMPARED and _number(yahoo_value) == 0 and _number(value):
+        return True
+    if field == "ex_dividend_date" and value and yahoo_value:
+        return (value > as_of) != (yahoo_value > as_of)  # one source has the next declared date, the other still the last one
+    return False
 
 
 def _close_on(closes: Optional[pd.Series], day: str) -> Optional[float]:
@@ -117,6 +135,8 @@ def finviz_rows(ticker: str, snapshot: dict, signals: dict, info: Optional[dict]
     finviz_price, dump_price = _number(payload.get("Price")), _dump_price(info)
     scale = dump_price / finviz_price if finviz_price and dump_price else None
     yahoo = {**signals, "price": _close_on(closes, as_of), "recommendation_mean": (info or {}).get("recommendationMean")}
+    sector = yahoo.get("sector") or yahoo_sector_name(payload.get("Sector"))
+    report_currency = (info or {}).get("financialCurrency")
     rows = []
     for check in FINVIZ_FIELDS:
         value = payload.get(check.label)
@@ -124,6 +144,9 @@ def finviz_rows(ticker: str, snapshot: dict, signals: dict, info: Optional[dict]
             value = check.convert(value)
         if check.scaled:
             value = value * scale if _number(value) is not None and scale is not None else None
+        if _not_compared(check.field, value, yahoo.get(check.field), sector, report_currency, as_of):
+            rows.append((check.field, as_of, value, yahoo.get(check.field), None, check.tolerance, NOT_COMPARED, 0))
+            continue
         result, diff = verdict(check, value, yahoo.get(check.field))
         rows.append((check.field, as_of, value, yahoo.get(check.field), diff, check.tolerance, result, int(check.notifies)))
     return rows
@@ -228,11 +251,13 @@ def _digest(opened: list[tuple], rows: list[tuple]) -> str:
 
 
 def _update_ledger(run_id: int, rows: list[tuple], now: datetime, counts: dict) -> None:
-    """Rule 19 presence ledger: opens after two disagreeing runs, stays quiet while open, re-arms only when the values agree again."""
+    """Rule 19 presence ledger: opens after two disagreeing runs, stays quiet while open, re-arms only when the values agree again; an entry whose field no longer notifies or is no longer compared closes."""
     current = _key_verdicts(rows)
+    silenced = {(row[3], row[2], row[4]) for row in rows if not row[11]}
     previous = checks.previous_verdicts(run_id)
     open_now = {tuple(k.split(":", 2)) for k in checks.open_keys(NOTIFICATION_SOURCE)}
     opening, kept, closed = [], [], []
+    closed.extend(open_now & silenced)
     for key, result in current.items():
         if key in open_now:
             (closed if result == AGREE else kept).append(key)
