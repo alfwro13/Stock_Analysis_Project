@@ -637,6 +637,14 @@ def feed_rows():
 
 
 class TestInsiderFeed:
+    def test_insider_trades_since_lists_one_sources_trades_newest_first(self):
+        stores.save_insider_feed("finviz", "2026-12-10 00:00:00", [
+            ("AAA", "2026-12-01", "Ann", "Buy", 10.0, "CEO", 2.0, 20.0, 10.0, None, None),
+            ("BBB", "2026-12-05", "Bob", "Sale", 5.0, "CFO", 3.0, 15.0, 5.0, None, None),
+            ("CCC", "2026-11-01", "Cy", "Buy", 1.0, "Dir", 1.0, 1.0, 1.0, None, None)])
+        assert [r["ticker"] for r in stores.insider_trades_since("finviz", "2026-11-15")] == ["BBB", "AAA"]
+        assert stores.insider_trades_since("other", "2026-01-01") == []
+
     def test_the_market_wide_lists_follow_the_calendar_into_insider_transactions(self, monkeypatch, insider_on, captured_clock):
         fake = serve(monkeypatch, page("insider_latest.html"), page("insider_latest.html"), page("insider_latest.html"), page("insider_latest.html"))
         counts = collector.run_collector([])
