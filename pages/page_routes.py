@@ -570,6 +570,18 @@ def sector_relative_momentum_page(request: Request):
     )
 
 
+@page_router.get("/insider-activity", response_class=HTMLResponse)
+def insider_activity_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="insider_activity.html",
+        context={
+            "unread_count": get_unread_count(),
+            "config": load_config(),
+        },
+    )
+
+
 @page_router.get("/ticker-notes", response_class=HTMLResponse)
 def ticker_notes_page(request: Request):
     return templates.TemplateResponse(

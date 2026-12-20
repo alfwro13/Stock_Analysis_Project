@@ -108,6 +108,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | MCP problem resolution | `resolution` at most 500 characters (`MCP_PROBLEM_RESOLUTION_MAX_CHARS`) (`422`) | `POST /api/mcp-problems/{id}/status`, `POST /api/mcp-problems/dismiss` |
 | MCP problem bulk dismissal | `ids` 1 to 200 integers (`MCP_PROBLEM_ROWS`), each 1 to 2147483647 (`422`) | `POST /api/mcp-problems/dismiss` |
 | MCP report arguments | `observed` and `why` of the MCP tool `report_data_issue`: at most 4000 characters each (`MCP_REPORT_ARG_MAX_CHARS`); `field` at most 64 (`MCP_REPORT_FIELD_MAX_CHARS`); stored clipped to one line | MCP tool `report_data_issue` |
+| Insider Activity report | `days` 1 to 365 (`INSIDER_ACTIVITY_MAX_DAYS`), `min_value` 0 to 1e12, `txn_type` at most 40 characters of letters and spaces (`422`) | `GET /api/reports/insider-activity` |
 | Anomaly alert threshold | `NOTIFICATIONS.ANOMALY_ALERTS.THRESHOLD` from 0 to 1 (`422`) | `POST /api/settings` |
 | MCP public host | 253 characters (`MCP_PUBLIC_HOST_MAX_CHARS`); allowed networks 16 (`MCP_REMOTE_CIDRS_MAX`) (`422`) | `POST /api/settings` |
 | Column lists | 200 keys per list (the registry holds about 100 per page), key 64 characters | `POST /api/ui-preferences/columns`, a View's `columns`/`column_order` |
@@ -821,6 +822,12 @@ Market leaders and laggards: top and bottom performers ranked by recent momentum
 
 Dividend harvest setups: stocks with yield above `DIV_MIN_YIELD` and composite score above `DIV_MIN_SCORE` (both configurable in settings) whose stored ex-dividend date is today (UTC) or later, soonest first.
 
+### `GET /api/reports/insider-activity`
+
+Session cookie required; limited to 30 requests per minute. Stored Finviz insider trades across the whole US market (`insider_transactions`, source `finviz`) for the Insider Activity page (`/insider-activity`); it never calls Finviz. Query parameters: `days` (whole number 1 to 365, default 7), `min_value` (0 to 1e12 US dollars, default 0; a trade without a value is kept only at 0) and `txn_type` (at most 40 characters, letters and spaces only, for example `Buy`; omitted for every type); an out-of-range or malformed value is `422`.
+
+**Response:** `{ "status": "success", "finviz_enabled": true, "types": ["Buy", "Sale"], "data": [...] }`. `types` lists every trade type stored in the window, whatever the filters. Each `data` row, newest first: `ticker`, `insider`, `role`, `type`, `trade_date`, `price`, `shares`, `value`, `filing_url` (SEC Form 4 link or `null`), `list_name` (`"Portfolio"`, `"Watchlist"` or `null`) and `cluster_insiders` (for a `Buy` that belongs to a cluster buy, the most distinct insiders buying the ticker inside one 7-day window; otherwise `null`; counted over every stored buy, whatever the filters hide). Which types are stored is set by `FINVIZ_INSIDER_FEED`; `finviz_enabled` is `false` while Finviz is switched off.
+
 **Common response shape (all 7 reports)**
 
 ```json
@@ -1404,6 +1411,7 @@ A non-finite number (`Infinity`, `-Infinity`, `NaN`, `1e999`) anywhere in the bo
 | `NOTIFICATION_ROUTING` | Keys must be a registered source (`notifications.notification_engine.NOTIFICATION_SOURCES`, a non-dynamic `JOB_GRAPH` job id, or `scheduler_status`); each value an object whose keys are only `log_file`, `in_app`, `nextcloud_talk` and whose values are booleans (`notifications.notification_engine.validate_routing_map()`). `effective_routing()` also ignores an already-stored entry that is not an object, so one bad entry cannot stop that source's alerts |
 | `XRAY_TARGETS` | Sections and threshold keys must exist in `config.DEFAULT_CONFIG["XRAY_TARGETS"]`. The band sections (`market_development`, `regional_clusters`, `country_concentration`, `sector_targets`, `asset_class_targets`) take up to 100 entries of 1–64 characters, each `{min, max}` with a number from 0 to 100 or `null`. Threshold keys take a number or `null`: `*_pct` keys 0–100, `hhi_max` 0–1, others any finite number (`config.validate_xray_targets()`) |
 | `DATA_SOURCES` | The whole section: exactly the sources `lsedata` and `finviz`, each with exactly its keys (`enabled` a boolean; limits whole numbers from 0, meaning no limit, to 1,000,000,000 (`DATA_SOURCE_LIMIT_MAX`), except Finviz `calls_per_minute`, 1 to 15). Saved by the Save Data Sources button of the Data Sources card, which sends only this section; Yahoo Finance has no entry |
+| `FINVIZ_INSIDER_FEED` | Exactly the keys `BUY`, `SALE`, `OPTION_EXERCISE` and `PROPOSED_SALE`, each a boolean (defaults true, true, false, false); any other shape is `422`. Saved with the Insider Activity panel of Settings → Data Sources after a password step-up. A hand-edited `config.json` with another shape falls back to the defaults at load |
 | `META_SCORING` | Only `REGIME_WEIGHTS.{Bull,Chop,High Volatility}.{composite_score,ml_confidence,pattern,trap}` and `CRASH_VETO.MARKET_STRESS_THRESHOLD` (`DEFAULT_CONFIG`'s keys), each a number from 0 to 1, and `CRASH_VETO.HMM_MEAN_RETURN_FLOOR`, a number from -10 to 10 in percent per day (`config.validate_meta_scoring()`) |
 
 The credential endpoints are:
@@ -3180,6 +3188,8 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `GET` | `/api/reports/mean-reversion` | Oversold mean-reversion setups |
 | `GET` | `/api/reports/leaders` | Market leaders and laggards |
 | `GET` | `/api/reports/dividends` | Dividend harvest setups |
+| `GET` | `/api/reports/insider-activity` | Stored Finviz insider trades across the US market |
+| `GET` | `/api/markets/insider-buying` | Largest insider buys of the week (Markets card) |
 | `POST` | `/api/ml/trigger-backfill` | Build ML feature history |
 | `POST` | `/api/ml/trigger-training` | Train ML ensemble model |
 | `POST` | `/api/ml/trigger-inference` | Run daily ML predictions |
@@ -5407,6 +5417,12 @@ Session cookie required. Returns the newest stored session of the Sector & Indus
 | `market` | The whole market's return per period (`change_pct`, `perf_week`, `perf_month`, `perf_quarter`, `perf_half`, `perf_year`, `perf_ytd`), fractions; the sectors' returns weighted by market value at the start of the period; `null` when unknown |
 | `groups` | One row per sector (11) and industry (144): `group_type` (`sector` or `industry`), `name`, `sector` (an industry's sector; `null` when no stored company profile gives one), `market_cap` (USD), `stocks`, the seven returns above, the valuation and size figures `pe`, `forward_pe`, `peg`, `ps`, `pb`, `pc`, `pfcf`, `dividend_yield`, `eps_past_5y`, `eps_next_5y`, `sales_past_5y`, `short_float`, `analyst_rating` (1 strong buy to 5 strong sell), `avg_volume`, `rel_volume`, `volume`. Percentages are fractions; a figure Finviz does not give is `null` |
 | `rotation` | One entry per sector: `name` and `points`, oldest first, each `{session_date, x, y}` where `x` is the sector's quarter return minus the market's and `y` its month return minus the market's (fractions). The points cover the newest session and up to 20 earlier finished sessions that are stored |
+
+### `GET /api/markets/insider-buying`
+
+Session cookie required. The 10 largest `Buy` trades with a value of the last 7 days from the stored Finviz insider trades, for the Insider Buying card on the Markets page; it never calls Finviz.
+
+**Response:** `{ "status": "success", "finviz_enabled": true, "data": [{ "ticker", "role", "insider", "value", "trade_date", "list_name" }] }`, largest value first; `list_name` is `"Portfolio"`, `"Watchlist"` or `null`.
 
 ### `POST /api/markets/sector-performance/run`
 

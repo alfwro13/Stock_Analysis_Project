@@ -23,7 +23,7 @@ from finvizfinance.screener.custom import Custom
 from finvizfinance.screener.financial import Financial
 
 from config import load_config
-from constants import DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS, FINVIZ_MIN_REQUEST_INTERVAL_SECONDS, FINVIZ_SYMBOL_REDIRECTS_AS_LAYOUT
+from constants import DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS, FINVIZ_INSIDER_FEED_TYPES, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS, FINVIZ_MIN_REQUEST_INTERVAL_SECONDS, FINVIZ_SYMBOL_REDIRECTS_AS_LAYOUT
 from data_sources import health
 from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
 from data_sources.types import Dataset, Fetched, Market, QuoteSnapshot
@@ -46,7 +46,7 @@ MAX_BODY_BYTES = 4 * 1024 * 1024
 # The paths finvizfinance builds, as finviz serves them today: its old paths answer with two redirects, each a request finviz counts.
 PATH_REWRITES = {"/quote.ashx": "/stock", "/api/statement.ashx": "/api/statement", "/screener.ashx": "/screener/stocks", "/screener/etf": "/screener/etf",
                  "/forex_performance.ashx": "/forex/performance", "/futures_performance.ashx": "/futures/performance", "/news.ashx": "/news",
-                 "/groups.ashx": "/groups"}
+                 "/groups.ashx": "/groups", "/insidertrading": "/insidertrading"}
 # Yahoo ticker -> finviz symbol; data_sources.futures converts the price onto Yahoo's contract.
 FUTURES = {"ES=F": "ES", "NQ=F": "NQ", "YM=F": "YM", "RTY=F": "ER2", "CL=F": "CL", "BZ=F": "QA", "GC=F": "GC", "SI=F": "SI", "HG=F": "HG", "NIY=F": "NKD"}
 FOREX = {f"{pair}=X": pair for pair in ("AUDUSD", "EURGBP", "EURUSD", "GBPJPY", "GBPUSD", "NZDUSD", "USDCAD", "USDCHF", "USDJPY")}
@@ -74,6 +74,12 @@ REQUIRED_SNAPSHOT_FIELDS = ("Price", "Prev Close", "52W High", "52W Low", "Volum
 STATEMENT_KINDS = frozenset({"I", "B", "C"})
 STATEMENT_PERIODS = frozenset({"A", "Q"})
 # The earnings screener's furthest windows: together they cover the next 7 to 13 days, beyond the Earnings alert's look-ahead.
+INSIDER_URL = f"https://{HOST}/insidertrading"
+INSIDER_QUERIES = {  # finvizfinance's insider lists: the newest 200 trades of a kind, and the week's largest (from $100,000)
+    "latest buys": "?tc=1", "top week buys": "?or=-10&tv=100000&tc=1&o=-transactionValue",
+    "latest sales": "?tc=2", "top week sales": "?or=-10&tv=100000&tc=2&o=-transactionValue",
+    "latest": "", "top week": "?or=-10&tv=100000&tc=7&o=-transactionValue",
+}
 CALENDAR_PERIODS = ("This Week", "Next Week")
 _CALENDAR_TIMING = {"b": "BMO", "a": "AMC"}
 
@@ -551,25 +557,69 @@ def market_news_rows(frame: Optional[pd.DataFrame], fetched_at: float) -> list[d
     return rows
 
 
+def _insider_row(row: dict, reference: date) -> dict:
+    filed = nearest_year(str(row.get("SEC Form 4") or "").strip(), "%b %d %I:%M %p", reference)
+    return {
+        "insider": row.get("Insider Trading") or None,
+        "relationship": row.get("Relationship") or None,
+        "date": _iso_date(str(row.get("Date") or "").strip(), "%b %d '%y"),
+        "transaction": row.get("Transaction") or None,
+        "cost": _float(row.get("Cost")),
+        "shares": _float(row.get("#Shares")),
+        "value": _float(row.get("Value ($)")),
+        "shares_total": _float(row.get("#Shares Total")),
+        "filed_at": _eastern_to_epoch(filed) if filed else None,
+        "filing_url": row.get("SEC Form 4 Link") or None,
+        "insider_id": row.get("Insider_id") or None,
+    }
+
+
 def insider_rows(frame: Optional[pd.DataFrame], reference: date) -> list[dict]:
     """Form 4 transactions: trade date as ISO, filing time (`Dec 03 06:35 PM` Eastern, no year) as UTC epoch seconds."""
-    rows = []
-    for row in _records(frame):
-        filed = nearest_year(str(row.get("SEC Form 4") or "").strip(), "%b %d %I:%M %p", reference)
-        rows.append({
-            "insider": row.get("Insider Trading") or None,
-            "relationship": row.get("Relationship") or None,
-            "date": _iso_date(str(row.get("Date") or "").strip(), "%b %d '%y"),
-            "transaction": row.get("Transaction") or None,
-            "cost": _float(row.get("Cost")),
-            "shares": _float(row.get("#Shares")),
-            "value": _float(row.get("Value ($)")),
-            "shares_total": _float(row.get("#Shares Total")),
-            "filed_at": _eastern_to_epoch(filed) if filed else None,
-            "filing_url": row.get("SEC Form 4 Link") or None,
-            "insider_id": row.get("Insider_id") or None,
-        })
-    return rows
+    return [_insider_row(row, reference) for row in _records(frame)]
+
+
+def _feed_ticker(cell: Any) -> str:
+    """The ticker of a market-wide insider row from the cell's `data-boxover-ticker` attribute (or its link's `t=`): the cell's text repeats the first letter (`AAPI` for API)."""
+    holder = cell if cell.has_attr("data-boxover-ticker") else cell.find(attrs={"data-boxover-ticker": True})
+    ticker = holder["data-boxover-ticker"] if holder is not None else ""
+    if not ticker:
+        link = cell.find("a", href=True)
+        ticker = (parse_qs(urlsplit(link["href"]).query).get("t") or [""])[0] if link is not None else ""
+    ticker = ticker.strip().upper()
+    if not _SYMBOL.fullmatch(ticker):
+        raise ValueError("an insider row names no ticker")
+    return ticker
+
+
+def insider_feed_rows(soup: Any, reference: date) -> list[dict]:
+    """The rows of one market-wide insider list in the shape of `insider_rows()` plus `ticker`; raises FinvizParseError when the table is missing and ValueError when no row has a readable ticker."""
+    table = finviz_util.find_table_by_headers(soup, ["Ticker", "Owner", "Transaction"], INSIDER_URL, "insider trading table")
+    rows = table.find_all("tr")
+    header = [th.get_text(strip=True) for th in rows[0].find_all("th")]
+    columns = {"Owner": "Insider Trading"}
+    numbers = {"Cost", "#Shares", "Value ($)", "#Shares Total"}
+    found, listed = [], 0
+    for tr in rows[1:]:
+        cells = tr.find_all("td")
+        if len(cells) < len(header):
+            continue
+        listed += 1
+        try:
+            ticker = _feed_ticker(cells[header.index("Ticker")])
+        except ValueError:
+            continue
+        raw = {columns.get(name, name): finviz_util.number_convert(cell.get_text()) if name in numbers else cell.get_text(strip=True)
+               for name, cell in zip(header, cells)}
+        link = cells[-1].find("a")
+        raw["SEC Form 4 Link"] = link["href"] if link is not None and link.has_attr("href") else None
+        owner = cells[header.index("Owner")].find("a")
+        href = owner.get("href", "") if owner is not None else ""
+        raw["Insider_id"] = href.split("oc=")[1].split("&")[0] if "oc=" in href else None
+        found.append({"ticker": ticker, **_insider_row(raw, reference)})
+    if listed and not found:
+        raise ValueError("no insider row names a ticker")
+    return found
 
 
 def calendar_rows(frame: Optional[pd.DataFrame], reference: date) -> list[dict]:
@@ -808,6 +858,51 @@ def earnings_calendar(periods: tuple = CALENDAR_PERIODS) -> Optional[list[dict]]
     _record_answered(session, True)
     health.parse_ok(SOURCE)
     return rows
+
+
+class InsiderFeed(NamedTuple):
+    rows: list[dict]
+    failed: int
+
+
+def insider_lists(switches: dict) -> tuple[str, ...]:
+    """The lists the FINVIZ_INSIDER_FEED switches call for: buys and sales have their own lists, the other kinds only appear in the unfiltered ones."""
+    lists: list[str] = []
+    if switches.get("BUY"):
+        lists += ["latest buys", "top week buys"]
+    if switches.get("SALE"):
+        lists += ["latest sales", "top week sales"]
+    if switches.get("OPTION_EXERCISE") or switches.get("PROPOSED_SALE"):
+        lists += ["latest", "top week"]
+    return tuple(lists)
+
+
+def insider_feed(switches: dict) -> InsiderFeed:
+    """Insider trades of the whole US market from finviz's insider lists (one request per list, 200 rows), keeping the transaction kinds `switches` turn on, each trade once. A failed request, a cooling-down gate or a page that did not parse ends the round: `failed` counts the lists not read and the rows are those of the lists read before. Job threads only: the pacing does not fit a web request."""
+    wanted = {kind for key, kind in FINVIZ_INSIDER_FEED_TYPES.items() if switches.get(key)}
+    lists = insider_lists(switches)
+    reference = utc_to_exchange_local(datetime.now(timezone.utc), EXCHANGE).date()
+    found: dict[tuple, dict] = {}
+    with _gate_session() as session:
+        for done, name in enumerate(lists):
+            try:
+                rows = insider_feed_rows(finviz_util.web_scrap(INSIDER_URL + INSIDER_QUERIES[name]), reference)
+            except (FinvizError, FinvizNotListed, BreakerOpenError, GateBusyError) as e:
+                _record_answered(session, True, Dataset.INSIDER_TX.value)
+                logger.info("finviz insider list (%s): %s", name, str(e) or type(e).__name__)
+                return InsiderFeed(list(found.values()), len(lists) - done)
+            except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+                _record_answered(session, False, Dataset.INSIDER_TX.value)
+                logger.warning("finviz insider list (%s) did not parse (%s); finviz may have changed its pages", name, type(e).__name__)
+                health.parse_failed(SOURCE, LABEL)
+                return InsiderFeed(list(found.values()), len(lists) - done)
+            for row in rows:
+                if row["transaction"] in wanted and row["date"] and row["insider"] and row["shares"] is not None:
+                    found.setdefault((row["ticker"], row["date"], row["insider"], row["transaction"], row["shares"]), row)
+        _record_answered(session, True, Dataset.INSIDER_TX.value)
+    if lists:
+        health.parse_ok(SOURCE)
+    return InsiderFeed(list(found.values()), 0)
 
 
 def _is_positive(value: Any) -> bool:

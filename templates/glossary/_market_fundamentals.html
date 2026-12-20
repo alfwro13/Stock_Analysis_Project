@@ -166,6 +166,25 @@
                 <p>The figures are fetched from Finviz on a schedule during US market hours and only while Finviz is switched on in Settings → Data Sources; after the close the final figures of the day are kept. The separate <a href="/sector-trends">Sector Trends</a> report works from the app's own data instead (for example the average RSI of the sector's stocks).</p>
             </div>
 
+            <div class="term-box" id="insider-activity">
+                <span class="term-title">Insider Activity</span>
+                <p>The <strong>Insider Activity</strong> page (Reports menu) lists trades that company insiders made in their own company's shares, taken from Finviz's market-wide insider lists for the whole US market. An <strong>insider</strong> is a director, an officer or an owner of more than 10% of a company; they must report each trade to the SEC on <strong>Form 4</strong> within two business days, and the page links each trade to its filing.</p>
+                <p>Each row shows the ticker, the insider and their role, the type of trade, the date, the price, the number of shares and the value. Choose a period (1 to 365 days, 7 by default), a type and a minimum value to narrow the list. Tickers you hold or watch are marked Portfolio or Watchlist, and a <a href="#cluster-buy">cluster buy</a> is highlighted. Open-market buys and sales are stored by default; option exercises and Form 144 proposed sales (a notice of an intended sale, filed before it happens) can be switched on in Settings &rarr; Data Sources under Insider Activity. Insiders sell for many private reasons, so a sale says little; a purchase with their own money is the stronger signal.</p>
+                <p>The Data Source Collector stores the lists once per US trading day, and only while Finviz is switched on in Settings &rarr; Data Sources. The page shows what is stored, so it can lag a trade by a day or more. It sends no alerts; the <a href="#insider-buying">Insider Buying</a> card on the Markets page shows the week's largest buys.</p>
+            </div>
+
+            <div class="term-box" id="insider-buying">
+                <span class="term-title">Insider Buying</span>
+                <p>The <strong>Insider Buying</strong> card on the <a href="/markets#insider-buying">Markets page</a> lists the 10 largest <strong>insider buys</strong> (open-market purchases by a company's own directors and officers, reported on SEC Form 4) of the last 7 days across the US market, ranked by the dollar value of the trade. Each row shows the ticker, the insider's role, the value and the date, and the card links to the <a href="#insider-activity">Insider Activity</a> page for the full list with filters.</p>
+                <p>A large purchase means an insider put a lot of their own money into the company, which some investors read as confidence; it is a hint to research the company, not a reason to buy. The card is empty until the Data Source Collector has stored buys, which needs Finviz switched on and Buys selected under Insider Activity in Settings &rarr; Data Sources.</p>
+            </div>
+
+            <div class="term-box" id="cluster-buy">
+                <span class="term-title">Cluster Buy</span>
+                <p>A <strong>cluster buy</strong> is when two or more different insiders of the same company buy its shares within 7 days of each other. The <a href="#insider-activity">Insider Activity</a> page highlights these buys and shows how many insiders are in the cluster.</p>
+                <p>Several people who know the company well putting in their own money at about the same time is seen as a stronger sign than a single purchase, which can be routine or driven by one person's circumstances. It is still no guarantee: insiders can be wrong, and the trade is reported up to two business days after it happens.</p>
+            </div>
+
             <div class="term-box" id="sector-rotation-map">
                 <span class="term-title">Sector Rotation Map</span>
                 <p>The <strong>Sector Rotation Map</strong> shows which parts of the US market are gaining or losing strength compared with the market as a whole. Each bubble is one sector. How far to the right it sits is the sector's return over the last quarter minus the market's return over the same quarter; how high it sits is the same difference for the last month. The market's return is the sectors' returns added together, with each sector counting in proportion to its size at the start of the period.</p>

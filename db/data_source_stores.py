@@ -197,6 +197,22 @@ def save_insider_trades(ticker: str, source: str, seen_at: str, rows: list[tuple
             conn.close()
 
 
+def save_insider_feed(source: str, seen_at: str, rows: list[tuple]) -> int:
+    """A market-wide insider list as (ticker, then _INSIDER_SQL's columns without ticker, source and first_seen_at) rows, upserted onto the same keys as a quote page's trades; returns how many are new."""
+    conn = None
+    try:
+        conn = get_connection()
+        count = "SELECT COUNT(*) FROM insider_transactions WHERE source = ?"
+        before = conn.execute(count, (source,)).fetchone()[0]
+        conn.executemany(_INSIDER_SQL, [(ticker, source, *row, seen_at) for ticker, *row in rows])
+        new = conn.execute(count, (source,)).fetchone()[0] - before
+        conn.commit()
+        return new
+    finally:
+        if conn:
+            conn.close()
+
+
 def page_seen_since(ticker: str, source: str, seen_since: str) -> bool:
     """Whether the source's quote page for the ticker was fetched at or after seen_since (UTC stamp): a page fetch stores its insider table, even an empty one."""
     conn = None
@@ -234,6 +250,22 @@ def save_analyst_actions(ticker: str, source: str, seen_at: str, rows: list[tupl
         new = _upsert_rows(conn, "analyst_actions", ticker, source, _ANALYST_SQL, ((ticker, source, *row, seen_at) for row in rows))
         conn.commit()
         return new
+    finally:
+        if conn:
+            conn.close()
+
+
+def insider_trades_since(source: str, since_date: str) -> list[dict]:
+    """Every ticker's stored insider trades of one source dated on or after since_date (ISO), newest first."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT ticker, trade_date, insider, txn_type, shares, relationship, price, value, filing_url FROM insider_transactions "
+            "WHERE source = ? AND trade_date >= ? ORDER BY trade_date DESC, value DESC",
+            (source, since_date),
+        ).fetchall()
+        return [dict(row) for row in rows]
     finally:
         if conn:
             conn.close()

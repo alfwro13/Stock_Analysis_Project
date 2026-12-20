@@ -300,6 +300,18 @@ DATA_SOURCE_LIMIT_DEFAULTS = {                # config.json DATA_SOURCES: per-so
     "lsedata": {"enabled": False, "calls_per_minute": 60, "rows_per_day": 12_500_000, "concurrent_downloads": 1},
     "finviz": {"enabled": False, "calls_per_minute": 13},
 }
+FINVIZ_INSIDER_FEED_DEFAULTS = {              # config.json FINVIZ_INSIDER_FEED: which finviz market-wide insider lists the Data Source Collector stores (buys and sales by default)
+    "BUY": True, "SALE": True, "OPTION_EXERCISE": False, "PROPOSED_SALE": False,
+}
+FINVIZ_INSIDER_FEED_TYPES = {                 # FINVIZ_INSIDER_FEED switch -> the Transaction text finviz prints and insider_transactions.txn_type stores
+    "BUY": "Buy", "SALE": "Sale", "OPTION_EXERCISE": "Option Exercise", "PROPOSED_SALE": "Proposed Sale",
+}
+INSIDER_ACTIVITY_DEFAULT_DAYS = 7             # Insider Activity report: days of trades shown until the user picks another window
+INSIDER_ACTIVITY_MAX_DAYS = 365               # longest window the Insider Activity report accepts
+INSIDER_CLUSTER_MIN_INSIDERS = 2              # distinct insiders buying the same ticker within INSIDER_CLUSTER_DAYS that make a cluster buy
+INSIDER_CLUSTER_DAYS = 7                      # width in days of the window that counts a cluster buy
+INSIDER_BUYING_CARD_ROWS = 10                 # Markets page Insider Buying card: largest buys of the week listed
+INSIDER_BUYING_CARD_DAYS = 7                  # Markets page Insider Buying card: days of buys it covers
 DATA_SOURCE_LIMIT_MAX = 1_000_000_000         # highest value a saved Data Sources limit may take
 DATA_SOURCE_LIMIT_RANGES = {                  # limits with their own (lowest, highest): finviz is scraped anonymously at low volume, at least 4 s apart, so it has no "0 = no limit"
     "finviz": {"calls_per_minute": (1, 15)},
@@ -384,7 +396,7 @@ ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB = 1.5   # ... and after the load, where t
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.296" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.297" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

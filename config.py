@@ -10,7 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from constants import (
-    DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_LIMIT_DEFAULTS, DATA_SOURCE_LIMIT_MAX, DATA_SOURCE_LIMIT_RANGES,
+    DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_LIMIT_DEFAULTS, FINVIZ_INSIDER_FEED_DEFAULTS, DATA_SOURCE_LIMIT_MAX, DATA_SOURCE_LIMIT_RANGES,
     MCP_OAUTH_ACCESS_TOKEN_SECONDS, MCP_PUBLIC_HOST_MAX_CHARS, MCP_REMOTE_CIDRS_MAX, MCP_REPORTS_PER_HOUR_BOUNDS, MCP_REPORTS_PER_HOUR_DEFAULT, MCP_RESEARCH_LIMIT_BOUNDS, MCP_RESEARCH_LIMIT_DEFAULTS, MCP_TALK_MESSAGES_PER_HOUR_BOUNDS, MCP_TALK_MESSAGES_PER_HOUR_DEFAULT, MCP_WRITE_LIMIT_BOUNDS, MCP_WRITE_LIMIT_DEFAULTS,
 )
 
@@ -109,6 +109,7 @@ DEFAULT_CONFIG = {
     "MCP_RESEARCH_ENABLED": False,
     "MCP_RESEARCH_LIMITS": dict(MCP_RESEARCH_LIMIT_DEFAULTS),
     "DATA_SOURCES": {source: dict(limits) for source, limits in DATA_SOURCE_LIMIT_DEFAULTS.items()},
+    "FINVIZ_INSIDER_FEED": dict(FINVIZ_INSIDER_FEED_DEFAULTS),
     "MCP_DASH_MENU": [
         {"question": "Review my portfolio", "playbook": "review_portfolio"},
         {"question": "What changed since last week?", "playbook": "what_changed"},
@@ -838,6 +839,16 @@ def validate_data_sources(values) -> dict:
     return {source: dict(values[source]) for source in DATA_SOURCE_LIMIT_DEFAULTS}
 
 
+def validate_finviz_insider_feed(values) -> dict:
+    """Exactly the FINVIZ_INSIDER_FEED_DEFAULTS keys, each a bool."""
+    if not isinstance(values, dict) or set(values) != set(FINVIZ_INSIDER_FEED_DEFAULTS):
+        raise ValueError("FINVIZ_INSIDER_FEED must hold exactly " + ", ".join(FINVIZ_INSIDER_FEED_DEFAULTS))
+    for key, value in values.items():
+        if not isinstance(value, bool):
+            raise ValueError(f"FINVIZ_INSIDER_FEED.{key} must be true or false")
+    return {key: values[key] for key in FINVIZ_INSIDER_FEED_DEFAULTS}
+
+
 def _validate_per_hour(name: str, value, bounds) -> int:
     low, high = bounds
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
@@ -922,7 +933,7 @@ def _read_config(signature) -> dict:
             # Use Deep Copy so we don't mutate the global defaults dictionary
             merged_config = copy.deepcopy(DEFAULT_CONFIG)
             for key, val in data.items():
-                if key in ["NOTIFICATIONS", "SCHEDULING", "GHOSTFOLIO_ACCOUNTS", "UI_PREFERENCES", "FREETRADE_MAPPINGS", "POSITION_SIZING", "XRAY_TARGETS", "REGIME_TARGETS", "FILE_LOGGING", "REPORTS_DEFAULTS", "NOTIFICATION_ROUTING", "META_SCORING", "PERFORMANCE", "DATA_SOURCES"] and isinstance(val, dict):
+                if key in ["NOTIFICATIONS", "SCHEDULING", "GHOSTFOLIO_ACCOUNTS", "UI_PREFERENCES", "FREETRADE_MAPPINGS", "POSITION_SIZING", "XRAY_TARGETS", "REGIME_TARGETS", "FILE_LOGGING", "REPORTS_DEFAULTS", "NOTIFICATION_ROUTING", "META_SCORING", "PERFORMANCE", "DATA_SOURCES", "FINVIZ_INSIDER_FEED"] and isinstance(val, dict):
                     for sub_key, sub_val in val.items():
                         # Silently drop keys removed in later releases (backward compat).
                         if key == "SCHEDULING" and sub_key in DEPRECATED_SCHEDULE_KEYS:
@@ -1026,6 +1037,11 @@ def _read_config(signature) -> dict:
             except ValueError as e:
                 print(f"[WARNING] Invalid DATA_SOURCES in config.json ({e}). Using the default data source settings.")
                 merged_config["DATA_SOURCES"] = copy.deepcopy(DEFAULT_CONFIG["DATA_SOURCES"])
+            try:
+                merged_config["FINVIZ_INSIDER_FEED"] = validate_finviz_insider_feed(merged_config["FINVIZ_INSIDER_FEED"])
+            except ValueError as e:
+                print(f"[WARNING] Invalid FINVIZ_INSIDER_FEED in config.json ({e}). Using the default insider feed settings.")
+                merged_config["FINVIZ_INSIDER_FEED"] = dict(FINVIZ_INSIDER_FEED_DEFAULTS)
             if signature is not None:
                 _config_cache = (signature, pickle.dumps(merged_config, pickle.HIGHEST_PROTOCOL))
             return merged_config

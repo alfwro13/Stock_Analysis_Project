@@ -20,6 +20,7 @@
 8b. [ETF Crash-Alert Benchmark Resolution](#8b-etf-crash-alert-benchmark-resolution)
 8c. [Sector & Industry Performance](#8c-sector--industry-performance)
 8d. [Seasonal Radar](#8d-seasonal-radar)
+8e. [Insider Buying](#8e-insider-buying)
 9. [Index Detail Page Data Lifecycle](#9-index-detail-page-data-lifecycle)
 10. [API Endpoints](#10-api-endpoints)
 11. [Settings](#11-settings)
@@ -187,6 +188,10 @@ A section of the Markets page (`templates/partials/seasonal_radar.html`, `static
 
 ---
 
+## 8e. Insider Buying
+
+A card on the Markets page (`templates/partials/insider_buying.html`, `static/js/insider_buying.js`, anchor `#insider-buying`) listing the 10 largest open-market buys of the last 7 days across the US market (ticker, role, value, date; Portfolio and Watchlist tickers marked), from the Finviz insider trades the Data Source Collector stores. It reads `GET /api/markets/insider-buying` (`reports.insider_activity.week_top_buys()`), never calls Finviz, and links to the Insider Activity page (`assets/reports_page.md` §1b). The card is empty while no buys are stored: Finviz is off, or Buys is switched off in Settings → Data Sources → Insider Activity.
+
 ## 9. Index Detail Page Data Lifecycle
 
 `/index/{ticker}` (`templates/index_detail.html` + `pages.page_routes_macro.index_detail()`) shows an Intraday Pulse chart, a Macro Trend chart (2Y daily), and a Technicals & Risk panel (RSI/MACD/SMA/momentum/VaR/CVaR/sentiment from `quant_signals`).
@@ -217,6 +222,7 @@ See `assets/api_reference.md` §24 (Markets) for full request/response shapes. S
 | `DELETE /api/markets/registry/{ticker}` | Soft-disable a registry row |
 | `GET /api/markets/sector-performance` | Sector & Industry Performance figures for the panel |
 | `POST /api/markets/sector-performance/run` | Run Sector & Industry Performance now |
+| `GET /api/markets/insider-buying` | The week's 10 largest insider buys for the Insider Buying card |
 | `GET /api/seasonality/radar` | Seasonal Radar cards (`assets/seasonality.md`) |
 
 Refresh is page-traffic-driven, exactly like Market Pulse today — `GET /api/markets` computes `needs_refresh` per tile and fires a `fetch_and_save_pulse()` background task inline. A tile's `needs_refresh` covers only the ticker `resolve_tile()` picked, and the page draws a dual-instrument tile's spot and future as two cards, so the route also adds `markets.market_pulse.registry_tickers_needing_refresh(markets_engine.registry_lookup_tickers(), REFRESH_RATE)` — every registry spot and future ticker that is due and settled — to the same fetch (otherwise `ES=F`/`NQ=F`/`YM=F`/`RTY=F` would never be fetched by page traffic while NYSE is open and would show the stale stripes). There is no scheduler job for it; `scheduling.scheduler_manifest.JOB_GRAPH["markets_page_source"]` is a `non_job` entry for Workflow Monitor visibility.

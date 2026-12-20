@@ -25,7 +25,7 @@ from ops.backup_engine import check_local_backup_path, check_nfs_path, check_nfs
 from config import (
     BASE_DIR, DATA_DIR, DB_PATH, FUNDAMENTALS_DIR, HISTORICAL_DIR,
     INTRADAY_DIR, PORTFOLIO_PATH, WATCHLIST_PATH, load_config,
-    mcp_public_host_overlaps_allowed_hosts, update_config_atomic, validate_mcp_public_host, validate_mcp_remote_cidrs, validate_meta_scoring, validate_data_sources,
+    mcp_public_host_overlaps_allowed_hosts, update_config_atomic, validate_mcp_public_host, validate_mcp_remote_cidrs, validate_meta_scoring, validate_data_sources, validate_finviz_insider_feed,
     validate_xray_targets,
 )
 from constants import (
@@ -531,13 +531,15 @@ class SettingsConfig(FiniteModel):
     XRAY_TARGETS: Optional[dict] = None
     META_SCORING: Optional[dict] = None
     DATA_SOURCES: Optional[dict] = None
+    FINVIZ_INSIDER_FEED: Optional[dict] = None
     FILE_LOGGING: Optional[FileLoggingConfig] = None
 
-    _finite_free_form = field_validator("NOTIFICATION_ROUTING", "XRAY_TARGETS", "META_SCORING", "DATA_SOURCES")(reject_non_finite)
+    _finite_free_form = field_validator("NOTIFICATION_ROUTING", "XRAY_TARGETS", "META_SCORING", "DATA_SOURCES", "FINVIZ_INSIDER_FEED")(reject_non_finite)
     _routing_shape = field_validator("NOTIFICATION_ROUTING")(validate_routing_map)
     _xray_shape = field_validator("XRAY_TARGETS")(validate_xray_targets)
     _meta_scoring_shape = field_validator("META_SCORING")(validate_meta_scoring)
     _data_sources_shape = field_validator("DATA_SOURCES")(validate_data_sources)
+    _finviz_insider_feed_shape = field_validator("FINVIZ_INSIDER_FEED")(validate_finviz_insider_feed)
     _mcp_public_host = field_validator("MCP_PUBLIC_HOST")(validate_mcp_public_host)
     _mcp_remote_cidrs = field_validator("MCP_REMOTE_ALLOWED_CIDRS")(validate_mcp_remote_cidrs)
 
@@ -745,6 +747,16 @@ def get_sector_performance():
     from markets.sector_performance_engine import assemble_payload
     try:
         return JSONResponse(content={"status": "success", "data": assemble_payload()})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.get("/markets/insider-buying")
+def get_insider_buying():
+    from constants import INSIDER_BUYING_CARD_DAYS, INSIDER_BUYING_CARD_ROWS
+    from reports.insider_activity import week_top_buys
+    try:
+        return JSONResponse(content={"status": "success", "data": week_top_buys(INSIDER_BUYING_CARD_DAYS, INSIDER_BUYING_CARD_ROWS)})
     except Exception as e:
         return _error_500(e)
 

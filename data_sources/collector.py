@@ -1,11 +1,12 @@
 # GUI name: "Data Source Collector". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
-"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar, the LSE Data symbols of UK Portfolio/Watchlist tickers (verified weekly) and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events, the UK ones' dividends and, monthly, annual statements. A page's daily bars fill the sessions Yahoo has no bar for."""
+"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar and insider lists (the kinds FINVIZ_INSIDER_FEED switches on), the LSE Data symbols of UK Portfolio/Watchlist tickers (verified weekly) and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events, the UK ones' dividends and, monthly, annual statements. A page's daily bars fill the sessions Yahoo has no bar for."""
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import pandas as pd
 
+from config import load_config
 from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_SYMBOL_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
 from data_sources import bar_fills, dividends, earnings, finviz, lsedata, statements, yields
 from data_sources.registry import DAILY_BARS_ORDER, market_of
@@ -89,10 +90,13 @@ def _filed_at(epoch: Optional[float]) -> Optional[str]:
     return store.utc_stamp(datetime.fromtimestamp(epoch, timezone.utc)) if epoch is not None else None
 
 
+def _insider_row(r: dict) -> tuple:
+    return (r["date"], r["insider"], r["transaction"], r["shares"], r["relationship"], r["cost"], r["value"],
+            r["shares_total"], _filed_at(r["filed_at"]), r["filing_url"])
+
+
 def _insider_rows(page: finviz.QuotePage) -> list[tuple]:
-    return [(r["date"], r["insider"], r["transaction"], r["shares"], r["relationship"], r["cost"], r["value"],
-             r["shares_total"], _filed_at(r["filed_at"]), r["filing_url"])
-            for r in page.insider if r["date"] and r["insider"] and r["transaction"] and r["shares"] is not None]
+    return [_insider_row(r) for r in page.insider if r["date"] and r["insider"] and r["transaction"] and r["shares"] is not None]
 
 
 def _millions(value: Optional[float]) -> Optional[float]:
@@ -119,6 +123,7 @@ def _empty_counts() -> dict:
     return {"tickers": 0, "stored": 0, "not_listed": 0, "skipped_not_listed": 0, "skipped_redirected": 0, "unverified": 0, "failed": 0,
             "snapshots": 0, "analyst_actions": 0, "insider_transactions": 0, "earnings_events": 0, "stopped": None,
             "bar_gaps": 0, "bars_filled": 0, "bar_tickers_filled": 0, "bar_gaps_left": 0, "finviz_off": None, "calendar_dates": None, "calendar_failed": False,
+            "insider_feed_rows": None, "insider_feed_new": 0, "insider_feed_failed": 0,
             "ran": False, "symbols_checked": 0, "symbols_verified": 0, "symbols_failed": 0, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None,
             "statements_stored": 0, "statements_failed": 0, "dividends_stored": 0, "dividends_failed": 0, "yields_stored": 0, "yields_failed": 0}
 
@@ -247,6 +252,20 @@ def _collect_finviz(tickers: list[str], counts: dict) -> None:
     listed = earnings.collect_finviz_calendar(datetime.now(timezone.utc))
     counts["calendar_dates"] = listed
     counts["calendar_failed"] = listed is None
+    _collect_insider_feed(counts)
+
+
+def _collect_insider_feed(counts: dict) -> None:
+    """The market-wide insider lists the FINVIZ_INSIDER_FEED switches ask for, into insider_transactions beside the quote pages' trades; nothing is fetched while every switch is off."""
+    switches = load_config()["FINVIZ_INSIDER_FEED"]
+    if not finviz.insider_lists(switches) or _finviz_unavailable():
+        return
+    feed = finviz.insider_feed(switches)
+    counts["insider_feed_failed"] = feed.failed
+    if feed.rows:
+        counts["insider_feed_new"] = stores.save_insider_feed(SOURCE, store.utc_stamp(datetime.now(timezone.utc)),
+                                                              [(r["ticker"], *_insider_row(r)) for r in feed.rows])
+    counts["insider_feed_rows"] = len(feed.rows)
 
 
 def symbol_check_due(ticker: str, now: datetime) -> bool:
@@ -338,7 +357,7 @@ def _collect_statements(tickers: list[str], counts: dict) -> None:
 
 
 def run_collector(tickers: Optional[list[str]] = None) -> dict:
-    """One pass on a job thread (finviz pacing is several seconds per request): finviz quote pages for the US Portfolio/Watchlist and its earnings calendar, then LSE Data earnings events for the UK and US Portfolio/Watchlist; each source's part is skipped while it is switched off and stops when it starts a cooldown."""
+    """One pass on a job thread (finviz pacing is several seconds per request): finviz quote pages for the US Portfolio/Watchlist, its earnings calendar and its market-wide insider lists, then LSE Data earnings events for the UK and US Portfolio/Watchlist; each source's part is skipped while it is switched off and stops when it starts a cooldown."""
     counts = _empty_counts()
     reason = unavailable()
     if reason:
@@ -361,7 +380,7 @@ def run_collector(tickers: Optional[list[str]] = None) -> dict:
 
 
 def trouble(counts: dict) -> bool:
-    return bool(counts["failed"] or counts["unverified"] or counts["stopped"] or counts["calendar_failed"] or counts["bar_gaps_left"]
+    return bool(counts["failed"] or counts["unverified"] or counts["stopped"] or counts["calendar_failed"] or counts["insider_feed_failed"] or counts["bar_gaps_left"]
                 or counts["symbols_failed"] or counts["lsedata_failed"] or counts["statements_failed"] or counts["dividends_failed"] or counts["yields_failed"] or counts["lsedata_stopped"])
 
 
@@ -390,6 +409,10 @@ def summary(counts: dict) -> str:
             text += ", finviz earnings calendar failed"
         elif counts["calendar_dates"] is not None:
             text += f", finviz earnings calendar: {counts['calendar_dates']} upcoming dates"
+        if counts["insider_feed_rows"] is not None:
+            text += f", finviz market-wide insider trades: {counts['insider_feed_rows']} read ({counts['insider_feed_new']} new)"
+            if counts["insider_feed_failed"]:
+                text += f", {counts['insider_feed_failed']} insider list(s) failed"
         parts = [text]
     if counts["lsedata_off"]:
         parts.append(f"LSE Data skipped ({counts['lsedata_off']})")
