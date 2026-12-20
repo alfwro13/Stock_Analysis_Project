@@ -361,6 +361,10 @@
                 </div>
             </div>
             <div class="form-group">
+                <label><abbr title="CPU cores kept free for the web server and database while models train; every model fit uses the rest, at least one. Applies from the next fit, no restart needed.">Cores Left Free</abbr> <span class="text-muted text-xs">(this host has {{ host_cores }})</span></label>
+                <input type="number" id="CPU_RESERVED_CORES" class="form-control w-130" min="0" max="{{ cpu_reserved_cores_max }}" value="{{ config.CPU_RESERVED_CORES | default(1) }}">
+            </div>
+            <div class="form-group">
                 <label><abbr title="Excluded from every Yahoo Finance-touching fetch app-wide (portfolio, watchlist, X-ray, Trap Monitor, Insider Alerts, etc). Treasury Bill (TBILL-*) and Pension (PENSION-*) synthetic tickers are always excluded automatically and never need to be listed here.">Ignored Tickers</abbr> <span class="text-muted text-xs">(comma-separated, e.g. GBP, USD, 0P00018XAR.L)</span></label>
                 <input type="text" id="IGNORED_TICKERS" class="form-control" value="{{ config.IGNORED_TICKERS | join(', ') if config.IGNORED_TICKERS else '' }}">
             </div>

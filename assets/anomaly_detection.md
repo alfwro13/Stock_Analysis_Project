@@ -108,14 +108,14 @@ IsolationForest(
     n_estimators    = 100,
     contamination   = 0.05,
     random_state    = 42,
-    n_jobs          = -1,
+    n_jobs          = compute_threads(),
 )
 ```
 
 - **`n_estimators = 100`**: 100 isolation trees. Sufficient for stable anomaly scores on ~250-row datasets. Higher values show diminishing returns beyond 100 trees.
 - **`contamination = 0.05`**: The algorithm expects 5% of training observations to be anomalous. This is a soft prior — it sets the decision boundary, not a hard label. For financial daily data, 5% ≈ 12 anomalous days per year, which is empirically reasonable (earnings, macro shocks, halts).
 - **`random_state = 42`**: Ensures reproducible training output. Models trained on the same data always produce the same scores.
-- **`n_jobs = -1`**: Parallelises tree construction across all available CPU cores.
+- **`n_jobs = compute_threads()`**: Parallelises tree construction across the host's CPU cores minus **Cores Left Free** (`CPU_RESERVED_CORES`, default 1), at least one.
 
 Each ticker has its own independent model. There is no cross-ticker or cross-sector model. This is intentional: a 3% daily move is anomalous for a utility stock but unremarkable for a speculative small-cap. Per-ticker models capture the correct baseline.
 

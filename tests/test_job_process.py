@@ -37,6 +37,12 @@ def _child(code: str) -> list[str]:
     return [sys.executable, "-c", code]
 
 
+@pytest.fixture(autouse=True)
+def _no_real_nice():
+    with patch.object(proc.os, "nice") as nice:
+        yield nice
+
+
 @pytest.fixture
 def fast_poll():
     with patch.object(proc, "CHILD_JOB_WATCHDOG_POLL_SECONDS", 0.05):
@@ -427,3 +433,28 @@ def test_the_child_ignores_only_yfinances_bool_inversion_warning():
         warnings.warn_explicit(text, DeprecationWarning, "engine.py", 1, module="quant.engine")
         warnings.warn_explicit("Ticker.news is deprecated", DeprecationWarning, "base.py", 1, module="yfinance.base")
     assert [(str(w.message)[:9], w.filename) for w in caught] == [("Bitwise i", "engine.py"), ("Ticker.ne", "base.py")]
+
+
+def test_child_main_lowers_its_priority_by_the_child_nice_value(_no_real_nice):
+    with _stdin(), patch.object(proc, "open", mock_open(), create=True), \
+            patch.object(proc.logging, "basicConfig"), \
+            patch("ml.ml_training_engine.train_global_ml_model", return_value=True), \
+            patch("ml.ml_training_engine.train_quantile_models", return_value=True):
+        assert proc.child_main() == 0
+    _no_real_nice.assert_called_once_with(proc.CHILD_JOB_NICE)
+
+
+def test_supervise_launches_the_child_with_the_thread_library_caps(fast_poll):
+    seen = {}
+    real_popen = proc.subprocess.Popen
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs["env"])
+        return real_popen(*args, **kwargs)
+
+    with patch.object(proc, "_CHILD_COMMAND", _child("pass")), \
+            patch.object(proc, "thread_library_env", return_value={"OMP_NUM_THREADS": "3", "OPENBLAS_NUM_THREADS": "3", "MKL_NUM_THREADS": "3"}), \
+            patch.object(proc.subprocess, "Popen", side_effect=spy):
+        proc._supervise(JOB, "Test", {})
+    assert seen["OMP_NUM_THREADS"] == "3"
+    assert seen["PYTHONUNBUFFERED"] == "1"

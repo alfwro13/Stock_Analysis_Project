@@ -264,6 +264,7 @@ async function saveSettings(silent = false) {
         "SERVER_URL": document.getElementById('SERVER_URL').value,
         "PORT": parseInt(document.getElementById('PORT').value),
         "BIND_HOST": document.getElementById('BIND_HOST').value.trim(),
+        "CPU_RESERVED_CORES": parseInt(document.getElementById('CPU_RESERVED_CORES').value, 10),
         "COOKIE_SECURE": document.getElementById('COOKIE_SECURE').value,
         "ALLOWED_HOSTS": document.getElementById('ALLOWED_HOSTS').value.split(',').map(s => s.trim()).filter(Boolean),
         "SCRAPER_ALLOWED_HOSTS": document.getElementById('SCRAPER_ALLOWED_HOSTS').value.split(',').map(s => s.trim()).filter(Boolean),

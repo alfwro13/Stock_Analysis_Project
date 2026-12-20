@@ -1441,6 +1441,8 @@ Request-path hardening keys. `BIND_HOST`, `ALLOWED_HOSTS`, `COOKIE_SECURE`, `FRA
 | `MCP_REMOTE_ALLOWED_CIDRS` | List of 1 to 16 networks, IPv4 or IPv6, no host bits (default `["160.79.104.0/21"]`) | Peer addresses allowed to call `/mcp`, `/oauth/token`, `/oauth/revoke` and the two `/.well-known/` routes on the public host; any other address gets `403`. An empty list or a bad entry is `422`. |
 | `SCRAPER_ALLOWED_HOSTS` | List of exact host names or IP addresses (no ranges, no wildcards; empty by default) | Hosts the Account Price Scraper may fetch even though they resolve to a private, loopback or link-local address. Any port on a listed host is allowed; the URL must still be `https://`. Settings → Core System & Currencies → Account Price Scraper Allowed Hosts. |
 
+`CPU_RESERVED_CORES` (Settings → Core System & Currencies → Cores Left Free) is an integer from 0 to 64, default 1: the number of CPU cores kept free for the web server and database while models train. Every model fit uses the host's remaining cores, at least one. It applies from the next fit, with no restart.
+
 Invalid values are rejected with 422.
 
 **Request body** — all fields optional, send only what you want to change
@@ -1450,6 +1452,7 @@ Invalid values are rejected with 422.
   "SERVER_URL": "http://192.0.2.100",
   "PORT": 8090,
   "BIND_HOST": "0.0.0.0",
+  "CPU_RESERVED_CORES": 1,
   "ALLOWED_HOSTS": ["stock.example.com", "192.0.2.70"],
   "COOKIE_SECURE": "auto",
   "FRAME_ANCESTORS": ["https://ha.example.com"],

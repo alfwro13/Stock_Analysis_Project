@@ -83,6 +83,7 @@ DEFAULT_CONFIG = {
     "YAHOO_USE_IPV6": False,
     "PORT": 8090,
     "BIND_HOST": "0.0.0.0",
+    "CPU_RESERVED_CORES": 1,
     "ALLOWED_HOSTS": ["localhost", "127.0.0.1"],
     "SCRAPER_ALLOWED_HOSTS": [],
     "COOKIE_SECURE": "auto",

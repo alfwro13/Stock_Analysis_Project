@@ -161,6 +161,16 @@ def test_search_draws_the_configured_iteration_budget():
     assert [c.kwargs["n_iter"] for c in search.call_args_list] == [ML_TRAINING_SEARCH_ITERATIONS] * 2
 
 
+def test_search_estimators_use_the_compute_threads_while_the_searches_stay_single_process():
+    from ml import ml_training_engine as engine
+
+    with patch.object(engine, "RandomizedSearchCV") as search, patch.object(engine, "compute_threads", return_value=3):
+        search.return_value.best_score_ = 0.3
+        engine._search_hyperparameters(pd.DataFrame({"a": [0, 1]}), pd.Series([0, 1]), [])
+    assert [c.kwargs["estimator"].n_jobs for c in search.call_args_list] == [3, 3]
+    assert [c.kwargs["n_jobs"] for c in search.call_args_list] == [1, 1]
+
+
 def test_classifier_target_labels_beating_the_dates_median_return_and_drops_unresolved_rows():
     from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS

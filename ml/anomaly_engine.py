@@ -13,6 +13,7 @@ from sklearn.ensemble import IsolationForest
 from config import ANOMALY_MODELS_DIR
 from data_sources.bar_fills import first_open_days
 from db.database import get_connection
+from helpers.cpu_helpers import compute_threads
 from ml.model_compatibility_engine import dump_sklearn_artifact, load_sklearn_artifact
 from utils import clamp_beta, safe_ticker_filename
 
@@ -178,7 +179,7 @@ class AnomalyEngine:
             n_estimators=_N_ESTIMATORS,
             contamination=_CONTAMINATION,
             random_state=42,
-            n_jobs=-1,
+            n_jobs=compute_threads(),
         )
         model.fit(X)
 
