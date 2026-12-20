@@ -1428,6 +1428,9 @@ table.table tr.insider-cluster-row > td { background-color: #2a2000; }
 .wf-conflict-info { border-left-color: #4da6ff; }
 .wf-conflict-type { text-transform: uppercase; font-size: var(--font-size-badge); font-weight: 700; letter-spacing: 0.5px; color: #ddd; white-space: nowrap; }
 .wf-conflict-msg { font-size: var(--font-size-secondary); color: #ccc; }
+.wf-proposal-heading { font-size: var(--font-size-h3); margin: 10px 0 6px; }
+.wf-proposal-moves { font-size: var(--font-size-body); color: #ddd; margin-bottom: 6px; }
+.wf-proposal-question { font-size: var(--font-size-body); font-weight: 600; margin: 10px 0 0; }
 .wf-dot.wf-cyan { background: #00bcd4; }
 .wf-dot.wf-purple { background: #ab47bc; }
 
@@ -1756,6 +1759,9 @@ div.DTCR_pointer {
 .jst-subtitle { font-size: var(--font-size-form); color: #888; }
 .jst-toolbar .btn, .jst-toolbar-label { font-size: var(--font-size-btn); }
 .jst-status { font-size: var(--font-size-form); color: #aaa; min-height: 1.4em; margin-bottom: 4px; }
+.jst-proposal { background: #161616; border: 1px solid #333; border-left: 4px solid #2f6fd6; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; max-height: 40vh; overflow-y: auto; }
+.jst-proposal-intro, .jst-proposal-result { font-size: var(--font-size-secondary); color: #aaa; }
+.jst-proposal-result:empty { display: none; }
 .jst-sticky { position: sticky; top: 0; z-index: 20; background-color: #121212; border-bottom: 1px solid #222; }
 .jst-chart-wrap { flex: 1; min-width: 0; overflow-x: auto; }
 .jst-chart { min-width: 720px; }

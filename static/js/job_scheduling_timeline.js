@@ -24,6 +24,7 @@
         noHistory: "rgba(120, 120, 120, 0.12)",
     };
     const MOBILE_BP = 768;
+    const PROPOSAL_ACK_MS = 1500;
     const ROW_PX = 56;
     const FREQUENT_H = 0.7;
     const ALL_ARROWS_MAX_MS = 2 * 86400000;
@@ -44,7 +45,7 @@
     const FOCUS_SPAN_MS = 6 * 3600000;
     const CACHE_TTL_MS = 5 * 60 * 1000;
 
-    const state = { start: null, view: "day", data: null, rows: [], fig: null, selected: null, focus: null, hideFrequent: false, separators: [] };
+    const state = { start: null, view: "day", data: null, rows: [], fig: null, selected: null, focus: null, hideFrequent: false, separators: [], proposal: null };
     const cache = new Map();
     const chartEl = document.getElementById("jstChart");
     const axisEl = document.getElementById("jstAxis");
@@ -144,7 +145,9 @@
             if (j.row === "frequent" && state.hideFrequent) return;
             if (lastGroup !== null && j.group !== lastGroup) separators.push(top);
             lastGroup = j.group;
-            add({ key: `job:${j.id}`, text: j.label, job: j.id, h: j.row === "frequent" ? FREQUENT_H : 1 });
+            const move = state.proposal ? state.proposal.moves.find((m) => m.job_id === j.id) : null;
+            const text = move ? `${move.from}→${move.to} ${j.label}` : j.label;
+            add({ key: `job:${j.id}`, text, job: j.id, h: j.row === "frequent" ? FREQUENT_H : 1 });
         });
         state.separators = separators;
         state.rows = rows;
@@ -195,7 +198,7 @@
             const lines = [
                 `<b>${escapeHtml(job.label || b.job_id)}</b>`,
                 `Scheduled start: ${escapeHtml(b.start)}`,
-                `Expected end: ${escapeHtml(b.end)} (${escapeHtml(fmtDur(job.avg_duration_sec))})`,
+                `Expected end: ${escapeHtml(b.end)} (latest run ${escapeHtml(fmtDur(job.planned_duration_sec))})`,
             ];
             if (job.recent_max_sec) lines.push(`Recent longest run: ${escapeHtml(fmtDur(job.recent_max_sec))}`);
             b.overlap_with.forEach((id) => lines.push(escapeHtml(overlapMessage(b.job_id, id, jobs))));
@@ -259,7 +262,7 @@
         if (!state.hideFrequent) {
             const bands = d.bands.filter((b) => rowIndex[`job:${b.job_id}`]).map((b) => ({
                 row: rowIndex[`job:${b.job_id}`], start: b.start, end: b.end,
-                hover: `<b>${escapeHtml((jobs[b.job_id] || {}).label || b.job_id)}</b><br>${escapeHtml(String(b.fires))} runs, ${escapeHtml(hm(b.start))} – ${escapeHtml(hm(b.end))}<br>Typical run: ${escapeHtml(fmtDur((jobs[b.job_id] || {}).avg_duration_sec))}`,
+                hover: `<b>${escapeHtml((jobs[b.job_id] || {}).label || b.job_id)}</b><br>${escapeHtml(String(b.fires))} runs, ${escapeHtml(hm(b.start))} – ${escapeHtml(hm(b.end))}<br>Latest run: ${escapeHtml(fmtDur((jobs[b.job_id] || {}).planned_duration_sec))}`,
                 custom: { kind: "job", job: b.job_id },
             }));
             traces.push(barTrace("High-frequency band", bands, BLOCK, { marker: { color: COLORS.band } }));
@@ -650,7 +653,8 @@
             addRow(content, "Scheduled start", block.start);
             addRow(content, "Expected end", block.end);
         }
-        addRow(content, "Expected duration", fmtDur(job.avg_duration_sec));
+        addRow(content, "Latest run time", fmtDur(job.planned_duration_sec));
+        addRow(content, "Average run time", fmtDur(job.avg_duration_sec));
         addRow(content, "Recent longest run", fmtDur(job.recent_max_sec));
         const runs = state.data.runs.filter((r) => r.job_id === jobId);
         if (runs.length) {
@@ -695,9 +699,15 @@
         return start || "";
     }
 
+    function proposalOverrides() {
+        return state.proposal ? JSON.stringify(Object.fromEntries(state.proposal.moves.map((m) => [m.job_id, m.to]))) : null;
+    }
+
     async function fetchWeek(start) {
         const params = new URLSearchParams({ days: "7" });
         if (start) params.set("start", start);
+        const overrides = proposalOverrides();
+        if (overrides) params.set("overrides", overrides);
         const resp = await fetch(`/api/workflow-monitor/timeline?${params}`);
         const data = await resp.json();
         if (data.status !== "success") throw new Error("Request failed.");
@@ -705,6 +715,7 @@
     }
 
     function getWeek(start, force) {
+        if (state.proposal) return fetchWeek(start);
         const key = weekKey(start);
         const hit = cache.get(key);
         if (force || !hit || Date.now() - hit.at > CACHE_TTL_MS) {
@@ -728,9 +739,10 @@
             state.start = data.window.start.slice(0, 10);
             document.getElementById("jstTz").textContent = data.timezone;
             const problems = data.dependencies.filter((dep) => problemOf(dep) === "violation").length;
-            setStatus(`Week of ${state.start}: ${data.jobs.length} jobs, ${problems} dependency problem(s) in view.`);
+            const shown = state.proposal ? "proposed start times" : "configured start times";
+            setStatus(`Week of ${state.start} with the ${shown}: ${data.jobs.length} jobs, ${problems} dependency problem(s) in view.`);
             render();
-            [-7, 7].forEach((days) => getWeek(shiftDate(state.start, days), false).catch(() => {}));
+            if (!state.proposal) [-7, 7].forEach((days) => getWeek(shiftDate(state.start, days), false).catch(() => {}));
         } catch (e) {
             setStatus("Failed to load the Job Scheduling Timeline.");
         }
@@ -751,6 +763,74 @@
     document.getElementById("jstNext").addEventListener("click", () => shiftWeek(7));
     document.getElementById("jstNow").addEventListener("click", () => { state.start = null; load(false); });
     document.getElementById("jstRefresh").addEventListener("click", () => load(true));
+
+    const proposalEl = document.getElementById("jstProposal");
+    const proposalResult = document.getElementById("jstProposalResult");
+
+    function closeProposal() {
+        state.proposal = null;
+        proposalEl.classList.add("d-none");
+        load(false);
+    }
+
+    async function showProposal() {
+        setStatus("Working out new start times…");
+        let proposal;
+        try {
+            proposal = await wfFetchProposal();
+        } catch (e) {
+            setStatus("Failed to work out new start times.");
+            return;
+        }
+        state.proposal = proposal;
+        wfRenderProposal(document.getElementById("jstProposalBody"), proposal);
+        document.getElementById("jstProposalYes").classList.toggle("d-none", !proposal.moves.length);
+        document.getElementById("jstProposalNo").textContent = proposal.moves.length ? "No" : "Close";
+        proposalResult.replaceChildren();
+        proposalEl.classList.remove("d-none");
+        load(true);
+    }
+
+    function settingsLink(times) {
+        const pairs = Object.entries(times).map(([id, value]) => `${id}=${value}`).join(",");
+        const a = document.createElement("a");
+        a.href = `/settings?${new URLSearchParams({ [WF_SCHEDULE_QUERY]: pairs })}#workflow-monitor-card`;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.className = "btn btn-sm btn-primary";
+        a.textContent = "Open Settings with these times";
+        return a;
+    }
+
+    function acceptProposal() {
+        const times = wfProposalTimes(state.proposal);
+        document.getElementById("jstProposalYes").classList.add("d-none");
+        document.getElementById("jstProposalNo").textContent = "Close";
+        proposalResult.textContent = "Sending the times to Settings…";
+        const channel = "BroadcastChannel" in window ? new BroadcastChannel(WF_SCHEDULE_CHANNEL) : null;
+        const id = `${Date.now()}-${Math.random()}`;
+        let answered = false;
+        const fallback = () => {
+            if (answered) return;
+            answered = true;
+            if (channel) channel.close();
+            proposalResult.replaceChildren(document.createTextNode("No open Settings page took the times. "), settingsLink(times));
+        };
+        if (!channel) return fallback();
+        channel.onmessage = (event) => {
+            const msg = event.data || {};
+            if (msg.type !== "applied" || msg.id !== id || answered) return;
+            answered = true;
+            channel.close();
+            proposalResult.textContent = `${msg.count} start time(s) filled in on the open Settings page. Press Save there to keep them.`;
+        };
+        channel.postMessage({ type: "apply", id, times });
+        setTimeout(fallback, PROPOSAL_ACK_MS);
+    }
+
+    document.getElementById("jstResolve").addEventListener("click", showProposal);
+    document.getElementById("jstProposalYes").addEventListener("click", acceptProposal);
+    document.getElementById("jstProposalNo").addEventListener("click", closeProposal);
     document.getElementById("jstPanelClose").addEventListener("click", closePanel);
     document.getElementById("jstHideFrequent").addEventListener("change", (e) => {
         state.hideFrequent = e.target.checked;

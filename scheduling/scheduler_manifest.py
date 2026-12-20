@@ -62,8 +62,8 @@ JOB_GRAPH: dict[str, dict] = {
     "macro_actuals_job":              {"label": "Macro Actuals Fill",                             "category": "macro",       "engine": "macro/macro_actuals_engine.py",       "produces": ["macro_calendar"],                                             "consumes": ["macro_calendar", "lsedata_data"],                                                   "settings_anchor": "macro-data-card"},
     "earnings_alert_job":             {"label": "Portfolio Earnings Alerts",                      "category": "alert",       "engine": "alerts/earnings_engine.py",            "produces": [],                                                             "consumes": ["portfolio", "yahoo_price_data"],                                    "settings_anchor": "alerts-briefings-card"},
     "mcp_pairing_window_check_job":   {"label": "MCP Pairing Window Check",                       "category": "alert",       "engine": "mcp_server/oauth.py",           "produces": [],                                                             "consumes": ["mcp_oauth_requests"],                                               "settings_anchor": "mcp-server-card"},
-    "insider_alert_job":              {"label": "Insider Trading Alerts",                         "category": "alert",       "engine": "alerts/insider_engine.py",             "produces": ["data_source_stores"],                                        "consumes": ["data_source_stores", "portfolio", "watchlist_items", "yahoo_price_data"],                                    "settings_anchor": "alerts-briefings-card"},
-    "analyst_alert_job":              {"label": "Analyst Action Alerts",                          "category": "alert",       "engine": "alerts/analyst_engine.py",             "produces": ["data_source_stores"],                                        "consumes": ["data_source_stores", "portfolio", "watchlist_items", "yahoo_price_data"],                                    "settings_anchor": "alerts-briefings-card"},
+    "insider_alert_job":              {"label": "Insider Trading Alerts",                         "category": "alert",       "engine": "alerts/insider_engine.py",             "produces": ["insider_transactions"],                                        "consumes": ["data_source_stores", "portfolio", "watchlist_items", "yahoo_price_data"],                                    "settings_anchor": "alerts-briefings-card"},
+    "analyst_alert_job":              {"label": "Analyst Action Alerts",                          "category": "alert",       "engine": "alerts/analyst_engine.py",             "produces": ["analyst_actions"],                                        "consumes": ["data_source_stores", "portfolio", "watchlist_items", "yahoo_price_data"],                                    "settings_anchor": "alerts-briefings-card"},
     "intraday_orchestrator_job":      {"label": "Crash & Moonshot Alerts",                        "category": "intraday",    "engine": "alerts/intraday_orchestrator.py",      "produces": ["intraday_parquet", "market_pulse_cache", "account_performance_cache", "intraday_volume_coverage", "holding_price_limits", "watchlist_target_changes"],  "consumes": ["yahoo_price_data", "lsedata_data", "etf_holdings_cache", "holding_price_limits"],   "settings_anchor": "crash-moonshot-card"},
     "intraday_dip_scan_job":          {"label": "Dip Radar — Intraday Bottom Finder",             "category": "intraday",    "engine": "alerts/intraday_bottom_engine.py",     "produces": ["intraday_monitor_results", "market_pulse_cache"],             "consumes": ["intraday_parquet", "intraday_monitors"],                                                 "settings_anchor": "dip-radar-settings-card"},
     "intraday_dip_reset_lse_job":     {"label": "Dip Radar — Intraday Bottom Finder (LSE reset)", "category": "intraday",    "engine": "alerts/intraday_bottom_engine.py",     "produces": ["intraday_monitor_results"],                                   "consumes": [],                                                                   "settings_anchor": "dip-radar-settings-card"},
@@ -114,7 +114,7 @@ JOB_GRAPH: dict[str, dict] = {
     # Markets page — not a scheduled job; refresh is page-traffic-driven (same pattern as Market
     # Pulse itself), triggered inline from GET /api/markets whenever a tile's cache is stale.
     "markets_page_source":           {"label": "Markets Page",                                   "category": "manual",      "engine": "markets/markets_engine.py",             "produces": ["market_pulse_cache", "market_pulse_sparkline"],              "consumes": ["yahoo_price_data", "finviz_data", "data_source_stores", "sector_performance", "seasonal_window_stats", "historical_parquet"],                           "non_job": True, "settings_anchor": "markets-registry-card"},
-    "insider_activity_source":       {"label": "Insider Activity",                               "category": "manual",      "engine": "reports/insider_activity.py",           "produces": [],                                                             "consumes": ["data_source_stores", "portfolio", "watchlist_items"],             "non_job": True, "settings_anchor": "data-sources-card"},
+    "insider_activity_source":       {"label": "Insider Activity",                               "category": "manual",      "engine": "reports/insider_activity.py",           "produces": [],                                                             "consumes": ["data_source_stores", "insider_transactions", "portfolio", "watchlist_items"],             "non_job": True, "settings_anchor": "data-sources-card"},
     "seasonal_calendar_source":      {"label": "Seasonal Calendar",                              "category": "manual",      "engine": "markets/seasonality_reads.py",          "produces": [],                                                             "consumes": ["seasonal_window_stats", "historical_parquet"],                     "non_job": True, "settings_anchor": None},
 
     # Home Assistant's passive coordinator poll of GET /api/system/market-status — not a scheduled
@@ -218,6 +218,39 @@ CONFIG_KEY_TO_JOB: dict[str, str] = {
     "MACRO_AUCTIONS":           "macro_auction_job_am",
     "ACCOUNT_VALUE_SNAPSHOT":   "account_value_snapshot_job",
     "BACKUP":                   "backup_job",
+}
+
+# Settings time input of each config block whose single start time the conflict resolver may propose to change.
+TIME_INPUT_IDS: dict[str, str] = {
+    "GHOSTFOLIO_SYNC":          "GHOSTFOLIO_SYNC_TIME",
+    "QUANT_ANALYSIS":           "QUANT_ANALYSIS_TIME",
+    "MAINTENANCE":              "MAINTENANCE_TIME",
+    "QUANT_ENGINE":             "QUANT_ENGINE_TIME",
+    "EARNINGS_ENGINE":          "EARNINGS_ENGINE_TIME",
+    "UNIVERSE_ENGINE":          "UNIVERSE_ENGINE_TIME",
+    "ML_BACKFILL":              "ML_BACKFILL_TIME",
+    "ML_TRAINING":              "ML_TRAINING_TIME",
+    "ML_INFERENCE":             "ML_INFERENCE_TIME",
+    "FREETRADE_SYNC":           "FREETRADE_SYNC_TIME",
+    "SYNC_INDICES":             "SYNC_INDICES_TIME",
+    "PROFILER_ENGINE":          "PROFILER_ENGINE_TIME",
+    "UNIVERSE_DEEP_SYNC":       "UNIVERSE_DEEP_SYNC_TIME",
+    "XRAY_RISK_CACHE":          "XRAY_RISK_CACHE_TIME",
+    "RISK_ORCHESTRATOR":        "RISK_ORCHESTRATOR_TIME",
+    "RISK_ORCHESTRATOR_DIGEST": "RISK_ORCHESTRATOR_DIGEST_TIME",
+    "BUBBLE_RADAR":             "BUBBLE_RADAR_TIME",
+    "PAIRS_SPREAD_MONITOR":     "PAIRS_SPREAD_TIME",
+    "PATTERN_DETECTION":        "PATTERN_DETECTION_TIME",
+    "STABLE_SHORTLIST":         "STABLE_SHORTLIST_TIME",
+    "MARKET_SENTIMENT":         "FNG_TIME",
+    "EARNINGS_ALERTS":          "EARNINGS_TIME",
+    "INSIDER_TRADING":          "INSIDER_TIME",
+    "ANALYST_ACTIONS":          "ANALYST_TIME",
+    "SEASONALITY":              "SEASONALITY_TIME",
+    "DATA_SOURCE_COLLECTOR":    "DATA_SOURCE_COLLECTOR_TIME",
+    "DATA_SOURCE_CHECK":        "DATA_SOURCE_CHECK_TIME",
+    "ACCOUNT_VALUE_SNAPSHOT":   "ACCOUNT_VALUE_SNAPSHOT_TIME",
+    "BACKUP":                   "BACKUP_TIME",
 }
 
 def data_source_collector_scheduled(config: dict) -> bool:

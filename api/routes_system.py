@@ -31,6 +31,7 @@ from config import (
 from constants import (
     DATA_SOURCE_CHECK_FILTER_MAX_CHARS, DEPENDENCY_INSTALL_RESUME_RETRIES, DEPENDENCY_INSTALL_TIMEOUT_SECONDS, GFETCHER_MAX_DELAY_SECONDS, GFETCHER_MAX_PER_TICKER,
     GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_CALL, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS,
+    TIMELINE_OVERRIDES_MAX_CHARS,
 )
 from db.database import get_connection, get_nextcloud_talk_today, get_ticker_registry, get_ticker_registry_row, upsert_ticker_registry_row, soft_delete_ticker_registry_row
 from accounts.ghostfolio_sync import purge_ghostfolio_files
@@ -46,6 +47,7 @@ from scheduling.scheduler_engine import (
     get_job_run_history, timeline_days, timeline_window_start, job_label, reload_scheduler, run_xray_risk_cache_job,
     CONFIG_KEY_TO_JOB, _resolve_manifest,
 )
+from scheduling.schedule_resolver import resolve_schedule_conflicts
 from news.sentiment_engine import run_nextcloud_alert
 from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
@@ -1780,12 +1782,35 @@ def get_workflow_monitor_status():
         return _error_500(e)
 
 
+_OVERRIDE_TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
 @system_router.get("/workflow-monitor/timeline")
-def get_job_scheduling_timeline(start: date | None = None, days: int = Query(7, ge=1, le=14)):
+def get_job_scheduling_timeline(
+    start: date | None = None,
+    days: int = Query(7, ge=1, le=14),
+    overrides: str | None = Query(None, max_length=TIMELINE_OVERRIDES_MAX_CHARS),
+):
+    parsed: dict[str, str] = {}
+    if overrides:
+        try:
+            parsed = json.loads(overrides)
+        except ValueError:
+            parsed = None
+        if not isinstance(parsed, dict) or not all(isinstance(k, str) and isinstance(v, str) and _OVERRIDE_TIME_RE.match(v) for k, v in parsed.items()):
+            return JSONResponse(status_code=422, content={"status": "error", "message": "overrides must map job ids to HH:MM times."})
     try:
         start_utc = timeline_window_start(start)
-        timeline = build_schedule_timeline(start_utc, timeline_days(start_utc, days))
+        timeline = build_schedule_timeline(start_utc, timeline_days(start_utc, days), parsed)
         return JSONResponse(content={"status": "success", **timeline})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.get("/workflow-monitor/resolve")
+def get_schedule_conflict_resolution():
+    try:
+        return JSONResponse(content={"status": "success", **resolve_schedule_conflicts()})
     except Exception as e:
         return _error_500(e)
 

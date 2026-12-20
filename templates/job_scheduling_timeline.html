@@ -13,7 +13,7 @@
 <div class="jst-header d-flex flex-wrap align-items-center justify-content-between gap-2">
     <div>
         <h1 class="jst-title mb-0">Job Scheduling Timeline</h1>
-        <p class="jst-subtitle mb-0">Configured schedule in data-flow order: each job sits below the jobs it takes data from, and each arrow runs down from a job to the job that uses its data, then across to where that job starts; a red arrow pointing left means a job starts before its data is ready (read-only). Times in <span id="jstTz"></span>. Click a block for details and to show all of its data hand-offs.</p>
+        <p class="jst-subtitle mb-0">Configured schedule in data-flow order: each job sits below the jobs it takes data from, and each arrow runs down from a job to the job that uses its data, then across to where that job starts; a red arrow pointing left means a job starts before its data is ready. Resolve conflicts previews new start times here and, once accepted, fills them into Settings. Times in <span id="jstTz"></span>. Click a block for details and to show all of its data hand-offs.</p>
     </div>
     <div class="jst-toolbar d-flex flex-wrap align-items-center gap-2">
         <div class="btn-group btn-group-sm" role="group" aria-label="Zoom">
@@ -31,12 +31,23 @@
             <label class="form-check-label jst-toolbar-label" for="jstHideFrequent">Hide high-frequency jobs</label>
         </div>
         <button type="button" class="btn btn-sm btn-outline-secondary" id="jstRefresh">Refresh</button>
+        <button type="button" class="btn btn-sm btn-primary" id="jstResolve">Resolve conflicts</button>
     </div>
+</div>
+
+<div id="jstProposal" class="jst-proposal d-none" role="region" aria-label="Proposed start times">
+    <p class="jst-proposal-intro mb-1">The chart shows the proposed start times; moved jobs show their old and new time before their name. Accepting fills the times into Settings, where Save keeps them.</p>
+    <div id="jstProposalBody"></div>
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-2" id="jstProposalActions">
+        <button type="button" class="btn btn-sm btn-primary" id="jstProposalYes">Yes</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="jstProposalNo">No</button>
+    </div>
+    <p class="jst-proposal-result mb-0" id="jstProposalResult" role="status"></p>
 </div>
 
 <div id="jstStatus" class="jst-status"></div>
 <div class="jst-legend">
-    <span><span class="jst-swatch jst-sw-planned"></span><abbr title="Configured start time to start plus the job's average successful run time.">Planned run</abbr></span>
+    <span><span class="jst-swatch jst-sw-planned"></span><abbr title="Configured start time plus the job's latest successful run time.">Planned run</abbr></span>
     <span><span class="jst-swatch jst-sw-whisker"></span><abbr title="Longest of the job's last 5 successful runs, drawn past the planned block when it is longer.">Recent longest run</abbr></span>
     <span><span class="jst-swatch jst-sw-margin"></span><abbr title="Reserved safety margin after the expected end, the same margin the Workflow Monitor conflict check uses; red in this strip means the next dependent job starts before the expected end.">Safety margin</abbr></span>
     <span><span class="jst-swatch jst-sw-actual"></span>Actual run</span>
@@ -67,5 +78,6 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/js/workflow_monitor.js?v={{ css_version }}"></script>
 <script src="/static/js/job_scheduling_timeline.js?v={{ css_version }}"></script>
 {% endblock %}

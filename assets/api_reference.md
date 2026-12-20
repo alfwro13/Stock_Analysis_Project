@@ -108,6 +108,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | MCP problem resolution | `resolution` at most 500 characters (`MCP_PROBLEM_RESOLUTION_MAX_CHARS`) (`422`) | `POST /api/mcp-problems/{id}/status`, `POST /api/mcp-problems/dismiss` |
 | MCP problem bulk dismissal | `ids` 1 to 200 integers (`MCP_PROBLEM_ROWS`), each 1 to 2147483647 (`422`) | `POST /api/mcp-problems/dismiss` |
 | MCP report arguments | `observed` and `why` of the MCP tool `report_data_issue`: at most 4000 characters each (`MCP_REPORT_ARG_MAX_CHARS`); `field` at most 64 (`MCP_REPORT_FIELD_MAX_CHARS`); stored clipped to one line | MCP tool `report_data_issue` |
+| Timeline schedule overrides | `overrides` at most 4,000 characters (`TIMELINE_OVERRIDES_MAX_CHARS`), a JSON object of job id to `HH:MM` (`422`) | `GET /api/workflow-monitor/timeline` |
 | Insider Activity report | `days` 1 to 365 (`INSIDER_ACTIVITY_MAX_DAYS`), `min_value` 0 to 1e12, `txn_type` at most 40 characters of letters and spaces (`422`) | `GET /api/reports/insider-activity` |
 | Anomaly alert threshold | `NOTIFICATIONS.ANOMALY_ALERTS.THRESHOLD` from 0 to 1 (`422`) | `POST /api/settings` |
 | MCP public host | 253 characters (`MCP_PUBLIC_HOST_MAX_CHARS`); allowed networks 16 (`MCP_REMOTE_CIDRS_MAX`) (`422`) | `POST /api/settings` |
@@ -2495,8 +2496,9 @@ Returns the data behind the Job Scheduling Timeline page (`GET /workflow-monitor
 |---|---|---|
 | `start` | Monday of the current local week | Window start, `YYYY-MM-DD`, in `USER_TIMEZONE` |
 | `days` | `7` | Window length, `1`-`14`. When the window contains the current time, the response `days` is stretched so planned runs reach at least 7 days past now, up to 14 |
+| `overrides` | none | JSON object of job id to `HH:MM`, at most `TIMELINE_OVERRIDES_MAX_CHARS` (4,000) characters. The planned schedule is drawn with those start times in place of the configured ones (the Resolve Conflicts preview); nothing is stored |
 
-An invalid `start` or an out-of-range `days` returns `422`.
+An invalid `start`, an out-of-range `days` or malformed `overrides` returns `422`.
 
 **Response**
 
@@ -2512,7 +2514,7 @@ An invalid `start` or an out-of-range `days` returns `422`.
     {
       "id": "ml_inference_job", "label": "Daily ML Inference", "category": "ml",
       "row": "scheduled", "group": "main", "max_fires_per_day": 1, "sequence": 1,
-      "avg_duration_sec": 92.4, "recent_max_sec": 130.0,
+      "avg_duration_sec": 92.4, "planned_duration_sec": 95.0, "recent_max_sec": 130.0,
       "status": "green", "status_reason": "ok", "running": false,
       "settings_anchor": "ml-ai-card",
       "upstream": ["Daily Quant Screener (Portfolio & Watchlist)"], "downstream": [],
@@ -2520,7 +2522,7 @@ An invalid `start` or an out-of-range `days` returns `422`.
       "history_from": "2026-05-12 02:30:00",
       "frequency": "Daily at 02:30",
       "next_run": "2026-06-11 02:30:00", "next_run_end": "2026-06-11 02:31:32",
-      "reschedule": { "config_key": "ML_INFERENCE", "field": "TIME", "editable": true }
+      "reschedule": { "config_key": "ML_INFERENCE", "field": "TIME", "input_id": "ML_INFERENCE_TIME", "editable": true }
     }
   ],
   "blocks": [
@@ -2545,14 +2547,38 @@ An invalid `start` or an out-of-range `days` returns `422`.
 ```
 
 * All times are `USER_TIMEZONE` wall-clock strings (`YYYY-MM-DD HH:MM:SS`).
-* `jobs[].row` is `scheduled` for jobs that run at most once a day (one chart row each) and `frequent` for jobs that run more than once a day (drawn as `bands` below a separator). `blocks[].end` is the start plus the average successful run time (at least 60 s); `whisker_end` is the start plus the longest of the last 5 successful runs (`recent_max_sec`) when that is longer, otherwise `null`. `upstream`/`downstream` list job labels; `upstream_ids`/`downstream_ids` list the same jobs as job ids.
+* `jobs[].row` is `scheduled` for jobs that run at most once a day (one chart row each) and `frequent` for jobs that run more than once a day (drawn as `bands` below a separator). `blocks[].end` is the start plus the job's latest successful run time, `planned_duration_sec` (the mean when no run is stored; at least 60 s); `whisker_end` is the start plus the longest of the last 5 successful runs (`recent_max_sec`) when that is longer, otherwise `null`. `upstream`/`downstream` list job labels; `upstream_ids`/`downstream_ids` list the same jobs as job ids.
 * `jobs[].group` is `frequent` (runs more than once a day), `main` (the job that feeds the most other jobs, the Quantamental Analysis Engine, every job downstream of it, and the rest of that linked group including the jobs that feed it), `linked` (any other group of jobs linked by `JOB_GRAPH` produces/consumes data flow) or `lone` (no links to other jobs). `jobs` is listed `frequent` jobs first, then by `sequence`.
 * `jobs[].sequence` is the job's row position among once-a-day and weekly jobs (integer, 0 first): the `main` group first (the main engine first, every job downstream of it depth-first, where a job sits under the last of the jobs it takes data from and the jobs that use its data follow it in order of how soon they start after it, then the rest of the group, including the jobs that feed the main engine, below it), then `linked` groups by time of day, then `lone` jobs. A dependency cycle is broken only at a job on the cycle, the one that runs earliest in the day. `sequence` is `null` for `frequent` jobs. The page draws rows in this order with a thick line between groups.
 * `ordering` lists the producer-before-consumer pairs between once-a-day and weekly jobs: `before` must run before `after`, `via` names the artifacts handed over, and `against_flow` is true where the producer's row sits below its consumer's row, which is expected for the main engine's feeders and where a dependency cycle is broken. A reschedule must keep every pair in time order so a job is never moved before a job it takes data from.
 * `runs` come from `scheduler_run_history` (last 20 runs per job). `jobs[].history_from` is the start of the oldest kept run when a job has the full 20 runs (earlier time has no history), otherwise `null`. Planned blocks in the past use the current schedule.
-* `dependencies[].overlap` is one of `ok` / `tight` / `violation` / `unknown`, decided by `scheduling.scheduler_monitor.classify_dependency_gap`, the same classifier the Workflow Monitor conflict check uses. `margin_min` is the safety margin (2 min). `recent_overrun` is true when the producer's longest recent run would still be running when the consumer starts. `gap_min` and `producer_start` are `null` when no producer run falls in the 8 days before the consumer. `producer_next_start` is the producer's first run at or after `consumer_start` (`null` when none is planned in the window) and `producer_next_end` is its expected end (`null` when the run time is unknown); the page draws a `backwards` arrow from that run, down from the end of its block and then left into the job that runs too early.
-* `jobs[].frequency` is the schedule in plain words, from the job's trigger: `Every 15 min`, `Every 6 hours`, `Every 1 day`, `Daily at 22:00`, `Daily at 08:00, 13:00, 18:00`, `Weekdays (Mon–Fri) at 23:05`, `Weekly on Sunday at 03:00`, `Mon, Wed, Fri at 06:30`, `Monthly on day 1 at 04:00`, `Every 2 min, 07:00–21:59, weekdays (Mon–Fri)` or `Several times a day (<hour> h, minute <minute>), <days>`; `null` when the trigger cannot be read. `jobs[].next_run` is the scheduler's next run time and `jobs[].next_run_end` is that time plus the average successful run time; `next_run` is `null` when the job is not scheduled and `next_run_end` is `null` when `next_run` is `null` or the run time is unknown.
-* `jobs[].reschedule` is `null` for jobs without a Settings schedule key; otherwise it names the `config.json` `SCHEDULING` key and the `TIME` field, and `editable` is true only for single-time daily or weekly jobs. The page does not change schedules.
+* `dependencies[].overlap` is one of `ok` / `tight` / `violation` / `unknown`, decided by `scheduling.scheduler_monitor.classify_dependency_gap`, the same classifier the Workflow Monitor conflict check uses. `margin_min` is the safety margin (2 min). `backwards` follows the Workflow Monitor rule: the producer runs within 240 min after the consumer and last ran more than 240 min before it, except weekly-to-daily edges, data loops between equally frequent jobs and artifacts another enabled job wrote shortly before. `recent_overrun` is true when the producer's longest recent run would still be running when the consumer starts. `gap_min` and `producer_start` are `null` when no producer run falls in the 8 days before the consumer. `producer_next_start` is the producer's first run at or after `consumer_start` (`null` when none is planned in the window) and `producer_next_end` is its expected end (`null` when the run time is unknown); the page draws a `backwards` arrow from that run, down from the end of its block and then left into the job that runs too early.
+* `jobs[].frequency` is the schedule in plain words, from the job's trigger: `Every 15 min`, `Every 6 hours`, `Every 1 day`, `Daily at 22:00`, `Daily at 08:00, 13:00, 18:00`, `Weekdays (Mon–Fri) at 23:05`, `Weekly on Sunday at 03:00`, `Mon, Wed, Fri at 06:30`, `Monthly on day 1 at 04:00`, `Every 2 min, 07:00–21:59, weekdays (Mon–Fri)` or `Several times a day (<hour> h, minute <minute>), <days>`; `null` when the trigger cannot be read. `jobs[].next_run` is the scheduler's next run time and `jobs[].next_run_end` is that time plus `planned_duration_sec`; `next_run` is `null` when the job is not scheduled and `next_run_end` is `null` when `next_run` is `null` or the run time is unknown.
+* `jobs[].reschedule` is `null` for jobs without a Settings schedule key; otherwise it names the `config.json` `SCHEDULING` key and the `TIME` field, `input_id` is the Settings time field, and `editable` is true only for single-time daily or weekly jobs that have such a field, excluding the Quantamental Analysis Engine. The page never saves a schedule.
+
+---
+
+### `GET /api/workflow-monitor/resolve`
+
+Proposes start times that clear the scheduling conflicts of the Workflow Monitor (the Resolve Conflicts button on the Settings Workflow Monitor card and in the Job Scheduling Timeline toolbar). Session auth, read-only: it changes no schedule and needs no step-up.
+
+**Response**
+
+```json
+{
+  "status": "success",
+  "moves": [
+    { "job_id": "risk_orchestrator_job", "label": "Risk Orchestrator Scan", "config_key": "RISK_ORCHESTRATOR",
+      "input_id": "RISK_ORCHESTRATOR_TIME", "from": "23:10", "to": "23:55" }
+  ],
+  "resolved": [ { "type": "backwards_ordering", "severity": "warning", "job_id": "risk_orchestrator_job", "related": "xray_risk_cache_job", "message": "..." } ],
+  "remaining": [ { "type": "overlap_risk", "severity": "critical", "job_id": "...", "related": "...", "message": "...", "reason": "..." } ],
+  "introduced": []
+}
+```
+
+* `moves` lists the changed start times (`HH:MM`, `USER_TIMEZONE`); `input_id` is the Settings time field to fill. `resolved` are conflicts the moves clear, `remaining` conflicts they cannot clear (each with a `reason`), `introduced` conflicts the moves would create.
+* The resolver (`scheduling.schedule_resolver`) takes a move only when it lowers the weighted conflict count (critical 3, warning 2, info 1). It changes only the start time of a job with a single daily time and a Settings time field, within the same day, and never the Quantamental Analysis Engine.
 
 ---
 

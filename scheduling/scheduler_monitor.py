@@ -6,7 +6,7 @@ from threading import Lock
 
 from accounts.account_reminders_engine import reminder_job_display_name
 from db.account_store import get_account
-from scheduling.scheduler_manifest import JOB_GRAPH, _DYNAMIC_ETF_RE, _DYNAMIC_ACCOUNT_SCRAPER_RE, _DYNAMIC_ACCOUNT_TOPUP_RE, _DYNAMIC_ACCOUNT_REMINDER_RE, _resolve_manifest, job_label, chained_parent
+from scheduling.scheduler_manifest import JOB_GRAPH, TIME_INPUT_IDS, _DYNAMIC_ETF_RE, _DYNAMIC_ACCOUNT_SCRAPER_RE, _DYNAMIC_ACCOUNT_TOPUP_RE, _DYNAMIC_ACCOUNT_REMINDER_RE, _resolve_manifest, job_label, chained_parent
 from constants import SCHEDULER_RUN_HISTORY_LIMIT
 from time_engine import get_user_tz, now_local, parse_stored_utc
 
@@ -16,7 +16,6 @@ _OVERLAP_BUFFER_MIN = 2
 _UNKNOWN_GAP_MIN = 30
 _WEEK_MIN = 7 * 24 * 60
 _BACKWARDS_FOLLOW_MIN = 240
-_BACKWARDS_STALE_MIN = 24 * 60
 _TIMELINE_LOOKBACK = timedelta(days=8)
 _TIMELINE_FUTURE = timedelta(days=7)
 _TIMELINE_MAX_DAYS = 14
@@ -32,8 +31,8 @@ _WEEKDAY_TO_INT = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "
 
 
 def _fire_times(schedule: dict | None) -> list[int]:
-    """Minute-of-week slots a cron job fires at; empty for interval/non-cron triggers."""
-    if not schedule:
+    """Minute-of-week slots a cron job fires at; empty for interval/non-cron triggers and crons firing more than once a day."""
+    if not schedule or schedule["minute_of_day"] is None:
         return []
     return [wd * 1440 + schedule["minute_of_day"] for wd in schedule["weekdays"]]
 
@@ -66,16 +65,6 @@ def _weekdays_from_expr(expr: str) -> set[int]:
     return days or set(range(7))
 
 
-def _first_int_from_expr(expr: str, default: int = 0) -> int:
-    token = expr.strip().split(",")[0].split("/")[0].split("-")[0]
-    if token in ("*", "?", ""):
-        return default
-    try:
-        return int(token)
-    except ValueError:
-        return default
-
-
 def _schedule_slot(trigger) -> tuple[set[int], int] | None:
     try:
         fields = {f.name: str(f) for f in trigger.fields}
@@ -84,9 +73,9 @@ def _schedule_slot(trigger) -> tuple[set[int], int] | None:
     day_expr = fields.get("day", "*").strip()
     if day_expr not in ("*", "?", ""):
         return None
-    hour = _first_int_from_expr(fields.get("hour", "0"))
-    minute = _first_int_from_expr(fields.get("minute", "0"))
-    return _weekdays_from_expr(fields.get("day_of_week", "*")), hour * 60 + minute
+    hour, minute = fields.get("hour", "0").strip(), fields.get("minute", "0").strip()
+    minute_of_day = int(hour) * 60 + int(minute) if hour.isdigit() and minute.isdigit() else None
+    return _weekdays_from_expr(fields.get("day_of_week", "*")), minute_of_day
 
 
 def _period_days(weekdays: set[int] | None) -> int:
@@ -220,6 +209,7 @@ def _build_node(job_id: str, meta: dict, job, run_row: dict, parent_run: dict | 
         "last_run": runs.get("last_run"),
         "last_status": runs.get("last_status"),
         "avg_duration_sec": runs.get("avg_duration_sec"),
+        "planned_duration_sec": runs.get("planned_duration_sec", runs.get("avg_duration_sec")),
         "next_run": next_run,
         "schedule": schedule,
         "settings_anchor": meta.get("settings_anchor"),
@@ -233,9 +223,21 @@ def _build_node(job_id: str, meta: dict, job, run_row: dict, parent_run: dict | 
     return node
 
 
-def build_workflow_graph() -> dict:
-    from scheduling.scheduler_engine import scheduler, get_all_job_last_runs
+def latest_success_durations(history: list[dict]) -> dict[str, float]:
+    """Newest successful run time per job; history comes newest first per job."""
+    latest: dict[str, float] = {}
+    for row in history:
+        if row["status"] == "success" and row["job_id"] not in latest:
+            latest[row["job_id"]] = row["duration_sec"]
+    return latest
+
+
+def build_workflow_graph(history: list[dict] | None = None) -> dict:
+    """Each node's planned_duration_sec is its newest successful run, else its mean: after a change in run time the mean of the last 20 runs takes weeks to catch up."""
+    from scheduling.scheduler_engine import scheduler, get_all_job_last_runs, get_all_job_run_history
     runs = get_all_job_last_runs()
+    for job_id, duration in latest_success_durations(get_all_job_run_history() if history is None else history).items():
+        runs.setdefault(job_id, {})["planned_duration_sec"] = duration
     live = {j.id: j for j in scheduler.get_jobs()}
     config = _load_config()
     nodes, seen = [], set()
@@ -275,18 +277,71 @@ def _derive_edges(nodes: list[dict]) -> list[dict]:
     return edges
 
 
-def classify_dependency_gap(back_gap_min: float, fwd_gap_min: float, avg_duration_sec: float | None) -> tuple[str, bool]:
-    """Shared by the Workflow Monitor conflict check and the Job Scheduling Timeline so both judge a producer→consumer gap identically."""
-    if avg_duration_sec is None:
+def classify_dependency_gap(back_gap_min: float, fwd_gap_min: float, duration_sec: float | None) -> tuple[str, bool]:
+    """Shared by the Workflow Monitor conflict check, the Job Scheduling Timeline and the conflict resolver so all judge a producer→consumer gap identically; *duration_sec* is the producer's planned run time."""
+    if duration_sec is None:
         overlap = "unknown" if back_gap_min < _UNKNOWN_GAP_MIN else "ok"
-    elif back_gap_min < avg_duration_sec / 60.0:
+    elif back_gap_min < duration_sec / 60.0:
         overlap = "violation"
-    elif back_gap_min < avg_duration_sec / 60.0 + _OVERLAP_BUFFER_MIN:
+    elif back_gap_min < duration_sec / 60.0 + _OVERLAP_BUFFER_MIN:
         overlap = "tight"
     else:
         overlap = "ok"
-    backwards = fwd_gap_min <= _BACKWARDS_FOLLOW_MIN and back_gap_min >= _BACKWARDS_STALE_MIN
+    backwards = fwd_gap_min <= _BACKWARDS_FOLLOW_MIN and back_gap_min > _BACKWARDS_FOLLOW_MIN
     return overlap, backwards
+
+
+def weekly_gaps(producer_schedule: dict, consumer_schedule: dict) -> tuple[int, int]:
+    """(back, forward) minutes from the consumer's nearest earlier and later producer fire across the week."""
+    p_fires, c_fires = _fire_times(producer_schedule), _fire_times(consumer_schedule)
+    back = min((cf - pf) % _WEEK_MIN for cf in c_fires for pf in p_fires)
+    fwd = min((pf - cf) % _WEEK_MIN for cf in c_fires for pf in p_fires)
+    return back, fwd
+
+
+def backwards_exempt_edges(graph: dict) -> set[tuple[str, str, str]]:
+    """Edges whose consumer cannot be ordered after the producer by a time change, or does not need to be.
+
+    A consumer that fires on more weekdays than its producer picks the output up on its next run; an edge that closes a data cycle is a one-cycle lag by design; and an artifact another enabled producer wrote within the same window before the consumer is not stale.
+    """
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    timed = {job_id for job_id, n in nodes.items() if n["enabled"] and _fire_times(n.get("schedule"))}
+
+    def less_frequent(producer: dict, consumer: dict) -> bool:
+        return len(consumer["schedule"]["weekdays"]) > len(producer["schedule"]["weekdays"])
+
+    successors: dict[str, set[str]] = defaultdict(set)
+    for edge in graph["edges"]:
+        if edge["from"] in timed and edge["to"] in timed and not less_frequent(nodes[edge["from"]], nodes[edge["to"]]):
+            successors[edge["from"]].add(edge["to"])
+
+    def reaches(start: str, target: str) -> bool:
+        seen, stack = {start}, [start]
+        while stack:
+            for nxt in successors[stack.pop()]:
+                if nxt == target:
+                    return True
+                if nxt not in seen:
+                    seen.add(nxt)
+                    stack.append(nxt)
+        return False
+
+    def delivers_fresh(producer: dict, consumer: dict) -> bool:
+        return weekly_gaps(producer["schedule"], consumer["schedule"])[0] <= _BACKWARDS_FOLLOW_MIN
+
+    exempt = set()
+    for edge in graph["edges"]:
+        producer, consumer = nodes.get(edge["from"]), nodes.get(edge["to"])
+        if not producer or not consumer or not _fire_times(producer.get("schedule")) or not _fire_times(consumer.get("schedule")):
+            continue
+        key = (edge["from"], edge["to"], edge["via"])
+        if less_frequent(producer, consumer) or reaches(edge["to"], edge["from"]):
+            exempt.add(key)
+            continue
+        others = (nodes[e["from"]] for e in graph["edges"] if e["to"] == edge["to"] and e["via"] == edge["via"] and e["from"] != edge["from"])
+        if any(o["enabled"] and _fire_times(o.get("schedule")) and delivers_fresh(o, consumer) for o in others):
+            exempt.add(key)
+    return exempt
 
 
 def detect_workflow_conflicts(graph: dict) -> list[dict]:
@@ -297,6 +352,8 @@ def detect_workflow_conflicts(graph: dict) -> list[dict]:
             for artifact in n["produces"]:
                 enabled_producers[artifact].append(n["id"])
     conflicts = []
+    exempt = backwards_exempt_edges(graph)
+    timed_vias: dict[tuple[str, str], list[str]] = defaultdict(list)
     for edge in graph["edges"]:
         producer, consumer = nodes.get(edge["from"]), nodes.get(edge["to"])
         if not producer or not consumer:
@@ -312,30 +369,32 @@ def detect_workflow_conflicts(graph: dict) -> list[dict]:
                 "message": f"{consumer['label']} depends on {producer['label']} (via {edge['via']}), which is disabled — its inputs may be stale or missing.",
             })
             continue
-        p_fires, c_fires = _fire_times(producer.get("schedule")), _fire_times(consumer.get("schedule"))
-        if not p_fires or not c_fires:
-            continue
-        back_gap = min((cf - pf) % _WEEK_MIN for cf in c_fires for pf in p_fires)
-        fwd_gap = min((pf - cf) % _WEEK_MIN for cf in c_fires for pf in p_fires)
-        avg = producer.get("avg_duration_sec")
-        overlap, backwards = classify_dependency_gap(back_gap, fwd_gap, avg)
+        if _fire_times(producer.get("schedule")) and _fire_times(consumer.get("schedule")):
+            timed_vias[(edge["from"], edge["to"])].append(edge["via"])
+    for (producer_id, consumer_id), vias in timed_vias.items():
+        producer, consumer = nodes[producer_id], nodes[consumer_id]
+        back_gap, fwd_gap = weekly_gaps(producer["schedule"], consumer["schedule"])
+        planned = producer.get("planned_duration_sec")
+        overlap, backwards = classify_dependency_gap(back_gap, fwd_gap, planned)
+        stale_vias = [via for via in vias if (producer_id, consumer_id, via) not in exempt]
+        source = ", ".join(sorted(vias))
         if overlap == "unknown":
             conflicts.append({
                 "type": "overlap_risk", "severity": "info",
-                "job_id": consumer["id"], "related": producer["id"],
-                "message": f"{consumer['label']} starts {back_gap} min after {producer['label']} (its source of {edge['via']}); the producer's typical runtime is not yet known, so overlap cannot be ruled out.",
+                "job_id": consumer_id, "related": producer_id,
+                "message": f"{consumer['label']} starts {back_gap} min after {producer['label']} (its source of {source}); the producer has no recorded run time yet, so overlap cannot be ruled out.",
             })
         elif overlap in ("tight", "violation"):
             conflicts.append({
                 "type": "overlap_risk", "severity": "warning",
-                "job_id": consumer["id"], "related": producer["id"],
-                "message": f"{consumer['label']} starts {back_gap} min after {producer['label']} (its source of {edge['via']}), but {producer['label']} typically runs ~{avg / 60.0:.0f} min — it may still be running, so {consumer['label']} could read incomplete data.",
+                "job_id": consumer_id, "related": producer_id,
+                "message": f"{consumer['label']} starts {back_gap} min after {producer['label']} (its source of {source}), but {producer['label']}'s latest run took ~{planned / 60.0:.0f} min — it may still be running, so {consumer['label']} could read incomplete data.",
             })
-        if backwards:
+        if backwards and stale_vias:
             conflicts.append({
                 "type": "backwards_ordering", "severity": "critical",
-                "job_id": consumer["id"], "related": producer["id"],
-                "message": f"{consumer['label']} runs {fwd_gap} min before {producer['label']}, the upstream producer of {edge['via']} — it cannot use the same cycle's output and falls back on data at least {back_gap // 60}h old.",
+                "job_id": consumer_id, "related": producer_id,
+                "message": f"{consumer['label']} runs {fwd_gap} min before {producer['label']}, the upstream producer of {', '.join(sorted(stale_vias))} — it cannot use the same cycle's output and falls back on data at least {back_gap // 60}h old.",
             })
     for node in graph["nodes"]:
         reason = node.get("status_reason")
@@ -481,6 +540,15 @@ def _single_daily_time(trigger) -> bool:
     return fields.get("day", "*") in ("*", "?") and fields.get("hour", "").isdigit() and fields.get("minute", "").isdigit()
 
 
+# The Quantamental Analysis Engine has to start after the US close, which no data-flow rule knows.
+RESCHEDULE_PINNED = frozenset({"quant_analysis_job"})
+
+
+def reschedulable(job_id: str, config_key: str | None, trigger) -> bool:
+    """A start time the conflict resolver may change: one daily time with a Settings field."""
+    return config_key in TIME_INPUT_IDS and job_id not in RESCHEDULE_PINNED and _single_daily_time(trigger)
+
+
 def _local(dt: datetime | None, tz) -> str | None:
     return None if dt is None else dt.astimezone(tz).strftime(_LOCAL_STAMP)
 
@@ -597,11 +665,16 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
     overrides = overrides or {}
     end_utc = start_utc + timedelta(days=days)
     user_tz = get_user_tz()
-    graph = build_workflow_graph()
+    all_history = get_all_job_run_history()
+    graph = build_workflow_graph(all_history)
+    for node in graph["nodes"]:
+        if node["id"] in overrides and _fire_times(node.get("schedule")):
+            hour, minute = (int(part) for part in overrides[node["id"]].split(":"))
+            node["schedule"] = {**node["schedule"], "minute_of_day": hour * 60 + minute}
     live = {j.id: j for j in scheduler.get_jobs()}
     last_runs = get_all_job_last_runs()
     history: dict[str, list[dict]] = defaultdict(list)
-    for row in get_all_job_run_history():
+    for row in all_history:
         history[row["job_id"]].append(row)
     config_key_for = {job_id: key for key, job_id in CONFIG_KEY_TO_JOB.items()}
     nodes = {n["id"]: n for n in graph["nodes"] if n["id"] in live and n["category"] not in ("external", "manual")}
@@ -629,12 +702,12 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
         if rows.get(edge["from"]) == "scheduled" and rows.get(edge["to"]) == "scheduled":
             dep_vias[(edge["from"], edge["to"])].append(edge["via"])
 
-    jobs, recent_max, avg = [], {}, {}
+    jobs, recent_max, planned = [], {}, {}
     for job_id, node in nodes.items():
         runs = history.get(job_id, [])
         ok = [r["duration_sec"] for r in runs if r["status"] == "success"][:_RECENT_MAX_RUNS]
         recent_max[job_id] = max(ok) if ok else None
-        avg[job_id] = node.get("avg_duration_sec")
+        planned[job_id] = node.get("planned_duration_sec")
         lr = last_runs.get(job_id, {})
         started, finished = parse_stored_utc(lr.get("last_started")), parse_stored_utc(lr.get("last_run"))
         trigger = live[job_id].trigger
@@ -645,7 +718,8 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
             "category": node["category"],
             "row": rows[job_id],
             "max_fires_per_day": per_day[job_id],
-            "avg_duration_sec": avg[job_id],
+            "avg_duration_sec": node.get("avg_duration_sec"),
+            "planned_duration_sec": planned[job_id],
             "recent_max_sec": recent_max[job_id],
             "status": node["status"],
             "status_reason": node["status_reason"],
@@ -657,19 +731,20 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
             "downstream_ids": sorted(downstream[job_id]),
             "frequency": describe_frequency(trigger),
             "next_run": _local(parse_stored_utc(node.get("next_run")), user_tz),
-            "next_run_end": _local(parse_stored_utc(node.get("next_run")) + timedelta(seconds=avg[job_id]), user_tz) if node.get("next_run") and avg[job_id] is not None else None,
+            "next_run_end": _local(parse_stored_utc(node.get("next_run")) + timedelta(seconds=planned[job_id]), user_tz) if node.get("next_run") and planned[job_id] is not None else None,
             "history_from": _local(parse_stored_utc(runs[-1]["started_at"]), user_tz) if len(runs) >= SCHEDULER_RUN_HISTORY_LIMIT else None,
             "reschedule": None if config_key is None else {
                 "config_key": config_key,
                 "field": "TIME",
-                "editable": rows[job_id] == "scheduled" and _single_daily_time(trigger),
+                "input_id": TIME_INPUT_IDS.get(config_key),
+                "editable": rows[job_id] == "scheduled" and reschedulable(job_id, config_key, trigger),
             },
         })
 
     blocks, bands = [], []
     draw_from = start_utc - timedelta(days=1)
     for job_id in nodes:
-        dur = max(avg[job_id] or 0, _MIN_BLOCK_SEC)
+        dur = max(planned[job_id] or 0, _MIN_BLOCK_SEC)
         if rows[job_id] == "frequent":
             bands.extend(_merge_bands(job_id, fires[job_id], dur, user_tz))
             continue
@@ -692,11 +767,13 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
         b["overlap_with"] = sorted(set(b["overlap_with"]))
 
     dependencies = []
+    exempt = backwards_exempt_edges(graph)
     edge_gaps: dict[tuple[str, str], float] = {}
     lookback_min = _TIMELINE_LOOKBACK.total_seconds() / 60.0
     for (producer_id, consumer_id), vias in dep_vias.items():
         p_fires = fires[producer_id]
-        p_avg, p_max = avg[producer_id], recent_max[producer_id]
+        p_planned, p_max = planned[producer_id], recent_max[producer_id]
+        exempt_pair = all((producer_id, consumer_id, via) in exempt for via in vias)
         for c in fires[consumer_id]:
             if c < start_utc:
                 continue
@@ -705,17 +782,18 @@ def build_schedule_timeline(start_utc: datetime, days: int, overrides: dict[str,
             p_next = p_fires[i_next] if i_next < len(p_fires) else None
             back_gap = (c - p_prev).total_seconds() / 60.0 if p_prev else lookback_min
             fwd_gap = (p_next - c).total_seconds() / 60.0 if p_next else float("inf")
-            overlap, backwards = classify_dependency_gap(back_gap, fwd_gap, p_avg)
+            overlap, backwards = classify_dependency_gap(back_gap, fwd_gap, p_planned)
+            backwards = backwards and not exempt_pair
             edge_gaps[(producer_id, consumer_id)] = min(back_gap, edge_gaps.get((producer_id, consumer_id), back_gap))
             dependencies.append({
                 "from": producer_id,
                 "to": consumer_id,
                 "via": sorted(vias),
                 "producer_start": _local(p_prev, user_tz),
-                "producer_end": _local(p_prev + timedelta(seconds=p_avg), user_tz) if p_prev and p_avg is not None else None,
+                "producer_end": _local(p_prev + timedelta(seconds=p_planned), user_tz) if p_prev and p_planned is not None else None,
                 "consumer_start": _local(c, user_tz),
                 "producer_next_start": _local(p_next, user_tz),
-                "producer_next_end": _local(p_next + timedelta(seconds=p_avg), user_tz) if p_next and p_avg is not None else None,
+                "producer_next_end": _local(p_next + timedelta(seconds=p_planned), user_tz) if p_next and p_planned is not None else None,
                 "gap_min": round(back_gap, 1) if p_prev else None,
                 "overlap": overlap,
                 "backwards": backwards,

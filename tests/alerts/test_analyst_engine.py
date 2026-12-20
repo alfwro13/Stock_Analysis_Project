@@ -256,6 +256,6 @@ class TestRunner:
         entry = JOB_GRAPH["analyst_alert_job"]
         assert entry["label"] == "Analyst Action Alerts" and entry["category"] == "alert"
         assert entry["engine"] == "alerts/analyst_engine.py"
-        assert "data_source_stores" in entry["produces"] and "data_source_stores" in entry["consumes"]
+        assert entry["produces"] == ["analyst_actions"] and "data_source_stores" in entry["consumes"]
         assert CONFIG_KEY_TO_JOB["ANALYST_ACTIONS"] == "analyst_alert_job"
         assert "data_source_stores" in JOB_GRAPH["refresh_values_source"]["produces"]

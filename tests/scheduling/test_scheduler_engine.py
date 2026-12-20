@@ -613,11 +613,19 @@ from apscheduler.events import EVENT_JOB_EXECUTED
 pytestmark = pytest.mark.restore_tables("account_benchmark_tickers", "scheduler_run_history", "scheduler_run_log")
 
 
+def _weekdays_at(minute_of_day):
+    return {"weekdays": [0, 1, 2, 3, 4], "minute_of_day": minute_of_day}
+
+
+def _wf_graph(*nodes):
+    return {"nodes": list(nodes), "edges": _derive_edges(list(nodes))}
+
+
 def _wf_node(**kw):
     base = {
         "id": "x", "label": "X", "category": "quant", "engine": "e",
         "produces": [], "consumes": [], "enabled": True,
-        "last_run": None, "last_status": None, "avg_duration_sec": None,
+        "last_run": None, "last_status": None, "avg_duration_sec": None, "planned_duration_sec": None,
         "next_run": None, "schedule": None, "status": "green", "status_reason": "ok",
     }
     base.update(kw)
@@ -953,7 +961,7 @@ class TestWorkflowConflicts:
         # evening's output (~13h old). This is intended and must NOT be flagged.
         graph = {
             "nodes": [
-                _wf_node(id="P", label="Evening Quant", produces=["a"], avg_duration_sec=600,
+                _wf_node(id="P", label="Evening Quant", produces=["a"], planned_duration_sec=600,
                          schedule={"weekdays": [0, 1, 2, 3, 4], "minute_of_day": 18 * 60}),
                 _wf_node(id="C", label="Morning Briefing", consumes=["a"],
                          schedule={"weekdays": [0, 1, 2, 3, 4], "minute_of_day": 7 * 60 + 15}),
@@ -967,7 +975,7 @@ class TestWorkflowConflicts:
     def test_overlap_risk_flagged_with_known_duration(self):
         graph = {
             "nodes": [
-                _wf_node(id="P", produces=["a"], avg_duration_sec=1800, schedule={"weekdays": [0], "minute_of_day": 60}),
+                _wf_node(id="P", produces=["a"], planned_duration_sec=1800, schedule={"weekdays": [0], "minute_of_day": 60}),
                 _wf_node(id="C", consumes=["a"], schedule={"weekdays": [0], "minute_of_day": 70}),
             ],
             "edges": [{"from": "P", "to": "C", "via": "a"}],
@@ -978,7 +986,7 @@ class TestWorkflowConflicts:
     def test_overlap_unknown_duration_info(self):
         graph = {
             "nodes": [
-                _wf_node(id="P", produces=["a"], avg_duration_sec=None, schedule={"weekdays": [0], "minute_of_day": 60}),
+                _wf_node(id="P", produces=["a"], planned_duration_sec=None, schedule={"weekdays": [0], "minute_of_day": 60}),
                 _wf_node(id="C", consumes=["a"], schedule={"weekdays": [0], "minute_of_day": 70}),
             ],
             "edges": [{"from": "P", "to": "C", "via": "a"}],
@@ -988,7 +996,7 @@ class TestWorkflowConflicts:
     def test_wide_gap_no_overlap(self):
         graph = {
             "nodes": [
-                _wf_node(id="P", produces=["a"], avg_duration_sec=600, schedule={"weekdays": [0], "minute_of_day": 60}),
+                _wf_node(id="P", produces=["a"], planned_duration_sec=600, schedule={"weekdays": [0], "minute_of_day": 60}),
                 _wf_node(id="C", consumes=["a"], schedule={"weekdays": [0], "minute_of_day": 600}),
             ],
             "edges": [{"from": "P", "to": "C", "via": "a"}],
@@ -1030,12 +1038,78 @@ class TestWorkflowConflicts:
     def test_no_conflict_when_no_shared_weekday(self):
         graph = {
             "nodes": [
-                _wf_node(id="P", produces=["a"], avg_duration_sec=3600, schedule={"weekdays": [5], "minute_of_day": 120}),
+                _wf_node(id="P", produces=["a"], planned_duration_sec=3600, schedule={"weekdays": [5], "minute_of_day": 120}),
                 _wf_node(id="C", consumes=["a"], schedule={"weekdays": [0], "minute_of_day": 60}),
             ],
             "edges": [{"from": "P", "to": "C", "via": "a"}],
         }
         assert not [c for c in detect_workflow_conflicts(graph) if c["type"] in ("overlap_risk", "backwards_ordering")]
+
+    def test_daily_consumer_just_before_its_daily_producer_is_flagged(self):
+        """Risk Orchestrator at 23:10 reading the X-ray cache written at 23:50 uses the previous day's cache."""
+        graph = _wf_graph(
+            _wf_node(id="P", label="X-ray", produces=["a"], planned_duration_sec=60, schedule=_weekdays_at(23 * 60 + 50)),
+            _wf_node(id="C", label="Risk", consumes=["a"], schedule=_weekdays_at(23 * 60 + 10)),
+        )
+        found = [c for c in detect_workflow_conflicts(graph) if c["type"] == "backwards_ordering"]
+        assert [(c["job_id"], c["related"]) for c in found] == [("C", "P")]
+
+    def test_weekly_producer_feeding_a_daily_consumer_is_not_flagged(self):
+        """The daily job picks up the weekly output on its next run; no start time on the same days does better."""
+        graph = _wf_graph(
+            _wf_node(id="P", produces=["a"], planned_duration_sec=600, schedule={"weekdays": [5], "minute_of_day": 10}),
+            _wf_node(id="C", consumes=["a"], schedule=_weekdays_at(21 * 60 + 20)),
+        )
+        assert not [c for c in detect_workflow_conflicts(graph) if c["type"] == "backwards_ordering"]
+
+    def test_edge_closing_a_cycle_is_not_flagged_backwards_but_overlap_still_is(self):
+        graph = _wf_graph(
+            _wf_node(id="A", produces=["a"], consumes=["b"], planned_duration_sec=3600, schedule=_weekdays_at(21 * 60)),
+            _wf_node(id="B", produces=["b"], consumes=["a"], planned_duration_sec=600, schedule=_weekdays_at(21 * 60 + 30)),
+        )
+        found = detect_workflow_conflicts(graph)
+        assert not [c for c in found if c["type"] == "backwards_ordering"]
+        assert [(c["job_id"], c["related"]) for c in found if c["type"] == "overlap_risk"] == [("B", "A")]
+
+    def test_artifact_another_producer_wrote_shortly_before_is_not_stale(self):
+        graph = _wf_graph(
+            _wf_node(id="LATE", produces=["a"], planned_duration_sec=60, schedule=_weekdays_at(23 * 60 + 50)),
+            _wf_node(id="FRESH", produces=["a"], planned_duration_sec=60, schedule=_weekdays_at(21 * 60)),
+            _wf_node(id="C", consumes=["a"], schedule=_weekdays_at(23 * 60 + 10)),
+        )
+        assert not [c for c in detect_workflow_conflicts(graph) if c["type"] == "backwards_ordering"]
+
+    def test_artifact_another_producer_wrote_long_before_is_still_stale(self):
+        graph = _wf_graph(
+            _wf_node(id="LATE", produces=["a"], planned_duration_sec=60, schedule=_weekdays_at(23 * 60 + 50)),
+            _wf_node(id="OLD", produces=["a"], planned_duration_sec=60, schedule=_weekdays_at(12 * 60)),
+            _wf_node(id="C", consumes=["a"], schedule=_weekdays_at(23 * 60 + 10)),
+        )
+        found = [c for c in detect_workflow_conflicts(graph) if c["type"] == "backwards_ordering"]
+        assert [(c["job_id"], c["related"]) for c in found] == [("C", "LATE")]
+
+    def test_crons_firing_more_than_once_a_day_take_no_part(self):
+        graph = _wf_graph(
+            _wf_node(id="P", produces=["a"], planned_duration_sec=600, schedule={"weekdays": [0, 1, 2, 3, 4], "minute_of_day": None}),
+            _wf_node(id="C", consumes=["a"], schedule=_weekdays_at(4 * 60)),
+        )
+        assert not [c for c in detect_workflow_conflicts(graph) if c["type"] in ("overlap_risk", "backwards_ordering")]
+
+    def test_one_conflict_per_job_pair_naming_every_artifact(self):
+        graph = _wf_graph(
+            _wf_node(id="P", label="Prod", produces=["a", "b"], planned_duration_sec=1800, schedule=_weekdays_at(60)),
+            _wf_node(id="C", label="Cons", consumes=["a", "b"], schedule=_weekdays_at(70)),
+        )
+        found = [c for c in detect_workflow_conflicts(graph) if c["type"] == "overlap_risk"]
+        assert len(found) == 1 and "a, b" in found[0]["message"]
+
+    def test_overlap_is_judged_by_the_latest_run_not_the_mean(self):
+        graph = _wf_graph(
+            _wf_node(id="P", label="Prod", produces=["a"], avg_duration_sec=600, planned_duration_sec=1800, schedule=_weekdays_at(60)),
+            _wf_node(id="C", label="Cons", consumes=["a"], schedule=_weekdays_at(80)),
+        )
+        found = [c for c in detect_workflow_conflicts(graph) if c["type"] == "overlap_risk"]
+        assert found and "latest run took ~30 min" in found[0]["message"]
 
 
 class TestJobStatus:
