@@ -34,7 +34,7 @@ cssselect
 html5lib
 trafilatura>=2.4.0
 transformers>=5.27.1
-torch>=2.15.0
+torch>=2.16.0
 hmmlearn>=0.3.3
 psutil>=7.2.2
 markdown>=3.11.4
