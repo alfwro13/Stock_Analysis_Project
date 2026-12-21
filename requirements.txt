@@ -1,13 +1,13 @@
 pip>=26.3.1
 pytest>=9.2.0
 packaging>=26.4
-fastapi==0.168.1
+fastapi==0.168.3
 starlette>=1.10.0
 python-dotenv>=1.2.4
 slowapi>=0.1.10
 starlette-csrf>=3.0.0
 python-multipart
-uvicorn==0.57.0
+uvicorn==0.58.0
 mcp>=2.3,<3
 yfinance==1.8.0
 finvizfinance==1.7.1
