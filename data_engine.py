@@ -204,12 +204,12 @@ class DataEngine:
 
     @staticmethod
     def _universe_batches(tickers: List[str]) -> List[Tuple[List[str], bool]]:
-        """Batches of tickers with whether yfinance repair applies: only London tickers need it (pence/pound unit flips) and it makes a batch about 4x slower, so they never share a batch with the rest."""
-        london = [t for t in tickers if t.endswith('.L')]
-        others = [t for t in tickers if not t.endswith('.L')]
+        """Batches of tickers with whether yfinance repair applies: only listings outside the US (a ticker with a suffix) need it (London pence/pound unit flips, wrong bars on European lines) and it makes a batch about 4x slower, so they never share a batch with US ones."""
+        suffixed = [t for t in tickers if '.' in t]
+        us = [t for t in tickers if '.' not in t]
         return [
             (group[i:i + UNIVERSE_HISTORY_BATCH], repair)
-            for group, repair in ((others, False), (london, True))
+            for group, repair in ((us, False), (suffixed, True))
             for i in range(0, len(group), UNIVERSE_HISTORY_BATCH)
         ]
 
