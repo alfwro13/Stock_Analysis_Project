@@ -69,6 +69,13 @@ def resume_interrupted_scans() -> None:
             "ORDER BY scan_date DESC LIMIT 1"
         )
         standalone_ml_in_progress = cursor.fetchone() is not None
+
+        # A marker from today stays the routine's after it is closed: a declined resume or a failed scan step leaves the scan row IN_PROGRESS.
+        cursor.execute(
+            "SELECT 1 FROM quant_scan_states WHERE scan_type = ? AND (status = 'IN_PROGRESS' OR scan_date LIKE ?)",
+            (UNIVERSE_ROUTINE_MARKER, f"{today_str}%")
+        )
+        scan_belongs_to_routine = cursor.fetchone() is not None
     finally:
         if conn:
             conn.close()
@@ -92,6 +99,13 @@ def resume_interrupted_scans() -> None:
         dispatched = True
 
     if resume_interrupted_weekend_universe_routine():
+        dispatched = True
+
+    # A scan that was a step of the routine is left to the routine's own check.
+    if today_states.get('universe') == 'IN_PROGRESS' and not scan_belongs_to_routine:
+        logger.info("Startup: detected interrupted manual Universe Quant Scan — resuming immediately.")
+        log_sched_notification("Info", "Resuming interrupted Universe Quant Scan after restart.")
+        _threading.Thread(target=_run_tracked_job, args=(UNIVERSE_ROUTINE_JOB_ID, "manual", run_universe_quant_scan), daemon=True).start()
         dispatched = True
 
     if standalone_ml_in_progress and not deep_sync_active:
@@ -707,6 +721,15 @@ def _run_earnings_vol_retry_job(tickers: list) -> None:
     finally:
         _mark_job_done(job_name)
         record_job_run('earnings_vol_retry_job')
+
+
+def run_universe_quant_scan():
+    """The Quant Scan step of the Weekend Universe Routine on its own, started by hand in Settings."""
+    tickers = get_universe_tickers()
+    if not tickers:
+        logger.warning("Universe is empty. Please trigger a Universe Update first.")
+        return
+    run_daily_quant_scan(tickers, scan_type='universe')
 
 
 def run_weekend_universe_routine():

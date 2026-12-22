@@ -658,7 +658,7 @@ Runs asynchronously. Results populate `quant_signals` and `stock_signals` tables
 
 ### `POST /api/trigger-universe-quant-scan`
 
-Same pipeline as above but run across the entire market universe (4,000+ tickers). This is a very long-running job (60+ minutes).
+Runs the Quant Scan step of the Weekend Universe Routine on its own across the entire market universe (4,000+ tickers), filling `quant_signals`; it runs no ML inference and no tail risk calculation. This is a very long-running job (60+ minutes), tracked as `universe_routine_job`. A scan that a restart interrupts resumes at startup on the same UTC day from its last ticker.
 
 **Request body:** none  
 **Response:** standard background task response
