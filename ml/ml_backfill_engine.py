@@ -1,6 +1,6 @@
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
 import pandas as pd
@@ -79,6 +79,10 @@ def get_target_tickers() -> List[str]:
     logger.info('Targeting %s unique tickers for historical backfill.', len(final_tickers))
     return final_tickers
 
+
+BACKFILL_SCAN_TYPE = 'ml_backfill'
+UNIVERSE_BACKFILL_SCAN_TYPE = 'ml_backfill_universe'
+ROUTINE_BACKFILL_SCAN_TYPE = 'ml_backfill_routine'
 
 _QUANT_HISTORY_UPSERT = """
     INSERT INTO quant_signals
@@ -189,15 +193,22 @@ def rebuild_replaced_fills() -> int:
     return done
 
 
-def run_historical_backfill(tickers: Optional[List[str]] = None) -> None:
+def run_historical_backfill(tickers: Optional[List[str]] = None, list_scan_type: str = UNIVERSE_BACKFILL_SCAN_TYPE) -> None:
     """Fundamental features are NOT stored in quant_signals — joined from stock_signals at training/inference time."""
+    # The default list is a fresh random sample on every run, so a saved position in an earlier one says nothing about it.
+    resumable = tickers is not None
+    # Callers with different lists need their own position, or one would skip tickers only the other processed.
+    scan_type = list_scan_type if resumable else BACKFILL_SCAN_TYPE
     if tickers is None:
         tickers = get_target_tickers()
     if not tickers:
         logger.warning("No tickers found to backfill. Aborting.")
         return
 
-    today_str = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    now = datetime.now(timezone.utc)
+    today_str = now.strftime('%Y-%m-%d')
+    # A position left by last week's run would skip tickers that have a week of new bars.
+    oldest_resumable = (now - timedelta(days=1)).strftime('%Y-%m-%d')
     start_idx = 0
 
     conn = None
@@ -206,14 +217,15 @@ def run_historical_backfill(tickers: Optional[List[str]] = None) -> None:
         cursor = conn.cursor()
         cursor.execute(
             "SELECT last_processed_ticker FROM quant_scan_states "
-            "WHERE scan_type = 'ml_backfill' AND status = 'IN_PROGRESS' "
-            "ORDER BY scan_date DESC LIMIT 1"
+            "WHERE scan_type = ? AND status = 'IN_PROGRESS' AND scan_date >= ? "
+            "ORDER BY scan_date DESC LIMIT 1",
+            (scan_type, oldest_resumable)
         )
         state = cursor.fetchone()
 
         if state:
             last_ticker = state['last_processed_ticker']
-            if last_ticker and last_ticker in tickers:
+            if resumable and last_ticker and last_ticker in tickers:
                 start_idx = tickers.index(last_ticker) + 1
                 resume_ticker = tickers[start_idx] if start_idx < len(tickers) else 'END'
                 logger.info("Resuming ML Backfill from %s (skipping %d already-processed tickers).", resume_ticker, start_idx)
@@ -221,9 +233,9 @@ def run_historical_backfill(tickers: Optional[List[str]] = None) -> None:
         else:
             cursor.execute(
                 "INSERT INTO quant_scan_states (scan_date, scan_type, last_processed_ticker, status) "
-                "VALUES (?, 'ml_backfill', '', 'IN_PROGRESS') "
+                "VALUES (?, ?, '', 'IN_PROGRESS') "
                 "ON CONFLICT(scan_date, scan_type) DO UPDATE SET last_processed_ticker = '', status = 'IN_PROGRESS'",
-                (today_str,)
+                (today_str, scan_type)
             )
             conn.commit()
 
@@ -259,8 +271,8 @@ def run_historical_backfill(tickers: Optional[List[str]] = None) -> None:
                 total_inserted += upserted
 
                 cursor.execute(
-                    "UPDATE quant_scan_states SET last_processed_ticker = ? WHERE scan_type = 'ml_backfill' AND status = 'IN_PROGRESS'",
-                    (ticker,)
+                    "UPDATE quant_scan_states SET last_processed_ticker = ? WHERE scan_type = ? AND status = 'IN_PROGRESS'",
+                    (ticker, scan_type)
                 )
                 conn.commit()
 
@@ -280,7 +292,8 @@ def run_historical_backfill(tickers: Optional[List[str]] = None) -> None:
                         len(short_history), ", ".join(short_history))
 
         cursor.execute(
-            "UPDATE quant_scan_states SET status = 'COMPLETED' WHERE scan_type = 'ml_backfill' AND status = 'IN_PROGRESS'"
+            "UPDATE quant_scan_states SET status = 'COMPLETED' WHERE scan_type = ? AND status = 'IN_PROGRESS'",
+            (scan_type,)
         )
         conn.commit()
 
