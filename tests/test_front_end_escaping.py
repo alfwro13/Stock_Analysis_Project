@@ -440,6 +440,7 @@ const context = {
 load(context, process.argv.slice(1));
 (async () => {
     assert.equal(mermaidConfigs[0].layout, 'dagre', 'Mermaid 12 defaults to elk: right-angle edges, uniform boxes');
+    assert.equal(mermaidConfigs[0].theme, 'classic-dark', 'the dark theme draws a drop shadow on every box');
     assert.equal(mermaidConfigs[0].flowchart.curve, 'basis', 'Mermaid 13 defaults to rounded: right-angle edges');
     assert.equal(mermaidConfigs[0].maxEdges, 20000, 'the Mermaid default of 500 edges is below the job graph');
     assert.equal(mermaidConfigs[0].maxTextSize, 2000000, 'the Mermaid default of 50000 characters is too small');
@@ -462,15 +463,24 @@ _S5_9_WORKFLOW_TAB_SCRIPT = _S5_2_DOM_PRELUDE + r"""
 const opened = [];
 const fetched = [];
 const anchor = "x'\"><img src=x>";
-const status = {status: 'success', conflicts: [], edges: [], nodes: [{
+const status = {status: 'success', conflicts: [], edges: [
+    {from: 'n1', to: 'n2', via: payload}, {from: 'n1', to: 'n2', via: 'prices'},
+], nodes: [{id: 'n2', label: 'Second job', status: 'red', category: 'quant'}, {
     id: 'n1', label: payload, status: 'green', status_reason: payload, category: payload,
     engine: payload, last_run: payload, next_run: payload, avg_duration_sec: 5,
     produces: [payload], consumes: [payload], settings_anchor: anchor,
 }]};
+let draws = 0;
+const svg = {getAttribute: name => ({width: '10000', height: '5000'})[name]};
+el('wf-svg-wrap').querySelector = () => svg;
+el('wf-canvas').getBoundingClientRect = () => ({width: 1000, height: 1000, left: 0, top: 0});
+el('wf-search').value = '';
 let respond = async () => ({json: async () => status});
+const go = hash => { context.location.hash = hash; listeners.hashchange(); };
 const context = {
-    addEventListener() {}, open: (...args) => opened.push(args),
-    mermaid: {initialize() {}, render: async () => ({svg: '<svg></svg>'})},
+    addEventListener(type, fn) { listeners[type] = fn; }, open: (...args) => opened.push(args),
+    location: {hash: ''},
+    mermaid: {initialize() {}, render: async () => { draws += 1; return {svg: '<svg></svg>'}; }},
     fetch: url => { fetched.push(url); return respond(); },
     setTimeout, clearTimeout, console,
     document: {getElementById: el, addEventListener() {}},
@@ -480,7 +490,36 @@ load(context, process.argv.slice(1));
 (async () => {
     await settle();
     assert.deepEqual(fetched, ['/api/workflow-monitor/status']);
+    const list = els['wf-list'];
+    assert.ok(list.innerHTML.includes('Second job') && list.innerHTML.includes('Quant (1)'), list.innerHTML);
+    assert.ok(!list.innerHTML.includes('<img'), list.innerHTML);
+    assert.ok(els['wf-canvas'].hidden && !list.hidden);
+    els['wf-search'].value = ' SECOND';
+    els['wf-search'].handlers.input();
+    assert.ok(list.innerHTML.includes('data-job="n2"') && !list.innerHTML.includes('data-job="n1"'), list.innerHTML);
+    els['wf-search'].value = 'nothing like this';
+    els['wf-search'].handlers.input();
+    assert.ok(list.innerHTML.includes('No job matches'), list.innerHTML);
+
+    list.handlers.click({target: {closest: () => ({dataset: {job: 'n2'}})}});
+    assert.equal(context.location.hash, 'job=n2');
+    go('#job=n2');
+    assert.ok(list.innerHTML.includes('Gets data from (1)') && list.innerHTML.includes('Sends data to (0)'), list.innerHTML);
+    assert.ok(list.innerHTML.includes(', prices'), 'two shared artifacts make one link naming both');
+    assert.ok(!list.innerHTML.includes('<img'), list.innerHTML);
+    go('#job=unknown');
+    assert.ok(list.innerHTML.includes('No job matches'), 'an unknown job falls back to the overview');
+
+    assert.equal(draws, 0, 'the full graph must not be drawn before it is asked for');
+    go('#graph');
+    go('');
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(els['wf-svg-wrap'].style.transform, 'translate(0px,0px) scale(1)', 'a hidden canvas has no size to fit');
+    go('#graph');
+    assert.equal(draws, 1);
+    assert.ok(list.hidden && !els['wf-canvas'].hidden);
     assert.equal(els['wf-svg-wrap'].innerHTML, '<svg></svg>');
+    assert.equal(els['wf-svg-wrap'].style.transform, 'translate(0px,250px) scale(0.1)', 'the drawn graph is fitted and centred');
     assert.ok(els['wf-ts'].textContent.startsWith('Updated: '));
     els['wf-svg-wrap'].handlers.click({target: {closest: () => ({id: 'flowchart-n1-5', dataset: {}})}});
     await new Promise(resolve => setTimeout(resolve, 300));
@@ -499,13 +538,18 @@ load(context, process.argv.slice(1));
     opened.length = 0;
     els['wf-pnl-content'].handlers.click({target: {closest: () => ({dataset: {anchor: 'abc'}})}});
     assert.deepEqual(opened, [['/settings#abc', '_blank']]);
+    els['wf-pnl-content'].handlers.click({target: {closest: () => ({dataset: {job: 'n1'}})}});
+    assert.equal(context.location.hash, 'job=n1');
     respond = async () => { throw new Error(payload); };
     const failing = {...context, console: {error() {}}};
     failing.window = failing;
     load(failing, process.argv.slice(1));
     await settle();
-    assert.ok(!els['wf-svg-wrap'].innerHTML.includes(payload), els['wf-svg-wrap'].innerHTML);
-    assert.ok(els['wf-svg-wrap'].innerHTML.includes('Failed to load'), els['wf-svg-wrap'].innerHTML);
+    assert.ok(!list.innerHTML.includes(payload), list.innerHTML);
+    assert.ok(list.innerHTML.includes('Failed to load'), list.innerHTML);
+    failing.location.hash = '';
+    els['wf-search'].handlers.input();
+    assert.ok(list.innerHTML.includes('Failed to load'), 'searching must not hide the load error');
 })().catch(error => {console.error(error); process.exitCode = 1;});
 """
 

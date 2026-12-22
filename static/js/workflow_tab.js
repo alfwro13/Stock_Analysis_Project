@@ -1,6 +1,21 @@
 (function () {
-    var nodeMap = {};
+    var CATEGORIES = [
+        ["external", "External Sources"], ["manual", "Manual Entry"], ["universe", "Universe"], ["data", "Data"],
+        ["macro", "Macro"], ["sentiment", "Sentiment"], ["quant", "Quant"], ["ml", "Machine Learning"],
+        ["predictor", "Predictors"], ["risk", "Risk"], ["portfolio", "Portfolio"], ["intraday", "Intraday"],
+        ["alert", "Alerts"], ["maintenance", "Maintenance"],
+    ];
+    var MIN_SCALE = 0.03;
 
+    var nodeMap = {};
+    var nodes = [];
+    var edges = [];
+    var graphDrawn = false;
+    var graphFitted = false;
+
+    var list = document.getElementById("wf-list");
+    var search = document.getElementById("wf-search");
+    var zoomControls = document.getElementById("wf-zoom-controls");
     var canvas = document.getElementById("wf-canvas");
     var wrap = document.getElementById("wf-svg-wrap");
     var panel = document.getElementById("wf-panel");
@@ -15,11 +30,24 @@
         document.getElementById("wf-zoom-pct").textContent = Math.round(state.scale * 100) + "%";
     }
 
-    function clampScale(s) { return Math.min(4, Math.max(0.1, s)); }
+    function clampScale(s) { return Math.min(4, Math.max(MIN_SCALE, s)); }
 
     document.getElementById("wf-zoom-in").addEventListener("click", function () { state.scale = clampScale(state.scale * 1.2); applyTransform(); });
     document.getElementById("wf-zoom-out").addEventListener("click", function () { state.scale = clampScale(state.scale / 1.2); applyTransform(); });
-    document.getElementById("wf-fit").addEventListener("click", function () { state.scale = 1; state.tx = 0; state.ty = 0; applyTransform(); });
+    document.getElementById("wf-fit").addEventListener("click", fitGraph);
+
+    function fitGraph() {
+        var svg = wrap.querySelector("svg");
+        if (!svg || canvas.hidden) return;
+        graphFitted = true;
+        var width = parseFloat(svg.getAttribute("width"));
+        var height = parseFloat(svg.getAttribute("height"));
+        var area = canvas.getBoundingClientRect();
+        state.scale = clampScale(Math.min(1, area.width / width, area.height / height));
+        state.tx = (area.width - width * state.scale) / 2;
+        state.ty = (area.height - height * state.scale) / 2;
+        applyTransform();
+    }
 
     canvas.addEventListener("wheel", function (e) {
         e.preventDefault();
@@ -88,6 +116,9 @@
         rows.forEach(function (r) {
             html += '<div class="wf-pnl-row"><span class="wf-pnl-key">' + r[0] + '</span><span class="wf-pnl-val">' + r[1] + "</span></div>";
         });
+        if (location.hash === "#graph") {
+            html += '<hr class="wf-pnl-divider"><button class="wf-pnl-btn" data-job="' + escapeHtml(n.id) + '">Show direct links</button>';
+        }
         if (n.settings_anchor) {
             html += '<hr class="wf-pnl-divider"><button class="wf-pnl-btn" data-anchor="' + escapeHtml(n.settings_anchor) + '">Open in Settings ↗</button>';
         }
@@ -98,8 +129,10 @@
     document.getElementById("wf-pnl-close").addEventListener("click", function () { panel.classList.remove("open"); });
 
     pnlContent.addEventListener("click", function (e) {
-        var btn = e.target.closest ? e.target.closest(".wf-pnl-btn[data-anchor]") : null;
-        if (btn) navigateToSettings(btn.dataset.anchor);
+        var btn = e.target.closest ? e.target.closest(".wf-pnl-btn") : null;
+        if (!btn) return;
+        if (btn.dataset.job) location.hash = "job=" + btn.dataset.job;
+        else navigateToSettings(btn.dataset.anchor);
     });
 
     function navigateToSettings(anchor) {
@@ -130,22 +163,112 @@
         else showPanel(id);
     });
 
-    async function loadGraph() {
+    function byLabel(a, b) { return a.label.localeCompare(b.label); }
+
+    function jobBox(n, via) {
+        return '<button type="button" class="wfg-job wfg-job-' + escapeHtml(n.status) + '" data-job="' + escapeHtml(n.id) + '">' + escapeHtml(n.label) +
+            (via ? '<span class="wfg-job-via">' + escapeHtml(via.join(", ")) + "</span>" : "") + "</button>";
+    }
+
+    function renderOverview() {
+        if (!nodes.length) return;
+        var query = search.value.trim().toLowerCase();
+        var matches = nodes.filter(function (n) { return n.label.toLowerCase().includes(query); }).sort(byLabel);
+        var known = CATEGORIES.map(function (c) { return c[0]; });
+        var others = [...new Set(matches.map(function (n) { return n.category; }))].filter(function (c) { return !known.includes(c); });
+        var groups = CATEGORIES.concat(others.map(function (c) { return [c, c]; }));
+        var html = groups.map(function (group) {
+            var members = matches.filter(function (n) { return n.category === group[0]; });
+            if (!members.length) return "";
+            return '<section class="wfg-group"><h2 class="wfg-group-title">' + escapeHtml(group[1]) + " (" + members.length + ")</h2>" +
+                members.map(function (n) { return jobBox(n); }).join("") + "</section>";
+        }).join("");
+        list.innerHTML = html ? '<div class="wfg-overview">' + html + "</div>" : '<p class="wfg-msg">No job matches this search.</p>';
+    }
+
+    function linkColumn(title, id, ownEnd, otherEnd) {
+        var via = {};
+        edges.forEach(function (e) {
+            if (e[ownEnd] === id) (via[e[otherEnd]] = via[e[otherEnd]] || []).push(e.via);
+        });
+        var linked = Object.keys(via).map(function (other) { return nodeMap[other]; }).sort(byLabel);
+        return '<section><h2 class="wfg-group-title">' + title + " (" + linked.length + ')</h2><div class="wfg-links">' +
+            (linked.map(function (n) { return jobBox(n, via[n.id]); }).join("") || '<p class="wfg-msg">None</p>') + "</div></section>";
+    }
+
+    function renderFocus(id) {
+        list.innerHTML = '<div class="wfg-focus">' +
+            linkColumn("Gets data from", id, "to", "from") +
+            '<div class="wfg-focus-job"><span class="wfg-arrow">→</span><div class="wfg-job wfg-job-' + escapeHtml(nodeMap[id].status) + '">' +
+            escapeHtml(nodeMap[id].label) + '</div><span class="wfg-arrow">→</span></div>' +
+            linkColumn("Sends data to", id, "from", "to") + "</div>";
+        list.scrollTop = 0;
+        showPanel(id);
+    }
+
+    async function drawGraph() {
+        if (graphDrawn) {
+            if (!graphFitted) fitGraph();
+            return;
+        }
+        graphDrawn = true;
+        try {
+            // Drawing blocks the page, so let the browser paint the "Drawing" message first.
+            await new Promise(function (resolve) { setTimeout(resolve, 30); });
+            var rendered = await window.mermaid.render("wfGraphTab", _wfBuildMermaid(nodes, edges));
+            wrap.innerHTML = rendered.svg;
+            fitGraph();
+        } catch (e) {
+            console.error("Workflow graph failed to draw", e);
+            wrap.innerHTML = '<p class="wfg-msg wfg-msg-error">Failed to draw the full graph. Reload the page to retry.</p>';
+        }
+    }
+
+    function showView() {
+        var hash = location.hash;
+        var isGraph = hash === "#graph";
+        var jobId = hash.startsWith("#job=") ? hash.slice(5) : "";
+        list.hidden = isGraph;
+        canvas.hidden = !isGraph;
+        zoomControls.hidden = !isGraph;
+        panel.classList.remove("open");
+        if (isGraph) drawGraph();
+        else if (nodeMap[jobId]) renderFocus(jobId);
+        else renderOverview();
+    }
+
+    list.addEventListener("click", function (e) {
+        var box = e.target.closest("[data-job]");
+        if (box) location.hash = "job=" + box.dataset.job;
+    });
+    document.getElementById("wf-show-overview").addEventListener("click", function () { search.value = ""; location.hash = ""; showView(); });
+    document.getElementById("wf-show-graph").addEventListener("click", function () { location.hash = "graph"; });
+    search.addEventListener("input", function () {
+        if (location.hash) location.hash = "";
+        else renderOverview();
+    });
+    search.addEventListener("keydown", function (e) {
+        var first = e.key === "Enter" && !location.hash ? list.querySelector("[data-job]") : null;
+        if (first) location.hash = "job=" + first.dataset.job;
+    });
+
+    async function loadPage() {
         try {
             var resp = await fetch("/api/workflow-monitor/status");
             var data = await resp.json();
-            if (data.status !== "success" || !window.mermaid) throw new Error("graph unavailable");
-            var nodes = data.nodes || [];
-            var rendered = await window.mermaid.render("wfGraphTab", _wfBuildMermaid(nodes, data.edges || []));
+            if (data.status !== "success") throw new Error("status unavailable");
+            nodes = data.nodes;
+            edges = data.edges;
             nodes.forEach(function (n) { nodeMap[n.id] = n; });
-            wrap.innerHTML = rendered.svg;
             document.getElementById("wf-ts").textContent = "Updated: " + new Date().toLocaleString();
+            window.addEventListener("hashchange", showView);
+            showView();
         } catch (e) {
-            console.error("Workflow graph failed to load", e);
-            wrap.innerHTML = '<p class="wfg-msg wfg-msg-error">Failed to load the workflow graph. Reload the page to retry.</p>';
+            console.error("Workflow monitor failed to load", e);
+            list.innerHTML = '<p class="wfg-msg wfg-msg-error">Failed to load the jobs. Reload the page to retry.</p>';
         }
     }
 
     applyTransform();
-    loadGraph();
+    loadPage();
 }());

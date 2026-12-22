@@ -160,7 +160,7 @@ and what should I test?" without grepping the whole codebase first.
 
 `static/vendor/mermaid/mermaid-<version>.min.js` is the unmodified
 `dist/mermaid.min.js` from the Mermaid npm package (MIT license). It is loaded
-only by the Workflow Monitor full-graph page (`/workflow-monitor/graph`), where
+only by the Workflow Monitor Dependency Graph page (`/workflow-monitor/graph`), where
 `static/js/workflow_tab.js` draws the job graph. It is committed to git like every other front-end library;
 the application does not download it at startup.
 
@@ -184,13 +184,13 @@ secret as the lock refresh (see Automation above), because a workflow-token push
 does not start `tests.yml`; dispatched by hand it uses the workflow token, so
 close and reopen the pull request. It refuses to run on `main` and refuses a
 `package.json` version that is not an exact `x.y.z`. The workflow cannot judge
-rendering: **a person must still open the full-graph page before merging.**
+rendering: **a person must still open the Full graph view of the Dependency Graph page before merging.**
 
 To do the same by hand, run `npm pack mermaid@<version>`, extract
 `package/dist/mermaid.min.js`, store it under the versioned name, update the
 `<script>` in `templates/workflow_monitor_graph.html`, delete the old file and bump
 `CSS_VERSION`.
-Then check on the full-graph page that the graph renders (nodes, status colours,
+Then check on the Dependency Graph page, after pressing Full graph, that the graph renders (nodes, status colours,
 edges) and that single- and double-click on a node work: `static/js/workflow_tab.js`
 finds the job from the `data-id` Mermaid 13 puts on each node, or from the element id
 Mermaid 12 builds (`<diagram id>-flowchart-<job id>-<n>`), and a major upgrade can change either.
