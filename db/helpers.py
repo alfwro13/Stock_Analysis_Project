@@ -667,7 +667,7 @@ def article_summary(publisher: Optional[str], summary: Optional[str], repeated: 
 
 
 def get_next_earnings_dates(tickers: List[str]) -> dict:
-    """{ticker: {"company_name", "next_earnings_date"}} from stock_signals for `tickers` — the
+    """{ticker: {"company_name", "next_earnings_date", "next_earnings_is_estimate"}} from stock_signals for `tickers` — the
     single shared read of the value written nightly by the Quant Scan (quant/quant_signals.py) and
     weekly by the Universe Fundamentals sync, both through data_sources.earnings.next_earnings()
     (Yahoo's earningsTimestamp fields and the finviz / LSE Data dates the Data Source Collector stores). Callers
@@ -680,11 +680,14 @@ def get_next_earnings_dates(tickers: List[str]) -> dict:
         conn = get_connection()
         placeholders = ",".join("?" * len(tickers))
         rows = conn.execute(
-            f"SELECT ticker, company_name, next_earnings_date FROM stock_signals WHERE ticker IN ({placeholders})",
+            f"SELECT ticker, company_name, next_earnings_date, next_earnings_is_estimate FROM stock_signals WHERE ticker IN ({placeholders})",
             tickers,
         ).fetchall()
         return {
-            row["ticker"]: {"company_name": row["company_name"], "next_earnings_date": row["next_earnings_date"]}
+            row["ticker"]: {
+                "company_name": row["company_name"], "next_earnings_date": row["next_earnings_date"],
+                "next_earnings_is_estimate": row["next_earnings_is_estimate"],
+            }
             for row in rows
         }
     except Exception as e:

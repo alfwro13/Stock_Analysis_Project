@@ -26,7 +26,8 @@ def db_path(tmp_path):
         CREATE TABLE stock_signals (
             ticker              TEXT PRIMARY KEY,
             company_name        TEXT,
-            next_earnings_date  TEXT
+            next_earnings_date  TEXT,
+            next_earnings_is_estimate INTEGER
         );
         CREATE TABLE system_notifications (
             id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -55,11 +56,11 @@ def _read_all(db_path, sql, *params):
     return rows
 
 
-def _seed_signal(db_path, ticker, name, earnings_date_str):
+def _seed_signal(db_path, ticker, name, earnings_date_str, is_estimate=None):
     conn = sqlite3.connect(str(db_path))
     conn.execute(
-        "INSERT OR REPLACE INTO stock_signals (ticker, company_name, next_earnings_date) VALUES (?, ?, ?)",
-        (ticker, name, earnings_date_str),
+        "INSERT OR REPLACE INTO stock_signals (ticker, company_name, next_earnings_date, next_earnings_is_estimate) VALUES (?, ?, ?, ?)",
+        (ticker, name, earnings_date_str, is_estimate),
     )
     conn.commit()
     conn.close()
@@ -141,6 +142,15 @@ class TestDailyAlertType:
         rows = _read_all(db_path, "SELECT * FROM system_notifications")
         assert len(rows) == 1
         assert "TOMORROW" in rows[0]["message_text"]
+
+    @pytest.mark.parametrize("is_estimate, marked", [(1, True), (0, False), (None, False)])
+    def test_the_message_marks_only_a_date_yahoo_estimates(self, db_path, is_estimate, marked):
+        day = (date.today() + timedelta(days=1)).strftime("%Y-%m-%d")
+        _seed_signal(db_path, "MSFT", "Microsoft", day, is_estimate)
+        self._run(db_path, ["MSFT"], day)
+        text = _read_all(db_path, "SELECT * FROM system_notifications")[0]["message_text"]
+        assert ("(TOMORROW, Yahoo's estimate)" in text) is marked
+        assert ("(TOMORROW)" in text) is not marked
 
     def test_in_n_days_fires_within_window(self, db_path):
         five_days = (date.today() + timedelta(days=5)).strftime("%Y-%m-%d")

@@ -43,7 +43,8 @@ def db_path(tmp_path):
             ticker TEXT PRIMARY KEY,
             quote_type TEXT,
             company_name TEXT,
-            next_earnings_date TEXT
+            next_earnings_date TEXT,
+            next_earnings_is_estimate INTEGER
         );
         CREATE TABLE asset_profiles (
             ticker TEXT PRIMARY KEY,

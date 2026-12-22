@@ -364,10 +364,10 @@ class TestUpsertFundamentalsDoesNotWipeOtherEnginesColumns:
         report = None if days_ahead is None else datetime.now(timezone.utc) + timedelta(days=days_ahead)
         info = {"shortName": "Test Co", "sector": "Technology", "country": "United States"}
         if report:
-            info["earningsTimestamp"] = int(report.timestamp())
+            info.update(earningsTimestamp=int(report.timestamp()), isEarningsDateEstimate=True)
         conn = _db.get_connection()
         try:
-            conn.execute("INSERT INTO stock_signals (ticker, next_earnings_date) VALUES (?, 'stale')", (self.TICKER,))
+            conn.execute("INSERT INTO stock_signals (ticker, next_earnings_date, next_earnings_is_estimate) VALUES (?, 'stale', 0)", (self.TICKER,))
             conn.commit()
         finally:
             conn.close()
@@ -376,10 +376,11 @@ class TestUpsertFundamentalsDoesNotWipeOtherEnginesColumns:
 
         conn = _db.get_connection()
         try:
-            row = conn.execute("SELECT next_earnings_date FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()
+            row = conn.execute("SELECT next_earnings_date, next_earnings_is_estimate FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()
         finally:
             conn.close()
         assert row["next_earnings_date"] == (report.strftime("%Y-%m-%d") if report else None)
+        assert row["next_earnings_is_estimate"] == (1 if report else None)
 
 
 class TestUpsertFundamentalsStoresYahooUnits:

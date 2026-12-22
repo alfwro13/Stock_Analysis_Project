@@ -32,7 +32,7 @@ from risk.xray_engine import BENCHMARK_SYMBOL
 
 from .. import freshness
 from ..discovery import CompositeScore, list_flags
-from ..envelope import COMPOSITE_SCORE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units, without_null_keys, without_nulls
+from ..envelope import COMPOSITE_SCORE_UNITS, EARNINGS_ESTIMATE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units, without_null_keys, without_nulls
 from ..server import READ_ONLY, server
 from ..prices import cached_price, refresh_behind_quotes
 
@@ -61,6 +61,7 @@ _UNITS = {
     "implied_fcf_cagr/expectation_gap/dcf_verdict": REVERSE_DCF_COLUMNS_UNITS,
     "position_targets": "the Watchlist's low_limit (buy) and high_limit (sell) prices in price.currency; each limit and the whole key omitted when unset",
     "next_earnings_date": NEXT_EARNINGS_UNITS,
+    "earnings_estimated": EARNINGS_ESTIMATE_UNITS,
     "signals_as_of": "UTC time of the nightly stock_signals row behind the signals; signals_stale is true past 5 days (a missed nightly run)",
 }
 
@@ -224,7 +225,8 @@ def get_watchlist(
             if row["week52_pct"] is None:
                 no_week52.append(ticker)
 
-        earnings_date = (earnings.get(ticker) or {}).get("next_earnings_date")
+        earnings_reading = earnings.get(ticker) or {}
+        earnings_date = upcoming_iso_date(earnings_reading.get("next_earnings_date"))
         target = limits.get((account["id"], ticker), {}) if account else {}
         name = row["resolved_company_name"] if row else None
         entry = {
@@ -251,7 +253,8 @@ def get_watchlist(
             "implied_fcf_cagr": rounded((reverse_dcf.get(ticker) or {}).get("implied_fcf_cagr"), FRACTION_PLACES),
             "expectation_gap": rounded((reverse_dcf.get(ticker) or {}).get("expectation_gap"), FRACTION_PLACES),
             "dcf_verdict": (reverse_dcf.get(ticker) or {}).get("verdict"),
-            "next_earnings_date": upcoming_iso_date(earnings_date),
+            "next_earnings_date": earnings_date,
+            **({"earnings_estimated": True} if earnings_date and earnings_reading["next_earnings_is_estimate"] else {}),
             "signals_as_of": None if signals_epoch is None else iso_utc(signals_epoch),
             "signals_stale": signals_epoch is not None and time.time() - signals_epoch > NIGHTLY_STALE_AFTER_SECONDS,
         }

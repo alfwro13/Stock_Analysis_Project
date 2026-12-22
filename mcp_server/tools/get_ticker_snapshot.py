@@ -23,7 +23,7 @@ from data_sources import router
 from data_sources.types import Dataset
 
 from .. import freshness, research
-from ..envelope import DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, rounded_fields, split_units
+from ..envelope import DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, rounded_fields, split_units
 from ..prices import extended_part, cached_price
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
@@ -86,7 +86,7 @@ _UNITS = {
     "research": "newest research_tickers run: status queued, running, done, failed or interrupted (app restarted); researched_at when it finished; steps counts refresh steps by result; null when never researched",
     "position": "held in any Trading or Ghostfolio account; total_shares across them",
     "position_targets": "one row per Trading account holding it, plus the Watchlist if watched; low_limit (buy) and high_limit (sell) prices in price.currency, each omitted when unset; shares null for the Watchlist",
-    "next_earnings": f"date: {NEXT_EARNINGS_UNITS}",
+    "next_earnings": f"date: {NEXT_EARNINGS_UNITS}; estimated: {EARNINGS_ESTIMATE_UNITS}",
     "<part>.as_of": "data date or UTC time of the oldest source behind that part",
 }
 
@@ -334,11 +334,16 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
     elif in_universe:
         missing.append("Universe scan only (no stock_signals row): valuation, fundamentals, reverse DCF, forensic scores and earnings are null")
 
-    stored_earnings = (get_next_earnings_dates([ticker]).get(ticker) or {}).get("next_earnings_date")
+    earnings_reading = get_next_earnings_dates([ticker]).get(ticker) or {}
+    stored_earnings = earnings_reading.get("next_earnings_date")
     earnings_date = upcoming_iso_date(stored_earnings)
     if is_iso_date(stored_earnings) and earnings_date is None:
         missing.append(f"Yahoo has no current earnings date for this ticker: the last one stored ({stored_earnings}) is in the past")
-    next_earnings = {"as_of": None if signals_epoch is None else iso_utc(signals_epoch), "date": earnings_date} if covered else None
+    next_earnings = None
+    if covered:
+        next_earnings = {"as_of": None if signals_epoch is None else iso_utc(signals_epoch), "date": earnings_date}
+        if earnings_date and earnings_reading["next_earnings_is_estimate"]:
+            next_earnings["estimated"] = True
 
     sector = None if is_missing_sector(row["sector"]) else row["sector"]
     known = [e for e in epochs if e is not None]

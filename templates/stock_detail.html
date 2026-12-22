@@ -10,7 +10,7 @@
 <script src="/static/vendor/plotly/plotly-3.5.0.min.js"></script>
 {% endblock %}
 
-{% from "partials/_macros.html" import display_price, pattern_tags, fx_cache_notice, source_badge %}
+{% from "partials/_macros.html" import display_price, earnings_estimate, pattern_tags, fx_cache_notice, source_badge %}
 
 {% block content %}
 {{ fx_cache_notice(position_sizing.fx_status) }}
@@ -388,11 +388,11 @@
                     {% if days_to_earnings is not none %}
                         {% if days_to_earnings >= 0 %}
                             {% if days_to_earnings <= 14 %}
-                                <p class="warning-text mt-15">&#9888;&#65039; Caution: Next Earnings Report is scheduled for {{ stock.next_earnings_date }} (in {{ days_to_earnings }} days). Expect high volatility from approx: {{ volatility_date }}.</p>
+                                <p class="warning-text mt-15">&#9888;&#65039; Caution: Next Earnings Report is scheduled for {{ stock.next_earnings_date }}{{ earnings_estimate(stock.next_earnings_is_estimate) }} (in {{ days_to_earnings }} days). Expect high volatility from approx: {{ volatility_date }}.</p>
                             {% elif days_to_earnings <= 30 %}
-                                <p class="info-text mt-15">&#9888;&#65039; Notice: Next Earnings Report is scheduled for {{ stock.next_earnings_date }} (in {{ days_to_earnings }} days).</p>
+                                <p class="info-text mt-15">&#9888;&#65039; Notice: Next Earnings Report is scheduled for {{ stock.next_earnings_date }}{{ earnings_estimate(stock.next_earnings_is_estimate) }} (in {{ days_to_earnings }} days).</p>
                             {% else %}
-                                <p class="text-accent-bold mt-15">&#128197; Future Event: Next Earnings Report is scheduled for {{ stock.next_earnings_date }} (in {{ days_to_earnings }} days).</p>
+                                <p class="text-accent-bold mt-15">&#128197; Future Event: Next Earnings Report is scheduled for {{ stock.next_earnings_date }}{{ earnings_estimate(stock.next_earnings_is_estimate) }} (in {{ days_to_earnings }} days).</p>
                             {% endif %}
                         {% elif days_to_earnings >= -25 %}
                             <p class="info-text mt-15">&#8505;&#65039; Post-Earnings: The report was recently released on {{ stock.next_earnings_date }}. Volatility may still be settling.</p>

@@ -122,6 +122,17 @@ def _calendar(client, **arguments):
 
 
 class TestTickerDates:
+    def test_only_an_earnings_date_yahoo_estimates_is_marked(self, mcp_client, calendar):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET next_earnings_is_estimate = 1 WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _calendar(mcp_client)["data"]
+        assert {row["ticker"]: row.get("estimated") for row in data["earnings"]["rows"]} == {HELD: True, WATCHED: None}
+        assert all("estimated" not in row for row in data["ex_dividends"]["rows"])
+
     def test_envelope_and_window(self, mcp_client, calendar):
         data = _calendar(mcp_client)
         assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "units", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}

@@ -288,6 +288,16 @@ class TestRows:
         assert row["position_targets"] == {"low_limit": 90.0, "high_limit": 140.0}
         assert row["next_earnings_date"] == _day(20)
 
+    @pytest.mark.parametrize("offset, flag, marked", [(20, 1, True), (20, 0, False), (-3, 1, False)])
+    def test_an_upcoming_date_yahoo_estimates_is_marked(self, mcp_client, watchlist, offset, flag, marked):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET next_earnings_date = ?, next_earnings_is_estimate = ? WHERE ticker = ?", (_day(offset), flag, HELD))
+            conn.commit()
+        finally:
+            conn.close()
+        assert _row(_watchlist(mcp_client), HELD).get("earnings_estimated") == (True if marked else None)
+
     def test_a_past_earnings_date_is_null_because_it_is_the_last_report(self, mcp_client, watchlist):
         conn = get_connection()
         try:

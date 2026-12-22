@@ -14,7 +14,7 @@ from utils import is_iso_date
 
 from .. import freshness
 from ..discovery import list_flags
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, PERCENT_PLACES, SEASONAL_FIGURES_UNITS, PROBABILITY_PLACES, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units, without_null_keys
+from ..envelope import EARNINGS_ESTIMATE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PERCENT_PLACES, SEASONAL_FIGURES_UNITS, PROBABILITY_PLACES, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units, without_null_keys
 from ..seasonal import FEATURE as SEASONAL_FEATURE, seasonal_part
 from ..server import READ_ONLY, server
 
@@ -28,7 +28,7 @@ _STAMP = "%Y-%m-%d %H:%M:%S"
 
 _UNITS = {
     "days": f"look-ahead window, 1 to {MCP_CALENDAR_MAX_DAYS}; today is day 0 and the last day is included; each list holds at most {MCP_CALENDAR_MAX_ROWS} rows, soonest first, truncated says more matched (macro_events also reaches {MACRO_ACTUALS_LOOKBACK_DAYS} days back)",
-    "earnings": "next earnings date of each held (list portfolio) or watched-only (list watchlist) ticker, from Yahoo via the nightly Quant Scan; date YYYY-MM-DD, days_until from today (UTC). No known date: left out. An unconfirmed date can move",
+    "earnings": f"next earnings date of each held (list portfolio) or watched-only (list watchlist) ticker, stored by the nightly Quant Scan; date YYYY-MM-DD, days_until from today (UTC). No known date: left out. estimated: {EARNINGS_ESTIMATE_UNITS}",
     "ex_dividends": "ex-dividend date of the same tickers as last reported, today or later only; a company that has not announced its next ex-date is left out, so an empty list does not mean no dividend is coming. date YYYY-MM-DD",
     "macro_events": f"High- and Medium-impact US (USD) and UK (GBP) releases and central-bank decisions (impact \"High\" or \"Medium\"; ISM, S&P PMIs and JOLTS are Medium) from a current-week feed, starting {MACRO_ACTUALS_LOOKBACK_DAYS} days back so a release's actual stays visible. at is UTC (YYYY-MM-DDTHH:MM:SSZ). forecast, previous, actual are in the release's own unit (percent, persons, index level). actual is filled from the first print at FRED (US CPI, Core CPI, PPI, Core PCE, Retail Sales, Core Retail Sales, Unemployment Rate, Non-Farm Employment Change, Average Hourly Earnings, GDP, Federal Funds Rate upper bound), ONS (UK CPI y/y, GDP m/m, Claimant Count Change, Unemployment Rate, Average Earnings Index 3m/y) and the Bank of England (Official Bank Rate), so it is omitted until the source publishes; LSE Data, where switched on, gives ISM, JOLTS, UoM, ADP and flash PMI figures and any of the others its source lacks a day later; other events (speeches, minutes, statements) never get one; missing names a released event whose actual is still due. A vote split such as 7-0-2 is not a number: that field is null (actual omitted) and forecast_text, previous_text or actual_text holds it (_text fields left out when empty)",
     "macro_events.covered_to": "last day (a Saturday) of the feed's newest week: it lists every High and Medium release of that week, so a window day up to it with no event is quiet, and later releases are not published yet",
@@ -58,6 +58,7 @@ def _ticker_dates(readings: dict, field: str, lists: dict, updated: dict, today:
         rows.append({
             "ticker": ticker, "company_name": reading["company_name"], "list": lists[ticker], "date": day,
             "days_until": (datetime.strptime(day, "%Y-%m-%d") - datetime.strptime(today, "%Y-%m-%d")).days,
+            **({"estimated": True} if reading.get("next_earnings_is_estimate") else {}),
         })
         epochs.append(parse_utc_epoch(updated.get(ticker)) or None)
     rows.sort(key=lambda row: (row["date"], row["ticker"]))

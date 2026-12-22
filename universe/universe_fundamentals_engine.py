@@ -446,7 +446,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
     current_price = info.get('regularMarketPrice') or info.get('previousClose')
 
     # At module level these are circular: data_sources.registry imports daily_history_writer, whose imports reach this module.
-    from data_sources.earnings import next_earnings as resolve_next_earnings
+    from data_sources.earnings import next_earnings as resolve_next_earnings, next_earnings_is_estimate
     from data_sources.fundamentals import resolve_fundamentals
     from data_sources.profiles import fill_blank
     identity = fill_blank(ticker, quote_type, {"sector": info.get('sector') or info.get('category'), "country": info.get('country')})
@@ -481,7 +481,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 price_to_sales, free_cash_flow, market_cap,
                 profit_margin, roe, revenue_growth, debt_to_equity, current_ratio,
                 operating_cash_flow, expense_ratio, dividend_yield, ex_dividend_date,
-                target_price, analyst_rating, next_earnings_date,
+                target_price, analyst_rating, next_earnings_date, next_earnings_is_estimate,
                 short_interest, institutional_ownership, beta,
                 composite_score, overall_signal, educational_notes,
                 score_method
@@ -493,7 +493,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 ?, ?, ?,
                 ?, ?, ?, ?, ?,
                 ?, ?, ?, ?,
-                ?, ?, ?,
+                ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?,
                 ?
@@ -512,7 +512,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 operating_cash_flow=excluded.operating_cash_flow, expense_ratio=excluded.expense_ratio, dividend_yield=excluded.dividend_yield,
                 ex_dividend_date=excluded.ex_dividend_date,
                 target_price=excluded.target_price, analyst_rating=excluded.analyst_rating,
-                next_earnings_date=excluded.next_earnings_date,
+                next_earnings_date=excluded.next_earnings_date, next_earnings_is_estimate=excluded.next_earnings_is_estimate,
                 short_interest=excluded.short_interest, institutional_ownership=excluded.institutional_ownership,
                 beta=excluded.beta,
                 composite_score=excluded.composite_score, overall_signal=excluded.overall_signal,
@@ -526,7 +526,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
             figure("price_to_sales"), figure("free_cash_flow"), figure("market_cap"),
             figure("profit_margin"), figure("roe"), figure("revenue_growth"), figure("debt_to_equity"), figure("current_ratio"),
             figure("operating_cash_flow"), figure("expense_ratio"), figure("dividend_yield"), fundamentals["ex_dividend_date"].value,
-            figure("target_price"), fundamentals["analyst_rating"].value, next_earnings.value,
+            figure("target_price"), fundamentals["analyst_rating"].value, next_earnings.value, next_earnings_is_estimate(next_earnings, info),
             figure("short_interest"), figure("institutional_ownership"), figure("beta"),
             int(score), signal, notes_html,
             'UNIVERSE_FUNDAMENTALS',
