@@ -1420,8 +1420,6 @@ table.table tr.insider-cluster-row > td { background-color: #2a2000; }
 .wf-dot.wf-amber { background: #ffb300; }
 .wf-dot.wf-red { background: #ef5350; }
 .wf-dot.wf-grey { background: #555; }
-.workflow-graph-container { margin-top: 8px; border: 1px solid #333; border-radius: 8px; padding: 12px; background: #0e0e0e; overflow: auto; max-height: 640px; }
-.workflow-graph-container svg { max-width: none; }
 .wf-conflict { display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 6px; margin-bottom: 8px; background: #161616; border-left: 4px solid #555; }
 .wf-conflict-critical { border-left-color: #ef5350; }
 .wf-conflict-warning { border-left-color: #ffb300; }
