@@ -220,8 +220,10 @@ def run_historical_backfill(tickers: Optional[List[str]] = None) -> None:
                 log_notification("Info", f"Resuming ML Historical Backfill from {resume_ticker}.")
         else:
             cursor.execute(
-                "INSERT INTO quant_scan_states (scan_date, scan_type, last_processed_ticker, status) VALUES (?, ?, ?, ?)",
-                (today_str, 'ml_backfill', '', 'IN_PROGRESS')
+                "INSERT INTO quant_scan_states (scan_date, scan_type, last_processed_ticker, status) "
+                "VALUES (?, 'ml_backfill', '', 'IN_PROGRESS') "
+                "ON CONFLICT(scan_date, scan_type) DO UPDATE SET last_processed_ticker = '', status = 'IN_PROGRESS'",
+                (today_str,)
             )
             conn.commit()
 
@@ -287,7 +289,11 @@ def run_historical_backfill(tickers: Optional[List[str]] = None) -> None:
 
     except Exception as e:
         logger.error("Fatal error during historical backfill: %s", e)
+        # The notification is written on another connection, which an open transaction here would block.
+        if conn:
+            conn.rollback()
         log_notification("Error", f"ML Historical Backfill failed: {str(e)}")
+        raise
     finally:
         if conn:
             conn.close()
