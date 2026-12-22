@@ -3,18 +3,21 @@ import json
 import logging
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 import requests
 
+from data_sources import bar_fills, lsedata
 from data_sources import gate as gate_module
-from data_sources import lsedata
 from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
+from data_sources.splice import FilledBar
 from data_sources.types import Dataset, Market
 from db import data_sources as store
 from db.database import get_connection
 
-pytestmark = pytest.mark.restore_tables("data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols", "alert_state", "system_notifications")
+pytestmark = pytest.mark.restore_tables("data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols", "alert_state", "system_notifications",
+                                        "daily_bar_fills", "data_provenance")
 
 KEY = "sentinel-key-4f8a91c2"
 BARS_HEADER = '"time","open","high","low","close","volume","trades","date"\n'
@@ -524,6 +527,98 @@ class TestVerifySymbol:
         assert saved()["status"] == "price_mismatch" and saved()["verified_at"] is None
 
 
+    def test_a_filled_day_is_left_out_of_the_comparison(self, monkeypatch, local_env):
+        """A fill is LSE Data's own bar, so it neither anchors the window nor counts as a local close."""
+        filled_day = "2031-01-08"
+        local_env["closes"] = pd.concat([local_env["closes"], pd.Series([900.0], index=pd.DatetimeIndex([filled_day], tz="UTC"))])
+        bar_fills.record("BP.L", "lsedata", [FilledBar(filled_day, 900.0, 1.0, 1.0, None)], 1_700_000_000.0)
+        fake = vendor(monkeypatch, NO_PAIRS, pairs_json(), bars_csv([*zip(LOCAL_DATES, [450.0, 452.0, 451.0, 455.0]), (filled_day, 460.0)]))
+        assert lsedata.verify_symbol("BP.L") == "verified"
+        assert f"to={LOCAL_DATES[-1]}" in fake.calls[2]["url"]
+
+
+def ohlc(*bars):
+    """A UK candle frame from (open, high, low, close) rows, one per session."""
+    frame = pd.DataFrame(list(bars), columns=["Open", "High", "Low", "Close"], index=pd.bdate_range("2026-02-03", periods=len(bars)), dtype=float)
+    frame["Volume"] = [1000.0 + i for i in range(len(bars))]
+    return frame
+
+
+FIRST = (99.0, 101.0, 98.0, 100.0)
+
+
+def kept(frame):
+    """Positions of the bars reliable_bars() keeps."""
+    return [frame.index.get_loc(day) for day in lsedata.reliable_bars(frame).index]
+
+
+class TestReliableBars:
+    def test_a_bar_repeating_the_one_before_it_is_dropped_whatever_its_volume(self):
+        bar = (100.0, 105.0, 95.0, 102.0)
+        assert kept(ohlc(bar, bar, (102.0, 106.0, 101.0, 103.0))) == [0, 2]
+
+    def test_a_stray_close_at_the_high_is_dropped_and_the_good_bar_after_it_is_kept(self):
+        frame = ohlc(FIRST, (100.0, 116.0, 99.0, 116.0), (101.0, 102.0, 99.5, 101.9))
+        assert kept(frame) == [0, 2]
+
+    def test_a_stray_close_at_the_low_is_dropped_and_the_good_bar_after_it_is_kept(self):
+        frame = ohlc(FIRST, (100.0, 101.0, 84.0, 84.0), (99.0, 101.0, 98.0, 98.1))
+        assert kept(frame) == [0, 2]
+
+    def test_a_big_move_closing_within_the_range_is_kept(self):
+        assert kept(ohlc(FIRST, (100.0, 125.0, 99.0, 116.0))) == [0, 1]
+
+    def test_a_small_move_closing_at_the_high_is_kept(self):
+        assert kept(ohlc(FIRST, (100.0, 103.0, 99.0, 103.0))) == [0, 1]
+
+    def test_rows_with_a_missing_value_are_dropped(self):
+        frame = ohlc(FIRST, (np.nan, 102.0, 99.0, 101.0), (101.0, 103.0, 100.0, 102.0))
+        assert kept(frame) == [0, 2]
+
+    def test_an_empty_frame_stays_empty(self):
+        out = lsedata.reliable_bars(lsedata._bars_frame([]))
+        assert out.empty and list(out.columns) == ["Open", "High", "Low", "Close", "Volume"]
+
+
+LAST_YAHOO, LAST_LSE = "2031-03-10", "2031-03-14"
+IN_GAP, BEFORE_GAP = "2031-03-12", "2031-03-05"
+
+
+def found(unit, *dividends):
+    return {"unit": unit, "dividends": list(dividends), "splits": []}
+
+
+def paid(ex_date, amount=2.0, **extra):
+    return {"ex_date": ex_date, "amount": amount, **extra}
+
+
+class TestGapDividends:
+    @pytest.mark.parametrize("unit, currency, expected", [
+        ("GBX", "GBp", 2.0), ("GBX", "GBP", 0.02), ("GBP", "GBp", 200.0), ("GBP", "GBP", 2.0), ("USD", "USD", 2.0),
+    ])
+    def test_amounts_are_converted_to_the_quote_currency(self, unit, currency, expected):
+        out = lsedata.gap_dividends(found(unit, paid(IN_GAP)), currency, LAST_YAHOO, LAST_LSE)
+        assert out == [{"ex_date": IN_GAP, "ordinary": pytest.approx(expected), "special": 0.0}]
+
+    def test_an_unconvertible_unit_with_a_gap_dividend_is_none(self):
+        assert lsedata.gap_dividends(found("USD", paid(IN_GAP)), "GBp", LAST_YAHOO, LAST_LSE) is None
+
+    def test_an_unconvertible_unit_before_the_gap_is_left_out(self):
+        assert lsedata.gap_dividends(found("USD", paid(BEFORE_GAP)), "GBp", LAST_YAHOO, LAST_LSE) == []
+
+    @pytest.mark.parametrize("dividend", [{"special": True}, {"amount": None}])
+    def test_a_special_or_amountless_dividend_refuses_only_after_yahoos_last_day(self, dividend):
+        after = found("GBX", {**paid(IN_GAP), **dividend})
+        assert lsedata.gap_dividends(after, "GBp", LAST_YAHOO, LAST_LSE) is None
+        for day in (BEFORE_GAP, LAST_YAHOO):
+            earlier = found("GBX", {**paid(day), **dividend}, paid(IN_GAP, 3.0))
+            assert lsedata.gap_dividends(earlier, "GBp", LAST_YAHOO, LAST_LSE) == [{"ex_date": IN_GAP, "ordinary": 3.0, "special": 0.0}]
+
+    def test_ex_dates_after_the_last_bar_and_missing_ones_are_ignored(self):
+        actions = found("GBX", paid("2031-03-17", special=True), paid("2031-03-18"), paid(None), paid(LAST_LSE))
+        assert lsedata.gap_dividends(actions, "GBp", LAST_YAHOO, LAST_LSE) == [{"ex_date": LAST_LSE, "ordinary": 2.0, "special": 0.0}]
+
+
 class TestVerifySymbols:
     def test_only_london_listings_are_verified_and_funds_are_excluded(self, monkeypatch):
         seen = []
@@ -717,3 +812,23 @@ class TestFxRate:
     def test_a_pair_without_a_backup_costs_no_call(self, monkeypatch):
         fake = self._serve(monkeypatch)
         assert lsedata.ADAPTER.fetch(Dataset.FX_RATE, "KRWGBP=X") is None and fake.calls == []
+
+
+class TestUkGapFillInputs:
+    def _bars(self, days, closes):
+        frame = pd.DataFrame({"Open": closes, "High": [c * 1.02 for c in closes], "Low": [c * 0.98 for c in closes], "Close": closes, "Volume": 1000.0},
+                             index=pd.DatetimeIndex(days))
+        return frame.astype(float)
+
+    def test_a_day_london_did_not_trade_is_dropped(self):
+        bars = self._bars(["2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"], [100.0, 101.0, 102.0, 103.0])
+        assert [d.day for d in lsedata.reliable_bars(bars).index] == [23, 24]
+
+    def test_two_dividends_on_one_ex_date_are_summed(self):
+        found = {"unit": "GBX", "dividends": [{"ex_date": "2026-12-10", "amount": 2.0}, {"ex_date": "2026-12-10", "amount": 1.5}]}
+        assert lsedata.gap_dividends(found, "GBp", "2026-12-08", "2026-12-11") == [{"ex_date": "2026-12-10", "ordinary": 3.5, "special": 0.0}]
+
+    def test_a_day_listed_twice_keeps_the_last_candle(self):
+        row = {"date": "2026-12-10", "open": "1", "high": "2", "low": "1", "close": "1.5", "volume": "10"}
+        frame = lsedata._bars_frame([row, {**row, "close": "1.6"}])
+        assert frame["Close"].tolist() == [1.6] and frame.attrs["adjustment"] == "split"

@@ -1,4 +1,4 @@
-"""Converts a fallback source's unadjusted daily bars onto the adjusted basis of the stored Yahoo history, for the sessions Yahoo has no bar for. Pure: no files, database or network."""
+"""Converts a fallback source's daily bars (not adjusted for dividends) onto the adjusted basis of the stored Yahoo history, for the sessions Yahoo has no bar for. Pure: no files, database or network."""
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
@@ -10,9 +10,11 @@ from constants import DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN
 PRICE_COLUMNS = ["Open", "High", "Low", "Close"]
 OVERLAP_BARS = 20
 MIN_OVERLAP_BARS = 5
-# Both sources print the same raw closes once Yahoo's booked dividends are applied, so a ratio away from 1 is a split (finviz restates its whole history and lists no split event) or another listing.
+# A source prints Yahoo's closes once Yahoo's booked dividends are applied, so a median ratio away from 1 is a split (finviz and LSE Data restate their whole history) or another listing.
 RATIO_TOLERANCE = 0.005
 RATIO_SPREAD_TOLERANCE = 0.01
+# Share of the shared bars that must lie within RATIO_SPREAD_TOLERANCE. LSE Data derives its own UK closes: single ones miss Yahoo's auction close by more, and one of them must not block a ticker for 20 sessions.
+AGREEING_SHARE = {"lsedata": 0.8}
 
 
 @dataclass(frozen=True)
@@ -91,7 +93,7 @@ def _gap_dividends(dividends: list[dict], gap_days: list[str], last_yahoo_day: s
 
 
 def splice(stored: pd.DataFrame, open_fills: Mapping[str, Optional[float]], source_bars: pd.DataFrame,
-           source_dividends: list[dict]) -> Optional[tuple[pd.DataFrame, list[FilledBar]]]:
+           source_dividends: list[dict], agreeing_share: float = 1.0) -> Optional[tuple[pd.DataFrame, list[FilledBar]]]:
     """(history with every source session after Yahoo's newest bar filled, the filled bars); None when there is nothing to fill or the source does not line up with Yahoo's bars. A dividend inside the gap scales every earlier bar, by its ordinary part as Yahoo does once it books it."""
     base = yahoo_part(stored, open_fills)
     if base.empty:
@@ -111,7 +113,7 @@ def splice(stored: pd.DataFrame, open_fills: Mapping[str, Optional[float]], sour
     if price is None or volume is None:
         return None
     close_ratio, ratios = price
-    if abs(close_ratio - 1.0) > RATIO_TOLERANCE or (ratios / close_ratio - 1.0).abs().max() > RATIO_SPREAD_TOLERANCE:
+    if abs(close_ratio - 1.0) > RATIO_TOLERANCE or ((ratios / close_ratio - 1.0).abs() <= RATIO_SPREAD_TOLERANCE).mean() < agreeing_share:
         return None
     volume_ratio = volume[0]
 

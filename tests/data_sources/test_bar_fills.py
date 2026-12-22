@@ -102,6 +102,30 @@ class TestPersistFallbackBars:
         assert len(pd.read_parquet(path)) == 25
 
 
+class TestFallbackSourceTolerance:
+    """LSE Data's own UK closes may miss single Yahoo closes; finviz's may not."""
+
+    @staticmethod
+    def one_bad_bar():
+        source = source_frame()
+        source.loc[DAYS[25], "Close"] *= 1.05
+        return source
+
+    def test_lsedata_fills_past_one_bad_overlap_bar_and_records_its_own_name(self, history):
+        path = store(history)
+        assert writer.persist_fallback_bars("ZZA", "lsedata", self.one_bad_bar(), [], 1_700_000_100.0) == 3
+        assert len(pd.read_parquet(path)) == 33
+        rows = ledger()
+        assert sorted(rows) == GAP and {r["source"] for r in rows.values()} == {"lsedata"}
+        for day in GAP:
+            assert provenance.non_yahoo(Dataset.DAILY_BARS, f"ZZA:{day}") == {"bar": "lsedata"}
+
+    def test_finviz_refuses_the_same_bars(self, history):
+        path = store(history)
+        assert writer.persist_fallback_bars("ZZA", "finviz", self.one_bad_bar(), [], 1_700_000_100.0) == 0
+        assert len(pd.read_parquet(path)) == 30 and ledger() == {}
+
+
 class TestWriteDailyHistory:
     def test_yahoos_answer_with_the_date_replaces_the_fill(self, history):
         path = store(history)

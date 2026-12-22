@@ -1,5 +1,5 @@
 # GUI name: "Data Source Collector". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
-"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar and insider lists (the kinds FINVIZ_INSIDER_FEED switches on), the LSE Data symbols of UK Portfolio/Watchlist tickers (verified weekly) and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events, the UK ones' dividends and, monthly, annual statements. A page's daily bars fill the sessions Yahoo has no bar for."""
+"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar and insider lists (the kinds FINVIZ_INSIDER_FEED switches on), the LSE Data symbols of UK Portfolio/Watchlist tickers (verified weekly) and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events, the UK ones' dividends and, monthly, annual statements. Sessions Yahoo has no daily bar for are filled from the page (US) or from LSE Data's candles (UK)."""
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -7,16 +7,16 @@ from typing import Optional
 import pandas as pd
 
 from config import load_config
-from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_SYMBOL_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
+from constants import DATA_SOURCE_BAR_OVERLAP_DAYS, DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_SYMBOL_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
 from data_sources import bar_fills, dividends, earnings, finviz, lsedata, statements, yields
 from data_sources.registry import DAILY_BARS_ORDER, market_of
 from data_sources.splice import iso_days, yahoo_bars
 from data_sources.symbol_checks import names_agree, prices_agree, redirect_recent
-from data_sources.types import Market
+from data_sources.types import Dataset, Market
 from db import data_source_stores as stores
 from db import data_sources as store
 from helpers.fundamentals_helpers import earnings_surprise
-from time_engine import parse_stored_utc, session_close_utc
+from time_engine import last_settled_session_close_utc, parse_stored_utc, session_close_utc
 
 logger = logging.getLogger(__name__)
 
@@ -125,15 +125,14 @@ def _empty_counts() -> dict:
             "bar_gaps": 0, "bars_filled": 0, "bar_tickers_filled": 0, "bar_gaps_left": 0, "finviz_off": None, "calendar_dates": None, "calendar_failed": False,
             "insider_feed_rows": None, "insider_feed_new": 0, "insider_feed_failed": 0,
             "ran": False, "symbols_checked": 0, "symbols_verified": 0, "symbols_failed": 0, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None,
-            "statements_stored": 0, "statements_failed": 0, "dividends_stored": 0, "dividends_failed": 0, "yields_stored": 0, "yields_failed": 0}
+            "statements_stored": 0, "statements_failed": 0, "dividends_stored": 0, "dividends_failed": 0, "uk_bars_filled": 0, "uk_bar_tickers_filled": 0, "uk_bar_gaps_left": 0, "uk_bar_gaps_waiting": 0, "uk_bars_failed": 0, "yields_stored": 0, "yields_failed": 0}
 
 
-def settled_bars(page: finviz.QuotePage) -> pd.DataFrame:
-    """The page's bars without a session that was still trading (or only just closed) when the page was fetched."""
-    bars = page.bars
+def settled_bars(bars: pd.DataFrame, exchange: str, fetched_at: float) -> pd.DataFrame:
+    """A source's bars without a session that was still trading (or only just closed) when they were fetched."""
     while not bars.empty:
-        close = session_close_utc(finviz.EXCHANGE, bars.index[-1].date()) + timedelta(minutes=DATA_SOURCE_BAR_SETTLE_MINUTES)
-        if page.fetched_at >= close.timestamp():
+        close = session_close_utc(exchange, bars.index[-1].date()) + timedelta(minutes=DATA_SOURCE_BAR_SETTLE_MINUTES)
+        if fetched_at >= close.timestamp():
             break
         bars = bars.iloc[:-1]
     return bars
@@ -164,6 +163,69 @@ def _fill_daily_bars(pages: list, counts: dict) -> None:
         counts["bars_filled"] += filled
         counts["bar_tickers_filled"] += bool(filled)
         counts["bar_gaps_left"] += not filled
+
+
+def _uk_bar_gaps(tickers: list[str]) -> list[str]:
+    """Tickers with a verified LSE Data symbol whose stored history ends before London's last settled session."""
+    newest_session = last_settled_session_close_utc(lsedata.EXCHANGE).date().isoformat()
+    gaps = []
+    for ticker in tickers:
+        if market_of(ticker) is not Market.UK or lsedata.SOURCE not in DAILY_BARS_ORDER[Market.UK]:
+            continue
+        mapped = store.get_symbol(ticker, lsedata.SOURCE)
+        if not mapped or mapped["status"] != "verified":
+            continue
+        stored = _stored_history(ticker)
+        if stored is not None and iso_days(stored)[-1] < newest_session:
+            gaps.append(ticker)
+    return gaps
+
+
+def _fill_uk_ticker(ticker: str) -> tuple[str, int]:
+    """(counts key of the outcome, bars filled). LSE Data serves London sessions one or more days late, so a session it has not published yet, or only with an unreliable bar, is waited for, not a fault."""
+    from daily_history_writer import persist_fallback_bars
+
+    yahoo = yahoo_bars(_stored_history(ticker), bar_fills.open_fills(ticker))
+    if yahoo.empty:
+        return "uk_bar_gaps_left", 0
+    start = yahoo.index[-1].date() - timedelta(days=DATA_SOURCE_BAR_OVERLAP_DAYS)
+    fetched = lsedata.ADAPTER.fetch(Dataset.DAILY_BARS, ticker, start=start.isoformat())
+    if fetched is None:
+        return "uk_bars_failed", 0
+    bars = lsedata.reliable_bars(settled_bars(fetched.value, lsedata.EXCHANGE, fetched.fetched_at))
+    if not _lacks_newest_bar(ticker, bars):
+        return "uk_bar_gaps_waiting", 0
+    actions = lsedata.ADAPTER.corporate_actions(ticker)
+    if actions is None:
+        return "uk_bars_failed", 0
+    dividends_due = lsedata.gap_dividends(actions, fetched.currency, iso_days(yahoo)[-1], iso_days(bars)[-1])
+    if dividends_due is None:
+        return "uk_bar_gaps_left", 0
+    filled = persist_fallback_bars(ticker, lsedata.SOURCE, bars, dividends_due, fetched.fetched_at)
+    return ("uk_bar_tickers_filled" if filled else "uk_bar_gaps_left"), filled
+
+
+def _fill_uk_daily_bars(tickers: list[str], counts: dict) -> bool:
+    """Yahoo is asked again first, as for the US; False when LSE Data became unavailable."""
+    from data_engine import DataEngine
+
+    gaps = _uk_bar_gaps(tickers)
+    if not gaps:
+        return True
+    DataEngine.__new__(DataEngine).bulk_download_historical(gaps)
+    for ticker in _uk_bar_gaps(gaps):
+        reason = _lsedata_unavailable()
+        if reason:
+            counts["lsedata_stopped"] = reason
+            return False
+        try:
+            outcome, filled = _fill_uk_ticker(ticker)
+        except Exception:
+            logger.exception("Daily bars of %s could not be filled", ticker)
+            outcome, filled = "uk_bar_gaps_left", 0
+        counts[outcome] += 1
+        counts["uk_bars_filled"] += filled
+    return True
 
 
 def collect_ticker(ticker: str, counts: dict, now: datetime) -> Optional[finviz.QuotePage]:
@@ -234,7 +296,7 @@ def _collect_pages(tickers: list[str], counts: dict) -> list:
         page = collect_ticker(ticker, counts, now)
         if page is None or ticker in bar_fills.NEVER_FILLED or SOURCE not in DAILY_BARS_ORDER[market_of(ticker)]:
             continue
-        bars = settled_bars(page)
+        bars = settled_bars(page.bars, finviz.EXCHANGE, page.fetched_at)
         if _lacks_newest_bar(ticker, bars):
             lacking.append((page, bars))
     return lacking
@@ -292,7 +354,7 @@ def _verify_lsedata_symbols(tickers: list[str], counts: dict) -> bool:
 
 
 def _collect_lsedata(tickers: list[str], counts: dict) -> None:
-    if not _verify_lsedata_symbols(tickers, counts):
+    if not _verify_lsedata_symbols(tickers, counts) or not _fill_uk_daily_bars(tickers, counts):
         return
     counts["lsedata_tickers"] = len(tickers)
     for ticker in tickers:
@@ -381,7 +443,7 @@ def run_collector(tickers: Optional[list[str]] = None) -> dict:
 
 def trouble(counts: dict) -> bool:
     return bool(counts["failed"] or counts["unverified"] or counts["stopped"] or counts["calendar_failed"] or counts["insider_feed_failed"] or counts["bar_gaps_left"]
-                or counts["symbols_failed"] or counts["lsedata_failed"] or counts["statements_failed"] or counts["dividends_failed"] or counts["yields_failed"] or counts["lsedata_stopped"])
+                or counts["symbols_failed"] or counts["lsedata_failed"] or counts["statements_failed"] or counts["dividends_failed"] or counts["uk_bar_gaps_left"] or counts["uk_bars_failed"] or counts["yields_failed"] or counts["lsedata_stopped"])
 
 
 def summary(counts: dict) -> str:
@@ -424,6 +486,11 @@ def summary(counts: dict) -> str:
                     + (f", {counts['symbols_failed']} lookups failed" if counts["symbols_failed"] else "") + "), " + text)
         if counts["lsedata_failed"]:
             text += f", {counts['lsedata_failed']} failed"
+        if counts["uk_bars_filled"]:
+            text += f", {counts['uk_bars_filled']} UK daily bar(s) Yahoo lacks filled for {counts['uk_bar_tickers_filled']} ticker(s)"
+        text += "".join(f", {counts[k]} UK ticker(s) {label}" for k, label in (
+            ("uk_bar_gaps_waiting", "waiting for a usable newest daily bar from LSE Data"), ("uk_bar_gaps_left", "still without the newest daily bar"),
+            ("uk_bars_failed", "whose daily bars could not be fetched")) if counts[k])
         if counts["dividends_stored"] or counts["dividends_failed"]:
             text += f", dividends for {counts['dividends_stored']} UK tickers"
             if counts["dividends_failed"]:

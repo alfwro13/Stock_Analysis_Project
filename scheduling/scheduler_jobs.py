@@ -1433,7 +1433,7 @@ def run_gfetcher_job():
 
 
 def run_data_source_collector_job():
-    """Data Source Collector: finviz quote pages for the US Portfolio/Watchlist, finviz's earnings calendar, finviz's market-wide insider lists and LSE Data earnings events into the point-in-time stores, and fills missing US daily bars from the page; the pass runs in a child process so its threads never contend for the web server's GIL, and this runner keeps the notification and the chained check."""
+    """Data Source Collector: finviz quote pages for the US Portfolio/Watchlist, finviz's earnings calendar, finviz's market-wide insider lists and LSE Data earnings events into the point-in-time stores, and fills missing daily bars (US from the page, UK from LSE Data); the pass runs in a child process so its threads never contend for the web server's GIL, and this runner keeps the notification and the chained check."""
     from data_sources.collector import summary, trouble
     _mark_job_started(job_label("data_source_collector_job"))
     ran = False

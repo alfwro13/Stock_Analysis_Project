@@ -12,18 +12,20 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import urlencode
 
+import numpy as np
 import pandas as pd
 import requests
 
 from config import load_config
 from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_FX_MAX_AGE_SECONDS, DATA_SOURCE_PACING_HEADROOM, DATA_SOURCE_SLOT_TIMEOUT_SECONDS
-from data_sources import health
+from data_sources import bar_fills, health
 from data_sources.gate import BreakerOpenError, GateBusyError, ProviderGate
+from data_sources.splice import iso_days
 from data_sources.symbol_checks import names_agree, prices_agree
 from data_sources.types import Dataset, Fetched, Market
 from db import data_sources as store
 from helpers.outbound_fetch_helpers import FetchRefused, fetch_body
-from time_engine import last_fx_trading_instant, parse_stored_utc
+from time_engine import exchange_had_session, last_fx_trading_instant, parse_stored_utc
 from tools.network_engine import single_route
 from utils import utc_today_iso
 
@@ -39,6 +41,10 @@ MAX_COOLDOWN_SECONDS = 86400
 MAX_BODY_BYTES = 16 * 1024 * 1024
 UK_MARKET = "uk_stocks"
 US_MARKET = "us_stocks"
+EXCHANGE = "LSE"
+# A UK close is sometimes a stray print at the day's extreme, far from the auction close (about 16% on several large caps in one session).
+STRAY_CLOSE_MOVE = 0.05
+STRAY_CLOSE_EXTREME = 0.0025
 VERIFY_LOOKBACK_DAYS = 21
 # The vendor's documented refusals that mean "this key may not be used" rather than "this request failed".
 AUTH_CODES = frozenset({"key-missing", "key-unknown", "key-withheld", "plan-ended"})
@@ -174,8 +180,43 @@ def _bars_frame(rows: list[dict]) -> pd.DataFrame:
          for column, field in (("Open", "open"), ("High", "high"), ("Low", "low"), ("Close", "close"), ("Volume", "volume"))},
         index=pd.DatetimeIndex([r["date"] for r in rows], name="Date"),
     )
+    frame = frame[~frame.index.duplicated(keep="last")].sort_index()
     frame.attrs.update(adjustment="split", session="regular")
-    return frame.sort_index()
+    return frame
+
+
+def reliable_bars(bars: pd.DataFrame) -> pd.DataFrame:
+    """UK candles fit to fill a gap: without a day London did not trade (Yahoo would never replace it), without a bar that repeats the one before it (a stale feed) and without a stray close, one at the day's high or low more than STRAY_CLOSE_MOVE away from the last close kept."""
+    bars = bars.dropna()
+    bars = bars[np.array([exchange_had_session(EXCHANGE, stamp.date()) for stamp in bars.index], dtype=bool)]
+    keep, previous, last_close = [], None, None
+    for bar in bars[["Open", "High", "Low", "Close"]].itertuples(index=False, name=None):
+        _, high, low, close = bar
+        at_extreme = close > 0 and min(high / close - 1.0, 1.0 - low / close) <= STRAY_CLOSE_EXTREME
+        stray = last_close is not None and at_extreme and abs(close / last_close - 1.0) > STRAY_CLOSE_MOVE
+        kept = close > 0 and bar != previous and not stray
+        keep.append(kept)
+        previous = bar
+        if kept:
+            last_close = close
+    return bars[np.array(keep, dtype=bool)]
+
+
+def gap_dividends(found: dict, currency: str, last_yahoo_day: str, last_day: str) -> Optional[list[dict]]:
+    """corporate_actions() dividends in splice()'s shape and the quote currency; None when one after `last_yahoo_day` cannot be converted. The vendor flags a combined ordinary and special payment as special with one amount, so the ordinary part Yahoo adjusts prices for is unknown."""
+    unit = PRICE_UNIT_CURRENCY.get(found["unit"], found["unit"])
+    scale = 1.0 if unit == currency else {("GBP", "GBp"): 100.0, ("GBp", "GBP"): 0.01}.get((unit, currency))
+    ordinary: dict[str, float] = {}
+    for dividend in found["dividends"]:
+        ex_date, amount = dividend.get("ex_date"), _number(str(dividend.get("amount")))
+        if not ex_date or ex_date > last_day:
+            continue
+        if scale is None or amount is None or dividend.get("special"):
+            if ex_date > last_yahoo_day:
+                return None
+            continue
+        ordinary[ex_date] = ordinary.get(ex_date, 0.0) + amount * scale
+    return [{"ex_date": ex_date, "ordinary": amount, "special": 0.0} for ex_date, amount in ordinary.items()]
 
 
 def _number(text: Optional[str]) -> Optional[float]:
@@ -478,6 +519,8 @@ def verify_symbol(ticker: str) -> str:
         store.save_symbol(ticker, SOURCE, symbol, currency, "currency_mismatch", checked_at)
         return "currency_mismatch"
     local = load_daily_close(ticker, read_only=True)
+    if local is not None:
+        local = local[~np.isin(iso_days(local), list(bar_fills.open_fills(ticker)))]  # never against LSE Data's own fills
     if local is None or local.empty:
         store.save_symbol(ticker, SOURCE, symbol, currency, "unchecked", checked_at)
         return "unchecked"

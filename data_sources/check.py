@@ -315,6 +315,8 @@ def run_data_source_check() -> dict:
                 continue
             counts["tickers"] += 1
             history = load_or_fetch_daily_history(ticker, read_only=True)
+            if history is not None:
+                history = yahoo_bars(history, bar_fills.open_fills(ticker))
             add(ticker, lsedata.SOURCE, uk_close_rows(ticker, fetched.value, history, load_fundamentals_dump(ticker)))
 
     checks.save_rows(rows)
