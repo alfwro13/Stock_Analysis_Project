@@ -32,7 +32,7 @@ from macro.macro_data_engine import update_macro_indicators
 from ops.maintenance_engine import MaintenanceEngine
 from notifications.notification_engine import clear_job_source, current_job_source, notify, set_job_source
 from accounts.portfolio_metrics_engine import queue_portfolio_totals_refresh
-from ml.ml_backfill_engine import run_historical_backfill
+from ml.ml_backfill_engine import ROUTINE_BACKFILL_SCAN_TYPE, run_historical_backfill
 from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
 from job_process import ChildJobFailed, run_child_job, run_ml_training_children
 from quant.quant_engine import run_daily_quant_scan
@@ -109,8 +109,8 @@ def resume_interrupted_scans() -> None:
         dispatched = True
 
     if standalone_ml_in_progress and not deep_sync_active:
-        logger.info("Startup: detected interrupted ML Backfill — resuming immediately.")
-        log_sched_notification("Info", "Resuming interrupted ML Historical Backfill after restart.")
+        logger.info("Startup: detected interrupted ML Backfill — starting it again.")
+        log_sched_notification("Info", f"Starting the interrupted {job_label('ml_backfill_job')} again.")
         _threading.Thread(target=run_ml_backfill, daemon=True).start()
         dispatched = True
 
@@ -744,7 +744,7 @@ def run_weekend_universe_routine():
             run_daily_quant_scan(all_tickers, scan_type='universe')
             logger.info("Universe Technicals complete. Proceeding to sentiment and historical backfill...")
             update_all_sentiment(all_tickers)
-            run_historical_backfill(tickers=all_tickers)
+            run_historical_backfill(tickers=sorted(all_tickers), list_scan_type=ROUTINE_BACKFILL_SCAN_TYPE)
         else:
             logger.warning("Universe is empty, skipping quant scan.")
         logger.info("Weekend universe routine complete.")

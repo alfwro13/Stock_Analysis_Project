@@ -10,7 +10,7 @@ Covers:
   • rebuild_quant_history rewrites only rows from the repair date forward
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import numpy as np
@@ -34,7 +34,7 @@ def _wipe_backfill_rows():
     conn = None
     try:
         conn = _db_module.get_connection()
-        conn.execute("DELETE FROM quant_scan_states WHERE scan_type = 'ml_backfill'")
+        conn.execute("DELETE FROM quant_scan_states WHERE scan_type LIKE 'ml_backfill%'")
         conn.execute(
             "DELETE FROM quant_signals WHERE ticker IN ('ZZBACKFILLRS', 'ZZREBUILDQH', 'ZZREBUILDSHORT', 'ZZREBUILDCOPY', 'ZZREBUILDLVL', 'ZZBACKFILLW52')"
         )
@@ -52,7 +52,33 @@ def clean_backfill_state():
     _wipe_backfill_rows()
 
 
-def _run_backfill_mocked(tickers):
+def _seed_position(scan_type, last_ticker, days_ago=0):
+    scan_date = (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime('%Y-%m-%d')
+    conn = None
+    try:
+        conn = _db_module.get_connection()
+        conn.execute(
+            "INSERT INTO quant_scan_states (scan_date, scan_type, last_processed_ticker, status) VALUES (?, ?, ?, 'IN_PROGRESS')",
+            (scan_date, scan_type, last_ticker),
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def _open_scan_types():
+    conn = None
+    try:
+        conn = _db_module.get_connection()
+        return [r["scan_type"] for r in conn.execute(
+            "SELECT scan_type FROM quant_scan_states WHERE scan_type LIKE 'ml_backfill%' AND status = 'IN_PROGRESS'")]
+    finally:
+        if conn:
+            conn.close()
+
+
+def _run_backfill_mocked(tickers, **kwargs):
     """Run run_historical_backfill with all external I/O mocked out. Returns list of tickers fetched."""
     from ml.ml_backfill_engine import run_historical_backfill
     fetched = []
@@ -67,7 +93,7 @@ def _run_backfill_mocked(tickers):
         patch("ml.ml_backfill_engine.time"),
     ):
         mock_fetch.side_effect = _fake_get_price
-        run_historical_backfill(tickers)
+        run_historical_backfill(tickers, **kwargs)
 
     return fetched
 
@@ -80,7 +106,7 @@ class TestMLBackfillResume:
         try:
             conn = _db_module.get_connection()
             row = conn.execute(
-                "SELECT status FROM quant_scan_states WHERE scan_type = 'ml_backfill'"
+                "SELECT status FROM quant_scan_states WHERE scan_type = 'ml_backfill_universe'"
             ).fetchone()
         finally:
             if conn:
@@ -93,7 +119,7 @@ class TestMLBackfillResume:
         try:
             conn = _db_module.get_connection()
             row = conn.execute(
-                "SELECT status FROM quant_scan_states WHERE scan_type = 'ml_backfill'"
+                "SELECT status FROM quant_scan_states WHERE scan_type = 'ml_backfill_universe'"
             ).fetchone()
         finally:
             if conn:
@@ -107,7 +133,7 @@ class TestMLBackfillResume:
             conn = _db_module.get_connection()
             conn.execute(
                 "INSERT INTO quant_scan_states (scan_date, scan_type, last_processed_ticker, status) "
-                "VALUES (?, 'ml_backfill', 'MSFT', 'IN_PROGRESS')",
+                "VALUES (?, 'ml_backfill_universe', 'MSFT', 'IN_PROGRESS')",
                 (_today(),),
             )
             conn.commit()
@@ -120,23 +146,31 @@ class TestMLBackfillResume:
         assert "MSFT" not in fetched, "MSFT already processed — must be skipped"
         assert "NVDA" in fetched
 
-    def test_resume_cross_day_finds_previous_in_progress(self):
-        """An IN_PROGRESS row from yesterday must still be found and resumed."""
-        conn = None
-        try:
-            conn = _db_module.get_connection()
-            conn.execute(
-                "INSERT INTO quant_scan_states (scan_date, scan_type, last_processed_ticker, status) "
-                "VALUES ('2026-01-01', 'ml_backfill', 'AAPL', 'IN_PROGRESS')",
-            )
-            conn.commit()
-        finally:
-            if conn:
-                conn.close()
+    @pytest.mark.parametrize("days_ago, expected", [(1, ["MSFT"]), (7, ["AAPL", "MSFT"])], ids=["yesterday", "last week"])
+    def test_only_a_recent_position_is_resumed(self, days_ago, expected):
+        _seed_position("ml_backfill_universe", "AAPL", days_ago)
+        assert _run_backfill_mocked(["AAPL", "MSFT"]) == expected
 
-        fetched = _run_backfill_mocked(["AAPL", "MSFT"])
-        assert "AAPL" not in fetched
-        assert "MSFT" in fetched
+    def test_the_random_default_list_never_resumes(self):
+        _seed_position("ml_backfill", "MSFT")
+        with patch("ml.ml_backfill_engine.get_target_tickers", return_value=["AAPL", "MSFT", "NVDA"]):
+            assert _run_backfill_mocked(None) == ["AAPL", "MSFT", "NVDA"]
+        assert _open_scan_types() == []
+
+    @pytest.mark.parametrize("other, tickers", [("ml_backfill", ["AAPL", "MSFT"]), ("ml_backfill_universe", None)], ids=["universe run", "default run"])
+    def test_a_run_leaves_the_position_of_the_other_kind_alone(self, other, tickers):
+        _seed_position(other, "AAPL")
+        with patch("ml.ml_backfill_engine.get_target_tickers", return_value=["AAPL", "MSFT"]):
+            assert _run_backfill_mocked(tickers) == ["AAPL", "MSFT"]
+        assert _open_scan_types() == [other]
+
+    def test_each_ticker_list_keeps_its_own_position(self):
+        from ml.ml_backfill_engine import ROUTINE_BACKFILL_SCAN_TYPE
+
+        _seed_position("ml_backfill_universe", "MSFT")
+        fetched = _run_backfill_mocked(["AAPL", "MSFT", "NVDA"], list_scan_type=ROUTINE_BACKFILL_SCAN_TYPE)
+        assert fetched == ["AAPL", "MSFT", "NVDA"]
+        assert _open_scan_types() == ["ml_backfill_universe"]
 
     def test_second_run_on_the_same_day_processes_every_ticker(self):
         assert _run_backfill_mocked(["AAPL", "MSFT"]) == ["AAPL", "MSFT"]
@@ -144,7 +178,7 @@ class TestMLBackfillResume:
         conn = None
         try:
             conn = _db_module.get_connection()
-            rows = conn.execute("SELECT status FROM quant_scan_states WHERE scan_type = 'ml_backfill'").fetchall()
+            rows = conn.execute("SELECT status FROM quant_scan_states WHERE scan_type = 'ml_backfill_universe'").fetchall()
         finally:
             if conn:
                 conn.close()
@@ -159,7 +193,7 @@ class TestMLBackfillResume:
             return opened[-1]
 
         def _fail_inside_a_transaction():
-            opened[0].execute("UPDATE quant_scan_states SET status = status WHERE scan_type = 'ml_backfill'")
+            opened[0].execute("UPDATE quant_scan_states SET status = status WHERE scan_type = 'ml_backfill_universe'")
             assert opened[0].in_transaction
             raise RuntimeError("boom")
 
@@ -180,7 +214,7 @@ class TestMLBackfillResume:
         try:
             conn = _db_module.get_connection()
             row = conn.execute(
-                "SELECT 1 FROM quant_scan_states WHERE scan_type = 'ml_backfill'"
+                "SELECT 1 FROM quant_scan_states WHERE scan_type LIKE 'ml_backfill%'"
             ).fetchone()
         finally:
             if conn:

@@ -583,6 +583,14 @@ class TestResumeInterruptedScans:
             import time; time.sleep(0.1)
             mock_fn.assert_called_once()
 
+    @pytest.mark.parametrize("scan_type", ["ml_backfill_universe", "ml_backfill_routine"])
+    def test_a_list_backfill_position_does_not_start_a_standalone_run(self, scan_type):
+        _seed_scan_state(scan_type, 'IN_PROGRESS')
+        with patch("scheduling.scheduler_jobs.run_ml_backfill") as mock_fn:
+            resume_interrupted_scans()
+            import time; time.sleep(0.1)
+            mock_fn.assert_not_called()
+
     def test_ml_backfill_not_dispatched_standalone_when_deep_sync_active(self):
         """ml_backfill IN_PROGRESS during a deep sync should not trigger a standalone resume."""
         _seed_scan_state('deep_sync_s1', 'COMPLETED')
