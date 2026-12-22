@@ -418,11 +418,13 @@ class TestQuoteFallback:
         self.queued, self.asked = [], []
         self.answers = {self.TICKER: 101.0}
         self.open, self.premarket = True, False
+        self.opened_ago = 2 * 3600
         monkeypatch.setattr(_mw.router, "background_tickers", lambda dataset, tickers: list(tickers))
         monkeypatch.setattr(_mw.router, "get_background", self._answer)
         monkeypatch.setattr(_mw, "request_cache_refresh", lambda key, run: self.queued.append(run))
         monkeypatch.setattr(_mw, "is_trading_session", lambda exchange, include_premarket=False: self.open or (include_premarket and self.premarket))
         monkeypatch.setattr(_mw, "is_exchange_open", lambda *a, **k: self.open)
+        monkeypatch.setattr(_mw, "last_session_open_utc", lambda exchange: datetime.now(timezone.utc) - timedelta(seconds=self.opened_ago))
         yield
         _clear_cache(self.TICKER)
 
@@ -501,6 +503,16 @@ class TestQuoteFallback:
         _mw._request_fallback_quotes([self.TICKER])
         self.queued.pop()()
         assert self.asked == [] and _read_cache(self.TICKER)["price"] == 99.0
+
+    @pytest.mark.parametrize("opened_ago, asked", [(30, False), (_mw.DATA_SOURCE_QUOTE_OPEN_GRACE_SECONDS - 10, False),
+                                                   (_mw.DATA_SOURCE_QUOTE_OPEN_GRACE_SECONDS + 10, True)])
+    def test_a_listing_waits_for_the_delayed_source_to_pass_the_open(self, opened_ago, asked):
+        self.opened_ago = opened_ago
+        self._seed(16 * 3600)
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        assert self.asked == ([[self.TICKER]] if asked else [])
+        assert _read_cache(self.TICKER)["price"] == (101.0 if asked else 99.0)
 
     def test_a_round_the_close_overtakes_writes_nothing(self, monkeypatch):
         self._seed(600)

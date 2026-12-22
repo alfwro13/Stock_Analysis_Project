@@ -338,6 +338,7 @@ DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS = 4        # Insider Trading Alerts, Analys
 ANALYST_ALERT_DIGEST_MAX_LINES = 30              # Analyst Action Alerts: actions listed by name in one digest before "and N more"
 ANALYST_ACTIONS_SHOWN = 20                       # Stock Detail Analyst actions table: newest stored actions shown
 DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS = 300   # live quotes: shortest time between two rounds of background-source (finviz) quotes for tickers Yahoo did not answer
+DATA_SOURCE_QUOTE_OPEN_GRACE_SECONDS = 300      # live quotes: no background-source quote of a US listing this soon after the NYSE open, since a delayed quote can still be a pre-market trade
 DATA_SOURCE_OPTIONS_TTL_SECONDS = 900           # finviz options chains are kept in memory this long, as Yahoo's are
 DATA_SOURCE_FX_MAX_AGE_SECONDS = 900            # an LSE Data currency price stands in for Yahoo's only while it is at most this much older than the market's last trading instant
 DATA_SOURCE_FUTURE_RATIO_MAX_AGE_SECONDS = 3600  # finviz futures: the stored quote that gives the ratio between the two contract months may be this old

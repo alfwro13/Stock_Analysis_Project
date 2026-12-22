@@ -10,7 +10,7 @@ import pandas as pd
 
 from notifications import notification_engine
 from config import HISTORICAL_DIR, load_config
-from constants import DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS
+from constants import DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS, DATA_SOURCE_QUOTE_OPEN_GRACE_SECONDS
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import upsert_fx_quote
 from helpers.cache_refresh_helpers import request_cache_refresh
@@ -503,11 +503,14 @@ def _needed_since(ticker: str, outage_start: float) -> Optional[float]:
     if has_reported_session(ticker):
         session_open, last_close = quote_session_floor(ticker)
         return outage_start if session_open else last_close
-    return outage_start if is_trading_session(_FALLBACK_EXCHANGE) else None
+    if not is_trading_session(_FALLBACK_EXCHANGE):
+        return None
+    opened = last_session_open_utc(_FALLBACK_EXCHANGE).timestamp()
+    return outage_start if time.time() - opened >= DATA_SOURCE_QUOTE_OPEN_GRACE_SECONDS else None
 
 
 def _fallback_due(tickers: List[str]) -> List[str]:
-    """Tickers whose cached price still needs a fallback: over two refresh intervals old while their session is open (one failed Yahoo call is not an outage). Judged on the calendar, since the cached Yahoo session state is as old as the outage. Outside the regular session no US listing is due, because the source's price is then an extended-hours trade; a future or currency pair, which has no extended session, is due when its price predates its last close."""
+    """Tickers whose cached price still needs a fallback: over two refresh intervals old while their session is open (one failed Yahoo call is not an outage). Judged on the calendar, since the cached Yahoo session state is as old as the outage. Outside the regular session, and for DATA_SOURCE_QUOTE_OPEN_GRACE_SECONDS after its open, no US listing is due, because the source's price is then, or can still be, an extended-hours trade; a future or currency pair, which has no extended session, is due when its price predates its last close."""
     outage_start = time.time() - 2 * int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
     needed_since = {ticker: _needed_since(ticker, outage_start) for ticker in tickers}
     conn = None
