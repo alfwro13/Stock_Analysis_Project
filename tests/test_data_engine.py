@@ -93,6 +93,14 @@ def test_universe_download_logs_one_timing_line_per_batch_and_a_summary(caplog):
     assert len(summary) == 1 and "3 batches" in summary[0] and "per asset" in summary[0]
 
 
+def test_universe_batches_repair_only_listings_outside_the_us():
+    from data_engine import DataEngine
+
+    with patch("data_engine.UNIVERSE_HISTORY_BATCH", 2):
+        batches = DataEngine._universe_batches(["AAPL", "VOD.L", "BRK-B", "ALSEN.PA", "KO", "VNA.DE"])
+    assert batches == [(["AAPL", "BRK-B"], False), (["KO"], False), (["VOD.L", "ALSEN.PA"], True), (["VNA.DE"], True)]
+
+
 # ── market baseline files ─────────────────────────────────────────────────────
 
 def _baseline_frame():
