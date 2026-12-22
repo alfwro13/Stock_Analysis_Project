@@ -2,8 +2,9 @@ let _workflowLoaded = false;
 let _workflowRenderSeq = 0;
 
 if (window.mermaid) {
+    // Mermaid's "dark" theme puts a drop shadow on every box, which slows zooming on a graph this large.
     // Mermaid defaults to 500 edges / 50000 characters, which the job graph outgrows; both can only be set here.
-    mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "loose", layout: "dagre", maxEdges: 20000, maxTextSize: 2000000, flowchart: { useMaxWidth: false, wrappingWidth: 200, curve: "basis" } });
+    mermaid.initialize({ startOnLoad: false, theme: "classic-dark", securityLevel: "loose", layout: "dagre", maxEdges: 20000, maxTextSize: 2000000, flowchart: { useMaxWidth: false, wrappingWidth: 200, curve: "basis" } });
 }
 
 function _wfSanitizeLabel(text) {

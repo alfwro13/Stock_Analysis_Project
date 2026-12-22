@@ -8,7 +8,7 @@
 <div class="wfg-header d-flex flex-wrap align-items-center justify-content-between gap-2">
     <div>
         <h1 class="wfg-title mb-0">Workflow Monitor — Dependency Graph</h1>
-        <p class="wfg-subtitle mb-0">Scheduled job dependency flow. Single-click a node for details; double-click to jump to its Settings panel.</p>
+        <p class="wfg-subtitle mb-0">Every scheduled job and data source. Click one to see what it gets data from and what it sends data to. In the full graph, click a box for details or double-click it to open its Settings panel.</p>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-3">
         <div class="wfg-legend">
@@ -19,19 +19,25 @@
             <span><span class="wf-dot wf-cyan"></span>External</span>
             <span><span class="wf-dot wf-purple"></span>Manual entry</span>
         </div>
-        <div class="d-flex align-items-center gap-2">
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="wf-zoom-in">+</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="wf-zoom-out">−</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="wf-fit">Fit</button>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <input type="search" class="form-control form-control-sm wfg-search" id="wf-search" placeholder="Find a job" aria-label="Find a job" autocomplete="off">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="wf-show-overview">Overview</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" id="wf-show-graph">Full graph</button>
             <a class="wfg-tl-link" href="/workflow-monitor/timeline" target="_blank" rel="noopener">Open Job Scheduling Timeline</a>
-            <span id="wf-zoom-pct" class="wfg-zoom-pct">100%</span>
         </div>
+        <div id="wf-zoom-controls" hidden><div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="wf-zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="wf-zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="wf-fit">Fit</button>
+            <span id="wf-zoom-pct" class="wfg-zoom-pct">100%</span>
+        </div></div>
         <span id="wf-ts" class="wfg-ts"></span>
     </div>
 </div>
 <div class="wfg-body">
-    <div id="wf-canvas" class="wfg-canvas">
-        <div id="wf-svg-wrap" class="wfg-svg-wrap"><p class="wfg-msg">Loading workflow graph…</p></div>
+    <div id="wf-list" class="wfg-list"><p class="wfg-msg">Loading jobs…</p></div>
+    <div id="wf-canvas" class="wfg-canvas" hidden>
+        <div id="wf-svg-wrap" class="wfg-svg-wrap"><p class="wfg-msg">Drawing the full graph…</p></div>
     </div>
     <div id="wf-panel" class="wfg-panel">
         <button type="button" class="wfg-pnl-close" id="wf-pnl-close" aria-label="Close">&#215;</button>
