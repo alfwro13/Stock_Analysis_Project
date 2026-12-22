@@ -440,6 +440,7 @@ const context = {
 load(context, process.argv.slice(1));
 (async () => {
     assert.equal(mermaidConfigs[0].layout, 'dagre', 'Mermaid 12 defaults to elk: right-angle edges, uniform boxes');
+    assert.equal(mermaidConfigs[0].flowchart.curve, 'basis', 'Mermaid 13 defaults to rounded: right-angle edges');
     assert.equal(mermaidConfigs[0].maxEdges, 20000, 'the Mermaid default of 500 edges is below the job graph');
     assert.equal(mermaidConfigs[0].maxTextSize, 2000000, 'the Mermaid default of 50000 characters is too small');
     const graph = context._wfBuildMermaid([], [
@@ -481,7 +482,7 @@ load(context, process.argv.slice(1));
     assert.deepEqual(fetched, ['/api/workflow-monitor/status']);
     assert.equal(els['wf-svg-wrap'].innerHTML, '<svg></svg>');
     assert.ok(els['wf-ts'].textContent.startsWith('Updated: '));
-    els['wf-svg-wrap'].handlers.click({target: {closest: () => ({id: 'flowchart-n1-5'})}});
+    els['wf-svg-wrap'].handlers.click({target: {closest: () => ({id: 'flowchart-n1-5', dataset: {}})}});
     await new Promise(resolve => setTimeout(resolve, 300));
     const html = els['wf-pnl-content'].innerHTML;
     assert.ok(!html.includes('<img'), html);
@@ -489,8 +490,12 @@ load(context, process.argv.slice(1));
     assert.ok(!html.includes('onclick'), html);
     assert.ok(html.includes('data-anchor="x&#39;&quot;&gt;&lt;img src=x&gt;"'), html);
     els['wf-pnl-content'].innerHTML = '';
-    els['wf-svg-wrap'].handlers.dblclick({target: {closest: () => ({id: 'wfGraphTab3-flowchart-n1-5'})}});
+    els['wf-svg-wrap'].handlers.dblclick({target: {closest: () => ({id: 'wfGraphTab3-flowchart-n1-5', dataset: {}})}});
     assert.equal(opened.length, 1, 'Mermaid 11 prefixed node id was not resolved');
+    els['wf-svg-wrap'].handlers.dblclick({target: {closest: () => ({id: '', dataset: {id: 'n1'}})}});
+    assert.equal(opened.length, 2, 'Mermaid 13 data-id was not resolved');
+    els['wf-svg-wrap'].handlers.dblclick({target: {closest: () => ({id: '', dataset: {id: 'unknown'}})}});
+    assert.equal(opened.length, 2, 'a node that is not a job must be ignored');
     opened.length = 0;
     els['wf-pnl-content'].handlers.click({target: {closest: () => ({dataset: {anchor: 'abc'}})}});
     assert.deepEqual(opened, [['/settings#abc', '_blank']]);
