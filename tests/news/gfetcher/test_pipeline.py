@@ -37,6 +37,7 @@ def _clean(monkeypatch):
     monkeypatch.setattr(pipeline, "get_mutual_fund_tickers", lambda tickers: set())
     monkeypatch.setattr(pipeline, "ignored_tickers_set", lambda: set())
     monkeypatch.setattr("news.news_feed_engine._get_company_name", lambda ticker: None)
+    monkeypatch.setattr(store, "yahoo_exchange", lambda ticker: "LSE" if ticker.endswith(".L") else "NMS")
 
 
 def _lists(monkeypatch, ticker_map, indexes=()):
@@ -132,13 +133,13 @@ def test_articles_seen_only_in_fallback_lists_go_to_market(monkeypatch):
 
 
 def test_a_refusal_while_resolving_stops_the_run_before_any_news_call(monkeypatch):
-    _lists(monkeypatch, {"AAPL": "portfolio", "KO": "portfolio", "MSFT": "portfolio"})
-    fake = FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://fool.com/a", "A")]), "KO:": http_error(429)})
+    _lists(monkeypatch, {"AAPL": "portfolio"}, indexes=["^FTSE", "^GDAXI"])
+    fake = FakeGoogle({"AAPL:NASDAQ": quote_page(cards=[card("https://fool.com/a", "A")]), "INDEX": http_error(429)})
     monkeypatch.setattr(client, "fetch_body", fake)
     _publishers(monkeypatch)
     result = _run()
     assert result.status == "refused" and result.refused_reason == "ipv4: HTTP 429"
-    assert not any("MSFT" in u for u in fake.urls) and fake.news_calls == [] and _rows() == []
+    assert len(fake.urls) == 1 and fake.news_calls == [] and _rows() == []
     assert [r["route"] for r in result.refused_routes] == ["ipv4"]
 
 
@@ -157,8 +158,8 @@ def test_tickers_are_asked_for_in_batches_after_every_symbol_is_resolved(monkeyp
     assert result.status == "ok" and result.tickers_fetched == 3 and result.articles_new == 3
     assert len(fake.news_calls) == 2 and [len(c) for c in fake.news_calls] == [2, 1]
     assert sorted(c for call in fake.news_calls for c in call) == [("AAPL", "NASDAQ"), ("KO", "NASDAQ"), ("MSFT", "NASDAQ")]
-    assert ["batchexecute" in u for u in fake.urls] == [False] * 3 + [True, True]
-    assert result.google_requests == 5
+    assert ["batchexecute" in u for u in fake.urls] == [True, True]
+    assert result.google_requests == 2
 
 
 def test_a_stored_symbol_needs_no_page_request(monkeypatch):
@@ -241,6 +242,19 @@ def test_rotation_is_fair_and_respects_the_refetch_floor(monkeypatch):
     store.save_ticker_fetch("MSFT", "watchlist", now - timedelta(hours=5), 5)
     picked = [t for t, _ in pipeline.select_tickers(FetchSettings(max_tickers_per_run=3, min_refetch_minutes=60), now)]
     assert picked == ["^FTSE", "MSFT", "AAPL"]
+
+
+def test_tickers_without_a_google_symbol_take_no_place_in_the_run(monkeypatch):
+    _lists(monkeypatch, {"AIR.PA": "portfolio", "VNA.DE": "portfolio", "AAPL": "portfolio", "MSFT": "portfolio"})
+    monkeypatch.setattr(store, "yahoo_exchange", lambda t: {"AIR.PA": "PAR", "VNA.DE": "GER", "AAPL": "NMS", "MSFT": "NMS"}[t])
+    for ticker in ("AAPL", "MSFT"):
+        store.save_ticker_fetch(ticker, "portfolio", datetime.now(timezone.utc) - timedelta(hours=3), 5)
+    fake = FakeGoogle({"AAPL:NASDAQ": quote_page(), "MSFT:NASDAQ": quote_page()})
+    monkeypatch.setattr(client, "fetch_body", fake)
+    _publishers(monkeypatch)
+    result = _run(max_tickers_per_run=1)
+    assert result.tickers_fetched == 1
+    assert [store.get_symbol(t).last_probe_status for t in ("AIR.PA", "VNA.DE")] == ["skipped", "skipped"]
 
 
 def test_old_articles_are_not_stored_and_expired_google_rows_are_pruned(monkeypatch):
@@ -340,30 +354,30 @@ def test_a_dual_stack_run_carries_on_over_ipv6_after_ipv4_is_refused(monkeypatch
     fake = FakeGoogle({"": {socket.AF_INET: http_error(429), socket.AF_INET6: page}})
     monkeypatch.setattr(client, "fetch_body", fake)
     _publishers(monkeypatch)
-    result = _run()
+    result = _run(tickers_per_call=1)
     assert result.status == "ok" and [r["route"] for r in result.refused_routes] == ["ipv4"]
-    assert [k["family"] for k in fake.calls] == [socket.AF_INET, socket.AF_INET6, socket.AF_INET6, socket.AF_INET6]
-    assert result.tickers_fetched == 2 and fake.news_calls == [[("KO", "NASDAQ"), ("MSFT", "NASDAQ")]]
+    assert [k["family"] for k in fake.calls] == [socket.AF_INET, socket.AF_INET6, socket.AF_INET6]
+    assert result.tickers_fetched == 2
     assert store.get_state(IPV4).cooldown_until is not None
     assert store.get_state(IPV6).last_success_at is not None
 
 
-def test_the_probe_checks_indexes_and_unmapped_tickers_and_ignores_the_not_found_week(monkeypatch):
-    _lists(monkeypatch, {"AAPL": "portfolio", "KO": "portfolio", "ZZZZ": "watchlist"}, indexes=["^FTSE"])
+def test_the_probe_checks_index_pages_and_derives_unmapped_listings(monkeypatch):
+    _lists(monkeypatch, {"AAPL": "portfolio", "KO": "portfolio", "BRK-B": "watchlist"}, indexes=["^FTSE", "^IBEX"])
     now = datetime.now(timezone.utc)
     store.save_symbol("KO", "KO", "NYSE", "listing", now, "Coca-Cola", "found")
-    store.save_symbol("ZZZZ", None, None, "listing", now, None, "not_found")
-    fake = FakeGoogle({"AAPL:NASDAQ": quote_page(), "UKX:INDEXFTSE": quote_page(title="FTSE 100 - Google Finance"), "ZZZZ:": NOT_FOUND_PAGE})
+    store.save_symbol("^IBEX", None, None, "index", now, None, "not_found")
+    fake = FakeGoogle({"UKX:INDEXFTSE": quote_page(title="FTSE 100 - Google Finance"), "INDEXBME": NOT_FOUND_PAGE})
     monkeypatch.setattr(client, "fetch_body", fake)
     summary = pipeline.probe_symbols(FetchSettings(), sleep=lambda s: None)
-    assert summary["status"] == "ok" and summary["checked"] == 3
-    assert summary["found"] == ["AAPL -> AAPL:NASDAQ", "^FTSE -> UKX:INDEXFTSE"] and summary["not_found"] == ["ZZZZ"]
-    assert not any("KO:" in u for u in fake.urls)
+    assert summary["status"] == "ok" and summary["checked"] == 4
+    assert summary["found"] == ["AAPL -> AAPL:NASDAQ", "^FTSE -> UKX:INDEXFTSE"] and summary["not_found"] == ["^IBEX"]
+    assert summary["skipped"] == ["BRK-B"] and len(fake.urls) == 2
     assert _rows() == []
 
 
 def test_the_probe_stops_at_a_refusal(monkeypatch):
-    _lists(monkeypatch, {"AAPL": "portfolio", "MSFT": "portfolio"})
+    _lists(monkeypatch, {}, indexes=["^FTSE", "^GDAXI"])
     monkeypatch.setattr(client, "fetch_body", FakeGoogle({"": http_error(429)}))
     summary = pipeline.probe_symbols(FetchSettings(), sleep=lambda s: None)
     assert summary["status"] == "refused" and summary["reason"] == "ipv4: HTTP 429" and summary["checked"] == 0
@@ -704,11 +718,11 @@ def test_a_wall_is_dated_by_the_card_not_by_its_page(monkeypatch):
     assert datetime.fromtimestamp(row["published_at"], tz=timezone.utc).date() == (now - timedelta(days=3)).date()
 
 
-def test_tickers_with_a_redirected_quote_page_are_skipped_with_one_log_line(monkeypatch, caplog):
-    _lists(monkeypatch, {"NSRGY": "portfolio", "LVMUY": "portfolio", "SBGSF": "watchlist"})
+def test_indexes_with_a_redirected_quote_page_are_skipped_with_one_log_line(monkeypatch, caplog):
+    _lists(monkeypatch, {}, indexes=["^FTSE", "^GDAXI", "^IBEX"])
     now = datetime.now(timezone.utc)
-    for ticker in ("NSRGY", "LVMUY", "SBGSF"):
-        store.save_symbol(ticker, None, None, "listing", now - timedelta(days=1), None, "redirected")
+    for ticker in ("^FTSE", "^GDAXI", "^IBEX"):
+        store.save_symbol(ticker, None, None, "index", now - timedelta(days=1), None, "redirected")
     fake = FakeGoogle({})
     monkeypatch.setattr(client, "fetch_body", fake)
     _publishers(monkeypatch)

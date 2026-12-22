@@ -135,6 +135,17 @@ def get_symbol(ticker: str) -> Optional[SymbolRow]:
                      parse_stored_utc(row["verified_at"]), row["last_probe_status"])
 
 
+def yahoo_exchange(ticker: str) -> Optional[str]:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT exchange FROM asset_profiles WHERE ticker = ?", (ticker,)).fetchone()
+        return row["exchange"] if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
 def save_symbol(ticker: str, google_symbol: Optional[str], google_exchange: Optional[str], kind: str,
                 now: datetime, title: Optional[str], status: str) -> None:
     conn = None
