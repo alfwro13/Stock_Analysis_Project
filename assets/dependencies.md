@@ -160,8 +160,8 @@ and what should I test?" without grepping the whole codebase first.
 
 `static/vendor/mermaid/mermaid-<version>.min.js` is the unmodified
 `dist/mermaid.min.js` from the Mermaid npm package (MIT license). It is loaded
-only by the Settings page, where `static/js/workflow_monitor.js` draws the Workflow
-Monitor flow-chart. It is committed to git like every other front-end library;
+only by the Workflow Monitor full-graph page (`/workflow-monitor/graph`), where
+`static/js/workflow_tab.js` draws the job graph. It is committed to git like every other front-end library;
 the application does not download it at startup.
 
 **Tracking new releases:** `package.json` at the repository root records the
@@ -169,7 +169,7 @@ vendored version (`"mermaid"`, an exact pin). Nothing is installed from
 it, and it has no lockfile. `.github/dependabot.yml` has an `npm` ecosystem, so
 Dependabot opens a weekly PR when Mermaid releases and GitHub raises security
 alerts for Mermaid advisories. That PR only changes the version in `package.json`,
-and `test_settings_loads_vendored_mermaid_that_exists_in_the_repo` fails on it
+and `test_workflow_graph_page_loads_vendored_mermaid_that_exists_in_the_repo` fails on it
 until the vendored file matches.
 
 **Automation:** `.github/workflows/refresh-mermaid.yml` runs on Dependabot pull
@@ -177,25 +177,25 @@ requests that change `package.json` (and by hand on a branch). It runs
 `npm pack mermaid@<version>`, which checks the tarball against the registry's
 integrity hash, extracts `dist/mermaid.min.js` as
 `static/vendor/mermaid/mermaid-<version>.min.js`, deletes the previous file,
-points the `<script>` in `templates/settings.html` at it, bumps `CSS_VERSION`
+points the `<script>` in `templates/workflow_monitor_graph.html` at it, bumps `CSS_VERSION`
 and pushes one commit to the branch; the file's SHA-256 is in the commit message
 and the run summary. It pushes with the same `LOCK_REFRESH_TOKEN` Dependabot
 secret as the lock refresh (see Automation above), because a workflow-token push
 does not start `tests.yml`; dispatched by hand it uses the workflow token, so
 close and reopen the pull request. It refuses to run on `main` and refuses a
 `package.json` version that is not an exact `x.y.z`. The workflow cannot judge
-rendering: **a person must still open Settings and the full-graph page before merging.**
+rendering: **a person must still open the full-graph page before merging.**
 
 To do the same by hand, run `npm pack mermaid@<version>`, extract
 `package/dist/mermaid.min.js`, store it under the versioned name, update the
-`<script>` in `templates/settings.html`, delete the old file and bump
+`<script>` in `templates/workflow_monitor_graph.html`, delete the old file and bump
 `CSS_VERSION`.
-Then check that the Workflow Monitor graph on Settings renders (nodes, status
-colours, edges) and that single- and double-click on a node still work in the
-full-graph page (`/workflow-monitor/graph`): `static/js/workflow_tab.js` parses Mermaid's generated node element
-ids (`<diagram id>-flowchart-<job id>-<n>`), which a major upgrade can change.
-Mermaid also changes defaults between majors (12.x switched the layout from
-`dagre` to `elk`), which is why `workflow_monitor.js` pins `layout: "dagre"` and
+Then check on the full-graph page that the graph renders (nodes, status colours,
+edges) and that single- and double-click on a node work: `static/js/workflow_tab.js`
+finds the job from the `data-id` Mermaid 13 puts on each node, or from the element id
+Mermaid 12 builds (`<diagram id>-flowchart-<job id>-<n>`), and a major upgrade can change either.
+Mermaid also changes defaults between majors (`elk` layout in 12, `rounded` edges in 13),
+which is why `workflow_monitor.js` pins `layout: "dagre"`, `flowchart.curve` and
 `flowchart.wrappingWidth`, and raises `maxEdges` and `maxTextSize` because the job
 graph exceeds Mermaid's defaults: re-check the defaults of any new major against
 what is set there.

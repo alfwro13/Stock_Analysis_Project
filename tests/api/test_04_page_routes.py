@@ -3368,10 +3368,10 @@ def test_score_history_filter_tabs_urlencode_ref(client):
 
 
 @pytest.mark.pages
-def test_settings_loads_vendored_mermaid_that_exists_in_the_repo(client):
+def test_workflow_graph_page_loads_vendored_mermaid_that_exists_in_the_repo(client):
     import json
     import re
-    resp = client.get("/settings")
+    resp = client.get("/workflow-monitor/graph")
     assert resp.status_code == 200
     srcs = re.findall(r'<script src="(/static/[^"?]+mermaid[^"?]*)', resp.text)
     assert len(srcs) == 1 and srcs[0].startswith("/static/vendor/mermaid/")
@@ -3379,9 +3379,11 @@ def test_settings_loads_vendored_mermaid_that_exists_in_the_repo(client):
     assert (root / srcs[0].lstrip("/")).stat().st_size > 0
     declared = json.loads((root / "package.json").read_text())["dependencies"]["mermaid"]
     assert srcs[0].endswith(f"/mermaid-{declared}.min.js"), (
-        f"package.json declares mermaid {declared} but Settings loads {srcs[0]}: "
-        "commit the matching dist/mermaid.min.js and update templates/settings.html"
+        f"package.json declares mermaid {declared} but the graph page loads {srcs[0]}: "
+        "commit the matching dist/mermaid.min.js and update templates/workflow_monitor_graph.html"
     )
+    users = [p.name for p in (root / "templates").rglob("*.html") if "/vendor/mermaid/" in p.read_text()]
+    assert users == ["workflow_monitor_graph.html"], "refresh-mermaid.yml updates only the graph page's script tag"
 
 
 @pytest.mark.pages
