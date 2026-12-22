@@ -527,6 +527,7 @@ DEFAULT_CONFIG = {
         },
         "ANOMALY_ALERTS": {
             "ENABLED": True,
+            "TIME": "18:30",
             "THRESHOLD": 0.7,
             "COOLDOWN_MINUTES": 120,
             "RETRIGGER_PERCENT": 2.0,
