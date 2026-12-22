@@ -585,7 +585,7 @@ class TestStaleAndMissingData:
         assert data["data"]["forensic_scores"]["piotroski_f_score"] is None and data["data"]["forensic_scores"]["as_of"] is None
         assert any("Forensic scores have not been computed for this ticker" in item for item in data["missing"])
         assert not any("by design" in item for item in data["missing"])
-        assert f"Yahoo has no current earnings date for this ticker: the last one stored ({_day(30)}) is in the past" in data["missing"]
+        assert f"No source has a current earnings date for this ticker: the last one stored ({_day(30)}) is in the past" in data["missing"]
         assert data["data"]["next_earnings"]["date"] is None
         assert data["incomplete"] is True
 
