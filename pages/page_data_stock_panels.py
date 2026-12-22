@@ -351,6 +351,11 @@ def _dcf_reading_text(row, label):
     if label == fh.READING_NEITHER:
         if growth > fh.VERDICT_STRETCHED_GROWTH:
             return f"the price needs {_dcf_pct(growth)} growth a year for ten years, which few companies sustain."
+        if long_gap > growth and row["expectation_gap"] > growth:
+            long_measure, measure = ("cash flow" if row[key] == ANCHOR_FCF else "revenue" for key in ("long_term_anchor_type", "anchor_type"))
+            shrinking = f"{measure} has been shrinking over the long term and lately" if long_measure == measure \
+                else f"{long_measure} has been shrinking over the long term and its {measure} lately"
+            return f"the price needs cash flow to hold up or grow, but the company's {shrinking}."
         return "the price asks for clearly more growth than the company has delivered, over the long term or lately."
     if label == fh.READING_BOTH:
         return "the price asks for growth close to or below what the company has delivered, over the long term and lately."

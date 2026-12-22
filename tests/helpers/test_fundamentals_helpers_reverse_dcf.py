@@ -215,6 +215,8 @@ class TestLongTermCagr:
     (0.07, -0.05, 0.08, fh.READING_RECOVERY),
     (0.07, 0.08, -0.05, fh.READING_SURGE),
     (0.07, 0.08, 0.08, fh.READING_NEITHER),
+    (0.01, 0.07, 0.04, fh.READING_NEITHER),
+    (0.01, 0.07, 0.01, fh.READING_SURGE),
     (0.20, -0.05, -0.05, fh.READING_NEITHER),
     (None, 0.0, 0.0, None),
     (0.07, None, 0.0, None),
