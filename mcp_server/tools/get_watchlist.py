@@ -58,7 +58,7 @@ _UNITS = {
     "buy_recommendation": "only for a bullish confluence with reward:risk inputs; recommended is true when risk_reward (a ratio) reaches the Settings minimum; omitted otherwise",
     "bullish_confluence_count/buy_recommended_count": "Watchlist tickers passing scope and min_composite_score (all pages, ignoring only_buy_recommended) with a bullish confluence, and with a recommended Buy Recommendation. When bullish_confluence_count is 0, buy_recommendation is omitted on every row by design",
     "regime_weighted_score": "0-100 Regime-Weighted Conviction Score; null when the Crash Veto blanks every score (expected names the cause), no regime exists yet, or composite score or ML confidence is missing",
-    "implied_fcf_cagr/expectation_gap/dcf_verdict": REVERSE_DCF_COLUMNS_UNITS,
+    "implied_fcf_cagr/expectation_gap/dcf_verdict/dcf_long_term_verdict": REVERSE_DCF_COLUMNS_UNITS,
     "position_targets": "the Watchlist's low_limit (buy) and high_limit (sell) prices in price.currency; each limit and the whole key omitted when unset",
     "next_earnings_date": NEXT_EARNINGS_UNITS,
     "earnings_estimated": EARNINGS_ESTIMATE_UNITS,
@@ -108,7 +108,7 @@ def _stale_reason(stale: list, cap: int = 10) -> Optional[str]:
 
 _TARGETS_VIEW_FIELDS = ("ticker", "currency", "price", "atr_pct", "position_targets")
 _COMPACT_DROPPED = ("name", "sector")
-_OMITTED_WHEN_NULL = ("pillar_confluence", "buy_recommendation", "implied_fcf_cagr", "expectation_gap", "dcf_verdict")
+_OMITTED_WHEN_NULL = ("pillar_confluence", "buy_recommendation", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_long_term_verdict")
 
 
 def _shown_price(price: Optional[dict], currency: Optional[str], compact: bool, targets_view: bool) -> Optional[dict]:
@@ -253,6 +253,7 @@ def get_watchlist(
             "implied_fcf_cagr": rounded((reverse_dcf.get(ticker) or {}).get("implied_fcf_cagr"), FRACTION_PLACES),
             "expectation_gap": rounded((reverse_dcf.get(ticker) or {}).get("expectation_gap"), FRACTION_PLACES),
             "dcf_verdict": (reverse_dcf.get(ticker) or {}).get("verdict"),
+            "dcf_long_term_verdict": (reverse_dcf.get(ticker) or {}).get("long_term_verdict"),
             "next_earnings_date": earnings_date,
             **({"earnings_estimated": True} if earnings_date and earnings_reading["next_earnings_is_estimate"] else {}),
             "signals_as_of": None if signals_epoch is None else iso_utc(signals_epoch),

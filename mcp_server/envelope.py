@@ -77,12 +77,12 @@ IMPLIED_FCF_CAGR_UNITS = (
     "fraction (0.07 = 7%): the yearly free-cash-flow growth over 10 years the market cap implies at the cost of equity "
     "(equity-based reverse DCF, not EV/WACC); omitted when not computed"
 )
-EXPECTATION_GAP_UNITS = "fraction points: implied_fcf_cagr minus the company's historical growth (positive = the price assumes faster growth than delivered); omitted with no history"
+EXPECTATION_GAP_UNITS = "fraction points: implied_fcf_cagr minus the company's growth over the last 4-5 years (positive = the price assumes faster growth than delivered); omitted with no history"
 DCF_VERDICT_UNITS = "Reverse DCF verdict: " + ", ".join(REVERSE_DCF_VERDICTS) + "; omitted when not computed"
 REVERSE_DCF_COLUMNS_UNITS = (
     "stored Reverse DCF (equity-based, at the cost of equity, not EV/WACC): implied_fcf_cagr is the yearly free-cash-flow growth over 10 years "
-    "the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus historical growth, in fraction points; dcf_verdict is one of "
-    + ", ".join(REVERSE_DCF_VERDICTS) + "; each omitted when not stored (get_ticker_snapshot gives the status)"
+    "the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's growth over the last 4-5 years, in fraction points; dcf_verdict is one of "
+    + ", ".join(REVERSE_DCF_VERDICTS) + "; dcf_long_term_verdict: the same against up to 10 years, the main one where present; each omitted when not stored (get_ticker_snapshot gives the status)"
 )
 
 

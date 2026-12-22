@@ -19,18 +19,32 @@
             <span class="data-label"><abbr title="The yearly free cash flow growth over the next 10 years that makes a discounted cash flow equal today's market cap.">Implied 10Y FCF Growth:</abbr></span>
             <span class="data-value">{{ dcf.implied }}</span>
         </div>
-        <div class="data-row">
-            <span class="data-label"><abbr title="The company's own historical annual growth, used as the yardstick for what the market expects.">Historical CAGR Anchor:</abbr></span>
-            <span class="data-value">{{ dcf.historical }}{% if dcf.anchor_label %} ({{ dcf.anchor_label }}){% endif %}</span>
-        </div>
-        <div class="data-row">
-            <span class="data-label"><abbr title="Implied growth minus the historical anchor, in percentage points. Positive means the market expects faster growth than the company has delivered.">Expectation Gap:</abbr></span>
-            <span class="data-value">{{ dcf.gap }}</span>
-        </div>
-        <div class="data-row">
-            <span class="data-label"><abbr title="Plain-language reading of the expectation gap: how demanding today's price is compared with the company's track record.">Verdict:</abbr></span>
-            <span class="data-value">{% if dcf.row.verdict %}<span class="dcf-badge {{ dcf.verdict_class }}">{{ dcf.row.verdict }}</span>{% else %}N/A{% endif %}</span>
-        </div>
+        {% set horizons = [dcf.long_term, dcf.recent] if dcf.long_term else [dcf.recent] %}
+        <table class="table table-sm dcf-horizon-table">
+            <thead>
+                <tr>
+                    <td></td>
+                    {% if dcf.long_term %}<th scope="col"><abbr title="The company's growth over up to 10 years of LSE Data statements, from the average of the first three years to the average of the last three. This is the main verdict.">Long-term</abbr><span class="dcf-horizon-years">{{ dcf.long_term.years }} &middot; main</span></th>{% endif %}
+                    <th scope="col"><abbr title="The company's growth from the first to the last of the 4 to 5 years of statements Yahoo gives. One unusual year can move it, so read it as a trend.">Recent trend</abbr><span class="dcf-horizon-years">{{ dcf.recent.years or '' }}</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <th scope="row"><abbr title="The company's own yearly growth, the yardstick for what the market expects. Free cash flow where it can be measured, otherwise revenue.">Company's growth</abbr></th>
+                    {% for h in horizons %}<td>{{ h.growth }}{% if h.anchor_label %}<span class="dcf-horizon-years">{{ h.anchor_label }}</span>{% endif %}</td>{% endfor %}
+                </tr>
+                <tr>
+                    <th scope="row"><abbr title="Implied growth minus the company's growth, in percentage points. Positive means the market expects faster growth than the company has delivered.">Expectation gap</abbr></th>
+                    {% for h in horizons %}<td>{{ h.gap }}</td>{% endfor %}
+                </tr>
+                <tr>
+                    <th scope="row"><abbr title="How demanding today's price is compared with the company's track record.">Verdict</abbr></th>
+                    {% for h in horizons %}<td>{% if h.verdict %}<span class="dcf-badge {{ h.verdict_class }}">{{ h.verdict }}</span>{% else %}N/A{% endif %}</td>{% endfor %}
+                </tr>
+            </tbody>
+        </table>
+        {% if dcf.reading %}<p class="mb-0"><strong>{{ dcf.reading }}:</strong> {{ dcf.reading_text }}</p>{% endif %}
+        {% if dcf.long_term_na_reason %}<p class="dcf-computed mb-0">Long-term view not available: {{ dcf.long_term_na_reason }}.</p>{% endif %}
         {% if dcf.row.implied_revenue_cagr is not none %}
         {% include "partials/stock_reverse_dcf_revenue.html" %}
         {% endif %}
@@ -119,4 +133,3 @@
 <script src="/static/js/reverse_dcf.js?v={{ css_version }}"></script>
 {% endif %}
 {% endif %}
-{% if dcf.shadow %}{% include "partials/stock_reverse_dcf_shadow.html" %}{% endif %}

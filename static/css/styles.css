@@ -1806,6 +1806,11 @@ div.DTCR_pointer {
 .dcf-verdict-perfection { color: #ff1744; font-weight: 800; }
 .dcf-badge { display: inline-block; padding: 2px 10px; border: 1px solid currentColor; border-radius: 12px; font-size: var(--font-size-badge); white-space: nowrap; }
 .dcf-computed { margin-top: 10px; color: #aaa; font-size: var(--font-size-secondary); }
+.dcf-horizon-table { margin: 10px 0; table-layout: fixed; }
+.dcf-horizon-table th, .dcf-horizon-table td { vertical-align: top; }
+.dcf-horizon-table tbody th { font-weight: normal; color: #aaa; }
+.dcf-horizon-table .dcf-badge { white-space: normal; }
+.dcf-horizon-years { display: block; font-weight: normal; color: #aaa; font-size: var(--font-size-secondary); }
 .dcf-sensitivity, .dcf-sandbox { margin-bottom: 20px; }
 .dcf-sensitivity-table { font-size: var(--font-size-secondary); text-align: center; margin-bottom: 0; }
 .dcf-sensitivity-table th, .dcf-sensitivity-table td { text-align: center; }

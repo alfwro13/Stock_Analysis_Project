@@ -1313,29 +1313,17 @@ def init_db() -> None:
                 revenue_status       TEXT,
                 target_margin        REAL,
                 target_margin_source TEXT,
-                current_margin       REAL
-            )
-        ''')
-
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS reverse_dcf_shadow (
-                ticker               TEXT PRIMARY KEY,
-                computed_at          TEXT NOT NULL,
-                source               TEXT NOT NULL,
-                status               TEXT NOT NULL,
-                na_reason            TEXT,
-                implied_fcf_cagr     REAL,
-                historical_cagr      REAL,
-                anchor_type          TEXT,
-                expectation_gap      REAL,
-                verdict              TEXT,
-                fcf_base             REAL,
-                fcf_base_type        TEXT,
-                currency             TEXT,
-                anchor_years         INTEGER,
-                anchor_first_period  TEXT,
-                anchor_last_period   TEXT,
-                live_anchor_years    INTEGER
+                current_margin       REAL,
+                recent_first_period    TEXT,
+                recent_last_period     TEXT,
+                long_term_cagr         REAL,
+                long_term_anchor_type  TEXT,
+                long_term_gap          REAL,
+                long_term_verdict      TEXT,
+                long_term_years        INTEGER,
+                long_term_first_period TEXT,
+                long_term_last_period  TEXT,
+                long_term_na_reason    TEXT
             )
         ''')
 
@@ -3709,6 +3697,21 @@ def migrate_db(conn, cursor) -> None:
                     logger.error("[MIGRATION ERROR] Failed on trap_phase_history: %s", e)
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to add feature columns to trap_phase_history: %s", e)
+
+    try:
+        cursor.execute("PRAGMA table_info(reverse_dcf)")
+        reverse_dcf_columns = {info['name'] for info in cursor.fetchall()}
+        for column, kind in (("recent_first_period", "TEXT"), ("recent_last_period", "TEXT"), ("long_term_cagr", "REAL"),
+                             ("long_term_anchor_type", "TEXT"), ("long_term_gap", "REAL"), ("long_term_verdict", "TEXT"),
+                             ("long_term_years", "INTEGER"), ("long_term_first_period", "TEXT"), ("long_term_last_period", "TEXT"),
+                             ("long_term_na_reason", "TEXT")):
+            if column not in reverse_dcf_columns:
+                logger.info("[MIGRATION] Adding column: %s to reverse_dcf...", column)
+                cursor.execute(f"ALTER TABLE reverse_dcf ADD COLUMN {column} {kind}")
+        cursor.execute("DROP TABLE IF EXISTS reverse_dcf_shadow")
+        conn.commit()
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to migrate reverse_dcf: %s", e)
 
     try:
         cursor.execute("PRAGMA table_info(mcp_problem_log)")

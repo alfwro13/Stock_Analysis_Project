@@ -638,6 +638,17 @@ VERDICT_PERFECTION_GROWTH, VERDICT_PERFECTION_GAP = 0.25, 0.10
 VERDICT_STRETCHED_GROWTH, VERDICT_STRETCHED_GAP = 0.18, 0.05
 VERDICT_LOW_HURDLE_GAP = -0.03
 
+LONG_TERM_MIN_YEARS = 7
+LONG_TERM_AVERAGED_YEARS = 3
+LONG_TERM_SOURCE_TOLERANCE = 0.10
+
+READING_DECLINE = "Shrinking cash flow already priced in"
+READING_BOTH = "Achievable on both"
+READING_RECOVERY = "Needs a recovery"
+READING_SURGE = "Needs the recent surge to last"
+READING_NEITHER = "Demanding on both"
+REVERSE_DCF_READINGS = (READING_DECLINE, READING_BOTH, READING_RECOVERY, READING_SURGE, READING_NEITHER)
+
 
 def reverse_dcf_discount_rate(risk_free: Optional[float], beta: Optional[float]) -> Optional[float]:
     """CAPM cost of equity with beta and the result clamped, so one odd Yahoo beta cannot imply an absurd hurdle."""
@@ -711,6 +722,17 @@ def statement_cagr(values: list) -> Optional[float]:
     return (values[-1] / values[0]) ** (1 / (len(values) - 1)) - 1
 
 
+def long_term_cagr(values: list) -> Optional[float]:
+    """Annual growth from the average of the first LONG_TERM_AVERAGED_YEARS yearly values to the average of the last ones, so one unusual end year cannot set it; None below LONG_TERM_MIN_YEARS or with a non-positive average."""
+    if len(values) < LONG_TERM_MIN_YEARS:
+        return None
+    first = sum(values[:LONG_TERM_AVERAGED_YEARS]) / LONG_TERM_AVERAGED_YEARS
+    last = sum(values[-LONG_TERM_AVERAGED_YEARS:]) / LONG_TERM_AVERAGED_YEARS
+    if first <= 0 or last <= 0:
+        return None
+    return (last / first) ** (1 / (len(values) - LONG_TERM_AVERAGED_YEARS)) - 1
+
+
 def choose_fcf_base(ttm_fcf: Optional[float], revenue: Optional[float], margins: list) -> tuple:
     """(base, 'ttm' | 'normalised_3y') or (None, None): the median of the last three yearly FCF margins x `revenue` replaces a non-positive or lumpy TTM FCF; `revenue` must come from the statements the margins were measured on."""
     recent = margins[-REVERSE_DCF_NORMALISED_PERIODS:]
@@ -741,6 +763,20 @@ def expectation_verdict(growth: Optional[float], gap: Optional[float],
     if growth <= terminal_growth or (gap is not None and gap <= VERDICT_LOW_HURDLE_GAP):
         return VERDICT_LOW_HURDLE
     return VERDICT_REASONABLE
+
+
+def horizon_reading(growth: Optional[float], long_term_gap: Optional[float], recent_gap: Optional[float]) -> Optional[str]:
+    """One of REVERSE_DCF_READINGS from the verdicts of the two horizons; None unless both have a gap."""
+    if growth is None or long_term_gap is None or recent_gap is None:
+        return None
+    if growth < 0:
+        return READING_DECLINE
+    supports = (VERDICT_LOW_HURDLE, VERDICT_REASONABLE)
+    long_term = expectation_verdict(growth, long_term_gap) in supports
+    recent = expectation_verdict(growth, recent_gap) in supports
+    if long_term:
+        return READING_BOTH if recent else READING_RECOVERY
+    return READING_SURGE if recent else READING_NEITHER
 
 
 def reverse_dcf_sensitivity(market_cap: float, fcf_base: float, discount_rate: float, terminal_growth: float) -> list:

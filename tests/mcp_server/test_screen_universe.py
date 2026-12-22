@@ -152,6 +152,20 @@ def test_reverse_dcf_fields_and_units(mcp_client):
     assert "Priced for Perfection" in units["dcf_verdict"] and "implied_fcf_cagr" in units["sort_by"]
 
 
+def test_screener_and_screen_universe_stay_on_the_recent_verdict(mcp_client):
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE reverse_dcf SET long_term_verdict = 'Priced for Decline', long_term_gap = -0.5 WHERE ticker = ?", (seed.NEW_BUYABLE,))
+        conn.commit()
+    finally:
+        conn.close()
+    row = {r["ticker"]: r for r in _screen(mcp_client)["rows"]}[seed.NEW_BUYABLE]
+    assert (row["expectation_gap"], row["dcf_verdict"]) == (0.08, "Stretched") and "dcf_long_term_verdict" not in row
+    assert seed.NEW_BUYABLE not in _tickers(mcp_client, max_expectation_gap=0.0)
+    stored = {r["ticker"]: r for r in get_screener_rows()}[seed.NEW_BUYABLE]
+    assert (stored["expectation_gap"], stored["dcf_verdict"]) == (0.08, "Stretched")
+
+
 def test_keys_null_on_most_rows_are_omitted_and_filled_ones_kept(mcp_client):
     from mcp_server.discovery import OMITTED_WHEN_NULL
     rows = {r["ticker"]: r for r in _screen(mcp_client)["rows"]}

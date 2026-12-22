@@ -169,6 +169,21 @@ class TestReverseDcf:
         body = self._buy(mcp_client)["data"]
         assert body["reverse_dcf"]["verdict"] == verdict and body["reverse_dcf_note"] is None
 
+    @pytest.mark.parametrize("recent, long_term, phrase", [
+        ("Stretched", "Reasonable", None), ("Reasonable", "Low Hurdle", "assumes only modest"), ("Low Hurdle", "Stretched", "already assumes high"),
+    ])
+    def test_the_note_follows_the_long_term_verdict(self, mcp_client, recent, long_term, phrase):
+        self._store(recent)
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE reverse_dcf SET long_term_verdict = ?, long_term_gap = 0.0 WHERE ticker = 'ZZPT'", (long_term,))
+            conn.commit()
+        finally:
+            conn.close()
+        body = self._buy(mcp_client)["data"]
+        assert body["reverse_dcf"] == {"implied_fcf_cagr": 0.2, "expectation_gap": 0.08, "verdict": recent, "status": "ok", "long_term_verdict": long_term}
+        assert body["reverse_dcf_note"] is None if phrase is None else phrase in body["reverse_dcf_note"]
+
     def test_no_stored_row_gives_null_context_and_the_verdict_is_unchanged(self, mcp_client):
         body = self._buy(mcp_client)["data"]
         assert body["reverse_dcf"] is None and body["reverse_dcf_note"] is None and body["verdict"] == "warn"

@@ -269,11 +269,13 @@ def create_anomaly_score_chart(df: pd.DataFrame, ticker: str, threshold: float =
     return fig.to_html(full_html=False, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False})
 
 
-def create_reverse_dcf_chart(implied: float, terminal: float, historical: Optional[float], anchor_label: Optional[str]) -> str:
-    # Inputs are fractions (0.07 = 7%); one marker per expectation on a shared growth axis.
+def create_reverse_dcf_chart(implied: float, terminal: float, long_term: Optional[tuple], recent: Optional[tuple]) -> str:
+    # Inputs are fractions (0.07 = 7%), long_term and recent (label, fraction); one marker per expectation on a shared growth axis.
     points = [("Terminal growth", terminal, "#4da6ff", "diamond")]
-    if historical is not None:
-        points.append((f"Historical {anchor_label or 'anchor'}", historical, "#ffaa00", "square"))
+    if long_term is not None:
+        points.append((*long_term, "#b388ff", "triangle-up"))
+    if recent is not None:
+        points.append((*recent, "#ffaa00", "square"))
     points.append(("Market-implied growth", implied, "#00ffcc", "circle"))
 
     fig = go.Figure()
@@ -282,7 +284,8 @@ def create_reverse_dcf_chart(implied: float, terminal: float, historical: Option
         x=[min(values), max(values)], y=[0, 0], mode="lines",
         line=dict(color="#555555", width=6), hoverinfo="skip", showlegend=False,
     ))
-    for index, (name, value, color, symbol) in enumerate(points):
+    # Value order, so the labels of neighbours on the axis alternate above and below.
+    for index, (name, value, color, symbol) in enumerate(sorted(points, key=lambda p: p[1])):
         fig.add_trace(go.Scatter(
             x=[value * 100], y=[0], mode="markers+text", name=name,
             marker=dict(color=color, size=22, symbol=symbol, line=dict(color="white", width=1)),

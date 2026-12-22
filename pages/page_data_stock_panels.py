@@ -22,7 +22,8 @@ from visuals.ticker_charts import (
     create_anomaly_feature_radar,
     create_reverse_dcf_chart,
 )
-from universe.reverse_dcf_engine import ANCHOR_FCF, STATUS_REASONS, VERDICT_CLASSES, get_comparison, get_reverse_dcf, get_shadow
+from universe.reverse_dcf_engine import ANCHOR_FCF, VERDICT_CLASSES, get_reverse_dcf, main_view, reading
+from helpers import fundamentals_helpers as fh
 from helpers.portfolio_service import get_rate_from_base, get_fx_cache_status
 from tools.fx_drag_engine import compute_fx_breakdown
 from quant.quant_signals import get_candlestick_patterns
@@ -334,48 +335,52 @@ def _dcf_gap(gap):
     return "N/A" if gap is None else f"{gap * 100:+.1f} pp"
 
 
-def _dcf_side(row, prefix=""):
-    """One side (live or 10-year) of a Reverse DCF comparison as display strings beside their sort values."""
-    anchor, gap, verdict = row[prefix + "historical_cagr"], row[prefix + "expectation_gap"], row[prefix + "verdict"]
+def _dcf_horizon(cagr, anchor_type, gap, verdict, first_period, last_period):
     return {
-        "historical": _dcf_pct(anchor), "historical_sort": anchor, "anchor_label": _ANCHOR_LABELS.get(row[prefix + "anchor_type"]),
-        "years": row["live_anchor_years" if prefix else "anchor_years"],
-        "implied": _dcf_pct(row[prefix + "implied_fcf_cagr"]), "implied_sort": row[prefix + "implied_fcf_cagr"],
-        "gap": _dcf_gap(gap), "gap_sort": gap, "verdict": verdict, "verdict_class": VERDICT_CLASSES.get(verdict, ""),
-        "reason": STATUS_REASONS.get(row[prefix + "status"]),
+        "growth": _dcf_pct(cagr, signed=True), "anchor_label": _ANCHOR_LABELS.get(anchor_type), "gap": _dcf_gap(gap),
+        "verdict": verdict, "verdict_class": VERDICT_CLASSES.get(verdict, ""),
+        "years": f"{first_period[:4]}\u2013{last_period[:4]}" if first_period and last_period else None,
     }
 
 
-def _shadow_view(row):
-    return {
-        "ticker": row["ticker"], "company_name": row["company_name"] or row["ticker"], "verdict_changed": row["verdict_changed"],
-        "source": analyst.source_label(row["source"]), "live": _dcf_side(row, "live_"), "long": _dcf_side(row),
-        "first_year": (row["anchor_first_period"] or "")[:4], "last_year": (row["anchor_last_period"] or "")[:4],
-        "computed_at": time_engine.fmt_stored_utc(row["computed_at"]),
-    }
-
-
-def reverse_dcf_comparison():
-    """The Reverse DCF Comparison page's rows: the live result beside the one on LSE Data's longer history."""
-    return [_shadow_view(row) for row in get_comparison()]
+def _dcf_reading_text(row, label):
+    """The sentence after the reading label, worded from the figures: a horizon can fail on its gap while the company still grew."""
+    growth, long_gap = row["implied_fcf_cagr"], row["long_term_gap"]
+    if label == fh.READING_DECLINE:
+        return "the price assumes cash flow will fall, whatever the company has delivered."
+    if label == fh.READING_NEITHER:
+        if growth > fh.VERDICT_STRETCHED_GROWTH:
+            return f"the price needs {_dcf_pct(growth)} growth a year for ten years, which few companies sustain."
+        return "the price asks for clearly more growth than the company has delivered, over the long term or lately."
+    if label == fh.READING_BOTH:
+        return "the price asks for growth close to or below what the company has delivered, over the long term and lately."
+    if label == fh.READING_SURGE:
+        return "the price asks for clearly more than the company's long-term pace, and only its recent record supports that."
+    pace = "less than" if long_gap < 0 else "about"
+    measure = "cash flow" if row["anchor_type"] == ANCHOR_FCF else "revenue"
+    lately = f"{measure} has been shrinking lately" if row["historical_cagr"] < 0 else f"{measure} has fallen short of that pace lately"
+    return f"the price asks for {pace} the company's long-term pace, but {lately}."
 
 
 def reverse_dcf_panel(ticker):
     row = get_reverse_dcf(ticker)
     if row is None:
         return {"row": None}
-    shadow = get_shadow(ticker)
     currency = row["currency"]
-    anchor_label = _ANCHOR_LABELS.get(row["anchor_type"])
+    view, reading_label = main_view(row), reading(row)
+    recent = _dcf_horizon(row["historical_cagr"], row["anchor_type"], row["expectation_gap"], row["verdict"], row["recent_first_period"], row["recent_last_period"])
+    long_term = None
+    if row["long_term_verdict"] is not None:
+        long_term = _dcf_horizon(row["long_term_cagr"], row["long_term_anchor_type"], row["long_term_gap"], row["long_term_verdict"], row["long_term_first_period"], row["long_term_last_period"])
     panel = {
         "row": row,
-        "shadow": _shadow_view(shadow) if shadow else None,
+        "long_term": long_term,
+        "recent": recent,
+        "long_term_na_reason": view["fallback_reason"],
+        "reading": reading_label,
+        "reading_text": _dcf_reading_text(row, reading_label) if reading_label else None,
         "chart_html": None,
-        "verdict_class": VERDICT_CLASSES.get(row["verdict"], ""),
         "implied": _dcf_pct(row["implied_fcf_cagr"]),
-        "historical": _dcf_pct(row["historical_cagr"]),
-        "anchor_label": anchor_label,
-        "gap": _dcf_gap(row["expectation_gap"]),
         "fcf_base": _dcf_money(row["fcf_base"], currency),
         "fcf_base_label": _FCF_BASE_LABELS.get(row["fcf_base_type"]),
         "market_cap": _dcf_money(row["market_cap"], currency),
@@ -397,7 +402,9 @@ def reverse_dcf_panel(ticker):
     if row["implied_fcf_cagr"] is not None and row["terminal_growth"] is not None:
         with measure_request_stage("chart"):
             panel["chart_html"] = create_reverse_dcf_chart(
-                row["implied_fcf_cagr"], row["terminal_growth"], row["historical_cagr"], anchor_label
+                row["implied_fcf_cagr"], row["terminal_growth"],
+                (f"Long-term {long_term['anchor_label']}", row["long_term_cagr"]) if long_term else None,
+                (f"Recent {recent['anchor_label']}", row["historical_cagr"]) if row["historical_cagr"] is not None else None,
             )
     if row["sensitivity"]:
         panel["sensitivity"] = {

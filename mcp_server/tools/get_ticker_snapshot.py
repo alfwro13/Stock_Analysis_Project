@@ -17,13 +17,13 @@ from markets.market_session_helpers import extended_quote_from_snapshot, regular
 from pages.page_data_stock import QUANT_ONLY_SIGNAL, UNKNOWN_SIGNAL, load_stock_row
 from scheduling.scheduler_engine import next_run_epoch
 from scheduling.scheduler_manifest import job_label
-from universe.reverse_dcf_engine import get_reverse_dcf_values
+from universe.reverse_dcf_engine import get_reverse_dcf_values, reading
 from utils import cached_fundamentals_extra, is_iso_date, is_missing_sector, upcoming_iso_date
 from data_sources import router
 from data_sources.types import Dataset
 
 from .. import freshness, research
-from ..envelope import DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, rounded_fields, split_units
+from ..envelope import DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, rounded_fields, split_units, without_null_keys
 from ..prices import extended_part, cached_price
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
@@ -55,7 +55,7 @@ _PLACES_BY_KIND = (
     (FRACTION_PLACES, (
         "atr_pct", "hist_vol_20", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "dividend_yield",
         "short_interest", "institutional_ownership", "roe", "profit_margin", "revenue_growth", "implied_fcf_cagr", "historical_cagr",
-        "expectation_gap", "implied_revenue_cagr", "discount_rate", "terminal_growth", "risk_free", "var_95", "cvar_95",
+        "expectation_gap", "long_term_cagr", "long_term_gap", "implied_revenue_cagr", "discount_rate", "terminal_growth", "risk_free", "var_95", "cvar_95",
     )),
     (RATIO_PLACES, ("trailing_pe", "forward_pe", "peter_lynch_peg", "price_to_book", "price_to_sales", "beta", "debt_to_equity", "current_ratio", "altman_z_score", "beneish_m_score")),
     (SCORE_PLACES, ("rsi_14", "confidence")),
@@ -75,7 +75,7 @@ _UNITS = {
     "valuation": f"trailing_pe, forward_pe, price_to_book, price_to_sales, beta are ratios; peter_lynch_peg is {PEG_UNITS}; dividend_yield, short_interest, institutional_ownership are fractions; target_price is the analyst mean target in price.currency; ex_dividend_date YYYY-MM-DD",
     "fundamentals": f"roe, profit_margin, revenue_growth are fractions (0.15 = 15%); debt_to_equity: {DEBT_TO_EQUITY_UNITS}; current_ratio a ratio; free_cash_flow, operating_cash_flow in extra.financial_currency",
     "fundamentals.extra": "cached Yahoo company dump: market_cap in the quote currency's major unit (GBP for a GBp quote); eps, free_cash_flow, total_debt, total_cash, net_cash in financial_currency; roa, earnings_growth, insider_ownership, payout_ratio fractions; quick_ratio a ratio; average_volume in shares; null when not cached",
-    "reverse_dcf": "equity-based reverse DCF at the CAPM cost of equity (not EV/WACC): the yearly free-cash-flow growth over 10 years the market cap implies. implied_fcf_cagr, historical_cagr, implied_revenue_cagr, discount_rate, terminal_growth, risk_free are fractions (0.07 = 7%), beta a ratio; expectation_gap is implied minus historical in fraction points (anchor_type: fcf_cagr or revenue_cagr). verdict: " + ", ".join(REVERSE_DCF_VERDICTS) + "; null unless status is ok. status: ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable, out_of_range (na_reason says why). fcf_base (fcf_base_type ttm, or normalised_3y: median of 3 annual FCF margins x latest revenue), market_cap, enterprise_value in assumptions.currency (reporting currency, major unit)",
+    "reverse_dcf": "equity-based reverse DCF at the CAPM cost of equity (not EV/WACC): the yearly free-cash-flow growth over 10 years the market cap implies. implied_fcf_cagr, historical_cagr, implied_revenue_cagr, discount_rate, terminal_growth, risk_free are fractions (0.07 = 7%), beta a ratio; expectation_gap is implied minus historical in fraction points (anchor_type: fcf_cagr or revenue_cagr); historical_cagr, expectation_gap and verdict use the last 4-5 years. long_term_* are the same against up to 10 years (long_term_years; averages of the first and last 3), the main verdict where present, else long_term_na_reason. reading combines both. verdict: " + ", ".join(REVERSE_DCF_VERDICTS) + "; null unless status is ok. status: ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable, out_of_range (na_reason says why). fcf_base (fcf_base_type ttm, or normalised_3y: median of 3 annual FCF margins x latest revenue), market_cap, enterprise_value in assumptions.currency (reporting currency, major unit)",
     "forensic_scores": "piotroski_f_score 0-9 (higher is stronger); altman_z_score is the non-manufacturer Z' (above 2.6 safe, 1.1-2.6 grey, below 1.1 distress); beneish_m_score above -1.78 flags possible manipulation; each null when too few inputs. Held, watched and account-traded tickers only",
     "ml": (
         f"confidence: {ML_CONFIDENCE_UNITS}; confidence_as_of is its UTC scoring time. price_q10/price_q90: the ML Quantile Price Band in "
@@ -231,13 +231,16 @@ def _fundamentals(row: dict) -> dict:
     }, _PLACES)
 
 
+_LONG_TERM_KEYS = ("long_term_cagr", "long_term_anchor_type", "long_term_gap", "long_term_verdict", "long_term_years", "long_term_na_reason")
+
+
 def _reverse_dcf(row: dict) -> dict:
-    return rounded_fields({
+    return without_null_keys(rounded_fields({
         key: row[key] for key in (
             "implied_fcf_cagr", "historical_cagr", "anchor_type", "expectation_gap", "verdict", "implied_revenue_cagr",
-            "revenue_status", "status", "na_reason",
+            "revenue_status", "status", "na_reason", *_LONG_TERM_KEYS,
         )
-    }, _PLACES) | {
+    } | {"reading": reading(row)}, _PLACES), (*_LONG_TERM_KEYS, "reading")) | {
         "assumptions": rounded_fields({
             key: row[key] for key in (
                 "discount_rate", "terminal_growth", "risk_free", "risk_free_source", "beta", "fcf_base", "fcf_base_type",

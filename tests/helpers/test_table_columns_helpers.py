@@ -334,7 +334,7 @@ def test_format_value_pp_from_fraction_sorts_in_pp_and_handles_none():
 def test_reverse_dcf_columns_on_both_pages():
     by_key = {c["key"]: c for c in tch.OPTIONAL_COLUMNS}
     fmts = {"implied_fcf_cagr": "pct_from_fraction", "expectation_gap": "pp_from_fraction",
-            "dcf_verdict": "text", "implied_revenue_cagr": "pct_from_fraction"}
+            "dcf_verdict": "text", "dcf_reading": "text", "implied_revenue_cagr": "pct_from_fraction"}
     for key, fmt in fmts.items():
         assert by_key[key]["pages"] == tch._BOTH
         assert by_key[key]["fmt"] == fmt
@@ -352,6 +352,21 @@ def test_reverse_dcf_cells_carry_verdict_class_and_na_reason():
     assert missing["dcf_verdict"]["na_reason"] == "Negative FCF."
     assert missing["expectation_gap"]["css"] == ""
     assert missing["trailing_pe"]["na_reason"] is None
+
+
+@pytest.mark.config
+def test_reverse_dcf_fallback_note_is_on_the_verdict_and_gap_cells_only():
+    values = {"implied_fcf_cagr": 0.07, "expectation_gap": 0.03, "dcf_verdict": "Stretched", "dcf_reading": "Achievable on both",
+              "dcf_fallback_reason": "LSE Data is off"}
+    cells = {c["key"]: c for c in tch.build_optional_column_cells(values, "watchlist")}
+    note = "Recent trend; no long-term view: LSE Data is off."
+    assert cells["expectation_gap"]["note"] == cells["dcf_verdict"]["note"] == note
+    assert cells["implied_fcf_cagr"]["note"] is None and cells["trailing_pe"]["note"] is None
+    assert cells["dcf_reading"]["display"] == "Achievable on both" and cells["dcf_reading"]["css"] == ""
+    long_term = {c["key"]: c for c in tch.build_optional_column_cells({**values, "dcf_fallback_reason": None}, "watchlist")}
+    assert long_term["dcf_verdict"]["note"] is None
+    empty = {c["key"]: c for c in tch.build_optional_column_cells({"dcf_fallback_reason": "LSE Data is off"}, "watchlist")}
+    assert empty["dcf_verdict"]["note"] is None
 
 
 # ── Ghostfolio-gated column ──────────────────────────────────────────────────
