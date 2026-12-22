@@ -170,12 +170,14 @@ def test_panel_passes_on_the_stored_reason_for_no_long_term_view():
     ({"historical_cagr": 0.01, "expectation_gap": 0.0764, "anchor_type": "revenue_cagr"}, {"gap": -0.02}, fh.READING_RECOVERY,
      "but revenue has fallen short of that pace lately."),
     ({"expectation_gap": -0.01}, {"gap": 0.07}, fh.READING_SURGE, "only its recent record supports that"),
-    ({"implied_fcf_cagr": 0.01, "historical_cagr": -0.03, "expectation_gap": 0.04}, {"gap": 0.07, "implied": 0.01}, fh.READING_SURGE,
-     "only its recent record supports that"),
+    ({"implied_fcf_cagr": 0.01, "historical_cagr": -0.03, "expectation_gap": 0.04}, {"gap": 0.07, "implied": 0.01}, fh.READING_NEITHER,
+     "but the company's cash flow has been shrinking over the long term and lately."),
+    ({"implied_fcf_cagr": 0.01, "historical_cagr": -0.03, "expectation_gap": 0.04}, {"gap": 0.07, "implied": 0.01, "anchor_type": "revenue_cagr"}, fh.READING_NEITHER,
+     "but the company's revenue has been shrinking over the long term and its cash flow lately."),
     ({"expectation_gap": 0.08}, {"gap": 0.07}, fh.READING_NEITHER, "clearly more growth than the company has delivered"),
     ({"implied_fcf_cagr": 0.2, "expectation_gap": -0.05}, {"gap": -0.05, "implied": 0.2}, fh.READING_NEITHER,
      "needs 20.0% growth a year for ten years"),
-], ids=["decline", "both", "recovery-shrinking", "recovery-slower", "recovery-revenue", "surge", "surge-shrinking", "neither-gap", "neither-growth"])
+], ids=["decline", "both", "recovery-shrinking", "recovery-slower", "recovery-revenue", "surge", "neither-shrinking", "neither-shrinking-mixed", "neither-gap", "neither-growth"])
 def test_panel_reading(overrides, long_term, label, text):
     _insert(**overrides, **_long_term(**long_term))
     panel = reverse_dcf_panel("ZZDCF1")

@@ -776,7 +776,8 @@ def horizon_reading(growth: Optional[float], long_term_gap: Optional[float], rec
     recent = expectation_verdict(growth, recent_gap) in supports
     if long_term:
         return READING_BOTH if recent else READING_RECOVERY
-    return READING_SURGE if recent else READING_NEITHER
+    recently_shrinking = recent_gap > growth
+    return READING_SURGE if recent and not recently_shrinking else READING_NEITHER
 
 
 def reverse_dcf_sensitivity(market_cap: float, fcf_base: float, discount_rate: float, terminal_growth: float) -> list:
