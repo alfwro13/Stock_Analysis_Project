@@ -475,6 +475,7 @@ def get_value_history(account_id: int) -> list:
         return [dict(row) for row in cursor.fetchall()]
     except Exception as e:
         logger.error("Failed to get value history for account %s: %s", account_id, e)
+        note_read_failure("account_value_history")
         return []
     finally:
         if conn:
@@ -524,6 +525,7 @@ def get_value_history_currency(account_id: int) -> list:
         return [dict(row) for row in cursor.fetchall()]
     except Exception as e:
         logger.error("Failed to get currency value history for account %s: %s", account_id, e)
+        note_read_failure("account_value_history_currency")
         return []
     finally:
         if conn:
@@ -782,6 +784,7 @@ def get_latest_price(account_id: int) -> Optional[dict]:
         return dict(row) if row else None
     except Exception as e:
         logger.error("Failed to get latest price for account %s: %s", account_id, e)
+        note_read_failure("account_price_history")
         return None
     finally:
         if conn:
@@ -1158,6 +1161,7 @@ def get_treasury_bill_by_ticker(ticker: str) -> Optional[dict]:
         return dict(row) if row else None
     except Exception as e:
         logger.error("Failed to get treasury bill by ticker %s: %s", ticker, e)
+        note_read_failure("treasury_bills")
         return None
     finally:
         if conn:

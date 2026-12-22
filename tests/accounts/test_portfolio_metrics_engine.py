@@ -1500,7 +1500,12 @@ _ACCOUNT_STORE_READERS = [
     ("account", "FROM accounts WHERE id = ?", lambda aid: account_store.get_account(aid), None),
     ("account_transactions", "FROM account_transactions WHERE account_id", lambda aid: account_store.get_transactions(aid), []),
     ("account_price_history", "FROM account_price_history WHERE account_id", lambda aid: account_store.get_price_history(aid), []),
+    ("account_price_history", "FROM account_price_history WHERE account_id", lambda aid: account_store.get_latest_price(aid), None),
+    ("account_value_history", "FROM account_value_history WHERE account_id", lambda aid: account_store.get_value_history(aid), []),
+    ("account_value_history_currency", "FROM account_value_history_currency WHERE", lambda aid: account_store.get_value_history_currency(aid), []),
+    ("treasury_bills", "FROM treasury_bills WHERE", lambda aid: account_store.get_treasury_bill_by_ticker("TBILL-1"), None),
 ]
+_HOLDINGS_READERS = [r for r in _ACCOUNT_STORE_READERS if r[0] in ("accounts", "account", "account_transactions")]
 
 
 @pytest.mark.db
@@ -1516,13 +1521,24 @@ def test_failed_account_store_read_is_reported_only_inside_a_tracked_build(held_
 
 
 @pytest.mark.db
-@pytest.mark.parametrize("source, fragment", [(r[0], r[1]) for r in _ACCOUNT_STORE_READERS if r[0] != "account_price_history"],
-                         ids=[r[0] for r in _ACCOUNT_STORE_READERS if r[0] != "account_price_history"])
+@pytest.mark.parametrize("source, fragment", [(r[0], r[1]) for r in _HOLDINGS_READERS], ids=[r[0] for r in _HOLDINGS_READERS])
 def test_failed_account_store_read_makes_the_holdings_build_degraded(held_zz_ticker, monkeypatch, caplog, source, fragment):
     real = account_store.get_connection
     monkeypatch.setattr(account_store, "get_connection", lambda: _SqlFailingConnection(real(), fragment))
     portfolio_metrics_engine.cached_holdings_list()
     assert portfolio_metrics_engine._holdings_cache is None
+    assert f"degraded read of {source}" in caplog.text
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("source, fragment", [(r[0], r[1]) for r in _ACCOUNT_STORE_READERS if r[0].startswith("account_value_history")],
+                         ids=["value history", "currency value history"])
+def test_failed_value_history_read_makes_the_totals_build_degraded(held_zz_ticker, monkeypatch, caplog, source, fragment):
+    portfolio_metrics_engine.invalidate_portfolio_totals_cache()
+    real = account_store.get_connection
+    monkeypatch.setattr(account_store, "get_connection", lambda: _SqlFailingConnection(real(), fragment))
+    portfolio_metrics_engine.cached_portfolio_totals()
+    assert portfolio_metrics_engine._totals_cache is None
     assert f"degraded read of {source}" in caplog.text
 
 
