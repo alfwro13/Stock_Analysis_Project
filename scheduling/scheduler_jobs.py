@@ -984,7 +984,7 @@ def run_xray_risk_cache_job():
 
 
 def run_anomaly_training_job():
-    """Nightly retraining of per-ticker Isolation Forest anomaly models (Mon–Fri 18:30)."""
+    """Nightly retraining of per-ticker Isolation Forest anomaly models (Mon–Fri, NOTIFICATIONS.ANOMALY_ALERTS.TIME)."""
     _mark_job_started(job_label("anomaly_training_job"))
     try:
         log_sched_notification("Scheduler", "Started Anomaly Training job...")

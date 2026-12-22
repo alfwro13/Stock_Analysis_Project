@@ -230,7 +230,7 @@
                             <td class="font-bold"><span role="button" tabindex="0" class="scheduler-job-history-btn" data-job-id="anomaly_training_job" data-job-label="{{ scheduler_job_label('anomaly_training_job') | e }}">{{ scheduler_job_label('anomaly_training_job') }}</span></td>
                             <td><span class="status-pill status-scheduled">NOTIFICATIONS</span></td>
                             <td>MON-FRI</td>
-                            <td class="font-monospace">18:30</td>
+                            <td class="font-monospace">{{ config.NOTIFICATIONS.ANOMALY_ALERTS.TIME | default('18:30', true) }}</td>
                             <td class="text-muted font-monospace" data-sched-key="ANOMALY_ALERTS">—</td>
                         </tr>
                         <tr>

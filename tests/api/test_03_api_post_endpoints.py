@@ -555,14 +555,15 @@ def test_post_settings_anomaly_alerts_round_trips(client, step_up_headers):
     import config as _config
     original = _config.load_config().get("NOTIFICATIONS", {}).get("ANOMALY_ALERTS", {})
     try:
-        resp = client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {"ENABLED": False, "THRESHOLD": 0.55}}}, headers=step_up_headers)
+        resp = client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {"ENABLED": False, "TIME": "23:15", "THRESHOLD": 0.55}}}, headers=step_up_headers)
         assert resp.status_code == 200, resp.text
         saved = _config.load_config()["NOTIFICATIONS"]
         assert saved["ANOMALY_ALERTS"]["ENABLED"] is False
         assert saved["ANOMALY_ALERTS"]["THRESHOLD"] == 0.55
+        assert saved["ANOMALY_ALERTS"]["TIME"] == "23:15"
         assert "CRASH_ALERTS" in saved
     finally:
-        client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {k: original[k] for k in ("ENABLED", "THRESHOLD") if k in original}}}, headers=step_up_headers)
+        client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {k: original[k] for k in ("ENABLED", "TIME", "THRESHOLD") if k in original}}}, headers=step_up_headers)
 
 
 @pytest.mark.api

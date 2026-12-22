@@ -890,17 +890,17 @@ def reload_scheduler():
         except Exception as e:
             logger.error("Failed to schedule Universe Deep Sync Pipeline: %s", e)
 
-    # Anomaly Training Job — runs Mon–Fri at 18:30 (after quant_analysis_job at 18:00,
-    # before xray_risk_cache_job at 19:00). Controlled by NOTIFICATIONS.ANOMALY_ALERTS.ENABLED.
     anomaly_cfg = notifications.get("ANOMALY_ALERTS", {})
     if anomaly_cfg.get("ENABLED", False):
+        time_str = anomaly_cfg.get("TIME") or "18:30"
         try:
+            hour, minute = map(int, time_str.split(':'))
             scheduler.add_job(
                 run_anomaly_training_job,
-                CronTrigger(day_of_week='mon-fri', hour=18, minute=30, timezone=user_tz),
+                CronTrigger(day_of_week='mon-fri', hour=hour, minute=minute, timezone=user_tz),
                 id='anomaly_training_job',
             )
-            logger.info("Anomaly Training job scheduled for mon-fri at 18:30.")
+            logger.info("Anomaly Training job scheduled for mon-fri at %s.", time_str)
         except Exception as e:
             logger.error("Failed to schedule Anomaly Training job: %s", e)
 

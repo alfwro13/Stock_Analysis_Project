@@ -681,6 +681,16 @@ class TestWorkflowManifest:
         assert node["produces"] == ["stable_shortlist_snapshots"]
         assert display_name_for_config_key("STABLE_SHORTLIST") == "Stable Shortlist"
 
+    @pytest.mark.parametrize("anomaly, expected", [({"TIME": "23:15"}, ("23", "15")), ({}, ("18", "30")), ({"TIME": ""}, ("18", "30"))], ids=["configured", "config without a time", "cleared time field"])
+    def test_anomaly_training_job_runs_weekdays_at_the_configured_time(self, anomaly, expected):
+        cfg = {"NOTIFICATIONS": {"ANOMALY_ALERTS": {"ENABLED": True, **anomaly}}}
+        with patch("scheduling.scheduler_engine.load_config", return_value=cfg):
+            reload_scheduler()
+            trigger = _sched_module.scheduler.get_job("anomaly_training_job").trigger
+        fields = {f.name: str(f) for f in trigger.fields}
+        assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("mon-fri", *expected)
+        reload_scheduler()
+
     def test_macro_calendar_job_runs_daily_and_again_on_sunday_evening(self):
         cfg = {"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": True, "CALENDAR_TIME": "04:00", "CALENDAR_SUNDAY_TIME": "22:30", "DATA_DAY": "sat", "DATA_TIME": "05:00"}}}
         with patch("scheduling.scheduler_engine.load_config", return_value=cfg):
