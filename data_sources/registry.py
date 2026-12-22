@@ -29,8 +29,8 @@ FUNDAMENTALS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "finvi
 # Blank sector, industry, country and summary of a share (data_sources/profiles.py): the first later source that knows the sector, asked once.
 PROFILE_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "lsedata", "finviz"), Market.UK: ("yahoo", "lsedata"), Market.OTHER: ("yahoo",)}
 
-# data/historical: a later source only fills the sessions Yahoo has no bar for, converted onto Yahoo's adjusted basis (data_sources/splice.py), from pages the Data Source Collector fetched. LSE Data's US bars include extended hours and must never be listed.
-DAILY_BARS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "finviz"), Market.UK: ("yahoo",), Market.OTHER: ("yahoo",)}
+# data/historical: a later source only fills the sessions Yahoo has no bar for, converted onto Yahoo's adjusted basis (data_sources/splice.py), only by the Data Source Collector. LSE Data's US bars include extended hours and must never be listed.
+DAILY_BARS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "finviz"), Market.UK: ("yahoo", "lsedata"), Market.OTHER: ("yahoo",)}
 
 # Annual statements: a ticker's Forensic scores come from one source's whole set, a later source only where Yahoo has no annual statements (data_sources/statements.py).
 STATEMENTS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "lsedata"), Market.UK: ("yahoo", "lsedata"), Market.OTHER: ("yahoo",)}

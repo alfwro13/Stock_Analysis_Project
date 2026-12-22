@@ -11,7 +11,7 @@ import pandas as pd
 from config import HISTORICAL_DIR
 from constants import DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN
 from data_sources import bar_fills
-from data_sources.splice import iso_days, scale_prices, splice
+from data_sources.splice import AGREEING_SHARE, iso_days, scale_prices, splice
 from db.database import upsert_instrument_session
 from markets.market_session_helpers import cached_registry_exchange_map, has_reported_session, reported_session, resolve_ticker_exchange, stored_sessions
 from ops.price_repair_engine import apply_saved_repairs
@@ -276,7 +276,7 @@ def _mark_replaced_fills(ticker: str, answer: pd.DataFrame, fills: Dict[str, Opt
 
 
 def persist_fallback_bars(ticker: str, source: str, bars: pd.DataFrame, dividends: List[dict], fetched_at: float) -> int:
-    """Fills the settled sessions after Yahoo's newest stored bar from another source's unadjusted bars and returns how many are new. The file keeps its modification time, the age of Yahoo's last answer, so readers still ask Yahoo for the real bars."""
+    """Fills the settled sessions after Yahoo's newest stored bar from another source's bars (not adjusted for dividends) and returns how many are new. The file keeps its modification time, the age of Yahoo's last answer, so readers still ask Yahoo for the real bars."""
     path = contained_ticker_path(HISTORICAL_DIR, ticker, ".parquet")
     if path is None or ticker in bar_fills.NEVER_FILLED:
         return 0
@@ -285,7 +285,7 @@ def persist_fallback_bars(ticker: str, source: str, bars: pd.DataFrame, dividend
         stored = pd.read_parquet(path)
     except (OSError, ValueError):
         return 0
-    spliced = splice(stored, bar_fills.open_fills(ticker), bars, dividends)
+    spliced = splice(stored, bar_fills.open_fills(ticker), bars, dividends, AGREEING_SHARE.get(source, 1.0))
     if spliced is None:
         return 0
     frame, filled = spliced

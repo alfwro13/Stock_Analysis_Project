@@ -2,13 +2,16 @@
 import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
+from urllib.parse import parse_qsl, urlsplit
 
 import pandas as pd
 import pytest
 import requests
 from starlette.background import BackgroundTasks
 
-from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_REDIRECT_RETRY_DAYS
+import daily_history_writer
+import data_engine
+from constants import DATA_SOURCE_BAR_OVERLAP_DAYS, DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_REDIRECT_RETRY_DAYS
 from data_sources import bar_fills, collector, dividends, earnings, finviz, lsedata, statements
 from data_sources import gate as gate_module
 from data_sources.gate import ProviderGate
@@ -22,6 +25,7 @@ from scheduling.scheduler_manifest import JOB_GRAPH, data_source_collector_sched
 from .test_finviz import CAPTURED_AT, SCREENER, FakeFinviz, captured_clock, http_error, page
 from .test_lsedata import KEY, FakeVendor, earnings_csv
 from .test_lsedata import http_error as http_error_lse
+from .test_splice import DAYS, GAP, YAHOO_DAYS, iso, source_frame, yahoo_frame
 
 STORES = ("fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events")
 pytestmark = pytest.mark.restore_tables(*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state",
@@ -31,6 +35,7 @@ LIMITS = {"enabled": True, "calls_per_minute": 13}
 LSE_LIMITS = {"enabled": True, "calls_per_minute": 0, "rows_per_day": 0, "concurrent_downloads": 0}
 REAL_FINVIZ_CALENDAR = earnings.collect_finviz_calendar
 REAL_INSIDER_FEED = collector._collect_insider_feed
+REAL_UK_BAR_GAPS = collector._uk_bar_gaps
 
 
 @pytest.fixture(autouse=True)
@@ -45,6 +50,7 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(collector, "_collect_insider_feed", lambda counts: None)
     monkeypatch.setattr(statements, "collection_due", lambda ticker, now: False)
     monkeypatch.setattr(dividends, "collectable", lambda ticker: False)
+    monkeypatch.setattr(collector, "_uk_bar_gaps", lambda tickers: [])
     conn = get_connection()
     try:
         for table in (*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols"):
@@ -299,20 +305,25 @@ class TestSettledBars:
     """2026-12-09 is a NYSE session closing at 21:00 UTC."""
 
     def test_a_session_still_trading_when_the_page_was_fetched_is_dropped(self):
-        bars = collector.settled_bars(_bar_page(_utc("2026-12-09 20:00:00")))
+        bars = collector.settled_bars(_bar_page(_utc("2026-12-09 20:00:00")).bars, finviz.EXCHANGE, _utc("2026-12-09 20:00:00"))
         assert [d.strftime("%Y-%m-%d") for d in bars.index] == ["2026-12-08"]
 
     def test_a_session_closed_less_than_the_settle_minutes_ago_is_dropped(self):
         fetched = _utc("2026-12-09 21:00:00") + (DATA_SOURCE_BAR_SETTLE_MINUTES - 1) * 60
-        assert len(collector.settled_bars(_bar_page(fetched))) == 1
+        assert len(collector.settled_bars(_bar_page(fetched).bars, finviz.EXCHANGE, fetched)) == 1
 
     def test_a_session_closed_for_the_settle_minutes_is_kept(self):
         fetched = _utc("2026-12-09 21:00:00") + DATA_SOURCE_BAR_SETTLE_MINUTES * 60 + 60
-        assert len(collector.settled_bars(_bar_page(fetched))) == 2
+        assert len(collector.settled_bars(_bar_page(fetched).bars, finviz.EXCHANGE, fetched)) == 2
 
     def test_every_unsettled_session_is_dropped_from_the_end(self):
-        bars = collector.settled_bars(_bar_page(_utc("2026-12-08 12:00:00")))
+        bars = collector.settled_bars(_bar_page(_utc("2026-12-08 12:00:00")).bars, finviz.EXCHANGE, _utc("2026-12-08 12:00:00"))
         assert [d.strftime("%Y-%m-%d") for d in bars.index] == []
+
+    @pytest.mark.parametrize("fetched, kept", [("2026-12-24 12:44:00", ["2026-12-23"]), ("2026-12-24 12:45:00", ["2026-12-23", "2026-12-24"])])
+    def test_a_london_half_day_is_settled_after_its_early_close(self, fetched, kept):
+        bars = _bar_page(0.0, days=("2026-12-23", "2026-12-24")).bars
+        assert [d.strftime("%Y-%m-%d") for d in collector.settled_bars(bars, "LSE", _utc(fetched)).index] == kept
 
 
 class TestDailyBarFill:
@@ -374,6 +385,183 @@ class TestDailyBarFill:
         counts = collector.run_collector(["AAPL"])
         assert counts["stored"] == 1 and counts["unverified"] == 0
         assert symbol()["status"] == "verified"
+
+
+def candles_csv(frame):
+    """A daily frame in the vendor's candle layout."""
+    lines = ['"%s",%r,%r,%r,%r,%r,12,"%s"' % (iso(day), float(bar.Open), float(bar.High), float(bar.Low), float(bar.Close), float(bar.Volume), iso(day))
+             for day, bar in frame.iterrows()]
+    return '"time","open","high","low","close","volume","trades","date"\n' + "\n".join(lines) + "\n"
+
+
+def factors_json(*dividends_listed):
+    return json.dumps({"dividends": {"unit": "GBX", "rows": list(dividends_listed)}, "splits": []})
+
+
+class UkVendor:
+    """Stands in for fetch_body: answers by (endpoint, symbol). A call nobody expects raises, which the fill swallows, so every test asserts `asked`."""
+
+    def __init__(self):
+        self.answers = {}
+        self.calls = []
+
+    def offer(self, symbol, candles=None, factors=None):
+        self.answers[("export", symbol)] = candles if candles is not None else candles_csv(source_frame())
+        self.answers[("factors", symbol)] = factors if factors is not None else factors_json()
+
+    def __call__(self, url, headers, **kwargs):
+        parts = urlsplit(url)
+        params = dict(parse_qsl(parts.query))
+        endpoint = parts.path.rsplit("/", 1)[-1]
+        self.calls.append((endpoint, params))
+        answer = self.answers[(endpoint, params["symbol"])]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    @property
+    def asked(self):
+        return [(endpoint, params["symbol"]) for endpoint, params in self.calls]
+
+
+class TestUkDailyBarFill:
+    """London's last settled session is the last of GAP; the stored Yahoo history ends before the gap."""
+
+    @pytest.fixture
+    def uk(self, monkeypatch, tmp_path, lsedata_on, finviz_off):
+        monkeypatch.setattr(collector, "_uk_bar_gaps", REAL_UK_BAR_GAPS)
+        monkeypatch.setattr(daily_history_writer, "HISTORICAL_DIR", tmp_path)
+        monkeypatch.setattr(data_engine, "HISTORICAL_DIR", tmp_path)
+        settled = datetime.fromisoformat(GAP[-1] + "T16:45:00+00:00")
+        monkeypatch.setattr(collector, "last_settled_session_close_utc", lambda exchange: settled)
+        state = {"vendor": UkVendor(), "yahoo_asked": [], "yahoo_answers": {}, "earnings": [], "dir": tmp_path}
+        monkeypatch.setattr(lsedata, "fetch_body", state["vendor"])
+        monkeypatch.setattr(earnings, "collect_lsedata_earnings", lambda ticker, now: state["earnings"].append(ticker) or 0)
+
+        def bulk(self, tickers):
+            state["yahoo_asked"].append(list(tickers))
+            for ticker, frame in state["yahoo_answers"].items():
+                frame.to_parquet(tmp_path / f"{ticker}.parquet")
+
+        monkeypatch.setattr(data_engine.DataEngine, "bulk_download_historical", bulk)
+        return state
+
+    @staticmethod
+    def listed(uk, ticker, status="verified", frame=None):
+        store.save_symbol(ticker, "lsedata", ticker[:-2], "GBp", status, store.utc_stamp(datetime.now(timezone.utc)))
+        (yahoo_frame() if frame is None else frame).to_parquet(uk["dir"] / f"{ticker}.parquet")
+
+    @staticmethod
+    def stored(uk, ticker="ZZA.L"):
+        return pd.read_parquet(uk["dir"] / f"{ticker}.parquet")
+
+    def test_the_gap_is_filled_into_the_history_the_ledger_and_the_summary(self, uk):
+        self.listed(uk, "ZZA.L")
+        uk["vendor"].offer("ZZA")
+        counts = collector.run_collector(["ZZA.L"])
+        assert uk["yahoo_asked"] == [["ZZA.L"]]
+        assert uk["vendor"].asked == [("export", "ZZA"), ("factors", "ZZA")]
+        history = self.stored(uk)
+        assert [iso(d) for d in history.index[-3:]] == GAP and len(history) == 33
+        assert history["Close"].tail(3).tolist() == pytest.approx(source_frame()["Close"].tail(3).tolist())
+        filled = rows("daily_bar_fills", "ZZA.L")
+        assert sorted(r["bar_date"] for r in filled) == GAP and {r["source"] for r in filled} == {"lsedata"}
+        assert (counts["uk_bars_filled"], counts["uk_bar_tickers_filled"], counts["uk_bar_gaps_left"], counts["uk_bars_failed"]) == (3, 1, 0, 0)
+        assert counts["finviz_off"] and uk["earnings"] == ["ZZA.L"] and not collector.trouble(counts)
+        text = collector.summary(counts)
+        assert "finviz skipped" in text and "3 UK daily bar(s) Yahoo lacks filled for 1 ticker(s)" in text
+
+    def test_no_gap_asks_neither_yahoo_nor_lse_data(self, uk):
+        self.listed(uk, "ZZA.L", frame=yahoo_frame(DAYS[:33]))
+        counts = collector.run_collector(["ZZA.L"])
+        assert uk["yahoo_asked"] == [] and uk["vendor"].asked == []
+        assert counts["uk_bars_filled"] == 0 and uk["earnings"] == ["ZZA.L"] and not collector.trouble(counts)
+
+    def test_a_bar_yahoo_delivers_on_the_second_ask_leaves_lse_data_unasked(self, uk):
+        self.listed(uk, "ZZA.L")
+        uk["yahoo_answers"]["ZZA.L"] = yahoo_frame(DAYS[:33])
+        counts = collector.run_collector(["ZZA.L"])
+        assert uk["yahoo_asked"] == [["ZZA.L"]] and uk["vendor"].asked == []
+        assert counts["uk_bars_filled"] == 0 and rows("daily_bar_fills", "ZZA.L") == [] and not collector.trouble(counts)
+
+    def test_only_verified_uk_tickers_are_asked_for(self, uk):
+        self.listed(uk, "ZZA.L")
+        self.listed(uk, "ZZB.L", status="price_mismatch")
+        self.listed(uk, "ZZC.L", status="not_found")
+        yahoo_frame().to_parquet(uk["dir"] / "AAPL.parquet")
+        store.save_symbol("AAPL", "lsedata", "AAPL", "USD", "verified", store.utc_stamp(datetime.now(timezone.utc)))
+        uk["vendor"].offer("ZZA")
+        collector.run_collector(["AAPL", "ZZA.L", "ZZB.L", "ZZC.L"])
+        assert uk["yahoo_asked"] == [["ZZA.L"]]
+        assert uk["vendor"].asked == [("export", "ZZA"), ("factors", "ZZA")]
+
+    def test_the_candle_window_starts_before_yahoos_newest_bar_not_before_a_fill(self, uk):
+        self.listed(uk, "ZZA.L")
+        assert daily_history_writer.persist_fallback_bars("ZZA.L", "lsedata", source_frame(DAYS[:31]), [], 1_700_000_000.0) == 1
+        uk["vendor"].offer("ZZA")
+        counts = collector.run_collector(["ZZA.L"])
+        params = uk["vendor"].calls[0][1]
+        assert params["from"] == (YAHOO_DAYS[-1].date() - timedelta(days=DATA_SOURCE_BAR_OVERLAP_DAYS)).isoformat()
+        assert (params["market"], params["timeframe"]) == ("uk_stocks", "1d")
+        assert counts["uk_bars_filled"] == 2 and len(self.stored(uk)) == 33
+
+    def test_a_session_not_published_yet_is_waited_for(self, uk):
+        self.listed(uk, "ZZA.L")
+        uk["vendor"].offer("ZZA", candles=candles_csv(source_frame(YAHOO_DAYS)))
+        counts = collector.run_collector(["ZZA.L"])
+        assert uk["vendor"].asked == [("export", "ZZA")]
+        assert counts["uk_bar_gaps_waiting"] == 1 and counts["uk_bar_gaps_left"] == 0 and not collector.trouble(counts)
+        assert "1 UK ticker(s) waiting for a usable newest daily bar from LSE Data" in collector.summary(counts)
+
+    def test_a_newest_bar_repeating_the_one_before_is_waited_for(self, uk):
+        self.listed(uk, "ZZA.L")
+        candles = source_frame(DAYS[:31])
+        candles.iloc[-1] = candles.iloc[-2]
+        uk["vendor"].offer("ZZA", candles=candles_csv(candles))
+        counts = collector.run_collector(["ZZA.L"])
+        assert uk["vendor"].asked == [("export", "ZZA")] and rows("daily_bar_fills", "ZZA.L") == []
+        assert counts["uk_bar_gaps_waiting"] == 1 and not collector.trouble(counts)
+
+    @pytest.mark.parametrize("failing", ["candles", "factors"])
+    def test_a_failed_request_is_counted_and_is_trouble(self, uk, failing):
+        self.listed(uk, "ZZA.L")
+        uk["vendor"].offer("ZZA", **{failing: http_error_lse(500)})
+        counts = collector.run_collector(["ZZA.L"])
+        assert uk["vendor"].asked == [("export", "ZZA"), ("factors", "ZZA")][:1 if failing == "candles" else 2]
+        assert counts["uk_bars_failed"] == 1 and counts["uk_bar_gaps_left"] == 0 and collector.trouble(counts)
+        assert "1 UK ticker(s) whose daily bars could not be fetched" in collector.summary(counts)
+        assert len(self.stored(uk)) == 30
+
+    def test_a_special_dividend_in_the_gap_leaves_the_history_untouched(self, uk):
+        self.listed(uk, "ZZA.L")
+        path = uk["dir"] / "ZZA.L.parquet"
+        before = path.read_bytes()
+        uk["vendor"].offer("ZZA", factors=factors_json({"ex_date": GAP[1], "amount": 5.0, "special": True}))
+        counts = collector.run_collector(["ZZA.L"])
+        assert uk["vendor"].asked == [("export", "ZZA"), ("factors", "ZZA")]
+        assert counts["uk_bar_gaps_left"] == 1 and counts["uk_bars_filled"] == 0 and collector.trouble(counts)
+        assert "1 UK ticker(s) still without the newest daily bar" in collector.summary(counts)
+        assert path.read_bytes() == before and rows("daily_bar_fills", "ZZA.L") == []
+
+    def test_an_error_on_one_ticker_does_not_stop_the_next(self, uk):
+        self.listed(uk, "ZZA.L")
+        self.listed(uk, "ZZB.L")
+        uk["vendor"].offer("ZZA", candles=RuntimeError("invented"))
+        uk["vendor"].offer("ZZB")
+        counts = collector.run_collector(["ZZA.L", "ZZB.L"])
+        assert uk["vendor"].asked == [("export", "ZZA"), ("export", "ZZB"), ("factors", "ZZB")]
+        assert (counts["uk_bar_gaps_left"], counts["uk_bar_tickers_filled"]) == (1, 1)
+        assert len(self.stored(uk, "ZZB.L")) == 33 and uk["earnings"] == ["ZZA.L", "ZZB.L"]
+
+    def test_lse_data_becoming_unavailable_stops_the_fill_and_the_rest_of_its_part(self, uk):
+        self.listed(uk, "ZZA.L")
+        self.listed(uk, "ZZB.L")
+        uk["vendor"].offer("ZZA", candles=http_error_lse(429, "rate-limit-exceeded", retry_after=60))
+        uk["vendor"].offer("ZZB")
+        counts = collector.run_collector(["ZZA.L", "ZZB.L"])
+        assert uk["vendor"].asked == [("export", "ZZA")]
+        assert counts["lsedata_stopped"] == collector._LSEDATA_TEXT["cooling down"] and uk["earnings"] == []
+        assert collector.trouble(counts) and f"stopped early: {collector._LSEDATA_TEXT['cooling down']}" in collector.summary(counts)
 
 
 class TestEarningsRows:

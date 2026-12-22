@@ -379,6 +379,26 @@ class TestRunner:
         price = checks.check_log(ticker="ZZA", field="price")
         assert [r["verdict"] for r in price] == ["not_compared"]
 
+    def test_a_day_filled_from_lse_data_is_not_compared_with_its_own_fill(self, world, monkeypatch):
+        monkeypatch.setattr(check.lsedata, "limits", lambda: {"enabled": True})
+        monkeypatch.setattr(check.lsedata.ADAPTER, "unavailable", lambda: None)
+        world["us"], world["uk"] = [], ["ZZ.L"]
+        days = pd.DatetimeIndex(["2026-12-02", "2026-12-03"])
+        world["router_get"].return_value = SimpleNamespace(value=pd.DataFrame({"Close": [10.0, 10.2]}, index=days))
+        monkeypatch.setattr("data_engine.load_or_fetch_daily_history",
+                            lambda ticker, read_only=False: pd.DataFrame({"Open": [10.0, 10.2], "High": [10.0, 10.2], "Low": [10.0, 10.2],
+                                                                          "Close": [10.0, 10.2], "Volume": [1.0, 1.0]}, index=days))
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO daily_bar_fills (ticker, bar_date, source, close, close_ratio, volume_ratio, filled_at) "
+                         "VALUES ('ZZ.L', '2026-12-03', 'lsedata', 10.2, 1.0, 1.0, '2026-12-04 01:00:00')")
+            conn.commit()
+        finally:
+            conn.close()
+        _run()
+        verdicts = {r["as_of"]: r["verdict"] for r in checks.check_log(ticker="ZZ.L")}
+        assert verdicts == {"2026-12-02": "agree", "2026-12-03": "not_compared"}
+
     def test_a_value_filled_from_finviz_is_not_compared_with_itself(self, world):
         _signal(short_interest=0.04, beta=1.1)
         _snapshot(**{"Price": 100.0, "Beta": 1.1, "Short Float": 0.04})

@@ -147,6 +147,32 @@ class TestRefusals:
         assert splice(yahoo_frame().iloc[:0], {}, source_frame(), []) is None
 
 
+class TestAgreeingShare:
+    """The last 20 shared bars are compared; agreeing_share is the part of them that must lie close to the median ratio."""
+
+    @staticmethod
+    def with_bad_bars(count):
+        source = source_frame()
+        source.loc[DAYS[10:10 + count], "Close"] *= 1.05
+        return source
+
+    def test_one_bad_overlap_bar_fills_with_a_lower_share_and_not_with_the_default(self):
+        source = self.with_bad_bars(1)
+        assert splice(yahoo_frame(), {}, source, []) is None
+        frame, filled = splice(yahoo_frame(), {}, source, [], agreeing_share=0.8)
+        assert [bar.bar_date for bar in filled] == GAP
+        np.testing.assert_allclose(frame["Close"].tail(3), raw_closes(GAP_DAYS))
+
+    def test_a_fifth_of_bad_bars_is_the_limit(self):
+        assert splice(yahoo_frame(), {}, self.with_bad_bars(4), [], agreeing_share=0.8) is not None
+        assert splice(yahoo_frame(), {}, self.with_bad_bars(5), [], agreeing_share=0.8) is None
+
+    def test_a_median_ratio_off_by_one_percent_refuses_whatever_the_share(self):
+        source = source_frame()
+        source[["Open", "High", "Low", "Close"]] *= 1.01
+        assert splice(yahoo_frame(), {}, source, [], agreeing_share=0.8) is None
+
+
 class TestYahooBars:
     def test_fills_are_dropped_and_their_dividend_factors_taken_out_again(self):
         dividends = [{"ex_date": GAP[1], "ordinary": 0.40, "special": 0.0}]
