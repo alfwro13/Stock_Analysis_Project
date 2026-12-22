@@ -399,8 +399,8 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Key Columns:** `interface` (PK: `ipv4`, `ipv6`; a route with no row has never been refused), `cooldown_until` (UTC, `NULL` when not cooling down), `cooldown_reason` (`HTTP 429`, `HTTP 503`, `CAPTCHA page`), `consecutive_refusals` (picks the 1 h / 6 h / 24 h step; reset when the route answers in a later run without being refused), `last_success_at`.
 
 #### `gfetcher_symbol_map`
-* **Purpose:** App ticker → Google Finance `symbol:exchange`, learned from the first request that found a page, so later runs need one request per ticker.
-* **Key Columns:** `ticker` (PK, as stored in the app), `google_symbol`, `google_exchange` (both `NULL` when Google has no page), `kind` (`listing`, `index`), `verified_at` (UTC), `verified_title` (the page title that confirmed it), `last_probe_status` (`found`, `not_found`, `redirected` when Google redirected the quote page; a `not_found` or `redirected` ticker is asked again after 7 days, `verified_at` being the stamp).
+* **Purpose:** App ticker → Google Finance `symbol:exchange`, derived from `asset_profiles.exchange` for NYSE, NASDAQ and London listings, learned from the quote page for indexes.
+* **Key Columns:** `ticker` (PK, as stored in the app), `google_symbol`, `google_exchange` (both `NULL` without a mapping), `kind` (`listing`, `index`), `verified_at` (UTC), `verified_title` (the page title that confirmed it), `last_probe_status` (`found`: confirmed by Google's page and used as stored; `derived`: from the Yahoo exchange, not confirmed by Google; `skipped`: another exchange, or a dot or dash in the symbol; `not_found`, `redirected` when Google redirected the page: an index is asked again after 7 days, `verified_at` being the stamp).
 
 #### `gfetcher_publishers`
 * **Purpose:** The fetcher's per-domain publisher policy: download the article text, keep the headline only, or drop the article.

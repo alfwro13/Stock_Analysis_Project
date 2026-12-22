@@ -3762,11 +3762,11 @@ Queues one Google News Fetcher run (`gfetcher_job`). Session cookie and CSRF tok
 
 ### `GET /api/gfetcher/symbols`
 
-`{"status": "success", "symbols": [{"ticker": "^FTSE", "google_symbol": "UKX", "google_exchange": "INDEXFTSE", "kind": "index", "verified_at": "2026-11-26 09:41:10", "verified_title": "FTSE 100 Index Price, Real-time Quote & News - Google Finance", "last_probe_status": "found"}]}`. `last_probe_status` is `found`, `not_found` or `redirected` (Google redirected the quote page; the last two have both Google fields `null`); `verified_at` is stored UTC. Session cookie required.
+`{"status": "success", "symbols": [{"ticker": "^FTSE", "google_symbol": "UKX", "google_exchange": "INDEXFTSE", "kind": "index", "verified_at": "2026-11-26 09:41:10", "verified_title": "FTSE 100 Index Price, Real-time Quote & News - Google Finance", "last_probe_status": "found"}]}`. `last_probe_status` is `found` (confirmed by Google's page), `derived` (from the ticker's Yahoo exchange), `skipped` (exchange or symbol not covered), `not_found` or `redirected` (Google redirected the quote page); the last three have both Google fields `null`; `verified_at` is stored UTC. Session cookie required.
 
 ### `POST /api/gfetcher/probe`
 
-Queues the symbol probe (`gfetcher_probe_source`): one request per index in scope and per ticker without a found mapping, under the run's pacing, budget and cooldown; stores mappings, no news; the summary arrives as a notification. Session cookie and CSRF token; 3 requests per minute. `409` `busy` while the probe or `gfetcher_job` runs, `409` `disabled` while the fetcher is off.
+Queues the symbol probe (`gfetcher_probe_source`): one request per index in scope, under the run's pacing, budget and cooldown, and a fresh look at the stored exchange of every unmapped ticker, without a request; stores mappings, no news; the summary arrives as a notification. Session cookie and CSRF token; 3 requests per minute. `409` `busy` while the probe or `gfetcher_job` runs, `409` `disabled` while the fetcher is off.
 
 ### `GET /api/gfetcher/publishers`
 

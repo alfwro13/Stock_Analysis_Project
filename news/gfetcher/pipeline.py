@@ -123,13 +123,13 @@ def scope_tickers(settings: FetchSettings) -> dict:
 
 
 def select_tickers(settings: FetchSettings, now: datetime) -> list[tuple[str, str]]:
-    """(ticker, source_list) pairs due for a fetch: never-fetched first in scope order, then the oldest fetch."""
+    """Every (ticker, source_list) pair due for a fetch: never-fetched first in scope order, then the oldest fetch. The run applies its cap to the tickers that have a Google symbol, so one without never takes a place."""
     usable = scope_tickers(settings)
     last = store.ticker_last_fetched(usable)
     floor = now - timedelta(minutes=settings.min_refetch_minutes)
     due = [(t, s) for t, s in usable.items() if last.get(t) is None or last[t] <= floor]
     due.sort(key=lambda p: (last.get(p[0]) is not None, last.get(p[0]) or now, _SCOPE_RANK.get(p[1], 3), p[0]))
-    return due[: settings.max_tickers_per_run]
+    return due
 
 
 def find_generic(url_sets: dict) -> set:
@@ -234,6 +234,8 @@ def run_fetch(settings: FetchSettings, *, sleep: Callable[[float], None] = time.
     listed = []
     redirect_skipped: list = []
     for ticker, source_list in due:
+        if len(listed) >= settings.max_tickers_per_run:
+            break
         resolved = _until_stopped(result, lambda: symbols.resolve(ticker, client, now, skipped=redirect_skipped))
         if result.status != "ok":
             break
@@ -260,7 +262,7 @@ def run_fetch(settings: FetchSettings, *, sleep: Callable[[float], None] = time.
                                        and (c.published is None or c.published >= cutoff)][: settings.max_per_ticker]
     result.redirect_skipped = len(redirect_skipped)
     if redirect_skipped:
-        logger.info("Google News Fetcher: %d tickers skipped, their Google quote page redirected within the last %d days.",
+        logger.info("Google News Fetcher: %d indexes skipped, their Google quote page redirected within the last %d days.",
                     len(redirect_skipped), symbols.REDIRECT_RETRY.days)
     result.google_requests = client.requests_made
     result.refused_routes = client.refused_now
@@ -329,18 +331,18 @@ def run_fetch(settings: FetchSettings, *, sleep: Callable[[float], None] = time.
 
 
 def probe_symbols(settings: FetchSettings, *, sleep: Callable[[float], None] = time.sleep) -> dict:
-    """Check the Google symbol of every index in scope and of every ticker without a found mapping, one request each, under the same pacing, budget and cooldown as a run; stores the result and no news."""
+    """Check the Google page of every index in scope, one request each under the same pacing, budget and cooldown as a run, and derive the listing of every unmapped ticker without asking Google; stores the result and no news."""
     now = _now()
     client = GoogleClient(settings.google_delay_seconds, settings.max_requests_per_day, sleep=sleep)
     if not client.active:
         refused = client.refusal()
-        return {"status": "cooling_down", "reason": refused.reason, "checked": 0, "found": [], "not_found": [], "redirected": []}
+        return {"status": "cooling_down", "reason": refused.reason, "checked": 0, "found": [], "not_found": [], "redirected": [], "skipped": []}
     targets = []
     for ticker in sorted(scope_tickers(settings)):
         stored = store.get_symbol(ticker)
-        if ticker in symbols.INDEX_SYMBOLS or stored is None or stored.last_probe_status != "found":
+        if ticker in symbols.INDEX_SYMBOLS or stored is None or stored.last_probe_status not in symbols.MAPPED:
             targets.append(ticker)
-    summary = {"status": "ok", "reason": None, "checked": 0, "found": [], "not_found": [], "redirected": []}
+    summary = {"status": "ok", "reason": None, "checked": 0, "found": [], "not_found": [], "redirected": [], "skipped": []}
     for ticker in targets:
         try:
             resolved = symbols.resolve(ticker, client, now, force=True)
@@ -358,5 +360,7 @@ def probe_symbols(settings: FetchSettings, *, sleep: Callable[[float], None] = t
             summary["not_found"].append(ticker)
         elif row is not None and row.last_probe_status == "redirected":
             summary["redirected"].append(ticker)
+        elif row is not None and row.last_probe_status == "skipped":
+            summary["skipped"].append(ticker)
     client.finish()
     return summary

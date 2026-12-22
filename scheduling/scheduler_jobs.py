@@ -1416,7 +1416,7 @@ def run_stable_shortlist_job():
 
 
 def run_gfetcher_job():
-    """Google News Fetcher: one run over Google Finance quote pages; only refusals, outages, a spent budget, a possible layout change, unexpected download failures, recoveries and a failed run are notified."""
+    """Google News Fetcher: one run over Google Finance; only refusals, outages, a spent budget, a possible layout change, unexpected download failures, recoveries and a failed run are notified."""
     from news.gfetcher import run_fetch, run_notices, settings_from_config
     _mark_job_started(job_label("gfetcher_job"))
     try:
@@ -1530,7 +1530,7 @@ def run_seasonality_job():
 
 
 def run_gfetcher_probe():
-    """On demand only (Settings): checks the Google symbol of every index in scope and of every ticker without a found mapping."""
+    """On demand only (Settings): checks the Google page of every index in scope and derives the listing of every unmapped ticker."""
     from news.gfetcher import probe_symbols, settings_from_config
     _mark_job_started(job_label("gfetcher_probe_source"))
     try:
@@ -1542,6 +1542,8 @@ def run_gfetcher_probe():
             text += f" ({', '.join(summary['not_found'])})"
         if summary["redirected"]:
             text += f"; Google redirected {', '.join(summary['redirected'])}"
+        if summary["skipped"]:
+            text += f"; no Google news for {', '.join(summary['skipped'])}"
         if summary["reason"]:
             text += f"; {summary['reason']}"
         log_sched_notification("Warning" if summary["status"] != "ok" else "Success", text + ".")
