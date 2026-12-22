@@ -370,12 +370,12 @@ def test_get_next_earnings_dates_returns_company_name_and_date():
     conn = _conn()
     try:
         conn.execute(
-            "INSERT OR IGNORE INTO stock_signals (ticker, company_name, next_earnings_date) "
-            "VALUES ('GU_ERN_1', 'Example Corp', '2026-08-01')"
+            "INSERT OR IGNORE INTO stock_signals (ticker, company_name, next_earnings_date, next_earnings_is_estimate) "
+            "VALUES ('GU_ERN_1', 'Example Corp', '2026-08-01', 1)"
         )
         conn.commit()
         result = db_helpers.get_next_earnings_dates(["GU_ERN_1"])
-        assert result == {"GU_ERN_1": {"company_name": "Example Corp", "next_earnings_date": "2026-08-01"}}
+        assert result == {"GU_ERN_1": {"company_name": "Example Corp", "next_earnings_date": "2026-08-01", "next_earnings_is_estimate": 1}}
     finally:
         conn.execute("DELETE FROM stock_signals WHERE ticker = 'GU_ERN_1'")
         conn.commit()

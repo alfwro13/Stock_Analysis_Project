@@ -557,6 +557,16 @@ class TestStaleAndMissingData:
         assert data["data"]["next_earnings"]["date"] is None
         assert data["incomplete"] is True
 
+    @pytest.mark.parametrize("offset, flag, marked", [(-20, 1, True), (-20, 0, False), (-20, None, False), (30, 1, False)])
+    def test_an_upcoming_date_yahoo_estimates_is_marked(self, mcp_client, book, offset, flag, marked):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET next_earnings_date = ?, next_earnings_is_estimate = ? WHERE ticker = ?", (_day(offset), flag, HELD))
+            conn.commit()
+        finally:
+            conn.close()
+        assert _snapshot(mcp_client)["data"]["next_earnings"].get("estimated") == (True if marked else None)
+
     def test_an_unparseable_earnings_date_is_null_not_a_placeholder(self, mcp_client, book):
         conn = get_connection()
         try:

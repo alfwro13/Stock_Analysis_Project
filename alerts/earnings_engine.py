@@ -77,7 +77,8 @@ def run_earnings_alert():
                         else:
                             time_str = f"in {days_to_earnings} days"
 
-                        msg = f"📅 *Upcoming Earnings Report*\n\nStock: {name} ({ticker})\nDate: {earnings_date_str} ({time_str})" + earnings_detail(ticker, earnings_date_str)
+                        estimate_note = ", Yahoo's estimate" if data["next_earnings_is_estimate"] else ""
+                        msg = f"📅 *Upcoming Earnings Report*\n\nStock: {name} ({ticker})\nDate: {earnings_date_str} ({time_str}{estimate_note})" + earnings_detail(ticker, earnings_date_str)
 
                         notify("earnings_alert", "Earnings", msg, conn=conn)
                         alerts_sent += 1

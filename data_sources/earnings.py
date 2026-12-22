@@ -44,6 +44,14 @@ def next_earnings(ticker: str, info: dict) -> Fetched:
     return yahoo
 
 
+def next_earnings_is_estimate(chosen: Fetched, info: dict) -> Optional[int]:
+    """stock_signals.next_earnings_is_estimate for the date next_earnings() chose: Yahoo's own flag (1 estimate, 0 not), or None when the date is another source's, is a past report or Yahoo gives no flag."""
+    flag = info.get("isEarningsDateEstimate")
+    if chosen.source != YAHOO or not upcoming_iso_date(chosen.value) or not isinstance(flag, bool):
+        return None
+    return int(flag)
+
+
 def collect_finviz_calendar(now: datetime) -> Optional[int]:
     """finviz's earnings calendar for the whole US market into earnings_events; the number of dates it listed, or None when the fetch failed."""
     rows = finviz.earnings_calendar()

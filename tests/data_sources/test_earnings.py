@@ -155,6 +155,20 @@ class TestResolver:
         got = earnings.next_earnings(US, yahoo_info(-20))
         assert (got.value, got.source) == (day(-20), "yahoo")
 
+    @pytest.mark.parametrize("flag, expected", [(True, 1), (False, 0), (None, None)])
+    def test_yahoos_estimate_flag_goes_with_yahoos_upcoming_date(self, flag, expected):
+        info = {**yahoo_info(9), "isEarningsDateEstimate": flag}
+        assert earnings.next_earnings_is_estimate(earnings.next_earnings(US, info), info) == expected
+
+    def test_the_estimate_flag_is_unknown_for_a_past_report_or_another_sources_date(self):
+        past = {**yahoo_info(-20), "isEarningsDateEstimate": True}
+        assert earnings.next_earnings_is_estimate(earnings.next_earnings(US, past), past) is None
+        seed(US, "finviz", day(5))
+        info = {**yahoo_info(9), "isEarningsDateEstimate": True}
+        chosen = earnings.next_earnings(US, info)
+        assert chosen.source == "finviz"
+        assert earnings.next_earnings_is_estimate(chosen, info) is None
+
     def test_with_nothing_at_all_the_value_is_none_from_yahoo(self):
         got = earnings.next_earnings(US, {})
         assert (got.value, got.source) == (None, "yahoo")

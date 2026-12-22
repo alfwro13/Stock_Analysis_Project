@@ -98,3 +98,19 @@ def test_stock_detail_shows_upcoming_timing_and_estimate(client):
     assert resp.status_code == 200
     assert "Reports before the open." in resp.text
     assert "EPS estimate 0.75 USD." in resp.text
+
+
+@pytest.mark.pages
+@pytest.mark.parametrize("flag, marked", [(1, True), (0, False), (None, False)])
+def test_stock_detail_marks_only_a_date_yahoo_estimates(client, flag, marked):
+    _signal("ZZERN6", (date.today() + timedelta(days=10)).isoformat())
+    conn = db.get_connection()
+    try:
+        conn.execute("UPDATE stock_signals SET next_earnings_is_estimate = ? WHERE ticker = 'ZZERN6'", (flag,))
+        conn.commit()
+    finally:
+        conn.close()
+    resp = client.get("/stock/ZZERN6")
+    assert resp.status_code == 200
+    assert "Next Earnings Report is scheduled for" in resp.text
+    assert ("marks this date as an estimate" in resp.text) is marked

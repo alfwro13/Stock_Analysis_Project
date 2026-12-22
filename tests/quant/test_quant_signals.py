@@ -149,7 +149,7 @@ _SAVE_TO_DB_DEFAULTS = dict(
     price=100.0, ma5=None, ma10=None, ma21=None, ma50=None, ma200=None,
     trend_50d="Neutral", trend_200d="Neutral", rsi=None, stop_loss=None,
     fundamentals=_fundamentals(), ytd_return=None, total_assets=None, nav_price=None,
-    next_earnings=Fetched(value=None, source="yahoo", fetched_at=0.0), yield_correlation=None,
+    next_earnings=Fetched(value=None, source="yahoo", fetched_at=0.0), earnings_estimate=None, yield_correlation=None,
     score=50, signal="NEUTRAL", notes="", tags_json="[]",
 )
 
@@ -399,11 +399,11 @@ def test_the_scan_stores_the_earnings_date_yahoo_gives_or_null(tmp_path, days_ah
     report = None if days_ahead is None else datetime.now(timezone.utc) + timedelta(days=days_ahead)
     info = {"shortName": "Test Co", "currency": "USD", "quoteType": "EQUITY"}
     if report:
-        info["earningsTimestamp"] = int(report.timestamp())
+        info.update(earningsTimestamp=int(report.timestamp()), isEarningsDateEstimate=True)
     (tmp_path / f"{ticker}.json").write_text(json.dumps(info))
     conn = _db.get_connection()
     try:
-        conn.execute("INSERT INTO stock_signals (ticker, next_earnings_date) VALUES (?, 'stale')", (ticker,))
+        conn.execute("INSERT INTO stock_signals (ticker, next_earnings_date, next_earnings_is_estimate) VALUES (?, 'stale', 0)", (ticker,))
         conn.commit()
     finally:
         conn.close()
@@ -417,10 +417,11 @@ def test_the_scan_stores_the_earnings_date_yahoo_gives_or_null(tmp_path, days_ah
 
     conn = _db.get_connection()
     try:
-        row = conn.execute("SELECT next_earnings_date FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()
+        row = conn.execute("SELECT next_earnings_date, next_earnings_is_estimate FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()
     finally:
         conn.close()
     assert row["next_earnings_date"] == (report.strftime("%Y-%m-%d") if report else None)
+    assert row["next_earnings_is_estimate"] == (1 if report else None)
 
 
 def test_quant_cache_readers_reject_symlinks_outside_cache_roots(tmp_path):

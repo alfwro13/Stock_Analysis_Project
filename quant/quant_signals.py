@@ -556,7 +556,7 @@ class QuantEngine:
             nav_price = info.get('navPrice', None)
 
             # At module level these are circular: data_sources.registry imports daily_history_writer, whose imports reach this module.
-            from data_sources.earnings import next_earnings as resolve_next_earnings
+            from data_sources.earnings import next_earnings as resolve_next_earnings, next_earnings_is_estimate
             from data_sources.fundamentals import resolve_fundamentals
             from data_sources.profiles import fill_blank
             identity = fill_blank(ticker, quote_type, {"sector": info.get('sector'), "country": info.get('country')})
@@ -565,6 +565,7 @@ class QuantEngine:
             country = "UK" if country_raw == "United Kingdom" else ("US" if country_raw == "United States" else country_raw)
             fundamentals = {**resolve_fundamentals(ticker, info, quote_type, currency), **identity}
             next_earnings = resolve_next_earnings(ticker, info)
+            earnings_estimate = next_earnings_is_estimate(next_earnings, info)
 
             score = 0
             breakdown = []
@@ -722,7 +723,7 @@ class QuantEngine:
             self.save_to_db(
                 ticker, company_name, sector, country, currency, quote_type,
                 current_price, ma5, ma10, ma21, ma50, ma200, trend_50d, trend_200d, rsi_val, stop_loss,
-                fundamentals, ytd_return, total_assets, nav_price, next_earnings, yield_correlation,
+                fundamentals, ytd_return, total_assets, nav_price, next_earnings, earnings_estimate, yield_correlation,
                 score, signal, notes_html, tags_json, bar_date=event_date
             )
 
@@ -737,7 +738,7 @@ class QuantEngine:
                    ma50: Optional[float], ma200: Optional[float],
                    trend_50d: Optional[str], trend_200d: Optional[str], rsi: Optional[float], stop_loss: Optional[float],
                    fundamentals: Dict[str, Fetched], ytd_return: Optional[float], total_assets: Optional[float], nav_price: Optional[float],
-                   next_earnings: Fetched, yield_correlation: Optional[float],
+                   next_earnings: Fetched, earnings_estimate: Optional[int], yield_correlation: Optional[float],
                    score: int, signal: str, notes: str, tags_json: str, bar_date: Optional[str] = None) -> None:
         
         def _clean(v: Any) -> Any:
@@ -779,7 +780,7 @@ class QuantEngine:
                         price_to_sales, free_cash_flow, market_cap,
                         profit_margin, roe, revenue_growth, debt_to_equity, current_ratio, operating_cash_flow,
                         ytd_return, total_assets, nav_price, expense_ratio,
-                        dividend_yield, ex_dividend_date, target_price, analyst_rating, next_earnings_date,
+                        dividend_yield, ex_dividend_date, target_price, analyst_rating, next_earnings_date, next_earnings_is_estimate,
                         short_interest, institutional_ownership, beta, yield_correlation,
                         composite_score, overall_signal, educational_notes, setup_tags
                     ) VALUES (
@@ -790,7 +791,7 @@ class QuantEngine:
                         ?, ?, ?,
                         ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?,
-                        ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?,
                         ?, ?, ?, ?
                     )
@@ -813,7 +814,7 @@ class QuantEngine:
                         expense_ratio=excluded.expense_ratio,
                         dividend_yield=excluded.dividend_yield, ex_dividend_date=excluded.ex_dividend_date,
                         target_price=excluded.target_price, analyst_rating=excluded.analyst_rating,
-                        next_earnings_date=excluded.next_earnings_date,
+                        next_earnings_date=excluded.next_earnings_date, next_earnings_is_estimate=excluded.next_earnings_is_estimate,
                         short_interest=excluded.short_interest, institutional_ownership=excluded.institutional_ownership,
                         beta=excluded.beta, yield_correlation=excluded.yield_correlation,
                         composite_score=excluded.composite_score, overall_signal=excluded.overall_signal,
@@ -829,7 +830,7 @@ class QuantEngine:
                     figure("price_to_sales"), figure("free_cash_flow"), figure("market_cap"),
                     figure("profit_margin"), figure("roe"), figure("revenue_growth"), figure("debt_to_equity"), figure("current_ratio"), figure("operating_cash_flow"),
                     _clean(ytd_return), _clean(total_assets), _clean(nav_price), figure("expense_ratio"),
-                    figure("dividend_yield"), fundamentals["ex_dividend_date"].value, figure("target_price"), fundamentals["analyst_rating"].value, next_earnings.value,
+                    figure("dividend_yield"), fundamentals["ex_dividend_date"].value, figure("target_price"), fundamentals["analyst_rating"].value, next_earnings.value, earnings_estimate,
                     figure("short_interest"), figure("institutional_ownership"), figure("beta"), _clean(yield_correlation),
                     int(score), signal, notes, tags_json
                 )
