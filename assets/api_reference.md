@@ -695,7 +695,7 @@ Respects `FREETRADE_ONLY_MODE` setting — if enabled, only Freetrade-eligible t
 
 `next_earnings_date` is the `stock_signals` date when it is today (UTC) or later, otherwise `null` (a stored past date is the last report), and `earnings_days` (days until that date) is `null` with it.
 
-`implied_fcf_cagr` and `expectation_gap` are the Reverse DCF's implied free cash flow growth and its difference from the company's historical growth, as fractions (0.15 = 15%); each is `null` when the ticker has no computed Reverse DCF.
+`implied_fcf_cagr` and `expectation_gap` are the Reverse DCF's implied free cash flow growth and its difference from the company's growth over the last 4 to 5 years of statements, as fractions (0.15 = 15%); each is `null` when the ticker has no computed Reverse DCF.
 
 **Response**
 

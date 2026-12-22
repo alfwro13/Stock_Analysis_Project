@@ -12,7 +12,7 @@ from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS, VERDICT_LOW_HURDL
 from pages.page_helpers import get_portfolio_heat_row
 from helpers.portfolio_service import persisted_fx_reads
 from risk.risk_orchestrator_engine import evaluate_pretrade_check
-from universe.reverse_dcf_engine import get_reverse_dcf_values
+from universe.reverse_dcf_engine import get_reverse_dcf_values, main_view
 from utils import clean_display_text, normalize_ticker
 from risk.xray_engine import XRayScopeUnavailable
 
@@ -62,8 +62,8 @@ _UNITS = {
     "hypothetical_weight": "fraction of the new portfolio total (0.05 = 5%)",
     "new_portfolio_total_value": "BASE_CURRENCY: account value plus the addition",
     "suggested_reduced_value": "BASE_CURRENCY: the largest smaller addition reaching a better tier; null when none helps (for example a drawdown breach)",
-    "reverse_dcf": "context only, never part of the verdict; equity-based reverse DCF at the cost of equity: implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus historical growth, in fraction points; verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; status ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable or out_of_range. null when none is stored (buys only)",
-    "reverse_dcf_note": "set only for a Stretched or Priced for Perfection verdict (the price assumes high growth) or Low Hurdle (modest growth); else null",
+    "reverse_dcf": "context only, never part of the verdict; equity-based reverse DCF at the cost of equity: implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's growth over the last 4-5 years, in fraction points; verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; long_term_verdict is the same against up to 10 years and is the main verdict where present; status ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable or out_of_range. null when none is stored (buys only)",
+    "reverse_dcf_note": "on the main verdict: set only for a Stretched or Priced for Perfection verdict (the price assumes high growth) or Low Hurdle (modest growth); else null",
     "risk_cache_date": "YYYY-MM-DD of the nightly X-ray risk cache behind the figures",
 }
 _SELL_NOTE = (
@@ -84,7 +84,9 @@ def _reverse_dcf_context(ticker: str) -> tuple:
     if row is None:
         return None, None
     context = {key: row[key] for key in ("implied_fcf_cagr", "expectation_gap", "verdict", "status")}
-    return context, _DCF_NOTES.get(row["verdict"])
+    if row["long_term_verdict"] is not None:
+        context["long_term_verdict"] = row["long_term_verdict"]
+    return context, _DCF_NOTES.get(main_view(row)["verdict"])
 
 
 def _require_open_position(ticker: str, scope: str) -> None:

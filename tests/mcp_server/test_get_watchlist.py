@@ -162,13 +162,26 @@ class TestReverseDcf:
         assert not {"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "pillar_confluence", "buy_recommendation"} & bare.keys()
         assert bare["trend_50d"] is None
 
+    @pytest.mark.parametrize("compact", [False, True])
+    def test_the_long_term_verdict_is_listed_only_when_stored(self, mcp_client, watchlist, compact):
+        _seed_dcf((HELD, 0.12, 0.04, "Reasonable"), (WATCHED, 0.30, 0.15, "Priced for Perfection"))
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE reverse_dcf SET long_term_verdict = 'Stretched' WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _watchlist(mcp_client, compact=compact)
+        assert (_row(data, HELD)["dcf_verdict"], _row(data, HELD)["dcf_long_term_verdict"]) == ("Reasonable", "Stretched")
+        assert "dcf_long_term_verdict" not in _row(data, WATCHED) and "dcf_long_term_verdict" not in _row(data, BARE)
+
     def test_compact_leaves_out_the_null_fields(self, mcp_client, watchlist):
         _seed_dcf((HELD, 0.12, 0.04, "Reasonable"))
         data = _watchlist(mcp_client, compact=True)
         assert _row(data, HELD)["dcf_verdict"] == "Reasonable" and "dcf_verdict" not in _row(data, BARE)
 
     def test_units_state_fractions_gap_vocabulary_and_equity_basis(self, mcp_client, watchlist):
-        units = _watchlist(mcp_client)["units"]["implied_fcf_cagr/expectation_gap/dcf_verdict"]
+        units = _watchlist(mcp_client)["units"]["implied_fcf_cagr/expectation_gap/dcf_verdict/dcf_long_term_verdict"]
         for text in ("0.07 = 7%", "fraction points", "Stretched", "equity-based"):
             assert text in units
 

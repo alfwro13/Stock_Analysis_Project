@@ -123,6 +123,7 @@ OPTIONAL_COLUMNS = [
     {"key": "implied_fcf_cagr", "label": "Implied FCF Growth", "category": "Fundamentals", "pages": _BOTH, "fmt": "pct_from_fraction"},
     {"key": "expectation_gap", "label": "Expectation Gap", "category": "Fundamentals", "pages": _BOTH, "fmt": "pp_from_fraction"},
     {"key": "dcf_verdict", "label": "DCF Verdict", "category": "Fundamentals", "pages": _BOTH, "fmt": "text"},
+    {"key": "dcf_reading", "label": "DCF Reading", "category": "Fundamentals", "pages": _BOTH, "fmt": "text"},
     {"key": "implied_revenue_cagr", "label": "Implied Revenue Growth", "category": "Fundamentals", "pages": _BOTH, "fmt": "pct_from_fraction"},
 
     # Scores
@@ -210,7 +211,7 @@ DEFAULT_WATCHLIST_VIEWS = [
 ]
 
 _NUMERIC_MISSING_SORT = -999999999
-_DCF_KEYS = frozenset({"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr"})
+_DCF_KEYS = frozenset({"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_reading", "implied_revenue_cagr"})
 _DCF_VERDICT_STYLED_KEYS = frozenset({"expectation_gap", "dcf_verdict"})
 
 
@@ -272,6 +273,7 @@ def build_optional_column_cells(row_dict: dict, page: str, columns: Optional[lis
 
     currency = row_dict.get("currency")
     verdict_css = VERDICT_CLASSES.get(row_dict.get("dcf_verdict"), "")
+    fallback_reason = row_dict.get("dcf_fallback_reason")
     cells = []
     for col in (columns if columns is not None else columns_for_page(page)):
         key = col["key"]
@@ -281,6 +283,7 @@ def build_optional_column_cells(row_dict: dict, page: str, columns: Optional[lis
             "key": key, "sort": sort, "display": display, "client": col["fmt"] == "client",
             "css": verdict_css if key in _DCF_VERDICT_STYLED_KEYS else "",
             "na_reason": row_dict.get("dcf_na_reason") if raw is None and key in _DCF_KEYS else None,
+            "note": f"Recent trend; no long-term view: {fallback_reason}." if fallback_reason and raw is not None and key in _DCF_VERDICT_STYLED_KEYS else None,
         })
     return cells
 

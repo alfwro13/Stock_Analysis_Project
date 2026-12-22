@@ -1,4 +1,4 @@
-"""LSE Data's annual statements as files in the shape of universe.forensic_engine's Yahoo statement files (Yahoo line labels, one entry per fiscal year): fetched only by the Data Source Collector, read by the Forensic scores when Yahoo has none and by the Reverse DCF 10-year shadow."""
+"""LSE Data's annual statements as files in the shape of universe.forensic_engine's Yahoo statement files (Yahoo line labels, one entry per fiscal year): fetched only by the Data Source Collector, read by the Forensic scores when Yahoo has none and by the Reverse DCF's long-term view."""
 import json
 import logging
 from datetime import datetime, timezone

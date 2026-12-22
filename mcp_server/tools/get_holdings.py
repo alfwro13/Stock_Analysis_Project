@@ -28,7 +28,7 @@ _HOLDING_UNITS = {
     "week_change_is_live": "true when week_change_pct runs to a market_price not yet in stored history (live quote, today's close before its bar is stored at it, or a fund NAV one session ahead of stored history); left out with week_change_pct",
     "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended hours only, never mixed into market_price or day_change; omitted outside those windows and always for LSE",
     "extended_hours_as_of": "UTC time of the extended-hours tick itself (Yahoo preMarketTime / postMarketTime), not the fetch time; omitted without a tick or time",
-    "implied_fcf_cagr/expectation_gap/dcf_verdict": REVERSE_DCF_COLUMNS_UNITS,
+    "implied_fcf_cagr/expectation_gap/dcf_verdict/dcf_long_term_verdict": REVERSE_DCF_COLUMNS_UNITS,
     "position_targets": "low_limit (buy) and high_limit (sell) Position Target prices in market_price_currency (GBp = pence); each limit and the whole key omitted when unset; change_position_target sets or clears them",
     "priced_at_cost": "present (true) only when no usable price or FX rate exists; market_value, gain_value, gain_pct and allocation_pct are then left out",
     "market_price_as_of": "UTC time of the quote behind market_price; left out for Treasury Bills, Pension and unpriced tickers",
@@ -49,7 +49,7 @@ def _ticker_block(h: dict, week: Optional[tuple], dcf: Optional[dict], quote_epo
         "post_market_change_pct": rounded(h["post_market_change_pct"], PERCENT_PLACES),
         "extended_hours_as_of": None if h["extended_quote_time"] is None else iso_utc(h["extended_quote_time"]),
         "implied_fcf_cagr": rounded(dcf.get("implied_fcf_cagr"), FRACTION_PLACES), "expectation_gap": rounded(dcf.get("expectation_gap"), FRACTION_PLACES),
-        "dcf_verdict": dcf.get("verdict"),
+        "dcf_verdict": dcf.get("verdict"), "dcf_long_term_verdict": dcf.get("long_term_verdict"),
     })
 
 

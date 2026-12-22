@@ -440,6 +440,38 @@ class TestReverseDcf:
         assert "stale" not in block and block["as_of"] is not None
         assert data["missing"] == []
 
+    def test_long_term_keys_and_reading_are_left_out_when_not_stored(self, mcp_client, book):
+        block = _snapshot(mcp_client)["data"]["reverse_dcf"]
+        assert not [key for key in block if key.startswith("long_term_") or key == "reading"]
+
+    def test_long_term_values_and_the_reading_of_both_horizons(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute(
+                "UPDATE reverse_dcf SET long_term_cagr = 0.150049, long_term_anchor_type = 'revenue_cagr', long_term_gap = -0.030049, "
+                "long_term_verdict = 'Low Hurdle', long_term_years = 10 WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        block = data["data"]["reverse_dcf"]
+        assert (block["long_term_cagr"], block["long_term_anchor_type"], block["long_term_gap"], block["long_term_verdict"], block["long_term_years"]) == (
+            0.15, "revenue_cagr", -0.03, "Low Hurdle", 10)
+        assert block["reading"] == "Achievable on both" and "long_term_na_reason" not in block
+        assert (block["verdict"], block["expectation_gap"]) == ("Reasonable", 0.04)
+        assert "long_term_*" in data["units"]["reverse_dcf"]
+
+    def test_only_the_reason_when_there_is_no_long_term_view(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE reverse_dcf SET long_term_na_reason = 'LSE Data is off' WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        block = _snapshot(mcp_client)["data"]["reverse_dcf"]
+        assert [key for key in block if key.startswith("long_term_") or key == "reading"] == ["long_term_na_reason"]
+        assert block["long_term_na_reason"] == "LSE Data is off"
+
     def test_units_state_fractions_gap_currency_vocabulary_and_equity_basis(self, mcp_client, book):
         units = _snapshot(mcp_client)["units"]["reverse_dcf"]
         for text in ("fractions (0.07 = 7%)", "fraction points", "assumptions.currency", "Priced for Perfection", "equity-based"):

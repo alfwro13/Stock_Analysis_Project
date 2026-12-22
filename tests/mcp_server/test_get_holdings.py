@@ -5,9 +5,10 @@ from unittest.mock import patch
 import pytest
 
 from accounts.portfolio_metrics_engine import set_position_target
+from constants import MCP_DESCRIPTION_MAX_CHARS
 from db.database import get_connection
 
-from .helpers import call, table_counts, tool_data, tool_units
+from .helpers import call, table_counts, tool_data, tool_description, tool_units
 
 
 pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "reverse_dcf", "holding_price_limits")
@@ -85,8 +86,27 @@ class TestGetHoldings:
         assert (row["implied_fcf_cagr"], row["expectation_gap"], row["dcf_verdict"]) == (0.09, -0.01, "Low Hurdle")
         other = rows[(holdings_book["first"], "ZZMCPB")]
         assert not {"implied_fcf_cagr", "expectation_gap", "dcf_verdict"} & set(other)
-        units = tool_units(mcp_client, "get_holdings")["implied_fcf_cagr/expectation_gap/dcf_verdict"]
+        units = tool_units(mcp_client, "get_holdings")["implied_fcf_cagr/expectation_gap/dcf_verdict/dcf_long_term_verdict"]
         assert "0.07 = 7%" in units and "fraction points" in units and "equity-based" in units and "Priced for Perfection" in units
+
+    def test_the_long_term_verdict_is_listed_beside_the_recent_one_only_when_stored(self, mcp_client, holdings_book):
+        conn = get_connection()
+        try:
+            conn.executemany(
+                "INSERT OR REPLACE INTO reverse_dcf (ticker, computed_at, status, implied_fcf_cagr, expectation_gap, verdict, long_term_gap, long_term_verdict) "
+                "VALUES (?, datetime('now'), 'ok', 0.09, 0.08, 'Stretched', ?, ?)",
+                [("ZZMCPA", -0.05, "Low Hurdle"), ("ZZMCPB", None, None)],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        data, rows = self._rows(mcp_client)
+        row = rows[(holdings_book["first"], "ZZMCPA")]
+        assert (row["expectation_gap"], row["dcf_verdict"], row["dcf_long_term_verdict"]) == (0.08, "Stretched", "Low Hurdle")
+        assert "dcf_long_term_verdict" not in rows[(holdings_book["first"], "ZZMCPB")]
+        description = tool_description(mcp_client, "get_holdings")
+        assert len(description) <= MCP_DESCRIPTION_MAX_CHARS and "dcf_long_term_verdict: the same against up to 10 years" in description
+        assert "units" not in data
 
     def test_week_change_is_the_five_session_move_with_a_live_flag(self, mcp_client, holdings_book):
         def change(ticker, price, sessions, previous_close=None):

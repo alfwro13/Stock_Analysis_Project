@@ -185,3 +185,40 @@ class TestSensitivity:
     def test_unsolvable_cell_is_none(self):
         grid = fh.reverse_dcf_sensitivity(1e12, 100.0, DISCOUNT, TERMINAL)
         assert all(c["growth"] is None for r in grid for c in r["cells"])
+
+
+class TestLongTermCagr:
+    VALUES = [100.0] * 3 + [150.0] * 4 + [200.0] * 3
+
+    def test_ten_years_from_the_three_year_averages(self):
+        assert fh.long_term_cagr(self.VALUES) == pytest.approx(2 ** (1 / 7) - 1)
+
+    def test_a_spike_in_an_end_year_moves_it_less_than_the_endpoint_cagr(self):
+        spiked = self.VALUES[:-1] + [400.0]
+        moved = fh.long_term_cagr(spiked) - fh.long_term_cagr(self.VALUES)
+        assert 0 < moved < fh.statement_cagr(spiked) - fh.statement_cagr(self.VALUES)
+
+    def test_seven_years_are_enough_and_six_are_not(self):
+        assert fh.long_term_cagr([100.0] * 4 + [200.0] * 3) == pytest.approx(2 ** (1 / 4) - 1)
+        assert fh.long_term_cagr([100.0] * 3 + [200.0] * 3) is None
+
+    @pytest.mark.parametrize("values", [
+        [-100.0, 50.0, 50.0] + [200.0] * 4, [100.0] * 4 + [-200.0, 100.0, 100.0], [-10.0] * 3 + [200.0] * 4,
+    ], ids=["first-zero", "last-zero", "first-negative"])
+    def test_a_non_positive_average_gives_none(self, values):
+        assert fh.long_term_cagr(values) is None
+
+
+@pytest.mark.parametrize("growth, long_gap, recent_gap, expected", [
+    (-0.01, 0.0, 0.0, fh.READING_DECLINE),
+    (0.07, 0.0, 0.0, fh.READING_BOTH),
+    (0.07, -0.05, 0.08, fh.READING_RECOVERY),
+    (0.07, 0.08, -0.05, fh.READING_SURGE),
+    (0.07, 0.08, 0.08, fh.READING_NEITHER),
+    (0.20, -0.05, -0.05, fh.READING_NEITHER),
+    (None, 0.0, 0.0, None),
+    (0.07, None, 0.0, None),
+    (0.07, 0.0, None, None),
+])
+def test_horizon_reading(growth, long_gap, recent_gap, expected):
+    assert fh.horizon_reading(growth, long_gap, recent_gap) == expected

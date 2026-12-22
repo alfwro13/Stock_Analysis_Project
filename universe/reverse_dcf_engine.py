@@ -1,5 +1,5 @@
 # GUI name: "Reverse DCF". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
-"""Market-implied growth per in-scope equity from the stored `.info` dumps and annual statements; the sole writer of `reverse_dcf` and of `reverse_dcf_shadow`, the same calculation on LSE Data's longer history, which never feeds the live figures."""
+"""Market-implied growth per in-scope equity from the stored `.info` dumps and annual statements; measured against two yardsticks: the recent trend (Yahoo's 4 to 5 years) and, for Portfolio and Watchlist companies, the long-term growth (LSE Data's up to 10 years); the sole writer of `reverse_dcf`."""
 import logging
 import os
 import statistics
@@ -61,17 +61,23 @@ _COLUMNS = (
     "expectation_gap", "verdict", "discount_rate", "terminal_growth", "risk_free", "risk_free_source", "beta",
     "fcf_base", "fcf_base_type", "market_cap", "enterprise_value", "currency", "implied_revenue_cagr",
     "revenue_status", "target_margin", "target_margin_source", "current_margin",
-)
-_SHADOW_RESULT_COLUMNS = (
-    "status", "na_reason", "implied_fcf_cagr", "historical_cagr", "anchor_type", "expectation_gap", "verdict",
-    "fcf_base", "fcf_base_type", "currency",
-)
-_SHADOW_COLUMNS = (
-    "ticker", "computed_at", "source", *_SHADOW_RESULT_COLUMNS,
-    "anchor_years", "anchor_first_period", "anchor_last_period", "live_anchor_years",
+    "recent_first_period", "recent_last_period",
+    "long_term_cagr", "long_term_anchor_type", "long_term_gap", "long_term_verdict", "long_term_years",
+    "long_term_first_period", "long_term_last_period", "long_term_na_reason",
 )
 # Longest step between two fiscal year ends of an unbroken history (a 53-week year, or a year end moved by a few weeks).
 _MAX_FISCAL_YEAR_DAYS = 400
+# Two sources can date the same fiscal year end a few days apart (52/53-week years).
+_SAME_YEAR_END_DAYS = 20
+
+LONG_TERM_OFF = "LSE Data is off"
+LONG_TERM_NOT_COVERED = "it covers Portfolio and Watchlist companies only"
+LONG_TERM_NO_STATEMENTS = "LSE Data has no statements for this company"
+LONG_TERM_OTHER_CURRENCY = "LSE Data reports this company in another currency"
+LONG_TERM_SOURCES_DIFFER = "LSE Data and Yahoo report different figures for the same years"
+LONG_TERM_NO_GROWTH = "free cash flow and revenue give no growth rate over the period"
+LONG_TERM_FAILED = "the calculation failed on the last run"
+LONG_TERM_PENDING = "it has not been calculated yet"
 
 
 def risk_free_rate(currency: Optional[str]) -> tuple:
@@ -125,12 +131,11 @@ def _history(fcf: dict, revenue: dict) -> dict:
     }
 
 
-def load_statement_history(ticker: str) -> dict:
-    """{'fcf': [...], 'revenue': [...], 'margins': [...]} oldest year first from Yahoo's annual statements file; empty lists when absent."""
+def _yahoo_series(ticker: str) -> tuple:
     from universe.forensic_engine import load_yahoo_statements
 
     data = load_yahoo_statements(ticker)
-    return _history(*_annual_series(data)) if data else _history({}, {})
+    return _annual_series(data) if data else ({}, {})
 
 
 def _unbroken(series: dict) -> dict:
@@ -253,42 +258,59 @@ def _revenue_fallback(row: dict, history: dict, market_cap: float, ttm_revenue: 
     row["implied_revenue_cagr"] = growth
 
 
-def _shadow_row(ticker: str, info: dict, live: dict, live_history: dict, rate_lookup: Callable[[str], tuple],
-                fx_lookup: Callable[[str, str], Optional[float]], sector_margin: Optional[float]) -> Optional[dict]:
-    """The live calculation with only the yearly history swapped for LSE Data's; None when it does not apply or the statements are in another currency than the company's figures."""
-    if live["status"] == STATUS_NOT_APPLICABLE:
-        return None
-    data = statements.load(ticker)
-    if data is None or normalize_currency_bucket(data["currency"]) != live["currency"]:
-        return None
-    fcf, revenue = (_unbroken(series) for series in _annual_series(data))
-    result = evaluate(info, _history(fcf, revenue), rate_lookup, fx_lookup, sector_margin)
-    anchor = {ANCHOR_FCF: fcf, ANCHOR_REVENUE: revenue}.get(result["anchor_type"], {})
-    live_anchor = {ANCHOR_FCF: live_history["fcf"], ANCHOR_REVENUE: live_history["revenue"]}.get(live["anchor_type"], [])
-    return {
-        **{column: result[column] for column in _SHADOW_RESULT_COLUMNS}, "ticker": ticker, "source": statements.SOURCE,
-        "anchor_years": len(anchor) or None, "anchor_first_period": min(anchor, default=None),
-        "anchor_last_period": max(anchor, default=None), "live_anchor_years": len(live_anchor) or None,
-    }
+def _sources_differ(long_series: dict, yahoo_series: dict) -> bool:
+    """True when any fiscal year both sources report differs by more than LONG_TERM_SOURCE_TOLERANCE of Yahoo's value."""
+    for period, value in long_series.items():
+        for yahoo_period, yahoo_value in yahoo_series.items():
+            if abs((date.fromisoformat(period) - date.fromisoformat(yahoo_period)).days) <= _SAME_YEAR_END_DAYS:
+                if abs(value - yahoo_value) > fh.LONG_TERM_SOURCE_TOLERANCE * abs(yahoo_value):
+                    return True
+    return False
 
 
-def _save_shadow(rows: list, keep: Optional[set]) -> None:
-    """Given keep (the full run), stored rows of every other ticker not in rows are deleted: a ticker whose comparison does not apply must not show an old one."""
-    conn = None
+def long_term_view(growth: float, currency: str, data: Optional[dict], yahoo_series: tuple) -> dict:
+    """The long_term_* columns: `growth` (the one implied growth) against LSE Data's averaged growth, or only the reason there is none. Figures the two sources disagree on end the search: revenue must not stand in for a doubtful cash flow."""
+    if data is None:
+        return {"long_term_na_reason": LONG_TERM_NO_STATEMENTS}
+    if normalize_currency_bucket(data["currency"]) != currency:
+        return {"long_term_na_reason": LONG_TERM_OTHER_CURRENCY}
+    longest = 0
+    for anchor_type, raw, yahoo in zip((ANCHOR_FCF, ANCHOR_REVENUE), _annual_series(data), yahoo_series):
+        series = _unbroken(raw)
+        longest = max(longest, len(series))
+        if _sources_differ(series, yahoo):
+            return {"long_term_na_reason": LONG_TERM_SOURCES_DIFFER}
+        cagr = fh.long_term_cagr([series[p] for p in sorted(series)])
+        if cagr is None:
+            continue
+        gap = growth - cagr
+        return {
+            "long_term_cagr": cagr, "long_term_anchor_type": anchor_type, "long_term_gap": gap,
+            "long_term_verdict": fh.expectation_verdict(growth, gap), "long_term_years": len(series),
+            "long_term_first_period": min(series), "long_term_last_period": max(series),
+        }
+    if longest < fh.LONG_TERM_MIN_YEARS:
+        return {"long_term_na_reason": f"LSE Data has {longest} unbroken year{'' if longest == 1 else 's'}, {fh.LONG_TERM_MIN_YEARS} needed"}
+    return {"long_term_na_reason": LONG_TERM_NO_GROWTH}
+
+
+def _horizon_columns(ticker: str, row: dict, yahoo_series: tuple, covered: Optional[set]) -> dict:
+    """The period columns of the recent trend and the long-term columns of a solved row; `covered` is None while LSE Data is off."""
+    columns: dict = {}
+    recent = dict(zip((ANCHOR_FCF, ANCHOR_REVENUE), yahoo_series)).get(row["anchor_type"])
+    if recent:
+        columns.update(recent_first_period=min(recent), recent_last_period=max(recent))
+    if row["status"] != STATUS_OK:
+        return columns
+    if covered is None:
+        return {**columns, "long_term_na_reason": LONG_TERM_OFF}
+    if ticker not in covered:
+        return {**columns, "long_term_na_reason": LONG_TERM_NOT_COVERED}
     try:
-        conn = get_connection()
-        conn.executemany(
-            f"INSERT OR REPLACE INTO reverse_dcf_shadow ({', '.join(_SHADOW_COLUMNS)}) VALUES ({', '.join('?' * len(_SHADOW_COLUMNS))})",
-            [tuple(row[c] for c in _SHADOW_COLUMNS) for row in rows],
-        )
-        if keep is not None:
-            keep = keep | {row["ticker"] for row in rows}
-            stored = [r["ticker"] for r in conn.execute("SELECT ticker FROM reverse_dcf_shadow").fetchall()]
-            conn.executemany("DELETE FROM reverse_dcf_shadow WHERE ticker = ?", [(t,) for t in stored if t not in keep])
-        conn.commit()
-    finally:
-        if conn:
-            conn.close()
+        return {**columns, **long_term_view(row["implied_fcf_cagr"], row["currency"], statements.load(ticker), yahoo_series)}
+    except Exception as e:
+        logger.warning("Long-term Reverse DCF failed for %s: %s", ticker, e)
+        return {**columns, "long_term_na_reason": LONG_TERM_FAILED}
 
 
 def _scope() -> list:
@@ -333,29 +355,18 @@ def run_reverse_dcf(tickers: Optional[list] = None) -> dict:
         return factors[key]
 
     computed_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    rows, shadow_rows, failed = [], [], set()
-    shadow_scope = set(get_portfolio_watchlist_tickers()) if statements.in_use() else set()
+    rows = []
+    covered = set(get_portfolio_watchlist_tickers()) if statements.in_use() else None
     for ticker, info in infos.items():
         sector_margin = sector_margins.get(info.get("sector"))
         try:
-            history = load_statement_history(ticker)
-            row = evaluate(info, history, rate_lookup, fx_lookup, sector_margin)
+            yahoo_series = _yahoo_series(ticker)
+            row = evaluate(info, _history(*yahoo_series), rate_lookup, fx_lookup, sector_margin)
         except Exception as e:
             logger.warning("Reverse DCF failed for %s: %s", ticker, e)
-            failed.add(ticker)
             continue
-        row.update(ticker=ticker, computed_at=computed_at)
+        row.update(_horizon_columns(ticker, row, yahoo_series, covered), ticker=ticker, computed_at=computed_at)
         rows.append(tuple(row[c] for c in _COLUMNS))
-        if ticker not in shadow_scope:
-            continue
-        try:
-            shadow = _shadow_row(ticker, info, row, history, rate_lookup, fx_lookup, sector_margin)
-        except Exception as e:
-            logger.warning("Reverse DCF 10-year shadow failed for %s: %s", ticker, e)
-            failed.add(ticker)
-            continue
-        if shadow is not None:
-            shadow_rows.append({**shadow, "computed_at": computed_at})
 
     conn = None
     try:
@@ -372,11 +383,6 @@ def run_reverse_dcf(tickers: Optional[list] = None) -> dict:
     finally:
         if conn:
             conn.close()
-    if statements.in_use():
-        try:
-            _save_shadow(shadow_rows, shadow_scope & (failed | set(stale)) if tickers is None else None)
-        except Exception as e:
-            logger.warning("Reverse DCF 10-year shadow not saved: %s", e)
     summary = {"written": len(rows), "stale": len(stale), "ok": sum(1 for r in rows if r[2] == STATUS_OK)}
     logger.info("Reverse DCF: %d rows written (%d ok), %d stale dumps left untouched.", summary["written"], summary["ok"], summary["stale"])
     return summary
@@ -397,44 +403,35 @@ def get_reverse_dcf_values(tickers: list) -> dict:
             conn.close()
 
 
-def get_shadow(ticker: str) -> Optional[dict]:
-    """The stored 10-year shadow row of one ticker, for the line under its live Reverse DCF."""
-    return next(iter(_shadow_rows("WHERE s.ticker = ?", (ticker,))), None)
+def main_view(row: dict) -> dict:
+    """The gap and verdict a page shows for a stored row: the long-term ones, else the recent ones with `fallback_reason` saying why."""
+    if row["long_term_verdict"] is not None:
+        return {"gap": row["long_term_gap"], "verdict": row["long_term_verdict"], "fallback_reason": None}
+    return {
+        "gap": row["expectation_gap"], "verdict": row["verdict"],
+        "fallback_reason": (row["long_term_na_reason"] or LONG_TERM_PENDING) if row["status"] == STATUS_OK else None,
+    }
 
 
-def get_comparison() -> list:
-    """Every 10-year shadow row beside the live one, by ticker, for the Reverse DCF Comparison page."""
-    return _shadow_rows("ORDER BY s.ticker", ())
-
-
-def _shadow_rows(clause: str, params: tuple) -> list:
-    conn = None
-    try:
-        conn = get_connection()
-        rows = conn.execute(
-            "SELECT s.*, l.status AS live_status, l.implied_fcf_cagr AS live_implied_fcf_cagr, l.historical_cagr AS live_historical_cagr, "
-            "l.anchor_type AS live_anchor_type, l.expectation_gap AS live_expectation_gap, l.verdict AS live_verdict, ss.company_name "
-            "FROM reverse_dcf_shadow s LEFT JOIN reverse_dcf l ON l.ticker = s.ticker "
-            f"LEFT JOIN stock_signals ss ON ss.ticker = s.ticker {clause}", params,
-        ).fetchall()
-        return [{**dict(r), "verdict_changed": r["verdict"] != r["live_verdict"]} for r in rows]
-    finally:
-        if conn:
-            conn.close()
+def reading(row: dict) -> Optional[str]:
+    return fh.horizon_reading(row["implied_fcf_cagr"], row["long_term_gap"], row["expectation_gap"])
 
 
 def get_column_values(tickers: list) -> dict:
-    """{ticker: {implied_fcf_cagr, expectation_gap, dcf_verdict, implied_revenue_cagr, dcf_na_reason}} for the Portfolio/Watchlist optional columns."""
-    return {
-        ticker: {
+    """{ticker: {implied_fcf_cagr, expectation_gap, dcf_verdict, dcf_reading, implied_revenue_cagr, dcf_na_reason, dcf_fallback_reason}} for the Portfolio/Watchlist optional columns; gap and verdict are the main_view() ones."""
+    values = {}
+    for ticker, row in get_reverse_dcf_values(tickers).items():
+        view = main_view(row)
+        values[ticker] = {
             "implied_fcf_cagr": row["implied_fcf_cagr"],
-            "expectation_gap": row["expectation_gap"],
-            "dcf_verdict": row["verdict"],
+            "expectation_gap": view["gap"],
+            "dcf_verdict": view["verdict"],
+            "dcf_reading": reading(row),
             "implied_revenue_cagr": row["implied_revenue_cagr"],
             "dcf_na_reason": row["na_reason"],
+            "dcf_fallback_reason": view["fallback_reason"],
         }
-        for ticker, row in get_reverse_dcf_values(tickers).items()
-    }
+    return values
 
 
 def get_reverse_dcf(ticker: str) -> Optional[dict]:

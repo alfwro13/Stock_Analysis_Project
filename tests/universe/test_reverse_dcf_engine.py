@@ -14,7 +14,7 @@ from data_sources.types import Fetched
 from db.database import get_connection
 from universe import reverse_dcf_engine as eng
 
-pytestmark = [pytest.mark.restore_tables("reverse_dcf", "reverse_dcf_shadow"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("reverse_dcf"), pytest.mark.usefixtures("offline_yahoo")]
 
 RATE = 0.04
 BETA = 1.0
@@ -257,7 +257,7 @@ class TestLoadStatementHistory:
         }
         (tmp_path / "ZZHIST.json").write_text(json.dumps(data))
         with patch("universe.forensic_engine.FORENSIC_DIR", tmp_path):
-            history = eng.load_statement_history("ZZHIST")
+            history = eng._history(*eng._yahoo_series("ZZHIST"))
         assert history["fcf"] == [10.0, 30.0]
         assert history["revenue"] == [100.0, 150.0, 200.0]
         assert history["margins"] == pytest.approx([0.1, 0.15])
@@ -273,13 +273,13 @@ class TestLoadStatementHistory:
         }
         (tmp_path / "ZZHISTREV.json").write_text(json.dumps(data))
         with patch("universe.forensic_engine.FORENSIC_DIR", tmp_path):
-            history = eng.load_statement_history("ZZHISTREV")
+            history = eng._history(*eng._yahoo_series("ZZHISTREV"))
         assert history["revenue"] == [100.0, 200.0]
         assert history["margins"] == pytest.approx([0.1, 0.15])
 
     def test_missing_file_gives_empty_lists(self, tmp_path):
         with patch("universe.forensic_engine.FORENSIC_DIR", tmp_path):
-            assert eng.load_statement_history("ZZNONE") == _history()
+            assert eng._history(*eng._yahoo_series("ZZNONE")) == _history()
 
 
 class TestRiskFreeRate:
@@ -447,7 +447,7 @@ class TestReaders:
         self._store_ok(dirs)
         values = eng.get_column_values(["ZZDCFR", "ZZDCFUNKNOWN"])
         assert set(values) == {"ZZDCFR"}
-        assert set(values["ZZDCFR"]) == {"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr", "dcf_na_reason"}
+        assert set(values["ZZDCFR"]) == {"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_reading", "implied_revenue_cagr", "dcf_na_reason", "dcf_fallback_reason"}
         assert values["ZZDCFR"]["implied_fcf_cagr"] == pytest.approx(0.07, abs=1e-4)
         assert values["ZZDCFR"]["dcf_verdict"] in fh.REVERSE_DCF_VERDICTS
 
@@ -499,76 +499,146 @@ def _statements(fcf, revenue, currency="USD"):
     }
 
 
-class TestTenYearShadow:
-    """The shadow repeats the live calculation on LSE Data's longer history and never touches the live row."""
+_LT_COLUMNS = ("long_term_cagr", "long_term_anchor_type", "long_term_gap", "long_term_verdict", "long_term_years",
+               "long_term_first_period", "long_term_last_period")
 
-    LIVE = {2023: 80.0, 2024: 90.0, 2025: 100.0}
-    LONG = {y: 20.0 * 1.2 ** (y - 2016) for y in range(2016, 2026)}
+YAHOO_FCF = {2022: 70.0, 2023: 80.0, 2024: 90.0, 2025: 100.0}
+LSE_FCF = {2016: 30.0, 2017: 30.0, 2018: 30.0, 2019: 40.0, 2020: 50.0, 2021: 60.0, **YAHOO_FCF}
+
+
+def _times_ten(series):
+    return {y: v * 10 for y, v in series.items()}
+
+
+class TestLongTerm:
+    """The long-term yardstick sits beside the recent one and never changes it."""
 
     @pytest.fixture
-    def shadow_on(self, dirs, monkeypatch):
-        self.stored = {}
+    def lse(self, dirs, monkeypatch):
+        self.stored, self.dirs = {}, dirs
         monkeypatch.setattr(eng.statements, "in_use", lambda: True)
         monkeypatch.setattr(eng.statements, "load", lambda ticker: self.stored.get(ticker))
-        monkeypatch.setattr(eng, "get_portfolio_watchlist_tickers", lambda: ["ZZSHA", "ZZSHB"])
-        return dirs
+        monkeypatch.setattr(eng, "get_portfolio_watchlist_tickers", lambda: ["ZZLT"])
 
-    def _run(self, dirs, ticker="ZZSHA", long=None, tickers=True, info=None, currency="USD"):
-        fundamentals, forensic = dirs
+    def _run(self, fcf=LSE_FCF, revenue=None, currency="USD", info=None, ticker="ZZLT", statements=True, month_day="12-31"):
+        fundamentals, forensic = self.dirs
         _write_dump(fundamentals, ticker, info or _info())
-        (forensic / f"{ticker}.json").write_text(json.dumps(_statements(self.LIVE, {y: v * 10 for y, v in self.LIVE.items()})))
-        long = self.LONG if long is None else long
-        self.stored[ticker] = _statements(long, {y: v * 10 for y, v in long.items()}, currency)
-        eng.run_reverse_dcf([ticker] if tickers else None)
+        (forensic / f"{ticker}.json").write_text(json.dumps(_statements(YAHOO_FCF, _times_ten(YAHOO_FCF))))
+        if statements:
+            data = _statements(fcf, _times_ten(fcf) if revenue is None else revenue, currency)
+            for name in ("cashflow", "financials"):
+                data[name] = {f"{period[:4]}-{month_day}": items for period, items in data[name].items()}
+            self.stored[ticker] = data
+        eng.run_reverse_dcf([ticker])
+        return _stored(ticker)
 
-    def test_the_shadow_uses_the_long_history_and_the_live_row_is_unchanged(self, shadow_on, monkeypatch):
-        self._run(shadow_on)
-        shadowed = _stored("ZZSHA")
+    def _assert_reason(self, row, reason):
+        assert row["long_term_na_reason"] == reason
+        assert all(row[c] is None for c in _LT_COLUMNS)
+        assert row["status"] == "ok" and row["verdict"] is not None
+
+    def test_long_term_columns_are_filled_beside_the_recent_ones(self, lse):
+        row = self._run()
+        cagr = 3 ** (1 / 7) - 1
+        assert row["long_term_cagr"] == pytest.approx(cagr)
+        assert row["long_term_gap"] == pytest.approx(row["implied_fcf_cagr"] - cagr)
+        assert row["long_term_verdict"] == fh.expectation_verdict(row["implied_fcf_cagr"], row["long_term_gap"])
+        assert (row["long_term_anchor_type"], row["long_term_years"], row["long_term_na_reason"]) == (eng.ANCHOR_FCF, 10, None)
+        assert (row["long_term_first_period"], row["long_term_last_period"]) == ("2016-12-31", "2025-12-31")
+        assert row["historical_cagr"] == pytest.approx((100 / 70) ** (1 / 3) - 1)
+        assert (row["recent_first_period"], row["recent_last_period"]) == ("2022-12-31", "2025-12-31")
+
+    def test_implied_growth_gap_and_verdict_are_the_same_with_lse_data_off(self, lse, monkeypatch):
+        on = self._run()
         monkeypatch.setattr(eng.statements, "in_use", lambda: False)
-        eng.run_reverse_dcf(["ZZSHA"])
-        live = _stored("ZZSHA")
-        assert {k: v for k, v in shadowed.items() if k != "computed_at"} == {k: v for k, v in live.items() if k != "computed_at"}
-        row = eng.get_shadow("ZZSHA")
-        assert row["historical_cagr"] == pytest.approx(0.2) and row["live_historical_cagr"] == pytest.approx((100 / 80) ** 0.5 - 1)
-        assert (row["anchor_years"], row["anchor_first_period"], row["anchor_last_period"], row["live_anchor_years"]) == (10, "2016-12-31", "2025-12-31", 3)
-        assert row["verdict_changed"] == (row["verdict"] != live["verdict"]) and row["source"] == "lsedata"
+        off = self._run()
+        for key in ("implied_fcf_cagr", "expectation_gap", "verdict", "historical_cagr", "recent_first_period", "recent_last_period"):
+            assert off[key] == on[key] and on[key] is not None
+        self._assert_reason(off, eng.LONG_TERM_OFF)
 
-    def test_a_missing_year_ends_the_history(self, shadow_on):
-        self._run(shadow_on, long={y: v for y, v in self.LONG.items() if y != 2020})
-        row = eng.get_shadow("ZZSHA")
-        assert row["anchor_years"] == 5 and row["historical_cagr"] == pytest.approx(0.2)
+    def test_a_ticker_outside_portfolio_and_watchlist_is_not_covered(self, lse):
+        self._assert_reason(self._run(ticker="ZZLTUNIVERSE"), eng.LONG_TERM_NOT_COVERED)
 
-    def test_statements_in_another_currency_give_no_shadow(self, shadow_on):
-        self._run(shadow_on, currency="EUR")
-        assert eng.get_shadow("ZZSHA") is None and _stored("ZZSHA")["status"] == "ok"
+    def test_old_long_term_values_are_cleared_when_coverage_ends(self, lse, monkeypatch):
+        assert self._run()["long_term_verdict"] is not None
+        monkeypatch.setattr(eng, "get_portfolio_watchlist_tickers", lambda: [])
+        self._assert_reason(self._run(), eng.LONG_TERM_NOT_COVERED)
 
-    def test_not_applicable_and_unlisted_tickers_give_no_shadow(self, shadow_on):
-        self._run(shadow_on, info=_info(sector="Financial Services"))
-        self._run(shadow_on, ticker="ZZSHUNIVERSE")
-        assert eng.get_comparison() == [] and _stored("ZZSHUNIVERSE")["status"] == "ok"
+    @pytest.mark.parametrize("kwargs, reason", [
+        ({"statements": False}, eng.LONG_TERM_NO_STATEMENTS),
+        ({"currency": "EUR"}, eng.LONG_TERM_OTHER_CURRENCY),
+        ({"fcf": {y: LSE_FCF[y] for y in range(2020, 2026)}}, "LSE Data has 6 unbroken years, 7 needed"),
+        ({"fcf": {2025: 100.0}}, "LSE Data has 1 unbroken year, 7 needed"),
+        ({"fcf": {y: v for y, v in LSE_FCF.items() if y != 2020}}, "LSE Data has 5 unbroken years, 7 needed"),
+        ({"fcf": {**LSE_FCF, 2025: 130.0}, "revenue": _times_ten(LSE_FCF)}, eng.LONG_TERM_SOURCES_DIFFER),
+        ({"fcf": {**LSE_FCF, 2025: 111.0}, "revenue": {}}, eng.LONG_TERM_SOURCES_DIFFER),
+        ({"fcf": {**LSE_FCF, 2016: -100.0}, "revenue": {y: 0.0 if y < 2019 else v * 10 for y, v in LSE_FCF.items()}}, eng.LONG_TERM_NO_GROWTH),
+        ({"fcf": {**LSE_FCF, 2024: 120.0}, "month_day": "12-25"}, eng.LONG_TERM_SOURCES_DIFFER),
+    ], ids=["no-statements", "currency", "six-years", "one-year", "missing-year", "fcf-differs", "over-10pct", "no-growth", "close-year-ends"])
+    def test_why_there_is_no_long_term_view(self, lse, kwargs, reason):
+        self._assert_reason(self._run(**kwargs), reason)
 
-    def test_a_shadow_failure_leaves_the_live_row(self, shadow_on, monkeypatch):
-        monkeypatch.setattr(eng, "_shadow_row", lambda *a: 1 / 0)
-        self._run(shadow_on)
-        assert _stored("ZZSHA")["status"] == "ok" and eng.get_shadow("ZZSHA") is None
+    @pytest.mark.parametrize("kwargs", [
+        {"fcf": {**LSE_FCF, 2025: 110.0}},
+        {"fcf": {**LSE_FCF, 2024: 120.0}, "month_day": "06-30"},
+    ], ids=["exactly-10pct", "different-year-ends"])
+    def test_accepted_differences(self, lse, kwargs):
+        row = self._run(**kwargs)
+        assert row["long_term_na_reason"] is None and row["long_term_years"] == 10
 
-    def test_the_full_run_drops_tickers_that_left_the_portfolio_and_watchlist(self, shadow_on, monkeypatch):
-        self._run(shadow_on, ticker="ZZSHB")
-        monkeypatch.setattr(eng, "get_portfolio_watchlist_tickers", lambda: ["ZZSHA"])
-        with patch.object(eng, "_scope", return_value=["ZZSHA", "ZZSHB"]):
-            self._run(shadow_on, tickers=False)
-        assert [r["ticker"] for r in eng.get_comparison()] == ["ZZSHA"]
+    def test_non_positive_fcf_falls_back_to_revenue(self, lse):
+        fcf = {**LSE_FCF, 2016: -30.0, 2017: -30.0, 2018: -30.0}
+        row = self._run(fcf=fcf, revenue=_times_ten(LSE_FCF))
+        assert row["long_term_anchor_type"] == eng.ANCHOR_REVENUE
+        assert row["long_term_cagr"] == pytest.approx(3 ** (1 / 7) - 1)
 
-    def test_the_full_run_drops_a_comparison_that_stopped_applying(self, shadow_on):
-        self._run(shadow_on)
-        self.stored.clear()
-        with patch.object(eng, "_scope", return_value=["ZZSHA"]):
-            eng.run_reverse_dcf()
-        assert eng.get_shadow("ZZSHA") is None and _stored("ZZSHA")["status"] == "ok"
+    def test_a_failure_still_writes_the_row_with_the_recent_verdict(self, lse, monkeypatch):
+        monkeypatch.setattr(eng.statements, "load", lambda ticker: 1 / 0)
+        self._assert_reason(self._run(), eng.LONG_TERM_FAILED)
 
-    def test_the_full_run_keeps_the_comparison_of_a_ticker_that_failed(self, shadow_on, monkeypatch):
-        self._run(shadow_on)
-        monkeypatch.setattr(eng, "_shadow_row", lambda *a: 1 / 0)
-        with patch.object(eng, "_scope", return_value=["ZZSHA"]):
-            eng.run_reverse_dcf()
-        assert eng.get_shadow("ZZSHA") is not None
+    @pytest.mark.parametrize("info", [{"quoteType": "ETF"}, {"beta": None}], ids=["not-applicable", "insufficient"])
+    def test_a_row_that_is_not_ok_has_neither_values_nor_a_reason(self, lse, info):
+        row = self._run(info=_info(**info))
+        assert row["status"] != "ok"
+        assert all(row[c] is None for c in (*_LT_COLUMNS, "long_term_na_reason"))
+
+
+def _row(**overrides):
+    return {
+        "status": "ok", "implied_fcf_cagr": 0.07, "expectation_gap": 0.08, "verdict": "Stretched",
+        "long_term_gap": -0.05, "long_term_verdict": "Low Hurdle", "long_term_na_reason": None,
+        "implied_revenue_cagr": None, "na_reason": None, **overrides,
+    }
+
+
+_NO_LONG_TERM = {"long_term_gap": None, "long_term_verdict": None}
+
+
+@pytest.mark.parametrize("row, expected", [
+    (_row(), (-0.05, "Low Hurdle", None)),
+    (_row(**_NO_LONG_TERM, long_term_na_reason=eng.LONG_TERM_OFF), (0.08, "Stretched", eng.LONG_TERM_OFF)),
+    (_row(**_NO_LONG_TERM), (0.08, "Stretched", eng.LONG_TERM_PENDING)),
+    (_row(**_NO_LONG_TERM, status="negative_fcf", expectation_gap=None, verdict=None), (None, None, None)),
+], ids=["long-term", "with-reason", "pending", "not-ok"])
+def test_main_view(row, expected):
+    view = eng.main_view(row)
+    assert (view["gap"], view["verdict"], view["fallback_reason"]) == expected
+
+
+def test_column_values_are_the_main_view_with_the_reading(monkeypatch):
+    monkeypatch.setattr(eng, "get_reverse_dcf_values", lambda tickers: {
+        "ZZLONG": _row(), "ZZRECENT": _row(**_NO_LONG_TERM, long_term_na_reason=eng.LONG_TERM_OFF),
+    })
+    values = eng.get_column_values(["ZZLONG", "ZZRECENT"])
+    long, recent = values["ZZLONG"], values["ZZRECENT"]
+    assert (long["expectation_gap"], long["dcf_verdict"], long["dcf_reading"], long["dcf_fallback_reason"]) == (-0.05, "Low Hurdle", fh.READING_RECOVERY, None)
+    assert (recent["expectation_gap"], recent["dcf_verdict"], recent["dcf_reading"], recent["dcf_fallback_reason"]) == (0.08, "Stretched", None, eng.LONG_TERM_OFF)
+
+
+def test_a_disputed_cash_flow_without_a_growth_rate_still_blocks_revenue():
+    years = range(2016, 2026)
+    fcf = {y: -30.0 if y < 2019 else 130.0 for y in years}
+    data = _statements(fcf, {y: 1000.0 + 50.0 * (y - 2016) for y in years}, "USD")
+    revenue = {"2025-12-31": 1450.0}
+    assert eng.long_term_view(0.05, "USD", data, ({"2025-12-31": 130.0}, revenue))["long_term_anchor_type"] == eng.ANCHOR_REVENUE
+    assert eng.long_term_view(0.05, "USD", data, ({"2025-12-31": 100.0}, revenue)) == {"long_term_na_reason": eng.LONG_TERM_SOURCES_DIFFER}
