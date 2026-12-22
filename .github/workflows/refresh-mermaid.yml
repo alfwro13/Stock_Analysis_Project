@@ -42,8 +42,8 @@ jobs:
             cp "$work/package/dist/mermaid.min.js" "$target"
           fi
           find static/vendor/mermaid -name 'mermaid-*.min.js' ! -name "mermaid-${version}.min.js" -delete
-          sed -i -E "s#/static/vendor/mermaid/mermaid-[0-9]+\.[0-9]+\.[0-9]+\.min\.js#/static/vendor/mermaid/mermaid-${version}.min.js#" templates/settings.html
-          git add -A static/vendor/mermaid templates/settings.html
+          sed -i -E "s#/static/vendor/mermaid/mermaid-[0-9]+\.[0-9]+\.[0-9]+\.min\.js#/static/vendor/mermaid/mermaid-${version}.min.js#" templates/workflow_monitor_graph.html
+          git add -A static/vendor/mermaid templates/workflow_monitor_graph.html
           if git diff --cached --quiet; then
             echo "The vendored Mermaid already matches package.json ($version)."
             echo "changed=false" >> "$GITHUB_OUTPUT"

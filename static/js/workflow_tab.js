@@ -53,6 +53,8 @@
     function resolveNodeId(el) {
         var g = el.closest ? el.closest("g.node") : null;
         if (!g) return null;
+        // Mermaid 13 carries the job id in data-id; Mermaid 12 only inside the element id.
+        if (nodeMap[g.dataset.id]) return g.dataset.id;
         var raw = g.id || "";
         var m = raw.match(/(?:^|-)flowchart-(.+)-\d+$/);
         if (!m) return null;
