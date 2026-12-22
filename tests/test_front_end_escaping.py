@@ -453,6 +453,14 @@ load(context, process.argv.slice(1));
     assert.ok(!conflicts.includes('<img'), conflicts);
     assert.ok(conflicts.includes('&lt;img'), conflicts);
 
+    await context.loadWorkflowMonitor();
+    assert.ok(els['workflow-conflicts'].innerHTML.includes('No conflicts detected'), els['workflow-conflicts'].innerHTML);
+    context.fetch = async () => { throw new Error(payload); };
+    context.console = {error() {}};
+    await context.loadWorkflowMonitor();
+    assert.ok(els['workflow-conflicts'].innerHTML.includes('Failed to load'), 'a failed load must not stay on Loading');
+    assert.ok(!els['workflow-conflicts'].innerHTML.includes('<img'), els['workflow-conflicts'].innerHTML);
+
     const label = context._wfSanitizeLabel(payload + ' Fund #1; A&B');
     assert.ok(!/[<>&]/.test(label), label);
     assert.ok(!label.includes('#1;'), label);

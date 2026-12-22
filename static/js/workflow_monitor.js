@@ -1,5 +1,4 @@
 let _workflowLoaded = false;
-let _workflowRenderSeq = 0;
 
 if (window.mermaid) {
     // Mermaid's "dark" theme puts a drop shadow on every box, which slows zooming on a graph this large.
@@ -43,27 +42,15 @@ function _wfRenderConflicts(conflicts) {
 }
 
 async function loadWorkflowMonitor() {
-    const container = document.getElementById("workflow-graph-container");
-    if (container) container.innerHTML = '<p class="text-muted text-sm">Loading workflow graph…</p>';
     try {
         const resp = await fetch("/api/workflow-monitor/status");
         const data = await resp.json();
-        if (data.status !== "success") throw new Error(data.message || "request failed");
-
-        _wfRenderConflicts(data.conflicts || []);
-
-        if (!container) { _workflowLoaded = true; return; }
-
-        if (!window.mermaid) {
-            container.innerHTML = '<p class="text-red text-sm">Mermaid library failed to load — reload the page.</p>';
-            return;
-        }
-        const def = _wfBuildMermaid(data.nodes || [], data.edges || []);
-        const { svg } = await mermaid.render(`wfGraph${++_workflowRenderSeq}`, def);
-        container.innerHTML = svg;
+        if (data.status !== "success") throw new Error("status unavailable");
+        _wfRenderConflicts(data.conflicts);
         _workflowLoaded = true;
     } catch (e) {
-        if (container) container.innerHTML = `<p class="text-red text-sm">Failed to load workflow graph: ${escapeHtml(e.message)}</p>`;
+        console.error("Workflow conflicts failed to load", e);
+        document.getElementById("workflow-conflicts").innerHTML = '<p class="text-red text-sm">Failed to load the conflicts. Press Refresh to retry.</p>';
     }
 }
 
