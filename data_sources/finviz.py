@@ -910,7 +910,7 @@ def _is_positive(value: Any) -> bool:
 
 
 def _regular_quote(price: float, previous: float) -> QuoteSnapshot:
-    """finviz's quote lists print no session, extended-hours or trade time, so those stay None."""
+    """finviz's quote lists print no session, extended-hours or trade time, so those stay None. A listing's price is its latest trade in any session, so it is the regular price only while the regular session is open."""
     change = price - previous
     return {
         "market_state": None, "regular_price": price, "regular_change": change, "regular_change_pct": change / previous * 100.0,
@@ -921,7 +921,7 @@ def _regular_quote(price: float, previous: float) -> QuoteSnapshot:
 
 
 def quote_rows(frame: Optional[pd.DataFrame]) -> dict[str, QuoteSnapshot]:
-    """{ticker: regular-session quote} of one screener page."""
+    """{ticker: quote} of one screener page, see _regular_quote()."""
     found: dict[str, QuoteSnapshot] = {}
     for row in _records(frame):
         ticker = str(row.get("Ticker") or "").strip().upper()
@@ -974,7 +974,7 @@ def performance_quotes(tickers: list[str]) -> dict[str, QuoteSnapshot]:
 
 
 def quotes(tickers: list[str]) -> dict[str, QuoteSnapshot]:
-    """Regular-session quotes, 20 tickers a request: the stock screener first, then the ETF screener for the tickers it left out. A failed request or page ends the round with the quotes read so far. Background workers only: the 4 s pacing does not fit a web request."""
+    """Latest-trade quotes, a regular-session price only while the US session is open (callers ask only then), 20 tickers a request: the stock screener first, then the ETF screener for the tickers it left out. A failed request or page ends the round with the quotes read so far. Background workers only: the 4 s pacing does not fit a web request."""
     found: dict[str, QuoteSnapshot] = {}
     wanted = [t for t in dict.fromkeys(tickers) if _SYMBOL.fullmatch(t)]
     with _gate_session() as session:

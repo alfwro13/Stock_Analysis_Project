@@ -423,7 +423,6 @@ class TestQuoteFallback:
         monkeypatch.setattr(_mw, "request_cache_refresh", lambda key, run: self.queued.append(run))
         monkeypatch.setattr(_mw, "is_trading_session", lambda exchange, include_premarket=False: self.open or (include_premarket and self.premarket))
         monkeypatch.setattr(_mw, "is_exchange_open", lambda *a, **k: self.open)
-        monkeypatch.setattr(_mw, "last_settled_session_close_utc", lambda exchange: datetime.now(timezone.utc) - timedelta(hours=1))
         yield
         _clear_cache(self.TICKER)
 
@@ -495,14 +494,26 @@ class TestQuoteFallback:
         self.queued.pop()()
         assert self.asked == [] and _mw._fallback_round_at is None
 
-    @pytest.mark.parametrize("premarket, age, asked", [(False, 2 * 3600, 1), (False, 1800, 0), (True, 2 * 3600, 0)],
-                             ids=["older than the close", "taken after the close", "before the open"])
-    def test_outside_the_session_only_a_missed_close_is_fetched(self, premarket, age, asked):
+    @pytest.mark.parametrize("premarket", [False, True], ids=["after the close", "before the open"])
+    def test_outside_the_regular_session_no_listing_is_asked_for_however_old_its_price(self, premarket):
         self.open, self.premarket = False, premarket
-        self._seed(age)
+        self._seed(3 * 86400)
         _mw._request_fallback_quotes([self.TICKER])
         self.queued.pop()()
-        assert len(self.asked) == asked
+        assert self.asked == [] and _read_cache(self.TICKER)["price"] == 99.0
+
+    def test_a_round_the_close_overtakes_writes_nothing(self, monkeypatch):
+        self._seed(600)
+
+        def answer_after_the_close(dataset, tickers):
+            self.open = False
+            return self._answer(dataset, tickers)
+
+        monkeypatch.setattr(_mw.router, "get_background", answer_after_the_close)
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        assert self.asked == [[self.TICKER]]
+        assert _read_cache(self.TICKER)["price"] == 99.0 and _provenance_rows(self.TICKER) == {}
 
     def test_a_yahoo_quote_written_during_the_round_is_kept(self, monkeypatch):
         self._seed(600)
@@ -558,19 +569,6 @@ class TestQuoteFallback:
         _mw._request_fallback_quotes([self.TICKER])
         self.queued.pop()()
         assert _read_cache(self.TICKER)["price"] == 99.0
-
-    def test_after_the_close_the_after_hours_quote_already_stored_is_left_alone(self):
-        self.open = False
-        self._seed(2 * 3600)
-        conn = _conn()
-        conn.execute("UPDATE market_pulse_cache SET extended_price = 98.0, extended_session = 'post' WHERE ticker = ?", (self.TICKER,))
-        conn.commit()
-        conn.close()
-        _mw._request_fallback_quotes([self.TICKER])
-        self.queued.pop()()
-        row = _read_cache(self.TICKER)
-        assert (row["price"], row["extended_price"]) == (101.0, 98.0)
-        assert _provenance_rows(self.TICKER) == {"price": "finviz"}
 
     def test_the_next_yahoo_quote_takes_the_label_away(self):
         self._seed(600)
