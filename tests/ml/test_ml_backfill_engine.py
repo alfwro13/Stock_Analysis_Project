@@ -138,6 +138,41 @@ class TestMLBackfillResume:
         assert "AAPL" not in fetched
         assert "MSFT" in fetched
 
+    def test_second_run_on_the_same_day_processes_every_ticker(self):
+        assert _run_backfill_mocked(["AAPL", "MSFT"]) == ["AAPL", "MSFT"]
+        assert _run_backfill_mocked(["MSFT", "NVDA"]) == ["MSFT", "NVDA"]
+        conn = None
+        try:
+            conn = _db_module.get_connection()
+            rows = conn.execute("SELECT status FROM quant_scan_states WHERE scan_type = 'ml_backfill'").fetchall()
+        finally:
+            if conn:
+                conn.close()
+        assert [r["status"] for r in rows] == ["COMPLETED"]
+
+    def test_fatal_error_is_raised_and_notified_after_the_open_transaction_ends(self):
+        from ml.ml_backfill_engine import run_historical_backfill
+        opened, open_at_notify = [], []
+
+        def _connect():
+            opened.append(_db_module.get_connection())
+            return opened[-1]
+
+        def _fail_inside_a_transaction():
+            opened[0].execute("UPDATE quant_scan_states SET status = status WHERE scan_type = 'ml_backfill'")
+            assert opened[0].in_transaction
+            raise RuntimeError("boom")
+
+        with (
+            patch("ml.ml_backfill_engine.get_connection", side_effect=_connect),
+            patch("ml.ml_backfill_engine.download_spy_benchmark", side_effect=_fail_inside_a_transaction),
+            patch("ml.ml_backfill_engine.log_notification",
+                  side_effect=lambda kind, text: open_at_notify.append((kind, opened[0].in_transaction))),
+            pytest.raises(RuntimeError, match="boom"),
+        ):
+            run_historical_backfill(["AAPL"])
+        assert open_at_notify == [("Error", False)]
+
     def test_empty_ticker_list_returns_without_state(self):
         from ml.ml_backfill_engine import run_historical_backfill
         run_historical_backfill([])
