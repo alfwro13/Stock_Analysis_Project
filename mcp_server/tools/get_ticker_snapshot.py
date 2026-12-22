@@ -338,7 +338,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
     stored_earnings = earnings_reading.get("next_earnings_date")
     earnings_date = upcoming_iso_date(stored_earnings)
     if is_iso_date(stored_earnings) and earnings_date is None:
-        missing.append(f"Yahoo has no current earnings date for this ticker: the last one stored ({stored_earnings}) is in the past")
+        missing.append(f"No source has a current earnings date for this ticker: the last one stored ({stored_earnings}) is in the past")
     next_earnings = None
     if covered:
         next_earnings = {"as_of": None if signals_epoch is None else iso_utc(signals_epoch), "date": earnings_date}
