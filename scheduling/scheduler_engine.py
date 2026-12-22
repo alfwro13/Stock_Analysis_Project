@@ -1546,7 +1546,7 @@ from scheduling.scheduler_jobs import (
     run_weekend_universe_routine, run_index_scraper, run_fundamentals_profiler,
     run_universe_deep_sync_job, run_ml_backfill, run_ml_training, run_ml_inference,
     run_macro_calendar_update, run_macro_actuals_fill, run_central_bank_nlp_check, run_macro_data_update, run_macro_model_training_job,
-    run_xray_risk_cache_job, run_risk_orchestrator_job, run_risk_orchestrator_digest_job, run_anomaly_training_job, run_intraday_dip_scan,
+    run_xray_risk_cache_job, run_risk_orchestrator_job, run_risk_orchestrator_digest_job, run_anomaly_training_job, run_universe_quant_scan, run_intraday_dip_scan,
     run_intraday_dip_reset, _build_contagion_feed_text, _build_contagion_message,
     run_ai_contagion_job, run_trap_monitor_job, run_trap_accuracy_fill_job,
     run_bubble_radar_job, run_pairs_spread_monitor_job, run_pairs_spread_universe_scan,

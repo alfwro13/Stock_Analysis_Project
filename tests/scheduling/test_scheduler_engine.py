@@ -500,11 +500,66 @@ class TestResumeInterruptedScans:
     def test_resume_check_hands_the_weekend_routine_to_its_own_marker(self):
         _seed_scan_state('universe', 'IN_PROGRESS')
         with patch("scheduling.scheduler_jobs.resume_interrupted_weekend_universe_routine", return_value=False) as marker_check, \
+             patch("scheduling.scheduler_jobs._run_tracked_job"), \
              patch("scheduling.scheduler_jobs.run_weekend_universe_routine") as mock_fn:
             resume_interrupted_scans()
             import time; time.sleep(0.05)
             marker_check.assert_called_once_with()
             mock_fn.assert_not_called()
+
+    def test_interrupted_manual_universe_scan_resumes_without_the_routine(self):
+        _seed_scan_state('universe', 'IN_PROGRESS', last_ticker='VOD.L')
+        with patch("scheduling.scheduler_jobs.get_universe_tickers", return_value=['VOD.L', 'ZTS']), \
+             patch("scheduling.scheduler_jobs.run_weekend_universe_routine") as routine, \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan") as scan:
+            resume_interrupted_scans()
+            _wait_for_call(scan)
+        scan.assert_called_once_with(['VOD.L', 'ZTS'], scan_type='universe')
+        routine.assert_not_called()
+
+    @pytest.mark.parametrize("routine_resumes", [True, False], ids=["routine resumed", "routine past its window"])
+    def test_a_scan_that_belongs_to_the_routine_is_not_resumed_on_its_own(self, routine_resumes):
+        _seed_scan_state('universe', 'IN_PROGRESS')
+        _seed_scan_state('universe_routine', 'IN_PROGRESS')
+        with patch("scheduling.scheduler_jobs.resume_interrupted_weekend_universe_routine", return_value=routine_resumes), \
+             patch("scheduling.scheduler_jobs._run_tracked_job") as tracked:
+            resume_interrupted_scans()
+            time.sleep(0.05)
+        tracked.assert_not_called()
+
+    def test_a_declined_routine_scan_stays_unresumed_on_a_second_restart(self):
+        today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        _seed_scan_state('universe', 'IN_PROGRESS')
+        _seed_scan_state('universe_routine', 'IN_PROGRESS', scan_date=f"{today} 00:00:00")
+        with patch("scheduling.scheduler_jobs._universe_routine_resume_cutoff", return_value=None), \
+             patch("scheduling.scheduler_jobs._run_tracked_job") as tracked:
+            resume_interrupted_scans()
+            resume_interrupted_scans()
+            time.sleep(0.05)
+        tracked.assert_not_called()
+
+    def test_a_failed_scan_step_of_a_finished_routine_is_not_resumed(self):
+        today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        _seed_scan_state('universe', 'IN_PROGRESS')
+        _seed_scan_state('universe_routine', 'COMPLETED', scan_date=f"{today} 00:00:00")
+        with patch("scheduling.scheduler_jobs._run_tracked_job") as tracked:
+            resume_interrupted_scans()
+            time.sleep(0.05)
+        tracked.assert_not_called()
+
+    @pytest.mark.parametrize("tickers", [["VOD.L"], []], ids=["filled universe", "empty universe"])
+    def test_universe_quant_scan_runner_scans_only_a_filled_universe(self, tickers):
+        with patch("scheduling.scheduler_jobs.get_universe_tickers", return_value=tickers), \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan") as scan:
+            _sched_module.run_universe_quant_scan()
+        assert [c.args[0] for c in scan.call_args_list] == ([tickers] if tickers else [])
+
+    def test_completed_universe_scan_is_not_resumed(self):
+        _seed_scan_state('universe', 'COMPLETED')
+        with patch("scheduling.scheduler_jobs._run_tracked_job") as tracked:
+            resume_interrupted_scans()
+            time.sleep(0.05)
+        tracked.assert_not_called()
 
     def test_deep_sync_stage_present_dispatches_deep_sync(self):
         _seed_scan_state('deep_sync_s1', 'COMPLETED')

@@ -2,7 +2,6 @@ import logging
 import os
 import pandas as pd
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import List, Optional
 
 import time_engine
@@ -13,14 +12,14 @@ from pydantic import BaseModel, Field
 
 from api.deps import job_busy_response, limiter, _error_500, require_step_up
 
-from config import BASE_DIR, DATA_DIR, update_config_atomic
-from db.database import get_connection, get_ml_inference_tickers, get_universe_tickers, log_notification
+from config import BASE_DIR, update_config_atomic
+from db.database import get_connection, get_ml_inference_tickers, log_notification
 from scheduling.scheduler_engine import (
     run_update_pipeline, run_ghostfolio_sync, run_freetrade_sync,
     start_freetrade_enrichment, freetrade_enrichment_running,
     reload_scheduler, run_sentiment_scan, run_index_scraper,
     run_fundamentals_profiler, run_universe_deep_sync_job,
-    run_xray_risk_cache_job, run_anomaly_training_job, record_job_run,
+    run_anomaly_training_job, run_universe_quant_scan, record_job_run,
     run_maintenance_engine, run_manual_job, get_all_job_last_runs,
     scheduler_quiesced, run_universe_csv_import_scan, log_sched_notification, run_tail_risk_scan,
 )
@@ -85,13 +84,6 @@ def bg_execute_earnings_scan():
         run_earnings_vol_scan(tickers)
     finally:
         record_job_run('weekend_earnings_vol_scan_job')
-
-def bg_execute_universe_quant_scan():
-    tickers = get_universe_tickers()
-    if not tickers:
-        logger.warning("Universe is empty. Please trigger a Universe Update first.")
-        return
-    run_daily_quant_scan(tickers, scan_type='universe')
 
 def bg_execute_ml_training():
     try:
@@ -400,7 +392,7 @@ def trigger_universe_quant_scan_endpoint(request: Request, background_tasks: Bac
     busy = job_busy_response("universe_routine_job")
     if busy:
         return busy
-    background_tasks.add_task(run_manual_job, "universe_routine_job", bg_execute_universe_quant_scan)
+    background_tasks.add_task(run_manual_job, "universe_routine_job", run_universe_quant_scan)
     return JSONResponse(content={
         "status": "success",
         "message": "Full Universe Quant Scan initiated in the background. This will take over an hour. Check System Notifications for progress."
