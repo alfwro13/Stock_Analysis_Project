@@ -89,7 +89,7 @@ Every time `quant/quant_signals.py` completes scoring a ticker (as part of the d
 
 Primary key is `(ticker, date)` — re-running the scan on the same day upserts (refreshes) rather than duplicating.
 
-Only tickers with sufficient historical data (≥ 21 days of OHLCV) are logged. Tickers with `INSUFFICIENT DATA` signal are excluded.
+Only tickers with sufficient historical data (≥ 21 days of OHLCV) are logged. Tickers with `INSUFFICIENT DATA` signal are excluded, which includes a history that is a recent dead quote (`quant.indicators.dead_quote_start()`: one repeated close without a trade).
 
 ### Forward Price Lookup (`quant_signals` table)
 

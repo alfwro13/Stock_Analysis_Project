@@ -10,7 +10,7 @@ from typing import Set, List, Dict, Any, Optional, Sequence, Tuple
 from config import HISTORICAL_DIR, INTRADAY_DIR, FUNDAMENTALS_DIR, load_config
 from constants import (
     CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS, SINGLE_TICKER_REFRESH_BUDGET_SECONDS, SINGLE_TICKER_REFRESH_WAITS,
-    UNIVERSE_HISTORY_MIN_BATCH_SECONDS, UNIVERSE_HISTORY_MIN_WRITTEN, UNIVERSE_HISTORY_SETTLE_SECONDS,
+    UNIVERSE_HISTORY_MAX_GAP_REPAIRS, UNIVERSE_HISTORY_MIN_BATCH_SECONDS, UNIVERSE_HISTORY_MIN_WRITTEN, UNIVERSE_HISTORY_SETTLE_SECONDS,
 )
 from db.database import (
     get_connection, get_watchlist_tickers, get_all_account_tickers, get_mutual_fund_tickers, get_registry_spot_future_tickers,
@@ -75,6 +75,7 @@ class DataEngine:
         """Scored tickers outside the nightly set and inside the quant scan scope, so no download feeds a stock_signals row the scan has stopped refreshing; only the Quantamental Analysis Engine's universe step keeps their daily history fresh."""
         ignored_tickers = ignored_tickers_set(load_config())
         nightly = set(self.get_all_tickers())
+        nightly |= set(self.in_scope_fx_pairs(sorted(nightly)))
         scope = QuantEngine._scan_scope()
         return sorted({
             t for t in map(normalize_ticker, get_stock_signal_tickers())
@@ -145,7 +146,10 @@ class DataEngine:
             for ticker, df in ticker_dfs.items():
                 if df is None or df.empty:
                     continue
-                persist_daily_history(ticker, df, live_dfs.get(ticker, pd.DataFrame()))
+                try:
+                    persist_daily_history(ticker, df, live_dfs.get(ticker, pd.DataFrame()))
+                except Exception as e:
+                    logger.error('Storing the daily history of %s failed: %s', ticker, e)
         except Exception as e:
             logger.error('Fatal error during bulk historical download: %s', e)
 
@@ -157,23 +161,42 @@ class DataEngine:
         trips_at_start = trips_seen = yahoo_rate_limit_trips()
         last_started: Optional[float] = None
         written: Set[str] = set()
+        unstorable: Set[str] = set()
+        gapped: Dict[str, pd.DataFrame] = {}
         pending = tickers
         batch_count = 0
         download_total = write_total = wait_total = 0.0
         started = time.monotonic()
-        for attempt in (1, 2):
-            for batch, repair in self._universe_batches(pending):
+        for attempt in ("1", "2", "gaps"):
+            if attempt == "gaps":
+                batches = [(sorted(gapped), True)] if gapped else []
+            else:
+                batches = self._universe_batches(pending)
+            for batch, repair in batches:
                 wait_started = time.monotonic()
                 trips_seen = self._pace_universe_batch(last_started, trips_seen)
                 last_started = time.monotonic()
                 wait_seconds = last_started - wait_started
                 download_seconds = write_seconds = 0.0
                 try:
-                    frames = yahoo_engine.get_price_history(batch, period="2y", interval="1d", force_refresh=True, repair=repair)
+                    frames = yahoo_engine.get_price_history(batch, period="2y", interval="1d", force_refresh=True, repair=repair, dividends=True)
                     download_seconds = time.monotonic() - last_started
                     for ticker, df in frames.items():
-                        if df is not None and not df.empty and persist_daily_history(ticker, df, None):
-                            written.add(ticker)
+                        try:
+                            # In a batch answer a session Yahoo left out of one ticker is a row without a Close.
+                            df = df.dropna(subset=["Close"]) if df is not None else None
+                            if df is None or df.empty:
+                                continue
+                            if attempt == "gaps":
+                                if len(df) > len(gapped[ticker]):
+                                    gapped[ticker] = df
+                            elif not repair and len(gapped) < UNIVERSE_HISTORY_MAX_GAP_REPAIRS and self._lacks_us_sessions(ticker, df):
+                                gapped[ticker] = df
+                            elif persist_daily_history(ticker, df, None):
+                                written.add(ticker)
+                        except Exception as e:
+                            unstorable.add(ticker)
+                            logger.error('Storing the universe history of %s failed: %s', ticker, e)
                     write_seconds = time.monotonic() - last_started - download_seconds
                 except Exception as e:
                     logger.error('Universe history batch failed: %s', e)
@@ -182,13 +205,23 @@ class DataEngine:
                 write_total += write_seconds
                 wait_total += wait_seconds
                 logger.info(
-                    'Universe history batch %d (attempt %d, repair %s): %d tickers, download %.1fs, write %.1fs, pacing wait %.1fs.',
+                    'Universe history batch %d (attempt %s, repair %s): %d tickers, download %.1fs, write %.1fs, pacing wait %.1fs.',
                     batch_count, attempt, 'on' if repair else 'off', len(batch), download_seconds, write_seconds, wait_seconds,
                 )
-            pending = [t for t in pending if t not in written]
-            if not pending or attempt == 2:
-                break
-            logger.info('Retrying %s universe assets that came back without history...', len(pending))
+            if attempt == "1":
+                pending = [t for t in pending if t not in written and t not in gapped]
+                if pending:
+                    logger.info('Retrying %s universe assets that came back without history...', len(pending))
+            elif attempt == "2" and gapped:
+                logger.info('Asking again with repair for %s universe assets whose history lacks sessions...', len(gapped))
+        for ticker, df in gapped.items():
+            try:
+                if persist_daily_history(ticker, df, None):
+                    written.add(ticker)
+            except Exception as e:
+                unstorable.add(ticker)
+                logger.error('Storing the universe history of %s failed: %s', ticker, e)
+        pending = [t for t in tickers if t not in written]
         elapsed = time.monotonic() - started
         logger.info(
             'Universe history timing: %d batches, download %.0fs, write %.0fs, pacing wait %.0fs, total %.0fs, %.2fs per asset.',
@@ -198,13 +231,22 @@ class DataEngine:
         self._report_universe_history(len(written), len(tickers), pending, rate_limit_pauses)
         if not rate_limit_pauses and len(written) / len(tickers) >= UNIVERSE_HISTORY_MIN_WRITTEN:
             try:
-                profile_engine.record_universe_history_night(pending)
+                # A ticker Yahoo answered but this app could not store earns no strike.
+                profile_engine.record_universe_history_night([t for t in pending if t not in unstorable])
             except Exception as e:
                 logger.error('Counting unwritten universe history tickers failed: %s', e)
 
     @staticmethod
+    def _lacks_us_sessions(ticker: str, df: pd.DataFrame) -> bool:
+        """True when Yahoo's answer leaves out New York sessions between its own first and last bar: without repair it drops real trading days of some US tickers, and the repaired download rebuilds them from hourly bars."""
+        if ticker.startswith('^') or '=' in ticker:
+            return False
+        first, last = df.index[0].date(), df.index[-1].date()
+        return not set(time_engine.exchange_sessions('NYSE', first, last)) <= set(df.index.date)
+
+    @staticmethod
     def _universe_batches(tickers: List[str]) -> List[Tuple[List[str], bool]]:
-        """Batches of tickers with whether yfinance repair applies: only listings outside the US (a ticker with a suffix) need it (London pence/pound unit flips, wrong bars on European lines) and it makes a batch about 4x slower, so they never share a batch with US ones."""
+        """Batches of tickers with whether yfinance repair applies: on the first download only listings outside the US (a ticker with a suffix) need it (London pence/pound unit flips, wrong bars on European lines) and it makes a batch about 4x slower, so they never share a batch with US ones."""
         suffixed = [t for t in tickers if '.' in t]
         us = [t for t in tickers if '.' not in t]
         return [
@@ -485,7 +527,9 @@ def refresh_single_ticker(ticker: str) -> list:
         finally:
             if conn:
                 conn.close()
-        return ("done", None) if outcome == "written" else ("skipped", "too little price history")
+        if outcome == "written":
+            return "done", None
+        return "skipped", "price history is a dead quote" if outcome == "dead_quote" else "too little price history"
 
     def analysis():
         if not has_history:

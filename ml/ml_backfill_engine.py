@@ -7,7 +7,7 @@ import pandas as pd
 
 from data_sources import bar_fills
 from data_engine import DataEngine, load_or_fetch_daily_history
-from quant.indicators import NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame
+from quant.indicators import NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame, dead_quote_start
 from db.database import get_connection, log_notification, stamp_scores_from_history
 
 logger = logging.getLogger(__name__)
@@ -130,6 +130,9 @@ _QUANT_FLAG_COLUMNS = frozenset({'volume_surge', 'bullish_cross'})
 
 def quant_history_records(ticker: str, df: pd.DataFrame, spy_df: Optional[pd.DataFrame]) -> List[Tuple]:
     df = df.dropna(subset=['Close', 'Volume', 'High', 'Low'])
+    dead_from = dead_quote_start(df)
+    if dead_from is not None:
+        df = df.iloc[:dead_from + 1]
 
     if len(df) < 252:
         logger.debug("Skipping %s: insufficient data (%d rows < 252).", ticker, len(df))

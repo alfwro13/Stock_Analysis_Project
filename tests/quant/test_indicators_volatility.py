@@ -9,7 +9,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from quant.indicators import compute_true_range, compute_bollinger_bands, compute_keltner_channel_series
+from constants import DEAD_QUOTE_LOOKBACK_BARS, DEAD_QUOTE_MIN_BARS
+from quant.indicators import compute_true_range, compute_bollinger_bands, compute_keltner_channel_series, dead_quote_start
 
 
 def _make_ohlcv(n: int = 100, seed: int = 42) -> pd.DataFrame:
@@ -96,3 +97,28 @@ class TestComputeKeltnerChannelSeries:
         # (min_periods=window), unlike a bare .ewm() call which starts from bar 0.
         expected_ema = df["Close"].ewm(span=20, min_periods=20, adjust=False).mean()
         pd.testing.assert_series_equal(kc["mid"], expected_ema, check_names=False)
+
+
+class TestDeadQuoteStart:
+    @staticmethod
+    def _frame(closes, volumes):
+        index = pd.bdate_range("2026-01-05", periods=len(closes))
+        return pd.DataFrame({"Close": closes, "Volume": volumes}, index=index, dtype=float)
+
+    def test_a_dead_quote_that_ends_the_history_or_ended_recently_is_found(self):
+        dead = [264.98] * DEAD_QUOTE_MIN_BARS
+        closes, volumes = [250.0 + i for i in range(10)] + dead, [100.0] * 10 + [0.0] * len(dead)
+        assert dead_quote_start(self._frame(closes, volumes)) == 10
+        assert dead_quote_start(self._frame(closes + [451.86, 451.64, 635.75], volumes + [0.0, 111.0, 51.0])) == 10
+
+    def test_it_lifts_once_enough_bars_follow(self):
+        def after(bars):
+            return self._frame([264.98] * 30 + [600.0 + i for i in range(bars)], [0.0] * 30 + [50.0] * bars)
+        assert dead_quote_start(after(DEAD_QUOTE_LOOKBACK_BARS)) == 0
+        assert dead_quote_start(after(DEAD_QUOTE_LOOKBACK_BARS + 1)) is None
+
+    def test_a_short_run_moving_quotes_and_traded_flat_closes_are_not_dead(self):
+        n = DEAD_QUOTE_MIN_BARS
+        assert dead_quote_start(self._frame([10.0 + i for i in range(20)] + [5.0] * (n - 1), [9.0] * 20 + [0.0] * (n - 1))) is None
+        assert dead_quote_start(self._frame([1.2 + i / 1000 for i in range(60)], [0.0] * 60)) is None
+        assert dead_quote_start(self._frame([10.0] * 60, [7.0] * 60)) is None

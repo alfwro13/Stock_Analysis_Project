@@ -7,7 +7,7 @@ from typing import List
 import pandas as pd
 from constants import QUANT_SCAN_MIN_BARS
 from data_engine import load_or_fetch_daily_history
-from quant.indicators import NEWEST_BAR_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame
+from quant.indicators import NEWEST_BAR_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame, dead_quote_start
 from ml.ml_backfill_engine import download_spy_benchmark
 
 from db.database import get_connection, log_notification, stamp_scores_from_history
@@ -20,7 +20,7 @@ def _latest(row, column):
 
 
 def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
-    """Upserts one ticker's quant_signals row for its newest bar; the caller commits. Returns written, no_history or short_history."""
+    """Upserts one ticker's quant_signals row for its newest bar; the caller commits. Returns written, no_history, short_history or dead_quote."""
     df = load_or_fetch_daily_history(ticker, read_only=read_only)
     if df is None or df.empty:
         logger.log(logging.DEBUG if read_only else logging.WARNING, "No OHLCV data returned for %s. Skipping.", ticker)
@@ -30,6 +30,9 @@ def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
 
     if len(df) < QUANT_SCAN_MIN_BARS:
         return "short_history"
+
+    if dead_quote_start(df) is not None:
+        return "dead_quote"
 
     latest = compute_quant_indicator_frame(df, spy_df).iloc[-1]
 
@@ -154,6 +157,7 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
         # Fetched once per scan (not per ticker) — shared source for rel_strength_5d/20d below.
         spy_df = download_spy_benchmark()
         short_history = []
+        dead_quotes = []
         no_history = 0
 
         for i in range(start_idx, total_tickers):
@@ -167,6 +171,9 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
                     continue
                 if outcome == "short_history":
                     short_history.append(ticker)
+                    continue
+                if outcome == "dead_quote":
+                    dead_quotes.append(ticker)
                     continue
                 cursor.execute("UPDATE quant_scan_states SET last_processed_ticker = ? WHERE scan_date = ? AND scan_type = ?", (ticker, today_str, scan_type))
                 conn.commit()
@@ -189,6 +196,9 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
         if short_history:
             logger.info("Quant scan '%s' skipped %d ticker(s) with fewer than %d daily bars (SMA-200 needs them): %s",
                         scan_type, len(short_history), QUANT_SCAN_MIN_BARS, ", ".join(short_history))
+        if dead_quotes:
+            logger.info("Quant scan '%s' skipped %d ticker(s) whose recent history is a dead quote (one repeated close without a trade): %s",
+                        scan_type, len(dead_quotes), ", ".join(dead_quotes))
 
         cursor.execute("UPDATE quant_scan_states SET status = 'COMPLETED' WHERE scan_date = ? AND scan_type = ?", (today_str, scan_type))
         conn.commit()

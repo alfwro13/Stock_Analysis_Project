@@ -14,7 +14,7 @@ import sqlite3
 from data_sources import bar_fills
 from db import schema as db_schema
 from db.database import get_connection
-from ops.price_repair_engine import clean_stored_bar_artifacts
+from ops.price_repair_engine import PriceRepairError, clean_stored_bar_artifacts
 
 pytestmark = pytest.mark.restore_tables("quant_signals", "data_migrations", "daily_history_cuts")
 
@@ -121,6 +121,68 @@ class TestTrimListingBreak:
     def test_fx_frames_with_no_volume_are_never_trimmed(self):
         df = _bars(list(np.linspace(1.2, 1.3, 40)), volume=0.0)
         assert writer.trim_listing_break("TEST", df) is df
+
+
+class TestDropOffScaleBars:
+    """Shapes seen on prod: a London day without a trade sent as one flat zero-volume bar in another currency's scale (IQEX.L, TRSG.L, ESJS.L)."""
+
+    def _with_spike(self, after, spike=603.22, spike_volume=0.0):
+        volumes = [100.0] * 5 + [spike_volume] + [100.0] * len(after)
+        return _bars([512.0, 508.0, 509.0, 504.0, 506.0, spike, *after], volume=volumes)
+
+    def test_a_spike_the_next_bar_reverts_is_dropped(self):
+        df = self._with_spike([517.0, 515.0])
+        assert writer.drop_off_scale_bars("IQEX.L", df)["Close"].tolist() == [512.0, 508.0, 509.0, 504.0, 506.0, 517.0, 515.0]
+
+    def test_the_newest_bar_is_held_back_until_the_next_one_confirms_it(self):
+        assert writer.drop_off_scale_bars("ESJS.L", self._with_spike([]))["Close"].iloc[-1] == 506.0
+        confirmed = self._with_spike([605.0])
+        assert writer.drop_off_scale_bars("ESJS.L", confirmed) is confirmed
+
+    def test_an_untraded_bar_after_a_dropped_spike_is_judged_against_the_last_good_close(self):
+        df = _bars([500.0, 502.0, 670.0, 503.0, 504.0], volume=[10.0, 10.0, 0.0, 0.0, 10.0])
+        assert writer.drop_off_scale_bars("XWMS.L", df)["Close"].tolist() == [500.0, 502.0, 503.0, 504.0]
+
+    @pytest.mark.parametrize("ticker", ["^VIX", "SPIKE", "SAP.DE"])
+    def test_only_london_tickers_are_cleaned(self, ticker):
+        df = self._with_spike([517.0])
+        assert writer.drop_off_scale_bars(ticker, df) is df
+
+    def test_a_traded_spike_and_a_bar_with_a_range_are_kept(self):
+        traded = self._with_spike([517.0], spike_volume=5.0)
+        assert writer.drop_off_scale_bars("IQEX.L", traded) is traded
+        ranged = self._with_spike([517.0])
+        ranged.loc[ranged.index[5], "High"] = 610.0
+        assert writer.drop_off_scale_bars("IQEX.L", ranged) is ranged
+
+    def test_a_small_move_without_a_trade_is_kept(self):
+        df = self._with_spike([517.0], spike=506.0 * 1.14)
+        assert writer.drop_off_scale_bars("IQEX.L", df) is df
+
+    def test_prepare_daily_history_applies_it(self):
+        with patch("daily_history_writer.time_engine.is_market_open", return_value=False):
+            assert 603.22 not in writer.prepare_daily_history("IQEX.L", self._with_spike([517.0]), None)["Close"].tolist()
+
+
+def test_a_dividend_booked_on_a_dropped_day_moves_to_the_next_bar():
+    df = _bars([500.0, 502.0, 670.0, 503.0], volume=[10.0, 10.0, 0.0, 10.0])
+    df["Dividends"] = [0.0, 0.0, 4.5, 0.0]
+
+    cleaned = writer.drop_off_scale_bars("IQEX.L", df)
+
+    assert cleaned["Close"].tolist() == [500.0, 502.0, 503.0]
+    assert cleaned["Dividends"].tolist() == [0.0, 0.0, 4.5]
+    assert df["Dividends"].tolist() == [0.0, 0.0, 4.5, 0.0]
+
+
+def test_a_spike_stored_from_a_one_bar_answer_goes_when_the_next_bar_reverts_it(tmp_path):
+    history = _bars([500.0, 502.0, 504.0, 506.0, 508.0])
+    path = tmp_path / "IQEX.L.parquet"
+    history.to_parquet(path)
+    spike = _bars([670.0], volume=0.0, start=str((history.index[-1] + pd.offsets.BDay()).date()))
+    assert writer.write_daily_history(spike, path)["Close"].iloc[-1] == 670.0
+    reverted = _bars([509.0], start=str((spike.index[-1] + pd.offsets.BDay()).date()))
+    assert writer.write_daily_history(reverted, path)["Close"].tolist() == [500.0, 502.0, 504.0, 506.0, 508.0, 509.0]
 
 
 class TestTrimDeadQuote:
@@ -457,6 +519,56 @@ class TestStoredBarCleanup:
         assert _quant_rows("HLTW.L") == []
         assert clean_stored_bar_artifacts(tmp_path) == 0
 
+    def test_an_off_scale_bar_goes_with_its_quant_row_and_the_other_rows_stay(self, tmp_path):
+        closes = _long_series()
+        closes[50] *= 1.3
+        frame = _bars(closes, volume=[0.0 if i == 50 else 100.0 for i in range(len(closes))])
+        frame.to_parquet(tmp_path / "IQEX.L.parquet")
+        bad_day, good_day = (frame.index[i].strftime("%Y-%m-%d") for i in (50, 49))
+        for day in (bad_day, good_day):
+            _seed_quant_row("IQEX.L", day)
+
+        assert clean_stored_bar_artifacts(tmp_path) == 1
+
+        assert frame.index[50] not in pd.read_parquet(tmp_path / "IQEX.L.parquet").index
+        assert [date for date, _ in _quant_rows("IQEX.L")] == [good_day]
+
+    def test_a_dead_quote_history_keeps_its_file_and_loses_the_rows_scored_on_it(self, tmp_path):
+        history = _bars(_long_series(40, 250.0), volume=50_000.0)
+        dead = _bars([264.98] * 30, volume=0.0, start="2026-03-02")
+        rebuilt = _bars([451.86, 451.64, 635.75], volume=[0.0, 111.0, 51.0], start="2026-04-13")
+        pd.concat([history, dead, rebuilt]).to_parquet(tmp_path / "HLTW.L.parquet")
+        for day in ("2026-02-02", "2026-03-20", "2026-04-15"):
+            _seed_quant_row("HLTW.L", day)
+
+        assert clean_stored_bar_artifacts(tmp_path) == 0
+
+        assert len(pd.read_parquet(tmp_path / "HLTW.L.parquet")) == 73
+        assert [date for date, _ in _quant_rows("HLTW.L")] == ["2026-02-02"]
+
+    def test_one_failing_ticker_leaves_its_file_for_the_next_run_and_the_others_are_cleaned(self, tmp_path):
+        closes = _long_series()
+        closes[50] *= 1.3
+        frame = _bars(closes, volume=[0.0 if i == 50 else 100.0 for i in range(len(closes))])
+        for ticker in ("AAAA.L", "BBBB.L"):
+            frame.to_parquet(tmp_path / f"{ticker}.parquet")
+            for i in (49, 50):
+                _seed_quant_row(ticker, frame.index[i].strftime("%Y-%m-%d"))
+        frame.to_parquet(tmp_path / "SPY.parquet")
+
+        def rebuild(ticker, *args, **kwargs):
+            if ticker == "AAAA.L":
+                raise RuntimeError("database is locked")
+
+        with patch("ml.ml_backfill_engine.rebuild_quant_history", side_effect=rebuild), pytest.raises(PriceRepairError):
+            clean_stored_bar_artifacts(tmp_path)
+        assert [len(pd.read_parquet(tmp_path / f"{t}.parquet")) - len(frame) for t in ("AAAA.L", "BBBB.L")] == [0, -1]
+
+        with patch("ml.ml_backfill_engine.rebuild_quant_history") as retried:
+            assert clean_stored_bar_artifacts(tmp_path) == 1
+        assert [c.args[0] for c in retried.call_args_list] == ["AAAA.L"]
+        assert len(pd.read_parquet(tmp_path / "AAAA.L.parquet")) == len(frame) - 1
+
     def test_a_missing_folder_is_a_no_op(self, tmp_path):
         assert clean_stored_bar_artifacts(tmp_path / "absent") == 0
 
@@ -492,6 +604,20 @@ class TestMigrationRunsOnce:
                 db_schema.migrate_db(conn, conn.cursor())
             assert len(pd.read_parquet(tmp_path / "HLTW.L.parquet")) == 1
             assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = 'stored_bar_dead_quotes'").fetchone()[0] == 1
+        finally:
+            conn.close()
+
+    def test_migrate_db_drops_off_scale_bars_once(self, tmp_path):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM data_migrations WHERE name = 'stored_bar_off_scale'")
+            conn.commit()
+            frame = _bars([500.0, 502.0, 670.0, 503.0], volume=[10.0, 10.0, 0.0, 10.0])
+            with patch("db.schema.HISTORICAL_DIR", tmp_path):
+                for expected in (3, 4):
+                    frame.to_parquet(tmp_path / "IQEX.L.parquet")
+                    db_schema.migrate_db(conn, conn.cursor())
+                    assert len(pd.read_parquet(tmp_path / "IQEX.L.parquet")) == expected
         finally:
             conn.close()
 

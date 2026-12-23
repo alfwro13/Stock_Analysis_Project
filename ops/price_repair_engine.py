@@ -15,6 +15,7 @@ from helpers.cache_refresh_helpers import request_cache_refresh
 from config import DATA_DIR, HISTORICAL_DIR
 from constants import DAILY_BAR_COLUMNS
 from db.database import get_connection
+from quant.indicators import dead_quote_start
 from quant.quant_signals import QuantEngine
 from reports.reports_engine import mark_quant_signals_written
 from utils import normalize_ticker, safe_ticker_filename, write_parquet_atomic
@@ -185,15 +186,27 @@ def refresh_downstream(ticker, from_date, history):
     return {"history_rows_rebuilt": history_rows, "portfolio_caches": caches}
 
 
+def _delete_quant_rows(ticker, condition="1 = 1", params=()):
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(f"DELETE FROM quant_signals WHERE ticker = ? AND {condition}", (ticker, *params))
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
 def clean_stored_bar_artifacts(directory):
-    """Cleanup run once per migration marker by db.schema.migrate_db: applies the unit-flip rescale and the listing-break and dead-quote trim to the stored daily bars, then rebuilds the quant_signals rows of each changed ticker that has any (all deleted first when its history was trimmed); SPY comes from the same folder so it never reaches Yahoo. Returns the number of files rewritten."""
-    from daily_history_writer import fix_unit_flips, trim_listing_break
+    """Cleanup run once per migration marker by db.schema.migrate_db: applies the writer's bar cleaning (unit flips, off-scale bars, listing breaks, dead quotes) to the stored daily bars, then rebuilds the quant_signals rows of each changed ticker that has any (all deleted first when the start of its history was trimmed, else those of the dropped days). A history that is still a dead quote loses its rows after its first dead bar; SPY comes from the same folder so it never reaches Yahoo. Returns the number of files rewritten."""
+    from daily_history_writer import clean_bars
     from ml.ml_backfill_engine import rebuild_quant_history, spy_benchmark_frame
 
     directory = Path(directory)
     spy = None
     spy_failed = False
     rewritten = 0
+    failed = []
     for path in sorted(directory.glob("*.parquet")):
         ticker = path.stem
         if ticker.endswith("_BASELINE"):
@@ -205,31 +218,41 @@ def clean_stored_bar_artifacts(directory):
             continue
         if not set(BAR_FIELDS) <= set(df.columns):
             continue
-        fixed = trim_listing_break(ticker, fix_unit_flips(ticker, df))
-        if fixed is df:
-            continue
-        write_parquet_atomic(fixed, path)
-        rewritten += 1
-        conn = None
         try:
-            conn = get_connection()
-            has_rows = conn.execute("SELECT 1 FROM quant_signals WHERE ticker = ? LIMIT 1", (ticker,)).fetchone() is not None
-            if has_rows and len(fixed) < len(df):
-                conn.execute("DELETE FROM quant_signals WHERE ticker = ?", (ticker,))
-                conn.commit()
-        finally:
-            if conn:
-                conn.close()
-        if not has_rows:
-            continue
-        if spy is None and not spy_failed:
+            fixed = clean_bars(ticker, df)
+            dead_from = dead_quote_start(fixed)
+            if dead_from is not None:
+                _delete_quant_rows(ticker, "date > ?", (fixed.index[dead_from].strftime("%Y-%m-%d"),))
+            if fixed is df:
+                continue
+            conn = None
             try:
-                spy = spy_benchmark_frame(pd.read_parquet(directory / "SPY.parquet"))
-            except (OSError, ValueError, KeyError) as e:
-                spy_failed = True
-                logger.warning("SPY history unavailable, quant_signals rows of changed tickers are left for the next backfill: %s", e)
-        if spy is not None:
-            rebuild_quant_history(ticker, fixed, "", spy_df=spy)
+                conn = get_connection()
+                has_rows = conn.execute("SELECT 1 FROM quant_signals WHERE ticker = ? LIMIT 1", (ticker,)).fetchone() is not None
+            finally:
+                if conn:
+                    conn.close()
+            if has_rows and fixed.index[0] > df.index[0]:
+                _delete_quant_rows(ticker)
+            elif has_rows:
+                for day in df.index.difference(fixed.index).strftime("%Y-%m-%d"):
+                    _delete_quant_rows(ticker, "date = ?", (day,))
+            rebuild = has_rows and dead_from is None
+            if rebuild and spy is None and not spy_failed:
+                try:
+                    spy = spy_benchmark_frame(pd.read_parquet(directory / "SPY.parquet"))
+                except (OSError, ValueError, KeyError) as e:
+                    spy_failed = True
+                    logger.warning("SPY history unavailable, quant_signals rows of changed tickers are left for the next backfill: %s", e)
+            if rebuild and spy is not None:
+                rebuild_quant_history(ticker, fixed, "", spy_df=spy)
+            write_parquet_atomic(fixed, path)
+            rewritten += 1
+        except Exception:
+            logger.exception("Stored daily bars of %s could not be cleaned", ticker)
+            failed.append(ticker)
+    if failed:
+        raise PriceRepairError(f"{len(failed)} stored history file(s) could not be cleaned: {', '.join(failed[:10])}")
     return rewritten
 
 

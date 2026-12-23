@@ -331,7 +331,7 @@ class TestGetPriceHistory:
 
     @patch("data_sources.yahoo_engine.yf.download")
     @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
-    def test_dividend_actions_are_requested_only_with_repair(self, mock_ctx, mock_dl):
+    def test_dividend_actions_are_requested_with_repair_or_on_request(self, mock_ctx, mock_dl):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
         mock_dl.return_value = _yf_multi_df(["AAPL"])
@@ -340,6 +340,9 @@ class TestGetPriceHistory:
         assert mock_dl.call_args.kwargs["actions"] is False
         self.eng.get_price_history(["MSFT"], repair=True)
         assert mock_dl.call_args.kwargs["actions"] is True
+        self.eng.get_price_history(["AAPL"], dividends=True)
+        assert mock_dl.call_count == 3, "the plain answer cached above has no dividends"
+        assert mock_dl.call_args.kwargs["actions"] is True and mock_dl.call_args.kwargs["repair"] is False
 
     @patch("data_sources.yahoo_engine.yf.download")
     @patch("data_sources.yahoo_engine.yahoo_connection_boundary")

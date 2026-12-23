@@ -493,3 +493,18 @@ class TestNewestBarLevelsAndWeek52:
         newest = rows[dates[-1]]
         assert newest["vp_poc"] != -1.0 and newest["kc_z_score"] != -9.5
         assert newest["week52_pct"] is not None
+
+
+def test_no_history_rows_are_computed_on_a_dead_quote():
+    """The Quant Scan writes no row for such a ticker, so a backfill must not bring them back."""
+    from ml.ml_backfill_engine import quant_history_records, spy_benchmark_frame
+
+    index = pd.bdate_range("2024-01-01", periods=343)
+    close = np.concatenate([100.0 + np.sin(np.arange(300)), np.full(40, 264.98), [451.86, 451.64, 635.75]])
+    volume = np.concatenate([np.full(300, 1000.0), np.zeros(41), [111.0, 51.0]])
+    df = pd.DataFrame({"Open": close, "High": close + 1, "Low": close - 1, "Close": close, "Volume": volume}, index=index)
+    spy = spy_benchmark_frame(pd.DataFrame({"Close": np.linspace(400.0, 500.0, 343)}, index=index))
+
+    days = [record[1] for record in quant_history_records("HLTW.L", df, spy)]
+
+    assert days and days[-1] == index[300].strftime("%Y-%m-%d")

@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import ta
 
-from constants import WEEK52_MIN_BARS
+from constants import DEAD_QUOTE_LOOKBACK_BARS, DEAD_QUOTE_MIN_BARS, WEEK52_MIN_BARS
 
 RSI_WINDOW: int = 14
 MACD_FAST: int = 12
@@ -16,6 +16,20 @@ MACD_SIGNAL_WINDOW: int = 9
 ATR_WINDOW: int = 14
 VOL_SMA_WINDOW: int = 20
 VOLUME_SURGE_MULTIPLIER: float = 1.5
+
+
+def dead_quote_start(df: pd.DataFrame) -> Optional[int]:
+    """Position of the first bar of a dead quote (DEAD_QUOTE_MIN_BARS or more zero-volume bars at one close) that ended within the newest DEAD_QUOTE_LOOKBACK_BARS bars, else None. Any price after it, real or rebuilt by yfinance's repair, reads as a run of pure gains or losses, so such a history is not scored."""
+    if "Volume" not in df.columns or len(df) < DEAD_QUOTE_MIN_BARS:
+        return None
+    close = df["Close"].to_numpy(float)
+    untraded = df["Volume"].to_numpy(float) == 0
+    same = np.concatenate(([False], untraded[1:] & untraded[:-1] & np.isclose(close[1:], close[:-1], rtol=1e-9, atol=0.0)))
+    starts = np.flatnonzero(~same)
+    ends = np.append(starts[1:], len(df))
+    recent = ends >= len(df) - DEAD_QUOTE_LOOKBACK_BARS
+    dead = np.flatnonzero(recent & (ends - starts >= DEAD_QUOTE_MIN_BARS))
+    return int(starts[dead[-1]]) if dead.size else None
 
 
 def compute_rsi(close: pd.Series, window: int = RSI_WINDOW) -> pd.Series:
