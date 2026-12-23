@@ -576,11 +576,23 @@ class TestUndo:
         assert state()["active"] is False
         assert error_text(call(mcp_client, "change_dip_radar", {"action": "start", "ticker": TICKER, "days": 2})) == writes._CAP_TEXT["changes_per_day"]
 
+    def test_an_undo_of_a_stop_keeps_the_start_date(self, mcp_client, watched, dip_on):
+        from db.database import get_connection
+        start(mcp_client, days=3)
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE intraday_monitors SET date_added = '2020-01-02' WHERE ticker = ?", (TICKER,))
+            conn.commit()
+            undo(mcp_client, stop(mcp_client)["change_id"])
+            assert conn.execute("SELECT date_added FROM intraday_monitors WHERE ticker = ?", (TICKER,)).fetchone()[0] == "2020-01-02"
+        finally:
+            conn.close()
+
     def test_an_undo_of_a_stop_is_refused_once_the_old_expiry_has_passed(self, mcp_client, watched, dip_on, clock):
         run_operator_monitor(offset=0)
         changed = stop(mcp_client)
         clock["now"] += timedelta(days=1)
-        assert error_text(call(mcp_client, "undo_change", {"change_id": changed["change_id"]})) == writes.CHANGED
+        assert error_text(call(mcp_client, "undo_change", {"change_id": changed["change_id"]})) == writes.UNDO_STALE
         assert state()["active"] is False
 
     def test_a_repeated_undo_is_refused(self, mcp_client, watched, dip_on):
@@ -591,13 +603,13 @@ class TestUndo:
     def test_an_undo_after_the_monitor_changed_is_refused(self, mcp_client, watched, dip_on):
         change_id = start(mcp_client, days=3)["change_id"]
         IntradayBottomEngine().start_monitor(TICKER, day(8), USER_ACTIVATED_BY)
-        assert error_text(call(mcp_client, "undo_change", {"change_id": change_id})) == writes.CHANGED
+        assert error_text(call(mcp_client, "undo_change", {"change_id": change_id})) == writes.UNDO_STALE
         assert state()["expire_date"] == day(8)
 
     def test_an_undo_after_a_manual_stop_is_refused(self, mcp_client, watched, dip_on):
         change_id = start(mcp_client)["change_id"]
         IntradayBottomEngine().stop_monitor(TICKER)
-        assert error_text(call(mcp_client, "undo_change", {"change_id": change_id})) == writes.CHANGED
+        assert error_text(call(mcp_client, "undo_change", {"change_id": change_id})) == writes.UNDO_STALE
 
     def test_the_undo_row_is_listed_in_the_undo_group(self):
         assert writes.KIND_GROUPS["dip_radar"] == ("dip_radar_start", "dip_radar_stop")
@@ -629,10 +641,12 @@ class TestUndoGate:
             config_state["MCP_WRITES_ENABLED"] = False
             assert error_text(call(mcp_client, "undo_change", {"change_id": added["change_id"]})) == writes.NOT_ENABLED
 
-    def test_an_unknown_change_id_is_refused_whatever_the_switches(self, mcp_client, dip_on, config_state):
-        assert error_text(call(mcp_client, "undo_change", {"change_id": "ABCDEFGHJK"})) == writes.NOT_ENABLED
-        config_state["MCP_WRITES_ENABLED"] = True
+    def test_an_unknown_change_id_is_not_undoable_while_either_switch_is_on(self, mcp_client, dip_on, config_state):
         assert error_text(call(mcp_client, "undo_change", {"change_id": "ABCDEFGHJK"})) == writes.NOT_UNDOABLE
+        config_state.update(MCP_WRITES_ENABLED=True, MCP_DIP_RADAR_ENABLED=False)
+        assert error_text(call(mcp_client, "undo_change", {"change_id": "ABCDEFGHJK"})) == writes.NOT_UNDOABLE
+        config_state["MCP_WRITES_ENABLED"] = False
+        assert error_text(call(mcp_client, "undo_change", {"change_id": "ABCDEFGHJK"})) == writes.NOT_ENABLED
 
 
 class TestSettingsUndo:
@@ -679,7 +693,7 @@ class TestSettingsUndo:
         change_id = start(mcp_client, days=2)["change_id"]
         IntradayBottomEngine().start_monitor(TICKER, day(9), USER_ACTIVATED_BY)
         response = self.dash_undo(client, auth_cookies, change_id)
-        assert response.status_code == 409 and response.json()["message"] == writes.CHANGED
+        assert response.status_code == 409 and response.json()["message"] == writes.UNDO_STALE
         assert state()["expire_date"] == day(9)
 
     def test_the_rows_are_listed_under_the_dip_radar_filter_and_are_undoable(self, client, auth_cookies, mcp_client, watched, dip_on):

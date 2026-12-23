@@ -516,8 +516,8 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Back-fill:** `risk.bubble_radar_engine._backfill_outcomes()` runs on every scan and fills forward prices once sufficient time has elapsed.
 
 #### `intraday_monitors`
-* **Purpose:** Active dip-radar watch list — one row per ticker armed for today's session.
-* **Key Columns:** `ticker` (PK), `date_added`, `expire_date`, `is_active`, `activated_by` (`user` for a monitor started in the dashboard, `mcp` for one started by the connected assistant over MCP; the MCP Server and the dashboard routes write through `IntradayBottomEngine.start_monitor()` / `stop_monitor()`). The alert of an `mcp` monitor re-arms at each session close until `expire_date`, a `user` monitor's alert fires once per arming.
+* **Purpose:** Dip Radar watch list — one row per monitored ticker.
+* **Key Columns:** `ticker` (PK), `date_added` (the day the monitor started; an extension and the undo of a stop keep it), `expire_date`, `is_active`, `activated_by` (`user` for a monitor started in the dashboard, `mcp` for one started by the connected assistant over MCP; the MCP Server and the dashboard routes write through `IntradayBottomEngine.start_monitor()` / `stop_monitor()`). The alert of an `mcp` monitor re-arms at each session close until `expire_date`, a `user` monitor's alert fires once per arming.
 * **Ticker format:** writers refuse a ticker that fails `utils.is_valid_ticker()` (1-64 characters from `A-Za-z0-9^.=_-`, case kept) — the stored value becomes a file name in the per-ticker engines, which also build every path through `utils.safe_ticker_filename()`.
 
 #### `intraday_monitor_results`

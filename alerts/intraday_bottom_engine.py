@@ -252,8 +252,8 @@ class IntradayBottomEngine:
             return {"active": False, "expire_date": None, "activated_by": None}
         return {"active": True, "expire_date": row["expire_date"], "activated_by": row["activated_by"]}
 
-    def start_monitor(self, ticker: str, expire_date: str, activated_by: str, arm: bool = True) -> None:
-        """The one write that switches a ticker's monitor on (or moves its expiry); arms its alert unless told not to."""
+    def start_monitor(self, ticker: str, expire_date: str, activated_by: str, arm: bool = True, resume: bool = False) -> None:
+        """The one write that switches a ticker's monitor on (or moves its expiry); arms its alert unless told not to. A running monitor keeps its start date, and so does a stopped one with *resume* (the undo of a stop)."""
         conn = None
         try:
             conn = self._get_connection()
@@ -261,11 +261,12 @@ class IntradayBottomEngine:
                 """INSERT INTO intraday_monitors (ticker, date_added, expire_date, is_active, activated_by)
                    VALUES (?, ?, ?, 1, ?)
                    ON CONFLICT(ticker) DO UPDATE SET
-                       date_added   = excluded.date_added,
+                       date_added   = CASE WHEN ? OR (intraday_monitors.is_active = 1 AND intraday_monitors.expire_date >= excluded.date_added)
+                                           THEN intraday_monitors.date_added ELSE excluded.date_added END,
                        expire_date  = excluded.expire_date,
                        is_active    = 1,
                        activated_by = excluded.activated_by""",
-                (ticker, datetime.now(timezone.utc).date().isoformat(), expire_date, activated_by),
+                (ticker, datetime.now(timezone.utc).date().isoformat(), expire_date, activated_by, resume),
             )
             conn.commit()
         finally:

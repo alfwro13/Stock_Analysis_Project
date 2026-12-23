@@ -352,7 +352,7 @@ class TestUndo:
     def test_an_undo_after_a_manual_change_is_refused_and_logged(self, mcp_client, writes_on, watched):
         made = change(mcp_client, "watchlist", low_limit=90.0)
         upsert_holding_price_limit(watched, TICKER, low_limit=95.0)
-        assert error_text(call(mcp_client, "undo_change", {"change_id": made["change_id"]})) == writes.CHANGED
+        assert error_text(call(mcp_client, "undo_change", {"change_id": made["change_id"]})) == writes.UNDO_STALE
         assert stored(watched)["low_limit"] == 95.0
         assert [r for r in log_rows() if r["id"] == made["change_id"]][0]["status"] == "executed"
 

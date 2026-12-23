@@ -56,12 +56,16 @@ class Run:
     cancel: threading.Event = field(default_factory=threading.Event)
 
 
+def _allowed(who: caller_context.Caller) -> bool:
+    """The switch and the connection's own flag, read live: a deleted key or revoked grant is not allowed."""
+    if not load_config().get("MCP_RESEARCH_ENABLED"):
+        return False
+    return keys.research_allowed(who.credential_id) if who.kind == "key" else oauth.grant_research_allowed(who.credential_id)
+
+
 def _caller() -> caller_context.Caller:
     who = caller_context.current.get()
-    if who is None or not load_config().get("MCP_RESEARCH_ENABLED"):
-        raise ToolError(RESEARCH_NOT_ENABLED)
-    allowed = keys.research_allowed(who.credential_id) if who.kind == "key" else oauth.grant_research_allowed(who.credential_id)
-    if not allowed:
+    if who is None or not _allowed(who):
         raise ToolError(RESEARCH_NOT_ENABLED)
     return who
 
@@ -168,6 +172,9 @@ def _research_one(run: Run, item: Item) -> None:
     from scheduling.scheduler_engine import mcp_write_claim
 
     run.cancel.wait(max(0.0, _last_end + MCP_RESEARCH_TICKER_PAUSE_SECONDS - time.monotonic()))
+    if not _allowed(run.who):
+        cancel(run, "research was switched off for this connection", "not_allowed")
+        return
     with mcp_write_claim() as claimed:
         with _lock:
             if item.status != "queued":
@@ -181,6 +188,9 @@ def _research_one(run: Run, item: Item) -> None:
         steps = None
         try:
             research_uk_earnings(item.ticker)
+        except Exception as e:
+            logger.error("LSE Data earnings step of the MCP research of %s failed: %s", item.ticker, type(e).__name__)
+        try:
             steps = refresh_single_ticker(item.ticker)
         except Exception as e:
             logger.error("MCP research of %s failed: %s", item.ticker, type(e).__name__)
@@ -201,16 +211,16 @@ def _complete(run: Run, item: Item, steps: Optional[list]) -> None:
         log.finish(item.change_id, "failed", failure_reason="error" if steps is None else "nothing_refreshed", new_state=json.dumps({"steps": item.steps}))
 
 
-def cancel(run: Run) -> None:
+def cancel(run: Run, reason: str = "cancelled before it started", failure_reason: str = "cancelled") -> None:
     """Cooperative: queued tickers are dropped at once, a ticker being researched finishes."""
     with _lock:
         run.cancel.set()
         dropped = [i for i in run.items if i.status == "queued"]
         for item in dropped:
-            item.status, item.reason = "cancelled", "cancelled before it started"
+            item.status, item.reason = "cancelled", reason
         run.updated = time.time()
     for item in dropped:
-        log.finish(item.change_id, "failed", failure_reason="cancelled")
+        log.finish(item.change_id, "failed", failure_reason=failure_reason)
 
 
 def stop_all() -> None:

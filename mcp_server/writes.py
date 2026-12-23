@@ -15,8 +15,10 @@ from helpers.cache_refresh_helpers import request_cache_refresh
 from config import load_config
 from constants import ACCOUNT_NAME_MAX_CHARS, MCP_TARGET_BAND, MCP_WRITE_CHANGES_ROWS, MCP_WRITE_ID_LENGTH
 from db import mcp_write_log as log
-from db.account_store import get_account, get_accounts, get_holding_price_limits_for_ticker, get_watchlist_account, get_watchlist_tickers, remove_watchlist_ticker
-from utils import INVALID_TICKER_MESSAGE, clean_display_text, format_currency, is_synthetic_ticker
+from db.account_store import HOLDING_LIMIT_RESET_COLUMNS, get_account, get_accounts, get_holding_price_limits_for_ticker, get_watchlist_account, get_watchlist_tickers, remove_watchlist_ticker
+from db.connection import write_or_defer
+from db.helpers import local_ticker_scopes
+from utils import INVALID_TICKER_MESSAGE, clean_display_text, format_currency, is_excluded_from_yahoo_fetch, is_synthetic_ticker
 
 from . import caller as caller_context, events, keys, limits, oauth
 from .envelope import iso_from_stored_utc
@@ -30,9 +32,11 @@ _ID_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 NOT_ENABLED = "Changes are not enabled for this connection."
 CHANGED = "The data changed while the change was being made; nothing was changed. Read it again and retry."
+UNDO_STALE = "The data has changed since that change was made, so it cannot be undone; nothing was changed."
 RESTORING = "A restore is in progress; try again later."
 FAILED = "The change could not be applied; nothing was changed."
 ALREADY_WATCHED = "That ticker is already on the Watchlist."
+UNKNOWN_TICKER = "No listing was found for that ticker, so it was not added. Check the symbol with find_ticker; if it is right, Yahoo Finance may not be answering: try again later."
 NOT_WATCHED = "That ticker is not on the Watchlist."
 NOT_UNDOABLE = "No such change that can be undone."
 TARGET_NOTHING = "Give low_limit, high_limit or clear."
@@ -52,6 +56,7 @@ CHANGE_RULE = (
 )
 
 DASHBOARD = "dashboard"
+WRITES_SWITCH = "MCP_WRITES_ENABLED"
 _write_lock = threading.Lock()
 _INTERRUPTED_AFTER_SECONDS = 300
 SHOWN_STATUSES = ("executing", "executed", "undone", "refused", "failed")
@@ -108,17 +113,18 @@ def credential_write_allowed(who: Optional[caller_context.Caller]) -> bool:
     return keys.write_allowed(who.credential_id) if who.kind == "key" else oauth.grant_write_allowed(who.credential_id)
 
 
-def _caller(switch: str = "MCP_WRITES_ENABLED") -> caller_context.Caller:
+def _caller(*switches: str) -> caller_context.Caller:
     who = caller_context.current.get()
-    if who is None or not load_config().get(switch) or not credential_write_allowed(who):
+    if who is None or not any(load_config().get(switch) for switch in switches or (WRITES_SWITCH,)) or not credential_write_allowed(who):
         raise ToolError(NOT_ENABLED)
     return who
 
 
 def _targets(account_id: int, ticker: str) -> Optional[dict]:
-    found = get_holding_price_limits_for_ticker(ticker).get(account_id)
+    """The low/high limits, plus each Reset when reached flag that is off (on is the default a restore gets anyway)."""
+    found = get_holding_price_limits_for_ticker(ticker, with_reset=True).get(account_id)
     if found and (found["low_limit"] is not None or found["high_limit"] is not None):
-        return {"low_limit": found["low_limit"], "high_limit": found["high_limit"]}
+        return {"low_limit": found["low_limit"], "high_limit": found["high_limit"], **{c: False for c in HOLDING_LIMIT_RESET_COLUMNS if not found[c]}}
     return None
 
 
@@ -198,6 +204,8 @@ def _run(credential_kind: str, credential_id: int, kind: str, ticker: str, summa
     from scheduling.scheduler_engine import mcp_write_claim
 
     meta = accounts_engine.resolve_watchlist_metadata(ticker) if kind in _ADD_KINDS else None
+    if kind == "watchlist_add" and not meta.get("currency") and not is_excluded_from_yahoo_fetch(ticker) and not local_ticker_scopes([ticker]):
+        raise _Refused("unknown_ticker", UNKNOWN_TICKER)
     with _write_lock, mcp_write_claim() as claimed:
         if not claimed:
             raise _Refused("restoring", RESTORING)
@@ -222,10 +230,22 @@ def _run(credential_kind: str, credential_id: int, kind: str, ticker: str, summa
             log.finish(row["id"], "failed", failure_reason="write_failed")
             raise _Failed() from e
         row.update(status="executed", executed_at=stamp, previous_state=json.dumps(previous), new_state=json.dumps(new))
-        log.finish(row["id"], "executed", executed_at=stamp, previous_state=row["previous_state"], new_state=row["new_state"])
-        if undo_of:
-            log.mark_undone(undo_of, stamp)
+        row["recorded"] = record_done(row["id"], executed_at=stamp, previous_state=row["previous_state"], new_state=row["new_state"], undo_of=undo_of)
     return row, previous, new
+
+
+def record_done(row_id: str, *, undo_of: Optional[str] = None, **fields) -> bool:
+    """Marks a change or sent message executed. It has already happened, so a failing log write is retried or logged, never reported as a failure a client would answer with a second attempt; False when not recorded yet."""
+    def write() -> None:
+        log.finish(row_id, "executed", **fields)
+        if undo_of:
+            log.mark_undone(undo_of, fields["executed_at"])
+
+    try:
+        return write_or_defer(f"MCP change log of {row_id}", write)
+    except Exception as e:
+        logger.error("MCP change %s was made but its log row could not be finished: %s", row_id, type(e).__name__)
+        return False
 
 
 def _apply(who: caller_context.Caller, kind: str, ticker: str, summary: str, expected: dict, proposed: dict,
@@ -407,7 +427,7 @@ def _undo_plan(row: Optional[dict]) -> tuple:
         restored = json.loads(row["previous_state"] or "{}").get("targets")
         summary = f"Undo the Watchlist removal of {ticker}: add {ticker} back to the Watchlist." + ("" if not restored else " Its Position Target is restored.")
     if not _matches(expected, state):
-        raise _Refused("state_changed", CHANGED)
+        raise _Refused("state_changed", UNDO_STALE)
     return kind, summary, expected, proposed, account_id
 
 
@@ -416,7 +436,10 @@ def undo_change(change_id: str) -> dict:
     row = log.get(change_id.strip().upper(), who.kind, who.credential_id) if who else None
     from . import dip_radar_writes
 
-    who = _caller(dip_radar_writes.DIP_RADAR_SWITCH if row and row["kind"] in _DIP_KINDS else "MCP_WRITES_ENABLED")
+    if row is None or row["kind"] not in _UNDOABLE:
+        who = _caller(WRITES_SWITCH, dip_radar_writes.DIP_RADAR_SWITCH)
+    else:
+        who = _caller(dip_radar_writes.DIP_RADAR_SWITCH if row["kind"] in _DIP_KINDS else WRITES_SWITCH)
     try:
         kind, summary, expected, proposed, account_id = _undo_plan(row)
     except _Refused as refusal:
@@ -450,6 +473,7 @@ _REASON_TEXT = {
     "state_changed": "the data changed while it was being made",
     "write_failed": "the write failed",
     "interrupted": "interrupted by a restart",
+    "not_allowed": "research was switched off for the connection",
     "send_failed": "the message could not be sent",
     "talk_rejected": "Talk rejected the message",
     "not_configured": "Nextcloud Talk is not set up for the MCP bot",
@@ -506,8 +530,7 @@ def _add_to_watchlist(ticker: str, expected: dict, meta: dict, targets: Optional
     watchlist = get_watchlist_account()
     if watchlist is None or not _matches(expected, _state(ticker)):
         raise _Refused("state_changed", CHANGED)
-    limits = {"low_limit": targets["low_limit"], "high_limit": targets["high_limit"]} if targets else None
-    if add_watchlist_ticker(watchlist["id"], ticker, source="mcp", meta=meta, limits=limits) is None:
+    if add_watchlist_ticker(watchlist["id"], ticker, source="mcp", meta=meta, limits=targets) is None:
         raise RuntimeError("add_watchlist_ticker failed")
     try:
         queue_ticker_data(ticker, _enqueue)
@@ -538,7 +561,7 @@ def _execute(row: dict, meta: Optional[dict]) -> tuple:
     if kind in _TARGET_KINDS:
         return _set_target(row["account_id"], ticker, expected, json.loads(row["proposed"]))
     if kind in _DIP_KINDS:
-        return dip_radar_writes._set_monitor(ticker, expected, json.loads(row["proposed"]))
+        return dip_radar_writes._set_monitor(ticker, expected, json.loads(row["proposed"]), resume=kind == "undo_dip_radar_stop")
     if kind == "watchlist_add":
         return _add_to_watchlist(ticker, expected, meta)
     if kind in ("watchlist_remove", "undo_watchlist_add"):
@@ -579,5 +602,6 @@ def _event(row: dict, previous: dict, new: dict) -> events.Change:
 def _result(row: dict) -> dict:
     return {
         "status": "executed", "change_id": row["id"], "kind": row["kind"], "summary": row["summary"],
-        "previous": json.loads(row["previous_state"]), "new": json.loads(row["new_state"]), "undo": UNDO_HINT,
+        "previous": json.loads(row["previous_state"]), "new": json.loads(row["new_state"]),
+        **({"undo": UNDO_HINT} if row["kind"] in _UNDOABLE and row["recorded"] else {}),
     }
