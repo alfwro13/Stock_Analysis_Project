@@ -234,7 +234,7 @@ def _quote_from_live_feed(ticker: str, t_daily: pd.DataFrame, t_live: pd.DataFra
         judged_by = f"Yahoo's reported window ending {session[1]} {session[0]}"
         in_regular_session = reported_window_open(*session)
     else:
-        judged_by = resolve_ticker_exchange(ticker, registry_exchange_map=registry_exchange_map)
+        judged_by = resolve_ticker_exchange(ticker, registry_exchange_map=registry_exchange_map, suffix_only=True)
         in_regular_session = is_exchange_open(judged_by)
     if not in_regular_session:
         logger.warning(

@@ -114,8 +114,7 @@ def resume_interrupted_scans() -> None:
         _threading.Thread(target=run_ml_backfill, daemon=True).start()
         dispatched = True
 
-    # Resume tail risk scans only when the parent quant scan already completed; if the quant scan is
-    # itself IN_PROGRESS its resume runs the Tail Risk scan at its end.
+    # An interrupted daily Quant Scan runs its Tail Risk scan itself when it resumes; the universe Quant Scan never runs one.
     if today_states.get('daily') != 'IN_PROGRESS' and today_states.get('tail_risk_daily') == 'IN_PROGRESS':
         logger.info("Startup: detected interrupted Tail Risk (daily) — resuming immediately.")
         log_sched_notification("Info", "Resuming interrupted Tail Risk (daily) scan after restart.")
@@ -124,7 +123,7 @@ def resume_interrupted_scans() -> None:
         _threading.Thread(target=_run_daily_tr, daemon=True).start()
         dispatched = True
 
-    if today_states.get('universe') != 'IN_PROGRESS' and today_states.get('tail_risk_universe') == 'IN_PROGRESS':
+    if today_states.get('tail_risk_universe') == 'IN_PROGRESS':
         logger.info("Startup: detected interrupted Tail Risk (universe) — resuming immediately.")
         log_sched_notification("Info", "Resuming interrupted Tail Risk (universe) scan after restart.")
         def _run_universe_tr():
