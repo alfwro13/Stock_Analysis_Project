@@ -21,7 +21,7 @@ import pandas as pd
 from data_sources.types import Dataset
 from data_sources.yahoo_transport import (
     _RateLimitedError, suppress_yf_delisted_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
-    yahoo_rate_limit_trips_since_ok,
+    yahoo_rate_limit_trips, yahoo_rate_limit_trips_since_ok, yahoo_rate_limited,
 )
 from tools.network_engine import TRANSIENT_MAX_RETRIES, _TransientHTTPError, _TransientNetworkError, transient_backoff_seconds
 from notifications.notification_engine import notify
@@ -896,7 +896,7 @@ class YahooEngine:
     def get_annual_financials(
         self, ticker: str
     ) -> tuple[Optional[pd.DataFrame], Optional[pd.DataFrame], Optional[pd.DataFrame]]:
-        """Annual balance sheet, income statement, and cash flow DataFrames. Cached 24 h.
+        """Annual balance sheet, income statement, and cash flow DataFrames. Cached 24 h, except an answer with a statement missing while Yahoo rate limited.
         Returns (balance_sheet, income_stmt, cash_flow); any element may be None on failure."""
         key = f"annual_financials:{ticker}"
         cached = self._get(key)
@@ -907,13 +907,16 @@ class YahooEngine:
                 tk = yf.Ticker(ticker, session=session)
                 return tk.balance_sheet, tk.income_stmt, tk.cash_flow
 
+            trips = yahoo_rate_limit_trips()
             bs, fin, cf = _yahoo_call(f"Annual Financials: {ticker}", fetch_financials, dataset=Dataset.STATEMENTS.value)
             result = (
                 bs  if bs  is not None and not bs.empty  else None,
                 fin if fin is not None and not fin.empty else None,
                 cf  if cf  is not None and not cf.empty  else None,
             )
-            self._set(key, result, _TTLS["annual_financials"])
+            limited = yahoo_rate_limit_trips() != trips or yahoo_rate_limited()
+            if not (limited and any(part is None for part in result)):
+                self._set(key, result, _TTLS["annual_financials"])
             return result
         except Exception:
             logger.error("get_annual_financials failed for %s", ticker, exc_info=True)

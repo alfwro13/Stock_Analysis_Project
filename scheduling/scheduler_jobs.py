@@ -2025,7 +2025,7 @@ def run_forensic_quarterly_fetch_job():
                 continue
             try:
                 if not forensic_engine.fetch_statements(ticker, now_utc):
-                    log_sched_notification("Warning", f"Forensic fetch: {ticker} — Yahoo Finance returned no annual balance sheet (sparse coverage or newly listed). Skipping.")
+                    log_sched_notification("Warning", f"Forensic fetch: {ticker} — Yahoo Finance returned no complete annual statements (sparse coverage, newly listed or a rate limit). Skipping.")
                     errors += 1
                     continue
                 fetched += 1

@@ -13,6 +13,7 @@ from data_sources.types import Dataset, Fetched, Market
 from db.database import get_connection
 from helpers.fundamentals_helpers import calculate_altman_z_score, calculate_beneish_m_score, calculate_piotroski_f_score, with_total_revenue
 from data_sources.yahoo_engine import yahoo_engine
+from data_sources.yahoo_transport import yahoo_rate_limit_trips, yahoo_rate_limited
 from time_engine import parse_stored_utc
 from utils import load_fundamentals_dump, normalize_currency_bucket, safe_ticker_filename, write_text_atomic
 
@@ -54,12 +55,14 @@ def has_yahoo_statements(ticker: str) -> bool:
 
 
 def fetch_statements(ticker: str, now_utc: datetime) -> bool:
-    """Writes the annual statements file; False when Yahoo has no annual balance sheet, or left out a statement the stored file has (a failed request reads as an empty one); the stored file is then kept."""
+    """Writes the annual statements file; False when Yahoo has no annual balance sheet, left out a statement the stored file has, or left one out while rate limiting; nothing is written then."""
     safe_ticker = safe_ticker_filename(ticker)
     if not safe_ticker:
         return False
+    trips = yahoo_rate_limit_trips()
     bs, fin, cf = yahoo_engine.get_annual_financials(ticker)
-    if bs is None:
+    # yfinance turns a rate-limited statement into an empty one; stored, it would count as fresh for FORENSIC_STATEMENTS_FRESH_DAYS.
+    if bs is None or ((fin is None or cf is None) and (yahoo_rate_limit_trips() != trips or yahoo_rate_limited())):
         return False
     payload = {
         "ticker": ticker,

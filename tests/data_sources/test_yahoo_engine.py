@@ -1824,6 +1824,19 @@ class TestGetAnnualFinancials:
             assert mock_tk_cls.call_count == 1
 
     @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_an_answer_cut_short_by_a_rate_limit_is_fetched_again(self, mock_ctx):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        frame = pd.DataFrame({"TotalAssets": [1e9]})
+
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
+            mock_tk_cls.return_value = self._fake_tk(bs=frame)
+            with patch("data_sources.yahoo_engine.yahoo_rate_limit_trips", side_effect=[0, 1]):
+                assert self.eng.get_annual_financials("CUT")[2] is None
+            mock_tk_cls.return_value = self._fake_tk(frame, frame, frame)
+            assert self.eng.get_annual_financials("CUT")[2] is not None
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_returns_three_nones_on_exception(self, mock_ctx):
         mock_ctx.return_value.__enter__ = lambda s: MagicMock()
         mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
