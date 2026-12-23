@@ -308,9 +308,10 @@ def run_extended_hours_quote_refresh():
         record_job_run('extended_hours_quote_refresh_job')
 
 def run_memory_telemetry_job():
-    """Writes one process-memory line to app.log every MEMORY_SAMPLE_INTERVAL_MINUTES; silent on success like the Dip Radar scan."""
+    """Writes one process-memory line to app.log every MEMORY_SAMPLE_INTERVAL_MINUTES and refreezes long-lived objects when due; silent on success like the Dip Radar scan."""
     try:
         memory_helpers.log_sample("periodic")
+        memory_helpers.refreeze_if_due()
     except Exception as e:
         log_sched_notification("Error", f"Process Memory Telemetry failed: {e}")
     finally:
