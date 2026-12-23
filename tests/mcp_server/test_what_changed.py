@@ -1,4 +1,6 @@
 """what_changed prompt: the period, the tools it asks for, sections, validation."""
+from constants import MCP_HOLDINGS_MAX_TICKERS
+
 from .helpers import get_prompt, prompt_text
 
 SECTIONS = ["1. Headline", "2. My money", "3. Signals", "4. Big moves", "5. Market backdrop", "6. Alerts and housekeeping", "7. What to look at next"]
@@ -13,6 +15,10 @@ class TestWhatChanged:
         text = _render(mcp_client)
         assert text.startswith("Tell me what changed over the last week.")
         assert "get_changes(days=7)" in text
+
+    def test_only_the_changed_tickers_are_sized_within_the_tools_cap(self, mcp_client):
+        text = _render(mcp_client)
+        assert 'get_holdings(account="all", tickers=[' in text and f"at most {MCP_HOLDINGS_MAX_TICKERS} tickers" in text
 
     def test_a_custom_period_is_passed_to_get_changes(self, mcp_client):
         text = _render(mcp_client, days="30")

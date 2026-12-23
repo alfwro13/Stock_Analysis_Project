@@ -37,7 +37,7 @@ class TestLowerHeatIndex:
     def test_a_trading_account_scopes_the_account_aware_tools(self, mcp_client, seeded_accounts):
         scope = f"acct:{seeded_accounts['snapshot']}"
         text = _render(mcp_client, account=scope, amount="100")
-        assert f'get_holdings(account="{scope}")' in text and f'find_candidates(goal="lower_heat", account="{scope}")' in text
+        assert f'get_holdings(account="{scope}", tickers=[' in text and f'find_candidates(goal="lower_heat", account="{scope}")' in text
 
     def test_a_bad_amount_or_account_is_refused_without_echo(self, mcp_client, seeded_accounts):
         for arguments in ({"amount": "0"}, {"amount": "-1"}, {"amount": "nan"}):

@@ -1,7 +1,7 @@
 import logging
 import math
 from datetime import date, datetime, timedelta, timezone
-from typing import Annotated, Any, Callable, NamedTuple, Optional
+from typing import Annotated, Any, Callable, Literal, NamedTuple, Optional
 
 import pandas as pd
 from pydantic import Field
@@ -33,6 +33,12 @@ from ..server import READ_ONLY, server
 logger = logging.getLogger(__name__)
 
 DaysArg = Annotated[int, Field(ge=1, le=MCP_CHANGES_MAX_DAYS)]
+SectionName = Literal[
+    "alerts", "signal_flips", "buy_recommendation_flips", "big_moves", "heat_index", "regime", "watchlist_and_targets", "transactions", "account_values", "news",
+]
+SectionsArg = Annotated[Optional[list[SectionName]], Field(
+    min_length=1, max_length=10, description="only these parts, for a much shorter answer (left out: all ten); a part not asked for is absent, which says nothing about whether it changed",
+)]
 
 _STORED_FORMAT = "%Y-%m-%d %H:%M:%S"
 _TRADING_DAYS_PER_YEAR = 252
@@ -429,6 +435,7 @@ _PARTS: dict[str, Callable] = {
     "heat_index": _heat_index, "regime": _regime, "watchlist_and_targets": _change_log, "transactions": _transactions,
     "account_values": _account_values, "news": _news,
 }
+_PART_FEATURES = {"heat_index": "heat_index_history", "buy_recommendation_flips": "buy_recommendation_history"}
 _SNAPSHOT_PARTS = ("signal_flips", "buy_recommendation_flips", "big_moves", "heat_index", "regime", "account_values")
 
 
@@ -445,7 +452,8 @@ _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 
 @server.tool(name="get_changes", annotations=READ_ONLY, description=_DESCRIPTION)
-def get_changes(days: DaysArg = 7) -> dict[str, Any]:
+def get_changes(days: DaysArg = 7, sections: SectionsArg = None) -> dict[str, Any]:
+    parts = [name for name in _PARTS if sections is None or name in sections]
     today = home_exchange_local_date()
     since_date = today - timedelta(days=days)
     start_utc = home_exchange_day_start_utc(since_date)
@@ -454,15 +462,16 @@ def get_changes(days: DaysArg = 7) -> dict[str, Any]:
     )
     missing: list[str] = []
     data: dict[str, Any] = {"days": days, "since": window.since, "through": window.through}
-    for name, build in _PARTS.items():
+    for name in parts:
         try:
-            data[name] = build(window, missing)
+            data[name] = _PARTS[name](window, missing)
         except Exception as e:
             logger.error("get_changes %s read failed: %s", name, e)
             missing.append(f"{_LABELS[name]} could not be read")
             data[name] = None
-    epochs = [e for e in (_as_of_epoch((data[n] or {}).get("as_of")) for n in _SNAPSHOT_PARTS) if e is not None]
+    epochs = [e for e in (_as_of_epoch((data[n] or {}).get("as_of")) for n in _SNAPSHOT_PARTS if n in parts) if e is not None]
+    units = _INLINE_UNITS and {key: text for key, text in _INLINE_UNITS.items() if key not in _PARTS or key in parts}
     return envelope(
-        data, as_of=max(epochs) if epochs else None, freshness_as_of=min(epochs) if epochs else None, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
-        features=("heat_index_history", "buy_recommendation_history"),
+        data, as_of=max(epochs) if epochs else None, freshness_as_of=min(epochs) if epochs else None, units=units, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        features=tuple(feature for part, feature in _PART_FEATURES.items() if part in parts),
     )

@@ -37,12 +37,14 @@ def explain_alert(
             "steps 4 and 6.\n"
         )
         snapshot = "<the alert's ticker>"
+        market_wide = ", or for a market-wide alert get_xray() instead for what my portfolio is exposed to,"
     else:
         ticker_steps = (
             "3. The newest notification is the alert to explain; if the list is empty, say there is no recent alert on it and explain "
             "its Trap Monitor phase instead, or stop when there is none.\n"
         ) if alert_id is None else "3. The one notification returned is the alert to explain.\n"
         snapshot = ticker
+        market_wide = ""
     return (
         f"Explain {subject}.\n\n"
         f"{GROUND_RULES}\n"
@@ -53,7 +55,7 @@ def explain_alert(
         f"{'' if ticker is None else ', and the Trap Monitor phase'}.\n"
         f"{ticker_steps}"
         f'4. Call get_ticker_snapshot(ticker="{snapshot}") for the price, trend, technicals, ML Confidence and position_targets behind the alert.\n'
-        '5. Call get_holdings(account="all") for my position in it (shares, market value, allocation_pct, gain) and get_market_regime() for the market backdrop.\n'
+        f'5. Call get_holdings(account="all", tickers=["{snapshot}"]) for my position in it (shares, market value, allocation_pct, gain; not_held means I hold none){market_wide} and get_market_regime() for the market backdrop.\n'
         f'6. Call get_news(ticker="{snapshot}") for events around the alert time.\n\n'
         "Then answer with these sections, in this order:\n"
         "1. What fired: the alert type, when, and the condition the dashboard reports in the text, with the figures.\n"

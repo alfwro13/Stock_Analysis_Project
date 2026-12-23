@@ -1,7 +1,7 @@
 """diversify_account prompt: rendering, the tools and sections it asks for, account validation."""
 from .helpers import get_prompt, prompt_error, prompt_text
 
-DIVERSIFY_TOOLS = ("get_holdings", "get_xray", "get_heat_index", "find_candidates", "get_market_regime", "get_ticker_snapshot")
+DIVERSIFY_TOOLS = ("get_xray", "get_heat_index", "find_candidates", "get_market_regime", "get_ticker_snapshot")
 
 
 def _render(client, **arguments):
@@ -32,7 +32,7 @@ class TestDiversifyAccount:
     def test_a_trading_account_scopes_the_account_aware_tools(self, mcp_client, seeded_accounts):
         scope = f"acct:{seeded_accounts['snapshot']}"
         text = _render(mcp_client, account=scope)
-        assert f'get_holdings(account="{scope}")' in text and f'find_candidates(goal="diversify", account="{scope}")' in text
+        assert f'get_xray(account="{scope}")' in text and f'find_candidates(goal="diversify", account="{scope}")' in text
 
     def test_a_bad_account_is_refused_without_echo(self, mcp_client, seeded_accounts):
         for account in ("nope", f"acct:{seeded_accounts['pension']}", "x" * 500):

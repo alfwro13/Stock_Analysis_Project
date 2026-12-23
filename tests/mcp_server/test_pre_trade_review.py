@@ -37,8 +37,7 @@ class TestPreTradeReview:
     def test_account_scopes_every_account_aware_tool(self, mcp_client, seeded_accounts):
         scope = f"acct:{seeded_accounts['snapshot']}"
         text = _render(mcp_client, ticker="AAPL", side="buy", amount="100", account=scope)
-        for call in ("get_holdings", "get_xray"):
-            assert f'{call}(account="{scope}")' in text
+        assert f'get_holdings(account="{scope}", tickers=["AAPL"])' in text and f'get_xray(account="{scope}")' in text
         assert f'account="{scope}", amount=100.00' in text
 
     def test_calls_the_listed_tools_in_order(self, mcp_client):

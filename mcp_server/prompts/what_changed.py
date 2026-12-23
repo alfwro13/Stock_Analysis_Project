@@ -2,7 +2,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from constants import MCP_CHANGES_MAX_DAYS
+from constants import MCP_CHANGES_MAX_DAYS, MCP_HOLDINGS_MAX_TICKERS
 
 from ..server import server
 from .shared import DATA_GAPS_SECTION, GROUND_RULES, policy_step
@@ -25,7 +25,8 @@ def what_changed(
         f"1. {policy_step()}\n"
         f"2. Call get_changes(days={days}) for every change the dashboard recorded in the period: alerts, signal flips, Buy "
         "Recommendation flips, big moves, Heat Index, market regime, Watchlist and target changes, transactions, account values and news counts.\n"
-        '3. Call get_holdings(account="all") for the size of each position named in step 2, so you can say how much each change matters to me.\n'
+        '3. Call get_holdings(account="all", tickers=[<the tickers of the big moves, Buy Recommendation flips, signal flips and alerts in step 2, in that order>]) for the size of each position (not_held names those I only watch), so you can say how much each change matters to me. '
+        f"Name at most {MCP_HOLDINGS_MAX_TICKERS} tickers, and skip the call when there are none.\n"
         "4. For the two or three changes that matter most (a big move or flip in a large position, a Heat Index tier change), call "
         "get_news(ticker=<ticker>) to find a likely reason. For an alert you want to explain, call get_alerts(alert_id=<its id>).\n\n"
         "Then answer with these sections, in this order:\n"

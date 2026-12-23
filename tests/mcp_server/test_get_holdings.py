@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from accounts.portfolio_metrics_engine import set_position_target
-from constants import MCP_DESCRIPTION_MAX_CHARS
+from constants import MCP_DESCRIPTION_MAX_CHARS, MCP_HOLDINGS_MAX_TICKERS
 from db.database import get_connection
 
 from .helpers import call, table_counts, tool_data, tool_description, tool_units
@@ -206,6 +206,31 @@ class TestGetHoldings:
         data, rows = self._rows(mcp_client, f"acct:{holdings_book['second']}")
         assert {account_id for account_id, _ in rows} == {holdings_book["second"]}
         assert data["data"]["account"] == f"acct:{holdings_book['second']}"
+
+    def _picked(self, mcp_client, tickers, account="all"):
+        data = tool_data(call(mcp_client, "get_holdings", {"account": account, "tickers": tickers}))
+        return data, _merged_rows(data)
+
+    def test_tickers_returns_only_those_positions_with_unchanged_figures(self, mcp_client, holdings_book):
+        _, every = self._rows(mcp_client)
+        data, rows = self._picked(mcp_client, ["ZZMCPA"])
+        assert set(rows) == {(holdings_book["first"], "ZZMCPA"), (holdings_book["second"], "ZZMCPA")}
+        assert all(rows[key]["allocation_pct"] == every[key]["allocation_pct"] for key in rows)
+        assert set(data["data"]["tickers"]) == {"ZZMCPA"} and "not_held" not in data["data"]
+
+    def test_tickers_without_a_position_in_the_scope_are_named(self, mcp_client, holdings_book):
+        data, rows = self._picked(mcp_client, ["zzmcpa", "ZZMCPA", "ZZMCPU", "ZZNONE"], f"acct:{holdings_book['first']}")
+        assert set(rows) == {(holdings_book["first"], "ZZMCPA")}
+        assert data["data"]["not_held"] == ["ZZMCPU", "ZZNONE"]
+
+    def test_only_unheld_tickers_give_an_empty_answer_not_an_error(self, mcp_client, holdings_book):
+        data, rows = self._picked(mcp_client, ["ZZNONE"])
+        assert rows == {} and data["data"]["not_held"] == ["ZZNONE"] and data["as_of"] is None and data["stale"] is False
+
+    def test_an_empty_too_long_or_invalid_ticker_list_is_refused(self, mcp_client, holdings_book):
+        for tickers in ([], ["ZZMCPA"] * (MCP_HOLDINGS_MAX_TICKERS + 1), ["not a ticker!"]):
+            response = call(mcp_client, "get_holdings", {"tickers": tickers})
+            assert response.json()["result"]["isError"] is True and "not a ticker!" not in response.text
 
     def test_pence_quoted_instrument_keeps_its_native_price_and_converts_through_fx(self, mcp_client, holdings_book):
         _, rows = self._rows(mcp_client, f"acct:{holdings_book['second']}")

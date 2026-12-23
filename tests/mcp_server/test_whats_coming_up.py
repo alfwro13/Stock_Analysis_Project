@@ -1,7 +1,7 @@
 """whats_coming_up prompt: rendering with and without arguments, the tools and sections it asks for, window and account validation."""
 import pytest
 
-from constants import MCP_CALENDAR_MAX_DAYS
+from constants import MCP_CALENDAR_MAX_DAYS, MCP_HOLDINGS_MAX_TICKERS
 
 from .helpers import get_prompt, prompt_error, prompt_text
 
@@ -12,12 +12,15 @@ class TestWhatsComingUp:
     def test_renders_without_arguments_for_a_week_and_all_accounts(self, mcp_client):
         text = prompt_text(get_prompt(mcp_client, "whats_coming_up"))
         assert "next 7 days" in text and "get_calendar(days=7)" in text
-        assert 'get_holdings(account="all")' in text and "Positions scope: all built-in Trading accounts." in text
+        assert 'get_holdings(account="all", tickers=[' in text and 'get_xray(account="all")' in text and "Positions scope: all built-in Trading accounts." in text
 
     def test_the_window_and_account_reach_the_tool_calls(self, mcp_client, seeded_accounts):
         scope = f"acct:{seeded_accounts['snapshot']}"
         text = prompt_text(get_prompt(mcp_client, "whats_coming_up", {"days": "14", "account": scope}))
-        assert "next 14 days" in text and "get_calendar(days=14)" in text and f'get_holdings(account="{scope}")' in text
+        assert "next 14 days" in text and "get_calendar(days=14)" in text and f'get_holdings(account="{scope}", tickers=[' in text
+
+    def test_the_ticker_list_is_capped_at_what_get_holdings_accepts(self, mcp_client):
+        assert f"name at most {MCP_HOLDINGS_MAX_TICKERS} tickers" in prompt_text(get_prompt(mcp_client, "whats_coming_up"))
 
     def test_calls_the_listed_tools_in_order(self, mcp_client):
         text = prompt_text(get_prompt(mcp_client, "whats_coming_up"))
