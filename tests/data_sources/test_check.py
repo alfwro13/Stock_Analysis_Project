@@ -311,6 +311,41 @@ class TestLedger:
         assert counts["closed"] == 1 and _alert_keys() == ["finviz:ZZB:price"]
         assert [r["verdict"] for r in checks.check_log(field="profit_margin")] == ["not_compared"]
 
+    def _fill(self, *fields):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM data_provenance WHERE key = 'ZZA'")
+            provenance.record(conn, Dataset.INFO, "ZZA", {f: Fetched(value=0.2, source="finviz", fetched_at=1.0) for f in fields})
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_an_open_entry_closes_once_finviz_fills_the_field_and_a_real_disagreement_opens_it_again(self, world):
+        _signal(profit_margin=0.5)
+        _snapshot(Price=100.0, **{"Profit Margin": 0.2})
+        _run()
+        _run()
+        assert _alert_keys() == ["finviz:ZZA:profit_margin"]
+        _signal(profit_margin=0.2)
+        self._fill("profit_margin")
+        counts, notify = _run()
+        assert counts["closed"] == 1 and _alert_keys() == []
+        notify.assert_not_called()
+        self._fill()
+        _signal(profit_margin=0.5)
+        counts, _ = _run()
+        assert counts["opened"] == 0
+        counts, notify = _run()
+        assert counts["opened"] == 1 and _alert_keys() == ["finviz:ZZA:profit_margin"]
+        notify.assert_called_once()
+
+    def test_an_open_entry_stays_while_yahoos_value_is_only_missing(self, world):
+        _signal(profit_margin=None)
+        _snapshot(Price=100.0, **{"Profit Margin": 0.2})
+        self._open("finviz:ZZA:profit_margin")
+        counts, _ = _run()
+        assert counts["closed"] == 0 and _alert_keys() == ["finviz:ZZA:profit_margin"]
+
     def test_a_silenced_field_never_opens_after_repeated_disagreement(self, world):
         _signal(target_price=100.0)
         _snapshot(Price=100.0, **{"Target Price": 150.0})

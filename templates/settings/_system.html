@@ -113,7 +113,7 @@
                 </div>
 
                 <h4 class="settings-panel-header text-cyan mt-30">⚖️ Open Data Source Disagreements</h4>
-                <p class="settings-desc-sm mb-15">Values another data source reports that differ from Yahoo beyond the tolerance on two Data Source Check runs in a row, until the values agree again. <a href="/data-sources/check-log">Data Source Check Log</a></p>
+                <p class="settings-desc-sm mb-15">Values another data source reports that differ from Yahoo beyond the tolerance on two Data Source Check runs in a row, until the values agree again, or the app takes the value from another source or a rule excludes the pair (a missing value keeps it open). <a href="/data-sources/check-log">Data Source Check Log</a></p>
                 <div class="table-responsive">
                     <table class="diag-table">
                         <thead><tr><th>Ticker</th><th>Field</th><th>Source</th><th>As of</th><th>Source value</th><th>Yahoo value</th><th>Difference</th><th>Tolerance</th><th>Opened at</th></tr></thead>
@@ -688,7 +688,7 @@
             {% set dsk = config.SCHEDULING.DATA_SOURCE_CHECK if config.SCHEDULING.DATA_SOURCE_CHECK else {} %}
             <div class="settings-panel border-left-cyan">
                 <h4 class="settings-panel-header text-cyan">Data Source Check</h4>
-                <p class="settings-desc-sm">Once per trading day, compares the values other sources report with Yahoo's for Portfolio and Watchlist tickers: the stored Finviz snapshots for US tickers and LSE Data daily closes for UK tickers. Each field has its own tolerance, and only the fields whose definitions match across sources (price, market cap, sector, profit margin, P/S, sales growth, current ratio, ex-dividend date, UK close) can raise a notice; a disagreement seen on two runs in a row sends one Data Source Disagreement notice and stays quiet until the values agree again. It only reports and never changes data. Runs only while Finviz or LSE Data is switched on above. <a href="/data-sources/check-log">Data Source Check Log</a></p>
+                <p class="settings-desc-sm">Once per trading day, compares the values other sources report with Yahoo's for Portfolio and Watchlist tickers: the stored Finviz snapshots for US tickers and LSE Data daily closes for UK tickers. Each field has its own tolerance, and only the fields whose definitions match across sources (price, market cap, sector, profit margin, P/S, sales growth, current ratio, ex-dividend date, UK close) can raise a notice; a disagreement seen on two runs in a row sends one Data Source Disagreement notice and stays quiet until the values agree again, or the app takes the value from another source or a rule excludes the pair (a missing value keeps it open). It only reports and never changes data. Runs only while Finviz or LSE Data is switched on above. <a href="/data-sources/check-log">Data Source Check Log</a></p>
                 <div class="checkbox-group mb-10">
                     <input type="checkbox" id="DATA_SOURCE_CHECK_ENABLED" {% if dsk.ENABLED %}checked{% endif %}>
                     <label for="DATA_SOURCE_CHECK_ENABLED">Run after each trading day</label>
