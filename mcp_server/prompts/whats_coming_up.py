@@ -2,6 +2,8 @@ from typing import Annotated
 
 from pydantic import Field
 
+from constants import MCP_HOLDINGS_MAX_TICKERS
+
 from ..scope import ACCOUNT_ALL, AccountArg
 from ..server import server
 from ..tools.get_calendar import DaysArg
@@ -24,7 +26,7 @@ def whats_coming_up(
         f"1. {policy_step()}\n"
         f"2. Call get_calendar(days={days}) for the earnings dates, ex-dividend dates and High- and Medium-impact US and UK macro releases (each row has its impact). "
         "Its macro calendar only covers the current week: if it says later releases are not published yet, say so instead of assuming none, and read covered_to to tell a quiet day from the end of the feed. Releases of the last two days carry their actual once the source holds it; say so when one is still due. It also lists the seasonal windows open or opening in the period, with historical hit rates on each window's main index (uk for the FTSE where also measured).\n"
-        f'3. Call get_holdings(account="{scope}") for the size of each position that has an earnings or ex-dividend date, and which of those I hold versus only watch.\n'
+        f'3. Call get_holdings(account="{scope}", tickers=[<the list portfolio tickers with an earnings or ex-dividend date in step 2>]) for the size of each position (name at most {MCP_HOLDINGS_MAX_TICKERS} tickers, soonest date first; skip it when there are none), and get_xray(account="{scope}") for the sectors, countries and currencies the macro releases and seasonal windows touch.\n'
         "4. Call get_market_regime() for the market regime, stress and Fear & Greed that the macro releases land in.\n"
         "5. Call get_news(ticker=...) for the few held tickers with the nearest earnings date.\n\n"
         "Then answer with these sections, in this order:\n"

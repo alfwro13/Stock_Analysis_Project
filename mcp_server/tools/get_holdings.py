@@ -1,18 +1,25 @@
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
+
+from pydantic import Field
 
 from accounts import portfolio_metrics_engine
 from accounts.accounts_engine import newest_quote_time, oldest_quote_epoch, quote_times
-from constants import MCP_WEEK_CHANGE_SESSIONS, MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
+from constants import MCP_HOLDINGS_MAX_TICKERS, MCP_TICKER_MAX_CHARS, MCP_WEEK_CHANGE_SESSIONS, MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
 from db.helpers import get_alert_signal_rows
 from helpers.price_history_helpers import LAGGING_PRICE_MAX_BARS, session_window_change_pct
 from helpers.portfolio_service import persisted_fx_reads
 from universe.reverse_dcf_engine import get_reverse_dcf_values
-from utils import is_synthetic_ticker
+from utils import is_synthetic_ticker, normalize_ticker
 
 from ..envelope import COMPOSITE_SCORE_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, REVERSE_DCF_COLUMNS_UNITS, SCORE_PLACES, envelope, iso_utc, rounded, split_units, without_nulls
 from ..prices import refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason
-from ..scope import ACCOUNT_ALL, AccountArg, ghostfolio_scope_ids, resolve_scope
+from ..scope import ACCOUNT_ALL, AccountArg, ghostfolio_scope_ids, resolve_scope, valid_ticker
 from ..server import READ_ONLY, server
+
+TickersArg = Annotated[Optional[list[Annotated[str, Field(max_length=MCP_TICKER_MAX_CHARS)]]], Field(
+    min_length=1, max_length=MCP_HOLDINGS_MAX_TICKERS,
+    description="only the positions in these tickers, for a much shorter answer (left out: every position); not_held lists those without a position in the account scope",
+)]
 
 _HOLDING_UNITS = {
     "tickers": "market data once per held ticker (keyed by ticker); a key left out is null (not available), never zero",
@@ -88,8 +95,9 @@ _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _HOLDING_UNITS)
 
 
 @server.tool(name="get_holdings", annotations=READ_ONLY, description=_DESCRIPTION)
-def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
+def get_holdings(account: AccountArg = ACCOUNT_ALL, tickers: TickersArg = None) -> dict[str, Any]:
     scope = resolve_scope(account, allow_ghostfolio=False)
+    wanted = None if tickers is None else list(dict.fromkeys(normalize_ticker(valid_ticker(t)) for t in tickers))
     with persisted_fx_reads():
         rows = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
         if refresh_behind_held_quotes(rows):
@@ -97,6 +105,11 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
     if scope != ACCOUNT_ALL:
         account_id = int(scope.split(":", 1)[1])
         rows = [r for r in rows if r["account_id"] == account_id]
+    not_held = []
+    if wanted is not None:
+        rows = [r for r in rows if normalize_ticker(r["ticker"]) in wanted]
+        held = {normalize_ticker(r["ticker"]) for r in rows}
+        not_held = [t for t in wanted if t not in held]
 
     missing = [
         f"{r['ticker']} ({r['account_name']}): no usable price or FX rate, so market value, gain and allocation are null"
@@ -119,11 +132,11 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
         missing.append("Ghostfolio accounts are not covered by get_holdings; get_xray includes them")
     reverse_dcf = get_reverse_dcf_values(sorted({r["ticker"] for r in rows}))
     stale = stale_holding_tickers(rows)
-    tickers = sorted({r["ticker"] for r in rows})
+    held_tickers = sorted({r["ticker"] for r in rows})
     return envelope(
-        {"account": scope, **_holdings_data(rows, week, reverse_dcf, quote_times(tickers), get_alert_signal_rows(tickers))},
-        as_of=newest_quote_time(tickers),
-        freshness_as_of=oldest_quote_epoch(tickers, skip_daily_priced=True),
+        {"account": scope, **_holdings_data(rows, week, reverse_dcf, quote_times(held_tickers), get_alert_signal_rows(held_tickers)), **({"not_held": not_held} if not_held else {})},
+        as_of=newest_quote_time(held_tickers),
+        freshness_as_of=oldest_quote_epoch(held_tickers, skip_daily_priced=True),
         units=_INLINE_UNITS,
         missing=missing,
         behind=bool(stale), behind_reason=stale_quotes_reason(stale),

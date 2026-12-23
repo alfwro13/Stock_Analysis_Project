@@ -14,7 +14,7 @@ class TestWatchForABottom:
     def test_without_a_ticker_it_finds_what_is_worth_watching(self, mcp_client):
         text = _render(mcp_client)
         assert text.startswith("What is worth buying during this dip?")
-        for call in ('get_market_report(report="quality_on_sale")', 'get_market_report(report="mean_reversion")', 'find_candidates(goal="add_to_watchlist")', "get_changes(days=7)"):
+        for call in ('get_market_report(report="quality_on_sale")', 'get_market_report(report="mean_reversion")', 'find_candidates(goal="add_to_watchlist")', 'get_changes(days=7, sections=["big_moves"])', "get_holdings(tickers=["):
             assert call in text
         assert "at most five" in text
 
