@@ -18,6 +18,7 @@ STAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 FED_TARGET_SERIES = "DFEDTARU"
 BOE_RATE_SERIES = "IUDBEDR"
 US_GDP_SERIES = "A191RL1Q225SBEA"
+US_REAL_GDP_LEVEL_SERIES = "GDPC1"
 CORE_RETAIL_SERIES = "RSAFS-RSMVPD"
 DERIVED_SERIES = {CORE_RETAIL_SERIES: ("RSAFS", "RSMVPD")}
 # (source, series, how, reference period). "alfred" reads the FRED vintage published on the release day, so a late fill
@@ -109,6 +110,8 @@ def _load_actual_series(specs: set, since: datetime, now: datetime) -> Dict[str,
             # Vintages already in force before the first release are clipped to realtime_start, so start a week earlier.
             realtime_start = (since - timedelta(days=7)).date()
             observation_start = (since - timedelta(days=500)).date()
+            if US_GDP_SERIES in alfred_freq:
+                alfred_freq[US_REAL_GDP_LEVEL_SERIES] = alfred_freq[US_GDP_SERIES]
             for series, freq in sorted(alfred_freq.items()):
                 data[series] = fetch_fred_vintages(session, series, freq, observation_start, realtime_start, api_key)
             if "fred" in sources:
@@ -120,8 +123,18 @@ def _load_actual_series(specs: set, since: datetime, now: datetime) -> Dict[str,
         data[BOE_RATE_SERIES] = _daily_values(fetch_boe_data(session, BOE_RATE_SERIES, since - timedelta(days=7), now, lag_days=0), BOE_RATE_SERIES)
     return data
 
+def _gdp_repeats_estimate(data: Dict[str, object], release_day: date, in_force: dict) -> bool:
+    """True when the real GDP levels released on or after `release_day` give the growth already in force; comparing the figures keeps a growth series FRED has yet to update from passing as a repeat."""
+    if not in_force:
+        return False
+    levels = _series_as_of(data, US_REAL_GDP_LEVEL_SERIES, release_day)
+    period = max(in_force)
+    if period not in levels or period - 1 not in levels:
+        return False
+    return round(((levels[period] / levels[period - 1]) ** 4 - 1) * 100, 1) == in_force[period]
+
 def _series_as_of(data: Dict[str, object], series: str, release_day: date) -> dict:
-    """{period: value} of `series`; for FRED vintage rows, the first vintage published on or after `release_day` (the release's own print). A print that repeats the last estimate gets no vintage of its own, so when the next one comes over a week later the one in force on `release_day` counts."""
+    """{period: value} of `series`; for FRED vintage rows, the first vintage published on or after `release_day` (the release's own print). A print that repeats the last estimate gets no vintage of its own, so the one in force on `release_day` counts when the next one comes over a week later, or for US GDP growth once the released levels confirm it."""
     if series in DERIVED_SERIES:
         minuend, subtrahend = (_series_as_of(data, part, release_day) for part in DERIVED_SERIES[series])
         return {period: value - subtrahend[period] for period, value in minuend.items() if period in subtrahend}
@@ -129,11 +142,12 @@ def _series_as_of(data: Dict[str, object], series: str, release_day: date) -> di
     if not isinstance(rows, list):
         return rows or {}
     starts = [start for _, start, _, _ in rows if start >= release_day]
+    in_force = {period: value for period, start, end, value in rows if start <= release_day <= end}
     if not starts:
-        return {}
+        return in_force if series == US_GDP_SERIES and _gdp_repeats_estimate(data, release_day, in_force) else {}
     vintage = min(starts)
     if vintage > release_day + timedelta(days=7):
-        vintage = release_day
+        return in_force
     return {period: value for period, start, end, value in rows if start <= vintage <= end}
 
 def _reference_period(event_dt: datetime, reference: str) -> pd.Period:

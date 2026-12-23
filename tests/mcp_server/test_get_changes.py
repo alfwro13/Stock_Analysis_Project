@@ -1,5 +1,6 @@
 """get_changes tool: window bounds, each part against seeded start and latest rows, short histories named in missing, null never zero, read-only."""
 import math
+import typing
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -10,6 +11,7 @@ from constants import MCP_CHANGES_ALERT_MAX_ROWS, MCP_CHANGES_ALERT_TEXT_MAX_CHA
 from db.change_history import record_change
 from db.database import add_transaction, create_account, get_connection, upsert_value_snapshot
 from db.helpers import parse_utc_epoch
+from mcp_server.tools.get_changes import _PARTS, SectionName
 from time_engine import home_exchange_local_date
 
 from .helpers import call, emptied_tables, rpc, table_counts, tool_data
@@ -129,6 +131,38 @@ class TestWindow:
         assert answer["incomplete"] is True
         assert answer["data"]["alerts"]["total"] == 0 and answer["data"]["signal_flips"]["flips"] == []
         assert answer["data"]["heat_index"]["scopes"] == [] and answer["data"]["regime"]["market_regime"] is None
+
+
+class TestSections:
+    def test_only_the_parts_asked_for_are_read_and_explained(self, mcp_client, book):
+        with patch.dict("mcp_server.tools.get_changes._PARTS", {"news": lambda window, missing: pytest.fail("news was read")}):
+            answer = changes(mcp_client, sections=["big_moves", "alerts"])
+        assert set(answer["data"]) == {"days", "since", "through", "alerts", "big_moves"}
+        assert set(answer["units"]) == {"days/since/through", "null", "alerts", "big_moves", "note", "as_of"}
+        assert not any("Heat Index" in line or "news" in line.lower() for line in answer["missing"])
+
+    def test_a_part_reads_the_same_alone_and_in_the_full_answer(self, mcp_client, book):
+        score("ZZCHA", 7, 10, "Hold")
+        score("ZZCHA", 0, 60, "Buy")
+        alone, full = (part(mcp_client, "signal_flips", **arguments) for arguments in ({"sections": ["signal_flips"]}, {}))
+        assert alone["flips"] == full["flips"] and len(alone["flips"]) == 1
+
+    def test_the_answers_date_and_verdict_come_from_the_parts_returned(self, mcp_client, book):
+        score("ZZCHA", 25, 10, "Hold")
+        score("ZZCHA", 20, 60, "Buy")
+        heat_now("all", "All", 40, "GREEN")
+        heat_history("all", 0, 40)
+        assert changes(mcp_client, days=30, sections=["heat_index"])["as_of"].startswith(day(0))
+        assert changes(mcp_client, days=30, sections=["signal_flips"])["as_of"].startswith(day(20))
+        assert changes(mcp_client, sections=["transactions"])["as_of"] is None
+
+    def test_an_unknown_or_empty_list_is_refused_naming_the_parts(self, mcp_client, book):
+        for sections in ([], ["everything"]):
+            result = call(mcp_client, "get_changes", {"sections": sections}).json()["result"]
+            assert result["isError"] is True and "big_moves" in result["content"][0]["text"] and "everything" not in result["content"][0]["text"]
+
+    def test_the_argument_lists_every_part(self):
+        assert typing.get_args(SectionName) == tuple(_PARTS)
 
 
 class TestAlerts:
@@ -820,4 +854,9 @@ class TestNewHistoriesArePendingFeatures:
         assert not any("Heat Index history" in line or "Buy Recommendation" in line for line in answer["missing"])
         assert answer["data"]["buy_recommendation_flips"]["notes"] == []
         assert not any("Heat Index history is empty" in line for line in (answer["data"]["heat_index"] or {}).get("notes", []))
+
+    def test_a_part_left_out_lists_no_pending_feature(self, mcp_client):
+        with emptied_tables("portfolio_heat_index_history", "buy_recommendation_history"):
+            pending = {entry["feature"] for entry in changes(mcp_client, sections=["heat_index"])["pending_features"]}
+        assert "Heat Index history" in pending and "Buy Recommendation history" not in pending
 

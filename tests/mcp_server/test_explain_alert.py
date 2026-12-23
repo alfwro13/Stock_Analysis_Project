@@ -34,6 +34,11 @@ class TestExplainAlert:
         positions = [text.index(tool) for tool in tools]
         assert positions == sorted(positions)
 
+    def test_only_the_alerts_ticker_is_read_from_the_holdings(self, mcp_client):
+        assert 'get_holdings(account="all", tickers=["AAPL"])' in _render(mcp_client, ticker="AAPL")
+        by_id = _render(mcp_client, alert_id="42")
+        assert "tickers=[\"<the alert's ticker>\"]" in by_id and "for a market-wide alert get_xray() instead" in by_id
+
     def test_outputs_the_sections_in_order(self, mcp_client):
         text = _render(mcp_client, alert_id="42")
         positions = [text.index(section) for section in SECTIONS]

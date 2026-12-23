@@ -18,10 +18,11 @@ def watch_for_a_bottom(
     if ticker is None:
         ask = "What is worth buying during this dip? Watch the best candidates for a bottom."
         find = (
-            "4. Call get_changes(days=7) for the big moves against each ticker's normal move on my Portfolio and Watchlist, and get_holdings(). "
+            "4. Call get_changes(days=7, sections=[\"big_moves\"]) for the big moves against each ticker's normal move on my Portfolio and Watchlist. "
             'For ideas I do not follow yet, call get_market_report(report="quality_on_sale"), get_market_report(report="mean_reversion") '
             'and find_candidates(goal="add_to_watchlist").\n'
             "5. For each candidate that is still falling, call get_ticker_snapshot(ticker=<ticker>) and get_news(ticker=<ticker>). "
+            "Call get_holdings(tickers=[<the candidates I hold>]) once for the size of each position against the policy's caps; skip it when I hold none of them. "
             "Drop a broken story (an earnings miss with a guidance cut, an accounting or legal problem, a reason for owning it that no "
             "longer holds) and any ticker already rebounding.\n"
             "6. Pick at most five worth owning, and no more than the free slots. "
@@ -29,8 +30,8 @@ def watch_for_a_bottom(
     else:
         ask = f"Should I watch {ticker} for a bottom before buying?"
         find = (
-            f'4. Call get_changes(days=7) and get_ticker_snapshot(ticker="{ticker}") to see how far it fell against its normal move '
-            "and whether it is still falling.\n"
+            f'4. Call get_changes(days=7, sections=["big_moves"]) and get_ticker_snapshot(ticker="{ticker}") to see how far it fell against its normal move '
+            "and whether it is still falling; big_moves lists only the larger moves of Portfolio and Watchlist tickers, so judge a ticker it leaves out from the snapshot.\n"
             f'5. Call get_news(ticker="{ticker}"). Decide whether it is worth owning or a broken story (an earnings miss with a '
             "guidance cut, an accounting or legal problem, a reason for owning it that no longer holds).\n"
             "6. If it is worth owning and still falling, watch it. "

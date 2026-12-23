@@ -3,7 +3,7 @@ from typing import Any, Literal, Optional
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_TEXT_MAX_CHARS, MCP_SECTOR_TRENDS_MIN_STOCKS
+from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_TEXT_MAX_CHARS, MCP_SECTOR_TRENDS_FIRST_EXCHANGES, MCP_SECTOR_TRENDS_MIN_STOCKS
 from db.helpers import get_latest_quant_date
 from helpers.fundamentals_helpers import (
     DIVIDEND_HARVEST_DEFAULT_MIN_SCORE, DIVIDEND_HARVEST_DEFAULT_MIN_YIELD, GARP_MAX_FORWARD_PE, GARP_MAX_PEG,
@@ -41,7 +41,7 @@ _CRITERIA = {
     "quality_compounders": f"Buy-and-hold quality: ROE above {QUALITY_COMPOUNDER_MIN_ROE:.0%}, margin above {QUALITY_COMPOUNDER_MIN_MARGIN:.0%}, revenue growth above {QUALITY_COMPOUNDER_MIN_GROWTH:.0%}, debt_to_equity below {QUALITY_COMPOUNDER_MAX_DEBT_TO_EQUITY}, current ratio above {QUALITY_COMPOUNDER_MIN_CURRENT_RATIO}, trailing P/E {QUALITY_COMPOUNDER_MIN_PE}-{QUALITY_COMPOUNDER_MAX_PE}, composite score at least {QUALITY_COMPOUNDER_MIN_SCORE}; best score first",
     "garp_tenbaggers": f"Growth at a reasonable price, index members only: yield-adjusted PEG up to {GARP_MAX_PEG}, revenue growth above {GARP_MIN_GROWTH:.0%}, ROE above {GARP_MIN_ROE:.0%}, forward P/E {GARP_MIN_FORWARD_PE}-{GARP_MAX_FORWARD_PE}, market cap above {GARP_MIN_MARKET_CAP:,}; lowest PEG first",
     "quality_on_sale": f"Structural value: within {QUALITY_ON_SALE_MAX_PRICE_VS_52W_LOW - 1:.0%} of the 52-week low while ROE stays above {QUALITY_ON_SALE_MIN_ROE:.0%}, margin above {QUALITY_ON_SALE_MIN_MARGIN:.0%}, debt_to_equity below {QUALITY_ON_SALE_MAX_DEBT_TO_EQUITY}, P/E below {QUALITY_ON_SALE_MAX_PE}, composite score at least {QUALITY_ON_SALE_MIN_SCORE}",
-    "sector_trends": f"Average RSI and share of stocks above their 50-day average and with a bullish MACD cross, per sector and exchange (aggregates, not tickers); highest pct_above_50d first, groups under {MCP_SECTOR_TRENDS_MIN_STOCKS} stocks last",
+    "sector_trends": f"Average RSI and share of stocks above their 50-day average and with a bullish MACD cross, per sector and exchange (aggregates, not tickers); London and US groups first, each part by highest pct_above_50d, groups under {MCP_SECTOR_TRENDS_MIN_STOCKS} stocks last",
     "relative_strength_leaders": "Momentum leaders: above the 50-day average, ranked by RSI then MACD histogram (not by relative return, despite the page's name); thinly traded, penny-priced, near-constant-price, fund and unadjusted-split tickers are left out",
     "mean_reversion": f"Long-term uptrend (above the 200-day average) with RSI at or below {MEAN_REVERSION_DEFAULT_MAX_RSI:g}; most oversold first; thinly traded, penny-priced, near-constant-price, fund and unadjusted-split tickers are left out",
     "dividend_harvest": f"Dividend yield at least {DIVIDEND_HARVEST_DEFAULT_MIN_YIELD:.0%} and composite score at least {DIVIDEND_HARVEST_DEFAULT_MIN_SCORE} with an upcoming ex-dividend date (today, UTC, or later; a company that has not announced its next ex-date is left out); soonest ex-dividend first",
@@ -67,7 +67,7 @@ _UNITS = {
     "scope": LIST_SCOPE_UNITS,
     "limit": "rows to return, 1 to 25 (default 10; larger is refused); total_matches counts rows after scope, truncated says more matched",
     "window": "sector_relative_momentum only: 63 or 126 sessions (default 63)",
-    "exchange": "sector_trends only: one exchange as named in its rows, ignoring case (an unknown name is refused with the valid ones); without it the exchanges are ranked together",
+    "exchange": "sector_trends only: one exchange as named in its rows, ignoring case (an unknown name is refused with the valid ones); without it London and US groups come first",
     "sort": "predicted_movers only: gainers (default), losers or movers (largest absolute move)",
     "company_name, sector, exchange": THIRD_PARTY_TEXT_UNITS,
     "close_price/current_price/fifty_two_week_low/sma_200/price_q10/price_q90": QUOTE_PRICE_UNITS,
@@ -127,7 +127,7 @@ def _sector_trends(exchange: Optional[str]) -> tuple:
         rows = [row for row in rows if (row["exchange"] or "").casefold() == exchange.casefold()]
         if not rows:
             raise ToolError(f"No sector_trends rows for that exchange. Valid values: {', '.join(names) or 'none stored'}.")
-    rows.sort(key=lambda row: (row["total_stocks"] < MCP_SECTOR_TRENDS_MIN_STOCKS, -row["pct_above_50d"], -row["total_stocks"], row["exchange"] or "", row["sector"] or ""))
+    rows.sort(key=lambda row: (row["total_stocks"] < MCP_SECTOR_TRENDS_MIN_STOCKS, row["exchange"] not in MCP_SECTOR_TRENDS_FIRST_EXCHANGES, -row["pct_above_50d"], -row["total_stocks"], row["exchange"] or "", row["sector"] or ""))
     return rows, date_epoch(get_latest_quant_date())
 
 

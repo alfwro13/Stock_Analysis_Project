@@ -37,7 +37,7 @@ These principles sit under the operator's own policy and above any single signal
 
 ## 6. A dip or a broken story
 
-- Before calling a fall a buying chance, separate a dip from a broken story: has quality, earnings, guidance or the reason for owning it changed? Use `get_changes` (the size of the move against the ticker's normal move), `get_news` and `get_ticker_snapshot`.
+- Before calling a fall a buying chance, separate a dip from a broken story: has quality, earnings, guidance or the reason for owning it changed? Use `get_changes` (`sections` only `big_moves`: the size of the move against the ticker's normal move), `get_news` and `get_ticker_snapshot`.
 - Never average down only because the price is lower.
 
 ## 7. No news or hype chasing

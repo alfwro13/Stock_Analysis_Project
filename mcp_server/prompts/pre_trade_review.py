@@ -42,8 +42,8 @@ def pre_trade_review(
         f"1. {policy_step()}\n"
         f'2. Call get_ticker_snapshot(ticker="{ticker}") for price, trend, technicals, valuation, reverse DCF, forensic scores, ML confidence, Position Targets and next earnings. '
         "If it says the ticker is unknown, tell me the dashboard does not track it and treat that evidence as missing.\n"
-        f'3. Call get_holdings(account="{scope}") for what I already hold of {ticker} and how large that account is.\n'
-        f'4. Call get_xray(account="{scope}") for the sector, currency, continent and concentration weights this trade would change.\n'
+        f'3. Call get_holdings(account="{scope}", tickers=["{ticker}"]) for what I already hold of {ticker} (not_held means none).\n'
+        f'4. Call get_xray(account="{scope}") for the total value of the holdings (portfolio_total_value) and the sector, currency, continent and concentration weights this trade would change.\n'
         "5. Call get_heat_index() for the current Portfolio Heat Index (all accounts combined).\n"
         "6. Call get_market_regime() for the market regime, stress and Fear & Greed.\n"
         f'7. Call get_alerts(ticker="{ticker}") for its recent alerts and Trap Monitor phase.\n'
