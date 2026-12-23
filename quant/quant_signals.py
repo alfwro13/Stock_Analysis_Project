@@ -15,6 +15,7 @@ from data_sources import provenance
 from data_sources.types import Dataset, Fetched
 from db.database import get_connection, get_universe_tickers, log_score_event
 from helpers.fundamentals_helpers import log_price_to_book_replacements
+from quant.indicators import dead_quote_start
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
 )
@@ -373,6 +374,10 @@ class QuantEngine:
         try:
             df = self.load_parquet(ticker)
             info = self.load_fundamentals(ticker)
+            dead_quote_close = None
+            if df is not None and dead_quote_start(df) is not None:
+                dead_quote_close = float(df['Close'].iloc[-1])
+                df = None
 
             quote_type, currency = listing_identity(info, ticker)
             is_uk_asset = bool(ticker.endswith('.L') or currency in ['GBp', 'GBP'])
@@ -527,7 +532,10 @@ class QuantEngine:
                                 is_market_leader = True
             else:
                 _log_partial_skip(ticker)
-                current_price = info.get('navPrice') or info.get('regularMarketPrice') or info.get('previousClose')
+                if dead_quote_close is not None:
+                    current_price = info.get('regularMarketPrice') or dead_quote_close
+                else:
+                    current_price = info.get('navPrice') or info.get('regularMarketPrice') or info.get('previousClose')
 
             is_fund = bool(quote_type in ['ETF', 'MUTUALFUND'])
 

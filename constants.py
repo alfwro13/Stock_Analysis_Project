@@ -112,6 +112,9 @@ SINGLE_TICKER_REFRESH_WAITS = 2  # Refresh Values waits this many CACHE_REFRESH_
 SINGLE_TICKER_REFRESH_BUDGET_SECONDS = 75  # Refresh Values starts no further step after this, so the synchronous request ends inside the reverse proxy's 90 s read timeout
 
 UNIVERSE_HISTORY_MIN_BATCH_SECONDS = 75  # a 250-ticker universe-history batch takes at least this long (about 3.3 tickers/s): Yahoo lets a burst of about 1,500 history requests through, then sustains only about 3.4/s, and each 429 pauses every Yahoo request of the app
+DEAD_QUOTE_MIN_BARS = 20           # consecutive zero-volume daily bars at one close that make a history a dead quote
+DEAD_QUOTE_LOOKBACK_BARS = 21      # a dead quote that ended within this many bars leaves too few real bars for RSI-14 and the 21-day average
+UNIVERSE_HISTORY_MAX_GAP_REPAIRS = 250   # most US tickers one universe-history run downloads again for missing sessions (one batch); more than that is a Yahoo outage a second download would not fix
 UNIVERSE_HISTORY_SETTLE_SECONDS = 60     # pause after the 429 cooldown before the next universe-history batch; the limit outlasted a bare 60 s cooldown
 UNIVERSE_HISTORY_MIN_WRITTEN = 0.99      # a universe-history refresh that writes a smaller share of its pool raises the degraded-refresh alert; a healthy night writes all but a handful of dead symbols
 UNIVERSE_HISTORY_EMPTY_NIGHTS_TO_BLACKLIST = 5  # consecutive counted nights a universe-history ticker may come back without a usable bar before it is blacklisted and purged; a night with a 429 trip or a degraded write neither counts nor resets

@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from config import HISTORICAL_DIR
-from constants import DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN
+from constants import DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN, DEAD_QUOTE_MIN_BARS
 from data_sources import bar_fills
 from data_sources.splice import AGREEING_SHARE, iso_days, scale_prices, splice
 from db.database import upsert_instrument_session
@@ -29,8 +29,10 @@ UNIT_FLIP_PERSISTENT_BARS = 20
 LISTING_BREAK_RATIO = 150.0
 LISTING_BREAK_MIN_ZERO_VOLUME_BARS = 5
 # Yahoo can serve a line's daily history as one dead quote (same close, no volume) for months, with only its newest bar live and reverted by the next download; RSI then reads that one bar as a run of pure gains. A suspended share that resumes keeps trading, so its jump stops being the newest bar and its history is kept.
-DEAD_QUOTE_MIN_BARS = 20
 DEAD_QUOTE_JUMP_RATIO = 1.25
+# A London bar without a trade can carry a price in another currency (steps of about 1.2-1.35, the pound's rate to the euro or dollar).
+OFF_SCALE_BAR_RATIO = 1.15
+OFF_SCALE_RETURN_RATIO = 1.1
 # Overlapping closes within this band are the same listing re-adjusted for dividends; outside it (split, unit flip, reissued symbol) they cannot be joined.
 STORED_PREFIX_RATIO_RANGE = (0.9, 1.1)
 _PRICE_COLUMNS = ("Open", "High", "Low", "Close")
@@ -111,6 +113,40 @@ def fix_unit_flips(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
     return fixed
 
 
+def drop_off_scale_bars(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
+    """Yahoo sends some London days without a trade as one flat zero-volume bar 15-35% away from the price around it. Such a bar is dropped when the next bar is back within OFF_SCALE_RETURN_RATIO of the last good close, and held back while it is the newest bar; a level that lasts is kept."""
+    if not ticker.endswith(".L") or len(df) < 2 or not set(DAILY_BAR_COLUMNS) <= set(df.columns):
+        return df
+    close = df["Close"].to_numpy(float)
+    flat = (df["Volume"].to_numpy(float) == 0) & (close > 0)
+    for column in ("Open", "High", "Low"):
+        flat &= df[column].to_numpy(float) == close
+
+    def apart(value: float, reference: float, limit: float) -> bool:
+        return not 1 / limit <= value / reference <= limit
+
+    keep = np.ones(len(df), dtype=bool)
+    for i in np.flatnonzero(flat):
+        good = i - 1
+        while good >= 0 and not (keep[good] and close[good] > 0):
+            good -= 1
+        if good < 0 or not apart(close[i], close[good], OFF_SCALE_BAR_RATIO):
+            continue
+        if i == len(df) - 1 or not apart(close[i + 1], close[good], OFF_SCALE_RETURN_RATIO):
+            keep[i] = False
+    if keep.all():
+        return df
+    logger.info("Dropped %s off-scale daily bar(s) without a trade for %s: %s.", int((~keep).sum()), ticker, ", ".join(str(d.date()) for d in df.index[~keep]))
+    kept = df[keep].copy()
+    if DAILY_DIVIDEND_COLUMN in df.columns:
+        # A dividend booked on a dropped day moves to the next bar, or pending_dividend_adjustment() would apply it a second time.
+        for i in np.flatnonzero(~keep[:-1]):
+            paid = df[DAILY_DIVIDEND_COLUMN].iloc[i]
+            if paid > 0:
+                kept.loc[df.index[i + 1], DAILY_DIVIDEND_COLUMN] = paid
+    return kept
+
+
 def stored_cut(ticker: str) -> Optional[pd.Timestamp]:
     try:
         day = bar_fills.history_cut(ticker)
@@ -160,6 +196,10 @@ def trim_listing_break(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def clean_bars(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
+    return trim_listing_break(ticker, drop_off_scale_bars(ticker, fix_unit_flips(ticker, df)))
+
+
 def prepare_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.DataFrame], *, drop_missing_volume: bool = False) -> pd.DataFrame:
     """Single cleaning path for every daily-history writer so saved repairs survive any refresh; df_live=None means no live feed was fetched, so the exchange state and the bar's own date decide whether the last bar is still forming; a ticker with a Yahoo-reported session is judged by that window alone."""
     df = df[[c for c in (*DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN) if c in df.columns]]
@@ -168,7 +208,7 @@ def prepare_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.Da
         if col in df.columns:
             mask = (df[col] == 0) & (df["Close"] > 0)
             df.loc[mask, col] = df.loc[mask, "Close"]
-    df = trim_listing_break(ticker, fix_unit_flips(ticker, after_cut(df, stored_cut(ticker))))
+    df = clean_bars(ticker, after_cut(df, stored_cut(ticker)))
     _learn_reported_session(ticker)
     session = reported_session(ticker)
     if session is not None:
@@ -335,7 +375,12 @@ def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Dict[str, Optio
         uncovered = len(stored[(stored.index >= window_start) & (stored.index < df.index[0])])
         if uncovered >= len(df):
             merged = pd.concat([stored[~stored.index.isin(df.index)], df]).sort_index()
-            df = trim_listing_break(ticker, merged[merged.index >= merged.index[-1] - pd.DateOffset(years=HISTORY_YEARS)])
+            merged = merged[merged.index >= merged.index[-1] - pd.DateOffset(years=HISTORY_YEARS)]
+            cleaned = drop_off_scale_bars(ticker, merged)
+            # The newest bar is not held back here: a collapsed symbol gets one bar a night, so a level that lasts would never be stored.
+            if cleaned.index[-1] != merged.index[-1]:
+                cleaned = pd.concat([cleaned, merged.iloc[-1:]])
+            df = trim_listing_break(ticker, cleaned)
             logger.info("Kept %s stored daily bars for %s: Yahoo returned only its newest bar(s).", uncovered, ticker)
         elif uncovered:
             df = _prepend_stored_bars(ticker, stored[(stored.index >= window_start) & (stored.index < df.index[0])], stored, df)

@@ -219,6 +219,22 @@ class TestResumability:
             run_daily_quant_scan(["ZZSHORTC"], scan_type="short_threshold_test")
         assert any(f"fewer than {QUANT_SCAN_MIN_BARS} daily bars" in r.getMessage() and "ZZSHORTC" in r.getMessage() for r in caplog.records)
 
+    def test_a_dead_quote_gets_no_row_and_is_named_once(self, caplog):
+        import logging
+        from quant.quant_engine import run_daily_quant_scan
+        df = _fake_ohlcv()
+        df.loc[df.index[-40:-3], "Close"] = 264.98
+        df.loc[df.index[-40:-3], "Volume"] = 0.0
+        with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=df), \
+             patch("quant.quant_engine.download_spy_benchmark", return_value=None), \
+             patch("quant.quant_engine.time"), caplog.at_level(logging.INFO, logger="quant.quant_engine"):
+            run_daily_quant_scan(["ZZDEADQ"], scan_type="dead_quote_test")
+        conn = database.get_connection()
+        row = conn.execute("SELECT 1 FROM quant_signals WHERE ticker = 'ZZDEADQ'").fetchone()
+        conn.close()
+        assert row is None
+        assert sum("dead quote" in r.getMessage() and "ZZDEADQ" in r.getMessage() for r in caplog.records) == 1
+
     def test_a_recent_listing_between_the_scan_and_week52_minimums_is_scored_with_long_windows_null(self):
         from constants import QUANT_SCAN_MIN_BARS, WEEK52_MIN_BARS
         from quant.quant_engine import run_daily_quant_scan

@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -72,7 +73,7 @@ def test_universe_download_logs_one_timing_line_per_batch_and_a_summary(caplog):
     import pandas as pd
     from data_engine import DataEngine
 
-    frame = pd.DataFrame({"Close": [1.0]})
+    frame = pd.DataFrame({"Close": [1.0]}, index=pd.DatetimeIndex(["2026-07-01"]))
     engine = DataEngine.__new__(DataEngine)
     tickers = [f"T{i}" for i in range(5)]
     with patch("data_engine.UNIVERSE_HISTORY_BATCH", 2), \
@@ -1245,6 +1246,7 @@ def test_universe_history_pool_skips_tickers_the_quant_scan_no_longer_refreshes(
     engine = _universe_engine()
     with patch("data_engine.load_config", return_value={}), \
          patch.object(engine, "get_all_tickers", return_value=["AAPL"]), \
+         patch.object(engine, "in_scope_fx_pairs", return_value=[]), \
          patch("data_engine.QuantEngine._scan_scope", return_value={"AAPL", "NVDA", "EURGBP=X", "VOD.L"}), \
          patch("data_engine.get_stock_signal_tickers",
                return_value=["AAPL", "NVDA", "PAVE", "SND.DE", "EURGBP=X", "VOD.L"]):
@@ -1363,6 +1365,91 @@ def test_universe_history_failed_batch_does_not_stop_later_batches_and_is_retrie
 
     assert calls == [["AAA"], ["BBB"], ["AAA"]]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["AAA.parquet", "BBB.parquet"]
+
+
+def _universe_download(tmp_path, universe, answers):
+    """Runs the universe step with `answers(batch, repair)` as Yahoo; returns the (batch, repair, dividends) calls."""
+    calls = []
+
+    def fake_history(batch, **kwargs):
+        calls.append((list(batch), kwargs["repair"], kwargs["dividends"]))
+        return answers(batch, kwargs["repair"])
+
+    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), \
+         patch("data_engine.time_engine.is_market_open", return_value=False), \
+         patch("data_engine.yahoo_engine.get_price_history", side_effect=fake_history):
+        _universe_engine().bulk_download_historical([], universe=universe)
+    return calls
+
+
+FULL_WEEK = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]
+
+
+def test_universe_history_asks_again_with_repair_for_us_tickers_that_lack_sessions(tmp_path, universe_notify):
+    """A session Yahoo leaves out of one ticker comes back as a row without a Close when another ticker of the batch has it."""
+    full, gappy = _ohlcv(FULL_WEEK, [10.0, 11.0, 12.0, 13.0, 14.0]), _ohlcv(FULL_WEEK, [10.0, 11.0, float("nan"), float("nan"), 14.0])
+    lacking = {"LARK", "EURUSD=X", "^GSPC", "VOD.L"}
+
+    calls = _universe_download(tmp_path, ["AAPL", "EURUSD=X", "LARK", "VOD.L", "^GSPC"],
+                               lambda batch, repair: {t: (gappy if t in lacking and batch != ["LARK"] else full).copy() for t in batch})
+
+    assert calls == [(["AAPL", "EURUSD=X", "LARK", "^GSPC"], False, True), (["VOD.L"], True, True), (["LARK"], True, True)]
+    assert {t: len(pd.read_parquet(tmp_path / f"{t}.parquet")) for t in ("AAPL", "LARK", "EURUSD=X", "VOD.L")} == {"AAPL": 5, "LARK": 5, "EURUSD=X": 3, "VOD.L": 3}
+    universe_notify.assert_not_called()
+
+
+@pytest.mark.parametrize("second_answer", [{}, "raises"])
+def test_universe_history_keeps_the_first_answer_when_the_repaired_one_does_not_come(tmp_path, universe_notify, second_answer):
+    gappy = _ohlcv([FULL_WEEK[0], FULL_WEEK[4]], [10.0, 14.0])
+
+    def answers(batch, repair):
+        if repair and second_answer == "raises":
+            raise RuntimeError("Yahoo down")
+        return {} if repair else {t: gappy.copy() for t in batch}
+
+    calls = _universe_download(tmp_path, ["LARK"], answers)
+
+    assert [c[:2] for c in calls] == [(["LARK"], False), (["LARK"], True)]
+    assert len(pd.read_parquet(tmp_path / "LARK.parquet")) == 2
+    universe_notify.assert_not_called()
+
+
+def test_universe_history_asks_again_for_a_limited_number_of_gapped_tickers(tmp_path):
+    gappy = _ohlcv([FULL_WEEK[0], FULL_WEEK[4]], [10.0, 14.0])
+    with patch("data_engine.UNIVERSE_HISTORY_MAX_GAP_REPAIRS", 2):
+        calls = _universe_download(tmp_path, ["AAA", "BBB", "CCC"], lambda batch, repair: {t: gappy.copy() for t in batch})
+    assert calls[-1][:2] == (["AAA", "BBB"], True) and len(calls) == 2
+    assert (tmp_path / "CCC.parquet").exists()
+
+
+def test_universe_history_one_ticker_that_cannot_be_stored_does_not_stop_the_batch(tmp_path):
+    frame = _ohlcv(FULL_WEEK, [10.0, 11.0, 12.0, 13.0, 14.0])
+    stored = []
+
+    def persist(ticker, df, df_live):
+        if ticker == "AAA":
+            raise ValueError("bad frame")
+        stored.append(ticker)
+        return True
+
+    with patch("data_engine.persist_daily_history", side_effect=persist), \
+         patch("data_engine.UNIVERSE_HISTORY_MIN_WRITTEN", 0.1), \
+         patch("data_engine.profile_engine.record_universe_history_night") as strikes:
+        _universe_download(tmp_path, ["AAA", "BBB", "GONE"], lambda batch, repair: {t: frame.copy() for t in batch if t != "GONE"})
+    assert stored == ["BBB"]
+    strikes.assert_called_once_with(["GONE"])
+
+
+def test_universe_history_pool_leaves_out_the_fx_pairs_the_nightly_step_downloads():
+    """The nightly step stores them with repair; a second download without it drops bars such as 1 January."""
+    engine = _universe_engine()
+    with patch("data_engine.load_config", return_value={}), \
+         patch.object(engine, "get_all_tickers", return_value=["AAPL"]), \
+         patch.object(engine, "in_scope_fx_pairs", return_value=["USDGBP=X"]) as pairs, \
+         patch("data_engine.QuantEngine._scan_scope", return_value=None), \
+         patch("data_engine.get_stock_signal_tickers", return_value=["NVDA", "USDGBP=X", "EURUSD=X"]):
+        assert engine.get_universe_history_pool() == ["EURUSD=X", "NVDA"]
+    pairs.assert_called_once_with(["AAPL"])
 
 
 def test_universe_history_retries_what_yahoo_did_not_answer_once_not_forever(tmp_path):
@@ -2274,3 +2361,15 @@ class TestRefreshSingleTicker:
         steps = self._run(tmp_path, blacklist=[self.TICKER], events=events)
         assert steps == [{"step": "profile", "label": "Profile", "result": "skipped", "reason": "blacklisted"}]
         assert events == []
+
+
+def test_one_ticker_that_cannot_be_stored_does_not_stop_the_nightly_history_download():
+    from data_engine import DataEngine
+
+    frame = _ohlcv(["2026-07-01", "2026-07-02"], [10.0, 11.0])
+    with patch("data_engine.yahoo_engine.get_price_history", return_value={"AAA": frame, "BBB": frame}), \
+         patch("data_engine.yahoo_engine.get_intraday", return_value={}), \
+         patch("data_engine.get_mutual_fund_tickers", return_value=set()), \
+         patch("data_engine.persist_daily_history", side_effect=[ValueError("bad frame"), True]) as persist:
+        DataEngine.__new__(DataEngine).bulk_download_historical(["AAA", "BBB"])
+    assert [c.args[0] for c in persist.call_args_list] == ["AAA", "BBB"]

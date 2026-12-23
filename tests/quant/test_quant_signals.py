@@ -675,3 +675,27 @@ class TestScoreStampsTheScoredBarDate:
                 engine.analyze_ticker(self.TICKER)
             assert save.call_args.kwargs["bar_date"] == (index[-1].strftime("%Y-%m-%d") if has_bar_date else None)
             assert log.called is has_bar_date
+
+
+@pytest.mark.parametrize("info,price", [({"regularMarketPrice": 635.75, "navPrice": 628.59}, 635.75), ({}, 263.24)])
+def test_a_dead_quote_is_stored_as_insufficient_data_with_a_price(info, price):
+    """yfinance's repair rebuilds the newest bars of such a line at another scale on each download, which scored 65 (STRONG BUY) with an RSI near 100."""
+    ticker = "TST_QS_DEAD.L"
+    closes = [264.98] * 300 + [451.86, 451.64, 263.24]
+    frame = pd.DataFrame({c: closes for c in ("Open", "High", "Low", "Close")}, index=pd.bdate_range("2025-01-02", periods=len(closes)))
+    frame["Volume"] = [0.0] * 301 + [111.0, 51.0]
+    engine = QuantEngine()
+    with patch.object(engine, "load_parquet", side_effect=lambda name: frame.copy() if name == ticker else None), \
+         patch.object(engine, "load_fundamentals", return_value={"currency": "USD", "quoteType": "ETF", "shortName": "Test ETF", **info}), \
+         patch("quant.quant_signals.log_score_event") as score_event:
+        engine.analyze_ticker(ticker)
+
+    conn = _db.get_connection()
+    try:
+        row = conn.execute("SELECT overall_signal, current_price, rsi_14, trend_200d FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()
+        conn.execute("DELETE FROM stock_signals WHERE ticker=?", (ticker,))
+        conn.commit()
+    finally:
+        conn.close()
+    assert tuple(row) == ("INSUFFICIENT DATA", pytest.approx(price), None, None)
+    score_event.assert_not_called()
