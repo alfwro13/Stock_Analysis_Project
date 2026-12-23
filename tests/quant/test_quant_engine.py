@@ -316,6 +316,26 @@ class TestMomentumFieldsPersisted:
         assert row["mom_12m_skip1m"] is not None
         assert abs(row["mom_12m_skip1m"]) < 1.0
 
+    def test_the_scan_flags_an_unadjusted_split_and_clears_it_once_the_history_is_right(self):
+        from db.helpers import get_split_suspect_tickers
+        from quant.quant_engine import scan_ticker
+
+        clean = _fake_ohlcv(n=260)
+        clean.index = pd.bdate_range(end=pd.Timestamp.now().normalize(), periods=260)
+        split = clean.copy()
+        split.iloc[:-30, [split.columns.get_loc(c) for c in ("Open", "High", "Low", "Close")]] /= 40
+        conn = database.get_connection()
+        try:
+            for frame, expected in ((split, True), (clean, False)):
+                with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=frame):
+                    assert scan_ticker(conn.cursor(), "ZZSPLIT", None) == "written"
+                conn.commit()
+                assert ("ZZSPLIT" in get_split_suspect_tickers()) is expected
+        finally:
+            conn.execute("DELETE FROM quant_signals WHERE ticker = 'ZZSPLIT'")
+            conn.commit()
+            conn.close()
+
     def test_quant_scan_preserves_ml_score_on_conflict(self):
         """When a quant_signals row already has ml_confidence_score from the ML backfill,
         the quant scan's ON CONFLICT update must leave that score intact."""

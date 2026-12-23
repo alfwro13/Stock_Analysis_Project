@@ -2803,6 +2803,7 @@ def migrate_db(conn, cursor) -> None:
         'composite_score': 'INTEGER',
         'overall_signal': 'TEXT',
         'week52_pct': 'REAL',
+        'split_suspect': 'INTEGER',
         'anomaly_score': 'REAL',
         'vp_poc': 'REAL',
         'vp_val': 'REAL',

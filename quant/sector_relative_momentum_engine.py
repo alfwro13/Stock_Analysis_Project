@@ -9,9 +9,11 @@ import pandas as pd
 
 from config import load_config
 from db.database import get_connection
+from data_engine import load_or_fetch_daily_history
 from db.helpers import get_portfolio_watchlist_tickers
 from helpers.fundamentals_helpers import get_instrument_type
 from helpers.price_history_helpers import load_daily_close, session_window_returns
+from quant.indicators import lasting_price_jumps, looks_like_unadjusted_split
 from reports.reports_engine import get_listing_labels
 from time_engine import parse_stored_utc
 from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, is_missing_sector, normalize_currency_bucket
@@ -37,6 +39,7 @@ STATUS_LABELS = {
     "no_currency": "Quote currency unknown",
     "no_history": "No cached price history",
     "insufficient_history": "Not enough aligned price history",
+    "unadjusted_split": "Price history has a jump that looks like an unadjusted split",
     "small_cohort": f"Fewer than {MIN_PEERS} comparable peers",
     "not_computed": "Not computed yet",
 }
@@ -74,6 +77,14 @@ def _load_signal_rows(conn, tickers: Optional[list[str]] = None) -> dict[str, di
 
 def _load_close(ticker: str) -> Optional[pd.Series]:
     return load_daily_close(ticker, read_only=True, tail=HISTORY_TAIL_ROWS)
+
+
+def _unadjusted_split(ticker: str, close: pd.Series) -> bool:
+    """Reads the volumes only of the few tickers with a lasting jump. Judged on the stored history, not on quant_signals.split_suspect: some tickers of the pool are never quant-scanned."""
+    if not lasting_price_jumps(close):
+        return False
+    history = load_or_fetch_daily_history(ticker, cache_only=True, read_only=True)
+    return history is not None and looks_like_unadjusted_split(history.dropna(subset=["Close", "Volume"]))
 
 
 def _leave_one_out_median(returns: pd.Series) -> pd.Series:
@@ -163,7 +174,7 @@ def _save(rows: list[dict]) -> None:
 
 
 def run_sector_relative_momentum() -> dict:
-    """Ranks every eligible equity in the stock_signals peer pool against its sector x currency cohort over each window; persists scored rows for the whole pool and unavailable-reason rows only for Portfolio/Watchlist tickers."""
+    """Ranks every eligible equity in the stock_signals peer pool against its sector x currency cohort over each window; persists scored rows for the whole pool and unavailable-reason rows only for Portfolio/Watchlist tickers and unadjusted splits (else a ticker's earlier scored row would stay its latest and keep its rank)."""
     computed_at = _now_str()
     ignored = ignored_tickers_set(load_config())
     display = set(get_portfolio_watchlist_tickers())
@@ -190,12 +201,16 @@ def run_sector_relative_momentum() -> dict:
             continue
         cohorts.setdefault((row["sector"].strip(), normalize_currency_bucket(row["currency"])), []).append(ticker)
 
+    splits: set[str] = set()
     closes_by_cohort: dict[tuple, pd.DataFrame] = {}
     for (sector, currency), tickers in cohorts.items():
         series = {}
         for t in tickers:
             close = _load_close(t)
-            if close is not None:
+            if close is not None and _unadjusted_split(t, close):
+                splits.add(t)
+                unavailable[t] = ("unadjusted_split", sector, currency)
+            elif close is not None:
                 series[t] = close
             elif t in display:
                 unavailable[t] = ("no_history", sector, currency)
@@ -228,7 +243,7 @@ def run_sector_relative_momentum() -> dict:
                 out_rows.append(r)
 
         present = {r["ticker"] for r in window_rows}
-        for ticker in display - present:
+        for ticker in (display | splits) - present:
             status, sector, currency = unavailable.get(ticker) or window_failed.get(ticker) or ("not_computed", None, None)
             out_rows.append({
                 "ticker": ticker, "window_sessions": sessions, "as_of_date": run_as_of, "status": status,

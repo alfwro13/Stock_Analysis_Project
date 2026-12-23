@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from constants import DEAD_QUOTE_LOOKBACK_BARS, DEAD_QUOTE_MIN_BARS
-from quant.indicators import compute_true_range, compute_bollinger_bands, compute_keltner_channel_series, dead_quote_start
+from quant.indicators import compute_true_range, compute_bollinger_bands, compute_keltner_channel_series, dead_quote_start, lasting_price_jumps, looks_like_unadjusted_split
 
 
 def _make_ohlcv(n: int = 100, seed: int = 42) -> pd.DataFrame:
@@ -20,6 +20,37 @@ def _make_ohlcv(n: int = 100, seed: int = 42) -> pd.DataFrame:
     low = close - rng.uniform(0.1, 2.0, n)
     idx = pd.date_range("2022-01-01", periods=n, freq="B")
     return pd.DataFrame({"Close": close, "High": high, "Low": low}, index=idx)
+
+
+class TestUnadjustedSplit:
+    @staticmethod
+    def _jump(ratio, volume_after, bars=60, at=30):
+        close = [10.0] * at + [10.0 * ratio] * (bars - at)
+        return pd.DataFrame({"Close": close, "Volume": [100_000.0] * at + [volume_after] * (bars - at)},
+                            index=pd.date_range("2026-06-01", periods=bars, freq="B"))
+
+    @pytest.mark.parametrize("ratio, volume_after, expected", [
+        (10.0, 10_000.0, True),     # the share count fell with the price rise
+        (10.0, 900_000.0, False),   # a real move draws volume
+        (57.0, 900_000.0, True),    # no real one-day move is this large
+        (2.9, 10_000.0, False),
+        (0.1, 10_000.0, False),     # downward: not a reverse split
+    ])
+    def test_verdict(self, ratio, volume_after, expected):
+        assert looks_like_unadjusted_split(self._jump(ratio, volume_after)) is expected
+
+    def test_a_one_day_spike_is_not_a_lasting_jump(self):
+        df = self._jump(1.0, 100_000.0)
+        df.iloc[40, 0] = 80.0
+        assert lasting_price_jumps(df["Close"]) == []
+
+    def test_a_jump_on_the_newest_bar_counts_and_one_before_the_window_does_not(self):
+        assert lasting_price_jumps(self._jump(10.0, 1.0, bars=31)["Close"]) == [(30, 10.0)]
+        assert lasting_price_jumps(self._jump(10.0, 1.0, bars=400)["Close"]) == []
+
+    def test_empty_and_zero_closes(self):
+        assert lasting_price_jumps(pd.Series(dtype=float)) == []
+        assert lasting_price_jumps(pd.Series([0.0] * 10 + [5.0] * 10)) == []
 
 
 class TestComputeTrueRange:

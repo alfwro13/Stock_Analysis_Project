@@ -2408,7 +2408,7 @@ CARDS = [
             "It only shows tickers that have already crashed",
             "It replaces the ML Quantile Price Bands with a simpler point forecast",
         ],
-        "explanation": """<p>The Market Reports leaders/laggards rank tickers by <strong>actual</strong> historical price movement — what already happened. <strong>Predicted Movers</strong> instead ranks by what the ML model currently <em>expects</em> to happen: the midpoint of the ML Quantile Price Band (Q10/Q90, a 10-trading-day-forward price range) versus the close the band was built on, expressed as a percentage move. Tickers priced below 1 in their major currency ($1, &pound;1) are left out of the ranking.</p>
+        "explanation": """<p>The Market Reports leaders/laggards rank tickers by <strong>actual</strong> historical price movement — what already happened. <strong>Predicted Movers</strong> instead ranks by what the ML model currently <em>expects</em> to happen: the midpoint of the ML Quantile Price Band (Q10/Q90, a 10-trading-day-forward price range) versus the close the band was built on, expressed as a percentage move. Tickers priced below 1 in their major currency ($1, &pound;1) are left out of the ranking, and so are tickers whose price history looks like a reverse split that was never adjusted.</p>
 <p>This is purely a new way of sorting and viewing data the app already computes every night — no new model, no new prediction. Gainers are the tickers with the highest predicted upside, Losers the lowest (most negative), and Movers the largest predicted move in either direction.</p>""",
     },
     {
@@ -2519,7 +2519,7 @@ CARDS = [
             "The stock beat the S&P 500 by 6.1 percentage points",
             "The stock's sector gained 6.1% over the window",
         ],
-        "explanation": """<p><strong>Sector-Relative Momentum</strong> compares a stock's cumulative return over the last 63 or 126 trading sessions (roughly 3 or 6 months) with the median return of its sector peers. The gap is shown in <strong>percentage points (pp)</strong>: a stock up 12% against peers up 8% scores +4.0 pp.</p>
+        "explanation": """<p><strong>Sector-Relative Momentum</strong> compares a stock's cumulative return over the last 63 or 126 trading sessions (roughly 3 or 6 months) with the median return of its sector peers. The gap is shown in <strong>percentage points (pp)</strong>: a stock up 12% against peers up 8% scores +4.0 pp. A stock whose price history looks like a reverse split that was never adjusted is not ranked.</p>
 <p>It is a description of what already happened, not a forecast, and it is not blended with any ML or conviction score. A positive figure means the stock led its sector over the window; a negative one means it lagged.</p>""",
     },
     {

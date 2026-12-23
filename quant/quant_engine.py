@@ -7,7 +7,7 @@ from typing import List
 import pandas as pd
 from constants import QUANT_SCAN_MIN_BARS
 from data_engine import load_or_fetch_daily_history
-from quant.indicators import NEWEST_BAR_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame, dead_quote_start
+from quant.indicators import NEWEST_BAR_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame, dead_quote_start, looks_like_unadjusted_split
 from ml.ml_backfill_engine import download_spy_benchmark
 
 from db.database import get_connection, log_notification, stamp_scores_from_history
@@ -58,6 +58,7 @@ def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
     vol_surge     = bool(latest['volume_surge'])
     bullish_cross = bool(latest['bullish_cross'])
 
+    split_suspect = int(looks_like_unadjusted_split(df))
     levels = compute_newest_bar_levels(df, c_price, c_sma200, c_rsi)
 
     cursor.execute('''
@@ -67,8 +68,8 @@ def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
          vp_poc, vp_val, vp_vah, vp_entry_zone, vp_exit_zone,
          kc_z_score, kc_entry_signal, kc_exit_signal,
          mom_1m, mom_3m, mom_6m, mom_12m_skip1m,
-         hist_vol_20, rel_strength_5d, rel_strength_20d)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         hist_vol_20, rel_strength_5d, rel_strength_20d, split_suspect)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(ticker, date) DO UPDATE SET
             close_price=excluded.close_price,
             volume=excluded.volume,
@@ -96,13 +97,14 @@ def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
             mom_12m_skip1m=excluded.mom_12m_skip1m,
             hist_vol_20=excluded.hist_vol_20,
             rel_strength_5d=excluded.rel_strength_5d,
-            rel_strength_20d=excluded.rel_strength_20d
+            rel_strength_20d=excluded.rel_strength_20d,
+            split_suspect=excluded.split_suspect
     ''', (
         ticker, last_date, c_price, c_vol, c_rsi, c_macd, c_signal, c_hist,
         c_sma50, c_sma200, vol_surge, bullish_cross, c_atr_pct, c_week52_pct,
         *(levels[column] for column in NEWEST_BAR_COLUMNS),
         c_mom_1m, c_mom_3m, c_mom_6m, c_mom_12m_skip1m,
-        c_hist_vol_20, c_rel_strength_5d, c_rel_strength_20d,
+        c_hist_vol_20, c_rel_strength_5d, c_rel_strength_20d, split_suspect,
     ))
     stamp_scores_from_history(cursor, ticker, last_date)
     return "written"
