@@ -1,4 +1,5 @@
 import time
+from statistics import median_high
 from typing import Annotated, Any, Literal, Optional
 
 from pydantic import Field
@@ -39,30 +40,30 @@ from ..prices import cached_price, refresh_behind_quotes, shown_times
 _UNITS = {
     "filters": "scope (all, held, or watchlist_only = not held), min_composite_score and only_buy_recommended apply before paging; a ticker without the value never matches that filter",
     "limit/offset": f"limit 1 to {MCP_WATCHLIST_MAX_ROWS} (default {MCP_WATCHLIST_DEFAULT_ROWS}; larger is refused); offset counts matches in the chosen order. total_matches counts all matches, truncated says more remain, next_offset is the next page's offset (null on the last). missing names only this page's tickers",
-    "compact": "when true, a row leaves out null fields (not available, never zero), name and sector (get_ticker_snapshot has them), held, price.stale and signals_stale when false, and signals_as_of when signals_stale is false",
-    "view": "full (default) or targets: every row with only ticker, currency, price (value, as_of, stale), atr_pct and position_targets, null fields left out, for reviewing Position Targets; a row without position_targets has none set",
+    "compact": "when true, a row leaves out null fields (not available, never zero), name and sector (get_ticker_snapshot has them) and held when false",
+    "view": "full (default) or targets: every row with only ticker, currency, price (value, as_of), atr_pct and position_targets, null fields left out, for reviewing Position Targets; a row without position_targets has none set",
     "price.value": PRICE_VALUE_UNITS,
     "price.currency": "left out when it equals the row's currency",
     "price.source": "nightly_price: the nightly stock_signals price, used when the Market Pulse cache predates the exchange's last close, trails the nightly price or has none; finviz: Finviz, because Yahoo gave no quote; left out for a Yahoo price in the Market Pulse cache (the usual source)",
     "price.day_change/day_change_pct": PRICE_DAY_CHANGE_UNITS,
-    "price.stale": f"judged on the ticker's own exchange session: while open, older than the refresh floor (5 minutes or twice the refresh interval); while closed, taken over {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close. Each call first fetches the page's behind and missing quotes (mutual funds aside) and waits up to {MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS} seconds, so stale means that fetch had not finished, the exchange just opened, Yahoo gave no quote, or no fetch or nightly run has replaced a pre-close quote yet",
+    "price.stale": f"present (true) only when stale. Judged on the ticker's own exchange session: while open, older than the refresh floor (5 minutes or twice the refresh interval); while closed, taken over {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close. Each call first fetches the page's behind and missing quotes (mutual funds aside) and waits up to {MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS} seconds, so stale means that fetch had not finished, the exchange just opened, Yahoo gave no quote, or no fetch or nightly run has replaced a pre-close quote yet",
     "freshness": "behind when any returned row (mutual funds aside) has price.stale true; freshness.reason names them",
     "held": "also held in a Trading or Ghostfolio account (the Watchlist page lists held tickers too)",
     "overall_signal/composite_score": f"the nightly Quant Scan's System Verdict and its {COMPOSITE_SCORE_UNITS}",
     "trend_50d/trend_200d": "the direction of the 50- or 200-day average itself, UP when it is above its level 21 trading days earlier, else DOWN; not the price against it (use sma_50/sma_200 from get_ticker_snapshot); null when the average or price is missing or under 21 days of it exist",
     "rsi_14": "0-100",
-    "atr_pct, mom_1m, mom_3m, week52_pct": "fractions (0.05 = 5%); week52_pct is the place in the 52-week range, 0 at the low, 1 at the high",
+    "atr_pct, mom_1m, mom_3m, week52_pct": "fractions (0.05 = 5%); week52_pct is the place in the 52-week range of daily closes, 0 at the low, 1 at the high (the range in get_ticker_snapshot is Yahoo's own and can differ)",
     "ml_confidence": ML_CONFIDENCE_UNITS,
     "trap_phase": "current Market Trap & Recovery Monitor phase, null when NEUTRAL or not scanned",
     "pillar_confluence": "bullish or bearish when at least two of the technical, statistical and ML pillars agree over the last 5 trading days and none disagrees; omitted means no confluence, not missing data",
     "buy_recommendation": "only for a bullish confluence with reward:risk inputs; recommended is true when risk_reward (a ratio) reaches the Settings minimum; omitted otherwise",
     "bullish_confluence_count/buy_recommended_count": "Watchlist tickers passing scope and min_composite_score (all pages, ignoring only_buy_recommended) with a bullish confluence, and with a recommended Buy Recommendation. When bullish_confluence_count is 0, buy_recommendation is omitted on every row by design",
-    "regime_weighted_score": "0-100 Regime-Weighted Conviction Score; null when the Crash Veto blanks every score (expected names the cause), no regime exists yet, or composite score or ML confidence is missing",
+    "regime_weighted_score": "0-100 Regime-Weighted Conviction Score, weighted for the market regime named once beside tickers in regime; null when the Crash Veto blanks every score (expected names the cause), no regime exists yet, or composite score or ML confidence is missing",
     "implied_fcf_cagr/expectation_gap/dcf_verdict/dcf_long_term_verdict": REVERSE_DCF_COLUMNS_UNITS,
     "position_targets": "the Watchlist's low_limit (buy) and high_limit (sell) prices in price.currency; each limit and the whole key omitted when unset",
     "next_earnings_date": NEXT_EARNINGS_UNITS,
     "earnings_estimated": EARNINGS_ESTIMATE_UNITS,
-    "signals_as_of": "UTC time of the nightly stock_signals row behind the signals; signals_stale is true past 5 days (a missed nightly run)",
+    "signals_as_of": "beside tickers: the usual UTC time of the page's nightly stock_signals rows (left out when no row has one); a row carries its own only when over 10 minutes from it (null = time unknown). signals_stale: true on a row over 5 days old (a missed nightly run), else left out",
 }
 
 
@@ -83,8 +84,8 @@ def _buy_recommendation(result: Optional[dict]) -> Optional[dict]:
     return {"recommended": result["recommended"], "risk_reward": result["risk_reward"]["risk_reward"]}
 
 
-def _regime_score(result: Optional[dict]) -> Optional[dict]:
-    return None if not result else {"score": result["score"], "regime": result["regime"]}
+def _shown_units(units: Optional[dict], targets_view: bool) -> Optional[dict]:
+    return {key: units[key] for key in _TARGETS_VIEW_UNITS} if units and targets_view else units
 
 
 def _page_prices(page: list, currencies: dict) -> dict:
@@ -107,11 +108,15 @@ def _stale_reason(stale: list, cap: int = 10) -> Optional[str]:
 
 
 _TARGETS_VIEW_FIELDS = ("ticker", "currency", "price", "atr_pct", "position_targets")
+_TARGETS_VIEW_UNITS = (
+    "filters", "limit/offset", "view", "price.value", "price.currency", "price.stale", "freshness", "atr_pct, mom_1m, mom_3m, week52_pct", "position_targets",
+)
+_SAME_SIGNALS_RUN_SECONDS = 600
 _COMPACT_DROPPED = ("name", "sector")
 _OMITTED_WHEN_NULL = ("pillar_confluence", "buy_recommendation", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_long_term_verdict")
 
 
-def _shown_price(price: Optional[dict], currency: Optional[str], compact: bool, targets_view: bool) -> Optional[dict]:
+def _shown_price(price: Optional[dict], currency: Optional[str], targets_view: bool) -> Optional[dict]:
     if price is None:
         return None
     shown = dict(price)
@@ -121,13 +126,13 @@ def _shown_price(price: Optional[dict], currency: Optional[str], compact: bool, 
         del shown["currency"]
     if targets_view:
         shown = {key: shown.get(key) for key in ("value", "currency", "as_of", "stale") if key in shown}
-    if compact and shown.get("stale") is False:
+    if shown.get("stale") is False:
         del shown["stale"]
     return shown
 
 
 def _shown_row(entry: dict, compact: bool, targets_view: bool) -> dict:
-    row = {**entry, "price": _shown_price(entry["price"], entry["currency"], compact, targets_view)}
+    row = {**entry, "price": _shown_price(entry["price"], entry["currency"], targets_view)}
     if targets_view:
         return without_nulls({key: row.get(key) for key in _TARGETS_VIEW_FIELDS})
     if not compact:
@@ -136,9 +141,6 @@ def _shown_row(entry: dict, compact: bool, targets_view: bool) -> dict:
         row.pop(key)
     if row["held"] is False:
         del row["held"]
-    if row["signals_stale"] is False:
-        del row["signals_stale"]
-        row.pop("signals_as_of")
     return without_nulls(row)
 
 
@@ -153,7 +155,7 @@ def get_watchlist(
     only_buy_recommended: Annotated[bool, Field(description="keep only tickers with a Buy Recommendation marked recommended")] = False,
     limit: Annotated[int, Field(ge=1, le=MCP_WATCHLIST_MAX_ROWS)] = MCP_WATCHLIST_DEFAULT_ROWS,
     offset: Annotated[int, Field(ge=0, le=MCP_WATCHLIST_MAX_OFFSET, description="matching tickers to skip, to read the next page")] = 0,
-    compact: Annotated[bool, Field(description="leave out null fields, name, sector, false flags and the time of fresh signals, to shorten each row")] = False,
+    compact: Annotated[bool, Field(description="leave out null fields, name, sector and held when false, to shorten each row")] = False,
     view: Annotated[Literal["full", "targets"], Field(description="targets: only price, atr_pct and position_targets per row, for reviewing Position Targets")] = "full",
     order: Annotated[Literal["watchlist", "lowest_score"], Field(description="watchlist: the Watchlist page's order; lowest_score: weakest composite score first, tickers without a score last")] = "watchlist",
 ) -> dict[str, Any]:
@@ -198,6 +200,9 @@ def get_watchlist(
     reverse_dcf = get_reverse_dcf_values(page)
     account = get_watchlist_account()
     limits = get_all_holding_price_limits()
+
+    signal_epochs = [epoch for t in page if t in by_ticker and (epoch := parse_utc_epoch(by_ticker[t]["last_updated"]))]
+    page_signals_epoch = median_high(signal_epochs) if signal_epochs else None
 
     entries = []
     epochs = []
@@ -256,16 +261,20 @@ def get_watchlist(
             "trap_phase": row["trap_phase"] if row and row["trap_phase"] != "NEUTRAL" else None,
             "pillar_confluence": _confluence(confluence.get(ticker)),
             "buy_recommendation": _buy_recommendation(recommendations.get(ticker)),
-            "regime_weighted_score": _regime_score(regime_scores.get(ticker)),
+            "regime_weighted_score": (regime_scores.get(ticker) or {}).get("score"),
             "implied_fcf_cagr": rounded((reverse_dcf.get(ticker) or {}).get("implied_fcf_cagr"), FRACTION_PLACES),
             "expectation_gap": rounded((reverse_dcf.get(ticker) or {}).get("expectation_gap"), FRACTION_PLACES),
             "dcf_verdict": (reverse_dcf.get(ticker) or {}).get("verdict"),
             "dcf_long_term_verdict": (reverse_dcf.get(ticker) or {}).get("long_term_verdict"),
             "next_earnings_date": earnings_date,
             **({"earnings_estimated": True} if earnings_date and earnings_reading["next_earnings_is_estimate"] else {}),
-            "signals_as_of": None if signals_epoch is None else iso_utc(signals_epoch),
-            "signals_stale": signals_epoch is not None and time.time() - signals_epoch > NIGHTLY_STALE_AFTER_SECONDS,
         }
+        if row and signals_epoch is None:
+            entry["signals_as_of"] = None
+        elif row and abs(signals_epoch - page_signals_epoch) > _SAME_SIGNALS_RUN_SECONDS:
+            entry["signals_as_of"] = iso_utc(signals_epoch)
+        if signals_epoch is not None and time.time() - signals_epoch > NIGHTLY_STALE_AFTER_SECONDS:
+            entry["signals_stale"] = True
         limits_set = {key: rounded(target[key], PRICE_PLACES) for key in ("low_limit", "high_limit") if target.get(key) is not None}
         if limits_set:
             entry["position_targets"] = limits_set
@@ -300,14 +309,21 @@ def get_watchlist(
                     + ("; these have fewer stored bars" if gap is ExpectedGap else "") + ": " + ", ".join(group)
                 ))
     known = [e for e in epochs if e is not None]
+    page_parts = {} if targets_view else {
+        "bullish_confluence_count": bullish_confluences, "buy_recommended_count": buy_recommended,
+        **without_nulls({
+            "signals_as_of": iso_utc(page_signals_epoch) if page_signals_epoch else None,
+            "regime": next((score["regime"] for t in page if (score := regime_scores.get(t))), None),
+        }),
+    }
     next_offset = offset + len(entries) if offset + len(entries) < total else None
     return envelope(
         {
             "count": len(entries), "total_matches": total, "truncated": next_offset is not None, "next_offset": next_offset,
-            **({} if targets_view else {"bullish_confluence_count": bullish_confluences, "buy_recommended_count": buy_recommended}),
+            **page_parts,
             "tickers": entries,
         },
-        as_of=max((e for e in shown if e is not None), default=None), freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
+        as_of=max((e for e in shown if e is not None), default=None), freshness_as_of=min(known) if known else None, units=_shown_units(_INLINE_UNITS, targets_view), missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=True if stale_rows else None, behind_reason=_stale_reason(stale_rows),
         features=("reverse_dcf", "ml_confidence"),
     )

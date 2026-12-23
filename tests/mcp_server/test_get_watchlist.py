@@ -232,7 +232,7 @@ class TestQuoteRefresh:
         assert self.submits == [f"mcp_watchlist_quotes:{WATCHED}"]
         assert self.waits == [MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS]
         price = _row(data, WATCHED)["price"]
-        assert (price["value"], price["stale"]) == (41.0, False) and "source" not in price
+        assert (price["value"], price.get("stale", False)) == (41.0, False) and "source" not in price
         assert data["stale"] is False and data["freshness"]["status"] != "behind"
 
     def test_a_fetch_that_does_not_finish_leaves_the_envelope_behind_naming_the_ticker(self, mcp_client, monkeypatch):
@@ -335,7 +335,7 @@ class TestRows:
         price = row["price"]
         assert row["currency"] == "GBp" and price["value"] == 121.0
         assert "source" not in price and "currency" not in price
-        assert (price["day_change"], price["day_change_pct"], price["stale"]) == (1.5, 1.25, False)
+        assert (price["day_change"], price["day_change_pct"], price.get("stale", False)) == (1.5, 1.25, False)
         assert "extended_hours" not in row
 
     def test_price_falls_back_to_the_nightly_stock_signals_price(self, mcp_client, watchlist):
@@ -370,7 +370,7 @@ class TestRows:
         _seed_cache(WATCHED, 36.0, 5 * 3600)
         with _sessions(last_close_ago=7200):
             price = _row(_watchlist(mcp_client), WATCHED)["price"]
-        assert (price["value"], price["stale"]) == (40.0, False)
+        assert (price["value"], price.get("stale", False)) == (40.0, False)
         assert (price["day_change"], price["day_change_pct"]) == (None, None)
         nightly = datetime.now(timezone.utc) - timedelta(seconds=3600)
         assert abs(datetime.strptime(price["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - nightly) < timedelta(seconds=10)
@@ -379,20 +379,20 @@ class TestRows:
         _seed_cache(WATCHED, 36.0, 5 * 3600)
         with _sessions(last_close_ago=1800):
             price = _row(_watchlist(mcp_client), WATCHED)["price"]
-        assert (price["value"], price["stale"]) == (36.0, True)
+        assert (price["value"], price.get("stale", False)) == (36.0, True)
 
     def test_price_staleness_follows_the_tickers_own_exchange(self, mcp_client, watchlist):
         _seed_cache(WATCHED, 36.0, 600)
         with _sessions(open_exchanges=("NYSE",)):
             assert _row(_watchlist(mcp_client), WATCHED)["price"]["stale"] is True
         with _sessions(open_exchanges=("LSE",)):
-            assert _row(_watchlist(mcp_client), WATCHED)["price"]["stale"] is False
+            assert _row(_watchlist(mcp_client), WATCHED)["price"].get("stale") is None
 
     def test_the_nightly_price_is_stale_while_its_exchange_is_open_and_fresh_after_the_close(self, mcp_client, watchlist):
         with _sessions(open_exchanges=("NYSE",)):
             assert _row(_watchlist(mcp_client), WATCHED)["price"]["stale"] is True
         with _sessions(last_close_ago=7200):
-            assert _row(_watchlist(mcp_client), WATCHED)["price"]["stale"] is False
+            assert _row(_watchlist(mcp_client), WATCHED)["price"].get("stale") is None
 
     def test_units_state_that_staleness_is_judged_on_the_tickers_own_exchange(self, mcp_client, watchlist):
         assert "own exchange" in _watchlist(mcp_client)["units"]["price.stale"]
@@ -418,7 +418,7 @@ class TestMissingAndStale:
         data = _watchlist(mcp_client)
         row = _row(data, NO_SIGNALS)
         assert row["name"] is None and row["price"] is None and row["overall_signal"] is None
-        assert row["composite_score"] is None and row["signals_as_of"] is None and row["signals_stale"] is False
+        assert row["composite_score"] is None and not {"signals_as_of", "signals_stale"} & set(row)
         assert any(NO_SIGNALS in line and "no stock_signals row" in line for line in data["missing"])
         assert any(BARE in line and "no cached price" in line for line in data["missing"])
         assert data["incomplete"] is True
@@ -426,14 +426,26 @@ class TestMissingAndStale:
     def test_signals_older_than_five_days_are_flagged_per_row(self, mcp_client, watchlist):
         data = _watchlist(mcp_client)
         assert _row(data, STALE)["signals_stale"] is True
-        assert _row(data, HELD)["signals_stale"] is False
-        assert _row(data, HELD)["signals_as_of"].endswith("Z")
+        assert not {"signals_as_of", "signals_stale"} & set(_row(data, HELD))
+        assert _row(data, STALE)["signals_as_of"] < data["data"]["signals_as_of"]
+
+    @pytest.mark.parametrize("last_updated, shown", [(_stamp(days_ago=2), True), (None, None)])
+    def test_a_row_from_another_run_or_without_a_time_keeps_its_own_time(self, mcp_client, watchlist, last_updated, shown):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET last_updated = ? WHERE ticker = ?", (last_updated, WATCHED))
+            conn.commit()
+        finally:
+            conn.close()
+        row = _row(_watchlist(mcp_client), WATCHED)
+        assert "signals_as_of" in row and bool(row["signals_as_of"]) is bool(shown)
+        assert "signals_stale" not in row
 
     def test_envelope_as_of_is_the_newest_data_while_an_old_signals_row_keeps_the_answer_behind(self, mcp_client, watchlist):
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), patch("mcp_server.tools.get_watchlist._behind", return_value=[]):
             data = _watchlist(mcp_client)
         rows = [_row(data, t) for t in _TICKERS]
-        moments = [m for row in rows for m in (row["signals_as_of"], (row["price"] or {}).get("as_of")) if m]
+        moments = [data["data"]["signals_as_of"]] + [m for row in rows for m in (row.get("signals_as_of"), (row["price"] or {}).get("as_of")) if m]
         moments = [datetime.strptime(m, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) for m in moments]
         assert datetime.strptime(data["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) == max(moments)
         assert data["age_seconds"] < 600 and _row(data, STALE)["signals_as_of"] < data["as_of"]
@@ -447,7 +459,7 @@ class TestMissingAndStale:
         finally:
             conn.close()
         data = _watchlist(mcp_client)
-        shown = [m for t in _TICKERS for m in (_row(data, t)["signals_as_of"], (_row(data, t)["price"] or {}).get("as_of")) if m]
+        shown = [data["data"]["signals_as_of"]] + [m for t in _TICKERS for m in (_row(data, t).get("signals_as_of"), (_row(data, t)["price"] or {}).get("as_of")) if m]
         assert data["as_of"] == max(shown) < iso_utc(time.time() - 600)
 
     def test_empty_watchlist(self, mcp_client):
@@ -571,7 +583,7 @@ class TestEnrichments:
         held = _row(data, HELD)
         assert held["pillar_confluence"] == {"direction": "bullish", "pillars": ["technical", "ml"]}
         assert held["buy_recommendation"] == {"recommended": True, "risk_reward": 2.4}
-        assert held["regime_weighted_score"] == {"score": 71.5, "regime": "Bull"}
+        assert held["regime_weighted_score"] == 71.5 and data["data"]["regime"] == "Bull"
         watched = _row(data, WATCHED)
         assert not {"pillar_confluence", "buy_recommendation"} & watched.keys() and watched["regime_weighted_score"] is None
         assert batch.call_args.kwargs == {"confluence_by_ticker": confluence, "regime_score_by_ticker": regime}
@@ -790,7 +802,15 @@ class TestPayloadControls:
         held = _row(data, HELD)
         assert held["position_targets"] == {"low_limit": 90.0, "high_limit": 140.0} and held["atr_pct"] == 0.02
         assert "position_targets" not in _row(data, WATCHED)
-        assert "stale" in held["price"] and "as_of" in held["price"]
+        assert "stale" not in held["price"] and "as_of" in held["price"]
+        assert "signals_as_of" not in data["data"] and "regime" not in data["data"]
+
+    def test_targets_view_explains_only_the_keys_it_returns(self, mcp_client, watchlist):
+        units, full = _watchlist(mcp_client, view="targets")["units"], _watchlist(mcp_client)["units"]
+        assert set(units) == {
+            "filters", "limit/offset", "view", "freshness", "price.value", "price.currency", "price.stale", "atr_pct, mom_1m, mom_3m, week52_pct", "position_targets",
+        }
+        assert all(units[key] == full[key] for key in units)
 
     def test_targets_view_skips_the_batches_and_missing_lines_the_view_does_not_show(self, mcp_client, watchlist):
         with patch("mcp_server.tools.get_watchlist.evaluate_pillar_confluence_batch") as confluence, \

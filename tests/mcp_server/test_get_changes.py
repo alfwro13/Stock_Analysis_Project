@@ -369,10 +369,17 @@ class TestBuyRecommendationFlips:
         part_ = part(mcp_client, "buy_recommendation_flips")
         assert part_["flips"] == [{
             "ticker": "ZZCHA", "from_recommended": False, "to_recommended": True, "from_rr_ratio": 1.2, "to_rr_ratio": 2.6,
-            "from_confluence_direction": None, "to_confluence_direction": "Bullish", "from_date": day(8), "to_date": day(0),
+            "from_confluence_direction": None, "to_confluence_direction": "Bullish",
         }]
         assert [c["ticker"] for c in part_["confluence_changes"]] == ["ZZCHA", "ZZCHB"]
-        assert part_["confluence_changes"][1] == {"ticker": "ZZCHB", "from_direction": "Bullish", "to_direction": None, "from_date": day(8), "to_date": day(0)}
+        assert part_["confluence_changes"][1] == {"ticker": "ZZCHB", "from_direction": "Bullish", "to_direction": None}
+        assert (part_["from_date"], part_["to_date"]) == (day(8), day(0))
+
+    def test_a_section_without_rows_carries_no_dates(self, mcp_client, book):
+        buy_rec("ZZCHC", 8, False, None, None)
+        buy_rec("ZZCHC", 0, False, None, None)
+        part_ = part(mcp_client, "buy_recommendation_flips")
+        assert part_["flips"] == [] and not {"from_date", "to_date"} & set(part_)
 
     def test_confluence_changes_are_capped_reversals_first_then_by_ticker_with_pairs(self, mcp_client, book, monkeypatch):
         monkeypatch.setattr("mcp_server.tools.get_changes.MCP_CHANGES_FLIPS_MAX_ROWS", 2)
@@ -413,7 +420,7 @@ class TestBigMoves:
         assert [r["ticker"] for r in big] == ["ZZCHA"]
         assert big[0]["move_pct"] == round((130 / 105 - 1) * 100, 2) and big[0]["normal_move_pct"] == round(normal, 2)
         assert big[0]["sigma"] == pytest.approx(big[0]["move_pct"] / normal, abs=0.01)
-        assert (big[0]["from_date"], big[0]["to_date"], big[0]["from_close"], big[0]["to_close"]) == (day(7), day(0), 105.0, 130.0)
+        assert (big[0]["from_close"], big[0]["to_close"]) == (105.0, 130.0) and not {"from_date", "to_date"} & set(big[0])
         assert [r["ticker"] for r in moves["top_movers"]] == ["ZZCHB"]
         assert abs(moves["top_movers"][0]["sigma"]) < 2 and moves["sigma_threshold"] == 2.0
 
@@ -430,6 +437,17 @@ class TestBigMoves:
             moves = part(mcp_client, "big_moves", days=7)
         assert [r["ticker"] for r in moves["rows"]] == ["ZZCHA"]
         assert [r["ticker"] for r in moves["top_movers"]] == ["ZZCHC", "ZZCHB", "ZZCHD"]
+
+    def test_dates_most_rows_share_sit_on_the_section_and_a_different_one_on_its_row(self, mcp_client, book):
+        for ticker in TICKERS[:3]:
+            vol(ticker, 0.20)
+        series = {"ZZCHA": closes(*[100.0] * 9), "ZZCHB": closes(*[100.0] * 9), "ZZCHC": closes(100.0, 110.0, 130.0, end_offset=1)}
+        with patch("mcp_server.tools.get_changes.load_daily_close", self._series(series)):
+            moves = part(mcp_client, "big_moves", days=7)
+        assert (moves["from_date"], moves["to_date"]) == (day(7), day(0))
+        rows = {r["ticker"]: r for r in moves["rows"] + moves["top_movers"]}
+        assert (rows["ZZCHC"]["from_date"], rows["ZZCHC"]["to_date"]) == (day(3), day(1))
+        assert not {"from_date", "to_date"} & (set(rows["ZZCHA"]) | set(rows["ZZCHB"]))
 
     def test_a_ticker_without_volatility_has_null_sigma_never_big_and_is_named(self, mcp_client, book):
         series = {"ZZCHC": closes(100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 150.0)}
@@ -459,8 +477,8 @@ class TestBigMoves:
         series = {"ZZCHA": closes(100.0, 110.0, 130.0)}
         with patch("mcp_server.tools.get_changes.load_daily_close", self._series(series)):
             answer = changes(mcp_client, days=7)
-        row = answer["data"]["big_moves"]["rows"][0]
-        assert row["from_date"] == day(2) and row["move_pct"] == 30.0
+        moves = answer["data"]["big_moves"]
+        assert moves["from_date"] == day(2) and moves["rows"][0]["move_pct"] == 30.0
         assert any(f"Daily close history starts after {day(7)} for ZZCHA" in line for line in answer["missing"])
 
     def test_a_short_price_history_of_a_recent_listing_is_expected_and_of_an_established_ticker_missing(self, mcp_client, book):

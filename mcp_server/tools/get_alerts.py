@@ -6,7 +6,7 @@ from typing import Annotated, Any, Optional
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from alerts.bull_bear_trap_engine import ALERT_PHASES, phase_label
+from alerts.bull_bear_trap_engine import ALERT_PHASES
 from alerts.intraday_bottom_engine import alert_ticker
 from constants import (
     MCP_ALERT_DETAIL_TEXT_MAX_CHARS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_DAYS, MCP_ALERTS_MAX_ROWS,
@@ -31,6 +31,9 @@ NOT_FOUND_MESSAGE = "No alert with that id in the last 30 days."
 
 TRAP_MONITOR_JOB_ID = "trap_monitor_job"
 TRAP_SCAN_STALE_AFTER_SECONDS = 3600  # the Market Trap & Recovery Monitor scans every 30 minutes by default
+TRAP_SAME_SCAN_SECONDS = 120  # one scan stamps its tickers over some seconds; an older row was not covered by the newest scan
+_LOWEST_LEVELS = ("SAFE", "NONE")
+_LEVEL_COLUMNS = {"bull_trap_level": "bull_trap_level", "bear_trap_level": "bear_trap_level", "capitulation_level": "cap_level", "wyckoff_level": "wyckoff_level"}
 
 _UNITS = {
     "days": f"look-back window, 1 to {MCP_ALERTS_MAX_DAYS} (the log keeps 30 days); lists are newest first unless a key says otherwise, truncated says more matched",
@@ -39,7 +42,7 @@ _UNITS = {
     "alert_id": "an id from notifications: returns only that alert, whatever days says, with a longer text limit; an unknown or non-alert id is refused. trap_monitor then keeps last_scan_at and phase_counts but no rows (with ticker, that ticker's row)",
     "ticker": "keeps notifications naming the ticker as a whole word (case-sensitive: AAPL does not match AAPLX) and its own Trap Monitor row; with alert_id the alert must name it too",
     "notifications": f"alerts from the in-app notification log (registered alert families routed in-app only; no job-status or system messages); id is the alert_id input; type is the family (Crash, Moonshot, TrapMonitor, Earnings, ...); status is the delivery flag; text is cut to a fixed length. A DipRadar alert also has ticker and monitor: started_by mcp or operator, change_id of the MCP start in Recent Changes (null for the operator's or unlogged starts); get_dip_radar shows the monitor. Without alert_id, total and type_counts (most first) count every alert in the window; with ticker, those naming it (exact below the scan cap of {MCP_ALERTS_TICKER_SCAN_ROWS} rows)",
-    "trap_monitor": "current phase of each ticker whose latest Market Trap & Recovery Monitor scan is in the window and in an alert phase (ACTIVE_SELLOFF, BULL_TRAP_RISK, CAPITULATION_FORMING, BEAR_TRAP_RISK), held tickers first (held true; the key is left out for the rest), each group most severe first, latest scan only; phase_counts counts every flagged ticker. ema_distance_pct: signed percent of price from the 20-day EMA; rsi 0-100",
+    "trap_monitor": "current phase of each ticker whose latest Market Trap & Recovery Monitor scan is in the window and in an alert phase (ACTIVE_SELLOFF, BULL_TRAP_RISK, CAPITULATION_FORMING, BEAR_TRAP_RISK), held tickers first (held true; the key is left out for the rest), each group most severe first, latest scan only; phase_counts counts every flagged ticker. Levels (bull_trap_level, bear_trap_level, capitulation_level, wyckoff_level): one left out is at its lowest (SAFE or NONE). at: only on a row over 2 minutes older than last_scan_at. ema_distance_pct: signed percent of price from the 20-day EMA; rsi 0-100",
 }
 
 
@@ -103,22 +106,23 @@ def _trap_monitor(since: str, missing: list, ticker: Optional[str], alert_id: Op
         note = _trap_schedule_note(since, last_scan)
         missing.append(ExpectedGap(line + note) if note else line)
     held = set(get_portfolio_tickers())
+    last_epoch = parse_utc_epoch(last_scan)
     flagged = sorted(
         (r for r in results if r["phase"] in ALERT_PHASES and r["scan_ts"] and r["scan_ts"] >= since and (not ticker or r["ticker"] == ticker)),
         key=lambda r: (r["ticker"] not in held, ALERT_PHASES.index(r["phase"])),
     )
     rows = [
         {
-            "ticker": r["ticker"], **({"held": True} if r["ticker"] in held else {}), "phase": r["phase"], "phase_label": phase_label(r["phase"]),
-            "bull_trap_level": r["bull_trap_level"], "bear_trap_level": r["bear_trap_level"],
-            "capitulation_level": r["cap_level"], "wyckoff_level": r["wyckoff_level"],
-            "ema_distance_pct": r["ema_distance"], "rsi": r["rsi"], "at": iso_from_stored_utc(r["scan_ts"]),
+            "ticker": r["ticker"], **({"held": True} if r["ticker"] in held else {}), "phase": r["phase"],
+            **{key: r[column] for key, column in _LEVEL_COLUMNS.items() if r[column] not in _LOWEST_LEVELS},
+            "ema_distance_pct": r["ema_distance"], "rsi": r["rsi"],
+            **({} if last_epoch - parse_utc_epoch(r["scan_ts"]) <= TRAP_SAME_SCAN_SECONDS else {"at": iso_from_stored_utc(r["scan_ts"])}),
         }
         for r in flagged
     ]
     phase_counts = {phase: n for phase in ALERT_PHASES if (n := sum(1 for r in flagged if r["phase"] == phase))}
     cap = MCP_ALERTS_MAX_ROWS if ticker else 0 if alert_id is not None else MCP_ALERTS_SUMMARY_ROWS
-    return {"last_scan_at": iso_from_stored_utc(last_scan), "phase_counts": phase_counts, **_limited(rows, cap)}, parse_utc_epoch(last_scan) or None
+    return {"last_scan_at": iso_from_stored_utc(last_scan), "phase_counts": phase_counts, **_limited(rows, cap)}, last_epoch or None
 
 
 _DESCRIPTION_TEXT = "Recent alerts: those the dashboard raised in the last `days` days (default 7, at most 30), and the tickers the Market Trap & Recovery Monitor currently flags with their phase. Without `ticker` the answer is a summary (capped lists, with the total and per-type count of every alert in the window) that fits the client's output limit; pass `ticker` to keep only that ticker's alerts and full rows, or `alert_id` (from a notification's id) for one alert in full. Reading only: nothing is sent or acknowledged."

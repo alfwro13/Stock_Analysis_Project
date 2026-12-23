@@ -1,5 +1,6 @@
 import logging
 import math
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any, Callable, Literal, NamedTuple, Optional
 
@@ -52,8 +53,8 @@ _UNITS = {
     "null": "unavailable or not comparable, never zero or unchanged; a null change always has a line in missing",
     "alerts": f"alerts raised since the start of since, total and counts cover every type over the window; rows list only {', '.join(MCP_CHANGES_ALERT_ROW_TYPES)} alerts, the newest {MCP_CHANGES_ALERT_MAX_ROWS} (id, UTC time, type, text cut to {MCP_CHANGES_ALERT_TEXT_MAX_CHARS} characters; get_alerts has the full text), truncated says more of those matched; other types are counted only (get_alerts has their rows); registered alert families only, without the MCP Write Access notices of changes made over MCP (watchlist_and_targets lists those changes; get_alerts has detail)",
     "signal_flips": f"Portfolio and Watchlist tickers whose Buy/Hold/Sell signal differs between the start and the latest score (score_history, integer scores): flips are the {MCP_CHANGES_FLIPS_MAX_ROWS} with the largest score change, flips_total and flip_pairs ('from->to': count) cover every flip, flips_truncated says more flipped; score_moves are the {MCP_CHANGES_TOP_MOVERS} largest score changes among tickers whose signal held. from_date and to_date: earliest start and latest end among the compared tickers; a row carries its own from_date or to_date only when it differs",
-    "buy_recommendation_flips": f"Portfolio and Watchlist tickers whose Buy Recommendation (recommended) differs between the start and the latest daily snapshot, with rr_ratio (reward-to-risk, null when unavailable) and Pillar Confluence direction at both ends; confluence_changes lists changed confluence_direction (null direction = no confluence, not missing data), reversals between two directions first, at most {MCP_CHANGES_FLIPS_MAX_ROWS}; confluence_total and confluence_pairs ('from->to': count, none = no confluence) cover every change, confluence_truncated says more changed. notes describes a history shorter than the window",
-    "big_moves": f"move_pct: percent change in the stored daily close from the last close at or before since (from_date) to the latest (to_date), in the ticker's quote currency (GBp = pence). normal_move_pct: hist_vol_20 (annualised standard deviation of daily log returns over 20 sessions) / sqrt({_TRADING_DAYS_PER_YEAR}) x sqrt(sessions between the closes), in percent. sigma = move_pct / normal_move_pct (signed); big when |sigma| >= {MCP_CHANGES_BIG_MOVE_SIGMA:g}. rows holds every big mover, top_movers the {MCP_CHANGES_TOP_MOVERS} largest |move_pct| among the rest; no hist_vol_20 means null sigma, never big. Held and watched tickers only; Treasury Bills and Pension tickers are skipped (no price history)",
+    "buy_recommendation_flips": f"Portfolio and Watchlist tickers whose Buy Recommendation (recommended) differs between the start and the latest daily snapshot, with rr_ratio (reward-to-risk, null when unavailable) and Pillar Confluence direction at both ends; confluence_changes lists changed confluence_direction (null direction = no confluence, not missing data), reversals between two directions first, at most {MCP_CHANGES_FLIPS_MAX_ROWS}; confluence_total and confluence_pairs ('from->to': count, none = no confluence) cover every change, confluence_truncated says more changed. from_date and to_date: the dates most rows share; a row carries its own only when it differs. notes describes a history shorter than the window",
+    "big_moves": f"move_pct: percent change in the stored daily close from the last close at or before since (from_date) to the latest (to_date), in the ticker's quote currency (GBp = pence); a row carries its own from_date or to_date only when it differs from the section's. normal_move_pct: hist_vol_20 (annualised standard deviation of daily log returns over 20 sessions) / sqrt({_TRADING_DAYS_PER_YEAR}) x sqrt(sessions between the closes), in percent. sigma = move_pct / normal_move_pct (signed); big when |sigma| >= {MCP_CHANGES_BIG_MOVE_SIGMA:g}. rows holds every big mover, top_movers the {MCP_CHANGES_TOP_MOVERS} largest |move_pct| among the rest; no hist_vol_20 means null sigma, never big. Held and watched tickers only; Treasury Bills and Pension tickers are skipped (no price history)",
     "heat_index": "per scope ('all' and each Trading account): phi_score is the 0-100 Portfolio Heat Index (higher is hotter), tier GREEN, YELLOW or RED, with the VaR, correlation and drawdown tiers, at the start and now; phi_change is latest minus start (null before any history exists). notes describes a history shorter than the window",
     "regime": "start and latest Market Regime (HMM: Bull, Chop, High Volatility), US and UK turbulence class (Normal, Volatile, Crash), Market Stress score (0-1, higher is more abnormal; no label) and Fear & Greed (0-100 with its bucket); changed is true when the label differs, change is latest minus start",
     "watchlist_and_targets": f"Watchlist (watchlist_add, watchlist_remove) and Position Target (target_set, target_clear) changes since the start of since, newest first, at most {MCP_CHANGES_LOG_MAX_ROWS} (truncated); old_*/new_* are the low (buy) and high (sell) target prices in the quote currency (GBp = pence), each omitted when unset; source is dashboard, mcp, automatic or maintenance; reason only for automatic clearing; account is the account's name or Watchlist",
@@ -153,6 +154,17 @@ def _pair_counts(rows: list, start: str, end: str) -> dict:
     return dict(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
 
 
+def _share_dates(rows: list) -> dict:
+    """The from_date and to_date most rows share, once for the section; each row keeps only a date that differs."""
+    shared = {}
+    for key in ("from_date", "to_date") if rows else ():
+        shared[key] = Counter(r[key] for r in rows).most_common(1)[0][0]
+        for row in rows:
+            if row[key] == shared[key]:
+                del row[key]
+    return shared
+
+
 def _split_short(tickers: list, missing: list, text) -> None:
     """Recent listings (fewer stored bars than the Quant Scan needs) are an expected gap; the other tickers a possible fault."""
     short = short_history_tickers(tickers)
@@ -218,9 +230,11 @@ def _buy_recommendation_flips(window: _Window, missing: list) -> dict:
             confluence.append({"ticker": ticker, "from_direction": first["confluence_direction"], "to_direction": last["confluence_direction"], **dates})
     last_date = max((v["last"]["date"] for v in series.values()), default=None)
     confluence.sort(key=lambda c: (c["from_direction"] is None or c["to_direction"] is None, c["ticker"]))
+    pairs, truncated = _pair_counts(confluence, "from_direction", "to_direction"), len(confluence) > MCP_CHANGES_FLIPS_MAX_ROWS
+    shown = confluence[:MCP_CHANGES_FLIPS_MAX_ROWS]
     payload = {
-        "tickers_compared": len(comparable), "flips": flips, "confluence_total": len(confluence), "confluence_pairs": _pair_counts(confluence, "from_direction", "to_direction"),
-        "confluence_changes": confluence[:MCP_CHANGES_FLIPS_MAX_ROWS], "confluence_truncated": len(confluence) > MCP_CHANGES_FLIPS_MAX_ROWS, "notes": notes,
+        "tickers_compared": len(comparable), **_share_dates(flips + shown), "flips": flips, "confluence_total": len(confluence), "confluence_pairs": pairs,
+        "confluence_changes": shown, "confluence_truncated": truncated, "notes": notes,
     }
     if payload["confluence_truncated"]:
         payload["note"] = f"Showing {MCP_CHANGES_FLIPS_MAX_ROWS} of {len(confluence)} confluence changes, reversals first; confluence_pairs counts them all"
@@ -273,9 +287,9 @@ def _big_moves(window: _Window, missing: list) -> dict:
     ordered = sorted(rows, key=lambda r: (-abs(r["move_pct"]), r["ticker"]))
     clean = lambda r: {k: v for k, v in r.items() if k != "_big"}  # noqa: E731
     last_date = max((r["to_date"] for r in rows), default=None)
+    big, movers = [clean(r) for r in ordered if r["_big"]], [clean(r) for r in ordered if not r["_big"]][:MCP_CHANGES_TOP_MOVERS]
     payload = {
-        "sigma_threshold": MCP_CHANGES_BIG_MOVE_SIGMA, "tickers_compared": len(rows),
-        "rows": [clean(r) for r in ordered if r["_big"]], "top_movers": [clean(r) for r in ordered if not r["_big"]][:MCP_CHANGES_TOP_MOVERS],
+        "sigma_threshold": MCP_CHANGES_BIG_MOVE_SIGMA, "tickers_compared": len(rows), **_share_dates(big + movers), "rows": big, "top_movers": movers,
     }
     return dated_part(None if last_date is None else date_epoch(last_date), payload, as_of=last_date)
 
