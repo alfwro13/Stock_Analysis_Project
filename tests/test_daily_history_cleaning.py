@@ -148,9 +148,48 @@ class TestDropOffScaleBars:
         df = self._with_spike([517.0])
         assert writer.drop_off_scale_bars(ticker, df) is df
 
-    def test_a_traded_spike_and_a_bar_with_a_range_are_kept(self):
-        traded = self._with_spike([517.0], spike_volume=5.0)
-        assert writer.drop_off_scale_bars("IQEX.L", traded) is traded
+    def test_a_traded_spike_is_dropped_once_the_next_traded_bar_is_back(self):
+        """LCJP.L, 18 Dec 2026: 39.62 between 19.17 and 19.47, with ordinary volume."""
+        df = _bars([19.4, 19.17, 39.62, 19.47], volume=[60_000.0, 53_000.0, 99_205.0, 80_000.0])
+        assert writer.drop_off_scale_bars("LCJP.L", df)["Close"].tolist() == [19.4, 19.17, 19.47]
+
+    def test_a_traded_move_below_its_own_limit_is_kept(self):
+        """SSLN.L: silver really fell and rose by this much, in flat traded bars."""
+        df = self._with_spike([517.0], spike=506.0 * 1.24, spike_volume=5.0)
+        assert writer.drop_off_scale_bars("SSLN.L", df) is df
+
+    def test_a_trade_between_stale_untraded_quotes_is_kept(self):
+        """ROSE.L: 607 is the dead quote and 282 the real price, which the next trade confirms."""
+        df = _bars([607.0, 607.0, 282.0, 607.0, 348.0], volume=[1_000.0, 1_100.0, 792_383.0, 0.0, 5_000.0])
+        assert 282.0 in writer.drop_off_scale_bars("ROSE.L", df)["Close"].tolist()
+
+    def test_a_traded_level_that_lasts_is_kept(self):
+        df = self._with_spike([660.0, 655.0], spike=660.0, spike_volume=5.0)
+        assert writer.drop_off_scale_bars("PRM.L", df) is df
+
+    def test_a_newest_traded_spike_is_held_back(self):
+        df = self._with_spike([], spike=660.0, spike_volume=5.0)
+        assert writer.drop_off_scale_bars("LCJP.L", df)["Close"].iloc[-1] == 506.0
+
+    def test_a_traded_spike_with_only_untraded_quotes_after_it_waits_for_a_trade(self):
+        volumes = [1_000.0, 1_100.0, 792_383.0, 0.0, 5_000.0]
+        confirmed = _bars([607.0, 607.0, 282.0, 607.0, 348.0], volume=volumes)
+        assert 282.0 not in writer.drop_off_scale_bars("ROSE.L", confirmed.iloc[:4])["Close"].tolist()
+        assert 282.0 in writer.drop_off_scale_bars("ROSE.L", confirmed)["Close"].tolist()
+
+    def test_a_trade_between_untraded_quotes_is_kept_before_the_next_trade(self):
+        df = _bars([607.0, 607.0, 282.0, 607.0], volume=[1_000.0, 0.0, 5_000.0, 0.0])
+        assert 282.0 in writer.drop_off_scale_bars("ROSE.L", df)["Close"].tolist()
+
+    def test_a_bar_of_unknown_volume_is_kept(self):
+        df = self._with_spike([517.0], spike_volume=np.nan)
+        assert writer.drop_off_scale_bars("IQEX.L", df) is df
+
+    def test_a_newest_trade_after_an_untraded_bar_still_ends_a_dead_quote(self):
+        df = pd.concat([_bars([264.98] * 30, volume=0.0), _bars([636.25], volume=202.0, start="2026-03-02")])
+        assert writer.clean_bars("HLTW.L", df)["Close"].tolist() == [636.25]
+
+    def test_a_bar_with_a_range_is_kept(self):
         ranged = self._with_spike([517.0])
         ranged.loc[ranged.index[5], "High"] = 610.0
         assert writer.drop_off_scale_bars("IQEX.L", ranged) is ranged
@@ -536,7 +575,7 @@ class TestStoredBarCleanup:
     def test_a_dead_quote_history_keeps_its_file_and_loses_the_rows_scored_on_it(self, tmp_path):
         history = _bars(_long_series(40, 250.0), volume=50_000.0)
         dead = _bars([264.98] * 30, volume=0.0, start="2026-03-02")
-        rebuilt = _bars([451.86, 451.64, 635.75], volume=[0.0, 111.0, 51.0], start="2026-04-13")
+        rebuilt = _bars([451.86, 451.64, 540.0], volume=[0.0, 111.0, 51.0], start="2026-04-13")
         pd.concat([history, dead, rebuilt]).to_parquet(tmp_path / "HLTW.L.parquet")
         for day in ("2026-02-02", "2026-03-20", "2026-04-15"):
             _seed_quant_row("HLTW.L", day)
@@ -618,6 +657,20 @@ class TestMigrationRunsOnce:
                     frame.to_parquet(tmp_path / "IQEX.L.parquet")
                     db_schema.migrate_db(conn, conn.cursor())
                     assert len(pd.read_parquet(tmp_path / "IQEX.L.parquet")) == expected
+        finally:
+            conn.close()
+
+    def test_migrate_db_drops_off_scale_traded_bars_once(self, tmp_path):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM data_migrations WHERE name = 'stored_bar_off_scale_traded'")
+            conn.commit()
+            frame = _bars([19.4, 19.17, 39.62, 19.47], volume=50_000.0)
+            with patch("db.schema.HISTORICAL_DIR", tmp_path):
+                for expected in (3, 4):
+                    frame.to_parquet(tmp_path / "LCJP.L.parquet")
+                    db_schema.migrate_db(conn, conn.cursor())
+                    assert len(pd.read_parquet(tmp_path / "LCJP.L.parquet")) == expected
         finally:
             conn.close()
 

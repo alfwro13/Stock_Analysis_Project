@@ -2,6 +2,9 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
+import pandas as pd
+
+from config import HISTORICAL_DIR
 from constants import EX_DIVIDEND_STALE_DAYS
 from data_sources import dividends, finviz
 from data_sources.registry import FUNDAMENTALS_ORDER, market_of
@@ -12,7 +15,7 @@ from helpers.fundamentals_helpers import (
     fund_expense_ratio_fraction,
 )
 from time_engine import parse_stored_utc
-from utils import ex_dividend_iso_date
+from utils import contained_ticker_path, ex_dividend_iso_date
 
 YAHOO = "yahoo"
 NO_RATING = "NONE"
@@ -27,12 +30,43 @@ WHOLE_DUMP_FIELDS = (
     "debt_to_equity", "target_price", "dividend_yield", "institutional_ownership", "fifty_two_week_high", "fifty_two_week_low",
 )
 
+# Yahoo's own figures sit within a few percent of the dividend-adjusted bars; a range this much wider holds a corrupt bar or an unadjusted split.
+RANGE_MISMATCH_RATIO = 1.5
+RANGE_MAX_BAR_AGE_DAYS = 7
+
+
+def _checked_range(ticker: str, low: Optional[float], high: Optional[float]) -> tuple[Optional[float], Optional[float]]:
+    """Yahoo's 52-week low and high, each replaced by the cleaned daily bars' figure when it lies RANGE_MISMATCH_RATIO or more outside them; only a current history that covers the whole year can overrule Yahoo. When that leaves the low above the high, both come from the bars. A 0 is a missing figure."""
+    low, high = low or None, high or None
+    path = contained_ticker_path(HISTORICAL_DIR, ticker, ".parquet")
+    if path is None or (low is None and high is None):
+        return low, high
+    try:
+        bars = pd.read_parquet(path, columns=["Low", "High"])
+    except (OSError, ValueError):
+        return low, high
+    if bars.empty or (datetime.now(timezone.utc).date() - bars.index[-1].date()).days > RANGE_MAX_BAR_AGE_DAYS:
+        return low, high
+    year_start = bars.index[-1] - pd.DateOffset(years=1)
+    if bars.index[0] > year_start:
+        return low, high
+    year = bars[bars.index >= year_start]
+    bar_low, bar_high = float(year["Low"][year["Low"] > 0].min()), float(year["High"].max())
+    if low is not None and low * RANGE_MISMATCH_RATIO <= bar_low:
+        low = bar_low
+    if high is not None and high >= bar_high * RANGE_MISMATCH_RATIO:
+        high = bar_high
+    if low is not None and high is not None and low > high:
+        return bar_low, bar_high
+    return low, high
+
 
 def _yahoo_columns(ticker: str, info: dict, quote_type: Optional[str], currency: Optional[str]) -> Dict[str, Any]:
     price_to_book, price_to_sales = currency_safe_price_ratios(info, currency, ticker)
+    year_low, year_high = _checked_range(ticker, info.get("fiftyTwoWeekLow"), info.get("fiftyTwoWeekHigh"))
     return {
-        "fifty_two_week_low": info.get("fiftyTwoWeekLow"),
-        "fifty_two_week_high": info.get("fiftyTwoWeekHigh"),
+        "fifty_two_week_low": year_low,
+        "fifty_two_week_high": year_high,
         "trailing_pe": None if quote_type in _FUND_TYPES else info.get("trailingPE"),
         "forward_pe": info.get("forwardPE"),
         "price_to_book": price_to_book,

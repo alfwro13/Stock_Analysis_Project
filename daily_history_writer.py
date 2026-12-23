@@ -33,6 +33,8 @@ DEAD_QUOTE_JUMP_RATIO = 1.25
 # A London bar without a trade can carry a price in another currency (steps of about 1.2-1.35, the pound's rate to the euro or dollar).
 OFF_SCALE_BAR_RATIO = 1.15
 OFF_SCALE_RETURN_RATIO = 1.1
+# Bad traded bars sit at 1.27x and more; below that they mix with real moves of volatile products and thinly traded shares.
+OFF_SCALE_TRADED_BAR_RATIO = 1.25
 # Overlapping closes within this band are the same listing re-adjusted for dividends; outside it (split, unit flip, reissued symbol) they cannot be joined.
 STORED_PREFIX_RATIO_RANGE = (0.9, 1.1)
 _PRICE_COLUMNS = ("Open", "High", "Low", "Close")
@@ -114,11 +116,12 @@ def fix_unit_flips(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
 
 
 def drop_off_scale_bars(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
-    """Yahoo sends some London days without a trade as one flat zero-volume bar 15-35% away from the price around it. Such a bar is dropped when the next bar is back within OFF_SCALE_RETURN_RATIO of the last good close, and held back while it is the newest bar; a level that lasts is kept."""
+    """Yahoo sends some London days as one flat bar in another currency's scale. An untraded one 15% or more away from the last good close is dropped when the next bar is back within OFF_SCALE_RETURN_RATIO; one with volume needs OFF_SCALE_TRADED_BAR_RATIO and the next traded bar back there too, because a real trade can sit between stale untraded quotes. A newest bar, or a traded one with no trade after it yet, is held back until one confirms it, except a trade that follows an untraded bar, which trim_listing_break() needs to see; a level that lasts is kept."""
     if not ticker.endswith(".L") or len(df) < 2 or not set(DAILY_BAR_COLUMNS) <= set(df.columns):
         return df
     close = df["Close"].to_numpy(float)
-    flat = (df["Volume"].to_numpy(float) == 0) & (close > 0)
+    volume = df["Volume"].to_numpy(float)
+    flat = (close > 0) & (volume >= 0)
     for column in ("Open", "High", "Low"):
         flat &= df[column].to_numpy(float) == close
 
@@ -130,13 +133,15 @@ def drop_off_scale_bars(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
         good = i - 1
         while good >= 0 and not (keep[good] and close[good] > 0):
             good -= 1
-        if good < 0 or not apart(close[i], close[good], OFF_SCALE_BAR_RATIO):
+        traded = volume[i] > 0
+        if good < 0 or not apart(close[i], close[good], OFF_SCALE_TRADED_BAR_RATIO if traded else OFF_SCALE_BAR_RATIO):
             continue
-        if i == len(df) - 1 or not apart(close[i + 1], close[good], OFF_SCALE_RETURN_RATIO):
-            keep[i] = False
+        next_trade = (np.flatnonzero(volume[i + 1:] > 0)[:1] + i + 1).tolist() if traded else []
+        after = [i + 1, *next_trade] if i + 1 < len(df) else []
+        keep[i] = any(apart(close[j], close[good], OFF_SCALE_RETURN_RATIO) for j in after) or (traded and not next_trade and volume[i - 1] == 0)
     if keep.all():
         return df
-    logger.info("Dropped %s off-scale daily bar(s) without a trade for %s: %s.", int((~keep).sum()), ticker, ", ".join(str(d.date()) for d in df.index[~keep]))
+    logger.info("Dropped %s off-scale daily bar(s) for %s: %s.", int((~keep).sum()), ticker, ", ".join(str(d.date()) for d in df.index[~keep]))
     kept = df[keep].copy()
     if DAILY_DIVIDEND_COLUMN in df.columns:
         # A dividend booked on a dropped day moves to the next bar, or pending_dividend_adjustment() would apply it a second time.
