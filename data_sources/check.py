@@ -129,12 +129,12 @@ def _snapshot_is_current(seen_at: str) -> bool:
     return trading_days_since(seen_day, exchange_local_date(US_EXCHANGE), (US_EXCHANGE,)) <= DATA_SOURCE_CHECK_SNAPSHOT_MAX_SESSIONS
 
 
-def finviz_rows(ticker: str, snapshot: dict, signals: dict, info: Optional[dict], closes: Optional[pd.Series]) -> list[tuple]:
-    """(field, as_of, value, yahoo_value, diff, tolerance, verdict, notifies) for one stored finviz snapshot."""
+def finviz_rows(ticker: str, snapshot: dict, signals: dict, info: Optional[dict], closes: Optional[pd.Series], filled: frozenset = frozenset()) -> list[tuple]:
+    """(field, as_of, value, yahoo_value, diff, tolerance, verdict, notifies) for one stored finviz snapshot. A field in filled has its stock_signals value from another source because Yahoo gave none: it is logged as not compared and never notifies, so its open disagreement closes; a plain missing value keeps it open."""
     payload, as_of = snapshot["payload"], snapshot["as_of_date"]
     finviz_price, dump_price = _number(payload.get("Price")), _dump_price(info)
     scale = dump_price / finviz_price if finviz_price and dump_price else None
-    yahoo = {**signals, "price": _close_on(closes, as_of), "recommendation_mean": (info or {}).get("recommendationMean")}
+    yahoo = {**signals, **dict.fromkeys(filled), "price": _close_on(closes, as_of), "recommendation_mean": (info or {}).get("recommendationMean")}
     sector = yahoo.get("sector") or yahoo_sector_name(payload.get("Sector"))
     report_currency = (info or {}).get("financialCurrency")
     rows = []
@@ -144,7 +144,7 @@ def finviz_rows(ticker: str, snapshot: dict, signals: dict, info: Optional[dict]
             value = check.convert(value)
         if check.scaled:
             value = value * scale if _number(value) is not None and scale is not None else None
-        if _not_compared(check.field, value, yahoo.get(check.field), sector, report_currency, as_of):
+        if check.field in filled or _not_compared(check.field, value, yahoo.get(check.field), sector, report_currency, as_of):
             rows.append((check.field, as_of, value, yahoo.get(check.field), None, check.tolerance, NOT_COMPARED, 0))
             continue
         result, diff = verdict(check, value, yahoo.get(check.field))
@@ -251,7 +251,7 @@ def _digest(opened: list[tuple], rows: list[tuple]) -> str:
 
 
 def _update_ledger(run_id: int, rows: list[tuple], now: datetime, counts: dict) -> None:
-    """Rule 19 presence ledger: opens after two disagreeing runs, stays quiet while open, re-arms only when the values agree again; an entry whose field no longer notifies or is no longer compared closes."""
+    """Rule 19 presence ledger: opens after two disagreeing runs, stays quiet while open, closes when the values agree or its row does not notify (silenced, filled or rule-excluded; a missing value keeps it), and only a closed entry can open again."""
     current = _key_verdicts(rows)
     silenced = {(row[3], row[2], row[4]) for row in rows if not row[11]}
     previous = checks.previous_verdicts(run_id)
@@ -288,9 +288,6 @@ def run_data_source_check() -> dict:
     run_id = checks.start_run(store.utc_stamp(now), checked_on)
     us, uk = check_tickers()
     signals = checks.signal_rows(us)
-    for ticker, row in signals.items():
-        for field in provenance.non_yahoo(Dataset.INFO, ticker):
-            row[field] = None  # filled by finviz because Yahoo gave none: there is no Yahoo value to compare
     rows: list[tuple] = []
 
     def add(ticker: str, source: str, found: list[tuple]) -> None:
@@ -304,7 +301,8 @@ def run_data_source_check() -> dict:
         counts["tickers"] += 1
         history = load_or_fetch_daily_history(ticker, read_only=True)
         closes = yahoo_bars(history, bar_fills.open_fills(ticker))["Close"] if history is not None and "Close" in history.columns else None
-        add(ticker, finviz.SOURCE, finviz_rows(ticker, snapshot, signals.get(ticker, {}), load_fundamentals_dump(ticker), closes))
+        add(ticker, finviz.SOURCE, finviz_rows(ticker, snapshot, signals.get(ticker, {}), load_fundamentals_dump(ticker), closes,
+                                                frozenset(provenance.non_yahoo(Dataset.INFO, ticker))))
 
     if lsedata.ADAPTER.unavailable() is None:
         start = now.date() - timedelta(days=DATA_SOURCE_CHECK_UK_DAYS)
