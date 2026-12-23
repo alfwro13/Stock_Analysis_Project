@@ -3,6 +3,7 @@ import pytest
 from unittest.mock import patch, MagicMock
 
 from db import database as _db_module
+from scheduling.scheduler_manifest import job_label
 from universe.universe_deep_sync_engine import _get_universe_target_tickers, run_universe_deep_sync
 
 pytestmark = pytest.mark.restore_tables("market_universe", "quant_scan_states", "system_notifications")
@@ -216,7 +217,25 @@ class TestRunUniverseDeepSyncPartialFailure:
         ).fetchall()
         conn.close()
         assert len(rows) == 1
-        assert "pipeline started" in rows[0]["message_text"].lower()
+        assert rows[0]["message_text"].startswith(f"{job_label('universe_deep_sync_job')} started")
+
+
+class TestDeepSyncMessagesUseTheOfficialJobName:
+    _ALL_FAIL = {stage: RuntimeError("boom") for stage in ("fundamentals", "technicals", "momentum_backfill", "ml_inference")}
+
+    @pytest.mark.parametrize("tickers, stage_exceptions, expected_count", [
+        ([], None, 1),
+        (["AAPL"], None, 2),
+        (["AAPL"], _ALL_FAIL, 6),
+    ], ids=["aborted", "all-ok", "every-stage-fails"])
+    def test_every_message_starts_with_the_job_label(self, tickers, stage_exceptions, expected_count):
+        _run_with_mocked_stages(tickers, stage_exceptions=stage_exceptions)
+        conn = _db_module.get_connection()
+        texts = [r["message_text"] for r in conn.execute("SELECT message_text FROM system_notifications").fetchall()]
+        conn.close()
+        assert len(texts) == expected_count, texts
+        name = job_label("universe_deep_sync_job")
+        assert [t for t in texts if not t.startswith(f"{name} ")] == []
 
 
 # ---------------------------------------------------------------------------
@@ -363,8 +382,9 @@ class TestDeepSyncStage4Verdict:
         try:
             s5 = conn.execute("SELECT status FROM quant_scan_states WHERE scan_type = 'deep_sync_s5'").fetchone()
             summary = conn.execute(
-                "SELECT message_text FROM system_notifications WHERE message_text LIKE 'Universe Deep Sync %' "
-                "AND message_text LIKE '%ml_inference=%'"
+                "SELECT message_text FROM system_notifications WHERE message_text LIKE ? "
+                "AND message_text LIKE '%ml_inference=%'",
+                (f"{job_label('universe_deep_sync_job')} %",),
             ).fetchone()
         finally:
             conn.close()

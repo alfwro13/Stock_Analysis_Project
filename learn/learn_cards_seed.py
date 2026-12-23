@@ -1707,7 +1707,7 @@ CARDS = [
         ],
         "explanation": """<p><strong>Value at Risk (VaR)</strong> answers a specific question: "On a bad-but-not-catastrophic day, how much could I lose?" It is expressed as a percentage of position value and is the standard risk metric used by banks, hedge funds, and institutional investors worldwide.</p>
 <p>The "95%" means we're looking at the 95th percentile bad day — i.e., the loss level that the worst 5% of days exceeded. On 1 out of every 20 trading days, you can expect to lose <em>more</em> than the VaR figure. On the other 19 days, your loss should stay within it.</p>
-<p>This app uses <strong>Historical Simulation</strong> to calculate VaR: it looks at the actual daily returns over the past year, sorts them from worst to best, and takes the 5th percentile (the 95th-worst outcome). This approach captures real market behaviour — including fat tails and crash days — rather than assuming returns follow a neat bell curve.</p>""",
+<p>This app uses <strong>Historical Simulation</strong> to calculate VaR: it looks at the actual daily returns in the stored price history (up to about two years), sorts them from worst to best, and takes the 5th percentile (only the worst 5% of days fall below it). This approach captures real market behaviour — including fat tails and crash days — rather than assuming returns follow a neat bell curve.</p>""",
     },
     {
         "term_key": "conditional-var-cvar",

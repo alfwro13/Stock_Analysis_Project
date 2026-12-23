@@ -705,7 +705,7 @@ ATR Stop-Loss: {atr_stop_str} {stock_currency}
 
 --- AI, RISK & SENTIMENT ---
 ML Confidence (chance the {PREDICTION_HORIZON_DAYS}-day return beats the median of stocks on the same exchange; base rate {ML_CONFIDENCE_BASE_RATE:.0f}%): {ml_conf_str}
-Parametric VaR (95%): {var_str}
+Historical-Simulation VaR (95%): {var_str}
 Conditional Log-Return CVaR (95% Tail Risk): {cvar_str}
 FinBERT News Sentiment: {sentiment_str}
 
@@ -770,7 +770,7 @@ However, once you have acknowledged the narrative, carefully point out the mathe
         elif mode == "Risk/Reward Audit":
             prompt_wrapper = f"""
 You are an elite-level Financial Risk Manager.
-Review the Quantamental context provided below. Focus heavily on the ATR Stop-Loss, the user's specific Unrealized P&L, the Parametric Value at Risk (VaR), the systemic Macro yield threat, and the 52-Week Range.
+Review the Quantamental context provided below. Focus heavily on the ATR Stop-Loss, the user's specific Unrealized P&L, the historical-simulation Value at Risk (VaR), the systemic Macro yield threat, and the 52-Week Range.
 Calculate the mathematical risk buffer between the current price, the user's entry, and the ATR floor. Suggest position sizing, profit-taking, or tightening stops based on the current volatility (Beta, 20-Day Hist Vol, ATR%), VaR, the macro regime, and RSI trajectory.
 
 {context_payload}

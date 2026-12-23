@@ -39,18 +39,19 @@ To restore the dashboard to its full institutional capacity after a database wip
 Navigate to the **⚙️ Settings** page in the Web UI and execute the following steps strictly in order:
 
 ### Step 1: Rebuild the Quantitative Models
-* **Action:** Under the *Manual Actions* card, click **"↻ Force Update Analysis Models"**.
+* **Action:** Open the *Background Automation Schedulers* card and, in the *Quantamental Analysis Engine* panel, click **"↻ Force Update Analysis Models"**.
 * **What it does:** 1. Triggers `DataEngine.update_all_data()` to ensure your `.parquet` files are perfectly synced.
   2. Executes `QuantEngine.run_all()` to recalculate every moving average, RSI, setup, score, and candlestick pattern.
   3. Repopulates the `stock_signals` table in the database.
 
 ### Step 2: Rebuild the AI & Risk Metrics
-* **Action:** Scroll down to the *Machine Learning & AI Engine* card and click **"⚙️ Initialize AI Engine (Backfill & Train)"**.
-* **What it does:** 1. Securely rebuilds the 2-year historical vectors required for machine learning.
-  2. Retrains the XGBoost/RandomForest ensemble with its per-exchange Beta calibration (`models/ml_ensemble.joblib`).
-  3. Recalculates the Parametric VaR (Value at Risk) and ML Confidence scores for all tracked assets.
+Start each action after the background notifications report that the one before it has finished.
 
-Once the background notifications confirm these tasks are complete, refresh your dashboard. The System Verdict, Algorithmic Breakdown, and all mathematical tags will be fully restored.
+1. In the *Machine Learning & AI Engine* card, click **"▶️ Run Backfill Now"**. It rebuilds the 2-year historical feature vectors required for machine learning.
+2. In the same card, click **"▶️ Run Training Now"**. It retrains the XGBoost/RandomForest ensemble with its per-exchange Beta calibration (`models/ml_ensemble.joblib`).
+3. In the *Background Automation Schedulers* card, in the *Daily Quant Screener (Portfolio & Watchlist)* panel, click **"▶️ Run Daily Scan Now"**. It recalculates the technical signals, ML Confidence and VaR (Value at Risk) for your tracked assets.
+
+Once the background notifications confirm these tasks are complete, refresh your dashboard. The VaR figures are calculated last and can arrive after the final notification. The System Verdict, Algorithmic Breakdown, and all mathematical tags will be fully restored.
 ---
 
 ## Password Reset Procedures

@@ -5,6 +5,7 @@ from typing import List
 
 from config import load_config
 from db.database import get_connection, log_notification
+from scheduling.scheduler_manifest import job_label
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +72,7 @@ def run_universe_deep_sync() -> bool:
     target_tickers: List[str] = _get_universe_target_tickers(freetrade_firewall)
     if not target_tickers:
         msg = (
-            "Universe Deep Sync aborted: no eligible target tickers found. "
+            f"{job_label('universe_deep_sync_job')} aborted: no eligible target tickers found. "
             "Check market_universe table and is_index flag."
         )
         logger.warning(msg)
@@ -85,7 +86,7 @@ def run_universe_deep_sync() -> bool:
     )
     log_notification(
         "Scheduler",
-        f"Universe Deep Sync pipeline started — {len(target_tickers)} target tickers{firewall_note}."
+        f"{job_label('universe_deep_sync_job')} started — {len(target_tickers)} target tickers{firewall_note}."
     )
     logger.info("Universe Deep Sync started — %s tickers%s", len(target_tickers), firewall_note)
 
@@ -116,7 +117,7 @@ def run_universe_deep_sync() -> bool:
             logger.error("[Stage 1/4] Fundamentals stage FAILED: %s", e, exc_info=True)
             log_notification(
                 "Error",
-                f"Universe Deep Sync — Stage 1 (Fundamentals) failed: {e}"
+                f"{job_label('universe_deep_sync_job')} — Stage 1 (Fundamentals) failed: {e}"
             )
 
     logger.info("[Stage 2/4] Technicals quant scan starting...")
@@ -137,7 +138,7 @@ def run_universe_deep_sync() -> bool:
             logger.error("[Stage 2/4] Technicals stage FAILED: %s", e, exc_info=True)
             log_notification(
                 "Error",
-                f"Universe Deep Sync — Stage 2 (Technicals) failed: {e}"
+                f"{job_label('universe_deep_sync_job')} — Stage 2 (Technicals) failed: {e}"
             )
 
     logger.info("[Stage 3/4] Momentum/Vol/RS backfill starting...")
@@ -157,7 +158,7 @@ def run_universe_deep_sync() -> bool:
             logger.error("[Stage 3/4] Momentum backfill stage FAILED: %s", e, exc_info=True)
             log_notification(
                 "Error",
-                f"Universe Deep Sync — Stage 3 (Momentum Backfill) failed: {e}"
+                f"{job_label('universe_deep_sync_job')} — Stage 3 (Momentum Backfill) failed: {e}"
             )
 
     logger.info("[Stage 4/4] ML inference starting...")
@@ -181,18 +182,18 @@ def run_universe_deep_sync() -> bool:
             logger.error("[Stage 4/4] ML inference stage FAILED: %s", e, exc_info=True)
             log_notification(
                 "Error",
-                f"Universe Deep Sync — Stage 4 (ML Inference) failed: {e}"
+                f"{job_label('universe_deep_sync_job')} — Stage 4 (ML Inference) failed: {e}"
             )
 
     summary_line = " | ".join(f"{k}={v}" for k, v in stage_status.items())
     all_ok: bool = all(v == "OK" for v in stage_status.values())
 
     if all_ok:
-        msg = f"Universe Deep Sync COMPLETED. {summary_line}"
+        msg = f"{job_label('universe_deep_sync_job')} COMPLETED. {summary_line}"
         log_notification("Success", msg)
         logger.info(msg)
     else:
-        msg = f"Universe Deep Sync FINISHED WITH FAILURES. {summary_line}"
+        msg = f"{job_label('universe_deep_sync_job')} FINISHED WITH FAILURES. {summary_line}"
         log_notification("Warning", msg)
         logger.warning(msg)
     return all_ok
