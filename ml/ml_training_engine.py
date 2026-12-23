@@ -13,6 +13,7 @@ import memory_helpers
 from helpers.cpu_helpers import compute_threads
 from ml.model_compatibility_engine import dump_sklearn_artifact
 from db.database import get_connection, log_notification
+from scheduling.scheduler_manifest import job_label
 from constants import (
     ML_TRAINING_ABORT_AVAILABLE_GB, ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB, ML_TRAINING_POST_LOAD_TABLE_MULTIPLE,
     ML_TRAINING_SEARCH_ITERATIONS,
@@ -350,7 +351,7 @@ def train_global_ml_model() -> bool:
     if not _enough_memory_before_load("ML Training"):
         return False
 
-    log_notification("Info", "Global ML Model Training pipeline initiated.")
+    log_notification("Info", f"{job_label('ml_training_job')} initiated.")
 
     try:
         df = _load_training_history()

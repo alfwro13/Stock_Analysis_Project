@@ -366,7 +366,7 @@ def trigger_sync_profiler_endpoint(request: Request, background_tasks: Backgroun
 @limiter.limit("2/minute")
 def trigger_universe_deep_sync_endpoint(request: Request, background_tasks: BackgroundTasks):
     """
-    Manually trigger the unified Universe Deep Sync pipeline.
+    Manually trigger the unified Universe Deep Sync Pipeline.
 
     Sequences: fundamentals → metadata → technicals → ML inference for the
     full index universe (FTSE100 + S&P500), respecting UI_PREFERENCES.
