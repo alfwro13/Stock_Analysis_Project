@@ -474,11 +474,35 @@ class TestVolumeContext:
         report = self._report(df_hist, df_combined, session_volume=None, projected_volume=None)
         assert "volume" not in report.lower()
 
+    def test_evaluate_leaves_the_report_to_add_context(self):
+        eng = _engine()
+        df_hist, df_combined = self._frames(last_hist_volume=100.0)
+        with patch.object(eng, "_generate_context_report", return_value="ctx") as mock_report:
+            alert = eng.evaluate("TEST", 90.0, df_combined, {"beta": 1.0, "company_name": "Test"}, df_hist)
+            mock_report.assert_not_called()
+            assert "Crash Analysis" not in alert["reason"]
+            eng.add_context(alert)
+        mock_report.assert_called_once()
+        assert alert["reason"].endswith("**🔍 Crash Analysis:**\nctx") and "context" not in alert
+
+    def test_a_yahoo_pause_leaves_out_the_live_lookups(self):
+        eng = _engine()
+        _, df_combined = self._frames(last_hist_volume=100.0)
+        with patch("alerts.crash_engine.yahoo_rate_limited", return_value=True), \
+             patch("alerts.crash_engine.market_session_helpers.is_exchange_open", return_value=True), \
+             patch("alerts.crash_engine.market_pulse.get_cached_change_pct", return_value=0.4), \
+             patch("alerts.crash_engine.yahoo_engine.get_intraday") as intraday, \
+             patch("alerts.crash_engine.yahoo_engine.get_news") as news:
+            report = eng._generate_context_report("TEST", -5.0, df_combined, {"company_name": "Test"})
+        intraday.assert_not_called()
+        news.assert_not_called()
+        assert "0.40%" in report and "Headlines" not in report
+
     def test_evaluate_passes_the_session_volume_into_the_report(self):
         eng = _engine()
         df_hist, df_combined = self._frames(last_hist_volume=100.0)
         with patch.object(eng, "_generate_context_report", return_value="ctx") as mock_report:
-            eng.evaluate("TEST", 90.0, df_combined, {"beta": 1.0, "company_name": "Test"}, df_hist, None, 150.0, 300.0)
+            eng.add_context(eng.evaluate("TEST", 90.0, df_combined, {"beta": 1.0, "company_name": "Test"}, df_hist, None, 150.0, 300.0))
         assert mock_report.call_args.args[-2:] == (150.0, 300.0)
 
 

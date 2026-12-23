@@ -83,10 +83,11 @@ def resume_interrupted_scans() -> None:
     _deep_sync_keys = {'deep_sync_s1', 'deep_sync_s4', 'deep_sync_s5', 'universe_deep_sync'}
     deep_sync_active = any(k in today_states for k in _deep_sync_keys)
     deep_sync_complete = today_states.get('deep_sync_s5') == 'COMPLETED'
+    deep_sync_resumes = deep_sync_active and not deep_sync_complete
 
     dispatched = False
 
-    if deep_sync_active and not deep_sync_complete:
+    if deep_sync_resumes:
         logger.info("Startup: detected interrupted Universe Deep Sync — resuming immediately.")
         log_sched_notification("Info", "Resuming interrupted Universe Deep Sync pipeline after restart.")
         _threading.Thread(target=run_universe_deep_sync_job, daemon=True).start()
@@ -114,7 +115,7 @@ def resume_interrupted_scans() -> None:
         _threading.Thread(target=run_ml_backfill, daemon=True).start()
         dispatched = True
 
-    # An interrupted daily Quant Scan runs its Tail Risk scan itself when it resumes; the universe Quant Scan never runs one.
+    # An interrupted daily Quant Scan or Deep Sync runs its Tail Risk scan itself when it resumes; the universe Quant Scan never runs one.
     if today_states.get('daily') != 'IN_PROGRESS' and today_states.get('tail_risk_daily') == 'IN_PROGRESS':
         logger.info("Startup: detected interrupted Tail Risk (daily) — resuming immediately.")
         log_sched_notification("Info", "Resuming interrupted Tail Risk (daily) scan after restart.")
@@ -123,7 +124,7 @@ def resume_interrupted_scans() -> None:
         _threading.Thread(target=_run_daily_tr, daemon=True).start()
         dispatched = True
 
-    if today_states.get('tail_risk_universe') == 'IN_PROGRESS':
+    if not deep_sync_resumes and today_states.get('tail_risk_universe') == 'IN_PROGRESS':
         logger.info("Startup: detected interrupted Tail Risk (universe) — resuming immediately.")
         log_sched_notification("Info", "Resuming interrupted Tail Risk (universe) scan after restart.")
         def _run_universe_tr():

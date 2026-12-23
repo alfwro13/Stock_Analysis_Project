@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 from constants import INTRADAY_VOLUME_CURVES, INTRADAY_VOLUME_MIN_SHARE, QUOTE_CHANGE_TOLERANCE_PCT
 from db.database import get_connection, get_instrument_sessions, get_ticker_registry
 from time_engine import (
+    CURRENCY_EXCHANGE,
     EXCHANGE_HOURS, is_exchange_holiday, is_trading_session, last_reported_session_end_utc,
     last_session_open_utc, last_settled_session_close_utc, market_window_utc, reported_window_open,
     session_close_utc, session_neighbours, ticker_exchange, ticker_exchange_from_suffix, ticker_exchange_or_none,
@@ -296,16 +297,16 @@ def resolve_ticker_exchange(
     `exchange` column (indexes/commodities/FX tracked by the Markets page/Market Pulse — the
     authoritative source per AGENTS.md's central-engine rule), falling back to
     time_engine.ticker_exchange(ticker, currency) for ordinary equities that have no registry
-    row. suffix_only=True falls back to the ticker suffix alone (plain tickers are NYSE, never
-    the operator's HOME_EXCHANGE) for callers that key a ticker's own price history to its
-    exchange. Callers refreshing many tickers at once should build registry_exchange_map()
-    themselves and pass it in to avoid a repeat query per ticker."""
+    row. A plain ticker without a known currency is a US listing (NYSE), never the operator's
+    HOME_EXCHANGE. suffix_only=True ignores the currency as well, for callers that key a
+    ticker's own price history to its exchange. Callers refreshing many tickers at once should
+    build registry_exchange_map() themselves and pass it in to avoid a repeat query per ticker."""
     if registry_exchange_map is None:
         registry_exchange_map = build_registry_exchange_map()
     exchange = registry_exchange_map.get(ticker)
     if exchange:
         return exchange
-    if suffix_only:
+    if suffix_only or currency not in CURRENCY_EXCHANGE:
         return ticker_exchange_from_suffix(ticker)
     return ticker_exchange(ticker, currency)
 

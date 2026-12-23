@@ -40,7 +40,7 @@ OPTIONS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("yahoo", "finviz"), 
 
 
 def market_of(ticker: str) -> Market:
-    """Suffix-only classification: resolve_ticker_exchange() without suffix_only would call a plain ticker like AAPL a LSE ticker."""
+    """Suffix-only classification: ticker_exchange() would call a plain ticker like AAPL a HOME_EXCHANGE ticker."""
     if ticker.endswith(("=X", "=F")) or ticker.startswith(("^", "0P")):
         return Market.OTHER
     if "." in ticker:

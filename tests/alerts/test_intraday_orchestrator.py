@@ -341,6 +341,17 @@ class TestQuoteSettlementGating:
         assert mock_projected.call_args.args[4] == 0.9
 
     @pytest.mark.db
+    @pytest.mark.parametrize("suppressed", [True, False])
+    def test_crash_context_is_built_only_for_an_alert_the_gate_lets_through(self, tmp_path, suppressed):
+        from unittest.mock import MagicMock
+        context = MagicMock(return_value="ctx")
+        alert = {"price": 1.0, "reason": "SESSION CRASH", "kinds": ["session_crash"], "context": context}
+        with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=alert), \
+             patch.object(IntradayOrchestrator, "_evaluate_alert_gate", return_value=suppressed):
+            self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True)
+        assert context.call_count == (0 if suppressed else 1)
+
+    @pytest.mark.db
     def test_crash_evaluate_gets_no_projection_without_coverage(self, tmp_path):
         with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None) as mock_evaluate:
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True)

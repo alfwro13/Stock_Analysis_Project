@@ -34,7 +34,7 @@ def _exchange_currency(exchange: str) -> str:
 
 def detect_etf_info(etf_ticker: str) -> dict:
     """Returns {"exchange": str, "currency": str, "name": str}. Never raises."""
-    exchange = time_engine.ticker_exchange(etf_ticker)
+    exchange = time_engine.ticker_exchange_from_suffix(etf_ticker)
     currency = _exchange_currency(exchange)
     name = etf_ticker
     try:

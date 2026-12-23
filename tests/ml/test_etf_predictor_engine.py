@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from db import database as _db
 from ml.etf_predictor_engine import (
+    detect_etf_info,
     detect_fx_pair,
     fetch_shared_prediction_data,
     fill_actuals_for_config,
@@ -59,6 +60,17 @@ def _make_daily_df(tickers_closes: dict, days: int = 5) -> pd.DataFrame:
 def _equal_weight_holdings(tickers):
     n = len(tickers)
     return [{"ticker": t, "weight": 1.0 / n} for t in tickers]
+
+
+# ── detect_etf_info ───────────────────────────────────────────────────────────
+
+class TestDetectEtfExchange:
+    @pytest.mark.parametrize("ticker, exchange, currency", [("ZZETF", "NYSE", "USD"), ("ZZETF.L", "LSE", "GBP")])
+    def test_exchange_comes_from_the_suffix_not_the_home_exchange(self, ticker, exchange, currency):
+        with patch("time_engine._load_config", return_value={"HOME_EXCHANGE": "LSE"}), \
+             patch("ml.etf_predictor_engine.yahoo_engine.get_ticker_info", return_value=None):
+            info = detect_etf_info(ticker)
+        assert (info["exchange"], info["currency"]) == (exchange, currency)
 
 
 # ── detect_fx_pair ────────────────────────────────────────────────────────────

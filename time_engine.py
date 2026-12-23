@@ -199,20 +199,17 @@ def _match_suffix(ticker: str) -> Optional[str]:
     return None
 
 
+# Plain tickers (no recognised suffix) by trading currency
+CURRENCY_EXCHANGE = {"GBp": "LSE", "GBP": "LSE", "EUR": "XETRA", "JPY": "TSE", "USD": "NYSE"}
+
+
 def ticker_exchange(ticker: str, currency: str = "") -> str:
     """Infer exchange from ticker suffix (JSON registry) or currency fallback."""
     matched = _match_suffix(ticker)
     if matched:
         return matched
-    # Currency fallbacks for plain tickers (no recognised suffix)
-    if currency in ("GBp", "GBP"):
-        return "LSE"
-    if currency == "EUR":
-        return "XETRA"
-    if currency == "JPY":
-        return "TSE"
-    if currency == "USD":
-        return "NYSE"
+    if currency in CURRENCY_EXCHANGE:
+        return CURRENCY_EXCHANGE[currency]
     return _load_config().get("HOME_EXCHANGE", _FALLBACK_EXCHANGE)
 
 

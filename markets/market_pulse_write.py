@@ -28,7 +28,7 @@ from markets.market_session_helpers import (
     reported_session,
     resolve_ticker_exchange,
 )
-from time_engine import is_trading_session, last_session_open_utc, reported_bar_still_forming, reported_window_open, ticker_exchange
+from time_engine import is_trading_session, last_session_open_utc, reported_bar_still_forming, reported_window_open, ticker_exchange_from_suffix
 from utils import is_daily_bar_still_forming
 from data_sources import futures, provenance, router, yields
 from data_sources.types import Dataset, Fetched
@@ -161,7 +161,7 @@ def _alert_stale_tickers(prior_last_updated: dict, conn: Any) -> None:
     for ticker, last_updated in prior_last_updated.items():
         if last_updated <= 0 or ticker in get_index_tickers():
             continue
-        exchange = ticker_exchange(ticker)
+        exchange = ticker_exchange_from_suffix(ticker)
         if not is_trading_session(exchange):
             continue
         age = now.timestamp() - max(last_updated, last_session_open_utc(exchange).timestamp())

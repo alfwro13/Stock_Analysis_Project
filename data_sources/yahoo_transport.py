@@ -108,6 +108,10 @@ def wait_for_yahoo_rate_limit_reset(timeout: float = 65.0) -> None:
     GATE.wait_ready(timeout=timeout)
 
 
+def yahoo_rate_limited() -> bool:
+    return GATE.cooling
+
+
 def yahoo_rate_limit_trips() -> int:
     """How often the 429 breaker has tripped in this process; two readings tell a caller whether the work between them was rate-limited."""
     return GATE.trips

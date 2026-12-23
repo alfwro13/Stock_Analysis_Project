@@ -658,6 +658,33 @@ class TestResumeInterruptedScans:
             mock_tr.assert_called_once()
             assert mock_tr.call_args.kwargs == {'scan_type': 'tail_risk_universe', 'stored_only': True}
 
+    def test_tail_risk_universe_is_left_to_a_resuming_deep_sync(self):
+        """The Deep Sync job runs the same Tail Risk scan as its last step, so a second resume could finish it before the earlier stages ran again."""
+        _seed_scan_state('deep_sync_s4', 'COMPLETED')
+        _seed_scan_state('tail_risk_universe', 'IN_PROGRESS', last_ticker='VOD.L')
+        with (
+            patch("scheduling.scheduler_jobs.run_universe_deep_sync_job") as mock_sync,
+            patch("scheduling.scheduler_jobs.run_tail_risk_scan"),
+            patch("scheduling.scheduler_jobs.log_sched_notification") as mock_notify,
+        ):
+            resume_interrupted_scans()
+            _wait_for_call(mock_sync)
+            mock_sync.assert_called_once()
+        # The notice is sent before the scan's thread starts, so it cannot race the assertion.
+        assert not any("Tail Risk" in str(call) for call in mock_notify.call_args_list)
+
+    def test_tail_risk_universe_resumes_after_a_completed_deep_sync(self):
+        _seed_scan_state('deep_sync_s5', 'COMPLETED')
+        _seed_scan_state('tail_risk_universe', 'IN_PROGRESS', last_ticker='VOD.L')
+        with (
+            patch("scheduling.scheduler_jobs.run_universe_deep_sync_job") as mock_sync,
+            patch("scheduling.scheduler_jobs.run_tail_risk_scan") as mock_tr,
+        ):
+            resume_interrupted_scans()
+            _wait_for_call(mock_tr)
+            mock_tr.assert_called_once()
+            mock_sync.assert_not_called()
+
     def test_tail_risk_daily_completed_does_not_redispatch(self):
         _seed_scan_state('daily', 'COMPLETED')
         _seed_scan_state('tail_risk_daily', 'COMPLETED')

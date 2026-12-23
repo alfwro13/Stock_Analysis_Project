@@ -4,12 +4,14 @@ import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Any
 import logging
+from functools import partial
 
 import pandas as pd
 import ta
 
 from utils import clamp_beta
 from data_sources.yahoo_engine import yahoo_engine, news_item_published_at, news_item_text
+from data_sources.yahoo_transport import yahoo_rate_limited
 from db.database import get_ticker_registry_row_by_exchange
 from markets import market_pulse
 from helpers.price_history_helpers import dividend_adjusted, pct_from_anchor, pending_dividend_adjustment, previous_settled_close
@@ -47,6 +49,8 @@ class CrashEngine:
 
     def _fetch_live_change_pct(self, ticker: str, exchange: str | None) -> float | None:
         if exchange and not market_session_helpers.is_exchange_open(exchange):
+            return None
+        if yahoo_rate_limited():
             return None
         try:
             _result = yahoo_engine.get_intraday([ticker], period="1d", interval="5m")
@@ -167,9 +171,9 @@ class CrashEngine:
         except Exception as e:
             logger.warning("Technical damage assessment failed for %s: %s", ticker, e)
 
-        # News requires a live yfinance call (never in df_hist), but _generate_context_report only runs on confirmed alerts — one call per fired event is acceptable.
+        # A Yahoo pause would hold back every alert of the scan for about a minute, so the alert goes out without headlines.
         try:
-            news = yahoo_engine.get_news(ticker)
+            news = None if yahoo_rate_limited() else yahoo_engine.get_news(ticker)
             if news:
                 # Sort newest-first after parsing; news[:3] could otherwise be stale while breaking news sits at position 4+.
                 parsed: list[tuple[datetime, str, str]] = []
@@ -208,6 +212,7 @@ class CrashEngine:
         session_volume: float | None = None,
         projected_volume: float | None = None,
     ) -> dict[str, Any] | None:
+        """The trigger, or None. `context` builds the crash analysis and may call Yahoo, so the caller runs it through add_context() only for an alert that passed the gate."""
         # df_combined contract: 'Close' column only (df_hist[['Close']] + live tick). Adding OHLCV here requires updating alerts/intraday_orchestrator.py too.
         if df_hist is not None:
             df_combined = dividend_adjusted(df_combined, pending_dividend_adjustment(ticker, df_hist, df_combined.index[-1].date()))
@@ -295,12 +300,6 @@ class CrashEngine:
                 else:
                     reason.append(f"SESSION CRASH / GAP DOWN: Dropped {abs(intraday_drop_pct):.2f}% today.")
 
-            # Not gated on is_session_crash — every trigger type (multi-day bleed, ATR floor
-            # break) benefits from the same benchmark/volume/news context, not just a same-day gap.
-            context_report = self._generate_context_report(
-                ticker, intraday_drop_pct, df_combined, asset_meta, df_hist, session_volume, projected_volume
-            )
-
             if is_dropping_fast and not is_session_crash:
                 kinds.append("multi_day_bleed")
                 reason.append(f"Multi-Day Bleed: Dropped {abs(price_drop_pct):.2f}% in {self.drop_days}d")
@@ -311,14 +310,21 @@ class CrashEngine:
                 kinds.append("atr_floor")
                 reason.append(f"Price ({current_price:.2f}) broke Quantamental ATR floor ({atr_stop:.2f})")
             
-            final_reason = " | ".join(reason)
-            if context_report:
-                final_reason += f"\n\n**🔍 Crash Analysis:**\n{context_report}"
-            
             return {
                 'price': current_price,
-                'reason': final_reason,
+                'reason': " | ".join(reason),
                 'kinds': kinds,
+                # Every trigger type (multi-day bleed, ATR floor break) gets the same benchmark/volume/news context, not just a same-day gap.
+                'context': partial(
+                    self._generate_context_report,
+                    ticker, intraday_drop_pct, df_combined, asset_meta, df_hist, session_volume, projected_volume,
+                ),
             }
             
         return None
+
+    @staticmethod
+    def add_context(alert: dict[str, Any]) -> None:
+        report = alert.pop('context')()
+        if report:
+            alert['reason'] += f"\n\n**🔍 Crash Analysis:**\n{report}"
