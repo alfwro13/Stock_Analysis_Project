@@ -629,12 +629,12 @@ class TestPayloadControls:
         assert tool["inputSchema"].get("required", []) == []
         assert (properties["limit"]["maximum"], properties["limit"]["default"]) == (MCP_WATCHLIST_MAX_ROWS, MCP_WATCHLIST_DEFAULT_ROWS)
         assert properties["offset"]["maximum"] == MCP_WATCHLIST_MAX_OFFSET
-        assert set(properties) == {"scope", "min_composite_score", "only_buy_recommended", "limit", "offset", "compact", "view"}
+        assert set(properties) == {"scope", "min_composite_score", "only_buy_recommended", "limit", "offset", "compact", "view", "order"}
 
     @pytest.mark.parametrize("arguments, name", [
         ({"limit": MCP_WATCHLIST_MAX_ROWS + 1}, "limit"), ({"limit": 0}, "limit"), ({"offset": -1}, "offset"),
         ({"offset": MCP_WATCHLIST_MAX_OFFSET + 1}, "offset"), ({"min_composite_score": 101}, "min_composite_score"), ({"min_composite_score": -101}, "min_composite_score"),
-        ({"scope": "everything"}, "scope"),
+        ({"scope": "everything"}, "scope"), ({"order": "newest"}, "order"),
     ])
     def test_a_value_past_a_cap_is_refused_not_clamped(self, mcp_client, watchlist, arguments, name):
         assert name in error_text(call(mcp_client, "get_watchlist", arguments))
@@ -655,6 +655,19 @@ class TestPayloadControls:
             seen += _tickers(page)
             offset = page["data"]["next_offset"]
         assert seen == full
+
+    @pytest.mark.parametrize("view", ["full", "targets"])
+    def test_lowest_score_puts_the_weakest_first_and_unscored_tickers_last(self, mcp_client, watchlist, view):
+        order = _tickers(_watchlist(mcp_client, order="lowest_score", limit=MCP_WATCHLIST_MAX_ROWS, view=view))
+        assert [t for t in order if t in (WATCHED, STALE, HELD)] == [WATCHED, STALE, HELD]
+        assert min(order.index(NO_SIGNALS), order.index(BARE)) > order.index(HELD)
+        assert sorted(order) == sorted(_tickers(_watchlist(mcp_client, limit=MCP_WATCHLIST_MAX_ROWS)))
+
+    def test_lowest_score_is_applied_before_paging_and_after_the_filters(self, mcp_client, watchlist):
+        full = _tickers(_watchlist(mcp_client, order="lowest_score", limit=MCP_WATCHLIST_MAX_ROWS))
+        assert _tickers(_watchlist(mcp_client, order="lowest_score", limit=2, offset=1)) == full[1:3]
+        floor = _tickers(_watchlist(mcp_client, order="lowest_score", min_composite_score=20))
+        assert floor == [t for t in full if t in floor] and STALE in floor and WATCHED not in floor
 
     def test_an_offset_past_the_end_is_an_empty_last_page(self, mcp_client, watchlist):
         data = _watchlist(mcp_client, offset=MCP_WATCHLIST_MAX_OFFSET)["data"]

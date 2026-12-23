@@ -38,7 +38,7 @@ from ..prices import cached_price, refresh_behind_quotes, shown_times
 
 _UNITS = {
     "filters": "scope (all, held, or watchlist_only = not held), min_composite_score and only_buy_recommended apply before paging; a ticker without the value never matches that filter",
-    "limit/offset": f"limit 1 to {MCP_WATCHLIST_MAX_ROWS} (default {MCP_WATCHLIST_DEFAULT_ROWS}; larger is refused); offset counts matches in the Watchlist page's order. total_matches counts all matches, truncated says more remain, next_offset is the next page's offset (null on the last). missing names only this page's tickers",
+    "limit/offset": f"limit 1 to {MCP_WATCHLIST_MAX_ROWS} (default {MCP_WATCHLIST_DEFAULT_ROWS}; larger is refused); offset counts matches in the chosen order. total_matches counts all matches, truncated says more remain, next_offset is the next page's offset (null on the last). missing names only this page's tickers",
     "compact": "when true, a row leaves out null fields (not available, never zero), name and sector (get_ticker_snapshot has them), held, price.stale and signals_stale when false, and signals_as_of when signals_stale is false",
     "view": "full (default) or targets: every row with only ticker, currency, price (value, as_of, stale), atr_pct and position_targets, null fields left out, for reviewing Position Targets; a row without position_targets has none set",
     "price.value": PRICE_VALUE_UNITS,
@@ -142,7 +142,7 @@ def _shown_row(entry: dict, compact: bool, targets_view: bool) -> dict:
     return without_nulls(row)
 
 
-_DESCRIPTION_TEXT = "Watchlist tickers with their key signals, as the Watchlist page shows them and in its order: regular-session price, System Verdict and composite score, trend, RSI, momentum, ML confidence, Trap Monitor phase, Signal Pillar Confluence, Buy Recommendation, Regime-Weighted Conviction Score, Position Targets and next earnings. Tickers you also hold are included and flagged held. Returns one page (default 25, at most 50 tickers); total_matches, truncated and next_offset say whether to ask for more with offset, and scope, min_composite_score and only_buy_recommended narrow the list first; view=targets gives only price, atr_pct and Position Targets per row. Behind quotes on the returned page are fetched first (a short wait), so prices are as fresh as the market allows. A value that is not available is null and listed in missing."
+_DESCRIPTION_TEXT = "Watchlist tickers with their key signals, as the Watchlist page shows them, by default in its order: regular-session price, System Verdict and composite score, trend, RSI, momentum, ML confidence, Trap Monitor phase, Signal Pillar Confluence, Buy Recommendation, Regime-Weighted Conviction Score, Position Targets and next earnings. Tickers you also hold are included and flagged held. Returns one page (default 25, at most 50 tickers); total_matches, truncated and next_offset say whether to ask for more with offset, and scope, min_composite_score and only_buy_recommended narrow the list first; view=targets gives only price, atr_pct and Position Targets per row. Behind quotes on the returned page are fetched first (a short wait), so prices are as fresh as the market allows. A value that is not available is null and listed in missing."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 
@@ -155,6 +155,7 @@ def get_watchlist(
     offset: Annotated[int, Field(ge=0, le=MCP_WATCHLIST_MAX_OFFSET, description="matching tickers to skip, to read the next page")] = 0,
     compact: Annotated[bool, Field(description="leave out null fields, name, sector, false flags and the time of fresh signals, to shorten each row")] = False,
     view: Annotated[Literal["full", "targets"], Field(description="targets: only price, atr_pct and position_targets per row, for reviewing Position Targets")] = "full",
+    order: Annotated[Literal["watchlist", "lowest_score"], Field(description="watchlist: the Watchlist page's order; lowest_score: weakest composite score first, tickers without a score last")] = "watchlist",
 ) -> dict[str, Any]:
     tickers = list(dict.fromkeys(get_watchlist_tickers()))
     held = {ticker for ticker, flag in list_flags().items() if flag == "portfolio"}
@@ -180,6 +181,9 @@ def get_watchlist(
     buy_recommended = sum(1 for t in tickers if (recommendations.get(t) or {}).get("recommended"))
     if only_buy_recommended:
         tickers = [t for t in tickers if (recommendations.get(t) or {}).get("recommended")]
+    if order == "lowest_score":
+        scores = {t: (by_ticker.get(t) or {}).get("composite_score") for t in tickers}
+        tickers.sort(key=lambda t: (scores[t] is None, scores[t] or 0))
     total = len(tickers)
     page = tickers[offset:offset + limit]
 
