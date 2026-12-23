@@ -1399,6 +1399,19 @@ def test_universe_history_asks_again_with_repair_for_us_tickers_that_lack_sessio
     universe_notify.assert_not_called()
 
 
+def test_universe_history_asks_again_with_repair_for_us_tickers_with_a_lasting_price_jump(tmp_path):
+    """A reverse split whose older bars Yahoo left unadjusted: the repaired answer is kept only when it has every bar and fewer jumps."""
+    raw, adjusted = _ohlcv(FULL_WEEK, [1.0, 1.0, 10.0, 10.0, 10.0]), _ohlcv(FULL_WEEK, [10.0] * 5)
+    repaired = {"FIXED": adjusted, "SHORT": adjusted.iloc[1:], "REAL": raw}
+
+    calls = _universe_download(tmp_path, ["AAPL", "FIXED", "REAL", "SHORT"],
+                               lambda batch, repair: {t: (repaired[t] if repair else adjusted if t == "AAPL" else raw).copy() for t in batch})
+
+    assert calls[-1] == (["FIXED", "REAL", "SHORT"], True, True) and len(calls) == 2
+    first = {t: pd.read_parquet(tmp_path / f"{t}.parquet")["Close"].iloc[0] for t in ("AAPL", "FIXED", "REAL", "SHORT")}
+    assert first == {"AAPL": 10.0, "FIXED": 10.0, "REAL": 1.0, "SHORT": 1.0}
+
+
 @pytest.mark.parametrize("second_answer", [{}, "raises"])
 def test_universe_history_keeps_the_first_answer_when_the_repaired_one_does_not_come(tmp_path, universe_notify, second_answer):
     gappy = _ohlcv([FULL_WEEK[0], FULL_WEEK[4]], [10.0, 14.0])

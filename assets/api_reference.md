@@ -817,7 +817,7 @@ Oversold setups: stocks with RSI below the configured maximum (default: `MR_MAX_
 
 ### `GET /api/reports/leaders`
 
-Market leaders and laggards: top and bottom performers ranked by recent momentum and composite score.
+Relative Strength Leaders: stocks above their 50-day average, ranked by RSI then MACD histogram. Funds, thin or penny stocks and unadjusted reverse splits are left out (see `assets/reports_page.md`).
 
 ### `GET /api/reports/dividends`
 
@@ -5684,7 +5684,7 @@ HTML page. Per-ticker prediction accuracy scorecard with a Portfolio/Watchlist t
 
 ### `GET /api/predicted-movers/leaderboard`
 
-Query params: `scope` (`portfolio` default, `watchlist` or `universe`; the `portfolio_watchlist` value is not accepted and returns 422), `sort` (`movers` default, or `gainers`/`losers`), `limit` (default `200`, max `1000`). Returns tickers ranked by predicted % move for `scope`, ordered per `sort`. `predicted_move_pct` is measured from `close_price` (the close on `quant_signals_date`), not from `current_price`. A ticker with a newer `quant_signals` close than its band has no band and is absent until re-scored. A ticker whose band close is below 1 in its major currency (LSE GBp closes divided by 100) is absent in every scope.
+Query params: `scope` (`portfolio` default, `watchlist` or `universe`; the `portfolio_watchlist` value is not accepted and returns 422), `sort` (`movers` default, or `gainers`/`losers`), `limit` (default `200`, max `1000`). Returns tickers ranked by predicted % move for `scope`, ordered per `sort`. `predicted_move_pct` is measured from `close_price` (the close on `quant_signals_date`), not from `current_price`. A ticker with a newer `quant_signals` close than its band has no band and is absent until re-scored. A ticker whose band close is below 1 in its major currency (LSE GBp closes divided by 100) is absent in every scope, and so is one whose history looks like an unadjusted reverse split (`quant_signals.split_suspect`).
 
 **Response**
 
@@ -6134,7 +6134,7 @@ Query params: `scope` (`portfolio_watchlist` default, or `universe`), `window` (
 }
 ```
 
-`status` is `ok` or one of `no_metadata`, `not_equity`, `no_sector`, `no_currency`, `no_history`, `insufficient_history`, `small_cohort` (fewer than 5 comparable peers; `peer_count` shows how many there were) or `not_computed`. Unavailable rows carry no return, rank or percentile. `currency` is the instrument's own quote currency from `stock_signals` (`GBp` stays pence); `cohort_currency` is the stored cohort key, where `GBp`, `GBX` and `GBP` share the `GBP` group; `exchange` is the label every report shows (`NASDAQ`, `NYSE/AMEX`, `LSE`, ...). Company name, currency and exchange come from `reports.reports_engine.get_listing_labels()`.
+`status` is `ok` or one of `no_metadata`, `not_equity`, `no_sector`, `no_currency`, `no_history`, `insufficient_history`, `unadjusted_split`, `small_cohort` (fewer than 5 comparable peers; `peer_count` shows how many there were) or `not_computed`. Unavailable rows carry no return, rank or percentile. `currency` is the instrument's own quote currency from `stock_signals` (`GBp` stays pence); `cohort_currency` is the stored cohort key, where `GBp`, `GBX` and `GBP` share the `GBP` group; `exchange` is the label every report shows (`NASDAQ`, `NYSE/AMEX`, `LSE`, ...). Company name, currency and exchange come from `reports.reports_engine.get_listing_labels()`.
 
 ### `POST /api/sector-relative-momentum/run`
 

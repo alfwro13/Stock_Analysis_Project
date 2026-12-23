@@ -82,7 +82,7 @@ def report_quant_fresh_since() -> str:
 
 
 def report_liquid_tickers(rows: List[dict], since: str) -> set:
-    """Tickers among `rows` (ticker, close_price, currency) of a tradable stock: not a fund, newest close at least REPORT_MIN_PRICE, and over the ticker's newest REPORT_LIQUIDITY_WINDOW_ROWS quant_signals rows (read from 60 days before `since`) enough distinct closes and average value traded; a ticker with fewer rows, no volume or no close is out. Reads only the given tickers' rows, in chunks under SQLite's variable limit."""
+    """Tickers among `rows` (ticker, close_price, currency) of a tradable stock: not a fund, no unadjusted split (the newest scanned row's split_suspect), newest close at least REPORT_MIN_PRICE, and over the ticker's newest REPORT_LIQUIDITY_WINDOW_ROWS quant_signals rows (read from 60 days before `since`) enough distinct closes and average value traded; a ticker with fewer rows, no volume or no close is out. Reads only the given tickers' rows, in chunks under SQLite's variable limit."""
     if not rows:
         return set()
     tickers = sorted({r["ticker"] for r in rows})
@@ -94,12 +94,13 @@ def report_liquid_tickers(rows: List[dict], since: str) -> set:
         for i in range(0, len(tickers), _LIQUIDITY_CHUNK):
             chunk = tickers[i:i + _LIQUIDITY_CHUNK]
             for r in conn.execute(
-                "SELECT ticker, COUNT(*) AS n, AVG(close_price * volume) AS avg_value, COUNT(DISTINCT close_price) AS distinct_closes "
-                "FROM (SELECT ticker, close_price, volume, ROW_NUMBER() OVER (PARTITION BY ticker ORDER BY date DESC) AS rn "
+                "SELECT ticker, COUNT(*) AS n, AVG(close_price * volume) AS avg_value, COUNT(DISTINCT close_price) AS distinct_closes, "
+                "MAX(CASE WHEN split_suspect IS NOT NULL THEN date || ':' || split_suspect END) AS newest_flag "
+                "FROM (SELECT ticker, date, close_price, volume, split_suspect, ROW_NUMBER() OVER (PARTITION BY ticker ORDER BY date DESC) AS rn "
                 f"FROM quant_signals WHERE date >= date(?, '-60 days') AND ticker IN ({','.join('?' * len(chunk))})) WHERE rn <= ? GROUP BY ticker",
                 (since, *chunk, REPORT_LIQUIDITY_WINDOW_ROWS),
             ):
-                stats[r["ticker"]] = (r["n"], r["avg_value"], r["distinct_closes"])
+                stats[r["ticker"]] = (r["n"], r["avg_value"], r["distinct_closes"], (r["newest_flag"] or "").endswith(":1"))
     finally:
         if conn:
             conn.close()
@@ -107,8 +108,8 @@ def report_liquid_tickers(rows: List[dict], since: str) -> set:
         funds |= get_mutual_fund_tickers(tickers[i:i + _LIQUIDITY_CHUNK])
     liquid = set()
     for row in rows:
-        n, avg_value, distinct = stats.get(row["ticker"], (0, None, 0))
-        if row["ticker"] in funds or n < REPORT_LIQUIDITY_WINDOW_ROWS or avg_value is None or distinct < REPORT_MIN_DISTINCT_CLOSES:
+        n, avg_value, distinct, split_suspect = stats.get(row["ticker"], (0, None, 0, False))
+        if row["ticker"] in funds or split_suspect or n < REPORT_LIQUIDITY_WINDOW_ROWS or avg_value is None or distinct < REPORT_MIN_DISTINCT_CLOSES:
             continue
         if row["close_price"] is None or price_in_major_unit(row["close_price"], row["currency"]) < REPORT_MIN_PRICE:
             continue
@@ -1339,6 +1340,18 @@ def get_first_close_on_or_after(conn, ticker: str, date: str) -> Optional[dict]:
         (ticker, date),
     ).fetchone()
     return dict(row) if row else None
+
+
+def get_split_suspect_tickers() -> set:
+    """Tickers whose newest priced quant_signals row says the daily history looks like an unadjusted reverse split (quant.indicators.looks_like_unadjusted_split); rankings leave them out. A read failure raises."""
+    conn = None
+    try:
+        conn = get_connection()
+        return {r["ticker"] for r in conn.execute(
+            f"SELECT qs.ticker FROM quant_signals qs WHERE qs.split_suspect = 1 AND qs.date >= ? {_NO_NEWER_CLOSE_SQL}", (report_quant_fresh_since(),))}
+    finally:
+        if conn:
+            conn.close()
 
 
 _NO_NEWER_CLOSE_SQL = """AND NOT EXISTS (

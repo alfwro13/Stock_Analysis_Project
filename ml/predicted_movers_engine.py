@@ -16,6 +16,7 @@ from db.helpers import (
     get_latest_quantile_bands,
     get_portfolio_tickers,
     get_predicted_movers_accuracy,
+    get_split_suspect_tickers,
     get_unresolved_predicted_movers,
     get_universe_tickers,
     get_watchlist_only_tickers,
@@ -60,7 +61,7 @@ def get_leaderboard(
     sort_mode: str = SORT_MOVERS,
     limit: Optional[int] = 200,
 ) -> list[dict]:
-    """Live ranking by the ML-predicted 10-trading-day % move from the band's own close; the live price would count the move since that close as predicted upside. Closes below PREDICTED_MOVERS_MIN_PRICE (major unit) are left out: sub-penny bands swamp the ranking."""
+    """Live ranking by the ML-predicted 10-trading-day % move from the band's own close; the live price would count the move since that close as predicted upside. Closes below PREDICTED_MOVERS_MIN_PRICE (major unit) are left out: sub-penny bands swamp the ranking. So are tickers whose history looks like an unadjusted reverse split."""
     tickers = _get_scope_tickers(scope)
     if not tickers:
         return []
@@ -72,9 +73,12 @@ def get_leaderboard(
     priced = current_price_map([r["ticker"] for r in quantile_rows])
     company_names = get_company_names([r["ticker"] for r in quantile_rows])
 
+    split_suspects = get_split_suspect_tickers()
     results = []
     for row in quantile_rows:
         ticker = row["ticker"]
+        if ticker in split_suspects:
+            continue
         price_info = priced.get(ticker)
         if not price_info or not price_info[0]:
             continue

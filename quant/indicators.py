@@ -268,6 +268,35 @@ def compute_keltner_channel(
     }
 
 
+PRICE_JUMP_RATIO = 3.0
+PRICE_JUMP_LASTING_RATIO = 2.5
+PRICE_JUMP_WINDOW_BARS = 250
+SPLIT_CERTAIN_RATIO = 20.0
+
+
+def lasting_price_jumps(close: pd.Series) -> List[Tuple[int, float]]:
+    """(position, ratio) of each close in the newest PRICE_JUMP_WINDOW_BARS at PRICE_JUMP_RATIO or more times the one before it, where the median of five closes on each side confirms the new level."""
+    values = close.to_numpy(float)
+    first = max(1, len(values) - PRICE_JUMP_WINDOW_BARS + 1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratios = values[first:] / values[first - 1:-1]
+    found = []
+    for i in np.flatnonzero(np.isfinite(ratios) & (ratios >= PRICE_JUMP_RATIO)) + first:
+        before = np.median(values[max(0, i - 5):i])
+        if before > 0 and np.median(values[i:i + 5]) / before >= PRICE_JUMP_LASTING_RATIO:
+            found.append((int(i), float(ratios[i - first])))
+    return found
+
+
+def looks_like_unadjusted_split(df: pd.DataFrame) -> bool:
+    """True when a lasting price jump looks like a reverse split whose older bars Yahoo never adjusted: the volume falls with it (a real move of this size draws volume), or it is SPLIT_CERTAIN_RATIO or more. Every momentum value over such a jump is an artefact, so rankings leave the ticker out."""
+    volume = df["Volume"].to_numpy(float)
+    return any(
+        ratio >= SPLIT_CERTAIN_RATIO or np.median(volume[i:i + 20]) < np.median(volume[max(0, i - 20):i])
+        for i, ratio in lasting_price_jumps(df["Close"])
+    )
+
+
 QUANT_HISTORY_COLUMNS: Tuple[str, ...] = (
     "rsi_14", "macd", "macd_signal", "macd_hist", "sma_50", "sma_200", "volume_surge", "bullish_cross",
     "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "atr_pct", "hist_vol_20", "rel_strength_5d", "rel_strength_20d",
