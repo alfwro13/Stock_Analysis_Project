@@ -199,6 +199,7 @@ MCP_WATCHLIST_MAX_OFFSET    = 10_000           # `offset` of get_watchlist; a la
 MCP_DISCOVERY_DEFAULT_ROWS  = 10               # rows get_market_report and screen_universe return when `limit` is left out
 MCP_DISCOVERY_MAX_ROWS      = 25               # `limit` of get_market_report and screen_universe; a larger value is refused, not clamped
 MCP_SECTOR_TRENDS_MIN_STOCKS = 10             # sector_trends groups with at least this many stocks are listed first; a group of 2-4 stocks reaches 100% too easily
+MCP_SECTOR_TRENDS_FIRST_EXCHANGES = frozenset({"LSE", "US EQUITIES", "NYSE/AMEX", "NASDAQ", "US"})  # reports_engine.exchange_label_sql() names of London and the US, which sector_trends lists before the other exchanges
 MCP_CANDIDATE_POOL_ROWS     = 150              # best tickers by composite score that find_candidates correlates with the portfolio (each is one price-file read)
 MCP_DISCOVERY_CACHE_SECONDS = 3600             # longest find_candidates reuses cached screener rows, liquid tickers and report matches; a data write or a producing job run invalidates them sooner
 MCP_CANDIDATE_DEFAULT_MIN_SCORE = 60           # composite-score floor of find_candidates when `min_composite_score` is left out

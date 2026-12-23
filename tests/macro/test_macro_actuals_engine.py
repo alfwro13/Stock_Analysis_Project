@@ -139,6 +139,52 @@ class TestSeriesAsOf:
         assert _series_as_of(data, "RSAFS-RSMVPD", date(2026, 11, 17)) == {pd.Period("2026-10", "M"): 580.0}
 
 
+GROWTH = "A191RL1Q225SBEA"
+RELEASE = date(2026, 12, 23)
+BEFORE_RELEASE = date(2026, 12, 22)
+
+
+def _growth():
+    return [_vint("2026Q3", date(2026, 11, 25), 4.3)]
+
+
+def _levels(q2=24407.0, q3=24663.360, start=RELEASE, end=FOREVER):
+    return [_vint("2026Q2", start, q2, end=end), _vint("2026Q3", start, q3, end=end)]
+
+
+class TestRepeatedGdpPrint:
+
+    def _final(self, data):
+        return resolve_actual(_spec("USD", "Final GDP q/q"), _utc(2026, 12, 23, 13), data)
+
+    def test_the_estimate_in_force_is_the_actual_when_the_released_levels_give_the_same_growth(self):
+        levels = _levels(q2=24300.0, start=date(2026, 11, 25), end=BEFORE_RELEASE) + _levels()
+        assert self._final({GROWTH: _growth(), "GDPC1": levels}) == 4.3
+
+    @pytest.mark.parametrize("levels", [
+        [],
+        _levels(start=date(2026, 11, 25), end=BEFORE_RELEASE),
+        _levels(start=date(2026, 11, 25)),
+        _levels(q2=24300.0),
+        [_vint("2026Q3", RELEASE, 24663.360)],
+    ], ids=["no_levels", "ended_before_release", "no_vintage_since_release", "other_growth", "previous_quarter_missing"])
+    def test_an_unconfirmed_repeat_stays_empty(self, levels):
+        assert self._final({GROWTH: _growth(), "GDPC1": levels}) is None
+
+    def test_without_the_level_series_it_stays_empty(self):
+        assert self._final({GROWTH: _growth()}) is None
+
+    def test_an_advance_print_stays_empty_while_the_growth_series_lacks_the_new_quarter(self):
+        release = date(2027, 1, 28)
+        data = {GROWTH: _growth(), "GDPC1": _levels(start=release) + [_vint("2026Q4", release, 24900.0)]}
+        assert resolve_actual(_spec("USD", "Advance GDP q/q"), _utc(2027, 1, 28, 13), data) is None
+
+    def test_only_us_gdp_growth_is_confirmed_by_the_levels(self):
+        data = {"S": _growth(), "UNRATE": [_vint("2026-11", date(2026, 12, 4), 4.3)], "GDPC1": _levels()}
+        assert _series_as_of(data, "S", RELEASE) == {}
+        assert resolve_actual(_spec("USD", "Unemployment Rate"), _utc(2026, 12, 23, 13), data) is None
+
+
 class TestResolveActual:
 
     def test_month_over_month_reads_the_month_before_the_release_month(self):
@@ -277,7 +323,7 @@ class TestLoadActualSeries:
     def test_each_series_is_fetched_once_even_when_several_events_share_it(self):
         specs = {_spec("USD", "Advance GDP q/q"), _spec("USD", "Prelim GDP q/q"), _spec("USD", "Final GDP q/q"), _spec("USD", "CPI m/m")}
         _, fv, _, _, _ = self._load(specs)
-        assert sorted(call.args[1] for call in fv.call_args_list) == ["A191RL1Q225SBEA", "CPIAUCSL"]
+        assert sorted(call.args[1] for call in fv.call_args_list) == ["A191RL1Q225SBEA", "CPIAUCSL", "GDPC1"]
 
     def test_vintage_windows_start_a_week_before_since_and_500_days_of_observations_earlier(self):
         _, fv, _, _, _ = self._load({_spec("USD", "Unemployment Rate")}, since=_utc(2026, 1, 10))
@@ -289,7 +335,11 @@ class TestLoadActualSeries:
 
     def test_quarterly_series_are_read_with_the_quarterly_frequency(self):
         _, fv, _, _, _ = self._load({_spec("USD", "Advance GDP q/q")})
-        assert fv.call_args.args[2] == "Q"
+        assert {call.args[1]: call.args[2] for call in fv.call_args_list} == {"A191RL1Q225SBEA": "Q", "GDPC1": "Q"}
+
+    def test_real_gdp_levels_are_not_read_without_a_gdp_event(self):
+        _, fv, _, _, _ = self._load({_spec("USD", "CPI m/m"), _spec("GBP", "GDP m/m")})
+        assert [call.args[1] for call in fv.call_args_list] == ["CPIAUCSL"]
 
     def test_a_derived_series_fetches_its_parts_and_not_the_combined_name(self):
         data, fv, _, _, _ = self._load({_spec("USD", "Core Retail Sales m/m")}, vintages=[_vint("2026-10", date(2026, 11, 17), 1.0)])
@@ -531,6 +581,15 @@ class TestLseDataFill:
         assert fill_released_actuals() == 2
         assert self.actuals() == {"uk": 0.3, "us": 2.1} and self.official_calls == []
         assert self.source("uk") == self.source("us") == "lsedata"
+
+    def test_a_gdp_print_repeating_the_last_estimate_is_filled_from_the_official_source(self):
+        when = self.seed("us", "USD", "Final GDP q/q", timedelta(hours=2))
+        self.official = {
+            "A191RL1Q225SBEA": [_vint("2030Q1", date(2030, 5, 28), 4.3)],
+            "GDPC1": [_vint("2029Q4", when.date(), 24407.0), _vint("2030Q1", when.date(), 24663.360)],
+        }
+        assert fill_released_actuals() == 1
+        assert self.actuals() == {"us": 4.3} and self.lse_calls == [] and self.source("us") is None
 
     def test_a_late_fill_lsedata_has_no_figure_for_is_filled_by_the_official_source(self):
         self.seed("uk", "GBP", "GDP m/m", timedelta(days=10))

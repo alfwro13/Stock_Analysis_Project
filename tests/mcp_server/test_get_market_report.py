@@ -3,9 +3,10 @@ from unittest.mock import patch
 
 import pytest
 
-from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_MAX_ROWS
+from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_MAX_ROWS, MCP_SECTOR_TRENDS_FIRST_EXCHANGES
 from db.database import get_connection
 from db.helpers import get_latest_quant_date
+from reports.reports_engine import get_listing_labels
 
 from . import discovery_seed as seed
 from .helpers import call, error_text, rpc, table_counts, tool_data, tool_units
@@ -272,12 +273,22 @@ def _groups(*rows):
 @pytest.fixture
 def sector_groups(monkeypatch):
     monkeypatch.setattr("mcp_server.tools.get_market_report.get_sector_trends", lambda: _groups(
-        ("BORSA ITALIANA", "Tiny", 2, 100.0), ("BORSA ITALIANA", "Energy", 12, 40.0), ("LSE", "Banks", 60, 70.0), ("LSE", "Mining", 3, 90.0), ("NASDAQ", "Tech", 500, 55.0),
+        ("BORSA ITALIANA", "Tiny", 2, 100.0), ("BORSA ITALIANA", "Energy", 12, 95.0), ("LSE", "Banks", 60, 70.0), ("LSE", "Mining", 3, 90.0), ("NASDAQ", "Tech", 500, 55.0),
+        ("US EQUITIES", "Health", 200, 45.0), ("NASDAQ", "Media", 4, 80.0),
     ))
 
 
-def test_sector_trends_ranks_by_strength_with_small_groups_last(mcp_client, sector_groups):
-    assert [row["sector"] for row in _rows(mcp_client, report="sector_trends")] == ["Banks", "Tech", "Energy", "Tiny", "Mining"]
+def test_sector_trends_lists_london_and_us_first_with_small_groups_last(mcp_client, sector_groups):
+    assert [row["sector"] for row in _rows(mcp_client, report="sector_trends")] == ["Banks", "Tech", "Health", "Energy", "Mining", "Media", "Tiny"]
+
+
+def test_every_first_exchange_name_is_a_report_exchange_label():
+    stored = {"ZZEXNMS": "NMS", "ZZEXNYQ": "NYQ", "ZZEXUSE": "US Equities", "ZZEXNONE.L": None, "ZZEXNONE": None}
+    for ticker, exchange in stored.items():
+        seed.execute("INSERT INTO stock_signals (ticker) VALUES (?)", (ticker,))
+        if exchange:
+            seed.execute("INSERT INTO market_universe (ticker, exchange) VALUES (?, ?)", (ticker, exchange))
+    assert {row["exchange"] for row in get_listing_labels(list(stored)).values()} == MCP_SECTOR_TRENDS_FIRST_EXCHANGES
 
 
 def test_sector_trends_keeps_one_exchange_ignoring_case(mcp_client, sector_groups):
@@ -285,9 +296,13 @@ def test_sector_trends_keeps_one_exchange_ignoring_case(mcp_client, sector_group
     assert [row["sector"] for row in data["rows"]] == ["Banks", "Mining"] and data["total_matches"] == 2
 
 
+def test_sector_trends_ranks_one_other_exchange_with_small_groups_last(mcp_client, sector_groups):
+    assert [row["sector"] for row in _rows(mcp_client, report="sector_trends", exchange="Borsa Italiana")] == ["Energy", "Tiny"]
+
+
 def test_an_unknown_sector_trends_exchange_names_the_valid_ones(mcp_client, sector_groups):
     text = error_text(call(mcp_client, "get_market_report", {"report": "sector_trends", "exchange": "MARS"}))
-    assert "BORSA ITALIANA, LSE, NASDAQ" in text and "MARS" not in text
+    assert "BORSA ITALIANA, LSE, NASDAQ, US EQUITIES" in text and "MARS" not in text
 
 
 def test_exchange_is_refused_on_other_reports(mcp_client):
