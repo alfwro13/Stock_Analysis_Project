@@ -507,9 +507,9 @@ Removes a checked historical bar when no verified correction is available, provi
 
 ### `POST /api/data/refresh-single`
 
-Refreshes one ticker end to end (Stock Detail **Refresh Values**). The route runs `data_engine.refresh_single_ticker(ticker)`, the one shared function for this refresh, in a request worker; unrelated event-loop requests stay free to run. Steps run in this order: Profile, Intraday prices, Daily prices, Fundamentals, Quant Scan row (so ML Confidence and Tail Risk work for a brand-new ticker), Signals, FX rate, ML Confidence, Tail Risk (VaR), Sentiment, Live quote (`market_pulse_cache`), News Feed (Yahoo articles for the ticker into `news_articles`; a ticker that is neither held nor watched is stored with `source_list` `market` and shown as General), Analyst actions (Yahoo's rating actions into `analyst_actions`; skipped for non-equities and while the ticker's stored Finviz quote page is current), Forensic Accounting Scores (fetches annual statements older than 30 days, then scores) and Reverse DCF (this ticker's row, with sector medians over the whole scope, the same as the nightly run).
+Refreshes one ticker end to end (Stock Detail **Refresh Values**). The route runs `data_engine.refresh_single_ticker(ticker)`, the one shared function for this refresh, in a request worker; unrelated event-loop requests stay free to run. Steps run in this order: Profile, Intraday prices, Daily prices, Fundamentals, Quant Scan row (so ML Confidence and Tail Risk work for a brand-new ticker), Signals, FX rate, ML Confidence, Tail Risk (VaR), Sentiment, Live quote (`market_pulse_cache`), News Feed (Yahoo articles for the ticker into `news_articles`; a ticker that is neither held nor watched is stored with `source_list` `market` and shown as General), Analyst estimates (Yahoo's rating counts and quarterly EPS into `analyst_ratings` and `eps_quarters`; skipped for non-equities), Forensic Accounting Scores (fetches annual statements older than 30 days, then scores) and Reverse DCF (this ticker's row, with sector medians over the whole scope, the same as the nightly run).
 
-Each Yahoo call runs under its on-demand refresh key (`profile:`, `intraday:1d:5m:`, `daily:`, `fundamentals:`, `news:`, `analyst:`, `forensic:`) through `helpers.cache_refresh_helpers`, so a refresh joins a fetch that is already running instead of fetching twice. `DataEngine.fetch_and_save_data`, which `POST /api/index/refresh` and the background fetch for a new account ticker also use, runs through the same keyed fetch.
+Each Yahoo call runs under its on-demand refresh key (`profile:`, `intraday:1d:5m:`, `daily:`, `fundamentals:`, `news:`, `analyst_estimates:`, `forensic:`) through `helpers.cache_refresh_helpers`, so a refresh joins a fetch that is already running instead of fetching twice. `DataEngine.fetch_and_save_data`, which `POST /api/index/refresh` and the background fetch for a new account ticker also use, runs through the same keyed fetch.
 
 The price fetch waits up to `constants.SINGLE_TICKER_REFRESH_WAITS` (2) times `CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS` (30 s). If the fetch is still running, the step reports "still running" and the remaining steps use stored data. No step starts after `SINGLE_TICKER_REFRESH_BUDGET_SECONDS` (75 s), so the request ends inside a 90 s reverse-proxy read timeout; later steps report "time limit reached". A failed step does not stop the others. A blacklisted ticker returns only a skipped Profile step.
 
@@ -817,7 +817,7 @@ Oversold setups: stocks with RSI below the configured maximum (default: `MR_MAX_
 
 ### `GET /api/reports/leaders`
 
-Market leaders and laggards: top and bottom performers ranked by recent momentum and composite score.
+Relative Strength Leaders: stocks above their 50-day average, ranked by RSI then MACD histogram. Funds, thin or penny stocks and unadjusted reverse splits are left out (see `assets/reports_page.md`).
 
 ### `GET /api/reports/dividends`
 
@@ -5684,7 +5684,7 @@ HTML page. Per-ticker prediction accuracy scorecard with a Portfolio/Watchlist t
 
 ### `GET /api/predicted-movers/leaderboard`
 
-Query params: `scope` (`portfolio` default, `watchlist` or `universe`; the `portfolio_watchlist` value is not accepted and returns 422), `sort` (`movers` default, or `gainers`/`losers`), `limit` (default `200`, max `1000`). Returns tickers ranked by predicted % move for `scope`, ordered per `sort`. `predicted_move_pct` is measured from `close_price` (the close on `quant_signals_date`), not from `current_price`. A ticker with a newer `quant_signals` close than its band has no band and is absent until re-scored. A ticker whose band close is below 1 in its major currency (LSE GBp closes divided by 100) is absent in every scope.
+Query params: `scope` (`portfolio` default, `watchlist` or `universe`; the `portfolio_watchlist` value is not accepted and returns 422), `sort` (`movers` default, or `gainers`/`losers`), `limit` (default `200`, max `1000`). Returns tickers ranked by predicted % move for `scope`, ordered per `sort`. `predicted_move_pct` is measured from `close_price` (the close on `quant_signals_date`), not from `current_price`. A ticker with a newer `quant_signals` close than its band has no band and is absent until re-scored. A ticker whose band close is below 1 in its major currency (LSE GBp closes divided by 100) is absent in every scope, and so is one whose history looks like an unadjusted reverse split (`quant_signals.split_suspect`).
 
 **Response**
 
@@ -6134,7 +6134,7 @@ Query params: `scope` (`portfolio_watchlist` default, or `universe`), `window` (
 }
 ```
 
-`status` is `ok` or one of `no_metadata`, `not_equity`, `no_sector`, `no_currency`, `no_history`, `insufficient_history`, `small_cohort` (fewer than 5 comparable peers; `peer_count` shows how many there were) or `not_computed`. Unavailable rows carry no return, rank or percentile. `currency` is the instrument's own quote currency from `stock_signals` (`GBp` stays pence); `cohort_currency` is the stored cohort key, where `GBp`, `GBX` and `GBP` share the `GBP` group; `exchange` is the label every report shows (`NASDAQ`, `NYSE/AMEX`, `LSE`, ...). Company name, currency and exchange come from `reports.reports_engine.get_listing_labels()`.
+`status` is `ok` or one of `no_metadata`, `not_equity`, `no_sector`, `no_currency`, `no_history`, `insufficient_history`, `unadjusted_split`, `small_cohort` (fewer than 5 comparable peers; `peer_count` shows how many there were) or `not_computed`. Unavailable rows carry no return, rank or percentile. `currency` is the instrument's own quote currency from `stock_signals` (`GBp` stays pence); `cohort_currency` is the stored cohort key, where `GBp`, `GBX` and `GBP` share the `GBP` group; `exchange` is the label every report shows (`NASDAQ`, `NYSE/AMEX`, `LSE`, ...). Company name, currency and exchange come from `reports.reports_engine.get_listing_labels()`.
 
 ### `POST /api/sector-relative-momentum/run`
 

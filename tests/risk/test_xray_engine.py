@@ -23,6 +23,8 @@ from db import database as db
 from db.database import create_account, add_transaction
 from db.account_store import soft_delete_account
 from risk.xray_engine import (
+    MAX_CARRIED_CLOSE_DAYS,
+    fetch_close_returns_from_parquet,
     XRayRiskComputer,
     GhostfolioXRayClient,
     native_max_drawdown,
@@ -286,6 +288,37 @@ class TestFetchReturns:
         with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=None):
             result = XRayRiskComputer()._fetch_returns([T1])
         assert result.empty
+
+    @staticmethod
+    def _returns(**closes):
+        frames = {t: pd.DataFrame({"Close": list(c.values())}, index=pd.to_datetime(list(c))) for t, c in closes.items()}
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", side_effect=lambda t, **_: frames[t]):
+            return fetch_close_returns_from_parquet(list(closes))
+
+    def test_a_holiday_of_one_market_loses_no_day_and_the_move_counts_when_it_trades_again(self):
+        """Thu 26 Nov 2026: New York is shut and London trades."""
+        us = {"2026-11-24": 100.0, "2026-11-25": 100.0, "2026-11-27": 110.0}
+        uk = {"2026-11-24": 50.0, "2026-11-25": 50.0, "2026-11-26": 51.0, "2026-11-27": 51.0}
+        returns = self._returns(US=us, UK=uk)
+        assert returns["US"].round(6).tolist() == [0.0, 0.0, 0.1]
+        assert returns["UK"].round(6).tolist() == [0.0, 0.02, 0.0]
+
+    def test_a_late_fund_price_keeps_the_newest_days_but_a_dead_one_runs_out(self):
+        days = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2026-12-01", periods=12)]
+        returns = self._returns(FUND={d: 10.0 for d in days[:3]}, UK={d: 50.0 + i for i, d in enumerate(days)})
+        assert returns["FUND"].notna().sum() == 2 + MAX_CARRIED_CLOSE_DAYS
+        assert (returns["FUND"].dropna() == 0).all()
+
+    def test_a_seven_day_market_adds_no_weekend_rows(self):
+        coin = {d.strftime("%Y-%m-%d"): 100.0 + i for i, d in enumerate(pd.date_range("2026-12-03", periods=6))}
+        returns = self._returns(COIN=coin, UK={"2026-12-03": 50.0, "2026-12-04": 50.0, "2026-12-07": 55.0, "2026-12-08": 55.0})
+        assert [d.day for d in returns.index] == [4, 7, 8]
+        assert returns["COIN"].iloc[1] == pytest.approx(104 / 101 - 1)
+
+    def test_a_rarely_priced_ticker_is_not_filled_with_zero_returns(self):
+        days = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2026-01-05", periods=200)]
+        returns = self._returns(MONTHLY={d: 10.0 + i for i, d in enumerate(days[::21])}, UK={d: 50.0 + i for i, d in enumerate(days)})
+        assert returns["MONTHLY"].notna().sum() == 0 and returns["UK"].notna().sum() == 199
 
 
 # ─────────────────────────────────────────────────────────────────────────────

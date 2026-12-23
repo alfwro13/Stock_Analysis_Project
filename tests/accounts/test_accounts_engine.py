@@ -2621,16 +2621,55 @@ def test_position_target_accounts_lists_trading_accounts_then_the_watchlist():
 
 
 @pytest.mark.db
-def test_newest_quote_epoch_takes_the_newest_and_ignores_unpriced_and_empty_input():
+def test_a_close_fetched_this_morning_shows_when_it_was_made_and_is_judged_by_its_fetch():
+    import time
+
+    fetched, made = time.time() - 600, time.time() - 13 * 3600
+    for ticker in ("ZZQMADE", "ZZQNOTIME", "ZZQNIGHT"):
+        _seed_stock_signal(ticker, 100.0, "USD", last_updated=_yesterday_utc_str())
+    _seed_market_pulse("ZZQMADE", 150.0, fetched)
+    _seed_market_pulse("ZZQNOTIME", 150.0, fetched - 60)
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE market_pulse_cache SET regular_quote_time = ? WHERE ticker = 'ZZQMADE'", (made,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    tickers = ["ZZQMADE", "ZZQNOTIME", "ZZQNIGHT"]
+    times, epochs = accounts_engine.quote_times(tickers), accounts_engine.quote_epochs(tickers)
+    assert times["ZZQMADE"] == pytest.approx(made) and epochs["ZZQMADE"] == pytest.approx(fetched)
+    assert times["ZZQNOTIME"] == epochs["ZZQNOTIME"] and times["ZZQNIGHT"] == epochs["ZZQNIGHT"]
+    assert accounts_engine.newest_quote_time(["ZZQMADE"]) == pytest.approx(made)
+
+
+@pytest.mark.db
+def test_the_night_price_never_takes_the_time_of_the_cache_row_it_replaced():
+    from db.helpers import parse_utc_epoch
+
+    stored = "2026-10-01 09:00:00"
+    _seed_stock_signal("ZZQREPL", 100.0, "GBP", last_updated=stored)
+    _seed_market_pulse("ZZQREPL", 150.0, parse_utc_epoch(stored) - 7 * 3600)
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE market_pulse_cache SET regular_quote_time = 1.0 WHERE ticker = 'ZZQREPL'")
+        conn.commit()
+    finally:
+        conn.close()
+    assert accounts_engine.quote_times(["ZZQREPL"]) == {"ZZQREPL": parse_utc_epoch(stored)}
+
+
+@pytest.mark.db
+def test_newest_quote_time_takes_the_newest_and_ignores_unpriced_and_empty_input():
     from db.helpers import parse_utc_epoch
 
     _seed_stock_signal("ZZQOLD2", 10.0, "GBP", last_updated="2026-10-01 09:00:00")
     _seed_stock_signal("ZZQNEW2", 10.0, "GBP", last_updated="2026-10-05 09:00:00")
 
-    assert accounts_engine.newest_quote_epoch(["ZZQNEW2", "ZZQOLD2"]) == parse_utc_epoch("2026-10-05 09:00:00")
-    assert accounts_engine.newest_quote_epoch(["ZZQOLD2", "ZZQNOSUCH2"]) == parse_utc_epoch("2026-10-01 09:00:00")
-    assert accounts_engine.newest_quote_epoch(["ZZQNOSUCH2"]) is None
-    assert accounts_engine.newest_quote_epoch([]) is None
+    assert accounts_engine.newest_quote_time(["ZZQNEW2", "ZZQOLD2"]) == parse_utc_epoch("2026-10-05 09:00:00")
+    assert accounts_engine.newest_quote_time(["ZZQOLD2", "ZZQNOSUCH2"]) == parse_utc_epoch("2026-10-01 09:00:00")
+    assert accounts_engine.newest_quote_time(["ZZQNOSUCH2"]) is None
+    assert accounts_engine.newest_quote_time([]) is None
 
 
 @pytest.mark.db

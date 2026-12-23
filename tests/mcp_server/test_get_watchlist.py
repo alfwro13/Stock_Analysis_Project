@@ -11,6 +11,7 @@ from db.database import add_transaction, create_account, get_connection
 from db.account_store import add_watchlist_item, get_watchlist_account, upsert_holding_price_limit
 
 from constants import MCP_WATCHLIST_DEFAULT_ROWS, MCP_WATCHLIST_MAX_OFFSET, MCP_WATCHLIST_MAX_ROWS, MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS
+from mcp_server.envelope import iso_utc
 
 from .helpers import ACCOUNT_TABLES, call, error_text, rpc, table_counts, tool_data
 
@@ -428,6 +429,17 @@ class TestMissingAndStale:
         assert datetime.strptime(data["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) == max(moments)
         assert data["age_seconds"] < 600 and _row(data, STALE)["signals_as_of"] < data["as_of"]
         assert data["stale"] is True and data["freshness"]["status"] == "behind"
+
+    def test_envelope_as_of_is_not_later_than_the_times_shown_when_an_old_close_was_just_fetched(self, mcp_client, watchlist):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE market_pulse_cache SET regular_quote_time = ?, last_updated = ?", (time.time() - 13 * 3600, time.time()))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _watchlist(mcp_client)
+        shown = [m for t in _TICKERS for m in (_row(data, t)["signals_as_of"], (_row(data, t)["price"] or {}).get("as_of")) if m]
+        assert data["as_of"] == max(shown) < iso_utc(time.time() - 600)
 
     def test_empty_watchlist(self, mcp_client):
         with patch("mcp_server.tools.get_watchlist.get_watchlist_tickers", return_value=[]):

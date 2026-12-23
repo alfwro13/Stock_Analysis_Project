@@ -250,6 +250,31 @@ class TestEmptyDbGuards:
             assert get_garp_tenbaggers() == []
 
 
+class TestReportsLeaveOutUnadjustedSplits:
+    def test_a_flagged_ticker_is_not_ranked(self):
+        tickers = ("ZZLEADOK", "ZZLEADSPLIT")
+        conn = database.get_connection()
+        try:
+            for ticker in tickers:
+                _seed_history(conn, ticker, rsi=65.0)
+                conn.execute("INSERT OR REPLACE INTO market_universe (ticker) VALUES (?)", (ticker,))
+            conn.execute("UPDATE quant_signals SET split_suspect = 1 WHERE ticker = 'ZZLEADSPLIT'")
+            conn.commit()
+            assert {r["ticker"] for r in get_leaders_laggards()} & set(tickers) == {"ZZLEADOK"}
+            conn.execute("UPDATE quant_signals SET rsi_14 = 20.0 WHERE ticker LIKE 'ZZLEAD%'")
+            conn.commit()
+            assert {r["ticker"] for r in get_mean_reversion_setups()} & set(tickers) == {"ZZLEADOK"}
+            newest = "date = (SELECT MAX(date) FROM quant_signals WHERE ticker = 'ZZLEADSPLIT')"
+            conn.execute(f"UPDATE quant_signals SET split_suspect = 0 WHERE ticker = 'ZZLEADSPLIT' AND {newest}")
+            conn.commit()
+            assert {r["ticker"] for r in get_mean_reversion_setups()} & set(tickers) == set(tickers)
+        finally:
+            for table in ("quant_signals", "market_universe"):
+                conn.execute(f"DELETE FROM {table} WHERE ticker LIKE 'ZZLEAD%'")
+            conn.commit()
+            conn.close()
+
+
 class TestDatabaseErrorsPropagate:
     """A failed query raises so a caller can tell it from a screen with no matches."""
 

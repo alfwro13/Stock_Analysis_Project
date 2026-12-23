@@ -24,7 +24,7 @@ from data_sources.types import Dataset
 
 from .. import freshness, research
 from ..envelope import COMPOSITE_SCORE_UNITS, DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, rounded_fields, split_units, without_null_keys
-from ..prices import extended_part, cached_price
+from ..prices import extended_part, cached_price, shown_times
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
 
@@ -146,7 +146,7 @@ def _snapshot_extended(snapshot: dict) -> Optional[dict]:
 
 
 def _price(ticker: str, currency: Optional[str], missing: list) -> tuple:
-    """(price part, extended-hours part, epoch of the quote): shared cache first, one live Yahoo quote only when no cached price exists."""
+    """(price part, extended-hours part, epoch the quote was fetched): shared cache first, one live Yahoo quote only when no cached price exists."""
     cached = cached_price(ticker, currency)
     if cached:
         if cached[0]["day_change"] is None:
@@ -160,11 +160,11 @@ def _price(ticker: str, currency: Optional[str], missing: list) -> tuple:
     snapshot = fetched.value
     upsert_live_price(ticker, ticker, snapshot["regular_price"], snapshot["regular_previous_close"], source=fetched.source,
                       quote_time=snapshot.get("regular_market_time"))
-    now = time.time()
+    now, made = time.time(), snapshot.get("regular_market_time")
     day_change, day_change_pct = regular_change_from_snapshot(snapshot, ticker) or (None, None)
     return {
         "value": rounded(snapshot["regular_price"], PRICE_PLACES), "currency": currency, "source": f"{fetched.source}_live",
-        "as_of": iso_utc(now), "stale": False,
+        "as_of": iso_utc(made or now), "stale": False,
         "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
         "previous_close": rounded(snapshot["regular_previous_close"], PRICE_PLACES), "market_state": snapshot["market_state"],
     }, _snapshot_extended(snapshot), now
@@ -267,7 +267,6 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         missing.append("The quote currency is not known, so price.currency is null")
 
     price, extended, price_epoch = _price(ticker, currency, missing)
-    epochs.append(price_epoch)
     if extended is not None and extended["as_of"] is None:
         missing.append("Yahoo sent no time for the extended-hours tick: extended_hours.as_of is null")
 
@@ -352,7 +351,8 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             next_earnings["estimated"] = True
 
     sector = None if is_missing_sector(row["sector"]) else row["sector"]
-    known = [e for e in epochs if e is not None]
+    shown = [*shown_times(price, extended), *(e for e in epochs if e is not None)]
+    known = [e for e in (price_epoch, *epochs) if e is not None]
     return envelope(
         {
             "ticker": ticker,
@@ -367,6 +367,6 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             "position_targets": _position_targets(ticker, asset, watched),
             "next_earnings": next_earnings,
         },
-        as_of=max(known) if known else None, freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
+        as_of=max(shown, default=None), freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"),
     )

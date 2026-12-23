@@ -1,5 +1,6 @@
 import logging
 from concurrent.futures import TimeoutError as FutureTimeoutError
+from datetime import datetime, timezone
 from typing import Optional
 
 from accounts.accounts_engine import current_price_map, oldest_quote_epoch, quote_epochs, tickers_needing_refresh
@@ -34,17 +35,23 @@ def _pulse_extended(row: dict) -> Optional[dict]:
     )
 
 
+def shown_times(*parts: Optional[dict]) -> list:
+    """Epochs of the as_of shown by these price parts, for an answer's own as_of; its freshness is judged on the fetch time instead."""
+    return [datetime.strptime(part["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() for part in parts if part and part["as_of"]]
+
+
 def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = None) -> Optional[tuple]:
-    """(price part, extended-hours part, epoch of the quote) from the shared caches, or None when neither holds a price. pulse is a get_all_cached_pulse() result a caller already loaded."""
+    """(price part, extended-hours part, epoch the quote was fetched) from the shared caches, or None when neither holds a price. pulse is a get_all_cached_pulse() result a caller already loaded."""
     cached = (get_all_cached_pulse() if pulse is None else pulse).get(ticker)
     if cached and cached["price"]:
         epoch = cached["price_as_of"]
+        made = cached["quote_time"] or epoch
         day_change, day_change_pct = cached["change_pts"], cached["change_pct"]
         if cached["used_fallback"]:
             day_change, day_change_pct = last_session_change(ticker, cached["price"]) or (None, None)
         return {
             "value": rounded(cached["price"], PRICE_PLACES), "currency": currency, "source": "nightly_price" if cached["used_fallback"] else cached["quote_source"] or "shared_cache",
-            "as_of": None if epoch is None else iso_utc(epoch), "stale": cached["is_stale"],
+            "as_of": None if made is None else iso_utc(made), "stale": cached["is_stale"],
             "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
         }, _pulse_extended(cached), epoch
 

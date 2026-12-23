@@ -414,8 +414,12 @@ class GhostfolioXRayClient:
             return {"dividend_yield_pct": 0.0, "dividend_in_base_currency": 0.0}
 
 
+MAX_CARRIED_CLOSE_DAYS = 5
+MIN_PRICED_SHARE_TO_CARRY = 0.5
+
+
 def fetch_close_returns_from_parquet(symbols: List[str], cache_only: bool = False, close_transform=None, read_only: bool = False) -> pd.DataFrame:
-    """1-year daily close returns, read from each symbol's own historical parquet (only hits Yahoo for a symbol with no parquet cached yet, unless cache_only; read_only never fetches or queues a refresh). `close_transform(symbol, close)` may rescale a close series first (None drops the symbol)."""
+    """1-year daily close returns, read from each symbol's own historical parquet (only hits Yahoo for a symbol with no parquet cached yet, unless cache_only; read_only never fetches or queues a refresh). On a day some symbols trade and one does not (a holiday, a late fund price) that one keeps its last close for up to MAX_CARRIED_CLOSE_DAYS days, so the day is not lost to every reader that needs all symbols and, when it is priced again within that limit, its whole move counts on that day (after a longer gap the move is not counted); a symbol priced on fewer than MIN_PRICED_SHARE_TO_CARRY of the days in its own span is not carried; weekend bars (a 7-day market) are left out, so they add no flat days to the others. `close_transform(symbol, close)` may rescale a close series first (None drops the symbol)."""
     if not symbols:
         return pd.DataFrame()
     closes: Dict[str, pd.Series] = {}
@@ -429,8 +433,13 @@ def fetch_close_returns_from_parquet(symbols: List[str], cache_only: bool = Fals
     if not closes:
         return pd.DataFrame()
     prices = pd.DataFrame(closes)
-    prices = prices.dropna(axis=1, how="all")
-    return prices.pct_change().dropna(how="all")
+    prices = prices[prices.index.day_of_week < 5].dropna(axis=1, how="all").sort_index()
+    # Share of days priced within the symbol's own first-to-last span: a rarely priced one would otherwise be
+    # nothing but carried closes, i.e. zero returns that read as measured zero risk.
+    span = prices.ffill().notna() & prices.bfill().notna()
+    regular = prices.columns[prices.notna().sum() >= MIN_PRICED_SHARE_TO_CARRY * span.sum()]
+    prices[regular] = prices[regular].ffill(limit=MAX_CARRIED_CLOSE_DAYS)
+    return prices.pct_change(fill_method=None).dropna(how="all")
 
 
 class XRayRiskComputer:
@@ -616,7 +625,7 @@ def get_scope_returns_matrix(
     tickers: List[str], include_benchmark: bool = True, series_transform=None
 ) -> Tuple[Optional[pd.DataFrame], List[str]]:
     """Per-ticker daily-return DataFrame (dates x tickers) read from xray_returns_cache and
-    date-aligned via dropna, before any weighting/blending — the shared read path behind
+    date-aligned on the days every ticker has a return, before any weighting/blending — the shared read path behind
     get_scope_return_series() (portfolio-level blend) and backtesting/portfolio_optimizer_engine.py (needs
     the raw per-ticker matrix). None if fewer than 2 tickers resolve or fewer than 30 overlapping
     cached days. `series_transform(ticker, returns)` may rewrite each ticker's own series before

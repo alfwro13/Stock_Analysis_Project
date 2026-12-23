@@ -197,6 +197,27 @@ class TestRun:
         assert rows["SRM_NOT_IN_SIGNALS"]["status"] == "no_metadata"
         assert srm.get_latest_results(TINY[1:], 63) == {}
 
+    def test_an_unadjusted_split_is_left_out_of_the_cohort_and_named_for_a_displayed_ticker(self, seeded):
+        with patch.object(srm, "_unadjusted_split", side_effect=lambda ticker, close: ticker == USD[-1]):
+            _run(seeded, display=USD)
+        rows = srm.get_latest_results(USD, 63)
+        assert rows[USD[-1]]["status"] == "unadjusted_split" and rows[USD[-1]]["rank"] is None
+        assert {rows[t]["cohort_size"] for t in USD[:-1]} == {5}
+
+    def test_a_newly_found_split_outside_the_lists_loses_its_earlier_rank(self, seeded):
+        _run(seeded, display=[])
+        assert srm.get_latest_results([USD[-1]], 63)[USD[-1]]["status"] == srm.STATUS_OK
+        with patch.object(srm, "_unadjusted_split", side_effect=lambda ticker, close: ticker == USD[-1]):
+            _run(seeded, display=[])
+        assert srm.get_latest_results([USD[-1]], 63)[USD[-1]]["status"] == "unadjusted_split"
+
+    def test_the_volumes_are_read_only_for_a_ticker_with_a_lasting_jump(self):
+        history = pd.DataFrame({"Close": [1.0] * 30 + [10.0] * 30, "Volume": [9e5] * 30 + [1e4] * 30}, index=_dates(60))
+        with patch.object(srm, "load_or_fetch_daily_history", return_value=history) as load:
+            assert srm._unadjusted_split("ZZ", history["Close"] * 0 + 1.0) is False
+            load.assert_not_called()
+            assert srm._unadjusted_split("ZZ", history["Close"]) is True
+
     def test_display_scope_does_not_change_scores(self, seeded):
         _run(seeded, display=[])
         def scores():

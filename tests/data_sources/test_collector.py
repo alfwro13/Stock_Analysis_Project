@@ -36,6 +36,7 @@ LSE_LIMITS = {"enabled": True, "calls_per_minute": 0, "rows_per_day": 0, "concur
 REAL_FINVIZ_CALENDAR = earnings.collect_finviz_calendar
 REAL_INSIDER_FEED = collector._collect_insider_feed
 REAL_UK_BAR_GAPS = collector._uk_bar_gaps
+REAL_ANALYST_ESTIMATES = collector._collect_analyst_estimates
 
 
 @pytest.fixture(autouse=True)
@@ -51,6 +52,7 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(statements, "collection_due", lambda ticker, now: False)
     monkeypatch.setattr(dividends, "collectable", lambda ticker: False)
     monkeypatch.setattr(collector, "_uk_bar_gaps", lambda tickers: [])
+    monkeypatch.setattr(collector, "_collect_analyst_estimates", lambda tickers, counts: None)
     conn = get_connection()
     try:
         for table in (*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols"):
@@ -1086,3 +1088,34 @@ def test_dividends_are_collected_for_verified_uk_tickers_and_a_failure_is_troubl
     collector._collect_dividends(["AAA", "AAA.L", "BBB.L"], counts)
     assert (counts["dividends_stored"], counts["dividends_failed"]) == (1, 1)
     assert collector.trouble(counts) and "dividends for 1 UK tickers (1 failed)" in collector.summary(counts)
+
+
+def test_analyst_estimates_are_collected_for_every_portfolio_and_watchlist_share(monkeypatch):
+    monkeypatch.setattr(collector, "_collect_analyst_estimates", REAL_ANALYST_ESTIMATES)
+    monkeypatch.setattr(collector, "_portfolio_watchlist", lambda markets: [t for t in ("AAA", "BBB.L", "CCC.PA", "FUND") if market_of_test(t) in markets])
+    monkeypatch.setattr(collector, "collector_tickers", lambda: [])
+    monkeypatch.setattr("db.helpers.filter_equity_tickers", lambda tickers: [t for t in tickers if t != "FUND"])
+    asked = []
+
+    def refresh(ticker, **params):
+        asked.append((ticker, params))
+        if ticker == "CCC.PA":
+            raise ValueError("odd answer")
+        return True if ticker == "AAA" else None
+
+    monkeypatch.setattr(collector.analyst, "refresh_estimates", refresh)
+    counts = collector.run_collector()
+    assert asked == [(t, {"retry_rate_limit": True}) for t in ("AAA", "BBB.L", "CCC.PA")]
+    assert (counts["estimates_stored"], counts["estimates_failed"]) == (1, 2)
+    assert "Yahoo analyst estimates for 1 tickers (2 without an answer)" in collector.summary(counts)
+
+
+@pytest.mark.parametrize("stored, failed, expected", [(0, 3, True), (5, 1, False), (0, 0, False)])
+def test_only_a_run_without_any_analyst_estimates_is_trouble(stored, failed, expected):
+    counts = {**collector._empty_counts(), "estimates_stored": stored, "estimates_failed": failed}
+    assert collector.trouble(counts) is expected
+
+
+def market_of_test(ticker):
+    from data_sources.registry import market_of
+    return market_of(ticker)

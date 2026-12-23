@@ -227,16 +227,31 @@ class TestGetHoldings:
         assert all("priced_at_cost" not in rows[key] for key in rows if key[1] != "ZZMCPU")
 
     def test_as_of_is_the_newest_quote_and_each_row_carries_its_own_quote_time(self, mcp_client, holdings_book):
-        from accounts.accounts_engine import quote_epochs
+        from accounts.accounts_engine import quote_times
         from mcp_server.envelope import iso_utc
 
         data, rows = self._rows(mcp_client, f"acct:{holdings_book['first']}")
-        epochs = quote_epochs(sorted({key[1] for key in rows}))
+        epochs = quote_times(sorted({key[1] for key in rows}))
         assert epochs and len(set(epochs.values())) > 1
         assert data["as_of"] == iso_utc(max(epochs.values()))
         for (_, ticker), row in rows.items():
             assert row.get("market_price_as_of") == (iso_utc(epochs[ticker]) if ticker in epochs else None)
         assert "market_price_as_of" in tool_units(mcp_client, "get_holdings")
+
+    def test_a_row_shows_when_its_price_was_made_not_when_it_was_fetched(self, mcp_client, holdings_book):
+        from db.database import get_connection
+        from mcp_server.envelope import iso_utc
+
+        made = holdings_book["live_epoch"] - 13 * 3600
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE market_pulse_cache SET regular_quote_time = ? WHERE ticker = 'ZZMCPA'", (made,))
+            conn.commit()
+        finally:
+            conn.close()
+        data, rows = self._rows(mcp_client, f"acct:{holdings_book['first']}")
+        assert rows[(holdings_book["first"], "ZZMCPA")]["market_price_as_of"] == iso_utc(made)
+        assert data["as_of"] == iso_utc(made)
 
     def test_an_older_quote_still_makes_the_answer_behind_while_as_of_is_the_newest(self, mcp_client, holdings_book):
         with patch("mcp_server.tools.get_holdings.stale_holding_tickers", return_value=["ZZMCPB"]):

@@ -95,6 +95,15 @@ class TestGetLeaderboard:
         with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=[]):
             assert get_leaderboard(scope=SCOPE_PORTFOLIO) == []
 
+    def test_a_ticker_with_an_unadjusted_split_is_left_out(self):
+        _seed_quant_signal(T_A, "2024-01-02", 100.0, 90.0, 92.0)
+        _seed_quant_signal(T_B, "2024-01-02", 100.0, 108.0, 112.0)
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=[T_A, T_B]), \
+             patch("ml.predicted_movers_engine.get_split_suspect_tickers", return_value={T_B}), \
+             patch("ml.predicted_movers_engine.current_price_map", return_value={t: (100.0, "USD") for t in (T_A, T_B)}), \
+             patch("ml.predicted_movers_engine.get_company_names", return_value={}):
+            assert [r["ticker"] for r in get_leaderboard(scope=SCOPE_PORTFOLIO)] == [T_A]
+
     def test_portfolio_and_watchlist_scopes_read_their_own_lists(self):
         _seed_quant_signal(T_A, "2024-01-02", 100.0, 90.0, 92.0)
         _seed_quant_signal(T_B, "2024-01-02", 100.0, 108.0, 112.0)

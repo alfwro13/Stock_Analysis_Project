@@ -42,7 +42,8 @@ exist in both scopes' result sets without a primary-key collision.
 2. **Correlation filter** — within each currency bucket, daily-return correlation is computed
    via `risk.xray_engine.fetch_close_returns_from_parquet()` (the same parquet-backed helper
    `xray_risk_cache_job` uses — reused rather than re-derived, per the shared-helper rule) over
-   the trailing 252-day window, then `.corr(min_periods=60)` — vectorized across the whole
+   the trailing 252-day window (weekdays only; a holding with no price on a day keeps its last close
+   for up to 5 days, `assets/portfolio_xray.md` section 5), then `.corr(min_periods=60)` — vectorized across the whole
    bucket in one call. A pair survives only if `abs(correlation) >= CORRELATION_THRESHOLD`
    (config, default 0.7).
 3. **Per-bucket price cache** — for the surviving pairs' spread math (§3), each ticker's own

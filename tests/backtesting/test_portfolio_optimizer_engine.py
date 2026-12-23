@@ -183,6 +183,20 @@ class TestReturnsMatrixForCandidates:
         assert df is not None
         assert set(df.columns) == {RM_T1, RM_T3}
 
+    def test_an_uncached_ticker_keeps_a_day_only_a_cached_one_trades(self):
+        index = pd.bdate_range("2024-12-31", periods=41)
+        dates = [d.strftime("%Y-%m-%d") for d in index[1:]]
+        _seed_returns_cache({RM_T1: np.random.default_rng(3).normal(0, 0.01, 40).tolist()}, dates)
+        close = pd.Series(np.linspace(100.0, 140.0, 41), index=index)
+        holiday = index[20]
+        frames = {RM_T1: close, RM_T3: close.drop(holiday)}
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history",
+                   side_effect=lambda t, **_: pd.DataFrame({"Close": frames[t]})):
+            df, _, _ = _returns_matrix_for_candidates([RM_T1, RM_T3])
+
+        assert df.at[holiday, RM_T3] == 0
+        assert df.at[index[21], RM_T3] == pytest.approx(close.iloc[21] / close.iloc[19] - 1)
+
     def test_short_history_ticker_removed_and_named(self):
         dates = _bdate_strings(60)
         rng = np.random.default_rng(4)

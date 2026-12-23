@@ -191,7 +191,7 @@ def get_sector_trends() -> List[Dict[str, Any]]:
             conn.close()
 
 def get_mean_reversion_setups(max_rsi: float = MEAN_REVERSION_DEFAULT_MAX_RSI, min_sma_distance: float = 0.0, max_rows: Optional[int] = REPORT_MAX_ROWS) -> List[Dict[str, Any]]:
-    """Stocks above 200D SMA with RSI < max_rsi; EQUITY filter and the shared liquidity floor keep funds and thin or penny stocks out."""
+    """Stocks above 200D SMA with RSI < max_rsi; EQUITY filter and the shared liquidity floor keep funds, thin or penny stocks and unadjusted splits out."""
     logger.info("Generating Mean Reversion Report (Max RSI: %s)...", max_rsi)
     conn = None
     try:
@@ -234,7 +234,7 @@ def get_mean_reversion_setups(max_rsi: float = MEAN_REVERSION_DEFAULT_MAX_RSI, m
             conn.close()
 
 def get_leaders_laggards(max_rows: Optional[int] = REPORT_MAX_ROWS) -> List[Dict[str, Any]]:
-    """Momentum leaders above 50D SMA sorted by RSI/MACD; EQUITY filter and the shared liquidity floor keep ETFs, funds and thin or penny stocks off the leaderboard."""
+    """Momentum leaders above 50D SMA sorted by RSI/MACD; EQUITY filter and the shared liquidity floor keep ETFs, funds, thin or penny stocks and unadjusted splits off the leaderboard."""
     logger.info("Generating Momentum Leaders Report...")
     conn = None
     try:

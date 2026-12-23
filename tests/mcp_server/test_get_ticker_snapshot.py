@@ -10,6 +10,7 @@ from data_sources.types import Fetched
 from db import mcp_write_log as log
 from db.helpers import sentiment_max_age_days
 from mcp_server import caller, research
+from mcp_server.envelope import iso_utc
 from mcp_server.freshness import pending as real_pending
 from mcp_server.tools import get_ticker_snapshot
 from pages import page_data_stock
@@ -918,8 +919,24 @@ class TestSafety:
         fetched = Fetched(value={**_SNAPSHOT, "regular_market_time": 1795174200.0}, source="yahoo", fetched_at=time.time())
         with patch("mcp_server.tools.get_ticker_snapshot.router.get", return_value=fetched), \
                 patch("mcp_server.tools.get_ticker_snapshot.upsert_live_price") as upsert:
-            _snapshot(mcp_client, UNIVERSE)
+            price = _snapshot(mcp_client, UNIVERSE)["data"]["price"]
         assert upsert.call_args.kwargs["quote_time"] == 1795174200.0
+        assert price["as_of"] == iso_utc(1795174200.0)
+
+    def test_a_cached_price_shows_when_it_was_made_and_is_judged_by_its_fetch(self, mcp_client, book):
+        # Fetched after every other seeded stamp, so the answer's as_of would show the fetch if it still counted it.
+        fetched = time.time() + 60
+        made = fetched - 13 * 3600
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE market_pulse_cache SET regular_quote_time = ?, last_updated = ? WHERE ticker = ?", (made, fetched, HELD))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        price = data["data"]["price"]
+        assert price["as_of"] == iso_utc(made) and price["stale"] is False
+        assert data["as_of"] < iso_utc(fetched)
 
     def test_a_live_yahoo_quote_is_saved_to_the_market_pulse_cache_and_nothing_else(self, mcp_client, book, yahoo):
         yahoo.get_quote_snapshot.side_effect = None

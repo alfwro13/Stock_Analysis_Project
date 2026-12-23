@@ -1,4 +1,4 @@
-"""SQL accessors for the Data Sources point-in-time stores: fundamentals_snapshots, analyst_actions, insider_transactions, earnings_events, dividend_events, source_profiles, bond_yields."""
+"""SQL accessors for the Data Sources point-in-time stores: fundamentals_snapshots, analyst_actions, analyst_ratings, eps_quarters, insider_transactions, earnings_events, dividend_events, source_profiles, bond_yields."""
 import hashlib
 import json
 from typing import Iterable, Optional
@@ -138,16 +138,16 @@ def upcoming_earnings(ticker: str, today: str, seen_since: str) -> dict:
             conn.close()
 
 
-def earnings_history(ticker: str, limit: int) -> list[dict]:
-    """The newest reported quarters with an EPS actual, one row per report date (finviz first, its adjusted EPS), newest first."""
+def earnings_history(ticker: str, limit: int, source: Optional[str] = None) -> list[dict]:
+    """The newest reported quarters with an EPS actual, one row per report date (finviz first, its adjusted EPS; or only `source`'s), newest first."""
     conn = None
     try:
         conn = get_connection()
         rows = conn.execute(
             "SELECT report_date, source, timing, fiscal_period, eps_est, eps_act, eps_surprise, rev_est, rev_act, currency "
-            "FROM earnings_events WHERE ticker = ? AND eps_act IS NOT NULL "
+            "FROM earnings_events WHERE ticker = ? AND eps_act IS NOT NULL AND source = COALESCE(?, source) "
             "ORDER BY report_date DESC, CASE source WHEN 'finviz' THEN 0 ELSE 1 END",
-            (ticker,),
+            (ticker, source),
         ).fetchall()
     finally:
         if conn:
@@ -163,15 +163,15 @@ def earnings_history(ticker: str, limit: int) -> list[dict]:
     return out
 
 
-def earnings_event(ticker: str, report_date: str) -> dict:
-    """What the stores hold for one report date across sources (finviz first): timing, EPS estimate and revenue estimate; {} when nothing is stored."""
+def earnings_event(ticker: str, report_date: str, source: Optional[str] = None) -> dict:
+    """What the stores hold for one report date across sources (finviz first; or only `source`): timing, EPS estimate and revenue estimate; {} when nothing is stored."""
     conn = None
     try:
         conn = get_connection()
         rows = conn.execute(
-            "SELECT timing, eps_est, rev_est, currency FROM earnings_events WHERE ticker = ? AND report_date = ? "
+            "SELECT timing, eps_est, rev_est, currency FROM earnings_events WHERE ticker = ? AND report_date = ? AND source = COALESCE(?, source) "
             "ORDER BY CASE source WHEN 'finviz' THEN 0 ELSE 1 END",
-            (ticker, report_date),
+            (ticker, report_date, source),
         ).fetchall()
     finally:
         if conn:
@@ -255,6 +255,41 @@ def save_analyst_actions(ticker: str, source: str, seen_at: str, rows: list[tupl
             conn.close()
 
 
+def save_analyst_estimates(ticker: str, seen_at: str, ratings: Optional[tuple], quarters: list[tuple]) -> None:
+    """Replaces the ticker's rating counts and quarters with one Yahoo answer (Yahoo restates past EPS after a split, so older rows never stay beside newer ones); ratings None stores a row without counts, which records that Yahoo lists none."""
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute("INSERT OR REPLACE INTO analyst_ratings (ticker, strong_buy, buy, hold, sell, strong_sell, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (ticker, *(ratings or (None,) * 5), seen_at))
+        conn.execute("DELETE FROM eps_quarters WHERE ticker = ?", (ticker,))
+        conn.executemany(
+            "INSERT INTO eps_quarters (ticker, period_end, fiscal_period, eps_est, eps_act, currency, rev_est, rev_currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [(ticker, *row) for row in quarters],
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def analyst_estimates(ticker: str) -> Optional[dict]:
+    """{fetched_at, ratings (None when Yahoo lists none), quarters oldest first} of the ticker's last stored answer, or None when it was never fetched."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT strong_buy, buy, hold, sell, strong_sell, fetched_at FROM analyst_ratings WHERE ticker = ?", (ticker,)).fetchone()
+        if row is None:
+            return None
+        quarters = conn.execute("SELECT period_end, fiscal_period, eps_est, eps_act, currency, rev_est, rev_currency FROM eps_quarters WHERE ticker = ? ORDER BY period_end", (ticker,)).fetchall()
+    finally:
+        if conn:
+            conn.close()
+    counts = dict(row)
+    fetched_at = counts.pop("fetched_at")
+    return {"fetched_at": fetched_at, "ratings": counts if counts["buy"] is not None else None, "quarters": [dict(q) for q in quarters]}
+
+
 def insider_trades_since(source: str, since_date: str) -> list[dict]:
     """Every ticker's stored insider trades of one source dated on or after since_date (ISO), newest first."""
     conn = None
@@ -271,18 +306,14 @@ def insider_trades_since(source: str, since_date: str) -> list[dict]:
             conn.close()
 
 
-def analyst_actions(ticker: str, source: str, since_date: Optional[str] = None, limit: Optional[int] = None) -> list[dict]:
+def analyst_actions(ticker: str, source: str, since_date: Optional[str] = None) -> list[dict]:
     """One source's stored analyst actions for the ticker, newest first; since_date (ISO) keeps actions dated on or after it."""
     conn = None
     try:
         conn = get_connection()
         sql = ("SELECT action_date, firm, action, rating_from, rating_to, pt_from, pt_to FROM analyst_actions "
                "WHERE ticker = ? AND source = ? AND action_date >= ? ORDER BY action_date DESC, firm")
-        params: list = [ticker, source, since_date or ""]
-        if limit is not None:
-            sql += " LIMIT ?"
-            params.append(limit)
-        return [dict(row) for row in conn.execute(sql, params).fetchall()]
+        return [dict(row) for row in conn.execute(sql, (ticker, source, since_date or "")).fetchall()]
     finally:
         if conn:
             conn.close()

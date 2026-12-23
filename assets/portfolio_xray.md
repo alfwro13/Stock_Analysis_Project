@@ -134,7 +134,7 @@ The expensive calculations — beta, annualised volatility, and the pairwise cor
 
 The job:
 1. Reads all portfolio tickers from `portfolio.json`.
-2. Fetches 1-year daily adjusted returns for every ticker **plus** the SWDA.L benchmark from Yahoo Finance.
+2. Fetches 1-year daily adjusted returns for every ticker **plus** the SWDA.L benchmark, from the stored daily history. On a day only some of them have a price (a holiday in one market, a fund whose price arrives late), the others keep their last close for up to 5 days (`risk.xray_engine.MAX_CARRIED_CLOSE_DAYS`): the day stays in the portfolio series that needs every holding (historical VaR, CVaR, drawdown, Sharpe, the Tearsheet, the optimiser), the holding counts as flat on it, and, when it is priced again within that limit, its whole move counts on that day (after a longer gap the move is not counted). A ticker priced on fewer than half the days of its own history is not carried, so its risk figures stay empty instead of reading as zero. Weekend bars of a 7-day market are left out, so its weekend move counts on Monday.
 3. Computes beta and annualised volatility per ticker and writes to `xray_risk_cache`.
 4. Computes the raw pairwise correlation matrix (`null` for pairs with fewer than 30 shared trading days) and writes it to `xray_correlation_matrix`. Average and max pairwise correlation, scope-wide and per holding, use measured pairs only; a holding with no measured pair has a `null` max pairwise correlation, and a data warning names the unmeasured pairs. VaR and portfolio volatility need a full matrix, so unmeasured pairs count as 0 there, with that warning.
 5. When Ghostfolio is configured, authenticates with it and fetches per-holding dividend yield, writing to `xray_dividend_cache`.

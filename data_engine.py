@@ -22,6 +22,7 @@ from data_sources.yahoo_engine import yahoo_engine
 from markets.market_session_helpers import reported_session
 from universe import profile_engine
 from notifications.notification_engine import notify
+from quant.indicators import lasting_price_jumps
 from quant.quant_signals import QuantEngine
 from data_sources.yahoo_transport import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
 import time_engine
@@ -188,9 +189,10 @@ class DataEngine:
                             if df is None or df.empty:
                                 continue
                             if attempt == "gaps":
-                                if len(df) > len(gapped[ticker]):
+                                first = gapped[ticker]
+                                if len(df) > len(first) or (len(df) == len(first) and len(lasting_price_jumps(df["Close"])) < len(lasting_price_jumps(first["Close"]))):
                                     gapped[ticker] = df
-                            elif not repair and len(gapped) < UNIVERSE_HISTORY_MAX_GAP_REPAIRS and self._lacks_us_sessions(ticker, df):
+                            elif not repair and len(gapped) < UNIVERSE_HISTORY_MAX_GAP_REPAIRS and (self._lacks_us_sessions(ticker, df) or self._jumps_up(ticker, df)):
                                 gapped[ticker] = df
                             elif persist_daily_history(ticker, df, None):
                                 written.add(ticker)
@@ -213,7 +215,7 @@ class DataEngine:
                 if pending:
                     logger.info('Retrying %s universe assets that came back without history...', len(pending))
             elif attempt == "2" and gapped:
-                logger.info('Asking again with repair for %s universe assets whose history lacks sessions...', len(gapped))
+                logger.info('Asking again with repair for %s universe assets whose history lacks sessions or jumps in price...', len(gapped))
         for ticker, df in gapped.items():
             try:
                 if persist_daily_history(ticker, df, None):
@@ -243,6 +245,11 @@ class DataEngine:
             return False
         first, last = df.index[0].date(), df.index[-1].date()
         return not set(time_engine.exchange_sessions('NYSE', first, last)) <= set(df.index.date)
+
+    @staticmethod
+    def _jumps_up(ticker: str, df: pd.DataFrame) -> bool:
+        """True for a lasting price jump, which without repair is often a reverse split whose older bars Yahoo did not adjust."""
+        return not (ticker.startswith('^') or '=' in ticker) and bool(lasting_price_jumps(df["Close"]))
 
     @staticmethod
     def _universe_batches(tickers: List[str]) -> List[Tuple[List[str], bool]]:
@@ -444,7 +451,7 @@ REFRESH_STEP_LABELS = {
     "profile": "Profile", "intraday": "Intraday prices", "prices": "Daily prices", "fundamentals": "Fundamentals",
     "quant_scan": "Quant Scan row", "analysis": "Signals", "fx": "FX rate", "ml": "ML Confidence",
     "tail_risk": "Tail Risk (VaR)", "sentiment": "Sentiment", "quote": "Live quote", "news": "News Feed",
-    "analyst_actions": "Analyst actions", "forensic": "Forensic Accounting Scores", "reverse_dcf": "Reverse DCF",
+    "analyst_estimates": "Analyst estimates", "forensic": "Forensic Accounting Scores", "reverse_dcf": "Reverse DCF",
 }
 
 
@@ -567,15 +574,13 @@ def refresh_single_ticker(ticker: str) -> list:
     def news():
         return _keyed_outcome("news:" + ticker, lambda: fetch_ticker_news(ticker), 1)[1]
 
-    def analyst_actions():
+    def analyst_estimates():
         from data_sources import analyst
         from db.helpers import filter_equity_tickers
 
         if not filter_equity_tickers([ticker]):
             return "skipped", "not an equity"
-        if analyst.preferred_source(ticker) != analyst.YAHOO:
-            return "skipped", "Finviz quote page is current"
-        return _keyed_outcome("analyst:" + ticker, lambda: analyst.refresh_yahoo(ticker), 1)[1]
+        return _keyed_outcome("analyst_estimates:" + ticker, lambda: analyst.refresh_estimates(ticker), 1)[1]
 
     def forensic():
         return refresh_forensic_scores(ticker)
@@ -586,7 +591,7 @@ def refresh_single_ticker(ticker: str) -> list:
 
     for step, action in (
         ("quant_scan", quant_row), ("analysis", analysis), ("fx", fx), ("ml", ml), ("tail_risk", tail_risk),
-        ("sentiment", sentiment), ("quote", quote), ("news", news), ("analyst_actions", analyst_actions), ("forensic", forensic),
+        ("sentiment", sentiment), ("quote", quote), ("news", news), ("analyst_estimates", analyst_estimates), ("forensic", forensic),
         ("reverse_dcf", reverse_dcf),
     ):
         log.run(step, action)
