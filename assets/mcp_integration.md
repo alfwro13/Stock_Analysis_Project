@@ -239,7 +239,7 @@ Streamable HTTP in stateless JSON mode: each `POST /mcp` is one JSON-RPC request
 - `/mcp/` (trailing slash) redirects to `/mcp` with `307` after authentication; `/mcp` itself never redirects.
 - Synchronous tool functions run in a worker thread (the SDK uses `anyio.to_thread`), so a slow tool never blocks the event loop (rule 10). `tests/mcp_server/test_transport.py` stalls a tool and checks an unrelated request still answers.
 - The SDK's session manager can run only once per instance, so each app lifespan builds its own (`mcp_server.transport.run()`); several lifespans in one process (the test suite) are safe.
-- SDK: the official `mcp` package, 2.x (`mcp>=2.3,<3`). See `assets/dependencies.md`.
+- SDK: the official `mcp` package, 2.x (`mcp>=2.4.0,<3`). See `assets/dependencies.md`.
 
 ## Code layout
 
