@@ -262,3 +262,48 @@ def test_database_error_is_an_error_result_not_an_empty_report(mcp_client, repor
         response = call(mcp_client, "get_market_report", {"report": report})
     assert response.json()["result"]["isError"] is True
     assert "secret-path" not in response.text and "/etc/shadow" not in response.text
+
+
+def _groups(*rows):
+    return [{"exchange": exchange, "sector": sector, "total_stocks": stocks, "avg_rsi": 50.0, "pct_above_50d": above, "pct_bullish_cross": 0.0} for exchange, sector, stocks, above in rows]
+
+
+@pytest.fixture
+def sector_groups(monkeypatch):
+    monkeypatch.setattr("mcp_server.tools.get_market_report.get_sector_trends", lambda: _groups(
+        ("BORSA ITALIANA", "Tiny", 2, 100.0), ("BORSA ITALIANA", "Energy", 12, 40.0), ("LSE", "Banks", 60, 70.0), ("LSE", "Mining", 3, 90.0), ("NASDAQ", "Tech", 500, 55.0),
+    ))
+
+
+def test_sector_trends_ranks_by_strength_with_small_groups_last(mcp_client, sector_groups):
+    assert [row["sector"] for row in _rows(mcp_client, report="sector_trends")] == ["Banks", "Tech", "Energy", "Tiny", "Mining"]
+
+
+def test_sector_trends_keeps_one_exchange_ignoring_case(mcp_client, sector_groups):
+    data = tool_data(call(mcp_client, "get_market_report", {"report": "sector_trends", "exchange": "lse"}))["data"]
+    assert [row["sector"] for row in data["rows"]] == ["Banks", "Mining"] and data["total_matches"] == 2
+
+
+def test_an_unknown_sector_trends_exchange_names_the_valid_ones(mcp_client, sector_groups):
+    text = error_text(call(mcp_client, "get_market_report", {"report": "sector_trends", "exchange": "MARS"}))
+    assert "BORSA ITALIANA, LSE, NASDAQ" in text and "MARS" not in text
+
+
+def test_exchange_is_refused_on_other_reports(mcp_client):
+    assert "exchange" in error_text(call(mcp_client, "get_market_report", {"report": "mean_reversion", "exchange": "LSE"}))
+
+
+@pytest.mark.parametrize("scope, expected", [("all", "universe"), ("new", "universe"), ("watchlist", "watchlist"), ("portfolio", "portfolio")])
+def test_predicted_movers_ranks_the_asked_scope_without_a_cap(mcp_client, monkeypatch, scope, expected):
+    asked = []
+    monkeypatch.setattr("mcp_server.tools.get_market_report.get_leaderboard", lambda engine_scope, sort, limit: asked.append((engine_scope, sort, limit)) or [])
+    _rows(mcp_client, report="predicted_movers", scope=scope, sort="losers")
+    assert asked == [(expected, "losers", None)]
+
+
+@pytest.mark.parametrize("report, loader", [("relative_strength_leaders", "get_leaders_laggards"), ("mean_reversion", "get_mean_reversion_setups")])
+def test_the_scope_filter_sees_every_row_of_a_capped_report(mcp_client, monkeypatch, report, loader):
+    asked = []
+    monkeypatch.setattr(f"mcp_server.tools.get_market_report.{loader}", lambda **kwargs: asked.append(kwargs) or [])
+    _rows(mcp_client, report=report, scope="portfolio")
+    assert asked == [{"max_rows": None}]

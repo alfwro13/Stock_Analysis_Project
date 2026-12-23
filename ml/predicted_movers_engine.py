@@ -58,7 +58,7 @@ def _get_scope_tickers(scope: str) -> list[str]:
 def get_leaderboard(
     scope: str = SCOPE_PORTFOLIO,
     sort_mode: str = SORT_MOVERS,
-    limit: int = 200,
+    limit: Optional[int] = 200,
 ) -> list[dict]:
     """Live ranking by the ML-predicted 10-trading-day % move from the band's own close; the live price would count the move since that close as predicted upside. Closes below PREDICTED_MOVERS_MIN_PRICE (major unit) are left out: sub-penny bands swamp the ranking."""
     tickers = _get_scope_tickers(scope)

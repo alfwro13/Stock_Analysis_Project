@@ -50,7 +50,7 @@ The operator can also pick a ready-made prompt (Review my portfolio, Pre-trade c
 
 ## What the data covers
 
-- Signals, composite score, ML Confidence and Reverse DCF exist for the whole market universe as well as the Portfolio and Watchlist.
+- Signals, composite score and ML Confidence exist for the whole market universe as well as the Portfolio and Watchlist; P/E, quality grade and Reverse DCF mainly for index, Portfolio and Watchlist names.
 - Forensic scores, per-ticker news and live quotes mostly cover Portfolio and Watchlist tickers. A null there for another ticker is expected, not a fault.
 - A ticker outside the market universe returns "Unknown ticker" until it is researched. Check it with `find_ticker`, then call `research_tickers` when research is enabled for this connection; otherwise say so and do not guess its figures.
 

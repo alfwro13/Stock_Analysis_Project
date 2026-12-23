@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from constants import MCP_CANDIDATE_DEFAULT_MIN_SCORE, MCP_DISCOVERY_MAX_ROWS
+from mcp_server import discovery
 from risk.xray_engine import XRayScopeUnavailable
 
 from . import discovery_seed as seed
@@ -235,3 +236,25 @@ def test_tool_does_not_write(mcp_client, engine):
     for goal in ("add_to_watchlist", "diversify", "lower_heat"):
         tool_data(call(mcp_client, "find_candidates", {"goal": goal}))
     assert table_counts() == before
+
+
+def test_a_thinly_traded_ticker_is_dropped_before_the_pool_and_counted(mcp_client, engine, monkeypatch):
+    before = _find(mcp_client)
+    discovery._cache.clear()
+    seed.execute("UPDATE quant_signals SET volume = 1 WHERE ticker = ?", (seed.NEW_BUYABLE,))
+    monkeypatch.setattr("mcp_server.tools.find_candidates.MCP_CANDIDATE_POOL_ROWS", 2)
+    data = _find(mcp_client)
+    assert data["excluded_by_liquidity_floor"] == before["excluded_by_liquidity_floor"] + 1
+    assert data["total_matches"] == before["total_matches"] - 1
+    assert sorted(engine[-1][1]) == sorted([seed.NEW_LOW, seed.NEW_ETF])
+
+
+def test_an_etf_has_no_sector_weight_even_with_a_sector_name(mcp_client, engine):
+    seed.execute("UPDATE stock_signals SET sector = 'Fund' WHERE ticker = ?", (seed.NEW_ETF,))
+    row = {r["ticker"]: r for r in _find(mcp_client)["rows"]}[seed.NEW_ETF]
+    assert row["sector"] == "Fund" and row["sector_weight"] is None
+
+
+def test_the_freetrade_count_covers_only_the_asked_scope(mcp_client, engine):
+    assert _find(mcp_client, scope="watchlist")["excluded_by_freetrade_switch"] == 0
+    assert _find(mcp_client, scope="all")["excluded_by_freetrade_switch"] >= 1
