@@ -61,8 +61,8 @@ def _get_universe_target_tickers(freetrade_firewall: bool) -> List[str]:
             conn.close()
 
 
-def run_universe_deep_sync() -> None:
-    # 4-stage weekly pipeline: fundamentals → technicals → momentum backfill → ML inference.
+def run_universe_deep_sync() -> bool:
+    """4-stage weekly pipeline: fundamentals → technicals → momentum backfill → ML inference. True when every stage is OK; else it has sent its own Warning."""
     config = load_config()
     freetrade_firewall: bool = bool(
         config.get("UI_PREFERENCES", {}).get("FREETRADE_ONLY_MODE", False)
@@ -76,7 +76,7 @@ def run_universe_deep_sync() -> None:
         )
         logger.warning(msg)
         log_notification("Warning", msg)
-        return
+        return False
 
     today_str = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
@@ -127,9 +127,11 @@ def run_universe_deep_sync() -> None:
         try:
             from quant.quant_engine import run_daily_quant_scan
             # Distinct scan_type isolates this pipeline's resumability state from the daily scan (which uses 'daily').
-            run_daily_quant_scan(target_tickers, scan_type='universe_deep_sync')
-            stage_status["technicals"] = "OK"
-            logger.info("[Stage 2/4] Technicals scan completed.")
+            if run_daily_quant_scan(target_tickers, scan_type='universe_deep_sync'):
+                stage_status["technicals"] = "OK"
+                logger.info("[Stage 2/4] Technicals scan completed.")
+            else:
+                stage_status["technicals"] = "FAILED (Quant Scan)"
         except Exception as e:
             stage_status["technicals"] = f"FAILED ({type(e).__name__})"
             logger.error("[Stage 2/4] Technicals stage FAILED: %s", e, exc_info=True)
@@ -193,6 +195,7 @@ def run_universe_deep_sync() -> None:
         msg = f"Universe Deep Sync FINISHED WITH FAILURES. {summary_line}"
         log_notification("Warning", msg)
         logger.warning(msg)
+    return all_ok
 
 
 if __name__ == "__main__":

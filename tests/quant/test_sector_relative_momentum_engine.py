@@ -119,6 +119,41 @@ def test_the_universe_report_lists_only_the_newest_run(seeded, scan_scope):
     assert USD[0] in listed and USD[1] not in listed
 
 
+@pytest.mark.parametrize("second_returns_advance", [False, True], ids=["as-of unchanged", "as-of advanced"])
+def test_a_ticker_left_out_of_the_newest_run_loses_its_row_and_is_no_cohort_member(seeded, scan_scope, second_returns_advance):
+    returns = {**seeded, NOHIST: 0.9}
+    with patch.object(srm, "_now_str", return_value="2099-01-01 01:00:00"):
+        _run(returns, display=[])
+    assert srm.get_cohort_standing(USD[0], 63)["top"][0]["ticker"] == NOHIST
+    old = srm.get_latest_results([NOHIST], 63)[NOHIST]
+
+    scan_scope.return_value = set(returns) - {NOHIST}
+    length = 131 if second_returns_advance else 130
+
+    def fake_close(ticker):
+        return _series(returns[ticker], length) if ticker in returns else None
+
+    with patch.object(srm, "_now_str", return_value="2099-01-02 01:00:00"), \
+         patch.object(srm, "_load_close", side_effect=fake_close), \
+         patch.object(srm, "get_portfolio_watchlist_tickers", return_value=[]):
+        srm.run_sector_relative_momentum()
+
+    conn = db.get_connection()
+    kept = conn.execute(
+        "SELECT COUNT(*) FROM sector_relative_momentum_results WHERE ticker = ? AND window_sessions = 63 AND as_of_date = ?",
+        (NOHIST, old["as_of_date"]),
+    ).fetchone()[0]
+    conn.close()
+    assert kept == 1
+    assert srm.get_latest_results([NOHIST], 63) == {}
+    assert srm.get_column_values([NOHIST]) == {}
+    standing = srm.get_cohort_standing(USD[0], 63)
+    assert standing["row"]["status"] == "ok"
+    assert (standing["row"]["as_of_date"] > old["as_of_date"]) is second_returns_advance
+    assert NOHIST not in {m["ticker"] for m in standing["top"] + standing["bottom"]}
+    assert srm.get_cohort_standing(NOHIST, 63)["row"] is None
+
+
 def _closes_with_returns(returns: dict) -> pd.DataFrame:
     return pd.DataFrame({t: _series(r) for t, r in returns.items()})
 
@@ -371,12 +406,12 @@ class TestRun:
 
 
 class TestReaders:
-    def test_latest_row_wins_when_dates_differ(self, seeded):
+    def test_the_newest_runs_row_wins(self, seeded):
         conn = db.get_connection()
-        for as_of, rank in (("2026-06-01", 9), ("2026-06-02", 2)):
+        for as_of, rank, computed_at in (("2026-06-02", 2, "2099-01-02 01:00:00"), ("2026-06-01", 9, "2099-01-01 01:00:00")):
             conn.execute(
                 "INSERT INTO sector_relative_momentum_results (ticker, window_sessions, as_of_date, status, rank, computed_at) "
-                "VALUES (?, 63, ?, 'ok', ?, 't')", (USD[0], as_of, rank),
+                "VALUES (?, 63, ?, 'ok', ?, ?)", (USD[0], as_of, rank, computed_at),
             )
         conn.commit()
         conn.close()

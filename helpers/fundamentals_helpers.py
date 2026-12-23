@@ -548,13 +548,17 @@ DIVIDEND_HARVEST_DEFAULT_MIN_YIELD = 0.02
 DIVIDEND_HARVEST_DEFAULT_MIN_SCORE = 50
 
 
-def is_quality_compounder(row: dict) -> bool:
-    """Mirrors reports.reports_engine.get_quality_compounders()'s WHERE clause via the shared constants above."""
+def _scored_since(row: dict, fresh_since: str) -> bool:
+    return (row.get('last_updated') or '') >= fresh_since
+
+
+def is_quality_compounder(row: dict, fresh_since: str) -> bool:
+    """Mirrors reports.reports_engine.get_quality_compounders()'s WHERE clause via the shared constants above; fresh_since is db.helpers.report_quant_fresh_since()."""
     roe, debt, margin, growth, current_ratio, pe, score = (
         row.get('roe'), row.get('debt_to_equity'), row.get('profit_margin'),
         row.get('revenue_growth'), row.get('current_ratio'), row.get('trailing_pe'), row.get('composite_score'),
     )
-    if None in (roe, debt, margin, growth, current_ratio, pe, score):
+    if None in (roe, debt, margin, growth, current_ratio, pe, score) or not _scored_since(row, fresh_since):
         return False
     return (
         roe > QUALITY_COMPOUNDER_MIN_ROE and debt < QUALITY_COMPOUNDER_MAX_DEBT_TO_EQUITY
@@ -580,11 +584,11 @@ def is_quality_on_sale(row: dict) -> bool:
     )
 
 
-def is_garp_tenbagger(row: dict, market_cap: Optional[float]) -> bool:
+def is_garp_tenbagger(row: dict, market_cap: Optional[float], fresh_since: str) -> bool:
     """Mirrors reports.reports_engine.get_garp_tenbaggers()'s WHERE clause via the shared constants above, minus its
-    market_universe.is_index=1 restriction (a user's Watchlist pick needn't be an index member for this to be a useful tag)."""
+    market_universe.is_index=1 restriction (a user's Watchlist pick needn't be an index member for this to be a useful tag); fresh_since is db.helpers.report_quant_fresh_since()."""
     peg, growth, roe, fwd_pe = row.get('peter_lynch_peg'), row.get('revenue_growth'), row.get('roe'), row.get('forward_pe')
-    if None in (peg, growth, roe, fwd_pe) or not market_cap:
+    if None in (peg, growth, roe, fwd_pe) or not market_cap or not _scored_since(row, fresh_since):
         return False
     return (
         0 < peg <= GARP_MAX_PEG and growth > GARP_MIN_GROWTH and roe > GARP_MIN_ROE

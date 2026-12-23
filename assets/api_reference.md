@@ -6108,7 +6108,7 @@ HTML page (Reports menu). Table for the selected scope and window, with a Portfo
 
 ### `GET /api/sector-relative-momentum/results`
 
-Query params: `scope` (`portfolio_watchlist` default, or `universe`), `window` (`63` default, or `126` trading sessions). Rate limit 20/minute. Returns the latest stored row per ticker for that window: scored rows first (largest `relative_return_pp` first), then unavailable ones. `portfolio_watchlist` lists every Portfolio and Watchlist ticker, including ones the job has not stored a row for yet (`status: "not_computed"`); `universe` lists every stored row. Invalid `scope` or `window` returns 422.
+Query params: `scope` (`portfolio_watchlist` default, or `universe`), `window` (`63` default, or `126` trading sessions). Rate limit 20/minute. Returns the newest run's row per ticker for that window: scored rows first (largest `relative_return_pp` first), then unavailable ones. `portfolio_watchlist` lists every Portfolio and Watchlist ticker, including ones the newest run has no row for (`status: "not_computed"`); `universe` lists every row of the newest run. Invalid `scope` or `window` returns 422.
 
 **Response**
 

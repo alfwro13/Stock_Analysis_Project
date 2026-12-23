@@ -455,6 +455,7 @@ def cached_fundamentals_extra(ticker: Optional[str]) -> Optional[dict]:
         d = load_fundamentals_dump(ticker)
         if d is None:
             return None
+        from helpers.fundamentals_helpers import usable_ttm_fcf  # that module imports this one
         ex_dividend_date = ex_dividend_iso_date(d)
         total_cash = d.get("totalCash")
         total_debt = d.get("totalDebt")
@@ -463,7 +464,7 @@ def cached_fundamentals_extra(ticker: Optional[str]) -> Optional[dict]:
             "trailing_eps": d.get("trailingEps"),
             "forward_eps": d.get("forwardEps"),
             "earnings_growth": d.get("earningsGrowth"),
-            "free_cash_flow": d.get("freeCashflow"),
+            "free_cash_flow": usable_ttm_fcf(d),
             "total_debt": total_debt,
             "total_cash": total_cash,
             "net_cash": (total_cash - total_debt) if (total_cash is not None and total_debt is not None) else None,

@@ -12,7 +12,7 @@ from data_sources.types import Fetched
 from db.data_source_checks import newest_snapshot
 from helpers.fundamentals_helpers import (
     analyst_rating_from_mean, calculate_peter_lynch_peg, currency_safe_price_ratios, debt_to_equity_percent_scale, dividend_yield_fraction,
-    fund_expense_ratio_fraction,
+    fund_expense_ratio_fraction, usable_ttm_fcf,
 )
 from time_engine import parse_stored_utc
 from utils import contained_ticker_path, ex_dividend_iso_date
@@ -71,7 +71,7 @@ def _yahoo_columns(ticker: str, info: dict, quote_type: Optional[str], currency:
         "forward_pe": info.get("forwardPE"),
         "price_to_book": price_to_book,
         "price_to_sales": price_to_sales,
-        "free_cash_flow": info.get("freeCashflow"),
+        "free_cash_flow": usable_ttm_fcf(info),
         "market_cap": info.get("marketCap"),
         "profit_margin": info.get("profitMargins"),
         "roe": info.get("returnOnEquity"),

@@ -1551,6 +1551,18 @@ class TestCachedFundamentalsExtra:
         else:
             assert (figures["market_cap"], figures["net_cash"], figures["payout_ratio"]) == (2.5e9, 500, 0.37)
 
+    @pytest.mark.parametrize("figures, expected", [
+        ({"freeCashflow": 150, "operatingCashflow": 100}, None),
+        ({"freeCashflow": 80, "operatingCashflow": 100}, 80),
+        ({"freeCashflow": -50, "operatingCashflow": -100}, -50),
+        ({"freeCashflow": 150}, 150),
+        ({"operatingCashflow": 100}, None),
+    ], ids=["contradictory", "normal", "negative", "operating missing", "free missing"])
+    def test_a_free_cash_flow_above_the_operating_cash_flow_is_null(self, tmp_path, monkeypatch, figures, expected):
+        from utils import cached_fundamentals_extra
+        self._dump(tmp_path, monkeypatch, "ZZFX", figures)
+        assert cached_fundamentals_extra("ZZFX")["free_cash_flow"] == expected
+
     def test_net_cash_is_null_when_either_side_is_missing(self, tmp_path, monkeypatch):
         from utils import cached_fundamentals_extra
         self._dump(tmp_path, monkeypatch, "ZZFX", {"totalCash": 900})

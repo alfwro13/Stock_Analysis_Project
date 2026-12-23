@@ -487,26 +487,45 @@ class TestComputeQualityGrade:
 
 # ── Report-screen predicates (mirror reports/reports_engine.py thresholds) ───────────
 
+FRESH_SINCE = "2026-12-18"
+STALE_OR_UNKNOWN = ["2026-12-17 23:59:59", "", None]
+FRESH = ["2026-12-18", "2026-12-18 00:00:00", "2026-12-22 05:00:00"]
+
+
 class TestIsQualityCompounder:
     def _row(self, **overrides):
         row = {
             'roe': 0.20, 'debt_to_equity': 50, 'profit_margin': 0.15,
             'revenue_growth': 0.10, 'current_ratio': 2.0, 'trailing_pe': 20, 'composite_score': 70,
+            'last_updated': "2026-12-22 05:00:00",
         }
         row.update(overrides)
         return row
 
     def test_matches_all_thresholds(self):
-        assert is_quality_compounder(self._row()) is True
+        assert is_quality_compounder(self._row(), FRESH_SINCE) is True
+
+    @pytest.mark.parametrize("last_updated", FRESH)
+    def test_scored_since_the_cutoff_matches(self, last_updated):
+        assert is_quality_compounder(self._row(last_updated=last_updated), FRESH_SINCE) is True
+
+    @pytest.mark.parametrize("last_updated", STALE_OR_UNKNOWN)
+    def test_an_old_or_missing_score_is_false(self, last_updated):
+        assert is_quality_compounder(self._row(last_updated=last_updated), FRESH_SINCE) is False
+
+    def test_a_row_without_last_updated_is_false(self):
+        row = self._row()
+        del row['last_updated']
+        assert is_quality_compounder(row, FRESH_SINCE) is False
 
     def test_fails_low_roe(self):
-        assert is_quality_compounder(self._row(roe=0.05)) is False
+        assert is_quality_compounder(self._row(roe=0.05), FRESH_SINCE) is False
 
     def test_fails_pe_out_of_band(self):
-        assert is_quality_compounder(self._row(trailing_pe=50)) is False
+        assert is_quality_compounder(self._row(trailing_pe=50), FRESH_SINCE) is False
 
     def test_missing_field_is_false(self):
-        assert is_quality_compounder(self._row(composite_score=None)) is False
+        assert is_quality_compounder(self._row(composite_score=None), FRESH_SINCE) is False
 
 
 class TestIsQualityOnSale:
@@ -533,21 +552,34 @@ class TestIsQualityOnSale:
 
 class TestIsGarpTenbagger:
     def _row(self, **overrides):
-        row = {'peter_lynch_peg': 0.8, 'revenue_growth': 0.20, 'roe': 0.15, 'forward_pe': 25}
+        row = {'peter_lynch_peg': 0.8, 'revenue_growth': 0.20, 'roe': 0.15, 'forward_pe': 25, 'last_updated': "2026-12-22 05:00:00"}
         row.update(overrides)
         return row
 
     def test_matches_all_thresholds(self):
-        assert is_garp_tenbagger(self._row(), market_cap=1_000_000_000) is True
+        assert is_garp_tenbagger(self._row(), market_cap=1_000_000_000, fresh_since=FRESH_SINCE) is True
+
+    @pytest.mark.parametrize("last_updated", FRESH)
+    def test_scored_since_the_cutoff_matches(self, last_updated):
+        assert is_garp_tenbagger(self._row(last_updated=last_updated), 1_000_000_000, FRESH_SINCE) is True
+
+    @pytest.mark.parametrize("last_updated", STALE_OR_UNKNOWN)
+    def test_an_old_or_missing_score_is_false(self, last_updated):
+        assert is_garp_tenbagger(self._row(last_updated=last_updated), 1_000_000_000, FRESH_SINCE) is False
+
+    def test_a_row_without_last_updated_is_false(self):
+        row = self._row()
+        del row['last_updated']
+        assert is_garp_tenbagger(row, 1_000_000_000, FRESH_SINCE) is False
 
     def test_fails_small_cap(self):
-        assert is_garp_tenbagger(self._row(), market_cap=100_000_000) is False
+        assert is_garp_tenbagger(self._row(), market_cap=100_000_000, fresh_since=FRESH_SINCE) is False
 
     def test_fails_high_peg(self):
-        assert is_garp_tenbagger(self._row(peter_lynch_peg=1.5), market_cap=1_000_000_000) is False
+        assert is_garp_tenbagger(self._row(peter_lynch_peg=1.5), market_cap=1_000_000_000, fresh_since=FRESH_SINCE) is False
 
     def test_no_market_cap_is_false(self):
-        assert is_garp_tenbagger(self._row(), market_cap=None) is False
+        assert is_garp_tenbagger(self._row(), market_cap=None, fresh_since=FRESH_SINCE) is False
 
 
 class TestIsMeanReversionSetup:

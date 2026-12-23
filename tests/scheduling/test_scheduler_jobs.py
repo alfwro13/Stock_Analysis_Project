@@ -112,6 +112,7 @@ class TestRunTailRiskScan:
 class TestUniverseTailRiskPlacement:
     def test_deep_sync_runs_stored_only_tail_risk_after_the_sync(self):
         calls = MagicMock()
+        calls.sync.return_value = True
         with patch("scheduling.scheduler_jobs.run_universe_deep_sync", calls.sync), \
              patch("scheduling.scheduler_jobs.get_universe_tickers", return_value=["AAPL", "VOD.L"]), \
              patch("scheduling.scheduler_jobs.run_tail_risk_scan", calls.tail), \
@@ -120,6 +121,20 @@ class TestUniverseTailRiskPlacement:
 
         assert [c[0] for c in calls.mock_calls] == ["sync", "tail"]
         calls.tail.assert_called_once_with(["AAPL", "VOD.L"], scan_type="tail_risk_universe", stored_only=True)
+
+    @pytest.mark.parametrize("all_stages_ok, expected", [
+        (True, ("Success", "Universe Deep Sync Pipeline job completed.")),
+        (False, ("Warning", "Universe Deep Sync Pipeline job finished, but not every stage completed.")),
+    ])
+    def test_deep_sync_reports_success_only_when_every_stage_completed(self, all_stages_ok, expected):
+        with patch("scheduling.scheduler_jobs.run_universe_deep_sync", return_value=all_stages_ok), \
+             patch("scheduling.scheduler_jobs.get_universe_tickers", return_value=["AAPL"]), \
+             patch("scheduling.scheduler_jobs.run_tail_risk_scan") as tail, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
+            scheduler_jobs.run_universe_deep_sync_job()
+
+        tail.assert_called_once()
+        assert [c.args for c in notify.call_args_list if c.args[0] != "Scheduler"] == [expected]
 
     def test_weekend_routine_no_longer_runs_tail_risk(self):
         with patch("scheduling.scheduler_jobs.update_market_universe"), \
@@ -151,6 +166,54 @@ class TestRunOvernightQuantScanWiresEarningsDrift:
         mock_log.assert_called_once_with(["AAPL"])
         mock_backfill.assert_called_once_with()
         assert call_order == ["log", "backfill"]
+
+
+@pytest.mark.parametrize("scan_finished", [True, False], ids=["scan finished", "scan failed"])
+class TestAFailedQuantScanStepReplacesTheSuccessLine:
+    @staticmethod
+    def _assert_line(notify, job_name, scan_finished):
+        expected = (
+            ("Success", f"{job_name} completed successfully.") if scan_finished
+            else ("Warning", f"{job_name} finished, but its Quant Scan step failed.")
+        )
+        assert [c.args for c in notify.call_args_list if c.args[0] != "Scheduler"] == [expected]
+
+    def test_overnight_quant_scan(self, scan_finished):
+        with patch("scheduling.scheduler_jobs.DataEngine") as engine_cls, \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan", return_value=scan_finished), \
+             patch("scheduling.scheduler_jobs.run_tail_risk_scan") as tail, \
+             patch("scheduling.scheduler_jobs.log_near_earnings_predictions", return_value=0), \
+             patch("scheduling.scheduler_jobs.backfill_earnings_drift_outcomes", return_value=0), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
+            engine_cls.return_value.get_all_tickers.return_value = ["AAPL"]
+            scheduler_jobs.run_overnight_quant_scan()
+        tail.assert_called_once()
+        self._assert_line(notify, "Overnight Quant Scan", scan_finished)
+
+    def test_weekend_universe_routine(self, scan_finished):
+        with patch("scheduling.scheduler_jobs.update_market_universe"), \
+             patch("scheduling.scheduler_jobs.get_universe_tickers", return_value=["AAPL"]), \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan", return_value=scan_finished), \
+             patch("scheduling.scheduler_jobs.update_all_sentiment"), \
+             patch("scheduling.scheduler_jobs.run_historical_backfill") as backfill, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
+            scheduler_jobs.run_weekend_universe_routine()
+        backfill.assert_called_once()
+        self._assert_line(notify, "Weekend Universe Routine", scan_finished)
+
+    def test_daily_ml_inference(self, scan_finished):
+        with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan", return_value=scan_finished), \
+             patch("scheduling.scheduler_jobs.update_daily_ml_predictions") as score, \
+             patch("scheduling.scheduler_jobs.alert_unscored_holdings"), \
+             patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
+             patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
+             patch("ml.predicted_movers_engine.log_predictions", return_value=0), \
+             patch("quant.score_analysis.snapshot_buy_recommendations", return_value=0), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
+            scheduler_jobs.run_ml_inference()
+        score.assert_called_once_with(["AAPL"])
+        self._assert_line(notify, "Daily ML Inference", scan_finished)
 
 
 class TestRunWeekendEarningsScanSchedulesRetry:

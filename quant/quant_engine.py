@@ -112,12 +112,12 @@ def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
 
 # GUI name: "Daily Quant Screener (Portfolio & Watchlist)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
-def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_only: bool = False) -> None:
-    """Vectorised TA scan: downloads 2y OHLCV, computes indicators, upserts quant_signals; resumable via quant_scan_states. read_only uses the Parquet on disk only and skips the Yahoo throttle."""
+def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_only: bool = False) -> bool:
+    """Vectorised TA scan: downloads 2y OHLCV, computes indicators, upserts quant_signals; resumable via quant_scan_states. read_only uses the Parquet on disk only and skips the Yahoo throttle. False when the scan failed part-way; it has then sent its own error."""
     total_tickers = len(ticker_list)
     if not ticker_list:
         logger.warning("Ticker list is empty for scan type '%s'. Aborting scan.", scan_type)
-        return
+        return True
 
     today_str = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
@@ -142,7 +142,7 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
             if status == 'COMPLETED':
                 logger.info("Scan '%s' for %s already completed. Skipping execution.", scan_type, today_str)
                 log_notification("Info", f"Quant Scan '{scan_type}' for {today_str} bypassed (Already Completed).")
-                return
+                return True
 
             elif status == 'IN_PROGRESS' and last_ticker in ticker_list:
                 start_idx = ticker_list.index(last_ticker) + 1
@@ -207,12 +207,14 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
 
         logger.info("Quant scan '%s' for %s successfully finished executing.", scan_type, today_str)
         log_notification("Success", f"Quant Scan ({scan_type}) completed successfully. All {total_tickers} tracked assets processed.")
+        return True
 
     except Exception as e:
         logger.error("Fatal error during Quant Scan '%s': %s", scan_type, str(e))
         log_notification("Error", f"Quant Scan ({scan_type}) failed with a fatal error: {str(e)}")
         from scheduling.scheduler_engine import record_run_error
         record_run_error(f"Quant Scan ({scan_type}) failed: {e}")
+        return False
     finally:
         if conn:
             conn.close()

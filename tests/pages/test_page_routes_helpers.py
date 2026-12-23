@@ -474,6 +474,22 @@ def test_intraday_chart_revision_tracks_files_and_display_inputs(tmp_path):
         assert intraday_chart_revision("../ESCAPE") == ""
 
 
+class TestScoredScreenBadgesNeedAFreshScore:
+    ROW = {
+        "roe": 0.20, "debt_to_equity": 50, "profit_margin": 0.15, "revenue_growth": 0.20, "current_ratio": 2.0, "trailing_pe": 20,
+        "composite_score": 70, "peter_lynch_peg": 0.8, "forward_pe": 25, "market_cap": 1_000_000_000,
+    }
+
+    @pytest.mark.parametrize("last_updated, tagged", [(None, False), ("2000-01-01 00:00:00", False), ("now", True)], ids=["missing", "old", "fresh"])
+    def test_compounder_and_garp_tags(self, last_updated, tagged):
+        from datetime import datetime, timezone
+
+        if last_updated == "now":
+            last_updated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        names = {t["name"] for t in compute_badge_tags({**self.ROW, "last_updated": last_updated})["report_tags"]}
+        assert {"Quality Compounder", "GARP Tenbagger"} & names == ({"Quality Compounder", "GARP Tenbagger"} if tagged else set())
+
+
 class TestMeanReversionBadgeLiquidityFloor:
     ROW = {"quant_close_price": 110, "sma_200": 100, "rsi_14": 25}
 

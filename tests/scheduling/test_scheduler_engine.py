@@ -484,6 +484,26 @@ def _wait_for_call(mock_fn, timeout: float = 5.0):
 
 class TestResumeInterruptedScans:
 
+    @pytest.fixture(autouse=True)
+    def untracked(self):
+        """The real wrapper writes run history from the daemon thread, possibly after the tables are restored."""
+        with patch("scheduling.scheduler_jobs._run_tracked_job", side_effect=lambda job_id, source, fn, *a, **k: fn(*a, **k)):
+            yield
+
+    @pytest.mark.parametrize("scan_type, job_id, runner", [
+        ("deep_sync_s4", "universe_deep_sync_job", "run_universe_deep_sync_job"),
+        ("daily", "overnight_quant_scan_job", "run_overnight_quant_scan"),
+        ("ml_backfill", "ml_backfill_job", "run_ml_backfill"),
+    ])
+    def test_a_resumed_job_runs_as_a_tracked_scheduled_run(self, scan_type, job_id, runner):
+        _seed_scan_state(scan_type, 'IN_PROGRESS')
+        with patch(f"scheduling.scheduler_jobs.{runner}") as mock_fn, \
+             patch("scheduling.scheduler_jobs._run_tracked_job") as tracked:
+            resume_interrupted_scans()
+            _wait_for_call(tracked)
+        tracked.assert_called_once_with(job_id, "scheduled", mock_fn)
+        assert job_id in _sched_module.JOB_GRAPH
+
     def test_no_interrupted_scans_dispatches_nothing(self):
         threads_before = threading.active_count()
         resume_interrupted_scans()

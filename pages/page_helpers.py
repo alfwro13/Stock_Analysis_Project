@@ -5,6 +5,7 @@ from typing import Dict, Any, Optional
 
 from config import HISTORICAL_DIR, INTRADAY_DIR, load_config
 from db.database import get_connection
+from db.helpers import report_quant_fresh_since
 from risk.position_sizing import get_position_sizing_config
 from helpers.portfolio_service import get_rate_to_base, get_fx_cache_status
 from utils import cached_fundamentals_extra, safe_http_url, safe_ticker_filename
@@ -69,11 +70,12 @@ def compute_badge_tags(row_dict: dict) -> dict:
     screen_row = dict(row_dict)
     screen_row['close_price'] = row_dict.get('quant_close_price')
     report_tags = []
-    if is_quality_compounder(screen_row):
+    fresh_since = report_quant_fresh_since()
+    if is_quality_compounder(screen_row, fresh_since):
         report_tags.append({'name': 'Quality Compounder', 'tooltip': 'Meets the Market Reports Quality Compounders screen: ROE>15%, low debt, steady growth, reasonable PE.'})
     if is_quality_on_sale(screen_row):
         report_tags.append({'name': 'Quality on Sale', 'tooltip': 'Meets the Market Reports Quality on Sale screen: near its 52-week low despite solid fundamentals.'})
-    if is_garp_tenbagger(screen_row, row_dict.get('market_cap')):
+    if is_garp_tenbagger(screen_row, row_dict.get('market_cap'), fresh_since):
         report_tags.append({'name': 'GARP Tenbagger', 'tooltip': 'Meets the Market Reports GARP Tenbaggers screen: low PEG with strong growth (Peter Lynch style).'})
     if is_mean_reversion_setup(screen_row) and row_dict.get('report_liquid'):
         report_tags.append({'name': 'Mean Reversion Setup', 'tooltip': 'Meets the Market Reports Mean Reversion screen: oversold RSI within a longer-term uptrend, and passes its liquidity floor.'})

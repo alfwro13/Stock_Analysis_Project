@@ -174,7 +174,7 @@ def _save(rows: list[dict]) -> None:
 
 
 def run_sector_relative_momentum() -> dict:
-    """Ranks every eligible equity in the stock_signals peer pool against its sector x currency cohort over each window; persists scored rows for the whole pool and unavailable-reason rows only for Portfolio/Watchlist tickers and unadjusted splits (else a ticker's earlier scored row would stay its latest and keep its rank)."""
+    """Ranks every eligible equity in the stock_signals peer pool against its sector x currency cohort over each window; persists scored rows for the whole pool and unavailable-reason rows only for Portfolio/Watchlist tickers and unadjusted splits (so the newest run states why such a ticker has no rank)."""
     from quant.quant_signals import QuantEngine
 
     computed_at = _now_str()
@@ -259,30 +259,29 @@ def run_sector_relative_momentum() -> dict:
 
 
 def _latest_rows(conn, window: int, tickers: Optional[list[str]] = None) -> dict[str, dict]:
-    """Without tickers only the newest run's rows, so a ticker that run left out does not keep an old rank beside current ones; with tickers each one's own latest row."""
+    """The newest run's rows, of `tickers` or of every ticker, so a ticker that run left out does not keep an old rank beside current ones; every run stores a row (scored, or with its reason) for each Portfolio and Watchlist ticker."""
     if tickers is None:
         newest_run = """
             SELECT * FROM sector_relative_momentum_results
             WHERE window_sessions = ? AND computed_at = (SELECT MAX(computed_at) FROM sector_relative_momentum_results)
         """
         return {r["ticker"]: dict(r) for r in conn.execute(newest_run, (window,)).fetchall()}
-    sql = """
-        SELECT r.* FROM sector_relative_momentum_results r
-        WHERE r.window_sessions = ?
-          AND r.as_of_date = (SELECT MAX(as_of_date) FROM sector_relative_momentum_results
-                              WHERE ticker = r.ticker AND window_sessions = r.window_sessions)
-    """
     rows: dict[str, dict] = {}
     for start in range(0, len(tickers), READ_BATCH):
         batch = tickers[start:start + READ_BATCH]
         placeholders = ",".join("?" * len(batch))
-        for r in conn.execute(f"{sql} AND r.ticker IN ({placeholders})", (window, *batch)).fetchall():
+        # The unary + keeps SQLite on the ticker key; by computed_at it would read the whole run for a few tickers.
+        for r in conn.execute(
+            "SELECT * FROM sector_relative_momentum_results WHERE window_sessions = ? "
+            "AND +computed_at = (SELECT MAX(computed_at) FROM sector_relative_momentum_results) "
+            f"AND ticker IN ({placeholders})", (window, *batch)
+        ).fetchall():
             rows[r["ticker"]] = dict(r)
     return rows
 
 
 def get_latest_results(tickers: list[str], window: int = DEFAULT_WINDOW) -> dict[str, dict]:
-    """Latest persisted row per ticker for `window` — the one read path shared by the report, the Portfolio/Watchlist columns and the AI prompt."""
+    """Each ticker's row of the newest run for `window` — the one read path shared by the report, the Portfolio/Watchlist columns and the AI prompt."""
     if not tickers:
         return {}
     conn = None
@@ -308,7 +307,7 @@ def get_column_values(tickers: list[str]) -> dict[str, dict]:
 
 
 def get_report_rows(scope: str, window: int) -> list[dict]:
-    """Rows for the report: scored rows first (strongest relative return first), then unavailable ones with their reason. Portfolio+Watchlist scope lists every member, including ones with no stored row yet. `currency` is the quote currency; the stored cohort key (GBp and GBP in one "GBP" bucket) is `cohort_currency`."""
+    """Rows for the report: scored rows first (strongest relative return first), then unavailable ones with their reason. Portfolio+Watchlist scope lists every member, including ones the newest run has no row for. `currency` is the quote currency; the stored cohort key (GBp and GBP in one "GBP" bucket) is `cohort_currency`."""
     if scope == SCOPE_PORTFOLIO_WATCHLIST:
         tickers = get_portfolio_watchlist_tickers()
         latest = get_latest_results(tickers, window)
@@ -338,7 +337,7 @@ def get_report_rows(scope: str, window: int) -> list[dict]:
 
 
 def get_cohort_standing(ticker: str, window: int = DEFAULT_WINDOW, edge: int = 3) -> Optional[dict]:
-    """The ticker's scored row plus the strongest/weakest members of its own cohort (same sector, currency and as-of date); None when the ticker has no scored row. Top and bottom lists never overlap."""
+    """The ticker's scored row plus the strongest/weakest members of its own cohort (same run, sector, currency and as-of date); `row` is None when the newest run has none for the ticker, and both lists are empty unless it is scored. Top and bottom lists never overlap."""
     conn = None
     try:
         conn = get_connection()
@@ -348,10 +347,10 @@ def get_cohort_standing(ticker: str, window: int = DEFAULT_WINDOW, edge: int = 3
         members = [dict(r) for r in conn.execute(
             """
             SELECT ticker, relative_return_pp, rank FROM sector_relative_momentum_results
-            WHERE window_sessions = ? AND as_of_date = ? AND sector = ? AND currency = ? AND status = ?
+            WHERE window_sessions = ? AND computed_at = ? AND as_of_date = ? AND sector = ? AND currency = ? AND status = ?
             ORDER BY rank
             """,
-            (window, row["as_of_date"], row["sector"], row["currency"], STATUS_OK),
+            (window, row["computed_at"], row["as_of_date"], row["sector"], row["currency"], STATUS_OK),
         ).fetchall()]
     finally:
         if conn:
