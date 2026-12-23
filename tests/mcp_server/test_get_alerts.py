@@ -132,10 +132,29 @@ class TestGetAlerts:
         trap = data["data"]["trap_monitor"]
         assert [r["ticker"] for r in trap["rows"]] == ["ZZALA", "ZZALC", "ZZALB"]
         first = trap["rows"][0]
-        assert first["phase"] == "ACTIVE_SELLOFF" and first["phase_label"] == "Active Selloff"
+        assert first["phase"] == "ACTIVE_SELLOFF" and first["bull_trap_level"] == "ELEVATED_RISK"
         assert (first["ema_distance_pct"], first["rsi"]) == (-8.25, 22.5)
-        assert set(first) == {"ticker", "phase", "phase_label", "bull_trap_level", "bear_trap_level", "capitulation_level", "wyckoff_level", "ema_distance_pct", "rsi", "at"}
+        assert set(first) == {"ticker", "phase", "bull_trap_level", "ema_distance_pct", "rsi"}
         assert trap["truncated"] is False and trap["last_scan_at"] == data["as_of"]
+
+    def test_a_row_carries_its_own_time_only_when_an_older_scan_made_it(self, mcp_client, alert_tables):
+        _trap("ZZALA", "ACTIVE_SELLOFF", _ago(minutes=5))
+        _trap("ZZALC", "BULL_TRAP_RISK", _ago(minutes=6))
+        _trap("ZZALB", "BEAR_TRAP_RISK", _ago(minutes=15))
+        trap = self._alerts(mcp_client)["data"]["trap_monitor"]
+        newest, same_scan, older = trap["rows"]
+        assert "at" not in newest and "at" not in same_scan and older["at"] < trap["last_scan_at"]
+
+    def test_a_level_that_was_not_measured_stays_null(self, mcp_client, alert_tables):
+        _trap("ZZALA", "ACTIVE_SELLOFF", _ago(minutes=5))
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE trap_monitor_results SET cap_level = NULL, wyckoff_level = 'NONE' WHERE ticker = 'ZZALA'")
+            conn.commit()
+        finally:
+            conn.close()
+        row = self._alerts(mcp_client)["data"]["trap_monitor"]["rows"][0]
+        assert row["capitulation_level"] is None and "wyckoff_level" not in row
 
     def test_trap_monitor_rows_outside_the_window_are_left_out_and_reported(self, mcp_client, alert_tables):
         _trap("ZZALOLD", "ACTIVE_SELLOFF", _ago(days=12))
