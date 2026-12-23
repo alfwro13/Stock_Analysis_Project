@@ -48,6 +48,10 @@ def talk(monkeypatch, settings):
     return sent
 
 
+def _raise(*args, **kwargs):
+    raise RuntimeError("log write failed")
+
+
 def rows():
     conn = get_connection()
     try:
@@ -128,7 +132,7 @@ class TestValidation:
 
     def test_a_message_of_exactly_the_limit_is_sent(self, mcp_client, talk):
         tool_data(send(mcp_client, "y" * MCP_TALK_MESSAGE_MAX_CHARS))
-        assert len(talk[0]["text"]) == MCP_TALK_MESSAGE_MAX_CHARS
+        assert len(talk[0]["nextcloud_text"]) == MCP_TALK_MESSAGE_MAX_CHARS
 
     def test_the_service_refuses_an_over_long_message_even_without_the_schema(self, talk, mcp_client):
         who = caller.Caller("key", keys.match(MCP_KEY), "127.0.0.1")
@@ -269,7 +273,33 @@ class TestSendAndLog:
         tool_data(send(mcp_client, "## Briefing\n\n- one\n- two"))
         (call_,) = talk
         assert call_["source"] == "mcp_talk_message" and call_["sender"] == "mcp"
-        assert call_["text"] == "## Briefing\n\n- one\n- two"
+        assert call_["nextcloud_text"] == "## Briefing\n\n- one\n- two"
+
+    def test_the_log_and_the_in_app_notification_get_only_the_one_line_clip(self, mcp_client, talk):
+        tool_data(send(mcp_client, "line one\n" + "x" * 5000))
+        (call_,) = talk
+        assert len(call_["nextcloud_text"]) == 5009
+        assert len(call_["text"]) <= MCP_TALK_LOG_SUMMARY_CHARS and "\n" not in call_["text"]
+
+    @pytest.mark.restore_tables("mcp_api_keys", "system_notifications")
+    def test_through_the_real_router_only_talk_gets_the_full_text(self, mcp_client, settings, monkeypatch, caplog):
+        keys.set_talk_allowed(keys.match(MCP_KEY), True)
+        posted = []
+        monkeypatch.setattr("notifications.nextcloud_talk.is_configured", lambda config, sender="notification": True)
+        monkeypatch.setattr("notifications.notification_engine._pending_talk", [])
+        # patch, not monkeypatch: monkeypatch is undone after conftest's own patch of this function and would leave that mock in place.
+        with patch("notifications.nextcloud_talk.send_text_message", lambda text, *args, **kwargs: posted.append(text) or True), caplog.at_level("INFO"):
+            for _ in range(2):
+                tool_data(send(mcp_client, "Briefing " + "x" * 300 + " ENDMARKER"))
+        assert len(posted) == 2 and all(text.endswith("ENDMARKER") for text in posted)
+        stored = sql("SELECT message_text FROM system_notifications WHERE message_text LIKE 'Briefing xxx%'")
+        assert stored and all("ENDMARKER" not in r["message_text"] for r in stored)
+        assert "ENDMARKER" not in caplog.text
+
+    def test_a_sent_message_is_reported_sent_when_its_log_row_cannot_be_finished(self, mcp_client, talk, monkeypatch):
+        monkeypatch.setattr(log, "finish", _raise)
+        assert tool_data(send(mcp_client))["data"]["status"] == "sent"
+        assert len(talk) == 1
 
     def test_the_result_is_sent_with_the_change_id_and_counts(self, mcp_client, talk):
         data = tool_data(send(mcp_client, "  hello  "))["data"]

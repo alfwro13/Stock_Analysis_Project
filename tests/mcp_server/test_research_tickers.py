@@ -237,6 +237,36 @@ class TestWorker:
         thread.run()
         assert order == [("earnings", A), ("refresh", A)]
 
+    def test_a_failing_uk_earnings_export_does_not_stop_the_refresh(self, mcp_client, thread, monkeypatch):
+        def fail(ticker):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr("data_sources.earnings.research_uk_earnings", fail)
+        queued(mcp_client, [A])
+        thread.run()
+        assert [r["status"] for r in rows()] == ["executed"]
+
+    @pytest.mark.parametrize("how", ["switch", "flag", "deleted key"])
+    def test_switching_research_off_stops_the_queued_tickers(self, mcp_client, thread, settings, how):
+        key_id = keys.match(MCP_KEY)
+
+        def refresh(ticker):
+            if how == "switch":
+                settings["MCP_RESEARCH_ENABLED"] = False
+            elif how == "flag":
+                keys.set_research_allowed(key_id, False)
+            else:
+                keys.delete_key(key_id)
+            return _DONE
+
+        thread.refresh.side_effect = refresh
+        run_id = queued(mcp_client, [A, B, C])["run_id"]
+        thread.run()
+        assert [c.args[0] for c in thread.refresh.call_args_list] == [A]
+        assert [(r["ticker"], r["status"], r["failure_reason"]) for r in rows()] == [(A, "executed", None), (B, "failed", "not_allowed"), (C, "failed", "not_allowed")]
+        data = research.run_data(research.get_run(run_id, caller.Caller("key", key_id, "x")))
+        assert data["state"] == "completed" and by_ticker(data)[C]["reason"] == "research was switched off for this connection"
+
     def test_a_ticker_with_no_done_step_fails(self, mcp_client, thread):
         thread.refresh.return_value = _NOTHING
         queued(mcp_client, [A])

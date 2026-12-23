@@ -171,7 +171,7 @@ User opens stock detail page
     → "Dip Radar" panel visible (collapsed)
     → User checks "Monitor [TICKER] for today's session"
         → POST /api/intraday-monitor/add
-        → Row inserted: intraday_monitors(ticker, date_added=today, is_active=1)
+        → Row inserted: intraday_monitors(ticker, date_added=today, expire_date, is_active=1)
         → alert_state(engine='dip_radar', ticker, armed=1)
         → Scheduler picks up ticker on next 2-minute tick
 
@@ -187,13 +187,13 @@ Stock detail page polls every 2 minutes (if monitoring active):
 
 At 16:05 ET (Mon–Fri):
     → run_intraday_dip_reset() fires
-    → UPDATE intraday_monitors SET is_active=0 WHERE date_added=today
+    → UPDATE intraday_monitors SET is_active=0 WHERE expire_date<=today (tickers of that exchange)
     → Logs "session ended" notification
-    → Next day all monitors must be re-armed manually
+    → A monitor whose last day has passed must be started again; a multi-day one keeps running
 ```
 
 **Day boundary behaviour:**  
-The `date_added` column is set to today's ISO date at arm time. The `get_active_monitors()` query filters on `is_active=1 AND date_added=today`. A monitor armed on Monday is automatically invisible to Tuesday's scan without requiring any cleanup — the date filter silently excludes yesterday's rows.
+`get_active_monitors()` selects `is_active=1 AND expire_date>=today`, so a monitor runs through its last day (`expire_date`, today for a one-day monitor) and is invisible to later scans even if no reset ran. `date_added` is the day the monitor started; it does not filter scans.
 
 ---
 
@@ -278,22 +278,24 @@ Arms a ticker for monitoring.
 
 **Request body:**
 ```json
-{ "ticker": "AAPL" }
+{ "ticker": "AAPL", "days": 3 }
 ```
+
+`days` is optional (default 1 = today only, kept within 1-30).
 
 **Response:**
 ```json
-{ "status": "ok", "ticker": "AAPL" }
+{ "status": "ok", "ticker": "AAPL", "expire_date": "2026-06-07" }
 ```
 
 **Side effects:**
-- Upserts a row in `intraday_monitors` (`date_added=today, is_active=1, activated_by='user'`)
+- Upserts a row in `intraday_monitors` (`is_active=1, activated_by='user'`, `date_added=today` unless the monitor is already running)
 - Arms `alert_state` row (`engine='dip_radar', ticker, armed=1, state_date=today`)
 
 ---
 
 ### `POST /api/intraday-monitor/remove`
-Disarms a ticker for the current session.
+Stops a ticker's monitor.
 
 **Request body:**
 ```json
@@ -311,14 +313,14 @@ Disarms a ticker for the current session.
 ---
 
 ### `GET /api/intraday-monitor/list`
-Returns all monitors for today.
+Returns the monitors that are running.
 
 **Response:**
 ```json
 {
   "monitors": [
-    { "ticker": "AAPL", "date_added": "2026-06-05", "is_active": 1 },
-    { "ticker": "NVDA", "date_added": "2026-06-05", "is_active": 0 }
+    { "ticker": "AAPL", "date_added": "2026-06-05", "expire_date": "2026-06-05", "is_active": 1 },
+    { "ticker": "NVDA", "date_added": "2026-06-04", "expire_date": "2026-06-08", "is_active": 1 }
   ]
 }
 ```
@@ -372,7 +374,7 @@ A collapsible "🎯 Dip Radar" panel is inserted between the **Intraday Pulse** 
 
 The **"🎯 Dip Radar — Intraday Bottom Finder"** card sits in the intraday monitoring section (between Crash & Moonshot Alerts and News & RSS).
 
-The card contains **Active Session Monitors** — a dynamically loaded list of today's monitors with per-ticker Disable buttons, populated by polling `GET /api/intraday-monitor/list` on page load. Channel routing for the bottom-detected alert lives in the dedicated **Notification Settings** card (source `dip_radar_alert`), not in this card.
+The card contains **Active Session Monitors** — a dynamically loaded list of the running monitors with per-ticker Disable buttons, populated by polling `GET /api/intraday-monitor/list` on page load. Channel routing for the bottom-detected alert lives in the dedicated **Notification Settings** card (source `dip_radar_alert`), not in this card.
 
 ---
 
@@ -380,12 +382,13 @@ The card contains **Active Session Monitors** — a dynamically loaded list of t
 
 ### `intraday_monitors`
 
-Tracks which tickers the user has armed for the current session.
+Tracks which tickers are monitored, and until when.
 
 ```sql
 CREATE TABLE IF NOT EXISTS intraday_monitors (
     ticker       TEXT PRIMARY KEY,
     date_added   DATE NOT NULL,
+    expire_date  DATE NOT NULL DEFAULT (date('now')),
     is_active    INTEGER NOT NULL DEFAULT 1,
     activated_by TEXT
 );
@@ -394,11 +397,12 @@ CREATE TABLE IF NOT EXISTS intraday_monitors (
 | Column | Type | Notes |
 |--------|------|-------|
 | `ticker` | TEXT PK | Uppercase ticker symbol |
-| `date_added` | DATE | ISO date string (e.g. `2026-06-05`). Used to filter "today's" monitors. |
+| `date_added` | DATE | ISO date the monitor started (e.g. `2026-06-05`). Kept when a running monitor is extended and when a stop is undone. |
+| `expire_date` | DATE | Last day the monitor runs |
 | `is_active` | INTEGER | 1 = armed, 0 = disabled/reset |
 | `activated_by` | TEXT | `'user'` for a monitor started in the dashboard, `'mcp'` for one the assistant started over MCP |
 
-**Upsert behaviour:** Adding a ticker that was already monitored today re-arms it without creating a duplicate row (`ON CONFLICT(ticker) DO UPDATE`).
+**Upsert behaviour:** Adding a ticker that is already monitored re-arms it and moves its last day without creating a duplicate row (`ON CONFLICT(ticker) DO UPDATE`).
 
 ---
 
@@ -482,7 +486,7 @@ Before a session's first bar has traded (including NYSE pre-market, which the 1-
 `df.iloc[-2]` is scored rather than `df.iloc[-1]` because the most recent candle is still forming and has artificially low volume. This means there is a 1-minute lag between a true bottom forming and the system detecting it. This is a deliberate trade-off for data integrity.
 
 **3. No multi-day memory**  
-Monitors reset at 16:05 each day. If the user wants to monitor a stock the following day, they must re-arm it from the stock detail page. This is intentional — a stock that was capitulating on Monday may have completely different intraday dynamics on Tuesday.
+A monitor runs for one day unless it is started for more (`days`, up to 30), and ends at its exchange's session reset on its last day. To watch a stock after that, start it again from the stock detail page. The short default is intentional — a stock that was capitulating on Monday may have completely different intraday dynamics on Tuesday.
 
 **4. No score history**  
 Only the *latest* scan result is persisted to `intraday_monitor_results`. There is no historical time-series of intraday scores for charting. If this is desired in a future version, a separate `intraday_score_history` table would be required.

@@ -286,7 +286,7 @@ class TestDashboardUndo:
         change = add_change(mcp_client)
         upsert_holding_price_limit(wl, TICKER, low_limit=9.5)
         response = dash_undo(client, auth_cookies, change["change_id"])
-        assert response.status_code == 409 and response.json()["message"] == writes.CHANGED
+        assert response.status_code == 409 and response.json()["message"] == writes.UNDO_STALE
         assert TICKER in get_watchlist_tickers()
         assert write_rows("id = ?", change["change_id"])[0]["status"] == "executed"
         assert write_rows("credential_kind = 'dashboard'") == []

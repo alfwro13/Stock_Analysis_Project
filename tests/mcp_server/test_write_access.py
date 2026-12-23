@@ -425,7 +425,7 @@ class TestRemoveAndUndo:
         wl = get_watchlist_account()["id"]
         made = change(mcp_client, "add")
         upsert_holding_price_limit(wl, TICKER, low_limit=9.5)
-        assert refusal(mcp_client, "undo_change", {"change_id": made["change_id"]}) == writes.CHANGED
+        assert refusal(mcp_client, "undo_change", {"change_id": made["change_id"]}) == writes.UNDO_STALE
         assert TICKER in get_watchlist_tickers()
         assert log_rows("id = ?", made["change_id"])[0]["status"] == "executed"
 
@@ -713,3 +713,79 @@ class TestNotificationWindow:
         [sent] = remote_notifications
         assert "made 7 changes" in sent["text"]
         assert events._changes == {}
+
+
+class TestUnknownTicker:
+    def no_listing(self, monkeypatch):
+        monkeypatch.setattr("accounts.accounts_engine.resolve_watchlist_metadata", lambda ticker: {"company_name": None, "currency": None, "quote_type": None, "exchange": None})
+
+    def test_an_add_with_no_listing_and_no_stored_data_is_refused_and_leaves_no_row(self, mcp_client, writes_on, monkeypatch):
+        self.no_listing(monkeypatch)
+        text = refusal(mcp_client, "change_watchlist", {"action": "add", "ticker": TICKER})
+        assert text == writes.UNKNOWN_TICKER and "find_ticker" in text
+        assert TICKER not in get_watchlist_tickers() and log_rows() == []
+
+    def test_a_ticker_the_dashboard_knows_is_added_while_yahoo_is_silent(self, mcp_client, writes_on, monkeypatch):
+        self.no_listing(monkeypatch)
+        monkeypatch.setattr(writes, "local_ticker_scopes", lambda tickers: {tickers[0]: "Universe"})
+        assert change(mcp_client, "add")["status"] == "executed"
+
+    def test_a_ticker_excluded_from_yahoo_is_added_without_a_listing(self, mcp_client, writes_on, monkeypatch):
+        self.no_listing(monkeypatch)
+        monkeypatch.setattr(writes, "is_excluded_from_yahoo_fetch", lambda ticker: ticker == TICKER)
+        assert change(mcp_client, "add")["status"] == "executed"
+
+    def test_an_undone_removal_is_restored_while_yahoo_is_silent(self, mcp_client, writes_on, monkeypatch):
+        change(mcp_client, "add")
+        removed = change(mcp_client, "remove")
+        self.no_listing(monkeypatch)
+        assert undo(mcp_client, removed["change_id"])["status"] == "executed"
+        assert TICKER in get_watchlist_tickers()
+
+
+class TestUndoAnswers:
+    def test_only_a_change_that_can_be_undone_carries_the_undo_hint(self, mcp_client, writes_on):
+        made = change(mcp_client, "add")
+        assert made["undo"] == writes.UNDO_HINT
+        assert "undo" not in undo(mcp_client, made["change_id"])
+
+    def test_an_unknown_id_is_not_undoable_when_only_dip_radar_is_allowed(self, mcp_client, writes_on, monkeypatch):
+        made = change(mcp_client, "add")
+        monkeypatch.setattr("mcp_server.writes.load_config", lambda: {"MCP_WRITES_ENABLED": False, "MCP_DIP_RADAR_ENABLED": True, "MCP_WRITE_LIMITS": dict(MCP_WRITE_LIMIT_DEFAULTS)})
+        assert refusal(mcp_client, "undo_change", {"change_id": "ABCDEFGHJK"}) == writes.NOT_UNDOABLE
+        assert refusal(mcp_client, "undo_change", {"change_id": made["change_id"]}) == writes.NOT_ENABLED
+
+    def test_an_undone_removal_restores_the_reset_when_reached_flags(self, mcp_client, writes_on):
+        wl = get_watchlist_account()["id"]
+        change(mcp_client, "add")
+        upsert_holding_price_limit(wl, TICKER, low_limit=9.5, high_limit=20.0, low_reset_on_reach=0)
+        undo(mcp_client, change(mcp_client, "remove")["change_id"])
+        assert get_holding_price_limits_for_ticker(TICKER, with_reset=True)[wl] == {
+            "low_limit": 9.5, "high_limit": 20.0, "low_reset_on_reach": False, "high_reset_on_reach": True,
+        }
+
+
+class TestLogRowNotFinished:
+    def test_a_made_change_is_reported_made_without_the_undo_hint(self, mcp_client, writes_on, monkeypatch):
+        def fail(*args, **kwargs):
+            raise RuntimeError("log write failed")
+
+        monkeypatch.setattr(mcp_write_log, "finish", fail)
+        result = change(mcp_client, "add")
+        assert result["status"] == "executed" and "undo" not in result
+        assert TICKER in get_watchlist_tickers()
+
+    def test_a_locked_database_queues_the_log_row_for_later(self, mcp_client, writes_on, monkeypatch):
+        import sqlite3
+        real, queued = mcp_write_log.finish, []
+
+        def locked(*args, **kwargs):
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr("db.connection.defer_write", lambda description, write: queued.append(write))
+        monkeypatch.setattr(mcp_write_log, "finish", locked)
+        made = change(mcp_client, "add")
+        monkeypatch.setattr(mcp_write_log, "finish", real)
+        [write] = queued
+        write()
+        assert log_rows("id = ?", made["change_id"])[0]["status"] == "executed"

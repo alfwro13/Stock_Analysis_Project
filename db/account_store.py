@@ -852,7 +852,7 @@ def add_watchlist_item(
     source: str = "dashboard",
     limits: Optional[dict] = None,
 ) -> Optional[int]:
-    """limits (a Position Target's low_limit/high_limit/updated_at) are stored in the same commit, so the item and its target land together or not at all."""
+    """limits (a Position Target's low_limit/high_limit/updated_at and Reset when reached flags) are stored in the same commit, so the item and its target land together or not at all."""
     validate_source(source)
     if not is_valid_ticker(ticker):
         logger.error("Refused watchlist item for account %s: invalid ticker %r", account_id, ticker)

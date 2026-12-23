@@ -456,6 +456,41 @@ class TestMonitorOwnership:
         assert _monitor_row("ZZSTATE1")["date_added"] == _day(0)
         assert _armed("ZZSTATE1") == 1
 
+    def _backdate(self, ticker, day):
+        from db.database import get_connection
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE intraday_monitors SET date_added = ? WHERE ticker = ?", (day, ticker))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_extending_a_running_monitor_keeps_its_start_date(self):
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZSTATE1", _day(1), MCP_ACTIVATED_BY)
+        self._backdate("ZZSTATE1", _day(-3))
+        engine.start_monitor("ZZSTATE1", _day(4), MCP_ACTIVATED_BY, arm=False)
+        row = _monitor_row("ZZSTATE1")
+        assert (row["date_added"], row["expire_date"]) == (_day(-3), _day(4))
+
+    def test_resuming_a_stopped_monitor_keeps_its_start_date(self):
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZSTATE1", _day(2), MCP_ACTIVATED_BY)
+        self._backdate("ZZSTATE1", _day(-3))
+        engine.stop_monitor("ZZSTATE1")
+        engine.start_monitor("ZZSTATE1", _day(2), MCP_ACTIVATED_BY, resume=True)
+        assert _monitor_row("ZZSTATE1")["date_added"] == _day(-3)
+
+    @pytest.mark.parametrize("stopped", [True, False], ids=["stopped", "expired"])
+    def test_starting_a_monitor_that_is_not_running_takes_today_as_its_start(self, stopped):
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZSTATE1", _day(1) if stopped else _day(-1), MCP_ACTIVATED_BY)
+        self._backdate("ZZSTATE1", _day(-3))
+        if stopped:
+            engine.stop_monitor("ZZSTATE1")
+        engine.start_monitor("ZZSTATE1", _day(4), MCP_ACTIVATED_BY)
+        assert _monitor_row("ZZSTATE1")["date_added"] == _day(0)
+
     def test_start_monitor_without_arming_leaves_the_alert_state_alone(self):
         engine = IntradayBottomEngine()
         _set_armed("ZZSTATE2", 0)
