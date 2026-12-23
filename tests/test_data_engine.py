@@ -458,10 +458,11 @@ def test_drip_feed_fundamentals_writes_json_for_each_ticker(tmp_path):
 
     with (
         patch("data_engine.FUNDAMENTALS_DIR", tmp_path), patch("config.FUNDAMENTALS_DIR", tmp_path),
-        patch("data_engine.yahoo_engine.get_ticker_info", return_value=GOOD_INFO),
+        patch("data_engine.yahoo_engine.get_ticker_info", return_value=GOOD_INFO) as info,
         patch("data_engine.time.sleep"),
     ):
         engine.drip_feed_fundamentals(["AAPL", "MSFT"])
+        assert [c.kwargs for c in info.call_args_list] == [{"retry_rate_limit": True}] * 2
 
     import json as json_module
     assert json_module.loads((tmp_path / "AAPL.json").read_text()) == GOOD_INFO

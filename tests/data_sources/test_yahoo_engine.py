@@ -742,6 +742,38 @@ class TestYahooCallRetry:
 
         assert seen == [False]
 
+    @pytest.mark.parametrize("retry,failures,trips_since_ok,expected_calls,succeeds", [
+        (True, 1, 1, 2, True),
+        (True, 2, 2, 3, True),
+        (True, 3, 2, 3, False),
+        (True, 1, 3, 1, False),
+        (False, 1, 1, 1, False),
+    ])
+    def test_only_an_opted_in_call_waits_out_a_rate_limit_and_tries_again(self, retry, failures, trips_since_ok, expected_calls, succeeds):
+        import data_sources.yahoo_engine as ye
+
+        calls, waits = [], []
+
+        def fetch(session):
+            calls.append(1)
+            if len(calls) <= failures:
+                raise ye._RateLimitedError("HTTP 429")
+            return "info"
+
+        boundary = MagicMock(__enter__=lambda s: "session", __exit__=lambda *a: False)
+        with patch("data_sources.yahoo_engine.yahoo_connection_boundary", return_value=boundary), \
+             patch("data_sources.yahoo_engine.yahoo_rate_limit_trips_since_ok", return_value=trips_since_ok), \
+             patch("data_sources.yahoo_engine.wait_for_yahoo_rate_limit_reset", side_effect=lambda: waits.append(ye._yf_singleton_lock._lock.locked())):
+            if succeeds:
+                assert ye._yahoo_call("ctx", fetch, retry_rate_limit=retry) == "info"
+            else:
+                with pytest.raises(ye._RateLimitedError):
+                    ye._yahoo_call("ctx", fetch, retry_rate_limit=retry)
+
+        assert len(calls) == expected_calls
+        assert len(waits) == 2 * expected_calls - 1, "one wait per lock entry and one before each retry"
+        assert not any(waits), "the wait must not hold the singleton lock"
+
 
 class TestGetQuoteSnapshot:
 

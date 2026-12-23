@@ -125,6 +125,7 @@ class ProviderGate:
         self._ready.set()
         self._trip_lock = threading.Lock()
         self._trips = 0
+        self._trips_since_ok = 0
         self._pace_lock = threading.Lock()
         self._next_slot = 0.0
         self._has_refusals = False
@@ -160,16 +161,16 @@ class ProviderGate:
             return
         self._has_refusals = bool(state["consecutive_refusals"])
         until = parse_stored_utc(state["cooldown_until"])
-        remaining = (until - datetime.now(timezone.utc)).total_seconds() if until else 0.0
-        if remaining > 0 and self._ready.is_set():
+        if until and until > datetime.now(timezone.utc) and self._ready.is_set():
             self._ready.clear()
-            self._start_reset(remaining)
+            self._start_reset(until.timestamp())
 
-    def _start_reset(self, seconds: float) -> None:
+    def _start_reset(self, until: float) -> None:
         ready = self._ready
 
         def _reset() -> None:
-            time.sleep(seconds)
+            while (remaining := until - time.time()) > 0:
+                time.sleep(remaining)
             ready.set()
             logger.info("%s cooldown complete; resuming requests.", self.source)
 
@@ -184,6 +185,11 @@ class ProviderGate:
     def trips(self) -> int:
         """How often the breaker tripped in this process; two readings tell a caller whether the work between them was limited."""
         return self._trips
+
+    @property
+    def trips_since_ok(self) -> int:
+        """Trips in this process since the last successful call: a caller that retries stops when the block outlasts a few cooldowns."""
+        return self._trips_since_ok
 
     def wait_ready(self, timeout: Optional[float] = None) -> bool:
         """Blocks until the cooldown has passed; True when requests may be sent."""
@@ -204,11 +210,14 @@ class ProviderGate:
                 return False
             self._ready.clear()
             self._trips += 1
+            self._trips_since_ok += 1
         self._has_refusals = True
+        until = time.time() + seconds
         if self.persist_cooldown:
-            until = datetime.fromtimestamp(math.ceil(time.time() + seconds), timezone.utc)
-            _enqueue(("refusal", self.source, store.utc_stamp(until), reason))
-        self._start_reset(seconds)
+            # The store keeps whole seconds. Waiters are released at that same stored time, or the first call after the pause would re-read it as still open and be refused.
+            until = math.ceil(until)
+            _enqueue(("refusal", self.source, store.utc_stamp(datetime.fromtimestamp(until, timezone.utc)), reason))
+        self._start_reset(until)
         return True
 
     def pace(self, interval: Optional[float] = None) -> None:
@@ -254,6 +263,7 @@ class ProviderGate:
         now = datetime.now(timezone.utc)
         _enqueue(("call", store.utc_stamp(now), self.source, interface, status, job_id, action_context, dataset, lib_logged_errors, rows))
         if status == "ok":
+            self._trips_since_ok = 0
             health.recovered(self.source)
             if self.persist_cooldown:
                 self._persist_success(now)

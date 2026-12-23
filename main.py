@@ -80,8 +80,7 @@ class _EventLoopLagSampler:
         self._deadline = 0.0
         self._sample = None
         self._stopped = False
-        self._gc_started = None
-        self.gc_seconds = 0.0
+        self._gc_state = (0.0, None)  # (finished pauses in seconds, start of the running collection); one tuple, so the loop thread never reads a half-updated pair
         self._project_root = os.path.dirname(os.path.abspath(__file__)) + os.sep
         self._thread = threading.Thread(target=self._run, name="event-loop-lag-sampler", daemon=True)
 
@@ -90,14 +89,20 @@ class _EventLoopLagSampler:
         self._thread.start()
 
     def _on_gc(self, phase, info):
+        finished, started = self._gc_state
         if phase == "start":
-            self._gc_started = perf_counter()
-        elif self._gc_started is not None:
-            elapsed = perf_counter() - self._gc_started
-            self.gc_seconds += elapsed
-            self._gc_started = None
+            self._gc_state = (finished, perf_counter())
+        elif started is not None:
+            elapsed = perf_counter() - started
+            self._gc_state = (finished + elapsed, None)
             if info.get("generation") == 2 and elapsed > GC_SLOW_FULL_COLLECTION_SECONDS:
                 logger.info("gc_full_collection duration_ms=%.0f collected=%d uncollectable=%d", elapsed * 1000, info.get("collected", 0), info.get("uncollectable", 0))
+
+    @property
+    def gc_seconds(self):
+        """GC pause time so far, including a collection whose stop callback has not run: the interpreter can switch to the loop thread between the end of a collection and that callback."""
+        finished, started = self._gc_state
+        return finished if started is None else finished + perf_counter() - started
 
     def arm(self, deadline):
         with self._condition:

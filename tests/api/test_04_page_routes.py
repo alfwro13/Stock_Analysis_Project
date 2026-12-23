@@ -2741,7 +2741,7 @@ def test_request_timing_logs_fast_requests_at_info_only_when_they_have_counts(cl
 def test_portfolio_and_watchlist_timing_cover_row_building_stages(client):
     portfolio = client.get("/portfolio").headers["Server-Timing"]
     for stage in ("holdings", "sql", "fx_context", "enrichment", "row_build", "pulse",
-                  "price_refresh", "current_price_map", "history_anchors", "row_finalize", "template"):
+                  "current_price_map", "history_anchors", "row_finalize", "template"):
         assert f"{stage};dur=" in portfolio
     watchlist = client.get("/watchlist").headers["Server-Timing"]
     for stage in ("sql", "enrichment", "history_anchors", "fx_context", "template"):
@@ -2755,12 +2755,12 @@ def test_account_request_timing_keeps_response_contract(client):
     assert "metrics;dur=" in response.headers["Server-Timing"]
 
 
-def test_holdings_list_timing_reports_handler_and_refresh_stages(client):
+def test_holdings_list_timing_reports_handler_and_metrics_stages(client):
     response = client.get("/api/accounts/holdings-list")
     assert response.status_code == 200
     assert response.json()["status"] == "success"
     timing = response.headers["Server-Timing"]
-    for stage in ("handler", "price_refresh", "refresh_config", "held_tickers", "refresh_check", "metrics"):
+    for stage in ("handler", "metrics"):
         assert f"{stage};dur=" in timing
 
 
@@ -2898,6 +2898,21 @@ def test_event_loop_lag_sampler_accounts_gc_pause_and_unregisters_callback(monke
     finally:
         sampler.stop()
     assert sampler._on_gc not in gc.callbacks
+
+
+def test_event_loop_lag_sampler_counts_a_collection_whose_stop_callback_has_not_run(monkeypatch):
+    import main
+
+    now = [10.0]
+    monkeypatch.setattr(main, "perf_counter", lambda: now[0])
+    sampler = main._EventLoopLagSampler(loop_thread_id=0)
+    before = sampler.gc_seconds
+    sampler._on_gc("start", {})
+    now[0] += 0.3
+    assert sampler.gc_seconds - before == pytest.approx(0.3)
+    sampler._on_gc("stop", {})
+    now[0] += 5
+    assert sampler.gc_seconds - before == pytest.approx(0.3)
 
 
 @pytest.mark.parametrize("sampled_as", ["loop thread", "other thread"])

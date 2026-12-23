@@ -970,17 +970,18 @@ def maybe_trigger_price_refresh(background_tasks: BackgroundTasks) -> None:
     becomes the real refresh cadence, capped by UI_PREFERENCES.REFRESH_RATE so it doesn't hammer
     Yahoo Finance on every call — the same needs_refresh pattern GET /api/market-pulse already
     uses for the live-ticking widget, extended here to cover every held ticker rather than only
-    ones rendered on screen."""
-    with measure_request_stage("refresh_config"):
-        refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
-    with measure_request_stage("held_tickers"):
-        tickers = held_tickers_lightweight()
-    with measure_request_stage("refresh_check"):
-        stale = tickers_needing_refresh(tickers, refresh_rate)
+    ones rendered on screen. The staleness check runs after the response too: the answer does not
+    depend on it, and it takes about a second while a previous refresh is still computing."""
+    background_tasks.add_task(_refresh_stale_held_prices)
+
+
+def _refresh_stale_held_prices() -> None:
+    refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
+    stale = tickers_needing_refresh(held_tickers_lightweight(), refresh_rate)
     if stale:
-        background_tasks.add_task(fetch_and_save_pulse, stale)
-        background_tasks.add_task(queue_portfolio_totals_refresh)
-        background_tasks.add_task(queue_holdings_list_refresh)
+        fetch_and_save_pulse(stale)
+        queue_portfolio_totals_refresh()
+        queue_holdings_list_refresh()
 
 
 @accounts_router.get("/accounts/portfolio-totals")
@@ -1011,8 +1012,7 @@ def api_accounts_list_with_metrics(background_tasks: BackgroundTasks):
 def api_holdings_list(background_tasks: BackgroundTasks):
     try:
         with measure_request_stage("handler"):
-            with measure_request_stage("price_refresh"):
-                maybe_trigger_price_refresh(background_tasks)
+            maybe_trigger_price_refresh(background_tasks)
             with persisted_fx_reads(), measure_request_stage("metrics"):
                 result = cached_holdings_list()
             return JSONResponse(content={"status": "success", **result})
