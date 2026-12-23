@@ -452,7 +452,7 @@ def equity_alert_tickers(enable_portfolio: bool, enable_watchlist: bool) -> list
 
 
 def get_alert_signal_rows(tickers: list) -> dict:
-    """stock_signals name, currency, score, ATR stop and price per ticker, for alert messages."""
+    """stock_signals name, currency, System Verdict, score, ATR stop and price per ticker."""
     if not tickers:
         return {}
     conn = None
@@ -460,7 +460,7 @@ def get_alert_signal_rows(tickers: list) -> dict:
         conn = get_connection()
         placeholders = ",".join("?" for _ in tickers)
         rows = conn.execute(
-            f"SELECT ticker, company_name, currency, composite_score, atr_stop_loss, current_price FROM stock_signals WHERE ticker IN ({placeholders})",
+            f"SELECT ticker, company_name, currency, overall_signal, composite_score, atr_stop_loss, current_price FROM stock_signals WHERE ticker IN ({placeholders})",
             list(tickers),
         ).fetchall()
         return {row["ticker"]: dict(row) for row in rows}

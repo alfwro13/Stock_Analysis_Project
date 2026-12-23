@@ -32,7 +32,7 @@ These principles sit under the operator's own policy and above any single signal
 
 ## 5. Valuation discipline
 
-- Price matters. Read Reverse DCF (what growth the price implies) and the fundamentals from `get_ticker_snapshot`, and the quality grade and composite score from the `find_candidates` or `screen_universe` row, and say whether the price leaves a margin of safety or already assumes the good outcome.
+- Price matters. Read Reverse DCF (what growth the price implies) and the fundamentals from `get_ticker_snapshot`, the composite score from it or from a discovery row, and the quality grade from the `find_candidates` or `screen_universe` row, and say whether the price leaves a margin of safety or already assumes the good outcome.
 - A great company at a stretched price can still be a poor buy; say "watch, buy below X" when that is the honest answer.
 
 ## 6. A dip or a broken story

@@ -3,22 +3,23 @@ from typing import Any, Optional
 from accounts import portfolio_metrics_engine
 from accounts.accounts_engine import newest_quote_epoch, oldest_quote_epoch, quote_epochs
 from constants import MCP_WEEK_CHANGE_SESSIONS, MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
+from db.helpers import get_alert_signal_rows
 from helpers.price_history_helpers import LAGGING_PRICE_MAX_BARS, session_window_change_pct
 from helpers.portfolio_service import persisted_fx_reads
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_synthetic_ticker
 
-from ..envelope import FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, REVERSE_DCF_COLUMNS_UNITS, envelope, iso_utc, rounded, split_units, without_nulls
+from ..envelope import COMPOSITE_SCORE_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, REVERSE_DCF_COLUMNS_UNITS, SCORE_PLACES, envelope, iso_utc, rounded, split_units, without_nulls
 from ..prices import refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason
 from ..scope import ACCOUNT_ALL, AccountArg, ghostfolio_scope_ids, resolve_scope
 from ..server import READ_ONLY, server
 
 _HOLDING_UNITS = {
-    "tickers": "market data once per held ticker (keyed by ticker), shared by every account holding it; a key left out is null (not available), never zero",
+    "tickers": "market data once per held ticker (keyed by ticker); a key left out is null (not available), never zero",
     "accounts": "one entry per Trading account (scope_id, account_name) with its positions: shares, cost, value, P/L, allocation, dividends and Position Targets of that account; each position's ticker keys into tickers; a key left out is null",
     "amounts": "BASE_CURRENCY (base_currency) unless a field says otherwise",
     "market_price": "latest cached quote in market_price_currency (GBp = pence, not pounds)",
-    "market_price_in_base_currency": "market_price in the base currency; null without a usable FX rate",
+    "market_price_in_base_currency": "null without a usable FX rate",
     "average_buy_price": "base currency per share",
     "gain_pct": "percent versus total_investment",
     "allocation_pct": "percent of its own account's equity (an account's positions add to 100), not of the whole portfolio (get_xray has that)",
@@ -27,8 +28,9 @@ _HOLDING_UNITS = {
     "week_change_pct": f"percent over the last {MCP_WEEK_CHANGE_SESSIONS} sessions: to the stored close equal to market_price when stored history ends there or up to {LAGGING_PRICE_MAX_BARS} bars later (week_change_is_live false); from today's open until today's bar is stored at market_price, from the close {MCP_WEEK_CHANGE_SESSIONS} sessions before today to market_price (week_change_is_live true); when market_price is the session after the last stored close (its previous close is that close), from the close {MCP_WEEK_CHANGE_SESSIONS} sessions before it (week_change_is_live true); likewise when the last stored bar is market_price's own session at a provisional close; otherwise null (named in missing)",
     "week_change_is_live": "true when week_change_pct runs to a market_price not yet in stored history (live quote, today's close before its bar is stored at it, or a fund NAV one session ahead of stored history); left out with week_change_pct",
     "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended hours only, never mixed into market_price or day_change; omitted outside those windows and always for LSE",
-    "extended_hours_as_of": "UTC time of the extended-hours tick itself (Yahoo preMarketTime / postMarketTime), not the fetch time; omitted without a tick or time",
+    "extended_hours_as_of": "UTC time of the extended-hours tick itself, not the fetch time; omitted without one",
     "implied_fcf_cagr/expectation_gap/dcf_verdict/dcf_long_term_verdict": REVERSE_DCF_COLUMNS_UNITS,
+    "overall_signal/composite_score": f"System Verdict and its {COMPOSITE_SCORE_UNITS}",
     "position_targets": "low_limit (buy) and high_limit (sell) Position Target prices in market_price_currency (GBp = pence); each limit and the whole key omitted when unset; change_position_target sets or clears them",
     "priced_at_cost": "present (true) only when no usable price or FX rate exists; market_value, gain_value, gain_pct and allocation_pct are then left out",
     "market_price_as_of": "UTC time of the quote behind market_price; left out for Treasury Bills, Pension and unpriced tickers",
@@ -36,8 +38,8 @@ _HOLDING_UNITS = {
 }
 
 
-def _ticker_block(h: dict, week: Optional[tuple], dcf: Optional[dict], quote_epoch: Optional[float]) -> dict:
-    dcf = dcf or {}
+def _ticker_block(h: dict, week: Optional[tuple], dcf: Optional[dict], quote_epoch: Optional[float], signal: Optional[dict]) -> dict:
+    dcf, signal = dcf or {}, signal or {}
     return without_nulls({
         "company_name": h["company_name"], "asset_class": h["asset_class"],
         "market_price": rounded(h["market_price"], PRICE_PLACES), "market_price_currency": h["market_price_currency"],
@@ -50,6 +52,7 @@ def _ticker_block(h: dict, week: Optional[tuple], dcf: Optional[dict], quote_epo
         "extended_hours_as_of": None if h["extended_quote_time"] is None else iso_utc(h["extended_quote_time"]),
         "implied_fcf_cagr": rounded(dcf.get("implied_fcf_cagr"), FRACTION_PLACES), "expectation_gap": rounded(dcf.get("expectation_gap"), FRACTION_PLACES),
         "dcf_verdict": dcf.get("verdict"), "dcf_long_term_verdict": dcf.get("long_term_verdict"),
+        "overall_signal": signal.get("overall_signal"), "composite_score": rounded(signal.get("composite_score"), SCORE_PLACES),
     })
 
 
@@ -68,12 +71,12 @@ def _position(h: dict) -> dict:
     })
 
 
-def _holdings_data(rows: list, week: dict, reverse_dcf: dict, epochs: dict) -> dict:
+def _holdings_data(rows: list, week: dict, reverse_dcf: dict, epochs: dict, signals: dict) -> dict:
     tickers = {}
     accounts = {}
     for h in rows:
         if h["ticker"] not in tickers:
-            tickers[h["ticker"]] = _ticker_block(h, week.get(h["ticker"]), reverse_dcf.get(h["ticker"]), epochs.get(h["ticker"]))
+            tickers[h["ticker"]] = _ticker_block(h, week.get(h["ticker"]), reverse_dcf.get(h["ticker"]), epochs.get(h["ticker"]), signals.get(h["ticker"]))
         scope_id = f"acct:{h['account_id']}"
         account = accounts.setdefault(scope_id, {"scope_id": scope_id, "account_name": h["account_name"], "positions": []})
         account["positions"].append(_position(h))
@@ -118,7 +121,7 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
     stale = stale_holding_tickers(rows)
     tickers = sorted({r["ticker"] for r in rows})
     return envelope(
-        {"account": scope, **_holdings_data(rows, week, reverse_dcf, quote_epochs(tickers))},
+        {"account": scope, **_holdings_data(rows, week, reverse_dcf, quote_epochs(tickers), get_alert_signal_rows(tickers))},
         as_of=newest_quote_epoch(tickers, skip_daily_priced=True),
         freshness_as_of=oldest_quote_epoch(tickers, skip_daily_priced=True),
         units=_INLINE_UNITS,

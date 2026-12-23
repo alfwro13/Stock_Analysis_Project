@@ -846,15 +846,15 @@ class TestGetAlertSignalRows:
         conn = _conn()
         try:
             conn.execute(
-                "INSERT INTO stock_signals (ticker, company_name, currency, composite_score, atr_stop_loss, current_price) "
-                "VALUES ('ZZALRT', 'Alert Co', 'USD', 71.5, 9.5, 10.0)"
+                "INSERT INTO stock_signals (ticker, company_name, currency, overall_signal, composite_score, atr_stop_loss, current_price) "
+                "VALUES ('ZZALRT', 'Alert Co', 'USD', 'BUY', 71.5, 9.5, 10.0)"
             )
             conn.commit()
         finally:
             conn.close()
         rows = db_helpers.get_alert_signal_rows(["ZZALRT", "ZZALRTNONE"])
         assert rows == {"ZZALRT": {
-            "ticker": "ZZALRT", "company_name": "Alert Co", "currency": "USD",
+            "ticker": "ZZALRT", "company_name": "Alert Co", "currency": "USD", "overall_signal": "BUY",
             "composite_score": 71.5, "atr_stop_loss": 9.5, "current_price": 10.0,
         }}
 

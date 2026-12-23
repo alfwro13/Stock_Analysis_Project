@@ -178,6 +178,16 @@ class TestGetAlerts:
         assert len(part["rows"]) == MCP_ALERTS_SUMMARY_ROWS and part["truncated"] is True
         assert part["phase_counts"] == {"BULL_TRAP_RISK": MCP_ALERTS_SUMMARY_ROWS + 2}
 
+    def test_held_tickers_come_first_and_survive_the_cap(self, mcp_client, alert_tables):
+        for index in range(MCP_ALERTS_SUMMARY_ROWS + 5):
+            _trap(f"ZZAL{index:03d}", "ACTIVE_SELLOFF", _ago(minutes=5))
+        _trap("ZZALH1", "BEAR_TRAP_RISK", _ago(minutes=5))
+        _trap("ZZALH2", "BULL_TRAP_RISK", _ago(minutes=5))
+        with patch("mcp_server.tools.get_alerts.get_portfolio_tickers", return_value=["ZZALH1", "ZZALH2"]):
+            rows = self._alerts(mcp_client)["data"]["trap_monitor"]["rows"]
+        assert [(r["ticker"], r["held"]) for r in rows[:2]] == [("ZZALH2", True), ("ZZALH1", True)]
+        assert len(rows) == MCP_ALERTS_SUMMARY_ROWS and not any("held" in r for r in rows[2:])
+
     def test_trap_monitor_phase_counts_cover_every_flagged_ticker_by_phase(self, mcp_client, alert_tables):
         _trap("ZZALA", "ACTIVE_SELLOFF", _ago(minutes=5))
         _trap("ZZALB", "BULL_TRAP_RISK", _ago(minutes=5))

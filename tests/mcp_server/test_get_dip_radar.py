@@ -98,7 +98,7 @@ class TestGetDipRadar:
         rows = {r["ticker"]: r for r in data["data"]["monitors"]}
         assert rows["ZZDA"]["started_by"] == "mcp" and rows["ZZDA"]["change_id"] == "STARTAAAAA" and rows["ZZDA"]["alert_armed"] is True
         assert rows["ZZDA"]["last_fired_at"] is None and rows["ZZDA"]["started"] == "2026-12-01" and rows["ZZDA"]["expires"] == "2026-12-05"
-        assert rows["ZZDB"]["started_by"] == "you" and rows["ZZDB"]["change_id"] is None and rows["ZZDB"]["alert_armed"] is False
+        assert rows["ZZDB"]["started_by"] == "operator" and rows["ZZDB"]["change_id"] is None and rows["ZZDB"]["alert_armed"] is False
         assert rows["ZZDB"]["last_fired_at"] == "2026-12-02T14:00:00Z" and rows["ZZDB"]["scan"] is None
         assert rows["ZZDA"]["scan"] == {
             "at": "2026-12-02T14:55:00Z", "price": 10.5, "score": 70, "bottoming": True, "reasons": ["deep sell-off"], "rsi": 21.5,
@@ -345,14 +345,14 @@ class TestGetAlertsDipRadarFields:
         mcp = rows["🎯 Dip Radar | ZZAL @ 10.5 | Score: 70/100 | MCP monitor (key #7 (Desk)) — deep"]
         assert mcp["ticker"] == "ZZAL" and mcp["monitor"] == {"started_by": "mcp", "change_id": "ALERTSTART"}
         operator = rows["🎯 Dip Radar | ZZOP @ 5 | Score: 66/100 — deep"]
-        assert operator["ticker"] == "ZZOP" and operator["monitor"] == {"started_by": "you", "change_id": None}
+        assert operator["ticker"] == "ZZOP" and operator["monitor"] == {"started_by": "operator", "change_id": None}
         assert "ticker" not in rows["Plain Earnings text"] and "monitor" not in rows["Plain Earnings text"]
         assert "ticker" not in rows["🎯 Dip Radar | not parsable"]
 
 
 class TestAlertTicker:
     def test_parses_the_fixed_formats(self):
-        assert alert_ticker("🎯 Dip Radar | BRK-B @ 1 | Score: 70/100 — x") == ("BRK-B", "you")
+        assert alert_ticker("🎯 Dip Radar | BRK-B @ 1 | Score: 70/100 — x") == ("BRK-B", "operator")
         assert alert_ticker("🎯 Dip Radar | VOD.L @ 1 | Score: 70/100 | MCP monitor — x") == ("VOD.L", "mcp")
 
     @pytest.mark.parametrize("text", [None, "", "Dip Radar | X @ 1", "🎯 Dip Radar | no at sign here"])
