@@ -14,7 +14,7 @@ from db.database import get_connection
 from helpers.fundamentals_helpers import calculate_altman_z_score, calculate_beneish_m_score, calculate_piotroski_f_score, with_total_revenue
 from data_sources.yahoo_engine import yahoo_engine
 from time_engine import parse_stored_utc
-from utils import load_fundamentals_dump, normalize_currency_bucket, safe_ticker_filename
+from utils import load_fundamentals_dump, normalize_currency_bucket, safe_ticker_filename, write_text_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ def has_yahoo_statements(ticker: str) -> bool:
 
 
 def fetch_statements(ticker: str, now_utc: datetime) -> bool:
-    """Writes the annual statements file; False when Yahoo has no annual balance sheet (the stored file is kept)."""
+    """Writes the annual statements file; False when Yahoo has no annual balance sheet, or left out a statement the stored file has (a failed request reads as an empty one); the stored file is then kept."""
     safe_ticker = safe_ticker_filename(ticker)
     if not safe_ticker:
         return False
@@ -68,9 +68,13 @@ def fetch_statements(ticker: str, now_utc: datetime) -> bool:
         "financials":    {str(k): v for k, v in fin.to_dict().items()} if fin is not None else {},
         "cashflow":      {str(k): v for k, v in cf.to_dict().items()}  if cf is not None else {},
     }
-    FORENSIC_DIR.mkdir(parents=True, exist_ok=True)
-    with open(FORENSIC_DIR / f"{safe_ticker}.json", 'w') as f:
-        json.dump(payload, f, default=str)
+    path = FORENSIC_DIR / f"{safe_ticker}.json"
+    if path.exists() and not (payload["financials"] and payload["cashflow"]):
+        stored = json.loads(path.read_text())
+        if any(stored.get(part) and not payload[part] for part in ("financials", "cashflow")):
+            logger.warning("[%s] Yahoo returned incomplete annual statements; the stored ones are kept.", ticker)
+            return False
+    write_text_atomic(path, json.dumps(payload, default=str))
     return True
 
 

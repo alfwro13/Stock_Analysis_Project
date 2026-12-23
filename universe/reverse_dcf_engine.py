@@ -3,6 +3,7 @@
 import logging
 import os
 import statistics
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
 
@@ -10,11 +11,14 @@ from helpers import fundamentals_helpers as fh
 from config import FUNDAMENTALS_DIR, load_config
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
 from data_sources import statements, yields
+from data_sources.yahoo_transport import yahoo_rate_limit_trips
 from db.database import get_connection
 from db.helpers import get_portfolio_watchlist_tickers
 from utils import (
     contained_ticker_path,
     fundamentals_dump_age,
+    ignored_tickers_set,
+    is_excluded_from_yahoo_fetch,
     load_fundamentals_dump,
     normalize_currency_bucket,
     normalize_ticker,
@@ -37,6 +41,8 @@ STATUS_REASONS = {
     STATUS_FX_UNAVAILABLE: "No usable exchange rate between the quote and reporting currencies.",
     STATUS_OUT_OF_RANGE: "The price implies growth outside -50% to +150% a year.",
 }
+
+FCF_CONTRADICTED = "Yahoo's free cash flow is higher than its operating cash flow, which cannot be right, and the annual statements give no usable three-year average to use instead."
 
 ANCHOR_FCF = "fcf_cagr"
 ANCHOR_REVENUE = "revenue_cagr"
@@ -161,7 +167,7 @@ def sector_target_margins(infos: dict) -> dict:
     for info in infos.values():
         if _not_applicable(info):
             continue
-        fcf, revenue, sector = info.get("freeCashflow"), info.get("totalRevenue"), info.get("sector")
+        fcf, revenue, sector = fh.usable_ttm_fcf(info), info.get("totalRevenue"), info.get("sector")
         if sector and fcf and revenue and fcf > 0 and revenue > 0:
             margins.setdefault(sector, []).append(fcf / revenue)
     return {s: statistics.median(m) for s, m in margins.items() if len(m) >= fh.REVERSE_DCF_MIN_SECTOR_PEERS}
@@ -215,14 +221,18 @@ def evaluate(
     elif revenue_cagr is not None:
         row["historical_cagr"], row["anchor_type"] = revenue_cagr, ANCHOR_REVENUE
 
-    ttm_fcf, ttm_revenue = info.get("freeCashflow"), info.get("totalRevenue")
+    ttm_fcf, ttm_revenue = fh.usable_ttm_fcf(info), info.get("totalRevenue")
+    contradicted = ttm_fcf is None and info.get("freeCashflow") is not None
     if ttm_fcf is not None and ttm_revenue:
         row["current_margin"] = ttm_fcf / ttm_revenue
+    elif contradicted and history["margins"]:
+        row["current_margin"] = history["margins"][-1]
     statement_revenue = history["revenue"][-1] if history["revenue"] and history["revenue"][-1] > 0 else ttm_revenue
     fcf_base, base_type = fh.choose_fcf_base(ttm_fcf, statement_revenue, history["margins"])
     if fcf_base is None:
-        row["status"] = STATUS_NEGATIVE_FCF if ttm_fcf is not None else STATUS_INSUFFICIENT
-        row["na_reason"] = STATUS_REASONS[row["status"]]
+        negative = row["current_margin"] <= 0 if contradicted and history["margins"] else ttm_fcf is not None
+        row["status"] = STATUS_NEGATIVE_FCF if negative else STATUS_INSUFFICIENT
+        row["na_reason"] = FCF_CONTRADICTED if contradicted and not negative else STATUS_REASONS[row["status"]]
         _revenue_fallback(row, history, market_cap, ttm_revenue, sector_margin)
         return row
 
@@ -334,9 +344,47 @@ def _load_infos(scope) -> tuple:
     return infos, stale
 
 
+def _refresh_statements(infos: dict) -> None:
+    """Fetches the annual statements the normalised base needs where the TTM free cash flow is unusable, and keeps those files fresh. Tickers of the nightly set belong to the Forensic Quarterly Data Fetch once they have a file. Stops at the first Yahoo rate limit; the rest stay due for the next run."""
+    from data_engine import DataEngine
+    from universe import forensic_engine
+    from universe.profile_engine import load_blacklist
+
+    nightly = set(DataEngine().get_all_tickers())
+    blacklist, ignored = load_blacklist(), ignored_tickers_set()
+    now_utc = datetime.now(timezone.utc)
+    due = []
+    for ticker, info in infos.items():
+        stored = forensic_engine.has_yahoo_statements(ticker)
+        contradicted = info.get("freeCashflow") is not None and fh.usable_ttm_fcf(info) is None
+        if _not_applicable(info) or not (contradicted or stored) or (stored and ticker in nightly):
+            continue
+        if ticker in blacklist or is_excluded_from_yahoo_fetch(ticker, ignored) or forensic_engine.statements_are_fresh(ticker, now_utc):
+            continue
+        due.append(ticker)
+    trips = yahoo_rate_limit_trips()
+    fetched = 0
+    for ticker in sorted(due, key=lambda t: (t not in nightly, t)):
+        try:
+            fetched += forensic_engine.fetch_statements(ticker, now_utc)
+        except Exception as e:
+            logger.warning("[%s] Annual statements fetch for the Reverse DCF failed: %s", ticker, e)
+        if yahoo_rate_limit_trips() != trips:
+            logger.warning("Annual statements fetch for the Reverse DCF stopped at a Yahoo rate limit; the rest are fetched next run.")
+            break
+        time.sleep(0.5)
+    if due:
+        logger.info("Reverse DCF: annual statements fetched for %d of %d due ticker(s).", fetched, len(due))
+
+
 def run_reverse_dcf(tickers: Optional[list] = None) -> dict:
     """Recompute every ticker with a dump; a dump past FUNDAMENTALS_MAX_AGE_DAYS leaves its stored row untouched, and rows for tickers out of scope are deleted. Given tickers, only their rows are written, against sector medians over the whole scope."""
     infos, stale = _load_infos(tickers if tickers is not None else _scope())
+    if tickers is None:
+        try:
+            _refresh_statements(infos)
+        except Exception:
+            logger.error("Reverse DCF: could not refresh the annual statements.", exc_info=True)
     sector_infos = infos if tickers is None else {**_load_infos(_scope())[0], **infos}
 
     sector_margins = sector_target_margins(sector_infos)

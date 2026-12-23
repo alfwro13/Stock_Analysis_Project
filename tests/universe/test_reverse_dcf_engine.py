@@ -121,6 +121,95 @@ class TestInsufficientData:
         assert row["implied_fcf_cagr"] is None
 
 
+class TestFreeCashFlowAboveOperatingCashFlow:
+    HISTORY = _history(fcf=[60, 70, 80], revenue=[1000, 1000, 1000], margins=[0.06, 0.07, 0.08])
+
+    @pytest.mark.parametrize("operating", [99.0, 0.0, -20.0])
+    def test_the_three_year_base_replaces_it_even_inside_the_lumpy_band(self, operating):
+        row = _evaluate(_info(operatingCashflow=operating), self.HISTORY)
+        assert row["status"] == eng.STATUS_OK
+        assert (row["fcf_base"], row["fcf_base_type"]) == (pytest.approx(70.0), "normalised_3y")
+        assert row["current_margin"] == pytest.approx(0.08)
+
+    @pytest.mark.parametrize("operating", [100.0, 150.0, None])
+    def test_a_consistent_or_unknown_operating_cash_flow_keeps_the_trailing_figure(self, operating):
+        row = _evaluate(_info(operatingCashflow=operating), self.HISTORY)
+        assert (row["fcf_base"], row["fcf_base_type"]) == (100.0, "ttm")
+
+    @pytest.mark.parametrize("history", [_history(), _history(margins=[0.05, 0.06]), _history(margins=[-0.2, -0.1, 0.05])])
+    def test_without_a_three_year_base_there_is_no_verdict_and_its_own_reason(self, history):
+        row = _evaluate(_info(operatingCashflow=50.0), history, sector_margin=0.1)
+        assert row["status"] == eng.STATUS_INSUFFICIENT
+        assert row["na_reason"] == eng.FCF_CONTRADICTED
+        assert row["verdict"] is None and row["fcf_base"] is None
+
+    def test_negative_annual_margins_make_it_a_negative_cash_flow_company(self):
+        row = _evaluate(_info(operatingCashflow=-50.0), _history(margins=[-0.3, -0.2, -0.1]), sector_margin=0.1)
+        assert row["status"] == eng.STATUS_NEGATIVE_FCF
+        assert row["na_reason"] == eng.STATUS_REASONS[eng.STATUS_NEGATIVE_FCF]
+        assert row["current_margin"] == pytest.approx(-0.1)
+
+    def test_a_negative_trailing_figure_is_kept(self):
+        row = _evaluate(_info(freeCashflow=-30.0, operatingCashflow=-50.0), sector_margin=0.1)
+        assert row["status"] == eng.STATUS_NEGATIVE_FCF and row["current_margin"] == pytest.approx(-0.03)
+
+    def test_it_is_left_out_of_the_sector_median(self):
+        infos = {f"ZZM{i}": _info(freeCashflow=100.0, operatingCashflow=150.0) for i in range(5)}
+        infos["ZZMBAD"] = _info(freeCashflow=900.0, operatingCashflow=100.0)
+        assert eng.sector_target_margins(infos) == {"Technology": pytest.approx(0.1)}
+        del infos["ZZM0"]
+        assert eng.sector_target_margins(infos) == {}
+
+
+class TestStatementsRefresh:
+    BAD = {"operatingCashflow": 50.0}
+
+    def _run(self, infos, stored=(), fresh=(), nightly=(), fetch=None, trips=None, blacklist=()):
+        from universe import forensic_engine
+        calls = []
+
+        def _fetch(ticker, _now):
+            calls.append(ticker)
+            return fetch(ticker) if fetch else True
+
+        with patch("data_engine.DataEngine") as engine, \
+             patch.object(forensic_engine, "has_yahoo_statements", side_effect=lambda t: t in stored), \
+             patch.object(forensic_engine, "statements_are_fresh", side_effect=lambda t, _n: t in fresh), \
+             patch.object(forensic_engine, "fetch_statements", side_effect=_fetch), \
+             patch("universe.profile_engine.load_blacklist", return_value=set(blacklist)), \
+             patch.object(eng, "yahoo_rate_limit_trips", side_effect=trips or (lambda: 0)), \
+             patch.object(eng.time, "sleep"):
+            engine.return_value.get_all_tickers.return_value = list(nightly)
+            eng._refresh_statements(infos)
+        return calls
+
+    def test_only_due_tickers_are_fetched(self):
+        bad = _info(**self.BAD)
+        infos = {
+            "ZZNEW": bad, "ZZFRESH": bad, "ZZOLD": _info(), "ZZFINE": _info(), "ZZHELD": bad, "ZZHELDNEW": bad,
+            "ZZBANK": _info(sector="Financial Services", **self.BAD), "ZZBLACK": bad,
+        }
+        calls = self._run(infos, stored=("ZZFRESH", "ZZOLD", "ZZHELD"), fresh=("ZZFRESH",),
+                          nightly=("ZZHELD", "ZZHELDNEW"), blacklist=("ZZBLACK",))
+        assert calls == ["ZZHELDNEW", "ZZNEW", "ZZOLD"]
+
+    def test_the_nightly_set_is_fetched_first(self):
+        bad = _info(**self.BAD)
+        assert self._run({"ZZA": bad, "ZZB": bad}, nightly=("ZZB",)) == ["ZZB", "ZZA"]
+
+    def test_a_failing_ticker_does_not_stop_the_rest(self):
+        def fetch(ticker):
+            if ticker == "ZZA":
+                raise OSError("disk")
+            return True
+        bad = _info(**self.BAD)
+        assert self._run({"ZZA": bad, "ZZB": bad}, fetch=fetch) == ["ZZA", "ZZB"]
+
+    def test_it_stops_at_a_rate_limit(self):
+        bad = _info(**self.BAD)
+        assert self._run({"ZZA": bad, "ZZB": bad}, trips=iter([0, 1]).__next__) == ["ZZA"]
+
+
 class TestCurrency:
     def test_gbp_pence_quote_with_gbp_financials_keeps_market_cap(self):
         calls = []
@@ -391,6 +480,25 @@ class TestRunReverseDcf:
         assert summary["stale"] == 1 and summary["written"] == 0
         row = _stored("ZZDCFSTALE")
         assert row["status"] == "sentinel" and row["computed_at"] == "2020-01-01 00:00:00"
+
+    def test_the_full_run_uses_statements_it_has_just_fetched(self, dirs):
+        fundamentals, _ = dirs
+        _write_dump(fundamentals, "ZZDCFBADFCF", _info(operatingCashflow=50.0))
+        fetched = []
+        series = ({"2023-12-31": 60.0, "2024-12-31": 70.0, "2025-12-31": 80.0}, {f"{y}-12-31": 1000.0 for y in (2023, 2024, 2025)})
+        with patch.object(eng, "_scope", return_value=["ZZDCFBADFCF"]), \
+             patch.object(eng, "_refresh_statements", side_effect=lambda infos: fetched.extend(infos)), \
+             patch.object(eng, "_yahoo_series", side_effect=lambda t: series if fetched else ({}, {})):
+            eng.run_reverse_dcf()
+        assert fetched == ["ZZDCFBADFCF"]
+        assert _stored("ZZDCFBADFCF")["fcf_base_type"] == "normalised_3y"
+
+    def test_a_single_ticker_run_fetches_nothing(self, dirs):
+        fundamentals, _ = dirs
+        _write_dump(fundamentals, "ZZDCFONE", _info(operatingCashflow=50.0))
+        with patch.object(eng, "_refresh_statements") as refresh, patch.object(eng, "_scope", return_value=["ZZDCFONE"]):
+            eng.run_reverse_dcf(["ZZDCFONE"])
+        refresh.assert_not_called()
 
     def test_explicit_tickers_do_not_prune(self, dirs):
         _seed_row("ZZDCFOUT")

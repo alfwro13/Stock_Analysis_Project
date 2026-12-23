@@ -46,7 +46,7 @@ _UNITS = {
     "implied_fcf_cagr": IMPLIED_FCF_CAGR_UNITS,
     "expectation_gap": EXPECTATION_GAP_UNITS,
     "dcf_verdict": DCF_VERDICT_UNITS,
-    "implied_revenue_cagr": "fraction: the yearly revenue growth that delivers the implied free-cash-flow growth at the target margin; only for negative free cash flow, else omitted",
+    "implied_revenue_cagr": "fraction: the yearly revenue growth that delivers the implied free-cash-flow growth at the target margin; only for negative or unusable free cash flow, else omitted",
     "price_date": "date of the row's price and technicals, only on a row older than as_of",
     "as_of": "date of the newest price/technical row behind the screen (nightly Quant Scan); fundamentals refresh weekly",
 }

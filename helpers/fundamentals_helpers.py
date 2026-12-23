@@ -733,6 +733,14 @@ def long_term_cagr(values: list) -> Optional[float]:
     return (last / first) ** (1 / (len(values) - LONG_TERM_AVERAGED_YEARS)) - 1
 
 
+def usable_ttm_fcf(info: dict) -> Optional[float]:
+    """Yahoo's TTM free cash flow, or None when it is positive and above the operating cash flow: it is operating cash flow minus capital spending, so one of the two is wrong and nothing says which."""
+    fcf, operating = info.get("freeCashflow"), info.get("operatingCashflow")
+    if fcf is not None and fcf > 0 and operating is not None and fcf > operating:
+        return None
+    return fcf
+
+
 def choose_fcf_base(ttm_fcf: Optional[float], revenue: Optional[float], margins: list) -> tuple:
     """(base, 'ttm' | 'normalised_3y') or (None, None): the median of the last three yearly FCF margins x `revenue` replaces a non-positive or lumpy TTM FCF; `revenue` must come from the statements the margins were measured on."""
     recent = margins[-REVERSE_DCF_NORMALISED_PERIODS:]

@@ -3,6 +3,6 @@
     <span class="data-value">{{ dcf.implied_revenue }}</span>
 </div>
 <div class="data-row">
-    <span class="data-label"><abbr title="The free cash flow margin the revenue fallback assumes the company reaches by year 10, compared with today's margin.">Target Margin:</abbr></span>
+    <span class="data-label"><abbr title="The free cash flow margin the revenue fallback assumes the company reaches by year 10, compared with the current margin (the latest annual one when the trailing figure cannot be used).">Target Margin:</abbr></span>
     <span class="data-value">{{ dcf.target_margin }}{% if dcf.target_margin_label %} ({{ dcf.target_margin_label }}){% endif %}; current {{ dcf.current_margin }}</span>
 </div>
