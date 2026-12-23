@@ -643,6 +643,21 @@ class TestResumeInterruptedScans:
             assert kwargs.get('scan_type') == 'tail_risk_universe'
             assert kwargs.get('stored_only') is True
 
+    def test_tail_risk_universe_resumes_beside_an_interrupted_universe_quant_scan(self):
+        """The universe Quant Scan runs no Tail Risk scan, so its own resume leaves an interrupted one behind."""
+        _seed_scan_state('universe', 'IN_PROGRESS', last_ticker='VOD.L')
+        _seed_scan_state('tail_risk_universe', 'IN_PROGRESS', last_ticker='VOD.L')
+        with (
+            patch("scheduling.scheduler_jobs._run_tracked_job") as mock_scan,
+            patch("scheduling.scheduler_jobs.run_tail_risk_scan") as mock_tr,
+        ):
+            resume_interrupted_scans()
+            _wait_for_call(mock_tr)
+            _wait_for_call(mock_scan)
+            mock_scan.assert_called_once()
+            mock_tr.assert_called_once()
+            assert mock_tr.call_args.kwargs == {'scan_type': 'tail_risk_universe', 'stored_only': True}
+
     def test_tail_risk_daily_completed_does_not_redispatch(self):
         _seed_scan_state('daily', 'COMPLETED')
         _seed_scan_state('tail_risk_daily', 'COMPLETED')

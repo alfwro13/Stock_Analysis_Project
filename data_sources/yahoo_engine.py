@@ -4,6 +4,7 @@ import html
 import logging
 import re
 import threading
+import warnings
 import math
 import xml.etree.ElementTree as ET
 from collections import namedtuple
@@ -26,6 +27,9 @@ from notifications.notification_engine import notify
 from utils import measure_request_stage, publisher_from_url, repair_feed_summary
 
 logger = logging.getLogger(__name__)
+
+# yfinance's unit-switch repair emits this on every repaired download; the result is correct until Python 3.16. Set after the import above: yfinance puts its own "default" DeprecationWarning filter in front when it is imported.
+warnings.filterwarnings("ignore", message=r"Bitwise inversion '~' on bool is deprecated", category=DeprecationWarning, module=r"yfinance\.")
 
 
 class _InMemoryTzCache:

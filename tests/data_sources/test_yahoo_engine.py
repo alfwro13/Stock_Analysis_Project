@@ -16,10 +16,13 @@ Coverage:
   TestSingleton            — module-level instance is shared
 """
 
+import subprocess
+import sys
 import time
 import threading
 from unittest.mock import MagicMock, patch, call
 from collections import namedtuple
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -2189,3 +2192,20 @@ class TestFxFallback:
         self.engine.get_fx_rate(self.PAIR)
         inverse = self.engine.get_cached_fx_rate("CHFSEK=X", refresh=False)
         assert YahooEngine.fx_source_label(inverse["stored_pair"]) == "LSE Data (London Strategic Edge)"
+
+
+def test_only_yfinances_bool_inversion_warning_is_ignored_once_the_engine_is_loaded():
+    """yfinance adds its own "default" DeprecationWarning filter when it is imported, so the filters are checked in a fresh process that imports the engine as the child jobs do."""
+    script = (
+        "import warnings\n"
+        "from data_sources import yahoo_engine\n"
+        "text = \"Bitwise inversion '~' on bool is deprecated and will be removed in Python 3.16\"\n"
+        "shown = []\n"
+        "warnings.showwarning = lambda message, category, filename, *rest: shown.append(filename)\n"
+        "warnings.warn_explicit(text, DeprecationWarning, 'history.py', 1534, module='yfinance.scrapers.history')\n"
+        "warnings.warn_explicit('Ticker.news is deprecated', DeprecationWarning, 'base.py', 1, module='yfinance.base')\n"
+        "print('shown:', shown)\n"
+    )
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120, cwd=Path(__file__).resolve().parents[2])
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert "shown: ['base.py']" in result.stdout

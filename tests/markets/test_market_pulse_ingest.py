@@ -692,6 +692,15 @@ class TestFallbackFreezesOutsideRegularSession:
         assert row["price"] == pytest.approx(100.0), "Pre/post-market tick overwrote the settled price"
         assert row["change_pts"] == pytest.approx(0.0)
 
+    def test_a_plain_us_ticker_is_not_judged_by_the_home_exchange(self):
+        """In London hours before the US open the only live tick of a US ticker is a pre-market one."""
+        _seed_cache(NORMAL_TICKER, 100.0, datetime.now(timezone.utc).timestamp() - 3600)
+        p1, p2 = _pulse_patches(NORMAL_TICKER, _flat_daily_df([98.0, 100.0]), _flat_live_df(115.0))
+        with p1, p2, patch("markets.market_pulse_write.is_exchange_open", side_effect=lambda exchange: exchange == "LSE"):
+            _mw.fetch_and_save_pulse([NORMAL_TICKER])
+
+        assert _read_cache(NORMAL_TICKER)["price"] == pytest.approx(100.0)
+
     def test_resumes_updating_once_regular_session_is_confirmed_open(self):
         """Same ticker, same failing snapshot — once the exchange is confirmed open again, the
         live feed is trusted again exactly as before this fix."""
