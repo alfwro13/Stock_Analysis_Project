@@ -52,7 +52,7 @@
     <div class="data-card">
         <h3>Model Inputs</h3>
         <div class="data-row">
-            <span class="data-label"><abbr title="Free cash flow the projection starts from. Normalised applies the 3-year median FCF margin to revenue when the latest year is unrepresentative.">FCF Base:</abbr></span>
+            <span class="data-label"><abbr title="Free cash flow the projection starts from. Normalised applies the 3-year median FCF margin to revenue when the latest year is unrepresentative, or the trailing figure is above the operating cash flow.">FCF Base:</abbr></span>
             <span class="data-value">{{ dcf.fcf_base }}{% if dcf.fcf_base_label %} ({{ dcf.fcf_base_label }}){% endif %}</span>
         </div>
         <div class="data-row">

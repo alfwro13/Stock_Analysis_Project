@@ -101,6 +101,43 @@ class TestFetchStatements:
             assert eng.fetch_statements("ZZFORKEEP", NOW) is False
         assert (forensic_dir / "ZZFORKEEP.json").read_text() == before
 
+    def test_a_statement_missing_from_the_answer_never_replaces_a_stored_one(self, forensic_dir):
+        full, path = (self._frame(),) * 3, forensic_dir / "ZZFORPART.json"
+        with patch.object(eng.yahoo_engine, "get_annual_financials", return_value=full):
+            assert eng.fetch_statements("ZZFORPART", NOW) is True
+        before = path.read_text()
+        for partial in ((self._frame(), None, self._frame()), (self._frame(), self._frame(), None)):
+            with patch.object(eng.yahoo_engine, "get_annual_financials", return_value=partial):
+                assert eng.fetch_statements("ZZFORPART", NOW) is False
+            assert path.read_text() == before
+
+    def test_a_statement_lost_to_a_rate_limit_is_not_stored(self, forensic_dir):
+        with patch.object(eng.yahoo_engine, "get_annual_financials", return_value=(self._frame(), self._frame(), None)), \
+             patch.object(eng, "yahoo_rate_limit_trips", side_effect=[0, 1]):
+            assert eng.fetch_statements("ZZFORLIMIT", NOW) is False
+        assert not (forensic_dir / "ZZFORLIMIT.json").exists()
+
+    def test_a_statement_refused_by_an_open_cooldown_is_not_stored(self, forensic_dir):
+        with patch.object(eng.yahoo_engine, "get_annual_financials", return_value=(self._frame(), self._frame(), None)), \
+             patch.object(eng, "yahoo_rate_limited", return_value=True):
+            assert eng.fetch_statements("ZZFORCOOL", NOW) is False
+        assert not (forensic_dir / "ZZFORCOOL.json").exists()
+
+    def test_a_stored_file_without_that_statement_is_still_refreshed(self, forensic_dir):
+        with patch.object(eng.yahoo_engine, "get_annual_financials", return_value=(self._frame(), self._frame(), None)):
+            assert eng.fetch_statements("ZZFORNOCF", NOW) is True
+            assert eng.fetch_statements("ZZFORNOCF", NOW) is True
+
+    def test_a_failed_write_keeps_the_stored_file(self, forensic_dir):
+        _write_statements(forensic_dir, "ZZFORATOMIC")
+        before = (forensic_dir / "ZZFORATOMIC.json").read_text()
+        with patch.object(eng.yahoo_engine, "get_annual_financials", return_value=(self._frame(), self._frame(), self._frame())), \
+             patch("pathlib.Path.replace", side_effect=OSError("disk full")), \
+             pytest.raises(OSError):
+            eng.fetch_statements("ZZFORATOMIC", NOW)
+        assert (forensic_dir / "ZZFORATOMIC.json").read_text() == before
+        assert [p.name for p in forensic_dir.iterdir()] == ["ZZFORATOMIC.json"]
+
 
 class TestNonEquityTickers:
     def test_lists_non_equity_profiles_only(self):
