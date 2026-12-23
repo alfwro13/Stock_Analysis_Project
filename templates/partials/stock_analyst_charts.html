@@ -1,0 +1,31 @@
+{% macro chart(wrapper_id, html) %}
+<div class="chart-wrapper mb-0" id="{{ wrapper_id }}">
+    <button class="fullscreen-btn" onclick="toggleFullscreen('{{ wrapper_id }}')">&#9638; Fullscreen</button>
+    {{ html | safe }}
+</div>
+{% endmacro %}
+{% macro empty(name) %}
+<p class="text-muted-small">{% if analyst_charts.refreshing %}The {{ name }} are being fetched from Yahoo Finance. Reload the page in a moment.{% else %}No {{ name }} available for this stock.{% endif %}</p>
+{% endmacro %}
+<h2><abbr title="What Wall Street analysts expect: earnings per share by quarter, how they rate the stock, and their 12-month price targets.">Analyst ratings &amp; estimates</abbr></h2>
+
+{% if analyst_charts.eps.html %}
+{{ chart('eps-estimates-wrapper', analyst_charts.eps.html) }}
+<p class="text-muted-small">Quarters are <abbr title="Q1 is the first quarter of the company's own financial year, which may not start in January. The year is the one the financial year ends in. Where Yahoo has no quarterly figures, the axis shows the month of each report instead.">fiscal quarters</abbr>. Source: {{ analyst_charts.eps.source }}</p>
+{% else %}
+{{ empty('EPS estimates') }}
+{% endif %}
+
+{% if analyst_charts.ratings.html %}
+{{ chart('analyst-ratings-wrapper', analyst_charts.ratings.html) }}
+<p class="text-muted-small">Based on <abbr title="Favourable is strong buy and buy, neutral is hold, unfavourable is sell and strong sell.">{{ analyst_charts.ratings.analysts }} analyst rating{{ '' if analyst_charts.ratings.analysts == 1 else 's' }}</abbr>. Source: Yahoo Finance, {{ analyst_charts.as_of }}</p>
+{% else %}
+{{ empty('analyst ratings') }}
+{% endif %}
+
+{% if analyst_charts.targets.html %}
+{{ chart('price-targets-wrapper', analyst_charts.targets.html) }}
+<p class="text-muted-small">{% if analyst_charts.targets.analysts %}{{ analyst_charts.targets.analysts }} analyst target{{ '' if analyst_charts.targets.analysts == 1 else 's' }}{% else %}Analyst targets{% endif %}, <abbr title="The three targets are evenly spaced so their labels stay readable; the lines do not show distances to scale.">not to scale</abbr>. Source: Yahoo Finance</p>
+{% else %}
+<p class="text-muted-small">No analyst price targets available for this stock.</p>
+{% endif %}

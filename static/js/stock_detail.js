@@ -502,17 +502,26 @@
     }
 
     // ─── Fullscreen Toggle ────────────────────────────────────────────────────────
-    // These three charts are server-rendered (visuals/ticker_charts.py's fig.to_html()), so
+    // These charts are server-rendered (visuals/ticker_charts.py's fig.to_html()), so
     // config.responsive never actually reacts to container size changes (rotation,
     // fullscreen) — width/height must be relayout'd explicitly, per AGENTS.md rule 18.
-    var _STOCK_CHART_IDS = ['intraday-wrapper', 'macro-wrapper', 'anomaly-wrapper', 'reverse-dcf-wrapper'];
+    var _STOCK_CHART_IDS = ['intraday-wrapper', 'macro-wrapper', 'anomaly-wrapper', 'reverse-dcf-wrapper',
+        'eps-estimates-wrapper', 'analyst-ratings-wrapper', 'price-targets-wrapper'];
     var _chartDefaultHeights = {};
+
+    // styles.css gives every Plotly div a 400px minimum on mobile; a shorter chart would leave a gap.
+    function _closedChartHeight(id) {
+        var height = _chartDefaultHeights[id];
+        return height && window.innerWidth <= 768 ? Math.max(height, 400) : height;
+    }
 
     function _captureChartDefaultHeights() {
         _STOCK_CHART_IDS.forEach(function (id) {
             var wrapper = document.getElementById(id);
             var plotEl = wrapper && wrapper.querySelector('.js-plotly-plot');
-            if (plotEl && plotEl.layout) _chartDefaultHeights[id] = plotEl.layout.height;
+            if (!plotEl || !plotEl.layout) return;
+            _chartDefaultHeights[id] = plotEl.layout.height;
+            if (_closedChartHeight(id) !== plotEl.layout.height) ChartFullscreen.relayoutForCurrentState(id, _stockChartOpts(id));
         });
     }
 
@@ -525,7 +534,7 @@
     function _stockChartOpts(wrapperId) {
         return {
             forceWidth: true,
-            getHeight: function () { return _chartDefaultHeights[wrapperId]; },
+            getHeight: function () { return _closedChartHeight(wrapperId); },
             onEnter: function (wrapper) {
                 var navbar = document.querySelector('.app-navbar');
                 var stickyCol = wrapper.closest('.detail-right-column');

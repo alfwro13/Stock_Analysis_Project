@@ -151,51 +151,6 @@ class TestRefreshYahoo:
             assert analyst.recent_actions(US, "2000-01-01") is None
 
 
-class TestShownActions:
-
-    def test_one_source_only_the_preferred_one(self):
-        seed_page(US)
-        seed(US, "finviz", firm="Finviz Bank")
-        seed(US, "yahoo", firm="Yahoo Bank")
-        with finviz_on(), patch(YAHOO_FETCH) as yahoo:
-            source, rows = analyst.shown_actions(US, 20)
-        assert source == "finviz" and [r["firm"] for r in rows] == ["Finviz Bank"]
-        yahoo.assert_not_called()
-
-    def test_yahoo_preferred_shows_only_yahoo(self):
-        seed(US, "finviz", firm="Finviz Bank")
-        seed(US, "yahoo", firm="Yahoo Bank")
-        with finviz_on(False):
-            source, rows = analyst.shown_actions(US, 20)
-        assert source == "yahoo" and [r["firm"] for r in rows] == ["Yahoo Bank"]
-
-    def test_falls_back_to_the_other_source_when_the_preferred_one_has_no_rows(self):
-        seed(US, "finviz", firm="Finviz Bank")
-        with finviz_on(False):
-            assert analyst.shown_actions(US, 20)[0] == "finviz"
-        seed_page(US)
-        seed(UK, "yahoo", firm="Yahoo Bank")
-        with finviz_on():
-            assert analyst.shown_actions(UK, 20)[0] == "yahoo"
-
-    def test_preferred_finviz_without_rows_falls_back_to_yahoo(self):
-        seed_page(US)
-        seed(US, "yahoo", firm="Yahoo Bank")
-        with finviz_on():
-            source, rows = analyst.shown_actions(US, 20)
-        assert source == "yahoo" and len(rows) == 1
-
-    def test_nothing_stored(self):
-        with finviz_on(False):
-            assert analyst.shown_actions(US, 20) == (None, [])
-
-    def test_limit_keeps_the_newest(self):
-        for day, firm in ((3, "Old"), (1, "New")):
-            seed(US, "yahoo", firm=firm, date=(NOW - timedelta(days=day)).date().isoformat())
-        with finviz_on(False):
-            assert [r["firm"] for r in analyst.shown_actions(US, 1)[1]] == ["New"]
-
-
 class TestTexts:
 
     @pytest.mark.parametrize("action, expected", [

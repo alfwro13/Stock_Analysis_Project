@@ -398,10 +398,10 @@
                             <p class="info-text mt-15">&#8505;&#65039; Post-Earnings: The report was recently released on {{ stock.next_earnings_date }}. Volatility may still be settling.</p>
                         {% endif %}
                     {% endif %}
-                    {% if earnings.upcoming and (earnings.upcoming.timing or earnings.upcoming.eps_est) %}
+                    {% if earnings and (earnings.timing or earnings.eps_est) %}
                     <p class="text-muted-desc mt-0">
-                        {% if earnings.upcoming.timing %}Reports {{ earnings.upcoming.timing }}.{% endif %}
-                        {% if earnings.upcoming.eps_est %}EPS estimate {{ earnings.upcoming.eps_est }}.{% endif %}
+                        {% if earnings.timing %}Reports {{ earnings.timing }}.{% endif %}
+                        {% if earnings.eps_est %}EPS estimate {{ earnings.eps_est }}.{% endif %}
                     </p>
                     {% endif %}
                     {% if earnings_vol %}
@@ -759,60 +759,9 @@
             {% endif %}
         </div>
 
-        {% if earnings.rows %}
-        <div id="earnings-history">
-            <h2><abbr title="Reported quarters from Finviz (US) and LSE Data (London Strategic Edge); EPS as the source reports it, finviz's adjusted for US listings.">Earnings history</abbr></h2>
-            <table class="table-sm-collapse">
-                <tr class="table-header-muted">
-                    <th class="text-left-pb5">Date</th>
-                    <th class="text-left-pb5">Period</th>
-                    <th class="text-right-pb5">EPS estimate</th>
-                    <th class="text-right-pb5">EPS actual</th>
-                    <th class="text-right-pb5">Surprise</th>
-                    <th class="text-right-pb5">Revenue estimate</th>
-                    <th class="text-right-pb5">Revenue actual</th>
-                </tr>
-                {% for row in earnings.rows %}
-                <tr class="border-bottom-muted">
-                    <td class="py-5">{{ row.date }}</td>
-                    <td class="py-5">{{ row.period }}</td>
-                    <td class="text-right-py5">{{ row.eps_est }}</td>
-                    <td class="text-right-py5">{{ row.eps_act }}</td>
-                    <td class="text-right-py5 {{ row.surprise_class }}">{{ row.surprise }}</td>
-                    <td class="text-right-py5">{{ row.rev_est }}</td>
-                    <td class="text-right-py5">{{ row.rev_act }}</td>
-                </tr>
-                {% endfor %}
-            </table>
-        </div>
-        {% endif %}
-
-        {% if analyst_actions %}
-        <div id="analyst-actions">
-            <h2><abbr title="Analyst rating actions: Finviz for US tickers while their quote page is current, otherwise Yahoo Finance (stored by Refresh Values and Analyst Action Alerts). Newest first.">Analyst actions</abbr></h2>
-            {% if analyst_actions.rows %}
-            <table class="table-sm-collapse">
-                <tr class="table-header-muted">
-                    <th class="text-left-pb5">Date</th>
-                    <th class="text-left-pb5">Firm</th>
-                    <th class="text-left-pb5">Action</th>
-                    <th class="text-left-pb5">Rating</th>
-                    <th class="text-right-pb5">Price target</th>
-                </tr>
-                {% for row in analyst_actions.rows %}
-                <tr class="border-bottom-muted">
-                    <td class="py-5">{{ row.date }}</td>
-                    <td class="py-5">{{ row.firm }}</td>
-                    <td class="py-5 {{ row.action_class }}">{{ row.action }}</td>
-                    <td class="py-5">{{ row.rating }}</td>
-                    <td class="text-right-py5">{{ row.target }}</td>
-                </tr>
-                {% endfor %}
-            </table>
-            <p class="text-muted-small">Source: {{ analyst_actions.source }}</p>
-            {% else %}
-            <p class="text-muted-small">No analyst actions stored yet. Refresh Values fetches them from Yahoo Finance; US Portfolio and Watchlist tickers get Finviz's from the Data Source Collector.</p>
-            {% endif %}
+        {% if analyst_charts %}
+        <div id="analyst-charts">
+            {% include "partials/stock_analyst_charts.html" %}
         </div>
         {% endif %}
 
