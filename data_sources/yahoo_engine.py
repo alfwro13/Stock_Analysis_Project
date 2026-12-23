@@ -20,7 +20,7 @@ import pandas as pd
 
 from data_sources.types import Dataset
 from data_sources.yahoo_transport import (
-    _RateLimitedError, suppress_yf_delisted_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
+    _RateLimitedError, suppress_yf_delisted_noise, suppress_yf_no_fundamentals_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
     yahoo_rate_limit_trips, yahoo_rate_limit_trips_since_ok, yahoo_rate_limited,
 )
 from tools.network_engine import TRANSIENT_MAX_RETRIES, _TransientHTTPError, _TransientNetworkError, transient_backoff_seconds
@@ -128,8 +128,8 @@ _TTLS: dict[str, int] = {
     "options_chain":           900,  # 15 min
     "options_expirations":     900,
     "news":                  14400,  # 4 h
-    "insider_transactions":  86400,  # 24 h
-    "upgrades_downgrades":   86400,  # 24 h
+    "insider_transactions":  43200,  # 12 h — a 24 h entry would still answer the next day's alert job with the day before's trades
+    "upgrades_downgrades":   43200,  # 12 h — same, for the analyst alert job
     "analyst_estimates":       600,  # 10 min — analyst_ratings and eps_quarters are the lasting cache
     "earnings_dates":        86400,
     "fund_holdings":         86400,
@@ -746,7 +746,7 @@ class YahooEngine:
         return _search_news_items(ticker, raw_items) or None
 
     def get_insider_transactions(self, ticker: str) -> Optional[pd.DataFrame]:
-        """SEC Form 4 insider transactions, cached 24 h."""
+        """SEC Form 4 insider transactions, cached 12 h."""
         key = f"insider_transactions:{ticker}"
         cached = self._get(key)
         if cached is not None:
@@ -768,14 +768,15 @@ class YahooEngine:
         return None
 
     def get_upgrades_downgrades(self, ticker: str) -> Optional[pd.DataFrame]:
-        """Analyst rating actions, cached 24 h; an empty frame is Yahoo's answer for a ticker no analyst covers, None a failed call."""
+        """Analyst rating actions, cached 12 h; an empty frame is Yahoo's answer for a ticker no analyst covers, None a failed call."""
         key = f"upgrades_downgrades:{ticker}"
         cached = self._get(key)
         if cached is not None:
             return cached
         try:
-            df = _yahoo_call(f"Upgrades Downgrades: {ticker}", lambda session: yf.Ticker(ticker, session=session).upgrades_downgrades,
-                             dataset=Dataset.ANALYST_ACTIONS.value)
+            with suppress_yf_no_fundamentals_noise():
+                df = _yahoo_call(f"Upgrades Downgrades: {ticker}", lambda session: yf.Ticker(ticker, session=session).upgrades_downgrades,
+                                 dataset=Dataset.ANALYST_ACTIONS.value)
         except Exception:
             logger.debug("get_upgrades_downgrades failed for %s", ticker, exc_info=True)
             return None

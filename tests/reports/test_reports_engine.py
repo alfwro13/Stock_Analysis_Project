@@ -275,6 +275,44 @@ class TestReportsLeaveOutUnadjustedSplits:
             conn.close()
 
 
+class TestSentimentOnlyRows:
+    """A sentiment scan of a never-scanned ticker stores a row with no close price; the price reports leave it out."""
+
+    PRICED, UNPRICED, NOT_FT = "TSTSENT_PRICED", "TSTSENT_ONLY", "TSTSENT_NOTFT"
+    SECTOR = "TSTSENT Sector"
+
+    def _seed(self):
+        conn = database.get_connection()
+        try:
+            for t, is_freetrade in ((self.PRICED, 1), (self.UNPRICED, 1), (self.NOT_FT, 0)):
+                _seed_universe(conn, t, sector=self.SECTOR)
+                conn.execute("UPDATE market_universe SET is_freetrade = ? WHERE ticker = ?", (is_freetrade, t))
+                _seed_stock_signal(conn, t)
+            _seed_quant_signal(conn, self.PRICED)
+            _seed_quant_signal(conn, self.NOT_FT)
+            conn.execute(
+                "INSERT OR REPLACE INTO quant_signals (ticker, date, sentiment_score, sentiment_scored_at) VALUES (?, ?, 0.4, ?)",
+                (self.UNPRICED, FRESH_DATE, f"{FRESH_DATE} 12:00:00"),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    @pytest.mark.parametrize("freetrade_only, expected", [(False, {PRICED, NOT_FT}), (True, {PRICED})])
+    def test_screener_leaves_out_the_row_with_no_price(self, freetrade_only, expected):
+        self._seed()
+        assert {r["ticker"] for r in get_screener_rows(freetrade_only) if r["ticker"].startswith("TSTSENT_")} == expected
+
+    def test_sector_trends_do_not_count_it(self):
+        self._seed()
+        assert [r["total_stocks"] for r in get_sector_trends() if r["sector"] == self.SECTOR] == [2]
+
+    def test_dividend_harvest_leaves_it_out(self):
+        self._seed()
+        tickers = {r["ticker"] for r in get_dividend_harvest_setups(min_yield=0.0, min_score=0) if r["ticker"].startswith("TSTSENT_")}
+        assert tickers == {self.PRICED, self.NOT_FT}
+
+
 class TestDatabaseErrorsPropagate:
     """A failed query raises so a caller can tell it from a screen with no matches."""
 

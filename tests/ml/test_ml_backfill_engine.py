@@ -508,3 +508,24 @@ def test_no_history_rows_are_computed_on_a_dead_quote():
     days = [record[1] for record in quant_history_records("HLTW.L", df, spy)]
 
     assert days and days[-1] == index[300].strftime("%Y-%m-%d")
+
+
+@pytest.mark.restore_tables("system_notifications", "market_universe")
+def test_the_default_list_samples_every_listing_but_gilts():
+    from ml.ml_backfill_engine import get_target_tickers
+
+    conn = None
+    try:
+        conn = _db_module.get_connection()
+        conn.execute("DELETE FROM market_universe")
+        conn.executemany(
+            "INSERT INTO market_universe (ticker, is_freetrade, freetrade_subtitle) VALUES (?, ?, ?)",
+            [("ZZSHARE", 0, None), ("ZZGILT.L", 1, "Conventional gilt"), ("ZZGILTETF.L", 1, "UK govt debt ETF")],
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+    with patch("ml.ml_backfill_engine.DataEngine") as engine:
+        engine.return_value.get_all_tickers.return_value = ["ZZHELD"]
+        assert get_target_tickers() == ["ZZGILTETF.L", "ZZHELD", "ZZSHARE"]

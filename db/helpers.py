@@ -369,8 +369,12 @@ def log_pretrade_check(
             conn.close()
 
 
+# Freetrade's own label for a single gilt; gilt funds and ETFs carry other subtitles and do have prices.
+_NOT_A_GILT_SQL = "LOWER(COALESCE(freetrade_subtitle, '')) != 'conventional gilt'"
+
+
 def get_universe_tickers(include_non_freetrade: bool = False) -> List[str]:
-    """Respects FREETRADE_ONLY_MODE (only is_freetrade=1 tickers when enabled) unless include_non_freetrade asks for every listing."""
+    """Respects FREETRADE_ONLY_MODE (only is_freetrade=1 tickers when enabled) unless include_non_freetrade asks for every listing; conventional gilts are left out, since Yahoo has no prices for them."""
     conn = None
     try:
         config_data = load_config()
@@ -378,9 +382,9 @@ def get_universe_tickers(include_non_freetrade: bool = False) -> List[str]:
         conn = get_connection()
         cursor = conn.cursor()
         if freetrade_only:
-            cursor.execute("SELECT ticker FROM market_universe WHERE is_freetrade = 1")
+            cursor.execute(f"SELECT ticker FROM market_universe WHERE is_freetrade = 1 AND {_NOT_A_GILT_SQL}")
         else:
-            cursor.execute("SELECT ticker FROM market_universe")
+            cursor.execute(f"SELECT ticker FROM market_universe WHERE {_NOT_A_GILT_SQL}")
         return [row['ticker'] for row in cursor.fetchall()]
     except Exception as e:
         logger.error("Failed to fetch universe tickers: %s", e)
@@ -391,11 +395,15 @@ def get_universe_tickers(include_non_freetrade: bool = False) -> List[str]:
 
 
 def get_latest_quant_date() -> Optional[str]:
-    """Date (YYYY-MM-DD) of the newest quant_signals row: the as-of of every price-and-technicals screen."""
+    """Date (YYYY-MM-DD) of the newest priced quant_signals row of a scored ticker: the as-of of every price-and-technicals screen. A sentiment-only row is dated on the day of its scan, which can be a weekend."""
     conn = None
     try:
         conn = get_connection()
-        return conn.execute("SELECT MAX(date) FROM quant_signals").fetchone()[0]
+        # One seek per ticker: quant_signals has no date index, so a plain MAX(date) reads every row.
+        return conn.execute(
+            "SELECT MAX((SELECT q.date FROM quant_signals q WHERE q.ticker = s.ticker AND q.close_price IS NOT NULL "
+            "ORDER BY q.date DESC LIMIT 1)) FROM stock_signals s"
+        ).fetchone()[0]
     finally:
         if conn:
             conn.close()

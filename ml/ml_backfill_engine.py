@@ -1,4 +1,5 @@
 import logging
+import random
 import time
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
@@ -9,6 +10,7 @@ from data_sources import bar_fills
 from data_engine import DataEngine, load_or_fetch_daily_history
 from quant.indicators import NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame, dead_quote_start
 from db.database import get_connection, log_notification, stamp_scores_from_history
+from db.helpers import get_universe_tickers
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +47,9 @@ def download_spy_benchmark() -> Optional[pd.DataFrame]:
         return None
 
 
+UNIVERSE_SAMPLE_SIZE = 500
+
+
 def get_target_tickers() -> List[str]:
     """
     Combines user portfolio/watchlist tickers with a randomly sampled
@@ -59,18 +64,8 @@ def get_target_tickers() -> List[str]:
         user_tickers = []
 
     logger.info("Dynamically sampling market universe to ensure balanced training distribution...")
-    conn = None
-    try:
-        conn   = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT ticker FROM market_universe ORDER BY RANDOM() LIMIT 500")
-        universe_sample = [row[0] for row in cursor.fetchall()]
-    except Exception as e:
-        logger.warning('Failed to sample from market_universe: %s', e)
-        universe_sample = []
-    finally:
-        if conn:
-            conn.close()
+    universe = get_universe_tickers(include_non_freetrade=True)
+    universe_sample = random.sample(universe, min(UNIVERSE_SAMPLE_SIZE, len(universe)))
 
     combined_set  = set(user_tickers).union(set(universe_sample))
     cleaned_list  = [t for t in combined_set if t and not t.startswith("0P")]
