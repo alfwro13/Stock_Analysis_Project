@@ -31,6 +31,7 @@ REASON_LABELS = {
 }
 INELIGIBLE_LABELS = {
     "stale_signal": "Signal too old",
+    "split_suspect": "Price history looks like an unadjusted reverse split",
     "not_positive": "Predicted upside is not positive",
     "below_min_score": "Quant score below the minimum",
     "no_signal": "No signal on file",

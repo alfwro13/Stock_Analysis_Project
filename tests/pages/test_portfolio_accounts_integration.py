@@ -338,6 +338,7 @@ def test_portfolio_and_watchlist_signal_rows_share_columns_and_keep_page_specifi
         shared_watchlist = {k: v for k, v in watchlist_row.items() if k != "is_freetrade"}
         assert shared_portfolio == shared_watchlist
         assert watchlist_row["resolved_company_name"] == "Parity Name"
+        assert portfolio_row["quant_date"] == watchlist_row["quant_date"] == "2026-09-30"
         assert watchlist_row["ml_confidence_score"] == pytest.approx(0.5)
     finally:
         conn.execute("DELETE FROM quant_signals WHERE ticker = ?", (ticker,))

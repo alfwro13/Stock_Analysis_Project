@@ -244,6 +244,57 @@ def scope_tickers():
         yield holder
 
 
+def _mark_split(ticker, date):
+    conn = db.get_connection()
+    try:
+        conn.execute("UPDATE quant_signals SET split_suspect = 1 WHERE ticker = ? AND date = ?", (ticker, date))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.fixture
+def split_marks_current():
+    """The snapshot clock is fixed while the mark's age limit follows the real one."""
+    with patch("db.helpers.report_quant_fresh_since", return_value="2026-10-01"):
+        yield
+
+
+class TestSplitSuspectTickers:
+    @pytest.mark.parametrize("signal_type", [SIGNAL_ML, SIGNAL_QUANT])
+    def test_marked_ticker_is_ineligible_and_untracked(self, clean_tables, scope_tickers, split_marks_current, signal_type):
+        scope_tickers["portfolio"] = ["SL_SPLIT", "SL_CLEAN"]
+        for t in scope_tickers["portfolio"]:
+            _seed_quant(t, "2026-10-07", 100.0, 105.0, 125.0, score=80)
+        _mark_split("SL_SPLIT", "2026-10-07")
+        for t in scope_tickers["portfolio"]:
+            # A newer ML backfill row: split_suspect stays NULL.
+            _seed_quant(t, SIGNAL_DATE, 100.0, 105.0, 125.0, score=80)
+        result = take_snapshot(signal_type, "portfolio", PARAMS, now=NOW)
+        rows = _members(result["snapshot_id"])
+        assert rows["SL_SPLIT"]["ineligible_reason"] == "split_suspect"
+        assert rows["SL_SPLIT"]["eligible"] == 0 and rows["SL_SPLIT"]["selected"] == 0
+        assert rows["SL_SPLIT"]["target_date"] is None
+        assert rows["SL_CLEAN"]["selected"] == 1 and rows["SL_CLEAN"]["target_date"] is not None
+
+    def test_an_existing_member_drops_once_marked(self, clean_tables, scope_tickers, split_marks_current):
+        scope_tickers["portfolio"] = ["SL_LATER"]
+        _seed_quant("SL_LATER", SIGNAL_DATE, 100.0, 105.0, 125.0)
+        first = take_snapshot(SIGNAL_ML, "portfolio", PARAMS, now=NOW)
+        assert _members(first["snapshot_id"])["SL_LATER"]["selected"] == 1
+        _seed_quant("SL_LATER", "2026-10-15", 100.0, 105.0, 125.0)
+        _mark_split("SL_LATER", "2026-10-15")
+        second = take_snapshot(SIGNAL_ML, "portfolio", PARAMS, now=NEXT_WEEK)
+        row = _members(second["snapshot_id"])["SL_LATER"]
+        assert row["selected"] == 0 and row["reason"] == "dropped_ineligible"
+        assert row["ineligible_reason"] == "split_suspect" and row["target_date"] is None
+
+    def test_the_reason_has_a_label(self):
+        from backtesting.stable_shortlist_reads import INELIGIBLE_LABELS
+
+        assert INELIGIBLE_LABELS["split_suspect"] == "Price history looks like an unadjusted reverse split"
+
+
 class TestTakeSnapshotMl:
     def test_signed_upside_uses_reference_close_and_band_midpoint(self, clean_tables, scope_tickers):
         scope_tickers["portfolio"] = ["SL_UP", "SL_DOWN", "SL_PENCE"]

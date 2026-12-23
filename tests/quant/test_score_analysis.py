@@ -728,6 +728,35 @@ class TestEvaluateBuyRecommendation:
         assert batch_result["BR6"] == single_result
 
 
+class TestBuyRecommendationSplitMark:
+    @staticmethod
+    def _evaluate():
+        tickers = ["BRSPLIT", "BRCLEAN"]
+        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value={t: _BULLISH_CONFLUENCE for t in tickers}), \
+             patch("risk.position_sizing.passes_risk_reward_gate_batch", return_value={t: _PASSING_RR for t in tickers}), \
+             patch("quant.score_analysis.compute_regime_weighted_score_batch", return_value={t: None for t in tickers}):
+            return evaluate_buy_recommendation_batch(tickers)
+
+    def test_marked_ticker_gets_no_verdict_even_under_a_newer_backfill_row(self):
+        conn = _db_module.get_connection()
+        try:
+            conn.execute("INSERT INTO quant_signals (ticker, date, split_suspect) VALUES ('BRSPLIT', ?, 1)", (_d(1),))
+            conn.execute("INSERT INTO quant_signals (ticker, date) VALUES ('BRSPLIT', ?)", (_d(0),))
+            conn.commit()
+        finally:
+            conn.close()
+        result = self._evaluate()
+        assert result["BRSPLIT"] is None
+        assert result["BRCLEAN"]["recommended"] is True
+
+    def test_unreadable_marks_give_no_verdict_and_log_an_error(self, caplog):
+        with caplog.at_level("ERROR", logger="quant.score_analysis"), \
+             patch("quant.score_analysis.get_split_suspect_tickers", side_effect=RuntimeError("marks unreadable")):
+            result = self._evaluate()
+        assert result == {"BRSPLIT": None, "BRCLEAN": None}
+        assert any("could not read the split marks" in r.getMessage() for r in caplog.records)
+
+
 class TestBuyRecommendationLabel:
     def test_recommended_result_returns_label_with_ratio(self):
         result = {"recommended": True, "risk_reward": _PASSING_RR}

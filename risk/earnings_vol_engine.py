@@ -15,6 +15,7 @@ from utils import trading_days_forward
 from data_sources import options, provenance
 from data_sources.types import Dataset, Fetched
 from data_sources.yahoo_engine import yahoo_engine
+from scheduling.scheduler_manifest import job_label
 
 logger = logging.getLogger(__name__)
 
@@ -324,7 +325,7 @@ def run_earnings_vol_scan(ticker_list: List[str]) -> Dict[str, str]:
     unusable_tickers: Dict[str, str] = {}
 
     logger.info("Starting earnings volatility scan for %d assets...", total_tickers)
-    log_notification("Info", f"Earnings Volatility Scan initiated for {total_tickers} assets.")
+    log_notification("Info", f"{job_label('weekend_earnings_vol_scan_job')} initiated for {total_tickers} assets.")
 
     conn = None
     try:
@@ -462,7 +463,7 @@ def run_earnings_vol_scan(ticker_list: List[str]) -> Dict[str, str]:
             processed = i + 1
             if total_tickers >= 4 and processed % max(1, total_tickers // 4) == 0 and processed < total_tickers:
                 pct = int((processed / total_tickers) * 100)
-                log_notification("Info", f"Earnings Volatility Scan Progress: {pct}% ({processed}/{total_tickers} tickers evaluated).")
+                log_notification("Info", f"{job_label('weekend_earnings_vol_scan_job')} Progress: {pct}% ({processed}/{total_tickers} tickers evaluated).")
 
         if unusable_tickers:
             logger.info("Earnings volatility scan: %d ticker(s) have no usable earnings history and are not retried: %s",
@@ -471,11 +472,11 @@ def run_earnings_vol_scan(ticker_list: List[str]) -> Dict[str, str]:
             logger.warning("Earnings volatility scan: %d ticker(s) failed and may need a retry: %s",
                            len(failed_tickers), format_failure_reasons(failed_tickers))
         logger.info("Earnings volatility options scan complete.")
-        log_notification("Success", f"Earnings Volatility Options Scan completed successfully across {total_tickers} tracked assets.")
+        log_notification("Success", f"{job_label('weekend_earnings_vol_scan_job')} completed successfully across {total_tickers} tracked assets.")
 
     except Exception as e:
         logger.error("Fatal error during Earnings Scan: %s", e)
-        log_notification("Error", f"Earnings Volatility Scan failed with a fatal error: {str(e)}")
+        log_notification("Error", f"{job_label('weekend_earnings_vol_scan_job')} failed with a fatal error: {str(e)}")
     finally:
         if conn:
             conn.close()

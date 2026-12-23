@@ -349,7 +349,7 @@ class TestMomentumFieldsPersisted:
                 with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=frame):
                     assert scan_ticker(conn.cursor(), "ZZSPLIT", None) == "written"
                 conn.commit()
-                assert ("ZZSPLIT" in get_split_suspect_tickers()) is expected
+                assert ("ZZSPLIT" in get_split_suspect_tickers(["ZZSPLIT"])) is expected
         finally:
             conn.execute("DELETE FROM quant_signals WHERE ticker = 'ZZSPLIT'")
             conn.commit()

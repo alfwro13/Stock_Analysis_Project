@@ -23,7 +23,7 @@
 
             <div class="term-box">
                 <span class="term-title">Prediction Accuracy: Direction Match vs Within-Band Match</span>
-                <p>Each day, the predicted price band for every Portfolio and Watchlist ticker is snapshotted. Roughly 10 trading days later, once the outcome is known, that prediction is graded two independent ways: <strong>direction match</strong> — did the actual price move the same way (up or down) as the predicted midpoint? — and <strong>within-band match</strong> — did the actual price land anywhere inside the predicted Q10–Q90 range, regardless of which way the midpoint pointed?</p>
+                <p>Each day, the predicted price band for every Portfolio and Watchlist ticker is snapshotted, unless its price history looks like a reverse split that was never adjusted. Roughly 10 trading days later, once the outcome is known, that prediction is graded two independent ways: <strong>direction match</strong> — did the actual price move the same way (up or down) as the predicted midpoint? — and <strong>within-band match</strong> — did the actual price land anywhere inside the predicted Q10–Q90 range, regardless of which way the midpoint pointed?</p>
                 <p>A prediction can't be graded until its ~10-trading-day horizon has actually passed, so the accuracy page always shows a mix of "Resolved" and "Pending" rows — a newly-tracked ticker shows no accuracy percentage at all for its first couple of weeks. This is expected: the horizon is what the model was trained to predict, so there's no way to grade it sooner.</p>
             </div>
 
@@ -47,7 +47,7 @@
             <div class="term-box">
                 <span class="term-title">ML Upside and Quant Score Signals</span>
                 <p>The <strong>ML Upside Shortlist</strong> ranks names by their predicted upside: the middle of the 10-trading-day quantile price band compared with the closing price the prediction was made on. Only names with positive predicted upside qualify, so the list can be shorter than its size. The <strong>Quant Score Shortlist</strong> ranks by the nightly composite quant score (−100 to +100), and names below the <strong>Min Quant Score</strong> setting never qualify.</p>
-                <p>Both lists only use a signal that is recent enough: anything older than the <strong>Signal Max Age</strong> is treated as stale and cannot qualify. The two lists are never blended into one combined score. Ties are broken alphabetically by ticker so a snapshot can always be reproduced.</p>
+                <p>Both lists only use a signal that is recent enough: anything older than the <strong>Signal Max Age</strong> is treated as stale and cannot qualify. The two lists are never blended into one combined score. Ties are broken alphabetically by ticker so a snapshot can always be reproduced. A name whose price history looks like a reverse split that was never adjusted cannot qualify for either list.</p>
             </div>
 
             <div class="term-box">

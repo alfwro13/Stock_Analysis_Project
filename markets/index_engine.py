@@ -7,6 +7,7 @@ from typing import List, Dict, Optional, Callable
 
 from config import load_config
 from db.database import get_connection, log_notification
+from scheduling.scheduler_manifest import job_label
 
 logger = logging.getLogger(__name__)
 
@@ -236,9 +237,9 @@ def sync_all_indices() -> None:
                 total_removed += prune_index_members(index_key, records)
 
     if total_scraped > 0:
-        log_notification("Success", f"Index Scraper successfully injected/updated {total_scraped} high-quality constituents into the Market Universe and removed {total_removed} ex-members.")
+        log_notification("Success", f"{job_label('index_scraper_job')} successfully injected/updated {total_scraped} high-quality constituents into the Market Universe and removed {total_removed} ex-members.")
     else:
-        log_notification("Warning", "Index Scraper executed, but no constituents were found or updated.")
+        log_notification("Warning", f"{job_label('index_scraper_job')} executed, but no constituents were found or updated.")
 
 
 if __name__ == "__main__":

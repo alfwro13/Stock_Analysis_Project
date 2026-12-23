@@ -69,7 +69,7 @@ function _edpRenderTable(rows) {
     const tbody = document.getElementById('edp-tbody');
     document.getElementById('edp-count').textContent = `(${rows.length})`;
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center p-4 text-muted">No predictions logged yet — the daily Overnight Quant Scan populates this data for tickers with earnings in the next few days.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center p-4 text-muted">No predictions logged yet — the Daily Quant Screener (Portfolio &amp; Watchlist) populates this data for tickers with earnings in the next few days.</td></tr>';
         return;
     }
     tbody.innerHTML = '';

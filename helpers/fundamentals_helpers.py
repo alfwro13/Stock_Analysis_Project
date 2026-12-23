@@ -611,7 +611,7 @@ def is_dividend_harvest_candidate(
 ) -> bool:
     """Mirrors reports.reports_engine.get_dividend_harvest_setups()'s filter (upcoming ex-dividend date included) via the shared constants above."""
     yield_, score = row.get('dividend_yield'), row.get('composite_score')
-    if yield_ is None or score is None or upcoming_iso_date(row.get('ex_dividend_date')) is None:
+    if None in (yield_, score, row.get('close_price')) or upcoming_iso_date(row.get('ex_dividend_date')) is None:
         return False
     return yield_ >= min_yield and score >= min_score
 

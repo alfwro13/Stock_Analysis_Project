@@ -19,27 +19,27 @@ function requestBrowserNotificationPermission() {
 async function triggerQuantScan() {
     try {
         const job = await postJobTrigger('/api/trigger-quant-scan');
-        alert(job.ok ? "Portfolio Quant Scan initiated in background. Check notifications for progress updates." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "Daily Quant Screener (Portfolio & Watchlist) initiated in background. Check notifications for progress updates." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate Quant Scan. Network or server error.");
+        alert("Failed to initiate Daily Quant Screener (Portfolio & Watchlist). Network or server error.");
     }
 }
 
 async function triggerEarningsScan() {
     try {
         const job = await postJobTrigger('/api/trigger-earnings-scan');
-        alert(job.ok ? "Earnings Volatility Scan initiated in background. Check notifications for progress updates." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "Earnings Volatility Engine initiated in background. Check notifications for progress updates." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate Earnings Scan. Network or server error.");
+        alert("Failed to initiate Earnings Volatility Engine. Network or server error.");
     }
 }
 
 async function triggerSentimentScan() {
     try {
         const job = await postJobTrigger('/api/trigger-sentiment-scan');
-        alert(job.ok ? "Sentiment Scan initiated in background. Check notifications for progress updates." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "NLP Market Sentiment Engine initiated in background. Check notifications for progress updates." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate Sentiment Scan. Network or server error.");
+        alert("Failed to initiate NLP Market Sentiment Engine. Network or server error.");
     }
 }
 
@@ -48,9 +48,9 @@ async function triggerXrayRiskCache() {
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Queued…'; }
     try {
         const job = await postJobTrigger('/api/xray/trigger');
-        alert(job.ok ? "X-ray Risk Cache job queued in background.\nThis fetches 1-year returns from Yahoo Finance and may take 30–60 seconds.\nCheck System Notifications for completion." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "Portfolio X-ray Risk Cache queued in background.\nThis fetches 1-year returns from Yahoo Finance and may take 30–60 seconds.\nCheck System Notifications for completion." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to queue X-ray Risk Cache job. Network or server error.");
+        alert("Failed to queue Portfolio X-ray Risk Cache. Network or server error.");
     } finally {
         if (btn) { btn.disabled = false; btn.innerHTML = '&#9654;&#65039; Run Now'; }
     }
@@ -75,9 +75,9 @@ async function triggerMLBackfill() {
     btn.innerText = "▶️ Initiating Backfill...";
     try {
         const job = await postJobTrigger('/api/ml/trigger-backfill');
-        alert(job.ok ? "ML Historical Backfill initiated in the background. Check system notifications for progress." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "Historical Data Backfill & Sync initiated in the background. Check system notifications for progress." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate ML Backfill. Network or server error.");
+        alert("Failed to initiate Historical Data Backfill & Sync. Network or server error.");
     }
     setTimeout(() => {
         btn.disabled = false;
@@ -91,9 +91,9 @@ async function triggerMLTraining() {
     btn.innerText = "▶️ Initiating Training...";
     try {
         const job = await postJobTrigger('/api/ml/trigger-training');
-        alert(job.ok ? "Global ML Walk-Forward Training initiated in the background. Check system notifications for progress." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "Global Model Training (Walk-Forward) initiated in the background. Check system notifications for progress." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate ML Training. Network or server error.");
+        alert("Failed to initiate Global Model Training (Walk-Forward). Network or server error.");
     }
     setTimeout(() => {
         btn.disabled = false;
@@ -109,7 +109,7 @@ async function triggerMLInference() {
         const job = await postJobTrigger('/api/ml/trigger-inference');
         alert(job.ok ? "Daily ML Inference initiated in the background. Check system notifications for progress." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate ML Inference. Network or server error.");
+        alert("Failed to initiate Daily ML Inference. Network or server error.");
     }
     setTimeout(() => {
         btn.disabled = false;
@@ -123,9 +123,9 @@ async function triggerAnomalyTraining() {
     btn.innerText = "▶️ Training Models...";
     try {
         const job = await postJobTrigger('/api/ml/trigger-anomaly-training');
-        alert(job.ok ? "Isolation Forest training initiated in the background. Check system notifications for progress." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "Isolation Forest Anomaly Detection initiated in the background. Check system notifications for progress." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate anomaly training. Network or server error.");
+        alert("Failed to initiate Isolation Forest Anomaly Detection. Network or server error.");
     }
     setTimeout(() => {
         btn.disabled = false;

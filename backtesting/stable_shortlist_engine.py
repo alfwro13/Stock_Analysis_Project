@@ -17,6 +17,7 @@ from db.helpers import (
     get_latest_quantile_bands,
     get_portfolio_tickers,
     get_sectors,
+    get_split_suspect_tickers,
     get_watchlist_only_tickers,
 )
 from ml.predicted_movers_engine import SCOPE_PORTFOLIO, SCOPE_WATCHLIST
@@ -193,8 +194,10 @@ def _signal_version(signal_type: str, signal_as_of: Optional[str]) -> str:
         return "quantile models (file time unavailable)"
 
 
-def _eligibility(signal_type: str, signal: dict, today: str, params: dict) -> Optional[str]:
+def _eligibility(signal_type: str, signal: dict, today: str, params: dict, split_suspect: bool) -> Optional[str]:
     """Why a signal cannot qualify (None when it can)."""
+    if split_suspect:
+        return "split_suspect"
     if _age_days(signal["signal_date"], today) > params["MAX_SIGNAL_AGE_DAYS"]:
         return "stale_signal"
     if signal_type == SIGNAL_ML and signal["signal_value"] <= 0:
@@ -245,10 +248,11 @@ def take_snapshot(signal_type: str, scope: str, params: dict, now: Optional[date
             return {**result, "status": "no_fresh_signals"}
 
         sectors = get_sectors(list(signals))
+        split_suspects = get_split_suspect_tickers(signals)
         prior, prev_rank = _load_previous(conn, signal_type, scope)
         candidates, ineligible_reason = [], {}
         for ticker, sig in signals.items():
-            reason = _eligibility(signal_type, sig, today, params)
+            reason = _eligibility(signal_type, sig, today, params, ticker in split_suspects)
             ineligible_reason[ticker] = reason
             candidates.append({"ticker": ticker, "sector": sector_bucket(sectors.get(ticker)),
                                "signal_value": sig["signal_value"], "eligible": reason is None})
@@ -278,7 +282,7 @@ def take_snapshot(signal_type: str, scope: str, params: dict, now: Optional[date
             sig = signals.get(ticker)
             dec = decisions[ticker]
             reason = ineligible_reason[ticker]
-            tracked = sig is not None and reason != "stale_signal"
+            tracked = sig is not None and reason not in ("stale_signal", "split_suspect")
             conn.execute(
                 """INSERT INTO stable_shortlist_members
                    (snapshot_id, ticker, sector, signal_date, signal_value, reference_close, price_q10, price_q90,

@@ -27,6 +27,10 @@ Scopes are **Portfolio** (`db.helpers.get_portfolio_tickers()`) and **Watchlist*
 (`get_watchlist_only_tickers()` — Watchlist tickers you do not hold). A ticker in both belongs to
 Portfolio only. The two signals are never blended into one score.
 
+A ticker whose price history looks like an unadjusted reverse split
+(`db.helpers.get_split_suspect_tickers()`) cannot qualify on either signal (`split_suspect`), and no
+outcome is tracked for it.
+
 The reference close is `quant_signals.close_price` on the signal date — the completed close the
 prediction was made from, in the same quote units as `price_q10`/`price_q90` (so pence-quoted
 tickers need no conversion). It is not the live price, and the live leaderboard is never called.
@@ -36,8 +40,8 @@ tickers need no conversion). It is not the live price, and the live leaderboard 
 `select_members()` is a pure function of the ranked candidates and the previous members.
 
 1. Rank eligible candidates by signal, highest first; ties break alphabetically by ticker.
-2. Carry over previous members that are still eligible. A member that is no longer eligible (stale
-   signal, non-positive upside, below the minimum score, left the Portfolio/Watchlist, no signal) is
+2. Carry over previous members that are still eligible. A member that has stopped being eligible (stale
+   signal, split-flagged history, non-positive upside, below the minimum score, left the Portfolio/Watchlist, no signal) is
    dropped (`dropped_ineligible`); over-cap sectors (`dropped_sector_cap`) and a shrunken list size
    (`dropped_rank`) trim the worst-ranked carried members. These forced exits do **not** use up the
    swap allowance.

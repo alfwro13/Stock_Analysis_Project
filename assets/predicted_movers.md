@@ -8,9 +8,9 @@ predictions have actually been. The page also hosts the two **Stable Shortlist**
 slow-moving lists — see `assets/stable_shortlist.md`).
 
 Tickers whose price history looks like an unadjusted reverse split
-(`db.helpers.get_split_suspect_tickers()`) are left out of the leaderboard in every scope: the band is
-predicted from momentum values the jump makes meaningless. The Stable Shortlist and the accuracy log
-do not apply this check.
+(`db.helpers.get_split_suspect_tickers()`) are left out of the leaderboard in every scope and are not
+logged for the accuracy page: the band is predicted from momentum values the jump makes meaningless.
+The Stable Shortlist does not let them qualify.
 
 Page routes: `GET /predicted-movers` (leaderboard + shortlist tabs), `GET /predicted-movers/accuracy`
 (linked from the Reports hub, `/reports`, via the leaderboard page)
@@ -92,7 +92,8 @@ do not appear on the accuracy page.
    count the move since that close as predicted upside. Tickers whose band close is below one major
    currency unit (`constants.PREDICTED_MOVERS_MIN_PRICE`; LSE GBp closes are divided by 100 first,
    via `utils.price_in_major_unit`) are left out of the leaderboard in every scope, as are tickers flagged
-   as unadjusted reverse splits; ML scoring and `predicted_movers_history` logging still cover both.
+   as unadjusted reverse splits. ML scoring covers both; `predicted_movers_history` logging covers the
+   sub-unit-price tickers but not the split-flagged ones.
 5. Sort: **Gainers** — highest `predicted_move_pct`. **Losers** — lowest (most negative).
    **Movers** (default) — highest `abs(predicted_move_pct)`.
 
@@ -123,7 +124,8 @@ which self-corrects for the few-day slack a missed holiday introduces (it just f
 available close after the target, whatever day that turns out to be).
 
 **Logging** (`log_predictions()`) — `INSERT OR IGNORE` on `UNIQUE(ticker, predicted_date)`, so a
-same-day rerun of `ml_inference_job` is a safe no-op. Each row is tagged with its `scope`
+same-day rerun of `ml_inference_job` is a safe no-op. A ticker whose history looks like an unadjusted
+reverse split is not logged. Each row is tagged with its `scope`
 (`portfolio` or `watchlist`).
 
 **Resolving** (`backfill_actual_outcomes()`) — every run, scans the *entire* unresolved set

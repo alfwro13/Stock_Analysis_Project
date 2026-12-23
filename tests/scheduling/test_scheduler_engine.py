@@ -1,4 +1,5 @@
 """Tests for scheduling.scheduler_engine pure-function helpers and DB utilities."""
+import ast
 import re
 import threading
 import time
@@ -432,6 +433,20 @@ class TestActiveJobAverageDurations:
         name = job_label("ml_training_job")
         _mark_job_started(name)
         assert get_active_job_average_durations() == {name: pytest.approx(150.0)}
+
+    def test_manual_universe_scan_shows_no_average(self):
+        from scheduling.scheduler_manifest import job_label
+
+        _record_runs("universe_routine_job", [100.0, 200.0])
+        seen = {}
+
+        def _fake_scan(tickers, scan_type):
+            seen["averages"] = get_active_job_average_durations()
+
+        with patch("scheduling.scheduler_jobs.get_universe_tickers", return_value=["VOD.L"]), \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan", _fake_scan):
+            _sched_module.run_universe_quant_scan()
+        assert seen["averages"] == {f"{job_label('universe_routine_job')} (Quant Scan step)": None}
 
     def test_dynamic_job_average_resolved_from_explicit_job_id(self):
         _record_runs("account_scraper_7_job", [4.0, 6.0])
@@ -1656,6 +1671,29 @@ _FORBIDDEN_DISPLAY_NAMES = {
     "Overnight Quant Scan", "Ml Training", "Ml Backfill",
     "Quant Engine", "Quant Analysis",
 }
+
+
+_OLD_MESSAGE_NAMES = (
+    "Overnight Quant Scan", "ML Historical Backfill", "ML Global Training", "Fundamentals Profiler", "Index Scraper",
+    "Freetrade Sync", "Macro Calendar Update", "Macro Data Update", "Anomaly Training",
+)
+
+
+def test_job_messages_do_not_spell_out_old_job_names():
+    """Job messages take the name from job_label(), never from a literal."""
+    source = Path(__file__).resolve().parents[2] / "scheduling" / "scheduler_jobs.py"
+    calls = [
+        node for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "log_sched_notification"
+    ]
+    assert calls
+    leaked = [
+        (const.lineno, const.value)
+        for call in calls for const in ast.walk(call)
+        if isinstance(const, ast.Constant) and isinstance(const.value, str)
+        and any(name in const.value for name in _OLD_MESSAGE_NAMES)
+    ]
+    assert leaked == []
 
 
 class TestCanonicalJobNames:

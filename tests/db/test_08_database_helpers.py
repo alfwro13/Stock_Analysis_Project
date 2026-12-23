@@ -916,3 +916,34 @@ class TestEquityAlertTickers:
 
     def test_funds_futures_fx_indices_and_ignored_are_dropped(self):
         assert self._tickers(True, True) == ["AAPL", "MSFT"]
+
+
+# ── get_split_suspect_tickers ─────────────────────────────────────────────────
+
+@pytest.mark.restore_tables("quant_signals")
+def test_split_mark_comes_from_the_newest_scanned_row():
+    from datetime import date, datetime, timedelta, timezone
+
+    since = date.fromisoformat(db_helpers.report_quant_fresh_since())
+    today = datetime.now(timezone.utc).date().isoformat()
+    earlier = since.isoformat()
+    too_old = (since - timedelta(days=1)).isoformat()
+    rows = [
+        ("ZZSPL_MARK", today, 1),
+        ("ZZSPL_BACKFILL", earlier, 1), ("ZZSPL_BACKFILL", today, None),
+        ("ZZSPL_CLEARED", earlier, 1), ("ZZSPL_CLEARED", today, 0),
+        ("ZZSPL_OLD", too_old, 1),
+        ("ZZSPL_OTHER", today, 1),
+    ]
+    conn = None
+    try:
+        conn = _db.get_connection()
+        conn.executemany("INSERT INTO quant_signals (ticker, date, split_suspect) VALUES (?, ?, ?)", rows)
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+    asked = ["ZZSPL_MARK", "ZZSPL_BACKFILL", "ZZSPL_CLEARED", "ZZSPL_OLD", "ZZSPL_NONE"]
+    assert db_helpers.get_split_suspect_tickers(t for t in asked) == {"ZZSPL_MARK", "ZZSPL_BACKFILL"}
+    assert db_helpers.get_split_suspect_tickers([]) == set()

@@ -91,7 +91,7 @@ Each observation is a 6-dimensional vector. The features are computed identicall
 - `beta` normalises market sensitivity. High-beta stocks naturally exhibit larger moves; without beta, a 2× market-beta stock would always score more anomalous than a 0.5× stock during macro events. `utils.clamp_beta()` drops the sign, because an inverse fund (beta -3.8) swings as widely as its positive twin; Crash and Moonshot thresholds are multiplied by the same figure. `beta` in `stock_signals` is Yahoo's, or Finviz's for a US ticker Yahoo gives none for (`data_sources.fundamentals.resolve_fundamentals()`).
 
 **Missing value handling:**  
-If any live feature is unavailable (e.g. `rsi_14` is `None` because the ticker was added before the first overnight quant scan), the following neutral defaults are used:
+If any live feature is unavailable (e.g. `rsi_14` is `None` because the ticker was added before the first Daily Quant Screener (Portfolio & Watchlist) run), the following neutral defaults are used:
 
 | Feature | Default |
 |---------|---------|

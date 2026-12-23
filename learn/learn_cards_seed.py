@@ -1058,7 +1058,7 @@ CARDS = [
             "The stock is trading at an all-time high with strong momentum",
             "The stock has failed the Beneish M-Score manipulation check",
         ],
-        "explanation": """<p>The Watchlist page tags each ticker with any Market Reports screen it currently qualifies for, so you don't need to cross-reference the Market Reports page manually. <strong>Quality Compounder</strong>: ROE &gt;15%, low debt, steady growth, reasonable P/E. <strong>Quality on Sale</strong>: within 15% of its 52-week low despite solid fundamentals. <strong>GARP Tenbagger</strong>: low PEG (&le;1.0) with strong growth, Peter Lynch style. <strong>Mean Reversion Setup</strong>: oversold RSI within a longer-term uptrend, in a stock liquid enough to pass the report's liquidity floor. <strong>Dividend Harvest</strong>: solid yield combined with a healthy composite score and an ex-dividend date that is today or later. The Quality Compounder and GARP Tenbagger tags also need a score as recent as those reports require.</p>""",
+        "explanation": """<p>The Watchlist page tags each ticker with any Market Reports screen it currently qualifies for, so you don't need to cross-reference the Market Reports page manually. <strong>Quality Compounder</strong>: ROE &gt;15%, low debt, steady growth, reasonable P/E. <strong>Quality on Sale</strong>: within 15% of its 52-week low despite solid fundamentals. <strong>GARP Tenbagger</strong>: low PEG (&le;1.0) with strong growth, Peter Lynch style. <strong>Mean Reversion Setup</strong>: oversold RSI within a longer-term uptrend, in a stock liquid enough to pass the report's liquidity floor. <strong>Dividend Harvest</strong>: solid yield combined with a healthy composite score and an ex-dividend date that is today or later. Each tag also needs data as recent as its report requires, and Dividend Harvest needs a closing price.</p>""",
     },
     {
         "term_key": "earnings-per-share-eps",
@@ -2386,7 +2386,7 @@ CARDS = [
             "Yes — the Conviction Score alone can trigger a Buy Recommendation without confluence",
             "No — only the Risk/Reward Gate matters, confluence direction is irrelevant",
         ],
-        "explanation": """<p>The <strong>Buy Recommendation</strong> tag is the last stage of the Buy-Signal Confluence Pipeline: a ticker is only labeled a Buy Recommendation when it has a <strong>bullish Signal Pillar Confluence</strong> (at least two of the Technical, Statistical, and ML pillars agree on "up," with none disagreeing) <em>and</em> that setup clears the <strong>Recommendation Risk/Reward Gate</strong> below. Regime-Weighted Conviction Score is carried alongside as context — it's documented elsewhere as deliberately never a competing Buy/Sell verdict, so it isn't part of this gate either; Pillar Confluence's own bullish/bearish call is the only directional trigger.</p>""",
+        "explanation": """<p>The <strong>Buy Recommendation</strong> tag is the last stage of the Buy-Signal Confluence Pipeline: a ticker is only labeled a Buy Recommendation when it has a <strong>bullish Signal Pillar Confluence</strong> (at least two of the Technical, Statistical, and ML pillars agree on "up," with none disagreeing) <em>and</em> that setup clears the <strong>Recommendation Risk/Reward Gate</strong> below. Regime-Weighted Conviction Score is carried alongside as context — it's documented elsewhere as deliberately never a competing Buy/Sell verdict, so it isn't part of this gate either; Pillar Confluence's own bullish/bearish call is the only directional trigger. A ticker whose price history looks like a reverse split that was never adjusted gets no verdict.</p>""",
     },
     {
         "term_key": "recommendation-risk-reward-gate",
@@ -2466,7 +2466,7 @@ CARDS = [
             "The page refreshes every 10 minutes and Pending means it hasn't reloaded yet",
             "Resolved and Pending refer to whether Nextcloud alerts are enabled",
         ],
-        "explanation": """<p>Each day, the predicted price band for every Portfolio and Watchlist ticker is snapshotted. Roughly 10 trading days later, once the outcome is known, that prediction is graded two independent ways: <strong>direction match</strong> — did the actual price move the same way (up or down) as the predicted midpoint? — and <strong>within-band match</strong> — did the actual price land anywhere inside the predicted Q10–Q90 range, regardless of which way the midpoint pointed?</p>
+        "explanation": """<p>Each day, the predicted price band for every Portfolio and Watchlist ticker is snapshotted, unless its price history looks like a reverse split that was never adjusted. Roughly 10 trading days later, once the outcome is known, that prediction is graded two independent ways: <strong>direction match</strong> — did the actual price move the same way (up or down) as the predicted midpoint? — and <strong>within-band match</strong> — did the actual price land anywhere inside the predicted Q10–Q90 range, regardless of which way the midpoint pointed?</p>
 <p>A prediction can't be graded until its ~10-trading-day horizon has actually passed, so the accuracy page always shows a mix of "Resolved" and "Pending" rows — a newly-tracked ticker shows no accuracy percentage at all for its first couple of weeks. This is expected: the horizon is what the model was trained to predict, so there's no way to grade it sooner.</p>""",
     },
     {
@@ -2522,7 +2522,7 @@ CARDS = [
             "Unheld names are limited to half the list size",
         ],
         "explanation": """<p>The <strong>ML Upside Shortlist</strong> ranks names by their predicted upside: the middle of the 10-trading-day quantile price band compared with the closing price the prediction was made on. Only names with positive predicted upside qualify, so the list can be shorter than its size. The <strong>Quant Score Shortlist</strong> ranks by the nightly composite quant score (−100 to +100), and names below the <strong>Min Quant Score</strong> setting never qualify.</p>
-<p>Both lists only use a signal that is recent enough: anything older than the <strong>Signal Max Age</strong> is treated as stale and cannot qualify. The two lists are never blended into one combined score. Ties are broken alphabetically by ticker so a snapshot can always be reproduced.</p>""",
+<p>Both lists only use a signal that is recent enough: anything older than the <strong>Signal Max Age</strong> is treated as stale and cannot qualify. The two lists are never blended into one combined score. Ties are broken alphabetically by ticker so a snapshot can always be reproduced. A name whose price history looks like a reverse split that was never adjusted cannot qualify for either list.</p>""",
     },
     {
         "term_key": "stable-shortlist-forward-only-track-record",

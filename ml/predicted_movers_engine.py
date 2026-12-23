@@ -73,7 +73,7 @@ def get_leaderboard(
     priced = current_price_map([r["ticker"] for r in quantile_rows])
     company_names = get_company_names([r["ticker"] for r in quantile_rows])
 
-    split_suspects = get_split_suspect_tickers()
+    split_suspects = get_split_suspect_tickers(r["ticker"] for r in quantile_rows)
     results = []
     for row in quantile_rows:
         ticker = row["ticker"]
@@ -117,8 +117,9 @@ def log_predictions(tickers: Optional[list[str]] = None) -> int:
     """Logs today's quantile prediction for each Portfolio and Watchlist ticker into
     predicted_movers_history, tagged with the list it belonged to at logging time — must run the
     same day score_quantile_predictions() runs, since quant_signals.price_q10/price_q90 are
-    overwritten in place with no history kept. Safe to re-run same-day (INSERT OR IGNORE on
-    UNIQUE(ticker, predicted_date))."""
+    overwritten in place with no history kept. A ticker whose history looks like an unadjusted
+    reverse split is not logged: its band is an artefact. Safe to re-run same-day (INSERT OR
+    IGNORE on UNIQUE(ticker, predicted_date))."""
     scope_by_ticker = {t: SCOPE_WATCHLIST for t in get_watchlist_only_tickers()}
     scope_by_ticker.update({t: SCOPE_PORTFOLIO for t in get_portfolio_tickers()})
     if tickers is None:
@@ -127,6 +128,12 @@ def log_predictions(tickers: Optional[list[str]] = None) -> int:
         return 0
 
     rows = get_latest_quantile_bands(tickers)
+    try:
+        split_suspects = get_split_suspect_tickers(r["ticker"] for r in rows)
+    except Exception as e:
+        logger.error("log_predictions could not read the split marks: %s", e)
+        return 0
+    rows = [r for r in rows if r["ticker"] not in split_suspects]
     if not rows:
         return 0
 

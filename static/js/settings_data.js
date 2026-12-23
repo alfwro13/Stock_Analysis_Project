@@ -265,18 +265,18 @@ async function importServerCSV() {
 async function triggerIndexScrape() {
     try {
         const job = await postJobTrigger('/api/universe/sync-indices');
-        alert(job.ok ? "Index Constituent scraping initiated in background. Check notifications for updates." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "Index Constituents Scraper initiated in background. Check notifications for updates." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate Scraper. Network or server error.");
+        alert("Failed to initiate Index Constituents Scraper. Network or server error.");
     }
 }
 
 async function triggerFundamentalsProfiler() {
     try {
         const job = await postJobTrigger('/api/universe/sync-profiler');
-        alert(job.ok ? "Fundamentals Profiler initiated in background. Check notifications for updates." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "Fundamentals Data Profiler initiated in background. Check notifications for updates." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate Profiler. Network or server error.");
+        alert("Failed to initiate Fundamentals Data Profiler. Network or server error.");
     }
 }
 
@@ -290,7 +290,7 @@ async function triggerUniverseDeepSync() {
         const job = await postJobTrigger('/api/universe/deep-sync');
         alert(job.ok ? "Universe Deep Sync Pipeline initiated in background. Sequencing fundamentals → technicals → momentum/volatility/relative-strength backfill → ML inference for the full index universe. Estimated runtime: 30–45 minutes. Check notifications for progress." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate Universe Deep Sync. Network or server error.");
+        alert("Failed to initiate Universe Deep Sync Pipeline. Network or server error.");
     }
     setTimeout(() => {
         if (btn) {
@@ -312,9 +312,9 @@ async function triggerUniverseUpdate() {
 async function triggerUniverseQuantScan() {
     try {
         const job = await postJobTrigger('/api/trigger-universe-quant-scan');
-        alert(job.ok ? "Full 4K Quant Scan initiated in background. This will take over an hour. Check notifications for progress updates." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "Weekend Universe Routine (Quant Scan step) initiated in background. This will take over an hour. Check notifications for progress updates." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate Full Quant Scan. Network or server error.");
+        alert("Failed to initiate Weekend Universe Routine (Quant Scan step). Network or server error.");
     }
 }
 
@@ -380,7 +380,7 @@ async function fetchProfilerQueueStatus() {
             : "";
         let explanation;
         if (eligible === 0) {
-            explanation = `${scopeStr}. No eligible tickers — check Freetrade Sync and Index Scraper.${excludedStr}`;
+            explanation = `${scopeStr}. No eligible tickers — check Freetrade Broker Integration and Index Constituents Scraper.${excludedStr}`;
         } else if (pending === 0) {
             explanation = `${scopeStr}. All ${eligible.toLocaleString()} eligible tickers are profiled and fresh (TTL: 90 days). No work for the profiler.${excludedStr}`;
         } else {
