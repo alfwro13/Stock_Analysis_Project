@@ -19,8 +19,8 @@ def bdays(start, end, drop=()):
     return dates.drop(pd.DatetimeIndex(list(drop))) if drop else dates
 
 
-def spans(window_id, dates, partial_end=False):
-    return [(dates[i.start].date(), dates[i.end].date()) for i in window_instances(WINDOWS_BY_ID[window_id], dates, partial_end)]
+def spans(window_id, dates):
+    return [(dates[i.start].date(), dates[i.end].date()) for i in window_instances(WINDOWS_BY_ID[window_id], dates)]
 
 
 def random_closes(start, end, seed=1, drift=0.0003, vol=0.01):
@@ -79,7 +79,6 @@ class TestSessionRules:
     def test_a_date_range_window_whose_end_is_not_yet_in_the_data_is_incomplete(self):
         dates = bdays("2019-01-01", "2022-09-15")
         assert not any(s.year == 2022 for s, _ in spans("september_effect", dates))
-        assert (date(2022, 9, 1), date(2022, 9, 15)) in spans("september_effect", dates, partial_end=True)
 
     @pytest.mark.parametrize("year,day", [(2022, date(2022, 9, 10)), (2023, date(2023, 9, 16)), (2024, date(2024, 9, 14)), (2025, date(2025, 9, 13)), (2026, date(2026, 9, 12))])
     def test_st_legers_day_is_the_saturday_from_10_to_16_september(self, year, day):
@@ -101,10 +100,9 @@ class TestSessionRules:
     def test_sell_in_may_to_st_leger_is_measured_on_the_ftse_indices_only(self):
         assert WINDOWS_BY_ID["sell_in_may_st_leger"].indices == ("^FTSE", "^FTMC")
 
-    def test_sell_in_may_to_st_leger_before_the_race_is_incomplete_unless_partial_end_keeps_it(self):
+    def test_sell_in_may_to_st_leger_before_the_race_is_incomplete(self):
         dates = bdays("2021-01-01", "2024-08-20")
         assert not any(s.year == 2024 for s, _ in spans("sell_in_may_st_leger", dates))
-        assert (date(2024, 5, 1), date(2024, 8, 20)) in spans("sell_in_may_st_leger", dates, partial_end=True)
 
     def test_post_triple_witching_is_the_five_sessions_after_the_third_friday(self):
         dates = bdays("2021-01-01", "2022-03-31")
@@ -149,10 +147,9 @@ class TestSessionRules:
         assert (date(2022, 1, 3), date(2022, 1, 7)) in spans("first_five_days", dates)
         assert (date(2022, 1, 3), date(2022, 1, 31)) in spans("january_barometer", dates)
 
-    def test_a_barometer_whose_december_is_not_complete_is_excluded_unless_partial_end_keeps_it(self):
+    def test_a_barometer_whose_december_is_not_complete_is_excluded(self):
         dates = bdays("2020-01-01", "2022-12-30")
         assert not any(s.year == 2022 for s, _ in spans("january_barometer", dates))
-        assert any(s.year == 2022 for s, _ in spans("january_barometer", dates, partial_end=True))
 
     def test_too_few_dates_give_no_occurrence(self):
         assert window_instances(WINDOWS_BY_ID["santa_claus_rally"], bdays("2021-12-01", "2021-12-02")) == []

@@ -132,7 +132,7 @@ def _macro_parts(macro, missing, epochs):
     else:
         epoch = date_epoch(fear_greed["as_of"])
         epochs.append(epoch)
-        sentiment = dated_part(epoch, {"value": rounded(fear_greed["value"], SCORE_PLACES), "label": fear_greed["label"]}, as_of=fear_greed["as_of"], job_id="market_sentiment_job")
+        sentiment = dated_part(epoch, {"value": rounded(fear_greed["value"], SCORE_PLACES), "label": fear_greed["label"]}, as_of=fear_greed["as_of"], job_id="market_sentiment_job", opened_on="NYSE")
     return threat, treasury, sentiment
 
 

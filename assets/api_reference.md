@@ -921,7 +921,7 @@ banner (`db.database.get_auction_summary()`) — `null` when there are no auctio
 is the newest day stored in `fear_greed_history` (`news.sentiment_engine.get_latest_fear_greed()`), so it
 survives a restart; `as_of` is that CNN date. It is `null` only until the first CNN fetch has been stored.
 Every CNN fetch (the `/market-sentiment` chart refresh and the Market Sentiment (Fear & Greed) job)
-upserts the daily series. A request starts the chart refresh when its cache is older than
+upserts the daily series up to the last NYSE session that has opened. A request starts the chart refresh when its cache is older than
 `constants.SENTIMENT_VISUAL_CACHE_TTL_SECONDS` (one hour), which makes one live Fear & Greed request
 per run; a failed fetch leaves the stored rows untouched, so the next request retries.
 

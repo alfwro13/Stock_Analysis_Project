@@ -25,7 +25,7 @@ Code: `markets/seasonality_engine.py` (window definitions, statistics, storage, 
 
 US-only windows are April Tailwind, Early-July Bounce, Post-Triple-Witching Week and Pre-Election Year. The January Effect is measured only on `^RUT` and `^FTMC`; the ISA & SIPP Season only on `^FTMC` and `^FTSE`; Sell in May to St Leger only on `^FTSE` and `^FTMC` (UK-only). The Seasonal Radar shows each window on the first index of its list: the S&P 500 for every window measured on all indices or only on US indices, the Russell 2000 for the January Effect, the FTSE 250 for the ISA & SIPP Season and the FTSE 100 for Sell in May to St Leger. The Seasonal Calendar shows every index.
 
-Index names and exchanges come from the market ticker registry; sessions come from the exchange calendar (`time_engine.exchange_sessions(exchange, start, end)`, which falls back to Monday to Friday for an unmapped exchange).
+Index names and exchanges come from the market ticker registry; sessions come from the exchange calendar (`time_engine.exchange_sessions(exchange, start, end)`, which falls back to Monday to Friday for an unmapped exchange). The read side takes sessions up to January of the third year ahead, so an open or upcoming window is always shown whole; an occurrence that runs past the known sessions is left out.
 
 ---
 

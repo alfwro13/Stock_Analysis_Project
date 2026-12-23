@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from db.helpers import data_migration_applied_at, parse_utc_epoch, record_data_migration
-from time_engine import exchange_had_session, get_user_tz, parse_stored_utc, session_neighbours, trading_days_since
+from time_engine import exchange_had_session, get_user_tz, last_session_open_utc, parse_stored_utc, session_neighbours, trading_days_since
 
 logger = logging.getLogger(__name__)
 
@@ -105,9 +105,10 @@ def added_after_last_run(since: Optional[str], job_id: str) -> bool:
     return bool(since and last and since > last)
 
 
-def schedule_behind(job_id: str, as_of: Optional[float], *, date_only: bool = False, lookback_days: int = 8) -> Optional[bool]:
+def schedule_behind(job_id: str, as_of: Optional[float], *, date_only: bool = False, opened_on: Optional[str] = None, lookback_days: int = 8) -> Optional[bool]:
     """Whether data stamped as_of misses a run the job's own trigger made due (its FREQUENCY, window and timezone); None when the job is not scheduled or nothing was due in lookback_days.
-    date_only: as_of is a data date (00:00 UTC), so it is behind only when older than the last LSE/NYSE session on or before the due run's local date."""
+    date_only: as_of is a data date (00:00 UTC), so it is behind only when older than the last LSE/NYSE session on or before the due run's local date.
+    opened_on: with date_only, the exchange whose sessions date the data; the run could only bring the last session open by then."""
     from scheduling.scheduler_engine import last_due_run_epoch
     due = last_due_run_epoch(job_id, lookback_days=lookback_days)
     if due is None:
@@ -118,6 +119,8 @@ def schedule_behind(job_id: str, as_of: Optional[float], *, date_only: bool = Fa
             return False
     if as_of is None:
         return True
+    if date_only and opened_on:
+        return datetime.fromtimestamp(as_of, timezone.utc).date() < last_session_open_utc(opened_on, datetime.fromtimestamp(due, timezone.utc)).date()
     if date_only:
         expected = _last_session_on_or_before(datetime.fromtimestamp(due, get_user_tz()).date())
         return datetime.fromtimestamp(as_of, timezone.utc).date() < expected

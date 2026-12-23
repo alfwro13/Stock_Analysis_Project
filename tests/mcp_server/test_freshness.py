@@ -98,14 +98,14 @@ class TestEnvelopeVerdict:
              patch("mcp_server.envelope.session_neighbours", side_effect=_neighbours(date(2026, 11, 25))), \
              patch("mcp_server.freshness.schedule_behind", return_value=True) as judged:
             part = dated_part(1_700_000_000.0, {}, job_id="quant_analysis_job")
-        judged.assert_called_once_with("quant_analysis_job", 1_700_000_000.0, date_only=False)
+        judged.assert_called_once_with("quant_analysis_job", 1_700_000_000.0, date_only=False, opened_on=None)
         assert part["stale"] is True and part["freshness"]["status"] == "behind"
 
     def test_a_date_only_part_is_judged_as_a_date(self):
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"), \
              patch("mcp_server.freshness.schedule_behind", return_value=False) as judged:
             dated_part(1_700_000_000.0, {}, as_of="2026-11-27", job_id="quant_analysis_job")
-        assert judged.call_args.kwargs == {"date_only": True}
+        assert judged.call_args.kwargs == {"date_only": True, "opened_on": None}
 
     def test_an_unscheduled_job_falls_back_to_the_age_limit(self):
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="closed"), \
@@ -153,6 +153,14 @@ class TestScheduleBehind:
         jobs["news"] = _job(day_of_week="mon-fri", hour=8, minute=0)
         clock(_utc(2026, 11, 29, 12))
         assert freshness.schedule_behind("news", _utc(2026, 11, 27, 18).timestamp()) is False
+
+    def test_data_dated_by_us_sessions_is_judged_by_the_session_open_when_the_run_was_due(self, jobs, clock):
+        jobs["mood"] = _job(day_of_week="mon-fri", hour=9, minute=30)
+        clock(_utc(2026, 12, 23, 12))
+        monday, tuesday = (_utc(2026, 12, day).timestamp() for day in (21, 22))
+        assert freshness.schedule_behind("mood", tuesday, date_only=True) is True
+        assert freshness.schedule_behind("mood", tuesday, date_only=True, opened_on="NYSE") is False
+        assert freshness.schedule_behind("mood", monday, date_only=True, opened_on="NYSE") is True
 
     def test_inside_the_grace_after_a_due_time_the_previous_due_time_is_used(self, jobs, clock):
         jobs["news"] = _job(day_of_week="mon-fri", hour=8, minute=0)

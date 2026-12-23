@@ -222,6 +222,15 @@ class TestFetchFearGreedPersistence:
         assert list(df['Fear_Greed_Index']) == [41.5, 63.0]
         assert [(d, v) for d, v, _ in _fg_rows()] == [("2026-06-29", 41.5), ("2026-06-30", 63.0)]
 
+    @pytest.mark.parametrize("opened, stored", [("2026-12-22", ["2026-12-21", "2026-12-22"]), ("2026-12-23", ["2026-12-21", "2026-12-22", "2026-12-23"])])
+    def test_a_point_dated_after_the_last_opened_us_session_is_left_out(self, opened, stored):
+        payload = _cnn_payload([("2026-12-21", 43.3), ("2026-12-22", 44.0), ("2026-12-23 12:41", 44.0)])
+        opened_at = pd.Timestamp(f"{opened} 14:30", tz="UTC").to_pydatetime()
+        with patch("news.sentiment_engine.requests.get", return_value=_fake_response(payload)), \
+             patch("news.sentiment_engine.last_session_open_utc", return_value=opened_at):
+            df = sentiment_engine.fetch_fear_greed_data("2026-12-01")
+        assert [d for d, _, _ in _fg_rows()] == [str(d) for d in df.index] == stored
+
     def test_same_date_twice_keeps_last(self):
         payload = _cnn_payload([("2026-06-30", 50.0), ("2026-06-30", 55.0)])
         with patch("news.sentiment_engine.requests.get", return_value=_fake_response(payload)):

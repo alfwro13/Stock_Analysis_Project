@@ -76,6 +76,18 @@ class TestLiveState:
         state = reads.live_state(SANTA, "^GSPC", TODAY)
         assert state["previous"]["end"].startswith("2026-01")
 
+    def test_a_year_long_window_is_shown_whole(self):
+        state = reads.live_state(WINDOWS_BY_ID["pre_election_year"], "^GSPC", date(2026, 12, 23))
+        assert (state["next"]["start"], state["next"]["end"], state["next"]["sessions"]) == ("2027-01-04", "2027-12-31", 251)
+
+    @pytest.mark.parametrize("today", [date(2026, 1, 5), date(2026, 6, 30), date(2026, 12, 31)])
+    def test_no_window_is_cut_short_by_the_end_of_the_calendar(self, today):
+        far = pd.bdate_range("2025-01-01", "2032-12-31")
+        with patch("time_engine.exchange_sessions", side_effect=lambda exchange, start, end: [d.date() for d in pd.bdate_range(start, end)]):
+            for window in (w for w in eng.SEASONAL_WINDOWS if w.rule != "election"):
+                known, full = reads.live_state(window, window.indices[0], today), reads.live_state(window, window.indices[0], today, far)
+                assert (known.get("next"), known.get("end")) == (full.get("next"), full.get("end")), window.id
+
     def test_dates_with_no_occurrence_give_an_unknown_status(self):
         dates = pd.bdate_range("2026-03-02", "2026-03-31")
         state = reads.live_state(SANTA, "^GSPC", date(2026, 3, 10), dates)

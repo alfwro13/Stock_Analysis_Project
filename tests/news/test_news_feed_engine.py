@@ -624,3 +624,26 @@ class TestOffTopicYahooMigration:
             assert conn.execute("SELECT COUNT(*) FROM news_articles WHERE article_id = 'zzoff-4'").fetchone()[0] == 1
         finally:
             conn.close()
+
+
+class TestDistinctStories:
+    @staticmethod
+    def _row(row_id, hours_ago, headline="Coke raises its dividend", summary=None, ticker="KO"):
+        return {"id": row_id, "ticker": ticker, "headline": headline, "summary": summary, "published_at": 1_000_000 - int(hours_ago * 3600)}
+
+    def _ids(self, *rows):
+        from news.news_feed_engine import distinct_stories
+        return [r["id"] for r in distinct_stories(list(rows))]
+
+    def test_the_same_headline_within_a_day_is_one_story(self):
+        assert self._ids(self._row(1, 0), self._row(2, 1, "Coke raises its dividend!"), self._row(3, 2, "Other news")) == [1, 3]
+
+    def test_the_newest_copy_with_a_summary_stays_and_the_order_is_by_its_own_time(self):
+        rows = self._row(1, 0), self._row(2, 1, "Between"), self._row(3, 2, summary="Details"), self._row(4, 3, summary="Older details")
+        assert self._ids(*rows) == [2, 3]
+
+    def test_a_recurring_title_days_apart_stays(self):
+        assert self._ids(self._row(1, 0, "Form 8.3"), self._row(2, 48, "Form 8.3")) == [1, 2]
+
+    def test_two_tickers_and_rows_without_words_are_never_merged(self):
+        assert self._ids(self._row(1, 0), self._row(2, 0, ticker="PEP"), self._row(3, 1, "???"), self._row(4, 1, "???")) == [1, 2, 3, 4]

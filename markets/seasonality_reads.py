@@ -21,8 +21,6 @@ from markets.seasonality_engine import (
 
 logger = logging.getLogger(__name__)
 
-_CALENDAR_DAYS_AHEAD = 400
-
 
 class UnknownSeasonalWindow(ValueError):
     pass
@@ -55,7 +53,8 @@ def _stats_by_key() -> Dict[tuple, dict]:
 
 
 def _session_dates(exchange: str, today: date) -> pd.DatetimeIndex:
-    return pd.DatetimeIndex(time_engine.exchange_sessions(exchange, date(today.year - 1, 1, 1), today + timedelta(days=_CALENDAR_DAYS_AHEAD)))
+    # Every window opening this year or next has ended by the end of the year after, so none is cut short.
+    return pd.DatetimeIndex(time_engine.exchange_sessions(exchange, date(today.year - 1, 1, 1), date(today.year + 3, 1, 31)))
 
 
 def _label(day: date) -> str:
@@ -64,7 +63,7 @@ def _label(day: date) -> str:
 
 def _occurrences(window: SeasonalWindow, dates: pd.DatetimeIndex) -> List[dict]:
     return [{"start": dates[i.start].date(), "end": dates[i.end].date(), "sessions": i.end - i.start + 1}
-            for i in window_instances(window, dates, partial_end=True)]
+            for i in window_instances(window, dates)]
 
 
 def live_state(window: SeasonalWindow, index: str, today: Optional[date] = None, dates: Optional[pd.DatetimeIndex] = None) -> dict:

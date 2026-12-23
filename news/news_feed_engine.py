@@ -124,6 +124,23 @@ def headline_key(headline: Optional[str]) -> str:
     return " ".join(re.findall(r"\w+", (headline or "").lower()))
 
 
+_SAME_STORY_SECONDS = 24 * 3600  # recurring titles ("Form 8.3 ...", "Stock Forecasts") come back days apart as separate articles
+
+
+def distinct_stories(rows: list) -> list:
+    """`fetch_articles` rows (newest first) without repeats: rows of one ticker with the same `headline_key` within a day are one story (two feeds, or two links); the newest copy with a summary stays."""
+    groups: Dict[tuple, list] = {}
+    for row in rows:
+        key = headline_key(row["headline"]) or row["id"]
+        copies = groups.setdefault((row["ticker"], key), [])
+        if copies and copies[-1][0]["published_at"] - row["published_at"] <= _SAME_STORY_SECONDS:
+            copies[-1].append(row)
+        else:
+            copies.append([row])
+    kept = [next((r for r in story if r["summary"]), story[0]) for copies in groups.values() for story in copies]
+    return sorted(kept, key=lambda r: r["published_at"], reverse=True)
+
+
 def _build_ticker_source_map() -> Dict[str, str]:
     from accounts.accounts_engine import get_combined_holdings
     config = load_config()

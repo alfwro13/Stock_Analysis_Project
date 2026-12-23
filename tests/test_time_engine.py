@@ -906,3 +906,72 @@ class TestExchangeSessions:
     def test_a_range_starting_before_the_calendar_is_clipped_to_it(self):
         sessions = time_engine.exchange_sessions("NYSE", datetime(1900, 1, 1).date(), datetime(2026, 12, 28).date())
         assert sessions and sessions[0].year > 1900 and sessions[-1] == datetime(2026, 12, 28).date()
+
+
+class TestCalendarRange:
+    @pytest.fixture(autouse=True)
+    def _fresh_calendars(self):
+        saved = [dict(x) for x in (time_engine._calendar_cache, time_engine._calendar_built_year)]
+        yield
+        for live, old in zip((time_engine._calendar_cache, time_engine._calendar_built_year), saved):
+            live.clear()
+            live.update(old)
+
+    def test_the_calendar_reaches_the_end_of_the_second_year_ahead(self):
+        year = datetime.now(timezone.utc).year
+        time_engine._calendar_cache.pop("NYSE", None)
+        assert time_engine._get_exchange_calendar("NYSE").last_session.year == year + 3
+
+    def test_a_calendar_built_in_an_earlier_year_is_built_again(self):
+        old = time_engine._get_exchange_calendar("LSE")
+        assert time_engine._get_exchange_calendar("LSE") is old
+        time_engine._calendar_built_year["LSE"] = datetime.now(timezone.utc).year - 1
+        with patch("time_engine._build_calendar", return_value="rebuilt") as build:
+            assert time_engine._get_exchange_calendar("LSE") == "rebuilt"
+            assert time_engine._get_exchange_calendar("LSE") == "rebuilt"
+        build.assert_called_once()
+
+    def test_a_failed_new_year_build_keeps_the_calendar_in_use(self):
+        old = time_engine._get_exchange_calendar("LSE")
+        time_engine._calendar_built_year["LSE"] = datetime.now(timezone.utc).year - 1
+        with patch("time_engine._build_calendar", side_effect=RuntimeError("boom")) as build:
+            assert time_engine._get_exchange_calendar("LSE") is old
+            assert time_engine._get_exchange_calendar("LSE") is old
+        build.assert_called_once()
+
+    def test_an_exchange_the_library_bounds_gets_its_default_range(self):
+        with patch("time_engine.xcals.get_calendar", side_effect=[ValueError("end too late"), "bounded"]):
+            assert time_engine._build_calendar("XSHG", 2026) == "bounded"
+
+    def test_past_the_end_of_its_calendar_an_exchange_falls_back_to_monday_to_friday(self, caplog, monkeypatch):
+        import exchange_calendars
+        monkeypatch.setattr(time_engine, "_uncovered_calendar_warned", set())
+        time_engine._calendar_cache["SSE"] = exchange_calendars.get_calendar("XSHG", start="2020-01-01", end="2026-06-30")
+        time_engine._calendar_built_year.pop("SSE", None)
+        tuesday = datetime(2026, 8, 4, 3, 0, tzinfo=timezone.utc)
+        with patch("time_engine.datetime", _fake_datetime(tuesday)), caplog.at_level("WARNING", logger="time_engine"):
+            assert time_engine.exchange_had_session("SSE", tuesday.date()) is True
+            assert time_engine.exchange_had_session("SSE", datetime(2026, 8, 8).date()) is False
+            assert is_exchange_holiday("SSE") is False
+            assert isinstance(time_engine.is_market_open("SSE"), bool)
+            assert time_engine.session_neighbours("SSE")["next_session"] == datetime(2026, 8, 5).date()
+            assert last_session_open_utc("SSE") <= tuesday
+            assert time_engine.last_settled_session_close_utc("SSE") <= tuesday
+        assert [r.levelname for r in caplog.records] == ["WARNING"]
+
+    def test_the_evening_of_a_calendars_last_day_logs_no_error(self, caplog):
+        import exchange_calendars
+        time_engine._calendar_cache["SSE"] = exchange_calendars.get_calendar("XSHG", start="2020-01-01", end="2026-06-30")
+        time_engine._calendar_built_year.pop("SSE", None)
+        evening = datetime(2026, 6, 30, 22, 0, tzinfo=timezone.utc)
+        with patch("time_engine.datetime", _fake_datetime(evening)):
+            assert last_session_open_utc("SSE").date() == evening.date()
+            assert time_engine.last_settled_session_close_utc("SSE").date() == evening.date()
+        assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+    def test_the_days_before_the_end_of_a_calendar_still_know_its_holidays(self):
+        assert time_engine.exchange_had_session("SSE", datetime(2026, 10, 1).date()) is False
+
+    def test_last_session_open_can_be_asked_for_an_earlier_moment(self):
+        assert last_session_open_utc("NYSE", datetime(2026, 12, 23, 9, 30, tzinfo=timezone.utc)) == datetime(2026, 12, 22, 14, 30, tzinfo=timezone.utc)
+        assert last_session_open_utc("NYSE", datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc)) == datetime(2026, 12, 23, 14, 30, tzinfo=timezone.utc)
