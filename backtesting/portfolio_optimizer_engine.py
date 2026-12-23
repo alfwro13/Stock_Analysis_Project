@@ -103,7 +103,9 @@ def _returns_matrix_for_candidates(
     if not missing:
         return cached_df, _with_conversion_issues(), []
 
-    fallback_prices = fetch_close_returns_from_parquet(missing, close_transform=converter.prices)
+    # Read beside the cached tickers so a day only some exchanges trade is kept in both parts.
+    fallback_prices = fetch_close_returns_from_parquet(tickers, close_transform=converter.prices)
+    fallback_prices = fallback_prices[[t for t in missing if t in fallback_prices.columns]]
     if cached_df is None and fallback_prices.empty:
         return None, _with_conversion_issues(), []
     if cached_df is None:
