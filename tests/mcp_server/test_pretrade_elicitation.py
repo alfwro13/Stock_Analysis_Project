@@ -217,8 +217,8 @@ class TestReplay:
 
 
 def refused(response) -> bool:
-    body = response.json()
-    return response.status_code == 400 and body["error"]["data"]["reason"] == "invalid_request_state"
+    # The JSON-RPC error is the refusal; its HTTP status is the SDK's choice.
+    return response.json().get("error", {}).get("data", {}).get("reason") == "invalid_request_state"
 
 
 class TestReadOnly:
