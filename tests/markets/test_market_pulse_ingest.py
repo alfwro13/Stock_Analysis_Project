@@ -811,7 +811,7 @@ class TestQuoteSnapshotSessionTagging:
         assert row["price"] == pytest.approx(100.5), "Pre-market tick leaked into the regular price column"
         assert row["change_pct"] == pytest.approx(0.0)
         assert row["extended_price"] == pytest.approx(101.5)
-        assert row["extended_change_pct"] == pytest.approx(1.0)
+        assert row["extended_change_pct"] == pytest.approx(1.0 / 100.5 * 100)
         assert row["extended_session"] == "pre"
 
     def test_pre_market_tick_time_is_stored_with_the_tick(self):
@@ -1809,6 +1809,22 @@ class TestExtendedQuoteFromSnapshot:
     def test_session_comes_from_the_market_state_only(self, state, expected):
         from markets.market_session_helpers import extended_quote_from_snapshot
         assert extended_quote_from_snapshot({**self.SNAP, "market_state": state}) == expected
+
+    @pytest.mark.parametrize("regular,yahoo_change,yahoo_pct,expected", [
+        (100.0, 3.4, 3.41, (3.0, 3.0)),  # Yahoo's base is 99.6
+        (100.0, None, None, (3.0, 3.0)),
+        (1000.0, 3.0, 3.0, (3.0, 3.0)),  # a 10-for-1 split Yahoo's regular price does not show yet
+        (1000.0, None, 3.0, (None, 3.0)),
+        (None, 3.4, 3.41, (3.4, 3.41)), (0.0, 3.4, 3.41, (3.4, 3.41)), (float("nan"), 3.4, 3.41, (3.4, 3.41)),
+    ])
+    def test_the_change_is_measured_from_the_regular_price_shown_beside_it(self, regular, yahoo_change, yahoo_pct, expected):
+        from markets.market_session_helpers import extended_quote_from_snapshot
+        tick = extended_quote_from_snapshot({
+            "market_state": "PRE", "regular_price": regular, "pre_market_price": 103.0,
+            "pre_market_change": yahoo_change, "pre_market_change_pct": yahoo_pct, "pre_market_time": None,
+        })
+        assert tick["change"] == (None if expected[0] is None else pytest.approx(expected[0]))
+        assert tick["change_pct"] == pytest.approx(expected[1])
 
     def test_a_missing_tick_for_the_active_session_is_none(self):
         from markets.market_session_helpers import extended_quote_from_snapshot

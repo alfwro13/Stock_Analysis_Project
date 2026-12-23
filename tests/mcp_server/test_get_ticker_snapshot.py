@@ -384,8 +384,8 @@ class TestUniverseOnlyTicker:
         yahoo.get_quote_snapshot.side_effect = None
         for state, expected in (
             ("REGULAR", None),
-            ("PRE", {"session": "pre", "price": 103.0, "change": 3.0, "change_pct": 3.0, "as_of": "2026-11-20T11:30:00Z"}),
-            ("POST", {"session": "post", "price": 99.0, "change": -1.0, "change_pct": -1.0, "as_of": None}),
+            ("PRE", {"session": "pre", "price": 103.0, "change": 1.5, "change_pct": 1.48, "as_of": "2026-11-20T11:30:00Z"}),
+            ("POST", {"session": "post", "price": 99.0, "change": -2.5, "change_pct": -2.46, "as_of": None}),
         ):
             yahoo.get_quote_snapshot.return_value = {**_SNAPSHOT, "market_state": state, "pre_market_time": 1795174200.0}
             _delete_cached_price(UNIVERSE)

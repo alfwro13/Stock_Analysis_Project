@@ -3,7 +3,7 @@ import math
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from constants import INTRADAY_VOLUME_CURVES, INTRADAY_VOLUME_MIN_SHARE, QUOTE_CHANGE_TOLERANCE_PCT
+from constants import EXTENDED_CHANGE_MAX_BASE_GAP_PCT, INTRADAY_VOLUME_CURVES, INTRADAY_VOLUME_MIN_SHARE, QUOTE_CHANGE_TOLERANCE_PCT
 from db.database import get_connection, get_instrument_sessions, get_ticker_registry
 from time_engine import (
     CURRENCY_EXCHANGE,
@@ -26,8 +26,20 @@ PRE_MARKET_STATES = {"PRE"}
 POST_MARKET_STATES = {"POST", "POSTPOST"}
 
 
+def _extended_change(price: float, regular_price: Optional[float], yahoo_change: Optional[float], yahoo_change_pct: Optional[float]) -> tuple:
+    """Yahoo's own change is kept only without a usable regular price, or when its base is more than EXTENDED_CHANGE_MAX_BASE_GAP_PCT from that price."""
+    yahoo = (None if yahoo_change is None else float(yahoo_change), None if yahoo_change_pct is None else float(yahoo_change_pct))
+    if regular_price is None or not math.isfinite(float(regular_price)) or float(regular_price) <= 0:
+        return yahoo
+    base = float(regular_price)
+    yahoo_base = price - yahoo[0] if yahoo[0] is not None else price / (1 + yahoo[1] / 100.0) if yahoo[1] is not None and yahoo[1] > -100 else base
+    if abs(yahoo_base / base - 1) * 100 > EXTENDED_CHANGE_MAX_BASE_GAP_PCT:
+        return yahoo
+    return price - base, (price - base) / base * 100.0
+
+
 def extended_quote_from_snapshot(snapshot: dict) -> Optional[dict]:
-    """The pre- or post-market tick of a yahoo_engine.get_quote_snapshot() dict, chosen by Yahoo's own marketState and never the clock; None outside extended hours. time is the epoch of the tick itself, None when Yahoo sent none."""
+    """The pre- or post-market tick of a yahoo_engine.get_quote_snapshot() dict, chosen by Yahoo's own marketState and never the clock; None outside extended hours. The change is measured from the snapshot's regular price so that it matches the two prices shown; _extended_change holds the exceptions. time is the epoch of the tick itself, None when Yahoo sent none."""
     state = snapshot.get("market_state")
     if state in PRE_MARKET_STATES:
         session, prefix = "pre", "pre_market"
@@ -38,11 +50,11 @@ def extended_quote_from_snapshot(snapshot: dict) -> Optional[dict]:
     price = snapshot.get(f"{prefix}_price")
     if price is None:
         return None
-    change, change_pct = snapshot.get(f"{prefix}_change"), snapshot.get(f"{prefix}_change_pct")
+    change, change_pct = _extended_change(
+        float(price), snapshot.get("regular_price"), snapshot.get(f"{prefix}_change"), snapshot.get(f"{prefix}_change_pct"),
+    )
     return {
-        "session": session, "price": float(price),
-        "change": None if change is None else float(change),
-        "change_pct": None if change_pct is None else float(change_pct),
+        "session": session, "price": float(price), "change": change, "change_pct": change_pct,
         "time": snapshot.get(f"{prefix}_time"),
     }
 
