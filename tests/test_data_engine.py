@@ -1428,6 +1428,19 @@ def test_universe_history_keeps_the_first_answer_when_the_repaired_one_does_not_
     universe_notify.assert_not_called()
 
 
+def test_universe_history_keeps_the_stored_bar_of_a_session_yahoo_leaves_out_of_every_ticker(tmp_path):
+    """Yahoo omits one finished session for the whole market: tickers that hold it need no repaired download, however many they are."""
+    for ticker in ("AAA", "BBB", "CCC"):
+        _ohlcv(FULL_WEEK[:4], [10.0, 11.0, 12.0, 13.0]).to_parquet(tmp_path / f"{ticker}.parquet")
+    answer = _ohlcv([*FULL_WEEK[:3], FULL_WEEK[4]], [10.0, 11.0, 12.0, 14.0])
+
+    calls = _universe_download(tmp_path, ["AAA", "BBB", "CCC", "NEW"], lambda batch, repair: {t: answer.copy() for t in batch})
+
+    assert [c[:2] for c in calls] == [(["AAA", "BBB", "CCC", "NEW"], False), (["NEW"], True)]
+    for ticker in ("AAA", "BBB", "CCC"):
+        assert pd.read_parquet(tmp_path / f"{ticker}.parquet")["Close"].tolist() == [10.0, 11.0, 12.0, 13.0, 14.0]
+
+
 def test_universe_history_asks_again_for_a_limited_number_of_gapped_tickers(tmp_path):
     gappy = _ohlcv([FULL_WEEK[0], FULL_WEEK[4]], [10.0, 14.0])
     with patch("data_engine.UNIVERSE_HISTORY_MAX_GAP_REPAIRS", 2):
