@@ -23,6 +23,7 @@ from scheduling.scheduler_engine import (
     run_maintenance_engine, run_manual_job, get_all_job_last_runs,
     scheduler_quiesced, run_universe_csv_import_scan, log_sched_notification, run_tail_risk_scan,
 )
+from scheduling.scheduler_manifest import job_label
 from ops.maintenance_engine import MaintenanceEngine
 from ops.backup_engine import RESTORE_BUSY_MESSAGE, RestoreBusy, get_backup_status, restore_backup, run_backup
 from accounts.ghostfolio_sync import GhostfolioSyncEngine
@@ -90,7 +91,7 @@ def bg_execute_ml_training():
         run_ml_training_children()
     except ChildJobFailed as e:
         logger.error("ML Global Training Failed: %s", e)
-        log_sched_notification("Error", f"ML Global Training failed: {e}")
+        log_sched_notification("Error", f"{job_label('ml_training_job')} failed: {e}")
 
 def bg_execute_ml_inference():
     tickers = get_ml_inference_tickers()
@@ -218,7 +219,7 @@ def trigger_ml_backfill_endpoint(request: Request, background_tasks: BackgroundT
     background_tasks.add_task(run_manual_job, "ml_backfill_job", run_historical_backfill)
     return JSONResponse(content={
         "status": "success",
-        "message": "ML Historical Backfill initiated in the background. Check System Notifications."
+        "message": f"{job_label('ml_backfill_job')} initiated in the background. Check System Notifications."
     })
 
 @triggers_router.post("/ml/trigger-training")
@@ -230,7 +231,7 @@ def trigger_ml_training_endpoint(request: Request, background_tasks: BackgroundT
     background_tasks.add_task(run_manual_job, "ml_training_job", bg_execute_ml_training)
     return JSONResponse(content={
         "status": "success",
-        "message": "Global ML Walk-Forward Training initiated in the background. Check System Notifications."
+        "message": f"{job_label('ml_training_job')} initiated in the background. Check System Notifications."
     })
 
 @triggers_router.post("/ml/trigger-inference")
@@ -254,7 +255,7 @@ def trigger_anomaly_training_endpoint(request: Request, background_tasks: Backgr
     background_tasks.add_task(run_manual_job, "anomaly_training_job", run_anomaly_training_job)
     return JSONResponse(content={
         "status": "success",
-        "message": "Isolation Forest anomaly training initiated in the background. Check System Notifications."
+        "message": f"{job_label('anomaly_training_job')} initiated in the background. Check System Notifications."
     })
 
 @triggers_router.post("/trigger-quant-scan")
@@ -266,7 +267,7 @@ def trigger_quant_scan_endpoint(request: Request, background_tasks: BackgroundTa
     background_tasks.add_task(run_manual_job, "overnight_quant_scan_job", bg_execute_quant_scan)
     return JSONResponse(content={
         "status": "success",
-        "message": "Portfolio Quant Scan initiated in the background. Check System Notifications for progress updates."
+        "message": f"{job_label('overnight_quant_scan_job')} initiated in the background. Check System Notifications for progress updates."
     })
 
 @triggers_router.post("/trigger-earnings-scan")
@@ -278,7 +279,7 @@ def trigger_earnings_scan_endpoint(request: Request, background_tasks: Backgroun
     background_tasks.add_task(run_manual_job, "weekend_earnings_vol_scan_job", bg_execute_earnings_scan)
     return JSONResponse(content={
         "status": "success",
-        "message": "Earnings Volatility Scan initiated in the background. Check System Notifications for progress updates."
+        "message": f"{job_label('weekend_earnings_vol_scan_job')} initiated in the background. Check System Notifications for progress updates."
     })
 
 @triggers_router.post("/trigger-universe-update")
@@ -346,7 +347,7 @@ def trigger_sync_indices_endpoint(request: Request, background_tasks: Background
     background_tasks.add_task(run_manual_job, "index_scraper_job", run_index_scraper)
     return JSONResponse(content={
         "status": "success",
-        "message": "Index Constituent scraping initiated in the background. Check System Notifications for progress."
+        "message": f"{job_label('index_scraper_job')} initiated in the background. Check System Notifications for progress."
     })
 
 @triggers_router.post("/universe/sync-profiler")
@@ -358,7 +359,7 @@ def trigger_sync_profiler_endpoint(request: Request, background_tasks: Backgroun
     background_tasks.add_task(run_manual_job, "fundamentals_profiler_job", run_fundamentals_profiler)
     return JSONResponse(content={
         "status": "success",
-        "message": "Fundamentals Profiler initiated in the background. Check System Notifications for progress."
+        "message": f"{job_label('fundamentals_profiler_job')} initiated in the background. Check System Notifications for progress."
     })
 
 @triggers_router.post("/universe/deep-sync")
@@ -395,7 +396,7 @@ def trigger_universe_quant_scan_endpoint(request: Request, background_tasks: Bac
     background_tasks.add_task(run_manual_job, "universe_routine_job", run_universe_quant_scan)
     return JSONResponse(content={
         "status": "success",
-        "message": "Full Universe Quant Scan initiated in the background. This will take over an hour. Check System Notifications for progress."
+        "message": f"{job_label('universe_routine_job')} (Quant Scan step) initiated in the background. This will take over an hour. Check System Notifications for progress."
     })
 
 @triggers_router.post("/trigger-sentiment-scan")
@@ -407,7 +408,7 @@ def trigger_sentiment_scan_endpoint(request: Request, background_tasks: Backgrou
     background_tasks.add_task(run_manual_job, "sentiment_scan_job", run_sentiment_scan)
     return JSONResponse(content={
         "status": "success",
-        "message": "Sentiment Scan initiated in the background. Check System Notifications for progress."
+        "message": f"{job_label('sentiment_scan_job')} initiated in the background. Check System Notifications for progress."
     })
 
 @triggers_router.get("/universe/imports/list")

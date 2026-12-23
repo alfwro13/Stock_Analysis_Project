@@ -13,6 +13,7 @@ Covers:
                                       — split, overlap goes to Portfolio, ignored-ticker filtering
 """
 
+from datetime import date, datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -255,6 +256,56 @@ class TestLogPredictions:
         finally:
             conn.close()
         assert scopes == {"PM_LOG4": SCOPE_PORTFOLIO, "PM_LOG5": SCOPE_WATCHLIST}
+
+
+class TestSplitMarkSurvivesABackfillRow:
+    """The mark sits on the older scanned row; a newer ML backfill row (split_suspect NULL) carries the bands."""
+
+    @staticmethod
+    def _seed():
+        since = date.fromisoformat(db_helpers.report_quant_fresh_since())
+        today = datetime.now(timezone.utc).date().isoformat()
+        for ticker in ("PM_SPLIT", "PM_CLEAN"):
+            _seed_quant_signal(ticker, since.isoformat(), 100.0, 105.0, 115.0)
+        conn = db.get_connection()
+        try:
+            conn.execute("UPDATE quant_signals SET split_suspect = 1 WHERE ticker = 'PM_SPLIT'")
+            conn.execute("UPDATE quant_signals SET split_suspect = 0 WHERE ticker = 'PM_CLEAN'")
+            conn.commit()
+        finally:
+            conn.close()
+        for ticker in ("PM_SPLIT", "PM_CLEAN"):
+            _seed_quant_signal(ticker, today, 100.0, 105.0, 115.0)
+
+    def test_the_leaderboard_leaves_it_out(self):
+        self._seed()
+        tickers = ["PM_SPLIT", "PM_CLEAN"]
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=tickers), \
+             patch("ml.predicted_movers_engine.current_price_map", return_value={t: (100.0, "USD") for t in tickers}), \
+             patch("ml.predicted_movers_engine.get_company_names", return_value={}):
+            assert [r["ticker"] for r in get_leaderboard(scope=SCOPE_PORTFOLIO)] == ["PM_CLEAN"]
+
+    def test_its_prediction_is_not_logged(self):
+        self._seed()
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=["PM_SPLIT", "PM_CLEAN"]), \
+             patch("ml.predicted_movers_engine.get_watchlist_only_tickers", return_value=[]):
+            assert log_predictions() == 1
+        conn = db.get_connection()
+        try:
+            logged = [r["ticker"] for r in conn.execute(
+                "SELECT ticker FROM predicted_movers_history WHERE ticker IN ('PM_SPLIT', 'PM_CLEAN')")]
+        finally:
+            conn.close()
+        assert logged == ["PM_CLEAN"]
+
+    def test_unreadable_marks_log_nothing_and_do_not_raise(self, caplog):
+        self._seed()
+        with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=["PM_SPLIT", "PM_CLEAN"]), \
+             patch("ml.predicted_movers_engine.get_watchlist_only_tickers", return_value=[]), \
+             patch("ml.predicted_movers_engine.get_split_suspect_tickers", side_effect=RuntimeError("marks unreadable")), \
+             caplog.at_level("ERROR", logger="ml.predicted_movers_engine"):
+            assert log_predictions() == 0
+        assert any("could not read the split marks" in r.getMessage() for r in caplog.records)
 
 
 class TestBackfillActualOutcomes:

@@ -2387,12 +2387,13 @@ def test_bg_execute_ml_training_runs_the_same_child_process_as_the_scheduled_job
 def test_bg_execute_ml_training_reports_a_failed_child_as_an_error():
     import api.routes_triggers
     from job_process import ChildJobFailed
+    from scheduling.scheduler_manifest import job_label
 
     with patch("api.routes_triggers.run_ml_training_children", side_effect=ChildJobFailed("exited with code 7")), \
             patch("api.routes_triggers.log_sched_notification") as notify:
         api.routes_triggers.bg_execute_ml_training()
 
-    notify.assert_called_once_with("Error", "ML Global Training failed: exited with code 7")
+    notify.assert_called_once_with("Error", f"{job_label('ml_training_job')} failed: exited with code 7")
 
 
 @pytest.mark.api

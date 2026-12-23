@@ -602,28 +602,33 @@ def _upcoming(days):
 
 class TestIsDividendHarvestCandidate:
     def test_matches_thresholds(self):
-        row = {'dividend_yield': 0.03, 'composite_score': 60, 'ex_dividend_date': _upcoming(30)}
+        row = {'dividend_yield': 0.03, 'composite_score': 60, 'close_price': 100, 'ex_dividend_date': _upcoming(30)}
         assert is_dividend_harvest_candidate(row) is True
 
     def test_fails_low_yield(self):
-        row = {'dividend_yield': 0.01, 'composite_score': 60, 'ex_dividend_date': _upcoming(30)}
+        row = {'dividend_yield': 0.01, 'composite_score': 60, 'close_price': 100, 'ex_dividend_date': _upcoming(30)}
         assert is_dividend_harvest_candidate(row) is False
 
     def test_fails_past_ex_div_date(self):
-        row = {'dividend_yield': 0.03, 'composite_score': 60, 'ex_dividend_date': _upcoming(-1)}
+        row = {'dividend_yield': 0.03, 'composite_score': 60, 'close_price': 100, 'ex_dividend_date': _upcoming(-1)}
         assert is_dividend_harvest_candidate(row) is False
 
     def test_matches_when_ex_div_date_is_today(self):
-        row = {'dividend_yield': 0.03, 'composite_score': 60, 'ex_dividend_date': _upcoming(0)}
+        row = {'dividend_yield': 0.03, 'composite_score': 60, 'close_price': 100, 'ex_dividend_date': _upcoming(0)}
         assert is_dividend_harvest_candidate(row) is True
 
     def test_fails_unknown_ex_div_date(self):
-        row = {'dividend_yield': 0.03, 'composite_score': 60, 'ex_dividend_date': 'Unknown'}
+        row = {'dividend_yield': 0.03, 'composite_score': 60, 'close_price': 100, 'ex_dividend_date': 'Unknown'}
         assert is_dividend_harvest_candidate(row) is False
 
     def test_custom_thresholds(self):
-        row = {'dividend_yield': 0.025, 'composite_score': 55, 'ex_dividend_date': _upcoming(30)}
+        row = {'dividend_yield': 0.025, 'composite_score': 55, 'close_price': 100, 'ex_dividend_date': _upcoming(30)}
         assert is_dividend_harvest_candidate(row, min_yield=0.02, min_score=55) is True
+
+    def test_fails_without_a_close_price(self):
+        row = {'dividend_yield': 0.03, 'composite_score': 60, 'ex_dividend_date': _upcoming(30)}
+        assert is_dividend_harvest_candidate(row) is False
+        assert is_dividend_harvest_candidate({**row, 'close_price': None}) is False
 
 
 class TestDividendYieldFraction:

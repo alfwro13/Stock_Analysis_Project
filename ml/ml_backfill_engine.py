@@ -11,6 +11,7 @@ from data_engine import DataEngine, load_or_fetch_daily_history
 from quant.indicators import NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame, dead_quote_start
 from db.database import get_connection, log_notification, stamp_scores_from_history
 from db.helpers import get_universe_tickers
+from scheduling.scheduler_manifest import job_label
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +228,7 @@ def run_historical_backfill(tickers: Optional[List[str]] = None, list_scan_type:
                 start_idx = tickers.index(last_ticker) + 1
                 resume_ticker = tickers[start_idx] if start_idx < len(tickers) else 'END'
                 logger.info("Resuming ML Backfill from %s (skipping %d already-processed tickers).", resume_ticker, start_idx)
-                log_notification("Info", f"Resuming ML Historical Backfill from {resume_ticker}.")
+                log_notification("Info", f"Resuming {job_label('ml_backfill_job')} from {resume_ticker}.")
         else:
             cursor.execute(
                 "INSERT INTO quant_scan_states (scan_date, scan_type, last_processed_ticker, status) "
@@ -239,7 +240,7 @@ def run_historical_backfill(tickers: Optional[List[str]] = None, list_scan_type:
 
         spy_df = download_spy_benchmark()
 
-        log_notification("Info", f"ML Historical Backfill initiated for {len(tickers)} assets.")
+        log_notification("Info", f"{job_label('ml_backfill_job')} initiated for {len(tickers)} assets.")
 
         total_inserted = 0
         total_tickers  = len(tickers)
@@ -283,7 +284,7 @@ def run_historical_backfill(tickers: Optional[List[str]] = None, list_scan_type:
             processed = i + 1
             if total_tickers >= 4 and processed % max(1, total_tickers // 4) == 0 and processed < total_tickers:
                 pct = int((processed / total_tickers) * 100)
-                log_notification("Info", f"ML Historical Backfill Progress: {pct}% ({processed}/{total_tickers} tickers processed).")
+                log_notification("Info", f"{job_label('ml_backfill_job')} Progress: {pct}% ({processed}/{total_tickers} tickers processed).")
 
         if short_history:
             logger.info("ML Backfill wrote no rows for %d ticker(s) (fewer than 252 usable daily bars, or no complete indicator row): %s",
@@ -296,14 +297,14 @@ def run_historical_backfill(tickers: Optional[List[str]] = None, list_scan_type:
         conn.commit()
 
         logger.info("ML Backfill complete. Injected/updated %d historical rows.", total_inserted)
-        log_notification("Success", f"ML Backfill completed. Injected/Updated {total_inserted:,} data points.")
+        log_notification("Success", f"{job_label('ml_backfill_job')} completed. Injected/Updated {total_inserted:,} data points.")
 
     except Exception as e:
         logger.error("Fatal error during historical backfill: %s", e)
         # The notification is written on another connection, which an open transaction here would block.
         if conn:
             conn.rollback()
-        log_notification("Error", f"ML Historical Backfill failed: {str(e)}")
+        log_notification("Error", f"{job_label('ml_backfill_job')} failed: {str(e)}")
         raise
     finally:
         if conn:

@@ -19,7 +19,7 @@ _SIGNAL_COLUMNS = """
                     WHERE ticker = s.ticker AND sentiment_score IS NOT NULL AND sentiment_scored_at >= ?
                     ORDER BY date DESC LIMIT 1) AS sentiment_score,
                    q.atr_pct,
-                   q.close_price as quant_close_price,
+                   q.close_price as quant_close_price, q.date AS quant_date,
                    q.vp_entry_zone,
                    q.vp_exit_zone,
                    q.macd, q.macd_signal, q.macd_hist, q.sma_200,

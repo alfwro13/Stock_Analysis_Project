@@ -6,7 +6,7 @@ import pandas as pd
 
 from constants import COMPOSITE_SCORE_MAX, ML_CONFIDENCE_BASE_RATE
 from db.database import get_connection, get_watchlist_tickers
-from db.helpers import ml_fresh_since
+from db.helpers import get_split_suspect_tickers, ml_fresh_since
 
 logger = logging.getLogger(__name__)
 
@@ -504,7 +504,7 @@ def evaluate_buy_recommendation_batch(
     tickers: list[str], *, confluence_by_ticker: Optional[dict] = None,
     regime_score_by_ticker: Optional[dict] = None,
 ) -> dict[str, Optional[dict]]:
-    """Reuse request-local results when supplied; the regime score is context rather than a gate."""
+    """Reuse request-local results when supplied; the regime score is context rather than a gate. None (no verdict) for a ticker whose history looks like an unadjusted reverse split: its technical votes and forecast target are artefacts."""
     from risk.position_sizing import passes_risk_reward_gate_batch
 
     tickers = list(dict.fromkeys(tickers))
@@ -515,6 +515,14 @@ def evaluate_buy_recommendation_batch(
     if confluence_by_ticker is None:
         confluence_by_ticker = evaluate_pillar_confluence_batch(tickers)
     bullish_tickers = [t for t in tickers if (confluence_by_ticker.get(t) or {}).get("direction") == "bullish"]
+    if not bullish_tickers:
+        return results
+    try:
+        split_suspects = get_split_suspect_tickers(bullish_tickers)
+    except Exception as e:
+        logger.error("evaluate_buy_recommendation_batch could not read the split marks: %s", e)
+        return results
+    bullish_tickers = [t for t in bullish_tickers if t not in split_suspects]
     if not bullish_tickers:
         return results
 

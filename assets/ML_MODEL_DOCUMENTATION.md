@@ -683,7 +683,7 @@ Freed classifier heap is not returned to the OS, so a second history load in the
 * **Outcome.** A child exits 0 when its step finished and `EXIT_STEP_FAILED` (3)
   when it returned `False`. Any non-zero exit (a step failure, a watchdog kill, a
   signal, a crash) raises `ChildJobFailed`, so the scheduled job reports
-  `ML Global Training failed: <reason>` (run history: error) instead of "completed
+  `Global Model Training (Walk-Forward) failed: <reason>` (run history: error) instead of "completed
   successfully".
 * **Unit setting.** systemd's default `OOMPolicy=stop` stops the whole service when
   the kernel kills any process in its cgroup, including this child. Set

@@ -5,10 +5,12 @@ Pure-function tests for the pages/ helpers that contain business logic.
 No network calls, no DB access, no template rendering.
 """
 
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
 
+from db.helpers import report_quant_fresh_since
 from pages.page_routes import _build_rss_base_url
 from pages.page_routes_macro import enrich_macro_events, _parse_cb_nlp_message
 from pages.page_helpers import (
@@ -490,8 +492,27 @@ class TestScoredScreenBadgesNeedAFreshScore:
         assert {"Quality Compounder", "GARP Tenbagger"} & names == ({"Quality Compounder", "GARP Tenbagger"} if tagged else set())
 
 
+class TestCloseBasedBadgesNeedAFreshClose:
+    ROW = {
+        "quant_close_price": 110, "sma_200": 100, "rsi_14": 25, "report_liquid": True,
+        "fifty_two_week_low": 100, "roe": 0.20, "debt_to_equity": 50, "profit_margin": 0.15,
+        "trailing_pe": 20, "composite_score": 70, "dividend_yield": 0.03,
+    }
+    TAGS = {"Quality on Sale", "Mean Reversion Setup", "Dividend Harvest"}
+
+    @pytest.mark.parametrize("days_before_cutoff, tagged", [(None, False), (1, False), (0, True)], ids=["missing", "old", "fresh"])
+    def test_close_based_tags(self, days_before_cutoff, tagged):
+        quant_date = None
+        if days_before_cutoff is not None:
+            quant_date = (date.fromisoformat(report_quant_fresh_since()) - timedelta(days=days_before_cutoff)).isoformat()
+        ex_date = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()
+        row = {**self.ROW, "quant_date": quant_date, "ex_dividend_date": ex_date}
+        names = {t["name"] for t in compute_badge_tags(row)["report_tags"]}
+        assert names & self.TAGS == (self.TAGS if tagged else set())
+
+
 class TestMeanReversionBadgeLiquidityFloor:
-    ROW = {"quant_close_price": 110, "sma_200": 100, "rsi_14": 25}
+    ROW = {"quant_close_price": 110, "quant_date": datetime.now(timezone.utc).date().isoformat(), "sma_200": 100, "rsi_14": 25}
 
     @staticmethod
     def _names(row):
@@ -508,9 +529,9 @@ class TestMeanReversionBadgeLiquidityFloor:
 
 class TestBuildRowsSetReportLiquid:
     DB_ROWS = [
-        {"ticker": "AAA", "quant_close_price": 110, "currency": "USD", "sma_200": 100, "rsi_14": 25},
-        {"ticker": "BBB", "quant_close_price": 110, "currency": "USD", "sma_200": 100, "rsi_14": 25},
-        {"ticker": "CCC", "quant_close_price": 110, "currency": "USD", "sma_200": 100, "rsi_14": 25},
+        {"ticker": "AAA", "quant_close_price": 110, "quant_date": datetime.now(timezone.utc).date().isoformat(), "currency": "USD", "sma_200": 100, "rsi_14": 25},
+        {"ticker": "BBB", "quant_close_price": 110, "quant_date": datetime.now(timezone.utc).date().isoformat(), "currency": "USD", "sma_200": 100, "rsi_14": 25},
+        {"ticker": "CCC", "quant_close_price": 110, "quant_date": datetime.now(timezone.utc).date().isoformat(), "currency": "USD", "sma_200": 100, "rsi_14": 25},
     ]
 
     def test_portfolio_rows_compute_the_liquid_set_in_one_batch(self):

@@ -89,13 +89,13 @@ def resume_interrupted_scans() -> None:
 
     if deep_sync_resumes:
         logger.info("Startup: detected interrupted Universe Deep Sync — resuming immediately.")
-        log_sched_notification("Info", "Resuming interrupted Universe Deep Sync pipeline after restart.")
+        log_sched_notification("Info", f"Resuming interrupted {job_label('universe_deep_sync_job')} after restart.")
         _threading.Thread(target=_run_tracked_job, args=("universe_deep_sync_job", "scheduled", run_universe_deep_sync_job), daemon=True).start()
         dispatched = True
 
     if today_states.get('daily') == 'IN_PROGRESS':
         logger.info("Startup: detected interrupted Overnight Quant Scan — resuming immediately.")
-        log_sched_notification("Info", "Resuming interrupted Overnight Quant Scan after restart.")
+        log_sched_notification("Info", f"Resuming interrupted {job_label('overnight_quant_scan_job')} after restart.")
         _threading.Thread(target=_run_tracked_job, args=("overnight_quant_scan_job", "scheduled", run_overnight_quant_scan), daemon=True).start()
         dispatched = True
 
@@ -105,7 +105,7 @@ def resume_interrupted_scans() -> None:
     # A scan that was a step of the routine is left to the routine's own check.
     if today_states.get('universe') == 'IN_PROGRESS' and not scan_belongs_to_routine:
         logger.info("Startup: detected interrupted manual Universe Quant Scan — resuming immediately.")
-        log_sched_notification("Info", "Resuming interrupted Universe Quant Scan after restart.")
+        log_sched_notification("Info", f"Resuming interrupted {job_label(UNIVERSE_ROUTINE_JOB_ID)} (Quant Scan step) after restart.")
         _threading.Thread(target=_run_tracked_job, args=(UNIVERSE_ROUTINE_JOB_ID, "manual", run_universe_quant_scan), daemon=True).start()
         dispatched = True
 
@@ -222,7 +222,7 @@ def resume_interrupted_weekend_universe_routine(now: datetime | None = None) -> 
     cutoff = _universe_routine_resume_cutoff(started) if started else None
     if cutoff is not None and time_engine.to_local(now) < cutoff:
         logger.info("Startup: detected interrupted Weekend Universe Routine — resuming immediately.")
-        log_sched_notification("Info", "Resuming interrupted Weekend Universe Routine after restart.")
+        log_sched_notification("Info", f"Resuming interrupted {job_label('universe_routine_job')} after restart.")
         _threading.Thread(
             target=_run_tracked_job, args=(UNIVERSE_ROUTINE_JOB_ID, "scheduled", run_weekend_universe_routine), daemon=True
         ).start()
@@ -537,15 +537,15 @@ def run_freetrade_sync():
     _mark_job_started(job_label("freetrade_sync_job"))
     result = None
     try:
-        log_sched_notification("Scheduler", "Started Freetrade Sync...")
+        log_sched_notification("Scheduler", f"Started {job_label('freetrade_sync_job')}...")
         result = sync_freetrade_universe()
         log_sched_notification(
             "Success",
-            f"Freetrade Sync completed: {result['listed']} instruments listed, {result['new']} newly listed.",
+            f"{job_label('freetrade_sync_job')} completed: {result['listed']} instruments listed, {result['new']} newly listed.",
         )
     except Exception as e:
         logger.error("Freetrade Sync Failed: %s", e)
-        log_sched_notification("Error", f"Freetrade Sync failed: {e}")
+        log_sched_notification("Error", f"{job_label('freetrade_sync_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("freetrade_sync_job"))
         record_job_run('freetrade_sync_job')
@@ -606,16 +606,16 @@ def run_freetrade_enrichment(pages=None):
 def run_sentiment_scan():
     _mark_job_started(job_label("sentiment_scan_job"))
     try:
-        log_sched_notification("Scheduler", "Started Sentiment Scan...")
+        log_sched_notification("Scheduler", f"Started {job_label('sentiment_scan_job')}...")
         logger.info("Sentiment scan initiated.")
         engine = DataEngine()
         all_tickers = engine.get_all_tickers()
         update_all_sentiment(all_tickers)
         logger.info("Sentiment scan complete.")
-        log_sched_notification("Success", "Sentiment Scan completed successfully.")
+        log_sched_notification("Success", f"{job_label('sentiment_scan_job')} completed successfully.")
     except Exception as e:
         logger.error("Sentiment Scan Failed: %s", e)
-        log_sched_notification("Error", f"Sentiment Scan failed: {e}")
+        log_sched_notification("Error", f"{job_label('sentiment_scan_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("sentiment_scan_job"))
         record_job_run('sentiment_scan_job')
@@ -629,18 +629,18 @@ def run_tail_risk_scan(tickers: list, scan_type: str | None = None, *, stored_on
         log_sched_notification("Error", f"Tail Risk (VaR) Scan failed: {e}")
 
 
-def _notify_scan_job_done(job_name: str, scan_finished: bool) -> None:
+def _notify_scan_job_done(job_id: str, scan_finished: bool) -> None:
     if scan_finished:
-        log_sched_notification("Success", f"{job_name} completed successfully.")
+        log_sched_notification("Success", f"{job_label(job_id)} completed successfully.")
     else:
-        log_sched_notification("Warning", f"{job_name} finished, but its Quant Scan step failed.")
+        log_sched_notification("Warning", f"{job_label(job_id)} finished, but its Quant Scan step failed.")
 
 
 def run_overnight_quant_scan():
     """Portfolio + watchlist resumable quant scan followed by tail-risk computation."""
     _mark_job_started(job_label("overnight_quant_scan_job"))
     try:
-        log_sched_notification("Scheduler", "Started Overnight Quant Scan...")
+        log_sched_notification("Scheduler", f"Started {job_label('overnight_quant_scan_job')}...")
         logger.info("Overnight quant scan initiated.")
         engine = DataEngine()
         all_tickers = engine.get_all_tickers()
@@ -651,10 +651,10 @@ def run_overnight_quant_scan():
         resolved = backfill_earnings_drift_outcomes()
         logger.info("Earnings Drift: logged/refreshed %d, resolved %d outcomes.", logged, resolved)
         logger.info("Overnight quant scan complete.")
-        _notify_scan_job_done("Overnight Quant Scan", scan_finished)
+        _notify_scan_job_done("overnight_quant_scan_job", scan_finished)
     except Exception as e:
         logger.error("Overnight Quant Scan Failed: %s", e)
-        log_sched_notification("Error", f"Overnight Quant Scan failed: {e}")
+        log_sched_notification("Error", f"{job_label('overnight_quant_scan_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("overnight_quant_scan_job"))
         record_job_run('overnight_quant_scan_job')
@@ -662,17 +662,17 @@ def run_overnight_quant_scan():
 def run_weekend_earnings_scan():
     _mark_job_started(job_label("weekend_earnings_vol_scan_job"))
     try:
-        log_sched_notification("Scheduler", "Started Earnings Volatility Scan...")
+        log_sched_notification("Scheduler", f"Started {job_label('weekend_earnings_vol_scan_job')}...")
         logger.info("Earnings volatility scan initiated.")
         engine = DataEngine()
         all_tickers = engine.get_all_tickers()
         failed_tickers = run_earnings_vol_scan(all_tickers)
         _schedule_earnings_vol_retry(list(failed_tickers))
         logger.info("Earnings volatility scan complete.")
-        log_sched_notification("Success", "Earnings Volatility Scan completed successfully.")
+        log_sched_notification("Success", f"{job_label('weekend_earnings_vol_scan_job')} completed successfully.")
     except Exception as e:
         logger.error("Earnings Volatility Scan Failed: %s", e)
-        log_sched_notification("Error", f"Earnings Volatility Scan failed: {e}")
+        log_sched_notification("Error", f"{job_label('weekend_earnings_vol_scan_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("weekend_earnings_vol_scan_job"))
         record_job_run('weekend_earnings_vol_scan_job')
@@ -718,14 +718,14 @@ def _run_earnings_vol_retry_job(tickers: list) -> None:
                            len(still_failed), reasons)
             log_sched_notification(
                 "Warning",
-                f"Earnings Volatility retry: {len(still_failed)}/{len(tickers)} ticker(s) still "
+                f"{job_label('earnings_vol_retry_job')}: {len(still_failed)}/{len(tickers)} ticker(s) still "
                 f"failed ({reasons}) — will pick up on the next scheduled scan.",
             )
         else:
-            log_sched_notification("Success", f"Earnings Volatility retry resolved all {len(tickers)} ticker(s).")
+            log_sched_notification("Success", f"{job_label('earnings_vol_retry_job')} resolved all {len(tickers)} ticker(s).")
     except Exception as e:
         logger.error("Earnings volatility retry job failed: %s", e)
-        log_sched_notification("Error", f"Earnings Volatility retry failed: {e}")
+        log_sched_notification("Error", f"{job_label('earnings_vol_retry_job')} failed: {e}")
     finally:
         _mark_job_done(job_name)
         record_job_run('earnings_vol_retry_job')
@@ -737,9 +737,9 @@ def run_universe_quant_scan():
     if not tickers:
         logger.warning("Universe is empty. Please trigger a Universe Update first.")
         return
-    # Not the routine's own label: a scheduled routine may start meanwhile, and each run must clear only its own Active Jobs entry.
+    # Not the routine's own label: a scheduled routine may start meanwhile, and each run must clear only its own Active Jobs entry. It shows no average time either, since the stored one is that of the whole routine.
     job_name = f"{job_label(UNIVERSE_ROUTINE_JOB_ID)} (Quant Scan step)"
-    _mark_job_started(job_name, UNIVERSE_ROUTINE_JOB_ID)
+    _mark_job_started(job_name)
     try:
         run_daily_quant_scan(tickers, scan_type='universe')
     finally:
@@ -750,7 +750,7 @@ def run_weekend_universe_routine():
     _mark_job_started(job_label("universe_routine_job"))
     _start_universe_routine_marker()
     try:
-        log_sched_notification("Scheduler", "Started Weekend Universe Routine...")
+        log_sched_notification("Scheduler", f"Started {job_label('universe_routine_job')}...")
         logger.info("Weekend universe routine initiated.")
         update_market_universe()
         all_tickers = get_universe_tickers()
@@ -763,10 +763,10 @@ def run_weekend_universe_routine():
         else:
             logger.warning("Universe is empty, skipping quant scan.")
         logger.info("Weekend universe routine complete.")
-        _notify_scan_job_done("Weekend Universe Routine", scan_finished)
+        _notify_scan_job_done(UNIVERSE_ROUTINE_JOB_ID, scan_finished)
     except Exception as e:
         logger.error("Weekend Universe Routine Failed: %s", e)
-        log_sched_notification("Error", f"Weekend Universe Routine failed: {e}")
+        log_sched_notification("Error", f"{job_label('universe_routine_job')} failed: {e}")
     finally:
         _finish_universe_routine_marker()
         _mark_job_done(job_label("universe_routine_job"))
@@ -775,16 +775,16 @@ def run_weekend_universe_routine():
 def run_index_scraper():
     _mark_job_started(job_label("index_scraper_job"))
     try:
-        log_sched_notification("Scheduler", "Started Index Constituents Scraper...")
+        log_sched_notification("Scheduler", f"Started {job_label('index_scraper_job')}...")
         logger.info("Index scraper initiated.")
         # Delayed import avoids circular dependency with index_engine
         from markets.index_engine import sync_all_indices
         sync_all_indices()
         logger.info("Index scraper complete.")
-        log_sched_notification("Success", "Index Constituents Scraper completed successfully.")
+        log_sched_notification("Success", f"{job_label('index_scraper_job')} completed successfully.")
     except Exception as e:
         logger.error("Index Scraper Failed: %s", e)
-        log_sched_notification("Error", f"Index Scraper failed: {e}")
+        log_sched_notification("Error", f"{job_label('index_scraper_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("index_scraper_job"))
         record_job_run('index_scraper_job')
@@ -793,15 +793,15 @@ def run_fundamentals_profiler():
     """Batch size read from SCHEDULING.PROFILER_ENGINE.BATCH_SIZE in config."""
     _mark_job_started(job_label("fundamentals_profiler_job"))
     try:
-        log_sched_notification("Scheduler", "Started Fundamentals Profiler...")
+        log_sched_notification("Scheduler", f"Started {job_label('fundamentals_profiler_job')}...")
         logger.info("Fundamentals profiler initiated.")
         from universe.profile_engine import run_profile_audit, profiler_schedule
         run_profile_audit(limit=profiler_schedule()["batch_size"])
         logger.info("Fundamentals profiler complete.")
-        log_sched_notification("Success", "Fundamentals Profiler completed successfully.")
+        log_sched_notification("Success", f"{job_label('fundamentals_profiler_job')} completed successfully.")
     except Exception as e:
         logger.error("Fundamentals Profiler Failed: %s", e)
-        log_sched_notification("Error", f"Fundamentals Profiler failed: {e}")
+        log_sched_notification("Error", f"{job_label('fundamentals_profiler_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("fundamentals_profiler_job"))
         record_job_run('fundamentals_profiler_job')
@@ -810,16 +810,16 @@ def run_universe_deep_sync_job():
     """Scheduler envelope for universe.universe_deep_sync_engine; that engine emits its own per-stage notifications."""
     _mark_job_started(job_label("universe_deep_sync_job"))
     try:
-        log_sched_notification("Scheduler", "Started Universe Deep Sync Pipeline...")
+        log_sched_notification("Scheduler", f"Started {job_label('universe_deep_sync_job')}...")
         all_stages_ok = run_universe_deep_sync()
         run_tail_risk_scan(get_universe_tickers(), scan_type='tail_risk_universe', stored_only=True)
         if all_stages_ok:
-            log_sched_notification("Success", "Universe Deep Sync Pipeline job completed.")
+            log_sched_notification("Success", f"{job_label('universe_deep_sync_job')} completed.")
         else:
-            log_sched_notification("Warning", "Universe Deep Sync Pipeline job finished, but not every stage completed.")
+            log_sched_notification("Warning", f"{job_label('universe_deep_sync_job')} finished, but not every stage completed.")
     except Exception as e:
         logger.error("Universe Deep Sync Pipeline Failed: %s", e)
-        log_sched_notification("Error", f"Universe Deep Sync Pipeline failed: {e}")
+        log_sched_notification("Error", f"{job_label('universe_deep_sync_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("universe_deep_sync_job"))
         record_job_run('universe_deep_sync_job')
@@ -828,14 +828,14 @@ def run_universe_deep_sync_job():
 def run_ml_backfill():
     _mark_job_started(job_label("ml_backfill_job"))
     try:
-        log_sched_notification("Scheduler", "Started ML Historical Backfill...")
+        log_sched_notification("Scheduler", f"Started {job_label('ml_backfill_job')}...")
         logger.info("ML Historical Backfill initiated.")
         run_historical_backfill()
         logger.info("ML Historical Backfill complete.")
-        log_sched_notification("Success", "ML Historical Backfill completed successfully.")
+        log_sched_notification("Success", f"{job_label('ml_backfill_job')} completed successfully.")
     except Exception as e:
         logger.error("ML Historical Backfill Failed: %s", e)
-        log_sched_notification("Error", f"ML Historical Backfill failed: {e}")
+        log_sched_notification("Error", f"{job_label('ml_backfill_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("ml_backfill_job"))
         record_job_run('ml_backfill_job')
@@ -843,14 +843,14 @@ def run_ml_backfill():
 def run_ml_training():
     _mark_job_started(job_label("ml_training_job"))
     try:
-        log_sched_notification("Scheduler", "Started ML Global Training...")
+        log_sched_notification("Scheduler", f"Started {job_label('ml_training_job')}...")
         logger.info("ML Global Training initiated.")
         run_ml_training_children()
         logger.info("ML Global Training complete.")
-        log_sched_notification("Success", "ML Global Training completed successfully.")
+        log_sched_notification("Success", f"{job_label('ml_training_job')} completed successfully.")
     except Exception as e:
         logger.error("ML Global Training Failed: %s", e)
-        log_sched_notification("Error", f"ML Global Training failed: {e}")
+        log_sched_notification("Error", f"{job_label('ml_training_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("ml_training_job"))
         record_job_run('ml_training_job')
@@ -879,7 +879,7 @@ def run_ml_inference():
         except Exception as e:
             logger.error("Buy Recommendation history snapshot failed: %s", type(e).__name__)
         logger.info("Daily ML Inference complete.")
-        _notify_scan_job_done("Daily ML Inference", scan_finished)
+        _notify_scan_job_done("ml_inference_job", scan_finished)
     except Exception as e:
         logger.error("Daily ML Inference Failed: %s", e)
         log_sched_notification("Error", f"Daily ML Inference failed: {e}")
@@ -913,7 +913,7 @@ def run_macro_model_training_job():
 def run_macro_calendar_update():
     _mark_job_started(job_label("macro_calendar_job"))
     try:
-        log_sched_notification("Scheduler", "Started Macro Calendar Update...")
+        log_sched_notification("Scheduler", f"Started {job_label('macro_calendar_job')}...")
         logger.info("Macro calendar update initiated.")
         update_macro_calendar()
         logger.info("Macro calendar update complete.")
@@ -924,10 +924,10 @@ def run_macro_calendar_update():
             ai_engine.run_macro_inference(time_engine.now_local().strftime('%Y-%m-%d'))
         finally:
             ai_engine.close()
-        log_sched_notification("Success", "Macro Calendar Update completed successfully.")
+        log_sched_notification("Success", f"{job_label('macro_calendar_job')} completed successfully.")
     except Exception as e:
         logger.error("Macro Calendar Update Failed: %s", e)
-        log_sched_notification("Error", f"Macro Calendar Update failed: {e}")
+        log_sched_notification("Error", f"{job_label('macro_calendar_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("macro_calendar_job"))
         record_job_run('macro_calendar_job')
@@ -985,7 +985,7 @@ def run_central_bank_nlp_check():
                 finally:
                     if conn2:
                         conn2.close()
-                log_sched_notification("Macro NLP", f"Central Bank NLP dispatched for: {event_name}")
+                log_sched_notification("Macro NLP", f"{job_label('cb_nlp_alert_job')} dispatched for: {event_name}")
     except Exception as e:
         logger.error("Central Bank NLP check failed: %s", e)
     finally:
@@ -995,14 +995,14 @@ def run_central_bank_nlp_check():
 def run_macro_data_update():
     _mark_job_started(job_label("macro_data_job"))
     try:
-        log_sched_notification("Scheduler", "Started Macro Data Update...")
+        log_sched_notification("Scheduler", f"Started {job_label('macro_data_job')}...")
         logger.info("Macro data update initiated.")
         update_macro_indicators()
         logger.info("Macro data update complete.")
-        log_sched_notification("Success", "Macro Data Update completed successfully.")
+        log_sched_notification("Success", f"{job_label('macro_data_job')} completed successfully.")
     except Exception as e:
         logger.exception("Macro Data Update Failed: %s", e)
-        log_sched_notification("Error", f"Macro Data Update failed: {e}")
+        log_sched_notification("Error", f"{job_label('macro_data_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("macro_data_job"))
         record_job_run('macro_data_job')
@@ -1011,15 +1011,15 @@ def run_xray_risk_cache_job():
     """Pre-computes portfolio beta, vol, correlation, and dividend yields for the X-ray report."""
     _mark_job_started(job_label("xray_risk_cache_job"))
     try:
-        log_sched_notification("Scheduler", "Started X-ray Risk Cache job...")
+        log_sched_notification("Scheduler", f"Started {job_label('xray_risk_cache_job')}...")
         success = run_xray_precompute()
         if success:
-            log_sched_notification("Success", "X-ray Risk Cache updated successfully.")
+            log_sched_notification("Success", f"{job_label('xray_risk_cache_job')} updated successfully.")
         else:
-            log_sched_notification("Warning", "X-ray Risk Cache job completed with warnings — check logs.")
+            log_sched_notification("Warning", f"{job_label('xray_risk_cache_job')} completed with warnings — check logs.")
     except Exception as e:
         logger.error("X-ray Risk Cache job failed: %s", e)
-        log_sched_notification("Error", f"X-ray Risk Cache job failed: {e}")
+        log_sched_notification("Error", f"{job_label('xray_risk_cache_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("xray_risk_cache_job"))
         record_job_run('xray_risk_cache_job')
@@ -1029,17 +1029,17 @@ def run_anomaly_training_job():
     """Nightly retraining of per-ticker Isolation Forest anomaly models (Mon–Fri, NOTIFICATIONS.ANOMALY_ALERTS.TIME)."""
     _mark_job_started(job_label("anomaly_training_job"))
     try:
-        log_sched_notification("Scheduler", "Started Anomaly Training job...")
+        log_sched_notification("Scheduler", f"Started {job_label('anomaly_training_job')}...")
         from ml.anomaly_engine import AnomalyEngine
         from config import HISTORICAL_DIR
         all_tickers = DataEngine().get_all_tickers()
         engine = AnomalyEngine()
         engine.train_all(all_tickers, HISTORICAL_DIR)
         engine.backfill_all(all_tickers, HISTORICAL_DIR)
-        log_sched_notification("Success", "Anomaly Training & backfill completed.")
+        log_sched_notification("Success", f"{job_label('anomaly_training_job')} completed.")
     except Exception as e:
         logger.error("Anomaly Training job failed: %s", e)
-        log_sched_notification("Error", f"Anomaly Training job failed: {e}")
+        log_sched_notification("Error", f"{job_label('anomaly_training_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("anomaly_training_job"))
         record_job_run('anomaly_training_job')
@@ -1056,7 +1056,7 @@ def run_intraday_dip_scan():
         # Silent on clean scans to avoid filling the notification feed with noise.
     except Exception as e:
         logger.error("DipRadar scan job failed: %s", e)
-        log_sched_notification("Error", f"DipRadar scan failed: {e}")
+        log_sched_notification("Error", f"{job_label('intraday_dip_scan_job')} failed: {e}")
     finally:
         record_job_run('intraday_dip_scan_job')
 
@@ -1069,7 +1069,7 @@ def run_intraday_dip_reset(exchange: str = "NYSE"):
         engine.rearm_continuing(exchange, MCP_ACTIVATED_BY)
     except Exception as e:
         logger.error("DipRadar reset job failed (%s): %s", exchange, e)
-        log_sched_notification("Error", f"DipRadar reset failed ({exchange}): {e}")
+        log_sched_notification("Error", f"{job_label('intraday_dip_reset_lse_job' if exchange == 'LSE' else 'intraday_dip_reset_nyse_job')} failed: {e}")
     finally:
         record_job_run('intraday_dip_reset_job')
 
@@ -1166,7 +1166,7 @@ def run_ai_contagion_job():
             logger.warning("AIContagion: alert fired. Leaders: %s", leaders_summary)
     except Exception as e:
         logger.error("AI Contagion job failed: %s", e)
-        log_sched_notification("Error", f"AI Contagion job failed: {e}")
+        log_sched_notification("Error", f"{job_label('ai_contagion_job')} failed: {e}")
     finally:
         if conn:
             conn.close()
@@ -1236,7 +1236,7 @@ def run_trap_monitor_job():
 
     except Exception as e:
         logger.error("Trap Monitor job failed: %s", e)
-        log_sched_notification("Error", f"Trap Monitor job failed: {e}")
+        log_sched_notification("Error", f"{job_label('trap_monitor_job')} failed: {e}")
     finally:
         if conn:
             conn.close()
@@ -1248,10 +1248,10 @@ def run_trap_accuracy_fill_job():
     _mark_job_started(job_label("trap_accuracy_fill_job"))
     try:
         count = fill_trap_phase_actuals()
-        log_sched_notification("Scheduler", f"Trap accuracy fill: resolved {count} predictions.")
+        log_sched_notification("Scheduler", f"{job_label('trap_accuracy_fill_job')}: resolved {count} predictions.")
     except Exception as e:
         logger.error("Trap accuracy fill job failed: %s", e)
-        log_sched_notification("Error", f"Trap accuracy fill job failed: {e}")
+        log_sched_notification("Error", f"{job_label('trap_accuracy_fill_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("trap_accuracy_fill_job"))
         record_job_run("trap_accuracy_fill_job")
@@ -1328,17 +1328,17 @@ def run_risk_orchestrator_digest_job():
     try:
         digest = build_daily_digest()
         if digest["message"] is None:
-            log_sched_notification("Info", "Risk Orchestrator Digest: no Portfolio Heat Index data yet — skipping.")
+            log_sched_notification("Info", f"{job_label('risk_orchestrator_digest_job')}: no Portfolio Heat Index data yet — skipping.")
         else:
             notify("risk_orchestrator_digest", "Info", digest["message"], nextcloud_text=digest["talk_message"])
             log_sched_notification(
                 "Success",
-                f"Risk Orchestrator Digest sent — {digest['scope_count']} scope(s), "
+                f"{job_label('risk_orchestrator_digest_job')} sent — {digest['scope_count']} scope(s), "
                 f"{digest['rising_stop_count']} stop(s) moved up.",
             )
     except Exception as e:
         logger.error("Risk Orchestrator Digest failed: %s", e)
-        log_sched_notification("Error", f"Risk Orchestrator Digest failed: {e}")
+        log_sched_notification("Error", f"{job_label('risk_orchestrator_digest_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("risk_orchestrator_digest_job"))
         record_job_run("risk_orchestrator_digest_job")
@@ -1677,10 +1677,10 @@ def run_pattern_detection_accuracy_fill_job():
     _mark_job_started(job_label("pattern_detection_accuracy_fill_job"))
     try:
         count = fill_pattern_outcomes()
-        log_sched_notification("Scheduler", f"Pattern Detection accuracy fill: resolved {count} predictions.")
+        log_sched_notification("Scheduler", f"{job_label('pattern_detection_accuracy_fill_job')}: resolved {count} predictions.")
     except Exception as e:
         logger.error("Pattern Detection accuracy fill job failed: %s", e)
-        log_sched_notification("Error", f"Pattern Detection accuracy fill job failed: {e}")
+        log_sched_notification("Error", f"{job_label('pattern_detection_accuracy_fill_job')} failed: {e}")
     finally:
         _mark_job_done(job_label("pattern_detection_accuracy_fill_job"))
         record_job_run("pattern_detection_accuracy_fill_job")
@@ -1693,7 +1693,7 @@ def run_pattern_detection_backfill_job():
         backfill_historical_patterns()
     except Exception as e:
         logger.error("Pattern Detection historical backfill failed: %s", e)
-        log_sched_notification("Error", f"Pattern Detection historical backfill failed: {e}")
+        log_sched_notification("Error", f"{job_label('pattern_detection_backfill_source')} failed: {e}")
     finally:
         _mark_job_done(job_label("pattern_detection_backfill_source"))
 
@@ -1786,10 +1786,10 @@ def run_etf_predictor_fill_actuals_job(config_id: int) -> None:
     try:
         from ml.etf_predictor_engine import fill_actuals_for_config
         fill_actuals_for_config(config_id)
-        log_sched_notification("Success", f"ETF predictor [{config_id}] actuals filled.")
+        log_sched_notification("Success", f"{job_name}: actuals filled.")
     except Exception as e:
         logger.error("ETF predictor %s fill-actuals failed: %s", config_id, e)
-        log_sched_notification("Error", f"ETF predictor [{config_id}] fill-actuals failed: {e}")
+        log_sched_notification("Error", f"{job_name} fill-actuals failed: {e}")
     finally:
         _mark_job_done(job_name)
 
@@ -2043,13 +2043,13 @@ def run_forensic_quarterly_fetch_job():
                 continue
             try:
                 if not forensic_engine.fetch_statements(ticker, now_utc):
-                    log_sched_notification("Warning", f"Forensic fetch: {ticker} — Yahoo Finance returned no complete annual statements (sparse coverage, newly listed or a rate limit). Skipping.")
+                    log_sched_notification("Warning", f"{job_label('forensic_quarterly_fetch_job')}: {ticker} — Yahoo Finance returned no complete annual statements (sparse coverage, newly listed or a rate limit). Skipping.")
                     errors += 1
                     continue
                 fetched += 1
                 _time.sleep(0.5)
             except Exception as e:
-                log_sched_notification("Warning", f"Forensic fetch failed for {ticker}: {e}")
+                log_sched_notification("Warning", f"{job_label('forensic_quarterly_fetch_job')} failed for {ticker}: {e}")
                 errors += 1
         log_sched_notification("Success", f"Forensic Quarterly Data Fetch complete — {fetched} fetched, {skipped} skipped (fresh), {errors} errors.")
     except Exception as e:
@@ -2129,7 +2129,7 @@ def run_forensic_scores_job():
                     alerts += 1
 
             except Exception as e:
-                log_sched_notification("Warning", f"Forensic scoring failed for {ticker}: {e}")
+                log_sched_notification("Warning", f"{job_label('forensic_scores_job')} failed for {ticker}: {e}")
                 errors += 1
 
         log_sched_notification("Success", f"Forensic Accounting Scores complete — {scored} scored, {alerts} alerts fired, {errors} errors.")
@@ -2143,13 +2143,13 @@ def run_forensic_scores_job():
 
 def run_etf_actual_fill_job() -> None:
     """Always-on: fills actuals for all active ETF predictor configs."""
-    log_sched_notification("Scheduler", "Started ETF Predictor actual-fill job...")
+    log_sched_notification("Scheduler", f"Started {job_label('etf_predictor_actual_fill_job')}...")
     try:
         from ml.etf_predictor_engine import fill_all_actuals
         fill_all_actuals()
-        log_sched_notification("Success", "ETF Predictor actual-fill complete.")
+        log_sched_notification("Success", f"{job_label('etf_predictor_actual_fill_job')} complete.")
     except Exception as e:
-        log_sched_notification("Error", f"ETF Predictor actual-fill failed: {e}")
+        log_sched_notification("Error", f"{job_label('etf_predictor_actual_fill_job')} failed: {e}")
     finally:
         record_job_run("etf_predictor_actual_fill_job")
 
@@ -2179,7 +2179,7 @@ def run_system_check_job():
         log_sched_notification(sched_level, f"System Configuration Check: {label}")
     except Exception as e:
         logger.error("System Check Job Failed: %s", e)
-        log_sched_notification("Error", f"System Check failed: {e}")
+        log_sched_notification("Error", f"{job_label('system_check_job')} failed: {e}")
     finally:
         record_job_run('system_check_job')
 

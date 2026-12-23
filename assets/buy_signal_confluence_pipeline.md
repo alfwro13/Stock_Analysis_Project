@@ -200,7 +200,9 @@ this boolean either; Pillar Confluence's own bullish/bearish call is the only di
 trigger between Parts A and B. Returns `None` (not a candidate) whenever confluence isn't
 bullish or the Risk/Reward Gate itself returned `None` — a non-`None`, non-recommended result
 (bullish confluence that failed the gate) is still returned so the UI can show *why* a ticker
-didn't qualify rather than omitting it silently.
+didn't qualify rather than omitting it silently. A ticker whose history looks like an unadjusted
+reverse split (`db.helpers.get_split_suspect_tickers()`) also returns `None`, because its technical
+votes and forecast target are artefacts; so does every ticker when the mark cannot be read.
 
 Portfolio, Watchlist and Stock Detail pass their existing request-local pillar and regime results
 into `evaluate_buy_recommendation_batch(..., confluence_by_ticker=..., regime_score_by_ticker=...)`.

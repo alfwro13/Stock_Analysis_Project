@@ -18,6 +18,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from scheduling import scheduler_jobs
+from scheduling.scheduler_manifest import job_label
 
 pytestmark = pytest.mark.restore_tables("buy_recommendation_history", "macro_calendar", "quant_scan_states", "quant_signals", "scheduler_run_history", "scheduled_dependency_update", "scheduler_run_log", "system_notifications")
 
@@ -123,8 +124,8 @@ class TestUniverseTailRiskPlacement:
         calls.tail.assert_called_once_with(["AAPL", "VOD.L"], scan_type="tail_risk_universe", stored_only=True)
 
     @pytest.mark.parametrize("all_stages_ok, expected", [
-        (True, ("Success", "Universe Deep Sync Pipeline job completed.")),
-        (False, ("Warning", "Universe Deep Sync Pipeline job finished, but not every stage completed.")),
+        (True, ("Success", f"{job_label('universe_deep_sync_job')} completed.")),
+        (False, ("Warning", f"{job_label('universe_deep_sync_job')} finished, but not every stage completed.")),
     ])
     def test_deep_sync_reports_success_only_when_every_stage_completed(self, all_stages_ok, expected):
         with patch("scheduling.scheduler_jobs.run_universe_deep_sync", return_value=all_stages_ok), \
@@ -188,7 +189,7 @@ class TestAFailedQuantScanStepReplacesTheSuccessLine:
             engine_cls.return_value.get_all_tickers.return_value = ["AAPL"]
             scheduler_jobs.run_overnight_quant_scan()
         tail.assert_called_once()
-        self._assert_line(notify, "Overnight Quant Scan", scan_finished)
+        self._assert_line(notify, job_label("overnight_quant_scan_job"), scan_finished)
 
     def test_weekend_universe_routine(self, scan_finished):
         with patch("scheduling.scheduler_jobs.update_market_universe"), \
@@ -199,7 +200,7 @@ class TestAFailedQuantScanStepReplacesTheSuccessLine:
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_weekend_universe_routine()
         backfill.assert_called_once()
-        self._assert_line(notify, "Weekend Universe Routine", scan_finished)
+        self._assert_line(notify, job_label("universe_routine_job"), scan_finished)
 
     def test_daily_ml_inference(self, scan_finished):
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
@@ -213,7 +214,7 @@ class TestAFailedQuantScanStepReplacesTheSuccessLine:
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_ml_inference()
         score.assert_called_once_with(["AAPL"])
-        self._assert_line(notify, "Daily ML Inference", scan_finished)
+        self._assert_line(notify, job_label("ml_inference_job"), scan_finished)
 
 
 class TestRunWeekendEarningsScanSchedulesRetry:
@@ -1012,3 +1013,15 @@ class TestResumeInterruptedWeekendUniverseRoutine:
         result, thread, _ = self._resume(datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc))
         assert result is False
         thread.assert_not_called()
+
+
+@pytest.mark.parametrize("error, expected", [
+    (None, ("Success", "ETF Price Predictor #7 (post-close): actuals filled.")),
+    (RuntimeError("boom"), ("Error", "ETF Price Predictor #7 (post-close) fill-actuals failed: boom")),
+], ids=["success", "failure"])
+def test_etf_fill_actuals_job_messages_name_the_predictor(error, expected):
+    with patch("ml.etf_predictor_engine.fill_actuals_for_config", side_effect=error), \
+            patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
+        scheduler_jobs.run_etf_predictor_fill_actuals_job(7)
+
+    notify.assert_called_once_with(*expected)

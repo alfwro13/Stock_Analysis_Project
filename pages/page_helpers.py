@@ -58,7 +58,7 @@ def get_pattern_tags_by_ticker(tickers: list) -> dict:
 
 
 def compute_badge_tags(row_dict: dict) -> dict:
-    """Badges shared by Portfolio, Watchlist and Stock Detail so they never drift; row_dict needs setup_tags (raw JSON), quant_close_price, market_cap, trap_phase, bubble_flag, pattern_detections, report_liquid (bool: the ticker passes db.helpers.report_liquid_tickers) and the stock_signals fundamentals."""
+    """Badges shared by Portfolio, Watchlist and Stock Detail so they never drift; row_dict needs setup_tags (raw JSON), quant_close_price, quant_date (the date of that close), market_cap, trap_phase, bubble_flag, pattern_detections, report_liquid (bool: the ticker passes db.helpers.report_liquid_tickers) and the stock_signals fundamentals."""
     if row_dict.get('setup_tags'):
         try:
             setup_tags_list = json.loads(row_dict['setup_tags'])
@@ -68,9 +68,9 @@ def compute_badge_tags(row_dict: dict) -> dict:
         setup_tags_list = []
 
     screen_row = dict(row_dict)
-    screen_row['close_price'] = row_dict.get('quant_close_price')
-    report_tags = []
     fresh_since = report_quant_fresh_since()
+    screen_row['close_price'] = row_dict.get('quant_close_price') if (row_dict.get('quant_date') or '') >= fresh_since else None
+    report_tags = []
     if is_quality_compounder(screen_row, fresh_since):
         report_tags.append({'name': 'Quality Compounder', 'tooltip': 'Meets the Market Reports Quality Compounders screen: ROE>15%, low debt, steady growth, reasonable PE.'})
     if is_quality_on_sale(screen_row):

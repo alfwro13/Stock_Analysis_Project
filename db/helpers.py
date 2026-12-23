@@ -1350,13 +1350,23 @@ def get_first_close_on_or_after(conn, ticker: str, date: str) -> Optional[dict]:
     return dict(row) if row else None
 
 
-def get_split_suspect_tickers() -> set:
-    """Tickers whose newest priced quant_signals row says the daily history looks like an unadjusted reverse split (quant.indicators.looks_like_unadjusted_split); rankings leave them out. A read failure raises."""
+def get_split_suspect_tickers(tickers: Iterable[str]) -> set:
+    """Those of `tickers` whose newest scanned quant_signals row (a later ML backfill row has no split_suspect) says the daily history looks like an unadjusted reverse split (quant.indicators.looks_like_unadjusted_split); rankings and forecasts leave them out. A read failure raises."""
+    wanted = sorted(set(tickers))
+    since = report_quant_fresh_since()
+    suspects = set()
     conn = None
     try:
         conn = get_connection()
-        return {r["ticker"] for r in conn.execute(
-            f"SELECT qs.ticker FROM quant_signals qs WHERE qs.split_suspect = 1 AND qs.date >= ? {_NO_NEWER_CLOSE_SQL}", (report_quant_fresh_since(),))}
+        for i in range(0, len(wanted), _LIQUIDITY_CHUNK):
+            chunk = wanted[i:i + _LIQUIDITY_CHUNK]
+            suspects.update(r["ticker"] for r in conn.execute(
+                "SELECT qs.ticker FROM quant_signals qs WHERE qs.split_suspect = 1 AND qs.date >= ? "
+                f"AND qs.ticker IN ({','.join('?' * len(chunk))}) "
+                "AND NOT EXISTS (SELECT 1 FROM quant_signals newer WHERE newer.ticker = qs.ticker AND newer.date > qs.date AND newer.split_suspect IS NOT NULL)",
+                (since, *chunk),
+            ))
+        return suspects
     finally:
         if conn:
             conn.close()
