@@ -26,9 +26,14 @@ class TestCleanUpTargets:
 
     def test_the_five_findings_and_the_far_threshold_appear(self, mcp_client):
         text = _render(mcp_client)
-        for finding in ("crossed:", "far:", "at odds with the data:", "missing:", "fine:"):
+        for finding in ("crossed:", "far:", "at odds with the data", "missing:", "fine:"):
             assert finding in text
         assert "more than 35% away from the price" in text
+
+    def test_tickers_without_a_target_get_no_snapshot_and_the_rest_are_capped(self, mcp_client):
+        text = _render(mcp_client)
+        assert "Only list these: no further calls" in text and "at most 10 tickers that have a target" in text
+        assert text.index("get_ticker_snapshot(") < text.index("at odds with the data")
 
     def test_calls_the_tools_in_order(self, mcp_client):
         text = _render(mcp_client)

@@ -23,7 +23,7 @@ from data_sources import router
 from data_sources.types import Dataset
 
 from .. import freshness, research
-from ..envelope import DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, rounded_fields, split_units, without_null_keys
+from ..envelope import COMPOSITE_SCORE_UNITS, DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, rounded_fields, split_units, without_null_keys
 from ..prices import extended_part, cached_price
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
@@ -58,7 +58,7 @@ _PLACES_BY_KIND = (
         "expectation_gap", "long_term_cagr", "long_term_gap", "implied_revenue_cagr", "discount_rate", "terminal_growth", "risk_free", "var_95", "cvar_95",
     )),
     (RATIO_PLACES, ("trailing_pe", "forward_pe", "peter_lynch_peg", "price_to_book", "price_to_sales", "beta", "debt_to_equity", "current_ratio", "altman_z_score", "beneish_m_score")),
-    (SCORE_PLACES, ("rsi_14", "confidence")),
+    (SCORE_PLACES, ("rsi_14", "confidence", "composite_score")),
     (PROBABILITY_PLACES, ("score",)),
 )
 _PLACES = {field: places for places, fields in _PLACES_BY_KIND for field in fields}
@@ -72,6 +72,7 @@ _UNITS = {
     "extended_hours": "pre- or post-market price in price.currency and change_pct versus the regular close, never mixed into price; omitted outside extended hours and always for LSE. as_of is the tick's own UTC time (Yahoo preMarketTime / postMarketTime), null when Yahoo sent none; there is no stale flag, so compare as_of with the envelope clock (a thin name's last print can be old)",
     "trend": "trend_50d/trend_200d: the direction of the SMA itself, UP when it is above its level 21 trading days earlier, else DOWN; not the price against the SMA, so compare price with sma_50/sma_200; null when the SMA or price is missing or the SMA has under 21 days. SMAs, 52-week range and atr_stop_loss in price.currency",
     "technicals": "rsi_14 0-100; macd, macd_signal, macd_hist in price units; atr_pct, hist_vol_20, mom_* and rel_strength_* are fractions (0.05 = 5%); volume in shares; close_price is the quant scan's daily close",
+    "signals": f"overall_signal and composite_score: the nightly System Verdict and its {COMPOSITE_SCORE_UNITS}; trap_phase: current Market Trap & Recovery Monitor phase, left out when NEUTRAL or not scanned",
     "valuation": f"trailing_pe, forward_pe, price_to_book, price_to_sales, beta are ratios; peter_lynch_peg is {PEG_UNITS}; dividend_yield, short_interest, institutional_ownership are fractions; target_price is the analyst mean target in price.currency; ex_dividend_date YYYY-MM-DD",
     "fundamentals": f"roe, profit_margin, revenue_growth are fractions (0.15 = 15%); debt_to_equity: {DEBT_TO_EQUITY_UNITS}; current_ratio a ratio; free_cash_flow, operating_cash_flow in extra.financial_currency",
     "fundamentals.extra": "cached Yahoo company dump: market_cap in the quote currency's major unit (GBP for a GBp quote); eps, free_cash_flow, total_debt, total_cash, net_cash in financial_currency; roa, earnings_growth, insider_ownership, payout_ratio fractions; quick_ratio a ratio; average_volume in shares; null when not cached",
@@ -250,7 +251,7 @@ def _reverse_dcf(row: dict) -> dict:
     }
 
 
-_DESCRIPTION_TEXT = "One-stop view of a ticker the dashboard tracks (held, watched, in its universe scan, or researched with research_tickers): regular-session price with extended hours kept apart, trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML confidence, tail risk (VaR), news sentiment, Position Targets per account, next earnings, and the progress or result of its on-demand research. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing. When no cached price exists the tool makes one live Yahoo quote request and saves it to the shared quote cache."
+_DESCRIPTION_TEXT = "One-stop view of a ticker the dashboard tracks (held, watched, in its universe scan, or researched with research_tickers): regular-session price with extended hours kept apart, trend, technicals, signals, valuation, fundamentals, reverse DCF, forensic scores, ML confidence, tail risk (VaR), news sentiment, Position Targets per account, next earnings, and the progress or result of its on-demand research. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing. When no cached price exists the tool makes one live Yahoo quote request and saves it to the shared quote cache."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 
@@ -273,7 +274,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
     signals_epoch = parse_utc_epoch(row["last_updated"]) or None
     # Sentiment and VaR jobs also write quant_signals rows; only a row with a close price is a Quant Scan row.
     quant_epoch = date_epoch(row["quant_date"]) if row["quant_close_price"] is not None else None
-    trend = technicals = ml = valuation = fundamentals = forensic = reverse_dcf = tail_risk = sentiment = None
+    trend = technicals = signals = ml = valuation = fundamentals = forensic = reverse_dcf = tail_risk = sentiment = None
     if in_universe:
         tail_risk, sentiment = _risk_parts(row, bool(asset) or watched, missing)
         technical_epoch = _oldest(signals_epoch if covered else None, quant_epoch)
@@ -299,9 +300,11 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             if row["price_q10"] is None or row["price_q90"] is None:
                 missing.append(ml_gap(_MISSING_ML_BAND + ("; this ticker has fewer stored bars" if ml_gap is ExpectedGap else "")))
     else:
-        missing.append("No stock_signals or quant_signals data yet: trend, technicals, valuation, fundamentals, reverse DCF, forensic scores, ML values and earnings are null")
+        missing.append("No stock_signals or quant_signals data yet: trend, technicals, signals, valuation, fundamentals, reverse DCF, forensic scores, ML values and earnings are null")
     if covered:
         tracked_since = get_tracked_since([ticker]).get(ticker)
+        signals = dated_part(signals_epoch, without_null_keys(
+            rounded_fields({"overall_signal": row["overall_signal"], "composite_score": row["composite_score"], "trap_phase": None if row["trap_phase"] == "NEUTRAL" else row["trap_phase"]}, _PLACES), ("trap_phase",)))
         valuation = dated_part(signals_epoch, _valuation(row))
         fundamentals = dated_part(signals_epoch, _fundamentals(row))
         forensic_epoch = parse_utc_epoch(row["forensic_last_updated"]) or None
@@ -335,7 +338,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             else:
                 missing.append(ExpectedGap(_FORENSIC_OUT_OF_SCOPE))
     elif in_universe:
-        missing.append("Universe scan only (no stock_signals row): valuation, fundamentals, reverse DCF, forensic scores and earnings are null")
+        missing.append("Universe scan only (no stock_signals row): signals, valuation, fundamentals, reverse DCF, forensic scores and earnings are null")
 
     earnings_reading = get_next_earnings_dates([ticker]).get(ticker) or {}
     stored_earnings = earnings_reading.get("next_earnings_date")
@@ -357,7 +360,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
             "coverage": "full" if covered else "universe_scan_only" if in_universe else "none",
             "sector": sector if in_universe else None, "industry": row["industry"] if in_universe else None,
             "country": row["country"] if covered else None, "quote_type": row["quote_type"] if covered else None,
-            "price": price, **({"extended_hours": extended} if extended is not None else {}), "trend": trend, "technicals": technicals,
+            "price": price, **({"extended_hours": extended} if extended is not None else {}), "trend": trend, "technicals": technicals, "signals": signals,
             "valuation": valuation, "fundamentals": fundamentals, "reverse_dcf": reverse_dcf, "forensic_scores": forensic, "ml": ml,
             "tail_risk": tail_risk, "sentiment": sentiment, "research": research.ticker_research(ticker),
             "position": {"held": bool(asset), "in_watchlist": watched, "total_shares": asset["global_shares"] if asset else None},

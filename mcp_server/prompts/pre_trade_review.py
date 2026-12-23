@@ -46,7 +46,7 @@ def pre_trade_review(
         f'4. Call get_xray(account="{scope}") for the sector, currency, continent and concentration weights this trade would change.\n'
         "5. Call get_heat_index() for the current Portfolio Heat Index (all accounts combined).\n"
         "6. Call get_market_regime() for the market regime, stress and Fear & Greed.\n"
-        "7. Call get_alerts() for recent alerts and the Trap Monitor phase; look for this ticker and its sector.\n"
+        f'7. Call get_alerts(ticker="{ticker}") for its recent alerts and Trap Monitor phase.\n'
         f'8. Call get_news(ticker="{ticker}") for recent headlines and sentiment.\n'
         f"9. Call pretrade_check({check_args}). A buy returns the Heat Index tier after the addition, its VaR, correlation and drawdown inputs and a smaller size that would help; "
         "a sell returns no verdict, only the current Heat Index, so judge a sale from the other evidence. "

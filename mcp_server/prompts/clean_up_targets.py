@@ -10,6 +10,7 @@ from .shared import DATA_GAPS_SECTION, TARGET_CHANGE_RULES, policy_step, scope_t
 
 WATCHLIST = "watchlist"
 FAR_FROM_PRICE = 0.35  # a target further than this from the price rarely fires on anything but a regime change
+MAX_SNAPSHOTS = 10
 
 
 def _scope(account: str) -> str:
@@ -45,20 +46,21 @@ def clean_up_targets(
         "Do these steps in this order:\n"
         f"1. {policy_step()}\n"
         f"{rows_step}"
-        "3. Sort every (account, ticker) row into one finding:\n"
+        "3. Sort every (account, ticker) row into one finding from the figures you already have:\n"
         "   - crossed: the price is at or below the low target, or at or above the high target, so it has fired or keeps firing;\n"
         f"   - far: a target more than {FAR_FROM_PRICE:.0%} away from the price, which will rarely fire on anything but a regime change;\n"
-        "   - at odds with the data: a level the evidence argues against, such as a high target well below the analyst target_price "
-        "or the ML price band, or a low target inside the normal daily range (atr_pct) that would fire on noise;\n"
-        "   - missing: no low and no high target (a get_holdings or get_watchlist row without position_targets has none);\n"
+        "   - missing: no low and no high target (a get_holdings or get_watchlist row without position_targets has none). Only list these: no further calls;\n"
         "   - fine: none of the above.\n"
-        "4. For every row that is not fine, call get_ticker_snapshot(ticker=<ticker>) for the trend and 52-week range, "
-        "atr_stop_loss, the analyst target_price and the ML price band (price_q10 / price_q90); base any new level on these, "
-        "never on a round number. Call get_news(ticker=<ticker>) where a level depends on a recent event.\n\n"
+        f"4. Call get_ticker_snapshot(ticker=<ticker>) for at most {MAX_SNAPSHOTS} tickers that have a target: crossed ones first, then far ones, then the fine ones nearest to firing. "
+        "It gives the trend and 52-week range, atr_stop_loss, atr_pct, the analyst target_price and the ML price band (price_q10 / price_q90); base any new level on these, "
+        "never on a round number. Call get_news(ticker=<ticker>) where a level depends on a recent event.\n"
+        "5. Change a finding from fine to at odds with the data where the snapshot argues against the level: a high target well below the analyst target_price "
+        "or the ML price band, or a low target inside the normal daily range (atr_pct) that would fire on noise.\n\n"
         "Then answer with these sections, in this order:\n"
-        "1. Targets reviewed: one table of every row (account, ticker, price, low, high, finding), each price in its quote currency with as_of.\n"
-        "2. Proposed changes: one table of the rows that are not fine: the current low and high, the proposed low and high or "
-        "\"clear\", and the evidence for each with figures. Leave a row out when no tool gives you enough to choose a level, and say so.\n"
+        "1. Targets reviewed: one table of every row that has a target (account, ticker, price, low, high, finding), each price in its quote currency with as_of; "
+        "then the tickers with no target, by account, as a plain list, with an offer to suggest levels for the ones I name.\n"
+        "2. Proposed changes: one table of the checked rows that are not fine: the current low and high, the proposed low and high or "
+        "\"clear\", and the evidence for each with figures. Leave a row out when no tool gives you enough to choose a level, and say so; name the crossed and far rows you did not check.\n"
         "3. What to approve: ask me which rows to apply. After I name them, call change_position_target once per named row "
         "(account = the position's account scope_id, or \"watchlist\") and show me each result's summary and change_id.\n"
         f"4. {DATA_GAPS_SECTION}"

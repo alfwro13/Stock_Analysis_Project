@@ -18,7 +18,7 @@ def watch_for_a_bottom(
     if ticker is None:
         ask = "What is worth buying during this dip? Watch the best candidates for a bottom."
         find = (
-            "4. Call get_changes(days=7) for the big moves against each ticker's normal move, get_holdings() and get_watchlist(). "
+            "4. Call get_changes(days=7) for the big moves against each ticker's normal move on my Portfolio and Watchlist, and get_holdings(). "
             'For ideas I do not follow yet, call get_market_report(report="quality_on_sale"), get_market_report(report="mean_reversion") '
             'and find_candidates(goal="add_to_watchlist").\n'
             "5. For each candidate that is still falling, call get_ticker_snapshot(ticker=<ticker>) and get_news(ticker=<ticker>). "

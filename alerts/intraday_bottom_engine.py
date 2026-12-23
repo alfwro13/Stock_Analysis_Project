@@ -52,13 +52,13 @@ _prior_session_logged: Dict[str, object] = {}
 
 
 def alert_ticker(text: str) -> Optional[Tuple[str, str]]:
-    """(ticker, started_by) of a stored Dip Radar alert text, started_by 'mcp' when the MCP monitor marker is present, else 'you'; None when the text is not one."""
+    """(ticker, started_by) of a stored Dip Radar alert text, started_by 'mcp' when the MCP monitor marker is present, else 'operator'; None when the text is not one."""
     if not (text or "").startswith(ALERT_PREFIX):
         return None
     ticker = text[len(ALERT_PREFIX):].split(" @ ", 1)[0]
     if not ticker or " " in ticker:
         return None
-    return ticker, "mcp" if MCP_ALERT_MARKER in text else "you"
+    return ticker, "mcp" if MCP_ALERT_MARKER in text else "operator"
 
 
 def _is_prior_session(ticker: str, data: pd.DataFrame, exchange: str) -> bool:

@@ -65,11 +65,25 @@ class TestGetHoldings:
             "pre_market_change_pct": 0.123456, "post_market_change_pct": None, "extended_quote_time": 1_700_000_000.0,
             "low_limit": 9.87654321, "high_limit": None, "priced_at_cost": False,
         }
-        block = _ticker_block(held, None, {"implied_fcf_cagr": 0.0712345678, "expectation_gap": -0.0123456789, "verdict": "x"}, 1_700_000_000.0)
+        block = _ticker_block(held, None, {"implied_fcf_cagr": 0.0712345678, "expectation_gap": -0.0123456789, "verdict": "x"}, 1_700_000_000.0, {"overall_signal": "BUY", "composite_score": 41.26})
         row = {**block, **_position(held)}
         assert (row["market_price"], row["average_buy_price"], row["day_change"], row["day_change_pct"]) == (16.74, 10.1235, 0.3, 1.82)
         assert (row["pre_market_change_pct"], row["implied_fcf_cagr"], row["expectation_gap"]) == (0.12, 0.0712, -0.0123)
+        assert (row["overall_signal"], row["composite_score"]) == ("BUY", 41.3)
         assert row["position_targets"] == {"low_limit": 9.8765} and "post_market_change_pct" not in row
+
+    def test_the_nightly_signal_is_on_each_ticker_and_left_out_without_one(self, mcp_client, holdings_book):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET overall_signal = 'SELL', composite_score = -41.26 WHERE ticker = 'ZZMCPA'")
+            conn.execute("UPDATE stock_signals SET overall_signal = NULL, composite_score = NULL WHERE ticker = 'ZZMCPB'")
+            conn.commit()
+        finally:
+            conn.close()
+        tickers = self._rows(mcp_client)[0]["data"]["tickers"]
+        assert (tickers["ZZMCPA"]["overall_signal"], tickers["ZZMCPA"]["composite_score"]) == ("SELL", -41.3)
+        assert "overall_signal" not in tickers["ZZMCPB"] and "composite_score" not in tickers["ZZMCPB"]
+        assert "overall_signal/composite_score" in tool_units(mcp_client, "get_holdings")
 
     def test_reverse_dcf_fields_come_from_the_stored_row_and_are_null_without_one(self, mcp_client, holdings_book):
         conn = get_connection()
@@ -155,7 +169,7 @@ class TestGetHoldings:
         assert "extended_hours_as_of" not in rows[(holdings_book["first"], "ZZMCPB")]
         assert "pre_market_change_pct" not in rows[(holdings_book["first"], "ZZMCPB")]
         assert not any("extended-hours tick" in item for item in data["missing"])
-        assert "preMarketTime" in tool_units(mcp_client, "get_holdings")["extended_hours_as_of"]
+        assert "tick itself, not the fetch time" in tool_units(mcp_client, "get_holdings")["extended_hours_as_of"]
 
     def test_a_tick_without_a_time_is_named_in_missing(self, mcp_client, holdings_book):
         conn = get_connection()

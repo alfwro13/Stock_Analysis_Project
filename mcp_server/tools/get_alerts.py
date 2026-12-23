@@ -13,8 +13,8 @@ from constants import (
     MCP_ALERTS_SUMMARY_ROWS, MCP_ALERTS_TICKER_SCAN_ROWS,
 )
 from db.helpers import (
-    count_alert_notifications_by_type, get_alert_notification, get_recent_alert_notifications, get_trap_monitor_results,
-    parse_utc_epoch,
+    count_alert_notifications_by_type, get_alert_notification, get_portfolio_tickers, get_recent_alert_notifications,
+    get_trap_monitor_results, parse_utc_epoch,
 )
 from db.mcp_write_log import dip_radar_start
 from scheduling.scheduler_engine import job_label, last_due_run_epoch, next_run_epoch
@@ -33,13 +33,13 @@ TRAP_MONITOR_JOB_ID = "trap_monitor_job"
 TRAP_SCAN_STALE_AFTER_SECONDS = 3600  # the Market Trap & Recovery Monitor scans every 30 minutes by default
 
 _UNITS = {
-    "days": f"look-back window, 1 to {MCP_ALERTS_MAX_DAYS} (the log keeps 30 days); lists are newest or most severe first, truncated says more matched",
+    "days": f"look-back window, 1 to {MCP_ALERTS_MAX_DAYS} (the log keeps 30 days); lists are newest first unless a key says otherwise, truncated says more matched",
     "summary": f"true when no ticker was given: notifications (unless alert_id is given) and trap_monitor hold at most {MCP_ALERTS_SUMMARY_ROWS} rows; notifications.total and type_counts still count every alert. Pass ticker for its full rows (up to {MCP_ALERTS_MAX_ROWS} per list), or alert_id for one alert in full",
     "at/last_scan_at": "UTC time, YYYY-MM-DDTHH:MM:SSZ",
     "alert_id": "an id from notifications: returns only that alert, whatever days says, with a longer text limit; an unknown or non-alert id is refused. trap_monitor then keeps last_scan_at and phase_counts but no rows (with ticker, that ticker's row)",
     "ticker": "keeps notifications naming the ticker as a whole word (case-sensitive: AAPL does not match AAPLX) and its own Trap Monitor row; with alert_id the alert must name it too",
-    "notifications": f"alerts from the in-app notification log (registered alert families routed in-app only; no job-status or system messages); id is the alert_id input; type is the family (Crash, Moonshot, TrapMonitor, Earnings, ...); status is the delivery flag; text is cut to a fixed length. A DipRadar alert also has ticker and monitor: started_by mcp or you, change_id of the MCP start in Recent Changes (null for the operator's or unlogged starts); get_dip_radar shows the monitor. Without alert_id, total and type_counts (most first) count every alert in the window; with ticker, those naming it (exact below the scan cap of {MCP_ALERTS_TICKER_SCAN_ROWS} rows)",
-    "trap_monitor": "current phase of each ticker whose latest Market Trap & Recovery Monitor scan is in the window and in an alert phase (ACTIVE_SELLOFF, BULL_TRAP_RISK, CAPITULATION_FORMING, BEAR_TRAP_RISK), most severe first, latest scan only; phase_counts counts every flagged ticker. ema_distance_pct: signed percent of price from the 20-day EMA; rsi 0-100",
+    "notifications": f"alerts from the in-app notification log (registered alert families routed in-app only; no job-status or system messages); id is the alert_id input; type is the family (Crash, Moonshot, TrapMonitor, Earnings, ...); status is the delivery flag; text is cut to a fixed length. A DipRadar alert also has ticker and monitor: started_by mcp or operator, change_id of the MCP start in Recent Changes (null for the operator's or unlogged starts); get_dip_radar shows the monitor. Without alert_id, total and type_counts (most first) count every alert in the window; with ticker, those naming it (exact below the scan cap of {MCP_ALERTS_TICKER_SCAN_ROWS} rows)",
+    "trap_monitor": "current phase of each ticker whose latest Market Trap & Recovery Monitor scan is in the window and in an alert phase (ACTIVE_SELLOFF, BULL_TRAP_RISK, CAPITULATION_FORMING, BEAR_TRAP_RISK), held tickers first (held true; the key is left out for the rest), each group most severe first, latest scan only; phase_counts counts every flagged ticker. ema_distance_pct: signed percent of price from the 20-day EMA; rsi 0-100",
 }
 
 
@@ -102,13 +102,14 @@ def _trap_monitor(since: str, missing: list, ticker: Optional[str], alert_id: Op
         line = f"{job_label(TRAP_MONITOR_JOB_ID)} last scanned at {iso_from_stored_utc(last_scan)}, before the requested window"
         note = _trap_schedule_note(since, last_scan)
         missing.append(ExpectedGap(line + note) if note else line)
+    held = set(get_portfolio_tickers())
     flagged = sorted(
         (r for r in results if r["phase"] in ALERT_PHASES and r["scan_ts"] and r["scan_ts"] >= since and (not ticker or r["ticker"] == ticker)),
-        key=lambda r: ALERT_PHASES.index(r["phase"]),
+        key=lambda r: (r["ticker"] not in held, ALERT_PHASES.index(r["phase"])),
     )
     rows = [
         {
-            "ticker": r["ticker"], "phase": r["phase"], "phase_label": phase_label(r["phase"]),
+            "ticker": r["ticker"], **({"held": True} if r["ticker"] in held else {}), "phase": r["phase"], "phase_label": phase_label(r["phase"]),
             "bull_trap_level": r["bull_trap_level"], "bear_trap_level": r["bear_trap_level"],
             "capitulation_level": r["cap_level"], "wyckoff_level": r["wyckoff_level"],
             "ema_distance_pct": r["ema_distance"], "rsi": r["rsi"], "at": iso_from_stored_utc(r["scan_ts"]),

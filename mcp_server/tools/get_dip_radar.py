@@ -17,7 +17,7 @@ from ..server import READ_ONLY, server
 from ..writes import credential_write_allowed
 
 _UNITS = {
-    "monitors": "Dip Radar monitors running now, the operator's and MCP-started; started_by mcp or you; change_id of the MCP start in Recent Changes (null for the operator's). started and expires are UTC dates; it runs through the expires day. alert_armed: the next bottom signal will alert; last_fired_at: UTC time of the last alert (null if none). currency is the quote currency (GBp = pence)",
+    "monitors": "Dip Radar monitors running now, the operator's and MCP-started; started_by mcp or operator; change_id of the MCP start in Recent Changes (null for the operator's). started and expires are UTC dates; it runs through the expires day. alert_armed: the next bottom signal will alert; last_fired_at: UTC time of the last alert (null if none). currency is the quote currency (GBp = pence)",
     "ended": f"MCP-started monitors that stopped, expired or fired in the last {MCP_DIP_RADAR_RECENT_DAYS} days; same fields as monitors",
     "scan": "latest scan of the ticker (not a history); null when never scanned. at: UTC time of the scanned 1-minute bar (null when unreadable); a shut market keeps its last session's scan. score 0-100 intraday capitulation-bottom score (65 or more is a bottom and alerts; bottoming is then true); reasons is the app's text per condition met. price, bb_lower, vwap, vwap_lower in the quote currency (GBp = pence); vwap_deviation is price minus VWAP (negative = below the day's average price); rsi 0-100; vol_climax true on a panic-selling volume spike",
     "limits": "mcp_may_start: both the Settings switch and this connection's write permission let you start monitors; mcp_monitors_running counts running MCP monitors against mcp_monitors_max; days_max is the longest start or extension in days",
@@ -41,7 +41,7 @@ def _row(m: dict, currency: str, now_stored: str) -> dict:
             "vwap_lower": m["vwap_lower"], "vwap_deviation": m["vwap_deviation"], "vol_climax": m["vol_climax"],
         }
     return {
-        "ticker": m["ticker"], "started_by": "mcp" if mcp else "you",
+        "ticker": m["ticker"], "started_by": "mcp" if mcp else "operator",
         "change_id": (dip_radar_start(m["ticker"], now_stored) or {}).get("id") if mcp else None,
         "started": m["date_added"], "expires": m["expire_date"], "alert_armed": bool(m["armed"]),
         "last_fired_at": iso_from_stored_utc(m["last_fired_utc"]), "currency": currency, "scan": scan,

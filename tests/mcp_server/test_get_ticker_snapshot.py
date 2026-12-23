@@ -19,7 +19,7 @@ from db.account_store import add_watchlist_item, get_watchlist_account, upsert_h
 
 from .helpers import ACCOUNT_TABLES, EXPECTED_TOOLS, call, error_text, table_counts, tool_data
 
-pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance", "scheduler_run_history", "news_articles")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance", "scheduler_run_history", "news_articles", "trap_monitor_results")
 
 HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN = "ZZSNAPH", "ZZSNAPW", "ZZSNAPQ", "ZZSNAPN", "ZZSNAPT"
 _TICKERS = (HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN)
@@ -266,6 +266,22 @@ class TestHeldTicker:
         technicals = body["technicals"]
         assert (technicals["rsi_14"], technicals["atr_pct"], technicals["mom_1m"], technicals["hist_vol_20"]) == (55.0, 0.02, 0.04, 0.25)
         assert (technicals["volume_surge"], technicals["bullish_cross"], technicals["close_price"]) == (True, False, 119.0)
+
+    def test_signals_hold_the_verdict_score_and_trap_phase(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET overall_signal = 'SELL', composite_score = -41.26 WHERE ticker = ?", (HELD,))
+            conn.commit()
+            signals = _snapshot(mcp_client)["data"]["signals"]
+            assert (signals["overall_signal"], signals["composite_score"]) == ("SELL", -41.3) and "trap_phase" not in signals
+            conn.execute("INSERT INTO trap_monitor_results (ticker, phase, scan_ts) VALUES (?, 'NEUTRAL', datetime('now'))", (HELD,))
+            conn.commit()
+            assert "trap_phase" not in _snapshot(mcp_client)["data"]["signals"]
+            conn.execute("UPDATE trap_monitor_results SET phase = 'BULL_TRAP_RISK' WHERE ticker = ?", (HELD,))
+            conn.commit()
+            assert _snapshot(mcp_client)["data"]["signals"]["trap_phase"] == "BULL_TRAP_RISK"
+        finally:
+            conn.close()
 
     def test_fundamentals_keep_roe_as_a_fraction_and_debt_to_equity_on_yahoos_scale(self, mcp_client, book):
         data = _snapshot(mcp_client)
