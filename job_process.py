@@ -227,6 +227,7 @@ def child_main() -> int:
     except OSError as e:
         logger.warning("Could not raise this process's OOM score: %s", e)
     os.nice(CHILD_JOB_NICE)
+    memory_helpers.set_huge_pages(True)  # the server turns them off and children inherit that; a one-job child returns everything at exit and only gets slower without them
 
     request = json.load(sys.stdin)
     set_job_source(request.get("job_source"))

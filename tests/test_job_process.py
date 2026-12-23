@@ -38,7 +38,7 @@ def _child(code: str) -> list[str]:
 
 @pytest.fixture(autouse=True)
 def _no_real_nice():
-    with patch.object(proc.os, "nice") as nice:
+    with patch.object(proc.os, "nice") as nice, patch.object(proc.memory_helpers, "set_huge_pages"):
         yield nice
 
 
@@ -127,10 +127,12 @@ def test_child_main_raises_its_oom_score_and_exits_zero_when_the_classifier_fini
     opened = mock_open()
     with _stdin(), patch.object(proc, "open", opened, create=True), \
             patch.object(proc.logging, "basicConfig"), \
+            patch.object(proc.memory_helpers, "set_huge_pages") as huge_pages, \
             patch("ml.ml_training_engine.train_global_ml_model", return_value=True) as classifier, \
             patch("ml.ml_training_engine.train_quantile_models", return_value=True) as quantile:
         assert proc.child_main() == 0
 
+    huge_pages.assert_called_once_with(True)
     opened.assert_called_once_with("/proc/self/oom_score_adj", "w")
     opened().write.assert_called_once_with(str(proc.CHILD_JOB_OOM_SCORE_ADJ))
     classifier.assert_called_once()

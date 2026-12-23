@@ -37,6 +37,7 @@ from api.routes import api_router
 from pages.page_routes import page_router
 from data_engine import run_yfinance_smoke_test
 import mcp_server
+import memory_helpers
 from mcp_server import events as mcp_events, research as mcp_research
 
 configure_console_logging()
@@ -476,6 +477,8 @@ class WebServer(uvicorn.Server):
 
 
 if __name__ == "__main__":
+    if not memory_helpers.set_huge_pages(False):
+        logger.warning("Could not switch transparent huge pages off for this process: memory may grow over days.")
     listen_fd = systemd_listen_fd()
     if listen_fd is None:
         logger.info("Starting Quantamental Web Server at %s:%s...", SERVER_URL, PORT)

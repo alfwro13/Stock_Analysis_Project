@@ -3,11 +3,12 @@ import ctypes
 import gc
 import logging
 import sys
+import time
 from datetime import datetime, timezone
 
 import psutil
 
-from constants import MEMORY_JOB_LOG_MIN_DELTA_MIB, MEMORY_JOB_LOG_MIN_SECONDS
+from constants import GC_FIRST_REFREEZE_HOURS, GC_REFREEZE_INTERVAL_HOURS, MEMORY_JOB_LOG_MIN_DELTA_MIB, MEMORY_JOB_LOG_MIN_SECONDS
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,41 @@ def _load_malloc_trim():
 
 
 _MALLOC_TRIM = _load_malloc_trim()
+
+
+_PR_SET_THP_DISABLE = 41
+
+
+def set_huge_pages(enabled: bool) -> bool:
+    """Switches transparent huge pages for this process and the children it starts later. The long-lived server turns them off: where the host has them on `always`, the kernel fills the holes malloc_trim() returned with 2 MiB pages again, so resident memory climbs for days although live data does not. True when the kernel accepted it."""
+    try:
+        prctl = ctypes.CDLL(None).prctl
+    except (AttributeError, OSError):
+        return False
+    prctl.argtypes = [ctypes.c_int] + [ctypes.c_ulong] * 4
+    prctl.restype = ctypes.c_int
+    return prctl(_PR_SET_THP_DISABLE, 0 if enabled else 1, 0, 0, 0) == 0
+
+
+_last_refreeze: float | None = None
+
+
+def refreeze_if_due() -> bool:
+    """Freezes the objects loaded since start-up, GC_FIRST_REFREEZE_HOURS after it and then every GC_REFREEZE_INTERVAL_HOURS, so an ordinary full collection does not scan them. Everything is unfrozen and collected first: reference cycles that died while frozen would never be freed. Holds the GIL for one full pass over the whole heap."""
+    global _last_refreeze
+    now = time.monotonic()
+    if _last_refreeze is None:
+        if time.time() - psutil.Process().create_time() < GC_FIRST_REFREEZE_HOURS * 3600:
+            return False
+    elif now - _last_refreeze < GC_REFREEZE_INTERVAL_HOURS * 3600:
+        return False
+    started = time.perf_counter()
+    gc.unfreeze()
+    collected = gc.collect()
+    gc.freeze()
+    _last_refreeze = now
+    logger.info("gc_refrozen frozen_objects=%d collected=%d duration_ms=%.0f", gc.get_freeze_count(), collected, (time.perf_counter() - started) * 1000)
+    return True
 
 
 def _proc_kb_fields(path: str) -> dict[str, int]:

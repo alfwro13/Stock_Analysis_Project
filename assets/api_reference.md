@@ -2796,7 +2796,7 @@ Returns a comprehensive diagnostic snapshot of the system: universe coverage, ML
 }
 ```
 
-`memory` is a fresh sample of the dashboard process (`memory_helpers.sample()`), the same figures the Process Memory Telemetry job writes to `app.log` every 15 minutes. All sizes are MiB. A figure the platform cannot report (the `/proc` split and `mallinfo2` exist on Linux/glibc only; the Arrow pool is read only if `pyarrow` is already loaded) is `null`, never `0`. `glibc_free_held_mib` is memory the C allocator holds free inside its arenas: if it grows while `glibc_in_use_mib` does not, freed memory is not returning to the OS (fragmentation).
+`memory` is a fresh sample of the dashboard process (`memory_helpers.sample()`), the same figures the Process Memory Telemetry job writes to `app.log` every 15 minutes. All sizes are MiB. A figure the platform cannot report (the `/proc` split and `mallinfo2` exist on Linux/glibc only; the Arrow pool is read only if `pyarrow` is already loaded) is `null`, never `0`. `glibc_free_held_mib` is free space inside the C allocator's arenas (fragmentation). It still counts pages `malloc_trim()` has already returned to the OS, so it does not show how much memory the process holds: judge that by `anon_mib`.
 
 `nextcloud_talk` feeds the Nextcloud Talk row of the System Diagnostics panel: the messages sent and failed today (UTC day, from `nextcloud_talk_stats`; the counters restart at UTC midnight) and `state`: `failing` when the last send of the day failed (`last_error` is then `HTTP <status>` or the exception class, never a URL), `ok` when it succeeded, `idle` when nothing was sent yet today. A missing Talk configuration is not an attempt and does not count.
 

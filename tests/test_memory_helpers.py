@@ -1,13 +1,16 @@
 """Process Memory Telemetry: the sampler, its scheduled runner, the per-job memory line and the diagnostics payload."""
 import logging
+import subprocess
 import sys
+import time
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
 import memory_helpers
 from scheduling import scheduler_engine
-from constants import MEMORY_JOB_LOG_MIN_DELTA_MIB, MEMORY_JOB_LOG_MIN_SECONDS, MEMORY_SAMPLE_INTERVAL_MINUTES
+from constants import GC_FIRST_REFREEZE_HOURS, GC_REFREEZE_INTERVAL_HOURS, MEMORY_JOB_LOG_MIN_DELTA_MIB, MEMORY_JOB_LOG_MIN_SECONDS, MEMORY_SAMPLE_INTERVAL_MINUTES
 
 pytestmark = pytest.mark.restore_tables("scheduler_run_history", "scheduler_run_log")
 
@@ -155,12 +158,74 @@ def test_tracked_job_logs_memory_for_a_slow_job_and_stays_clean_after(monkeypatc
 
 
 @pytest.mark.db
-def test_run_memory_telemetry_job_runner_logs_and_records_the_run(caplog):
+def test_run_memory_telemetry_job_runner_logs_and_records_the_run(monkeypatch, caplog):
     from scheduling import scheduler_jobs
+    refreeze = MagicMock()
+    monkeypatch.setattr(memory_helpers, "refreeze_if_due", refreeze)
     with caplog.at_level(logging.INFO, logger="memory_helpers"):
         scheduler_jobs.run_memory_telemetry_job()
     assert any(line.startswith("Memory periodic:") for line in _memory_lines(caplog))
+    refreeze.assert_called_once_with()
     assert scheduler_engine.get_all_job_last_runs()["memory_telemetry_job"]["last_run"]
+
+
+@pytest.fixture
+def fake_gc(monkeypatch):
+    calls = []
+    fake = MagicMock()
+    fake.unfreeze.side_effect = lambda: calls.append("unfreeze")
+    fake.collect.side_effect = lambda: calls.append("collect") or 3
+    fake.freeze.side_effect = lambda: calls.append("freeze")
+    fake.get_freeze_count.return_value = 5
+    monkeypatch.setattr(memory_helpers, "gc", fake)
+    monkeypatch.setattr(memory_helpers, "_last_refreeze", None)
+    return calls
+
+
+def _uptime(monkeypatch, hours):
+    monkeypatch.setattr(memory_helpers.psutil, "Process", lambda: MagicMock(create_time=lambda: time.time() - hours * 3600))
+
+
+def test_refreeze_waits_for_the_warm_up_hour(monkeypatch, fake_gc):
+    _uptime(monkeypatch, GC_FIRST_REFREEZE_HOURS - 0.1)
+    assert memory_helpers.refreeze_if_due() is False
+    assert fake_gc == []
+
+
+def test_refreeze_collects_unfrozen_objects_then_repeats_only_after_the_interval(monkeypatch, fake_gc, caplog):
+    _uptime(monkeypatch, GC_FIRST_REFREEZE_HOURS + 0.1)
+    clock = [1000.0]
+    monkeypatch.setattr(memory_helpers.time, "monotonic", lambda: clock[0])
+    with caplog.at_level(logging.INFO, logger="memory_helpers"):
+        assert memory_helpers.refreeze_if_due() is True
+    assert fake_gc == ["unfreeze", "collect", "freeze"]
+    assert any(r.getMessage().startswith("gc_refrozen frozen_objects=5 collected=3") for r in caplog.records)
+    clock[0] += GC_REFREEZE_INTERVAL_HOURS * 3600 - 1
+    assert memory_helpers.refreeze_if_due() is False
+    clock[0] += 1
+    assert memory_helpers.refreeze_if_due() is True
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="prctl is Linux only")
+def test_huge_pages_can_be_switched_off_and_on_and_a_child_inherits_the_setting():
+    script = (
+        "import ctypes, subprocess, sys, memory_helpers as m\n"
+        "get = 'import ctypes; print(ctypes.CDLL(None).prctl(42, 0, 0, 0, 0))'\n"
+        "child = lambda: subprocess.run([sys.executable, '-c', get], capture_output=True, text=True).stdout.strip()\n"
+        "print(m.set_huge_pages(False), child(), m.set_huge_pages(True), child())"
+    )
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, cwd=Path(__file__).resolve().parents[1])
+    assert done.stdout.split() == ["True", "1", "True", "0"], done.stderr
+
+
+def test_huge_pages_report_a_kernel_that_refuses(monkeypatch):
+    monkeypatch.setattr(memory_helpers.ctypes, "CDLL", lambda _name: MagicMock(prctl=MagicMock(return_value=-1)))
+    assert memory_helpers.set_huge_pages(False) is False
+
+
+def test_huge_pages_report_a_platform_without_prctl(monkeypatch):
+    monkeypatch.setattr(memory_helpers.ctypes, "CDLL", lambda _name: object())
+    assert memory_helpers.set_huge_pages(False) is False
 
 
 @pytest.mark.db
