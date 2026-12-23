@@ -135,12 +135,13 @@ def test_sector_trends_refuses_a_scope_other_than_all(mcp_client):
 def test_sector_relative_momentum_lists_only_scored_rows(mcp_client):
     from db.database import get_connection
     conn = get_connection()
+    computed_at = seed.stamp()
     try:
         for ticker, status, pp, rank in ((seed.NEW_BUYABLE, "ok", 12.5, 1), (seed.WATCHED, "ok", -3.0, 2), (seed.NEW_ODD, "insufficient_peers", None, None)):
             conn.execute(
                 "INSERT OR REPLACE INTO sector_relative_momentum_results (ticker, window_sessions, as_of_date, status, sector, currency, cohort_size, peer_count, "
                 "own_return, peer_return, relative_return_pp, rank, percentile, computed_at) VALUES (?, 63, ?, ?, ?, 'USD', 8, 7, 0.2, 0.1, ?, ?, 0.9, ?)",
-                (ticker, seed.today(), status, seed.SECTOR, pp, rank, seed.stamp()),
+                (ticker, seed.today(), status, seed.SECTOR, pp, rank, computed_at),
             )
         conn.commit()
     finally:

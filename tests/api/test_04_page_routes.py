@@ -1670,12 +1670,12 @@ def test_watchlist_page_renders_new_analytics_and_removed_sections(client):
                 ticker, current_price, currency, quote_type, composite_score, sector,
                 piotroski_f_score, altman_z_score, beneish_m_score,
                 roe, debt_to_equity, profit_margin, revenue_growth, current_ratio, trailing_pe,
-                next_earnings_date
+                next_earnings_date, last_updated
             ) VALUES (
                 'ZZANALYTICS', 100.0, 'USD', 'EQUITY', 70, 'Technology',
                 2, 1.2, -1.0,
                 0.20, 30, 0.15, 0.10, 2.0, 20,
-                NULL
+                NULL, datetime('now')
             )
         """)
         conn.execute(

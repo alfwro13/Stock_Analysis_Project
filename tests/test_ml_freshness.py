@@ -414,7 +414,7 @@ class TestInferenceRunnersRefreshTheUniverseFirst:
     def test_scheduled_run_refreshes_then_scores_then_warns(self):
         calls = []
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
-             patch("scheduling.scheduler_jobs.run_daily_quant_scan", side_effect=lambda *a, **k: calls.append(("scan", a, k))), \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan", side_effect=lambda *a, **k: calls.append(("scan", a, k)) or True), \
              patch("scheduling.scheduler_jobs.update_daily_ml_predictions", side_effect=lambda t: calls.append("score") or ["AAPL"]), \
              patch("scheduling.scheduler_jobs.alert_unscored_holdings", side_effect=lambda u: calls.append(("alert", u))), \
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \

@@ -71,6 +71,25 @@ class TestEmptyTickerList:
         assert row is None
 
 
+class TestScanResult:
+
+    def test_an_empty_list_is_not_a_failure(self):
+        from quant.quant_engine import run_daily_quant_scan
+        assert run_daily_quant_scan([], scan_type="result_empty_test") is True
+
+    def test_a_finished_scan_and_its_bypass_return_true(self):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv()), \
+             patch("quant.quant_engine.time"):
+            assert run_daily_quant_scan(["AAPL"], scan_type="result_ok_test") is True
+            assert run_daily_quant_scan(["AAPL"], scan_type="result_ok_test") is True
+
+    def test_a_scan_that_fails_part_way_returns_false(self):
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.download_spy_benchmark", side_effect=RuntimeError("scan boom")):
+            assert run_daily_quant_scan(["AAPL"], scan_type="result_failed_test") is False
+
+
 class TestCompletedScanBypass:
 
     def test_completed_scan_is_skipped(self):

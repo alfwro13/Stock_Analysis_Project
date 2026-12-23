@@ -90,13 +90,13 @@ def resume_interrupted_scans() -> None:
     if deep_sync_resumes:
         logger.info("Startup: detected interrupted Universe Deep Sync — resuming immediately.")
         log_sched_notification("Info", "Resuming interrupted Universe Deep Sync pipeline after restart.")
-        _threading.Thread(target=run_universe_deep_sync_job, daemon=True).start()
+        _threading.Thread(target=_run_tracked_job, args=("universe_deep_sync_job", "scheduled", run_universe_deep_sync_job), daemon=True).start()
         dispatched = True
 
     if today_states.get('daily') == 'IN_PROGRESS':
         logger.info("Startup: detected interrupted Overnight Quant Scan — resuming immediately.")
         log_sched_notification("Info", "Resuming interrupted Overnight Quant Scan after restart.")
-        _threading.Thread(target=run_overnight_quant_scan, daemon=True).start()
+        _threading.Thread(target=_run_tracked_job, args=("overnight_quant_scan_job", "scheduled", run_overnight_quant_scan), daemon=True).start()
         dispatched = True
 
     if resume_interrupted_weekend_universe_routine():
@@ -112,7 +112,7 @@ def resume_interrupted_scans() -> None:
     if standalone_ml_in_progress and not deep_sync_active:
         logger.info("Startup: detected interrupted ML Backfill — starting it again.")
         log_sched_notification("Info", f"Starting the interrupted {job_label('ml_backfill_job')} again.")
-        _threading.Thread(target=run_ml_backfill, daemon=True).start()
+        _threading.Thread(target=_run_tracked_job, args=("ml_backfill_job", "scheduled", run_ml_backfill), daemon=True).start()
         dispatched = True
 
     # An interrupted daily Quant Scan or Deep Sync runs its Tail Risk scan itself when it resumes; the universe Quant Scan never runs one.
@@ -629,6 +629,13 @@ def run_tail_risk_scan(tickers: list, scan_type: str | None = None, *, stored_on
         log_sched_notification("Error", f"Tail Risk (VaR) Scan failed: {e}")
 
 
+def _notify_scan_job_done(job_name: str, scan_finished: bool) -> None:
+    if scan_finished:
+        log_sched_notification("Success", f"{job_name} completed successfully.")
+    else:
+        log_sched_notification("Warning", f"{job_name} finished, but its Quant Scan step failed.")
+
+
 def run_overnight_quant_scan():
     """Portfolio + watchlist resumable quant scan followed by tail-risk computation."""
     _mark_job_started(job_label("overnight_quant_scan_job"))
@@ -637,14 +644,14 @@ def run_overnight_quant_scan():
         logger.info("Overnight quant scan initiated.")
         engine = DataEngine()
         all_tickers = engine.get_all_tickers()
-        run_daily_quant_scan(all_tickers)
+        scan_finished = run_daily_quant_scan(all_tickers)
         logger.info("Overnight tail risk computation initiated.")
         run_tail_risk_scan(all_tickers, scan_type='tail_risk_daily')
         logged = log_near_earnings_predictions(all_tickers)
         resolved = backfill_earnings_drift_outcomes()
         logger.info("Earnings Drift: logged/refreshed %d, resolved %d outcomes.", logged, resolved)
         logger.info("Overnight quant scan complete.")
-        log_sched_notification("Success", "Overnight Quant Scan completed successfully.")
+        _notify_scan_job_done("Overnight Quant Scan", scan_finished)
     except Exception as e:
         logger.error("Overnight Quant Scan Failed: %s", e)
         log_sched_notification("Error", f"Overnight Quant Scan failed: {e}")
@@ -747,15 +754,16 @@ def run_weekend_universe_routine():
         logger.info("Weekend universe routine initiated.")
         update_market_universe()
         all_tickers = get_universe_tickers()
+        scan_finished = True
         if all_tickers:
-            run_daily_quant_scan(all_tickers, scan_type='universe')
+            scan_finished = run_daily_quant_scan(all_tickers, scan_type='universe')
             logger.info("Universe Technicals complete. Proceeding to sentiment and historical backfill...")
             update_all_sentiment(all_tickers)
             run_historical_backfill(tickers=sorted(all_tickers), list_scan_type=ROUTINE_BACKFILL_SCAN_TYPE)
         else:
             logger.warning("Universe is empty, skipping quant scan.")
         logger.info("Weekend universe routine complete.")
-        log_sched_notification("Success", "Weekend Universe Routine completed successfully.")
+        _notify_scan_job_done("Weekend Universe Routine", scan_finished)
     except Exception as e:
         logger.error("Weekend Universe Routine Failed: %s", e)
         log_sched_notification("Error", f"Weekend Universe Routine failed: {e}")
@@ -803,9 +811,12 @@ def run_universe_deep_sync_job():
     _mark_job_started(job_label("universe_deep_sync_job"))
     try:
         log_sched_notification("Scheduler", "Started Universe Deep Sync Pipeline...")
-        run_universe_deep_sync()
+        all_stages_ok = run_universe_deep_sync()
         run_tail_risk_scan(get_universe_tickers(), scan_type='tail_risk_universe', stored_only=True)
-        log_sched_notification("Success", "Universe Deep Sync Pipeline job completed.")
+        if all_stages_ok:
+            log_sched_notification("Success", "Universe Deep Sync Pipeline job completed.")
+        else:
+            log_sched_notification("Warning", "Universe Deep Sync Pipeline job finished, but not every stage completed.")
     except Exception as e:
         logger.error("Universe Deep Sync Pipeline Failed: %s", e)
         log_sched_notification("Error", f"Universe Deep Sync Pipeline failed: {e}")
@@ -853,8 +864,9 @@ def run_ml_inference():
         if not tickers:
             engine = DataEngine()
             tickers = engine.get_all_tickers()
+        scan_finished = True
         if tickers:
-            run_daily_quant_scan(tickers, scan_type='universe_refresh', read_only=True)
+            scan_finished = run_daily_quant_scan(tickers, scan_type='universe_refresh', read_only=True)
             alert_unscored_holdings(update_daily_ml_predictions(tickers))
             score_quantile_predictions(tickers)
             from ml.predicted_movers_engine import backfill_actual_outcomes, log_predictions
@@ -867,7 +879,7 @@ def run_ml_inference():
         except Exception as e:
             logger.error("Buy Recommendation history snapshot failed: %s", type(e).__name__)
         logger.info("Daily ML Inference complete.")
-        log_sched_notification("Success", "Daily ML Inference completed successfully.")
+        _notify_scan_job_done("Daily ML Inference", scan_finished)
     except Exception as e:
         logger.error("Daily ML Inference Failed: %s", e)
         log_sched_notification("Error", f"Daily ML Inference failed: {e}")

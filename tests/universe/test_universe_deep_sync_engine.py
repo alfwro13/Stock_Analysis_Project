@@ -91,7 +91,7 @@ class TestGetUniverseTargetTickers:
 # ---------------------------------------------------------------------------
 
 
-def _run_with_mocked_stages(tickers, stage_exceptions=None):
+def _run_with_mocked_stages(tickers, stage_exceptions=None, scan_finished=True):
     """
     Seeds DB with tickers, patches all 4 stage callables, and runs the pipeline.
     stage_exceptions is a dict {stage_name: Exception} to simulate partial failures.
@@ -112,19 +112,19 @@ def _run_with_mocked_stages(tickers, stage_exceptions=None):
         patch("universe.universe_fundamentals_engine.run_universe_fundamentals_sync",
               side_effect=lambda *a, **kw: _maybe_raise(fund_exc)),
         patch("quant.quant_engine.run_daily_quant_scan",
-              side_effect=lambda *a, **kw: _maybe_raise(tech_exc)),
+              side_effect=lambda *a, **kw: _maybe_raise(tech_exc) or scan_finished),
         patch("ml.ml_backfill_engine.run_historical_backfill",
               side_effect=lambda *a, **kw: _maybe_raise(mom_exc)),
         patch("ml.ml_inference_engine.update_daily_ml_predictions",
               side_effect=lambda *a, **kw: _maybe_raise(ml_exc) or []),
     ):
-        run_universe_deep_sync()
+        return run_universe_deep_sync()
 
 
 class TestRunUniverseDeepSyncEmptyUniverse:
     def test_empty_tickers_returns_early_with_warning_notification(self):
         # No tickers → should post a Warning notification and return
-        run_universe_deep_sync()
+        assert run_universe_deep_sync() is False
         conn = _db_module.get_connection()
         rows = conn.execute(
             "SELECT * FROM system_notifications WHERE message_type = 'Warning'"
@@ -136,7 +136,7 @@ class TestRunUniverseDeepSyncEmptyUniverse:
 
 class TestRunUniverseDeepSyncAllOk:
     def test_success_posts_success_notification(self):
-        _run_with_mocked_stages(["AAPL", "MSFT"])
+        assert _run_with_mocked_stages(["AAPL", "MSFT"]) is True
         conn = _db_module.get_connection()
         rows = conn.execute(
             "SELECT * FROM system_notifications WHERE message_type = 'Success'"
@@ -177,6 +177,17 @@ class TestRunUniverseDeepSyncPartialFailure:
         conn.close()
         assert row is not None
         assert "momentum_backfill=FAILED" in row["message_text"]
+
+    def test_a_quant_scan_that_reports_failure_fails_the_technicals_stage(self):
+        assert _run_with_mocked_stages(["AAPL"], scan_finished=False) is False
+        conn = _db_module.get_connection()
+        row = conn.execute("SELECT message_text FROM system_notifications WHERE message_type = 'Warning'").fetchone()
+        successes = conn.execute("SELECT COUNT(*) FROM system_notifications WHERE message_type = 'Success'").fetchone()[0]
+        conn.close()
+        assert "technicals=FAILED (Quant Scan)" in row["message_text"]
+        assert "momentum_backfill=OK" in row["message_text"]
+        assert "ml_inference=OK" in row["message_text"]
+        assert successes == 0
 
     def test_multiple_failures_captured_independently(self):
         _run_with_mocked_stages(

@@ -1287,6 +1287,7 @@ def init_db() -> None:
                 PRIMARY KEY (ticker, window_sessions, as_of_date)
             )
         ''')
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_sector_rel_mom_computed_at ON sector_relative_momentum_results(computed_at)")
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS reverse_dcf (

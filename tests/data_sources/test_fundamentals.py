@@ -88,6 +88,14 @@ class TestWhatIsFilled:
         assert all(resolved[field].value is None and resolved[field].source == "yahoo" for field in ("peter_lynch_peg", "free_cash_flow", "operating_cash_flow"))
         assert not {"roa", "insider_ownership", "total_assets", "ytd_return"} & set(resolved)
 
+    @pytest.mark.parametrize("free, operating, expected", [
+        (150.0, 100.0, None), (80.0, 100.0, 80.0), (-50.0, -100.0, -50.0), (150.0, None, 150.0), (None, 100.0, None),
+    ], ids=["contradictory", "normal", "negative", "operating missing", "free missing"])
+    def test_a_free_cash_flow_above_the_operating_cash_flow_is_blank(self, free, operating, expected):
+        resolved = resolve({**CURRENT, "freeCashflow": free, "operatingCashflow": operating})
+        assert resolved["free_cash_flow"].value == expected
+        assert resolved["operating_cash_flow"].value == operating
+
     def test_a_fund_gets_no_trailing_pe(self):
         seed()
         resolved = resolve({**IDENTITY, "quoteType": "ETF"})
