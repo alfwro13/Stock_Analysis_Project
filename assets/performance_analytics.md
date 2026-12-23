@@ -33,7 +33,7 @@ It depends on three functions in `risk/xray_engine.py`, shared with `assemble_xr
 
 ## Metrics
 
-All metrics require **at least 30 overlapping cached trading days** across the scope's holdings (same threshold X-ray uses for its own return-series-derived metrics). Below that, `metrics`/`charts` are `null` and `data_warnings` explains why.
+All metrics require **at least 30 overlapping cached trading days** across the scope's holdings (same threshold X-ray uses for its own return-series-derived metrics). Below that, `metrics`/`charts` are `null` and `data_warnings` explains why. A holiday in one market or a late fund price does not remove the day: the holding keeps its last close for up to 5 days (`assets/portfolio_xray.md`, section 5).
 
 ### Risk-Adjusted Return Ratios
 
