@@ -739,34 +739,36 @@ def current_price_map(tickers: list) -> dict:
     Found 2026-07-13: this let a corrupted stock_signals.current_price (see
     utils.is_daily_bar_still_forming's exchange-open fix) silently overwrite a correct, frozen
     market_pulse_cache price every night purely by winning a timestamp race."""
-    return {t: (price, currency) for t, (price, currency, _) in _price_map_with_quote_epochs(tickers).items()}
-
-
-def _market_quote_epochs(tickers: list, skip_daily_priced: bool) -> list:
-    priced = _price_map_with_quote_epochs(tickers)
-    funds = get_mutual_fund_tickers(list(priced)) if skip_daily_priced else set()
-    return [epoch for ticker, (_, _, epoch) in priced.items() if epoch and ticker not in funds]
+    return {t: (price, currency) for t, (price, currency, *_) in _price_map_with_quote_epochs(tickers).items()}
 
 
 def oldest_quote_epoch(tickers: list, skip_daily_priced: bool = False) -> Optional[float]:
-    """Unix time of the oldest market quote behind current_price_map() for these tickers; analytic prices (Treasury Bills, Pension) carry no quote time and are skipped. skip_daily_priced also skips mutual funds: their one NAV a day is never refreshed intraday, so their fetch time says nothing about how old the other prices are."""
-    epochs = _market_quote_epochs(tickers, skip_daily_priced)
-    return min(epochs) if epochs else None
+    """Unix time of the longest-ago fetch of a price behind current_price_map() for these tickers; analytic prices (Treasury Bills, Pension) carry no quote time and are skipped. skip_daily_priced also skips mutual funds: their one NAV a day is never refreshed intraday, so their fetch time says nothing about how old the other prices are."""
+    return min(_without_funds(quote_epochs(tickers), skip_daily_priced), default=None)
 
 
-def newest_quote_epoch(tickers: list, skip_daily_priced: bool = False) -> Optional[float]:
-    """oldest_quote_epoch()'s counterpart: the newest market quote behind current_price_map(), with the same skips."""
-    epochs = _market_quote_epochs(tickers, skip_daily_priced)
-    return max(epochs) if epochs else None
+def newest_quote_time(tickers: list) -> Optional[float]:
+    """The newest quote_times() of these tickers, mutual funds aside (their one NAV a day has only a fetch time)."""
+    return max(_without_funds(quote_times(tickers), True), default=None)
+
+
+def _without_funds(times: dict, skip: bool) -> list:
+    funds = get_mutual_fund_tickers(list(times)) if skip else set()
+    return [epoch for ticker, epoch in times.items() if ticker not in funds]
 
 
 def quote_epochs(tickers: list) -> dict:
-    """ticker -> unix time of the market quote behind current_price_map(); analytic prices (Treasury Bills, Pension) and unpriced tickers are absent."""
-    return {ticker: epoch for ticker, (_, _, epoch) in _price_map_with_quote_epochs(tickers).items() if epoch}
+    """ticker -> unix time the price behind current_price_map() was fetched, for freshness checks; analytic prices (Treasury Bills, Pension) and unpriced tickers are absent."""
+    return {ticker: epoch for ticker, (_, _, epoch, _) in _price_map_with_quote_epochs(tickers).items() if epoch}
+
+
+def quote_times(tickers: list) -> dict:
+    """ticker -> unix time the exchange made the price behind current_price_map(), for display; the fetch time when the source sent none. Same tickers as quote_epochs(), which freshness checks must use: a close fetched this morning is fresh although it was made last night."""
+    return {ticker: made or epoch for ticker, (_, _, epoch, made) in _price_map_with_quote_epochs(tickers).items() if epoch}
 
 
 def _price_map_with_quote_epochs(tickers: list) -> dict:
-    """current_price_map()'s implementation: ticker -> (price, currency, epoch of the quote the price came from, or None)."""
+    """current_price_map()'s implementation: ticker -> (price, currency, epoch the price was fetched or None, epoch the exchange made it or None when unknown)."""
     if not tickers:
         return {}
     from accounts.account_scraper_engine import latest_price, parse_pension_account_id
@@ -779,29 +781,29 @@ def _price_map_with_quote_epochs(tickers: list) -> dict:
         if pension_id is not None:
             priced = latest_price(pension_id)
             if priced:
-                result[ticker] = (priced[0], priced[1], None)
+                result[ticker] = (priced[0], priced[1], None, None)
         elif parse_tbill_buy_txn_id(ticker) is not None:
             priced = current_price_for_ticker(ticker)
             if priced:
-                result[ticker] = (priced[0], priced[1], None)
+                result[ticker] = (priced[0], priced[1], None, None)
         else:
             market_tickers.append(ticker)
     if not market_tickers:
         return result
 
-    live_prices: dict[str, float] = {}
+    live_prices: dict[str, tuple] = {}
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
         placeholders = ",".join("?" * len(market_tickers))
         cursor.execute(
-            f"SELECT ticker, price, last_updated FROM market_pulse_cache WHERE ticker IN ({placeholders})",
+            f"SELECT ticker, price, last_updated, regular_quote_time FROM market_pulse_cache WHERE ticker IN ({placeholders})",
             market_tickers
         )
         for r in cursor.fetchall():
             if r["last_updated"] and r["price"]:
-                live_prices[r["ticker"]] = (r["price"], r["last_updated"])
+                live_prices[r["ticker"]] = (r["price"], r["last_updated"], r["regular_quote_time"])
     except Exception as e:
         logger.error("Failed to load live prices from market_pulse_cache: %s", e)
         note_read_failure("market_pulse_cache prices")
@@ -831,7 +833,7 @@ def _price_map_with_quote_epochs(tickers: list) -> dict:
                 quote_epoch = parse_utc_epoch(r["last_updated"]) or None
             else:
                 quote_epoch = live[1] if live else None
-            result[r["ticker"]] = (price, r["currency"], quote_epoch)
+            result[r["ticker"]] = (price, r["currency"], quote_epoch, live[2] if live and not used_fallback else None)
     except Exception as e:
         logger.error("Failed to load current prices: %s", e)
         note_read_failure("stock_signals prices")

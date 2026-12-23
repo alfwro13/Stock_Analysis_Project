@@ -34,7 +34,7 @@ from .. import freshness
 from ..discovery import CompositeScore, list_flags
 from ..envelope import COMPOSITE_SCORE_UNITS, EARNINGS_ESTIMATE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units, without_null_keys, without_nulls
 from ..server import READ_ONLY, server
-from ..prices import cached_price, refresh_behind_quotes
+from ..prices import cached_price, refresh_behind_quotes, shown_times
 
 _UNITS = {
     "filters": "scope (all, held, or watchlist_only = not held), min_composite_score and only_buy_recommended apply before paging; a ticker without the value never matches that filter",
@@ -197,6 +197,7 @@ def get_watchlist(
 
     entries = []
     epochs = []
+    shown = []
     no_signals = []
     no_price = []
     no_change = []
@@ -209,6 +210,7 @@ def get_watchlist(
         price = priced[0] if priced else None
         if priced:
             epochs.append(priced[2])
+            shown.extend(shown_times(price))
             if price["day_change"] is None:
                 no_change.append(ticker)
         else:
@@ -220,6 +222,7 @@ def get_watchlist(
         else:
             signals_epoch = parse_utc_epoch(row["last_updated"]) or None
             epochs.append(signals_epoch)
+            shown.append(signals_epoch)
             if row["ml_confidence_score"] is None:
                 no_ml.append(ticker)
             if row["week52_pct"] is None:
@@ -300,7 +303,7 @@ def get_watchlist(
             **({} if targets_view else {"bullish_confluence_count": bullish_confluences, "buy_recommended_count": buy_recommended}),
             "tickers": entries,
         },
-        as_of=max(known) if known else None, freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
+        as_of=max((e for e in shown if e is not None), default=None), freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
         stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=True if stale_rows else None, behind_reason=_stale_reason(stale_rows),
         features=("reverse_dcf", "ml_confidence"),
     )
