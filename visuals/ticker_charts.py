@@ -1,10 +1,12 @@
 import plotly.graph_objects as go
 from datetime import timezone
+from html import escape
 from plotly.subplots import make_subplots
 from typing import Optional
 import pandas as pd
 import ta
 import textwrap
+from helpers.fundamentals_helpers import earnings_surprise
 from quant.quant_signals import get_candlestick_patterns
 from visuals.macro import apply_sentiment_chart_layout
 import time_engine
@@ -302,6 +304,115 @@ def create_reverse_dcf_chart(implied: float, terminal: float, long_term: Optiona
     )
     fig.update_xaxes(title_text="Annual growth (%)", range=[min(values) - pad, max(values) + pad], ticksuffix="%", zeroline=True)
     fig.update_yaxes(visible=False, range=[-1, 1], automargin=True)
+    return fig.to_html(full_html=False, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False})
+
+
+_ACTUAL_BEAT, _ACTUAL_MISS, _ESTIMATE = "#00cc66", "#ff4d4d", "#aaaaaa"
+
+
+def create_eps_estimates_chart(points: list, currency: Optional[str]) -> str:
+    # points oldest first: {label, detail (hover lines), estimate, actual}; label and detail may hold a source's own text.
+    labels = [escape(p["label"]) for p in points]
+    unit = f" {escape(currency)}" if currency else ""
+
+    def hover(point):
+        lines = [f"<b>{escape(point['label'])}</b>", *(escape(line) for line in point["detail"])]
+        for name, value in (("EPS estimate", point["estimate"]), ("EPS actual", point["actual"])):
+            if value is not None:
+                lines.append(f"{name}: {value:,.2f}{unit}")
+        surprise = earnings_surprise(point["actual"], point["estimate"])
+        if surprise is not None:
+            lines.append(f"Surprise: {surprise * 100:+.1f}%")
+        return "<br>".join(lines)
+
+    def missed(point):
+        return point["estimate"] is not None and point["actual"] < point["estimate"]
+
+    reported = [i for i, p in enumerate(points) if p["actual"] is not None]
+    series = (
+        ("Estimate", [i for i, p in enumerate(points) if p["estimate"] is not None], "estimate", dict(symbol="circle-open", size=20, color=_ESTIMATE, line=dict(width=2))),
+        ("Actual", [i for i in reported if not missed(points[i])], "actual", dict(symbol="circle", size=18, color=_ACTUAL_BEAT)),
+        ("Actual, below estimate", [i for i in reported if missed(points[i])], "actual", dict(symbol="x", size=16, color=_ACTUAL_MISS)),
+    )
+    fig = go.Figure()
+    for name, rows, key, marker in series:
+        if rows:
+            fig.add_trace(go.Scatter(x=rows, y=[points[i][key] for i in rows], mode="markers", name=name, marker=marker,
+                                     hovertext=[hover(points[i]) for i in rows], hoverinfo="text"))
+    fig.update_layout(
+        template="plotly_dark",
+        title=dict(text="EPS estimates", x=0.5, xanchor="center"),
+        height=400,
+        margin=dict(l=20, r=20, t=60, b=80),
+        hoverlabel=dict(align="left"),
+        legend=dict(orientation="h", yanchor="top", y=-0.15, xanchor="center", x=0.5, itemsizing="trace"),
+    )
+    # Positions, not labels, on the axis: two reports of a half-yearly source can share a label.
+    fig.update_xaxes(tickmode="array", tickvals=list(range(len(points))), ticktext=labels, range=[-0.5, len(points) - 0.5], showgrid=False, zeroline=False)
+    fig.update_yaxes(title_text=f"EPS{f' ({unit.strip()})' if unit else ''}", tickformat=",.2f", automargin=True, zeroline=False)
+    return fig.to_html(full_html=False, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False})
+
+
+def create_analyst_ratings_chart(counts: dict) -> str:
+    # counts: {strong_buy, buy, hold, sell, strong_sell}, at least one above zero.
+    total = sum(counts.values())
+    groups = [
+        ("Favourable", _ACTUAL_BEAT, (("Strong buy", "strong_buy"), ("Buy", "buy"))),
+        ("Neutral", "#ffaa00", (("Hold", "hold"),)),
+        ("Unfavourable", _ACTUAL_MISS, (("Sell", "sell"), ("Strong sell", "strong_sell"))),
+    ]
+    fig = go.Figure()
+    for position, (name, color, parts) in enumerate(groups):
+        share = sum(counts[key] for _, key in parts) / total * 100
+        text = f"<b>{name}</b><br>" + "<br>".join(f"{label}: {counts[key]}" for label, key in parts)
+        fig.add_trace(go.Bar(x=[100], y=[position], orientation="h", width=0.3, marker=dict(color=color, opacity=0.18, line_width=0), hovertext=text, hoverinfo="text"))
+        fig.add_trace(go.Bar(x=[share], y=[position], orientation="h", width=0.3, marker=dict(color=color, line_width=0), hovertext=text, hoverinfo="text"))
+        fig.add_annotation(x=104, y=position, text=f"{share:.0f}% {name}", showarrow=False, xanchor="left", font=dict(size=15))
+    fig.update_layout(
+        template="plotly_dark",
+        title=dict(text="Analyst ratings", x=0.5, xanchor="center"),
+        height=300,
+        margin=dict(l=20, r=20, t=60, b=60),
+        barmode="overlay",
+        showlegend=False,
+    )
+    fig.update_xaxes(visible=False, range=[0, 160], fixedrange=True)
+    fig.update_yaxes(visible=False, range=[2.5, -0.5], fixedrange=True, automargin=True)
+    return fig.to_html(full_html=False, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False})
+
+
+def _target_row(price: float, high: float, median: float, low: float) -> float:
+    # Row of the price among the evenly spaced targets (high 2, median 1, low 0): a true price scale would print close targets over each other.
+    if price >= high:
+        return 2.0 if price == high else 2.5
+    if price <= low:
+        return 0.0 if price == low else -0.5
+    return 1 + (price - median) / (high - median) if price >= median else (price - low) / (median - low)
+
+
+def create_price_targets_chart(price: float, high: float, median: float, low: float, money) -> str:
+    # money formats a price in the listing's quote currency.
+    start = _target_row(price, high, median, low)
+    fig = go.Figure()
+    for row, name, target in ((2, "Highest", high), (1, "Median", median), (0, "Lowest", low)):
+        change = (target / price - 1) * 100
+        color = _ACTUAL_BEAT if change >= 0 else _ACTUAL_MISS
+        text = f"{name} target: {money(target)} ({change:+.1f}%)"
+        fig.add_trace(go.Scatter(x=[0, 1], y=[start, row], mode="lines", line=dict(color=_ESTIMATE, width=2, dash="dash"), hoverinfo="skip"))
+        fig.add_trace(go.Scatter(x=[1], y=[row], mode="markers", marker=dict(color=_ESTIMATE, size=10), hovertext=[text], hoverinfo="text"))
+        fig.add_annotation(x=1.04, y=row, showarrow=False, xanchor="left", align="left", font=dict(size=14),
+                           text=f"{name}<br><b>{money(target)}</b><br><span style='color:{color}'>{change:+.1f}%</span>")
+    fig.add_trace(go.Scatter(x=[0], y=[start], mode="markers", marker=dict(color="#b388ff", size=12), hovertext=[f"Current price: {money(price)}"], hoverinfo="text"))
+    fig.add_annotation(x=0, y=start, showarrow=False, xanchor="left", yshift=20, text=f"<b>{money(price)}</b>", font=dict(size=16, color="#b388ff"))
+    fig.update_layout(
+        template="plotly_dark",
+        title=dict(text="Analyst price targets", x=0.5, xanchor="center"),
+        height=400,
+        margin=dict(l=20, r=20, t=60, b=60),
+        showlegend=False,
+    )
+    fig.update_xaxes(visible=False, range=[-0.05, 1.5], fixedrange=True)
+    fig.update_yaxes(visible=False, range=[-0.8, 2.9], fixedrange=True, automargin=True)
     return fig.to_html(full_html=False, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False})
 
 

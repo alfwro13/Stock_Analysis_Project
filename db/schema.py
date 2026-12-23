@@ -1929,6 +1929,30 @@ def init_db() -> None:
             )
         ''')
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS analyst_ratings (
+                ticker      TEXT PRIMARY KEY,
+                strong_buy  INTEGER,
+                buy         INTEGER,
+                hold        INTEGER,
+                sell        INTEGER,
+                strong_sell INTEGER,
+                fetched_at  TEXT NOT NULL
+            )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS eps_quarters (
+                ticker        TEXT NOT NULL,
+                period_end    TEXT NOT NULL,
+                fiscal_period TEXT,
+                eps_est       REAL,
+                eps_act       REAL,
+                currency      TEXT,
+                rev_est       REAL,
+                rev_currency  TEXT,
+                PRIMARY KEY (ticker, period_end)
+            )
+        ''')
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS insider_transactions (
                 ticker        TEXT NOT NULL,
                 source        TEXT NOT NULL,
@@ -3429,6 +3453,30 @@ def migrate_db(conn, cursor) -> None:
                 pt_to         REAL,
                 first_seen_at TEXT NOT NULL,
                 PRIMARY KEY (ticker, action_date, firm, action, source)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS analyst_ratings (
+                ticker      TEXT PRIMARY KEY,
+                strong_buy  INTEGER,
+                buy         INTEGER,
+                hold        INTEGER,
+                sell        INTEGER,
+                strong_sell INTEGER,
+                fetched_at  TEXT NOT NULL
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS eps_quarters (
+                ticker        TEXT NOT NULL,
+                period_end    TEXT NOT NULL,
+                fiscal_period TEXT,
+                eps_est       REAL,
+                eps_act       REAL,
+                currency      TEXT,
+                rev_est       REAL,
+                rev_currency  TEXT,
+                PRIMARY KEY (ticker, period_end)
             )
         """)
         cursor.execute("""

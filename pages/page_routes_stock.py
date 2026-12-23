@@ -14,7 +14,7 @@ from pages.page_data_stock_panels import (
     reverse_dcf_panel,
     bubble_detail,
     earnings_panel,
-    analyst_panel,
+    analyst_charts_panel,
     earnings_timing,
     fundamental_source_labels,
     fx_breakdown_for,
@@ -72,7 +72,9 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
     pillar_confluence, regime_weighted, buy_recommendation = score_panels(ticker)
     reverse_dcf = reverse_dcf_panel(ticker)
     earnings = earnings_panel(ticker, stock_data)
-    analyst_actions = analyst_panel(ticker, stock_data) if stock_data.get("quote_type") not in ("ETF", "MUTUALFUND") else None
+    cached_pulse = get_all_cached_pulse()
+    price = (cached_pulse.get(ticker) or {}).get("price") or stock_data.get("current_price")
+    analyst_charts = analyst_charts_panel(ticker, stock_data, price) if stock_data.get("quote_type") in (None, "EQUITY") else None
 
     return time_request_call("template", templates.TemplateResponse,
         request=request, name="stock_detail.html",
@@ -98,7 +100,7 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
             "embed": embed,
             "embed_token": embed_token,
             "config": load_config(),
-            "cached_pulse": get_all_cached_pulse(),
+            "cached_pulse": cached_pulse,
             "is_in_watchlist": is_in_watchlist,
             "is_dip_monitored": is_dip_monitored(ticker),
             "data_status": data_status,
@@ -117,6 +119,6 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
             "etf_predictor_config": etf_predictor_config,
             "reverse_dcf": reverse_dcf,
             "earnings": earnings,
-            "analyst_actions": analyst_actions,
+            "analyst_charts": analyst_charts,
         }
     )

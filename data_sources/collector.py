@@ -1,5 +1,5 @@
 # GUI name: "Data Source Collector". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
-"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar and insider lists (the kinds FINVIZ_INSIDER_FEED switches on), the LSE Data symbols of UK Portfolio/Watchlist tickers (verified weekly) and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events, the UK ones' dividends and, monthly, annual statements. Sessions Yahoo has no daily bar for are filled from the page (US) or from LSE Data's candles (UK)."""
+"""Fetches each US Portfolio/Watchlist ticker's finviz quote page once and stores its snapshot, analyst actions, insider trades and earnings events as point-in-time rows; then finviz's market-wide earnings calendar and insider lists (the kinds FINVIZ_INSIDER_FEED switches on), the LSE Data symbols of UK Portfolio/Watchlist tickers (verified weekly) and each UK and US Portfolio/Watchlist ticker's LSE Data earnings events, the UK ones' dividends and, monthly, annual statements. Sessions Yahoo has no daily bar for are filled from the page (US) or from LSE Data's candles (UK). Last, Yahoo's rating counts and quarterly EPS of every Portfolio/Watchlist share."""
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -8,7 +8,7 @@ import pandas as pd
 
 from config import load_config
 from constants import DATA_SOURCE_BAR_OVERLAP_DAYS, DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_SYMBOL_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
-from data_sources import bar_fills, dividends, earnings, finviz, lsedata, statements, yields
+from data_sources import analyst, bar_fills, dividends, earnings, finviz, lsedata, statements, yields
 from data_sources.registry import DAILY_BARS_ORDER, market_of
 from data_sources.splice import iso_days, yahoo_bars
 from data_sources.symbol_checks import names_agree, prices_agree, redirect_recent
@@ -125,7 +125,8 @@ def _empty_counts() -> dict:
             "bar_gaps": 0, "bars_filled": 0, "bar_tickers_filled": 0, "bar_gaps_left": 0, "finviz_off": None, "calendar_dates": None, "calendar_failed": False,
             "insider_feed_rows": None, "insider_feed_new": 0, "insider_feed_failed": 0,
             "ran": False, "symbols_checked": 0, "symbols_verified": 0, "symbols_failed": 0, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None,
-            "statements_stored": 0, "statements_failed": 0, "dividends_stored": 0, "dividends_failed": 0, "uk_bars_filled": 0, "uk_bar_tickers_filled": 0, "uk_bar_gaps_left": 0, "uk_bar_gaps_waiting": 0, "uk_bars_failed": 0, "yields_stored": 0, "yields_failed": 0}
+            "statements_stored": 0, "statements_failed": 0, "dividends_stored": 0, "dividends_failed": 0, "uk_bars_filled": 0, "uk_bar_tickers_filled": 0, "uk_bar_gaps_left": 0, "uk_bar_gaps_waiting": 0, "uk_bars_failed": 0, "yields_stored": 0, "yields_failed": 0,
+            "estimates_stored": 0, "estimates_failed": 0}
 
 
 def settled_bars(bars: pd.DataFrame, exchange: str, fetched_at: float) -> pd.DataFrame:
@@ -418,8 +419,20 @@ def _collect_statements(tickers: list[str], counts: dict) -> None:
                 logger.error("Forensic scoring of %s from LSE Data statements failed: %s", ticker, e)
 
 
+def _collect_analyst_estimates(tickers: list[str], counts: dict) -> None:
+    from db.helpers import filter_equity_tickers
+
+    for ticker in filter_equity_tickers(tickers):
+        try:
+            stored = analyst.refresh_estimates(ticker, retry_rate_limit=True)
+        except Exception:
+            logger.exception("Analyst estimates of %s could not be stored", ticker)
+            stored = None
+        counts["estimates_stored" if stored else "estimates_failed"] += 1
+
+
 def run_collector(tickers: Optional[list[str]] = None) -> dict:
-    """One pass on a job thread (finviz pacing is several seconds per request): finviz quote pages for the US Portfolio/Watchlist, its earnings calendar and its market-wide insider lists, then LSE Data earnings events for the UK and US Portfolio/Watchlist; each source's part is skipped while it is switched off and stops when it starts a cooldown."""
+    """One pass on a job thread (finviz pacing is several seconds per request): finviz quote pages for the US Portfolio/Watchlist, its earnings calendar and its market-wide insider lists, then LSE Data earnings events for the UK and US Portfolio/Watchlist, then Yahoo's analyst estimates for all of it; finviz's and LSE Data's parts are skipped while switched off and stop when a cooldown starts."""
     counts = _empty_counts()
     reason = unavailable()
     if reason:
@@ -438,12 +451,14 @@ def run_collector(tickers: Optional[list[str]] = None) -> dict:
         if tickers is None:
             _collect_yields(counts)
         _collect_lsedata(lsedata_tickers() if tickers is None else tickers, counts)
+    _collect_analyst_estimates(_portfolio_watchlist(tuple(Market)) if tickers is None else tickers, counts)
     return counts
 
 
 def trouble(counts: dict) -> bool:
     return bool(counts["failed"] or counts["unverified"] or counts["stopped"] or counts["calendar_failed"] or counts["insider_feed_failed"] or counts["bar_gaps_left"]
-                or counts["symbols_failed"] or counts["lsedata_failed"] or counts["statements_failed"] or counts["dividends_failed"] or counts["uk_bar_gaps_left"] or counts["uk_bars_failed"] or counts["yields_failed"] or counts["lsedata_stopped"])
+                or counts["symbols_failed"] or counts["lsedata_failed"] or counts["statements_failed"] or counts["dividends_failed"] or counts["uk_bar_gaps_left"] or counts["uk_bars_failed"] or counts["yields_failed"] or counts["lsedata_stopped"]
+                or (counts["estimates_failed"] and not counts["estimates_stored"]))
 
 
 def summary(counts: dict) -> str:
@@ -504,4 +519,7 @@ def summary(counts: dict) -> str:
         if counts["lsedata_stopped"]:
             text += f", stopped early: {counts['lsedata_stopped']}"
         parts.append(text)
+    if counts["estimates_stored"] or counts["estimates_failed"]:
+        parts.append(f"Yahoo analyst estimates for {counts['estimates_stored']} tickers"
+                     + (f" ({counts['estimates_failed']} without an answer)" if counts["estimates_failed"] else ""))
     return "Data Source Collector: " + "; ".join(parts) + "."

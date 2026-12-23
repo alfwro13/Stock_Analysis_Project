@@ -20,7 +20,7 @@ NEXT_EARNINGS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yah
 
 # Insider Trading Alerts: the first source with current data answers (finviz only from a current stored quote page, never a fetch).
 INSIDER_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yahoo"), Market.UK: ("yahoo",), Market.OTHER: ("yahoo",)}
-# Analyst Action Alerts, Refresh Values and the Stock Detail table: same rule as INSIDER_ORDER.
+# Analyst Action Alerts: same rule as INSIDER_ORDER.
 ANALYST_ACTIONS_ORDER: dict[Market, tuple[str, ...]] = {Market.US: ("finviz", "yahoo"), Market.UK: ("yahoo",), Market.OTHER: ("yahoo",)}
 
 # The fundamental columns of stock_signals (data_sources/fundamentals.py): a later source fills what Yahoo leaves blank, from stored rows only (LSE Data: the UK ex-dividend date alone).

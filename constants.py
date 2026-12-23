@@ -338,9 +338,10 @@ DATA_SOURCE_DIVIDENDS_MAX_AGE_DAYS = 7         # a stored LSE Data ex-dividend d
 DATA_SOURCE_YIELD_HISTORY_DAYS = 30            # LSE Data 10-year yields: days of daily closes read per fetch and given to a reader
 DATA_SOURCE_YIELD_MAX_AGE_DAYS = 5             # an LSE Data 10-year yield stands in for a missing one only while its date is this many days old or newer (a long weekend)
 DATA_SOURCE_UPCOMING_EARNINGS_MAX_AGE_DAYS = 4   # an upcoming earnings date counts only from a source's newest fetch for the ticker, made within this many days (a moved date's old row is ignored; Friday's collector run still counts on Monday)
-DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS = 4        # Insider Trading Alerts, Analyst Action Alerts and the Stock Detail Analyst actions table use a US ticker's stored finviz rows only while its newest finviz quote page is this many days old or newer (Friday's collector run still counts on Monday); otherwise Yahoo's
+DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS = 4        # Insider Trading Alerts and Analyst Action Alerts use a US ticker's stored finviz rows only while its newest finviz quote page is this many days old or newer (Friday's collector run still counts on Monday); otherwise Yahoo's
 ANALYST_ALERT_DIGEST_MAX_LINES = 30              # Analyst Action Alerts: actions listed by name in one digest before "and N more"
-ANALYST_ACTIONS_SHOWN = 20                       # Stock Detail Analyst actions table: newest stored actions shown
+ANALYST_ESTIMATES_REFRESH_DAYS = 4               # Stock Detail analyst charts: opening the page queues a background fetch when the stored Yahoo ratings and EPS estimates are older than this (Friday's collector run still counts on Monday)
+EPS_QUARTERS_SHOWN = 4                           # Stock Detail EPS estimates chart: newest reported quarters shown before the upcoming ones
 DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS = 300   # live quotes: shortest time between two rounds of background-source (finviz) quotes for tickers Yahoo did not answer
 DATA_SOURCE_QUOTE_OPEN_GRACE_SECONDS = 300      # live quotes: no background-source quote of a US listing this soon after the NYSE open, since a delayed quote can still be a pre-market trade
 DATA_SOURCE_OPTIONS_TTL_SECONDS = 900           # finviz options chains are kept in memory this long, as Yahoo's are
@@ -405,7 +406,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.303" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.304" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

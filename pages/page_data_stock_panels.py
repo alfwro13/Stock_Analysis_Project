@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
@@ -7,13 +7,17 @@ import time_engine
 from config import HISTORICAL_DIR, INTRADAY_DIR
 from db.database import get_connection
 from db.account_store import get_holding_price_limits_for_ticker
-from constants import ANALYST_ACTIONS_SHOWN
-from data_sources import analyst, provenance
+from constants import DATA_SOURCE_UPCOMING_EARNINGS_MAX_AGE_DAYS, EPS_QUARTERS_SHOWN
+from data_sources import analyst, finviz, lsedata, provenance
 from data_sources.earnings import TIMING_TEXT, eps_text
 from data_sources.types import Dataset
-from db.data_source_stores import earnings_event, earnings_history
-from utils import measure_request_stage, safe_ticker_filename, upcoming_iso_date
+from db import data_sources as store
+from db.data_source_stores import earnings_event, earnings_history, upcoming_earnings
+from utils import format_currency, load_fundamentals_dump, measure_request_stage, safe_ticker_filename, upcoming_iso_date
 from visuals.ticker_charts import (
+    create_analyst_ratings_chart,
+    create_eps_estimates_chart,
+    create_price_targets_chart,
     create_macro_chart,
     create_intraday_chart,
     intraday_market_tz,
@@ -44,32 +48,16 @@ def earnings_timing(stock_data, ticker):
         return None, None
 
 
-_EARNINGS_HISTORY_QUARTERS = 8
 def earnings_panel(ticker, stock_data):
-    """Next report's timing and EPS estimate plus the last reported quarters, as display strings."""
-    upcoming = {}
+    """Next report's timing and EPS estimate as display strings; {} without an upcoming date."""
     next_date = upcoming_iso_date(stock_data.get("next_earnings_date"))
-    if next_date:
-        event = earnings_event(ticker, next_date)
-        upcoming = {
-            "timing": TIMING_TEXT.get(event.get("timing")),
-            "eps_est": eps_text(event["eps_est"], event.get("currency")) if event.get("eps_est") is not None else None,
-        }
-    rows = []
-    for quarter in earnings_history(ticker, _EARNINGS_HISTORY_QUARTERS):
-        currency = quarter["currency"]
-        surprise = quarter["eps_surprise"]
-        rows.append({
-            "date": quarter["report_date"],
-            "period": quarter["fiscal_period"] or "\u2014",
-            "eps_est": eps_text(quarter["eps_est"]),
-            "eps_act": eps_text(quarter["eps_act"]),
-            "surprise": "\u2014" if surprise is None else f"{surprise * 100:+.1f}%",
-            "surprise_class": "" if not surprise else ("text-success" if surprise > 0 else "text-danger"),
-            "rev_est": "\u2014" if quarter["rev_est"] is None else _dcf_money(quarter["rev_est"], currency),
-            "rev_act": "\u2014" if quarter["rev_act"] is None else _dcf_money(quarter["rev_act"], currency),
-        })
-    return {"upcoming": upcoming, "rows": rows}
+    if not next_date:
+        return {}
+    event = earnings_event(ticker, next_date)
+    return {
+        "timing": TIMING_TEXT.get(event.get("timing")),
+        "eps_est": eps_text(event["eps_est"], event.get("currency")) if event.get("eps_est") is not None else None,
+    }
 
 
 def fundamental_source_labels(ticker):
@@ -78,19 +66,93 @@ def fundamental_source_labels(ticker):
     return {field: analyst.source_label(source) for field, source in sources.items()}
 
 
-def analyst_panel(ticker, stock_data):
-    """The newest stored analyst actions of one source as display strings (never a fetch: Refresh Values and Analyst Action Alerts store Yahoo's)."""
-    source, actions = analyst.shown_actions(ticker, ANALYST_ACTIONS_SHOWN)
-    currency = stock_data.get("currency")
-    rows = [{
-        "date": a["action_date"],
-        "firm": a["firm"],
-        "action": a["action"],
-        "action_class": {analyst.UPGRADE: "text-success", analyst.DOWNGRADE: "text-danger"}.get(a["action"], ""),
-        "rating": analyst.rating_text(a),
-        "target": analyst.target_text(a, currency),
-    } for a in actions]
-    return {"source": analyst.source_label(source) if source else None, "rows": rows}
+# A report follows its quarter's end by at most this many days, and the next quarter's report comes later than that.
+_REPORT_LAG_DAYS = 95
+
+
+def _revenue_lines(est, est_currency, act=None, act_currency=None):
+    return [f"Revenue {name}: {_dcf_money(value, currency)}"
+            for name, value, currency in (("estimate", est, est_currency), ("actual", act, act_currency)) if value is not None]
+
+
+def _yahoo_eps_points(quarters, events):
+    """Chart points from Yahoo's quarters; a reported quarter's revenue comes from the Finviz or LSE Data report that followed it, as Yahoo gives none."""
+    reported = [q for q in quarters if q["eps_act"] is not None][-EPS_QUARTERS_SHOWN:]
+    points = []
+    for quarter in reported + [q for q in quarters if q["eps_act"] is None]:
+        end = date.fromisoformat(quarter["period_end"])
+        lines = _revenue_lines(quarter["rev_est"], quarter["rev_currency"])
+        if quarter["eps_act"] is not None:
+            due = (end + timedelta(days=_REPORT_LAG_DAYS)).isoformat()
+            report = next((e for e in events if quarter["period_end"] < e["report_date"] <= due), None)
+            if report:
+                lines = [f"Reported {report['report_date']}", *_revenue_lines(report["rev_est"], report["currency"], report["rev_act"], report["currency"])]
+        points.append({"label": quarter["fiscal_period"] or f"{end:%b %y}", "detail": [f"Quarter ending {end:%d %b %Y}", *lines],
+                       "estimate": quarter["eps_est"], "actual": quarter["eps_act"]})
+    return points
+
+
+def _stored_eps_points(ticker, source, reports):
+    """Chart points from one other source's stored reports (its EPS basis differs from every other's), with its next report's estimate."""
+    points = [{"label": f"{date.fromisoformat(r['report_date']):%b %y}",
+               "detail": [f"Reported {r['report_date']}", *_revenue_lines(r["rev_est"], r["currency"], r["rev_act"], r["currency"])],
+               "estimate": r["eps_est"], "actual": r["eps_act"]} for r in reversed(reports)]
+    now = datetime.now(timezone.utc)
+    seen_since = store.utc_stamp(now - timedelta(days=DATA_SOURCE_UPCOMING_EARNINGS_MAX_AGE_DAYS))
+    next_date = upcoming_earnings(ticker, now.date().isoformat(), seen_since).get(source, (None,))[0]
+    # A report published today is both the newest report and an upcoming date.
+    event = earnings_event(ticker, next_date, source) if next_date and next_date > reports[0]["report_date"] else {}
+    if event.get("eps_est") is not None:
+        points.append({"label": f"{date.fromisoformat(next_date):%b %y}",
+                       "detail": [f"Report due {next_date}", *_revenue_lines(event.get("rev_est"), event.get("currency"))],
+                       "estimate": event["eps_est"], "actual": None})
+    return points
+
+
+def _eps_chart(ticker, estimates):
+    quarters = estimates["quarters"] if estimates else []
+    if not any(q["eps_act"] is not None for q in quarters):
+        for source in (finviz.SOURCE, lsedata.SOURCE):
+            reports = earnings_history(ticker, EPS_QUARTERS_SHOWN, source)
+            if reports:
+                points = _stored_eps_points(ticker, source, reports)
+                return {"html": create_eps_estimates_chart(points, reports[0]["currency"]), "source": analyst.source_label(source)}
+    if not quarters:
+        return {"html": None}
+    points = _yahoo_eps_points(quarters, earnings_history(ticker, 2 * EPS_QUARTERS_SHOWN))
+    return {"html": create_eps_estimates_chart(points, quarters[0]["currency"]), "source": analyst.source_label(analyst.YAHOO)}
+
+
+def _ratings_chart(estimates):
+    counts = estimates["ratings"] if estimates else None
+    if not counts:
+        return {"html": None}
+    return {"html": create_analyst_ratings_chart(counts), "analysts": sum(counts.values())}
+
+
+def _price_targets_chart(ticker, price, currency):
+    try:
+        info = load_fundamentals_dump(ticker) or {}
+    except (OSError, ValueError):
+        logger.warning("Could not read the fundamentals dump of %s", ticker)
+        info = {}
+    targets = [info.get(key) for key in ("targetHighPrice", "targetMedianPrice", "targetLowPrice")]
+    if not price or not all(targets):
+        return {"html": None}
+    return {"html": create_price_targets_chart(price, *targets, lambda value: format_currency(value, currency)),
+            "analysts": info.get("numberOfAnalystOpinions")}
+
+
+def analyst_charts_panel(ticker, stock_data, price):
+    """The EPS estimates, analyst ratings and price targets charts from stored data; Yahoo's estimates are fetched in the background when missing or due."""
+    estimates, refreshing = analyst.page_estimates(ticker)
+    return {
+        "eps": _eps_chart(ticker, estimates),
+        "ratings": _ratings_chart(estimates),
+        "targets": _price_targets_chart(ticker, price, stock_data.get("currency")),
+        "as_of": time_engine.fmt_stored_utc(estimates["fetched_at"]) if estimates else None,
+        "refreshing": refreshing,
+    }
 
 
 def position_targets(ticker, stock_data, user_asset, is_in_watchlist):

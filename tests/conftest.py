@@ -260,7 +260,7 @@ def offline_yahoo():
     answers = {
         "get_price_history": {}, "get_intraday": {}, "get_ticker_info": None, "get_quote_snapshot": None,
         "get_options_expirations": None, "get_options_chain": None, "get_news": None,
-        "get_insider_transactions": None, "get_upgrades_downgrades": None, "get_earnings_dates": None, "get_fund_holdings": None,
+        "get_insider_transactions": None, "get_upgrades_downgrades": None, "get_analyst_estimates": None, "get_earnings_dates": None, "get_fund_holdings": None,
         "get_fund_sector_weightings": None, "get_ticker_actions": None, "get_unadjusted_history": None,
         "get_annual_financials": (None, None, None), "fetch_fx_rate": None,
         "get_single_ticker_history": None, "search_ticker": None,
@@ -286,6 +286,13 @@ def _block_real_nextcloud_send():
 def _block_background_totals_refresh():
     """The portfolio-totals cache queues its recompute on a cache-refresh worker; a stray worker would read the shared test DB while other tests run and outlive the session. A test asserting on the queueing patches `portfolio_metrics_engine.request_cache_refresh` itself."""
     with patch("accounts.portfolio_metrics_engine.request_cache_refresh"):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _block_analyst_estimates_refresh():
+    """Opening Stock Detail queues a Yahoo fetch of analyst estimates on a cache-refresh worker, which would outlive the test's Yahoo guard. A test asserting on the queueing patches `data_sources.analyst.request_cache_refresh` itself."""
+    with patch("data_sources.analyst.request_cache_refresh", return_value=None):
         yield
 
 

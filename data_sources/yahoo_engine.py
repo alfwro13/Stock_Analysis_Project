@@ -130,6 +130,7 @@ _TTLS: dict[str, int] = {
     "news":                  14400,  # 4 h
     "insider_transactions":  86400,  # 24 h
     "upgrades_downgrades":   86400,  # 24 h
+    "analyst_estimates":       600,  # 10 min — analyst_ratings and eps_quarters are the lasting cache
     "earnings_dates":        86400,
     "fund_holdings":         86400,
     "ticker_actions":        86400,
@@ -148,6 +149,7 @@ _HISTORY_GAP_ALERT_MINUTES = 1800  # 30h — daily bars only refresh ~once/night
 
 _NEWS_RSS_URL = "https://feeds.finance.yahoo.com/rss/2.0/headline?s={ticker}&region=US&lang=en-US"
 _NEWS_SEARCH_COUNT = 10
+_ESTIMATE_MODULES = ["recommendationTrend", "earningsTrend", "earningsHistory"]
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -781,6 +783,24 @@ class YahooEngine:
             df = pd.DataFrame()
         self._set(key, df, _TTLS["upgrades_downgrades"])
         return df
+
+    def get_analyst_estimates(self, ticker: str, *, retry_rate_limit: bool = False) -> Optional[dict]:
+        """Rating counts, EPS and revenue estimates and reported EPS as Yahoo's raw quoteSummary modules, cached 10 min; None is a failed call or a ticker Yahoo has no fundamentals for."""
+        key = f"analyst_estimates:{ticker}"
+        cached = self._get(key)
+        if cached is not None:
+            return cached
+        try:
+            # yfinance's public frames leave out the date each estimate's quarter ends on and need a request per module.
+            answer = _yahoo_call(f"Analyst Estimates: {ticker}", lambda session: yf.Ticker(ticker, session=session)._analysis._fetch(_ESTIMATE_MODULES),
+                                 dataset=Dataset.ANALYST_ESTIMATES.value, retry_rate_limit=retry_rate_limit)
+            modules = answer["quoteSummary"]["result"][0] if answer else None
+        except Exception:
+            logger.warning("get_analyst_estimates failed for %s", ticker, exc_info=True)
+            return None
+        if modules is not None:
+            self._set(key, modules, _TTLS["analyst_estimates"])
+        return modules
 
     def get_earnings_dates(self, ticker: str, limit: int = 10) -> Optional[pd.DataFrame]:
         """Historical earnings dates, cached 24 h. limit controls how many rows yfinance returns."""
