@@ -121,7 +121,7 @@
             if (!grid) return;
 
             if (monitors.length === 0) {
-                grid.innerHTML = '<p class="drs-empty-msg">No tickers armed for today\'s session. Use the input above to add one, or enable monitoring from a stock\'s detail page.</p>';
+                grid.innerHTML = '<p class="drs-empty-msg">No Dip Radar monitors are running. Use the input above to add one, or enable monitoring from a stock\'s detail page.</p>';
                 return;
             }
             grid.innerHTML = monitors.map(drBuildCard).join('');

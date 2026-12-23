@@ -278,9 +278,10 @@ class TestHeldTicker:
             conn.execute("INSERT INTO trap_monitor_results (ticker, phase, scan_ts) VALUES (?, 'NEUTRAL', datetime('now'))", (HELD,))
             conn.commit()
             assert "trap_phase" not in _snapshot(mcp_client)["data"]["signals"]
-            conn.execute("UPDATE trap_monitor_results SET phase = 'BULL_TRAP_RISK' WHERE ticker = ?", (HELD,))
+            conn.execute("UPDATE trap_monitor_results SET phase = 'BULL_TRAP_RISK', scan_ts = '2026-03-02 21:40:00' WHERE ticker = ?", (HELD,))
             conn.commit()
-            assert _snapshot(mcp_client)["data"]["signals"]["trap_phase"] == "BULL_TRAP_RISK"
+            signals = _snapshot(mcp_client)["data"]["signals"]
+            assert (signals["trap_phase"], signals["trap_phase_as_of"]) == ("BULL_TRAP_RISK", "2026-03-02T21:40:00Z")
         finally:
             conn.close()
 

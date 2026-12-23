@@ -16,7 +16,7 @@ XRAY_MAX_FINDINGS = 10
 
 _XRAY_UNITS = {
     "amounts": "BASE_CURRENCY (base_currency); cash balances are excluded everywhere",
-    "weights": "fraction of invested capital (0.25 = 25%); ETFs are looked through for sector and geography; UK Treasury Bills count as invested capital and appear as 'Cash & Equivalents' in sector, geographic and country exposure",
+    "weights": "fraction of the holdings' market value, cash excluded, not of cost (0.25 = 25%); ETFs are looked through for sector and geography; UK Treasury Bills count as holdings and appear as 'Cash & Equivalents' in sector, geographic and country exposure",
     "exposure_lists": f"sector_exposure, geographic_exposure, country_exposure, currency_exposure and currency_look_through list the largest {XRAY_TOP_EXPOSURES}; a last 'All others' entry carries the rest's combined weight and count, so each list adds up to 1",
     "risk.annualized_vol": "fraction (0.2 = 20% a year)",
     "risk.max_drawdown": "fraction, negative (-0.18 = an 18% fall from the peak)",
@@ -29,7 +29,7 @@ _XRAY_UNITS = {
     "currency_look_through": "weight by underlying currency, an estimate: an ETF or fund is split by its country_exposure countries' currencies, a currency-hedged one counts in its hedge currency; shares and T-Bills keep their recorded currency; 'UNKNOWN' could not be resolved",
     "income.weighted_dividend_yield": "fraction (0.02 = 2%): sum of weight x yield over holdings with a known yield (a non-payer counts as 0); null when none is known",
     "income.projected_annual_income": "BASE_CURRENCY per year: sum of value x yield over holdings with a known yield; null when none is known",
-    "income.dividend_covered_weight": "fraction of invested capital with a known yield (the yield and income figures leave the rest out); UK Treasury Bills pay no dividend and are never covered (expected, not missing)",
+    "income.dividend_covered_weight": "fraction of the holdings' market value with a known yield (the yield and income figures leave the rest out); UK Treasury Bills pay no dividend and are never covered (expected, not missing)",
     "findings": "breaches of the X-Ray Allocation Targets in Settings: the first findings_cap of findings_total in report order; targets_checked counts every target evaluated",
     "risk_cache_date": "UTC date of the nightly risk cache behind beta, volatility and correlation (as_of is that date at 00:00 UTC)",
 }
@@ -70,7 +70,7 @@ def _income_gaps(income: dict, holdings: list) -> list:
     gaps = []
     if tbill_weight > 0:
         gaps.append(ExpectedGap(
-            f"income.dividend_covered_weight: UK Treasury Bills ({tbill_weight:.1%} of invested capital) "
+            f"income.dividend_covered_weight: UK Treasury Bills ({tbill_weight:.1%} of the holdings' market value) "
             "pay no dividend, so the yield and income figures leave them out"
         ))
     unexplained = 1 - income["dividend_covered_weight"] - tbill_weight
@@ -79,7 +79,7 @@ def _income_gaps(income: dict, holdings: list) -> list:
     elif unexplained > 0.0001:
         gaps.append(
             f"income.dividend_covered_weight: dividend yield known for {income['dividend_covered_weight']:.1%} "
-            "of invested capital; the yield and income figures leave the rest out"
+            "of the holdings' market value; the yield and income figures leave the rest out"
             + (" (Treasury Bills are listed under expected)" if tbill_weight > 0 else "")
         )
     return gaps
@@ -105,10 +105,10 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
     ]
     unknown_country = next((c["weight"] for c in report["country_allocation"] if c["name"] == "Unknown"), 0.0)
     if unknown_country > 0:
-        missing.append(f"country_exposure.Unknown: {unknown_country:.1%} of invested capital has no known country")
+        missing.append(f"country_exposure.Unknown: {unknown_country:.1%} of the holdings' market value has no known country")
     unknown_currency = next((c["weight"] for c in report["currency_look_through"] if c["currency"] == "UNKNOWN"), 0.0)
     if unknown_currency > 0:
-        missing.append(f"currency_look_through.UNKNOWN: the underlying currency of {unknown_currency:.1%} of invested capital is not known")
+        missing.append(f"currency_look_through.UNKNOWN: the underlying currency of {unknown_currency:.1%} of the holdings' market value is not known")
     income = report["income"]
     missing += _income_gaps(income, holdings)
     data = {

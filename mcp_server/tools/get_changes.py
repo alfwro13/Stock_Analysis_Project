@@ -17,7 +17,7 @@ from db.account_store import get_accounts as get_db_accounts, get_transactions_s
 from db.change_history import first_change_at, get_changes_since, heat_index_scopes, history_window
 from db.helpers import (
     count_alert_notifications_by_type, get_latest_hist_vol, get_news_counts_since, get_portfolio_watchlist_tickers,
-    get_recent_alert_notifications,
+    get_recent_alert_notifications, get_tracked_since,
 )
 from pages.page_helpers import get_portfolio_heat_row
 from helpers.price_history_helpers import load_daily_close, pct_from_anchor, short_history_tickers
@@ -36,6 +36,7 @@ DaysArg = Annotated[int, Field(ge=1, le=MCP_CHANGES_MAX_DAYS)]
 
 _STORED_FORMAT = "%Y-%m-%d %H:%M:%S"
 _TRADING_DAYS_PER_YEAR = 252
+_FIRST_SCORE_MAX_DAYS = 5  # a followed ticker is scored on the next weeknight; the rest covers a long weekend
 _PRICE_TAIL_BARS = 80  # a 30-day window holds about 21 sessions; the rest covers holidays and a window start that falls on a gap
 _TRANSACTION_TYPES = ("Buy", "Sell", "Dividend")
 _NAMED_LIMIT = 10
@@ -53,7 +54,7 @@ _UNITS = {
     "transactions": f"Trading-account Buy, Sell and Dividend rows dated on or after since, newest first, at most {MCP_ALERTS_MAX_ROWS} (truncated), as stored: unit_price per share in currency (in pence when price_in_pence is true), fee in currency, quantity in shares; Treasury Bill rows included",
     "account_values": "per Trading account: total_value (cash plus holdings, base currency) from the nightly snapshot at the start and latest, change and change_pct; deposits and withdrawals are not removed, so this is not performance (get_accounts has that)",
     "news": f"stored articles of all feeds published since the start of since, counted per Portfolio and Watchlist ticker; the {MCP_CHANGES_NEWS_TICKERS} busiest listed with newest_at (UTC); no headlines (get_news has them). Articles are kept for the news age setting (7 days by default), so a longer window is partly covered (missing says how many days)",
-    "note": "present only when a row cap hides rows in alerts, signal_flips, buy_recommendation_flips, watchlist_and_targets or transactions: how many are shown and where the rest is",
+    "note": "present only when a row cap hides rows in alerts, signal_flips, buy_recommendation_flips, watchlist_and_targets or transactions: how many are shown and what counts or lists the rest, if anything does",
     "as_of": "newest data date behind the snapshot parts; each part has its own as_of. Event parts (alerts, watchlist_and_targets, transactions, news) carry their newest row's time",
 }
 
@@ -82,34 +83,46 @@ def _days_between(first: str, last: str) -> int:
     return (date.fromisoformat(last) - date.fromisoformat(first)).days
 
 
-def _history_notes(name: str, series: dict, window: _Window, unit: str, missing: list, recent: frozenset = frozenset()) -> dict:
-    """Adds the lines for a history that starts late or has too few points to `missing` (a list the caller may pass as the part's own notes), and returns the entries that can be compared; a late start of a key in `recent` (a recent listing) is an expected gap."""
+def _history_notes(name: str, series: dict, window: _Window, unit: str, missing: list, recent: frozenset = frozenset(), new: frozenset = frozenset()) -> dict:
+    """Adds the lines for a history that starts late or has too few points to `missing` (a list the caller may pass as the part's own notes), and returns the entries that can be compared; a late start of a key in `recent` (a recent listing) or `new` (followed only since the window began) is an expected gap."""
     if not series:
         missing.append(f"{name} history is empty, so no change can be computed")
         return {}
     last_date = max(v["last"]["date"] for v in series.values())
     late = {k: v["first"]["date"] for k, v in series.items() if not v["anchored"]}
-    for group, gap in (({k: d for k, d in late.items() if k not in recent}, str), ({k: d for k, d in late.items() if k in recent}, ExpectedGap)):
+    new = new - recent
+    for group, gap, label in (
+        ({k: d for k, d in late.items() if k not in recent and k not in new}, str, ""),
+        ({k: d for k, d in late.items() if k in recent}, ExpectedGap, " (recent listings)"),
+        ({k: d for k, d in late.items() if k in new}, ExpectedGap, " (added in this period)"),
+    ):
         if not group:
             continue
         starts = sorted(set(group.values()))
         share, its = ("", "its") if len(group) == len(series) else (f" for {len(group)} of {len(series)} {unit}", "their")
-        if gap is ExpectedGap:
-            share += " (recent listings)"
+        share += label
         if len(starts) == 1:
             missing.append(gap(f"{name} history starts on {starts[0]}{share}, so {its} change covers {_days_between(starts[0], last_date)} days"))
         else:
             missing.append(gap(f"{name} history starts between {starts[0]} and {starts[-1]}{share}, so {its} change covers fewer than {window.days} days"))
     single = [k for k, v in series.items() if v["first"]["date"] == v["last"]["date"]]
-    if single:
-        missing.append(f"{name} has a single stored point for {_named(str(k) or name for k in single)}, so its change is null")
+    for group, gap, label in (([k for k in single if k not in new], str, ""), ([k for k in single if k in new], ExpectedGap, " (added in this period)")):
+        if group:
+            missing.append(gap(f"{name} has a single stored point for {_named(str(k) or name for k in group)}{label}, so its change is null"))
     return {k: v for k, v in series.items() if v["first"]["date"] != v["last"]["date"]}
 
 
-def _hidden_note(shown: int, total: Optional[int], noun: str, advice: str = "call with a smaller days") -> str:
-    if total is None:
-        return f"Showing the newest {shown}; more matched; {advice} for the rest"
-    return f"Showing {shown} of {total} {noun}; {advice} for the rest"
+def _newest_note(shown: int, noun: str) -> str:
+    return f"Showing the newest {shown} {noun}; older ones in the window are not listed"
+
+
+def _followed_since_start(series: dict, window: _Window) -> frozenset:
+    """The tickers added to the Watchlist or first traded inside the window whose history begins within _FIRST_SCORE_MAX_DAYS of that; any other late start stays a possible fault."""
+    found = set()
+    for ticker, since in get_tracked_since([k for k, v in series.items() if not v["anchored"]]).items():
+        if since >= (window.since_stamp if len(since) > 10 else window.since) and abs(_days_between(since[:10], series[ticker]["first"]["date"])) <= _FIRST_SCORE_MAX_DAYS:
+            found.add(ticker)
+    return frozenset(found)
 
 
 def _alerts(window: _Window, missing: list) -> dict:
@@ -122,7 +135,7 @@ def _alerts(window: _Window, missing: list) -> dict:
     ]
     payload = {"total": sum(counts.values()), "counts": counts, "rows": rows, "truncated": row_total > MCP_CHANGES_ALERT_MAX_ROWS}
     if payload["truncated"]:
-        payload["note"] = _hidden_note(len(rows), row_total, "alerts", "call get_alerts")
+        payload["note"] = f"Showing {len(rows)} of {row_total} alerts; call get_alerts for the rest"
     return dated_part(None, payload, as_of=rows[0]["at"] if rows else None, ages=False)
 
 
@@ -146,8 +159,13 @@ def _signal_flips(window: _Window, missing: list) -> dict:
     series = history_window("score_history", window.since, window.tickers)
     absent = [t for t in window.tickers if t not in series]
     if series and absent:
+        tracked = get_tracked_since(absent)
+        unscored = [t for t in absent if t in tracked and _days_between(tracked[t][:10], window.through) <= _FIRST_SCORE_MAX_DAYS]
+        if unscored:
+            missing.append(ExpectedGap(f"No Signal history yet for {_named(unscored)} (added in this period), so their signal change is null; the Quant Scan scores them on its next weeknight run"))
+            absent = [t for t in absent if t not in unscored]
         _split_short(absent, missing, lambda names, short: f"No Signal history for {names}, so their signal change is null; the Quant Scan scores a ticker only once it has {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none" + ("; these have fewer stored bars" if short else ""))
-    comparable = _history_notes("Signal", series, window, "tickers", missing, frozenset(short_history_tickers(list(series))))
+    comparable = _history_notes("Signal", series, window, "tickers", missing, frozenset(short_history_tickers(list(series))), _followed_since_start(series, window))
     flips, moves = [], []
     from_date = min((v["first"]["date"] for v in comparable.values()), default=None)
     to_date = max((v["last"]["date"] for v in comparable.values()), default=None)
@@ -172,7 +190,7 @@ def _signal_flips(window: _Window, missing: list) -> dict:
     if comparable:
         payload = {"from_date": from_date, "to_date": to_date, **payload}
     if payload["flips_truncated"]:
-        payload["note"] = _hidden_note(MCP_CHANGES_FLIPS_MAX_ROWS, len(flips), "flips")
+        payload["note"] = f"Showing {MCP_CHANGES_FLIPS_MAX_ROWS} of {len(flips)} flips, the largest score changes; flip_pairs counts them all"
     return dated_part(None if last_date is None else date_epoch(last_date), payload, as_of=last_date)
 
 
@@ -199,7 +217,7 @@ def _buy_recommendation_flips(window: _Window, missing: list) -> dict:
         "confluence_changes": confluence[:MCP_CHANGES_FLIPS_MAX_ROWS], "confluence_truncated": len(confluence) > MCP_CHANGES_FLIPS_MAX_ROWS, "notes": notes,
     }
     if payload["confluence_truncated"]:
-        payload["note"] = _hidden_note(MCP_CHANGES_FLIPS_MAX_ROWS, len(confluence), "confluence changes")
+        payload["note"] = f"Showing {MCP_CHANGES_FLIPS_MAX_ROWS} of {len(confluence)} confluence changes, reversals first; confluence_pairs counts them all"
     return dated_part(None if last_date is None else date_epoch(last_date), payload, as_of=last_date, job_id="ml_inference_job")
 
 
@@ -350,7 +368,7 @@ def _change_log(window: _Window, missing: list) -> dict:
         missing.append(ExpectedGap(f"Watchlist and Position Target change log starts on {iso_from_stored_utc(first)[:10]}, so changes before it are not listed"))
     payload = {"rows": rows, "truncated": len(fetched) > MCP_CHANGES_LOG_MAX_ROWS}
     if payload["truncated"]:
-        payload["note"] = _hidden_note(len(rows), None, "")
+        payload["note"] = _newest_note(len(rows), "changes")
     return dated_part(None, payload, as_of=rows[0]["at"] if rows else None, ages=False)
 
 
@@ -366,7 +384,7 @@ def _transactions(window: _Window, missing: list) -> dict:
     ]
     payload = {"rows": rows, "truncated": len(fetched) > MCP_ALERTS_MAX_ROWS}
     if payload["truncated"]:
-        payload["note"] = _hidden_note(len(rows), None, "")
+        payload["note"] = _newest_note(len(rows), "transactions")
     return dated_part(None, payload, as_of=rows[0]["date"] if rows else None, ages=False)
 
 
@@ -422,7 +440,7 @@ def _as_of_epoch(as_of: Optional[str]) -> Optional[float]:
     return datetime.strptime(as_of, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
 
-_DESCRIPTION_TEXT = "What changed over the last `days` days (default 7, at most 30): alerts raised, Buy/Hold/Sell signal flips and Buy Recommendation flips and big price moves (relative to each ticker's own volatility) for Portfolio and Watchlist tickers, Portfolio Heat Index, market regime, Market Stress and Fear & Greed, Watchlist and Position Target changes, Buy/Sell/Dividend transactions, account value and news counts. Each part compares the latest stored value with the value at the start of the window; a history that is shorter than the window is named in missing, except the Heat Index and Buy Recommendation histories, which are new: listed in pending_features until their job first runs, then described in that part's notes while they are still shorter than the window. Reading only, from the dashboard's stored history."
+_DESCRIPTION_TEXT = "What changed over the last `days` days (default 7, at most 30): alerts raised, Buy/Hold/Sell signal flips and Buy Recommendation flips and big price moves (relative to each ticker's own volatility) for Portfolio and Watchlist tickers, Portfolio Heat Index, market regime, Market Stress and Fear & Greed, Watchlist and Position Target changes, Buy/Sell/Dividend transactions, account value and news counts. Each part compares the latest stored value with the value at the start of the window; a history that is shorter than the window is named in missing (in expected when a ticker is new), except the Heat Index and Buy Recommendation histories, which are new: listed in pending_features until their job first runs, then described in that part's notes while they are still shorter than the window. Reading only, from the dashboard's stored history."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 

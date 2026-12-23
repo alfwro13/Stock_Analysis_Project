@@ -221,7 +221,7 @@ def load_stock_row(ticker):
                    q.kc_z_score, q.kc_entry_signal, q.kc_exit_signal,
                    mu.industry, mu.index_membership,
                    cno.display_name as name_override,
-                   trap.phase as trap_phase,
+                   trap.phase as trap_phase, trap.scan_ts AS trap_scan_ts,
                    (SELECT flag FROM bubble_radar_metrics
                     WHERE ticker = s.ticker ORDER BY scan_date DESC LIMIT 1) AS bubble_flag,
                    COALESCE(

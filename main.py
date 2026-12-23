@@ -21,6 +21,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette_csrf import CSRFMiddleware
+from uvicorn.main import STARTUP_FAILURE
 
 from constants import GC_GEN0_THRESHOLD, GC_GEN1_THRESHOLD, GC_GEN2_THRESHOLD, GC_SLOW_FULL_COLLECTION_SECONDS, GRACEFUL_SHUTDOWN_SECONDS
 from config import ALLOWED_HOSTS, BASE_DIR, BIND_HOST, FRAME_ANCESTORS, MCP_PUBLIC_HOST, PORT, SERVER_URL, load_config
@@ -466,6 +467,14 @@ def systemd_listen_fd() -> int | None:
     return _SD_LISTEN_FDS_START
 
 
+class WebServer(uvicorn.Server):
+    """uvicorn waits for open requests before it runs the lifespan shutdown, so the long-lived MCP streams are ended here, ahead of that wait."""
+
+    async def shutdown(self, sockets=None) -> None:
+        mcp_server.end_listen_streams()
+        await super().shutdown(sockets)
+
+
 if __name__ == "__main__":
     listen_fd = systemd_listen_fd()
     if listen_fd is None:
@@ -474,4 +483,8 @@ if __name__ == "__main__":
     else:
         logger.info("Starting Quantamental Web Server on the socket held by systemd (%s)...", SERVER_URL)
         bind = {"fd": listen_fd}
-    uvicorn.run(app, **bind, timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS, log_config=uvicorn_log_config())
+    web_server = WebServer(uvicorn.Config(app, **bind, timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS, log_config=uvicorn_log_config()))
+    with suppress(KeyboardInterrupt):
+        web_server.run()
+    if not web_server.started:
+        sys.exit(STARTUP_FAILURE)

@@ -12,7 +12,14 @@ from . import audit, caller, limits, problems
 from .server import MCP_PATH, server
 
 
+CLIENT_DISCONNECTED = 499  # nginx's code for a client that left before the answer; nobody receives it, it marks the row in Recent Activity
+
+
 class _BodyTooLarge(Exception):
+    pass
+
+
+class _ClientDisconnected(Exception):
     pass
 
 
@@ -22,8 +29,8 @@ async def _buffered(receive):
     while True:
         message = await receive()
         messages.append(message)
-        if message["type"] != "http.request":
-            break
+        if message["type"] == "http.disconnect":
+            raise _ClientDisconnected
         size += len(message.get("body", b""))
         if size > MCP_REQUEST_MAX_BYTES:
             raise _BodyTooLarge
@@ -102,6 +109,10 @@ class _Endpoint:
                     body, receive = await _buffered(receive)
                 except _BodyTooLarge:
                     await JSONResponse({"detail": "The request body is too large"}, status_code=413)(scope, receive, traced_send)
+                    return
+                except _ClientDisconnected:
+                    # Answered, not just dropped: the HTTP middlewares raise when the app sends no response.
+                    await Response(status_code=CLIENT_DISCONNECTED)(scope, receive, traced_send)
                     return
                 method, name = audit.describe_request(body)
                 client["version"], client["form"] = audit.describe_client(body, Headers(scope=scope).get("mcp-protocol-version"))

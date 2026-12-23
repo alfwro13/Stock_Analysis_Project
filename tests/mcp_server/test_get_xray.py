@@ -72,7 +72,7 @@ class TestGetXray:
         with self._patched_targets():
             data = self._xray(mcp_client, f"acct:{holdings_book['first']}")
         assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
-        assert tool_units(mcp_client, "get_xray")["weights"].startswith("fraction of invested capital")
+        assert tool_units(mcp_client, "get_xray")["weights"].startswith("fraction of the holdings' market value, cash excluded")
         body = data["data"]
         assert body["scope_id"] == f"acct:{holdings_book['first']}"
         assert (body["portfolio_total_value"], body["portfolio_total_investment"], body["positions"]) == (1450.0, 1200.0, 2)
@@ -198,7 +198,7 @@ class TestGetXray:
             {"name": "Unknown", "code": "", "continent": "Other", "weight": 0.25},
         ])
         body, missing = get_xray_tool._xray_summary(report)
-        assert missing == ["country_exposure.Unknown: 25.0% of invested capital has no known country"]
+        assert missing == ["country_exposure.Unknown: 25.0% of the holdings' market value has no known country"]
         assert [c["name"] for c in body["country_exposure"]] == ["Germany", "Unknown"]
 
     def test_a_fresh_cache_with_unknown_country_is_incomplete_not_stale(self, mcp_client):
@@ -213,7 +213,7 @@ class TestGetXray:
              patch("mcp_server.envelope.get_exchange_session_state", return_value="open"):
             data = self._xray(mcp_client)
         assert data["stale"] is False and data["incomplete"] is True
-        assert data["missing"] == ["country_exposure.Unknown: 25.0% of invested capital has no known country"]
+        assert data["missing"] == ["country_exposure.Unknown: 25.0% of the holdings' market value has no known country"]
 
     def test_null_risk_metrics_are_listed_as_missing(self):
         report = _fake_report()
@@ -331,7 +331,7 @@ class TestAllOthersExposure:
     def test_unknown_underlying_currency_is_listed_as_missing(self):
         look = [{"currency": "USD", "weight": 0.7}, {"currency": "UNKNOWN", "weight": 0.3}]
         _, missing = get_xray_tool._xray_summary(_fake_report(currency_look_through=look))
-        assert missing == ["currency_look_through.UNKNOWN: the underlying currency of 30.0% of invested capital is not known"]
+        assert missing == ["currency_look_through.UNKNOWN: the underlying currency of 30.0% of the holdings' market value is not known"]
 
     def test_units_describe_the_look_through_currency_list(self):
         units = get_xray_tool._XRAY_UNITS
