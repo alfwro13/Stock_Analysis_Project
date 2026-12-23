@@ -123,11 +123,17 @@ def force_clear_active_jobs() -> None:
         _active_jobs.clear()
         _active_job_ids.clear()
 
+def record_run_error(detail: str) -> None:
+    """Marks the tracked run on this thread as failed without a notification, for a step that has sent its own; does nothing outside a tracked run."""
+    context = getattr(_job_execution_context, "current", None)
+    if context is not None:
+        context["error_detail"] = detail
+
+
 def log_sched_notification(msg_type: str, msg_text: str):
     level = "error" if msg_type == "Error" else ("warning" if msg_type == "Warning" else "info")
-    context = getattr(_job_execution_context, "current", None)
-    if context is not None and msg_type == "Error":
-        context["error_detail"] = msg_text
+    if msg_type == "Error":
+        record_run_error(msg_text)
     notify(current_job_source() or SCHEDULER_STATUS_SOURCE, msg_type, msg_text, level=level)
 
 _RUN_LOG_NEWER_ONLY = " WHERE excluded.last_run >= scheduler_run_log.last_run"

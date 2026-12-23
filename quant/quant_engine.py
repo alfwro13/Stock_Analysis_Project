@@ -211,6 +211,8 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
     except Exception as e:
         logger.error("Fatal error during Quant Scan '%s': %s", scan_type, str(e))
         log_notification("Error", f"Quant Scan ({scan_type}) failed with a fatal error: {str(e)}")
+        from scheduling.scheduler_engine import record_run_error
+        record_run_error(f"Quant Scan ({scan_type}) failed: {e}")
     finally:
         if conn:
             conn.close()
