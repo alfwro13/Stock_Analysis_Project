@@ -47,7 +47,7 @@ def _utc(days_ago: float) -> str:
 
 def _seed_quant(conn, ticker, date, score, scored_at):
     conn.execute(
-        "INSERT OR REPLACE INTO quant_signals (ticker, date, sentiment_score, sentiment_scored_at) VALUES (?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO quant_signals (ticker, date, close_price, sentiment_score, sentiment_scored_at) VALUES (?, ?, 100.0, ?, ?)",
         (ticker, date, score, scored_at),
     )
 
