@@ -29,6 +29,7 @@ def reset_global_state():
         yt.GATE._ready = threading.Event()
         yt.GATE._ready.set()
         yt.GATE._trips = 0
+        yt.GATE._trips_since_ok = 0
         yt.GATE._has_refusals = False
         yt.GATE._last_success_persist = None
         yt.GATE._loaded = True
@@ -190,6 +191,18 @@ class TestYahooConnectionBoundary:
              patch("data_sources.yahoo_transport.GATE.record_call") as mock_inc:
             with yt.yahoo_connection_boundary("test"):
                 pass
+        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0)
+
+    def test_stat_is_429_when_a_refused_call_is_swallowed_during_a_cooldown(self):
+        yt.GATE._ready.clear()
+        with patch("data_sources.yahoo_transport.load_config", return_value=self._ipv4_only_cfg), \
+             patch("data_sources.yahoo_transport.cffi_requests.Session", return_value=MagicMock()), \
+             patch("data_sources.yahoo_transport._patch_session_with_retries"), \
+             patch("data_sources.yahoo_transport._maybe_restore_latch"), \
+             patch("data_sources.yahoo_transport.GATE.record_call") as mock_inc:
+            with yt.yahoo_connection_boundary("test"):
+                pass
+        yt.GATE._ready.set()
         mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0)
 
     def test_stat_stays_success_when_no_trip_happened(self):

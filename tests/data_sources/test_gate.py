@@ -192,6 +192,17 @@ class TestBreaker:
         assert gate.trip("429") is True
         assert gate.trips == 2
 
+    def test_trips_since_ok_grows_with_each_pause_and_a_success_clears_it(self):
+        gate = ProviderGate("t_since_ok", cooldown_seconds=0.02)
+        for expected in (1, 2):
+            assert gate.trip("429")
+            assert gate.trips_since_ok == expected
+            assert gate.wait_ready(10)
+        gate.record_call("ipv4", "rate_limited")
+        assert gate.trips_since_ok == 2
+        gate.record_call("ipv4", "ok")
+        assert gate.trips_since_ok == 0 and gate.trips == 2
+
     def test_waiters_block_on_the_event_until_reset(self):
         gate = ProviderGate("t_wait", cooldown_seconds=1)
         gate.trip("429")
@@ -233,6 +244,17 @@ class TestPersistedCooldown:
         assert gate.cooling
         with pytest.raises(BreakerOpenError):
             gate.raise_if_cooling()
+
+    def test_the_first_call_after_a_pause_is_not_refused_by_the_stored_end_time(self, monkeypatch):
+        """The stored end is a whole second; a reread right after the release must not find it still ahead."""
+        gate = ProviderGate("t_same_end", cooldown_seconds=0.3, persist_cooldown=True)
+        monkeypatch.setattr(gate_module, "STORED_COOLDOWN_REREAD_SECS", 0.0)
+        while not 0.05 < time.time() % 1 < 0.35:
+            time.sleep(0.01)
+        assert gate.trip("429")
+        assert gate_module.flush()
+        assert gate.wait_ready(timeout=10)
+        gate.raise_if_cooling()
 
     def test_a_stale_reset_thread_does_not_reopen_a_newer_cooldown(self):
         gate = ProviderGate("t_stale", cooldown_seconds=0.2)

@@ -328,7 +328,7 @@ class DataEngine:
                 if not safe_ticker_filename(ticker):
                     logger.warning("Skipping fundamentals fetch for unsafe ticker %r.", ticker)
                     continue
-                if not save_fundamentals_dump(ticker, yahoo_engine.get_ticker_info(ticker)):
+                if not save_fundamentals_dump(ticker, yahoo_engine.get_ticker_info(ticker, retry_rate_limit=True)):
                     logger.info('No usable fundamentals answer for %s; the previous dump is kept.', ticker)
 
                 if i > 0 and i % 50 == 0:

@@ -2861,6 +2861,19 @@ def test_price_refresh_is_followed_by_a_portfolio_totals_refresh(client):
 
 
 @pytest.mark.api
+@pytest.mark.parametrize("path", ["/api/accounts/portfolio-totals", "/api/accounts/list-with-metrics", "/api/accounts/holdings-list"])
+def test_the_staleness_check_waits_until_the_answer_is_built(client, path):
+    from fastapi import BackgroundTasks
+
+    queued = []
+    with patch("api.routes_accounts.tickers_needing_refresh") as check, \
+         patch.object(BackgroundTasks, "add_task", lambda self, task, *args: queued.append(task.__name__)):
+        assert client.get(path).status_code == 200
+    check.assert_not_called()
+    assert queued == ["_refresh_stale_held_prices"]
+
+
+@pytest.mark.api
 def test_no_portfolio_totals_refresh_is_queued_when_no_price_fetch_is_due(client):
     with patch("api.routes_accounts.tickers_needing_refresh", return_value=[]), \
          patch("api.routes_accounts.fetch_and_save_pulse") as mock_fetch, \

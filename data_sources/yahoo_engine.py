@@ -21,6 +21,7 @@ import pandas as pd
 from data_sources.types import Dataset
 from data_sources.yahoo_transport import (
     _RateLimitedError, suppress_yf_delisted_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
+    yahoo_rate_limit_trips_since_ok,
 )
 from tools.network_engine import TRANSIENT_MAX_RETRIES, _TransientHTTPError, _TransientNetworkError, transient_backoff_seconds
 from notifications.notification_engine import notify
@@ -79,7 +80,24 @@ class _RateLimitAwareLock:
 # releases it, backs off and reruns the call.
 _yf_singleton_lock = _RateLimitAwareLock()
 
-def _yahoo_call(action_context: str, fetch, *, locked: bool = True, dataset: Optional[str] = None):
+# The limit usually outlasts one cooldown and has passed after the second.
+RATE_LIMIT_RETRIES = 2
+
+
+def _yahoo_call(action_context: str, fetch, *, locked: bool = True, dataset: Optional[str] = None, retry_rate_limit: bool = False):
+    """Runs _yahoo_attempts(). With retry_rate_limit a call that raises _RateLimitedError waits out the cooldown and runs again, up to RATE_LIMIT_RETRIES times and only until that many cooldowns in a row have brought no successful call: for slow background loops only, never a web request, an alert scan or a job that counts trips itself."""
+    for _ in range(RATE_LIMIT_RETRIES if retry_rate_limit else 0):
+        try:
+            return _yahoo_attempts(action_context, fetch, locked=locked, dataset=dataset)
+        except _RateLimitedError:
+            if yahoo_rate_limit_trips_since_ok() > RATE_LIMIT_RETRIES:
+                raise
+            logger.info("'%s' was rate-limited; trying again after the cooldown.", action_context)
+            wait_for_yahoo_rate_limit_reset()
+    return _yahoo_attempts(action_context, fetch, locked=locked, dataset=dataset)
+
+
+def _yahoo_attempts(action_context: str, fetch, *, locked: bool, dataset: Optional[str]):
     """Runs fetch(session) under the singleton lock; a retryable network error backs off with the lock released and reruns the whole call, and the last attempt returns whatever yfinance produced."""
     for attempt in range(TRANSIENT_MAX_RETRIES + 1):
         last = attempt == TRANSIENT_MAX_RETRIES
@@ -547,14 +565,14 @@ class YahooEngine:
         with self._intraday_gap_lock:
             return ticker in self._intraday_gap_alerted
 
-    def get_ticker_info(self, ticker: str, *, raise_errors: bool = False) -> Optional[dict]:
-        """Raw yfinance .info dict for one ticker, cached 6 h; raise_errors lets a caller tell a failed fetch from Yahoo's empty answer."""
+    def get_ticker_info(self, ticker: str, *, raise_errors: bool = False, retry_rate_limit: bool = False) -> Optional[dict]:
+        """Raw yfinance .info dict for one ticker, cached 6 h; raise_errors lets a caller tell a failed fetch from Yahoo's empty answer; retry_rate_limit as in _yahoo_call()."""
         key = f"info:{ticker}"
         cached = self._get(key)
         if cached is not None:
             return cached
         try:
-            info = _yahoo_call(f"Ticker Info: {ticker}", lambda session: yf.Ticker(ticker, session=session).info, dataset=Dataset.INFO.value)
+            info = _yahoo_call(f"Ticker Info: {ticker}", lambda session: yf.Ticker(ticker, session=session).info, dataset=Dataset.INFO.value, retry_rate_limit=retry_rate_limit)
             if info:
                 self._set(key, info, _TTLS["info"])
                 return info

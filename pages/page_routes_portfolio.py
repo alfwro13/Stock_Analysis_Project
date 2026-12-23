@@ -64,8 +64,7 @@ def portfolio_page(request: Request, background_tasks: BackgroundTasks, account_
     with measure_request_stage("pulse"):
         live_pulse = get_all_cached_pulse()
 
-    with measure_request_stage("price_refresh"):
-        maybe_trigger_price_refresh(background_tasks)
+    maybe_trigger_price_refresh(background_tasks)
     with measure_request_stage("current_price_map"):
         price_map = current_price_map(list(set(portfolio_tickers)))
 

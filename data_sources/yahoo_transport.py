@@ -113,6 +113,10 @@ def yahoo_rate_limit_trips() -> int:
     return GATE.trips
 
 
+def yahoo_rate_limit_trips_since_ok() -> int:
+    return GATE.trips_since_ok
+
+
 def _raise_if_rate_limited(url: str) -> None:
     """A request already running when the breaker trips (yfinance's download workers keep sending) stops here: each further request into a limited IP only extends the block."""
     if GATE.cooling:
@@ -319,8 +323,8 @@ def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = Fa
     finally:
         if not is_cached_session:
             session.close()
-        # yf.download swallows the per-ticker rate-limit error, so a rate-limited bulk call leaves the block without raising.
-        if stat_status == "success" and yahoo_rate_limit_trips() != trips_before:
+        # yfinance swallows the rate-limit error of a bulk download or a history request, so a limited or refused call can leave the block without raising; an "ok" would reset GATE.trips_since_ok.
+        if stat_status == "success" and (yahoo_rate_limit_trips() != trips_before or GATE.cooling):
             stat_status = "429"
         yf_errors = _yf_logged_error_local.count
         _yf_logged_error_local.count = None
