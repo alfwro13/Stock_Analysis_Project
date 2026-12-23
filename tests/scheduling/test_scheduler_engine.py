@@ -554,6 +554,40 @@ class TestResumeInterruptedScans:
             _sched_module.run_universe_quant_scan()
         assert [c.args[0] for c in scan.call_args_list] == ([tickers] if tickers else [])
 
+    def test_a_manual_universe_scan_is_an_active_job_beside_the_routine(self):
+        routine = _sched_module.job_label("universe_routine_job")
+        seen = {}
+
+        def _fake_scan(tickers, scan_type):
+            seen["active"] = dict(get_active_jobs())
+
+        _sched_module._mark_job_started(routine)
+        try:
+            with patch("scheduling.scheduler_jobs.get_universe_tickers", return_value=["VOD.L"]), \
+                 patch("scheduling.scheduler_jobs.run_daily_quant_scan", _fake_scan):
+                _sched_module.run_universe_quant_scan()
+            assert set(seen["active"]) == {routine, f"{routine} (Quant Scan step)"}
+            assert set(get_active_jobs()) == {routine}
+        finally:
+            _sched_module._mark_job_done(routine)
+
+    def test_a_manual_universe_scan_that_fails_leaves_active_jobs_and_is_recorded_as_error(self):
+        with patch("scheduling.scheduler_jobs.get_universe_tickers", return_value=["VOD.L"]), \
+             patch("quant.quant_engine.download_spy_benchmark", side_effect=RuntimeError("scan boom")):
+            run_manual_job("universe_routine_job", _sched_module.run_universe_quant_scan)
+        row = get_job_run_history("universe_routine_job")[0]
+        assert row["status"] == "error"
+        assert "scan boom" in row["error_detail"]
+        assert get_active_jobs() == {}
+        conn = None
+        try:
+            conn = _db_module.get_connection()
+            errors = conn.execute("SELECT COUNT(*) FROM system_notifications WHERE message_type = 'Error'").fetchone()[0]
+        finally:
+            if conn:
+                conn.close()
+        assert errors == 1
+
     def test_completed_universe_scan_is_not_resumed(self):
         _seed_scan_state('universe', 'COMPLETED')
         with patch("scheduling.scheduler_jobs._run_tracked_job") as tracked:
@@ -715,7 +749,7 @@ from scheduling.scheduler_monitor import _derive_edges
 import config as _config_module
 from apscheduler.events import EVENT_JOB_EXECUTED
 
-pytestmark = pytest.mark.restore_tables("account_benchmark_tickers", "scheduler_run_history", "scheduler_run_log")
+pytestmark = pytest.mark.restore_tables("account_benchmark_tickers", "quant_scan_states", "scheduler_run_history", "scheduler_run_log", "system_notifications")
 
 
 def _weekdays_at(minute_of_day):

@@ -730,7 +730,13 @@ def run_universe_quant_scan():
     if not tickers:
         logger.warning("Universe is empty. Please trigger a Universe Update first.")
         return
-    run_daily_quant_scan(tickers, scan_type='universe')
+    # Not the routine's own label: a scheduled routine may start meanwhile, and each run must clear only its own Active Jobs entry.
+    job_name = f"{job_label(UNIVERSE_ROUTINE_JOB_ID)} (Quant Scan step)"
+    _mark_job_started(job_name, UNIVERSE_ROUTINE_JOB_ID)
+    try:
+        run_daily_quant_scan(tickers, scan_type='universe')
+    finally:
+        _mark_job_done(job_name)
 
 
 def run_weekend_universe_routine():
