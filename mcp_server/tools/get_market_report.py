@@ -3,7 +3,7 @@ from typing import Any, Literal, Optional
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_POOL_ROWS, MCP_DISCOVERY_TEXT_MAX_CHARS
+from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_TEXT_MAX_CHARS, MCP_SECTOR_TRENDS_MIN_STOCKS
 from db.helpers import get_latest_quant_date
 from helpers.fundamentals_helpers import (
     DIVIDEND_HARVEST_DEFAULT_MIN_SCORE, DIVIDEND_HARVEST_DEFAULT_MIN_YIELD, GARP_MAX_FORWARD_PE, GARP_MAX_PEG,
@@ -13,7 +13,7 @@ from helpers.fundamentals_helpers import (
     QUALITY_COMPOUNDER_MIN_SCORE, QUALITY_ON_SALE_MAX_DEBT_TO_EQUITY, QUALITY_ON_SALE_MAX_PE,
     QUALITY_ON_SALE_MAX_PRICE_VS_52W_LOW, QUALITY_ON_SALE_MIN_MARGIN, QUALITY_ON_SALE_MIN_ROE, QUALITY_ON_SALE_MIN_SCORE,
 )
-from ml.predicted_movers_engine import SCOPE_UNIVERSE as PREDICTED_UNIVERSE, get_leaderboard
+from ml.predicted_movers_engine import SCOPE_PORTFOLIO, SCOPE_UNIVERSE as PREDICTED_UNIVERSE, SCOPE_WATCHLIST, get_leaderboard
 from reports.reports_engine import (
     get_dividend_harvest_setups, get_garp_tenbaggers, get_leaders_laggards, get_listing_labels, get_mean_reversion_setups,
     get_quality_compounders, get_quality_on_sale, get_sector_trends,
@@ -26,7 +26,7 @@ from utils import clean_display_text
 from scheduling.scheduler_manifest import job_label
 
 from .. import freshness
-from ..discovery import LimitArg, ScopeArg, identity, page, rounded_discovery_row, scoped_rows
+from ..discovery import LimitArg, ScopeArg, TextArg, identity, page, rounded_discovery_row, scoped_rows
 from ..envelope import COMPOSITE_SCORE_UNITS, DEBT_TO_EQUITY_UNITS, LIST_SCOPE_UNITS, ML_CONFIDENCE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, VOLUME_SURGE_UNITS, date_epoch, dated_part, envelope, split_units
 from ..server import READ_ONLY, server
 
@@ -41,13 +41,15 @@ _CRITERIA = {
     "quality_compounders": f"Buy-and-hold quality: ROE above {QUALITY_COMPOUNDER_MIN_ROE:.0%}, margin above {QUALITY_COMPOUNDER_MIN_MARGIN:.0%}, revenue growth above {QUALITY_COMPOUNDER_MIN_GROWTH:.0%}, debt_to_equity below {QUALITY_COMPOUNDER_MAX_DEBT_TO_EQUITY}, current ratio above {QUALITY_COMPOUNDER_MIN_CURRENT_RATIO}, trailing P/E {QUALITY_COMPOUNDER_MIN_PE}-{QUALITY_COMPOUNDER_MAX_PE}, composite score at least {QUALITY_COMPOUNDER_MIN_SCORE}; best score first",
     "garp_tenbaggers": f"Growth at a reasonable price, index members only: yield-adjusted PEG up to {GARP_MAX_PEG}, revenue growth above {GARP_MIN_GROWTH:.0%}, ROE above {GARP_MIN_ROE:.0%}, forward P/E {GARP_MIN_FORWARD_PE}-{GARP_MAX_FORWARD_PE}, market cap above {GARP_MIN_MARKET_CAP:,}; lowest PEG first",
     "quality_on_sale": f"Structural value: within {QUALITY_ON_SALE_MAX_PRICE_VS_52W_LOW - 1:.0%} of the 52-week low while ROE stays above {QUALITY_ON_SALE_MIN_ROE:.0%}, margin above {QUALITY_ON_SALE_MIN_MARGIN:.0%}, debt_to_equity below {QUALITY_ON_SALE_MAX_DEBT_TO_EQUITY}, P/E below {QUALITY_ON_SALE_MAX_PE}, composite score at least {QUALITY_ON_SALE_MIN_SCORE}",
-    "sector_trends": "Average RSI and share of stocks above their 50-day average and with a bullish MACD cross, per sector and exchange (aggregates, not tickers)",
+    "sector_trends": f"Average RSI and share of stocks above their 50-day average and with a bullish MACD cross, per sector and exchange (aggregates, not tickers); highest pct_above_50d first, groups under {MCP_SECTOR_TRENDS_MIN_STOCKS} stocks last",
     "relative_strength_leaders": "Momentum leaders: above the 50-day average, ranked by RSI then MACD histogram (not by relative return, despite the page's name); thinly traded, penny-priced, near-constant-price and fund tickers are left out",
     "mean_reversion": f"Long-term uptrend (above the 200-day average) with RSI at or below {MEAN_REVERSION_DEFAULT_MAX_RSI:g}; most oversold first; thinly traded, penny-priced, near-constant-price and fund tickers are left out",
     "dividend_harvest": f"Dividend yield at least {DIVIDEND_HARVEST_DEFAULT_MIN_YIELD:.0%} and composite score at least {DIVIDEND_HARVEST_DEFAULT_MIN_SCORE} with an upcoming ex-dividend date (today, UTC, or later; a company that has not announced its next ex-date is left out); soonest ex-dividend first",
     "sector_relative_momentum": "Return over the window against the median of the same sector's other stocks (same currency, at least 5 peers), strongest first; unscored tickers are left out",
-    "predicted_movers": "Ranking by the ML model's 10-trading-day forward move: the midpoint of its Q10-Q90 price band against the close the band was built on (quant_signals_date), over the whole universe, leaving out tickers priced below 1 in their major currency",
+    "predicted_movers": "Ranking by the ML model's 10-trading-day forward move: the midpoint of its Q10-Q90 price band against the close the band was built on (quant_signals_date), over the universe (with scope portfolio or watchlist, over that list), leaving out tickers priced below 1 in their major currency",
 }
+
+_PREDICTED_SCOPES = {"portfolio": SCOPE_PORTFOLIO, "watchlist": SCOPE_WATCHLIST}
 
 _FIELDS = {
     "quality_compounders": ("close_price", "roe_pct", "margin_pct", "debt_to_equity", "trailing_pe", "composite_score"),
@@ -65,6 +67,7 @@ _UNITS = {
     "scope": LIST_SCOPE_UNITS,
     "limit": "rows to return, 1 to 25 (default 10; larger is refused); total_matches counts rows after scope, truncated says more matched",
     "window": "sector_relative_momentum only: 63 or 126 sessions (default 63)",
+    "exchange": "sector_trends only: one exchange as named in its rows, ignoring case (an unknown name is refused with the valid ones); without it the exchanges are ranked together",
     "sort": "predicted_movers only: gainers (default), losers or movers (largest absolute move)",
     "company_name, sector, exchange": THIRD_PARTY_TEXT_UNITS,
     "close_price/current_price/fifty_two_week_low/sma_200/price_q10/price_q90": QUOTE_PRICE_UNITS,
@@ -79,7 +82,7 @@ _UNITS = {
     "volume_surge": VOLUME_SURGE_UNITS,
     "relative_return_pp, own_return, peer_return": "relative_return_pp in percentage points against the sector peers' median; own_return and peer_return are fractions over the window",
     "cohort_currency": "sector_relative_momentum only: the currency group the stock is ranked in (pence- and pound-quoted London stocks share GBP); the row's currency is its own quote currency",
-    "predicted_move_pct": "percent: midpoint of the Q10-Q90 price band against current_price; a forecast, not a measured move",
+    "predicted_move_pct": "percent: midpoint of the Q10-Q90 price band against close_price (the close the band was built on), not current_price; a forecast, not a measured move",
     "sector_trends rows": "per sector and exchange: total_stocks, avg_rsi, pct_above_50d, pct_bullish_cross (percent); no ticker, so no list and scope must be all",
     "excluded_by_freetrade_switch": "new tickers left out by the Settings Freetrade switch (Freetrade-listed only); 0 when none and for sector_trends",
     "as_of": "newest price/technical date behind the screen (nightly Quant Scan; fundamentals refresh weekly); sector_relative_momentum and predicted_movers give their own stored scores' date",
@@ -94,9 +97,9 @@ def _screen_rows(report: str) -> tuple:
     elif report == "quality_on_sale":
         rows = get_quality_on_sale()
     elif report == "relative_strength_leaders":
-        rows = get_leaders_laggards()
+        rows = get_leaders_laggards(max_rows=None)
     elif report == "mean_reversion":
-        rows = get_mean_reversion_setups()
+        rows = get_mean_reversion_setups(max_rows=None)
     else:
         rows = get_dividend_harvest_setups()
     return rows, date_epoch(get_latest_quant_date())
@@ -107,15 +110,24 @@ def _relative_momentum_rows(window: int) -> tuple:
     return rows, date_epoch(max((row["as_of_date"] for row in rows), default=None))
 
 
-def _predicted_rows(sort: str) -> tuple:
-    rows = get_leaderboard(PREDICTED_UNIVERSE, sort, MCP_DISCOVERY_POOL_ROWS)
-    listings = get_listing_labels([row["ticker"] for row in rows])
-    rows = [{**row, **{key: listings.get(row["ticker"], {}).get(key) for key in ("sector", "exchange")}} for row in rows]
+def _predicted_rows(sort: str, scope: str) -> tuple:
+    rows = get_leaderboard(_PREDICTED_SCOPES.get(scope, PREDICTED_UNIVERSE), sort, limit=None)
     return rows, date_epoch(max((row["quant_signals_date"] for row in rows), default=None))
 
 
-def _sector_trends() -> tuple:
+def _with_listing(rows: list[dict]) -> list[dict]:
+    listings = get_listing_labels([row["ticker"] for row in rows])
+    return [{**row, **{key: listings.get(row["ticker"], {}).get(key) for key in ("sector", "exchange")}} for row in rows]
+
+
+def _sector_trends(exchange: Optional[str]) -> tuple:
     rows = [{**{key: row[key] for key in ("total_stocks", "avg_rsi", "pct_above_50d", "pct_bullish_cross")}, "exchange": clean_display_text(row["exchange"], MCP_DISCOVERY_TEXT_MAX_CHARS), "sector": clean_display_text(row["sector"], MCP_DISCOVERY_TEXT_MAX_CHARS)} for row in get_sector_trends()]
+    if exchange is not None:
+        names = sorted({row["exchange"] for row in rows if row["exchange"]})
+        rows = [row for row in rows if (row["exchange"] or "").casefold() == exchange.casefold()]
+        if not rows:
+            raise ToolError(f"No sector_trends rows for that exchange. Valid values: {', '.join(names) or 'none stored'}.")
+    rows.sort(key=lambda row: (row["total_stocks"] < MCP_SECTOR_TRENDS_MIN_STOCKS, -row["pct_above_50d"], -row["total_stocks"], row["exchange"] or "", row["sector"] or ""))
     return rows, date_epoch(get_latest_quant_date())
 
 
@@ -130,27 +142,31 @@ def get_market_report(
     limit: LimitArg = MCP_DISCOVERY_DEFAULT_ROWS,
     window: Optional[Literal[63, 126]] = None,
     sort: Optional[Literal["gainers", "losers", "movers"]] = None,
+    exchange: Optional[TextArg] = None,
 ) -> dict[str, Any]:
     if window is not None and report != "sector_relative_momentum":
         raise ToolError("window applies only to the sector_relative_momentum report.")
     if sort is not None and report != "predicted_movers":
         raise ToolError("sort applies only to the predicted_movers report.")
+    if exchange is not None and report != "sector_trends":
+        raise ToolError("exchange applies only to the sector_trends report.")
     if report == "sector_trends" and scope != "all":
         raise ToolError("sector_trends lists sectors, not tickers, so scope must be all.")
 
     if report == "sector_trends":
-        rows, epoch = _sector_trends()
+        rows, epoch = _sector_trends(exchange)
         total = {**page(rows, limit), "excluded_by_freetrade_switch": 0}
     else:
         if report == "sector_relative_momentum":
             rows, epoch = _relative_momentum_rows(window or DEFAULT_WINDOW)
         elif report == "predicted_movers":
-            rows, epoch = _predicted_rows(sort or "gainers")
+            rows, epoch = _predicted_rows(sort or "gainers", scope)
         else:
             rows, epoch = _screen_rows(report)
         kept, excluded = scoped_rows(rows, scope)
-        shaped = [{**identity(row), **rounded_discovery_row({field: row.get(field) for field in _FIELDS[report]})} for row in kept]
-        total = {**page(shaped, limit), "excluded_by_freetrade_switch": excluded}
+        total = {**page(kept, limit), "excluded_by_freetrade_switch": excluded}
+        shown = _with_listing(total["rows"]) if report == "predicted_movers" else total["rows"]
+        total["rows"] = [{**identity(row), **rounded_discovery_row({field: row.get(field) for field in _FIELDS[report]})} for row in shown]
 
     missing = [] if epoch is not None else [f"The {report} report has no dated data, so its age is not known"]
     part_age: dict[str, Any] = {"stale_after": NIGHTLY_STALE_AFTER_SECONDS}

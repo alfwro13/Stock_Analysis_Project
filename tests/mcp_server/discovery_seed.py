@@ -13,6 +13,15 @@ SECTOR = "ZZDiscoverySector"
 TABLES = ("market_universe", "quant_signals", "stock_signals", "asset_profiles", "sector_relative_momentum_results", "reverse_dcf", "watchlist_target_changes")
 
 
+def execute(sql, params=()):
+    conn = get_connection()
+    try:
+        conn.execute(sql, params)
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def today(days_from_now=0):
     return (datetime.now(timezone.utc) + timedelta(days=days_from_now)).strftime("%Y-%m-%d")
 

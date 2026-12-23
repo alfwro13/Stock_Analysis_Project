@@ -23,7 +23,7 @@ def diversify_account(
         f'2. Call get_holdings(account="{scope}") for the positions and their weights.\n'
         f'3. Call get_xray(account="{scope}") for the sector, currency, continent and country weights, the correlation findings and the target breaches. These are the gaps to fill.\n'
         "4. Call get_heat_index() for the Portfolio Heat Index and its top risk contributors (it always covers all accounts combined).\n"
-        f'5. Call find_candidates(goal="diversify", account="{scope}") for tickers I neither hold nor watch, lowest correlation with the portfolio first, in under-weight sectors. '
+        f'5. Call find_candidates(goal="diversify", account="{scope}") for tickers I neither hold nor watch, lowest correlation with the portfolio first; the sector_weight of each row shows whether its sector fills a gap. '
         "Call it again with scope=\"watchlist\" for tickers I watch but do not hold.\n"
         "6. Call get_market_regime() for the market regime and stress the candidates would enter.\n"
         "7. Call get_ticker_snapshot(ticker=<candidate>) and get_news(ticker=<candidate>) for the three best candidates.\n\n"

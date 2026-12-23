@@ -256,3 +256,33 @@ def test_a_discovery_row_rounds_its_long_floats_by_meaning():
         "close_price": 16.74, "rsi_14": 55.1, "implied_fcf_cagr": 0.0712, "roe_pct": 15.12, "trailing_pe": 21.46,
         "sentiment_score": 0.123, "predicted_move_pct": 3.46, "rank": 3, "dcf_verdict": None,
     }
+
+
+@pytest.mark.parametrize("arguments, unjudged", [
+    ({}, 0),
+    ({"max_trailing_pe": 1000}, 1),
+    ({"min_quality_grade": "C"}, 1),
+    ({"above_sma_200": True}, 1),
+    ({"max_implied_fcf_cagr": 0.15}, 1),
+    ({"max_trailing_pe": 1000, "exchange": "nyse/amex"}, 0),
+    ({"max_trailing_pe": 1000, "max_rsi": 0.25}, 0),
+])
+def test_stocks_left_out_only_for_a_missing_value_are_counted(mcp_client, arguments, unjudged):
+    assert _screen(mcp_client, **arguments)["excluded_by_missing_value"] == unjudged
+
+
+def test_a_fund_without_fundamentals_is_not_counted_as_unjudged(mcp_client):
+    seed.execute("UPDATE stock_signals SET quote_type = 'ETF' WHERE ticker = ?", (seed.NEW_ODD,))
+    assert _screen(mcp_client, max_trailing_pe=1000)["excluded_by_missing_value"] == 0
+
+
+def test_a_negative_pe_is_a_judged_value(mcp_client):
+    seed.execute("UPDATE stock_signals SET trailing_pe = -5 WHERE ticker = ?", (seed.NEW_ODD,))
+    assert _screen(mcp_client, max_trailing_pe=1000)["excluded_by_missing_value"] == 0
+
+
+def test_only_a_row_older_than_as_of_carries_its_price_date(mcp_client):
+    seed.execute("DELETE FROM quant_signals WHERE ticker = ? AND date = ?", (seed.WATCHED, seed.today()))
+    rows = {row["ticker"]: row for row in _screen(mcp_client)["rows"]}
+    assert rows[seed.WATCHED]["price_date"] == seed.today(-1)
+    assert "price_date" not in rows[seed.HELD]

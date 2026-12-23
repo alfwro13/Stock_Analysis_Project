@@ -1,7 +1,7 @@
 # GUI name: "Market Reports". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
 import time
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from db.database import get_connection
 import time_engine
 from db.helpers import apply_report_liquidity_floor, ml_fresh_since, report_quant_fresh_since, sentiment_fresh_since
@@ -20,6 +20,9 @@ from helpers.fundamentals_helpers import (
 logger = logging.getLogger(__name__)
 
 _quant_signals_marked_at = None
+
+
+REPORT_MAX_ROWS = 500  # a reader that filters the rows itself (the MCP scope argument) passes max_rows=None
 
 
 def exchange_label_sql(ticker_column: str) -> str:
@@ -187,7 +190,7 @@ def get_sector_trends() -> List[Dict[str, Any]]:
         if conn:
             conn.close()
 
-def get_mean_reversion_setups(max_rsi: float = MEAN_REVERSION_DEFAULT_MAX_RSI, min_sma_distance: float = 0.0) -> List[Dict[str, Any]]:
+def get_mean_reversion_setups(max_rsi: float = MEAN_REVERSION_DEFAULT_MAX_RSI, min_sma_distance: float = 0.0, max_rows: Optional[int] = REPORT_MAX_ROWS) -> List[Dict[str, Any]]:
     """Stocks above 200D SMA with RSI < max_rsi; EQUITY filter and the shared liquidity floor keep funds and thin or penny stocks out."""
     logger.info("Generating Mean Reversion Report (Max RSI: %s)...", max_rsi)
     conn = None
@@ -225,12 +228,12 @@ def get_mean_reversion_setups(max_rsi: float = MEAN_REVERSION_DEFAULT_MAX_RSI, m
         since = report_quant_fresh_since()
         cursor.execute(query, (since, max_rsi))
         rows = [dict(row) for row in cursor.fetchall() if row['distance_from_200d_pct'] >= min_sma_distance]
-        return apply_report_liquidity_floor(rows, since)[:500]
+        return apply_report_liquidity_floor(rows, since)[:max_rows]
     finally:
         if conn:
             conn.close()
 
-def get_leaders_laggards() -> List[Dict[str, Any]]:
+def get_leaders_laggards(max_rows: Optional[int] = REPORT_MAX_ROWS) -> List[Dict[str, Any]]:
     """Momentum leaders above 50D SMA sorted by RSI/MACD; EQUITY filter and the shared liquidity floor keep ETFs, funds and thin or penny stocks off the leaderboard."""
     logger.info("Generating Momentum Leaders Report...")
     conn = None
@@ -268,7 +271,7 @@ def get_leaders_laggards() -> List[Dict[str, Any]]:
         """
         since = report_quant_fresh_since()
         cursor.execute(query, (since,))
-        return apply_report_liquidity_floor([dict(row) for row in cursor.fetchall()], since)[:500]
+        return apply_report_liquidity_floor([dict(row) for row in cursor.fetchall()], since)[:max_rows]
     finally:
         if conn:
             conn.close()
