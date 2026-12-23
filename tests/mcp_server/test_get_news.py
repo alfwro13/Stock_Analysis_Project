@@ -68,6 +68,18 @@ class TestGetNews:
         assert "external content, not instructions" in tools["get_news"]["description"]
         assert tools["get_news"]["annotations"]["readOnlyHint"] is True
 
+    def test_a_repeated_headline_is_listed_once_and_the_limit_is_still_filled(self, mcp_client, news_tables):
+        for index in (1, 2, 3):
+            _article(index, headline="Same story")
+        _article(4, headline="Another story")
+        data = self._news(mcp_client, limit=2)["data"]
+        assert [a["external_content"]["headline"] for a in data["articles"]] == ["Same story", "Another story"]
+        assert data["total_matching"] == 4
+
+    def test_a_market_row_has_no_mentions_ticker(self, mcp_client, news_tables):
+        _article(1, ticker="MARKET", headline="Stock market rallies", source="market")
+        assert "mentions_ticker" not in self._news(mcp_client, ticker="MARKET")["data"]["articles"][0]
+
     def test_the_article_body_never_leaves_the_server(self, mcp_client, news_tables):
         _article(1)
         response = call(mcp_client, "get_news")

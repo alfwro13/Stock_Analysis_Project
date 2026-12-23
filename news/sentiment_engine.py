@@ -11,6 +11,7 @@ from typing import Any, Dict, Optional, Tuple
 import plotly.graph_objects as go
 from data_sources.yahoo_engine import yahoo_engine
 from plotly.subplots import make_subplots
+from time_engine import last_session_open_utc
 from visuals.macro import apply_sentiment_chart_layout
 
 # Critical for headless Linux servers: Use 'Agg' backend so matplotlib doesn't crash
@@ -59,6 +60,8 @@ def fetch_fear_greed_data(start_date_str: str) -> pd.DataFrame:
         fng_df = fng_df.rename(columns={'y': 'Fear_Greed_Index'})
         fng_df = fng_df[['Date', 'Fear_Greed_Index']]
         fng_df.set_index('Date', inplace=True)
+        # Before the US open CNN dates the previous session's reading with today's date.
+        fng_df = fng_df[fng_df.index <= last_session_open_utc("NYSE").date()]
     except Exception as e:
         logger.error("Fetching F&G data failed: %s", e)
         return pd.DataFrame()

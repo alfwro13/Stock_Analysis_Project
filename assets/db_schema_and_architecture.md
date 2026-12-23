@@ -157,7 +157,7 @@ A long-lived connection (held open across network work) makes the drain time out
 
 
 #### `fear_greed_history`
-* **Purpose:** CNN Fear & Greed daily series, so the latest value survives an app restart. Every CNN fetch (`news.sentiment_engine.fetch_fear_greed_data()`, called by the Market Sentiment chart refresh and by the Market Sentiment (Fear & Greed) job) upserts each returned day; a failed fetch leaves the stored rows untouched. Read by `news.sentiment_engine.get_latest_fear_greed()`, which returns the newest stored day (`as_of` is that CNN date) and the label bucketed from its value; callers are `macro.regime_engine.macro_conditions_snapshot()` (`GET /api/macro-conditions`) and the MCP `get_market_regime` tool. Rows are never pruned (about 250 per year).
+* **Purpose:** CNN Fear & Greed daily series, so the latest value survives an app restart. Every CNN fetch (`news.sentiment_engine.fetch_fear_greed_data()`, called by the Market Sentiment chart refresh and by the Market Sentiment (Fear & Greed) job) upserts each returned day up to the last NYSE session that has opened (before the US open CNN dates the previous session's reading with today's date); a failed fetch leaves the stored rows untouched. Read by `news.sentiment_engine.get_latest_fear_greed()`, which returns the newest stored day (`as_of` is that CNN date) and the label bucketed from its value; callers are `macro.regime_engine.macro_conditions_snapshot()` (`GET /api/macro-conditions`) and the MCP `get_market_regime` tool. Rows are never pruned (about 250 per year).
 * **Key Columns:** `date` (TEXT `YYYY-MM-DD`, primary key), `value` (REAL NOT NULL, 0-100), `fetched_at` (TEXT NOT NULL, UTC `YYYY-MM-DD HH:MM:SS` of the fetch that last wrote the row).
 
 ---

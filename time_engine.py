@@ -294,17 +294,32 @@ def market_window_utc(
 
 
 _calendar_cache: dict[str, object] = {}
+_calendar_built_year: dict[str, int] = {}
+_CALENDAR_YEARS_AHEAD = 2  # whole years after the current one; exchange_calendars' own default ends one year from today
 _uncovered_calendar_warned: set[str] = set()
 _calendar_build_lock = threading.Lock()
 
 
+def _calendar_is_current(exchange: str) -> bool:
+    year = datetime.now(timezone.utc).year
+    return exchange in _calendar_cache and _calendar_built_year.get(exchange, year) >= year
+
+
+def _build_calendar(code: str, year: int):
+    try:
+        return xcals.get_calendar(code, end=pd.Timestamp(year + _CALENDAR_YEARS_AHEAD + 1, 1, 31))
+    except ValueError:
+        return xcals.get_calendar(code)  # the library knows some exchanges' holidays only up to a set year and refuses a later end
+
+
 def _get_exchange_calendar(exchange: str):
-    if exchange in _calendar_cache:
+    if _calendar_is_current(exchange):
         return _calendar_cache[exchange]
     with _calendar_build_lock:
         # The XKRX build mutates a class-level Series, so concurrent builds corrupt it ("Length of values ... does not match length of index").
-        if exchange in _calendar_cache:
+        if _calendar_is_current(exchange):
             return _calendar_cache[exchange]
+        year = datetime.now(timezone.utc).year
         code = _EXCHANGE_CALENDAR_CODES.get(exchange)
         if code is None:
             if exchange not in _uncovered_calendar_warned:
@@ -315,19 +330,31 @@ def _get_exchange_calendar(exchange: str):
             cal = None
         else:
             try:
-                cal = xcals.get_calendar(code)
+                cal = _build_calendar(code, year)
             except Exception as exc:
                 logger.error("Failed to build exchange_calendars calendar %s for %s: %s", code, exchange, exc)
-                cal = None
+                cal = _calendar_cache.get(exchange)  # a failed new-year rebuild keeps the calendar already in use
         _calendar_cache[exchange] = cal
+        _calendar_built_year[exchange] = year
         return cal
+
+
+def _calendar_covering(exchange: str, day):
+    """The exchange's calendar, or None (Mon-Fri and static hours apply) when there is none or it ends before *day*: the library knows some exchanges' holidays only up to a set year."""
+    calendar = _get_exchange_calendar(exchange)
+    if calendar is None or pd.Timestamp(day) <= calendar.last_session:
+        return calendar
+    if exchange not in _uncovered_calendar_warned:
+        logger.warning("The exchange_calendars calendar of %s ends on %s; its holidays are not known after that", exchange, calendar.last_session.date())
+        _uncovered_calendar_warned.add(exchange)
+    return None
 
 
 def _session_window_override(exchange: str, local_date):
     """Today's (open, close) as tz-aware UTC Timestamps from exchange_calendars — None if no
     calendar mapping exists for *exchange*, or *local_date* isn't a valid trading session for it
     (holiday/weekend), so the caller falls back to the static exchange_hours.json hours."""
-    calendar = _get_exchange_calendar(exchange)
+    calendar = _calendar_covering(exchange, local_date)
     if calendar is None:
         return None
     try:
@@ -345,23 +372,23 @@ def is_exchange_holiday(exchange: Optional[str] = None) -> bool:
     Unmapped exchanges fail open (return False) rather than blocking the caller."""
     if exchange is None:
         exchange = _load_config().get("HOME_EXCHANGE", _FALLBACK_EXCHANGE)
-    calendar = _get_exchange_calendar(exchange)
+    local_date = _local_today(ZoneInfo(exchange_tz(exchange)))
+    calendar = _calendar_covering(exchange, local_date)
     if calendar is None:
         return False
-    local_date = _local_today(ZoneInfo(exchange_tz(exchange)))
     return not calendar.is_session(pd.Timestamp(local_date))
 
 
 def exchange_had_session(exchange: str, session_date) -> bool:
-    """True if *exchange* held a trading session on the local date *session_date* (any past date); unmapped exchanges fall back to Mon–Fri."""
-    calendar = _get_exchange_calendar(exchange)
+    """True if *exchange* held a trading session on the local date *session_date*; unmapped exchanges, and dates past the end of the exchange's calendar, fall back to Mon–Fri."""
+    calendar = _calendar_covering(exchange, session_date)
     if calendar is None:
         return session_date.weekday() < 5
     return bool(calendar.is_session(pd.Timestamp(session_date)))
 
 
 def exchange_sessions(exchange: str, start, end) -> list:
-    """Local session dates of *exchange* in [start, end], clipped to the calendar's range (about 20 years back to 1 year ahead); unmapped exchanges fall back to Mon–Fri."""
+    """Local session dates of *exchange* in [start, end], clipped to the calendar's range (about 20 years back to the end of the second year ahead); unmapped exchanges fall back to Mon–Fri."""
     calendar = _get_exchange_calendar(exchange)
     if calendar is None:
         return [d.date() for d in pd.bdate_range(start, end)]
@@ -432,7 +459,7 @@ def last_settled_session_close_utc(exchange: Optional[str] = None) -> datetime:
     info = EXCHANGE_HOURS.get(exchange, EXCHANGE_HOURS[_FALLBACK_EXCHANGE])
     delay = timedelta(minutes=info.get("quote_delay_minutes", 0))
     settled_by = datetime.now(timezone.utc) - delay
-    calendar = _get_exchange_calendar(exchange)
+    calendar = _calendar_covering(exchange, settled_by.date() + timedelta(days=1))  # previous_close refuses a moment after the calendar's last close
     if calendar is not None:
         try:
             return calendar.previous_close(pd.Timestamp(settled_by).floor("min")).to_pydatetime() + delay
@@ -447,13 +474,13 @@ def last_settled_session_close_utc(exchange: Optional[str] = None) -> datetime:
         day -= timedelta(days=1)
 
 
-def last_session_open_utc(exchange: Optional[str] = None) -> datetime:
-    """Tz-aware UTC open of the latest regular session of *exchange* that has already opened (previous_open is exclusive, so one minute is added to count the open minute itself)."""
+def last_session_open_utc(exchange: Optional[str] = None, now: Optional[datetime] = None) -> datetime:
+    """Tz-aware UTC open of the latest regular session of *exchange* that has already opened at *now* (default the current time; previous_open is exclusive, so one minute is added to count the open minute itself)."""
     if exchange is None:
         exchange = _load_config().get("HOME_EXCHANGE", _FALLBACK_EXCHANGE)
     info = EXCHANGE_HOURS.get(exchange, EXCHANGE_HOURS[_FALLBACK_EXCHANGE])
-    now = datetime.now(timezone.utc)
-    calendar = _get_exchange_calendar(exchange)
+    now = now or datetime.now(timezone.utc)
+    calendar = _calendar_covering(exchange, now.date() + timedelta(days=1))  # previous_open refuses a moment after the calendar's last close
     if calendar is not None:
         try:
             return calendar.previous_open(pd.Timestamp(now).floor("min") + pd.Timedelta(minutes=1)).to_pydatetime()

@@ -162,7 +162,7 @@ def _month_day_end(year: int, start_md: tuple, end_md: tuple) -> pd.Timestamp:
     return pd.Timestamp(end_year, end_md[0], min(end_md[1], pd.Timestamp(end_year, end_md[0], 1).days_in_month))
 
 
-def _date_range(dates: pd.DatetimeIndex, start_md: tuple, end_md: Optional[tuple], years=None, partial_end: bool = False,
+def _date_range(dates: pd.DatetimeIndex, start_md: tuple, end_md: Optional[tuple], years=None,
                 end_of_year=None) -> List[Instance]:
     out = []
     values = dates.values
@@ -177,7 +177,7 @@ def _date_range(dates: pd.DatetimeIndex, start_md: tuple, end_md: Optional[tuple
             continue
         if (dates[s] - start_target).days > 7:
             continue
-        if not partial_end and ((end_target - dates[e]).days > 7 or not _covers(dates, e, end_target)):
+        if (end_target - dates[e]).days > 7 or not _covers(dates, e, end_target):
             continue
         out.append(Instance(s, e))
     return out
@@ -207,16 +207,14 @@ def _post_witching(dates: pd.DatetimeIndex, months: tuple, length: int) -> List[
     return out
 
 
-def _barometer(dates: pd.DatetimeIndex, kind: str, partial_end: bool = False) -> List[Instance]:
+def _barometer(dates: pd.DatetimeIndex, kind: str) -> List[Instance]:
     bounds = _month_bounds(dates)
     out = []
     for (year, month), (first, last) in bounds.items():
         if month != 1:
             continue
         dec = bounds.get((year, 12))
-        if partial_end:
-            dec = dec or (first, len(dates) - 1)
-        elif dec is None or dec[1] == len(dates) - 1:
+        if dec is None or dec[1] == len(dates) - 1:
             continue
         if kind == "santa":
             prev = bounds.get((year - 1, 12))
@@ -227,30 +225,30 @@ def _barometer(dates: pd.DatetimeIndex, kind: str, partial_end: bool = False) ->
             start, end = first, first + 4
         else:
             start, end = first, last
-        if start < 1 or end > len(dates) - 1 or (not partial_end and end >= dec[1]):
+        if start < 1 or end > len(dates) - 1 or end >= dec[1]:
             continue
         out.append(Instance(start, end, dec[1]))
     return out
 
 
-def window_instances(window: SeasonalWindow, dates: pd.DatetimeIndex, partial_end: bool = False) -> List[Instance]:
-    """Session-index spans of every complete occurrence of *window* in *dates* (sorted session dates); `partial_end` keeps an occurrence the dates end inside (a future one past the calendar's range)."""
+def window_instances(window: SeasonalWindow, dates: pd.DatetimeIndex) -> List[Instance]:
+    """Session-index spans of every complete occurrence of *window* in *dates* (sorted session dates); an occurrence the dates end inside is left out."""
     if len(dates) < 3:
         return []
     rule, p = window.rule, window.params
     if rule == "month_edge":
         return _month_edge(dates, *p)
     if rule == "date_range":
-        return _date_range(dates, *p, partial_end=partial_end)
+        return _date_range(dates, *p)
     if rule == "st_leger":
-        return _date_range(dates, p[0], None, partial_end=partial_end, end_of_year=st_leger_day)
+        return _date_range(dates, p[0], None, end_of_year=st_leger_day)
     if rule == "election":
-        return _date_range(dates, (1, 1), (12, 31), years={y for y in range(dates[0].year, dates[-1].year + 1) if y % 4 == p[0]}, partial_end=partial_end)
+        return _date_range(dates, (1, 1), (12, 31), years={y for y in range(dates[0].year, dates[-1].year + 1) if y % 4 == p[0]})
     if rule == "pre_holiday":
         return _pre_holiday(dates)
     if rule == "post_witching":
         return _post_witching(dates, *p)
-    return _barometer(dates, p[0], partial_end)
+    return _barometer(dates, p[0])
 
 
 def benchmark_for(window: SeasonalWindow, index: str) -> Optional[str]:

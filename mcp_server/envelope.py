@@ -117,13 +117,13 @@ def date_epoch(day: Optional[str]) -> Optional[float]:
     return datetime.strptime(day[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
 
 
-def dated_part(epoch: Optional[float], payload: dict, *, as_of: Optional[str] = None, stale_after: int = NIGHTLY_STALE_AFTER_SECONDS, ages: bool = True, job_id: Optional[str] = None, behind_reason: Optional[str] = None) -> dict:
-    """A tool part with its own as_of, stale and freshness (envelope() drops the last two when they equal the answer's); with job_id its age is judged against that job's own schedule, else against stale_after; a behind_reason marks it behind outright."""
+def dated_part(epoch: Optional[float], payload: dict, *, as_of: Optional[str] = None, stale_after: int = NIGHTLY_STALE_AFTER_SECONDS, ages: bool = True, job_id: Optional[str] = None, opened_on: Optional[str] = None, behind_reason: Optional[str] = None) -> dict:
+    """A tool part with its own as_of, stale and freshness (envelope() drops the last two when they equal the answer's); with job_id its age is judged against that job's own schedule, else against stale_after; opened_on names the exchange whose opened sessions date the data; a behind_reason marks it behind outright."""
     if as_of is None and epoch is not None:
         as_of = iso_utc(epoch)
     behind = True if behind_reason else None
     if behind is None and ages and epoch is not None and job_id:
-        behind = freshness.schedule_behind(job_id, epoch, date_only=as_of is not None and len(as_of) == 10)
+        behind = freshness.schedule_behind(job_id, epoch, date_only=as_of is not None and len(as_of) == 10, opened_on=opened_on)
     if behind is None:
         behind = ages and epoch is not None and time.time() - epoch > stale_after
     reason = behind_reason or (_part_behind_reason(as_of, stale_after, job_id) if behind else None)
