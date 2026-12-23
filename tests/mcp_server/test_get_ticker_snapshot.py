@@ -555,6 +555,18 @@ class TestReverseDcf:
         data = _snapshot(mcp_client)
         assert any("Reverse DCF" in item for item in data["missing"]) and not any("Reverse DCF" in item for item in data["expected"])
 
+    def test_a_missing_row_for_a_ticker_outside_the_scan_scope_is_expected(self, mcp_client, book, monkeypatch):
+        monkeypatch.setattr("quant.quant_signals.QuantEngine._scan_scope", lambda: {UNIVERSE})
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM reverse_dcf WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        assert get_ticker_snapshot._REVERSE_DCF_OUT_OF_SCOPE in data["expected"]
+        assert not any("Reverse DCF" in item for item in data["missing"])
+
     def test_a_universe_only_ticker_has_no_block(self, mcp_client, book, yahoo):
         yahoo.get_quote_snapshot.side_effect = None
         yahoo.get_quote_snapshot.return_value = _SNAPSHOT

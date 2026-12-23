@@ -15,10 +15,11 @@ from helpers.price_history_helpers import short_history_tickers
 from markets.market_pulse_write import upsert_live_price
 from markets.market_session_helpers import extended_quote_from_snapshot, regular_change_from_snapshot
 from pages.page_data_stock import QUANT_ONLY_SIGNAL, UNKNOWN_SIGNAL, load_stock_row
+from quant.quant_signals import QuantEngine
 from scheduling.scheduler_engine import next_run_epoch
 from scheduling.scheduler_manifest import job_label
 from universe.reverse_dcf_engine import get_reverse_dcf_values, reading
-from utils import cached_fundamentals_extra, is_iso_date, is_missing_sector, upcoming_iso_date
+from utils import cached_fundamentals_extra, is_iso_date, is_missing_sector, normalize_ticker, upcoming_iso_date
 from data_sources import router
 from data_sources.types import Dataset
 
@@ -45,6 +46,10 @@ _SENTIMENT_WEEKLY_JOB = "universe_routine_job"
 _FORENSIC_OUT_OF_SCOPE = (
     "Forensic scores are computed only for held, watched and account-traded tickers, and this one is none of these: "
     "forensic_scores values are null by design, not a fault"
+)
+_REVERSE_DCF_OUT_OF_SCOPE = (
+    "The Reverse DCF does not cover this ticker (not held, watched, traded or on the Markets page, and not a Market Universe "
+    "listing in scope; Freetrade Only Mode leaves out stocks Freetrade does not list): reverse_dcf is null by design, not a fault"
 )
 
 _PLACES_BY_KIND = (
@@ -318,7 +323,10 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         if dcf_row is None:
             if not freshness.pending("reverse_dcf"):
                 line = "No Reverse DCF has been computed for this ticker yet: reverse_dcf is null"
-                if freshness.added_after_last_run(tracked_since, "quant_analysis_job"):
+                scope = QuantEngine._scan_scope()
+                if scope is not None and normalize_ticker(ticker) not in scope:
+                    line = ExpectedGap(_REVERSE_DCF_OUT_OF_SCOPE)
+                elif freshness.added_after_last_run(tracked_since, "quant_analysis_job"):
                     line = ExpectedGap(line + f"; it was added after the last {job_label('quant_analysis_job')} run, which computes it")
                 missing.append(line)
         else:

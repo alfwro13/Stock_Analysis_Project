@@ -63,6 +63,13 @@ def _clear():
         conn.close()
 
 
+@pytest.fixture(autouse=True)
+def scan_scope():
+    """None switches the scope filter off; the shared test database may hold a Market Universe without this file's tickers."""
+    with patch("quant.quant_signals.QuantEngine._scan_scope", return_value=None) as scope:
+        yield scope
+
+
 @pytest.fixture
 def seeded():
     _clear()
@@ -90,6 +97,26 @@ def _run(returns, display):
     with patch.object(srm, "_load_close", side_effect=fake_close), \
          patch.object(srm, "get_portfolio_watchlist_tickers", return_value=display):
         return srm.run_sector_relative_momentum()
+
+
+def test_a_ticker_outside_the_scan_scope_is_no_peer_unless_it_is_displayed(seeded, scan_scope):
+    scan_scope.return_value = set(seeded) - {USD[0], USD[1]}
+    _run(seeded, display=[USD[0], USD[1]])
+    assert srm.get_latest_results([USD[0]], 63)[USD[0]]["cohort_size"] == len(USD)
+    _run(seeded, display=[USD[0]])
+    row = srm.get_latest_results([USD[0]], 63)[USD[0]]
+    assert (row["status"], row["cohort_size"]) == ("small_cohort", len(USD) - 1)
+
+
+def test_the_universe_report_lists_only_the_newest_run(seeded, scan_scope):
+    with patch.object(srm, "_now_str", return_value="2099-01-01 01:00:00"):
+        _run(seeded, display=[])
+    assert USD[1] in {r["ticker"] for r in srm.get_report_rows("universe", 63)}
+    scan_scope.return_value = set(seeded) - {USD[1]}
+    with patch.object(srm, "_now_str", return_value="2099-01-02 01:00:00"):
+        _run(seeded, display=[USD[0]])
+    listed = {r["ticker"] for r in srm.get_report_rows("universe", 63)}
+    assert USD[0] in listed and USD[1] not in listed
 
 
 def _closes_with_returns(returns: dict) -> pd.DataFrame:

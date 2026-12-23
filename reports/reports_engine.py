@@ -369,13 +369,14 @@ def get_quality_compounders() -> List[Dict[str, Any]]:
           AND s.current_ratio > ?
           AND s.composite_score >= ?
           AND s.trailing_pe BETWEEN ? AND ?
+          AND s.last_updated >= ?
         ORDER BY s.composite_score DESC, s.roe DESC
         LIMIT 500
         """
         cursor.execute(query, (
             report_quant_fresh_since(), QUALITY_COMPOUNDER_MIN_ROE, QUALITY_COMPOUNDER_MAX_DEBT_TO_EQUITY, QUALITY_COMPOUNDER_MIN_MARGIN,
             QUALITY_COMPOUNDER_MIN_GROWTH, QUALITY_COMPOUNDER_MIN_CURRENT_RATIO, QUALITY_COMPOUNDER_MIN_SCORE,
-            QUALITY_COMPOUNDER_MIN_PE, QUALITY_COMPOUNDER_MAX_PE,
+            QUALITY_COMPOUNDER_MIN_PE, QUALITY_COMPOUNDER_MAX_PE, report_quant_fresh_since(),
         ))
         rows = cursor.fetchall()
         return [dict(row) for row in rows]
@@ -484,11 +485,12 @@ def get_garp_tenbaggers() -> List[Dict[str, Any]]:
           AND s.roe > ?
           AND s.forward_pe BETWEEN ? AND ?
           AND s.market_cap > ?
+          AND s.last_updated >= ?
         ORDER BY s.peter_lynch_peg ASC, lq.ml_confidence_score DESC
         LIMIT 500
         """
         cursor.execute(query, (
-            ml_fresh_since(), report_quant_fresh_since(), GARP_MAX_PEG, GARP_MIN_GROWTH, GARP_MIN_ROE, GARP_MIN_FORWARD_PE, GARP_MAX_FORWARD_PE, GARP_MIN_MARKET_CAP,
+            ml_fresh_since(), report_quant_fresh_since(), GARP_MAX_PEG, GARP_MIN_GROWTH, GARP_MIN_ROE, GARP_MIN_FORWARD_PE, GARP_MAX_FORWARD_PE, GARP_MIN_MARKET_CAP, report_quant_fresh_since(),
         ))
         rows = cursor.fetchall()
         return [dict(row) for row in rows]

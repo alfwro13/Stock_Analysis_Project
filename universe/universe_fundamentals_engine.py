@@ -65,14 +65,14 @@ def _fetch_info(ticker: str) -> dict:
 
 
 def _due_fundamentals_tickers(scope: set) -> list:
-    """Scan-scope tickers whose dump is older than FUNDAMENTALS_REFRESH_DAYS plus index, Portfolio and Watchlist stocks with none; missing first, then oldest."""
+    """Scan-scope tickers whose dump is older than FUNDAMENTALS_REFRESH_DAYS plus in-scope index, Portfolio and Watchlist stocks with none; missing first, then oldest."""
     due = {}
     for path in FUNDAMENTALS_DIR.glob("*.json"):
         if normalize_ticker(path.stem) in scope:
             age = fundamentals_dump_age(path)
             if age > timedelta(days=FUNDAMENTALS_REFRESH_DAYS):
                 due[path.stem] = age
-    for ticker in set(_get_universe_target_tickers(freetrade_firewall=False)) | set(get_portfolio_watchlist_tickers()):
+    for ticker in {t for t in _get_universe_target_tickers(freetrade_firewall=False) if normalize_ticker(t) in scope} | set(get_portfolio_watchlist_tickers()):
         path = contained_ticker_path(FUNDAMENTALS_DIR, ticker, ".json")
         if path is not None and not os.path.exists(path):
             due[ticker] = timedelta.max
@@ -177,6 +177,8 @@ def _freshness_snapshot() -> tuple:
 
     portfolio_watchlist = fetchable(get_portfolio_watchlist_tickers())
     index = fetchable(_get_universe_target_tickers(freetrade_firewall=False)) - portfolio_watchlist
+    if scope is not None:
+        index &= scope
     other = fetchable(scope or ()) - portfolio_watchlist - index
     awaiting_first_refresh = {normalize_ticker(t) for t in get_index_tickers_added_after_refresh(FUNDAMENTALS_OVERDUE_DAYS)}
     members = {"portfolio_watchlist": portfolio_watchlist, "index": index, "other": other}

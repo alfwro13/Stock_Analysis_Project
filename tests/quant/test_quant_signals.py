@@ -20,7 +20,7 @@ from db import database as _db
 from quant import quant_signals
 from quant.quant_signals import QuantEngine
 
-pytestmark = pytest.mark.restore_tables("asset_profiles", "atr_stop_history", "data_provenance", "macro_calendar", "quant_signals", "score_history", "stock_signals")
+pytestmark = pytest.mark.restore_tables("asset_profiles", "atr_stop_history", "data_provenance", "macro_calendar", "market_universe", "quant_signals", "score_history", "stock_signals")
 
 
 @pytest.fixture(autouse=True)
@@ -117,12 +117,39 @@ def test_run_all_skips_leftover_files_outside_every_ticker_scope_and_names_them_
         data_engine.in_scope_fx_pairs.return_value = ["USDGBP=X"]
         engine.run_all()
 
-    universe.assert_called_once_with(include_non_freetrade=True)
+    universe.assert_called_once_with()
     assert {c.args[0] for c in mock_analyze.call_args_list} == {"AAPL", "HELD", "NIGHTLY", "USDGBP=X", "SPY"}
     skipped = [r for r in caplog.records if "skipped" in r.getMessage()]
     assert len(skipped) == 1
     assert "2 file(s)" in skipped[0].getMessage() and "ATEST, XLK" in skipped[0].getMessage()
     assert skipped[0].levelname == "INFO"
+
+
+@pytest.mark.parametrize("mode, flagged, expected", [
+    (True, ["ZZSCOPEFT"], {"ZZSCOPEFT"}),
+    (False, ["ZZSCOPEFT"], {"ZZSCOPEFT", "ZZSCOPENO"}),
+    (True, [], {"ZZSCOPEFT", "ZZSCOPENO"}),
+], ids=["mode on", "mode off", "mode on before the first sync"])
+def test_scan_scope_follows_freetrade_only_mode(mode, flagged, expected):
+    from db.helpers import get_universe_tickers
+
+    conn = _db.get_connection()
+    try:
+        conn.execute("UPDATE market_universe SET is_freetrade = 0")
+        conn.executemany("INSERT OR REPLACE INTO market_universe (ticker, is_freetrade) VALUES (?, ?)",
+                         [(t, int(t in flagged)) for t in ("ZZSCOPEFT", "ZZSCOPENO")])
+        conn.commit()
+    finally:
+        conn.close()
+    with patch("quant.quant_signals.get_universe_tickers", get_universe_tickers), \
+         patch("db.helpers.load_config", return_value={"UI_PREFERENCES": {"FREETRADE_ONLY_MODE": mode}}), \
+         patch("universe.profile_engine.protected_tickers", return_value={"ZZHELDNOFT"}), \
+         patch("data_engine.DataEngine") as data_engine:
+        data_engine.return_value.get_all_tickers.return_value = []
+        data_engine.in_scope_fx_pairs.return_value = []
+        scope = QuantEngine._scan_scope()
+    assert {t for t in scope if t.startswith("ZZSCOPE")} == expected
+    assert "ZZHELDNOFT" in scope
 
 
 def test_run_all_still_analyses_a_file_it_cannot_read(tmp_path):

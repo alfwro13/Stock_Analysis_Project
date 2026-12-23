@@ -11,6 +11,7 @@
                         <input type="checkbox" id="FREETRADE_ONLY_MODE" {% if config.UI_PREFERENCES.FREETRADE_ONLY_MODE %}checked{% endif %}>
                         <label for="FREETRADE_ONLY_MODE" class="text-cyan font-bold">Enable Freetrade Filter (Restricts analysis/scanning to tradable assets)</label>
                     </div>
+                    <p class="settings-desc-sm">While this is on, stocks Freetrade does not list get no nightly prices, fundamentals, scores, technicals or Reverse DCF, unless you hold, watch or have traded them or they are on the Markets page. Their stored figures keep their old date (the Reverse DCF is removed), and the nightly runs cover them again after you turn it off.</p>
                     <div class="checkbox-group mb-10">
                         <input type="checkbox" id="FREETRADE_SYNC_ENABLED" {% if ft_sync.ENABLED %}checked{% endif %}>
                         <label for="FREETRADE_SYNC_ENABLED">Auto-sync Freetrade Instrument List</label>
