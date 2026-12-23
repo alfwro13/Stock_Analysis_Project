@@ -286,8 +286,9 @@ class TestSendAndLog:
         keys.set_talk_allowed(keys.match(MCP_KEY), True)
         posted = []
         monkeypatch.setattr("notifications.nextcloud_talk.is_configured", lambda config, sender="notification": True)
-        monkeypatch.setattr("notifications.nextcloud_talk.send_text_message", lambda text, *args, **kwargs: posted.append(text) or True)
-        with caplog.at_level("INFO"):
+        monkeypatch.setattr("notifications.notification_engine._pending_talk", [])
+        # patch, not monkeypatch: monkeypatch is undone after conftest's own patch of this function and would leave that mock in place.
+        with patch("notifications.nextcloud_talk.send_text_message", lambda text, *args, **kwargs: posted.append(text) or True), caplog.at_level("INFO"):
             for _ in range(2):
                 tool_data(send(mcp_client, "Briefing " + "x" * 300 + " ENDMARKER"))
         assert len(posted) == 2 and all(text.endswith("ENDMARKER") for text in posted)
