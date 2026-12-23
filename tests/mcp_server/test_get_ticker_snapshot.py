@@ -924,15 +924,19 @@ class TestSafety:
         assert price["as_of"] == iso_utc(1795174200.0)
 
     def test_a_cached_price_shows_when_it_was_made_and_is_judged_by_its_fetch(self, mcp_client, book):
-        made = time.time() - 13 * 3600
+        # Fetched after every other seeded stamp, so the answer's as_of would show the fetch if it still counted it.
+        fetched = time.time() + 60
+        made = fetched - 13 * 3600
         conn = get_connection()
         try:
-            conn.execute("UPDATE market_pulse_cache SET regular_quote_time = ?, last_updated = ? WHERE ticker = ?", (made, time.time(), HELD))
+            conn.execute("UPDATE market_pulse_cache SET regular_quote_time = ?, last_updated = ? WHERE ticker = ?", (made, fetched, HELD))
             conn.commit()
         finally:
             conn.close()
-        price = _snapshot(mcp_client)["data"]["price"]
+        data = _snapshot(mcp_client)
+        price = data["data"]["price"]
         assert price["as_of"] == iso_utc(made) and price["stale"] is False
+        assert data["as_of"] < iso_utc(fetched)
 
     def test_a_live_yahoo_quote_is_saved_to_the_market_pulse_cache_and_nothing_else(self, mcp_client, book, yahoo):
         yahoo.get_quote_snapshot.side_effect = None

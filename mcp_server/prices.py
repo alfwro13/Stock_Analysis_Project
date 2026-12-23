@@ -1,5 +1,6 @@
 import logging
 from concurrent.futures import TimeoutError as FutureTimeoutError
+from datetime import datetime, timezone
 from typing import Optional
 
 from accounts.accounts_engine import current_price_map, oldest_quote_epoch, quote_epochs, tickers_needing_refresh
@@ -32,6 +33,11 @@ def _pulse_extended(row: dict) -> Optional[dict]:
         row["extended_session"], row["extended_price"], row["extended_change_pts"], row["extended_change_pct"],
         row["extended_quote_time"],
     )
+
+
+def shown_times(*parts: Optional[dict]) -> list:
+    """Epochs of the as_of shown by these price parts, for an answer's own as_of; its freshness is judged on the fetch time instead."""
+    return [datetime.strptime(part["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() for part in parts if part and part["as_of"]]
 
 
 def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = None) -> Optional[tuple]:
