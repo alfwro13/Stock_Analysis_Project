@@ -605,7 +605,7 @@ When no usable refresh can be obtained, the response contains `html: ""` and `re
 
 ### `GET /api/freshness`
 
-Returns how up-to-date the ML model file and latest quant-signal daily bar are, along with CSS state classes for the UI freshness badge. The navbar labels the latter **Quant**; its date is the latest scanned daily bar, not a live quote timestamp.
+Returns how up-to-date the ML model file and latest quant-signal daily bar are (a row without a close price does not count), along with CSS state classes for the UI freshness badge. The navbar labels the latter **Quant**; its date is the latest scanned daily bar, not a live quote timestamp.
 
 **Response**
 
@@ -658,7 +658,7 @@ Runs asynchronously. Results populate `quant_signals` and `stock_signals` tables
 
 ### `POST /api/trigger-universe-quant-scan`
 
-Runs the Quant Scan step of the Weekend Universe Routine on its own across the entire market universe (4,000+ tickers), filling `quant_signals`; it runs no ML inference and no tail risk calculation. This is a very long-running job (60+ minutes), tracked as `universe_routine_job`. While it runs it is listed under Active Jobs as "Weekend Universe Routine (Quant Scan step)", so a normal restart is refused until it ends; Force Restart is not held back. A scan that fails is recorded as an error in the run history. A scan that a restart interrupts resumes at startup on the same UTC day from its last ticker.
+Runs the Quant Scan step of the Weekend Universe Routine on its own across the entire market universe (4,000+ tickers; the universe list leaves out single gilts, which Freetrade labels "Conventional gilt" and Yahoo does not price), filling `quant_signals`; it runs no ML inference and no tail risk calculation. This is a very long-running job (60+ minutes), tracked as `universe_routine_job`. While it runs it is listed under Active Jobs as "Weekend Universe Routine (Quant Scan step)", so a normal restart is refused until it ends; Force Restart is not held back. A scan that fails is recorded as an error in the run history. A scan that a restart interrupts resumes at startup on the same UTC day from its last ticker.
 
 **Request body:** none  
 **Response:** standard background task response

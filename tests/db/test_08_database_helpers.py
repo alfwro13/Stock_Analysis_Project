@@ -246,6 +246,46 @@ def test_get_universe_tickers_freetrade_only_mode_filters():
         conn.close()
 
 
+@pytest.mark.db
+@pytest.mark.restore_tables("market_universe")
+@pytest.mark.parametrize("freetrade_only, include_non_freetrade", [(False, False), (True, False), (True, True)],
+                         ids=["mode off", "mode on", "mode on including non-Freetrade"])
+def test_get_universe_tickers_leaves_out_conventional_gilts(freetrade_only, include_non_freetrade):
+    subtitles = {
+        "GU_GILT": "Conventional gilt", "GU_GILT_CASE": "CONVENTIONAL Gilt",
+        "GU_GILT_ETF": "UK govt debt ETF", "GU_GILT_FUND": "Conventional gilts", "GU_NOSUB": None,
+    }
+    conn = _conn()
+    try:
+        conn.executemany(
+            "INSERT OR REPLACE INTO market_universe (ticker, is_freetrade, freetrade_subtitle) VALUES (?, 1, ?)",
+            list(subtitles.items()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    with patch("db.helpers.load_config", return_value={"UI_PREFERENCES": {"FREETRADE_ONLY_MODE": freetrade_only}}):
+        tickers = _db.get_universe_tickers(include_non_freetrade=include_non_freetrade)
+    assert set(tickers) & set(subtitles) == {"GU_GILT_ETF", "GU_GILT_FUND", "GU_NOSUB"}
+
+
+# ── get_latest_quant_date ─────────────────────────────────────────────────────
+
+@pytest.mark.db
+@pytest.mark.restore_tables("quant_signals", "stock_signals")
+def test_get_latest_quant_date_ignores_later_sentiment_only_and_unscored_rows():
+    conn = _conn()
+    try:
+        conn.executemany("INSERT OR REPLACE INTO stock_signals (ticker) VALUES (?)", [("LQD_PRICED",), ("LQD_SENT",)])
+        conn.execute("INSERT OR REPLACE INTO quant_signals (ticker, date, close_price) VALUES ('LQD_PRICED', '2099-01-02', 10.0)")
+        conn.execute("INSERT OR REPLACE INTO quant_signals (ticker, date, sentiment_score) VALUES ('LQD_SENT', '2099-01-03', 0.4)")
+        conn.execute("INSERT OR REPLACE INTO quant_signals (ticker, date, close_price) VALUES ('LQD_UNSCORED', '2099-01-04', 10.0)")
+        conn.commit()
+    finally:
+        conn.close()
+    assert db_helpers.get_latest_quant_date() == "2099-01-02"
+
+
 # ── get_ml_inference_tickers ──────────────────────────────────────────────────
 
 @pytest.mark.db

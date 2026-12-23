@@ -16,6 +16,7 @@ Coverage:
   TestSingleton            — module-level instance is shared
 """
 
+import logging
 import subprocess
 import sys
 import time
@@ -29,6 +30,7 @@ import pandas as pd
 import pytest
 
 import data_sources.yahoo_engine as yahoo_engine_module
+import data_sources.yahoo_transport as yt
 from data_sources.yahoo_engine import YahooEngine, yahoo_engine, news_item_published_at, news_item_text
 
 pytestmark = pytest.mark.restore_tables("market_pulse_cache")
@@ -1330,6 +1332,50 @@ class TestGetUpgradesDowngrades:
         with patch("data_sources.yahoo_engine.yf.Ticker"):
             assert self.eng.get_upgrades_downgrades("AAPL") is None
         assert "upgrades_downgrades:AAPL" not in self.eng._cache
+
+
+class TestAlertFeedCacheLifetime:
+    """The daily alert jobs must not be answered from the previous day's cache entry."""
+
+    @pytest.mark.parametrize("method, attribute", [
+        ("get_insider_transactions", "insider_transactions"),
+        ("get_upgrades_downgrades", "upgrades_downgrades"),
+    ])
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_next_days_call_fetches_again(self, mock_ctx, method, attribute):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        fetch = getattr(YahooEngine(), method)
+        start = time.time()
+
+        with patch("data_sources.yahoo_engine.yf.Ticker") as mock_tk_cls:
+            setattr(mock_tk_cls.return_value, attribute, pd.DataFrame({"Firm": ["Acme"]}))
+            calls = []
+            for offset in (0, 300, 23 * 3600 + 50 * 60, 23 * 3600 + 55 * 60):
+                with patch("data_sources.yahoo_engine.time.time", return_value=start + offset):
+                    fetch("TSTTTL")
+                calls.append(mock_tk_cls.call_count)
+
+        assert calls == [1, 1, 2, 2]
+
+
+class TestUpgradesDowngradesNoCoverageNoise:
+
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_no_fundamentals_record_is_demoted_during_the_call(self, mock_ctx):
+        mock_ctx.return_value.__enter__ = lambda s: MagicMock()
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        record = logging.LogRecord("yfinance", logging.ERROR, __file__, 1,
+                                   "HTTP Error 404: No fundamentals data found for symbol: TSTNOCOV", None, None)
+
+        def fake_ticker(*args, **kwargs):
+            yt._YfErrorNoiseFilter().filter(record)
+            return MagicMock(upgrades_downgrades=None)
+
+        with patch("data_sources.yahoo_engine.yf.Ticker", side_effect=fake_ticker):
+            assert YahooEngine().get_upgrades_downgrades("TSTNOCOV").empty
+
+        assert record.levelno == logging.DEBUG
 
 
 class TestGetEarningsDates:

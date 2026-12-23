@@ -647,6 +647,49 @@ class TestYfErrorNoiseFilter:
         assert yt._yf_logged_error_local.count == 1
 
 
+class TestNoFundamentalsNoise:
+    MESSAGE = 'HTTP Error 404: {"quoteSummary":{"error":{"description":"No fundamentals data found for symbol: TSTNOCOV"}}}'
+
+    def setup_method(self):
+        yt._yf_logged_error_local.count = 0
+
+    def _filtered(self, message=MESSAGE):
+        record = logging.LogRecord("yfinance", logging.ERROR, __file__, 1, message, None, None)
+        assert yt._YfErrorNoiseFilter().filter(record) is True
+        return record
+
+    def test_demoted_inside_the_block_and_still_counted(self):
+        with yt.suppress_yf_no_fundamentals_noise():
+            record = self._filtered()
+        assert (record.levelno, record.levelname) == (logging.DEBUG, "DEBUG")
+        assert yt._yf_logged_error_local.count == 1
+
+    @pytest.mark.parametrize("message", ["HTTP Error 401: Invalid Crumb", "$TSTNOCOV: possibly delisted; no price data found"])
+    def test_other_errors_stay_errors_inside_the_block(self, message):
+        with yt.suppress_yf_no_fundamentals_noise():
+            record = self._filtered(message)
+        assert record.levelno == logging.ERROR
+
+    def test_off_after_the_block(self):
+        with yt.suppress_yf_no_fundamentals_noise():
+            pass
+        assert self._filtered().levelno == logging.ERROR
+
+    def test_off_after_an_exception(self):
+        with pytest.raises(RuntimeError):
+            with yt.suppress_yf_no_fundamentals_noise():
+                raise RuntimeError("boom")
+        assert self._filtered().levelno == logging.ERROR
+
+    def test_another_thread_is_not_affected(self):
+        records = []
+        with yt.suppress_yf_no_fundamentals_noise():
+            thread = threading.Thread(target=lambda: records.append(self._filtered()))
+            thread.start()
+            thread.join(5)
+        assert records[0].levelno == logging.ERROR
+
+
 _IPV4_CFG = {"YAHOO_IPV6_ADDRESS": "", "YAHOO_USE_IPV4": True, "YAHOO_USE_IPV6": False}
 _IPV6_CFG = {"YAHOO_IPV6_ADDRESS": "::1", "YAHOO_USE_IPV4": False, "YAHOO_USE_IPV6": True}
 

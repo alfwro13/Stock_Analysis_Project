@@ -46,14 +46,17 @@ class _YfErrorNoiseFilter(logging.Filter):
     while suppress_yf_delisted_noise(True) is active on the calling thread — demotes yfinance's
     "possibly delisted" line to DEBUG. That message is yfinance's generic wording for "empty
     result", which is a known false alarm for a thinly-traded ticker's intraday fetch (see
-    yahoo_engine.get_intraday's gap-tracking); counting must happen before demotion so the stat
-    still reflects the real event even though it's no longer written to the log file."""
+    yahoo_engine.get_intraday's gap-tracking). suppress_yf_no_fundamentals_noise() does the same for
+    its "No fundamentals data found" line. Counting must happen before demotion so the stat still
+    reflects the real event even though it is not written to the log file."""
     def filter(self, record: logging.LogRecord) -> bool:
         if record.levelno >= logging.ERROR:
             count = getattr(_yf_logged_error_local, "count", None)
             if count is not None:
                 _yf_logged_error_local.count = count + 1
-            if getattr(_yf_noise_suppress_local, "active", False) and "possibly delisted" in record.getMessage():
+            message = record.getMessage()
+            if ((getattr(_yf_noise_suppress_local, "active", False) and "possibly delisted" in message)
+                    or (getattr(_yf_noise_suppress_local, "no_fundamentals", False) and "No fundamentals data found" in message)):
                 record.levelno = logging.DEBUG
                 record.levelname = "DEBUG"
         return True
@@ -77,6 +80,16 @@ def suppress_yf_delisted_noise(active: bool) -> None:
     must not be left active around a call where "possibly delisted" could mean a real delisting
     worth seeing in the log (e.g. the nightly historical/fundamentals fetch)."""
     _yf_noise_suppress_local.active = active
+
+
+@contextmanager
+def suppress_yf_no_fundamentals_noise():
+    """Demotes yfinance's 404 "No fundamentals data found" ERROR line on the current thread; only for a call where it is Yahoo's normal answer for a valid ticker (one no analyst covers)."""
+    _yf_noise_suppress_local.no_fundamentals = True
+    try:
+        yield
+    finally:
+        _yf_noise_suppress_local.no_fundamentals = False
 
 
 class _RateLimitedError(Exception):

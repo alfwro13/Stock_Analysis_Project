@@ -81,7 +81,7 @@ def report_data_stamp() -> tuple:
 
 
 def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
-    """The Market Screener dataset: the newest quant_signals row of every universe ticker scored within REPORT_QUANT_MAX_AGE_TRADING_DAYS, with its fundamentals, quality grade and days to earnings."""
+    """The Market Screener dataset: the newest quant_signals row of every universe ticker scored within REPORT_QUANT_MAX_AGE_TRADING_DAYS (a sentiment-only row has no price and is left out), with its fundamentals, quality grade and days to earnings."""
     conn = None
     try:
         conn = get_connection()
@@ -128,9 +128,10 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
             ON qs_sent.ticker = ls.ticker
             AND qs_sent.date = ls.max_date
             AND qs_sent.sentiment_score IS NOT NULL
+        WHERE q.close_price IS NOT NULL
         """
         if freetrade_only:
-            query += " WHERE m.is_freetrade = 1"
+            query += " AND m.is_freetrade = 1"
 
         rows = conn.execute(query, (report_quant_fresh_since(), sentiment_fresh_since(), ml_fresh_since())).fetchall()
         today_str = time_engine.now_local().strftime('%Y-%m-%d')
@@ -180,6 +181,7 @@ def get_sector_trends() -> List[Dict[str, Any]]:
         WHERE COALESCE(p.sector, s.sector, m.sector, 'Unclassified') != 'None'
           AND COALESCE(p.sector, s.sector, m.sector, 'Unclassified') != ''
           AND COALESCE(p.quote_type, s.quote_type, 'EQUITY') = 'EQUITY'
+          AND q.close_price IS NOT NULL
         GROUP BY 1, 2
         ORDER BY 1 ASC, 4 DESC
         """
@@ -313,6 +315,7 @@ def get_dividend_harvest_setups(
         WHERE s.dividend_yield >= ?
           AND s.composite_score >= ?
           AND s.ex_dividend_date >= ?
+          AND q.close_price IS NOT NULL
         ORDER BY s.composite_score DESC
         LIMIT 500
         """
