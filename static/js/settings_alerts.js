@@ -124,7 +124,7 @@ async function loadDipRadarMonitors() {
         const data = await resp.json();
         const monitors = data.monitors || [];
         if (monitors.length === 0) {
-            container.innerHTML = '<p style="color:#888;font-size:13px;">No tickers armed for today\'s session.</p>';
+            container.innerHTML = '<p style="color:#888;font-size:13px;">No Dip Radar monitors are running.</p>';
             return;
         }
         container.innerHTML = monitors.map(m => `

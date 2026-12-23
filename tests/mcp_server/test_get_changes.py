@@ -252,6 +252,35 @@ class TestSignalFlips:
             f"Signal history starts on {day(5)} for 1 of 3 tickers, so their change covers 5 days"
         ]
 
+    @pytest.mark.parametrize("tracked_offset, first_offset, stamped, expected", [
+        (3, 3, True, True), (3, 4, True, True), (3, 3, False, True), (7, 6, False, True), (9, 3, True, False), (6, 0, True, False), (0, 6, True, False),
+    ], ids=["added", "session before the add", "first trade", "first day of the window", "followed before the window", "scored too late", "scored long before the add"])
+    def test_a_late_history_of_a_ticker_added_in_the_window_is_expected(self, mcp_client, book, monkeypatch, tracked_offset, first_offset, stamped, expected):
+        score("ZZCHA", 8, 40, "Hold")
+        score("ZZCHA", 0, 71, "Buy")
+        score("ZZCHB", first_offset, 40, "Hold")
+        if first_offset:
+            score("ZZCHB", 0, 45, "Hold")
+        since = stamp(tracked_offset) if stamped else day(tracked_offset)
+        monkeypatch.setattr("mcp_server.tools.get_changes.get_tracked_since", lambda tickers: {t: since for t in tickers})
+        answer = changes(mcp_client)
+        line = f"Signal history starts on {day(first_offset)} for 1 of 2 tickers"
+        assert [x for x in answer["expected"] if line in x] == ([f"{line} (added in this period), so their change covers {first_offset} days"] if expected else [])
+        assert any(line in x for x in answer["missing"]) is not expected
+
+    @pytest.mark.parametrize("tracked_offset, listed", [(1, "expected"), (20, "missing")])
+    @pytest.mark.parametrize("scored", [True, False], ids=["one score", "no score"])
+    def test_a_ticker_added_days_ago_with_one_score_or_none_is_expected(self, mcp_client, book, monkeypatch, scored, tracked_offset, listed):
+        score("ZZCHA", 8, 40, "Hold")
+        score("ZZCHA", 0, 71, "Buy")
+        if scored:
+            score("ZZCHB", 0, 45, "Hold")
+        monkeypatch.setattr("mcp_server.tools.get_changes.get_portfolio_watchlist_tickers", lambda: ["ZZCHA", "ZZCHB"])
+        monkeypatch.setattr("mcp_server.tools.get_changes.get_tracked_since", lambda tickers: {t: stamp(tracked_offset) for t in tickers})
+        answer = changes(mcp_client)
+        found = {part: [x for x in answer[part] if "Signal" in x and "ZZCHB" in x] for part in ("expected", "missing")}
+        assert len(found.pop(listed)) == 1 and not any(found.values())
+
     def test_flips_are_capped_by_the_largest_score_change_with_totals_and_pairs(self, mcp_client, book, monkeypatch):
         monkeypatch.setattr("mcp_server.tools.get_changes.MCP_CHANGES_FLIPS_MAX_ROWS", 2)
         for ticker, start, start_signal, end, end_signal in (
@@ -261,7 +290,7 @@ class TestSignalFlips:
             score(ticker, 0, end, end_signal)
         flips = part(mcp_client, "signal_flips")
         assert flips["flips_total"] == 4 and flips["flips_truncated"] is True
-        assert flips["note"] == "Showing 2 of 4 flips; call with a smaller days for the rest"
+        assert flips["note"] == "Showing 2 of 4 flips, the largest score changes; flip_pairs counts them all"
         assert [f["ticker"] for f in flips["flips"]] == ["ZZCHB", "ZZCHC"]
         assert flips["flip_pairs"] == {"Hold->Buy": 2, "Buy->Hold": 1, "Hold->Sell": 1}
         assert list(flips["flip_pairs"]) == ["Hold->Buy", "Buy->Hold", "Hold->Sell"]
@@ -318,7 +347,7 @@ class TestBuyRecommendationFlips:
             buy_rec(ticker, 0, False, end)
         part_ = part(mcp_client, "buy_recommendation_flips")
         assert part_["confluence_total"] == 4 and part_["confluence_truncated"] is True
-        assert part_["note"] == "Showing 2 of 4 confluence changes; call with a smaller days for the rest"
+        assert part_["note"] == "Showing 2 of 4 confluence changes, reversals first; confluence_pairs counts them all"
         assert [c["ticker"] for c in part_["confluence_changes"]] == ["ZZCHC", "ZZCHD"]
         assert part_["confluence_pairs"] == {"Bearish->Bullish": 1, "Bullish->Bearish": 1, "Bullish->none": 1, "none->Bullish": 1}
 
@@ -569,7 +598,7 @@ class TestWatchlistAndTargets:
             self._record("watchlist_add", f"ZZCH{index}", "dashboard")
         part_ = part(mcp_client, "watchlist_and_targets")
         assert len(part_["rows"]) == MCP_CHANGES_LOG_MAX_ROWS and part_["truncated"] is True
-        assert part_["note"] == f"Showing the newest {MCP_CHANGES_LOG_MAX_ROWS}; more matched; call with a smaller days for the rest"
+        assert part_["note"] == f"Showing the newest {MCP_CHANGES_LOG_MAX_ROWS} changes; older ones in the window are not listed"
 
 
 class TestTransactions:
@@ -608,7 +637,7 @@ class TestTransactions:
             conn.commit()
             conn.close()
         assert len(part_["rows"]) == 2 and part_["truncated"] is True
-        assert part_["note"] == "Showing the newest 2; more matched; call with a smaller days for the rest"
+        assert part_["note"] == "Showing the newest 2 transactions; older ones in the window are not listed"
 
     def test_a_treasury_bill_ledger_row_is_included(self, mcp_client, book):
         trading = create_account("ZZChTbill", "GBP", initial_cash=5000.0)

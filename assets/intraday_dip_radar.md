@@ -169,7 +169,7 @@ Under a normal distribution, a value 3σ above the mean has a probability of ~0.
 ```
 User opens stock detail page
     → "Dip Radar" panel visible (collapsed)
-    → User checks "Monitor [TICKER] for today's session"
+    → User picks the number of days and checks "Monitor [TICKER]"
         → POST /api/intraday-monitor/add
         → Row inserted: intraday_monitors(ticker, date_added=today, expire_date, is_active=1)
         → alert_state(engine='dip_radar', ticker, armed=1)

@@ -3,7 +3,8 @@ import os
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.request_state import RequestStateSecurity
-from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from mcp.server.subscriptions import InMemorySubscriptionBus, ListenHandler
+from mcp.types import CallToolResult, SubscriptionsListenRequestParams, TextContent, ToolAnnotations
 from mcp_types.version import is_version_at_least
 from pydantic import ValidationError
 
@@ -112,6 +113,7 @@ class _Server(MCPServer):
         return result
 
 
+_subscriptions = InMemorySubscriptionBus()
 server = _Server(
     "MCP Server",
     instructions=(
@@ -144,8 +146,19 @@ server = _Server(
         "research_tickers fetches its data on demand (it writes only shared data caches; limits in Settings); research only tickers the question needs."
     ),
     extensions=[Skills(), Tasks()],
+    subscriptions=_subscriptions,
     request_state_security=RequestStateSecurity(keys=[os.urandom(32)], bind_principal=_state_principal),
 )
+
+# The SDK keeps the handler it registers for itself private, so the server's own takes its place: a restart must be able to end the streams.
+_listen_streams = ListenHandler(_subscriptions)
+server._lowlevel_server.add_request_handler("subscriptions/listen", SubscriptionsListenRequestParams, _listen_streams)
+
+
+def end_listen_streams() -> None:
+    """Ends every open subscriptions/listen stream with its final result; clients hold one for minutes to hours, and a restart would otherwise wait the whole graceful-shutdown window for them."""
+    _listen_streams.close()
+
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)

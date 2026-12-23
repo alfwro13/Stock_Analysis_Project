@@ -23,7 +23,7 @@ from data_sources import router
 from data_sources.types import Dataset
 
 from .. import freshness, research
-from ..envelope import COMPOSITE_SCORE_UNITS, DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, rounded_fields, split_units, without_null_keys
+from ..envelope import COMPOSITE_SCORE_UNITS, DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, rounded_fields, split_units, without_null_keys
 from ..prices import extended_part, cached_price, shown_times
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
@@ -72,7 +72,7 @@ _UNITS = {
     "extended_hours": "pre- or post-market price in price.currency and change_pct versus the regular close, never mixed into price; omitted outside extended hours and always for LSE. as_of is the tick's own UTC time (Yahoo preMarketTime / postMarketTime), null when Yahoo sent none; there is no stale flag, so compare as_of with the envelope clock (a thin name's last print can be old)",
     "trend": "trend_50d/trend_200d: the direction of the SMA itself, UP when it is above its level 21 trading days earlier, else DOWN; not the price against the SMA, so compare price with sma_50/sma_200; null when the SMA or price is missing or the SMA has under 21 days. SMAs, 52-week range and atr_stop_loss in price.currency",
     "technicals": "rsi_14 0-100; macd, macd_signal, macd_hist in price units; atr_pct, hist_vol_20, mom_* and rel_strength_* are fractions (0.05 = 5%); volume in shares; close_price is the quant scan's daily close",
-    "signals": f"overall_signal and composite_score: the nightly System Verdict and its {COMPOSITE_SCORE_UNITS}; trap_phase: current Market Trap & Recovery Monitor phase, left out when NEUTRAL or not scanned",
+    "signals": f"overall_signal and composite_score: the nightly System Verdict and its {COMPOSITE_SCORE_UNITS}; trap_phase: current Market Trap & Recovery Monitor phase, left out when NEUTRAL or not scanned; trap_phase_as_of: when that scan ran (UTC), beside trap_phase only",
     "valuation": f"trailing_pe, forward_pe, price_to_book, price_to_sales, beta are ratios; peter_lynch_peg is {PEG_UNITS}; dividend_yield, short_interest, institutional_ownership are fractions; target_price is the analyst mean target in price.currency; ex_dividend_date YYYY-MM-DD",
     "fundamentals": f"roe, profit_margin, revenue_growth are fractions (0.15 = 15%); debt_to_equity: {DEBT_TO_EQUITY_UNITS}; current_ratio a ratio; free_cash_flow, operating_cash_flow in extra.financial_currency",
     "fundamentals.extra": "cached Yahoo company dump: market_cap in the quote currency's major unit (GBP for a GBp quote); eps, free_cash_flow, total_debt, total_cash, net_cash in financial_currency; roa, earnings_growth, insider_ownership, payout_ratio fractions; quick_ratio a ratio; average_volume in shares; null when not cached",
@@ -302,8 +302,8 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
         missing.append("No stock_signals or quant_signals data yet: trend, technicals, signals, valuation, fundamentals, reverse DCF, forensic scores, ML values and earnings are null")
     if covered:
         tracked_since = get_tracked_since([ticker]).get(ticker)
-        signals = dated_part(signals_epoch, without_null_keys(
-            rounded_fields({"overall_signal": row["overall_signal"], "composite_score": row["composite_score"], "trap_phase": None if row["trap_phase"] == "NEUTRAL" else row["trap_phase"]}, _PLACES), ("trap_phase",)))
+        trap = {} if row["trap_phase"] in (None, "NEUTRAL") else {"trap_phase": row["trap_phase"], "trap_phase_as_of": iso_from_stored_utc(row["trap_scan_ts"])}
+        signals = dated_part(signals_epoch, rounded_fields({"overall_signal": row["overall_signal"], "composite_score": row["composite_score"], **trap}, _PLACES))
         valuation = dated_part(signals_epoch, _valuation(row))
         fundamentals = dated_part(signals_epoch, _fundamentals(row))
         forensic_epoch = parse_utc_epoch(row["forensic_last_updated"]) or None

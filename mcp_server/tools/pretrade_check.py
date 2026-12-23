@@ -16,7 +16,7 @@ from universe.reverse_dcf_engine import get_reverse_dcf_values, main_view
 from utils import clean_display_text, normalize_ticker
 from risk.xray_engine import XRayScopeUnavailable
 
-from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, date_epoch, envelope, split_units
+from ..envelope import FRACTION_PLACES, NIGHTLY_STALE_AFTER_SECONDS, date_epoch, envelope, rounded, split_units
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope, trading_accounts, valid_ticker
 from ..server import READ_ONLY, can_ask_form, server
 from .get_heat_index import heat_summary
@@ -83,7 +83,7 @@ def _reverse_dcf_context(ticker: str) -> tuple:
     row = get_reverse_dcf_values([ticker]).get(ticker)
     if row is None:
         return None, None
-    context = {key: row[key] for key in ("implied_fcf_cagr", "expectation_gap", "verdict", "status")}
+    context = {key: rounded(row[key], FRACTION_PLACES) for key in ("implied_fcf_cagr", "expectation_gap", "verdict", "status")}
     if row["long_term_verdict"] is not None:
         context["long_term_verdict"] = row["long_term_verdict"]
     return context, _DCF_NOTES.get(main_view(row)["verdict"])

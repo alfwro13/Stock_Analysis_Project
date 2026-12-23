@@ -2084,15 +2084,15 @@ CARDS = [
         "term_key": "session-scoped-monitoring",
         "section_id": "dip-radar",
         "term_title": "Session-Scoped Monitoring",
-        "question": "Why must Dip Radar be manually activated per ticker rather than scanning continuously?",
+        "question": "Why must Dip Radar be activated per ticker rather than scanning continuously?",
         "answer": "Continuous scanning of thousands of tickers would generate enormous, mostly noisy alert volumes",
         "distractors": [
             "The exchange only allows 5-minute scans for pre-approved tickers",
             "It reduces the Yahoo Finance data fetch cost to zero",
             "Manual activation is required by financial regulation",
         ],
-        "explanation": """<p>Dip Radar is <em>not</em> a persistent background scanner that runs continuously on all stocks. It must be explicitly activated per ticker from the stock detail page. Once activated, it monitors that ticker every 5 minutes during market hours and automatically deactivates at market close (16:05 ET, adjusted for the ticker's exchange).</p>
-<p>This design is intentional. Running continuous intraday scans on thousands of tickers simultaneously would generate enormous alert volumes — most of them noise. By requiring manual activation per ticker, the system becomes a precision tool: you identify stocks you want to watch for intraday entry opportunities (perhaps because overnight analysis identified them as interesting setups), activate Dip Radar on them, and then the system monitors for the specific combination of exhaustion signals while you are away from the screen.</p>
+        "explanation": """<p>Dip Radar is <em>not</em> a persistent background scanner that runs continuously on all stocks. A monitor must be started per ticker: on its Stock Detail page, on the Dip Radar page, or by an assistant over MCP. It scans that ticker every 2 minutes during market hours and ends automatically at 16:05 ET (adjusted for the ticker's exchange) on its last day.</p>
+<p>This design is intentional. Running continuous intraday scans on thousands of tickers simultaneously would generate enormous alert volumes — most of them noise. By requiring activation per ticker, the system becomes a precision tool: you identify stocks you want to watch for intraday entry opportunities (perhaps because overnight analysis identified them as interesting setups), activate Dip Radar on them, and then the system monitors for the specific combination of exhaustion signals while you are away from the screen.</p>
 <p>The deduplication system (the <code>alert_state</code> table) ensures that once an alert fires at a high score level, the same ticker does not generate repeated alerts for the same signal event — it is armed once per session, fires once when the threshold is crossed, then disarms for that session. This prevents alert fatigue from a single sustained dip generating dozens of notifications.</p>""",
     },
     {

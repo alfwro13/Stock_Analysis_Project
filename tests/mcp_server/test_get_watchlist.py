@@ -292,6 +292,15 @@ class TestRows:
         unit = _watchlist(mcp_client)["units"]["trend_50d/trend_200d"]
         assert "21 trading days earlier" in unit and "sma_50/sma_200 from get_ticker_snapshot" in unit and "price is above" not in unit
 
+    def test_a_neutral_trap_phase_is_null(self, mcp_client, watchlist):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE trap_monitor_results SET phase = 'NEUTRAL' WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        assert _row(_watchlist(mcp_client), HELD)["trap_phase"] is None
+
     def test_signals_come_from_the_page_rows_in_documented_units(self, mcp_client, watchlist):
         row = _row(_watchlist(mcp_client), HELD)
         assert (row["name"], row["sector"], row["currency"]) == ("Held Corp", "Technology", "GBp")

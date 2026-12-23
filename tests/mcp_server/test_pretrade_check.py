@@ -163,6 +163,11 @@ class TestReverseDcf:
         assert body["verdict"] == "warn" and data["missing"] == []
         assert "equity-based" in tool_units(mcp_client, "pretrade_check")["reverse_dcf"] and "fraction points" in tool_units(mcp_client, "pretrade_check")["reverse_dcf"]
 
+    def test_the_growth_figures_are_rounded(self, mcp_client):
+        self._store("Reasonable", implied=0.23192265580713672, gap=0.05119999)
+        context = self._buy(mcp_client)["data"]["reverse_dcf"]
+        assert (context["implied_fcf_cagr"], context["expectation_gap"]) == (0.2319, 0.0512)
+
     @pytest.mark.parametrize("verdict", ["Reasonable", "Priced for Decline", None])
     def test_other_verdicts_carry_no_note(self, mcp_client, verdict):
         self._store(verdict, status="ok" if verdict else "negative_fcf", implied=None if verdict is None else 0.1, gap=None)
