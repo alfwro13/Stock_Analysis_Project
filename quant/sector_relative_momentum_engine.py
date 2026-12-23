@@ -16,7 +16,7 @@ from helpers.price_history_helpers import load_daily_close, session_window_retur
 from quant.indicators import lasting_price_jumps, looks_like_unadjusted_split
 from reports.reports_engine import get_listing_labels
 from time_engine import parse_stored_utc
-from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, is_missing_sector, normalize_currency_bucket
+from utils import ignored_tickers_set, is_excluded_from_yahoo_fetch, is_missing_sector, normalize_currency_bucket, normalize_ticker
 
 # GUI name: "Sector-Relative Momentum". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
@@ -175,7 +175,11 @@ def _save(rows: list[dict]) -> None:
 
 def run_sector_relative_momentum() -> dict:
     """Ranks every eligible equity in the stock_signals peer pool against its sector x currency cohort over each window; persists scored rows for the whole pool and unavailable-reason rows only for Portfolio/Watchlist tickers and unadjusted splits (else a ticker's earlier scored row would stay its latest and keep its rank)."""
+    from quant.quant_signals import QuantEngine
+
     computed_at = _now_str()
+    # A ticker outside it keeps its last stored bars; enough of them would hold a cohort's calendar on an old date.
+    scope = QuantEngine._scan_scope()
     ignored = ignored_tickers_set(load_config())
     display = set(get_portfolio_watchlist_tickers())
 
@@ -192,7 +196,7 @@ def run_sector_relative_momentum() -> dict:
     for ticker in display - set(signal_rows):
         unavailable[ticker] = ("no_metadata", None, None)
     for ticker, row in signal_rows.items():
-        if is_excluded_from_yahoo_fetch(ticker, ignored):
+        if is_excluded_from_yahoo_fetch(ticker, ignored) or (scope is not None and normalize_ticker(ticker) not in scope and ticker not in display):
             continue
         status = _classify(row)
         if status != STATUS_OK:

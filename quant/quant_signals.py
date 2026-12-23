@@ -887,11 +887,11 @@ class QuantEngine:
 
     @staticmethod
     def _scan_scope() -> Optional[set]:
-        """Every ticker a feature reads a score for; a stored file outside it is a leftover that must not seed stock_signals again. None (nothing is skipped) when the Market Universe is unreadable or empty."""
+        """Every ticker a feature reads a score for; a stored file outside it is a leftover that must not seed stock_signals again. Follows FREETRADE_ONLY_MODE like the nightly technicals, so a ticker's score and technicals share one date; before the first Freetrade sync flags anything it is every listing. None (nothing is skipped) when the Market Universe is unreadable or empty."""
         from data_engine import DataEngine  # data_engine -> daily_history_writer -> ops.price_repair_engine imports this module
         from universe.profile_engine import protected_tickers
 
-        universe = {normalize_ticker(t) for t in get_universe_tickers(include_non_freetrade=True)}
+        universe = {normalize_ticker(t) for t in get_universe_tickers() or get_universe_tickers(include_non_freetrade=True)}
         if not universe:
             return None
         nightly = DataEngine().get_all_tickers()
@@ -920,13 +920,15 @@ class QuantEngine:
             else:
                 skipped[kind].append(ticker)
         for kind, reason in (
-            ("orphan", "belongs to no Market Universe, held, watched, traded or Markets-page ticker"),
+            ("orphan", "belongs to no Market Universe ticker in scope (Freetrade listings only in Freetrade Only Mode) and to no held, watched, traded or Markets-page ticker"),
             ("not_bars", "is not daily OHLCV bars"),
             ("empty", "has no valid Close"),
         ):
             if skipped[kind]:
-                logger.info("Quant scan skipped %d file(s) whose stored history %s: %s",
-                            len(skipped[kind]), reason, ", ".join(sorted(skipped[kind])))
+                names = sorted(skipped[kind])
+                more = f" and {len(names) - 50} more" if len(names) > 50 else ""
+                logger.info("Quant scan skipped %d file(s) whose stored history %s: %s%s",
+                            len(names), reason, ", ".join(names[:50]), more)
         log_price_to_book_replacements()
         logger.info("Analysis Complete. Master Database is fully updated.")
 

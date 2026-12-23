@@ -80,10 +80,10 @@ def _seed_stock_signal(conn, ticker, div_yield=0.04, ex_date=None,
         "INSERT OR REPLACE INTO stock_signals "
         "(ticker, dividend_yield, ex_dividend_date, composite_score, quote_type, "
         " roe, profit_margin, debt_to_equity, revenue_growth, current_ratio, "
-        " trailing_pe, forward_pe, fifty_two_week_low, peter_lynch_peg) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        " trailing_pe, forward_pe, fifty_two_week_low, peter_lynch_peg, last_updated) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (ticker, div_yield, ex_date, score, quote_type,
-         0.20, 0.15, 50.0, 0.20, 2.0, 18.0, 20.0, 85.0, 0.5),
+         0.20, 0.15, 50.0, 0.20, 2.0, 18.0, 20.0, 85.0, 0.5, FRESH_DATE),
     )
 
 
@@ -93,9 +93,9 @@ class TestGarpMarketCapFloor:
     def _seed(self, conn, ticker, market_cap):
         _seed_universe(conn, ticker)
         conn.execute(
-            "INSERT OR REPLACE INTO stock_signals (ticker, quote_type, peter_lynch_peg, revenue_growth, roe, forward_pe, market_cap) "
-            "VALUES (?, 'EQUITY', 0.5, 0.3, 0.3, 20.0, ?)",
-            (ticker, market_cap),
+            "INSERT OR REPLACE INTO stock_signals (ticker, quote_type, peter_lynch_peg, revenue_growth, roe, forward_pe, market_cap, last_updated) "
+            "VALUES (?, 'EQUITY', 0.5, 0.3, 0.3, 20.0, ?, ?)",
+            (ticker, market_cap, FRESH_DATE),
         )
 
     def test_null_market_cap_is_excluded_and_a_cap_above_the_floor_is_included(self):
@@ -357,9 +357,9 @@ class TestStaleQuantRowsLeaveReports:
                 _seed_universe(conn, t)
                 _seed_quant_signal(conn, t, close=77.0, day=day)
                 conn.execute(
-                    "INSERT OR REPLACE INTO stock_signals (ticker, quote_type, peter_lynch_peg, revenue_growth, roe, forward_pe, market_cap) "
-                    "VALUES (?, 'EQUITY', 0.5, 0.3, 0.3, 20.0, 5e9)",
-                    (t,),
+                    "INSERT OR REPLACE INTO stock_signals (ticker, quote_type, peter_lynch_peg, revenue_growth, roe, forward_pe, market_cap, last_updated) "
+                    "VALUES (?, 'EQUITY', 0.5, 0.3, 0.3, 20.0, 5e9, ?)",
+                    (t, FRESH_DATE),
                 )
             conn.commit()
         finally:
@@ -381,6 +381,21 @@ class TestStaleQuantRowsLeaveReports:
         rows = {r["ticker"]: r for r in get_quality_compounders() if r["ticker"].startswith("TSTSTALE_")}
         assert rows["TSTSTALE_QFRESH"]["close_price"] == 55.0
         assert rows["TSTSTALE_QOLD"]["close_price"] is None
+
+    @pytest.mark.parametrize("report", [get_quality_compounders, get_garp_tenbaggers], ids=lambda f: f.__name__)
+    def test_a_ticker_the_nightly_run_stopped_covering_is_left_out(self, report):
+        conn = database.get_connection()
+        try:
+            for t, day in (("TSTSTALE_SFRESH", FRESH_DATE), ("TSTSTALE_SOLD", STALE_DATE)):
+                _seed_universe(conn, t)
+                _seed_stock_signal(conn, t)
+                conn.execute("UPDATE market_universe SET is_index = 1 WHERE ticker = ?", (t,))
+                conn.execute("UPDATE stock_signals SET market_cap = 5e9, last_updated = ? WHERE ticker = ?", (f"{day} 23:00:00", t))
+            conn.commit()
+        finally:
+            conn.close()
+        found = {r["ticker"] for r in report()}
+        assert "TSTSTALE_SFRESH" in found and "TSTSTALE_SOLD" not in found
 
 
 class TestListingLabels:

@@ -578,8 +578,10 @@ class TestDueFundamentalsTickers:
              patch.object(engine, "load_blacklist", return_value=set()), \
              patch.object(engine, "ignored_tickers_set", return_value=set()):
             due = engine._due_fundamentals_tickers({"INDEXED", "HELD", "OTHER"})
+            without_index = engine._due_fundamentals_tickers({"HELD", "OTHER"})
 
         assert sorted(due) == ["HELD", "INDEXED"]
+        assert without_index == ["HELD"]
 
 
 class TestFreshnessBucket:
@@ -625,6 +627,16 @@ class TestFundamentalsFreshness:
     @staticmethod
     def _row(result, key):
         return next(r for r in result["rows"] if r["key"] == key)
+
+    def test_an_index_ticker_outside_the_scan_scope_is_not_counted(self, freshness):
+        freshness.index = ["IDX", "NOTLISTED"]
+        freshness.scope = {"IDX"}
+        _write_aged_dump(freshness.dir, "IDX", {}, 1)
+
+        result = freshness.call()
+
+        assert self._row(result, "index")["tickers"] == 1
+        assert self._row(result, "index")["status"] == "green"
 
     def test_groups_count_each_ticker_once_and_drop_blacklisted_and_ignored(self, freshness):
         freshness.pw = ["HELD", "BOTH", "BLACK"]
