@@ -1,7 +1,7 @@
 from typing import Any, Optional
 
 from accounts import portfolio_metrics_engine
-from accounts.accounts_engine import newest_quote_epoch, oldest_quote_epoch, quote_epochs
+from accounts.accounts_engine import newest_quote_time, oldest_quote_epoch, quote_times
 from constants import MCP_WEEK_CHANGE_SESSIONS, MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
 from db.helpers import get_alert_signal_rows
 from helpers.price_history_helpers import LAGGING_PRICE_MAX_BARS, session_window_change_pct
@@ -33,7 +33,7 @@ _HOLDING_UNITS = {
     "overall_signal/composite_score": f"System Verdict and its {COMPOSITE_SCORE_UNITS}",
     "position_targets": "low_limit (buy) and high_limit (sell) Position Target prices in market_price_currency (GBp = pence); each limit and the whole key omitted when unset; change_position_target sets or clears them",
     "priced_at_cost": "present (true) only when no usable price or FX rate exists; market_value, gain_value, gain_pct and allocation_pct are then left out",
-    "market_price_as_of": "UTC time of the quote behind market_price; left out for Treasury Bills, Pension and unpriced tickers",
+    "market_price_as_of": "UTC time the price was made (fetch time if unknown); left out for Treasury Bills, Pension and unpriced tickers",
     "as_of": f"newest quote behind the prices (Treasury Bills and mutual funds aside). stale judges each quote on its own exchange (open: within {MCP_HELD_QUOTE_FLOOR_SECONDS // 60} minutes; closed: at or after its last close); behind quotes are fetched first with a {MCP_QUOTE_REFRESH_WAIT_SECONDS}-second wait, so behind means that fetch had not finished or the exchange just opened, never the oldest quote across exchanges",
 }
 
@@ -121,8 +121,8 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
     stale = stale_holding_tickers(rows)
     tickers = sorted({r["ticker"] for r in rows})
     return envelope(
-        {"account": scope, **_holdings_data(rows, week, reverse_dcf, quote_epochs(tickers), get_alert_signal_rows(tickers))},
-        as_of=newest_quote_epoch(tickers, skip_daily_priced=True),
+        {"account": scope, **_holdings_data(rows, week, reverse_dcf, quote_times(tickers), get_alert_signal_rows(tickers))},
+        as_of=newest_quote_time(tickers),
         freshness_as_of=oldest_quote_epoch(tickers, skip_daily_priced=True),
         units=_INLINE_UNITS,
         missing=missing,

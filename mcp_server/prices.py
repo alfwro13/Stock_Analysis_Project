@@ -35,16 +35,17 @@ def _pulse_extended(row: dict) -> Optional[dict]:
 
 
 def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = None) -> Optional[tuple]:
-    """(price part, extended-hours part, epoch of the quote) from the shared caches, or None when neither holds a price. pulse is a get_all_cached_pulse() result a caller already loaded."""
+    """(price part, extended-hours part, epoch the quote was fetched) from the shared caches, or None when neither holds a price. pulse is a get_all_cached_pulse() result a caller already loaded."""
     cached = (get_all_cached_pulse() if pulse is None else pulse).get(ticker)
     if cached and cached["price"]:
         epoch = cached["price_as_of"]
+        made = cached["quote_time"] or epoch
         day_change, day_change_pct = cached["change_pts"], cached["change_pct"]
         if cached["used_fallback"]:
             day_change, day_change_pct = last_session_change(ticker, cached["price"]) or (None, None)
         return {
             "value": rounded(cached["price"], PRICE_PLACES), "currency": currency, "source": "nightly_price" if cached["used_fallback"] else cached["quote_source"] or "shared_cache",
-            "as_of": None if epoch is None else iso_utc(epoch), "stale": cached["is_stale"],
+            "as_of": None if made is None else iso_utc(made), "stale": cached["is_stale"],
             "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
         }, _pulse_extended(cached), epoch
 

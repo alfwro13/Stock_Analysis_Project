@@ -146,7 +146,7 @@ def _snapshot_extended(snapshot: dict) -> Optional[dict]:
 
 
 def _price(ticker: str, currency: Optional[str], missing: list) -> tuple:
-    """(price part, extended-hours part, epoch of the quote): shared cache first, one live Yahoo quote only when no cached price exists."""
+    """(price part, extended-hours part, epoch the quote was fetched): shared cache first, one live Yahoo quote only when no cached price exists."""
     cached = cached_price(ticker, currency)
     if cached:
         if cached[0]["day_change"] is None:
@@ -160,11 +160,11 @@ def _price(ticker: str, currency: Optional[str], missing: list) -> tuple:
     snapshot = fetched.value
     upsert_live_price(ticker, ticker, snapshot["regular_price"], snapshot["regular_previous_close"], source=fetched.source,
                       quote_time=snapshot.get("regular_market_time"))
-    now = time.time()
+    now, made = time.time(), snapshot.get("regular_market_time")
     day_change, day_change_pct = regular_change_from_snapshot(snapshot, ticker) or (None, None)
     return {
         "value": rounded(snapshot["regular_price"], PRICE_PLACES), "currency": currency, "source": f"{fetched.source}_live",
-        "as_of": iso_utc(now), "stale": False,
+        "as_of": iso_utc(made or now), "stale": False,
         "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
         "previous_close": rounded(snapshot["regular_previous_close"], PRICE_PLACES), "market_state": snapshot["market_state"],
     }, _snapshot_extended(snapshot), now
