@@ -222,3 +222,32 @@ class TestWriters:
         _upsert_fundamentals(US, CURRENT)
         row, sources = self._stored()
         assert row["beta"] is None and row["analyst_rating"] == "NONE" and sources == {}
+
+
+class TestFiftyTwoWeekRange:
+    def _resolve(self, tmp_path, low, high, days=400, age=0):
+        index = pd.bdate_range(end=datetime.now(timezone.utc).date() - timedelta(days=age), periods=days)
+        pd.DataFrame({"Low": 16.4, "High": 21.0}, index=index).to_parquet(tmp_path / "LCJP.L.parquet")
+        with patch("data_sources.fundamentals.HISTORICAL_DIR", tmp_path):
+            found = resolve_fundamentals("LCJP.L", {**CURRENT, "fiftyTwoWeekLow": low, "fiftyTwoWeekHigh": high}, "ETF", "GBP")
+        return found["fifty_two_week_low"].value, found["fifty_two_week_high"].value
+
+    def test_a_figure_far_outside_the_cleaned_bars_is_replaced(self, tmp_path):
+        assert self._resolve(tmp_path, 0.16, 3962.37) == (16.4, 21.0)
+
+    def test_yahoos_own_figures_are_kept_when_they_are_close(self, tmp_path):
+        assert self._resolve(tmp_path, 16.5, 21.6) == (16.5, 21.6)
+
+    def test_a_range_narrower_than_the_bars_is_yahoos(self, tmp_path):
+        assert self._resolve(tmp_path, 19.0, 20.0) == (19.0, 20.0)
+
+    @pytest.mark.parametrize("low, high", [(100.0, 200.0), (1.0, 2.0), (19.0, 10.0)])
+    def test_a_low_above_the_high_is_never_stored(self, tmp_path, low, high):
+        assert self._resolve(tmp_path, low, high) == (16.4, 21.0)
+
+    @pytest.mark.parametrize("bars", [{"days": 60}, {"age": 30}])
+    def test_a_short_or_old_history_cannot_overrule_yahoo(self, tmp_path, bars):
+        assert self._resolve(tmp_path, 16.5, 3962.37, **bars) == (16.5, 3962.37)
+
+    def test_a_zero_is_a_missing_figure(self, tmp_path):
+        assert self._resolve(tmp_path, 0.0, 21.0) == (None, 21.0)

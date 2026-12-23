@@ -1388,7 +1388,7 @@ FULL_WEEK = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04
 
 def test_universe_history_asks_again_with_repair_for_us_tickers_that_lack_sessions(tmp_path, universe_notify):
     """A session Yahoo leaves out of one ticker comes back as a row without a Close when another ticker of the batch has it."""
-    full, gappy = _ohlcv(FULL_WEEK, [10.0, 11.0, 12.0, 13.0, 14.0]), _ohlcv(FULL_WEEK, [10.0, 11.0, float("nan"), float("nan"), 14.0])
+    full, gappy = _ohlcv(FULL_WEEK, [10.0, 11.0, 12.0, 13.0, 14.0]), _ohlcv(FULL_WEEK, [10.0, 11.0, float("nan"), float("nan"), 12.0])
     lacking = {"LARK", "EURUSD=X", "^GSPC", "VOD.L"}
 
     calls = _universe_download(tmp_path, ["AAPL", "EURUSD=X", "LARK", "VOD.L", "^GSPC"],

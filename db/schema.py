@@ -4059,6 +4059,19 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to drop off-scale bars from stored daily-history bars: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'stored_bar_off_scale_traded'")
+        if cursor.fetchone() is None:
+            conn.commit()
+            from ops.price_repair_engine import clean_stored_bar_artifacts
+            rewritten = clean_stored_bar_artifacts(HISTORICAL_DIR)
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('stored_bar_off_scale_traded')")
+            conn.commit()
+            if rewritten:
+                logger.info("[MIGRATION] Dropped off-scale traded bars from %d stored daily-history file(s) and rebuilt their quant_signals rows.", rewritten)
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to drop off-scale traded bars from stored daily-history bars: %s", e)
+
+    try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'position_targets_follow_positions'")
         if cursor.fetchone() is None:
             conn.commit()
