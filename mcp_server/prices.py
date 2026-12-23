@@ -8,6 +8,7 @@ from helpers.cache_refresh_helpers import submit_cache_refresh
 from config import load_config
 from constants import MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
 from db.helpers import get_mutual_fund_tickers
+from markets.live_price_stream import STREAM
 from markets.market_pulse import QuoteSessionJudge, get_all_cached_pulse, is_price_fresh
 from markets.market_pulse_write import fetch_and_save_pulse
 from helpers.price_history_helpers import last_session_change
@@ -92,6 +93,11 @@ def stale_holding_tickers(rows: list) -> list:
 
 def _fetch_quotes(tickers: list, wait_seconds: int) -> bool:
     return fetch_and_save_pulse(tickers, wait_seconds=wait_seconds)
+
+
+def use_live_prices() -> None:
+    """Called before a tool reads prices: on demand, it opens the Live Price Stream and waits a few seconds for its first prices."""
+    STREAM.await_first_prices()
 
 
 def refresh_behind_quotes(stale: list, purpose: str, wait_seconds: int) -> bool:

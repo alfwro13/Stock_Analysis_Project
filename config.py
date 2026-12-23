@@ -10,7 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from constants import (
-    DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_LIMIT_DEFAULTS, FINVIZ_INSIDER_FEED_DEFAULTS, DATA_SOURCE_LIMIT_MAX, DATA_SOURCE_LIMIT_RANGES,
+    DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_LIMIT_DEFAULTS, FINVIZ_INSIDER_FEED_DEFAULTS, LIVE_PRICE_STREAM_MODES, DATA_SOURCE_LIMIT_MAX, DATA_SOURCE_LIMIT_RANGES,
     MCP_OAUTH_ACCESS_TOKEN_SECONDS, MCP_PUBLIC_HOST_MAX_CHARS, MCP_REMOTE_CIDRS_MAX, MCP_REPORTS_PER_HOUR_BOUNDS, MCP_REPORTS_PER_HOUR_DEFAULT, MCP_RESEARCH_LIMIT_BOUNDS, MCP_RESEARCH_LIMIT_DEFAULTS, MCP_TALK_MESSAGES_PER_HOUR_BOUNDS, MCP_TALK_MESSAGES_PER_HOUR_DEFAULT, MCP_WRITE_LIMIT_BOUNDS, MCP_WRITE_LIMIT_DEFAULTS,
 )
 
@@ -111,6 +111,7 @@ DEFAULT_CONFIG = {
     "MCP_RESEARCH_LIMITS": dict(MCP_RESEARCH_LIMIT_DEFAULTS),
     "DATA_SOURCES": {source: dict(limits) for source, limits in DATA_SOURCE_LIMIT_DEFAULTS.items()},
     "FINVIZ_INSIDER_FEED": dict(FINVIZ_INSIDER_FEED_DEFAULTS),
+    "LIVE_PRICE_STREAM": LIVE_PRICE_STREAM_MODES[0],
     "MCP_DASH_MENU": [
         {"question": "Review my portfolio", "playbook": "review_portfolio"},
         {"question": "What changed since last week?", "playbook": "what_changed"},
@@ -851,6 +852,12 @@ def validate_finviz_insider_feed(values) -> dict:
     return {key: values[key] for key in FINVIZ_INSIDER_FEED_DEFAULTS}
 
 
+def validate_live_price_stream(value) -> str:
+    if value not in LIVE_PRICE_STREAM_MODES:
+        raise ValueError("LIVE_PRICE_STREAM must be one of " + ", ".join(LIVE_PRICE_STREAM_MODES))
+    return value
+
+
 def _validate_per_hour(name: str, value, bounds) -> int:
     low, high = bounds
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
@@ -1044,6 +1051,11 @@ def _read_config(signature) -> dict:
             except ValueError as e:
                 print(f"[WARNING] Invalid FINVIZ_INSIDER_FEED in config.json ({e}). Using the default insider feed settings.")
                 merged_config["FINVIZ_INSIDER_FEED"] = dict(FINVIZ_INSIDER_FEED_DEFAULTS)
+            try:
+                merged_config["LIVE_PRICE_STREAM"] = validate_live_price_stream(merged_config["LIVE_PRICE_STREAM"])
+            except ValueError as e:
+                print(f"[WARNING] Invalid LIVE_PRICE_STREAM in config.json ({e}). Using on demand.")
+                merged_config["LIVE_PRICE_STREAM"] = LIVE_PRICE_STREAM_MODES[0]
             if signature is not None:
                 _config_cache = (signature, pickle.dumps(merged_config, pickle.HIGHEST_PROTOCOL))
             return merged_config

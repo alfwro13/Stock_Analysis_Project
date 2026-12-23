@@ -90,6 +90,15 @@ def clear_auth_refusal() -> None:
     health.recovered(SOURCE, (health.KEY_REFUSED,))
 
 
+def refuse_key(reason: str) -> None:
+    """The vendor refused the key, on a request or on the live price stream: nothing is asked with it again."""
+    global _auth_refused
+    _auth_refused = True
+    store.set_auth_failed(SOURCE, store.utc_stamp(datetime.now(timezone.utc)))
+    logger.warning("LSE Data refused the API key (%s); calls stop until a key is saved in Settings or the app restarts", reason)
+    health.report(SOURCE, health.KEY_REFUSED, f"{LABEL} refused the API key ({reason}); its calls stop until a key is saved in Settings → Data Sources.")
+
+
 def _refusal_code(error: requests.HTTPError) -> str:
     try:
         code = json.loads(getattr(error, "error_body", b"") or b"{}").get("code")
@@ -109,7 +118,6 @@ def _retry_after(headers: dict) -> Optional[float]:
 
 def request(path: str, params: dict, *, dataset: str, download: bool = False) -> tuple[str, dict]:
     """One GET on the gate: paced to calls_per_minute, downloads held to concurrent_downloads and refused once today's rows reach rows_per_day (0 = no limit)."""
-    global _auth_refused
     key = api_key()
     if not key:
         raise LseDataError(None, "no-key")
@@ -142,10 +150,7 @@ def request(path: str, params: dict, *, dataset: str, download: bool = False) ->
             else:
                 GATE.record_call(interface, "failed", dataset=dataset)
             if status == 401 or code in AUTH_CODES:
-                _auth_refused = True
-                store.set_auth_failed(SOURCE, store.utc_stamp(datetime.now(timezone.utc)))
-                logger.warning("LSE Data refused the API key (HTTP %s, %s); calls stop until a key is saved in Settings or the app restarts", status, code)
-                health.report(SOURCE, health.KEY_REFUSED, f"{LABEL} refused the API key (HTTP {status if status is not None else 'none'}, {code}); its calls stop until a key is saved in Settings → Data Sources.")
+                refuse_key(f"HTTP {status if status is not None else 'none'}, {code}")
             raise LseDataError(status, code) from None
         except (requests.RequestException, FetchRefused, OSError) as e:
             GATE.record_call(interface, "failed", dataset=dataset)
@@ -494,6 +499,11 @@ ADAPTER = LseDataAdapter()
 def configured() -> bool:
     """Switched on with a key saved; a cooldown or an earlier refusal does not count, so it says whether LSE Data is meant to supply a value."""
     return bool(limits()["enabled"] and api_key())
+
+
+def stream_allowed() -> bool:
+    """The live price stream may connect: configured, and the vendor has not refused the key. A pause of the REST calls does not stop it."""
+    return configured() and not _auth_refused
 
 
 def verify_symbol(ticker: str) -> str:

@@ -32,11 +32,12 @@ from constants import (
     CPU_RESERVED_CORES_MAX,
     DATA_SOURCE_CHECK_FILTER_MAX_CHARS, DEPENDENCY_INSTALL_RESUME_RETRIES, DEPENDENCY_INSTALL_TIMEOUT_SECONDS, GFETCHER_MAX_DELAY_SECONDS, GFETCHER_MAX_PER_TICKER,
     GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_CALL, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS,
-    TIMELINE_OVERRIDES_MAX_CHARS,
+    LIVE_PRICE_STREAM_MODES, TIMELINE_OVERRIDES_MAX_CHARS,
 )
 from db.database import get_connection, get_nextcloud_talk_today, get_ticker_registry, get_ticker_registry_row, upsert_ticker_registry_row, soft_delete_ticker_registry_row
 from accounts.ghostfolio_sync import purge_ghostfolio_files
 from log_config import configure_file_logging as _configure_file_logging, resolve_log_dir
+from markets.live_price_stream import STREAM
 from markets.market_pulse import get_cached_pulse_from_db, proxy_tickers_needing_refresh, registry_tickers_needing_refresh, reload_ticker_registry
 from markets.market_pulse_write import fetch_and_save_pulse
 from markets.market_session_helpers import is_exchange_open
@@ -536,6 +537,7 @@ class SettingsConfig(FiniteModel):
     META_SCORING: Optional[dict] = None
     DATA_SOURCES: Optional[dict] = None
     FINVIZ_INSIDER_FEED: Optional[dict] = None
+    LIVE_PRICE_STREAM: Optional[Literal[LIVE_PRICE_STREAM_MODES]] = None
     FILE_LOGGING: Optional[FileLoggingConfig] = None
 
     _finite_free_form = field_validator("NOTIFICATION_ROUTING", "XRAY_TARGETS", "META_SCORING", "DATA_SOURCES", "FINVIZ_INSIDER_FEED")(reject_non_finite)
@@ -706,6 +708,8 @@ def api_market_pulse(request: PulseRequest, background_tasks: BackgroundTasks):
     pulse_data = get_cached_pulse_from_db(request.tickers, refresh_rate)
     all_items = pulse_data['indexes'] + pulse_data['assets']
     needs_fetch = [item['ticker'] for item in all_items if item.pop('needs_refresh', False)]
+    if request.tickers:
+        STREAM.touch()
     if needs_fetch:
         background_tasks.add_task(fetch_and_save_pulse, needs_fetch)
     return JSONResponse(content={"status": "success", "data": pulse_data})

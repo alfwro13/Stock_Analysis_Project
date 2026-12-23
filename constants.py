@@ -309,6 +309,18 @@ DATA_SOURCE_LIMIT_DEFAULTS = {                # config.json DATA_SOURCES: per-so
     "lsedata": {"enabled": False, "calls_per_minute": 60, "rows_per_day": 12_500_000, "concurrent_downloads": 1},
     "finviz": {"enabled": False, "calls_per_minute": 13},
 }
+LIVE_PRICE_STREAM_MODES = ("on_demand", "full_session")  # config.json LIVE_PRICE_STREAM: open while prices are being looked at (default), or for each market's whole session
+LIVE_STREAM_IDLE_SECONDS = 120               # Live Price Stream, on demand: seconds after the last use before the stream closes (never under two page refresh intervals)
+LIVE_STREAM_WRITE_INTERVAL_SECONDS = 10      # Live Price Stream: how often the newest tick of each ticker is stored
+LIVE_STREAM_RANKING_SECONDS = 120            # Live Price Stream: how often the held and Watchlist tickers, their order and their stored prices are read again
+LIVE_STREAM_PRICE_TOLERANCE = 0.15           # a tick further than this from the stored price is not used: another company's symbol, a pence/pound slip or a bad print
+LIVE_STREAM_AUCTION_SECONDS = 600            # London and EU: ticks up to this long after the close carry the closing auction's price
+LIVE_STREAM_EXTENDED_HOURS = 4               # US after-hours trading runs this many hours after the close
+LIVE_STREAM_DEFAULT_QUOTE_DELAY_MINUTES = 15 # Yahoo's delay on a non-US exchange whose own delay is not configured
+LIVE_STREAM_BUFFER_TICKS = 3000              # Live Price Stream: newest ticks kept in memory per ticker for the Stock Detail live views
+LIVE_STREAM_PAGE_SECONDS = 300               # a Stock Detail live view reconnects this often, which brings Yahoo's newest 5-minute bars
+LIVE_STREAM_PAGE_LINGER_SECONDS = 15         # a closed live view keeps its slot this long, so a reconnect finds it
+LIVE_STREAM_FIRST_PRICES_WAIT_SECONDS = 4    # longest an MCP answer waits for the stream it opened to bring its first prices
 FINVIZ_INSIDER_FEED_DEFAULTS = {              # config.json FINVIZ_INSIDER_FEED: which finviz market-wide insider lists the Data Source Collector stores (buys and sales by default)
     "BUY": True, "SALE": True, "OPTION_EXERCISE": False, "PROPOSED_SALE": False,
 }
@@ -411,7 +423,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.306" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.307" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

@@ -315,6 +315,7 @@ def client():
         patch("main.run_yfinance_smoke_test"),
         patch("main.start_scheduler"),
         patch("main.reload_scheduler"),
+        patch("main.STREAM.start"),
         patch("main.shutdown_scheduler"),
         patch("main.harden_runtime_permissions"),
         patch("main.resume_interrupted_scans"),
@@ -545,3 +546,18 @@ def _no_quote_fetch_memory():
     clear()
     yield
     clear()
+
+
+class LiveLseDataStreamBlocked(OSError):
+    pass
+
+
+@pytest.fixture(autouse=True)
+def _block_live_lsedata_stream(monkeypatch):
+    """The live price stream opens its socket only through data_sources.lsedata_stream._open; a test patches that name with a fake socket."""
+    from data_sources import lsedata_stream
+
+    def _refuse(host):
+        raise LiveLseDataStreamBlocked("a live LSE Data stream is blocked while a test runs; patch data_sources.lsedata_stream._open")
+
+    monkeypatch.setattr(lsedata_stream, "_open", _refuse)

@@ -3211,3 +3211,15 @@ def test_post_settings_rejects_an_invalid_insider_feed_and_keeps_config(client, 
     resp = client.post("/api/settings", json={"FINVIZ_INSIDER_FEED": block}, headers=step_up_headers)
     assert resp.status_code == 422, resp.text
     assert _config.load_config()["FINVIZ_INSIDER_FEED"] == insider_feed_restored
+
+
+def test_the_live_price_stream_setting_is_saved_and_checked(client, step_up_headers):
+    import config as _config
+    original = _config.load_config()["LIVE_PRICE_STREAM"]
+    try:
+        assert client.post("/api/settings", json={"LIVE_PRICE_STREAM": "full_session"}, headers=step_up_headers).status_code == 200
+        assert _config.load_config()["LIVE_PRICE_STREAM"] == "full_session"
+        assert client.post("/api/settings", json={"LIVE_PRICE_STREAM": "always"}, headers=step_up_headers).status_code == 422
+        assert _config.load_config()["LIVE_PRICE_STREAM"] == "full_session"
+    finally:
+        client.post("/api/settings", json={"LIVE_PRICE_STREAM": original}, headers=step_up_headers)

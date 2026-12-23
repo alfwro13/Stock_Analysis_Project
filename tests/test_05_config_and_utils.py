@@ -2135,3 +2135,18 @@ class TestFinvizInsiderFeedConfig:
         path.write_text(json.dumps({"FINVIZ_INSIDER_FEED": {"BUY": False, "PROPOSED_SALE": True}}))
         _config._clear_config_cache()
         assert _config.load_config()["FINVIZ_INSIDER_FEED"] == {**self.DEFAULTS, "BUY": False, "PROPOSED_SALE": True}
+
+
+class TestLivePriceStreamConfig:
+    @pytest.mark.config
+    def test_it_connects_on_demand_by_default(self):
+        import config
+        assert config.DEFAULT_CONFIG["LIVE_PRICE_STREAM"] == "on_demand"
+
+    @pytest.mark.config
+    @pytest.mark.parametrize("stored, used", [("full_session", "full_session"), ("always", "on_demand"), (None, "on_demand"), ({"mode": "full_session"}, "on_demand")])
+    def test_an_unknown_stored_value_falls_back_to_on_demand(self, private_config, stored, used):
+        _config, path = private_config
+        path.write_text(json.dumps({"LIVE_PRICE_STREAM": stored}))
+        _config._clear_config_cache()
+        assert _config.load_config()["LIVE_PRICE_STREAM"] == used

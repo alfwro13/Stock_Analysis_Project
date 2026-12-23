@@ -763,7 +763,7 @@ Returns the cached real-time pulse for market indices (S&P 500, FTSE 100, VIX, e
 
 ### `POST /api/market-pulse`
 
-Fetches live pulse data for a custom list of tickers and caches the results. Returns cached data immediately and refreshes stale items in the background.
+Fetches live pulse data for a custom list of tickers and caches the results. Returns cached data immediately and refreshes stale items in the background. A request that names tickers counts as use of the Live Price Stream, which on demand opens it or keeps it open.
 
 **Request body**
 
@@ -785,9 +785,25 @@ Fetches live pulse data for a custom list of tickers and caches the results. Ret
 }
 ```
 
-Each item contains: `ticker`, `name`, `price`, `change_pts`, `change_pct`, `is_positive`, `last_updated`, `is_stale`, `invert_color`, `asset_type`, `is_pulse_mobile`, `currency` (the last four sourced from `market_ticker_registry` — see §24 Markets), plus `extended_price`/`extended_change_pts`/`extended_change_pct`/`extended_session` (`"pre"`/`"post"`/`null`). `quote_source_label` is `null` for a Yahoo price and the source's display name (`"Finviz"`) when the price comes from a background fallback source; Portfolio, Stock Detail, Market Pulse and the Markets page show it as a badge beside the price. A failed Yahoo fetch leaves the stored price and its `last_updated` untouched, so `is_stale` shows it. `price`/`change_pts`/`change_pct` are always the regular-session (closing) price/change straight from Yahoo's own `regularMarketPrice`/`regularMarketChange*` fields — never an extended-hours tick. The `extended_*` fields are populated only when Yahoo's own `marketState` says a pre-market or after-hours session is genuinely active for that ticker (`markets.market_pulse_write.fetch_and_save_pulse()`/`yahoo_engine.get_quote_snapshot()`); they are for display only (the Portfolio page's "Show After Market Data" toggle, and the Stock Detail page's always-shown Pre-Market/After Hours line) and are never used in any P&L, totals, or Home Assistant calculation.
+Each item contains: `ticker`, `name`, `price`, `change_pts`, `change_pct`, `is_positive`, `last_updated`, `is_stale`, `invert_color`, `asset_type`, `is_pulse_mobile`, `currency` (the last four sourced from `market_ticker_registry` — see §24 Markets), plus `extended_price`/`extended_change_pts`/`extended_change_pct`/`extended_session` (`"pre"`/`"post"`/`null`). `quote_source_label` is `null` for a Yahoo price and for a Live Price Stream price, and the source's display name (`"Finviz"`) when the price comes from a background fallback source; Portfolio, Stock Detail, Market Pulse and the Markets page show it as a badge beside the price. A failed Yahoo fetch leaves the stored price and its `last_updated` untouched, so `is_stale` shows it. `price`/`change_pts`/`change_pct` are always the regular-session (closing) price/change, never an extended-hours tick: Yahoo's own `regularMarketPrice`/`regularMarketChange*` fields, or a newer Live Price Stream price with the change taken against the previous close. The `extended_*` fields are populated only when Yahoo's own `marketState` says a pre-market or after-hours session is genuinely active for that ticker (`markets.market_pulse_write.fetch_and_save_pulse()`/`yahoo_engine.get_quote_snapshot()`); they are for display only (the Portfolio page's "Show After Market Data" toggle, and the Stock Detail page's always-shown Pre-Market/After Hours line) and are never used in any P&L, totals, or Home Assistant calculation.
 
 Which tickers appear is controlled by `UI_PREFERENCES.MARKET_PULSE_DYNAMIC` (Settings → Markets & Market Pulse): `false` (default) returns the `is_pulse_tile=1` registry rows in `pulse_sort_order`; `true` mirrors the Markets page's own dynamic region ordering (`markets.markets_engine.select_pulse_tickers()`). Both modes are capped by `MARKET_PULSE_DESKTOP_COUNT`/`MARKET_PULSE_MOBILE_COUNT`.
+
+---
+
+### `GET /api/live-prices/{ticker}/stream`
+
+The Server-Sent Events feed of a Stock Detail live view, fed by the Live Price Stream. It needs a session login and is limited to 30 requests per minute. An open view gives its ticker a streaming slot ahead of every other ticker.
+
+**Media type:** `text/event-stream`
+
+| Event | Data |
+|---|---|
+| `start` | `{ "bars": [[epoch, open, high, low, close], ...], "ticks": [[epoch, price, session], ...], "utc_offset": 3600, "bar_seconds": 300 }`: today's 5-minute bars, the ticks held in memory, and the display timezone's offset from UTC in seconds |
+| `ticks` | `{ "ticks": [[epoch, price, session], ...] }`: at most one tick per second; a second already sent comes again when its price changes. `session` is `"pre"`, `"regular"` or `"post"` |
+| `unavailable` | `{ "reason": "..." }`: a fixed sentence, after which the stream ends. Causes: LSE Data is off, the ticker is not streamed, the market is closed, the vendor is refusing the connection, every slot is in use, too many views are open, or the connection did not open within 25 seconds |
+
+A ticker no connection covers gets the `unavailable` event, not an error status. At most 20 views are open at once. A `: keep-alive` comment is sent after 15 seconds without ticks. The stream ends after 5 minutes and the browser reconnects, which brings the newest 5-minute bars. US pre-market and after-hours ticks are sent here and are never stored.
 
 ---
 
@@ -1413,6 +1429,7 @@ A non-finite number (`Infinity`, `-Infinity`, `NaN`, `1e999`) anywhere in the bo
 | `XRAY_TARGETS` | Sections and threshold keys must exist in `config.DEFAULT_CONFIG["XRAY_TARGETS"]`. The band sections (`market_development`, `regional_clusters`, `country_concentration`, `sector_targets`, `asset_class_targets`) take up to 100 entries of 1–64 characters, each `{min, max}` with a number from 0 to 100 or `null`. Threshold keys take a number or `null`: `*_pct` keys 0–100, `hhi_max` 0–1, others any finite number (`config.validate_xray_targets()`) |
 | `DATA_SOURCES` | The whole section: exactly the sources `lsedata` and `finviz`, each with exactly its keys (`enabled` a boolean; limits whole numbers from 0, meaning no limit, to 1,000,000,000 (`DATA_SOURCE_LIMIT_MAX`), except Finviz `calls_per_minute`, 1 to 15). Saved by the Save Data Sources button of the Data Sources card, which sends only this section; Yahoo Finance has no entry |
 | `FINVIZ_INSIDER_FEED` | Exactly the keys `BUY`, `SALE`, `OPTION_EXERCISE` and `PROPOSED_SALE`, each a boolean (defaults true, true, false, false); any other shape is `422`. Saved with the Insider Activity panel of Settings → Data Sources after a password step-up. A hand-edited `config.json` with another shape falls back to the defaults at load |
+| `LIVE_PRICE_STREAM` | `"on_demand"` (default) or `"full_session"`, the connection mode of the Live Price Stream; any other value is `422`. Saved with the Live Price Stream panel of Settings → System → Data Sources. A hand-edited `config.json` with another value falls back to `"on_demand"` at load |
 | `META_SCORING` | Only `REGIME_WEIGHTS.{Bull,Chop,High Volatility}.{composite_score,ml_confidence,pattern,trap}` and `CRASH_VETO.MARKET_STRESS_THRESHOLD` (`DEFAULT_CONFIG`'s keys), each a number from 0 to 1, and `CRASH_VETO.HMM_MEAN_RETURN_FLOOR`, a number from -10 to 10 in percent per day (`config.validate_meta_scoring()`) |
 
 The credential endpoints are:
@@ -3209,6 +3226,7 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `GET` | `/api/screener-data` | Latest quant signal snapshot (Market Screener) |
 | `GET` | `/api/market-pulse` | Live market index pulse (cached) |
 | `POST` | `/api/market-pulse` | Live pulse for custom tickers |
+| `GET` | `/api/live-prices/{ticker}/stream` | Server-Sent Events feed of a Stock Detail live view (30/minute) |
 | `POST` | `/api/index/refresh` | Manual Yahoo refresh of one index/registry ticker (non-Yahoo tickers rejected with 422) |
 | `GET` | `/api/reports/quality-compounders` | Quality compounder stock list |
 | `GET` | `/api/reports/quality-on-sale` | Quality stocks at a discount |
@@ -4626,7 +4644,7 @@ Returns the account's `account_value_history` rows filtered to a chart range —
 
 ### `GET /api/accounts/{id}/live-performance`
 
-Returns the account's live performance figures — equity value, cash balance, total value, unrealized P&amp;L, 1D/1W/1M/3M/6M/1Y period gain/loss (in `BASE_CURRENCY`, not a percentage — see below), and since-inception Money-Weighted Rate of Return (%, Modified Dietz method) — powering the live tile rows on the Trading account detail page. Serves the persisted `account_performance_cache` row rather than recomputing on every call; the 5-minute intraday scan (`intraday_orchestrator_job`) refreshes this cache for every Trading account as a side effect of its existing price refresh (`accounts.accounts_engine.refresh_performance_cache`), so every browser/tab that polls this endpoint shares one server-side computation instead of each re-deriving it. If no cache row exists yet (e.g. a brand-new account before the next scan cycle), computes and persists one on the fly. Only valid for `Trading`-type accounts — returns 400 for House/Pension/Watchlist. Returns 404 if the account does not exist.
+Returns the account's live performance figures — equity value, cash balance, total value, unrealized P&amp;L, 1D/1W/1M/3M/6M/1Y period gain/loss (in `BASE_CURRENCY`, not a percentage — see below), and since-inception Money-Weighted Rate of Return (%, Modified Dietz method) — powering the live tile rows on the Trading account detail page. A request counts as use of the Live Price Stream, as `POST /api/market-pulse` does. Serves the persisted `account_performance_cache` row rather than recomputing on every call; the 5-minute intraday scan (`intraday_orchestrator_job`) refreshes this cache for every Trading account as a side effect of its existing price refresh (`accounts.accounts_engine.refresh_performance_cache`), so every browser/tab that polls this endpoint shares one server-side computation instead of each re-deriving it. If no cache row exists yet (e.g. a brand-new account before the next scan cycle), computes and persists one on the fly. Only valid for `Trading`-type accounts — returns 400 for House/Pension/Watchlist. Returns 404 if the account does not exist.
 
 The `return_*` fields are deliberately currency amounts (`end value − start value − net contributions during the period`), not percentages: dividing by the period's starting value produces a wildly misleading number whenever that baseline is small — most commonly when the lookback window is older than the account itself, so it falls back to the earliest available snapshot (near account opening, before real deposits landed, which can be tiny). `mwrr` is the one genuinely rate-based figure in this response and stays a percentage.
 

@@ -663,6 +663,18 @@
                 <div id="data-source-collector-msg" class="status-msg-sm d-none"></div>
             </div>
 
+            <div class="settings-panel border-left-cyan">
+                <h4 class="settings-panel-header text-cyan">Live Price Stream</h4>
+                <p class="settings-desc-sm">While LSE Data is switched on above, streams live prices of UK, US and EU (Euronext, Milan, Oslo) Portfolio and Watchlist tickers during their exchange's regular session. A streamed price is used wherever it is newer than Yahoo Finance's; the official close still comes from Yahoo Finance. London and the EU share one connection of up to 16 tickers and the US has its own: the open Stock Detail live view comes first, then holdings by value, then the Watchlist. Every other ticker keeps Yahoo Finance's price.</p>
+                <div class="form-group mb-10">
+                    <label for="LIVE_PRICE_STREAM"><abbr title="On demand connects while a page with prices is visible or an MCP client asks for prices, and disconnects about two minutes after the last use. Full session stays connected for each market's whole trading day.">Connection</abbr></label>
+                    <select id="LIVE_PRICE_STREAM" class="form-control">
+                        <option value="on_demand" {% if config.LIVE_PRICE_STREAM == 'on_demand' %}selected{% endif %}>On demand</option>
+                        <option value="full_session" {% if config.LIVE_PRICE_STREAM == 'full_session' %}selected{% endif %}>Full session</option>
+                    </select>
+                </div>
+            </div>
+
             {% set fif = config.FINVIZ_INSIDER_FEED %}
             <div class="settings-panel border-left-cyan">
                 <h4 class="settings-panel-header text-cyan">Insider Activity</h4>
