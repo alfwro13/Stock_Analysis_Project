@@ -19,6 +19,11 @@ class TestSuggestWatchlistAdditions:
         positions = [text.lower().index(f"call {tool}") for tool in IDEA_TOOLS]
         assert positions == sorted(positions)
 
+    def test_the_watchlist_is_read_from_both_ends(self, mcp_client):
+        text = _render(mcp_client)
+        assert 'get_watchlist(scope="watchlist_only", compact=true, order="lowest_score", limit=10)' in text
+        assert 'again with scope="watchlist", limit=5' in text
+
     def test_reports_and_screens_look_only_at_tickers_that_are_new(self, mcp_client):
         text = _render(mcp_client)
         assert 'get_market_report(report=<report>, scope="new")' in text and 'screen_universe(scope="new"' in text
