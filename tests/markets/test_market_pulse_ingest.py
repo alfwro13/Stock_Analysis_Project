@@ -347,19 +347,32 @@ class TestEmptyDailyPath:
         row = _read_cache(NORMAL_TICKER)
         assert row["last_updated"] == 0
 
-    def _failed_fetch(self, *tickers, market_open=True, session_open_ago=6 * 3600):
+    def _failed_fetch(self, *tickers, open_exchanges=("LSE", "NYSE"), session_open_ago=6 * 3600):
         """One pulse fetch Yahoo answers with nothing; returns the history mock, with the notify mock as .notify."""
         opened = datetime.now(timezone.utc) - timedelta(seconds=session_open_ago)
         with patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value={}), \
              patch("markets.market_pulse_write.yahoo_engine.get_intraday", return_value={}), \
              patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=None) as history, \
-             patch("markets.market_pulse_write.ticker_exchange", return_value="LSE"), \
-             patch("markets.market_pulse_write.is_trading_session", return_value=market_open), \
+             patch("markets.market_pulse_write.is_trading_session", side_effect=lambda exchange: exchange in open_exchanges), \
              patch("markets.market_pulse_write.last_session_open_utc", return_value=opened), \
              patch("markets.market_pulse_write.notification_engine.notify") as notify:
             _mw.fetch_and_save_pulse(list(tickers) or [NORMAL_TICKER])
         history.notify = notify
         return history
+
+    @pytest.mark.parametrize("open_exchange,warned", [("NYSE", True), ("LSE", False)])
+    def test_a_us_price_that_stops_updating_is_judged_on_new_york_hours(self, open_exchange, warned):
+        _seed_cache("ZZUSTALE", price=150.0, last_updated=datetime.now(timezone.utc).timestamp() - 3600)
+        try:
+            with patch("time_engine._load_config", return_value={"HOME_EXCHANGE": "LSE"}):
+                notify = self._failed_fetch("ZZUSTALE", open_exchanges=(open_exchange,)).notify
+            assert notify.called is warned
+        finally:
+            _clear_cache("ZZUSTALE")
+            conn = _conn()
+            conn.execute("DELETE FROM alert_state WHERE engine = 'stale_price' AND ticker = 'ZZUSTALE'")
+            conn.commit()
+            conn.close()
 
     def _retry_allowed(self):
         _mw._failed_at.clear()
@@ -400,7 +413,7 @@ class TestEmptyDailyPath:
         assert "12 ticker(s)" in text and tickers[9] in text and tickers[10] not in text and "and 2 more" in text
 
     @pytest.mark.parametrize("age, kwargs", [
-        (3600, {"market_open": False}),
+        (3600, {"open_exchanges": ()}),
         (60, {}),
         (16 * 3600, {"session_open_ago": 300}),
     ], ids=["market closed", "updated a minute ago", "last night's price just after the open"])

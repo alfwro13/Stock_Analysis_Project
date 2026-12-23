@@ -1027,7 +1027,6 @@ class IntradayOrchestrator:
                 coverage = volume_coverage.get(ticker)
                 crash_session_volume = session_volume / coverage if session_volume is not None and coverage and coverage > 0 else None
 
-                # evaluate() first so reason string is available for fingerprinting; returns None when no condition met.
                 if crash_enabled:
                     crash_alert = self.crash_engine.evaluate(
                         ticker, current_price, df_combined, asset_meta, df_hist, session_open,
@@ -1036,6 +1035,7 @@ class IntradayOrchestrator:
                     if crash_alert and not self._evaluate_alert_gate(
                         "Crash", ticker, current_price, crash_alert.get("reason", ""), conn, kinds=crash_alert["kinds"]
                     ):
+                        self.crash_engine.add_context(crash_alert)
                         crash_alerts_to_send.append((ticker, crash_alert, currency, asset_meta))
 
                 if moonshot_enabled:

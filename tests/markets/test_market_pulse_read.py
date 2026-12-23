@@ -553,7 +553,9 @@ class TestResolveTickerExchange:
     def test_suffix_only_fallback_never_uses_the_home_exchange(self):
         with patch("time_engine._load_config", return_value={"HOME_EXCHANGE": "LSE"}):
             assert _ms.resolve_ticker_exchange("_PLAIN_TICKER", suffix_only=True) == "NYSE"
-            assert _ms.resolve_ticker_exchange("_PLAIN_TICKER") == "LSE"
+            assert _ms.resolve_ticker_exchange("_PLAIN_TICKER") == "NYSE"
+            assert _ms.resolve_ticker_exchange("_PLAIN_TICKER", currency="HKD") == "NYSE"
+            assert _ms.resolve_ticker_exchange("_PLAIN_TICKER", currency="GBp") == "LSE"
         assert _ms.resolve_ticker_exchange("_X.L", suffix_only=True) == "LSE"
 
 
@@ -1301,6 +1303,10 @@ class TestQuoteSessionFloor:
             assert _ms.quote_session_floor("ZZ_US", "USD")[0] is True
             assert _ms.quote_session_floor("ZZ_UK.L", "GBp")[0] is False
 
+    def test_a_us_ticker_without_a_stored_currency_is_judged_on_new_york_hours(self):
+        with _exchange_sessions(open_exchanges=("NYSE",)), patch("time_engine._load_config", return_value={"HOME_EXCHANGE": "LSE"}):
+            assert _ms.quote_session_floor("ZZ_US")[0] is True
+
     def test_each_exchange_is_judged_once_with_a_memo(self):
         memo = {}
         with _exchange_sessions() as _, patch("markets.market_session_helpers.is_trading_session", return_value=False) as session:
@@ -1364,7 +1370,7 @@ class TestWatchlistOnlyQuotes:
         assert row["price"] == 193.94 and row["is_stale"] is True
 
     def test_another_exchange_being_open_does_not_make_a_closed_exchanges_quote_stale(self):
-        self._seed(cache_age=1800, ticker="ZZ_MPR_UK", currency="GBp")
+        self._seed(cache_age=1800, nightly_age=2 * 86400, ticker="ZZ_MPR_UK", currency="GBp")
         with _exchange_sessions(open_exchanges=("NYSE",), last_close_ago=3600):
             row = _mp.get_all_cached_pulse()["ZZ_MPR_UK"]
         assert row["is_stale"] is False
