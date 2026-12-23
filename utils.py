@@ -450,7 +450,7 @@ def load_fundamentals_dump(ticker: Optional[str]) -> Optional[dict]:
 
 
 def cached_fundamentals_extra(ticker: Optional[str]) -> Optional[dict]:
-    """Raw numbers (None past FUNDAMENTALS_MAX_AGE_DAYS) from the ticker's `.info` dump, or None when the file is missing, unsafe or unreadable. Money fields are in Yahoo's units: `market_cap` in the quote currency's major unit (GBP for a GBp quote), the rest in `financial_currency`."""
+    """Raw numbers (None past FUNDAMENTALS_MAX_AGE_DAYS) from the ticker's `.info` dump, or None when the file is missing, unsafe or unreadable. Money fields are in Yahoo's units: `market_cap`, `trailing_eps` and `forward_eps` in the quote currency's major unit (GBP for a GBp quote), the rest in `financial_currency`."""
     try:
         d = load_fundamentals_dump(ticker)
         if d is None:
