@@ -259,14 +259,19 @@ def run_sector_relative_momentum() -> dict:
 
 
 def _latest_rows(conn, window: int, tickers: Optional[list[str]] = None) -> dict[str, dict]:
+    """Without tickers only the newest run's rows, so a ticker that run left out does not keep an old rank beside current ones; with tickers each one's own latest row."""
+    if tickers is None:
+        newest_run = """
+            SELECT * FROM sector_relative_momentum_results
+            WHERE window_sessions = ? AND computed_at = (SELECT MAX(computed_at) FROM sector_relative_momentum_results)
+        """
+        return {r["ticker"]: dict(r) for r in conn.execute(newest_run, (window,)).fetchall()}
     sql = """
         SELECT r.* FROM sector_relative_momentum_results r
         WHERE r.window_sessions = ?
           AND r.as_of_date = (SELECT MAX(as_of_date) FROM sector_relative_momentum_results
                               WHERE ticker = r.ticker AND window_sessions = r.window_sessions)
     """
-    if tickers is None:
-        return {r["ticker"]: dict(r) for r in conn.execute(sql, (window,)).fetchall()}
     rows: dict[str, dict] = {}
     for start in range(0, len(tickers), READ_BATCH):
         batch = tickers[start:start + READ_BATCH]

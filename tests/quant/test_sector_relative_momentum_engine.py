@@ -108,6 +108,17 @@ def test_a_ticker_outside_the_scan_scope_is_no_peer_unless_it_is_displayed(seede
     assert (row["status"], row["cohort_size"]) == ("small_cohort", len(USD) - 1)
 
 
+def test_the_universe_report_lists_only_the_newest_run(seeded, scan_scope):
+    with patch.object(srm, "_now_str", return_value="2099-01-01 01:00:00"):
+        _run(seeded, display=[])
+    assert USD[1] in {r["ticker"] for r in srm.get_report_rows("universe", 63)}
+    scan_scope.return_value = set(seeded) - {USD[1]}
+    with patch.object(srm, "_now_str", return_value="2099-01-02 01:00:00"):
+        _run(seeded, display=[USD[0]])
+    listed = {r["ticker"] for r in srm.get_report_rows("universe", 63)}
+    assert USD[0] in listed and USD[1] not in listed
+
+
 def _closes_with_returns(returns: dict) -> pd.DataFrame:
     return pd.DataFrame({t: _series(r) for t, r in returns.items()})
 
