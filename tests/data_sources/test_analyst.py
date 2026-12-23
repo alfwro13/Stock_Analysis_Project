@@ -1,4 +1,4 @@
-"""Analyst actions: Yahoo's upgrades_downgrades mapped to analyst_actions rows, which source answers per market, storing and showing them."""
+"""Analyst actions: Yahoo's upgrades_downgrades mapped to analyst_actions rows, which source answers per market, storing them."""
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 

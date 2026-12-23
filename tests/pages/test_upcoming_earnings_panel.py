@@ -1,5 +1,5 @@
 """Stock Detail upcoming-report timing and estimate text."""
-from datetime import date, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -44,8 +44,8 @@ def test_panel_without_an_upcoming_report_is_empty():
 
 
 def test_panel_upcoming_timing_and_estimate_only_for_today_or_later():
-    future = (date.today() + timedelta(days=10)).isoformat()
-    past = (date.today() - timedelta(days=10)).isoformat()
+    future = (datetime.now(timezone.utc).date() + timedelta(days=10)).isoformat()
+    past = (datetime.now(timezone.utc).date() - timedelta(days=10)).isoformat()
     _event("ZZERN2", future, timing="AMC", eps_est=2.0, currency="GBP")
     _event("ZZERN2", past, timing="BMO", eps_est=3.0)
     assert earnings_panel("ZZERN2", {"next_earnings_date": future}) == {
@@ -55,7 +55,7 @@ def test_panel_upcoming_timing_and_estimate_only_for_today_or_later():
 
 @pytest.mark.pages
 def test_stock_detail_shows_upcoming_timing_and_estimate(client):
-    future = (date.today() + timedelta(days=5)).isoformat()
+    future = (datetime.now(timezone.utc).date() + timedelta(days=5)).isoformat()
     _signal("ZZERN5", future)
     _event("ZZERN5", future, timing="BMO", eps_est=0.75, currency="USD")
     resp = client.get("/stock/ZZERN5")
@@ -67,7 +67,7 @@ def test_stock_detail_shows_upcoming_timing_and_estimate(client):
 @pytest.mark.pages
 @pytest.mark.parametrize("flag, marked", [(1, True), (0, False), (None, False)])
 def test_stock_detail_marks_only_a_date_yahoo_estimates(client, flag, marked):
-    _signal("ZZERN6", (date.today() + timedelta(days=10)).isoformat())
+    _signal("ZZERN6", (datetime.now(timezone.utc).date() + timedelta(days=10)).isoformat())
     conn = db.get_connection()
     try:
         conn.execute("UPDATE stock_signals SET next_earnings_is_estimate = ? WHERE ticker = 'ZZERN6'", (flag,))
