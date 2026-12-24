@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
@@ -19,7 +19,7 @@ from accounts.account_csv_import_engine import import_csv_activities
 from accounts.account_csv_reconcile_engine import IMPORT_MODES, apply_csv, preview_csv
 from accounts.pending_actions import pending_account_actions
 from accounts.account_scraper_engine import (
-    config_error, header_error, import_price_csv, price_as_of, run_scrape_for_account, test_scrape,
+    config_error, header_error, import_price_csv, run_scrape_for_account, test_scrape,
 )
 from accounts.portfolio_metrics_engine import (
     account_metrics_list, cached_holdings_list, cached_portfolio_totals,
@@ -38,6 +38,7 @@ from constants import (
 from db.database import (
     get_accounts,
     get_account,
+    get_price_as_of,
     get_scraper_headers,
     create_account,
     update_account,
@@ -128,6 +129,7 @@ class ScraperConfigBody(BaseModel):
     scraper_selector: str
     scraper_headers: Optional[dict] = None
     scrape_time: str = "02:00"
+    scrape_interval_hours: Optional[Literal[1, 2, 3, 4, 6, 8, 12]] = None
     scraper_enabled: bool = False
 
 
@@ -1205,6 +1207,7 @@ def api_update_scraper_config(request: Request, account_id: int, body: ScraperCo
             "scraper_url": body.scraper_url.strip(),
             "scraper_selector": body.scraper_selector.strip(),
             "scrape_time": body.scrape_time,
+            "scrape_interval_hours": body.scrape_interval_hours,
             "scraper_enabled": body.scraper_enabled,
         }
         if body.scraper_headers is not None:
@@ -1284,7 +1287,12 @@ def api_price_at_date(request: Request, account_id: int, date: str):
         _acc, error = _require_scraper_account(account_id)
         if error:
             return error
-        return JSONResponse(content={"status": "success", "price": price_as_of(account_id, date)})
+        row = get_price_as_of(account_id, date)
+        return JSONResponse(content={
+            "status": "success",
+            "price": row["price"] if row else None,
+            "price_date": row["price_date"] if row else None,
+        })
     except Exception as e:
         logger.error("api_price_at_date account=%s failed: %s", account_id, e)
         return _error_500(e)

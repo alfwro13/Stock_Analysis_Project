@@ -13,7 +13,7 @@ from ops.backup_engine import run_backup
 from config import load_config
 from constants import MACRO_HIGH_IMPACT
 from data_engine import DataEngine
-from db.database import get_account, get_connection, get_ml_inference_tickers, get_universe_tickers, write_or_defer
+from db.database import get_account, get_connection, get_latest_price, get_ml_inference_tickers, get_universe_tickers, write_or_defer
 from db.helpers import get_ticker_currency_map
 from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
@@ -1842,6 +1842,11 @@ def unregister_etf_predictor_jobs(config_id: int) -> None:
             pass
 
 
+def _latest_price_point(account_id: int) -> tuple | None:
+    row = get_latest_price(account_id)
+    return (row["price_date"], row["price"]) if row else None
+
+
 def _run_account_scraper_job(account_id: int) -> None:
     job_id = f"account_scraper_{account_id}_job"
     acc = get_account(account_id)
@@ -1849,9 +1854,12 @@ def _run_account_scraper_job(account_id: int) -> None:
     _mark_job_started(job_name, job_id)
     try:
         from accounts.account_scraper_engine import run_scrape_for_account
+        before = _latest_price_point(account_id)
         result = run_scrape_for_account(account_id)
         if result.get("status") != "success":
             log_sched_notification("Warning", f"{job_name}: {result.get('message', 'unknown error')}")
+            return
+        if _latest_price_point(account_id) == before:
             return
         resnapshot_account(account_id)
         log_sched_notification("Success", f"{job_name}: price={result['price']}")
@@ -1870,15 +1878,17 @@ def register_account_scraper_job(account: dict) -> None:
     try:
         import time_engine
         hour, minute = map(int, (account.get("scrape_time") or "02:00").split(":"))
+        interval = account.get("scrape_interval_hours") or 24
+        hours = ",".join(str(h) for h in range(hour % interval, 24, interval))
         scheduler.add_job(
             _run_account_scraper_job,
-            CronTrigger(hour=hour, minute=minute, timezone=time_engine.get_user_tz()),
+            CronTrigger(hour=hours, minute=minute, timezone=time_engine.get_user_tz()),
             id=f"account_scraper_{account_id}_job",
             kwargs={"account_id": account_id},
             replace_existing=True,
             misfire_grace_time=300,
         )
-        logger.info("Account scraper job registered for account %s at %s.", account_id, account.get("scrape_time"))
+        logger.info("Account scraper job registered for account %s at minute %02d of hour(s) %s.", account_id, minute, hours)
     except Exception as e:
         logger.error("Failed to register account scraper job for account %s: %s", account_id, e)
 

@@ -35,15 +35,20 @@ function _pensionFeeModal() {
     return bootstrap.Modal.getOrCreateInstance(document.getElementById('pensionFeeModal'));
 }
 
-async function _fetchPriceAtDate(accountId, date) {
+async function _fetchPricePoint(accountId, date) {
     if (!date) return null;
     try {
         const r = await fetch(`/api/accounts/${accountId}/price-history/at-date?date=${encodeURIComponent(date)}`);
         const data = await r.json();
-        return data.status === 'success' ? data.price : null;
+        return data.status === 'success' && data.price !== null ? { price: data.price, date: data.price_date } : null;
     } catch (e) {
         return null;
     }
+}
+
+async function _fetchPriceAtDate(accountId, date) {
+    const point = await _fetchPricePoint(accountId, date);
+    return point ? point.price : null;
 }
 
 async function _fetchPensionUnitsAsOf(accountId, date) {
@@ -57,8 +62,11 @@ async function _fetchPensionUnitsAsOf(accountId, date) {
     }
 }
 
-let _pensionContribUnitsBefore = null;
+let _pensionContribUnitsHeld = null;
+let _pensionContribLatestPrice = null;
 let _pensionContribReminderId = null;
+let _pensionContribRequest = 0;
+let _pensionContribSearch = 0;
 
 function openPensionContributionModal(accountId, options = {}) {
     document.getElementById('pension-contrib-account-id').value = accountId;
@@ -66,22 +74,33 @@ function openPensionContributionModal(accountId, options = {}) {
     document.getElementById('pension-contrib-date').value = options.date || new Date().toISOString().slice(0, 10);
     document.getElementById('pension-contrib-amount').value = '';
     document.getElementById('pension-contrib-price').value = '';
+    document.getElementById('pension-contrib-total-units').value = '';
     document.getElementById('pension-contrib-preview').innerHTML = '';
     document.getElementById('pension-contrib-status').innerHTML = '';
-    _pensionContribUnitsBefore = null;
+    _clearPensionDateSearch();
+    _pensionContribUnitsHeld = null;
+    _pensionContribLatestPrice = null;
     _pensionContributionModal().show();
+    _loadPensionContribTotals(accountId);
     _onPensionContribDateChange();
+}
+
+async function _loadPensionContribTotals(accountId) {
+    const today = new Date().toISOString().slice(0, 10);
+    [_pensionContribUnitsHeld, _pensionContribLatestPrice] = await Promise.all([
+        _fetchPensionUnitsAsOf(accountId, today),
+        _fetchPricePoint(accountId, today),
+    ]);
+    _updatePensionContribPreview();
 }
 
 async function _onPensionContribDateChange() {
     const accountId = document.getElementById('pension-contrib-account-id').value;
     const date = document.getElementById('pension-contrib-date').value;
-    const [price, unitsBefore] = await Promise.all([
-        _fetchPriceAtDate(accountId, date),
-        _fetchPensionUnitsAsOf(accountId, date),
-    ]);
+    const request = ++_pensionContribRequest;
+    const price = await _fetchPriceAtDate(accountId, date);
+    if (request !== _pensionContribRequest) return;
     document.getElementById('pension-contrib-price').value = price === null ? '' : price;
-    _pensionContribUnitsBefore = unitsBefore;
     _updatePensionContribPreview();
 }
 
@@ -94,12 +113,101 @@ function _updatePensionContribPreview() {
         return;
     }
     const unitsAdded = amount / price;
-    if (_pensionContribUnitsBefore === null) {
+    if (_pensionContribUnitsHeld === null) {
         preview.textContent = `This will add ${unitsAdded.toFixed(6)} units.`;
         return;
     }
-    const newTotal = _pensionContribUnitsBefore + unitsAdded;
-    preview.textContent = `This will add ${unitsAdded.toFixed(6)} units (new total: ${newTotal.toFixed(6)} units).`;
+    const newTotal = _pensionContribUnitsHeld + unitsAdded;
+    const lines = [document.createTextNode(`This will add ${unitsAdded.toFixed(6)} units (new total: ${newTotal.toFixed(6)} units).`)];
+    if (_pensionContribLatestPrice) {
+        const currency = (window.CURRENT_ACCOUNT && window.CURRENT_ACCOUNT.currency) || '';
+        const latest = _pensionContribLatestPrice;
+        lines.push(
+            document.createElement('br'),
+            document.createTextNode(`Pension value will be: ${(newTotal * latest.price).toFixed(2)} ${currency} (at the latest unit price, ${latest.price} on ${latest.date}).`),
+        );
+    }
+    preview.replaceChildren(...lines);
+}
+
+function _clearPensionDateSearch() {
+    _pensionContribSearch++;
+    document.getElementById('pension-contrib-search').replaceChildren();
+}
+
+function _pensionSearchLine(text, className) {
+    const line = document.createElement('div');
+    line.className = className;
+    line.textContent = text;
+    return line;
+}
+
+function _pensionCandidateDates(candidate) {
+    return candidate.last_date === candidate.date ? candidate.date : `${candidate.date} to ${candidate.last_date}`;
+}
+
+function _applyPensionCandidate(candidate) {
+    _pensionContribRequest++;
+    document.getElementById('pension-contrib-date').value = candidate.date;
+    document.getElementById('pension-contrib-price').value = candidate.unit_price;
+    _updatePensionContribPreview();
+}
+
+function _renderPensionDateSearch(data) {
+    const lines = [];
+    const [best] = data.candidates;
+    if (data.matched && data.candidates.length === 1) {
+        _applyPensionCandidate(best);
+        lines.push(_pensionSearchLine(`Match: ${_pensionCandidateDates(best)} at ${best.unit_price}. Date and Unit Price are filled in.`, 'msg-success'));
+        if (best.last_date !== best.date) {
+            lines.push(_pensionSearchLine('The unit price was the same on all these days, so the first one is used.', 'msg-info'));
+        }
+    } else {
+        lines.push(data.matched
+            ? _pensionSearchLine(`Several dates match${data.expected_date ? `; the closest to your usual pay-in date (about ${data.expected_date}) is first` : ''}. Choose one:`, 'msg-info')
+            : _pensionSearchLine(`No date matches exactly. These figures imply a unit price of ${data.implied_price}. Closest dates:`, 'msg-error'));
+        data.candidates.forEach(candidate => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn btn-outline-secondary btn-sm mt-1 d-block';
+            const sign = candidate.difference > 0 ? '+' : '';
+            const off = data.matched ? '' : ` (${sign}${candidate.difference.toFixed(4)} units off)`;
+            button.textContent = `${_pensionCandidateDates(candidate)} at ${candidate.unit_price}${off}`;
+            button.addEventListener('click', () => _applyPensionCandidate(candidate));
+            lines.push(button);
+        });
+    }
+    if (data.fee_due_date) {
+        lines.push(_pensionSearchLine(`Going by earlier fees, an Admin Fee is due about ${data.fee_due_date} and is not recorded here. If the provider has already taken it, record it first and search again.`, 'msg-error'));
+    }
+    document.getElementById('pension-contrib-search').replaceChildren(...lines);
+}
+
+async function findPensionContribDate() {
+    _clearPensionDateSearch();
+    const search = _pensionContribSearch;
+    const box = document.getElementById('pension-contrib-search');
+    const accountId = document.getElementById('pension-contrib-account-id').value;
+    const amount = parseFloat(document.getElementById('pension-contrib-amount').value);
+    const totalUnits = parseFloat(document.getElementById('pension-contrib-total-units').value);
+    if (!(amount > 0) || !(totalUnits > 0)) {
+        box.replaceChildren(_pensionSearchLine('Enter the amount paid in and the total units first.', 'msg-error'));
+        return;
+    }
+    box.replaceChildren(_pensionSearchLine('Searching...', 'msg-info'));
+    try {
+        const params = new URLSearchParams({ amount, total_units: totalUnits });
+        const r = await fetch(`/api/accounts/${accountId}/pension/contribution-date?${params}`);
+        const data = await r.json();
+        if (search !== _pensionContribSearch) return;
+        if (data.status === 'success') {
+            _renderPensionDateSearch(data);
+        } else {
+            box.replaceChildren(_pensionSearchLine(data.message || 'Search failed.', 'msg-error'));
+        }
+    } catch (e) {
+        if (search === _pensionContribSearch) box.replaceChildren(_pensionSearchLine(e.message, 'msg-error'));
+    }
 }
 
 async function submitPensionContribution() {

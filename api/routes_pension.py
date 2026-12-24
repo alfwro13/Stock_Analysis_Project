@@ -1,12 +1,12 @@
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from accounts.account_reminders_engine import dismiss_pending_reminder, pending_reminder_error, reminder_error
-from accounts.accounts_engine import pension_units_as_of, record_pension_contribution, record_pension_fee, resnapshot_account
+from accounts.accounts_engine import find_pension_contribution_date, pension_units_as_of, record_pension_contribution, record_pension_fee, resnapshot_account
 from api.deps import FiniteModel, limiter, refuse_writes_during_restore, _error_500
 from api.routes_accounts import _invalid_input_response
 from db.database import (
@@ -77,6 +77,26 @@ def api_pension_units_as_of(request: Request, account_id: int, date: str):
         return JSONResponse(content={"status": "success", "units": pension_units_as_of(account_id, date)})
     except Exception as e:
         logger.error("api_pension_units_as_of account=%s failed: %s", account_id, e)
+        return _error_500(e)
+
+
+@pension_router.get("/accounts/{account_id}/pension/contribution-date")
+@limiter.limit("60/minute")
+def api_find_pension_contribution_date(
+    request: Request, account_id: int,
+    amount: float = Query(gt=0, allow_inf_nan=False),
+    total_units: float = Query(gt=0, allow_inf_nan=False),
+):
+    try:
+        _acc, error = _require_pension_account(account_id)
+        if error:
+            return error
+        result = find_pension_contribution_date(account_id, amount, total_units)
+        if result.get("error"):
+            return JSONResponse(status_code=422, content={"status": "error", "message": result["error"]})
+        return JSONResponse(content={"status": "success", **result})
+    except Exception as e:
+        logger.error("api_find_pension_contribution_date account=%s failed: %s", account_id, e)
         return _error_500(e)
 
 

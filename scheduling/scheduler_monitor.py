@@ -464,6 +464,9 @@ def describe_frequency(trigger) -> str | None:
     days_text, n_days = _describe_days(fields.get("day_of_week", "*"))
     hours = hour.split(",")
     if all(h.isdigit() for h in hours) and minute.isdigit():
+        step_hours = 24 // len(hours)
+        if len(hours) >= 6 and 24 % len(hours) == 0 and n_days == 7 and day in ("*", "?") and [int(h) for h in hours] == list(range(int(hours[0]), 24, step_hours)):
+            return f"Every {'hour' if step_hours == 1 else _plural(step_hours, 'hour')} from {int(hours[0]):02d}:{int(minute):02d}"
         at = ", ".join(f"{int(h):02d}:{int(minute):02d}" for h in hours)
         if day not in ("*", "?"):
             return f"Monthly on day {day} at {at}"

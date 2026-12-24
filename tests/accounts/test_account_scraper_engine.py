@@ -515,3 +515,14 @@ def test_import_price_csv_rejects_a_file_over_the_row_cap(monkeypatch):
     csv_text = "date;marketPrice\n2026-01-01;1\n2026-01-02;2\n2026-01-03;3\n"
     assert scraper.import_price_csv(aid, csv_text) == {"error": "Price CSV has more than 2 rows."}
     assert get_price_history(aid) == []
+
+
+@pytest.mark.db
+def test_run_scrape_for_account_reports_a_failed_price_write():
+    aid = create_account("ScrapeWriteFailAcc", "GBP", account_type="House")
+    from db.database import update_account
+    update_account(aid, scraper_url="https://example.test/house.html", scraper_selector="#gf-price")
+    with patch.object(scraper, "_fetch_body", return_value=ZOOPLA_HTML), \
+            patch.object(scraper, "add_price_history", return_value=False):
+        result = scraper.run_scrape_for_account(aid)
+    assert result["status"] == "error"

@@ -3,10 +3,11 @@ import csv
 import io
 import json
 import logging
+import math
 import os
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from statistics import median
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -1635,6 +1636,70 @@ def record_pension_contribution(account_id: int, txn_date: str, amount: float, u
     if txn_id is None:
         return {"error": "Failed to record the contribution."}
     return {"txn_id": txn_id, "units": round(units, 6), "unit_price": price}
+
+
+# Providers quote units to 4 decimals, while one 0.0001 step in the unit price moves a typical Pay In by several hundredths of a unit.
+_PENSION_UNITS_MATCH_TOLERANCE = 0.01
+_PENSION_NEAREST_CANDIDATES = 3
+
+
+def _next_expected_date(iso_dates: list) -> Optional[Tuple[date, int]]:
+    """The next date a recurring pension event is due, and the usual spread in days around it, from the gaps between its recorded dates."""
+    recent = sorted({date.fromisoformat(d[:10]) for d in iso_dates})[-_PENSION_FEE_RATE_SAMPLE:]
+    if len(recent) < 2:
+        return None
+    gaps = [(b - a).days for a, b in zip(recent, recent[1:])]
+    usual_gap = median(gaps)
+    spread = median(abs(g - usual_gap) for g in gaps)
+    return recent[-1] + timedelta(days=round(usual_gap)), math.ceil(spread)
+
+
+def find_pension_contribution_date(account_id: int, amount: float, total_units: float) -> dict:
+    """Dates whose unit price turns `amount` into the provider's total; that total is current, so the base is today's units."""
+    from accounts.account_scraper_engine import pension_ticker
+
+    today = datetime.now(timezone.utc).date()
+    units_before = pension_units_as_of(account_id, today.isoformat())
+    units_bought = total_units - units_before
+    if units_bought <= _EPS:
+        return {"error": f"The provider's total must be more than the {units_before:.4f} units already recorded here. Is this Pay In already recorded?"}
+
+    acc = get_account(account_id)
+    ticker = pension_ticker(account_id)
+    txns = [t for t in get_transactions(account_id) if t["ticker"] == ticker and t["txn_date"] <= today.isoformat()]
+    buys = [t for t in txns if t["txn_type"] == "Buy"]
+    pay_in = _next_expected_date([t["txn_date"] for t in buys if t["id"] != acc["opening_balance_txn_id"]])
+    fee = _next_expected_date([t["txn_date"] for t in txns if t["txn_type"] == "Sell"])
+    after = max((t["txn_date"] for t in buys), default="")
+
+    runs = []
+    for row in get_price_history(account_id):
+        if not after < row["price_date"] <= today.isoformat() or not row["price"]:
+            continue
+        if runs and runs[-1]["unit_price"] == row["price"]:
+            runs[-1]["last_date"] = row["price_date"]
+        else:
+            runs.append({"date": row["price_date"], "last_date": row["price_date"], "unit_price": row["price"]})
+    if not runs:
+        return {"error": "No unit prices are stored since the last Pay In, so there is no date to match."}
+
+    for run in runs:
+        units = amount / run["unit_price"]
+        run["units"] = round(units, 6)
+        run["total_units"] = round(units_before + units, 6)
+        run["difference"] = round(units_before + units - total_units, 6)
+    matches = [r for r in runs if abs(r["difference"]) <= _PENSION_UNITS_MATCH_TOLERANCE]
+    if matches:
+        candidates = sorted(matches, key=lambda r: abs((date.fromisoformat(r["date"]) - pay_in[0]).days)) if pay_in else matches
+    else:
+        candidates = sorted(runs, key=lambda r: abs(r["difference"]))[:_PENSION_NEAREST_CANDIDATES]
+    return {
+        "matched": bool(matches),
+        "candidates": candidates,
+        "implied_price": round(amount / units_bought, 6),
+        "expected_date": pay_in[0].isoformat() if pay_in else None,
+        "fee_due_date": fee[0].isoformat() if fee and today >= fee[0] - timedelta(days=fee[1]) else None,
+    }
 
 
 def pension_units_as_of(account_id: int, date_str: str) -> float:

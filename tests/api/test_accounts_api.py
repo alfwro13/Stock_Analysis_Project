@@ -3817,3 +3817,55 @@ def test_holding_price_limit_reset_flag_false_without_limits_is_accepted(client)
     _drop_limit_rows(account_id)
     from db import database as _db
     _db.soft_delete_account(account_id)
+
+
+@pytest.mark.api
+def test_scraper_interval_sets_the_job_hours(client):
+    from db import database as _db
+    from scheduling import scheduler_engine
+    from scheduling.scheduler_monitor import describe_frequency
+    account_id = _create_account(client, account_type="House")
+    base = {
+        "scraper_url": "https://example.test/house.html", "scraper_selector": "#gf-price",
+        "scrape_time": "14:30", "scraper_enabled": True,
+    }
+    try:
+        for interval, expected in (
+            (6, "Daily at 02:30, 08:30, 14:30, 20:30"), (4, "Every 4 hours from 02:30"),
+            (1, "Every hour from 00:30"), (None, "Daily at 14:30"),
+        ):
+            resp = client.put(f"/api/accounts/{account_id}/scraper-config", json={**base, "scrape_interval_hours": interval})
+            assert resp.status_code == 200
+            assert _db.get_account(account_id)["scrape_interval_hours"] == interval
+            job = scheduler_engine.scheduler.get_job(f"account_scraper_{account_id}_job")
+            assert describe_frequency(job.trigger) == expected
+        assert client.put(f"/api/accounts/{account_id}/scraper-config", json={**base, "scrape_interval_hours": 5}).status_code == 422
+    finally:
+        scheduler_engine.unregister_account_scraper_job(account_id)
+        _db.soft_delete_account(account_id)
+
+
+@pytest.mark.api
+def test_pension_contribution_date_endpoint(client):
+    from db import database as _db
+    account_id = _create_account(client, account_type="Pension")
+    trading_id = _create_account(client)
+    url = f"/api/accounts/{account_id}/pension/contribution-date"
+    try:
+        client.post(f"/api/accounts/{account_id}/price-history/import-csv", json={
+            "csv_text": "date;marketPrice\n2026-01-01;1.00\n2026-01-02;1.25\n",
+        })
+        resp = client.get(url, params={"amount": 500, "total_units": 400})
+        assert resp.status_code == 200
+        data = _json(resp)
+        assert data["matched"] is True
+        assert data["candidates"][0]["date"] == "2026-01-02"
+        for params in ({"amount": 0, "total_units": 400}, {"amount": "inf", "total_units": 400}, {"amount": 500}):
+            assert client.get(url, params=params).status_code == 422
+        resp = client.get(f"/api/accounts/{trading_id}/pension/contribution-date", params={"amount": 500, "total_units": 400})
+        assert resp.status_code == 400
+        priced = _json(client.get(f"/api/accounts/{account_id}/price-history/at-date?date=2026-01-05"))
+        assert (priced["price"], priced["price_date"]) == (1.25, "2026-01-02")
+    finally:
+        _db.soft_delete_account(account_id)
+        _db.soft_delete_account(trading_id)
