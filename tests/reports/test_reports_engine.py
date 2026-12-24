@@ -359,6 +359,36 @@ class TestScreenerReverseDcf:
         assert all(b[k] is None for k in ("implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr", "dcf_na_reason"))
 
 
+class TestScreenerVar:
+    """VaR is the latest non-null one up to SCREENER_VAR_MAX_AGE_DAYS old, not only the newest row's."""
+
+    def _rows(self, var_by_day_age):
+        today = datetime.now(timezone.utc).date()
+        conn = database.get_connection()
+        try:
+            _seed_universe(conn, "TSTVAR")
+            for age, var in var_by_day_age.items():
+                day = (today - timedelta(days=age)).isoformat()
+                _seed_quant_signal(conn, "TSTVAR", close=100.0 + age, day=day)
+                conn.execute("UPDATE quant_signals SET var_95 = ?, cvar_95 = ? WHERE ticker = 'TSTVAR' AND date = ?", (var, var and var * 2, day))
+            conn.commit()
+        finally:
+            conn.close()
+        return [r for r in get_screener_rows(False) if r["ticker"] == "TSTVAR"]
+
+    @pytest.mark.parametrize("stored,expected", [
+        ({0: None, 6: 0.03, 10: 0.05}, 0.03),
+        ({0: 0.02, 6: 0.03}, 0.02),
+        ({0: None, 14: 0.03}, 0.03),
+        ({0: None, 15: 0.03}, None),
+        ({0: None}, None),
+    ])
+    def test_the_latest_var_in_the_window_is_shown_beside_the_newest_price(self, stored, expected):
+        (row,) = self._rows(stored)
+        assert row["close_price"] == 100.0
+        assert (row["var_95"], row["cvar_95"]) == (expected, expected and expected * 2)
+
+
 class TestStaleQuantRowsLeaveReports:
     """A ticker whose newest quant_signals row is older than REPORT_QUANT_MAX_AGE_TRADING_DAYS trading days drops out."""
 

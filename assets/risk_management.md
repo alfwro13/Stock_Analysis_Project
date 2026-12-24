@@ -2,7 +2,7 @@
 
 The Quantamental Dashboard integrates Hedge-Fund level risk management directly into your daily workflow. Instead of just looking at standard moving averages, the system estimates how large a bad day has been for your specific assets.
 
-This feature populates the **VaR (95%)** column of the Portfolio, Watchlist and Market Screener tables, with CVaR in its hover text. Portfolio and Watchlist also offer **CVaR (95%)** as an optional column, and Stock Detail shows both figures.
+This feature populates the **VaR (95%)** column of the Portfolio, Watchlist and Market Screener tables, with CVaR in its hover text. The Market Screener shows the latest VaR up to 14 days old, because tickers that are only in the market universe get one only once a week, from the Universe Deep Sync Pipeline. Portfolio and Watchlist also offer **CVaR (95%)** as an optional column, and Stock Detail shows both figures.
 
 ---
 
@@ -30,7 +30,7 @@ Both describe past returns and are not a limit on future losses.
 
 The pipeline's Tail Risk step reads the stored daily history and never fetches: a download per ticker across the universe would be slow and risk Yahoo Finance rate limits. A universe ticker with no stored history stays blank.
 
-The Market Screener reads each ticker's newest signal row. A scan that adds a newer day's row leaves VaR as `N/A` there until a risk calculation covers that row. Portfolio, Watchlist and Stock Detail show the latest stored figures; Stock Detail of a ticker with no `stock_signals` row reads the newest signal row, like the Market Screener.
+The Market Screener shows, beside each ticker's newest signal row, the latest VaR and CVaR of a signal row at most 14 days old (`constants.SCREENER_VAR_MAX_AGE_DAYS`), and `N/A` when there is none. Portfolio, Watchlist and Stock Detail show the latest stored figures whatever their age; Stock Detail of a ticker with no `stock_signals` row reads only the newest signal row.
 
 ---
 
