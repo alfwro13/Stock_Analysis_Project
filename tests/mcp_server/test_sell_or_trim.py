@@ -16,9 +16,9 @@ class TestSellOrTrim:
         positions = [text.index(f"{tool}(") for tool in TOOLS]
         assert positions == sorted(positions)
 
-    def test_sells_are_tested_and_proceeds_placed(self, mcp_client):
+    def test_all_accounts_need_no_sell_check_and_proceeds_are_placed(self, mcp_client):
         text = _render(mcp_client)
-        assert 'pretrade_check(ticker=<ticker>, side="sell")' in text
+        assert 'side="sell"' not in text and "top_risk_contributors from step 5 the trim removes" in text
         assert "UK Treasury Bills" in text and "ISA" in text
 
     def test_outputs_the_sections_in_order(self, mcp_client):
@@ -42,6 +42,12 @@ class TestSellOrTrim:
         scope = f"acct:{seeded_accounts['snapshot']}"
         text = _render(mcp_client, account=scope)
         assert f'get_holdings(account="{scope}")' in text and f"the account {scope}" in text
+
+    def test_a_trading_account_gets_one_sell_check_for_its_own_heat_index(self, mcp_client, seeded_accounts):
+        scope = f"acct:{seeded_accounts['snapshot']}"
+        text = _render(mcp_client, account=scope)
+        assert text.count('side="sell"') == 1
+        assert f'side="sell", account="{scope}") once' in text and "top_risk_contributors from step 5 the trim removes" in text
 
     def test_a_bad_account_is_refused_without_echo(self, mcp_client, seeded_accounts):
         for account in ("nope", f"acct:{seeded_accounts['pension']}", "x" * 500):
