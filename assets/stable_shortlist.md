@@ -7,7 +7,7 @@ snapshot. It makes suggestions only — the app has no order execution.
 
 Page: `GET /predicted-movers`, tabs **ML Upside Shortlist** and **Quant Score Shortlist**
 Engines: `backtesting/stable_shortlist_engine.py` (selection, snapshots, outcome resolution, job entry point) and `backtesting/stable_shortlist_reads.py` (page/API payload, forward-only track record, Portfolio/Watchlist column values)
-Scheduler job: `stable_shortlist_job` (Settings → Stable Shortlist card; default Friday 19:30 local, enabled)
+Scheduler job: `stable_shortlist_job` (Settings → Stable Shortlist card; default Friday 23:00 local, enabled)
 DB tables: `stable_shortlist_snapshots`, `stable_shortlist_members`
 Endpoints: `GET /api/predicted-movers/shortlist`, `POST /api/predicted-movers/shortlist/run` (see `assets/api_reference.md` §27)
 Optional Portfolio/Watchlist columns: ML Upside / Quant Score Shortlist Member and Rank (see `assets/configurable_columns.md`)
@@ -90,8 +90,8 @@ independent trades. Predicted Movers' own daily accuracy (`predicted_movers_hist
 ## 5. Scheduling and Settings
 
 `stable_shortlist_job` runs on the weekday and local time set in **Settings → Stable Shortlist**. The
-default Friday 19:30 sits after the Quantamental Analysis Engine (default 18:00, which writes the
-composite scores) and the morning ML Inference job (default 01:30, which writes the quantile bands);
+default Friday 23:00 sits after the Quantamental Analysis Engine (default 21:20, which writes the
+composite scores) and the morning ML Inference job (default 01:40, which writes the quantile bands);
 the Workflow Monitor flags a backwards order. `JOB_GRAPH["stable_shortlist_job"]` consumes
 `quant_signals`, `ml_predictions`, `portfolio` and `stock_signals` and produces
 `stable_shortlist_snapshots`.

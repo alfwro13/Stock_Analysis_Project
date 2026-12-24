@@ -5,7 +5,7 @@ Watchlist (`/watchlist`) DataTables, covering X-ray/Earnings Volatility columns,
 Views and an Advanced Filter builder:
 
 1. A **Columns** picker (toolbar dropdown) letting the user show/hide columns, from a catalog
-   of ~73 optional columns that are not shown by default on either page (see below).
+   of ~73 optional columns, a few of which the default layout shows (see below).
 2. A **Views** picker (toolbar dropdown, same visual style) for saving/applying named column
    presets — a bulk "show exactly these columns" shortcut layered on top of the Columns picker's
    per-column state. Ships with 3 built-in views; the user can add, overwrite, and delete views
@@ -74,7 +74,7 @@ Five columns that need their own JOIN:
   `(ticker, benchmark)` where `benchmark` is pinned to the fixed
   `risk.xray_engine.BENCHMARK_SYMBOL` constant (`"SWDA.L"`) — passed as a bound SQL
   parameter, never hardcoded inline, so the query stays correct if that constant
-  ever changes. Refreshed by the always-on nightly X-ray job (Mon–Fri 19:00).
+  ever changes. Refreshed by the always-on nightly X-ray job (Mon–Fri 23:05 by default).
 - `xray_dividend_yield` — from `xray_dividend_cache.dividend_yield_pct`, read via a
   correlated `ORDER BY last_updated DESC LIMIT 1` subquery (not a plain JOIN) since
   the table's real key is `(ticker, data_source)` and `data_source` varies per
@@ -167,7 +167,8 @@ these divergences for no real benefit, so each page gets its own parallel view l
 using its own native keys instead.
 
 `resolve_views(config_data, page)` returns the saved `UI_PREFERENCES.{SCOPE}_VIEWS`
-list if non-empty, otherwise falls back to the 3 built-in defaults
+list if non-empty (`DEFAULT_CONFIG` supplies the default Views for an install that has
+none saved), otherwise falls back to the 3 built-in defaults
 (`helpers/table_columns_helpers.py`, ≤24 columns each — kept well under DataTables'
 practical usability ceiling for a focused view):
 
@@ -208,8 +209,8 @@ when several are clicked while values load, the last one clicked is applied.
 ### No Watchlist target filter
 
 Watchlist has no "Has Target Set" row-filter dropdown. Piotroski/Altman/Beneish/Low
-Target/High Target are plain, independently toggleable columns like any other (visible
-by default, since they're Watchlist *core* columns). Showing only tickers with a target
+Target/High Target are plain, independently toggleable columns like any other (Watchlist
+*core* columns; the default layout hides Low Target and High Target). Showing only tickers with a target
 set is deliberately not a built-in filter (explicit product decision): sort/scan
 manually, use the Position Targets view, or build an Advanced Filter condition.
 `column_picker.js` has no page-specific filter/column override mechanism; do not add

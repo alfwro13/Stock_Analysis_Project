@@ -781,7 +781,7 @@ from scheduling.scheduler_engine import (
     _job_status,
     _on_job_event,
 )
-from scheduling.scheduler_monitor import _derive_edges
+from scheduling.scheduler_monitor import _derive_edges, classify_dependency_gap
 import config as _config_module
 from apscheduler.events import EVENT_JOB_EXECUTED
 
@@ -1015,7 +1015,7 @@ class TestXrayRiskCacheSchedule:
         assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("mon,tue,wed,thu,fri", "19", "0")
 
     def test_default_config_carries_the_key(self):
-        assert _config_module.DEFAULT_CONFIG["SCHEDULING"]["XRAY_RISK_CACHE"] == {"DAYS": ["mon", "tue", "wed", "thu", "fri"], "TIME": "19:00"}
+        assert _config_module.DEFAULT_CONFIG["SCHEDULING"]["XRAY_RISK_CACHE"] == {"DAYS": ["mon", "tue", "wed", "thu", "fri"], "TIME": "23:05"}
 
 
 class TestBuildWorkflowGraph:
@@ -1140,6 +1140,26 @@ class TestWorkflowConflicts:
         }
         types = {c["type"] for c in detect_workflow_conflicts(graph)}
         assert "backwards_ordering" in types
+
+    @pytest.mark.parametrize("consumer, flagged", [
+        ({"weekdays": [6], "minute_of_day": 6 * 60}, True),
+        ({"weekdays": [5], "minute_of_day": 20 * 60}, True),
+        ({"weekdays": [5], "minute_of_day": 18 * 60}, False),
+        ({"weekdays": [6], "minute_of_day": 20 * 60 + 30}, False),
+    ])
+    def test_weekly_consumer_up_to_a_day_before_its_weekly_producer_is_flagged(self, consumer, flagged):
+        """Macro models training on Sunday at 06:00 on data fetched at 19:00 read last week's data."""
+        graph = _wf_graph(
+            _wf_node(id="P", label="Macro Data", produces=["a"], planned_duration_sec=60, schedule={"weekdays": [6], "minute_of_day": 19 * 60}),
+            _wf_node(id="C", label="Macro Training", consumes=["a"], schedule=consumer),
+        )
+        found = [c for c in detect_workflow_conflicts(graph) if c["type"] == "backwards_ordering"]
+        assert [(c["job_id"], c["related"]) for c in found] == ([("C", "P")] if flagged else [])
+
+    def test_output_older_than_a_week_is_not_a_weekly_pair(self):
+        """The timeline passes its 8-day lookback when a monthly producer has no earlier run in it."""
+        assert classify_dependency_gap(8 * 24 * 60, 600, None)[1] is False
+        assert classify_dependency_gap(6 * 24 * 60, 600, None)[1] is True
 
     def test_normal_overnight_to_morning_not_flagged(self):
         # Producer runs daily 18:00; consumer daily 07:15 next morning uses the prior

@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from constants import DATA_SOURCE_LIMIT_DEFAULTS
+from data_sources import finviz, lsedata
 from data_sources.registry import ADAPTERS
 from db import data_sources as store
 from db.database import get_connection
@@ -64,7 +66,10 @@ def test_key_set_is_false_without_a_key(client, monkeypatch):
     assert rows(client)["lsedata"]["key_set"] is False
 
 
-def test_lsedata_and_finviz_are_disabled_by_default(client):
+def test_switched_off_lsedata_and_finviz_report_disabled(client, monkeypatch):
+    off = {"DATA_SOURCES": {source: {**limits, "enabled": False} for source, limits in DATA_SOURCE_LIMIT_DEFAULTS.items()}}
+    monkeypatch.setattr(finviz, "load_config", lambda: off)
+    monkeypatch.setattr(lsedata, "load_config", lambda: off)
     got = rows(client)
     assert got["lsedata"]["state"] == "disabled"
     assert got["finviz"]["state"] == "disabled"

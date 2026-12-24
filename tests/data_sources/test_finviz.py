@@ -561,9 +561,9 @@ class TestStatements:
 
 
 class TestAdapter:
-    def test_disabled_by_default(self, monkeypatch):
+    def test_disabled_when_switched_off(self, monkeypatch):
         from constants import DATA_SOURCE_LIMIT_DEFAULTS
-        monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": dict(DATA_SOURCE_LIMIT_DEFAULTS["finviz"])}})
+        monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": {**DATA_SOURCE_LIMIT_DEFAULTS["finviz"], "enabled": False}}})
         assert finviz.ADAPTER.unavailable() == "disabled"
 
     def test_available_when_enabled(self):

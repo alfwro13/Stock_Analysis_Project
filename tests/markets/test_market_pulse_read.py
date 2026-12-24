@@ -453,7 +453,8 @@ class TestClosedMarketStaleness:
         try:
             for t in tickers:
                 _seed_pulse(t, last_updated=time.time() - 3600)
-            with patch("markets.market_session_helpers.is_trading_session", return_value=True) as session, \
+            with patch("markets.market_pulse.load_config", return_value={"UI_PREFERENCES": {"MARKET_PULSE_DYNAMIC": False}}), \
+                 patch("markets.market_session_helpers.is_trading_session", return_value=True) as session, \
                  patch("markets.market_session_helpers.last_settled_session_close_utc", return_value=datetime.now(timezone.utc)), \
                  patch("markets.market_session_helpers.is_quote_settled", return_value=True) as settled:
                 result = _mp.get_cached_pulse_from_db(tickers, refresh_rate=60)

@@ -16,6 +16,8 @@ _OVERLAP_BUFFER_MIN = 2
 _UNKNOWN_GAP_MIN = 30
 _WEEK_MIN = 7 * 24 * 60
 _BACKWARDS_FOLLOW_MIN = 240
+_WEEKLY_FOLLOW_MIN = 24 * 60
+_WEEKLY_STALE_MIN = 5 * 24 * 60
 _TIMELINE_LOOKBACK = timedelta(days=8)
 _TIMELINE_FUTURE = timedelta(days=7)
 _TIMELINE_MAX_DAYS = 14
@@ -287,7 +289,9 @@ def classify_dependency_gap(back_gap_min: float, fwd_gap_min: float, duration_se
         overlap = "tight"
     else:
         overlap = "ok"
-    backwards = fwd_gap_min <= _BACKWARDS_FOLLOW_MIN and back_gap_min > _BACKWARDS_FOLLOW_MIN
+    # Overnight-to-morning daily chains are intended, so a daily producer counts only when it follows closely; output almost a week old is never intended when the next run is under a day away (older than a week means a less frequent producer, such as a monthly one).
+    backwards = (fwd_gap_min <= _BACKWARDS_FOLLOW_MIN and back_gap_min > _BACKWARDS_FOLLOW_MIN) or (
+        fwd_gap_min <= _WEEKLY_FOLLOW_MIN and _WEEKLY_STALE_MIN < back_gap_min <= _WEEK_MIN)
     return overlap, backwards
 
 

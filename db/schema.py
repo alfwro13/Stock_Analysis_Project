@@ -142,6 +142,8 @@ _MARKET_TICKER_REGISTRY_SEED = [
      "Mainland China's headline equity index.", None),
     ("^AXJO", "S&P/ASX 200", "Asia", "Index", "ASX", "AUD", None, None, 0, 0, 0, 1, 3,
      "Australia's benchmark equity index.", None),
+    ("^KS200", "KOSPI 200 Index", "Asia", "Index", "KRX", "KRW", None, None, 0, 0, 0, 1, 4,
+     "The 200 largest companies on the Korea Exchange, led by memory-chip makers.", None),
 
     ("^STOXX50E", "Euro Stoxx 50", "Europe", "Index", "Euronext", "EUR", None, None, 0, 0, 0, 1, 0,
      "Eurozone blue-chip benchmark spanning the bloc's largest companies.", None),
@@ -149,6 +151,8 @@ _MARKET_TICKER_REGISTRY_SEED = [
      "Germany's headline equity index.", None),
     ("^FCHI", "CAC 40", "Europe", "Index", "Euronext", "EUR", None, None, 0, 0, 0, 1, 3,
      "France's headline equity index.", None),
+    ("^IBEX", "IBEX 35", "Europe", "Index", "BME", "EUR", None, None, 0, 0, 0, 1, 4,
+     "Spain's headline equity index.", None),
     ("EURUSD=X", "EUR/USD", "Commodities_FX", "FX", None, "USD", None, None, 0, 0, 0, 1, 2,
      "Euro/Dollar exchange rate — a risk proxy for eurozone assets.", None),
 

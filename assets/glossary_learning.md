@@ -78,7 +78,7 @@ straight to advanced engine terminology before the fundamentals are covered.
 switches to a section-scoped path — due reviews in that section first, then the rest of its
 cards — and does not apply the level-unlock filter (`build_session()` never checked unlock status
 for an explicit `section_id` in the first place — that gate exists only in the dashboard UI, via
-the `unlocked` flag `overview()` computes). By default, a locked level's tile is greyed out with
+the `unlocked` flag `overview()` computes). With `GLOSSARY_LEARN_UNLOCK_ALL` off (it is on by default), a locked level's tile is greyed out with
 a 🔒 and is not clickable.
 
 **Unlock All toggle:** the `learn.html` dashboard has an "Unlock All" checkbox next to Start

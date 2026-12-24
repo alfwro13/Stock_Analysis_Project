@@ -275,7 +275,7 @@ Configured under `NOTIFICATIONS.ANOMALY_ALERTS` in `config.json`:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `ENABLED` | `true` | Master switch for anomaly scoring and alerts |
-| `TIME` | `18:30` | Start time of the training job (local time, Mon–Fri) |
+| `TIME` | `23:50` | Start time of the training job (local time, Mon–Fri) |
 | `THRESHOLD` | `0.70` | Score above which alerts fire |
 | `COOLDOWN_MINUTES` | `120` | Minimum time between repeat alerts for the same ticker |
 | `RETRIGGER_PERCENT` | `2.0` | Price must worsen by this % after cooldown for re-alert |
@@ -333,7 +333,7 @@ Shows: `Isolation Forest Models — N Models` (count of `.joblib` files in `data
 
 | Job | Function | Schedule | Config key |
 |-----|----------|----------|-----------|
-| Isolation Forest Anomaly Detection | `run_anomaly_training_job()` | Mon–Fri at `TIME` (default 18:30, `USER_TIMEZONE`) | `NOTIFICATIONS.ANOMALY_ALERTS.ENABLED`, `.TIME` |
+| Isolation Forest Anomaly Detection | `run_anomaly_training_job()` | Mon–Fri at `TIME` (default 23:50, `USER_TIMEZONE`) | `NOTIFICATIONS.ANOMALY_ALERTS.ENABLED`, `.TIME` |
 
 **Timing rationale:**  
 The job reads the daily history files the Quantamental Analysis Engine writes, so `TIME` belongs after that job has finished; an earlier start trains the models on the previous session's bars. The Workflow Monitor flags that order, and Resolve Conflicts proposes a later time. Keep it before midnight: the job runs Monday to Friday, so a start after midnight would miss Friday evening's bars until Monday.

@@ -94,7 +94,7 @@ The raw score is mapped to categorical badges in the frontend Jinja2 templates:
 
 ### 3.1 Scheduled Sentiment Scan (`update_all_sentiment`)
 
-Triggered by the scheduler (configurable interval, default 4 hours, Mon–Fri).
+Triggered by the scheduler (configurable interval, default 5 hours, Mon–Fri).
 
 ```
 Ticker list (portfolio + watchlist)

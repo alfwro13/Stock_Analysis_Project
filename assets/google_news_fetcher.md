@@ -4,19 +4,19 @@ The Google News Fetcher (code: the `news/gfetcher/` package) asks Google Finance
 
 Google Finance has no public API and its terms do not allow automated access. The fetcher therefore keeps its volume low, stops at Google's first refusal and never tries to get around a block. It is built to be removable: everything except the seams listed under **Removal** lives in `news/gfetcher/`.
 
-It is off by default. Settings → **News & RSS** → **Google News Fetcher** turns it on and holds its schedule and limits; the scheduled job `gfetcher_job` (Workflow Monitor label "Google News Fetcher", fed by the external node "Google Finance") calls `news.gfetcher.run_fetch(settings_from_config(SCHEDULING.GFETCHER))`.
+It is on by default. Settings → **News & RSS** → **Google News Fetcher** switches it on or off and holds its schedule and limits; the scheduled job `gfetcher_job` (Workflow Monitor label "Google News Fetcher", fed by the external node "Google Finance") calls `news.gfetcher.run_fetch(settings_from_config(SCHEDULING.GFETCHER))`.
 
 ## Settings, job and notifications
 
 | Setting (`SCHEDULING.GFETCHER`) | Default | Meaning |
 |---|---|---|
-| `ENABLED` | off | registers the job; `POST /api/gfetcher/run-now` answers `409` while it is off |
-| `FREQUENCY`, `START_TIME`, `END_TIME` | Mon-Fri, 07:00-22:00 | `USER_TIMEZONE` wall-clock window (the hours, inclusive) |
+| `ENABLED` | on | registers the job; `POST /api/gfetcher/run-now` answers `409` while it is off |
+| `FREQUENCY`, `START_TIME`, `END_TIME` | Mon-Fri, 05:00-22:00 | `USER_TIMEZONE` wall-clock window (the hours, inclusive) |
 | `INTERVAL_MINUTES` | 30 | 15, 20, 30 or 60; runs start at minute 11 of the hour and every interval after it, each moved by up to 2 minutes at random (`jitter`) so Google never sees a fixed clock |
 | `SCOPES` | Portfolio, Watchlist, Indexes | which lists are fetched |
-| `MAX_TICKERS_PER_RUN` | 12 | tickers per run (1-50) |
+| `MAX_TICKERS_PER_RUN` | 25 | tickers per run (1-50) |
 | `TICKERS_PER_CALL` | 10 | tickers whose news one Google request asks for (**Tickers / Call**, 1-20); Google answers each ticker separately, so fewer requests cover the same tickers |
-| `MAX_REQUESTS_PER_DAY` | 300 | rolling 24-hour budget over every route: quote-page checks plus one request per news call (1-1,000) |
+| `MAX_REQUESTS_PER_DAY` | 2,000 | rolling 24-hour budget over every route: quote-page checks plus one request per news call (1-10,000) |
 | `GOOGLE_DELAY_SECONDS` | 3 | shortest gap; each gap is drawn from [gap, 2 × gap] (3-60) |
 | `FETCH_FULL_TEXT` | on | download the article text |
 | `MAX_PER_TICKER` | 10 | articles kept per ticker and run (1-30) |

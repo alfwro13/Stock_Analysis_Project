@@ -443,9 +443,9 @@ class TestSettings:
         finally:
             client.post("/api/settings", json={"SCHEDULING": {"FINVIZ_NEWS": before}}, headers=step_up_headers)
 
-    def test_the_default_block_is_off_and_hourly(self):
+    def test_the_default_block_is_on_and_hourly(self):
         import config as _config
-        assert _config.DEFAULT_CONFIG["SCHEDULING"]["FINVIZ_NEWS"] == {"ENABLED": False, "FREQUENCY": "mon-fri", "START_TIME": "07:00", "END_TIME": "22:00", "INTERVAL_HOURS": 1}
+        assert _config.DEFAULT_CONFIG["SCHEDULING"]["FINVIZ_NEWS"] == {"ENABLED": True, "FREQUENCY": "mon-fri", "START_TIME": "07:00", "END_TIME": "21:00", "INTERVAL_HOURS": 1}
 
     @pytest.mark.parametrize("field, value", [("INTERVAL_HOURS", 5), ("INTERVAL_HOURS", 0), ("INTERVAL_HOURS", 1.5), ("FREQUENCY", "sat"), ("START_TIME", "7am"), ("END_TIME", "25:61"), ("ENABLED", "maybe")])
     def test_settings_save_refuses_a_bad_value(self, client, step_up_headers, field, value):
