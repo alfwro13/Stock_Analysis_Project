@@ -41,6 +41,9 @@ _HISTORY_COLUMNS = (
 
 # A scheduled run can start while a manual one is still writing.
 _backup_lock = threading.Lock()
+# Counts the users of the NFS mount, so that a listing cannot unmount the share under a running backup.
+_mount_lock = threading.Lock()
+_mount_users = 0
 
 
 class RestoreRefused(ValueError):
@@ -100,19 +103,23 @@ def check_nfs_path(raw: Optional[str]) -> str:
 
 
 def _resolve_backup_dir(cfg: dict) -> Path:
+    """Each successful call needs one _release_backup_dir(); a call that raises takes no share of the mount."""
+    global _mount_users
     if cfg.get("LOCATION") == "nfs":
         server = check_nfs_server(cfg.get("NFS_SERVER"))
         share_path = check_nfs_path(cfg.get("NFS_PATH"))
         if not server or not share_path:
             raise ValueError("NFS server and path must both be configured.")
-        _NFS_MOUNT_POINT.mkdir(parents=True, exist_ok=True)
-        if not os.path.ismount(_NFS_MOUNT_POINT):
-            result = subprocess.run(
-                ["sudo", "-n", "/usr/local/sbin/quant-backup-nfs-mount", f"{server}:{share_path}", str(_NFS_MOUNT_POINT)],
-                capture_output=True, text=True, timeout=30,
-            )
-            if result.returncode != 0:
-                raise RuntimeError(f"NFS mount failed: {(result.stderr or result.stdout).strip()}")
+        with _mount_lock:
+            _NFS_MOUNT_POINT.mkdir(parents=True, exist_ok=True)
+            if not os.path.ismount(_NFS_MOUNT_POINT):
+                result = subprocess.run(
+                    ["sudo", "-n", "/usr/local/sbin/quant-backup-nfs-mount", f"{server}:{share_path}", str(_NFS_MOUNT_POINT)],
+                    capture_output=True, text=True, timeout=30,
+                )
+                if result.returncode != 0:
+                    raise RuntimeError(f"NFS mount failed: {(result.stderr or result.stdout).strip()}")
+            _mount_users += 1
         return _NFS_MOUNT_POINT
 
     target = check_local_backup_path(cfg.get("LOCAL_PATH"))
@@ -128,11 +135,18 @@ def _destination_label(cfg: dict, backup_dir: Path) -> str:
 
 
 def _release_backup_dir(cfg: dict) -> None:
-    if cfg.get("LOCATION") == "nfs" and os.path.ismount(_NFS_MOUNT_POINT):
-        subprocess.run(
-            ["sudo", "-n", "/usr/local/sbin/quant-backup-nfs-umount", str(_NFS_MOUNT_POINT)],
-            capture_output=True, text=True, timeout=30,
-        )
+    global _mount_users
+    if cfg.get("LOCATION") != "nfs":
+        return
+    with _mount_lock:
+        _mount_users -= 1
+        if _mount_users == 0 and os.path.ismount(_NFS_MOUNT_POINT):
+            result = subprocess.run(
+                ["sudo", "-n", "/usr/local/sbin/quant-backup-nfs-umount", str(_NFS_MOUNT_POINT)],
+                capture_output=True, text=True, timeout=30,
+            )
+            if result.returncode != 0:
+                logger.warning("NFS unmount failed: %s", (result.stderr or result.stdout).strip())
 
 
 def _list_archives(backup_dir: Path) -> list:
@@ -222,7 +236,7 @@ def clean_interrupted_backup() -> None:
             return
         cfg = load_config().get("SCHEDULING", {}).get("BACKUP", {})
         started = datetime.fromtimestamp(min(p.stat().st_mtime for p in leftovers), timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        destination = None
+        backup_dir = destination = None
         try:
             backup_dir = _resolve_backup_dir(cfg)
             destination = _destination_label(cfg, backup_dir)
@@ -230,7 +244,8 @@ def clean_interrupted_backup() -> None:
         except Exception as e:
             logger.warning("Could not look for an unfinished backup archive: %s", e)
         finally:
-            _release_backup_dir(cfg)
+            if backup_dir is not None:
+                _release_backup_dir(cfg)
         msg = "Backup interrupted: the service stopped before it finished. Run it again from Settings → Backup & Recovery."
         logger.warning(msg)
         _record_backup_history(
@@ -570,6 +585,7 @@ def restore_backup(filename: str, trust_unhashed: bool = False) -> dict:
         raise ValueError("Invalid backup filename.")
 
     cfg = load_config().get("SCHEDULING", {}).get("BACKUP", {})
+    backup_dir = None
     try:
         backup_dir = _resolve_backup_dir(cfg)
         archive_path = next((p for p in _list_archives(backup_dir) if p.name == filename), None)
@@ -604,4 +620,5 @@ def restore_backup(filename: str, trust_unhashed: bool = False) -> dict:
         notify("backup_status", "Error", f"Restore failed: {e}", level="error")
         return {"status": "error", "message": "Restore failed. Check server logs for details."}
     finally:
-        _release_backup_dir(cfg)
+        if backup_dir is not None:
+            _release_backup_dir(cfg)

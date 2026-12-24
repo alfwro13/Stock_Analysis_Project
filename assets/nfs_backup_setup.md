@@ -1,6 +1,6 @@
 # NFS Backup — Server Setup
 
-The Backup & Recovery feature's **NFS Share** location mounts the remote share with `mount -t nfs` before writing the archive, then unmounts it afterward. Mounting a filesystem is a privileged Linux operation — the app does not (and should not) run as root, so this one-time setup grants it a narrowly-scoped, passwordless `sudo` rule for exactly that.
+The Backup & Recovery feature's **NFS Share** location mounts the remote share with `mount -t nfs` while a backup, a restore, the backup listing or the start-up check for an interrupted backup uses it, and unmounts it when the last of them finishes. Mounting a filesystem is a privileged Linux operation — the app does not (and should not) run as root, so this one-time setup grants it a narrowly-scoped, passwordless `sudo` rule for exactly that.
 
 **Local Folder backups need none of this** — only NFS does.
 
