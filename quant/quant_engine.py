@@ -11,6 +11,8 @@ from quant.indicators import NEWEST_BAR_COLUMNS, compute_newest_bar_levels, comp
 from ml.ml_backfill_engine import download_spy_benchmark
 
 from db.database import get_connection, log_notification, stamp_scores_from_history
+from db.helpers import report_quant_fresh_since
+from scheduling.scheduler_manifest import job_label
 
 logger = logging.getLogger(__name__)
 
@@ -110,15 +112,33 @@ def scan_ticker(cursor, ticker: str, spy_df, read_only: bool = False) -> str:
     return "written"
 
 
+_SCAN_NAMES = {
+    'daily': f"{job_label('overnight_quant_scan_job')} (Quant Scan step)",
+    'universe': f"{job_label('universe_routine_job')} (Quant Scan step)",
+    'universe_deep_sync': f"{job_label('universe_deep_sync_job')} (Quant Scan step)",
+    'universe_refresh': f"{job_label('ml_inference_job')} (Quant Scan step)",
+    'sideload': f"{job_label('universe_csv_import_source')} (Quant Scan step)",
+}
+
+
+def _tickers_without_signals(cursor, ticker_list: List[str]) -> List[str]:
+    """The tickers with no recent priced quant_signals row, in list order."""
+    since = report_quant_fresh_since()
+    # One primary-key seek per ticker: a single date filter over all tickers scans the whole table.
+    query = "SELECT 1 FROM quant_signals WHERE ticker = ? AND date >= ? AND close_price IS NOT NULL LIMIT 1"
+    return [t for t in ticker_list if cursor.execute(query, (t, since)).fetchone() is None]
+
+
 # GUI name: "Daily Quant Screener (Portfolio & Watchlist)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_only: bool = False) -> bool:
-    """Vectorised TA scan: downloads 2y OHLCV, computes indicators, upserts quant_signals; resumable via quant_scan_states. read_only uses the Parquet on disk only and skips the Yahoo throttle. False when the scan failed part-way; it has then sent its own error."""
+    """Vectorised TA scan: downloads 2y OHLCV, computes indicators, upserts quant_signals; resumable via quant_scan_states. Once the day's scan is complete, a repeated 'daily' scan covers only the tickers without a recent signal row (such as those added since), any other type does nothing. read_only uses the Parquet on disk only and skips the Yahoo throttle. False when the scan failed part-way; it has then sent its own error."""
     total_tickers = len(ticker_list)
     if not ticker_list:
         logger.warning("Ticker list is empty for scan type '%s'. Aborting scan.", scan_type)
         return True
 
+    scan_name = _SCAN_NAMES.get(scan_type, f"Quant Scan ({scan_type})")
     today_str = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
     conn = None
@@ -126,7 +146,7 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
         conn = get_connection()
         cursor = conn.cursor()
 
-        log_notification("Info", f"Quant Scan ({scan_type}) initiated for {total_tickers} tickers.")
+        log_notification("Info", f"{scan_name} initiated for {total_tickers} tickers.")
 
         cursor.execute(
             "SELECT last_processed_ticker, status FROM quant_scan_states WHERE scan_date = ? AND scan_type = ?",
@@ -140,15 +160,20 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
             last_ticker = state['last_processed_ticker']
             
             if status == 'COMPLETED':
-                logger.info("Scan '%s' for %s already completed. Skipping execution.", scan_type, today_str)
-                log_notification("Info", f"Quant Scan '{scan_type}' for {today_str} bypassed (Already Completed).")
-                return True
+                added = _tickers_without_signals(cursor, ticker_list) if scan_type == 'daily' else []
+                if not added:
+                    logger.info("Scan '%s' for %s already completed. Skipping execution.", scan_type, today_str)
+                    log_notification("Info", f"{scan_name} for {today_str} bypassed (Already Completed).")
+                    return True
+                logger.info("Scan '%s' for %s already completed. Scanning %d ticker(s) without a recent signal row: %s", scan_type, today_str, len(added), ", ".join(added))
+                log_notification("Info", f"{scan_name} for {today_str} is already complete. Scanning only the {len(added)} ticker(s) without a recent signal row.")
+                ticker_list, total_tickers = added, len(added)
 
             elif status == 'IN_PROGRESS' and last_ticker in ticker_list:
                 start_idx = ticker_list.index(last_ticker) + 1
                 resume_ticker = ticker_list[start_idx] if start_idx < len(ticker_list) else 'END'
                 logger.info("Resuming incomplete '%s' scan for %s. Starting from %s.", scan_type, today_str, resume_ticker)
-                log_notification("Info", f"Resuming incomplete Quant Scan ({scan_type}) from {resume_ticker}.")
+                log_notification("Info", f"Resuming incomplete {scan_name} from {resume_ticker}.")
         else:
             cursor.execute(
                 "INSERT INTO quant_scan_states (scan_date, scan_type, last_processed_ticker, status) VALUES (?, ?, ?, ?)",
@@ -191,7 +216,7 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
             processed = i + 1
             if total_tickers >= 4 and processed % max(1, total_tickers // 4) == 0 and processed < total_tickers:
                 pct = int((processed / total_tickers) * 100)
-                log_notification("Info", f"Quant Scan ({scan_type}) Progress: {pct}% ({processed}/{total_tickers} tickers processed).")
+                log_notification("Info", f"{scan_name} Progress: {pct}% ({processed}/{total_tickers} tickers processed).")
 
         if read_only and no_history:
             logger.info("Quant scan '%s' skipped %d ticker(s) with no Parquet history on disk.", scan_type, no_history)
@@ -206,14 +231,14 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
         conn.commit()
 
         logger.info("Quant scan '%s' for %s successfully finished executing.", scan_type, today_str)
-        log_notification("Success", f"Quant Scan ({scan_type}) completed successfully. All {total_tickers} tracked assets processed.")
+        log_notification("Success", f"{scan_name} completed successfully. All {total_tickers} tracked assets processed.")
         return True
 
     except Exception as e:
         logger.error("Fatal error during Quant Scan '%s': %s", scan_type, str(e))
-        log_notification("Error", f"Quant Scan ({scan_type}) failed with a fatal error: {str(e)}")
+        log_notification("Error", f"{scan_name} failed with a fatal error: {str(e)}")
         from scheduling.scheduler_engine import record_run_error
-        record_run_error(f"Quant Scan ({scan_type}) failed: {e}")
+        record_run_error(f"{scan_name} failed: {e}")
         return False
     finally:
         if conn:

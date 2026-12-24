@@ -673,7 +673,7 @@ Runs the full daily quant scan for all portfolio and watchlist tickers:
 3. ML ensemble inference (XGBoost + Random Forest)
 4. Historical simulation VaR/CVaR tail risk
 
-Runs asynchronously. Results populate `quant_signals` and `stock_signals` tables.
+Runs asynchronously. Results populate `quant_signals` and `stock_signals` tables. When the scan of the current UTC day is already complete, the quant scan step covers only the tickers without a `quant_signals` price row of the last `constants.REPORT_QUANT_MAX_AGE_TRADING_DAYS` (5) trading days, such as those added since; the ML inference and the tail risk scan still run for all of them.
 
 **Request body:** none  
 **Response:** standard background task response

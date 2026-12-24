@@ -3,7 +3,7 @@ Unit tests for run_daily_quant_scan() business logic in quant/quant_engine.py.
 All Yahoo Finance calls are mocked; uses the real in-memory SQLite DB from conftest.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch, MagicMock
 
 import numpy as np
@@ -110,6 +110,46 @@ class TestCompletedScanBypass:
              patch("quant.quant_engine.time"):
             run_daily_quant_scan(["AAPL", "MSFT"], scan_type=scan_type)
             mock_fetch.assert_not_called()
+
+
+class TestRepeatedDailyScan:
+    """On a day whose daily scan is complete, a repeat scans only the tickers without a recent signal row."""
+
+    def _run(self, tickers, scan_type="daily"):
+        today = _today()
+        old = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
+        conn = database.get_connection()
+        try:
+            conn.execute("INSERT OR REPLACE INTO quant_scan_states (scan_date, scan_type, last_processed_ticker, status) VALUES (?, ?, 'ZZHAS', 'COMPLETED')", (today, scan_type))
+            conn.executemany("INSERT OR REPLACE INTO quant_signals (ticker, date, close_price, sentiment_score) VALUES (?, ?, ?, ?)",
+                             [("ZZHAS", today, 10.0, None), ("ZZOLD", old, 10.0, None), ("ZZSENT", today, None, 0.4)])
+            conn.commit()
+        finally:
+            conn.close()
+        from quant.quant_engine import run_daily_quant_scan
+        with patch("quant.quant_engine.scan_ticker", return_value="written") as scan, \
+             patch("quant.quant_engine.download_spy_benchmark") as spy, \
+             patch("quant.quant_engine.log_notification") as notified, \
+             patch("quant.quant_engine.time"):
+            assert run_daily_quant_scan(tickers, scan_type=scan_type) is True
+        assert _get_state(scan_type)["status"] == "COMPLETED"
+        return [c.args[1] for c in scan.call_args_list], spy, [c.args[1] for c in notified.call_args_list]
+
+    def test_only_tickers_without_a_recent_price_row_are_scanned(self):
+        scanned, _, notified = self._run(["ZZHAS", "ZZNEW", "ZZOLD", "ZZSENT"])
+        assert scanned == ["ZZNEW", "ZZOLD", "ZZSENT"]
+        assert notified[-1] == "Daily Quant Screener (Portfolio & Watchlist) (Quant Scan step) completed successfully. All 3 tracked assets processed."
+
+    def test_nothing_is_fetched_when_every_ticker_has_one(self):
+        scanned, spy, notified = self._run(["ZZHAS"])
+        assert scanned == []
+        spy.assert_not_called()
+        assert "bypassed (Already Completed)" in notified[-1]
+
+    def test_other_scan_types_stay_skipped(self):
+        scanned, _, notified = self._run(["ZZHAS", "ZZNEW"], scan_type="universe")
+        assert scanned == []
+        assert notified[-1].startswith("Weekend Universe Routine (Quant Scan step) for ")
 
 
 class TestNewScanCreatesState:

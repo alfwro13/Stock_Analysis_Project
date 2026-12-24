@@ -49,7 +49,7 @@ Start each action after the background notifications report that the one before 
 
 1. In the *Machine Learning & AI Engine* card, click **"▶️ Run Backfill Now"**. It rebuilds the 2-year historical feature vectors required for machine learning.
 2. In the same card, click **"▶️ Run Training Now"**. It retrains the XGBoost/RandomForest ensemble with its per-exchange Beta calibration (`models/ml_ensemble.joblib`).
-3. In the *Background Automation Schedulers* card, in the *Daily Quant Screener (Portfolio & Watchlist)* panel, click **"▶️ Run Daily Scan Now"**. It recalculates the technical signals, ML Confidence and VaR (Value at Risk) for your tracked assets.
+3. In the *Background Automation Schedulers* card, in the *Daily Quant Screener (Portfolio & Watchlist)* panel, click **"▶️ Run Daily Scan Now"**. It recalculates the technical signals, ML Confidence and VaR (Value at Risk) for your tracked assets; when the scan of the current UTC day is already complete, the technical signals are calculated only for the tickers without a recent signal row.
 
 Once the background notifications confirm these tasks are complete, refresh your dashboard. The VaR figures are calculated last and can arrive after the final notification. The System Verdict, Algorithmic Breakdown, and all mathematical tags will be fully restored.
 ---
