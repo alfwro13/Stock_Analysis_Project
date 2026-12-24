@@ -58,7 +58,11 @@ async function waitForDependencyInstall(statusId, startMessage) {
                 setStatus(statusId, 'error', `Dependency installation failed and the service was not restarted. Run this in a shell on the server, then restart the service: ${install.command}`);
                 return false;
             }
-            if (install.state !== 'running') return true;
+            if (install.state === 'postponed') {
+                setStatus(statusId, 'warning', 'Dependencies are installed, but the service was not restarted because a job started first. Restart it when the job has finished.');
+                return false;
+            }
+            if (install.state !== 'running' && install.state !== 'restarting') return true;
         } catch (_) {
             return true;
         }

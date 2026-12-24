@@ -59,6 +59,7 @@ def own_client():
     with (
         patch("main.run_yfinance_smoke_test"), patch("main.start_scheduler"), patch("main.reload_scheduler"),
         patch("main.shutdown_scheduler"), patch("main.harden_runtime_permissions"), patch("main.resume_interrupted_scans"),
+        patch("main.clean_interrupted_backup"),
     ):
         import main
         with TestClient(main.app, base_url="http://localhost", raise_server_exceptions=False, follow_redirects=False) as client:

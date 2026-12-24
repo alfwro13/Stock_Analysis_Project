@@ -56,6 +56,7 @@ def _fresh_client():
         patch("main.reload_scheduler"),
         patch("main.shutdown_scheduler"),
         patch("main.harden_runtime_permissions"),
+        patch("main.clean_interrupted_backup"),
     ):
         import main as _main_module
         with TestClient(_main_module.app, base_url="http://localhost", raise_server_exceptions=False, follow_redirects=False) as c:

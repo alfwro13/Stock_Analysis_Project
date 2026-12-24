@@ -1,12 +1,15 @@
 import contextlib
+import fcntl
 import hashlib
 import logging
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import tarfile
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Optional
@@ -22,6 +25,8 @@ logger = logging.getLogger(__name__)
 MODELS_DIR = BASE_DIR / "models"
 _NFS_MOUNT_POINT = BASE_DIR / ".nfs_backup_mount"
 _ARCHIVE_NAME_RE = re.compile(r"backup_\d{8}_\d{6}\.tar\.gz")
+_PARTIAL_SUFFIX = ".partial"
+_WORK_PREFIX = ".backup_"
 _NFS_SERVER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]*")
 _NFS_PATH_RE = re.compile(r"/[A-Za-z0-9._\-/]*")
 _DB_MEMBER = "data/analysis.db"
@@ -32,6 +37,10 @@ _HISTORY_COLUMNS = (
     "started_at", "finished_at", "trigger_type", "location_type", "destination",
     "components", "filename", "size_bytes", "status", "error_message", "sha256",
 )
+
+
+# A scheduled run can start while a manual one is still writing.
+_backup_lock = threading.Lock()
 
 
 class RestoreRefused(ValueError):
@@ -134,6 +143,35 @@ def _list_archives(backup_dir: Path) -> list:
     )
 
 
+def _remove_partial_archives(backup_dir: Path) -> None:
+    for path in backup_dir.glob(f"backup_*{_PARTIAL_SUFFIX}"):
+        if _ARCHIVE_NAME_RE.fullmatch(path.name.removesuffix(_PARTIAL_SUFFIX)) and path.is_file() and not path.is_symlink():
+            path.unlink()
+            logger.info("Removed the unfinished backup %s", path.name)
+
+
+@contextlib.contextmanager
+def _claim_work_folder(work_dir: Path):
+    """Locks the work folder for as long as the backup runs, so a second start of the service can tell it from a left-over one."""
+    fd = os.open(work_dir, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _in_use(work_dir: Path) -> bool:
+    fd = os.open(work_dir, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
 def _sha256_file(path: Path, copy_to: Optional[Path] = None) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as src, (open(copy_to, "wb") if copy_to else contextlib.nullcontext()) as dst:
@@ -176,7 +214,42 @@ def _record_backup_history(**fields) -> None:
             conn.close()
 
 
+def clean_interrupted_backup() -> None:
+    """At start-up: a work folder left in the app directory means the last backup was cut off by a stop of the service, which leaves no history row or notification of its own."""
+    with _backup_lock:
+        leftovers = [p for p in BASE_DIR.glob(f"{_WORK_PREFIX}*") if p.is_dir() and not p.is_symlink()]
+        if not leftovers or any(_in_use(p) for p in leftovers):
+            return
+        cfg = load_config().get("SCHEDULING", {}).get("BACKUP", {})
+        started = datetime.fromtimestamp(min(p.stat().st_mtime for p in leftovers), timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        destination = None
+        try:
+            backup_dir = _resolve_backup_dir(cfg)
+            destination = _destination_label(cfg, backup_dir)
+            _remove_partial_archives(backup_dir)
+        except Exception as e:
+            logger.warning("Could not look for an unfinished backup archive: %s", e)
+        finally:
+            _release_backup_dir(cfg)
+        msg = "Backup interrupted: the service stopped before it finished. Run it again from Settings → Backup & Recovery."
+        logger.warning(msg)
+        _record_backup_history(
+            started_at=started, finished_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+            trigger_type="manual" if leftovers[0].name.startswith(f"{_WORK_PREFIX}manual_") else "scheduled",
+            location_type=cfg.get("LOCATION", "local"), destination=destination,
+            status="error", error_message=msg,
+        )
+        notify("backup_status", "Error", msg, level="error")
+        for path in leftovers:
+            shutil.rmtree(path, ignore_errors=True)
+
+
 def run_backup(trigger_type: str = "scheduled") -> dict:
+    with _backup_lock:
+        return _run_backup(trigger_type)
+
+
+def _run_backup(trigger_type: str) -> dict:
     cfg = load_config().get("SCHEDULING", {}).get("BACKUP", {})
     started_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     location_type = cfg.get("LOCATION", "local")
@@ -209,30 +282,35 @@ def run_backup(trigger_type: str = "scheduled") -> dict:
 
     filename = f"backup_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.tar.gz"
     archive_path = backup_dir / filename
+    partial_path = backup_dir / (filename + _PARTIAL_SUFFIX)
 
     try:
-        with tempfile.TemporaryDirectory(dir=BASE_DIR, prefix=".backup_") as work_dir, \
-                tarfile.open(archive_path, "w:gz") as tar:
-            if "data" in components and DATA_DIR.exists():
-                tar.add(DATA_DIR, arcname="data", filter=_exclude_db_filter)
-            if "models" in components and MODELS_DIR.exists():
-                tar.add(MODELS_DIR, arcname="models")
-            if "database" in components and DB_PATH.exists():
-                snapshot = Path(work_dir) / "analysis.db"
-                _snapshot_database(snapshot)
-                tar.add(snapshot, arcname=_DB_MEMBER)
+        _remove_partial_archives(backup_dir)
+        # The work folder stays until the archive is renamed and recorded: it is what marks an unfinished backup.
+        with tempfile.TemporaryDirectory(dir=BASE_DIR, prefix=f"{_WORK_PREFIX}{trigger_type}_") as work_dir, \
+                _claim_work_folder(Path(work_dir)):
+            with tarfile.open(partial_path, "w:gz") as tar:
+                if "data" in components and DATA_DIR.exists():
+                    tar.add(DATA_DIR, arcname="data", filter=_exclude_db_filter)
+                if "models" in components and MODELS_DIR.exists():
+                    tar.add(MODELS_DIR, arcname="models")
+                if "database" in components and DB_PATH.exists():
+                    snapshot = Path(work_dir) / "analysis.db"
+                    _snapshot_database(snapshot)
+                    tar.add(snapshot, arcname=_DB_MEMBER)
 
-        size_bytes = archive_path.stat().st_size
-        sha256 = _sha256_file(archive_path)
-        _enforce_retention(backup_dir, int(cfg.get("RETENTION_COUNT", 7) or 7))
-        destination = _destination_label(cfg, backup_dir)
+            size_bytes = partial_path.stat().st_size
+            sha256 = _sha256_file(partial_path)
+            partial_path.replace(archive_path)
+            _enforce_retention(backup_dir, int(cfg.get("RETENTION_COUNT", 7) or 7))
+            destination = _destination_label(cfg, backup_dir)
 
-        finished_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        _record_backup_history(
-            started_at=started_at, finished_at=finished_at, trigger_type=trigger_type,
-            location_type=location_type, destination=destination, components=",".join(components),
-            filename=filename, size_bytes=size_bytes, status="success", error_message=None, sha256=sha256,
-        )
+            finished_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            _record_backup_history(
+                started_at=started_at, finished_at=finished_at, trigger_type=trigger_type,
+                location_type=location_type, destination=destination, components=",".join(components),
+                filename=filename, size_bytes=size_bytes, status="success", error_message=None, sha256=sha256,
+            )
 
         size_mb = size_bytes / (1024 * 1024)
         msg = f"Backup completed: {filename} ({size_mb:.1f} MB) -> {destination}"
@@ -241,9 +319,9 @@ def run_backup(trigger_type: str = "scheduled") -> dict:
         return {"status": "success", "filename": filename, "size_bytes": size_bytes}
 
     except Exception as e:
-        if archive_path.exists():
+        for path in (partial_path, archive_path):
             try:
-                archive_path.unlink()
+                path.unlink(missing_ok=True)
             except OSError:
                 pass
         msg = f"Backup failed: {e}"

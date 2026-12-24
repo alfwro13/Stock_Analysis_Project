@@ -74,6 +74,18 @@ def get_active_jobs() -> dict[str, str]:
     with _active_jobs_lock:
         return dict(_active_jobs)
 
+def jobs_blocking_restart() -> list[str]:
+    """Names of the running jobs a restart would cut off: Active Jobs plus every tracked run, since not every runner registers in Active Jobs; the job that asks does not block itself."""
+    own = current_job_source()
+    with _active_jobs_lock:
+        shown = set(_active_job_ids.values())
+        unshown = [job_id for job_id in _running_job_runs if job_id != own and job_id not in shown]
+    # Read second: a job that registers in between is then listed by at least one of the two.
+    names = get_active_jobs()
+    for job_id in unshown:
+        names.setdefault(job_label(job_id), "")
+    return list(names)
+
 def is_job_running(job_id: str) -> bool:
     with _active_jobs_lock:
         return _running_job_runs.get(job_id, 0) > 0
