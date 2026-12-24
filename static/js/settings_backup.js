@@ -39,7 +39,7 @@ async function refreshActiveJobs() {
                 const avg = averages[name] == null ? '' : ` · <abbr title="Mean duration of this job's last 20 successful runs.">avg</abbr> ${formatDuration(averages[name])}`;
                 return `<li>${name} <span class="text-muted">(running ${running}${avg})</span></li>`;
             }).join('');
-            el.innerHTML = `<div class="alert alert-warning mb-0"><strong>⚙️ Active processes — avoid restarting:</strong><ul class="mt-5 mb-0">${items}</ul></div>`;
+            el.innerHTML = `<div class="alert alert-warning mb-0"><strong>⚙️ Active processes — avoid restarting:</strong><ul class="mt-1 mb-0">${items}</ul></div>`;
         }
     } catch (_) { }
 }

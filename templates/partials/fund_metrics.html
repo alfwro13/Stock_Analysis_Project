@@ -155,7 +155,7 @@
             {% for holding in top_holdings[:10] %}
             <tr>
                 <td><a href="/stock/{{ holding.symbol }}" class="ticker-link">{{ holding.symbol }}</a></td>
-                <td>{{ holding.name[:15] if holding.name else '' }}...</td>
+                <td>{{ (holding.name or '')|truncate(18, true, '...', 0) }}</td>
                 <td class="fund-table-weight">{{ (holding.weight * 100)|round(2) }}%</td>
             </tr>
             {% endfor %}
