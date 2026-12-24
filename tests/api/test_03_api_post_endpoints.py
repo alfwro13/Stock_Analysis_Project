@@ -1650,6 +1650,23 @@ def test_monte_carlo_rejects_nonpositive_portfolio_value(client):
         assert resp.status_code == 422, f"Expected 422 for pv={bad_value}, got {resp.status_code}"
 
 
+def test_monte_carlo_rejects_an_unknown_account(client):
+    payload = {"portfolio_value": 50_000.0, "horizon_years": 10, "account_id": "acct:99999999"}
+    resp = client.post("/api/monte-carlo/run", json=payload)
+    assert resp.status_code == 404
+    assert _json(resp)["message"].startswith("Unknown account scope")
+
+
+@pytest.mark.parametrize("body", [
+    '{"portfolio_value": 1, "horizon_years": 10, "drift_overrides": {"Cash": 1e999}}',
+    '{"portfolio_value": 1, "horizon_years": 10, "drift_overrides": {"Gold": 5}}',
+    '{"portfolio_value": 1, "horizon_years": 10, "account_id": "' + "x" * 65 + '"}',
+])
+def test_monte_carlo_rejects_bad_drifts_and_long_account_ids(client, body):
+    resp = client.post("/api/monte-carlo/run", content=body, headers={"Content-Type": "application/json"})
+    assert resp.status_code == 422
+
+
 # ── Portfolio Optimizer ─────────────────────────────────────────────────────────
 
 @pytest.mark.api

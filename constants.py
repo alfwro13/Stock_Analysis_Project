@@ -166,7 +166,8 @@ MCP_KEY_NAME_MAX_CHARS    = 60               # name of an MCP connection: a key 
 MCP_KEYS_MAX                = 20               # MCP Server keys that can exist at once
 MCP_KEY_LAST_USED_WRITE_SECONDS = 60           # an MCP key's last-used time is written at most this often
 INVESTMENT_POLICY_MAX_CHARS = 50_000           # data/investment_policy.md served by the MCP Server; a longer file is refused, not cut
-MCP_ACCOUNT_SCOPE_MAX_CHARS = 64               # `account` argument of the MCP Server tools ("all", "acct:N" or a Ghostfolio UUID)
+ACCOUNT_SCOPE_MAX_CHARS = 64                   # `account_id` scope in a request body ("all", "acct:N" or a Ghostfolio UUID)
+MCP_ACCOUNT_SCOPE_MAX_CHARS = ACCOUNT_SCOPE_MAX_CHARS               # `account` argument of the MCP Server tools ("all", "acct:N" or a Ghostfolio UUID)
 MCP_TICKER_MAX_CHARS        = 64               # `ticker` argument of the MCP Server tools (same bound as utils.safe_ticker_filename)
 MCP_ALERTS_MAX_DAYS         = 30               # `days` of get_alerts: system_notifications is pruned after 30 days, so a longer window adds nothing
 MCP_ALERTS_MAX_ROWS         = 50               # rows returned per source by get_alerts with a ticker or alert_id
@@ -443,7 +444,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.317" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.318" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

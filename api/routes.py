@@ -12,14 +12,14 @@ import pandas as pd
 import logging
 import requests
 from datetime import datetime, timezone, timedelta
-from typing import Annotated, Any, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 from pathlib import Path
 
 from fastapi import APIRouter, Request, BackgroundTasks, Depends, HTTPException, Query, Path as PathParam, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from api.deps import FiniteModel, job_busy_response, limiter, refuse_writes_during_restore, _error_500
 from constants import (
-    INSIDER_ACTIVITY_DEFAULT_DAYS, INSIDER_ACTIVITY_MAX_DAYS, OPTION_LEGS_MAX, TABLE_COLUMN_KEY_MAX_CHARS, TABLE_COLUMN_KEYS_MAX, TABLE_FILTER_CONDITIONS_MAX,
+    ACCOUNT_SCOPE_MAX_CHARS, INSIDER_ACTIVITY_DEFAULT_DAYS, INSIDER_ACTIVITY_MAX_DAYS, OPTION_LEGS_MAX, TABLE_COLUMN_KEY_MAX_CHARS, TABLE_COLUMN_KEYS_MAX, TABLE_FILTER_CONDITIONS_MAX,
     TABLE_FILTER_VALUE_MAX_CHARS, TABLE_VIEW_NAME_MAX_CHARS, TABLE_VIEWS_MAX,
 )
 from pydantic import BaseModel, Field, field_validator
@@ -85,7 +85,7 @@ from macro.macro_data_engine import update_macro_indicators
 from macro.macro_ai_engine import MacroAIEngine
 from visuals.ticker_charts import create_intraday_chart, intraday_market_tz, EXCHANGE_DELAYS
 from quant.quant_signals import get_candlestick_patterns
-from tools.monte_carlo_engine import run_simulation as _run_mc_simulation
+from tools.monte_carlo_engine import DRIFT_CLASSES as _MC_DRIFT_CLASSES, run_simulation as _run_mc_simulation
 from backtesting.portfolio_optimizer_engine import list_candidates as _po_list_candidates, optimize_portfolio as _po_optimize_portfolio
 from backtesting.strategy_backtest_strategies import STRATEGIES as _BACKTEST_STRATEGIES
 
@@ -1084,8 +1084,17 @@ class MonteCarloRequest(FiniteModel):
     monthly_contribution: float = Field(default=0.0, ge=0)
     horizon_years: int = Field(ge=1, le=50)
     target_wealth: float = Field(default=0.0, ge=0)
-    drift_overrides: dict = {}
+    drift_overrides: Dict[str, float] = {}
     inflation_pct: float = Field(default=2.5, ge=0)
+    account_id: str = Field(default="all", max_length=ACCOUNT_SCOPE_MAX_CHARS)
+    target_in_todays_money: bool = False
+
+    @field_validator("drift_overrides")
+    @classmethod
+    def _known_drift_classes(cls, value):
+        if not set(value) <= set(_MC_DRIFT_CLASSES):
+            raise ValueError("Unknown drift class.")
+        return value
 
 
 @api_router.get("/monte-carlo/accounts")
@@ -1112,8 +1121,8 @@ def api_performance_analytics_accounts(request: Request):
         return _error_500(e)
 
 
-@limiter.limit("10/minute")
 @api_router.post("/monte-carlo/run")
+@limiter.limit("10/minute")
 async def api_monte_carlo_run(request: Request, req: MonteCarloRequest):
     try:
         result = await asyncio.to_thread(
@@ -1124,8 +1133,14 @@ async def api_monte_carlo_run(request: Request, req: MonteCarloRequest):
             req.target_wealth,
             req.drift_overrides,
             req.inflation_pct,
+            req.account_id,
+            req.target_in_todays_money,
         )
         return JSONResponse(content=result)
+    except XRayScopeUnavailable as e:
+        logger.warning('Monte Carlo run failed for account_id=%r: %s', req.account_id, e)
+        status = 404 if e.code == "unknown_scope" else 503
+        return JSONResponse(status_code=status, content={"status": "error", "message": XRAY_SCOPE_MESSAGES[e.code]})
     except Exception as e:
         return _error_500(e)
 

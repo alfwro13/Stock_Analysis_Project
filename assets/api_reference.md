@@ -95,6 +95,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Ticker search text | `q` at most 100 characters (`TICKER_SEARCH_MAX_CHARS`, `422`) | `GET /api/ticker-search`, `GET /api/ticker-quick-search` |
 | Data source API key | `api_key` at most 200 printable characters without spaces (`DATA_SOURCE_API_KEY_MAX_CHARS`, `422`) | `POST /api/data-sources/{source}/api-key` |
 | Data Source Check log filter | `ticker` and `field` 1 to 64 characters (`DATA_SOURCE_CHECK_FILTER_MAX_CHARS`); `source` one of `yahoo`, `lsedata`, `finviz`; `verdict` one of `agree`, `disagree`, `not_compared`; `run_id` at least 1 (`422`) | `GET /api/data-sources/check/log` |
+| Account scope | `account_id` at most 64 characters (`ACCOUNT_SCOPE_MAX_CHARS`, `422`) | `POST /api/monte-carlo/run` |
 | Account name | 100 characters (`422`) | `POST /api/accounts`, `PUT /api/accounts/{id}` |
 | Saved Views | 20 per page; name 100 characters; 50 filter conditions; filter `key`/`operator` 64 and `value`/`value2` 200 characters | `POST /api/ui-preferences/views` |
 | Investment policy text | 50,000 characters (`INVESTMENT_POLICY_MAX_CHARS`, `422`); the MCP Server refuses a longer file on disk too | `PUT /api/investment-policy` |
@@ -4315,9 +4316,20 @@ Returns per-account portfolio values for every active Ghostfolio account (if Gho
 
 ### `POST /api/monte-carlo/run`
 
-Runs a forward-looking Monte Carlo Wealth Simulation and returns percentile fan data. Computes 1,000 correlated GBM paths using per-asset volatility from `xray_risk_cache`, pairwise correlations from `xray_correlation_matrix` (projected to the nearest valid correlation matrix, then Cholesky decomposition), and per-asset drift derived from the asset class of each holding. Results are not persisted — computed fresh on every call.
+Runs a forward-looking Monte Carlo Wealth Simulation and returns percentile fan data for the holdings of the requested account scope (`risk.xray_engine.resolve_scope_holdings()`). Computes 1,000 correlated GBM paths. Volatility comes from `xray_risk_cache` and pairwise correlations from `xray_correlation_matrix` (projected to the nearest valid correlation matrix, then Cholesky decomposition), both read under the X-ray benchmark key. A missing volatility is assumed to be 20% a year and a pair without a measured correlation is treated as unrelated; each is named in `warnings`. Drift is set per holding by its class. Results are not persisted: they are computed fresh on every call. Amounts are in `BASE_CURRENCY`.
+
+Drift classes:
+
+- **Cash** (Treasury Bills): zero volatility. Its default drift is the `BASE_CURRENCY` risk-free rate (`universe.reverse_dcf_engine.risk_free_rate()`) as a continuous rate.
+- **Bond/Fixed Income** (default 3.5%).
+- **UK Equity** (default 6.5%): pence- or pound-quoted shares (`GBP`, `GBp`, `GBX`), by the currency the ticker is quoted in (`accounts.accounts_engine.native_currencies()`), not the one a trade was entered in. Funds are never classed as UK Equity, because their trading currency does not say where they invest.
+- **Global Equity ETF** (default 7.0%): other equities, and any holding whose contents are unknown (every built-in ETF or mutual fund), which is marked `class_recognised: false`.
+
+The model resets the mix to the starting weights every year and adds 12 x `monthly_contribution` at the end of each year, not raised with inflation. Withdrawals, tax and fees are not modelled.
 
 **Auth:** Required (session cookie).
+
+**Rate limit:** 10 requests/minute.
 
 **Request body:**
 
@@ -4330,20 +4342,25 @@ Runs a forward-looking Monte Carlo Wealth Simulation and returns percentile fan 
   "drift_overrides": {
     "Global Equity ETF": 7.0,
     "UK Equity": 6.5,
-    "Bond/Fixed Income": 3.5
+    "Bond/Fixed Income": 3.5,
+    "Cash": 4.0
   },
-  "inflation_pct": 2.5
+  "inflation_pct": 2.5,
+  "account_id": "all",
+  "target_in_todays_money": false
 }
 ```
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `portfolio_value` | float | required | Current portfolio value (£) |
-| `monthly_contribution` | float | 0.0 | Monthly investment added at each year-end step |
-| `horizon_years` | int | required | Projection horizon in years (1–50) |
-| `target_wealth` | float | 0.0 | Target wealth for probability-of-success calculation (0 = disabled) |
-| `drift_overrides` | dict | {} | Per-asset-class annual return assumption (%) — keys must match the three class names above |
-| `inflation_pct` | float | 2.5 | Annual inflation rate used to produce the real-wealth series |
+| `portfolio_value` | float | required | Current portfolio value, above 0 |
+| `monthly_contribution` | float | 0.0 | Monthly investment, 0 or more; added as a yearly total at the end of each year |
+| `horizon_years` | int | required | Projection horizon in years (1 to 50) |
+| `target_wealth` | float | 0.0 | Target wealth for the probability of success (0 = disabled) |
+| `drift_overrides` | dict | {} | Continuous yearly growth assumption (%) per class, before inflation and the drag from volatility. Keys: `Global Equity ETF`, `UK Equity`, `Bond/Fixed Income`, `Cash`. An omitted class keeps its default |
+| `inflation_pct` | float | 2.5 | Annual inflation rate, 0 or more, for the real-wealth series |
+| `account_id` | string | "all" | `all`, `acct:<id>` of a built-in account, or the id of an active Ghostfolio account; at most 64 characters. The mix of that scope is simulated |
+| `target_in_todays_money` | bool | false | `true` compares `target_wealth` with wealth after inflation; `false` with the plain future amount |
 
 **Response:**
 
@@ -4359,14 +4376,41 @@ Runs a forward-looking Monte Carlo Wealth Simulation and returns percentile fan 
   },
   "percentiles_real": { "p5": [...], "p25": [...], "p50": [...], "p75": [...], "p95": [...] },
   "probability_of_success": 0.73,
+  "target_in_todays_money": false,
   "median_final": 187000.0,
   "p5_final": 62000.0,
   "horizon_years": 20,
-  "n_simulations": 1000
+  "n_simulations": 1000,
+  "portfolio_volatility": 0.142,
+  "warnings": [],
+  "assumptions": [
+    {
+      "symbol": "VWRL.L",
+      "name": "Vanguard FTSE All-World UCITS ETF",
+      "weight": 0.6,
+      "drift_class": "Global Equity ETF",
+      "class_recognised": false,
+      "drift_pct": 7.0,
+      "volatility": 0.13,
+      "volatility_measured": true
+    }
+  ]
 }
 ```
 
-Each percentile array has length `horizon_years + 1` (index 0 = current year, index N = end of horizon). `percentiles_real` contains the same structure with each value divided by `(1 + inflation_pct/100)^t`. `probability_of_success` is `null` when `target_wealth` is 0.
+Each percentile array has length `horizon_years + 1` (index 0 = current year, index N = end of horizon). `percentiles_real` contains the same structure with each value divided by `(1 + inflation_pct/100)^t`. `median_final` and `p5_final` are always plain future amounts. `probability_of_success` is `null` when `target_wealth` is 0.
+
+`portfolio_volatility` is a fraction. `warnings` is a list of strings. `assumptions` has one entry per holding, largest weight first: `weight` and `volatility` are fractions, `drift_pct` is a percent, and `volatility_measured` is `false` when the 20% assumption is used (cash is `true`, with volatility 0).
+
+An `all` scope with no holdings answers 200: it is simulated as a single global equity investment, with a warning.
+
+**Errors** (`{"status": "error", "message": "..."}` for 404 and 503):
+
+| Status | When |
+|---|---|
+| `404` | Unknown account scope |
+| `503` | The scope is unavailable: a single account with no holdings, or Ghostfolio in scope but not configured or failing authentication |
+| `422` | Invalid request: an unknown drift class, a number that is not finite or is out of range, or an `account_id` over 64 characters |
 
 ---
 
