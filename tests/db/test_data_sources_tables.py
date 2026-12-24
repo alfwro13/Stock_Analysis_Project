@@ -6,7 +6,7 @@ _TABLES = ("data_source_state", "data_source_call_stats", "data_source_call_log"
 _COLUMNS = {
     "data_source_state": {"source", "cooldown_until", "reason", "consecutive_refusals", "auth_failed_at", "last_success_at"},
     "data_source_call_stats": {"date", "source", "interface", "calls", "ok", "rate_limited", "failed", "lib_logged_errors", "rows"},
-    "data_source_call_log": {"id", "call_time", "date", "source", "interface", "status", "job_id", "action_context", "dataset", "lib_logged_errors"},
+    "data_source_call_log": {"id", "call_time", "date", "source", "interface", "status", "job_id", "action_context", "dataset", "lib_logged_errors", "rows"},
     "data_provenance": {"dataset", "key", "field", "source", "fetched_at", "as_of"},
     "data_source_symbols": {"ticker", "source", "source_symbol", "currency", "status", "checked_at", "verified_at", "redirected_at"},
     "fundamentals_snapshots": {"ticker", "source", "as_of_date", "payload_json", "payload_hash", "fetched_at", "last_seen_at"},
@@ -82,5 +82,29 @@ def test_an_old_call_stats_table_without_rows_gains_the_column():
     finally:
         conn.execute("DROP TABLE IF EXISTS data_source_call_stats")
         conn.execute("ALTER TABLE data_source_call_stats_keep RENAME TO data_source_call_stats")
+        conn.commit()
+        conn.close()
+
+
+def test_an_old_call_log_table_without_rows_gains_the_column():
+    conn = _db_module.get_connection()
+    try:
+        conn.execute("ALTER TABLE data_source_call_log RENAME TO data_source_call_log_keep")
+        conn.execute(
+            "CREATE TABLE data_source_call_log (id INTEGER PRIMARY KEY AUTOINCREMENT, call_time TEXT NOT NULL, date TEXT NOT NULL, "
+            "source TEXT NOT NULL, interface TEXT NOT NULL, status TEXT NOT NULL, job_id TEXT, action_context TEXT, dataset TEXT, "
+            "lib_logged_errors INTEGER NOT NULL DEFAULT 0)")
+        conn.execute("INSERT INTO data_source_call_log (call_time, date, source, interface, status) "
+                     "VALUES ('2099-05-01 10:00:00', '2099-05-01', 'zzold', 'ipv4', 'ok')")
+        conn.commit()
+        assert "rows" not in _columns(conn, "data_source_call_log")
+
+        _db_schema.migrate_db(conn, conn.cursor())
+        assert "rows" in _columns(conn, "data_source_call_log")
+        row = conn.execute("SELECT status, rows FROM data_source_call_log WHERE source = 'zzold'").fetchone()
+        assert (row[0], row[1]) == ("ok", 0)
+    finally:
+        conn.execute("DROP TABLE IF EXISTS data_source_call_log")
+        conn.execute("ALTER TABLE data_source_call_log_keep RENAME TO data_source_call_log")
         conn.commit()
         conn.close()

@@ -1,6 +1,6 @@
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_LAYOUT_FAILURES_TO_ALERT, DATA_SOURCE_LIMIT_MAX, DATA_SOURCE_LIMIT_RANGES
@@ -100,7 +100,7 @@ def _limit_ranges(source: str, settings: dict) -> dict:
 
 
 def source_status() -> list:
-    """One row per source for Settings → Data Sources and System Diagnostics: switch, limits, key state (never the key), health and today's calls."""
+    """One row per source for Settings → Data Sources and System Diagnostics: switch, limits, key state (never the key), health, the last 24 hours' calls and today's rows."""
     import os
 
     import time_engine
@@ -111,9 +111,9 @@ def source_status() -> list:
 
     settings = load_config()["DATA_SOURCES"]
     states = store.all_states()
-    today = store.day_totals(utc_today_iso())
     episodes = set(store.health_alerts(NOTIFICATION_SOURCE))
     now = datetime.now(timezone.utc)
+    last_24h = store.totals_since(now - timedelta(hours=24))
     rows = []
     for source, adapter in registry.ADAPTERS.items():
         state = states.get(source) or {}
@@ -134,7 +134,8 @@ def source_status() -> list:
             "cooldown_reason": state.get("reason") if cooling else None,
             "last_success": time_engine.fmt_stored_utc(state.get("last_success_at")),
             "key_refused_at": time_engine.fmt_stored_utc(state.get("auth_failed_at")),
-            "today": today.get(source, {"calls": 0, "ok": 0, "rate_limited": 0, "failed": 0, "rows": 0}),
+            "last_24h": last_24h.get(source, {"calls": 0, "ok": 0, "rate_limited": 0, "failed": 0, "rows": 0}),
+            "rows_today": store.rows_used(source, utc_today_iso()),
             "warnings": sorted(kind for episode_source, kind in episodes if episode_source == source),
         })
     return rows

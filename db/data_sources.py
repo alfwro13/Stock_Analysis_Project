@@ -71,9 +71,9 @@ def record_call(call_time: str, source: str, interface: str, status: str, job_id
             (date_str, source, interface, ok, limited, failed, lib_logged_errors, rows),
         )
         conn.execute(
-            "INSERT INTO data_source_call_log (call_time, date, source, interface, status, job_id, action_context, dataset, lib_logged_errors) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (call_time, date_str, source, interface, status, job_id, action_context, dataset, lib_logged_errors),
+            "INSERT INTO data_source_call_log (call_time, date, source, interface, status, job_id, action_context, dataset, lib_logged_errors, rows) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (call_time, date_str, source, interface, status, job_id, action_context, dataset, lib_logged_errors, rows),
         )
         conn.commit()
     finally:
@@ -249,14 +249,16 @@ def all_states() -> Dict[str, dict]:
             conn.close()
 
 
-def day_totals(date_str: str) -> Dict[str, dict]:
-    """Every source's call totals on one UTC date."""
+def totals_since(since: datetime) -> Dict[str, dict]:
+    """Every source's call totals from `since` on, read from the call log; a UTC day count would show 0 most of the day for a source whose jobs end before midnight UTC."""
+    stamp = utc_stamp(since)
     conn = None
     try:
         conn = get_connection()
         rows = conn.execute(
-            "SELECT source, SUM(calls) AS calls, SUM(ok) AS ok, SUM(rate_limited) AS rate_limited, SUM(failed) AS failed, SUM(rows) AS rows "
-            "FROM data_source_call_stats WHERE date = ? GROUP BY source", (date_str,)
+            "SELECT source, COUNT(*) AS calls, SUM(status = 'ok') AS ok, SUM(status = 'rate_limited') AS rate_limited, "
+            "SUM(status = 'failed') AS failed, SUM(rows) AS rows "
+            "FROM data_source_call_log WHERE date >= ? AND call_time >= ? GROUP BY source", (stamp[:10], stamp)
         ).fetchall()
         return {row["source"]: {k: row[k] for k in ("calls", "ok", "rate_limited", "failed", "rows")} for row in rows}
     finally:

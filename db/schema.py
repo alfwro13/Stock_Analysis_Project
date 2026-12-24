@@ -1841,7 +1841,8 @@ def init_db() -> None:
                 job_id            TEXT,
                 action_context    TEXT,
                 dataset           TEXT,
-                lib_logged_errors INTEGER NOT NULL DEFAULT 0
+                lib_logged_errors INTEGER NOT NULL DEFAULT 0,
+                rows              INTEGER NOT NULL DEFAULT 0
             )
         ''')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_data_source_call_log_date ON data_source_call_log(date)')
@@ -2621,6 +2622,15 @@ def migrate_db(conn, cursor) -> None:
         except Exception as e:
             logger.error("[MIGRATION ERROR] Failed on data_source_symbols.redirected_at: %s", e)
 
+    cursor.execute("PRAGMA table_info(data_source_call_log)")
+    call_log_columns = {info['name'] for info in cursor.fetchall()}
+    if call_log_columns and "rows" not in call_log_columns:
+        try:
+            logger.info("[MIGRATION] Adding column: rows to data_source_call_log...")
+            cursor.execute("ALTER TABLE data_source_call_log ADD COLUMN rows INTEGER NOT NULL DEFAULT 0")
+        except Exception as e:
+            logger.error("[MIGRATION ERROR] Failed on data_source_call_log.rows: %s", e)
+
     try:
         cursor.execute("PRAGMA table_info(intraday_volume_coverage)")
         if 'dispersion' not in {info['name'] for info in cursor.fetchall()}:
@@ -3379,7 +3389,8 @@ def migrate_db(conn, cursor) -> None:
                 job_id            TEXT,
                 action_context    TEXT,
                 dataset           TEXT,
-                lib_logged_errors INTEGER NOT NULL DEFAULT 0
+                lib_logged_errors INTEGER NOT NULL DEFAULT 0,
+                rows              INTEGER NOT NULL DEFAULT 0
             )
         """)
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_data_source_call_log_date ON data_source_call_log(date)")

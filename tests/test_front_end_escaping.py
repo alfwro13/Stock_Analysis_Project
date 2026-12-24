@@ -924,22 +924,25 @@ const render = row => { context.row = row; return vm.runInContext('_dsRows = [ro
 
 const panel = render({
     source: 'lsedata', label: 'LSE Data', state: 'cooling down', cooldown_until: '10:00', cooldown_reason: 'refused',
-    key_refused_at: '09:00', warnings: ['layout'], today: {calls: 7, ok: 4, failed: 2, rate_limited: 1, rows: 30},
+    key_refused_at: '09:00', warnings: ['layout'], last_24h: {calls: 7, ok: 4, failed: 2, rate_limited: 1, rows: 30}, rows_today: 12,
     settings: {enabled: true, calls_per_minute: 60, rows_per_day: 500, concurrent_downloads: 1},
 });
 const text = panel.textContent;
-for (const part of ['LSE Data', 'cooling down', 'Cooling down until 10:00 (refused)', 'API key refused at: 09:00', 'Page layout may have changed', 'Rows today 30'])
+for (const part of ['LSE Data', 'cooling down', 'Cooling down until 10:00 (refused)', 'API key refused at: 09:00', 'Page layout may have changed', 'Calls (24 h) 7', 'OK (24 h) 4', 'Failed (24 h) 2', 'Rate-limited (24 h) 1',
+    'Rows (24 h) 30', 'Rows today (UTC) 12'])
     assert.ok(text.includes(part), part);
+const statValue = label => panel.children.find(c => c.className === 'ds-stats').children.find(s => s.children[0].textContent === label).children[1];
+assert.ok(!statValue('Failed (24 h)').className.includes('text-danger'));
 byId['ds-lsedata-calls_per_minute'].value = '45';
 byId['ds-lsedata-enabled'].checked = false;
 assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('collectDataSources()', context))),
     {lsedata: {enabled: false, calls_per_minute: 45, rows_per_day: 500, concurrent_downloads: 1}});
 
-const yahoo = render({source: 'yahoo', label: 'Yahoo Finance', state: 'ok', today: {}});
+const yahoo = render({source: 'yahoo', label: 'Yahoo Finance', state: 'ok', last_24h: {}});
 assert.ok(yahoo.textContent.includes('Always on'));
 assert.equal(byId['ds-yahoo-enabled'], undefined);
 
-const pill = state => render({source: 'yahoo', label: 'Yahoo Finance', state, today: {}}).children[0].children[1].className;
+const pill = state => render({source: 'yahoo', label: 'Yahoo Finance', state, last_24h: {}}).children[0].children[1].className;
 assert.equal(pill('ok'), 'status-pill status-pill-ok');
 assert.equal(pill('disabled'), 'status-pill status-pill-off');
 assert.equal(pill('API key refused'), 'status-pill status-pill-severe');
