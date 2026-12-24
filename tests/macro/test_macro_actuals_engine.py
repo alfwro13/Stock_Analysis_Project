@@ -204,6 +204,17 @@ class TestResolveActual:
         assert resolve_actual(_spec("USD", "Unemployment Rate"), _utc(2026, 11, 6, 13), data) == 4.2
         assert resolve_actual(_spec("GBP", "CPI y/y"), _utc(2026, 11, 18, 7), {"D7G7": {pd.Period("2026-10", "M"): 3.6}}) == 3.6
 
+    @pytest.mark.parametrize("released, value", [((2026, 11, 25), 189_000.0), ((2026, 12, 3), 181_000.0), ((2026, 12, 10), None)])
+    def test_us_jobless_claims_read_the_first_print_of_the_week_before_the_release(self, released, value):
+        def week(ending, start, claims, end=FOREVER):
+            return (pd.Period(ending, "W"), start, end, claims)
+        data = {"ICSA": [
+            week("2026-11-14", date(2026, 11, 25), 202_000.0),
+            week("2026-11-21", date(2026, 11, 25), 189_000.0, end=date(2026, 12, 2)), week("2026-11-21", date(2026, 12, 3), 191_000.0),
+            week("2026-11-28", date(2026, 12, 3), 181_000.0),
+        ]}
+        assert resolve_actual(_spec("USD", "Unemployment Claims"), _utc(*released, 13), data) == value
+
     def test_payroll_change_is_in_persons_from_thousands(self):
         data = {"PAYEMS": [_vint("2026-09", date(2026, 11, 6), 159_000.0), _vint("2026-10", date(2026, 11, 6), 159_065.0)]}
         assert resolve_actual(_spec("USD", "Non-Farm Employment Change"), _utc(2026, 11, 6, 13), data) == 65_000.0
@@ -308,7 +319,7 @@ class TestResolveActual:
         for spec in ACTUAL_SOURCES.values():
             assert len(spec) == 4
             assert spec[0] in {"alfred", "fred", "ons", "boe"}
-            assert spec[3] in {"M-1", "M-2", "M-3", "Q-1", "D+1", "D+0"}
+            assert spec[3] in {"W-1", "M-1", "M-2", "M-3", "Q-1", "D+1", "D+0"}
 
 
 class TestLoadActualSeries:

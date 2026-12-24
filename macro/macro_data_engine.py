@@ -181,7 +181,7 @@ def fetch_fred_api(session: requests.Session, series_id: str, start_date: dateti
         return pd.DataFrame()
 
 def fetch_fred_vintages(session: requests.Session, series_id: str, freq: str, observation_start: date, realtime_start: date, api_key: str) -> List[Tuple[pd.Period, date, date, float]]:
-    """Every vintage of a monthly ('M') or quarterly ('Q') FRED series in force since `realtime_start`, as (observation period, vintage first day, vintage last day, value); empty on a failed fetch."""
+    """Every vintage of a weekly ('W'), monthly ('M') or quarterly ('Q') FRED series in force since `realtime_start`, as (observation period, vintage first day, vintage last day, value); empty on a failed fetch."""
     params = {
         "series_id": series_id,
         "api_key": api_key,

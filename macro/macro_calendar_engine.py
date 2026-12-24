@@ -19,6 +19,8 @@ FEED_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.xml"
 EASTERN_PARSER_FIRST_EVENT = "2026-06-08 00:00:00"
 TARGET_CURRENCIES = {'USD', 'GBP'}
 TARGET_IMPACTS = ('High', 'Medium')
+# Stored at whatever impact the feed gives them: it rates the weekly US jobless claims Low.
+ALWAYS_STORED_EVENTS = {('USD', 'Unemployment Claims')}
 VOTE_SPLIT_RE = re.compile(r'\d+-\d+(-\d+)?')
 UNIT_WORD_RE = re.compile(r'\s*(points|pts)$', re.IGNORECASE)
 def vote_split_text(val_str: Optional[str]) -> Optional[str]:
@@ -90,10 +92,11 @@ def fetch_and_process_calendar() -> List[Tuple]:
         impact = event.findtext('impact', '').strip()
         currency = event.findtext('country', '').strip()
 
-        if impact in TARGET_IMPACTS and currency in TARGET_CURRENCIES:
+        event_name = event.findtext('title', '').strip()
+
+        if (impact in TARGET_IMPACTS and currency in TARGET_CURRENCIES) or (currency, event_name) in ALWAYS_STORED_EVENTS:
             date_str = event.findtext('date', '').strip()
             time_str = event.findtext('time', '').strip()
-            event_name = event.findtext('title', '').strip()
 
             formatted_date = ""
             # The feed's times are UTC (US Retail Sales 8:30 ET is listed at 1:30pm, UK CPI 07:00 London at 7:00am), so a feed time is stored as it is.
@@ -238,7 +241,7 @@ def mark_passed_events() -> int:
 
 def upsert_calendar_events(events: List[Tuple]) -> None:
     if not events:
-        logger.info("No high- or medium-impact events found matching criteria. Exiting.")
+        logger.info("No events to store found in the feed. Exiting.")
         return
     write_or_defer("Macro calendar events", lambda: _write_calendar_events(events))
 

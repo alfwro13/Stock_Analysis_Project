@@ -54,6 +54,11 @@ class TestEnrichMacroEvents:
         assert enrich_macro_events([vote])[0]["actual_display"] == "6-0-3"
         assert enrich_macro_events([_make_event("US CPI Report")])[0]["actual_display"] is None
 
+    def test_us_unemployment_claims_get_their_context_and_no_growth_reading(self):
+        evt = enrich_macro_events([_make_event("Unemployment Claims", forecast=190_000.0, previous=181_000.0)])[0]
+        assert evt["context"].startswith("US Unemployment filings")
+        assert evt["insight"] == "Expected change: +9000.00"
+
     def test_display_date_always_set(self):
         events = enrich_macro_events([_make_event("Unknown Event X")])
         assert "display_date" in events[0]

@@ -449,6 +449,18 @@ class TestEvaluateAlertGateTrapMonitor:
         row = _read_alert_state("TrapMonitor", TEST_TICKER)
         assert row["armed"] == 1
 
+    @pytest.mark.parametrize("ema_distance, armed", [(2.26, 1), (-1.34, 1), (-1.4, 0), (-9.0, 0), (None, 0)])
+    def test_a_ticker_out_of_the_alert_phases_rearms_only_after_a_full_recovery(self, orch, db_conn, ema_distance, armed):
+        _seed_alert_state("TrapMonitor", TEST_TICKER, orch._condition_fingerprint(self.TRAP_REASON), -6.34, TODAY + " 10:00:00", 0, TODAY)
+        assert orch.rearm_recovered_trap(TEST_TICKER, ema_distance, db_conn) is bool(armed)
+        assert _read_alert_state("TrapMonitor", TEST_TICKER)["armed"] == armed
+
+    def test_a_rearm_touches_no_other_engine_and_needs_a_fired_alert(self, orch, db_conn):
+        assert orch.rearm_recovered_trap(TEST_TICKER, 5.0, db_conn) is False
+        _seed_alert_state("Crash", TEST_TICKER, "x", -6.34, TODAY + " 10:00:00", 0, TODAY)
+        assert orch.rearm_recovered_trap(TEST_TICKER, 5.0, db_conn) is False
+        assert _read_alert_state("Crash", TEST_TICKER)["armed"] == 0
+
 
 # ── record_alert_fired ────────────────────────────────────────────────────────
 

@@ -113,6 +113,8 @@ _FEED_XML = """<weeklyevents>
 <forecast>49.5</forecast><previous>48.7</previous><actual></actual></event>
 <event><title>Low Impact Data</title><country>USD</country><date>11-18-2026</date><time>3:00pm</time><impact>Low</impact>
 <forecast>1</forecast><previous>1</previous><actual></actual></event>
+<event><title>Unemployment Claims</title><country>USD</country><date>12-23-2026</date><time>1:30pm</time><impact>Low</impact>
+<forecast>190K</forecast><previous>181K</previous><actual></actual></event>
 <event><title>Medium Other Currency</title><country>EUR</country><date>11-18-2026</date><time>3:00pm</time><impact>Medium</impact>
 <forecast>1</forecast><previous>1</previous><actual></actual></event>
 </weeklyevents>"""
@@ -139,6 +141,11 @@ class TestFetchAndProcessCalendar:
         events = self._events()
         assert events["ISM Manufacturing PMI"][3] == "Medium" and events["CPI y/y"][3] == "High"
         assert "Low Impact Data" not in events and "Medium Other Currency" not in events
+
+    def test_us_unemployment_claims_are_kept_at_their_low_impact(self):
+        row = self._events()["Unemployment Claims"]
+        assert row[1:4] == ("2026-12-23 13:30:00", "USD", "Low")
+        assert row[5:7] == (190_000.0, 181_000.0)
 
     def test_feed_times_are_utc_and_stored_as_they_are(self):
         events = self._events()

@@ -1191,14 +1191,10 @@ def run_trap_monitor_job():
         # Only alert on high-severity phases
         orch = IntradayOrchestrator()
 
-        candidate_tickers = [row["ticker"] for row in results if row.get("phase", "NEUTRAL") in ALERT_PHASES]
-        currency_map = get_ticker_currency_map(candidate_tickers, conn)
+        currency_map = get_ticker_currency_map([row["ticker"] for row in results], conn)
 
         for row in results:
             phase = row.get("phase", "NEUTRAL")
-            if phase not in ALERT_PHASES:
-                continue
-
             ticker = row["ticker"]
             currency = currency_map.get(ticker, "")
             if not currency and "." not in ticker:
@@ -1207,7 +1203,12 @@ def run_trap_monitor_job():
                 currency = "USD"
             exchange = time_engine.ticker_exchange(ticker, currency)
             if not is_quote_settled(exchange, include_premarket=(exchange == "NYSE")):
-                logger.debug("TrapMonitor: %s — %s market closed or quote not yet settled, suppressing alert.", ticker, exchange)
+                logger.debug("TrapMonitor: %s — %s market closed or quote not yet settled, skipping its alert check.", ticker, exchange)
+                continue
+
+            if phase not in ALERT_PHASES:
+                if orch.rearm_recovered_trap(ticker, row.get("ema_distance"), conn):
+                    logger.info("TrapMonitor: %s recovered, its alert is re-armed.", ticker)
                 continue
 
             reason = f"TRAP MONITOR {phase.replace('_', ' ')}"

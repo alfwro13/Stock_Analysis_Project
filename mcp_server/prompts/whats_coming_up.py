@@ -24,7 +24,7 @@ def whats_coming_up(
         f"{GROUND_RULES}\n\n"
         "Do these steps in this order:\n"
         f"1. {policy_step()}\n"
-        f"2. Call get_calendar(days={days}) for the earnings dates, ex-dividend dates and High- and Medium-impact US and UK macro releases (each row has its impact). "
+        f"2. Call get_calendar(days={days}) for the earnings dates, ex-dividend dates and High- and Medium-impact US and UK macro releases and the weekly US jobless claims (each row has its impact). "
         "Its macro calendar only covers the current week: if it says later releases are not published yet, say so instead of assuming none, and read covered_to to tell a quiet day from the end of the feed. Releases of the last two days carry their actual once the source holds it; say so when one is still due. It also lists the seasonal windows open or opening in the period, with historical hit rates on each window's main index (uk for the FTSE where also measured).\n"
         f'3. Call get_holdings(account="{scope}", tickers=[<the list portfolio tickers with an earnings or ex-dividend date in step 2>]) for the size of each position (name at most {MCP_HOLDINGS_MAX_TICKERS} tickers, soonest date first; skip it when there are none), and get_xray(account="{scope}") for the sectors, countries and currencies the macro releases and seasonal windows touch.\n'
         "4. Call get_market_regime() for the market regime, stress and Fear & Greed that the macro releases land in.\n"
