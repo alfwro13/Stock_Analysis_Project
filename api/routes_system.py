@@ -596,6 +596,9 @@ _model_library_changes_pending: list[dict[str, str]] = []
 _dependency_install_lock = threading.Lock()
 _dependency_install: dict[str, Any] = {"state": "idle", "command": None}
 _restart_wait_lock = threading.Lock()
+_restart_wait_until = 0.0
+# A request must not renew a wait in the moment it is given up.
+_restart_deadline_lock = threading.Lock()
 # Lets the Settings page tell the restarted service from the old process, which keeps answering until it exits.
 _BOOT_ID = secrets.token_hex(8)
 
@@ -657,6 +660,16 @@ def _start_restart_wait(running: list[str]) -> None:
     )
 
 
+def _renew_restart_wait() -> bool:
+    """True when a postponed restart is waiting; the new request gives it the full RESTART_WAIT_MAX_SEC again."""
+    global _restart_wait_until
+    with _restart_deadline_lock:
+        if not _restart_wait_lock.locked() or _dependency_install["state"] != "postponed":
+            return False
+        _restart_wait_until = time.monotonic() + RESTART_WAIT_MAX_SEC
+    return True
+
+
 def _abandon_restart(reason: str) -> None:
     _dependency_install["state"] = "abandoned"
     logger.warning("Postponed restart given up: %s.", reason)
@@ -665,9 +678,17 @@ def _abandon_restart(reason: str) -> None:
 
 def _restart_when_idle() -> None:
     from scheduling.scheduler_engine import claim_restart, jobs_blocking_restart
-    deadline = time.monotonic() + RESTART_WAIT_MAX_SEC
+    global _restart_wait_until
+    _restart_wait_until = time.monotonic() + RESTART_WAIT_MAX_SEC
     try:
-        while time.monotonic() < deadline:
+        while True:
+            with _restart_deadline_lock:
+                if time.monotonic() >= _restart_wait_until:
+                    # Any other state belongs to a restart requested meanwhile, which starts its own wait if it is postponed.
+                    expired = _dependency_install["state"] == "postponed"
+                    if expired:
+                        _dependency_install["state"] = "abandoned"
+                    break
             time.sleep(RESTART_WAIT_POLL_SEC)
             state = _dependency_install["state"]
             if state == "failed":
@@ -677,8 +698,7 @@ def _restart_when_idle() -> None:
                 continue
             if asyncio.run(execute_restart()):
                 return
-        # Any other state belongs to a restart requested meanwhile, which starts its own wait if it is postponed.
-        if _dependency_install["state"] == "postponed":
+        if expired:
             _abandon_restart(f"a job was running each time for {RESTART_WAIT_MAX_SEC // 3600} hours")
     except Exception:
         logger.exception("Postponed restart failed.")
@@ -737,6 +757,11 @@ def _try_queue_restart(background_tasks: BackgroundTasks, force: bool = False) -
     from scheduling.scheduler_engine import claim_restart
     restoring = restore_busy_response()
     if restoring is not None:
+        if _renew_restart_wait():
+            return JSONResponse(status_code=409, content={
+                "status": "busy",
+                "message": f"A restart is already waiting because a backup restore is running. It restarts the service when the restore and all jobs have finished, for up to {RESTART_WAIT_MAX_SEC // 3600} hours from now.",
+            })
         return restoring
     if _dependency_install["state"] == "running":
         return JSONResponse(status_code=409, content={
@@ -745,6 +770,7 @@ def _try_queue_restart(background_tasks: BackgroundTasks, force: bool = False) -
         })
     if not claim_restart():
         return restore_busy_response(force=True)
+    _renew_restart_wait()
     _dependency_install["state"] = "idle"
     background_tasks.add_task(execute_restart, force)
     return None
@@ -1667,6 +1693,9 @@ def git_pull_update(background_tasks: BackgroundTasks, apply_now: bool = False):
                 message += "\n\nInstalling updated dependencies, then restarting the service so the pulled code goes live. This can take several minutes."
             elif restarting:
                 message += "\n\nRestarting the service so the pulled code goes live."
+            elif _renew_restart_wait():
+                message += (f"\n\n⚠️ Not restarted yet: {', '.join(active) or 'a backup restore'} is running. A restart is already waiting and puts the pulled code live when no job is running, "
+                            f"for up to {RESTART_WAIT_MAX_SEC // 3600} hours from now. Pages may fail until then.")
             else:
                 reason = f"{', '.join(active)} is running." if active else json.loads(refusal.body)["message"]
                 message += f"\n\n⚠️ Not restarted: {reason} Pages may fail until the service restarts, so restart it as soon as possible."
@@ -1727,10 +1756,12 @@ def restart_system(background_tasks: BackgroundTasks):
     active = jobs_blocking_restart()
     if active:
         names = ", ".join(active)
-        return JSONResponse(
-            status_code=409,
-            content={"status": "busy", "message": f"Cannot restart: {names} is currently running. Wait for it to finish, or use Force Restart to cut it off."}
-        )
+        if _renew_restart_wait():
+            message = (f"A restart is already waiting because {names} is running. It restarts the service when no job is running, "
+                       f"for up to {RESTART_WAIT_MAX_SEC // 3600} hours from now. Use Force Restart to cut the job off.")
+        else:
+            message = f"Cannot restart: {names} is currently running. Wait for it to finish, or use Force Restart to cut it off."
+        return JSONResponse(status_code=409, content={"status": "busy", "message": message})
     return _queue_restart(background_tasks, "Restart signal sent. The dashboard will be back online in ~5-10 seconds.")
 
 

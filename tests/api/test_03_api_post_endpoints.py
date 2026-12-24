@@ -2355,6 +2355,64 @@ class TestPostponedRestart:
         restart.assert_called_once_with()
         assert waited == 2 * RESTART_WAIT_POLL_SEC
 
+    @pytest.fixture
+    def waiting(self, restart_env, monkeypatch):
+        """A restart that has waited all but one minute of its time."""
+        restart_env._dependency_install["state"] = "postponed"
+        monkeypatch.setattr(restart_env, "_restart_wait_until", 60.0)
+        monkeypatch.setattr(restart_env, "time", SimpleNamespace(monotonic=lambda: 0.0))
+        assert restart_env._restart_wait_lock.acquire(blocking=False)
+        yield restart_env
+        restart_env._restart_wait_lock.release()
+
+    def test_a_restart_request_during_the_wait_renews_it_and_says_so(self, client, step_up_headers, waiting, running_backup):
+        response = client.post("/api/system/restart", headers=step_up_headers)
+        assert response.status_code == 409
+        assert "A restart is already waiting" in response.json()["message"] and running_backup in response.json()["message"]
+        assert waiting._restart_wait_until == RESTART_WAIT_MAX_SEC
+
+    def test_a_pull_during_the_wait_renews_it_and_says_so(self, client, step_up_headers, waiting, running_backup):
+        with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")):
+            body = _json(client.post("/api/system/git-pull", headers=step_up_headers))
+        assert "A restart is already waiting" in body["message"] and body["restarting"] is False
+        assert waiting._restart_wait_until == RESTART_WAIT_MAX_SEC
+
+    def test_a_restore_during_the_wait_is_named_instead_of_asking_for_a_manual_restart(self, client, step_up_headers, waiting, pull_restart):
+        with patch("scheduling.scheduler_engine.restore_in_progress", return_value=True):
+            response = client.post("/api/system/restart", headers=step_up_headers)
+            assert response.status_code == 409 and "already waiting because a backup restore" in response.json()["message"]
+            with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")):
+                message = _json(client.post("/api/system/git-pull", headers=step_up_headers))["message"]
+        assert "a backup restore is running. A restart is already waiting" in message and "as soon as possible" not in message
+        assert waiting._restart_wait_until == RESTART_WAIT_MAX_SEC
+
+    def test_a_request_accepted_between_two_jobs_renews_the_wait(self, client, step_up_headers, waiting, pull_restart):
+        assert client.post("/api/system/restart", headers=step_up_headers).status_code == 200
+        assert waiting._restart_wait_until == RESTART_WAIT_MAX_SEC
+
+    def test_the_waits_own_postponed_retry_does_not_renew_it(self, waiting, running_backup, monkeypatch):
+        monkeypatch.setattr(waiting, "_restart_wait_until", 60.0)
+        _run_execute_restart(waiting)
+        assert waiting._restart_wait_until == 60.0
+
+    def test_no_wait_is_claimed_when_none_is_running(self, client, step_up_headers, restart_env, running_backup):
+        message = client.post("/api/system/restart", headers=step_up_headers).json()["message"]
+        assert message.startswith("Cannot restart:")
+
+    def test_the_loop_runs_until_the_renewed_deadline(self, wait, restart_env):
+        looks = [0]
+
+        def blocked():
+            while True:
+                looks[0] += 1
+                if looks[0] == 10:
+                    restart_env._renew_restart_wait()
+                yield ["Automated Backup"]
+
+        _, notify, waited = wait(blocked())
+        assert waited == RESTART_WAIT_MAX_SEC + 10 * RESTART_WAIT_POLL_SEC
+        notify.assert_called_once()
+
     def test_a_second_postponement_neither_warns_again_nor_starts_a_second_wait(self, restart_env, running_backup):
         assert restart_env._restart_wait_lock.acquire(blocking=False)
         try:
