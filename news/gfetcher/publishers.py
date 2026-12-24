@@ -111,10 +111,11 @@ class PublisherPolicy:
         return DROP if row["policy"] == BLOCK_PAYWALL else HEADLINE_ONLY
 
     def record(self, url: str, status: str) -> None:
-        if status not in store.PUBLISHER_COUNT_COLUMNS:
-            return
         host = publisher_from_url(url)
-        if not host:
+        if status == "non_english":
+            self._use_up_retry(host)
+            return
+        if status not in store.PUBLISHER_COUNT_COLUMNS or not host:
             return
         row = self.rows.get(host) or self._match(host) or _blank(host, ALLOW, AUTO, None, self.now)
         self.rows[row["domain"]] = row
@@ -124,6 +125,13 @@ class PublisherPolicy:
             row["policy"], row["reason"] = _learned_policy(row)
         row["updated_at"] = store.stamp(self.now)
         self._dirty.add(row["domain"])
+
+    def _use_up_retry(self, host: str) -> None:
+        """A retry of a learned block that says nothing about access: the block stays, and the next retry is due after RETRY_BLOCKED_AFTER."""
+        row = self._match(host)
+        if row is not None and row["source"] == AUTO and row["policy"] != ALLOW:
+            row["updated_at"] = store.stamp(self.now)
+            self._dirty.add(row["domain"])
 
     def save(self) -> None:
         store.save_publishers(self.rows[d] for d in self._dirty)
