@@ -1,4 +1,5 @@
 import logging
+import time
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import datetime, timezone
 from typing import Optional
@@ -41,9 +42,9 @@ def shown_times(*parts: Optional[dict]) -> list:
     return [datetime.strptime(part["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() for part in parts if part and part["as_of"]]
 
 
-def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = None) -> Optional[tuple]:
-    """(price part, extended-hours part, epoch the quote was fetched) from the shared caches, or None when neither holds a price. pulse is a get_all_cached_pulse() result a caller already loaded."""
-    cached = (get_all_cached_pulse() if pulse is None else pulse).get(ticker)
+def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = None, now: Optional[float] = None) -> Optional[tuple]:
+    """(price part, extended-hours part, epoch the quote was fetched) from the shared caches, or None when neither holds a price. pulse is a get_all_cached_pulse() result a caller already loaded; now is the moment staleness is judged at."""
+    cached = (get_all_cached_pulse(now) if pulse is None else pulse).get(ticker)
     if cached and cached["price"]:
         epoch = cached["price_as_of"]
         made = cached["quote_time"] or epoch
@@ -66,14 +67,14 @@ def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = N
         return {
             "value": rounded(priced[0], PRICE_PLACES), "currency": price_currency, "source": "nightly_price",
             "as_of": None if epoch is None else iso_utc(epoch),
-            "stale": epoch is not None and not is_price_fresh(epoch, priced[0], refresh_rate, market_open, floor),
+            "stale": epoch is not None and not is_price_fresh(epoch, priced[0], refresh_rate, market_open, floor, now=now),
             "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
         }, None, epoch
     return None
 
 
-def stale_holding_tickers(rows: list) -> list:
-    """Sorted tickers of priced held rows whose quote is stale on the ticker's own exchange session (same judge as cached_price); mutual funds (one NAV a day) and synthetic Treasury Bill / Pension tickers are never judged."""
+def stale_holding_tickers(rows: list, now: Optional[float] = None) -> list:
+    """Sorted tickers of priced held rows whose quote is stale on the ticker's own exchange session (same judge as cached_price); mutual funds (one NAV a day) and synthetic Treasury Bill / Pension tickers are never judged. now is the moment the age is judged at."""
     market = sorted({r["ticker"] for r in rows if r["market_price"] and not r["priced_at_cost"] and not is_synthetic_ticker(r["ticker"])})
     market = [t for t in market if t not in get_mutual_fund_tickers(market)]
     if not market:
@@ -86,7 +87,7 @@ def stale_holding_tickers(rows: list) -> list:
     stale = []
     for ticker in market:
         market_open, floor = judge.session(ticker, currencies[ticker])
-        if ticker in epochs and not is_price_fresh(epochs[ticker], prices[ticker], refresh_rate, market_open, floor, MCP_HELD_QUOTE_FLOOR_SECONDS):
+        if ticker in epochs and not is_price_fresh(epochs[ticker], prices[ticker], refresh_rate, market_open, floor, MCP_HELD_QUOTE_FLOOR_SECONDS, now=now):
             stale.append(ticker)
     return stale
 
@@ -119,8 +120,13 @@ def refresh_behind_quotes(stale: list, purpose: str, wait_seconds: int) -> bool:
         return False
 
 
-def refresh_behind_held_quotes(rows: list) -> bool:
-    return refresh_behind_quotes(stale_holding_tickers(rows), "held", MCP_QUOTE_REFRESH_WAIT_SECONDS)
+def refresh_behind_held_quotes(rows: list, now: Optional[float] = None) -> bool:
+    return refresh_behind_quotes(stale_holding_tickers(rows, now), "held", MCP_QUOTE_REFRESH_WAIT_SECONDS)
+
+
+def judging_time() -> float:
+    """Taken once before a tool first reads the quotes and passed to each staleness check of the call: a quote just inside the limit then is not refetched, and must not turn stale while the call waits for other tickers."""
+    return time.time()
 
 
 def stale_quotes_reason(stale: list, cap: int = 5) -> Optional[str]:

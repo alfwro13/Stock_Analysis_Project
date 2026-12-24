@@ -92,10 +92,18 @@ def test_a_headline_only_article_from_a_refusing_publisher_is_expected(mcp_clien
     assert data["expected"] == ["No text: this publisher refuses automated fetches (Publisher rules in Settings), so only the headline is available"]
 
 
-def test_a_refusing_publisher_on_another_feed_stays_missing(mcp_client, news_tables):
-    row_id = _store("zzga-8", None, body_fetched=0, feed="yahoo", url="https://www.reuters.com/markets/a")
+@pytest.mark.parametrize("feed", ["yahoo", "finviz"])
+def test_a_refusing_publisher_is_expected_on_every_feed(mcp_client, news_tables, feed):
+    row_id = _store("zzga-8", None, body_fetched=0, feed=feed, url="https://www.reuters.com/markets/a")
     data = _article(mcp_client, row_id)
-    assert not data.get("expected") and data["missing"][0].startswith("No text was downloaded")
+    assert data["missing"] == [] and data["expected"][0].startswith("No text: this publisher refuses automated fetches")
+
+
+@pytest.mark.parametrize("url, listed", [("https://example.invalid/a", "expected"), ("https://finance.yahoo.com/a", "missing")])
+def test_a_finviz_headline_is_expected_without_text_unless_yahoo_hosts_it(mcp_client, news_tables, url, listed):
+    data = _article(mcp_client, _store("zzga-9", None, body_fetched=0, feed="finviz", url=url))
+    other = "missing" if listed == "expected" else "expected"
+    assert len(data[listed]) == 1 and not data.get(other)
 
 
 def test_an_unknown_id_is_refused(mcp_client, news_tables):

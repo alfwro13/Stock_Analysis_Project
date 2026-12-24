@@ -10,7 +10,10 @@ from utils import INVALID_TICKER_MESSAGE, is_valid_ticker
 
 ACCOUNT_ALL = "all"
 
-AccountArg = Annotated[str, Field(max_length=MCP_ACCOUNT_SCOPE_MAX_CHARS)]
+AccountArg = Annotated[str, Field(
+    max_length=MCP_ACCOUNT_SCOPE_MAX_CHARS,
+    description='"all" or a scope_id exactly as get_accounts returns it (such as acct:3), never an account name or account_id',
+)]
 
 
 def ghostfolio_scope_ids() -> list:

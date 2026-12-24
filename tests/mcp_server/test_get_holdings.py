@@ -355,11 +355,12 @@ class TestSessionAwareBehind:
                 return (True, None) if ticker in open_tickers else (False, TestSessionAwareBehind.FLOOR)
         return Judge
 
-    def _holdings(self, mcp_client, epochs, open_tickers):
+    def _holdings(self, mcp_client, epochs, open_tickers, waited=0, tool="get_holdings"):
         with patch("mcp_server.prices.quote_epochs", return_value=epochs), \
              patch("mcp_server.prices.QuoteSessionJudge", self._judge(open_tickers)), \
+             patch("mcp_server.prices.time", SimpleNamespace(time=lambda: self.NOW - waited)), \
              patch("markets.market_pulse.time", SimpleNamespace(time=lambda: self.NOW)):
-            return tool_data(call(mcp_client, "get_holdings"))
+            return tool_data(call(mcp_client, tool))
 
     def test_mixed_sessions_after_the_lse_close_are_not_behind(self, mcp_client, holdings_book):
         epochs = {"ZZMCPA": self.NOW - 60, "ZZMCPB": self.FLOOR + 600, "ZZMCPP": self.FLOOR + 600}
@@ -383,6 +384,13 @@ class TestSessionAwareBehind:
         data = self._holdings(mcp_client, epochs, open_tickers={"ZZMCPA"})
         assert data["stale"] is True and "ZZMCPA" in data["freshness"]["reason"]
         assert "older than 10 minutes while their exchange is open, or from before its last close" in data["freshness"]["reason"]
+
+    @pytest.mark.parametrize("tool", ["get_holdings", "get_accounts"])
+    def test_a_quote_that_passes_the_limit_while_the_call_waits_is_not_behind(self, mcp_client, holdings_book, tool):
+        epochs = {"ZZMCPA": self.NOW - 615, "ZZMCPB": self.FLOOR + 600, "ZZMCPP": self.FLOOR + 600}
+        waited = self._holdings(mcp_client, epochs, open_tickers={"ZZMCPA"}, waited=30, tool=tool)
+        assert "older than 10 minutes" not in str(waited["freshness"])
+        assert "older than 10 minutes" in str(self._holdings(mcp_client, epochs, open_tickers={"ZZMCPA"}, tool=tool)["freshness"])
 
     def test_a_closed_session_quote_older_than_its_last_close_is_behind(self, mcp_client, holdings_book):
         epochs = {"ZZMCPA": self.NOW - 60, "ZZMCPB": self.FLOOR - 3600, "ZZMCPP": self.FLOOR + 600}
@@ -483,7 +491,7 @@ class TestRefreshBehindHeldQuotes:
             return True
 
         monkeypatch.setattr("mcp_server.prices.fetch_and_save_pulse", fetch)
-        with patch("mcp_server.prices.stale_holding_tickers", side_effect=lambda rows: [r["ticker"] for r in rows]), \
+        with patch("mcp_server.prices.stale_holding_tickers", side_effect=lambda rows, now=None: [r["ticker"] for r in rows]), \
              patch("mcp_server.prices.tickers_needing_refresh", side_effect=lambda stale, rate: list(stale)), \
              patch("mcp_server.prices.MCP_QUOTE_REFRESH_WAIT_SECONDS", 5):
             call_a = threading.Thread(target=prices.refresh_behind_held_quotes, args=([self._row("ZZA")],))
@@ -584,6 +592,7 @@ class TestHoldingsRebuildAfterRefresh:
              patch("mcp_server.prices.tickers_needing_refresh", side_effect=lambda stale, rate: list(stale)), \
              patch("mcp_server.prices.submit_cache_refresh", side_effect=submit), \
              patch("mcp_server.prices.MCP_QUOTE_REFRESH_WAIT_SECONDS", 0.01), \
+             patch("mcp_server.prices.time", SimpleNamespace(time=lambda: self.NOW)), \
              patch("markets.market_pulse.time", SimpleNamespace(time=lambda: self.NOW)):
             return tool_data(call(mcp_client, tool)), state
 

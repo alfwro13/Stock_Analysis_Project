@@ -10,10 +10,17 @@ from mcp_server import scope
 from mcp_server.prompts.shared import valid_ticker as prompt_ticker
 from risk.xray_engine import XRayScopeUnavailable
 
-from .helpers import call, error_text
+from .helpers import call, error_text, rpc
 
 
 class TestAccountArgument:
+    @pytest.mark.parametrize("tool", ["get_holdings", "get_xray", "find_candidates", "pretrade_check"])
+    def test_the_schema_says_what_to_pass(self, mcp_client, tool):
+        listed = {entry["name"]: entry for entry in rpc(mcp_client, "tools/list").json()["result"]["tools"]}
+        account = str(listed[tool]["inputSchema"]["properties"]["account"])
+        assert "scope_id exactly as get_accounts returns it" in account
+        assert "watchlist" in str(listed["change_position_target"]["inputSchema"]["properties"]["account"])
+
     @pytest.mark.parametrize("tool", ["get_holdings", "get_xray"])
     def test_unknown_account_is_a_clear_error_listing_the_valid_values(self, mcp_client, holdings_book, tool):
         text = error_text(call(mcp_client, tool, {"account": "nonsense"}))

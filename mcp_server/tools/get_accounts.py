@@ -7,7 +7,7 @@ from helpers.portfolio_service import persisted_fx_reads
 from time_engine import last_settled_session_close_utc
 
 from ..envelope import ENVELOPE_EXCHANGES, envelope, iso_utc, split_units
-from ..prices import refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason, use_live_prices
+from ..prices import judging_time, refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason, use_live_prices
 from ..server import READ_ONLY, server
 
 SNAPSHOT_AFTER_CLOSE_GRACE_SECONDS = 2 * 3600  # the performance refresh after each close lands within this, so an older snapshot means a missed refresh
@@ -39,11 +39,12 @@ _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _ACCOUNT_UNITS)
 def get_accounts() -> dict[str, Any]:
     missing = []
     use_live_prices()
+    judged_at = judging_time()
     with persisted_fx_reads():
         holdings = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
-        if refresh_behind_held_quotes(holdings):
+        if refresh_behind_held_quotes(holdings, judged_at):
             holdings = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
-        stale = stale_holding_tickers(holdings)
+        stale = stale_holding_tickers(holdings, judged_at)
         scope_accounts, _ = list_scope_accounts_with_values()
         trading = portfolio_metrics_engine.account_metrics_list(refresh_missing=False)["accounts"]
         other = portfolio_metrics_engine.other_accounts_list()["accounts"]

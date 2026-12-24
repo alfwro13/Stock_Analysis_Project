@@ -188,6 +188,7 @@ GFETCHER_MAX_PER_TICKER     = 30               # articles kept per ticker and ru
 GFETCHER_DOMAIN_MAX_CHARS   = 253              # publisher domain of a Google News Fetcher rule (the DNS limit)
 MCP_PRETRADE_AMOUNT_MAX     = 1_000_000_000_000  # `amount` of pretrade_check, in BASE_CURRENCY; a bound so a typo cannot reach the simulation
 MCP_CALENDAR_MAX_DAYS       = 30               # `days` of get_calendar: earnings and ex-dividend dates a month ahead; the macro feed itself only lists the current week
+MCP_NEXT_EARNINGS_GRACE_DAYS = 14               # get_ticker_snapshot: a stored earnings date that passed within these days is an expected gap (sources list the next one within days of a report); an older one is a fault
 MCP_CALENDAR_MAX_ROWS       = 50               # rows returned per list by get_calendar
 MACRO_ACTUALS_LOOKBACK_DAYS = 2                # get_calendar lists macro events this many days back so a release and its actual stay visible
 MACRO_ACTUALS_BACKFILL_DAYS = 365              # the daily Macro Calendar run fills every released event of this many days back that still has no actual; the FRED (with vintages), ONS and Bank of England series cover the span

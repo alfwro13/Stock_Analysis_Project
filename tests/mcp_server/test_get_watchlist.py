@@ -251,6 +251,15 @@ class TestQuoteRefresh:
         assert self.fetched == [[WATCHED]]
         assert data["freshness"]["status"] == "behind" and WATCHED in data["freshness"]["reason"]
 
+    def test_a_quote_that_passes_the_limit_while_the_call_waits_is_not_stale(self, mcp_client, monkeypatch):
+        _seed_cache(HELD, 36.0, 315)
+        started = time.time() - 30
+        monkeypatch.setattr("mcp_server.tools.get_watchlist.judging_time", lambda: started)
+        with _sessions(open_exchanges=("NYSE",)):
+            data = _watchlist(mcp_client)
+        assert self.fetched == [[WATCHED]]
+        assert "stale" not in _row(data, HELD)["price"] and data["freshness"]["status"] != "behind"
+
     def test_a_mutual_fund_is_neither_fetched_nor_makes_the_answer_behind(self, mcp_client):
         with _sessions(open_exchanges=("NYSE",)), patch("mcp_server.tools.get_watchlist.get_mutual_fund_tickers", return_value={WATCHED}):
             data = _watchlist(mcp_client)

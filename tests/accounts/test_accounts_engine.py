@@ -2137,6 +2137,18 @@ def test_held_tickers_lightweight_includes_trading_account_tickers():
 
 
 @pytest.mark.db
+def test_held_tickers_lightweight_drops_a_fully_sold_ticker_but_not_a_partly_sold_one():
+    first, second = create_account("LightweightSoldA", "GBP"), create_account("LightweightSoldB", "GBP")
+    for ticker, bought, sold, account in (("ZZSOLD", 0.3, 0.1, first), ("ZZSOLD", 0.0, 0.2, first), ("ZZPART", 10, 4, first), ("ZZELSE", 5, 5, first), ("ZZELSE", 3, 0, second)):
+        for kind, quantity, day in (("Buy", bought, "2026-01-05"), ("Sell", sold, "2026-02-05")):
+            if quantity:
+                add_transaction(account, kind, day, ticker=ticker, currency="GBP", quantity=quantity, unit_price=100, exchange_rate=1.0)
+
+    tickers = accounts_engine.held_tickers_lightweight()
+    assert "ZZSOLD" not in tickers and {"ZZPART", "ZZELSE"} <= set(tickers)
+
+
+@pytest.mark.db
 def test_held_tickers_lightweight_excludes_non_trading_accounts():
     pension_aid = create_account("LightweightPensionAcc", "GBP", account_type="Pension")
     from accounts.account_scraper_engine import pension_ticker
