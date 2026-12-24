@@ -834,7 +834,6 @@ table.dataTable tbody tr td { color: #ccc; }
 .settings-field-grid .form-group { margin-bottom: 0; }
 .settings-field-grid > [data-save-group]:not(.form-group) { display: contents; }
 .ds-source { padding: 15px 0; border-top: 1px solid #444; }
-.ds-source:first-child { padding-top: 0; border-top: none; }
 .ds-source:last-child { padding-bottom: 0; }
 .ds-source-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
 .ds-source-head h5 { margin: 0; }

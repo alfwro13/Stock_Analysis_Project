@@ -1682,7 +1682,8 @@ Session-authenticated and read-only. One row per data source (Yahoo Finance, Fin
       "cooldown_reason": null,
       "last_success": null,
       "key_refused_at": null,
-      "today": { "calls": 0, "ok": 0, "rate_limited": 0, "failed": 0, "rows": 0 },
+      "last_24h": { "calls": 0, "ok": 0, "rate_limited": 0, "failed": 0, "rows": 0 },
+      "rows_today": 0,
       "warnings": []
     }
   ]
@@ -1698,7 +1699,8 @@ Session-authenticated and read-only. One row per data source (Yahoo Finance, Fin
 | `cooldown_until` / `cooldown_reason` | End and cause of the active cooldown, otherwise `null` |
 | `last_success` | Time of the last successful call, or `null` |
 | `key_refused_at` | When the vendor last refused the key, or `null` |
-| `today` | Today's (UTC) calls, ok, rate-limited and failed calls, and vendor-charged rows |
+| `last_24h` | Calls, ok, rate-limited and failed calls, and vendor-charged rows over the last 24 hours |
+| `rows_today` | Vendor-charged rows of the current UTC day, the figure the `rows_per_day` limit is judged on |
 | `warnings` | Kinds of open Data Source Health Warning episodes for the source (empty for Yahoo Finance) |
 
 ---
@@ -3300,7 +3302,7 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `GET` | `/api/backup/status` | Last backup result + stored archive list |
 | `POST` | `/api/backup/restore` | Restore from a backup archive (destructive; 409 if jobs running, a restore is already running, a restart is queued, an MCP Server write is in progress or database connections stay open) |
 | `GET` | `/api/settings/network-status` | Current routing health and mode |
-| `GET` | `/api/data-sources/status` | Health, limits, key state and today's calls of every data source |
+| `GET` | `/api/data-sources/status` | Health, limits, key state, calls of the last 24 hours and today's rows of every data source |
 | `GET` | `/api/data-sources/{source}/stats` | Daily call counts of one data source for the past 8 days |
 | `GET` | `/api/data-sources/{source}/stats/{date_str}` | One day of a data source's calls bucketed by 15-min interval and consuming job |
 | `GET` | `/api/ui-theme.css` | Dynamic font-size CSS variables |

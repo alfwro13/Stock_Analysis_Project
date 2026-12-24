@@ -629,7 +629,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 
 #### `data_source_call_stats`
 * **Purpose:** Daily call counters per data source and network interface, kept for every source that goes through a `ProviderGate`.
-* **Key Columns:** `date` (TEXT UTC `YYYY-MM-DD`), `source`, `interface` (PK `(date, source, interface)`), `calls`, `ok`, `rate_limited`, `failed`, `lib_logged_errors`, `rows` (all INTEGER, default 0; `rows` is the vendor-charged rows of the day, from the `x-export-rows` response header, read by sources with a rows-per-day limit).
+* **Key Columns:** `date` (TEXT UTC `YYYY-MM-DD`), `source`, `interface` (PK `(date, source, interface)`), `calls`, `ok`, `rate_limited`, `failed`, `lib_logged_errors`, `rows` (all INTEGER, default 0; `rows` is the vendor-charged rows of the day, from the `x-export-rows` response header, read by sources with a rows-per-day limit through `db.data_sources.rows_used()`, which also supplies `rows_today` of `GET /api/data-sources/status`).
 * **Writes:** `ProviderGate.record_call()` queues the call; the writer thread upserts it through `db.data_sources.record_call()` (`ON CONFLICT DO UPDATE`, so concurrent writes never corrupt the counters). The queue holds at most 10000 entries and drops the newest beyond that (`gate.dropped_records()` counts them).
 
 #### `data_source_symbols`
@@ -680,8 +680,9 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 
 #### `data_source_call_log`
 * **Purpose:** Per-call detail behind `data_source_call_stats`: when each call happened, which job was running and what the call was for.
-* **Key Columns:** `id` (PK autoincrement), `call_time` (TEXT UTC `YYYY-MM-DD HH:MM:SS`), `date` (TEXT UTC, indexed), `source`, `interface`, `status` (`ok` / `rate_limited` / `failed`), `job_id` (raw APScheduler job id, `NULL` outside a tracked job), `action_context` (free text), `dataset` (`NULL` when the call is not tied to a dataset), `lib_logged_errors` (INTEGER, default 0).
+* **Key Columns:** `id` (PK autoincrement), `call_time` (TEXT UTC `YYYY-MM-DD HH:MM:SS`), `date` (TEXT UTC, indexed), `source`, `interface`, `status` (`ok` / `rate_limited` / `failed`), `job_id` (raw APScheduler job id, `NULL` outside a tracked job), `action_context` (free text), `dataset` (`NULL` when the call is not tied to a dataset), `lib_logged_errors` (INTEGER, default 0), `rows` (INTEGER, default 0; the vendor-charged rows of the call).
 * **Writes:** Same writer thread and `db.data_sources.record_call()` as `data_source_call_stats`. Rows older than 8 days are deleted by `db.data_sources.prune_call_log()`, throttled to once per hour.
+* **Reads:** `db.data_sources.totals_since()` through `data_sources.health.source_status()`, the calls and rows of the last 24 hours in the Data Sources card, `GET /api/data-sources/status` and the System Diagnostics Data Sources table (a count by UTC day reads 0 for most of the day for a source whose jobs finish just before midnight UTC); `db.data_sources.call_log()`, one day's calls behind the usage chart.
 
 #### `daily_bar_fills`
 * **Purpose:** Daily bars the Data Source Collector filled where Yahoo had none, for Portfolio and Watchlist tickers: US from a Finviz quote page, UK from LSE Data's daily candles. Rows are kept after Yahoo replaces a fill, so `close` against `yahoo_close` measures the source.

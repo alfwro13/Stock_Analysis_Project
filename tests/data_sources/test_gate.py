@@ -156,6 +156,7 @@ class TestRowsInStats:
         gate.record_call("ipv4", "failed")
         assert gate_module.flush()
         assert _rows("SELECT rows FROM data_source_call_stats WHERE source = 't_rows'")[0]["rows"] == 42
+        assert [r["rows"] for r in _rows("SELECT rows FROM data_source_call_log WHERE source = 't_rows' ORDER BY id")] == [40, 2, 0]
 
 
 class TestBreaker:

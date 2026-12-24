@@ -7,7 +7,6 @@ import pytest
 from data_sources.registry import ADAPTERS
 from db import data_sources as store
 from db.database import get_connection
-from utils import utc_today_iso
 
 pytestmark = [
     pytest.mark.restore_tables("alert_state", "data_source_state", "data_source_call_stats", "data_source_call_log"),
@@ -16,7 +15,7 @@ pytestmark = [
 
 SENTINEL_KEY = "sentinel-key-b2d94e71"
 ROW_KEYS = {"source", "label", "settings", "limit_ranges", "needs_key", "key_set", "state", "cooldown_until", "cooldown_reason",
-            "last_success", "key_refused_at", "today", "warnings"}
+            "last_success", "key_refused_at", "last_24h", "rows_today", "warnings"}
 
 
 @pytest.fixture(autouse=True)
@@ -24,7 +23,7 @@ def _clean(monkeypatch):
     monkeypatch.setenv("LSE_DATA_API_KEY", SENTINEL_KEY)
     conn = get_connection()
     try:
-        for table in ("data_source_call_stats", "data_source_state", "alert_state"):
+        for table in ("data_source_call_stats", "data_source_call_log", "data_source_state", "alert_state"):
             conn.execute("DELETE FROM %s" % table)
         conn.commit()
     finally:
@@ -48,7 +47,7 @@ def test_one_row_per_registry_adapter_with_the_documented_keys(client):
     assert set(got) == set(ADAPTERS)
     for row in got.values():
         assert set(row) == ROW_KEYS
-        assert set(row["today"]) == {"calls", "ok", "rate_limited", "failed", "rows"}
+        assert set(row["last_24h"]) == {"calls", "ok", "rate_limited", "failed", "rows"}
         assert isinstance(row["warnings"], list)
 
 
@@ -73,21 +72,64 @@ def test_lsedata_and_finviz_are_disabled_by_default(client):
     assert got["yahoo"]["settings"] is None and got["yahoo"]["limit_ranges"] is None
 
 
-def test_today_totals_reflect_call_stats_rows(client):
+NOON = datetime(2031, 3, 5, 12, 0, 0, tzinfo=timezone.utc)
+ZERO = {"calls": 0, "ok": 0, "rate_limited": 0, "failed": 0, "rows": 0}
+
+
+@pytest.fixture
+def at_noon(monkeypatch):
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOON if tz else NOON.replace(tzinfo=None)
+
+    monkeypatch.setattr("data_sources.health.datetime", Frozen)
+    monkeypatch.setattr("utils.utc_today_iso", lambda: NOON.date().isoformat())
+
+
+def log_call(source, hours_ago, status, row_count=0):
+    moment = stamp(NOON - timedelta(hours=hours_ago))
     conn = get_connection()
     try:
         conn.execute(
-            "INSERT INTO data_source_call_stats (date, source, interface, calls, ok, rate_limited, failed, rows) "
-            "VALUES (?, 'finviz', 'ipv4', 7, 4, 2, 1, 30)", (utc_today_iso(),))
-        conn.execute(
-            "INSERT INTO data_source_call_stats (date, source, interface, calls, ok, rate_limited, failed, rows) "
-            "VALUES ('2020-01-01', 'finviz', 'ipv4', 99, 99, 0, 0, 99)")
+            "INSERT INTO data_source_call_log (call_time, date, source, interface, status, rows) VALUES (?, ?, ?, 'ipv4', ?, ?)",
+            (moment, moment[:10], source, status, row_count))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_last_24h_counts_a_call_from_the_previous_utc_date_but_not_one_25_hours_old(client, at_noon):
+    log_call("lsedata", 23, "ok", 30)
+    log_call("lsedata", 25, "ok", 1000)
+    assert rows(client)["lsedata"]["last_24h"] == {"calls": 1, "ok": 1, "rate_limited": 0, "failed": 0, "rows": 30}
+
+
+def test_last_24h_sums_statuses_and_rows_from_the_call_log_per_source(client, at_noon):
+    log_call("finviz", 1, "ok", 20)
+    log_call("finviz", 2, "ok", 10)
+    log_call("finviz", 3, "rate_limited")
+    log_call("finviz", 13, "failed")
+    got = rows(client)
+    assert got["finviz"]["last_24h"] == {"calls": 4, "ok": 2, "rate_limited": 1, "failed": 1, "rows": 30}
+    assert got["lsedata"]["last_24h"] == ZERO
+
+
+def test_rows_today_is_the_utc_day_of_the_call_stats(client, at_noon):
+    log_call("lsedata", 23, "ok", 30)
+    conn = get_connection()
+    try:
+        for date, interface, row_count in (("2031-03-05", "ipv4", 12), ("2031-03-05", "ipv6", 5), ("2031-03-04", "ipv4", 99)):
+            conn.execute(
+                "INSERT INTO data_source_call_stats (date, source, interface, calls, ok, rows) VALUES (?, 'lsedata', ?, 1, 1, ?)",
+                (date, interface, row_count))
         conn.commit()
     finally:
         conn.close()
     got = rows(client)
-    assert got["finviz"]["today"] == {"calls": 7, "ok": 4, "rate_limited": 2, "failed": 1, "rows": 30}
-    assert got["lsedata"]["today"] == {"calls": 0, "ok": 0, "rate_limited": 0, "failed": 0, "rows": 0}
+    assert got["lsedata"]["rows_today"] == 17
+    assert got["lsedata"]["last_24h"]["rows"] == 30
+    assert got["finviz"]["rows_today"] == 0
 
 
 def test_cooldown_is_shown_only_while_in_the_future(client):

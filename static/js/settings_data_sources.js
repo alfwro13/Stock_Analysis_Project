@@ -90,14 +90,17 @@ function _dsRenderPanel(row) {
     head.appendChild(row.settings ? _dsEnabledSwitch(row) : _dsEl('span', 'Always on, with built-in request pacing', 'ds-source-note'));
     panel.appendChild(head);
 
-    const t = row.today || {};
+    const t = row.last_24h || {};
     const stats = _dsEl('div', null, 'ds-stats');
     stats.appendChild(_dsStat('Last success', row.last_success || '--'));
-    stats.appendChild(_dsStat('Calls today', t.calls || 0));
-    stats.appendChild(_dsStat('OK', t.ok || 0));
-    stats.appendChild(_dsStat('Failed', t.failed || 0, t.failed ? 'text-danger' : ''));
-    stats.appendChild(_dsStat('Rate-limited', t.rate_limited || 0, t.rate_limited ? 'text-warning' : ''));
-    if (_dsHasRows(row)) stats.appendChild(_dsStat('Rows today', t.rows || 0));
+    stats.appendChild(_dsStat('Calls (24 h)', t.calls || 0));
+    stats.appendChild(_dsStat('OK (24 h)', t.ok || 0));
+    stats.appendChild(_dsStat('Failed (24 h)', t.failed || 0));
+    stats.appendChild(_dsStat('Rate-limited (24 h)', t.rate_limited || 0, t.rate_limited ? 'text-warning' : ''));
+    if (_dsHasRows(row)) {
+        stats.appendChild(_dsStat('Rows (24 h)', t.rows || 0));
+        stats.appendChild(_dsStat('Rows today (UTC)', row.rows_today || 0));
+    }
     panel.appendChild(stats);
 
     const notices = [];
@@ -121,7 +124,7 @@ function _dsRenderDiagnostics(rows) {
     if (!body) return;
     body.replaceChildren();
     rows.forEach(row => {
-        const t = row.today || {};
+        const t = row.last_24h || {};
         const tr = document.createElement('tr');
         [row.label, row.state, row.last_success || '--', t.calls || 0, t.failed || 0, t.rate_limited || 0, row.cooldown_until || '--']
             .forEach((v, i) => tr.appendChild(_dsEl('td', v, i === 1 ? _dsStateClass(row.state) : '')));
@@ -246,7 +249,7 @@ function loadDataSourceUsage() {
                 _dsUsageCell(tr, r.ipv4_calls);
                 _dsUsageCell(tr, r.ipv6_calls);
                 _dsUsageCell(tr, r.rate_limited, r.rate_limited > 0 ? 'text-warning' : '');
-                _dsUsageCell(tr, r.failed, r.failed > 0 ? 'text-danger' : '');
+                _dsUsageCell(tr, r.failed);
                 if (isYahoo) _dsUsageCell(tr, r.lib_logged_errors, r.lib_logged_errors > 0 ? 'text-warning' : '');
                 if (withRows) _dsUsageCell(tr, r.rows);
                 tbody.appendChild(tr);
