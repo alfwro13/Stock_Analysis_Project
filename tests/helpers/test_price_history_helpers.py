@@ -5,7 +5,7 @@ powering the Portfolio page's Change Period buttons. All parquet reads are mocke
 
 from contextlib import ExitStack
 from datetime import date, datetime, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pandas as pd
@@ -117,6 +117,89 @@ def test_get_period_anchor_closes_batches_multiple_tickers():
     assert set(result.keys()) == {"AAA", "BBB"}
     assert result["AAA"]["1y"] is not None
     assert result["BBB"]["1y"] is not None
+
+
+_BATCH_TICKERS = ["AAA", "BBB", "CCC.L", "DDD.L"]
+
+
+@pytest.fixture
+def batch_session(anchor_files, monkeypatch):
+    """Bars for two NYSE and two LSE tickers ending before `today`, with a pinned session clock; returns (frames, settled-close mock, trading-days mock)."""
+    from helpers import price_history_helpers as phh
+
+    def arrange(last_bar, now, open_exchanges):
+        frames = {}
+        for n, ticker in enumerate(_BATCH_TICKERS):
+            frames[ticker] = _fake_ohlcv("2022-06-01", last_bar) * (n + 1)
+            frames[ticker].to_parquet(anchor_files / f"{ticker}.parquet")
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now
+
+        monkeypatch.setattr(phh, "datetime", Clock)
+        monkeypatch.setattr(phh, "exchange_local_date", lambda exchange: now.date())
+        monkeypatch.setattr(phh, "is_trading_session", lambda exchange: exchange in open_exchanges)
+        settled = MagicMock(return_value=datetime(2024, 1, 1, tzinfo=timezone.utc))
+        monkeypatch.setattr(time_engine, "last_settled_session_close_utc", settled)
+        since = MagicMock(wraps=phh.trading_days_since)
+        monkeypatch.setattr(phh, "trading_days_since", since)
+        return frames, settled, since
+
+    return arrange
+
+
+def _fresh_batch(tickers):
+    from helpers import price_history_helpers as phh
+
+    with phh._anchor_cache_lock:
+        phh._anchor_cache.clear()
+    return get_period_anchor_closes(tickers, cache_only=True)
+
+
+@pytest.mark.parametrize("last_bar,now,open_exchanges,bars_back", [
+    ("2024-06-12", datetime(2024, 6, 13, 15, tzinfo=timezone.utc), {"NYSE", "LSE"}, (5, 5)),
+    ("2024-06-12", datetime(2024, 6, 13, 23, tzinfo=timezone.utc), set(), (5, 5)),
+    ("2024-06-14", datetime(2024, 6, 15, 15, tzinfo=timezone.utc), set(), (6, 6)),
+    ("2024-06-12", datetime(2024, 6, 13, 12, tzinfo=timezone.utc), {"NYSE"}, (5, 6)),
+], ids=["open", "after_close", "closed_day", "one_exchange_open"])
+def test_batch_anchors_equal_per_ticker_calls(batch_session, last_bar, now, open_exchanges, bars_back):
+    from daily_history_writer import history_exchange
+
+    assert [history_exchange(t) for t in _BATCH_TICKERS] == ["NYSE", "NYSE", "LSE", "LSE"]
+    frames, _, _ = batch_session(last_bar, now, open_exchanges)
+    batch = _fresh_batch(_BATCH_TICKERS)
+    assert batch == {t: _fresh_batch([t])[t] for t in _BATCH_TICKERS}
+    assert get_period_anchor_closes(_BATCH_TICKERS, cache_only=True)["DDD.L"] == batch["DDD.L"]
+    for ticker, back in zip(_BATCH_TICKERS, (bars_back[0], bars_back[0], bars_back[1], bars_back[1])):
+        assert batch[ticker]["5d"] == frames[ticker]["Close"].iloc[-back]
+
+
+def test_batch_asks_the_calendar_once_per_exchange_and_again_in_the_next_batch(batch_session):
+    _, settled, since = batch_session("2024-06-12", datetime(2024, 6, 13, 15, tzinfo=timezone.utc), {"NYSE", "LSE"})
+    _fresh_batch(_BATCH_TICKERS)
+    asked = [(date(2024, 6, 6), date(2024, 6, 13), (exchange,)) for exchange in ("NYSE", "LSE")]
+    assert [c.args for c in since.call_args_list] == asked
+    assert [c.args for c in settled.call_args_list] == [("NYSE",), ("LSE",)]
+    get_period_anchor_closes(_BATCH_TICKERS, cache_only=True)
+    assert [c.args for c in since.call_args_list] == asked * 2
+    assert [c.args for c in settled.call_args_list] == [("NYSE",), ("LSE",)] * 2
+
+
+def test_excluded_ticker_with_a_stale_file_queues_no_refresh(anchor_files, monkeypatch):
+    import os
+
+    import data_engine
+
+    path = anchor_files / "TEST.parquet"
+    _fake_ohlcv("2022-06-01", "2024-07-05").to_parquet(path)
+    os.utime(path, (0, 0))
+    monkeypatch.setattr(data_engine, "is_excluded_from_yahoo_fetch", lambda ticker: True)
+    with patch("helpers.cache_refresh_helpers.request_cache_refresh") as queued:
+        anchors = _anchor_closes_for_ticker("TEST", date(2024, 7, 6), cache_only=True)
+    assert anchors["5d"] is not None
+    queued.assert_not_called()
 
 
 def test_pct_from_anchor_ratio_and_none_passthrough():

@@ -237,24 +237,34 @@ def portfolio_present_tags(rows):
     return present_tags, sorted(present_pattern_tags)
 
 
-def build_watchlist_rows(db_rows, watchlist_tickers, *, watchlist_account_id, all_holding_limits,
-                         cached_pulse, anchor_closes, change_period):
+def _enriched_watchlist_rows(db_rows, watchlist_tickers):
     enrichments = load_signal_enrichments(watchlist_tickers)
-    optional_columns = table_columns_helpers.columns_for_page("watchlist")
     ticker_set = set(watchlist_tickers)
     enrichments["report_liquid"] = liquid_ticker_set(db_rows, ticker_set)
-    rows = []
     for row in db_rows:
         row_dict = dict(row)
-        ticker = row_dict['ticker']
-        if ticker not in ticker_set:
+        if row_dict['ticker'] not in ticker_set:
             continue
         enrich_signal_row(row_dict, enrichments)
+        yield row_dict
 
+
+def watchlist_column_cells(db_rows, watchlist_tickers, columns):
+    """{ticker: [cell, ...]} for optional `columns`, the same cells build_watchlist_rows() renders."""
+    return {row_dict['ticker']: table_columns_helpers.build_optional_column_cells(row_dict, "watchlist", columns)
+            for row_dict in _enriched_watchlist_rows(db_rows, watchlist_tickers)}
+
+
+def build_watchlist_rows(db_rows, watchlist_tickers, *, watchlist_account_id, all_holding_limits,
+                         cached_pulse, anchor_closes, change_period, deferred_columns=frozenset()):
+    optional_columns = table_columns_helpers.columns_for_page("watchlist")
+    rows = []
+    for row_dict in _enriched_watchlist_rows(db_rows, watchlist_tickers):
+        ticker = row_dict['ticker']
         limits = all_holding_limits.get((watchlist_account_id, ticker), {})
         row_dict['low_target'] = limits.get('low_limit')
         row_dict['high_target'] = limits.get('high_limit')
-        row_dict['optional_cols'] = table_columns_helpers.build_optional_column_cells(row_dict, "watchlist", optional_columns)
+        row_dict['optional_cols'] = table_columns_helpers.build_optional_column_cells(row_dict, "watchlist", optional_columns, deferred_columns)
 
         apply_change_period(row_dict, cached_pulse.get(ticker), anchor_closes.get(ticker, {}), change_period)
         rows.append(row_dict)

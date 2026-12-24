@@ -24,7 +24,7 @@ from constants import (
 )
 from pydantic import BaseModel, Field, field_validator
 
-from helpers.table_columns_helpers import normalize_column_order
+from helpers.table_columns_helpers import columns_for_page, normalize_column_order
 from log_config import configure_file_logging, effective_log_dir
 from config import (
     load_config,
@@ -39,7 +39,7 @@ from config import (
     INTRADAY_DIR
 )
 from db.database import (
-    get_connection, get_universe_tickers, get_watchlist_account, remove_watchlist_ticker,
+    get_connection, get_universe_tickers, get_watchlist_account, get_watchlist_tickers, remove_watchlist_ticker,
 )
 from db.helpers import add_ticker_note, update_ticker_note, delete_ticker_note, get_all_ticker_notes_grouped, get_company_names, get_latest_quant_date
 from accounts.accounts_engine import add_watchlist_ticker, list_scope_accounts_with_values, queue_ticker_data
@@ -62,7 +62,7 @@ from news.news_feed_engine import fetch_articles, run_news_feed_job
 from alerts.intraday_bottom_engine import USER_ACTIVATED_BY, IntradayBottomEngine
 from data_engine import DataEngine, load_or_fetch_intraday_history, refresh_single_ticker
 from learn import glossary_learn_engine
-from utils import INVALID_TICKER_MESSAGE, normalize_ticker, measure_request_stage, is_excluded_from_yahoo_fetch, is_valid_ticker, safe_ticker_filename
+from utils import INVALID_TICKER_MESSAGE, normalize_ticker, measure_request_stage, is_excluded_from_yahoo_fetch, is_valid_ticker, safe_ticker_filename, sanitize_floats
 from pages.page_helpers import intraday_chart_revision
 from helpers.cache_refresh_helpers import await_cache_refresh
 from quant.quant_signals import QuantEngine
@@ -511,6 +511,26 @@ def api_table_views_preference(body: TableViewsPreferenceBody):
         return JSONResponse(content={"status": "success"})
     except Exception as e:
         logger.exception("ui-preferences/views failed")
+        return _error_500(e)
+
+
+@api_router.get("/watchlist/columns")
+@limiter.limit("60/minute")
+def get_watchlist_columns(request: Request, keys: str = Query(max_length=TABLE_COLUMN_KEYS_MAX * TABLE_COLUMN_KEY_MAX_CHARS)):
+    from pages.page_data_portfolio import watchlist_column_cells
+    from pages.page_data_signal_rows import fetch_watchlist_signal_rows
+    from risk.xray_engine import BENCHMARK_SYMBOL
+
+    wanted = set(keys.split(","))
+    columns = [c for c in columns_for_page("watchlist") if c["key"] in wanted and c["fmt"] != "client"]
+    if len(columns) != len(wanted):
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Unknown column."})
+    try:
+        tickers = list(dict.fromkeys(get_watchlist_tickers()))
+        db_rows, _ = fetch_watchlist_signal_rows(BENCHMARK_SYMBOL, tickers)
+        return JSONResponse(content={"status": "success", "rows": sanitize_floats(watchlist_column_cells(db_rows, tickers, columns))})
+    except Exception as e:
+        logger.exception("watchlist/columns failed")
         return _error_500(e)
 
 

@@ -156,6 +156,22 @@ def test_build_optional_column_cells_marks_client_rendered_entries():
     assert cells["trailing_pe"]["client"] is False
 
 
+@pytest.mark.config
+def test_deferred_column_keys_are_the_hidden_non_client_columns():
+    columns = tch.columns_for_page("watchlist")
+    client = {c["key"] for c in columns if c["fmt"] == "client"}
+    deferred = tch.deferred_column_keys("watchlist", {"shown_optional_columns": ["trailing_pe"]})
+    assert client and deferred == {c["key"] for c in columns} - client - {"trailing_pe"}
+
+
+@pytest.mark.config
+def test_build_optional_column_cells_sends_deferred_keys_without_values():
+    row = {"currency": "USD", "trailing_pe": 18.5, "roe": 0.2}
+    full = tch.build_optional_column_cells(row, "watchlist")
+    cells = tch.build_optional_column_cells(row, "watchlist", deferred=frozenset({"roe"}))
+    assert cells == [{"key": "roe", "deferred": True} if c["key"] == "roe" else c for c in full]
+
+
 # ── resolve_column_prefs ────────────────────────────────────────────────────
 
 @pytest.mark.config

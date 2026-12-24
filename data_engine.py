@@ -634,12 +634,15 @@ def fetch_and_save_single_ticker(ticker: str) -> bool:
     return DataEngine.__new__(DataEngine).fetch_and_save_data(ticker)
 
 
-def _written_before_settled_close(ticker: str, state: Optional[os.stat_result]) -> bool:
+def _written_before_settled_close(ticker: str, state: Optional[os.stat_result], settled_closes: Optional[dict] = None) -> bool:
     session = reported_session(ticker)
-    settled_close = (
-        time_engine.last_reported_session_end_utc(*session) if session is not None
-        else time_engine.last_settled_session_close_utc(history_exchange(ticker))
-    )
+    if session is not None:
+        settled_close = time_engine.last_reported_session_end_utc(*session)
+    else:
+        exchange = history_exchange(ticker)
+        settled_close = (settled_closes or {}).get(exchange) or time_engine.last_settled_session_close_utc(exchange)
+        if settled_closes is not None:
+            settled_closes[exchange] = settled_close
     return state is None or state.st_mtime < settled_close.timestamp()
 
 
@@ -655,7 +658,8 @@ def daily_history_is_stale(ticker: str) -> bool:
     return _written_before_settled_close(ticker, state)
 
 
-def daily_history_cache_revision(ticker: str, *, refresh_stale: bool = False):
+def daily_history_cache_revision(ticker: str, *, refresh_stale: bool = False, settled_closes: Optional[dict] = None):
+    """`settled_closes` (exchange -> last settled close) carries one batch's calendar answers from ticker to ticker."""
     from helpers.cache_refresh_helpers import request_cache_refresh
 
     safe_ticker = safe_ticker_filename(ticker)
@@ -669,7 +673,7 @@ def daily_history_cache_revision(ticker: str, *, refresh_stale: bool = False):
         state = os.stat(path)
     except FileNotFoundError:
         state = None
-    if refresh_stale and not is_excluded_from_yahoo_fetch(ticker) and _written_before_settled_close(ticker, state):
+    if refresh_stale and _written_before_settled_close(ticker, state, settled_closes) and not is_excluded_from_yahoo_fetch(ticker):
         request_cache_refresh("daily:" + ticker, lambda: fetch_daily_history(ticker, force_refresh=True))
     if state is None:
         return None

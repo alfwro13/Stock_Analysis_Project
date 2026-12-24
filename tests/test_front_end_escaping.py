@@ -1167,3 +1167,187 @@ def test_seasonal_pages_escape_server_text():
         _SEASONAL_SCRIPT, _s5_2_js('utils.js'), _s5_2_js('seasonal_detail.js'),
         _s5_2_js('seasonal_radar.js'), _s5_2_js('seasonal_calendar.js'),
     )
+
+
+_DEFERRED_COLUMNS_SCRIPT = r"""
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+process.exitCode = 1;
+const mk = (hidden) => {
+    const classes = new Set(hidden ? ['d-none'] : []);
+    const node = {attributes: {}, children: [], textContent: '', className: '', title: '', listeners: {},
+        classList: {toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }, contains: name => classes.has(name)},
+        setAttribute(name, value) { node.attributes[name] = String(value); },
+        replaceChildren(...kids) { node.children = kids; },
+        addEventListener(type, fn) { node.listeners[type] = fn; },
+        set innerHTML(value) { throw new Error('innerHTML used: ' + value); },
+        insertAdjacentHTML() { throw new Error('insertAdjacentHTML used'); }};
+    return node;
+};
+const els = {status: mk(true), message: mk(), retry: mk(true)};
+const fetches = [];
+const context = {window: {}, document: {getElementById: id => els[id], createElement: () => mk()}, encodeURIComponent,
+    fetch: url => new Promise((resolve, reject) => fetches.push({url, resolve, reject}))};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), context);
+
+const cells = {'a:name': mk(), 'b:name': mk(), 'c:name': mk()};
+const row = {dataset: {ticker: 'T'}};
+const invalidated = [];
+const table = {
+    rows: () => ({every(fn) { fn.call({node: () => row}, 0); }}),
+    cell: (rowIdx, selector) => ({node: () => cells[selector]}),
+    cells: (rows, selector) => ({invalidate(source) { invalidated.push([selector, source]); }}),
+};
+const columns = context.window.DeferredColumns.init(
+    {table, keys: ['a', 'b', 'c'], url: '/cols', statusId: 'status', messageId: 'message', retryId: 'retry'});
+const html = '<img src=x onerror=alert(1)>';
+const answer = values => ({ok: true, json: async () => ({rows: {T: values}})});
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const shown = el => !el.classList.contains('d-none');
+
+(async () => {
+    let runs = 0, failures = 0;
+    columns.whenReady(['a', 'b'], () => runs++, () => failures++);
+    await flush();
+    assert.equal(runs, 0);
+    assert.deepStrictEqual(fetches.map(f => f.url), ['/cols?keys=a%2Cb']);
+    fetches[0].resolve(answer([{key: 'a', display: html, sort: 1, css: 'x'}, {key: 'b', display: 'v', sort: null, note: html}]));
+    await flush();
+    assert.equal(runs, 1);
+    assert.equal(cells['a:name'].textContent, html);
+    assert.equal(cells['a:name'].className, 'num-cell x');
+    assert.equal(cells['a:name'].attributes['data-sort'], '1');
+    assert.equal(cells['b:name'].attributes['data-sort'], '');
+    const abbr = cells['b:name'].children[0];
+    assert.equal(abbr.title, html);
+    assert.equal(abbr.textContent, 'v');
+    assert.equal(invalidated.length, 2);
+    assert.equal(shown(els.status), false);
+    columns.whenReady(['a'], () => runs++);
+    assert.equal(runs, 2);
+    assert.equal(fetches.length, 1);
+
+    columns.whenReady(['c'], () => runs++, () => failures++);
+    fetches[1].reject(new Error('offline'));
+    await flush();
+    assert.equal(runs, 2);
+    assert.equal(failures, 1);
+    assert.equal(shown(els.status), true);
+    assert.equal(shown(els.retry), true);
+
+    els.retry.listeners.click();
+    assert.equal(shown(els.retry), false);
+    fetches[2].resolve(answer([{key: 'c', display: 'ok', sort: 3}]));
+    await flush();
+    assert.equal(runs, 3);
+    assert.equal(failures, 1);
+    assert.equal(cells['c:name'].textContent, 'ok');
+    assert.equal(shown(els.status), false);
+
+    const late = context.window.DeferredColumns.init(
+        {table, keys: ['a'], url: '/cols', statusId: 'status', messageId: 'message', retryId: 'retry'});
+    late.whenReady(['a'], () => {});
+    fetches[3].reject(new Error('offline'));
+    await flush();
+    late.whenReady(['a'], () => {});
+    fetches[4].resolve(answer([{key: 'a', display: 'v', sort: 1}]));
+    await flush();
+    els.retry.listeners.click();
+    assert.equal(shown(els.status), false, 'Retry with nothing left to load must clear the message');
+
+    const dropped = context.window.DeferredColumns.init(
+        {table, keys: ['b'], url: '/cols', statusId: 'status', messageId: 'message', retryId: 'retry'});
+    let current = true;
+    dropped.whenReady(['b'], () => {}, undefined, () => current);
+    current = false;
+    dropped.whenReady([], () => {});
+    fetches[5].reject(new Error('offline'));
+    await flush();
+    assert.equal(shown(els.status), false, 'a superseded change must not be reported as not applied');
+    process.exitCode = 0;
+})().catch(error => { console.error(error); });
+"""
+
+
+def test_deferred_columns_waits_for_the_values_writes_them_as_text_and_retries():
+    _s5_2_run_node(_DEFERRED_COLUMNS_SCRIPT, _s5_2_js('deferred_columns.js'))
+
+
+_LATEST_WINS_SCRIPT = r"""
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+process.exitCode = 1;
+const queued = [];
+const whenReady = (keys, action, onFail) => { if (keys.length) queued.push({keys, action, onFail}); else action(); };
+const jq = () => ({off() {}});
+jq.fn = {dataTable: {ext: {search: []}, ColReorder: function () {}}};
+const boxes = {};
+const menu = {
+    set innerHTML(value) {
+        for (const match of value.matchAll(/data-key="([^"]*)" ?(checked)?/g)) {
+            const box = {dataset: {key: match[1]}, checked: Boolean(match[2]),
+                addEventListener(type, fn) { box.change = fn; }};
+            boxes[match[1]] = box;
+        }
+    },
+    querySelectorAll: () => Object.values(boxes),
+    querySelector: selector => boxes[selector.match(/data-key="([^"]*)"/)[1]] || null,
+};
+const saved = [];
+const context = {window: {matchMedia: () => ({matches: false, addEventListener() {}})}, $: jq,
+    document: {getElementById: id => (id === 'menu' ? menu : null), createElement: () => ({addEventListener() {}})},
+    localStorage: {getItem: () => null, setItem() {}}, escapeHtml: value => String(value), alert() {},
+    fetch: async (url, options) => { saved.push(JSON.parse(options.body)); return {ok: true}; }};
+vm.createContext(context);
+for (const path of process.argv.slice(1)) vm.runInContext(fs.readFileSync(path, 'utf8'), context);
+
+const visible = {};
+const columnsApi = Object.assign(() => ({header: () => []}), {adjust: () => ({draw() {}})});
+const table = {
+    draw() {}, on() {}, table: () => ({node: () => ({classList: {add() {}}})}), columns: columnsApi,
+    colReorder: {order: () => [0, 1], enable() {}}, responsive: {recalc() {}},
+    column: selector => ({visible(value) { visible[selector] = value; }}),
+};
+const allColumns = [{key: 'a', label: 'A', type: 'optional', fmt: 'ratio2'}, {key: 'b', label: 'B', type: 'optional', fmt: 'ratio2'}];
+const filterOn = key => ({logic: 'AND', conditions: [{key, operator: 'gt', value: '1'}]});
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+(async () => {
+    const filter = context.window.AdvancedFilter.init({table, whenReady, scope: 'watchlist', allColumns});
+    filter.applyFilter(filterOn('a'));
+    filter.applyFilter(filterOn('b'));
+    queued[1].action();
+    queued[0].action();
+    assert.equal(filter.getCurrentFilter().conditions[0].key, 'b');
+    filter.applyFilter(filterOn('a'));
+    filter.applyFilter({logic: 'AND', conditions: []});
+    queued[2].action();
+    assert.equal(filter.getCurrentFilter(), null);
+
+    queued.length = 0;
+    context.window.ColumnPicker.init({table, whenReady, scope: 'watchlist', allColumns, prefs: {}, menuId: 'menu'});
+    const tick = (key, checked) => { boxes[key].checked = checked; boxes[key].change(); };
+    tick('a', true);
+    tick('a', false);
+    queued[0].action();
+    await flush();
+    assert.equal(visible['a:name'], false);
+    assert.equal(boxes.a.checked, false);
+    assert.deepStrictEqual(saved.at(-1).shown_optional_columns, []);
+
+    queued.length = 0;
+    tick('a', true);
+    tick('b', true);
+    queued[0].onFail();
+    assert.equal(boxes.a.checked, false);
+    assert.equal(boxes.b.checked, true, 'a column still loading keeps its tick');
+    queued[1].action();
+    queued[0].action();
+    assert.equal(visible['a:name'], true);
+    assert.equal(boxes.a.checked, true, 'a column shown by Retry is ticked');
+    process.exitCode = 0;
+})().catch(error => { console.error(error); });
+"""
+
+
+def test_latest_column_or_filter_request_wins_and_the_picker_ticks_match():
+    _s5_2_run_node(_LATEST_WINS_SCRIPT, _s5_2_js('column_picker.js'), _s5_2_js('advanced_filter.js'))

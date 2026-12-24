@@ -113,6 +113,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Anomaly alert threshold | `NOTIFICATIONS.ANOMALY_ALERTS.THRESHOLD` from 0 to 1 (`422`) | `POST /api/settings` |
 | MCP public host | 253 characters (`MCP_PUBLIC_HOST_MAX_CHARS`); allowed networks 16 (`MCP_REMOTE_CIDRS_MAX`) (`422`) | `POST /api/settings` |
 | Column lists | 200 keys per list (the registry holds about 100 per page), key 64 characters | `POST /api/ui-preferences/columns`, a View's `columns`/`column_order` |
+| Watchlist column keys | `keys` at most 12,800 characters (`TABLE_COLUMN_KEYS_MAX` x `TABLE_COLUMN_KEY_MAX_CHARS`, `422`) | `GET /api/watchlist/columns` |
 | Google News Fetcher settings (`SCHEDULING.GFETCHER`) | interval 15/20/30/60 min; scopes `portfolio`/`watchlist`/`indexes`; tickers per run 1-50 (`GFETCHER_MAX_TICKERS_PER_RUN`); tickers per Google call 1-20 (`GFETCHER_MAX_TICKERS_PER_CALL`); daily request budget 1-1,000 (`GFETCHER_MAX_REQUESTS_PER_DAY`); minimum gap 3-60 s (`GFETCHER_MIN_DELAY_SECONDS`, `GFETCHER_MAX_DELAY_SECONDS`); articles per ticker 1-30 (`GFETCHER_MAX_PER_TICKER`); retention 1-30 days (`422`) | `POST /api/settings` |
 | Finviz News Fetcher settings (`SCHEDULING.FINVIZ_NEWS`) | `ENABLED` boolean; `FREQUENCY` `mon-fri` or `*`; `START_TIME` and `END_TIME` `HH:MM`; `INTERVAL_HOURS` one of 1, 2, 3, 4, 6 (`422`) | `POST /api/settings` |
 | Sector & Industry Performance settings (`SCHEDULING.SECTOR_PERFORMANCE`) | `ENABLED` boolean; `INTERVAL_MINUTES` one of 15, 30, 60 (`422`) | `POST /api/settings` |
@@ -486,6 +487,29 @@ Persists the Portfolio/Watchlist "Views" picker's full list of named column pres
 ```json
 {"status": "success"}
 ```
+
+---
+
+### `GET /api/watchlist/columns`
+
+Returns the values of optional Watchlist columns, for the cells the Watchlist page sends empty (see `assets/configurable_columns.md`). Requires a session. Limited to 60 requests per minute.
+
+**Query parameters:** `keys` (required), comma-separated optional column keys, for example `?keys=trailing_pe,beta`.
+
+**Response:** one entry per Watchlist ticker, with one cell per requested column.
+
+```json
+{
+  "status": "success",
+  "rows": {
+    "AAPL": [
+      {"key": "beta", "sort": 1.21, "display": "1.21", "client": false, "css": "", "na_reason": null, "note": null}
+    ]
+  }
+}
+```
+
+`400` if any key is not an optional column the Watchlist offers (this includes core columns, an empty `keys` and a column whose required setting is off) or is a Position Sizing column. `422` if `keys` is missing or longer than 12,800 characters.
 
 ---
 
@@ -3200,6 +3224,7 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `POST` | `/api/ghostfolio/discover` | Discover Ghostfolio accounts |
 | `POST` | `/api/watchlist/add` | Add ticker to watchlist (native, via Watchlist account) |
 | `POST` | `/api/watchlist/remove` | Remove ticker from watchlist (native, via Watchlist account) |
+| `GET` | `/api/watchlist/columns` | Values of optional Watchlist columns the page sends empty |
 | `GET` | `/api/ticker-search` | Yahoo company-name/ticker autocomplete for the add-ticker UI and the navbar Search |
 | `GET` | `/api/ticker-quick-search` | Local (Portfolio, Watchlist, universe) ticker search for the navbar Search |
 | `GET` | `/api/accounts/{id}/watchlist-items` | List a Watchlist account's tickers |

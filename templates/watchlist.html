@@ -3,10 +3,6 @@
 
 {% block title %}Quantamental - Watchlist{% endblock %}
 
-{% block extra_head %}
-<script src="/static/vendor/plotly/plotly-3.5.0.min.js"></script>
-{% endblock %}
-
 {% block content %}
 <div class="modal fade" id="watchlistFxModal" tabindex="-1" aria-labelledby="watchlistFxTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
@@ -33,6 +29,8 @@ window.WATCHLIST_FX_CURRENCIES = {{ fx_currencies | tojson }};
 window.WATCHLIST_COLUMNS = {{ all_columns | tojson }};
 window.WATCHLIST_COLUMN_PREFS = {{ column_prefs | tojson }};
 window.WATCHLIST_VIEWS = {{ views | tojson }};
+window.PLOTLY_SRC = "/static/vendor/plotly/plotly-3.5.0.min.js";
+window.WATCHLIST_DEFERRED_COLUMNS = {{ deferred_columns | tojson }};
 window.WATCHLIST_CHANGE_PERIOD = "{{ change_period }}";
 </script>
 {% if not embed %}
@@ -47,10 +45,10 @@ window.WATCHLIST_CHANGE_PERIOD = "{{ change_period }}";
 
 <div class="sentiment-widgets">
     <div class="sentiment-widget">
-        <div id="sector-donut-chart"></div>
+        <div id="sector-donut-chart" class="watchlist-chart-slot"></div>
     </div>
     <div class="sentiment-widget">
-        <div id="score-rsi-scatter-chart"></div>
+        <div id="score-rsi-scatter-chart" class="watchlist-chart-slot"></div>
     </div>
 </div>
 {% endif %}
@@ -143,6 +141,11 @@ window.WATCHLIST_CHANGE_PERIOD = "{{ change_period }}";
             <div class="dropdown-menu column-picker-menu" id="columnPickerMenu" aria-labelledby="columnPickerToggle"></div>
         </div>
     </div>
+</div>
+
+<div id="columnLoadStatus" class="alert alert-secondary py-2 d-none" role="status" aria-live="polite">
+    <span id="columnLoadMessage"></span>
+    <button type="button" id="columnLoadRetry" class="btn btn-sm btn-primary ms-2 d-none">Retry</button>
 </div>
 
 <table id="dataTable" class="table table-hover w-100 dt-init-pending">
@@ -382,7 +385,8 @@ window.WATCHLIST_CHANGE_PERIOD = "{{ change_period }}";
             </td>
             <td class="{{ item.overall_signal | replace(' ', '-') | replace('/', '-') }}">{{ item.overall_signal }}{% if risk_paused and 'BUY' in (item.overall_signal or '') %} <abbr class="badge-warn" title="Portfolio Heat Index is Red — new buy signals are flagged for extra caution until risk cools down.">RISK PAUSED</abbr>{% endif %}</td>
             {% for col in item.optional_cols %}
-                {% if col.client %}
+                {% if col.deferred %}<td class="num-cell" data-sort=""></td>
+                {% elif col.client %}
                 {% if col.key == 'position_value' %}
                 <td class="ps-cell num-cell" data-col-key="position_value" data-sort="" data-entry-price="{{ item.current_price if item.current_price is not none else '' }}" data-atr-pct="{{ item.atr_pct if item.atr_pct is not none else '' }}" data-currency="{{ item.currency }}">—</td>
                 {% elif col.key == 'shares' %}
@@ -450,6 +454,7 @@ window.WATCHLIST_CHANGE_PERIOD = "{{ change_period }}";
 </script>
 <script src="/static/js/position_sizing.js?v={{ css_version }}"></script>
 <script src="/static/vendor/datatables/dataTables.colReorder.min.js?v={{ css_version }}"></script>
+<script src="/static/js/deferred_columns.js?v={{ css_version }}"></script>
 <script src="/static/js/column_picker.js?v={{ css_version }}"></script>
 <script src="/static/js/advanced_filter.js?v={{ css_version }}"></script>
 <script src="/static/js/heatmap_treemap.js?v={{ css_version }}"></script>

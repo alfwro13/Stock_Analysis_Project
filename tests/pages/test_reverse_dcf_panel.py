@@ -3,9 +3,11 @@ import html
 
 import pytest
 
+from config import load_config
 from db import database as db
 from db.account_store import add_watchlist_item, get_watchlist_account
 from helpers import fundamentals_helpers as fh
+from pages import page_routes_portfolio
 from pages.page_data_stock_panels import reverse_dcf_panel
 from visuals.ticker_charts import create_reverse_dcf_chart
 
@@ -211,7 +213,11 @@ def test_stock_detail_shows_both_horizons_and_the_reading(client):
 @pytest.mark.pages
 @pytest.mark.restore_tables("reverse_dcf", "stock_signals", "watchlist_items", "watchlist_target_changes", "accounts", "account_transactions")
 @pytest.mark.parametrize("page", ["watchlist", "portfolio"])
-def test_tables_show_the_main_verdict_and_explain_a_fallback(client, page):
+def test_tables_show_the_main_verdict_and_explain_a_fallback(client, page, monkeypatch):
+    # The Watchlist sends hidden columns as empty cells, so these three are saved as shown.
+    saved = load_config()
+    shown = {**saved.get("UI_PREFERENCES", {}), "WATCHLIST_SHOWN_OPTIONAL_COLUMNS": ["dcf_verdict", "expectation_gap", "dcf_reading"]}
+    monkeypatch.setattr(page_routes_portfolio, "load_config", lambda: {**saved, "UI_PREFERENCES": shown})
     tickers = ("ZZDCFFALL", "ZZDCFLONG")
     conn = db.get_connection()
     try:

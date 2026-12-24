@@ -66,8 +66,18 @@ $(document).ready(function () {
     });
     window._watchlistTable = table;
 
+    var deferredColumns = DeferredColumns.init({
+        table: table,
+        keys: window.WATCHLIST_DEFERRED_COLUMNS,
+        url: '/api/watchlist/columns',
+        statusId: 'columnLoadStatus',
+        messageId: 'columnLoadMessage',
+        retryId: 'columnLoadRetry'
+    });
+
     var picker = ColumnPicker.init({
         table: table,
+        whenReady: deferredColumns.whenReady,
         scope: 'watchlist',
         allColumns: allCols,
         prefs: colPrefs,
@@ -76,6 +86,7 @@ $(document).ready(function () {
 
     var advFilter = AdvancedFilter.init({
         table: table,
+        whenReady: deferredColumns.whenReady,
         scope: 'watchlist',
         allColumns: allCols,
         modalId: 'advFilterModal',
