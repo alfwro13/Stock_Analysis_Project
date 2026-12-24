@@ -6,10 +6,11 @@ from pydantic import Field
 
 from constants import COMPOSITE_SCORE_MAX, MCP_DISCOVERY_CACHE_SECONDS, MCP_DISCOVERY_MAX_ROWS, MCP_DISCOVERY_NAME_MAX_CHARS, MCP_DISCOVERY_TEXT_MAX_CHARS
 from db.helpers import get_portfolio_tickers, get_universe_tickers, get_watchlist_only_tickers
+from helpers.portfolio_service import get_rate_to_base
 from reports.reports_engine import report_data_stamp
 from scheduling.scheduler_engine import JOB_GRAPH, get_all_job_last_runs
 from time_engine import home_exchange_local_date
-from utils import clean_display_text
+from utils import clean_display_text, normalize_currency_bucket
 
 from .envelope import FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, rounded_fields
 
@@ -18,6 +19,10 @@ LimitArg = Annotated[int, Field(ge=1, le=MCP_DISCOVERY_MAX_ROWS)]
 Score = Annotated[float, Field(ge=0, le=100)]
 TextArg = Annotated[str, Field(min_length=1, max_length=MCP_DISCOVERY_TEXT_MAX_CHARS)]
 CompositeScore = Annotated[float, Field(ge=-COMPOSITE_SCORE_MAX, le=COMPOSITE_SCORE_MAX)]
+GradeArg = Literal["A", "B", "C"]
+UsPriceArg = Annotated[float, Field(gt=0, le=10_000, allow_inf_nan=False)]
+MarketCapArg = Annotated[float, Field(gt=0, le=10_000_000, allow_inf_nan=False)]
+GRADE_RANK = {"A": 3, "B": 2, "C": 1, "D": 0}
 
 
 _REPORT_TABLES = {"quant_signals", "stock_signals", "reverse_dcf", "market_universe", "asset_profiles"}
@@ -83,11 +88,53 @@ _PLACES_BY_KIND = (
 _DISCOVERY_PLACES = {field: places for places, fields in _PLACES_BY_KIND for field in fields}
 
 
-OMITTED_WHEN_NULL = ("peter_lynch_peg", "sentiment_score", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr")
+OMITTED_WHEN_NULL = (
+    "peter_lynch_peg", "sentiment_score", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr",
+    "trailing_pe", "roe", "debt_to_equity", "quality_grade", "next_earnings_date", "earnings_days", "market_cap_m",
+)
 
 
 def rounded_discovery_row(row: dict) -> dict:
     return rounded_fields(row, _DISCOVERY_PLACES)
+
+
+def market_cap_reader() -> Callable[[dict], Optional[float]]:
+    """A reader of a row's market cap in millions of BASE_CURRENCY (None when unknown or without a cached FX rate) that looks each currency's rate up once. The stored figure is in the major unit even for a pence quote."""
+    rates: dict = {}
+
+    def market_cap_m(row: dict) -> Optional[float]:
+        if row.get("market_cap") is None:
+            return None
+        currency = normalize_currency_bucket(row["currency"])
+        if currency not in rates:
+            rates[currency] = get_rate_to_base(currency, cache_only=True)
+        return None if rates[currency] is None else round(row["market_cap"] * rates[currency] / 1e6, 1)
+
+    return market_cap_m
+
+
+def policy_floors(rows: list[dict], market_cap_m: Callable[[dict], Optional[float]], min_price_usd: Optional[float], min_market_cap_m: Optional[float]) -> tuple[list[dict], dict]:
+    """The rows that pass the given floors, and the counts to show for each floor that was given."""
+    counts = {}
+    if min_price_usd is not None:
+        counts["excluded_by_min_price_usd"] = 0
+    if min_market_cap_m is not None:
+        counts.update(excluded_by_min_market_cap_m=0, market_cap_not_checked=0)
+    kept = []
+    for row in rows:
+        if row.get("quote_type") == "EQUITY":
+            if min_price_usd is not None and row["currency"] == "USD" and row["close_price"] < min_price_usd:
+                counts["excluded_by_min_price_usd"] += 1
+                continue
+            if min_market_cap_m is not None:
+                cap = market_cap_m(row)
+                if cap is None:
+                    counts["market_cap_not_checked"] += 1
+                elif cap < min_market_cap_m:
+                    counts["excluded_by_min_market_cap_m"] += 1
+                    continue
+        kept.append(row)
+    return kept, counts
 
 
 def identity(row: dict) -> dict:

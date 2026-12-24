@@ -4,7 +4,7 @@ from pydantic import Field
 
 from ..scope import ACCOUNT_ALL, AccountArg
 from ..server import server
-from .shared import DATA_GAPS_SECTION, WATCHLIST_ADD_RULES, policy_step, scope_text, valid_scope
+from .shared import DATA_GAPS_SECTION, POLICY_FLOORS_TEXT, WATCHLIST_ADD_RULES, policy_step, scope_text, valid_scope
 
 
 @server.prompt(
@@ -24,7 +24,8 @@ def suggest_watchlist_additions(
         f'3. Call get_xray(account="{scope}") for the sector, currency, continent and concentration weights, so the ideas can fill gaps.\n'
         "4. Call get_market_regime() for the market regime, stress and Fear & Greed.\n"
         f'5. Call find_candidates(goal="add_to_watchlist", account="{scope}") for tickers I neither hold nor watch, ranked by how many of the dashboard\'s reports list them and then by composite score. '
-        'Call it again with scope="watchlist", limit=5 for the strongest of the tickers I already watch, ranked the same way.\n'
+        'Call it again with scope="watchlist", limit=5 for the strongest of the tickers I already watch, ranked the same way. '
+        f"{POLICY_FLOORS_TEXT}\n"
         "6. Call get_market_report(report=<report>, scope=\"new\") for the one or two reports that fit the regime (for example quality_compounders or quality_on_sale), and screen_universe(scope=\"new\", ...) for anything the candidates miss.\n"
         "7. Call get_ticker_snapshot(ticker=<candidate>) and get_news(ticker=<candidate>) for the five best candidates.\n\n"
         "Then answer with these sections, in this order:\n"

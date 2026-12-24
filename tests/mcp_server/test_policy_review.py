@@ -19,8 +19,7 @@ class TestPolicyReview:
 
     def test_runs_every_discovery_goal(self, mcp_client):
         text = _render(mcp_client)
-        for goal in ("diversify", "lower_heat", "add_to_watchlist"):
-            assert f'find_candidates(goal="{goal}")' in text
+        assert 'find_candidates(goal=["diversify", "lower_heat", "add_to_watchlist"])' in text
 
     def test_outputs_the_sections_in_order(self, mcp_client):
         text = _render(mcp_client)

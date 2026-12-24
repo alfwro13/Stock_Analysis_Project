@@ -4,7 +4,7 @@ from pydantic import Field
 
 from ..scope import ACCOUNT_ALL, AccountArg
 from ..server import server
-from .shared import DATA_GAPS_SECTION, GROUND_RULES, policy_step, scope_text, valid_scope
+from .shared import DATA_GAPS_SECTION, GROUND_RULES, POLICY_FLOORS_TEXT, policy_step, scope_text, valid_scope
 
 
 @server.prompt(
@@ -23,7 +23,7 @@ def diversify_account(
         f'2. Call get_xray(account="{scope}") for the largest positions with their weights, the sector, currency, continent and country weights, the correlation findings and the target breaches. These are the gaps to fill.\n'
         "3. Call get_heat_index() for the Portfolio Heat Index and its top risk contributors (it always covers all accounts combined).\n"
         f'4. Call find_candidates(goal="diversify", account="{scope}") for tickers I neither hold nor watch, lowest correlation with the portfolio first; the sector_weight of each row shows whether its sector fills a gap. '
-        "Call it again with scope=\"watchlist\" for tickers I watch but do not hold.\n"
+        f"Call it again with scope=\"watchlist\" for tickers I watch but do not hold. {POLICY_FLOORS_TEXT}\n"
         "5. Call get_market_regime() for the market regime and stress the candidates would enter.\n"
         "6. Call get_ticker_snapshot(ticker=<candidate>) and get_news(ticker=<candidate>) for the three best candidates.\n\n"
         "Then answer with these sections, in this order:\n"
