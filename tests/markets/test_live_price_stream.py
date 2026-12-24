@@ -592,10 +592,12 @@ class TestTheRoute:
         assert response.text.startswith("event: unavailable\n") and "does not stream this ticker" in response.text
 
     def test_with_the_stream_off_the_page_gets_the_reason(self, client, monkeypatch):
+        stream = lps.LivePriceStream()   # the app's own one stays stopped once any test has run the app's shutdown
+        monkeypatch.setattr(live_price_view, "STREAM", stream)
         monkeypatch.setattr(live_price_view, "todays_bars", lambda ticker: [])
         body = client.get(f"/api/live-prices/{UK}/stream").text
         assert body.startswith("event: start\n") and "event: unavailable\n" in body
-        assert lps.STREAM._views == {}
+        assert stream._views == {}
 
     def test_it_needs_a_login(self):
         from fastapi.testclient import TestClient
