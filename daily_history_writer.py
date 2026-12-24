@@ -3,7 +3,7 @@ import os
 import sqlite3
 import threading
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -16,7 +16,7 @@ from db.database import upsert_instrument_session
 from markets.market_session_helpers import cached_registry_exchange_map, has_reported_session, reported_session, resolve_ticker_exchange, stored_sessions
 from ops.price_repair_engine import apply_saved_repairs
 from utils import contained_ticker_path, is_daily_bar_still_forming, is_excluded_from_yahoo_fetch, safe_ticker_filename, write_parquet_atomic
-from data_sources.yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, yahoo_engine
 import time_engine
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,8 @@ OFF_SCALE_RETURN_RATIO = 1.1
 OFF_SCALE_TRADED_BAR_RATIO = 1.25
 # Overlapping closes within this band are the same listing re-adjusted for dividends; outside it (split, unit flip, reissued symbol) they cannot be joined.
 STORED_PREFIX_RATIO_RANGE = (0.9, 1.1)
+# yfinance's repair rebuilds a day Yahoo left out from hourly bars, which misses the closing auction; a stored bar further than this from it is taken for the error the repair corrected.
+REBUILT_BAR_TOLERANCE = 0.05
 _PRICE_COLUMNS = ("Open", "High", "Low", "Close")
 
 _session_lookup_failed: Dict[str, float] = {}
@@ -208,6 +210,8 @@ def clean_bars(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
 def prepare_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.DataFrame], *, drop_missing_volume: bool = False) -> pd.DataFrame:
     """Single cleaning path for every daily-history writer so saved repairs survive any refresh; df_live=None means no live feed was fetched, so the exchange state and the bar's own date decide whether the last bar is still forming; a ticker with a Yahoo-reported session is judged by that window alone."""
     df = df[[c for c in (*DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN) if c in df.columns]]
+    # pandas saves attrs into parquet; the writers read this one before calling.
+    df.attrs.pop(REPAIRED_DAYS_ATTR, None)
     df = df.dropna(subset=["Close", "Volume"] if drop_missing_volume else ["Close"])
     for col in ("Open", "High", "Low"):
         if col in df.columns:
@@ -273,12 +277,77 @@ def _prepend_stored_bars(ticker: str, older: pd.DataFrame, stored: pd.DataFrame,
     return trim_listing_break(ticker, pd.concat([kept, df]).sort_index())
 
 
-def _open_fills(ticker: str) -> Dict[str, Optional[float]]:
+def stored_days(ticker: str) -> set:
+    path = contained_ticker_path(HISTORICAL_DIR, ticker, ".parquet")
+    try:
+        return set(pd.read_parquet(path, columns=["Close"]).index.date) if path else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def _keep_settled_bars(ticker: str, df: pd.DataFrame, stored: pd.DataFrame, fills: Dict[str, Optional[float]], repaired_days: Sequence[str]) -> pd.DataFrame:
+    """Yahoo can leave a finished session out of its answers for every US ticker at once; the stored bar of such a session stays, on the answer's basis, and also replaces the approximate bar yfinance rebuilt for it. A stored bar on a day without a session is not kept, so a phantom bar Yahoo withdraws still goes."""
+    days, answer_days, repaired = iso_days(stored), iso_days(df), set(repaired_days)
+    answered = set(answer_days)
+    # yfinance's dividend and split corrections mark every bar before a date, a rebuilt session only itself.
+    rebuilt = {day for previous, day in zip(answer_days, answer_days[1:]) if day in repaired and previous not in repaired}
+    candidates = stored[[day not in fills and (day not in answered or day in rebuilt) for day in days]]
+    candidates = candidates[candidates.index > df.index[0]]
+    common = df.index.intersection(stored.index[~np.isin(days, [*fills, *repaired])])
+    if candidates.empty or common.empty:
+        return df
+    sessions = set(time_engine.exchange_sessions(history_exchange(ticker), candidates.index[0].date(), candidates.index[-1].date()))
+    low, high = STORED_PREFIX_RATIO_RANGE
+    rows = []
+    for stamp in candidates.index:
+        before = common[common < stamp]
+        if before.empty or stamp.date() not in sessions:
+            continue
+        basis = before[-1]
+        dividend = candidates.at[stamp, DAILY_DIVIDEND_COLUMN] if DAILY_DIVIDEND_COLUMN in candidates.columns else 0.0
+        if dividend > 0:
+            # The day's own dividend lowers the closes before it, never its own bar.
+            after = common[common > stamp]
+            basis = after[0] if len(after) else None
+        ratio = float(df.at[basis, "Close"] / stored.at[basis, "Close"]) if basis is not None else 1.0
+        if not low <= ratio <= high:
+            continue
+        row = candidates.loc[[stamp], [c for c in df.columns if c in candidates.columns]].copy()
+        scale_prices(row, row.index, ratio)
+        if stamp in df.index:
+            if abs(float(row["Close"].iloc[0]) / float(df.at[stamp, "Close"]) - 1) > REBUILT_BAR_TOLERANCE:
+                continue
+            if DAILY_DIVIDEND_COLUMN in df.columns:
+                row[DAILY_DIVIDEND_COLUMN] = df.at[stamp, DAILY_DIVIDEND_COLUMN]
+        elif DAILY_DIVIDEND_COLUMN in df.columns and DAILY_DIVIDEND_COLUMN not in row.columns:
+            row[DAILY_DIVIDEND_COLUMN] = np.nan
+        elif dividend > 0 and DAILY_DIVIDEND_COLUMN in df.columns:
+            # yfinance books the dividend of a day without a bar on the bar before it.
+            previous = df.index[df.index < stamp][-1]
+            if np.isclose(df.at[previous, DAILY_DIVIDEND_COLUMN], dividend, rtol=1e-3):
+                df = df.copy()
+                df.loc[previous, DAILY_DIVIDEND_COLUMN] = 0.0
+        rows.append(row)
+    if not rows:
+        return df
+    kept = pd.concat(rows)
+    logger.info("Kept %s stored daily bar(s) for %s that Yahoo left out or rebuilt: %s.", len(kept), ticker, ", ".join(iso_days(kept)))
+    # A bar stored from a one-bar answer never passed the off-scale test that dropped its day from this answer.
+    merged = pd.concat([df[~df.index.isin(kept.index)], kept]).sort_index()
+    cleaned = drop_off_scale_bars(ticker, merged)
+    # The answer's newest bar was already accepted; a collapsed symbol's new level is never held back.
+    if merged.index[-1] == df.index[-1] != cleaned.index[-1]:
+        cleaned = pd.concat([cleaned, merged.iloc[-1:]])
+    return cleaned
+
+
+def _open_fills(ticker: str) -> Optional[Dict[str, Optional[float]]]:
+    """None when the ledger cannot be read, so no stored bar can be told apart from a fallback fill."""
     try:
         return bar_fills.open_fills(ticker)
     except sqlite3.Error as e:
         logger.error("Daily bar fills of %s could not be read; Yahoo's bars are stored without them: %s", ticker, e)
-        return {}
+        return None
 
 
 def _keep_open_fills(ticker: str, df: pd.DataFrame, stored: pd.DataFrame, fills: Dict[str, Optional[float]]) -> pd.DataFrame:
@@ -335,9 +404,9 @@ def persist_fallback_bars(ticker: str, source: str, bars: pd.DataFrame, dividend
         return 0
     frame, filled = spliced
     frame = prepare_daily_history(ticker, frame, None)
-    kept_days, stored_days = set(iso_days(frame)), set(iso_days(stored))
+    kept_days, held_days = set(iso_days(frame)), set(iso_days(stored))
     filled = [bar for bar in filled if bar.bar_date in kept_days]
-    new = [bar.bar_date for bar in filled if bar.bar_date not in stored_days]
+    new = [bar.bar_date for bar in filled if bar.bar_date not in held_days]
     if not new:
         return 0
     bar_fills.record(ticker, source, filled, fetched_at)
@@ -352,18 +421,18 @@ def persist_fallback_bars(ticker: str, source: str, bars: pd.DataFrame, dividend
     return len(new)
 
 
-def write_daily_history(df: pd.DataFrame, path) -> pd.DataFrame:
-    """Stores one Yahoo answer: marks the fallback fills it replaces and keeps the ones it still lacks. Returns the frame written."""
+def write_daily_history(df: pd.DataFrame, path, repaired_days: Sequence[str] = ()) -> pd.DataFrame:
+    """Stores one Yahoo answer: marks the fallback fills it replaces and keeps the ones it still lacks. repaired_days are the days yfinance's repair changed. Returns the frame written."""
     ticker = os.path.basename(path)[:-len(".parquet")]
     with _history_write_lock:
         fills = _open_fills(ticker)
-        written = _merge_and_write(ticker, df, path, fills)
+        written = _merge_and_write(ticker, df, path, fills, repaired_days)
         if fills:
             _mark_replaced_fills(ticker, df, fills)
     return written
 
 
-def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Dict[str, Optional[float]]) -> pd.DataFrame:
+def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Optional[Dict[str, Optional[float]]], repaired_days: Sequence[str]) -> pd.DataFrame:
     """Yahoo answers with a symbol's last bar alone once its listing is gone or damaged (found 2026-10-16: replacing the file erased 475-508 stored bars for 23 tickers); when the answer fails to cover at least as many stored in-window bars as it carries, the stored bars are kept and the answer is merged in. Returns the frame written."""
     try:
         stored = pd.read_parquet(path)
@@ -389,6 +458,8 @@ def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Dict[str, Optio
             logger.info("Kept %s stored daily bars for %s: Yahoo returned only its newest bar(s).", uncovered, ticker)
         elif uncovered:
             df = _prepend_stored_bars(ticker, stored[(stored.index >= window_start) & (stored.index < df.index[0])], stored, df)
+        if fills is not None:
+            df = _keep_settled_bars(ticker, df, stored, fills, repaired_days)
         if fills:
             df = _keep_open_fills(ticker, df, stored, fills)
         stored_in_window = stored[stored.index >= df.index[-1] - pd.DateOffset(years=HISTORY_YEARS)]
@@ -412,10 +483,11 @@ def persist_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.Da
     if not path.startswith(history_root + os.sep):
         logger.warning("Skipping historical path outside cache root for ticker %r.", ticker)
         return False
+    repaired_days = df.attrs.get(REPAIRED_DAYS_ATTR, ())
     df = prepare_daily_history(ticker, df, df_live, drop_missing_volume=True)
     if df.empty:
         return False
-    write_daily_history(df, path)
+    write_daily_history(df, path, repaired_days)
     return True
 
 
@@ -438,7 +510,8 @@ def fetch_daily_history(ticker: str, *, force_refresh=False):
     df = df.copy()
     if df.index.tz is not None:
         df.index = df.index.tz_convert(None)
+    repaired_days = df.attrs.get(REPAIRED_DAYS_ATTR, ())
     df = prepare_daily_history(ticker, df, None)
     if df.empty:
         return None
-    return write_daily_history(df, path)
+    return write_daily_history(df, path, repaired_days)

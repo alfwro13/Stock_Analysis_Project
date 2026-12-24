@@ -16,9 +16,9 @@ from db.database import (
     get_connection, get_watchlist_tickers, get_all_account_tickers, get_mutual_fund_tickers, get_registry_spot_future_tickers,
     get_stock_signal_tickers,
 )
-from daily_history_writer import fetch_daily_history, history_exchange, persist_daily_history, prepare_daily_history, write_daily_history
+from daily_history_writer import fetch_daily_history, history_exchange, persist_daily_history, prepare_daily_history, stored_days, write_daily_history
 from markets.gilt_engine import GiltDataService
-from data_sources.yahoo_engine import yahoo_engine
+from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, yahoo_engine
 from markets.market_session_helpers import reported_session
 from universe import profile_engine
 from notifications.notification_engine import notify
@@ -240,11 +240,12 @@ class DataEngine:
 
     @staticmethod
     def _lacks_us_sessions(ticker: str, df: pd.DataFrame) -> bool:
-        """True when Yahoo's answer leaves out New York sessions between its own first and last bar: without repair it drops real trading days of some US tickers, and the repaired download rebuilds them from hourly bars."""
+        """True when Yahoo's answer leaves out New York sessions between its own first and last bar that the stored history lacks too: without repair it drops real trading days of some US tickers, and the repaired download rebuilds them from hourly bars. A stored bar is better than a rebuilt one and the writer keeps it, so it needs no second download."""
         if ticker.startswith('^') or '=' in ticker:
             return False
         first, last = df.index[0].date(), df.index[-1].date()
-        return not set(time_engine.exchange_sessions('NYSE', first, last)) <= set(df.index.date)
+        lacking = set(time_engine.exchange_sessions('NYSE', first, last)) - set(df.index.date)
+        return bool(lacking) and not lacking <= stored_days(ticker)
 
     @staticmethod
     def _jumps_up(ticker: str, df: pd.DataFrame) -> bool:
@@ -433,10 +434,11 @@ def fetch_single_ticker_data(ticker: str, waits: int = 1) -> dict:
         df = yahoo_engine.get_price_history([ticker], period="2y", interval="1d", repair=True).get(ticker)
         if df is None or df.empty:
             return None
+        repaired_days = df.attrs.get(REPAIRED_DAYS_ATTR, ())
         df = prepare_daily_history(ticker, DataEngine._strip_tz(df.copy()), df_live)
         if df.empty:
             return None
-        write_daily_history(df, history_path)
+        write_daily_history(df, history_path, repaired_days)
         return True
 
     _, steps["prices"] = _keyed_outcome("daily:" + ticker, refresh_daily, waits)

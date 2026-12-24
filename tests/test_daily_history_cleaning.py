@@ -693,3 +693,98 @@ def test_prepare_daily_history_keeps_dividends_and_drops_other_action_columns():
     out = writer.prepare_daily_history("KO", df, None)
     assert "Dividends" in out.columns
     assert "Stock Splits" not in out.columns
+
+
+class TestSettledBarsYahooLeavesOut:
+    """Yahoo can omit a finished session for every US ticker; repair=True answers then carry a bar rebuilt from hourly bars."""
+
+    @staticmethod
+    def _write(tmp_path, ticker, stored, answer, repaired_days=()):
+        path = tmp_path / f"{ticker}.parquet"
+        stored.to_parquet(path)
+        written = writer.write_daily_history(answer, path, repaired_days)
+        pd.testing.assert_frame_equal(pd.read_parquet(path), written, check_freq=False)
+        return written
+
+    def test_a_missing_session_keeps_its_stored_bar(self, tmp_path):
+        week = _bars([10.0, 11.0, 12.0, 13.0, 14.0], 1000)
+        written = self._write(tmp_path, "KO", week.iloc[:4], week.drop(week.index[3]))
+        assert written["Close"].tolist() == [10.0, 11.0, 12.0, 13.0, 14.0]
+
+    def test_a_missing_newest_session_keeps_its_stored_bar(self, tmp_path):
+        week = _bars([10.0, 11.0, 12.0, 13.0, 14.0], 1000)
+        assert self._write(tmp_path, "KO", week, week.iloc[:4])["Close"].tolist() == week["Close"].tolist()
+
+    def test_the_kept_bar_takes_the_dividend_adjustment_of_the_answer(self, tmp_path):
+        week = _bars([100.0, 100.0, 100.0, 100.0, 98.0], 1000)
+        answer = week * [0.98, 0.98, 0.98, 0.98, 1]
+        answer.loc[week.index[4], ["Open", "High", "Low", "Close"]] = 98.0
+        answer["Dividends"] = [0.0, 0.0, 0.0, 0.0, 2.0]
+        written = self._write(tmp_path, "KO", week.iloc[:4], answer.drop(week.index[3]))
+        assert written["Close"].tolist() == pytest.approx([98.0] * 5)
+        # The stored file never recorded dividends, so the kept bar's is unknown, not zero.
+        np.testing.assert_array_equal(written["Dividends"], [0.0, 0.0, 0.0, np.nan, 2.0])
+
+    def test_a_split_between_the_downloads_leaves_the_bar_out(self, tmp_path):
+        week = _bars([100.0, 100.0, 100.0, 100.0, 10.0], 1000)
+        written = self._write(tmp_path, "KO", week.iloc[:4], _bars([10.0] * 5, 1000).drop(week.index[3]))
+        assert written["Close"].tolist() == [10.0] * 4
+
+    def test_a_stored_bar_on_a_holiday_goes_when_yahoo_withdraws_it(self, tmp_path):
+        days = _bars([10.0, 11.0, 12.0, 13.0], 1000, start="2026-11-24")
+        assert str(days.index[2].date()) == "2026-11-26"
+        written = self._write(tmp_path, "KO", days, days.drop(days.index[2]))
+        assert written["Close"].tolist() == [10.0, 11.0, 13.0]
+
+    @pytest.mark.parametrize("rebuilt, repaired, expected", [(13.1, True, 13.0), (13.1, False, 13.1), (16.0, True, 16.0)])
+    def test_the_stored_bar_replaces_only_a_repaired_one_close_to_it(self, tmp_path, rebuilt, repaired, expected):
+        week = _bars([10.0, 11.0, 12.0, 13.0, 14.0], 1000)
+        answer = _bars([10.0, 11.0, 12.0, rebuilt, 14.0], 1000)
+        day = str(week.index[3].date())
+        written = self._write(tmp_path, "KO", week.iloc[:4], answer, (day,) if repaired else ())
+        assert written["Close"].iloc[3] == expected and len(written) == 5
+
+    def test_a_correction_that_marks_every_bar_before_a_date_is_stored(self, tmp_path):
+        week = _bars([100.0, 100.0, 100.0, 100.0, 100.0], 1000)
+        answer = _bars([100.0, 103.0, 103.0, 103.0, 100.0], 1000)
+        written = self._write(tmp_path, "KO", week, answer, tuple(str(d.date()) for d in week.index[:4]))
+        assert written["Close"].tolist() == [100.0, 103.0, 103.0, 103.0, 100.0]
+
+    def test_a_kept_ex_dividend_bar_keeps_its_price_and_books_its_dividend_once(self, tmp_path):
+        """Stored before Yahoo adjusted the earlier closes; yfinance then books the omitted day's dividend on the bar before it."""
+        stored = _bars([100.0, 100.0, 100.0, 98.0], 1000)
+        stored["Dividends"] = [0.0, 0.0, 0.0, 2.0]
+        answer = _bars([98.0, 98.0, 98.0, 98.0, 99.0], 1000).drop(stored.index[3])
+        answer["Dividends"] = [0.0, 0.0, 2.0, 0.0]
+        written = self._write(tmp_path, "KO", stored, answer)
+        assert written["Close"].tolist() == [98.0, 98.0, 98.0, 98.0, 99.0]
+        assert written["Dividends"].tolist() == [0.0, 0.0, 0.0, 2.0, 0.0]
+
+    def test_an_off_scale_london_bar_is_not_brought_back(self, tmp_path):
+        good = _bars([100.0, 101.0, 102.0, 103.0, 104.0], 1000)
+        stored = good.iloc[:4].copy()
+        stored.iloc[3] = [150.0, 150.0, 150.0, 150.0, 1000]
+        written = self._write(tmp_path, "VOD.L", stored, good.drop(good.index[3]))
+        assert written["Close"].tolist() == [100.0, 101.0, 102.0, 104.0]
+
+    def test_a_collapsed_answer_keeps_its_newest_level_when_a_stored_off_scale_bar_is_dropped(self, tmp_path):
+        stored = _bars([100.0] * 5 + [150.0] + [100.0] * 3 + [130.0])
+        written = self._write(tmp_path, "VOD.L", stored, stored.iloc[-1:].copy())
+        assert written["Close"].tolist() == [100.0] * 8 + [130.0]
+
+    def test_nothing_is_kept_when_the_fill_ledger_cannot_be_read(self, tmp_path):
+        week = _bars([10.0, 11.0, 12.0, 13.0, 14.0], 1000)
+        with patch.object(bar_fills, "open_fills", side_effect=sqlite3.OperationalError("locked")):
+            written = self._write(tmp_path, "KO", week.iloc[:4], week.drop(week.index[3]))
+        assert written["Close"].tolist() == [10.0, 11.0, 12.0, 14.0]
+
+    def test_the_repaired_days_reach_the_writer_through_the_download_frame(self, tmp_path):
+        week = _bars([10.0, 11.0, 12.0, 13.0, 14.0], 1000)
+        week.iloc[:4].to_parquet(tmp_path / "KO.parquet")
+        answer = _bars([10.0, 11.0, 12.0, 13.1, 14.0], 1000)
+        answer.attrs[writer.REPAIRED_DAYS_ATTR] = (str(week.index[3].date()),)
+        with patch.object(writer, "HISTORICAL_DIR", tmp_path):
+            assert writer.persist_daily_history("KO", answer.dropna(subset=["Close"]), None)
+        saved = pd.read_parquet(tmp_path / "KO.parquet")
+        assert saved["Close"].iloc[3] == 13.0
+        assert writer.REPAIRED_DAYS_ATTR not in saved.attrs

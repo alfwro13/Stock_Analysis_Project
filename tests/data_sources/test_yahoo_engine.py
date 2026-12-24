@@ -31,7 +31,7 @@ import pytest
 
 import data_sources.yahoo_engine as yahoo_engine_module
 import data_sources.yahoo_transport as yt
-from data_sources.yahoo_engine import YahooEngine, yahoo_engine, news_item_published_at, news_item_text
+from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, YahooEngine, yahoo_engine, news_item_published_at, news_item_text
 
 pytestmark = pytest.mark.restore_tables("market_pulse_cache")
 
@@ -368,11 +368,14 @@ class TestGetPriceHistory:
         bulk = _yf_multi_df(["AAPL", "MSFT"])
         for ticker in ("AAPL", "MSFT"):
             bulk[(ticker, "Repaired?")] = False
+        bulk.loc[bulk.index[1], ("AAPL", "Repaired?")] = True
         mock_dl.return_value = bulk
 
         result = self.eng.get_price_history(["AAPL", "MSFT"], repair=True)
         assert all("Repaired?" not in df.columns for df in result.values())
         assert set(result["AAPL"].columns) == {"Open", "High", "Low", "Close", "Volume"}
+        assert result["AAPL"].attrs[REPAIRED_DAYS_ATTR] == (bulk.index[1].strftime("%Y-%m-%d"),)
+        assert result["MSFT"].attrs[REPAIRED_DAYS_ATTR] == ()
 
     @patch("data_sources.yahoo_engine.notify")
     @patch("data_sources.yahoo_engine.yf.download")

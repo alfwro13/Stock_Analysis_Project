@@ -143,6 +143,7 @@ _TTLS: dict[str, int] = {
 }
 
 
+REPAIRED_DAYS_ATTR = "repaired_days"  # frame.attrs key: the YYYY-MM-DD days yfinance's repair changed or rebuilt, only on repair=True frames
 _INTRADAY_GAP_ALERT_MINUTES = 30  # how long a ticker must be empty before it's "persistent", not a blip
 _HISTORY_GAP_ALERT_MINUTES = 1800  # 30h — daily bars only refresh ~once/night, so this is "missed a nightly run", not a blip
 
@@ -311,7 +312,11 @@ class YahooEngine:
             return None
         if df.index.tz is not None:
             df.index = df.index.tz_convert(None)
-        return df.drop(columns=["Repaired?"], errors="ignore")
+        if "Repaired?" in df.columns:
+            repaired = df["Repaired?"].fillna(False).astype(bool)
+            df = df.drop(columns=["Repaired?"])
+            df.attrs[REPAIRED_DAYS_ATTR] = tuple(df.index[repaired].strftime("%Y-%m-%d"))
+        return df
 
     def get_price_history(
         self,
