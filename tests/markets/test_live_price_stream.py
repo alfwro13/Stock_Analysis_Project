@@ -619,7 +619,8 @@ class TestTheRoute:
         _rows("INSERT OR REPLACE INTO stock_signals (ticker, company_name, currency, quote_type, current_price) VALUES (?, 'Test', 'GBp', 'EQUITY', 100.0)", (UK,))
         try:
             page = client.get(f"/stock/{UK}").text
-            assert 'id="intraday-view"' in page and "live_price_chart.js" in page
+            assert [page.count(f'data-view="{view}"') for view in ("chart", "closes", "ticks", "candles")] == [1, 1, 1, 1]
+            assert "live_price_chart.js" in page
             monkeypatch.setattr(lsedata, "configured", lambda: False)
             page = client.get(f"/stock/{UK}").text
             assert 'id="intraday-view"' not in page and "live_price_chart.js" not in page

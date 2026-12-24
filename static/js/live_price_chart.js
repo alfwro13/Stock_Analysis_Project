@@ -5,12 +5,12 @@
     var MAX_TICKS = 3000;
     var SESSIONS = { pre: ['Pre-market', '#ffaa00'], regular: ['Live price', '#4da6ff'], post: ['After hours', '#c792ea'] };
 
-    var select = document.getElementById('intraday-view');
+    var buttons = document.querySelectorAll('#intraday-view [data-view]');
     var wrapper = document.getElementById('live-price-wrapper');
     var plot = document.getElementById('live-price-chart');
     var chartWrapper = document.getElementById('intraday-wrapper');
     var note = document.getElementById('live-price-note');
-    if (!select || !wrapper || !plot || !chartWrapper || !note) return;
+    if (!buttons.length || !wrapper || !plot || !chartWrapper || !note) return;
 
     var source = null, view = 'chart', bars = [], ticks = [], offset = 0, barSeconds = 300, drawTimer = null;
 
@@ -147,6 +147,11 @@
 
     function apply(chosen) {
         view = chosen;
+        buttons.forEach(function (button) {
+            var active = button.dataset.view === view;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+        });
         note.classList.add('d-none');
         if (view === 'chart') {
             disconnect();
@@ -158,7 +163,9 @@
         if (!source && !document.hidden) connect();
     }
 
-    select.addEventListener('change', function () { store(select.value); apply(select.value); });
+    buttons.forEach(function (button) {
+        button.addEventListener('click', function () { store(button.dataset.view); apply(button.dataset.view); });
+    });
     document.addEventListener('visibilitychange', function () {
         if (view === 'chart') return;
         if (document.hidden) disconnect();
@@ -166,6 +173,5 @@
     });
     window.addEventListener('pagehide', disconnect);
 
-    select.value = stored();
-    if (select.value !== 'chart') apply(select.value);
+    if (stored() !== 'chart') apply(stored());
 })();

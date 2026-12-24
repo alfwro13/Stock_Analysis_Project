@@ -521,14 +521,11 @@
             <h2>Intraday Pulse</h2>
             {% if stock.quote_type != 'MUTUALFUND' %}
             {% if live_view_available %}
-            <div class="form-group mb-10">
-                <label for="intraday-view"><abbr title="The 5-minute chart comes from Yahoo Finance. The live views draw LSE Data's streamed prices as they arrive; US pre-market and after-hours prices are marked and shown only there.">Chart</abbr></label>
-                <select id="intraday-view" class="form-control">
-                    <option value="chart">5-minute chart</option>
-                    <option value="closes">Live: 5-minute closes, then ticks</option>
-                    <option value="ticks">Live: ticks only</option>
-                    <option value="candles">Live: 5-minute candles</option>
-                </select>
+            <div class="btn-group btn-group-sm change-period-group mb-10" id="intraday-view" role="group" aria-label="Intraday chart view">
+                <button type="button" class="btn btn-outline-secondary active" data-view="chart" aria-pressed="true"><abbr title="Yahoo Finance's 5-minute bars.">5-min chart</abbr></button>
+                <button type="button" class="btn btn-outline-secondary" data-view="closes" aria-pressed="false"><abbr title="Today's 5-minute closes from Yahoo Finance, continued by LSE Data's streamed prices as they arrive.">5-min + live</abbr></button>
+                <button type="button" class="btn btn-outline-secondary" data-view="ticks" aria-pressed="false"><abbr title="Only LSE Data's streamed prices as they arrive. US pre-market and after-hours prices are marked and shown only in the live views.">Live ticks</abbr></button>
+                <button type="button" class="btn btn-outline-secondary" data-view="candles" aria-pressed="false"><abbr title="5-minute candles; LSE Data's streamed prices move the last one.">Live candles</abbr></button>
             </div>
             <p id="live-price-note" class="explanation-box border-left-muted d-none" role="status"></p>
             <div class="chart-wrapper d-none" id="live-price-wrapper">
