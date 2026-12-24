@@ -1277,9 +1277,15 @@ _LATEST_WINS_SCRIPT = r"""
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 process.exitCode = 1;
 const queued = [];
-const whenReady = (keys, action, onFail) => { if (keys.length) queued.push({keys, action, onFail}); else action(); };
+const whenReady = (keys, action, onFail, isCurrent) => {
+    if (keys.length) queued.push({keys, action, onFail, isCurrent}); else action();
+};
 const jq = () => ({off() {}});
-jq.fn = {dataTable: {ext: {search: []}, ColReorder: function () {}}};
+jq.fn = {dataTable: {ext: {search: []}, ColReorder: function (table, options) { reorder = options; }}};
+let reorder;
+const viewLink = {dataset: {idx: '0'}, addEventListener(type, fn) { this.click = fn; }};
+const viewsMenu = {addEventListener() {}, closest: () => null, querySelector: () => null,
+    querySelectorAll: selector => (selector === '.view-name' ? [viewLink] : [])};
 const boxes = {};
 const menu = {
     set innerHTML(value) {
@@ -1294,7 +1300,7 @@ const menu = {
 };
 const saved = [];
 const context = {window: {matchMedia: () => ({matches: false, addEventListener() {}})}, $: jq,
-    document: {getElementById: id => (id === 'menu' ? menu : null), createElement: () => ({addEventListener() {}})},
+    document: {getElementById: id => ({menu, views: viewsMenu})[id] || null, createElement: () => ({addEventListener() {}})},
     localStorage: {getItem: () => null, setItem() {}}, escapeHtml: value => String(value), alert() {},
     fetch: async (url, options) => { saved.push(JSON.parse(options.body)); return {ok: true}; }};
 vm.createContext(context);
@@ -1344,6 +1350,29 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     queued[0].action();
     assert.equal(visible['a:name'], true);
     assert.equal(boxes.a.checked, true, 'a column shown by Retry is ticked');
+
+    const later = {
+        nothing: () => {},
+        filter: (picker, filter) => filter.applyFilter(filterOn('b')),
+        tick: () => tick('b', false),
+        drag: () => reorder.reorderCallback(),
+    };
+    for (const [name, change] of Object.entries(later)) {
+        queued.length = 0;
+        const picker = context.window.ColumnPicker.init({table, whenReady, scope: 'watchlist', allColumns, prefs: {}, menuId: 'menu'});
+        const viewFilter = context.window.AdvancedFilter.init(
+            {table, whenReady, onChange: picker.cancelPendingView, scope: 'watchlist', allColumns});
+        const applied = [];
+        picker.applyView = columns => applied.push(columns);
+        context.window.ColumnPicker.initViewsMenu(picker, {menuId: 'views', scope: 'watchlist',
+            views: [{name: 'V', columns: ['a'], column_order: ['a', 'b']}]});
+        viewLink.click();
+        const view = queued[0];
+        change(picker, viewFilter);
+        assert.equal(view.isCurrent(), name === 'nothing', name);
+        view.action();
+        assert.equal(applied.length, name === 'nothing' ? 1 : 0, name);
+    }
     process.exitCode = 0;
 })().catch(error => { console.error(error); });
 """

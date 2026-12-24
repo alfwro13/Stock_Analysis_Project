@@ -148,7 +148,8 @@ While values load, a status line shows above the table. A failed load shows a me
 `DeferredColumns.init(opts)` returns `whenReady(keys, action, onFail, isCurrent)`: it runs `action`
 at once when every key is loaded, otherwise after the values arrive, and `onFail` when they cannot be
 loaded. `isCurrent` returns false once a later choice replaces the change, so its failure message and
-Retry are dropped.
+Retry are dropped. A View waiting for its columns is replaced by any filter change, column tick or
+column drag made meanwhile, and by picking another View.
 
 The route builds its cells with `pages.page_data_portfolio.watchlist_column_cells()`, which shares
 the row enrichment and cell builder of `build_watchlist_rows()`, so a fetched cell has the same
@@ -328,10 +329,12 @@ filter) cannot be restored.
 Shared module (same pattern as `chart_fullscreen.js` for charts), two entry points:
 
 - `ColumnPicker.init(opts)` — wires the Columns dropdown menu (grouped by
-  `category`), returns `{isVisible, whenReady, applyView, getCurrentVisibleKeys, getColumnOrder, getDefaultOrder}`.
+  `category`), returns `{isVisible, whenReady, beginView, cancelPendingView, applyView, getCurrentVisibleKeys, getColumnOrder, getDefaultOrder}`.
   The optional `opts.whenReady` (also accepted by `AdvancedFilter.init()`) delays showing a column
   until its values are loaded; without it the change applies at once. The returned `whenReady` is
-  what `initViewsMenu` uses.
+  what `initViewsMenu` uses, with `beginView()` returning the `isCurrent` check of the View just
+  picked. The page passes `cancelPendingView` to `AdvancedFilter.init()` as `opts.onChange`, which runs
+  on every filter change.
   `ColumnPicker.resolveVisible(key, allColumns, prefs)` is also exported standalone
   (a pure function, no DOM/table needed) so pages can compute the initial
   `columnDefs` `visible` array *before* `.DataTable()` is even constructed,
