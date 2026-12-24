@@ -106,14 +106,14 @@ def added_after_last_run(since: Optional[str], job_id: str) -> bool:
 
 
 def schedule_behind(job_id: str, as_of: Optional[float], *, date_only: bool = False, opened_on: Optional[str] = None, lookback_days: int = 8) -> Optional[bool]:
-    """Whether data stamped as_of misses a run the job's own trigger made due (its FREQUENCY, window and timezone); None when the job is not scheduled or nothing was due in lookback_days.
+    """Whether data stamped as_of misses a run the job's own trigger made due (its FREQUENCY, window and timezone); None when the job is not scheduled or nothing was due in lookback_days. While the job runs, or within the grace after its due time, the due run before that one counts.
     date_only: as_of is a data date (00:00 UTC), so it is behind only when older than the last LSE/NYSE session on or before the due run's local date.
     opened_on: with date_only, the exchange whose sessions date the data; the run could only bring the last session open by then."""
-    from scheduling.scheduler_engine import last_due_run_epoch
+    from scheduling.scheduler_engine import is_job_running, last_due_run_epoch
     due = last_due_run_epoch(job_id, lookback_days=lookback_days)
     if due is None:
         return None
-    if time.time() - due < SCHEDULE_GRACE_SECONDS:
+    if time.time() - due < SCHEDULE_GRACE_SECONDS or is_job_running(job_id):
         due = last_due_run_epoch(job_id, now=datetime.fromtimestamp(due - 1, timezone.utc), lookback_days=lookback_days)
         if due is None:
             return False

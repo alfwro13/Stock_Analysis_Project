@@ -36,7 +36,7 @@ from .. import freshness
 from ..discovery import CompositeScore, list_flags
 from ..envelope import COMPOSITE_SCORE_UNITS, EARNINGS_ESTIMATE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units, without_null_keys, without_nulls
 from ..server import READ_ONLY, server
-from ..prices import cached_price, refresh_behind_quotes, shown_times, use_live_prices
+from ..prices import cached_price, judging_time, refresh_behind_quotes, shown_times, use_live_prices
 
 _UNITS = {
     "filters": "scope (all, held, or watchlist_only = not held), min_composite_score and only_buy_recommended apply before paging; a ticker without the value never matches that filter",
@@ -89,9 +89,9 @@ def _shown_units(units: Optional[dict], targets_view: bool) -> Optional[dict]:
     return {key: units[key] for key in _TARGETS_VIEW_UNITS} if units and targets_view else units
 
 
-def _page_prices(page: list, currencies: dict) -> dict:
-    pulse = get_all_cached_pulse()
-    return {ticker: cached_price(ticker, currencies[ticker], pulse) for ticker in page}
+def _page_prices(page: list, currencies: dict, now: float) -> dict:
+    pulse = get_all_cached_pulse(now)
+    return {ticker: cached_price(ticker, currencies[ticker], pulse, now) for ticker in page}
 
 
 def _behind(priced_by_ticker: dict, funds: set, include_unpriced: bool) -> list:
@@ -194,9 +194,10 @@ def get_watchlist(
     currencies = native_currencies(page)
     row_currency = {t: (by_ticker.get(t) or {}).get("currency") or currencies.get(t) for t in page}
     funds = get_mutual_fund_tickers(page)
-    priced_by_ticker = _page_prices(page, row_currency)
+    judged_at = judging_time()
+    priced_by_ticker = _page_prices(page, row_currency, judged_at)
     if refresh_behind_quotes(_behind(priced_by_ticker, funds, include_unpriced=True), "watchlist", MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS):
-        priced_by_ticker = _page_prices(page, row_currency)
+        priced_by_ticker = _page_prices(page, row_currency, judged_at)
     stale_rows = _behind(priced_by_ticker, funds, include_unpriced=False)
     earnings = get_next_earnings_dates(page)
     reverse_dcf = get_reverse_dcf_values(page)

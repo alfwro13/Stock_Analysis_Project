@@ -29,7 +29,7 @@ _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 @server.tool(name="change_position_target", annotations=CHANGE, description=_DESCRIPTION)
 def change_position_target(
-    account: AccountArg,
+    account: Annotated[AccountArg, Field(description='a Trading account scope_id from get_accounts, or "watchlist"')],
     ticker: TickerArg,
     low_limit: TargetPriceArg = None,
     high_limit: TargetPriceArg = None,

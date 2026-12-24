@@ -8,6 +8,7 @@ import pytest
 
 from data_sources.types import Fetched
 from db import mcp_write_log as log
+from constants import MCP_NEXT_EARNINGS_GRACE_DAYS
 from db.helpers import sentiment_max_age_days
 from mcp_server import caller, research
 from mcp_server.envelope import iso_utc
@@ -600,6 +601,18 @@ class TestStaleAndMissingData:
             conn.close()
         trend = _snapshot(mcp_client)["data"]["trend"]
         assert (trend["trend_50d"], trend["trend_200d"], trend["sma_50"]) == (None, None, None)
+
+    @pytest.mark.parametrize("days, listed", [(1, "expected"), (MCP_NEXT_EARNINGS_GRACE_DAYS, "expected"), (MCP_NEXT_EARNINGS_GRACE_DAYS + 1, "missing")])
+    def test_a_just_passed_earnings_date_is_expected_and_an_old_one_missing(self, mcp_client, book, days, listed):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET next_earnings_date = ? WHERE ticker = ?", (_day(days), HELD))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        found = [name for name in ("missing", "expected") for line in data[name] if line.startswith("No source has a current earnings date")]
+        assert found == [listed]
 
     def test_missing_forensic_scores_and_a_past_earnings_date_are_reported(self, mcp_client, book):
         conn = get_connection()

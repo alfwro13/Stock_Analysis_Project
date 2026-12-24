@@ -27,7 +27,7 @@ from db.database import get_connection
 from backtesting.fx_conversion_helpers import cached_fx_close, fx_level_on
 from helpers.portfolio_service import get_rate_to_base
 from helpers.read_failure_helpers import note_read_failure
-from utils import contained_ticker_path, csv_safe_cell, has_cached_fundamentals, is_excluded_from_yahoo_fetch, listing_name, normalize_ticker, ignored_tickers_set, safe_ticker_filename
+from utils import contained_ticker_path, csv_safe_cell, has_cached_fundamentals, is_excluded_from_yahoo_fetch, is_synthetic_ticker, listing_name, normalize_ticker, ignored_tickers_set, safe_ticker_filename
 from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
@@ -879,37 +879,17 @@ def in_scope_currencies(tickers: list) -> set:
 
 
 def held_tickers_lightweight() -> list:
-    """Cheap approximation of get_combined_holdings().keys() for callers that only need the
-    ticker universe (e.g. deciding what to keep warm in market_pulse_cache) — a single query
-    against account_transactions instead of a full per-account average-cost ledger walk, since
-    that computation is wasted work when all that's actually needed is 'which tickers exist'.
-    May include a recently-closed position's ticker for a little while after it's fully sold —
-    harmless for a keep-warm check, unlike get_combined_holdings()'s own open-holdings-only
-    scope which the ledger math actually needs to get right."""
-    tickers: set = set()
-    for value in _read_portfolio_json().values():
-        t = value.get("ticker")
-        if t:
-            tickers.add(t)
-    conn = None
+    """Tickers of open positions, for callers that only decide which quotes to keep warm: get_combined_holdings()'s ledger pass without names or merged account entries. A fully sold ticker leaves at once. Treasury Bills and ignored tickers have no quote to fetch."""
+    tickers = {value["ticker"] for value in _read_portfolio_json().values() if value.get("ticker")}
     try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT DISTINCT t.ticker FROM account_transactions t
-            JOIN accounts a ON a.id = t.account_id
-            WHERE a.account_type = 'Trading' AND a.deleted_at IS NULL AND t.ticker IS NOT NULL
-            AND t.ticker NOT LIKE 'TBILL-%'
-        """)
-        tickers.update(r["ticker"] for r in cursor.fetchall())
+        for account in get_accounts():
+            if account["account_type"] == "Trading":
+                tickers.update(_ledger_for_account(account["id"], with_names=False)[0])
     except Exception as e:
         logger.error("Failed to load lightweight held-ticker list: %s", e)
-    finally:
-        if conn:
-            conn.close()
 
     ignored = ignored_tickers_set(load_config())
-    return [t for t in tickers if normalize_ticker(t) not in ignored]
+    return [t for t in tickers if not is_synthetic_ticker(t) and normalize_ticker(t) not in ignored]
 
 
 def _funds_with_newer_history(tickers: list, quoted_at: dict) -> list:

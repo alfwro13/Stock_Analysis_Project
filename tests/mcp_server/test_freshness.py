@@ -174,6 +174,15 @@ class TestScheduleBehind:
         assert freshness.schedule_behind("news", _utc(2026, 11, 27, 18).timestamp()) is True
         assert freshness.schedule_behind("news", _utc(2026, 11, 30, 8, 5).timestamp()) is False
 
+    def test_a_run_still_in_progress_after_the_grace_is_judged_by_the_run_before_it(self, jobs, clock, monkeypatch):
+        jobs["weekly"] = _job(day_of_week="sat", hour=4, minute=0)
+        clock(_utc(2026, 12, 19, 7))
+        last_week, two_weeks_ago = _utc(2026, 12, 12, 6).timestamp(), _utc(2026, 12, 5, 6).timestamp()
+        assert freshness.schedule_behind("weekly", last_week, lookback_days=35) is True
+        monkeypatch.setattr(scheduler_engine, "is_job_running", lambda job_id: job_id == "weekly")
+        assert freshness.schedule_behind("weekly", last_week, lookback_days=35) is False
+        assert freshness.schedule_behind("weekly", two_weeks_ago, lookback_days=35) is True
+
     def test_a_due_time_with_no_earlier_one_in_the_lookback_is_not_behind(self, jobs, clock):
         jobs["monthly"] = _job(day=30, hour=8, minute=0)
         clock(_utc(2026, 11, 30, 8, 10))

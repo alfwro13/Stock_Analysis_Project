@@ -76,8 +76,8 @@ _DISPLAY_STALE_FLOOR_SECONDS = 300
 
 
 def is_price_fresh(last_updated: float, price: float, refresh_rate: int, market_open: Optional[bool] = None, session_floor: Optional[float] = None,
-                   open_floor_seconds: int = _DISPLAY_STALE_FLOOR_SECONDS) -> bool:
-    """Display-only staleness (not data selection): an open market needs a quote within max(2x refresh_rate, open_floor_seconds), a floor wider than scan-to-scan gaps; a closed one needs a quote taken no more than QUOTE_CLOSE_GRACE_SECONDS before `session_floor` (quote_session_floor()'s last close) when given, else any populated row. A loop passes market_open from one judgement per exchange."""
+                   open_floor_seconds: int = _DISPLAY_STALE_FLOOR_SECONDS, now: Optional[float] = None) -> bool:
+    """Display-only staleness (not data selection): an open market needs a quote within max(2x refresh_rate, open_floor_seconds), a floor wider than scan-to-scan gaps; a closed one needs a quote taken no more than QUOTE_CLOSE_GRACE_SECONDS before `session_floor` (quote_session_floor()'s last close) when given, else any populated row. A loop passes market_open from one judgement per exchange. `now` judges the age as of an earlier moment."""
     has_data = last_updated > 0 and price != 0.0
     if not has_data:
         return False
@@ -85,7 +85,7 @@ def is_price_fresh(last_updated: float, price: float, refresh_rate: int, market_
         market_open = is_trading_session()
     if not market_open:
         return session_floor is None or last_updated >= session_floor - QUOTE_CLOSE_GRACE_SECONDS
-    return (time.time() - last_updated) <= max(refresh_rate * 2, open_floor_seconds)
+    return ((time.time() if now is None else now) - last_updated) <= max(refresh_rate * 2, open_floor_seconds)
 
 
 def _quote_sources() -> Dict[str, tuple]:
@@ -233,7 +233,7 @@ def get_intraday_points(ticker: str, max_points: int = SPARKLINE_MAX_POINTS) -> 
             conn.close()
 
 
-def get_all_cached_pulse() -> Dict[str, Dict[str, Any]]:
+def get_all_cached_pulse(now: Optional[float] = None) -> Dict[str, Dict[str, Any]]:
     """Returns all pulse data from DB for Jinja template pre-rendering. A ticker's
     market_pulse_cache row can go stuck (no background job keeps it warm outside market hours,
     or a ticker is newly held before its first live fetch), so its price is only trusted while
@@ -244,7 +244,7 @@ def get_all_cached_pulse() -> Dict[str, Dict[str, Any]]:
     day-over-day move for the fallback price that never happened. A row not refreshed since before
     its own exchange's last close (a Watchlist-only ticker nothing keeps warm) also yields to the newer
     nightly price, and is_stale judges the price returned, on the ticker's own session (never the
-    operator's home exchange)."""
+    operator's home exchange). `now` judges is_stale as of an earlier moment, for a caller that re-reads after a wait."""
     conn = None
     try:
         conn = get_connection()
@@ -284,7 +284,7 @@ def get_all_cached_pulse() -> Dict[str, Dict[str, Any]]:
             "change_pts": None if used_fallback else row['change_pts'],
             "change_pct": None if used_fallback else row['change_pct'],
             "is_positive": bool(row['is_positive']),
-            "is_stale": not is_price_fresh(price_as_of or 0, price, refresh_rate, market_open, floor),
+            "is_stale": not is_price_fresh(price_as_of or 0, price, refresh_rate, market_open, floor, now=now),
             "price_as_of": price_as_of,
             "quote_time": None if used_fallback else row['regular_quote_time'],
             "market_state": row['market_state'],

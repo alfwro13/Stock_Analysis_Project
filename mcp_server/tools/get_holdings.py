@@ -12,7 +12,7 @@ from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_synthetic_ticker, normalize_ticker
 
 from ..envelope import COMPOSITE_SCORE_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, REVERSE_DCF_COLUMNS_UNITS, SCORE_PLACES, envelope, iso_utc, rounded, split_units, without_nulls
-from ..prices import refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason, use_live_prices
+from ..prices import judging_time, refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason, use_live_prices
 from ..scope import ACCOUNT_ALL, AccountArg, ghostfolio_scope_ids, resolve_scope, valid_ticker
 from ..server import READ_ONLY, server
 
@@ -99,9 +99,10 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL, tickers: TickersArg = None) 
     scope = resolve_scope(account, allow_ghostfolio=False)
     wanted = None if tickers is None else list(dict.fromkeys(normalize_ticker(valid_ticker(t)) for t in tickers))
     use_live_prices()
+    judged_at = judging_time()
     with persisted_fx_reads():
         rows = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
-        if refresh_behind_held_quotes(rows):
+        if refresh_behind_held_quotes(rows, judged_at):
             rows = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
     if scope != ACCOUNT_ALL:
         account_id = int(scope.split(":", 1)[1])
@@ -132,7 +133,7 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL, tickers: TickersArg = None) 
     if scope == ACCOUNT_ALL and ghostfolio_scope_ids():
         missing.append("Ghostfolio accounts are not covered by get_holdings; get_xray includes them")
     reverse_dcf = get_reverse_dcf_values(sorted({r["ticker"] for r in rows}))
-    stale = stale_holding_tickers(rows)
+    stale = stale_holding_tickers(rows, judged_at)
     held_tickers = sorted({r["ticker"] for r in rows})
     return envelope(
         {"account": scope, **_holdings_data(rows, week, reverse_dcf, quote_times(held_tickers), get_alert_signal_rows(held_tickers)), **({"not_held": not_held} if not_held else {})},

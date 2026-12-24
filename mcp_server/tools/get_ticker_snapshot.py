@@ -1,11 +1,12 @@
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Optional
 
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from accounts.accounts_engine import get_combined_holdings, native_currencies, position_target_accounts
-from constants import MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_MIN_BARS, QUANT_SCAN_MIN_BARS, QUOTE_CLOSE_GRACE_SECONDS
+from constants import MCP_NEXT_EARNINGS_GRACE_DAYS, MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_MIN_BARS, QUANT_SCAN_MIN_BARS, QUOTE_CLOSE_GRACE_SECONDS
 from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
@@ -352,7 +353,10 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
     stored_earnings = earnings_reading.get("next_earnings_date")
     earnings_date = upcoming_iso_date(stored_earnings)
     if is_iso_date(stored_earnings) and earnings_date is None:
-        missing.append(f"No source has a current earnings date for this ticker: the last one stored ({stored_earnings}) is in the past")
+        line = f"No source has a current earnings date for this ticker: the last one stored ({stored_earnings}) is in the past"
+        if stored_earnings >= (datetime.now(timezone.utc) - timedelta(days=MCP_NEXT_EARNINGS_GRACE_DAYS)).strftime("%Y-%m-%d"):
+            line = ExpectedGap(f"{line}; the next one is usually listed within days of a report")
+        missing.append(line)
     next_earnings = None
     if covered:
         next_earnings = {"as_of": None if signals_epoch is None else iso_utc(signals_epoch), "date": earnings_date}
