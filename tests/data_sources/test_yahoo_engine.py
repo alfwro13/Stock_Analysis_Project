@@ -1767,6 +1767,31 @@ class TestStats:
         assert self.eng.get_stats()["cached_keys"] == 1
 
 
+class TestFetchMarketCaps:
+    @staticmethod
+    def _fetch(tickers, **get_raw_json):
+        with patch("data_sources.yahoo_engine.yahoo_connection_boundary"), patch("data_sources.yahoo_engine.YfData") as data:
+            data.return_value.get_raw_json.configure_mock(**get_raw_json)
+            return YahooEngine().fetch_market_caps(tickers), data.return_value.get_raw_json
+
+    def test_one_request_for_the_batch_and_only_stocks_with_a_cap_and_its_currency(self):
+        quotes = [
+            {"symbol": "AAPL", "quoteType": "EQUITY", "currency": "USD", "marketCap": 3_000_000_000_000},
+            {"symbol": "CPG.L", "quoteType": "EQUITY", "currency": "USD", "marketCap": 62_128_226_304},
+            {"symbol": "COPR.L", "quoteType": "EQUITY", "currency": "USD"},
+            {"symbol": "SPY", "quoteType": "ETF", "currency": "USD", "marketCap": 600_000_000_000},
+        ]
+        caps, request = self._fetch(["AAPL", "CPG.L", "COPR.L", "SPY"], return_value={"quoteResponse": {"result": quotes, "error": None}})
+        assert caps == {"AAPL": (3_000_000_000_000, "USD"), "CPG.L": (62_128_226_304, "USD")}
+        request.assert_called_once()
+        assert request.call_args.kwargs["params"] == {"symbols": "AAPL,CPG.L,COPR.L,SPY", "formatted": "false", "fields": "marketCap,currency,quoteType"}
+
+    @pytest.mark.parametrize("answer", [{"side_effect": RuntimeError("HTTP 400")}, {"return_value": {"finance": {"error": "Unauthorized"}}}])
+    def test_a_failed_call_or_another_answer_shape_raises(self, answer):
+        with pytest.raises((RuntimeError, KeyError)):
+            self._fetch(["AAPL"], **answer)
+
+
 # ─── TestIsinListings ────────────────────────────────────────────────────────
 
 class TestIsinListings:

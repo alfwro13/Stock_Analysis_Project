@@ -290,6 +290,15 @@ def test_only_a_row_older_than_as_of_carries_its_price_date(mcp_client):
     assert "price_date" not in rows[seed.HELD]
 
 
+def test_the_nightly_market_cap_is_converted_from_its_own_currency(mcp_client, monkeypatch):
+    monkeypatch.setattr("mcp_server.discovery.get_rate_to_base", lambda currency, **kwargs: {"USD": 0.5, "GBP": 1.0}[currency])
+    seed.update_signal(seed.NEW_BUYABLE, currency="GBp", market_cap=None)
+    seed.execute("UPDATE market_universe SET market_cap = 400e6, market_cap_currency = 'USD', market_cap_at = datetime('now') WHERE ticker = ?", (seed.NEW_BUYABLE,))
+    assert [row["market_cap_m"] for row in _screen(mcp_client, exchange="nyse/amex", min_market_cap_m=200)["rows"]] == [200.0]
+    data = _screen(mcp_client, exchange="nyse/amex", min_market_cap_m=201)
+    assert (data["rows"], data["excluded_by_min_market_cap_m"], data["market_cap_not_checked"]) == ([], 1, 0)
+
+
 @pytest.mark.parametrize("currency, rate, market_cap, floor, kept, shown, not_checked", [
     # A pence quote's stored cap is in pounds, so no rate is patched for it
     ("GBp", "real", 299_900_000, 300, False, None, 0),

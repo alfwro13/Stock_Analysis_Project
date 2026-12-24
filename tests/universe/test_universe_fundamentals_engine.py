@@ -15,6 +15,8 @@ from constants import (
 from data_sources import provenance
 from data_sources.types import Dataset, Fetched
 from db import database as _db
+from reports.reports_engine import report_data_stamp
+from universe import universe_fundamentals_engine as ufe
 from universe.universe_fundamentals_engine import (
     _compute_fundamental_score, _clean, _needs_holdings_refresh, sync_etf_holdings_cache,
     _upsert_fundamentals,
@@ -1241,3 +1243,65 @@ class TestUpsertFundamentalsMissingProfileFieldsAreNull:
     @pytest.mark.parametrize("quote_type", ["ETF", "MUTUALFUND"])
     def test_fund_without_category_or_sector_gets_the_fund_sector(self, quote_type):
         assert self._row({"shortName": "Test Fund", "quoteType": quote_type})["sector"] == "Fund"
+
+
+class TestRefreshUniverseMarketCaps:
+    @pytest.fixture(autouse=True)
+    def _universe(self):
+        conn = _db.get_connection()
+        try:
+            conn.execute("DELETE FROM market_universe")
+            conn.executemany(
+                "INSERT INTO market_universe (ticker, quote_type, market_cap, market_cap_currency, market_cap_at) VALUES (?, ?, ?, ?, ?)",
+                [("ZZCAP1", None, None, None, None), ("ZZCAP2.L", "EQUITY", 5e8, "GBP", "2026-01-01 00:00:00"),
+                 ("ZZCAP3", "EQUITY", None, None, None), ("ZZCAPF", "ETF", None, None, None), ("TBILL-1", "EQUITY", None, None, None)],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _stored():
+        conn = _db.get_connection()
+        try:
+            return {r["ticker"]: (r["market_cap"], r["market_cap_currency"], r["market_cap_at"]) for r in conn.execute("SELECT * FROM market_universe")}
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _run(fetch, batch=2):
+        with patch.object(ufe, "MARKET_CAP_BATCH_SIZE", batch), patch.object(ufe.yahoo_engine, "fetch_market_caps", side_effect=fetch) as mock:
+            ufe.refresh_universe_market_caps()
+        return [c.args[0] for c in mock.call_args_list]
+
+    def test_stocks_are_asked_in_batches_and_the_answered_currency_is_stored_in_its_major_unit(self):
+        answers = {"ZZCAP1": (1e9, "USD"), "ZZCAP2.L": (7e8, "GBp"), "ZZCAP3": (2e9, "EUR")}
+        stamp = report_data_stamp()
+        asked = self._run(lambda batch: {t: answers[t] for t in batch})
+        assert report_data_stamp() != stamp  # the discovery cache reloads on a new cap
+        assert asked == [["ZZCAP1", "ZZCAP2.L"], ["ZZCAP3"]]
+        stored = self._stored()
+        assert {t: v[:2] for t, v in stored.items()} == {
+            "ZZCAP1": (1e9, "USD"), "ZZCAP2.L": (7e8, "GBP"), "ZZCAP3": (2e9, "EUR"), "ZZCAPF": (None, None), "TBILL-1": (None, None),
+        }
+        assert stored["ZZCAP2.L"][2] > "2026-01-01 00:00:00"
+
+    def test_a_stock_without_an_answer_and_a_failed_batch_keep_the_stored_value(self):
+        def fetch(batch):
+            if "ZZCAP3" in batch:
+                raise RuntimeError("HTTP 500")
+            return {"ZZCAP1": (1e9, "USD")}
+        self._run(fetch)
+        stored = self._stored()
+        assert stored["ZZCAP1"][:2] == (1e9, "USD")
+        assert stored["ZZCAP2.L"] == (5e8, "GBP", "2026-01-01 00:00:00")
+        assert stored["ZZCAP3"] == (None, None, None)
+
+    def test_answers_without_any_cap_are_logged_as_a_warning(self, caplog):
+        self._run(lambda batch: {})
+        assert [r.levelname for r in caplog.records if "stored for 0 of 3" in r.message] == ["WARNING"]
+        assert self._stored()["ZZCAP2.L"] == (5e8, "GBP", "2026-01-01 00:00:00")
+
+    def test_it_stops_after_the_failure_limit(self):
+        with patch.object(ufe, "MARKET_CAP_MAX_FAILED_BATCHES", 2):
+            assert len(self._run(MagicMock(side_effect=RuntimeError("HTTP 429")), batch=1)) == 2

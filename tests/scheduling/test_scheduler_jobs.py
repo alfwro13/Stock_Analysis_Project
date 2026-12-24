@@ -380,7 +380,7 @@ def _scheduled_tracker(fn):
 
 
 class TestRunUpdatePipelineUniverseTail:
-    def _run(self, order, regime=None, child_side_effect=None, srm_enabled=True, srm_side_effect=None, tracker=None, drip_side_effect=None, on_quant=None, on_notify=None):
+    def _run(self, order, regime=None, child_side_effect=None, srm_enabled=True, srm_side_effect=None, tracker=None, drip_side_effect=None, on_quant=None, on_notify=None, on_caps=None):
         engine = MagicMock()
         engine.get_all_tickers.return_value = ["AAPL"]
         engine.get_universe_history_pool.return_value = ["NVDA", "VOD.L"]
@@ -397,6 +397,7 @@ class TestRunUpdatePipelineUniverseTail:
              patch("universe.universe_fundamentals_engine.sync_etf_holdings_cache",
                    side_effect=lambda t: order.append("etf_holdings")), \
              patch("universe.universe_fundamentals_engine.refresh_due_fundamentals") as refresh, \
+             patch("universe.universe_fundamentals_engine.refresh_universe_market_caps", side_effect=on_caps or (lambda: order.append("market_caps"))), \
              patch("scheduling.scheduler_jobs.record_job_run") as record, \
              patch("scheduling.scheduler_jobs.notify", side_effect=on_notify) as notify, \
              patch("scheduling.scheduler_jobs.IntradayOrchestrator") as orch, \
@@ -416,10 +417,18 @@ class TestRunUpdatePipelineUniverseTail:
 
         pool = frozenset({"NVDA", "VOD.L"})
         parent_steps = [x for x in order if not (isinstance(x, tuple) and x[0] == "child")]
-        assert parent_steps == [("update_all_data", {"drip_feed": False}), ("drip", ["AAPL"]), ("quant", {"exclude": pool}), "etf_holdings", "srm"]
+        assert parent_steps == [("update_all_data", {"drip_feed": False}), ("drip", ["AAPL"]), ("quant", {"exclude": pool}), "etf_holdings", "market_caps", "srm"]
+        assert order.index("market_caps") > order.index(("child", "update_pipeline_universe"))
         assert order.count(("child", "update_pipeline_universe")) == 1
         engine.bulk_download_historical.assert_not_called()
         refresh.assert_not_called()
+        record.assert_called_once_with("quant_analysis_job")
+
+    def test_a_failed_market_cap_step_does_not_fail_the_run(self):
+        order = []
+        _engine, _refresh, record, log, _notify = self._run(order, on_caps=MagicMock(side_effect=RuntimeError("db locked")))
+        assert order[-1] == "srm"
+        assert not [c for c in log.call_args_list if c.args[0] == "Error"]
         record.assert_called_once_with("quant_analysis_job")
 
     def test_the_parent_scan_and_the_alerts_run_while_the_child_is_still_running(self):

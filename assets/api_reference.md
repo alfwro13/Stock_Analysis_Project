@@ -229,7 +229,7 @@ Permanently deletes **all** notifications from the database. Cannot be undone.
 
 Runs the Quantamental Analysis Engine asynchronously.
 
-Pipeline steps: market baselines, then daily and intraday prices and fundamentals dumps for the nightly set (Portfolio, Watchlist, Accounts, Markets) → macro threat and market regime → Quant Scan of the nightly set → ETF holdings cache → universe price-history download → fundamentals refresh of the due dumps → Quant Scan of the universe-history pool. The last three steps (universe price-history download, fundamentals refresh, universe Quant Scan) run in a child process (see "Training runs in a child process" in `ML_MODEL_DOCUMENTATION.md`); the earlier steps run in the web process.
+Pipeline steps: market baselines, then daily and intraday prices and fundamentals dumps for the nightly set (Portfolio, Watchlist, Accounts, Markets) → macro threat and market regime → Quant Scan of the nightly set → ETF holdings cache → universe price-history download → fundamentals refresh of the due dumps → Quant Scan of the universe-history pool → market caps of all universe stocks. The three steps before the market caps (universe price-history download, fundamentals refresh, universe Quant Scan) run in a child process (see "Training runs in a child process" in `ML_MODEL_DOCUMENTATION.md`); the other steps run in the web process.
 
 **Request body:** none  
 **Response:** standard background task response
@@ -723,7 +723,7 @@ Respects `FREETRADE_ONLY_MODE` setting — if enabled, only Freetrade-eligible t
 
 `implied_fcf_cagr` and `expectation_gap` are the Reverse DCF's implied free cash flow growth and its difference from the company's growth over the last 4 to 5 years of statements, as fractions (0.15 = 15%); each is `null` when the ticker has no computed Reverse DCF.
 
-`market_cap` is the company value in the major unit of the quote currency (pounds for a `GBp` quote); `null` when not stored.
+`market_cap` is the company value in `market_cap_currency` (major unit: `GBP` for a `GBp` quote; it can differ from `currency`), refreshed nightly for all stocks; both are `null` when not stored.
 
 **Response**
 
@@ -752,6 +752,7 @@ Respects `FREETRADE_ONLY_MODE` setting — if enabled, only Freetrade-eligible t
       "sentiment_score": 0.42,
       "composite_score": 55,
       "market_cap": 2900000000000,
+      "market_cap_currency": "USD",
       "implied_fcf_cagr": 0.082,
       "expectation_gap": -0.014,
       "is_freetrade": 1,

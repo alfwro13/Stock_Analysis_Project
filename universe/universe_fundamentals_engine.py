@@ -9,7 +9,7 @@ from typing import List, Optional
 from config import FUNDAMENTALS_DIR
 from constants import (
     FUNDAMENTALS_DEGRADED_MIN_DUMPS, FUNDAMENTALS_FRESHNESS_LIST_MAX, FUNDAMENTALS_MAX_AGE_DAYS, FUNDAMENTALS_OVERDUE_DAYS, FUNDAMENTALS_REFRESH_DAYS,
-    FUNDAMENTALS_REFRESH_MAX_RATE_LIMITS, FUNDAMENTALS_REFRESH_SETTLE_SECONDS,
+    FUNDAMENTALS_REFRESH_MAX_RATE_LIMITS, FUNDAMENTALS_REFRESH_SETTLE_SECONDS, MARKET_CAP_BATCH_SIZE, MARKET_CAP_MAX_FAILED_BATCHES,
 )
 from data_sources.yahoo_engine import yahoo_engine
 from db.database import get_connection, log_notification
@@ -26,7 +26,7 @@ from data_sources.yahoo_transport import wait_for_yahoo_rate_limit_reset, yahoo_
 from universe.universe_deep_sync_engine import _get_universe_target_tickers
 from utils import (
     contained_ticker_path, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch, listing_identity, listing_name,
-    normalize_ticker, save_fundamentals_dump,
+    normalize_currency_bucket, normalize_ticker, save_fundamentals_dump,
 )
 
 logger = logging.getLogger(__name__)
@@ -557,6 +557,46 @@ _SECTOR_KEY_LABELS = {
     "energy": "Energy",
     "healthcare": "Healthcare",
 }
+
+
+def refresh_universe_market_caps() -> None:
+    """Stores the market cap of every universe stock in market_universe, which the Quant Scan never rewrites (it clears stock_signals.market_cap of a ticker without a fundamentals dump). A stock or batch without an answer keeps its stored value."""
+    conn = None
+    try:
+        conn = get_connection()
+        ignored = ignored_tickers_set()
+        tickers = [
+            row["ticker"] for row in conn.execute(
+                "SELECT m.ticker FROM market_universe m LEFT JOIN asset_profiles p ON p.ticker = m.ticker LEFT JOIN stock_signals s ON s.ticker = m.ticker "
+                "WHERE COALESCE(p.quote_type, s.quote_type, m.quote_type, 'EQUITY') = 'EQUITY' ORDER BY m.ticker"
+            )
+            if not is_excluded_from_yahoo_fetch(row["ticker"], ignored)
+        ]
+    finally:
+        if conn:
+            conn.close()
+
+    stored = failed = 0
+    for start in range(0, len(tickers), MARKET_CAP_BATCH_SIZE):
+        conn = None
+        try:
+            caps = yahoo_engine.fetch_market_caps(tickers[start:start + MARKET_CAP_BATCH_SIZE])
+            conn = get_connection()
+            stored += conn.executemany(
+                "UPDATE market_universe SET market_cap = ?, market_cap_currency = ?, market_cap_at = datetime('now') WHERE ticker = ?",
+                [(cap, normalize_currency_bucket(currency), ticker) for ticker, (cap, currency) in caps.items()],
+            ).rowcount
+            conn.commit()
+        except Exception as e:
+            failed += 1
+            logger.warning("Market cap batch at %d of %d failed: %s", start, len(tickers), e)
+            if failed >= MARKET_CAP_MAX_FAILED_BATCHES:
+                logger.error("Market cap refresh stopped after %d failed batches.", failed)
+                break
+        finally:
+            if conn:
+                conn.close()
+    logger.log(logging.INFO if stored or not tickers else logging.WARNING, "Market caps stored for %d of %d universe stocks (%d failed batches).", stored, len(tickers), failed)
 
 
 def _needs_holdings_refresh(top_holdings: Optional[str], holdings_updated_at: Optional[str]) -> bool:

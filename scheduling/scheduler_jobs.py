@@ -505,6 +505,11 @@ def run_update_pipeline():
         if child.error is not None:
             raise child.error
         universe_refreshed = True
+        from universe.universe_fundamentals_engine import refresh_universe_market_caps
+        try:
+            refresh_universe_market_caps()
+        except Exception:
+            logger.exception("Universe market cap refresh failed; the stored values stay.")
 
     except Exception as e:
         log_sched_notification("Error", f"{job_label('quant_analysis_job')} failed: {e}")

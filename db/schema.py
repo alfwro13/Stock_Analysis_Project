@@ -680,7 +680,10 @@ def init_db() -> None:
                 isin TEXT,
                 freetrade_enriched_at TEXT,
                 freetrade_page_missing_at TEXT,
-                index_added_at TEXT
+                index_added_at TEXT,
+                market_cap REAL,
+                market_cap_currency TEXT,
+                market_cap_at TEXT
             )
         ''')
         cursor.execute('''
@@ -2917,7 +2920,10 @@ def migrate_db(conn, cursor) -> None:
         'isin': 'TEXT',
         'freetrade_enriched_at': 'TEXT',
         'freetrade_page_missing_at': 'TEXT',
-        'index_added_at': 'TEXT'
+        'index_added_at': 'TEXT',
+        'market_cap': 'REAL',
+        'market_cap_currency': 'TEXT',
+        'market_cap_at': 'TEXT'
     }
 
     for col_name, data_type in required_universe_columns.items():

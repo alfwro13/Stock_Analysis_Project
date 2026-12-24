@@ -1,11 +1,13 @@
 # GUI name: "Market Reports". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
 import time
+from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Any, Optional
+from constants import FUNDAMENTALS_MAX_AGE_DAYS
 from db.database import get_connection
 import time_engine
 from db.helpers import apply_report_liquidity_floor, ml_fresh_since, report_quant_fresh_since, var_fresh_since, sentiment_fresh_since
-from utils import upcoming_iso_date, utc_today_iso
+from utils import normalize_currency_bucket, upcoming_iso_date, utc_today_iso
 from helpers.fundamentals_helpers import (
     compute_quality_grade, get_earnings_days,
     QUALITY_COMPOUNDER_MIN_ROE, QUALITY_COMPOUNDER_MAX_DEBT_TO_EQUITY, QUALITY_COMPOUNDER_MIN_MARGIN,
@@ -73,7 +75,7 @@ def report_data_stamp() -> tuple:
         conn = get_connection()
         return tuple(conn.execute(
             "SELECT (SELECT MAX(last_updated) FROM stock_signals), (SELECT MAX(computed_at) FROM reverse_dcf), "
-            "(SELECT MAX(last_updated) FROM market_universe), (SELECT MAX(last_verified_date) FROM asset_profiles)"
+            "(SELECT MAX(last_updated) FROM market_universe), (SELECT MAX(market_cap_at) FROM market_universe), (SELECT MAX(last_verified_date) FROM asset_profiles)"
         ).fetchone()) + (_quant_signals_marked_at,)
     finally:
         if conn:
@@ -112,7 +114,9 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
             q.week52_pct,
             qs_sent.sentiment_score,
             s.composite_score, s.overall_signal,
-            s.roe, s.peter_lynch_peg, s.trailing_pe, s.debt_to_equity, s.market_cap, s.expense_ratio,
+            s.roe, s.peter_lynch_peg, s.trailing_pe, s.debt_to_equity, s.expense_ratio,
+            CASE WHEN m.market_cap_at >= ? THEN m.market_cap ELSE s.market_cap END AS market_cap,
+            CASE WHEN m.market_cap_at >= ? THEN m.market_cap_currency ELSE COALESCE(p.currency, s.currency, 'USD') END AS market_cap_currency,
             s.next_earnings_date,
             rd.implied_fcf_cagr, rd.expectation_gap, rd.verdict AS dcf_verdict, rd.implied_revenue_cagr, rd.na_reason AS dcf_na_reason,
             m.is_freetrade, m.freetrade_subtitle, m.freetrade_url,
@@ -140,12 +144,14 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
         if freetrade_only:
             query += " AND m.is_freetrade = 1"
 
-        rows = conn.execute(query, (report_quant_fresh_since(), sentiment_fresh_since(), ml_fresh_since(), var_fresh_since())).fetchall()
+        caps_since = (datetime.now(timezone.utc) - timedelta(days=FUNDAMENTALS_MAX_AGE_DAYS)).strftime('%Y-%m-%d %H:%M:%S')
+        rows = conn.execute(query, (report_quant_fresh_since(), sentiment_fresh_since(), ml_fresh_since(), caps_since, caps_since, var_fresh_since())).fetchall()
         today_str = time_engine.now_local().strftime('%Y-%m-%d')
         data = []
         for row in rows:
             r = dict(row)
             r['quality_grade'] = compute_quality_grade(r)
+            r['market_cap_currency'] = normalize_currency_bucket(r['market_cap_currency']) if r['market_cap'] is not None else None
             r['next_earnings_date'] = upcoming_iso_date(r['next_earnings_date'])
             r['earnings_days'] = get_earnings_days(r, today_str)
             data.append(r)
