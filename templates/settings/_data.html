@@ -82,10 +82,11 @@
                     <p class="settings-desc-sm" id="ft-enrich-run-hint"></p>
                     <div id="ft-enrich-status-msg" class="mt-10"></div>
 
-                    <h5 class="mt-15">EU instruments and UK funds to map</h5>
+                    <details class="settings-table-box mt-15" id="ft-eu-box">
+                    <summary>EU instruments and UK funds to map</summary>
                     <p class="settings-desc-sm">Unresolved instruments have no exact Yahoo match. Enter the Yahoo ticker (for example KESKOB.HE, or a .L ticker for a UK fund) and press Apply to flag one as tradable; Clear returns a manual mapping to automatic matching.</p>
                     <div class="table-responsive" data-no-dirty>
-                        <table class="table table-sm table-hover w-100" id="ft-eu-table">
+                        <table class="diag-table" id="ft-eu-table">
                             <thead>
                                 <tr>
                                     <th>Freetrade</th>
@@ -103,6 +104,7 @@
                     </div>
                     <p class="settings-desc-sm" id="ft-eu-empty">Loading EU instruments and UK funds…</p>
                     <div id="ft-eu-status-msg" class="mt-10"></div>
+                    </details>
                 </div>
 
                 {% set sync_indices = config.SCHEDULING.SYNC_INDICES if config.SCHEDULING.SYNC_INDICES else {} %}
@@ -400,7 +402,7 @@
                     <button type="button" class="btn btn-secondary mt-0" onclick="loadGfetcherStatus()">↻ Refresh Status</button>
                     <span id="gfetcher-status-msg" class="ms-2 text-sm"></span>
 
-                    <details class="gfetcher-subsection mt-10" id="gfetcher-symbols-box">
+                    <details class="settings-table-box mt-10" id="gfetcher-symbols-box">
                         <summary>Symbol mappings</summary>
                         <p class="text-muted-desc">How each ticker is found on Google Finance (shares and funds on NYSE, NASDAQ and the London Stock Exchange from the exchange Yahoo Finance gives, index codes checked against the live page). A ticker on another exchange, or with a dot or dash in its symbol (the London .L ending aside), is skipped and gets its news from the other sources, unless Google's page has already confirmed its symbol. <strong>Probe Symbols</strong> re-checks every index page, one request each under the same pacing, budget and pauses as a run, and looks up every unmapped ticker again; the result arrives as a notification.</p>
                         <div id="gfetcher-symbols" class="mb-10"></div>
@@ -408,7 +410,7 @@
                         <span id="gfetcher-probe-msg" class="ms-2 text-sm"></span>
                     </details>
 
-                    <details class="gfetcher-subsection mt-10" id="gfetcher-publishers-box" data-no-dirty>
+                    <details class="settings-table-box mt-10" id="gfetcher-publishers-box" data-no-dirty>
                         <summary>Publisher rules</summary>
                         <p class="text-muted-desc"><strong>Allow</strong> downloads the article text, <strong>Paywall</strong> drops the article, <strong>Bot block</strong> keeps the headline only. Rules you set are kept as they are; the others are learned from downloads (two refusals and no success block a site, one success allows it again, a learned block is retried after 14 days). <strong>Use learned</strong> turns your rule back into a learned one.</p>
                         <div class="flex-gap-15 mb-10">

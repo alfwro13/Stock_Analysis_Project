@@ -93,7 +93,7 @@
                     </table>
                 </div>
                 <p class="settings-desc-sm mt-10" id="fund-fresh-last-run">Last refresh: --</p>
-                <details class="fund-fresh-details" id="fund-fresh-details">
+                <details class="settings-table-box" id="fund-fresh-details">
                     <summary id="fund-fresh-summary">Tickers needing attention</summary>
                     <div class="table-responsive">
                         <table class="diag-table">
@@ -112,7 +112,8 @@
                     </table>
                 </div>
 
-                <h4 class="settings-panel-header text-cyan mt-30">⚖️ Open Data Source Disagreements</h4>
+                <details class="settings-table-box mt-30" id="diag-data-source-disagreements-box">
+                <summary>⚖️ Open Data Source Disagreements<span id="diag-data-source-disagreements-count"></span></summary>
                 <p class="settings-desc-sm mb-15">Values another data source reports that differ from Yahoo beyond the tolerance on two Data Source Check runs in a row, until the values agree again, or the app takes the value from another source or a rule excludes the pair (a missing value keeps it open). <a href="/data-sources/check-log">Data Source Check Log</a></p>
                 <div class="table-responsive">
                     <table class="diag-table">
@@ -120,6 +121,7 @@
                         <tbody id="diag-data-source-disagreements-body"><tr><td colspan="9">--</td></tr></tbody>
                     </table>
                 </div>
+                </details>
 
                 <h4 class="settings-panel-header text-cyan mt-30">⏱️ Master APScheduler Matrix</h4>
                 <p class="settings-desc-sm mb-15">Overview of all background threads currently registered with the APScheduler engine.</p>

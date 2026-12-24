@@ -796,8 +796,13 @@ assert.ok(start >= 0, 'settings search IIFE not found');
 
 function makeCard(open) {
     const listeners = {};
+    const summary = {addEventListener(name, fn) { this[name] = fn; }};
     const card = {
-        open, style: {}, innerText: 'card', attrs: {},
+        open, style: {}, innerText: 'card', attrs: {}, scrolled: 0, top: 900,
+        querySelector() { return summary; },
+        getBoundingClientRect() { return {top: this.top}; },
+        scrollIntoView() { this.scrolled++; },
+        clickSummary() { summary.click(); this.open = !this.open; listeners.toggle(); },
         addEventListener(name, fn) { listeners[name] = fn; },
         removeAttribute(name) { if (name === 'open') this.open = false; },
         setAttribute(name) { if (name === 'open') this.open = true; },
@@ -810,21 +815,26 @@ function makeCard(open) {
 
 function run({checked, query, openStates}) {
     const cards = openStates.map(makeCard);
-    const search = {value: query, listeners: {}, addEventListener(n, fn) { this.listeners[n] = fn; }};
+    const search = {value: query, listeners: {}, addEventListener(n, fn) { this.listeners[n] = fn; }, closest: () => ({offsetHeight: 80})};
+    const spacer = {style: {}};
+    const rootProps = {};
     const elements = {
-        settingsSearch: search, settingsSearchClear: null,
+        settingsSearch: search, settingsSearchClear: null, 'settings-scroll-spacer': spacer,
         noSettingsResults: {style: {}}, SETTINGS_AUTO_COLLAPSE: {checked},
     };
     const context = {
         document: {
             getElementById: id => elements[id],
             querySelectorAll: () => cards,
+            documentElement: {scrollHeight: 2000, style: {setProperty(k, v) { rootProps[k] = v; }}},
         },
+        window: {innerHeight: 1000, scrollY: 500},
+        getComputedStyle: () => ({top: '60px'}),
         Event: function() {},
     };
     vm.createContext(context);
     vm.runInContext(source.slice(start), context);
-    return {cards, search};
+    return {cards, search, spacer, rootProps};
 }
 
 function typeQuery(search, value) {
@@ -863,11 +873,77 @@ assert.deepEqual(r.cards.map(c => c.open), [true, true], 'clearing the search ke
 r = run({checked: true, query: '', openStates: [true, true]});
 typeQuery(r.search, '');
 assert.deepEqual(r.cards.map(c => c.open), [true, true], 'an empty-to-empty input event does not collapse');
+
+for (const checked of [true, false]) {
+    r = run({checked, query: '', openStates: [true, false]});
+    assert.equal(r.rootProps['--settings-sticky-h'], '140px', 'offset is the stuck position plus the search bar height');
+    r.cards[1].clickSummary();
+    assert.deepEqual(r.cards.map(c => c.scrolled), [0, 1], 'opening a card by hand scrolls to it, auto-collapse or not');
+    assert.equal(r.spacer.style.height, '260px', 'page is extended by what the card lacks to reach the top');
+    r.cards[1].clickSummary();
+    assert.equal(r.cards[1].scrolled, 1, 'closing a card does not scroll');
+}
+
+r = run({checked: true, query: '', openStates: [false]});
+r.cards[0].top = 200;
+r.cards[0].clickSummary();
+assert.equal(r.spacer.style.height, '0px', 'no extra space when the page is long enough');
+
+r = run({checked: true, query: 'abc', openStates: [false]});
+r.cards[0].open = true; r.cards[0].fireToggle();
+assert.equal(r.cards[0].scrolled, 0, 'a card opened by the search does not move the page');
 """
 
 
-def test_settings_auto_collapse_closes_other_cards():
+def test_settings_card_opening_collapses_others_and_scrolls_to_top():
     _s5_2_run_node(_SETTINGS_AUTO_COLLAPSE_SCRIPT, _s5_2_js('settings_shared.js'))
+
+
+_DATA_SOURCE_PANEL_SCRIPT = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const byId = {};
+function makeEl(tag) {
+    return {
+        tag, children: [], dataset: {}, className: '', _text: '',
+        set id(v) { this._id = v; byId[v] = this; }, get id() { return this._id; },
+        set textContent(v) { this._text = String(v); },
+        get textContent() { return this._text + this.children.map(c => c.textContent).join(' '); },
+        appendChild(c) { this.children.push(c); return c; },
+    };
+}
+const context = {
+    document: {createElement: makeEl, getElementById: id => byId[id], addEventListener() {}},
+    registerSaveGroup() {},
+};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), context);
+const render = row => { context.row = row; return vm.runInContext('_dsRows = [row]; _dsRenderPanel(row)', context); };
+
+const panel = render({
+    source: 'lsedata', label: 'LSE Data', state: 'cooling down', cooldown_until: '10:00', cooldown_reason: 'refused',
+    key_refused_at: '09:00', warnings: ['layout'], today: {calls: 7, ok: 4, failed: 2, rate_limited: 1, rows: 30},
+    settings: {enabled: true, calls_per_minute: 60, rows_per_day: 500, concurrent_downloads: 1},
+});
+const text = panel.textContent;
+for (const part of ['LSE Data', 'cooling down', 'Cooling down until 10:00 (refused)', 'API key refused at: 09:00', 'Page layout may have changed', 'Rows today 30'])
+    assert.ok(text.includes(part), part);
+byId['ds-lsedata-calls_per_minute'].value = '45';
+byId['ds-lsedata-enabled'].checked = false;
+assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('collectDataSources()', context))),
+    {lsedata: {enabled: false, calls_per_minute: 45, rows_per_day: 500, concurrent_downloads: 1}});
+
+const yahoo = render({source: 'yahoo', label: 'Yahoo Finance', state: 'ok', today: {}});
+assert.ok(yahoo.textContent.includes('Always on'));
+assert.equal(byId['ds-yahoo-enabled'], undefined);
+assert.equal(vm.runInContext('collectDataSources()', context), null);
+"""
+
+
+def test_data_source_panel_shows_health_and_its_fields_are_saved():
+    _s5_2_run_node(_DATA_SOURCE_PANEL_SCRIPT, _s5_2_js('settings_data_sources.js'))
 
 
 _SECTOR_PERFORMANCE_SCRIPT = r"""

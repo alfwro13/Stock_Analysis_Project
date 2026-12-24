@@ -1006,14 +1006,43 @@ async function saveSettings(silent = false) {
     const cards = document.querySelectorAll('details.settings-card');
     const noResults = document.getElementById('noSettingsResults');
     const autoCollapse = document.getElementById('SETTINGS_AUTO_COLLAPSE');
+    const searchBar = searchInput.closest('.settings-search-container');
+    const spacer = document.getElementById('settings-scroll-spacer');
     let lastQuery = '';
+    let clickedCard = null;
 
-    cards.forEach(card => card.addEventListener('toggle', () => {
-        if (!card.open || !autoCollapse.checked || searchInput.value.trim() !== '') return;
-        cards.forEach(other => {
-            if (other !== card) other.removeAttribute('open');
+    function updateStickyHeight() {
+        const height = (parseFloat(getComputedStyle(searchBar).top) || 0) + searchBar.offsetHeight;
+        document.documentElement.style.setProperty('--settings-sticky-h', height + 'px');
+        return height;
+    }
+
+    function scrollCardToTop(card) {
+        const stickyHeight = updateStickyHeight();
+        spacer.style.height = '0px';
+        // A card near the end of the page can only reach the top if there is enough page below it.
+        const missing = card.getBoundingClientRect().top - stickyHeight + window.innerHeight
+            - (document.documentElement.scrollHeight - window.scrollY);
+        spacer.style.height = Math.max(0, Math.ceil(missing)) + 'px';
+        card.scrollIntoView({ block: 'start' });
+    }
+
+    updateStickyHeight();
+
+    cards.forEach(card => {
+        card.querySelector('summary').addEventListener('click', () => { clickedCard = card; });
+        card.addEventListener('toggle', () => {
+            const openedByUser = card.open && clickedCard === card;
+            if (clickedCard === card) clickedCard = null;
+            if (!card.open) return;
+            if (autoCollapse.checked && searchInput.value.trim() === '') {
+                cards.forEach(other => {
+                    if (other !== card) other.removeAttribute('open');
+                });
+            }
+            if (openedByUser) scrollCardToTop(card);
         });
-    }));
+    });
 
     searchInput.addEventListener('input', function() {
         const query = this.value.toLowerCase().trim();

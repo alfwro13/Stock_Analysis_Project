@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 TOOL_ERROR, BEHIND, MISSING, ASSISTANT_REPORT = "tool_error", "behind", "missing", "assistant_report"
 KINDS = (TOOL_ERROR, BEHIND, MISSING, ASSISTANT_REPORT)
 STATUSES = MCP_PROBLEM_STATUSES
-REPORTS_OFF = "Reports are turned off: the report limit in Settings → MCP Server (Problems) is 0"
+REPORTS_OFF = "Reports are turned off: the report limit in Settings → MCP Server (Limits) is 0"
 REPORT_UNKNOWN_TOOL = "tool must be the name of a tool in tools/list"
 REPORT_BAD_TICKER = "ticker is not a valid ticker symbol"
 REPORT_EMPTY = "observed and why must each say something"
@@ -114,7 +114,7 @@ def capture(credential_kind: Optional[str], credential_id: Optional[int], tool: 
 
 
 def _report_limit_text(limit: int) -> str:
-    return f"Report limit reached: {limit} per connection per rolling hour (Settings → MCP Server, Problems)"
+    return f"Report limit reached: {limit} per connection per rolling hour (Settings → MCP Server, Limits)"
 
 
 def report(tool: str, ticker: Optional[str], field: Optional[str], observed: str, why: str) -> dict:
@@ -165,7 +165,7 @@ def registered_tools() -> set:
 
 
 def recent_problems(kinds: list, tool: Optional[str], connection: Optional[str], limit: int, statuses: Optional[list] = None) -> dict:
-    """Rows and filter options of the Settings Problems table; connection is "<kind>:<id>"."""
+    """Rows and filter options of the MCP Log Viewer page; connection is "<kind>:<id>"."""
     credential = None
     if connection:
         kind, _, raw_id = connection.partition(":")
