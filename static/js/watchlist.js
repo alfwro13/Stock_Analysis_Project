@@ -87,6 +87,7 @@ $(document).ready(function () {
     var advFilter = AdvancedFilter.init({
         table: table,
         whenReady: deferredColumns.whenReady,
+        onChange: picker.cancelPendingView,
         scope: 'watchlist',
         allColumns: allCols,
         modalId: 'advFilterModal',

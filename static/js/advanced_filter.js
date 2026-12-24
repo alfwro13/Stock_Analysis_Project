@@ -54,6 +54,7 @@ window.AdvancedFilter = (function () {
         var draftLogic = 'AND';
         // opts.whenReady(keys, action, onFail, isCurrent) belongs to a page that loads hidden columns on first use: a filter must not run on cells that are still empty.
         var whenReady = opts.whenReady || function (keys, action) { action(); };
+        var onChange = opts.onChange || function () {};
         var lastRequested = null;
 
         function normalizeFilterSpec(raw) {
@@ -303,6 +304,7 @@ window.AdvancedFilter = (function () {
 
         function applyFilter(rawSpec, persist) {
             var spec = normalizeFilterSpec(rawSpec);
+            onChange();
             var request = lastRequested = {};
             var isCurrent = function () { return lastRequested === request; };
             whenReady(spec.conditions.map(function (c) { return c.key; }), function () {

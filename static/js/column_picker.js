@@ -27,6 +27,17 @@ window.ColumnPicker = (function () {
         // opts.whenReady(keys, action, onFail, isCurrent) belongs to a page that loads hidden columns on first use.
         const whenReady = opts.whenReady || function (keys, action) { action(); };
         const wanted = new Map();
+        let viewRequest = null;
+
+        // A View can wait for its columns: a column or filter change the user makes meanwhile replaces it.
+        function cancelPendingView() {
+            viewRequest = null;
+        }
+
+        function beginView() {
+            const request = viewRequest = {};
+            return function () { return viewRequest === request; };
+        }
 
         function getColumnOrder() {
             return table.colReorder.order().map(function (idx) { return allColumns[idx].key; });
@@ -45,6 +56,8 @@ window.ColumnPicker = (function () {
             // The completion callback runs once, after all internal column moves finish.
             reorderCallback: function () {
                 if (applyingView) return;
+                cancelPendingView();
+                whenReady([], function () {});
                 table.columns.adjust().draw(false);
                 table.responsive.recalc();
                 savePrefs();
@@ -98,6 +111,7 @@ window.ColumnPicker = (function () {
         function setUserPref(key, visible) {
             const col = allColumns.find(function (c) { return c.key === key; });
             if (!col || col.pinned) return;
+            cancelPendingView();
             const request = {};
             wanted.set(key, request);
             const isCurrent = function () { return wanted.get(key) === request; };
@@ -197,6 +211,8 @@ window.ColumnPicker = (function () {
         return {
             isVisible: userWants,
             whenReady: whenReady,
+            beginView: beginView,
+            cancelPendingView: cancelPendingView,
             applyView: applyView,
             getCurrentVisibleKeys: getCurrentVisibleKeys,
             getColumnOrder: getColumnOrder,
@@ -228,7 +244,6 @@ window.ColumnPicker = (function () {
         const scope = opts.scope;
         const menuEl = document.getElementById(opts.menuId);
         let views = (opts.views || []).slice();
-        let lastRequested = null;
         let saveQueue = Promise.resolve();
 
         function saveViews() {
@@ -276,10 +291,9 @@ window.ColumnPicker = (function () {
                 el.addEventListener('click', function () {
                     const view = views[parseInt(el.dataset.idx, 10)];
                     if (!view) return;
-                    const request = lastRequested = {};
                     const filter = view.filter || {};
                     const filterKeys = (Array.isArray(filter) ? filter : filter.conditions || []).map(function (c) { return c.key; });
-                    const isCurrent = function () { return lastRequested === request; };
+                    const isCurrent = picker.beginView();
                     picker.whenReady((view.columns || []).concat(filterKeys), function () {
                         if (!isCurrent()) return;
                         picker.applyView(view.columns, view.column_order);
