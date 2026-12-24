@@ -2653,7 +2653,8 @@ def test_refresh_now_completes_before_responding(client):
     # The Home Assistant "Refresh Data" button re-polls its coordinator immediately after this
     # call returns, so the portfolio-holdings fetch must be genuinely finished (not just queued)
     # by response time. The Markets page registry warm-up is a second, background-task call.
-    with patch("api.routes_accounts.fetch_and_save_pulse") as mock_fetch, \
+    with patch("api.routes_accounts.held_tickers_lightweight", return_value=["ZZHELD"]), \
+         patch("api.routes_accounts.fetch_and_save_pulse") as mock_fetch, \
          patch("api.routes_accounts.refresh_performance_cache") as mock_refresh:
         resp = client.post("/api/accounts/refresh-now")
     assert resp.status_code == 200
@@ -2703,7 +2704,8 @@ def test_refresh_now_invokes_background_task_functions(client):
     with patch("api.routes_accounts.resnapshot_account"):
         account_id = _create_account(client, name="RefreshNowAcc")
 
-    with patch("api.routes_accounts.fetch_and_save_pulse") as mock_fetch, \
+    with patch("api.routes_accounts.held_tickers_lightweight", return_value=["ZZHELD"]), \
+         patch("api.routes_accounts.fetch_and_save_pulse") as mock_fetch, \
          patch("api.routes_accounts.refresh_performance_cache") as mock_refresh, \
          patch("api.routes_accounts.notify") as mock_notify:
         resp = client.post("/api/accounts/refresh-now")
@@ -2716,6 +2718,48 @@ def test_refresh_now_invokes_background_task_functions(client):
 
     from db import database as _db
     _db.soft_delete_account(account_id)
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("fetched, message, level, order", [
+    (True, "Refresh complete.", "info", ["performance", "notify", "registry"]),
+    (False, "Live prices were not refreshed", "warning", ["notify", "performance", "registry"]),
+])
+def test_refresh_now_waits_for_the_prices_and_answers_first_when_they_were_not_refreshed(client, fetched, message, level, order):
+    from constants import HA_REFRESH_WAIT_SECONDS
+    steps = []
+    with patch("api.routes_accounts.held_tickers_lightweight", return_value=["ZZWAIT"]), \
+         patch("api.routes_accounts.fetch_and_save_pulse", return_value=fetched) as mock_fetch, \
+         patch("api.routes_accounts._refresh_fx_and_performance", side_effect=lambda tickers: steps.append("performance")), \
+         patch("api.routes_accounts._refresh_markets_registry", side_effect=lambda: steps.append("registry")), \
+         patch("api.routes_accounts.notify", side_effect=lambda *a, **k: steps.append("notify")) as mock_notify:
+        resp = client.post("/api/accounts/refresh-now")
+    assert resp.status_code == 200
+    assert _json(resp)["status"] == "success" and _json(resp)["message"].startswith(message)
+    mock_fetch.assert_called_once_with(["ZZWAIT"], wait_seconds=HA_REFRESH_WAIT_SECONDS)
+    mock_notify.assert_called_once()
+    assert mock_notify.call_args.kwargs["level"] == level
+    assert steps == order
+
+
+@pytest.mark.api
+def test_refresh_now_reports_a_failure_in_the_part_after_the_answer(client):
+    with patch("api.routes_accounts.held_tickers_lightweight", return_value=["ZZWAIT"]), \
+         patch("api.routes_accounts.fetch_and_save_pulse", return_value=False), \
+         patch("api.routes_accounts._refresh_fx_and_performance", side_effect=RuntimeError("FX refresh failed")), \
+         patch("api.routes_accounts.notify") as mock_notify:
+        assert client.post("/api/accounts/refresh-now").status_code == 200
+    assert [c.kwargs["level"] for c in mock_notify.call_args_list] == ["warning", "error"]
+
+
+@pytest.mark.api
+def test_refresh_now_without_holdings_does_not_wait_for_a_price_fetch(client):
+    with patch("api.routes_accounts.held_tickers_lightweight", return_value=[]), \
+         patch("api.routes_accounts._refresh_fx_and_performance"), \
+         patch("api.routes_accounts._refresh_markets_registry"), \
+         patch("api.routes_accounts.fetch_and_save_pulse") as mock_fetch:
+        assert _json(client.post("/api/accounts/refresh-now"))["message"] == "Refresh complete."
+    mock_fetch.assert_not_called()
 
 
 @pytest.mark.api
@@ -2934,7 +2978,8 @@ def test_refresh_now_notifies_error_on_failure(client):
     with patch("api.routes_accounts.resnapshot_account"):
         account_id = _create_account(client, name="RefreshNowFailAcc")
 
-    with patch("api.routes_accounts.fetch_and_save_pulse", side_effect=RuntimeError("boom")), \
+    with patch("api.routes_accounts.held_tickers_lightweight", return_value=["ZZHELD"]), \
+         patch("api.routes_accounts.fetch_and_save_pulse", side_effect=RuntimeError("boom")), \
          patch("api.routes_accounts.notify") as mock_notify:
         resp = client.post("/api/accounts/refresh-now")
     assert resp.status_code == 500
