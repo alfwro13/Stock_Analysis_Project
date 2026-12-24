@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from mcp_server import audit, skills
+from mcp_server.discovery import OMITTED_WHEN_NULL, market_cap_reader, policy_floors
 from mcp_server.tools.find_candidates import GoalArg
 from mcp_server.tools.get_market_report import ReportArg
 
@@ -60,11 +61,15 @@ class TestSkillFiles:
         assert skills.SKILLS[f"skill://{skill_dir.name}/SKILL.md"]["frontmatter"] == parsed
 
     @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
-    def test_every_cited_name_exists(self, skill_dir):
-        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS | DASH_MENU_FIELDS | HEAT_INDEX_FIELDS | XRAY_FIELDS | PART_ARGUMENTS | SNAPSHOT_PARTS
+    def test_every_cited_name_exists(self, mcp_client, skill_dir):
+        tools = rpc(mcp_client, "tools/list").json()["result"]["tools"]
+        arguments = {name for tool in tools for name in tool["inputSchema"].get("properties", {})}
+        result_fields = set(OMITTED_WHEN_NULL) | set(policy_floors([], market_cap_reader(), 1, 1)[1])
+        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS | DASH_MENU_FIELDS | HEAT_INDEX_FIELDS | XRAY_FIELDS | PART_ARGUMENTS | SNAPSHOT_PARTS | arguments | result_fields
         text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
         cited = set(re.findall(r"`([a-z_]+)`", text))
-        assert cited - allowed == set()
+        prefixes = {name for name in cited if name.endswith("_") and any(field.startswith(name) for field in result_fields)}
+        assert cited - allowed - prefixes == set()
 
     @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
     def test_every_description_says_when_to_load_it(self, skill_dir):

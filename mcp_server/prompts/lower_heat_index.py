@@ -7,7 +7,7 @@ from config import BASE_CURRENCY
 from ..scope import ACCOUNT_ALL, AccountArg
 from ..server import server
 from ..tools.pretrade_check import AmountArg
-from .shared import DATA_GAPS_SECTION, GROUND_RULES, policy_step, scope_text, valid_scope
+from .shared import DATA_GAPS_SECTION, GROUND_RULES, POLICY_FLOORS_TEXT, policy_step, scope_text, valid_scope
 
 
 @server.prompt(
@@ -37,7 +37,7 @@ def lower_heat_index(
         f'3. Call get_holdings(account="{scope}", tickers=[<the top risk contributors from step 2>]) for the size of each contributor and what trimming it would free (skip it when step 2 names none).\n'
         f'4. Call get_xray(account="{scope}") for the correlation findings and the sector and concentration weights.\n'
         "5. Call get_market_regime() for the market regime and stress that the Heat Index is read in.\n"
-        f'6. Call find_candidates(goal="lower_heat", account="{scope}") for tickers I neither hold nor watch whose highest correlation with any single holding is lowest. '
+        f'6. Call find_candidates(goal="lower_heat", account="{scope}") for tickers I neither hold nor watch whose highest correlation with any single holding is lowest. {POLICY_FLOORS_TEXT} '
         f'Call pretrade_check(ticker=<candidate>, side="buy", account="{scope}", amount={check_amount}) for the two or three best, and get_news(ticker=<candidate>) for each.\n\n'
         "Then answer with these sections, in this order:\n"
         "1. What drives the heat: the tier, which component (VaR, correlation or drawdown) is highest and which holdings contribute most, with the figures and as_of.\n"

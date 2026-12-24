@@ -2,6 +2,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
+from config import BASE_CURRENCY
 from utils import normalize_ticker
 
 from ..scope import ACCOUNT_ALL, resolve_scope, valid_ticker as checked_ticker
@@ -58,6 +59,11 @@ RESEARCH_STEP_TEXT = (
     "no more than the per-call limit set in Settings (the call is refused above it); a ticker researched recently is skipped. "
     "If the client tracks the call as a task, wait for it; otherwise check each ticker's research part in get_ticker_snapshot. "
     "If research is not enabled, carry on with the data there is and say which data was missing."
+)
+
+POLICY_FLOORS_TEXT = (
+    "When the policy rules out low-priced US shares or small companies, pass its limits to find_candidates and screen_universe as min_price_usd and min_market_cap_m "
+    f"(millions of {BASE_CURRENCY}). A stock without market_cap_m was not checked: read its market_cap in get_ticker_snapshot before you suggest it, or say its size is unknown."
 )
 
 DATA_GAPS_SECTION = (

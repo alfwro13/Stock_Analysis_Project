@@ -22,6 +22,10 @@ def execute(sql, params=()):
         conn.close()
 
 
+def update_signal(ticker, **values):
+    execute(f"UPDATE stock_signals SET {', '.join(f'{column} = ?' for column in values)} WHERE ticker = ?", (*values.values(), ticker))
+
+
 def today(days_from_now=0):
     return (datetime.now(timezone.utc) + timedelta(days=days_from_now)).strftime("%Y-%m-%d")
 

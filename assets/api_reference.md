@@ -723,6 +723,8 @@ Respects `FREETRADE_ONLY_MODE` setting — if enabled, only Freetrade-eligible t
 
 `implied_fcf_cagr` and `expectation_gap` are the Reverse DCF's implied free cash flow growth and its difference from the company's growth over the last 4 to 5 years of statements, as fractions (0.15 = 15%); each is `null` when the ticker has no computed Reverse DCF.
 
+`market_cap` is the company value in the major unit of the quote currency (pounds for a `GBp` quote); `null` when not stored.
+
 **Response**
 
 ```json
@@ -749,6 +751,7 @@ Respects `FREETRADE_ONLY_MODE` setting — if enabled, only Freetrade-eligible t
       "atr_pct": 0.018,
       "sentiment_score": 0.42,
       "composite_score": 55,
+      "market_cap": 2900000000000,
       "implied_fcf_cagr": 0.082,
       "expectation_gap": -0.014,
       "is_freetrade": 1,

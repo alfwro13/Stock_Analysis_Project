@@ -7,7 +7,7 @@ from config import BASE_CURRENCY
 from ..scope import ACCOUNT_ALL, AccountArg
 from ..server import server
 from ..tools.pretrade_check import AmountArg
-from .shared import DATA_GAPS_SECTION, GROUND_RULES, RESEARCH_STEP_TEXT, policy_step, scope_text, valid_scope
+from .shared import DATA_GAPS_SECTION, GROUND_RULES, POLICY_FLOORS_TEXT, RESEARCH_STEP_TEXT, policy_step, scope_text, valid_scope
 
 
 @server.prompt(
@@ -30,7 +30,7 @@ def deploy_cash(
         "5. Call get_heat_index() for the current Portfolio Heat Index (it always covers all accounts combined).\n"
         "6. Call get_market_regime() for the market regime, stress, Fear & Greed and the seasonal windows open now (a Significant one may argue for buying in stages, never for a buy on its own).\n"
         "7. Call get_watchlist(only_buy_recommended=true) for the tickers I already watch that the dashboard rates a buy.\n"
-        f'8. Call find_candidates(goal="diversify", account="{scope}") for tickers I neither hold nor watch that would spread the portfolio.\n'
+        f'8. Call find_candidates(goal="diversify", account="{scope}") for tickers I neither hold nor watch that would spread the portfolio. {POLICY_FLOORS_TEXT}\n'
         f"9. Pick the two or three best options across steps 3, 7 and 8. Call research_tickers(tickers=[...]) for the ones whose data is missing or behind, {RESEARCH_STEP_TEXT}\n"
         f'10. Call pretrade_check(ticker=<option>, side="buy", account="{scope}", amount=<the part of {amount:.2f} meant for it>) for each option, '
         "and get_news(ticker=<option>) for headlines and sentiment. Treat a verdict as one input, not the answer, and say why when it is null. "

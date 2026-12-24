@@ -1,4 +1,4 @@
-"""screen_universe tool: every filter, missing values never matching a filter, sort order, held/watchlist/new flags and scope, the Freetrade universe rule for new rows, limits and argument refusals, third-party text cleaning, the screener route returning the same rows, read-only."""
+"""screen_universe tool: every filter, missing values never matching a filter, sort order and ties, the price and market cap floors, held/watchlist/new flags and scope, the Freetrade universe rule for new rows, limits and argument refusals, third-party text cleaning, the screener route returning the same rows, read-only."""
 import json
 from datetime import datetime, timezone
 
@@ -191,6 +191,8 @@ def test_default_limit(mcp_client):
 @pytest.mark.parametrize("arguments", [
     {"limit": 0}, {"limit": MCP_DISCOVERY_MAX_ROWS + 1}, {"min_rsi": 101}, {"max_trailing_pe": 0}, {"sector": ""},
     {"sector": "x" * 61}, {"min_quality_grade": "D"}, {"min_implied_fcf_cagr": 6}, {"max_expectation_gap": -6}, {"sort_by": "close_price"}, {"scope": "everything"},
+    {"min_price_usd": 0}, {"min_price_usd": -1}, {"min_price_usd": 10_001},
+    {"min_market_cap_m": 0}, {"min_market_cap_m": -1}, {"min_market_cap_m": 10_000_001},
 ])
 def test_arguments_outside_the_schema_are_refused(mcp_client, arguments):
     assert call(mcp_client, "screen_universe", arguments).json()["result"]["isError"] is True
@@ -286,3 +288,74 @@ def test_only_a_row_older_than_as_of_carries_its_price_date(mcp_client):
     rows = {row["ticker"]: row for row in _screen(mcp_client)["rows"]}
     assert rows[seed.WATCHED]["price_date"] == seed.today(-1)
     assert "price_date" not in rows[seed.HELD]
+
+
+@pytest.mark.parametrize("currency, rate, market_cap, floor, kept, shown, not_checked", [
+    # A pence quote's stored cap is in pounds, so no rate is patched for it
+    ("GBp", "real", 299_900_000, 300, False, None, 0),
+    ("GBp", "real", 300_000_000, 300, True, 300.0, 0),
+    ("USD", 0.8, 400_000_000, 320, True, 320.0, 0),
+    ("USD", 0.8, 400_000_000, 321, False, None, 0),
+    ("USD", None, 400_000_000, 300, True, None, 1),
+    ("GBP", "real", None, 300, True, None, 1),
+])
+def test_the_market_cap_floor_compares_millions_of_the_base_currency(mcp_client, monkeypatch, currency, rate, market_cap, floor, kept, shown, not_checked):
+    if rate != "real":
+        monkeypatch.setattr("mcp_server.discovery.get_rate_to_base", lambda currency, **kwargs: rate)
+    seed.update_signal(seed.NEW_BUYABLE, currency=currency, market_cap=market_cap)
+    data = _screen(mcp_client, exchange="nyse/amex", min_market_cap_m=floor)
+    assert [row["ticker"] for row in data["rows"]] == ([seed.NEW_BUYABLE] if kept else [])
+    assert [row.get("market_cap_m") for row in data["rows"]] == ([shown] if kept else [])
+    assert (data["excluded_by_min_market_cap_m"], data["market_cap_not_checked"]) == (int(not kept), not_checked)
+    assert data["total_matches"] == int(kept)
+
+
+def test_the_price_floor_tests_only_stocks_quoted_in_usd(mcp_client):
+    for ticker, currency, price in ((seed.NEW_ODD, "GBp", 4.0), (seed.WATCHED, "GBP", 4.0), (seed.NEW_BUYABLE, "USD", 4.99), (seed.HELD, "USD", 5.0)):
+        seed.update_signal(ticker, currency=currency)
+        seed.execute("UPDATE quant_signals SET close_price = ? WHERE ticker = ? AND date = ?", (price, ticker, seed.today()))
+    data = _screen(mcp_client, min_price_usd=5)
+    assert {row["ticker"] for row in data["rows"]} == {seed.NEW_ODD, seed.WATCHED, seed.HELD}
+    assert data["excluded_by_min_price_usd"] == 1 and data["total_matches"] == 3
+
+
+def test_a_fund_passes_the_floors_uncounted(mcp_client):
+    seed.update_signal(seed.NEW_ODD, quote_type="ETF", market_cap=1.0)
+    data = _screen(mcp_client, scope="new", min_price_usd=10_000, min_market_cap_m=10_000_000)
+    assert [row["ticker"] for row in data["rows"]] == [seed.NEW_ODD]
+    assert (data["excluded_by_min_price_usd"], data["excluded_by_min_market_cap_m"], data["market_cap_not_checked"]) == (1, 0, 0)
+
+
+@pytest.mark.parametrize("arguments, counts", [
+    ({}, set()),
+    ({"min_price_usd": 1}, {"excluded_by_min_price_usd"}),
+    ({"min_market_cap_m": 1}, {"excluded_by_min_market_cap_m", "market_cap_not_checked"}),
+])
+def test_a_floor_count_appears_only_with_its_floor(mcp_client, arguments, counts):
+    every = {"excluded_by_min_price_usd", "excluded_by_min_market_cap_m", "market_cap_not_checked"}
+    assert every & _screen(mcp_client, **arguments).keys() == counts
+
+
+def test_null_and_dropped_fields_are_left_out_of_a_row(mcp_client):
+    row = {r["ticker"]: r for r in _screen(mcp_client)["rows"]}[seed.NEW_ODD]
+    assert not {"trailing_pe", "roe", "debt_to_equity", "quality_grade", "next_earnings_date", "earnings_days", "market_cap_m", "macd_hist", "sma_50"} & row.keys()
+
+
+_GRADE_INPUTS = {"A": (0.2, 40, 18), "B": (0.12, 80, 30), "C": (0.05, 40, 18)}
+
+
+@pytest.mark.parametrize("values, expected", [
+    ({seed.HELD: (None, "A"), seed.NEW_BUYABLE: (60, "B"), seed.NEW_ODD: (60, "A"), seed.WATCHED: (90, "C")},
+     [seed.WATCHED, seed.NEW_ODD, seed.NEW_BUYABLE, seed.HELD]),
+    ({seed.HELD: (60, "B"), seed.NEW_BUYABLE: (60, "A"), seed.NEW_ODD: (60, "A"), seed.WATCHED: (60, "C")},
+     [seed.NEW_BUYABLE, seed.NEW_ODD, seed.HELD, seed.WATCHED]),
+])
+def test_ties_go_to_ml_confidence_then_quality_grade_then_ticker(mcp_client, values, expected):
+    for ticker, (ml, grade) in values.items():
+        roe, debt, pe = _GRADE_INPUTS[grade]
+        seed.update_signal(ticker, composite_score=50, roe=roe, debt_to_equity=debt, trailing_pe=pe, peter_lynch_peg=None)
+        seed.execute(
+            "UPDATE quant_signals SET ml_confidence_score = ?, ml_scored_at = ? WHERE ticker = ? AND date = ?",
+            (ml, seed.stamp(), ticker, seed.today()),
+        )
+    assert _tickers(mcp_client) == expected

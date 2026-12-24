@@ -1,4 +1,4 @@
-"""find_candidates tool: the three goals and their sorts, held tickers never candidates, scope and the Freetrade rule, score floor, asset type, the correlated pool cap, report matches, sector weight, null correlations ranked last and reported, curated errors, third-party text, read-only."""
+"""find_candidates tool: the three goals and their sorts, held tickers never candidates, scope and the Freetrade rule, score floor, asset type, the correlated pool cap, report matches, sector weight, null correlations ranked last and reported, several goals in one call, the quality grade and policy floors, curated errors, third-party text, read-only."""
 from unittest.mock import patch
 
 import pytest
@@ -67,7 +67,10 @@ def test_schema(mcp_client):
     tool = {t["name"]: t for t in rpc(mcp_client, "tools/list").json()["result"]["tools"]}["find_candidates"]
     schema = tool["inputSchema"]
     assert schema["required"] == ["goal"]
-    assert set(schema["properties"]["goal"]["enum"]) == {"add_to_watchlist", "diversify", "lower_heat"}
+    single, several = sorted(schema["properties"]["goal"]["anyOf"], key=lambda branch: branch["type"] == "array")
+    goals = {"add_to_watchlist", "diversify", "lower_heat"}
+    assert set(single["enum"]) == set(several["items"]["enum"]) == goals
+    assert (several["minItems"], several["maxItems"]) == (1, len(goals))
     assert schema["properties"]["min_composite_score"]["default"] == MCP_CANDIDATE_DEFAULT_MIN_SCORE
     assert schema["properties"]["limit"]["maximum"] == MCP_DISCOVERY_MAX_ROWS
     assert tool["annotations"]["readOnlyHint"] is True
@@ -216,7 +219,12 @@ def test_a_scope_with_no_holdings_gets_the_curated_message(mcp_client):
         assert "No holdings found" in error_text(call(mcp_client, "find_candidates", {"goal": "lower_heat"}))
 
 
-@pytest.mark.parametrize("arguments", [{"goal": "buy_more"}, {"goal": "lower_heat", "limit": MCP_DISCOVERY_MAX_ROWS + 1}, {"goal": "lower_heat", "limit": 0}, {"goal": "lower_heat", "min_composite_score": 101}, {"goal": "lower_heat", "min_composite_score": -101}, {"goal": "lower_heat", "asset_type": "FUND"}, {}])
+@pytest.mark.parametrize("arguments", [{"goal": "buy_more"}, {"goal": "lower_heat", "limit": MCP_DISCOVERY_MAX_ROWS + 1}, {"goal": "lower_heat", "limit": 0}, {"goal": "lower_heat", "min_composite_score": 101}, {"goal": "lower_heat", "min_composite_score": -101}, {"goal": "lower_heat", "asset_type": "FUND"}, {},
+    {"goal": []}, {"goal": ["lower_heat", "buy_more"]}, {"goal": ["lower_heat"] * 4},
+    {"goal": "lower_heat", "min_quality_grade": "D"},
+    {"goal": "lower_heat", "min_price_usd": 0}, {"goal": "lower_heat", "min_price_usd": -1}, {"goal": "lower_heat", "min_price_usd": 10_001},
+    {"goal": "lower_heat", "min_market_cap_m": 0}, {"goal": "lower_heat", "min_market_cap_m": -1}, {"goal": "lower_heat", "min_market_cap_m": 10_000_001},
+])
 def test_arguments_outside_the_schema_are_refused(mcp_client, engine, arguments):
     assert call(mcp_client, "find_candidates", arguments).json()["result"]["isError"] is True
 
@@ -258,3 +266,80 @@ def test_an_etf_has_no_sector_weight_even_with_a_sector_name(mcp_client, engine)
 def test_the_freetrade_count_covers_only_the_asked_scope(mcp_client, engine):
     assert _find(mcp_client, scope="watchlist")["excluded_by_freetrade_switch"] == 0
     assert _find(mcp_client, scope="all")["excluded_by_freetrade_switch"] >= 1
+
+
+_SPLIT_ORDERS = {  # ticker: (corr_to_portfolio, max_holding_corr), so that the three goals rank differently
+    seed.NEW_ETF: (0.1, 0.5), seed.NEW_BUYABLE: (0.5, 0.9), seed.NEW_LOW: (0.9, 0.1),
+}
+
+
+def test_several_goals_rank_one_shared_pool(mcp_client):
+    def correlations(scope, tickers):
+        return {t: {**_NO_CORRELATION, "corr_to_portfolio": _SPLIT_ORDERS[t][0], "max_holding_corr": _SPLIT_ORDERS[t][1]} for t in tickers}
+
+    goals = ["diversify", "lower_heat", "add_to_watchlist"]
+    with patch("mcp_server.tools.find_candidates.assemble_xray_report", side_effect=lambda scope: _report()) as xray, \
+            patch("mcp_server.tools.find_candidates.candidate_correlations", side_effect=correlations) as correlated:
+        single = {goal: _tickers(mcp_client, goal=goal) for goal in goals}
+        xray.reset_mock()
+        correlated.reset_mock()
+        data = _find(mcp_client, goal=goals)
+        assert (xray.call_count, correlated.call_count) == (1, 1)
+        limited = _find(mcp_client, goal=goals, limit=1)
+
+    assert len({tuple(order) for order in single.values()}) == 3
+    assert data["goal"] == goals and data["rankings"] == single
+    assert sorted(row["ticker"] for row in data["rows"]) == sorted(_SPLIT_ORDERS)
+    assert limited["rankings"] == {goal: order[:1] for goal, order in single.items()}
+    assert [row["ticker"] for row in limited["rows"]] == [seed.NEW_ETF, seed.NEW_LOW, seed.NEW_BUYABLE]
+
+
+@pytest.mark.parametrize("goal", [["diversify"], ["diversify", "diversify"]])
+def test_one_goal_given_as_a_list_keeps_the_single_goal_shape(mcp_client, engine, goal):
+    data = _find(mcp_client, goal=goal)
+    assert data == _find(mcp_client, goal="diversify")
+    assert data["goal"] == "diversify" and "rankings" not in data
+
+
+@pytest.mark.parametrize("unknown, days", [((), None), (("corr_to_portfolio",), 250), (("max_holding_corr",), 250)])
+def test_history_days_is_kept_only_on_a_row_with_a_null_correlation(mcp_client, engine, monkeypatch, unknown, days):
+    changed = {**_CORRELATIONS[seed.NEW_BUYABLE], **dict.fromkeys(unknown)}
+    monkeypatch.setitem(_CORRELATIONS, seed.NEW_BUYABLE, changed)
+    rows = {row["ticker"]: row for row in _find(mcp_client, scope="all")["rows"]}
+    assert rows[seed.NEW_BUYABLE].get("history_days") == days
+    assert rows[seed.WATCHED]["history_days"] == 10 and "history_days" not in rows[seed.NEW_LOW]
+
+
+@pytest.mark.parametrize("grade, expected", [("A", {seed.NEW_BUYABLE, seed.NEW_ETF}), ("C", {seed.NEW_BUYABLE, seed.NEW_ETF, seed.NEW_LOW})])
+def test_the_grade_filter_keeps_funds_and_counts_ungraded_stocks(mcp_client, engine, grade, expected):
+    seed.update_signal(seed.NEW_ODD, composite_score=90)
+    unfiltered = _find(mcp_client)
+    assert seed.NEW_ODD in [row["ticker"] for row in unfiltered["rows"]] and "excluded_by_missing_value" not in unfiltered
+    data = _find(mcp_client, min_quality_grade=grade)
+    assert {row["ticker"] for row in data["rows"]} == expected
+    assert data["excluded_by_missing_value"] == 1 and data["total_matches"] == len(expected)
+
+
+@pytest.mark.parametrize("market_cap", [None, 1.0])
+def test_a_fund_passes_every_floor_and_the_grade_filter(mcp_client, engine, market_cap):
+    seed.update_signal(seed.NEW_ETF, market_cap=market_cap)
+    data = _find(mcp_client, min_quality_grade="A", min_price_usd=10_000, min_market_cap_m=10_000_000)
+    assert [row["ticker"] for row in data["rows"]] == [seed.NEW_ETF]
+    assert (data["excluded_by_min_price_usd"], data["excluded_by_min_market_cap_m"], data["market_cap_not_checked"]) == (1, 0, 0)
+
+
+def test_the_floors_apply_before_the_pool_is_cut(mcp_client, engine, monkeypatch):
+    monkeypatch.setattr("mcp_server.tools.find_candidates.MCP_CANDIDATE_POOL_ROWS", 2)
+    monkeypatch.setattr("mcp_server.discovery.get_rate_to_base", lambda currency, **kwargs: 1.0)
+    seed.update_signal(seed.NEW_BUYABLE, market_cap=10e6)
+    data = _find(mcp_client, min_market_cap_m=100)
+    assert sorted(engine[0][1]) == sorted([seed.NEW_ETF, seed.NEW_LOW])
+    assert data["excluded_by_min_market_cap_m"] == 1 and data["pool_considered"] == 2
+
+
+def test_no_floor_counts_without_a_floor_and_a_row_carries_its_market_cap(mcp_client, engine):
+    seed.update_signal(seed.NEW_LOW, currency="GBP", market_cap=1_234_560_000)
+    data = _find(mcp_client)
+    assert not {"excluded_by_min_price_usd", "excluded_by_min_market_cap_m", "market_cap_not_checked", "excluded_by_missing_value"} & data.keys()
+    rows = {row["ticker"]: row for row in data["rows"]}
+    assert rows[seed.NEW_LOW]["market_cap_m"] == 1234.6 and "market_cap_m" not in rows[seed.NEW_ETF]

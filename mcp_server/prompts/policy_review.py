@@ -1,5 +1,5 @@
 from ..server import server
-from .shared import DATA_GAPS_SECTION, GROUND_RULES, policy_step
+from .shared import DATA_GAPS_SECTION, GROUND_RULES, POLICY_FLOORS_TEXT, policy_step
 
 
 @server.prompt(
@@ -17,8 +17,8 @@ def policy_review() -> str:
         "behavioural checks). Say for each whether the policy covers it, covers it too loosely, or not at all, and name rules that contradict each other.\n"
         "3. Call get_holdings() and get_xray() for every limit the portfolio breaks or nearly breaks today, per account, with the figure.\n"
         "4. Call get_heat_index() for the Portfolio Heat Index and its top risk contributors.\n"
-        '5. Call find_candidates(goal="diversify"), find_candidates(goal="lower_heat") and find_candidates(goal="add_to_watchlist"), '
-        "then screen_universe(), and count how many candidates each policy rule rules out. Name the two or three rules that block the most.\n"
+        '5. Call find_candidates(goal=["diversify", "lower_heat", "add_to_watchlist"]), '
+        f"then screen_universe(). {POLICY_FLOORS_TEXT} Count how many candidates each policy rule rules out among the returned rows, with the excluded_by counts for the two limits you passed. Name the two or three rules that block the most.\n"
         "6. For each blocking rule, call the same tools again with the parameters the relaxed rule would allow and show what would become possible. "
         "A what-if is never a recommendation the policy already allows.\n\n"
         "Then answer with these sections, in this order:\n"
