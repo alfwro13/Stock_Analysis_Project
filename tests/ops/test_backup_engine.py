@@ -364,6 +364,102 @@ class TestRunBackup:
 
 
 @pytest.mark.db
+class TestInterruptedBackup:
+    @staticmethod
+    def _history(app_tree):
+        conn = sqlite3.connect(app_tree / "data" / "analysis.db")
+        try:
+            return conn.execute("SELECT trigger_type, status, filename, error_message FROM backup_history").fetchall()
+        finally:
+            conn.close()
+
+    @pytest.fixture
+    def own_history(self, app_tree):
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), \
+                patch("ops.backup_engine.get_connection", side_effect=lambda: sqlite3.connect(app_tree / "data" / "analysis.db")), \
+                patch("ops.backup_engine.notify") as notify:
+            yield notify
+
+    def test_the_archive_has_its_final_name_only_once_it_is_complete(self, app_tree, own_history):
+        seen = []
+
+        def snapshot(destination):
+            seen.extend(p.name for p in (app_tree / "backups").iterdir())
+            destination.write_bytes(b"db")
+
+        with patch("ops.backup_engine._snapshot_database", side_effect=snapshot):
+            result = backup_engine.run_backup(trigger_type="manual")
+
+        assert seen == [result["filename"] + ".partial"]
+        assert [p.name for p in (app_tree / "backups").iterdir()] == [result["filename"]]
+
+    def test_the_work_folder_outlives_the_archive_and_is_claimed(self, app_tree, own_history):
+        seen = []
+        real_sha256 = backup_engine._sha256_file
+
+        def sha256(path):
+            seen.extend(backup_engine._in_use(p) for p in app_tree.glob(".backup_*"))
+            return real_sha256(path)
+
+        with patch("ops.backup_engine._sha256_file", side_effect=sha256):
+            backup_engine.run_backup(trigger_type="manual")
+
+        assert seen == [True]
+        assert list(app_tree.glob(".backup_*")) == []
+
+    def test_start_up_leaves_a_backup_another_process_is_writing(self, app_tree, own_history):
+        work = app_tree / ".backup_manual_x1"
+        work.mkdir()
+        backups = app_tree / "backups"
+        backups.mkdir()
+        partial = backups / "backup_20260102_063000.tar.gz.partial"
+        partial.write_bytes(b"being written")
+
+        with backup_engine._claim_work_folder(work):
+            backup_engine.clean_interrupted_backup()
+
+        assert work.exists() and partial.exists()
+        own_history.assert_not_called()
+
+    @pytest.mark.parametrize("trigger", ["scheduled", "manual"])
+    def test_start_up_reports_and_removes_what_a_killed_backup_left(self, app_tree, own_history, trigger):
+        work = app_tree / f".backup_{trigger}_x1"
+        work.mkdir()
+        (work / "analysis.db").write_bytes(b"copy")
+        backups = app_tree / "backups"
+        backups.mkdir()
+        (backups / "backup_20260102_063000.tar.gz.partial").write_bytes(b"cut off")
+        (backups / "backup_20260101_063000.tar.gz").write_bytes(b"complete")
+        (backups / "notes.partial").write_bytes(b"mine")
+
+        backup_engine.clean_interrupted_backup()
+
+        assert not work.exists()
+        assert sorted(p.name for p in backups.iterdir()) == ["backup_20260101_063000.tar.gz", "notes.partial"]
+        (row,) = self._history(app_tree)
+        assert row[:3] == (trigger, "error", None) and "interrupted" in row[3]
+        assert own_history.call_args.args[:2] == ("backup_status", "Error")
+
+    @pytest.mark.parametrize("module, runner", [("scheduling.scheduler_jobs", "run_backup_job"), ("api.routes_triggers", "bg_execute_backup_run")])
+    def test_a_running_backup_is_an_active_job(self, module, runner):
+        import importlib
+
+        seen = []
+        with patch(f"{module}.run_backup", side_effect=lambda trigger_type: seen.append(scheduler_engine.get_active_jobs())):
+            getattr(importlib.import_module(module), runner)()
+        label = scheduler_engine.job_label("backup_job")
+        assert label in seen[0]
+        assert label not in scheduler_engine.get_active_jobs()
+
+    def test_start_up_does_nothing_without_a_left_over_work_folder(self, app_tree, own_history):
+        with patch("ops.backup_engine._resolve_backup_dir") as resolve:
+            backup_engine.clean_interrupted_backup()
+        resolve.assert_not_called()
+        own_history.assert_not_called()
+        assert self._history(app_tree) == []
+
+
+@pytest.mark.db
 class TestRetentionAndListing:
     def test_enforce_retention_keeps_only_newest(self, tmp_path):
         backup_dir = tmp_path / "backups"

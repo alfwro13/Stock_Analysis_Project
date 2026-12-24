@@ -2650,6 +2650,8 @@ Scans the data directories exactly as `MaintenanceEngine.garbage_collect_files()
 
 Triggers an Automated Backup as a background task using the currently saved `SCHEDULING.BACKUP` config (location, components, retention). Returns immediately; the result (success/error, archive size) is dispatched via the Notification Router (`backup_status` source) and recorded in `backup_history`.
 
+A scheduled or manual run is listed under Active Jobs as "Automated Backup", so a normal restart is refused until it ends. Runs are serialised. The archive is written as `backup_YYYYMMDD_HHMMSS.tar.gz.partial` and renamed once complete and hashed; the next run deletes any leftover `.partial` file. When the service stops during a backup, the next start removes the leftover work folder and `.partial` file, records an `error` row in `backup_history` and sends a `backup_status` Error.
+
 **Request body:** none
 
 **Response**
@@ -2683,7 +2685,7 @@ Returns the most recent backup run plus the list of archives currently stored at
 }
 ```
 
-Only names matching `backup_YYYYMMDD_HHMMSS.tar.gz` that are regular files (not symlinks) are listed, counted for retention or restorable. `hash_recorded` is `false` for an archive with no SHA-256 in `backup_history` (made before checksums were recorded, or on a rebuilt host); restoring it needs `trust_unhashed`. `last_backup` ignores `adopted` rows (see restore below).
+Only names matching `backup_YYYYMMDD_HHMMSS.tar.gz` that are regular files (not symlinks) are listed, counted for retention or restorable, so an unfinished `.partial` archive is none of these. `hash_recorded` is `false` for an archive with no SHA-256 in `backup_history` (made before checksums were recorded, or on a rebuilt host); restoring it needs `trust_unhashed`. `last_backup` ignores `adopted` rows (see restore below).
 
 ---
 
@@ -2716,7 +2718,7 @@ Members are extracted with `filter="data"`. `data/analysis.db-wal` and `-shm` ar
 
 Scheduled job firing is paused for the whole restore and resumed afterward, whatever the outcome. If a job is already running (the Active Jobs list, or a run that has started but not yet reached it), or another restore is running, nothing is touched and the response is `409` with `status: "busy"` and a `message` naming the running job(s), the same shape as `POST /api/system/restart`: a running job holds connections to the database file being replaced and would lose its later writes. The running-jobs check and the start of the restore happen under one lock, so no job can start between them. For the whole restore every manual job trigger (`409`, see *Job already running*), `POST /api/system/restart` and `POST /api/system/force-restart` (`409`) are refused, and a scheduled firing that was already submitted is dropped with a warning in the log. Three more guards cover the work that does not go through `run_manual_job`:
 
-- **A queued restart.** `POST /api/system/restart` and `POST /api/system/force-restart` register the restart (`scheduling.scheduler_engine.claim_restart()`) under the same lock as the restore claim, and the registration lasts until the restart signals shutdown or its dependency install fails. While one is registered the restore answers `409` naming "Service restart", so a restart queued before the restore (including a dependency install of up to 30 minutes) cannot kill the process mid-restore. A restart requested during a restore is answered `409` (above).
+- **A queued restart.** `POST /api/system/restart` and `POST /api/system/force-restart` register the restart (`scheduling.scheduler_engine.claim_restart()`) under the same lock as the restore claim, and the registration lasts until the restart signals shutdown, its dependency install fails or it is postponed for a running job. While one is registered the restore answers `409` naming "Service restart", so a restart queued before the restore (including a dependency install of up to 30 minutes) cannot kill the process mid-restore. A restart requested during a restore is answered `409` (above).
 - **MCP writes.** While an MCP change, a Talk message send, a research row insert or a research ticker refresh is in progress (`scheduling.scheduler_engine.mcp_write_claim()`, checked under the same lock), the restore answers `409` naming "MCP Server write". Those MCP calls in turn refuse with "A restore is in progress; try again later." while a restore runs.
 - **State-changing requests.** For the whole restore every non-`GET` request under the Built-in Accounts routes (`/api/accounts/*`, including the Home Assistant `POST /api/accounts/refresh-now` and `POST /api/accounts/holding-price-limit`), `POST /api/watchlist/add` and `POST /api/strategy-backtester/run` is answered `409` with `status: "busy"` and the restore-in-progress message, before anything is written or queued (`api.deps.refuse_writes_during_restore`). A change accepted then would be written to the database about to be replaced. `GET` requests are served.
 - **Database connections.** The restore holds new connections at a gate and waits up to 30 s for the open ones (web requests, cache-refresh workers, tasks queued earlier) to close, before it extracts any file. If they stay open the response is `409` with `status: "busy"`, a fixed `message` ("the dashboard still has database connections open") and no live file changed; retry shortly. A request that opens a connection while the gate is closed waits, up to 60 s, and then fails with a fixed error. See *Database File Swap Gate* in `db_schema_and_architecture.md`.
@@ -2968,7 +2970,7 @@ Returns HTTP **404** when `job_id` is not present in the scheduler manifest.
 
 ### `GET /api/system/active-jobs`
 
-Returns a snapshot of all scheduler jobs that are currently executing. The registry is updated in-memory by each job function; it is cleared on restart.
+Returns a snapshot of the jobs registered in Active Jobs. The registry is updated in-memory by each job function; it is cleared on restart. A tracked job run that is not registered there still blocks a restart (see `POST /api/system/restart`), so a restart can be refused while `active_jobs` is empty.
 
 **Response**
 
@@ -2992,7 +2994,7 @@ Returns a snapshot of all scheduler jobs that are currently executing. The regis
 }
 ```
 
-`active_jobs` is an empty object `{}` when the server is idle. Timestamps are UTC ISO-8601 strings representing when each job started. `active_job_avg_sec` has the same keys and gives each running job's average duration in seconds — the mean of its last 20 successful runs, the same `avg_duration_sec` the Workflow Monitor shows — or `null` when the job has no successful run on record and for a manual universe Quant Scan (`Weekend Universe Routine (Quant Scan step)`); the Settings **Active processes** list shows it beside the running time. `restart_pending` is `true` when the git commit currently checked out on disk differs from the commit the running process started on (recorded at startup) — an update was pulled, by the Settings button or manually, but the service has not been restarted. It is computed on every call, so it survives a second "Pull Latest" click that reports "Already up to date", and it is `false` whenever either commit cannot be read. The Settings page uses it to show the "Restart pending" banner in System Updates & Power. `requirements_changed_pending` is `true` when the last `POST /api/system/git-pull` changed `requirements.lock` (an in-memory flag) **or** an installed package differs from a `requirements.lock` pin (transitive packages included) — the Settings page polls this endpoint every 30 seconds to display a live status indicator and the "dependencies will be reinstalled on restart" warning banner. `dependency_install.state` is `idle`, `running` (pip is installing), `failed` (the restart was cancelled; `command` is the interpreter-based command to run by hand) or `restarting` (pip succeeded); `command` is `null` until an installation has been attempted in this process. `model_library_changes` is a list of pending `{package, from_version, to_version}` entries, one per model library (scikit-learn, XGBoost) whose pin a pull changed since the last restart, keeping the earliest `from_version` per package; it is empty when none is pending, and the banner lists each library and adds the automatic retraining timing. `scheduled_dependency_update` is `null` or `{scheduled_for, changes}` (display time and a text such as `scikit-learn 1.0.0 → 1.1.0`) while a Scheduled Dependency Update is planned; Settings shows it as a banner with an Apply now button (`POST /api/system/git-pull?apply_now=true`).
+`active_jobs` is an empty object `{}` when the server is idle. Timestamps are UTC ISO-8601 strings representing when each job started. `active_job_avg_sec` has the same keys and gives each running job's average duration in seconds — the mean of its last 20 successful runs, the same `avg_duration_sec` the Workflow Monitor shows — or `null` when the job has no successful run on record and for a manual universe Quant Scan (`Weekend Universe Routine (Quant Scan step)`); the Settings **Active processes** list shows it beside the running time. `restart_pending` is `true` when the git commit currently checked out on disk differs from the commit the running process started on (recorded at startup) — an update was pulled, by the Settings button or manually, but the service has not been restarted. It is computed on every call, so it survives a second "Pull Latest" click that reports "Already up to date", and it is `false` whenever either commit cannot be read. The Settings page uses it to show the "Restart pending" banner in System Updates & Power. `requirements_changed_pending` is `true` when the last `POST /api/system/git-pull` changed `requirements.lock` (an in-memory flag) **or** an installed package differs from a `requirements.lock` pin (transitive packages included) — the Settings page polls this endpoint every 30 seconds to display a live status indicator and the "dependencies will be reinstalled on restart" warning banner. `dependency_install.state` is `idle`, `running` (pip is installing), `failed` (the restart was cancelled; `command` is the interpreter-based command to run by hand), `restarting` (pip succeeded) or `postponed` (a job started before the shutdown signal, so the service was not restarted; the next accepted restart sets it back to `idle`); `command` is `null` until an installation has been attempted in this process. `model_library_changes` is a list of pending `{package, from_version, to_version}` entries, one per model library (scikit-learn, XGBoost) whose pin a pull changed since the last restart, keeping the earliest `from_version` per package; it is empty when none is pending, and the banner lists each library and adds the automatic retraining timing. `scheduled_dependency_update` is `null` or `{scheduled_for, changes}` (display time and a text such as `scikit-learn 1.0.0 → 1.1.0`) while a Scheduled Dependency Update is planned; Settings shows it as a banner with an Apply now button (`POST /api/system/git-pull?apply_now=true`).
 
 ---
 
@@ -3004,7 +3006,7 @@ Sends a `SIGTERM` to the running process after a 2-second delay, triggering a gr
 
 Only one installation runs at a time: while one is running a second restart request returns HTTP **409** (`status: "busy"`). If pip fails or times out the service is **not** restarted, the pending state is kept (the Settings banner stays), and a `system_update_status` Error notification carries the exact interpreter-based command to run by hand in a shell on the server; run it, then restart the service. Progress and the failure command are exposed as `dependency_install` on `GET /api/system/active-jobs`; pip's own output is never part of that response — it goes to the application log and the Error notification only.
 
-Returns HTTP **409** if any scheduler jobs are currently running (see `GET /api/system/active-jobs`), with a message listing the active processes. In that case the restart is not initiated. It also returns **409** while a backup restore is running (`A backup restore is in progress. ...`), because a kill mid-restore can leave `data/` half restored. The reverse also holds: once the restart is accepted, a `POST /api/backup/restore` answers `409` until the restart has signalled shutdown or its dependency install has failed.
+Returns HTTP **409** while any tracked job runs, whether or not it is listed under Active Jobs, with a message naming the running job(s). In that case the restart is not initiated. A job on an untracked thread (Freetrade Data Enrichment) does not block. The check is repeated right before the shutdown signal, because a job can start while dependencies install: if one is running, the service is not restarted, `dependency_install.state` becomes `postponed` and a `system_update_status` Warning is sent (the Settings page also says so when it is waiting on a dependency install). It also returns **409** while a backup restore is running (`A backup restore is in progress. ...`), because a kill mid-restore can leave `data/` half restored. The reverse also holds: once the restart is accepted, a `POST /api/backup/restore` answers `409` until the restart has signalled shutdown, its dependency install has failed or it is postponed.
 
 **Requires:** a password step-up (see `POST /api/step-up`).
 
@@ -3044,7 +3046,7 @@ Returns HTTP **409** if any scheduler jobs are currently running (see `GET /api/
 ```json
 {
   "status": "busy",
-  "message": "Cannot restart: Global Model Training (Walk-Forward) is currently running. Please wait for it to complete and try again."
+  "message": "Cannot restart: Global Model Training (Walk-Forward) is currently running. Wait for it to finish, or use Force Restart to cut it off."
 }
 ```
 
@@ -3052,7 +3054,7 @@ Returns HTTP **409** if any scheduler jobs are currently running (see `GET /api/
 
 ### `POST /api/system/force-restart`
 
-Identical to `POST /api/system/restart` except it skips the active-jobs check — it shares the same `execute_restart()` background task, so the same dependency-reinstall-before-shutdown behavior, single-installation lock, `installing` flag and abort-on-failure rule apply here too. Used by the Settings UI to restart even while a scheduler job is running. It is still refused with HTTP **409** while a backup restore is running.
+Identical to `POST /api/system/restart` except it skips both running-job checks — it shares the same `execute_restart()` background task, so the same dependency-reinstall-before-shutdown behavior, single-installation lock, `installing` flag and abort-on-failure rule apply here too. Used by the Settings UI to restart even while a scheduler job is running. It is still refused with HTTP **409** while a backup restore is running.
 
 **Requires:** a password step-up (see `POST /api/step-up`).
 
@@ -3279,7 +3281,7 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `GET` | `/api/system/scheduler-jobs/{job_id}/runs` | Latest 20 scheduled/manual executions for a scheduler job |
 | `POST` | `/api/system/git-pull` | Pull latest code from git; restarts the service after a pull that changed code. A pull that changes scikit-learn or XGBoost is planned as a Scheduled Dependency Update instead (`?apply_now=true` pulls at once) |
 | `POST` | `/api/system/restart` | Graceful application restart (409 if jobs running or a backup restore is running) |
-| `POST` | `/api/system/force-restart` | Graceful application restart, skips active-jobs check (409 during a backup restore) |
+| `POST` | `/api/system/force-restart` | Graceful application restart, skips the running-job checks (409 during a backup restore) |
 | `POST` | `/api/test-sentiment-alert` | Test Nextcloud sentiment alert |
 | `POST` | `/api/test-earnings-alert` | Test Nextcloud earnings alert |
 | `POST` | `/api/test-insider-alert` | Test Nextcloud insider alert |

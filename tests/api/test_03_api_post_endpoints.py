@@ -2224,6 +2224,50 @@ def test_execute_restart_releases_the_restart_claim_when_pip_fails(restart_env):
         assert running == {}
 
 
+@pytest.fixture
+def running_backup():
+    """The Automated Backup as a tracked run that is not in Active Jobs."""
+    from scheduling import scheduler_engine
+
+    with patch.dict(scheduler_engine._active_jobs, clear=True), patch.dict(scheduler_engine._active_job_ids, clear=True), \
+            patch.dict(scheduler_engine._running_job_runs, {"backup_job": 1}, clear=True):
+        yield scheduler_engine.job_label("backup_job")
+
+
+def test_restart_is_refused_while_a_job_outside_active_jobs_runs(client, step_up_headers, restart_env, running_backup):
+    with patch("api.routes_system.execute_restart", new=AsyncMock()) as restart:
+        response = client.post("/api/system/restart", headers=step_up_headers)
+    assert response.status_code == 409
+    assert running_backup in response.json()["message"]
+    restart.assert_not_called()
+
+
+def test_git_pull_does_not_restart_while_a_job_outside_active_jobs_runs(client, step_up_headers, restart_env, running_backup):
+    with patch("api.routes_system.execute_restart", new=AsyncMock()) as restart:
+        with patch("api.routes_system.subprocess.run", side_effect=_pull_diff("main.py\n")):
+            body = _json(client.post("/api/system/git-pull", headers=step_up_headers))
+    assert body["restarting"] is False
+    assert running_backup in body["message"]
+    restart.assert_not_called()
+
+
+def test_force_restart_bypasses_a_running_job(client, step_up_headers, restart_env, running_backup):
+    with patch("api.routes_system.execute_restart", new=AsyncMock()) as restart:
+        assert client.post("/api/system/force-restart", headers=step_up_headers).status_code == 200
+    restart.assert_called_once_with(True)
+
+
+def test_execute_restart_is_postponed_when_a_job_started_meanwhile(restart_env, running_backup):
+    from scheduling import scheduler_engine
+
+    assert scheduler_engine.claim_restart()
+    _, mock_notify, mock_kill = _run_execute_restart(restart_env)
+    mock_kill.assert_not_called()
+    assert restart_env._dependency_install["state"] == "postponed"
+    assert running_backup in mock_notify.call_args.args[2]
+    assert scheduler_engine._pending_restarts == 0
+
+
 def test_execute_restart_skips_pip_install_when_not_pending(restart_env):
     """execute_restart() must not touch pip when nothing is pending and installed packages match requirements.lock."""
     mock_run, mock_notify, mock_kill = _run_execute_restart(restart_env)

@@ -259,9 +259,12 @@ def run_maintenance_engine():
         record_job_run('maintenance_job')
 
 def run_backup_job():
+    name = job_label("backup_job")
+    _mark_job_started(name)
     try:
         run_backup(trigger_type="scheduled")
     finally:
+        _mark_job_done(name)
         record_job_run('backup_job')
 
 def run_account_value_snapshot(scheduled: bool = True):
@@ -337,14 +340,14 @@ def run_scheduled_dependency_update():
     from api.routes_system import git_pull_update  # api imports scheduling.scheduler_engine, which imports this module
     from constants import SCHEDULED_UPDATE_RETRY_SEC
     from ops import dependency_update
-    from scheduling.scheduler_engine import get_active_jobs
+    from scheduling.scheduler_engine import jobs_blocking_restart
 
     plan = dependency_update.pending()
     if plan is None:
         return
     tasks = BackgroundTasks()
     try:
-        active = get_active_jobs()
+        active = jobs_blocking_restart()
         if active:
             retry_at = datetime.now(timezone.utc) + timedelta(seconds=SCHEDULED_UPDATE_RETRY_SEC)
             dependency_update.schedule(plan["changes"], retry_at)

@@ -30,6 +30,7 @@ from auth import COOKIE_NAME, cookie_secure, verify_session_token, verify_embed_
 from api.routes import limiter
 from db.database import init_db
 from markets.live_price_stream import STREAM
+from ops.backup_engine import clean_interrupted_backup
 from scheduling.scheduler_engine import start_scheduler, shutdown_scheduler, reload_scheduler, resume_interrupted_scans, start_model_compatibility_guard
 from log_config import configure_console_logging, configure_file_logging, uvicorn_log_config
 from utils import _request_counts, _request_stages, harden_runtime_permissions
@@ -234,6 +235,7 @@ async def lifespan(app: FastAPI):
     gc.set_threshold(GC_GEN0_THRESHOLD, GC_GEN1_THRESHOLD, GC_GEN2_THRESHOLD)
     logger.info("gc_tuned frozen_objects=%d thresholds=%d,%d,%d", gc.get_freeze_count(), GC_GEN0_THRESHOLD, GC_GEN1_THRESHOLD, GC_GEN2_THRESHOLD)
     threading.Thread(target=resume_interrupted_scans, daemon=True).start()
+    threading.Thread(target=clean_interrupted_backup, daemon=True).start()
     STREAM.start()
     lag_task = asyncio.create_task(_watch_event_loop_lag())
     try:

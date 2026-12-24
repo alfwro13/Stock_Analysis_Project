@@ -319,6 +319,7 @@ def client():
         patch("main.shutdown_scheduler"),
         patch("main.harden_runtime_permissions"),
         patch("main.resume_interrupted_scans"),
+        patch("main.clean_interrupted_backup"),
         patch("api.routes_accounts.fetch_and_save_pulse"),
         patch("api.routes_system.fetch_and_save_pulse"),
     ):
@@ -366,6 +367,7 @@ def raw_client():
         patch("main.shutdown_scheduler"),
         patch("main.harden_runtime_permissions"),
         patch("main.resume_interrupted_scans"),
+        patch("main.clean_interrupted_backup"),
     ):
         import main as _main_module
         with TestClient(_main_module.app, base_url="http://localhost", raise_server_exceptions=False, follow_redirects=False) as c:

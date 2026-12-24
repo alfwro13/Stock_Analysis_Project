@@ -638,8 +638,8 @@ def _run_dependency_install(command: list[str]) -> str | None:
     return result.stderr[-2000:] or f"pip exited with status {result.returncode}."
 
 
-async def execute_restart():
-    from scheduling.scheduler_engine import release_restart
+async def execute_restart(force: bool = False):
+    from scheduling.scheduler_engine import jobs_blocking_restart, release_restart
     global _requirements_changed_pending
     killing = False
     try:
@@ -667,6 +667,13 @@ async def execute_restart():
             finally:
                 _dependency_install_lock.release()
         await asyncio.sleep(2)
+        # A job can start while the dependencies install or the restart waits its turn.
+        running = [] if force else jobs_blocking_restart()
+        if running:
+            _dependency_install["state"] = "postponed"
+            logger.warning("Restart postponed: %s started before it.", ", ".join(running))
+            notify("system_update_status", "Warning", f"The service was not restarted because {', '.join(running)} started first. Restart it from Settings when the job has finished.", level="warning")
+            return
         killing = True
         os.kill(os.getpid(), signal.SIGTERM)
     finally:
@@ -674,7 +681,7 @@ async def execute_restart():
             release_restart()
 
 
-def _try_queue_restart(background_tasks: BackgroundTasks) -> JSONResponse | None:
+def _try_queue_restart(background_tasks: BackgroundTasks, force: bool = False) -> JSONResponse | None:
     """Queues execute_restart, or returns the 409 that says why it cannot run now."""
     from scheduling.scheduler_engine import claim_restart
     restoring = restore_busy_response()
@@ -687,13 +694,14 @@ def _try_queue_restart(background_tasks: BackgroundTasks) -> JSONResponse | None
         })
     if not claim_restart():
         return restore_busy_response(force=True)
-    background_tasks.add_task(execute_restart)
+    _dependency_install["state"] = "idle"
+    background_tasks.add_task(execute_restart, force)
     return None
 
 
-def _queue_restart(background_tasks: BackgroundTasks, message: str) -> JSONResponse:
+def _queue_restart(background_tasks: BackgroundTasks, message: str, force: bool = False) -> JSONResponse:
     installing = _reinstall_needed()
-    refusal = _try_queue_restart(background_tasks)
+    refusal = _try_queue_restart(background_tasks, force)
     if refusal is not None:
         return refusal
     if installing:
@@ -1597,8 +1605,8 @@ def git_pull_update(background_tasks: BackgroundTasks, apply_now: bool = False):
             message = "Update successful. Please restart the service if required."
         restarting = installing = False
         if any(_pull_needs_restart(path) for path in changed_files):
-            from scheduling.scheduler_engine import get_active_jobs
-            active = get_active_jobs()
+            from scheduling.scheduler_engine import jobs_blocking_restart
+            active = jobs_blocking_restart()
             refusal = None
             if not active:
                 installing = _reinstall_needed()
@@ -1661,20 +1669,20 @@ def get_active_jobs_status():
 
 @system_router.post("/system/restart", dependencies=[Depends(require_step_up)])
 def restart_system(background_tasks: BackgroundTasks):
-    from scheduling.scheduler_engine import get_active_jobs
-    active = get_active_jobs()
+    from scheduling.scheduler_engine import jobs_blocking_restart
+    active = jobs_blocking_restart()
     if active:
-        names = ", ".join(active.keys())
+        names = ", ".join(active)
         return JSONResponse(
             status_code=409,
-            content={"status": "busy", "message": f"Cannot restart: {names} is currently running. Please wait for it to complete and try again."}
+            content={"status": "busy", "message": f"Cannot restart: {names} is currently running. Wait for it to finish, or use Force Restart to cut it off."}
         )
     return _queue_restart(background_tasks, "Restart signal sent. The dashboard will be back online in ~5-10 seconds.")
 
 
 @system_router.post("/system/force-restart", dependencies=[Depends(require_step_up)])
 def force_restart_system(background_tasks: BackgroundTasks):
-    return _queue_restart(background_tasks, "Force restart signal sent. The dashboard will be back online in ~5-10 seconds.")
+    return _queue_restart(background_tasks, "Force restart signal sent. The dashboard will be back online in ~5-10 seconds.", force=True)
 
 
 @system_router.post("/system/terminate-jobs", dependencies=[Depends(require_step_up)])

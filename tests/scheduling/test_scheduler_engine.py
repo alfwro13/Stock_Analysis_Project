@@ -1985,3 +1985,18 @@ class TestLastDueRunEpoch:
         self._schedule(monkeypatch, CronTrigger(month=1, day=1, hour=8, timezone="UTC"))
         assert _sched_module.last_due_run_epoch("due_job", now=now) is None
         assert _sched_module.last_due_run_epoch("unscheduled_job", now=now) is None
+
+
+class TestJobsBlockingRestart:
+    def test_the_job_that_asks_does_not_block_itself_and_other_tracked_runs_do(self):
+        seen = []
+
+        def asking():
+            seen.append(_sched_module.jobs_blocking_restart())
+            run_manual_job("backup_job", lambda: seen.append(_sched_module.jobs_blocking_restart()))
+
+        with patch.object(_sched_module, "_record_job_duration"):
+            run_manual_job("scheduled_dependency_update_job", asking)
+
+        assert seen[0] == []
+        assert _sched_module.job_label("scheduled_dependency_update_job") in seen[1]
