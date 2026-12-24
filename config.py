@@ -253,7 +253,7 @@ DEFAULT_CONFIG = {
         "SYNC_INDICES": {
             "ENABLED": True,
             "INDICES": ["SP500", "FTSE100"],
-            "DAYS": ["sat"],
+            "DAYS": ["fri"],
             "TIME": "21:00"
         },
         "PROFILER_ENGINE": {

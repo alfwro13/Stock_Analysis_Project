@@ -2163,6 +2163,12 @@ class TestDefaultConfig:
         assert macro["DATA_TIME"] < macro["TRAINING_TIME"]
 
     @pytest.mark.config
+    def test_index_members_are_scraped_the_evening_before_the_weekend_universe_routine(self):
+        import config
+        scheduling = config.DEFAULT_CONFIG["SCHEDULING"]
+        assert (scheduling["SYNC_INDICES"]["DAYS"], scheduling["UNIVERSE_ENGINE"]["DAYS"]) == (["fri"], ["sat"])
+
+    @pytest.mark.config
     def test_the_security_switches_are_off_and_deployment_values_empty(self):
         import config
         defaults = config.DEFAULT_CONFIG

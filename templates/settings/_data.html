@@ -109,7 +109,7 @@
 
                 {% set sync_indices = config.SCHEDULING.SYNC_INDICES if config.SCHEDULING.SYNC_INDICES else {} %}
                 {% set active_indices = sync_indices.INDICES if sync_indices.INDICES else ['SP500', 'FTSE100'] %}
-                {% set index_days = sync_indices.DAYS if sync_indices.DAYS else ['sat'] %}
+                {% set index_days = sync_indices.DAYS if sync_indices.DAYS else ['fri'] %}
 
                 <div class="settings-panel border-left-purple">
                     <h4 class="settings-panel-header text-purple">📈 Index Constituents Scraper</h4>
@@ -134,7 +134,7 @@
                     <div class="flex-gap-15 align-end">
                         <div class="form-group mb-0">
                             <label>Execution Time</label>
-                            <input type="time" id="SYNC_INDICES_TIME" class="form-control" value="{{ sync_indices.TIME | default('03:00') }}">
+                            <input type="time" id="SYNC_INDICES_TIME" class="form-control" value="{{ sync_indices.TIME | default('21:00') }}">
                         </div>
                         <button type="button" class="btn btn-primary mt-0" onclick="triggerIndexScrape()">⬇️ Run Scrape Now</button>
                     </div>
