@@ -32,7 +32,7 @@ from db.helpers import local_ticker_scopes, search_local_tickers
 from api.deps import FiniteModel, job_busy_response, limiter, refuse_writes_during_restore, _error_500
 from config import load_config
 from constants import (
-    ACCOUNT_NAME_MAX_CHARS, CSV_IMPORT_MAX_BYTES, CSV_IMPORT_MAX_ROWS, PRICE_CSV_MAX_CHARS,
+    ACCOUNT_NAME_MAX_CHARS, CSV_IMPORT_MAX_BYTES, CSV_IMPORT_MAX_ROWS, HA_REFRESH_WAIT_SECONDS, PRICE_CSV_MAX_CHARS,
     TICKER_QUICK_SEARCH_RESULTS, TICKER_SEARCH_MAX_CHARS,
 )
 from db.database import (
@@ -1049,26 +1049,50 @@ def api_set_holding_price_limit(request: Request, body: HoldingPriceLimitBody):
         return _error_500(e)
 
 
-def _run_refresh_now(tickers: list) -> None:
+_PRICES_NOT_REFRESHED = "Live prices were not refreshed: another price fetch is still running or the dashboard is restarting."
+
+
+def _refresh_fx_and_performance(tickers: list) -> None:
+    from accounts.accounts_engine import native_currencies
+    from helpers.portfolio_service import refresh_fx_rates
+    fx_error = None
     try:
-        fetch_and_save_pulse(tickers)
-        from accounts.accounts_engine import native_currencies
-        from helpers.portfolio_service import refresh_fx_rates
-        fx_error = None
-        try:
-            refresh_fx_rates(native_currencies(tickers).values())
-        except RuntimeError as e:
-            fx_error = e
-        for acc in get_accounts():
-            if acc["account_type"] == "Trading":
-                refresh_performance_cache(acc["id"])
-        if fx_error:
-            raise fx_error
+        refresh_fx_rates(native_currencies(tickers).values())
+    except RuntimeError as e:
+        fx_error = e
+    for acc in get_accounts():
+        if acc["account_type"] == "Trading":
+            refresh_performance_cache(acc["id"])
+    if fx_error:
+        raise fx_error
+
+
+def _notify_refresh_failed(error: Exception) -> None:
+    logger.error("HA refresh-now failed: %s", error)
+    notify("ha_refresh_now_status", "Error", f"Home Assistant refresh-now failed: {error}", level="error")
+
+
+def _run_refresh_now(tickers: list) -> bool:
+    """Refreshes prices, FX rates and account performance. False, with only the prices asked for, when the running price fetch did not end within HA_REFRESH_WAIT_SECONDS."""
+    try:
+        if tickers and not fetch_and_save_pulse(tickers, wait_seconds=HA_REFRESH_WAIT_SECONDS):
+            notify("ha_refresh_now_status", "Warning", f"Home Assistant refresh-now: {_PRICES_NOT_REFRESHED}", level="warning")
+            return False
+        _refresh_fx_and_performance(tickers)
         notify("ha_refresh_now_status", "Success", "Home Assistant refresh-now completed.", level="info")
+        return True
     except Exception as e:
-        logger.error("HA refresh-now failed: %s", e)
-        notify("ha_refresh_now_status", "Error", f"Home Assistant refresh-now failed: {e}", level="error")
+        _notify_refresh_failed(e)
         raise
+
+
+def _finish_refresh_now(tickers: list) -> None:
+    """The FX and performance part after the response: it can wait on the same Yahoo call that held the prices up, past the integration's 30 s limit."""
+    try:
+        _refresh_fx_and_performance(tickers)
+    except Exception as e:
+        _notify_refresh_failed(e)
+    invalidate_portfolio_totals_cache()
 
 
 def _refresh_markets_registry() -> None:
@@ -1090,12 +1114,14 @@ async def api_refresh_now(background_tasks: BackgroundTasks):
     # re-poll just sees the still-stale data it was trying to fix.
     tickers = await run_in_threadpool(held_tickers_lightweight)
     try:
-        await run_in_threadpool(_run_refresh_now, tickers)
+        prices_refreshed = await run_in_threadpool(_run_refresh_now, tickers)
     except Exception as e:
         return _error_500(e)
     invalidate_portfolio_totals_cache()
+    if not prices_refreshed:
+        background_tasks.add_task(_finish_refresh_now, tickers)
     background_tasks.add_task(_refresh_markets_registry)
-    return JSONResponse(content={"status": "success", "message": "Refresh complete."})
+    return JSONResponse(content={"status": "success", "message": "Refresh complete." if prices_refreshed else _PRICES_NOT_REFRESHED})
 
 
 def _require_scraper_account(account_id: int):

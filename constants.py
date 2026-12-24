@@ -115,6 +115,7 @@ RESTART_WAIT_MAX_SEC = 6 * 3600    # and gives up after this long
 SCHEDULED_UPDATE_RETRY_SEC = 600  # wait before trying again when a job is still running at the planned time
 
 CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS = 30  # longest a request or job thread waits on an awaited cache refresh; an unbounded wait on a stuck Yahoo call exhausts the web worker pool (rule 10)
+HA_REFRESH_WAIT_SECONDS = 15  # Home Assistant's Refresh Data waits this long on a running price fetch; the integration ends the call after 30 s in total
 SINGLE_TICKER_REFRESH_WAITS = 2  # Refresh Values waits this many CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS periods on a running price fetch before continuing on stored data
 SINGLE_TICKER_REFRESH_BUDGET_SECONDS = 75  # Refresh Values starts no further step after this, so the synchronous request ends inside the reverse proxy's 90 s read timeout
 
