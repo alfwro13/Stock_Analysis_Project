@@ -16,6 +16,7 @@ from db.database import (
     get_connection, get_watchlist_tickers, get_all_account_tickers, get_mutual_fund_tickers, get_registry_spot_future_tickers,
     get_stock_signal_tickers,
 )
+from db.helpers import average_value_traded
 from daily_history_writer import fetch_daily_history, history_exchange, persist_daily_history, prepare_daily_history, stored_days, write_daily_history
 from markets.gilt_engine import GiltDataService
 from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, yahoo_engine
@@ -164,6 +165,12 @@ class DataEngine:
         written: Set[str] = set()
         unstorable: Set[str] = set()
         gapped: Dict[str, pd.DataFrame] = {}
+        displaced: Set[str] = set()
+        try:
+            value_traded = average_value_traded([t for t in tickers if '.' not in t])
+        except Exception as e:
+            logger.warning('Could not rank universe assets by value traded; the repaired download is not ordered by it: %s', e)
+            value_traded = {}
         pending = tickers
         batch_count = 0
         download_total = write_total = wait_total = 0.0
@@ -192,9 +199,15 @@ class DataEngine:
                                 first = gapped[ticker]
                                 if len(df) > len(first) or (len(df) == len(first) and len(lasting_price_jumps(df["Close"])) < len(lasting_price_jumps(first["Close"]))):
                                     gapped[ticker] = df
-                            elif not repair and len(gapped) < UNIVERSE_HISTORY_MAX_GAP_REPAIRS and (self._lacks_us_sessions(ticker, df) or self._jumps_up(ticker, df)):
+                                continue
+                            if not repair and (self._lacks_us_sessions(ticker, df) or self._jumps_up(ticker, df)):
                                 gapped[ticker] = df
-                            elif persist_daily_history(ticker, df, None):
+                                if len(gapped) <= UNIVERSE_HISTORY_MAX_GAP_REPAIRS:
+                                    continue
+                                ticker = min(gapped, key=lambda t: value_traded.get(t, 0.0))
+                                df = gapped.pop(ticker)
+                                displaced.add(ticker)
+                            if persist_daily_history(ticker, df, None):
                                 written.add(ticker)
                         except Exception as e:
                             unstorable.add(ticker)
@@ -216,6 +229,9 @@ class DataEngine:
                     logger.info('Retrying %s universe assets that came back without history...', len(pending))
             elif attempt == "2" and gapped:
                 logger.info('Asking again with repair for %s universe assets whose history lacks sessions or jumps in price...', len(gapped))
+                not_repaired = displaced - gapped.keys()
+                if not_repaired:
+                    logger.warning('%s more US assets lack sessions or jump in price; only the %s most traded are asked for again.', len(not_repaired), len(gapped))
         for ticker, df in gapped.items():
             try:
                 if persist_daily_history(ticker, df, None):

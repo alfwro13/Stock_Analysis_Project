@@ -37,7 +37,7 @@ OFF_SCALE_RETURN_RATIO = 1.1
 OFF_SCALE_TRADED_BAR_RATIO = 1.25
 # Overlapping closes within this band are the same listing re-adjusted for dividends; outside it (split, unit flip, reissued symbol) they cannot be joined.
 STORED_PREFIX_RATIO_RANGE = (0.9, 1.1)
-# yfinance's repair rebuilds a day Yahoo left out from hourly bars, which misses the closing auction; a stored bar further than this from it is taken for the error the repair corrected.
+# yfinance's repair rebuilds a day Yahoo left out from hourly bars, which misses the closing auction and can miss hours; a stored bar further than this from it is kept only when it fits the days around it at least as well.
 REBUILT_BAR_TOLERANCE = 0.05
 _PRICE_COLUMNS = ("Open", "High", "Low", "Close")
 
@@ -285,6 +285,21 @@ def stored_days(ticker: str) -> set:
         return set()
 
 
+def _fits_neighbours(df: pd.DataFrame, stamp: pd.Timestamp, close: float) -> bool:
+    """True when *close* moves no more between the day before and the day after than the bar df holds for that day; False without both days."""
+    at = df.index.get_loc(stamp)
+    if not 0 < at < len(df) - 1:
+        return False
+    before, held, after = df["Close"].iloc[at - 1:at + 2].to_numpy(float)
+    if not min(before, held, after, close) > 0:
+        return False
+
+    def movement(value: float) -> float:
+        return abs(np.log(value / before)) + abs(np.log(after / value))
+
+    return bool(movement(close) <= movement(held) + 1e-9)
+
+
 def _keep_settled_bars(ticker: str, df: pd.DataFrame, stored: pd.DataFrame, fills: Dict[str, Optional[float]], repaired_days: Sequence[str]) -> pd.DataFrame:
     """Yahoo can leave a finished session out of its answers for every US ticker at once; the stored bar of such a session stays, on the answer's basis, and also replaces the approximate bar yfinance rebuilt for it. A stored bar on a day without a session is not kept, so a phantom bar Yahoo withdraws still goes."""
     days, answer_days, repaired = iso_days(stored), iso_days(df), set(repaired_days)
@@ -315,7 +330,8 @@ def _keep_settled_bars(ticker: str, df: pd.DataFrame, stored: pd.DataFrame, fill
         row = candidates.loc[[stamp], [c for c in df.columns if c in candidates.columns]].copy()
         scale_prices(row, row.index, ratio)
         if stamp in df.index:
-            if abs(float(row["Close"].iloc[0]) / float(df.at[stamp, "Close"]) - 1) > REBUILT_BAR_TOLERANCE:
+            close = float(row["Close"].iloc[0])
+            if abs(close / float(df.at[stamp, "Close"]) - 1) > REBUILT_BAR_TOLERANCE and not _fits_neighbours(df, stamp, close):
                 continue
             if DAILY_DIVIDEND_COLUMN in df.columns:
                 row[DAILY_DIVIDEND_COLUMN] = df.at[stamp, DAILY_DIVIDEND_COLUMN]

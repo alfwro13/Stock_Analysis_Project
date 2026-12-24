@@ -3,7 +3,7 @@ import logging
 import re
 from datetime import date as _Date, datetime, timedelta, timezone
 from functools import lru_cache
-from typing import Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional
 
 from config import load_config
 from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
@@ -79,6 +79,25 @@ def ml_fresh_cutoff_date(today: _Date) -> _Date:
 def report_quant_fresh_since() -> str:
     """ISO date: a ticker whose newest quant_signals row is older is left out of the screener and reports (Quant Scan stopped scoring it, e.g. under QUANT_SCAN_MIN_BARS bars)."""
     return trading_day_cutoff_date(datetime.now(timezone.utc).date(), REPORT_QUANT_MAX_AGE_TRADING_DAYS).isoformat()
+
+
+def average_value_traded(tickers: List[str]) -> Dict[str, float]:
+    """Mean close x volume of each ticker's quant_signals rows of the last 60 days, in its own currency; a ticker without such rows is left out."""
+    values: Dict[str, float] = {}
+    conn = None
+    try:
+        conn = get_connection()
+        for i in range(0, len(tickers), _LIQUIDITY_CHUNK):
+            chunk = tickers[i:i + _LIQUIDITY_CHUNK]
+            values.update(conn.execute(
+                "SELECT ticker, AVG(close_price * volume) AS value FROM quant_signals "
+                f"WHERE date >= date('now', '-60 days') AND ticker IN ({','.join('?' * len(chunk))}) "
+                "GROUP BY ticker HAVING value IS NOT NULL", chunk,
+            ).fetchall())
+    finally:
+        if conn:
+            conn.close()
+    return values
 
 
 def report_liquid_tickers(rows: List[dict], since: str) -> set:
