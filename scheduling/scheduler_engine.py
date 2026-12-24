@@ -3,6 +3,7 @@ import contextlib as _contextlib
 import copy as _copy
 import functools as _functools
 import threading as _threading
+import time as _time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -17,7 +18,7 @@ from config import load_config
 import time_engine
 from notifications.notification_engine import notify, set_job_source, clear_job_source, current_job_source, SCHEDULER_STATUS_SOURCE
 import memory_helpers
-from constants import MEMORY_SAMPLE_INTERVAL_MINUTES, SCHEDULER_RUN_HISTORY_LIMIT
+from constants import JOB_HANG_DURATION_FACTOR, JOB_HANG_MIN_SECONDS, MEMORY_SAMPLE_INTERVAL_MINUTES, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_accounts, get_connection, get_etf_predictor_configs, replaying_deferred_write, write_or_defer
 from db.account_reminders import get_reminders
 from db.helpers import refresh_job_average_duration
@@ -49,6 +50,7 @@ scheduler.add_job = _tracked_add_job
 _active_jobs: dict[str, str] = {}
 _active_job_ids: dict[str, str] = {}
 _running_job_runs: dict[str, int] = {}
+_running_job_since: dict[str, float] = {}
 _restore_in_progress = False
 _pending_restarts = 0
 _mcp_writes = 0
@@ -89,6 +91,18 @@ def jobs_blocking_restart() -> list[str]:
 def is_job_running(job_id: str) -> bool:
     with _active_jobs_lock:
         return _running_job_runs.get(job_id, 0) > 0
+
+def running_job_overdue(job_id: str, now: float) -> bool:
+    """True when the run in progress has lasted so long that it probably hangs: over JOB_HANG_DURATION_FACTOR times the job's average, and at least JOB_HANG_MIN_SECONDS."""
+    with _active_jobs_lock:
+        since = _running_job_since.get(job_id)
+    if since is None:
+        return False
+    elapsed = now - since
+    if elapsed <= JOB_HANG_MIN_SECONDS:
+        return False
+    average = get_all_job_last_runs().get(job_id, {}).get("avg_duration_sec") or 0
+    return elapsed > JOB_HANG_DURATION_FACTOR * average
 
 def restore_in_progress() -> bool:
     with _active_jobs_lock:
@@ -359,6 +373,7 @@ def _run_tracked_job(job_id: str, trigger_source: str, fn, *args, **kwargs):
         already_running = _running_job_runs.get(job_id, 0) > 0
         if not restoring and not (already_running and trigger_source == "manual"):
             _running_job_runs[job_id] = _running_job_runs.get(job_id, 0) + 1
+            _running_job_since.setdefault(job_id, _time.time())
     if restoring:
         logger.warning("Run of %s skipped: a backup restore is in progress.", job_id)
         return None
@@ -397,6 +412,7 @@ def _run_tracked_job(job_id: str, trigger_source: str, fn, *args, **kwargs):
                 _running_job_runs[job_id] = remaining
             else:
                 _running_job_runs.pop(job_id, None)
+                _running_job_since.pop(job_id, None)
         if rss_before is not None:
             memory_helpers.log_job_memory(job_id, rss_before, (finished - started).total_seconds())
     for start_chained in context["chained"]:
