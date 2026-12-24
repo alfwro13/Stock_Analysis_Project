@@ -67,7 +67,7 @@ An overview only: the links lead to the full documentation, and the in-app Gloss
 * **[Freetrade Broker Integration](assets/freetrade.md)** — flags which tickers Freetrade offers, with optional **Freetrade Data Enrichment**.
 * **Backup & Recovery** — scheduled archives to a local folder or [NFS share](assets/nfs_backup_setup.md), with checksum-verified restore.
 * **Crash-Proof Local Storage & Maintenance** — SQLite and Parquet storage with weekly pruning.
-* **[System Configuration Check, Fundamentals Freshness and Process Memory Telemetry](assets/settings_guide.md#system-diagnostics)** — daily configuration checks, data age and memory use.
+* **[System Configuration Check, Data Providers & Connectors, Fundamentals Freshness and Process Memory Telemetry](assets/settings_guide.md#system-diagnostics)** — daily configuration checks, the health of every outside service with a warning when one fails or goes quiet, data age and memory use.
 * **Mobile-Responsive UI** — every page works on a desktop and a phone; all front-end libraries are served locally, without a CDN.
 
 ## **🚀 Installation & Setup**

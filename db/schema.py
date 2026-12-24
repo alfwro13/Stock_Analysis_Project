@@ -1817,7 +1817,10 @@ def init_db() -> None:
                 reason               TEXT,
                 consecutive_refusals INTEGER NOT NULL DEFAULT 0,
                 auth_failed_at       TEXT,
-                last_success_at      TEXT
+                last_success_at      TEXT,
+                consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                last_failure_at      TEXT,
+                last_failure         TEXT
             )
         ''')
         cursor.execute('''
@@ -2635,6 +2638,16 @@ def migrate_db(conn, cursor) -> None:
         except Exception as e:
             logger.error("[MIGRATION ERROR] Failed on data_source_call_log.rows: %s", e)
 
+    cursor.execute("PRAGMA table_info(data_source_state)")
+    state_columns = {info['name'] for info in cursor.fetchall()}
+    for state_col, state_type in (("consecutive_failures", "INTEGER NOT NULL DEFAULT 0"), ("last_failure_at", "TEXT"), ("last_failure", "TEXT")):
+        if state_columns and state_col not in state_columns:
+            try:
+                logger.info("[MIGRATION] Adding column: %s to data_source_state...", state_col)
+                cursor.execute(f"ALTER TABLE data_source_state ADD COLUMN {state_col} {state_type}")
+            except Exception as e:
+                logger.error("[MIGRATION ERROR] Failed on data_source_state.%s: %s", state_col, e)
+
     try:
         cursor.execute("PRAGMA table_info(intraday_volume_coverage)")
         if 'dispersion' not in {info['name'] for info in cursor.fetchall()}:
@@ -3365,7 +3378,10 @@ def migrate_db(conn, cursor) -> None:
                 reason               TEXT,
                 consecutive_refusals INTEGER NOT NULL DEFAULT 0,
                 auth_failed_at       TEXT,
-                last_success_at      TEXT
+                last_success_at      TEXT,
+                consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                last_failure_at      TEXT,
+                last_failure         TEXT
             )
         """)
         cursor.execute("""

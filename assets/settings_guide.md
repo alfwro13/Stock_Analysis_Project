@@ -44,7 +44,7 @@ The Google News Fetcher follows the same setting; in dual mode a refusal pauses 
 
 The Data Sources card lists Yahoo Finance (always on), Finviz and LSE Data (London Strategic Edge); all are on by default, and LSE Data does nothing until an API key is saved. How the sources work together internally is in [Data Sources Layer](system_architecture.md#8-data-sources-layer-data_sources).
 
-**Health and limits.** Each source shows its health (ok, disabled, no API key, API key refused, or cooling down with the reason), the last success and the calls, ok, failed and rate-limited calls of the last 24 hours (for LSE Data also the vendor rows of the last 24 hours and of the current UTC day). It has an Enabled switch, limits (calls per minute, rows per day, concurrent downloads) and, where needed, an API key field with a test button. A **Data Source Health Warning** is sent once per problem of Finviz or LSE Data (a refusal that starts a cooldown, a refused API key, a changed Finviz page layout) and again only after the source has recovered.
+**Health and limits.** Each source shows its health (ok, disabled, no API key, API key refused, or cooling down with the reason), the last success and the calls, ok, failed and rate-limited calls of the last 24 hours (for LSE Data also the vendor rows of the last 24 hours and of the current UTC day). It has an Enabled switch, limits (calls per minute, rows per day, concurrent downloads) and, where needed, an API key field with a test button. A **Data Source Health Warning** is sent once per problem (three failed calls in a row, ten for Yahoo Finance, an answer in an unexpected format, no answer for longer than the provider's schedule allows, and for Finviz or LSE Data a refusal that starts a cooldown, a refused API key or a changed Finviz page layout) and again only after the provider has recovered, which one notice reports. All outside services are listed under [System Diagnostics](#system-diagnostics).
 
 **Usage.** A table for the past 8 days shows daily requests, interface breakdown, and rate-limited and failed calls per source. For Yahoo Finance it also counts errors the `yfinance` library logs without raising an exception. Click a row to open the **Data Sources API Usage** page, which breaks the day into 15-minute intervals by the scheduled job running at the time, or "Manual / On-Demand" for calls triggered by browsing.
 
@@ -121,8 +121,8 @@ How the lock file and automated dependency pull requests work is in the [Depende
 
 ## System Diagnostics
 
-* **System Configuration Check** checks the scheduling and ML training setup daily and on every Settings page load; problems show in a banner at the top of Settings.
-* **Data Sources** repeats the health of each source.
+* **System Configuration Check** checks the scheduling and ML training setup daily and on every Settings page load, and once a day looks for overdue data providers; problems show in a banner at the top of Settings.
+* **Data Providers & Connectors** lists every outside service the app calls, with its state, last success, calls of the last 24 hours and last problem.
 * **Fundamentals Freshness** shows how old the stored Yahoo fundamentals are for Portfolio, Watchlist and the index universe, which tickers need attention, and how the last refresh went. A warning fires when ten or more are overdue, expired or missing.
 * **Process Memory Telemetry** logs the dashboard's memory use every 15 minutes and around any slow or memory-hungry job. See [Process memory telemetry](system_architecture.md#process-memory-telemetry).
 * **Request timing:** the main pages expose stage durations in the `Server-Timing` header, and slow requests are logged without tickers or financial values. See [Request latency diagnostics](system_architecture.md#request-latency-diagnostics).

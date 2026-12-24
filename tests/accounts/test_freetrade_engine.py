@@ -624,6 +624,14 @@ class TestEnrichFreetradeInstruments:
         assert fetch.call_count == 1
         assert _row("ZZENS1")["freetrade_enriched_at"] is None
 
+    @pytest.mark.parametrize("http_status, outcome, problem", [(404, "ok", None), (500, "failed", "HTTP 500")])
+    def test_the_instrument_page_request_records_its_outcome(self, no_priority, provider_calls, http_status, outcome, problem):
+        _seed("ZZENOUT")
+        with patch("accounts.freetrade_engine.enrichment_queue", return_value=["ZZENOUT"]), \
+             patch("accounts.freetrade_engine.fetch_body", side_effect=_http_error(http_status)):
+            ft.enrich_freetrade_instruments({"ZZENOUT": ("US", "ZZENOUT")}, batch_size=10)
+        assert [(c.source, c.status, c.dataset, c.problem) for c in provider_calls] == [("freetrade", outcome, "instrument_page", problem)]
+
     def test_404_is_stamped_missing_and_not_a_failure(self, no_priority):
         _seed("ZZEN404")
         _seed("ZZEN200")
@@ -886,3 +894,12 @@ class TestEnrichmentBreakdown:
         with patch("accounts.freetrade_engine.load_config", return_value=self._cfg(**over)):
             b = ft.enrichment_breakdown()
         assert b["days_to_clear"] is None and b["runs_to_clear"] == 2
+
+
+class TestProviderOutcomes:
+    def test_sitemap_with_and_without_instruments(self, provider_calls):
+        with patch("accounts.freetrade_engine.fetch_body", return_value=_sitemap(("US", "ZZFTA"))):
+            ft._fetch_sitemap()
+        with patch("accounts.freetrade_engine.fetch_body", return_value="<urlset></urlset>"), pytest.raises(RuntimeError):
+            ft._fetch_sitemap()
+        assert [(c.source, c.status, c.dataset, c.format_changed) for c in provider_calls] == [("freetrade", "ok", "sitemap", False), ("freetrade", "failed", "sitemap", True)]

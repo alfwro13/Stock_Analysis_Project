@@ -4,6 +4,7 @@ import requests
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
+from data_sources.providers import watch
 import time_engine
 from db.database import get_connection
 from notifications.notification_engine import notify
@@ -107,9 +108,12 @@ def fetch_auctions(start: str, end: str) -> list[dict]:
         "endDate": f"{end}T00:00:00",
         "dateFieldName": "competitiveAuctionCloseDate",
     }
-    resp = requests.get(_API_BASE, params=params, timeout=30)
-    resp.raise_for_status()
-    data = resp.json()
+    with watch("treasury_direct") as call:
+        resp = requests.get(_API_BASE, params=params, timeout=30)
+        resp.raise_for_status()
+        data = resp.json()
+        if not isinstance(data, list):
+            call.bad_format("no list of auctions")
     return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
 
 

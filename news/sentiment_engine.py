@@ -29,6 +29,7 @@ from config import (
     NEXTCLOUD_URL, BOT_USERNAME, APP_PASSWORD, CONVERSATION_TOKEN,
     HISTORICAL_DIR
 )
+from data_sources.providers import watch
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +52,13 @@ def fetch_fear_greed_data(start_date_str: str) -> pd.DataFrame:
     base_url = "https://production.dataviz.cnn.io/index/fearandgreed/graphdata/"
     headers = {'User-Agent': _UA.random}
     try:
-        r = requests.get(base_url + start_date_str, headers=headers, timeout=15)
-        r.raise_for_status()
-        data = r.json()
-        fng_list = data['fear_and_greed_historical']['data']
-        fng_df = pd.DataFrame(fng_list)
-        fng_df['Date'] = pd.to_datetime(fng_df['x'], unit='ms').dt.date
+        with watch("cnn_fear_greed"):
+            r = requests.get(base_url + start_date_str, headers=headers, timeout=15)
+            r.raise_for_status()
+            data = r.json()
+            fng_list = data['fear_and_greed_historical']['data']
+            fng_df = pd.DataFrame(fng_list)
+            fng_df['Date'] = pd.to_datetime(fng_df['x'], unit='ms').dt.date
         fng_df = fng_df.rename(columns={'y': 'Fear_Greed_Index'})
         fng_df = fng_df[['Date', 'Fear_Greed_Index']]
         fng_df.set_index('Date', inplace=True)

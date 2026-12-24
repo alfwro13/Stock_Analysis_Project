@@ -9,6 +9,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from typing import Dict, List, Optional, Tuple
 
+from data_sources.providers import watch
 from db.database import get_connection, init_db
 import time_engine
 from log_config import redact_secrets
@@ -145,10 +146,13 @@ def fetch_fred_api(session: requests.Session, series_id: str, start_date: dateti
     }
     
     try:
-        response = session.get(url, params=params, timeout=15)
-        response.raise_for_status()
-        data = response.json()
-        
+        with watch("fred", series_id) as call:
+            response = session.get(url, params=params, timeout=15)
+            response.raise_for_status()
+            data = response.json()
+            if 'observations' not in data:
+                call.bad_format("no observations list")
+
         if 'observations' not in data or not data['observations']:
             return pd.DataFrame()
             
@@ -191,9 +195,13 @@ def fetch_fred_vintages(session: requests.Session, series_id: str, freq: str, ob
         "realtime_end": "9999-12-31",
     }
     try:
-        response = session.get("https://api.stlouisfed.org/fred/series/observations", params=params, timeout=30)
-        response.raise_for_status()
-        observations = response.json().get("observations") or []
+        with watch("fred", series_id) as call:
+            response = session.get("https://api.stlouisfed.org/fred/series/observations", params=params, timeout=30)
+            response.raise_for_status()
+            answer = response.json()
+            if "observations" not in answer:
+                call.bad_format("no observations list")
+        observations = answer.get("observations") or []
     except Exception as e:
         logger.error("Failed to fetch FRED %s vintages: %s", series_id, redact_secrets(str(e)))
         return []
@@ -216,14 +224,18 @@ def fetch_boe_data(session: requests.Session, series_code: str, start_date: date
     )
 
     try:
-        response = session.get(url, timeout=30)
-        response.raise_for_status()
+        with watch("boe", series_code) as call:
+            response = session.get(url, timeout=30)
+            response.raise_for_status()
 
-        if "<html" in response.text.lower():
-            logger.error("BoE returned HTML instead of CSV for %s.", series_code)
-            return pd.DataFrame()
+            if "<html" in response.text.lower():
+                call.bad_format("a web page instead of CSV")
+                logger.error("BoE returned HTML instead of CSV for %s.", series_code)
+                return pd.DataFrame()
 
-        df = pd.read_csv(io.StringIO(response.text))
+            df = pd.read_csv(io.StringIO(response.text))
+            if 'DATE' not in df.columns:
+                call.bad_format("no DATE column")
 
         if df.empty or 'DATE' not in df.columns:
             return pd.DataFrame()
@@ -254,9 +266,14 @@ def fetch_ons_observations(session: requests.Session, series_id: str) -> Dict[pd
     if not taxonomy_path:
         return {}
     try:
-        response = session.get(f"https://www.ons.gov.uk{taxonomy_path}", timeout=15)
-        response.raise_for_status()
-        observations = response.json().get('quarters' if quarterly else 'months') or []
+        period_key = 'quarters' if quarterly else 'months'
+        with watch("ons", series_id) as call:
+            response = session.get(f"https://www.ons.gov.uk{taxonomy_path}", timeout=15)
+            response.raise_for_status()
+            answer = response.json()
+            if period_key not in answer:
+                call.bad_format(f"no {period_key} list")
+        observations = answer.get(period_key) or []
     except Exception as e:
         logger.error("Failed to fetch ONS %s: %s", series_id, e)
         return {}

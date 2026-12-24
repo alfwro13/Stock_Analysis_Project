@@ -1035,3 +1035,12 @@ def test_etf_fill_actuals_job_messages_name_the_predictor(error, expected):
         scheduler_jobs.run_etf_predictor_fill_actuals_job(7)
 
     notify.assert_called_once_with(*expected)
+
+
+@pytest.mark.parametrize("overdue_error", [None, RuntimeError("db down")])
+def test_run_system_check_job_checks_overdue_providers_and_still_checks_the_config(overdue_error):
+    with patch.object(scheduler_jobs, "check_overdue", side_effect=overdue_error) as overdue, \
+         patch.object(scheduler_jobs, "run_system_checks", return_value=[]) as checks:
+        scheduler_jobs.run_system_check_job()
+    overdue.assert_called_once_with()
+    checks.assert_called_once_with()

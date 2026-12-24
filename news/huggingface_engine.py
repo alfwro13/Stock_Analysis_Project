@@ -1,4 +1,5 @@
 import os
+from contextlib import nullcontext
 import re
 import time
 import random
@@ -20,6 +21,7 @@ from constants import (
     NLP_NEWS_FETCH_LIMIT, NLP_CB_NEWS_FETCH_LIMIT, NLP_CB_TONE_THRESHOLD,
     NLP_SENTIMENT_MIN_COVERAGE, NLP_FINVIZ_ROWS_SCANNED, NLP_GOOGLE_ROWS_SCANNED,
 )
+from data_sources.providers import watch
 
 logger = logging.getLogger(__name__)
 
@@ -62,12 +64,15 @@ def _get_finbert_analyzer() -> Optional[Any]:
                         )
                     except OSError:
                         logger.info("FinBERT not in local cache; downloading from HuggingFace Hub...")
-                        _FINBERT_ANALYZER = pipeline(
-                            "sentiment-analysis",
-                            model="ProsusAI/finbert",
-                            revision=NLP_FINBERT_REVISION,
-                            model_kwargs={"use_safetensors": True},
-                        )
+                        # With HF_HUB_OFFLINE set the Hub is never asked, so a missing model is no failed call.
+                        offline = os.environ.get("HF_HUB_OFFLINE", "") in ("1", "true", "True")
+                        with nullcontext() if offline else watch("huggingface", "model"):
+                            _FINBERT_ANALYZER = pipeline(
+                                "sentiment-analysis",
+                                model="ProsusAI/finbert",
+                                revision=NLP_FINBERT_REVISION,
+                                model_kwargs={"use_safetensors": True},
+                            )
                 except Exception as e:
                     logger.error("Failed to allocate memory or initialize FinBERT pipeline: %s", e)
                     return None

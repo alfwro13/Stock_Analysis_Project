@@ -221,6 +221,14 @@ class TestRequest:
         row = stats()[0]
         assert (row["calls"], row["ok"], row["failed"]) == (1, 1, 0)
 
+    def test_an_unknown_symbol_is_failed_but_not_counted_toward_the_failure_streak(self, monkeypatch):
+        vendor(monkeypatch, http_error(404, "symbol-unknown"), http_error(500, "server-error"))
+        for _ in range(2):
+            with pytest.raises(lsedata.LseDataError):
+                lsedata.request("pairs", {}, dataset="pairs")
+        assert stats()[0]["failed"] == 2
+        assert store.get_state("lsedata")["consecutive_failures"] == 1
+
     def test_data_unavailable_still_raises_from_request(self, monkeypatch):
         vendor(monkeypatch, http_error(404, "data-unavailable"))
         with pytest.raises(lsedata.LseDataError) as raised:

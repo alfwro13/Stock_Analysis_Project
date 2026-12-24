@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import List, Dict, Optional, Callable
 
 from config import load_config
+from data_sources.providers import watch
 from db.database import get_connection, log_notification
 from scheduling.scheduler_manifest import job_label
 
@@ -53,28 +54,31 @@ def fetch_index_constituents(index_key: str) -> List[Dict[str, str]]:
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
         }
-        response = requests.get(config["url"], headers=headers, timeout=15)
-        response.raise_for_status()
+        with watch("wikipedia", index_key) as call:
+            response = requests.get(config["url"], headers=headers, timeout=15)
+            response.raise_for_status()
 
-        tables = pd.read_html(StringIO(response.text), match=config["match_text"])
-        if not tables:
-            logger.error("No valid HTML tables found for %s matching '%s'.", index_key, config['match_text'])
-            return []
-
-        df = tables[0]
-        
-        # Case-insensitive subset match: tolerates Wikipedia's frequent column renames.
-        col_map = {}
-        target_cols = [config["col_ticker"], config["col_company"], config["col_sector"]]
-        
-        for target in target_cols:
-            target_lower = target.lower()
-            matched_col = next((c for c in df.columns if target_lower in str(c).lower()), None)
-            
-            if not matched_col:
-                logger.error("Required column '%s' missing from scraped table for %s. Available columns: %s", target, index_key, list(df.columns))
+            tables = pd.read_html(StringIO(response.text), match=config["match_text"])
+            if not tables:
+                call.bad_format("the members table is missing")
+                logger.error("No valid HTML tables found for %s matching '%s'.", index_key, config['match_text'])
                 return []
-            col_map[target] = matched_col
+
+            df = tables[0]
+
+            # Case-insensitive subset match: tolerates Wikipedia's frequent column renames.
+            col_map = {}
+            target_cols = [config["col_ticker"], config["col_company"], config["col_sector"]]
+
+            for target in target_cols:
+                target_lower = target.lower()
+                matched_col = next((c for c in df.columns if target_lower in str(c).lower()), None)
+
+                if not matched_col:
+                    call.bad_format("a column of the members table is missing")
+                    logger.error("Required column '%s' missing from scraped table for %s. Available columns: %s", target, index_key, list(df.columns))
+                    return []
+                col_map[target] = matched_col
 
         formatter: Callable = config["ticker_formatter"]
 

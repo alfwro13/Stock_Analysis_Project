@@ -84,7 +84,13 @@ class TestReport:
         health.recovered("finviz")
         assert alert_rows() == []
         health.report("finviz", health.COOLDOWN, "second")
-        assert [n[2] for n in notes] == ["first", "second"]
+        assert [n[1:] for n in notes] == [("Warning", "first"), ("Info", "Finviz is answering normally again."), ("Warning", "second")]
+
+    def test_recovered_can_close_without_a_notice_and_says_nothing_when_nothing_is_open(self, notes):
+        health.recovered("finviz", stored=True)
+        health.report("finviz", health.KEY_REFUSED, "refused")
+        health.recovered("finviz", (health.KEY_REFUSED,), notice=False)
+        assert [n[2] for n in notes] == ["refused"] and alert_rows() == []
 
     def test_recovered_leaves_other_sources_and_the_layout_episode(self, notes):
         health.report("finviz", health.COOLDOWN, "a")
@@ -167,12 +173,14 @@ class TestGateRecovery:
         gate_module.flush()
         assert alert_rows() == ["x:cooldown"]
 
-    def test_yahoo_never_reports(self, notes):
+    def test_yahoo_rate_limits_and_a_single_failure_report_nothing(self, live_provider_health, notes):
         yahoo = ProviderGate("yahoo", cooldown_seconds=60, persist_cooldown=False)
         yahoo.record_call("ipv4", "ok")
-        yahoo.record_call("ipv4", "rate_limited")
+        for _ in range(3):
+            yahoo.record_call("ipv4", "rate_limited")
         yahoo.record_call("ipv4", "failed")
         gate_module.flush()
+        assert store.get_state("yahoo")["consecutive_failures"] == 1
         assert alert_rows() == [] and notes == []
 
     def test_the_yahoo_transport_has_no_health_calls(self):
@@ -232,6 +240,15 @@ class TestFinviz:
         tf.serve(monkeypatch, moved)
         finviz.statements("AAPL")
         assert alert_rows() == [] and notes == []
+
+    def test_redirects_and_layout_changes_leave_the_failure_streak_alone(self, live_provider_health, notes, finviz_env, monkeypatch):
+        moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")
+        tf.serve(monkeypatch, moved, moved, moved)
+        for _ in range(3):
+            finviz.statements("AAPL")
+        gate_module.flush()
+        assert not (store.get_state("finviz") or {}).get("consecutive_failures")
+        assert alert_rows() == ["finviz:layout"] and len(notes) == 1
 
     def test_redirected_quote_pages_of_symbols_never_report_layout(self, notes, finviz_env, monkeypatch):
         moved = tf.FetchRedirected("redirect", "https://finviz.com/elsewhere")

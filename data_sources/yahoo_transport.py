@@ -4,6 +4,7 @@ import traceback
 from contextlib import contextmanager
 from typing import Optional
 from curl_cffi import requests as cffi_requests
+from yfinance.exceptions import YFDataException, YFTickerMissingError
 
 from config import load_config
 from data_sources.gate import ProviderGate
@@ -289,6 +290,16 @@ def _cached_plain_session(cache_key: str, factory) -> cffi_requests.Session:
         return session
 
 
+_NO_DATA_FOR_SYMBOL = ("No Fund data found", "No upgrade/downgrade history")
+
+
+def _is_symbol_fault(error: Exception) -> bool:
+    """A 404 or yfinance's "no data" answers are about the one symbol asked for, not about Yahoo."""
+    if isinstance(error, YFTickerMissingError) or getattr(getattr(error, "response", None), "status_code", None) == 404:
+        return True
+    return isinstance(error, YFDataException) and any(text in str(error) for text in _NO_DATA_FOR_SYMBOL)
+
+
 @contextmanager
 def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = False, dataset: Optional[str] = None):
     _maybe_restore_latch()
@@ -316,6 +327,7 @@ def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = Fa
         is_cached_session = True
 
     stat_status = "success"
+    uncounted = False
     trips_before = yahoo_rate_limit_trips()
     _yf_logged_error_local.count = 0
     failures_before = getattr(session, "_transient_failures", 0)
@@ -334,7 +346,10 @@ def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = Fa
         raise
     except Exception as e:
         stat_status = "error"
-        if not isinstance(e, _TransientNetworkError) and (failure := transient_failure()) is not None:
+        failure = None if isinstance(e, _TransientNetworkError) else transient_failure()
+        # An attempt that will be rerun leaves the failure streak to the last one, so one call adds to it once.
+        uncounted = isinstance(e, _TransientNetworkError) or failure is not None or _is_symbol_fault(e)
+        if failure is not None:
             raise failure from e
         raise
     finally:
@@ -343,6 +358,9 @@ def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = Fa
         # yfinance swallows the rate-limit error of a bulk download or a history request, so a limited or refused call can leave the block without raising; an "ok" would reset GATE.trips_since_ok.
         if stat_status == "success" and (yahoo_rate_limit_trips() != trips_before or GATE.cooling):
             stat_status = "429"
+        # yfinance also swallows the network error of the last attempt, which must not end the failure streak.
+        if stat_status == "success" and not raise_on_transient and getattr(session, "_transient_failures", 0) != failures_before:
+            stat_status = "error"
         yf_errors = _yf_logged_error_local.count
         _yf_logged_error_local.count = None
-        GATE.record_call(interface, _GATE_STATUS[stat_status], dataset=dataset, action_context=action_context, lib_logged_errors=yf_errors)
+        GATE.record_call(interface, _GATE_STATUS[stat_status], dataset=dataset, action_context=action_context, lib_logged_errors=yf_errors, counts=not uncounted)

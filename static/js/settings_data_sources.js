@@ -7,6 +7,8 @@ const DS_WARNING_TEXT = {
     cooldown: 'Refused requests',
     key_refused: 'API key refused',
     layout: 'Page layout may have changed',
+    failing: 'Several calls in a row failed',
+    overdue: 'No successful call for longer than its schedule allows',
 };
 
 let _dsRows = [];
@@ -20,8 +22,8 @@ function _dsEl(tag, text, className) {
 
 function _dsStateClass(state) {
     if (state === 'ok') return 'text-success';
-    if (state === 'disabled') return 'text-muted';
-    if (state === 'API key refused') return 'text-danger';
+    if (['disabled', 'not configured', 'no calls yet'].includes(state)) return 'text-muted';
+    if (['API key refused', 'failing', 'format changed'].includes(state)) return 'text-danger';
     return 'text-warning';
 }
 
@@ -119,16 +121,29 @@ function _dsRenderPanel(row) {
     return panel;
 }
 
+function _dsProviderRow(row) {
+    const t = row.last_24h || {};
+    const tr = document.createElement('tr');
+    const name = _dsEl('abbr', row.label);
+    name.title = row.supplies + '.';
+    tr.appendChild(document.createElement('td')).appendChild(name);
+    const state = row.state + (row.cooldown_until ? ' until ' + row.cooldown_until : '');
+    tr.appendChild(_dsEl('td', state, _dsStateClass(row.state)));
+    const problem = row.last_problem ? row.last_problem + ' (' + row.last_problem_at + ')' : '--';
+    [row.called, row.last_success || '--', t.calls || 0, t.failed || 0, t.rate_limited || 0, problem]
+        .forEach(v => tr.appendChild(_dsEl('td', v)));
+    return tr;
+}
+
 function _dsRenderDiagnostics(rows) {
     const body = document.getElementById('diag-data-sources-body');
     if (!body) return;
     body.replaceChildren();
-    rows.forEach(row => {
-        const t = row.last_24h || {};
-        const tr = document.createElement('tr');
-        [row.label, row.state, row.last_success || '--', t.calls || 0, t.failed || 0, t.rate_limited || 0, row.cooldown_until || '--']
-            .forEach((v, i) => tr.appendChild(_dsEl('td', v, i === 1 ? _dsStateClass(row.state) : '')));
-        body.appendChild(tr);
+    [['data', 'Data providers'], ['connector', 'Connectors']].forEach(([group, title]) => {
+        const th = _dsEl('th', title);
+        th.colSpan = 8;
+        body.appendChild(document.createElement('tr')).appendChild(th);
+        rows.filter(row => row.group === group).forEach(row => body.appendChild(_dsProviderRow(row)));
     });
 }
 
@@ -195,7 +210,7 @@ function loadDataSources() {
                 if (!el) return;
                 if (el.type === 'checkbox') el.checked = edits[id]; else el.value = edits[id];
             });
-            _dsRenderDiagnostics(_dsRows);
+            _dsRenderDiagnostics(data.providers);
             loadDataSourceDisagreements();
             _dsSyncUsageSelect(_dsRows);
         })

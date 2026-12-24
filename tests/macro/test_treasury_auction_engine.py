@@ -906,3 +906,13 @@ class TestPlaceholderRowMigration:
         self._seed("TAEMIG3", 2.6)
 
         assert self._migrate_and_count() == 1
+
+
+def test_the_auction_request_records_its_outcome(provider_calls):
+    response = MagicMock()
+    with patch("macro.treasury_auction_engine.requests.get", return_value=response):
+        response.json.return_value = []
+        fetch_auctions("2026-06-18", "2026-06-21")
+        response.json.return_value = {"error": "moved"}
+        assert fetch_auctions("2026-06-18", "2026-06-21") == []
+    assert [(c.source, c.status, c.dataset, c.format_changed) for c in provider_calls] == [("treasury_direct", "ok", None, False), ("treasury_direct", "failed", None, True)]

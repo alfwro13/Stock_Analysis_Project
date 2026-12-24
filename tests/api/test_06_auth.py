@@ -924,6 +924,16 @@ class TestStepUpRoutes:
         assert resp.status_code == 400
         assert "internal-proxy" not in resp.json()["detail"]
 
+    @pytest.mark.parametrize("http_status, outcome", [(None, "ok"), (401, "ok"), (403, "ok"), (500, "failed")])
+    def test_test_hf_token_records_the_provider_outcome(self, client, step_up_headers, provider_calls, http_status, outcome):
+        import requests
+        answer = MagicMock(json=lambda: {"name": "someone"})
+        if http_status:
+            answer.raise_for_status.side_effect = requests.HTTPError("refused", response=MagicMock(status_code=http_status))
+        with patch("requests.get", return_value=answer):
+            client.post("/api/test-hf-token", json={"HF_TOKEN": "x"}, headers=step_up_headers)
+        assert [(c.source, c.status, c.dataset) for c in provider_calls] == [("huggingface", outcome, "token_test")]
+
     def test_send_test_email_hides_smtp_error_text(self, client, step_up_headers):
         env = {"SMTP_HOST": "mail.lan", "SMTP_PORT": "2525", "ACCOUNT_EMAIL": "me@example.com"}
         with patch.dict(os.environ, env), \

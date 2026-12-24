@@ -13,6 +13,7 @@ from ops.backup_engine import run_backup
 from config import load_config
 from constants import MACRO_HIGH_IMPACT
 from data_engine import DataEngine
+from data_sources.providers import check_overdue
 from db.database import get_account, get_connection, get_latest_price, get_ml_inference_tickers, get_universe_tickers, write_or_defer
 from db.helpers import get_ticker_currency_map
 from alerts.earnings_engine import run_earnings_alert
@@ -2170,6 +2171,10 @@ def run_etf_actual_fill_job() -> None:
 
 def run_system_check_job():
     log_sched_notification("Scheduler", "Started System Configuration Check...")
+    try:
+        check_overdue()
+    except Exception as e:
+        logger.error("Overdue provider check failed: %s", e)
     try:
         issues = run_system_checks()
         for issue in issues:

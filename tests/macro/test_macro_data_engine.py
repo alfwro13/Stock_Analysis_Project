@@ -1085,3 +1085,16 @@ class TestYieldGdpLink:
 
     def test_no_macro_regime_yields_none_for_both_regions(self):
         assert yield_gdp_link(None) == {"US": None, "UK": None}
+
+
+@pytest.mark.parametrize("call, source, dataset, good, broken", [
+    (lambda s: fetch_fred_api(s, "DFII10", START, END, "dummy-key"), "fred", "DFII10", {"json_body": {"observations": []}}, {"json_body": {"other": 1}}),
+    (lambda s: fetch_fred_vintages(s, "UNRATE", "M", date(2025, 6, 1), date(2025, 12, 1), "K"), "fred", "UNRATE", {"json_body": {"observations": []}}, {"json_body": {"other": 1}}),
+    (lambda s: fetch_boe_data(s, "LPMVWNM", START, END), "boe", "LPMVWNM", {"text": _BOE_CSV_VALID}, {"text": "PERIOD,LPMVWNM\n2024-01-31,1\n"}),
+    (lambda s: fetch_boe_data(s, "LPMVWNM", START, END), "boe", "LPMVWNM", {"text": _BOE_CSV_VALID}, {"text": "<html><body>Error</body></html>"}),
+    (lambda s: fetch_ons_observations(s, "D7G7"), "ons", "D7G7", {"json_body": {"months": []}}, {"json_body": {"years": []}}),
+])
+def test_each_fetch_records_its_outcome(provider_calls, call, source, dataset, good, broken):
+    call(_mock_session(**good))
+    call(_mock_session(**broken))
+    assert [(c.source, c.status, c.dataset, c.format_changed) for c in provider_calls] == [(source, "ok", dataset, False), (source, "failed", dataset, True)]

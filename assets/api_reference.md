@@ -1665,7 +1665,7 @@ Returns the currently active Yahoo Finance routing mode and its health status. I
 
 ### `GET /api/data-sources/status`
 
-Session-authenticated and read-only. One row per data source (Yahoo Finance, Finviz, LSE Data) for the Data Sources card in Settings and the Data Sources table in System Diagnostics. A key is never returned, only whether one is set.
+Session-authenticated and read-only. `sources` has one row per data source (Yahoo Finance, Finviz, LSE Data) for the Data Sources card in Settings; `providers` has one row per outside service for the Data Providers & Connectors table in System Diagnostics. A key is never returned, only whether one is set.
 
 **Response**
 
@@ -1689,6 +1689,21 @@ Session-authenticated and read-only. One row per data source (Yahoo Finance, Fin
       "rows_today": 0,
       "warnings": []
     }
+  ],
+  "providers": [
+    {
+      "source": "fred",
+      "label": "FRED",
+      "group": "data",
+      "supplies": "US economic data, Treasury yields and ICE BofA credit spreads",
+      "called": "weekly, and on release days",
+      "state": "no calls yet",
+      "last_success": null,
+      "last_24h": { "calls": 0, "ok": 0, "rate_limited": 0, "failed": 0, "rows": 0 },
+      "last_problem": null,
+      "last_problem_at": null,
+      "cooldown_until": null
+    }
   ]
 }
 ```
@@ -1704,7 +1719,20 @@ Session-authenticated and read-only. One row per data source (Yahoo Finance, Fin
 | `key_refused_at` | When the vendor last refused the key, or `null` |
 | `last_24h` | Calls, ok, rate-limited and failed calls, and vendor-charged rows over the last 24 hours |
 | `rows_today` | Vendor-charged rows of the current UTC day, the figure the `rows_per_day` limit is judged on |
-| `warnings` | Kinds of open Data Source Health Warning episodes for the source (empty for Yahoo Finance) |
+| `warnings` | Kinds of open Data Source Health Warning episodes for the source (`cooldown`, `key_refused`, `layout`, `failing`, `overdue`) |
+
+Fields of each `providers` row:
+
+| Field | Description |
+|---|---|
+| `source` / `label` | Identifier and display name of the provider |
+| `group` | `data` (supplies data) or `connector` (Nextcloud Talk, Ghostfolio, HuggingFace) |
+| `supplies` / `called` | What the provider supplies and how often it is normally called |
+| `state` | `ok`, `no calls yet`, `failing`, `format changed`, `overdue`, `cooling down`, `disabled`, `no API key` or `not configured`; Yahoo Finance, Finviz and LSE Data can also give their `sources` state |
+| `last_success` | Time of the last successful call, or `null` |
+| `last_24h` | Calls, ok, rate-limited and failed calls, and vendor-charged rows over the last 24 hours |
+| `last_problem` / `last_problem_at` | HTTP status, error class or short fixed phrase of the latest counted failure and its time, or `null` (always `null` for Google News) |
+| `cooldown_until` | End of the active cooldown, otherwise `null` |
 
 ---
 
@@ -3305,7 +3333,7 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `GET` | `/api/backup/status` | Last backup result + stored archive list |
 | `POST` | `/api/backup/restore` | Restore from a backup archive (destructive; 409 if jobs running, a restore is already running, a restart is queued, an MCP Server write is in progress or database connections stay open) |
 | `GET` | `/api/settings/network-status` | Current routing health and mode |
-| `GET` | `/api/data-sources/status` | Health, limits, key state, calls of the last 24 hours and today's rows of every data source |
+| `GET` | `/api/data-sources/status` | Health, limits, key state, calls of the last 24 hours and today's rows of every data source, and the status of every outside provider and connector |
 | `GET` | `/api/data-sources/{source}/stats` | Daily call counts of one data source for the past 8 days |
 | `GET` | `/api/data-sources/{source}/stats/{date_str}` | One day of a data source's calls bucketed by 15-min interval and consuming job |
 | `GET` | `/api/ui-theme.css` | Dynamic font-size CSS variables |

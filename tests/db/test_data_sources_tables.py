@@ -4,7 +4,8 @@ from db import database as _db_module, schema as _db_schema
 _TABLES = ("data_source_state", "data_source_call_stats", "data_source_call_log", "data_provenance", "data_source_symbols",
            "fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events", "data_source_check_runs", "data_source_checks", "daily_bar_fills")
 _COLUMNS = {
-    "data_source_state": {"source", "cooldown_until", "reason", "consecutive_refusals", "auth_failed_at", "last_success_at"},
+    "data_source_state": {"source", "cooldown_until", "reason", "consecutive_refusals", "auth_failed_at", "last_success_at",
+                          "consecutive_failures", "last_failure_at", "last_failure"},
     "data_source_call_stats": {"date", "source", "interface", "calls", "ok", "rate_limited", "failed", "lib_logged_errors", "rows"},
     "data_source_call_log": {"id", "call_time", "date", "source", "interface", "status", "job_id", "action_context", "dataset", "lib_logged_errors", "rows"},
     "data_provenance": {"dataset", "key", "field", "source", "fetched_at", "as_of"},
@@ -106,5 +107,29 @@ def test_an_old_call_log_table_without_rows_gains_the_column():
     finally:
         conn.execute("DROP TABLE IF EXISTS data_source_call_log")
         conn.execute("ALTER TABLE data_source_call_log_keep RENAME TO data_source_call_log")
+        conn.commit()
+        conn.close()
+
+
+def test_an_old_state_table_without_the_failure_columns_gains_them():
+    conn = _db_module.get_connection()
+    try:
+        conn.execute("ALTER TABLE data_source_state RENAME TO data_source_state_keep")
+        conn.execute(
+            "CREATE TABLE data_source_state (source TEXT PRIMARY KEY, cooldown_until TEXT, reason TEXT, "
+            "consecutive_refusals INTEGER NOT NULL DEFAULT 0, auth_failed_at TEXT, last_success_at TEXT)")
+        conn.execute("INSERT INTO data_source_state (source, last_success_at) VALUES ('zzold', '2026-01-02 03:04:05')")
+        conn.commit()
+        assert "last_failure" not in _columns(conn, "data_source_state")
+
+        _db_schema.migrate_db(conn, conn.cursor())
+        _db_schema.migrate_db(conn, conn.cursor())
+        assert {"consecutive_failures", "last_failure_at", "last_failure"} <= _columns(conn, "data_source_state")
+        row = conn.execute("SELECT * FROM data_source_state WHERE source = 'zzold'").fetchone()
+        assert (row["last_success_at"], row["consecutive_failures"], row["last_failure_at"], row["last_failure"]) == (
+            "2026-01-02 03:04:05", 0, None, None)
+    finally:
+        conn.execute("DROP TABLE IF EXISTS data_source_state")
+        conn.execute("ALTER TABLE data_source_state_keep RENAME TO data_source_state")
         conn.commit()
         conn.close()

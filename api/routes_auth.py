@@ -847,13 +847,19 @@ def test_hf_token(body: TestHFTokenRequest):
         raise HTTPException(status_code=400, detail="No HuggingFace token provided. Enter a token and try again.")
     try:
         import requests
-        resp = requests.get(
-            "https://huggingface.co/api/whoami-v2",
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=10,
-        )
-        resp.raise_for_status()
-        info = resp.json()
+        from data_sources.providers import watch
+        with watch("huggingface", "token_test") as call:
+            resp = requests.get(
+                "https://huggingface.co/api/whoami-v2",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=10,
+            )
+            try:
+                resp.raise_for_status()
+            except requests.HTTPError as e:
+                call.answered(e, 401, 403)
+                raise
+            info = resp.json()
         username = info.get("name") or info.get("fullname") or "unknown"
         return {"status": "ok", "message": f"Token is valid. Authenticated as: {username}"}
     except Exception as e:

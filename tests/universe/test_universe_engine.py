@@ -323,3 +323,22 @@ class TestListingValidation:
         rows = conn.execute("SELECT message_text FROM system_notifications WHERE message_type = 'Success'").fetchall()
         conn.close()
         assert any("Skipped 1 listings" in r["message_text"] for r in rows)
+
+
+class TestListingOutcomes:
+    GOOD = {"nasdaqlisted": "Symbol|Test Issue\n", "otherlisted": "ACT Symbol|Test Issue\n"}
+
+    @pytest.mark.parametrize("listings, status, format_changed", [
+        (GOOD, "ok", False),
+        ({"nasdaqlisted": "<html>", "otherlisted": "ACT Symbol|Test Issue\n"}, "failed", True),
+    ])
+    def test_https_listing_records_its_outcome(self, provider_calls, listings, status, format_changed):
+        with patch("universe.universe_engine._download_https", return_value=listings):
+            universe_engine._download_listings()
+        assert [(c.source, c.status, c.dataset, c.format_changed) for c in provider_calls] == [("nasdaq_trader", status, "https", format_changed)]
+
+    def test_the_ftp_fallback_is_its_own_dataset(self, provider_calls):
+        with patch("universe.universe_engine._download_https", side_effect=OSError("blocked")), \
+             patch("universe.universe_engine._download_ftp", return_value=self.GOOD):
+            universe_engine._download_listings()
+        assert [(c.source, c.status, c.dataset, c.format_changed) for c in provider_calls] == [("nasdaq_trader", "failed", "https", False), ("nasdaq_trader", "ok", "ftp", False)]
