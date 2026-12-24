@@ -356,6 +356,7 @@ FINVIZ_MIN_REQUEST_INTERVAL_SECONDS = 4.0     # shortest gap between two finviz 
 DATA_SOURCE_PACING_HEADROOM = 0.9             # share of a source's calls_per_minute the pacing uses, so calls the vendor counts that the app does not (failures, retries) stay under the cap
 DATA_SOURCE_SLOT_TIMEOUT_SECONDS = 120        # longest wait for a concurrency slot before a call gives up
 DATA_SOURCE_FAILURES_TO_ALERT = 3              # failed calls in a row before Data Source Health warns that a provider is failing
+YAHOO_FAILURES_TO_ALERT = 10                   # the same for Yahoo Finance: it is called many times a minute, so short bursts of failures clear by themselves
 DATA_SOURCE_LAYOUT_FAILURES_TO_ALERT = 3       # finviz pages failing to parse, or requests redirected, in a row before Data Source Health warns that its layout or addresses may have changed
 DATA_SOURCE_NOT_LISTED_RECHECK_DAYS = 7        # Data Source Collector: days before a ticker finviz does not list is asked for again
 SECTOR_CLOSING_RUN_GRACE_MINUTES = 30  # Sector & Industry Performance figures count as behind this long after the run that should have stored a session's closing figures

@@ -10,6 +10,7 @@ from xml.etree.ElementTree import ParseError
 
 import requests
 
+from constants import DATA_SOURCE_FAILURES_TO_ALERT, YAHOO_FAILURES_TO_ALERT
 from data_sources import health
 from data_sources.gate import ProviderGate
 from db import data_sources as store
@@ -52,10 +53,11 @@ class Provider:
     group: str = DATA
     off: Callable[[dict], Optional[str]] = lambda config: None
     own_alerts: bool = False
+    failures_to_alert: int = DATA_SOURCE_FAILURES_TO_ALERT
 
 
 ADAPTER_PROVIDERS = {
-    "yahoo": Provider("Yahoo Finance", "Prices, fundamentals, news and earnings", "all day", 3),
+    "yahoo": Provider("Yahoo Finance", "Prices, fundamentals, news and earnings", "all day", 3, failures_to_alert=YAHOO_FAILURES_TO_ALERT),
     "lsedata": Provider("LSE Data (London Strategic Edge)", "UK prices, statements and calendars", "daily", 5),
     "finviz": Provider("Finviz", "US fundamentals, news, insider and analyst data", "daily", 5),
 }

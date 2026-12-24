@@ -3,7 +3,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
-from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_FAILURES_TO_ALERT, DATA_SOURCE_LAYOUT_FAILURES_TO_ALERT, DATA_SOURCE_LIMIT_MAX, DATA_SOURCE_LIMIT_RANGES
+from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_LAYOUT_FAILURES_TO_ALERT, DATA_SOURCE_LIMIT_MAX, DATA_SOURCE_LIMIT_RANGES
 from db import data_sources as store
 
 logger = logging.getLogger(__name__)
@@ -93,7 +93,7 @@ def call_stored(source: str, status: str, dataset: Optional[str], before: int, a
             recovered(source, (format_kind,), stored=True, subject=subject)
     elif format_changed:
         report(source, format_kind, f"{subject} answered in an unexpected format: {problem}. The provider may have changed its data; this data is not updated until it answers normally or the app is adjusted. Supplies: {provider.supplies}.")
-    elif problem and after >= DATA_SOURCE_FAILURES_TO_ALERT:
+    elif problem and after >= provider.failures_to_alert:
         report(source, FAILING, f"{provider.label} failed {after} calls in a row (last problem: {problem}). Stored data is kept meanwhile. Supplies: {provider.supplies}.")
 
 

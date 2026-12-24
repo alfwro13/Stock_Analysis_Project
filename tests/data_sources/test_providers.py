@@ -148,11 +148,13 @@ class TestFailureStreak:
                     raise _http_error(429)
         assert streak("fred") == 3 and levels(notes) == ["Warning"]
 
-    def test_three_failed_yahoo_calls_warn(self, notes):
+    def test_yahoo_warns_at_the_tenth_failed_call_in_a_row(self, notes):
         yahoo = ProviderGate("yahoo", cooldown_seconds=0.0)
-        for _ in range(3):
+        for _ in range(9):
             yahoo.record_call("ipv4", "failed")
-        assert levels(notes) == ["Warning"] and "Yahoo Finance failed 3 calls" in notes[0][1]
+        assert levels(notes) == []
+        yahoo.record_call("ipv4", "failed")
+        assert levels(notes) == ["Warning"] and "Yahoo Finance failed 10 calls" in notes[0][1]
 
     def test_a_finviz_symbol_page_fault_does_not_count(self, notes):
         finviz = ProviderGate("finviz", cooldown_seconds=0.0)
