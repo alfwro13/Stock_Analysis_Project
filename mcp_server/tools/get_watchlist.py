@@ -15,6 +15,7 @@ from constants import (
     ML_FEATURE_MAX_AGE_TRADING_DAYS,
     QUOTE_CLOSE_GRACE_SECONDS,
 )
+from data_sources import lsedata
 from db.database import get_watchlist_tickers
 from db.account_store import get_all_holding_price_limits, get_watchlist_account
 from db.helpers import get_mutual_fund_tickers, get_next_earnings_dates, parse_utc_epoch
@@ -35,7 +36,7 @@ from .. import freshness
 from ..discovery import CompositeScore, list_flags
 from ..envelope import COMPOSITE_SCORE_UNITS, EARNINGS_ESTIMATE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units, without_null_keys, without_nulls
 from ..server import READ_ONLY, server
-from ..prices import cached_price, refresh_behind_quotes, shown_times
+from ..prices import cached_price, refresh_behind_quotes, shown_times, use_live_prices
 
 _UNITS = {
     "filters": "scope (all, held, or watchlist_only = not held), min_composite_score and only_buy_recommended apply before paging; a ticker without the value never matches that filter",
@@ -120,7 +121,7 @@ def _shown_price(price: Optional[dict], currency: Optional[str], targets_view: b
     if price is None:
         return None
     shown = dict(price)
-    if shown["source"] == "shared_cache":
+    if shown["source"] in ("shared_cache", lsedata.SOURCE):
         del shown["source"]
     if shown["currency"] == currency:
         del shown["currency"]
@@ -163,6 +164,7 @@ def get_watchlist(
     held = {ticker for ticker, flag in list_flags().items() if flag == "portfolio"}
     if scope != "all":
         tickers = [t for t in tickers if (t in held) == (scope == "held")]
+    use_live_prices()
     rows, _ = fetch_watchlist_signal_rows(BENCHMARK_SYMBOL, tickers)
     by_ticker = {row["ticker"]: dict(row) for row in rows}
     if min_composite_score is not None:

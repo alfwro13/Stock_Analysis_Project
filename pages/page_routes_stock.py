@@ -3,6 +3,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from config import load_config
+from data_sources import lsedata, lsedata_stream
 from db.database import get_watchlist_tickers
 from markets.market_pulse import get_all_cached_pulse, get_index_tickers
 from utils import normalize_ticker, safe_ticker_filename, time_request_call
@@ -85,6 +86,7 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
             "macro_html": charts["macro_html"],
             "intraday_html": charts["intraday_html"],
             "intraday_revision": charts["intraday_revision"],
+            "live_view_available": lsedata.configured() and lsedata_stream.route_for(ticker) is not None,
             "anomaly_chart_html": anomaly_chart_html,
             "anomaly_radar_html": anomaly_radar_html,
             "anomaly_percentile": anomaly_percentile,

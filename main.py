@@ -29,6 +29,7 @@ from api.deps import API_KEY_ROUTES, RestoreInProgress, restore_busy_response
 from auth import COOKIE_NAME, cookie_secure, verify_session_token, verify_embed_token
 from api.routes import limiter
 from db.database import init_db
+from markets.live_price_stream import STREAM
 from scheduling.scheduler_engine import start_scheduler, shutdown_scheduler, reload_scheduler, resume_interrupted_scans, start_model_compatibility_guard
 from log_config import configure_console_logging, configure_file_logging, uvicorn_log_config
 from utils import _request_counts, _request_stages, harden_runtime_permissions
@@ -233,6 +234,7 @@ async def lifespan(app: FastAPI):
     gc.set_threshold(GC_GEN0_THRESHOLD, GC_GEN1_THRESHOLD, GC_GEN2_THRESHOLD)
     logger.info("gc_tuned frozen_objects=%d thresholds=%d,%d,%d", gc.get_freeze_count(), GC_GEN0_THRESHOLD, GC_GEN1_THRESHOLD, GC_GEN2_THRESHOLD)
     threading.Thread(target=resume_interrupted_scans, daemon=True).start()
+    STREAM.start()
     lag_task = asyncio.create_task(_watch_event_loop_lag())
     try:
         async with mcp_server.run(_TRUSTED_HOSTS):
@@ -244,6 +246,7 @@ async def lifespan(app: FastAPI):
             await lag_task
         mcp_events.flush_changes()
         mcp_research.stop_all()
+        STREAM.stop()
         shutdown_scheduler()
     logger.info("Application lifecycle terminated safely.")
 
@@ -469,10 +472,11 @@ def systemd_listen_fd() -> int | None:
 
 
 class WebServer(uvicorn.Server):
-    """uvicorn waits for open requests before it runs the lifespan shutdown, so the long-lived MCP streams are ended here, ahead of that wait."""
+    """uvicorn waits for open requests before it runs the lifespan shutdown, so the long-lived MCP streams and Stock Detail live views are ended here, ahead of that wait."""
 
     async def shutdown(self, sockets=None) -> None:
         mcp_server.end_listen_streams()
+        STREAM.end_views()
         await super().shutdown(sockets)
 
 

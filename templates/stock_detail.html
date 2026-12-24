@@ -520,6 +520,22 @@
         <div id="intraday-section">
             <h2>Intraday Pulse</h2>
             {% if stock.quote_type != 'MUTUALFUND' %}
+            {% if live_view_available %}
+            <div class="form-group mb-10">
+                <label for="intraday-view"><abbr title="The 5-minute chart comes from Yahoo Finance. The live views draw LSE Data's streamed prices as they arrive; US pre-market and after-hours prices are marked and shown only there.">Chart</abbr></label>
+                <select id="intraday-view" class="form-control">
+                    <option value="chart">5-minute chart</option>
+                    <option value="closes">Live: 5-minute closes, then ticks</option>
+                    <option value="ticks">Live: ticks only</option>
+                    <option value="candles">Live: 5-minute candles</option>
+                </select>
+            </div>
+            <p id="live-price-note" class="explanation-box border-left-muted d-none" role="status"></p>
+            <div class="chart-wrapper d-none" id="live-price-wrapper">
+                <button class="fullscreen-btn" onclick="toggleFullscreen('live-price-wrapper')">&#9638; Fullscreen</button>
+                <div id="live-price-chart"></div>
+            </div>
+            {% endif %}
             <div class="chart-wrapper" id="intraday-wrapper">
                 <button class="fullscreen-btn" onclick="toggleFullscreen('intraday-wrapper')">&#9638; Fullscreen</button>
                 {{ intraday_html | safe }}
@@ -889,4 +905,5 @@
 <script src="/static/js/ai_prompt_btn.js?v={{ css_version }}"></script>
 <script src="/static/js/position_sizing.js?v={{ css_version }}"></script>
 <script src="/static/js/stock_detail.js?v={{ css_version }}"></script>
+{% if live_view_available %}<script src="/static/js/live_price_chart.js?v={{ css_version }}"></script>{% endif %}
 {% endblock %}

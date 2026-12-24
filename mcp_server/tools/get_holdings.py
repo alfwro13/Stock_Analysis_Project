@@ -12,7 +12,7 @@ from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_synthetic_ticker, normalize_ticker
 
 from ..envelope import COMPOSITE_SCORE_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, REVERSE_DCF_COLUMNS_UNITS, SCORE_PLACES, envelope, iso_utc, rounded, split_units, without_nulls
-from ..prices import refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason
+from ..prices import refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason, use_live_prices
 from ..scope import ACCOUNT_ALL, AccountArg, ghostfolio_scope_ids, resolve_scope, valid_ticker
 from ..server import READ_ONLY, server
 
@@ -98,6 +98,7 @@ _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _HOLDING_UNITS)
 def get_holdings(account: AccountArg = ACCOUNT_ALL, tickers: TickersArg = None) -> dict[str, Any]:
     scope = resolve_scope(account, allow_ghostfolio=False)
     wanted = None if tickers is None else list(dict.fromkeys(normalize_ticker(valid_ticker(t)) for t in tickers))
+    use_live_prices()
     with persisted_fx_reads():
         rows = portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"]
         if refresh_behind_held_quotes(rows):

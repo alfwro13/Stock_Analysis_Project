@@ -10,7 +10,13 @@ import pandas as pd
 
 from notifications import notification_engine
 from config import HISTORICAL_DIR, load_config
-from constants import DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS, DATA_SOURCE_QUOTE_OPEN_GRACE_SECONDS
+from constants import (
+    DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS,
+    DATA_SOURCE_QUOTE_OPEN_GRACE_SECONDS,
+    LIVE_STREAM_AUCTION_SECONDS,
+    LIVE_STREAM_DEFAULT_QUOTE_DELAY_MINUTES,
+    LIVE_STREAM_PRICE_TOLERANCE,
+)
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import upsert_fx_quote
 from helpers.cache_refresh_helpers import request_cache_refresh
@@ -28,9 +34,18 @@ from markets.market_session_helpers import (
     reported_session,
     resolve_ticker_exchange,
 )
-from time_engine import is_trading_session, last_session_open_utc, reported_bar_still_forming, reported_window_open, ticker_exchange_from_suffix
+from time_engine import (
+    EXCHANGE_HOURS,
+    is_trading_session,
+    last_session_open_utc,
+    last_settled_session_close_utc,
+    reported_bar_still_forming,
+    reported_window_open,
+    session_window_utc,
+    ticker_exchange_from_suffix,
+)
 from utils import is_daily_bar_still_forming
-from data_sources import futures, provenance, router, yields
+from data_sources import futures, lsedata, lsedata_stream, provenance, router, yields
 from data_sources.types import Dataset, Fetched
 from data_sources.yahoo_engine import yahoo_engine
 
@@ -73,6 +88,84 @@ def _record_quote_source(conn: Any, ticker: str, source: str, price: float, colu
     provenance.record(conn, Dataset.QUOTE_SNAPSHOT, ticker, dict.fromkeys(columns, fetched))
 
 
+def _quote_delay_seconds(exchange: str) -> int:
+    default = 0 if exchange == "NYSE" else LIVE_STREAM_DEFAULT_QUOTE_DELAY_MINUTES
+    return 60 * EXCHANGE_HOURS.get(exchange, {}).get("quote_delay_minutes", default)
+
+
+def _stream_price_that_stands(conn: Any, ticker: str, quote_time: Optional[float], now: float) -> Optional[tuple]:
+    """(price, its time) of a stored Live Price Stream price that is newer than another source's quote, or None when that quote is the one to store. A quote without its own time is taken to be as old as the exchange's feed delay. Once the close has had time to come through that feed the other source always wins: its close is the official one, the stream's last tick is a bid."""
+    if lsedata_stream.route_for(ticker) is None:
+        return None
+    row = conn.execute("SELECT price, regular_quote_time FROM market_pulse_cache WHERE ticker = ?", (ticker,)).fetchone()
+    if row is None or not row["price"] or row["regular_quote_time"] is None:
+        return None
+    exchange = ticker_exchange_from_suffix(ticker)
+    delay = _quote_delay_seconds(exchange)
+    if row["regular_quote_time"] <= (now - delay if quote_time is None else quote_time):
+        return None
+    window = session_window_utc(exchange, datetime.fromtimestamp(row["regular_quote_time"], timezone.utc))
+    if window is None or now >= window[1].timestamp() + delay:
+        return None
+    if provenance.lookup(Dataset.QUOTE_SNAPSHOT, ticker, ("price",))["price"] != lsedata.SOURCE:
+        return None
+    return row["price"], row["regular_quote_time"]
+
+
+def _previous_close(ticker: str, row: Any, opened: float) -> Optional[float]:
+    """The close a tick of the session that opened at `opened` is compared with: taken back out of a row priced in that session, else the row's price when it was fetched after the last close had settled, else None (the row may hold a mid-session price of an earlier day)."""
+    if (row["regular_quote_time"] or row["last_updated"]) >= opened:
+        return None if row["change_pts"] is None else row["price"] - row["change_pts"]
+    exchange = ticker_exchange_from_suffix(ticker)
+    configured_delay = 60 * EXCHANGE_HOURS.get(exchange, {}).get("quote_delay_minutes", 0)
+    settled = last_settled_session_close_utc(exchange).timestamp() - configured_delay + _quote_delay_seconds(exchange)
+    return row["price"] if row["last_updated"] >= settled else None
+
+
+def _storable_tick(ticker: str, price: float, ts: float, row: Any, now: float) -> Optional[tuple]:
+    """(previous close, fetch time to store) for a tick that may become the ticker's regular price, else None: only ticks of the session running now, plus the closing auction outside the US, and only while no quote fetched after the close is stored."""
+    if row is None or not row["price"] or abs(price / row["price"] - 1.0) > LIVE_STREAM_PRICE_TOLERANCE:
+        return None
+    exchange = ticker_exchange_from_suffix(ticker)
+    window = session_window_utc(exchange, datetime.fromtimestamp(now, timezone.utc))
+    if window is None:
+        return None
+    opened, closed = window[0].timestamp(), window[1].timestamp()
+    auction = 0 if exchange == "NYSE" else LIVE_STREAM_AUCTION_SECONDS
+    if not opened <= ts <= now + 60 or now >= closed + auction or row["last_updated"] >= closed:
+        return None
+    if ts <= (row["regular_quote_time"] or row["last_updated"] - _quote_delay_seconds(exchange)):
+        return None
+    previous_close = _previous_close(ticker, row, opened)
+    # Dated before the close, so the row still counts as due for the official close.
+    return None if not previous_close else (previous_close, min(now, closed - 1))
+
+
+def store_stream_prices(ticks: dict) -> int:
+    """Stores the newest Live Price Stream tick of each ticker ({ticker: (price, epoch)}) in one transaction; returns how many were stored."""
+    stored = 0
+    conn = None
+    try:
+        conn = get_connection()
+        for ticker, (price, ts) in ticks.items():
+            row = conn.execute("SELECT price, change_pts, last_updated, regular_quote_time FROM market_pulse_cache WHERE ticker = ?", (ticker,)).fetchone()
+            now = time.time()
+            storable = _storable_tick(ticker, price, ts, row, now)
+            if storable is None:
+                continue
+            previous_close, fetched_at = storable
+            change_pct = (price / previous_close - 1.0) * 100.0
+            if not _quote_is_plausible(ticker, _Quote(price, price - previous_close, change_pct, regular_previous_close=previous_close)):
+                continue
+            _upsert_price(conn, ticker, ticker, price, previous_close, lsedata.SOURCE, ts, fetched_at)
+            stored += 1
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+    return stored
+
+
 def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn: Any = None, source: str = provenance.YAHOO,
                       quote_time: Optional[float] = None) -> None:
     """Shares a price another engine already fetched for its own use instead of it being discarded; keeps an existing name if one is already on record. quote_time is the price's own time when the caller has it, else the row's quote time is cleared rather than left beside a newer price. A write made while the ticker's regular session is open ends any pre/post tick still on the row. It clears market_state (except on an exchange's session proxy, which only fetch_and_save_pulse sets): the caller has no Yahoo session state, and the label of an earlier fetch would contradict the new price."""
@@ -80,43 +173,47 @@ def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn:
         return
     if ticker.endswith("=X") and (not math.isfinite(float(price)) or price <= 0):
         return
-    regular_session = is_exchange_open(resolve_ticker_exchange(ticker, registry_exchange_map=cached_registry_exchange_map(), suffix_only=True))
-    change_pts = price - prev_close
-    change_pct = (change_pts / prev_close) * 100.0
     owns_conn = conn is None
     try:
         if owns_conn:
             conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute('''
-            INSERT INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated, regular_quote_time)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(ticker) DO UPDATE SET
-                name = COALESCE(market_pulse_cache.name, excluded.name),
-                price = excluded.price,
-                change_pts = excluded.change_pts,
-                change_pct = excluded.change_pct,
-                is_positive = excluded.is_positive,
-                last_updated = excluded.last_updated,
-                regular_quote_time = excluded.regular_quote_time,
-                market_state = CASE WHEN ? THEN market_pulse_cache.market_state ELSE NULL END
-        ''', (ticker, name, price, change_pts, change_pct, int(change_pts >= 0), time.time(), quote_time,
-              int(ticker in MARKET_STATUS_PROXY.values())))
-        if regular_session:
-            cursor.execute(
-                "UPDATE market_pulse_cache SET extended_price = NULL, extended_change_pts = NULL, extended_change_pct = NULL, "
-                "extended_session = NULL, extended_quote_time = NULL WHERE ticker = ?", (ticker,))
-        _record_quote_source(conn, ticker, source, price, ("price", "extended_price") if regular_session else ("price",), time.time())
-        _rearm_stale_alert(conn, ticker)
-        # The rate that values holdings has its own sources (YahooEngine.get_fx_rate()); a stand-in tile price never feeds it.
-        if ticker.endswith("=X") and source == provenance.YAHOO:
-            upsert_fx_quote(ticker, float(price), time.time(), conn=conn)
-        conn.commit()
+        if _stream_price_that_stands(conn, ticker, quote_time, time.time()) is None:
+            _upsert_price(conn, ticker, name, price, prev_close, source, quote_time, time.time())
+            conn.commit()
     except Exception as e:
         logger.error("[MARKET PULSE] Failed to upsert live price for %s: %s", ticker, e)
     finally:
         if owns_conn and conn:
             conn.close()
+
+
+def _upsert_price(conn: Any, ticker: str, name: str, price: Any, prev_close: Any, source: str, quote_time: Optional[float], fetched_at: float) -> None:
+    regular_session = is_exchange_open(resolve_ticker_exchange(ticker, registry_exchange_map=cached_registry_exchange_map(), suffix_only=True))
+    change_pts = price - prev_close
+    change_pct = (change_pts / prev_close) * 100.0
+    conn.execute('''
+        INSERT INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated, regular_quote_time)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(ticker) DO UPDATE SET
+            name = COALESCE(market_pulse_cache.name, excluded.name),
+            price = excluded.price,
+            change_pts = excluded.change_pts,
+            change_pct = excluded.change_pct,
+            is_positive = excluded.is_positive,
+            last_updated = excluded.last_updated,
+            regular_quote_time = excluded.regular_quote_time,
+            market_state = CASE WHEN ? THEN market_pulse_cache.market_state ELSE NULL END
+    ''', (ticker, name, price, change_pts, change_pct, int(change_pts >= 0), fetched_at, quote_time,
+          int(ticker in MARKET_STATUS_PROXY.values())))
+    if regular_session:
+        conn.execute(
+            "UPDATE market_pulse_cache SET extended_price = NULL, extended_change_pts = NULL, extended_change_pct = NULL, "
+            "extended_session = NULL, extended_quote_time = NULL WHERE ticker = ?", (ticker,))
+    _record_quote_source(conn, ticker, source, price, ("price", "extended_price") if regular_session else ("price",), fetched_at)
+    _rearm_stale_alert(conn, ticker)
+    # The rate that values holdings has its own sources (YahooEngine.get_fx_rate()); a stand-in tile price never feeds it.
+    if ticker.endswith("=X") and source == provenance.YAHOO:
+        upsert_fx_quote(ticker, float(price), time.time(), conn=conn)
 
 
 def clear_stale_extended_quotes() -> int:
@@ -359,6 +456,14 @@ def _seed_unfetched_ticker(cursor: Any, ticker: str, index_tickers: dict) -> Non
 
 
 def _write_pulse_row(cursor: Any, conn: Any, ticker: str, name: str, quote: _Quote, current_time: float) -> None:
+    source = quote.source
+    newer = _stream_price_that_stands(conn, ticker, quote.quote_time, time.time())
+    if newer is not None:
+        previous_close = quote.price - quote.change_pts
+        quote = quote._replace(price=newer[0], change_pts=newer[0] - previous_close, change_pct=(newer[0] / previous_close - 1.0) * 100.0 if previous_close else 0.0,
+                               source=lsedata.SOURCE, quote_time=newer[1])
+        # Not yet the official close: the row stays due for it.
+        current_time = min(current_time, session_window_utc(ticker_exchange_from_suffix(ticker), datetime.fromtimestamp(newer[1], timezone.utc))[1].timestamp() - 1)
     cursor.execute('''
         INSERT INTO market_pulse_cache
         (ticker, name, price, change_pts, change_pct, is_positive, last_updated,
@@ -384,7 +489,8 @@ def _write_pulse_row(cursor: Any, conn: Any, ticker: str, name: str, quote: _Quo
           quote.market_state, quote.extended_price, quote.extended_change_pts, quote.extended_change_pct,
           quote.extended_session, quote.extended_quote_time, quote.quote_time,
           current_time if quote.market_state is not None else None))
-    _record_quote_source(conn, ticker, quote.source, quote.price, ("price", "extended_price"), current_time)
+    _record_quote_source(conn, ticker, quote.source, quote.price, ("price",), current_time)
+    _record_quote_source(conn, ticker, source, quote.price, ("extended_price",), current_time)
     _rearm_stale_alert(conn, ticker)
     if ticker.endswith("=X"):
         upsert_fx_quote(ticker, quote.price, time.time(), conn=conn)

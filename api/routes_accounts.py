@@ -54,6 +54,7 @@ from db.database import (
     get_treasury_bill,
     update_treasury_bill_auto_reinvest,
 )
+from markets.live_price_stream import STREAM
 from markets.market_pulse_write import fetch_and_save_pulse
 from markets.markets_engine import registry_lookup_tickers
 from notifications.notification_engine import notify
@@ -414,6 +415,7 @@ def api_account_live_performance(account_id: int):
         return JSONResponse(status_code=404, content={"status": "error", "message": "Account not found."})
     if acc["account_type"] != "Trading":
         return JSONResponse(status_code=400, content={"status": "error", "message": "Live performance is only available for Trading accounts."})
+    STREAM.touch()
     cached = get_performance_cache(account_id)
     if cached is None:
         refresh_performance_cache(account_id)

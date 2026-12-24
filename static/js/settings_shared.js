@@ -911,6 +911,7 @@ async function saveSettings(silent = false) {
 
     const dataSources = collectDataSources();
     if (dataSources) payload.DATA_SOURCES = dataSources;
+    payload.LIVE_PRICE_STREAM = document.getElementById('LIVE_PRICE_STREAM').value;
     payload.FINVIZ_INSIDER_FEED = {
         "BUY": document.getElementById('FINVIZ_INSIDER_FEED_BUY').checked,
         "SALE": document.getElementById('FINVIZ_INSIDER_FEED_SALE').checked,

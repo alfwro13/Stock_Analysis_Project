@@ -367,6 +367,26 @@ def _session_window_override(exchange: str, local_date):
         return None
 
 
+def session_window_utc(exchange: str, moment: datetime) -> Optional[tuple[datetime, datetime]]:
+    """Tz-aware UTC (open, close) of the session *exchange* holds on *moment*'s local date, early closes included; None when it holds none that day."""
+    day = utc_to_exchange_local(moment, exchange).date()
+    if not exchange_had_session(exchange, day):
+        return None
+    override = _session_window_override(exchange, day)
+    if override is not None:
+        return override[0].to_pydatetime(), override[1].to_pydatetime()
+    info = EXCHANGE_HOURS.get(exchange, EXCHANGE_HOURS[_FALLBACK_EXCHANGE])
+    return tuple(localize_naive_to_utc(datetime.combine(day, _parse_hm(info[key])), exchange) for key in ("open", "close"))
+
+
+def premarket_open_utc(exchange: str, moment: datetime) -> Optional[datetime]:
+    """Tz-aware UTC start of pre-market trading on *moment*'s local date; None for an exchange without extended hours."""
+    start = EXCHANGE_HOURS.get(exchange, {}).get("premarket_open")
+    if start is None:
+        return None
+    return localize_naive_to_utc(datetime.combine(utc_to_exchange_local(moment, exchange).date(), _parse_hm(start)), exchange)
+
+
 def is_exchange_holiday(exchange: Optional[str] = None) -> bool:
     """True if *exchange* is closed today for a scheduled holiday, per exchange_calendars.
     Unmapped exchanges fail open (return False) rather than blocking the caller."""

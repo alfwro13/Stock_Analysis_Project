@@ -167,10 +167,11 @@
     var _intradayTimer = null;
     var _intradayRevision = window.INTRADAY_REVISION || null;
     var _intradayRefreshFailed = false;
+    window.INTRADAY_PAUSED = false;
 
     async function _refreshIntradayChart() {
         const ticker = window.STOCK_TICKER;
-        if (_intradayBusy || document.hidden) return;
+        if (_intradayBusy || document.hidden || window.INTRADAY_PAUSED) return;
         _intradayBusy = true;
         try {
             const resp = await fetch('/api/intraday-chart/refresh', {
@@ -214,6 +215,8 @@
             _intradayBusy = false;
         }
     }
+
+    window.refreshIntradayChart = _refreshIntradayChart;
 
     function startIntradayAutoRefresh() {
         if (_intradayTimer) clearInterval(_intradayTimer);
@@ -505,9 +508,9 @@
     // These charts are server-rendered (visuals/ticker_charts.py's fig.to_html()), so
     // config.responsive never actually reacts to container size changes (rotation,
     // fullscreen) — width/height must be relayout'd explicitly, per AGENTS.md rule 18.
-    var _STOCK_CHART_IDS = ['intraday-wrapper', 'macro-wrapper', 'anomaly-wrapper', 'reverse-dcf-wrapper',
+    var _STOCK_CHART_IDS = ['intraday-wrapper', 'live-price-wrapper', 'macro-wrapper', 'anomaly-wrapper', 'reverse-dcf-wrapper',
         'eps-estimates-wrapper', 'analyst-ratings-wrapper', 'price-targets-wrapper'];
-    var _chartDefaultHeights = {};
+    var _chartDefaultHeights = { 'live-price-wrapper': 400 };
 
     // styles.css gives every Plotly div a 400px minimum on mobile; a shorter chart would leave a gap.
     function _closedChartHeight(id) {

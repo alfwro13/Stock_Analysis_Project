@@ -25,7 +25,7 @@ from data_sources.types import Dataset
 
 from .. import freshness, research
 from ..envelope import COMPOSITE_SCORE_UNITS, DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, rounded_fields, split_units, without_null_keys
-from ..prices import extended_part, cached_price, shown_times
+from ..prices import extended_part, cached_price, shown_times, use_live_prices
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
 
@@ -70,7 +70,7 @@ _PLACES = {field: places for places, fields in _PLACES_BY_KIND for field in fiel
 
 _UNITS = {
     "price.value": PRICE_VALUE_UNITS,
-    "price.source": "shared_cache: the Market Pulse cache; finviz: the same cache, filled from Finviz because Yahoo gave no quote; nightly_price: the nightly stock_signals price, used when the cache predates the exchange's last close, trails the nightly price or has none; yahoo_live: one live Yahoo quote, only when nothing is cached (then saved to the cache)",
+    "price.source": "shared_cache: the Market Pulse cache; finviz: the same cache, filled from Finviz because Yahoo gave no quote; lsedata: the same cache, filled by the Live Price Stream because its price is newer than Yahoo's; nightly_price: the nightly stock_signals price, used when the cache predates the exchange's last close, trails the nightly price or has none; yahoo_live: one live Yahoo quote, only when nothing is cached (then saved to the cache)",
     "price.day_change/day_change_pct": PRICE_DAY_CHANGE_UNITS,
     "price.stale": f"judged on the ticker's own exchange session: while open, older than the refresh floor (5 minutes or twice the refresh interval); while closed, taken over {QUOTE_CLOSE_GRACE_SECONDS // 60} minutes before that exchange's last close. Mutual funds (one NAV a day) and Markets-registry instruments are never stale for being past the close; yahoo_live is never stale",
     "price.market_state": "Yahoo's session state (REGULAR, PRE, POST, CLOSED ...); yahoo_live only",
@@ -271,6 +271,7 @@ def get_ticker_snapshot(ticker: TickerArg) -> dict[str, Any]:
     if currency is None:
         missing.append("The quote currency is not known, so price.currency is null")
 
+    use_live_prices()
     price, extended, price_epoch = _price(ticker, currency, missing)
     if extended is not None and extended["as_of"] is None:
         missing.append("Yahoo sent no time for the extended-hours tick: extended_hours.as_of is null")

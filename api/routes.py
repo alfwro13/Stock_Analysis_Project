@@ -48,6 +48,7 @@ from ops.maintenance_engine import MaintenanceEngine
 from risk.xray_engine import XRAY_SCOPE_MESSAGES, XRayScopeUnavailable, assemble_xray_report
 from risk.performance_analytics_engine import assemble_performance_report
 from tools.fx_drag_engine import portfolio_fx_breakdown, portfolio_lifetime_fx_breakdown
+from markets import live_price_view
 from markets.market_pulse_write import fetch_and_save_pulse
 from news.sentiment_engine import run_nextcloud_alert
 from news.huggingface_engine import update_all_sentiment
@@ -74,6 +75,7 @@ from ml.ml_backfill_engine import run_historical_backfill
 from risk.risk_engine import update_all_tail_risks
 from universe.profile_engine import get_profiler_queue_breakdown
 from tools.network_engine import GLOBAL_IPV6_STATUS
+from data_sources import lsedata_stream
 from data_sources.yahoo_engine import yahoo_engine
 from ops.price_repair_engine import PriceRepairError, check_daily_bar, repair_daily_bar, remove_daily_bar, yahoo_bar_status, BAR_FIELDS
 # Import curl_cffi for resilient IPv6 socket testing
@@ -986,6 +988,17 @@ def refresh_intraday_chart(req: IntradayChartRequest):
         return JSONResponse(content={"html": "", "refresh_failed": True})
     payload["revision"] = revision
     return JSONResponse(content=payload)
+
+
+@api_router.get("/live-prices/{ticker}/stream")
+@limiter.limit("30/minute")
+def live_price_events(request: Request, ticker: str):
+    ticker = normalize_ticker(ticker)
+    if not safe_ticker_filename(ticker) or lsedata_stream.route_for(ticker) is None:
+        body = iter([live_price_view.unavailable("unlisted")])
+    else:
+        body = live_price_view.live_events(ticker)
+    return StreamingResponse(body, media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 def _active_log_path() -> Path | None:

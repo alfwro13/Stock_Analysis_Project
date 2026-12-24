@@ -89,15 +89,22 @@ def is_price_fresh(last_updated: float, price: float, refresh_rate: int, market_
 
 
 def _quote_sources() -> Dict[str, tuple]:
-    """{ticker: (source id, display name)} of cached prices that do not come from Yahoo."""
-    from data_sources import provenance, registry  # registry imports daily_history_writer, which imports the market session helpers
+    """{ticker: (source id, badge text or None)} of cached prices that do not come from Yahoo."""
+    from data_sources import lsedata, lsedata_stream, provenance, registry  # registry imports daily_history_writer, which imports the market session helpers
 
     try:
         recorded = provenance.lookup_all(Dataset.QUOTE_SNAPSHOT, "price")
     except Exception as e:
         logger.error("[MARKET PULSE] Failed to read quote sources: %s", e)
         return {}
-    return {t: (source, registry.ADAPTERS[source].label if source in registry.ADAPTERS else source) for t, source in recorded.items()}
+
+    def label(ticker: str, source: str) -> Optional[str]:
+        # The label marks a stand-in for a quote Yahoo did not give; a streamed price is the newest there is.
+        if source == lsedata.SOURCE and lsedata_stream.route_for(ticker) is not None:
+            return None
+        return registry.ADAPTERS[source].label if source in registry.ADAPTERS else source
+
+    return {t: (source, label(t, source)) for t, source in recorded.items()}
 
 
 class QuoteSessionJudge:
