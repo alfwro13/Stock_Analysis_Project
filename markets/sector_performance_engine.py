@@ -2,11 +2,11 @@
 """finviz's returns and valuation of every US sector and industry, over all US-listed companies: one row per group and trading session, overwritten while the session runs and final once it closed."""
 import logging
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 import time_engine
-from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, SECTOR_ROTATION_TRAIL_SESSIONS
+from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, SECTOR_CLOSING_RUN_GRACE_MINUTES, SECTOR_ROTATION_TRAIL_SESSIONS
 from data_sources import finviz
 from db.data_sources import utc_stamp
 from db.database import get_connection
@@ -29,12 +29,15 @@ def unavailable() -> Optional[str]:
     return _UNAVAILABLE_TEXT.get(reason, reason) if reason else None
 
 
+def _settled_at(session: date) -> datetime:
+    return time_engine.session_close_utc(EXCHANGE, session) + timedelta(minutes=DATA_SOURCE_BAR_SETTLE_MINUTES)
+
+
 def described_session() -> tuple[str, bool]:
     """(ISO date, whether its figures are final) of the US session finviz's pages describe right now: today's once it opened, else the last one held."""
     days = time_engine.session_neighbours(EXCHANGE)
     if days["last_session"] == days["today"]:
-        settled = time_engine.session_close_utc(EXCHANGE, days["today"]) + timedelta(minutes=DATA_SOURCE_BAR_SETTLE_MINUTES)
-        return days["today"].isoformat(), datetime.now(timezone.utc) >= settled
+        return days["today"].isoformat(), datetime.now(timezone.utc) >= _settled_at(days["today"])
     if days["trading_day"] and time_engine.is_market_open(EXCHANGE):
         return days["today"].isoformat(), False
     return days["last_session"].isoformat(), True
@@ -130,6 +133,22 @@ def rotation(sector_rows: list[dict]) -> list[dict]:
     return [{"name": name, "points": points} for name, points in sorted(paths.items())]
 
 
+def _is_behind(latest: Optional[str], is_final: bool) -> bool:
+    """Whether a finished session's closing figures are missing: it is newer than the stored one, or the stored one is not final although the run that should have closed it is overdue (or no run is scheduled)."""
+    from scheduling.scheduler_engine import last_due_run_epoch
+    last_session = time_engine.session_neighbours(EXCHANGE)["last_session"]
+    if not latest or latest > last_session.isoformat():
+        return False
+    if latest < last_session.isoformat():
+        return True
+    overdue_by = datetime.now(timezone.utc) - timedelta(minutes=SECTOR_CLOSING_RUN_GRACE_MINUTES)
+    settled = _settled_at(last_session)
+    if is_final or overdue_by < settled:
+        return False
+    due = last_due_run_epoch("sector_performance_job", now=overdue_by)
+    return due is None or due >= settled.timestamp()
+
+
 def assemble_payload() -> dict:
     """The newest stored session of every sector and industry, the market's own returns and the sectors' rotation paths."""
     conn = None
@@ -153,7 +172,7 @@ def assemble_payload() -> dict:
     return {
         "session_date": latest,
         "is_final": bool(newest.get("is_final")),
-        "is_behind": bool(latest) and latest < time_engine.session_neighbours(EXCHANGE)["last_session"].isoformat(),
+        "is_behind": _is_behind(latest, bool(newest.get("is_final"))),
         "fetched_at": newest.get("fetched_at"),
         "fetched_at_text": time_engine.fmt_stored_utc(newest.get("fetched_at")),
         "unavailable": unavailable(),

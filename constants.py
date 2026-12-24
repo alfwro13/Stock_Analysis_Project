@@ -356,6 +356,7 @@ DATA_SOURCE_PACING_HEADROOM = 0.9             # share of a source's calls_per_mi
 DATA_SOURCE_SLOT_TIMEOUT_SECONDS = 120        # longest wait for a concurrency slot before a call gives up
 DATA_SOURCE_LAYOUT_FAILURES_TO_ALERT = 3       # finviz pages failing to parse, or requests redirected, in a row before Data Source Health warns that its layout or addresses may have changed
 DATA_SOURCE_NOT_LISTED_RECHECK_DAYS = 7        # Data Source Collector: days before a ticker finviz does not list is asked for again
+SECTOR_CLOSING_RUN_GRACE_MINUTES = 30  # Sector & Industry Performance figures count as behind this long after the run that should have stored a session's closing figures
 DATA_SOURCE_BAR_SETTLE_MINUTES = 15          # Data Source Collector: a session's finviz or LSE Data bar counts as final this long after the close (closing auction, late volume)
 DATA_SOURCE_BAR_OVERLAP_DAYS = 45              # Data Source Collector: calendar days of LSE Data bars fetched before Yahoo's newest one, enough for the 20 shared bars a fill is checked on
 DATA_SOURCE_VERIFY_BARS = 15                   # Data Source Collector: newest finviz daily closes compared with the local closes before a page is stored (unadjusted vs adjusted prices agree over a few weeks)
@@ -437,7 +438,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.314" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.315" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

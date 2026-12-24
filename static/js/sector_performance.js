@@ -234,7 +234,7 @@
 
     function showStatus() {
         const day = new Date(data.session_date + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-        const state = data.is_behind ? 'not updated since' : (data.is_final ? 'at the close' : 'session in progress');
+        const state = data.is_final ? (data.is_behind ? 'not updated since' : 'at the close') : (data.is_behind ? 'closing figures missing' : 'session in progress');
         byId('sp-status').textContent = `${day}, ${state} · fetched ${data.fetched_at_text}`;
     }
 

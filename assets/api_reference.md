@@ -5510,7 +5510,7 @@ Session cookie required. Returns the newest stored session of the Sector & Indus
 |---|---|
 | `session_date` | `YYYY-MM-DD` New York session the figures describe; `null` while nothing is stored |
 | `is_final` | `true` once the session's closing figures are stored |
-| `is_behind` | `true` when `session_date` is older than the last US session |
+| `is_behind` | `true` when `session_date` is older than the last US session, or when it is that session but its closing figures are not stored 30 minutes (`constants.SECTOR_CLOSING_RUN_GRACE_MINUTES`) after the first run due once they settled, or, with no run scheduled, 30 minutes after they settled |
 | `fetched_at`, `fetched_at_text` | UTC time of the fetch and its display text |
 | `unavailable` | Fixed sentence saying why Finviz cannot be asked now (switched off, cooling down), else `null` |
 | `market` | The whole market's return per period (`change_pct`, `perf_week`, `perf_month`, `perf_quarter`, `perf_half`, `perf_year`, `perf_ytd`), fractions; the sectors' returns weighted by market value at the start of the period; `null` when unknown |
