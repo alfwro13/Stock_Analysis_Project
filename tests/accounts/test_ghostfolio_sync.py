@@ -874,3 +874,40 @@ class TestApiContractShape:
             "CONTRACT: pence currency must be 'GBp' exactly. "
             "Update is_pence detection if Ghostfolio changes this identifier."
         )
+
+
+@pytest.mark.parametrize("method, verb, dataset, body", [
+    ("authenticate", "post", "auth", {"authToken": "tok"}),
+    ("discover_accounts", "get", "accounts", {"accounts": []}),
+    ("fetch_activities", "get", "activities", {"activities": []}),
+])
+def test_each_request_records_its_outcome(monkeypatch, provider_calls, method, verb, dataset, body):
+    engine = _engine_with_bearer(monkeypatch)
+    with patch(f"requests.{verb}", return_value=_mock_resp(200, body)):
+        getattr(engine, method)()
+    with patch(f"requests.{verb}", return_value=_mock_resp(200, ["not an object"])):
+        getattr(engine, method)()
+    assert [(c.source, c.status, c.dataset, c.format_changed) for c in provider_calls] == [("ghostfolio", "ok", dataset, False), ("ghostfolio", "failed", dataset, True)]
+
+
+@pytest.mark.parametrize("http_status, outcome", [(200, "ok"), (503, "failed")])
+def test_the_holdings_request_records_its_outcome(monkeypatch, tmp_path, provider_calls, http_status, outcome):
+    engine = _engine_with_bearer(monkeypatch)
+    engine.active_account_ids = ["acc-1"]
+    engine.discovered_accounts = [{"id": "acc-1", "name": "Example"}]
+    with patch("requests.get", return_value=_mock_resp(http_status, {"holdings": []})), \
+         patch("accounts.ghostfolio_sync.PORTFOLIO_PATH", tmp_path / "portfolio.json"):
+        engine.sync_portfolio()
+    assert [(c.source, c.status) for c in provider_calls if c.dataset == "holdings"] == [("ghostfolio", outcome)]
+
+
+@pytest.mark.parametrize("method, verb, dataset", [
+    ("authenticate", "post", "auth"),
+    ("discover_accounts", "get", "accounts"),
+    ("fetch_activities", "get", "activities"),
+])
+def test_an_answer_without_its_main_field_is_a_format_change(monkeypatch, provider_calls, method, verb, dataset):
+    with patch(f"requests.{verb}", return_value=_mock_resp(200, {"other": 1})), \
+            patch("accounts.ghostfolio_sync.update_config_atomic"):
+        getattr(_engine_with_bearer(monkeypatch), method)()
+    assert [(c.dataset, c.status, c.format_changed) for c in provider_calls] == [(dataset, "failed", True)]

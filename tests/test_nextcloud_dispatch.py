@@ -44,6 +44,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -551,3 +552,11 @@ class TestSendTextMessageStats:
 
         today = self._today()
         assert today["state"] == "ok" and today["sent"] == 1 and today["failed"] == 1
+
+
+@pytest.mark.parametrize("error, status, problem", [(None, "ok", None), (requests.ConnectionError("https://cloud.example.com/chat/token"), "failed", "ConnectionError")])
+def test_each_send_attempt_is_recorded_without_the_request_url(provider_calls, error, status, problem):
+    from notifications.nextcloud_talk import send_text_message
+    with patch.dict(os.environ, NC_ENV, clear=False), patch("requests.post", return_value=MagicMock(), side_effect=error):
+        send_text_message("hello", {})
+    assert [(c.source, c.status, c.problem) for c in provider_calls] == [("nextcloud_talk", status, problem)]

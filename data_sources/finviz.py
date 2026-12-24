@@ -216,9 +216,9 @@ class _GateSession:
             except requests.HTTPError as e:
                 self._refused(e, response_headers)
             except FetchRedirected as e:
-                GATE.record_call(interface, "failed", dataset=SOURCE)
+                GATE.record_call(interface, "failed", dataset=SOURCE, counts=False)
                 moved_to = urlsplit(e.location or "")
-                logger.info("finviz redirected a request to %s%s; if it repeats, its URLs may have changed (data_sources.finviz.PATH_REWRITES)",
+                logger.info("finviz redirected a request to %s%s; one moved or renamed listing does this, a run of them means its URLs changed (data_sources.finviz.PATH_REWRITES)",
                             moved_to.netloc, moved_to.path)
                 global _symbol_redirect_streak
                 # A few dead symbols redirect on their own; a long run with no quote page answered between means the quote path moved.
@@ -735,7 +735,7 @@ def quote_page(ticker: str) -> Optional[QuotePage]:
     try:
         page = parse_quote_page(quote, fetched_at)
     except (ValueError, KeyError, TypeError, AttributeError) as e:
-        GATE.record_call(session.interface, "failed", dataset="quote_page")
+        GATE.record_call(session.interface, "failed", dataset="quote_page", counts=False)
         logger.warning("finviz quote page for %s did not parse (%s); finviz may have changed its pages", symbol, type(e).__name__)
         health.parse_failed(SOURCE, LABEL)
         return None
@@ -758,7 +758,7 @@ def statements(ticker: str, kind: str = "I", period: str = "A") -> Optional[pd.D
             logger.info("finviz %s%s statement for %s: %s", kind, period, symbol, e)
             return None
         except (ValueError, KeyError, TypeError, AttributeError) as e:
-            GATE.record_call(session.interface, "failed", dataset="statements")
+            GATE.record_call(session.interface, "failed", dataset="statements", counts=False)
             logger.warning("finviz %s%s statement for %s did not parse (%s)", kind, period, symbol, type(e).__name__)
             health.parse_failed(SOURCE, LABEL)
             return None
@@ -814,7 +814,7 @@ def options_page(ticker: str, expiry: Optional[str] = None) -> Optional[OptionsP
             logger.info("finviz options for %s: %s", symbol, e)
             return None
         except (ValueError, KeyError, TypeError, AttributeError) as e:
-            GATE.record_call(session.interface, "failed", dataset=Dataset.OPTIONS_CHAIN.value)
+            GATE.record_call(session.interface, "failed", dataset=Dataset.OPTIONS_CHAIN.value, counts=False)
             logger.warning("finviz options for %s did not parse (%s); finviz may have changed its pages", symbol, type(e).__name__)
             health.parse_failed(SOURCE, LABEL)
             return None
@@ -826,7 +826,7 @@ def options_page(ticker: str, expiry: Optional[str] = None) -> Optional[OptionsP
 def _record_answered(session: _GateSession, parsed: bool, dataset: str = "earnings_calendar") -> None:
     """One screener call spans several pages: every answered page is a call, and the last one failed when the answer did not parse."""
     for index in range(session.answered):
-        GATE.record_call(session.interface, "ok" if parsed or index < session.answered - 1 else "failed", dataset=dataset)
+        GATE.record_call(session.interface, "ok" if parsed or index < session.answered - 1 else "failed", dataset=dataset, counts=False)
 
 
 def earnings_calendar(periods: tuple = CALENDAR_PERIODS) -> Optional[list[dict]]:

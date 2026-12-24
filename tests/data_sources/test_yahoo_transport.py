@@ -8,7 +8,9 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
+import data_sources.yahoo_engine as yahoo_engine
 import data_sources.yahoo_transport as yt
 import tools.network_engine as ne
 from data_sources import gate as gate_module
@@ -155,7 +157,7 @@ class TestYahooConnectionBoundary:
              patch("data_sources.yahoo_transport.GATE.record_call") as mock_inc:
             with yt.yahoo_connection_boundary("test"):
                 pass
-        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=0)
+        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
 
     def test_stat_incremented_as_error_on_exception(self):
         mock_session = MagicMock()
@@ -167,7 +169,7 @@ class TestYahooConnectionBoundary:
             with pytest.raises(RuntimeError):
                 with yt.yahoo_connection_boundary("test"):
                     raise RuntimeError("boom")
-        mock_inc.assert_called_once_with("ipv4", "failed", dataset=None, action_context="test", lib_logged_errors=0)
+        mock_inc.assert_called_once_with("ipv4", "failed", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
 
     def test_stat_incremented_as_429_on_rate_limit(self):
         mock_session = MagicMock()
@@ -179,7 +181,7 @@ class TestYahooConnectionBoundary:
             with pytest.raises(yt._RateLimitedError):
                 with yt.yahoo_connection_boundary("test"):
                     raise yt._RateLimitedError("rate limited")
-        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0)
+        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
 
     def test_stat_incremented_as_429_when_breaker_trips_without_raising(self):
         mock_session = MagicMock()
@@ -191,7 +193,7 @@ class TestYahooConnectionBoundary:
              patch("data_sources.yahoo_transport.GATE.record_call") as mock_inc:
             with yt.yahoo_connection_boundary("test"):
                 pass
-        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0)
+        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
 
     def test_stat_is_429_when_a_refused_call_is_swallowed_during_a_cooldown(self):
         yt.GATE._ready.clear()
@@ -203,7 +205,7 @@ class TestYahooConnectionBoundary:
             with yt.yahoo_connection_boundary("test"):
                 pass
         yt.GATE._ready.set()
-        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0)
+        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
 
     def test_stat_stays_success_when_no_trip_happened(self):
         mock_session = MagicMock()
@@ -215,7 +217,7 @@ class TestYahooConnectionBoundary:
              patch("data_sources.yahoo_transport.GATE.record_call") as mock_inc:
             with yt.yahoo_connection_boundary("test"):
                 pass
-        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=0)
+        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
 
     def test_stat_stays_error_when_a_trip_overlaps_a_raised_failure(self):
         mock_session = MagicMock()
@@ -228,7 +230,7 @@ class TestYahooConnectionBoundary:
             with pytest.raises(RuntimeError):
                 with yt.yahoo_connection_boundary("test"):
                     raise RuntimeError("boom")
-        mock_inc.assert_called_once_with("ipv4", "failed", dataset=None, action_context="test", lib_logged_errors=0)
+        mock_inc.assert_called_once_with("ipv4", "failed", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
 
     def test_yfinance_logged_errors_counted_without_being_raised(self):
         import logging as _logging
@@ -240,7 +242,7 @@ class TestYahooConnectionBoundary:
              patch("data_sources.yahoo_transport.GATE.record_call") as mock_inc:
             with yt.yahoo_connection_boundary("test"):
                 _logging.getLogger("yfinance").error("$FAKE.L: possibly delisted; no price data found")
-        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=1)
+        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=1, counts=True)
 
 
 class TestPatchSessionWithRetries:
@@ -738,6 +740,39 @@ def _old_stat_totals(calls):
 
 
 class TestGateAccounting:
+    @pytest.mark.parametrize("swallowed", [True, False])
+    def test_a_call_that_keeps_hitting_network_errors_adds_one_to_the_failure_streak(self, empty_stat_tables, offline_session, swallowed):
+        def fetch(session):
+            session._transient_failures += 1
+            if not swallowed:
+                raise RuntimeError("timed out")
+
+        session = MagicMock(_transient_failures=0)
+        with patch("data_sources.yahoo_transport.load_config", return_value=_IPV4_CFG), \
+             patch("data_sources.yahoo_engine.time.sleep"), \
+             patch("data_sources.yahoo_transport._cached_plain_session", return_value=session):
+            if swallowed:
+                yahoo_engine._yahoo_attempts("Ticker Info: AAA", fetch, locked=False, dataset=None)
+            else:
+                with pytest.raises(RuntimeError):
+                    yahoo_engine._yahoo_attempts("Ticker Info: AAA", fetch, locked=False, dataset=None)
+        gate_module.flush()
+
+        assert _rows("SELECT calls, failed FROM data_source_call_stats WHERE source = 'yahoo'") == [{"calls": 4, "failed": 4}]
+        assert _rows("SELECT consecutive_failures FROM data_source_state WHERE source = 'yahoo'") == [{"consecutive_failures": 1}]
+
+    def test_a_404_is_counted_as_failed_but_not_toward_the_failure_streak(self, empty_stat_tables, offline_session):
+        error = requests.HTTPError("unknown symbol", response=MagicMock(status_code=404))
+        with patch("data_sources.yahoo_transport.load_config", return_value=_IPV4_CFG):
+            for raised in (error, yt.YFDataException("ZZZZ: No Fund data found."), yt.YFTickerMissingError("ZZZZ", "delisted"), RuntimeError("boom")):
+                with pytest.raises(type(raised)):
+                    with yt.yahoo_connection_boundary("Fund Holdings: ZZZZ"):
+                        raise raised
+        gate_module.flush()
+
+        assert _rows("SELECT failed FROM data_source_call_stats WHERE source = 'yahoo'") == [{"failed": 4}]
+        assert _rows("SELECT consecutive_failures FROM data_source_state WHERE source = 'yahoo'") == [{"consecutive_failures": 1}]
+
     def _run_scripted_sequence(self, interface, cfg, first_trip_checks=False):
         """Returns the (interface, old status, yfinance errors) of each call made."""
         calls = []

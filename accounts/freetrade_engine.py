@@ -25,6 +25,7 @@ from accounts.freetrade_eu import (
     STATUS_UNRESOLVED, due_listings, flagged_listings, fund_label, is_fund_entry, listing_counts, page_missing_cutoff,
     pending_funds, register_listings, resolve_fund, resolve_listing, sitemap_venue, utc_now, venue_for_ticker,
 )
+from data_sources.providers import watch
 from utils import is_currency_code
 from universe.profile_engine import load_blacklist
 
@@ -90,7 +91,10 @@ def sitemap_mic(country: str, symbol: str) -> Optional[str]:
 
 
 def _fetch_sitemap() -> List[Tuple[str, str]]:
-    entries = parse_sitemap(fetch_body(FREETRADE_SITEMAP_URL, _FETCH_HEADERS, max_bytes=_FETCH_MAX_BYTES))
+    with watch("freetrade", "sitemap") as call:
+        entries = parse_sitemap(fetch_body(FREETRADE_SITEMAP_URL, _FETCH_HEADERS, max_bytes=_FETCH_MAX_BYTES))
+        if not entries:
+            call.bad_format("the sitemap lists no instruments")
     if not entries:
         raise RuntimeError("The Freetrade sitemap listed no instruments.")
     return entries
@@ -507,7 +511,12 @@ def enrich_freetrade_instruments(pages: Optional[FreetradePages] = None, batch_s
         url = FREETRADE_INSTRUMENT_URL.format(country=country, symbol=quote(symbol, safe=""))
         page = None
         try:
-            page = fetch_body(url, _FETCH_HEADERS, max_bytes=_FETCH_MAX_BYTES)
+            with watch("freetrade", "instrument_page") as call:
+                try:
+                    page = fetch_body(url, _FETCH_HEADERS, max_bytes=_FETCH_MAX_BYTES)
+                except requests.HTTPError as e:
+                    call.answered(e, 404)
+                    raise
         except requests.HTTPError as e:
             status = e.response.status_code if e.response is not None else None
             if status in _BLOCKED_STATUSES:

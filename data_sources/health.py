@@ -3,7 +3,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
-from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_LAYOUT_FAILURES_TO_ALERT, DATA_SOURCE_LIMIT_MAX, DATA_SOURCE_LIMIT_RANGES
+from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_FAILURES_TO_ALERT, DATA_SOURCE_LAYOUT_FAILURES_TO_ALERT, DATA_SOURCE_LIMIT_MAX, DATA_SOURCE_LIMIT_RANGES
 from db import data_sources as store
 
 logger = logging.getLogger(__name__)
@@ -12,6 +12,9 @@ NOTIFICATION_SOURCE = "data_source_health"
 COOLDOWN = "cooldown"
 KEY_REFUSED = "key_refused"
 LAYOUT = "layout"
+FAILING = "failing"
+FORMAT = "format"
+OVERDUE = "overdue"
 SUCCESS_CLEARS = (COOLDOWN, KEY_REFUSED)
 
 _lock = threading.Lock()
@@ -21,7 +24,7 @@ _redirects: dict = {}
 
 
 def _open_episodes() -> set:
-    """Read once per process under _lock; episodes opened by another process later are caught by the INSERT OR IGNORE latch in report()."""
+    """Read once per process under _lock; a child process opens and closes episodes too, so report() and recovered(stored=True) rely on the stored rows."""
     global _open
     if _open is None:
         try:
@@ -35,10 +38,7 @@ def _open_episodes() -> set:
 def report(source: str, kind: str, text: str) -> None:
     """Warns once per problem episode; the episode stays open until the source's next success (never closed by a day rollover)."""
     with _lock:
-        episodes = _open_episodes()
-        if (source, kind) in episodes:
-            return
-        episodes.add((source, kind))
+        _open_episodes().add((source, kind))
     now = datetime.now(timezone.utc)
     try:
         if not store.latch_health_alert(NOTIFICATION_SOURCE, source, kind, store.utc_stamp(now)):
@@ -50,19 +50,51 @@ def report(source: str, kind: str, text: str) -> None:
     notify(NOTIFICATION_SOURCE, "Warning", text)
 
 
-def recovered(source: str, kinds: Iterable[str] = SUCCESS_CLEARS) -> None:
-    """Closes the source's open episodes of these kinds; called on every successful call, so it returns at once when none is open."""
+def _label(source: str) -> str:
+    from data_sources.providers import PROVIDERS
+    return PROVIDERS[source].label if source in PROVIDERS else source
+
+
+def recovered(source: str, kinds: Iterable[str] = SUCCESS_CLEARS, *, stored: bool = False, notice: bool = True, subject: Optional[str] = None) -> None:
+    """Closes the source's open episodes of these kinds and says once that it answers again; called on every successful call, so it returns at once when this process knows of none. `stored` looks in the table as well, for an episode another process opened."""
     with _lock:
         episodes = _open_episodes()
-        closing = [kind for kind in kinds if (source, kind) in episodes]
+        closing = list(kinds) if stored else [kind for kind in kinds if (source, kind) in episodes]
         if not closing:
             return
         for kind in closing:
             episodes.discard((source, kind))
     try:
-        store.clear_health_alerts(NOTIFICATION_SOURCE, source, closing)
+        closed = store.clear_health_alerts(NOTIFICATION_SOURCE, source, closing)
     except Exception as e:
         logger.warning("Could not clear the %s health warnings: %s", source, e)
+        return
+    if closed and notice:
+        # Runs inside the fetch that succeeded, which a failed notice must not turn into an error.
+        try:
+            from notifications.notification_engine import notify
+            notify(NOTIFICATION_SOURCE, "Info", f"{subject or _label(source)} is answering normally again.")
+        except Exception as e:
+            logger.warning("Could not send the %s recovery notice: %s", source, type(e).__name__)
+
+
+def call_stored(source: str, status: str, dataset: Optional[str], before: int, after: int, problem: Optional[str], format_changed: bool) -> None:
+    """Runs on the gate's writer thread after each stored call, with the source's failure streak before and after it."""
+    from data_sources.providers import PROVIDERS, WATCHED_PROVIDERS
+    provider = PROVIDERS.get(source)
+    if provider is None or provider.own_alerts:
+        return
+    # One episode per dataset: a provider's other datasets keep answering, and their successes must not close and reopen it on every run.
+    format_kind = f"{FORMAT}:{dataset}" if dataset else FORMAT
+    subject = f"{provider.label} ({dataset})" if dataset else provider.label
+    if status == "ok":
+        recovered(source, (FAILING, OVERDUE), stored=before > 0)
+        if source in WATCHED_PROVIDERS:
+            recovered(source, (format_kind,), stored=True, subject=subject)
+    elif format_changed:
+        report(source, format_kind, f"{subject} answered in an unexpected format: {problem}. The provider may have changed its data; this data is not updated until it answers normally or the app is adjusted. Supplies: {provider.supplies}.")
+    elif problem and after >= DATA_SOURCE_FAILURES_TO_ALERT:
+        report(source, FAILING, f"{provider.label} failed {after} calls in a row (last problem: {problem}). Stored data is kept meanwhile. Supplies: {provider.supplies}.")
 
 
 def parse_failed(source: str, label: str) -> None:

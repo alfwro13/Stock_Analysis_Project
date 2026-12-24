@@ -384,3 +384,13 @@ class TestRunNextcloudAlertErrorText:
         assert ok is False
         assert message == "Chart rendering failed."
         assert "secret" not in message and "x.example" not in message
+
+
+@pytest.mark.parametrize("payload, status, format_changed", [
+    (_cnn_payload([("2026-06-29", 41.5)]), "ok", False),
+    ({"unexpected": 1}, "failed", True),
+])
+def test_the_fear_greed_request_records_its_outcome(provider_calls, payload, status, format_changed):
+    with patch("news.sentiment_engine.requests.get", return_value=_fake_response(payload)):
+        sentiment_engine.fetch_fear_greed_data("2026-06-01")
+    assert [(c.source, c.status, c.dataset, c.format_changed) for c in provider_calls] == [("cnn_fear_greed", status, None, format_changed)]

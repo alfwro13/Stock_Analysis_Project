@@ -429,3 +429,15 @@ class TestSyncGiltData:
             assert svc.sync_gilt_data() is False
         pd.testing.assert_frame_equal(pd.read_parquet(svc.parquet_path), previous)
         assert [p.name for p in tmp_path.iterdir()] == ["UK_GILT_BASELINE.parquet"]
+
+
+@pytest.mark.parametrize("method, source, dataset, good, broken", [
+    ("fetch_historical_boe", "boe", "IUDMNPY", {"content": BOE_CSV_VALID.encode()}, {"content": BOE_CSV_MISSING_COLUMN.encode()}),
+    ("fetch_live_ft_yield", "financial_times", "UK10YG", {"text": FT_HTML_PATTERN1}, {"text": FT_HTML_NO_MATCH}),
+])
+def test_each_fetch_records_its_outcome(tmp_path, provider_calls, method, source, dataset, good, broken):
+    svc = _make_service(tmp_path)
+    for answer in (good, broken):
+        with patch.object(svc, "_get_with_retry", return_value=_mock_resp(200, **answer)):
+            getattr(svc, method)()
+    assert [(c.source, c.status, c.dataset, c.format_changed) for c in provider_calls] == [(source, "ok", dataset, False), (source, "failed", dataset, True)]

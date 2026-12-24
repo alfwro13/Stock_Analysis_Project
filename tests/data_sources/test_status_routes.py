@@ -165,3 +165,13 @@ def test_stats_route_includes_rows_for_lsedata(client):
 def test_call_stats_and_call_log_helpers_on_an_empty_source():
     assert store.call_stats("finviz", days=5) == []
     assert store.call_log("finviz", "2099-05-02") == []
+
+
+def test_providers_are_listed_in_both_groups(client):
+    body = client.get("/api/data-sources/status").json()
+    providers = {r["source"]: r for r in body["providers"]}
+    assert {r["group"] for r in providers.values()} == {"data", "connector"}
+    assert {r["source"] for r in body["sources"]} <= set(providers)
+    assert set(providers["fred"]) == {"source", "label", "group", "supplies", "called", "state", "last_success", "last_24h",
+                                      "last_problem", "last_problem_at", "cooldown_until"}
+    assert SENTINEL_KEY not in str(body["providers"])

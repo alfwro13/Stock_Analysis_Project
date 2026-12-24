@@ -105,6 +105,8 @@ def is_configured(config_data: dict, sender: str = NOTIFICATION_SENDER) -> bool:
 def _record_attempt(ok: bool, error=None) -> None:
     try:
         record_nextcloud_talk_attempt(ok, error)
+        from data_sources.providers import record
+        record("nextcloud_talk", None if ok else error)
     except Exception as e:
         logger.warning("Could not record the Nextcloud Talk attempt: %s", e)
 

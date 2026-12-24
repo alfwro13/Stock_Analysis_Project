@@ -424,3 +424,14 @@ class TestPruneIndexMembers:
             sync_all_indices()
         prune.assert_called_once_with("SP500", records)
         assert "removed 2 ex-members" in str(notify.call_args)
+
+
+@pytest.mark.parametrize("html", [
+    "<html><body>no table here</body></html>",
+    _html_table(["WrongTicker", "Security", "GICS Sector"], [["AAPL", "Apple", "Tech"]]),
+])
+def test_the_members_page_records_its_outcome(provider_calls, html):
+    for page in (SP500_HTML, html):
+        with patch("requests.get", return_value=_mock_resp(200, page)):
+            fetch_index_constituents("SP500")
+    assert [(c.source, c.status, c.dataset, c.format_changed) for c in provider_calls] == [("wikipedia", "ok", "SP500", False), ("wikipedia", "failed", "SP500", True)]

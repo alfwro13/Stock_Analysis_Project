@@ -1178,8 +1178,9 @@ def _known_data_source(source: str) -> Optional[JSONResponse]:
 @system_router.get("/data-sources/status")
 def get_data_sources_status():
     from data_sources.health import source_status
+    from data_sources.providers import provider_status
     try:
-        return JSONResponse(content={"status": "success", "sources": source_status()})
+        return JSONResponse(content={"status": "success", "sources": source_status(), "providers": provider_status()})
     except Exception as e:
         return _error_500(e)
 

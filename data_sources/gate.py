@@ -88,7 +88,9 @@ def _writer() -> None:
         try:
             kind, args = item[0], item[1:]
             if kind == "call":
-                store.record_call(*args)
+                before, after = store.record_call(*args)
+                _, source, _, status, _, _, dataset, _, _, problem, format_changed = args
+                health.call_stored(source, status, dataset, before, after, problem, format_changed)
                 _maybe_prune_call_log()
             elif kind == "refusal":
                 store.record_refusal(*args)
@@ -254,14 +256,17 @@ class ProviderGate:
                 self._slots.notify()
 
     def record_call(self, interface: str, status: str, *, dataset: Optional[str] = None, job_id: Optional[str] = None,
-                    action_context: str = "", lib_logged_errors: int = 0, rows: int = 0) -> None:
+                    action_context: str = "", lib_logged_errors: int = 0, rows: int = 0,
+                    problem: Optional[str] = None, format_changed: bool = False, counts: bool = True) -> None:
+        """A failed call adds to the source's failure streak unless `counts` is False (a fault of one symbol, or one health.py already warns about as a layout change); a rate-limited one only when a `problem` is given, since a source with a cooldown reports its refusals itself."""
         if status not in STATUSES:
             raise ValueError("status must be one of %s" % (STATUSES,))
         if job_id is None:
             from notifications.notification_engine import current_job_source
             job_id = current_job_source()
         now = datetime.now(timezone.utc)
-        _enqueue(("call", store.utc_stamp(now), self.source, interface, status, job_id, action_context, dataset, lib_logged_errors, rows))
+        problem = (problem or ("request failed" if status == "failed" else None)) if counts else None
+        _enqueue(("call", store.utc_stamp(now), self.source, interface, status, job_id, action_context, dataset, lib_logged_errors, rows, problem, format_changed))
         if status == "ok":
             self._trips_since_ok = 0
             health.recovered(self.source)

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from config import HISTORICAL_DIR
+from data_sources.providers import watch
 from utils import write_parquet_atomic
 
 logger = logging.getLogger(__name__)
@@ -58,9 +59,11 @@ class GiltDataService:
         }
         try:
             logger.info("Querying Bank of England historical archive: %s -> %s", start_date, current_date_str)
-            response = self._get_with_retry(self.boe_url, params=payload, timeout=15)
-            
-            df = pd.read_csv(io.BytesIO(response.content))
+            with watch("boe", "IUDMNPY") as call:
+                response = self._get_with_retry(self.boe_url, params=payload, timeout=15)
+                df = pd.read_csv(io.BytesIO(response.content))
+                if "DATE" not in df.columns or "IUDMNPY" not in df.columns:
+                    call.bad_format("no DATE or IUDMNPY column")
             if df.empty or "DATE" not in df.columns or "IUDMNPY" not in df.columns:
                 logger.warning("Bank of England IADB returned an empty or malformed dataset.")
                 return None
@@ -100,43 +103,45 @@ class GiltDataService:
         payload = {"s": "UK10YG"}
         try:
             logger.info("Scraping live session snapshot via FT.com: %s?s=UK10YG", self.ft_url)
-            response = self._get_with_retry(self.ft_url, params=payload, timeout=12)
-            html_content = response.text
+            with watch("financial_times", "UK10YG") as call:
+                response = self._get_with_retry(self.ft_url, params=payload, timeout=12)
+                html_content = response.text
             
-            match = re.search(
-                r'Yield[^<]*<span[^>]*class="[^"]*mod-ui-data-list__value[^"]*"[^>]*>\s*([\d\.,\-]+)%?\s*</span>',
-                html_content, re.DOTALL | re.IGNORECASE
-            )
-            if not match:
                 match = re.search(
-                    r'<span[^>]*>Yield</span>\s*<span[^>]*class="[^"]*value[^"]*"[^>]*>\s*([\d\.,\-]+)%?\s*</span>',
+                    r'Yield[^<]*<span[^>]*class="[^"]*mod-ui-data-list__value[^"]*"[^>]*>\s*([\d\.,\-]+)%?\s*</span>',
                     html_content, re.DOTALL | re.IGNORECASE
                 )
-            if not match:
-                match = re.search(
-                    r'Yields?</th>\s*<td[^>]*>\s*([\d\.,\-]+)%?\s*</td>',
-                    html_content, re.DOTALL | re.IGNORECASE
-                )
-            if not match:
-                match = re.search(r'yield\s*:\s*([\d\.]+)', html_content, re.IGNORECASE)
+                if not match:
+                    match = re.search(
+                        r'<span[^>]*>Yield</span>\s*<span[^>]*class="[^"]*value[^"]*"[^>]*>\s*([\d\.,\-]+)%?\s*</span>',
+                        html_content, re.DOTALL | re.IGNORECASE
+                    )
+                if not match:
+                    match = re.search(
+                        r'Yields?</th>\s*<td[^>]*>\s*([\d\.,\-]+)%?\s*</td>',
+                        html_content, re.DOTALL | re.IGNORECASE
+                    )
+                if not match:
+                    match = re.search(r'yield\s*:\s*([\d\.]+)', html_content, re.IGNORECASE)
 
-            if match:
-                yield_val = float(match.group(1).replace(",", "").strip())
-                if 0.0 < yield_val < 25.0:
-                    logger.info("FT.com parsing success. Isolated Live Yield: %s%%", yield_val)
-                    return yield_val, self._parse_ft_change(html_content)
+                if match:
+                    yield_val = float(match.group(1).replace(",", "").strip())
+                    if 0.0 < yield_val < 25.0:
+                        logger.info("FT.com parsing success. Isolated Live Yield: %s%%", yield_val)
+                        return yield_val, self._parse_ft_change(html_content)
 
-            # Price-node fallback when the Yield label is absent from the page
-            price_match = re.search(r'class="mod-ui-data-list__value[^"]*">\s*([\d\.]+)', html_content)
-            if price_match:
-                yield_val = float(price_match.group(1))
-                if 0.0 < yield_val < 25.0:
-                    logger.info("Fallback UI extractor executed. Isolated Live Yield: %s%%", yield_val)
-                    return yield_val, self._parse_ft_change(html_content)
-                logger.warning("Fallback UI extractor rejected out-of-range value: %s", yield_val)
+                # Price-node fallback when the Yield label is absent from the page
+                price_match = re.search(r'class="mod-ui-data-list__value[^"]*">\s*([\d\.]+)', html_content)
+                if price_match:
+                    yield_val = float(price_match.group(1))
+                    if 0.0 < yield_val < 25.0:
+                        logger.info("Fallback UI extractor executed. Isolated Live Yield: %s%%", yield_val)
+                        return yield_val, self._parse_ft_change(html_content)
+                    logger.warning("Fallback UI extractor rejected out-of-range value: %s", yield_val)
 
-            logger.warning("Financial Times content layout has shifted. Yield token missed.")
-            return None
+                call.bad_format("no yield on the page")
+                logger.warning("Financial Times content layout has shifted. Yield token missed.")
+                return None
         except requests.RequestException as e:
             logger.warning("Financial Times request failed after retries, keeping the stored value: %s: %s", type(e).__name__, e)
             return None

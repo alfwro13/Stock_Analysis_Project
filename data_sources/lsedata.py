@@ -87,7 +87,7 @@ def clear_auth_refusal() -> None:
     global _auth_refused
     _auth_refused = False
     store.set_auth_failed(SOURCE, None)
-    health.recovered(SOURCE, (health.KEY_REFUSED,))
+    health.recovered(SOURCE, (health.KEY_REFUSED,), notice=False)
 
 
 def refuse_key(reason: str) -> None:
@@ -148,7 +148,8 @@ def request(path: str, params: dict, *, dataset: str, download: bool = False) ->
             elif code == "data-unavailable":
                 GATE.record_call(interface, "ok", dataset=dataset)
             else:
-                GATE.record_call(interface, "failed", dataset=dataset)
+                # Any other 404 is about the one symbol asked for.
+                GATE.record_call(interface, "failed", dataset=dataset, counts=status != 404)
             if status == 401 or code in AUTH_CODES:
                 refuse_key(f"HTTP {status if status is not None else 'none'}, {code}")
             raise LseDataError(status, code) from None

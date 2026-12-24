@@ -103,12 +103,12 @@
                     </div>
                 </details>
 
-                <h4 class="settings-panel-header text-cyan mt-30">🔌 Data Sources</h4>
-                <p class="settings-desc-sm mb-15">Health of each market-data source over the last 24 hours. Switches, limits and keys are in the Data Sources card.</p>
+                <h4 class="settings-panel-header text-cyan mt-30">🔌 Data Providers &amp; Connectors</h4>
+                <p class="settings-desc-sm mb-15">Every outside service the app calls, with its calls over the last 24 hours. A Data Source Health Warning is sent when one fails 3 calls in a row, answers in an unexpected format, or has not answered for longer than its schedule allows. Switches, limits and keys of Yahoo Finance, LSE Data and Finviz are in the Data Sources card.</p>
                 <div class="table-responsive">
                     <table class="diag-table">
-                        <thead><tr><th>Source</th><th>State</th><th>Last success</th><th>Calls (24 h)</th><th>Failed (24 h)</th><th>Rate-limited (24 h)</th><th>Cooldown until</th></tr></thead>
-                        <tbody id="diag-data-sources-body"><tr><td colspan="7">--</td></tr></tbody>
+                        <thead><tr><th>Provider</th><th>State</th><th>Called</th><th>Last success</th><th>Calls (24 h)</th><th>Failed (24 h)</th><th>Rate-limited (24 h)</th><th>Last problem</th></tr></thead>
+                        <tbody id="diag-data-sources-body"><tr><td colspan="8">--</td></tr></tbody>
                     </table>
                 </div>
 

@@ -40,6 +40,7 @@ unit-tests send_text_message's own real implementation against a mocked `request
 overrides this fixture with a no-op in that module.
 """
 
+import collections
 import contextlib
 import os
 import sys
@@ -95,6 +96,9 @@ _db_schema_module.WATCHLIST_PATH = TEST_DB_PATH.with_suffix(".watchlist.json")
 _db_schema_module.HISTORICAL_DIR = TEST_DB_PATH.with_suffix(".historical")
 # resolve_fundamentals() checks Yahoo's 52-week range against stored bars; real ones must not change test results.
 from data_sources import fundamentals as _fundamentals_module  # noqa: E402
+from data_sources import gate as _gate_module  # noqa: E402
+from data_sources import health as _health_module  # noqa: E402
+from data_sources import providers as _providers_module  # noqa: E402
 _fundamentals_module.HISTORICAL_DIR = _db_schema_module.HISTORICAL_DIR
 # migrate_db() deletes persisted models (macro, retired Alert Confidence Referee) once; it must never touch the real models/ in a test run.
 _db_schema_module.MODELS_DIR = TEST_DB_PATH.with_suffix(".models")
@@ -572,3 +576,45 @@ def _block_live_lsedata_stream(monkeypatch):
         raise LiveLseDataStreamBlocked("a live LSE Data stream is blocked while a test runs; patch data_sources.lsedata_stream._open")
 
     monkeypatch.setattr(lsedata_stream, "_open", _refuse)
+
+
+ProviderCall = collections.namedtuple("ProviderCall", "source status dataset problem format_changed")
+_real_call_stored = _health_module.call_stored
+
+
+class _RecordingGate:
+    def __init__(self, source, calls):
+        self.source, self.calls = source, calls
+
+    def record_call(self, interface, status, *, dataset=None, problem=None, format_changed=False, **kwargs):
+        self.calls.append(ProviderCall(self.source, status, dataset, problem, format_changed))
+
+
+@pytest.fixture(autouse=True)
+def provider_calls(monkeypatch):
+    """Outcomes `watch()` and `record()` report, kept in a list instead of stored; no stored call raises a health warning either, so engine and adapter tests leave no alert or notification behind. `live_provider_health` turns both back on."""
+    calls = []
+    monkeypatch.setattr(_providers_module, "_GATES", {source: _RecordingGate(source, calls) for source in _providers_module._GATES})
+    monkeypatch.setattr(_health_module, "call_stored", lambda *args: None)
+    return calls
+
+
+@pytest.fixture
+def live_provider_health(monkeypatch, provider_calls):
+    """Real gates, writer thread and warnings, with fresh process state. A test using it restores the tables they write."""
+    _gate_module.flush()
+    # Adapter tests store failed Yahoo, finviz and LSE Data calls, so a streak may be left over.
+    conn = _db_module.get_connection()
+    try:
+        conn.execute("UPDATE data_source_state SET consecutive_failures = 0, last_failure_at = NULL, last_failure = NULL")
+        conn.commit()
+    finally:
+        conn.close()
+    monkeypatch.setattr(_providers_module, "_GATES", {
+        source: _gate_module.ProviderGate(source, cooldown_seconds=0.0, persist_cooldown=True) for source in _providers_module.WATCHED_PROVIDERS})
+    monkeypatch.setattr(_health_module, "call_stored", _real_call_stored)
+    monkeypatch.setattr(_health_module, "_open", None)
+    monkeypatch.setattr(_health_module, "_parse_failures", {})
+    monkeypatch.setattr(_health_module, "_redirects", {})
+    yield
+    _gate_module.flush()

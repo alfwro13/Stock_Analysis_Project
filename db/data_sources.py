@@ -55,8 +55,8 @@ def record_success(source: str, at: str) -> None:
 
 
 def record_call(call_time: str, source: str, interface: str, status: str, job_id: Optional[str],
-                action_context: str, dataset: Optional[str], lib_logged_errors: int, rows: int = 0) -> None:
-    """Counts the call in the per-day stats and appends it to the call log in one transaction; `status` is ok, rate_limited or failed."""
+                action_context: str, dataset: Optional[str], lib_logged_errors: int, rows: int = 0, problem: Optional[str] = None, format_changed: bool = False) -> Tuple[int, int]:
+    """Counts the call in the per-day stats, the call log and the source's failure streak in one transaction; `status` is ok, rate_limited or failed. A call adds to the streak only with a `problem` that is not a changed format (that has its own warning), and only an ok call ends it. Returns the streak before and after the call."""
     date_str = call_time[:10]
     ok, limited, failed = (int(status == "ok"), int(status == "rate_limited"), int(status == "failed"))
     conn = None
@@ -75,7 +75,22 @@ def record_call(call_time: str, source: str, interface: str, status: str, job_id
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (call_time, date_str, source, interface, status, job_id, action_context, dataset, lib_logged_errors, rows),
         )
+        row = conn.execute("SELECT consecutive_failures FROM data_source_state WHERE source = ?", (source,)).fetchone()
+        before = after = row["consecutive_failures"] if row else 0
+        if problem:
+            added = int(not format_changed)
+            after = before + added
+            conn.execute(
+                "INSERT INTO data_source_state (source, consecutive_failures, last_failure_at, last_failure) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(source) DO UPDATE SET consecutive_failures = consecutive_failures + excluded.consecutive_failures, "
+                "last_failure_at = excluded.last_failure_at, last_failure = excluded.last_failure",
+                (source, added, call_time, problem),
+            )
+        elif ok and before:
+            after = 0
+            conn.execute("UPDATE data_source_state SET consecutive_failures = 0 WHERE source = ?", (source,))
         conn.commit()
+        return before, after
     finally:
         if conn:
             conn.close()
@@ -294,12 +309,14 @@ def health_alerts(engine: str) -> list:
             conn.close()
 
 
-def clear_health_alerts(engine: str, source: str, kinds: Iterable[str]) -> None:
+def clear_health_alerts(engine: str, source: str, kinds: Iterable[str]) -> int:
+    """Number of episodes this call closed; 0 when another process closed them first."""
     conn = None
     try:
         conn = get_connection()
-        conn.executemany("DELETE FROM alert_state WHERE engine = ? AND ticker = ?", [(engine, f"{source}:{kind}") for kind in kinds])
+        closed = conn.executemany("DELETE FROM alert_state WHERE engine = ? AND ticker = ?", [(engine, f"{source}:{kind}") for kind in kinds]).rowcount
         conn.commit()
+        return closed
     finally:
         if conn:
             conn.close()

@@ -5,6 +5,7 @@ import requests
 import xml.etree.ElementTree as ET
 from typing import Optional, List, Tuple
 from constants import MACRO_SPY_GAP_LOOKBACK_DAYS
+from data_sources.providers import watch
 from datetime import datetime, timedelta, timezone
 from db.database import get_connection, write_or_defer
 from macro.macro_actuals_engine import STAMP_FORMAT, fill_released_actuals
@@ -74,14 +75,15 @@ def fetch_and_process_calendar() -> List[Tuple]:
     }
 
     try:
-        response = requests.get(FEED_URL, headers=headers, timeout=15)
-        response.raise_for_status()
+        with watch("economic_calendar") as call:
+            response = requests.get(FEED_URL, headers=headers, timeout=15)
+            response.raise_for_status()
+            root = ET.fromstring(response.content)
+            if root.find('event') is None:
+                call.bad_format("no events in the feed")
     except requests.RequestException as e:
         logger.error("Network error fetching calendar XML: %s", e)
         return []
-
-    try:
-        root = ET.fromstring(response.content)
     except ET.ParseError as e:
         logger.error("Failed to parse XML content: %s", e)
         return []

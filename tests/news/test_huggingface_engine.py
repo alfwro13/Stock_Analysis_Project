@@ -875,3 +875,23 @@ class TestRunCentralBankNlpAlert:
             mock_yf.get_news.return_value = news
             run_central_bank_nlp_alert("BoE Decision", "GBP", _CB_EVENT_AT)
         mock_yf.get_news.assert_called_once_with("^FTSE", force_refresh=True)
+
+
+@pytest.mark.parametrize("offline, download_error, expected", [
+    ("0", None, [("huggingface", "ok", "model", False)]),
+    ("0", OSError("unreachable"), [("huggingface", "failed", "model", False)]),
+    ("1", None, []),
+])
+def test_only_a_model_download_from_the_hub_is_recorded(monkeypatch, provider_calls, offline, download_error, expected):
+    monkeypatch.setenv("HF_HUB_OFFLINE", offline)
+
+    def load(*args, **kwargs):
+        if kwargs.get("local_files_only"):
+            raise OSError("cache miss")
+        if download_error:
+            raise download_error
+        return MagicMock()
+
+    with patch("news.huggingface_engine.pipeline", side_effect=load):
+        _get_finbert_analyzer()
+    assert [(c.source, c.status, c.dataset, c.format_changed) for c in provider_calls] == expected

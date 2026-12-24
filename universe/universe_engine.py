@@ -4,6 +4,7 @@ from ftplib import FTP
 from io import BytesIO
 from datetime import datetime, timezone
 
+from data_sources.providers import watch
 from db.database import get_connection, log_notification
 from helpers.outbound_fetch_helpers import fetch_body
 from utils import is_valid_ticker
@@ -49,13 +50,24 @@ def _download_ftp() -> dict:
     return listings
 
 
+def _check_listing_headers(call, listings: dict) -> None:
+    if any("Test Issue" not in text.partition("\n")[0] for text in listings.values()):
+        call.bad_format("no Test Issue column")
+
+
 def _download_listings() -> dict | None:
     try:
-        return _download_https()
+        with watch("nasdaq_trader", "https") as call:
+            listings = _download_https()
+            _check_listing_headers(call, listings)
+        return listings
     except Exception as e:
         logger.warning("Nasdaq symbol list HTTPS download failed, falling back to FTP: %s", e)
     try:
-        return _download_ftp()
+        with watch("nasdaq_trader", "ftp") as call:
+            listings = _download_ftp()
+            _check_listing_headers(call, listings)
+        return listings
     except Exception as e:
         logger.error("Failed to download Nasdaq symbol list over FTP: %s", e)
         return None

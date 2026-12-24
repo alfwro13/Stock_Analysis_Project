@@ -15,6 +15,7 @@ from config import (
     WATCHLIST_PATH,
     GHOSTFOLIO_ACCOUNTS,
 )
+from data_sources.providers import watch
 
 
 def purge_ghostfolio_files() -> int:
@@ -49,10 +50,12 @@ class GhostfolioSyncEngine:
         payload = {"accessToken": self.token}
         
         try:
-            response = requests.post(auth_url, json=payload, timeout=10)
-            response.raise_for_status()
-            
-            bearer_token = response.json().get("authToken")
+            with watch("ghostfolio", "auth") as call:
+                response = requests.post(auth_url, json=payload, timeout=10)
+                response.raise_for_status()
+                bearer_token = response.json().get("authToken")
+                if not bearer_token:
+                    call.bad_format("no authToken")
             if not bearer_token:
                 logger.error("Authentication succeeded but no Bearer token returned.")
                 return False
@@ -67,10 +70,13 @@ class GhostfolioSyncEngine:
     def discover_accounts(self) -> list:
         logger.info("Discovering active accounts on Ghostfolio server...")
         try:
-            response = requests.get(f"{self.url}/api/v1/account", headers=self.headers, timeout=10)
-            response.raise_for_status()
-            
-            accounts_list = response.json().get("accounts", [])
+            with watch("ghostfolio", "accounts") as call:
+                response = requests.get(f"{self.url}/api/v1/account", headers=self.headers, timeout=10)
+                response.raise_for_status()
+                answer = response.json()
+                if "accounts" not in answer:
+                    call.bad_format("no accounts list")
+                accounts_list = answer.get("accounts", [])
             discovered_accounts = []
             
             for acc in accounts_list:
@@ -123,15 +129,18 @@ class GhostfolioSyncEngine:
             for acc_id in self.active_account_ids:
                 acc_name = next((acc["name"] for acc in self.discovered_accounts if acc["id"] == acc_id), acc_id)
                 holdings_url = f"{self.url}/api/v1/portfolio/holdings?accounts={acc_id}"
-                resp = requests.get(holdings_url, headers=self.headers, timeout=15)
-
                 try:
-                    resp.raise_for_status()
+                    with watch("ghostfolio", "holdings") as call:
+                        resp = requests.get(holdings_url, headers=self.headers, timeout=15)
+                        resp.raise_for_status()
+                        answer = resp.json()
+                        if "holdings" not in answer:
+                            call.bad_format("no holdings list")
                 except requests.exceptions.HTTPError:
                     logger.warning("Failed to fetch holdings for account %s: HTTP %s", acc_name, resp.status_code)
                     continue
 
-                holdings_list = resp.json().get("holdings", [])
+                holdings_list = answer.get("holdings", [])
                 for asset in holdings_list:
                     profile = asset.get('assetProfile') or asset  # API v1 nests symbol/name/currency under assetProfile
                     symbol = profile.get('symbol', '') or asset.get('symbol', '')
@@ -192,13 +201,17 @@ class GhostfolioSyncEngine:
             url = f"{self.url}/api/v1/activities"
             if account_id:
                 url += f"?accounts={account_id}"
-            response = requests.get(
-                url,
-                headers=self.headers,
-                timeout=15,
-            )
-            response.raise_for_status()
-            return response.json().get("activities", [])
+            with watch("ghostfolio", "activities") as call:
+                response = requests.get(
+                    url,
+                    headers=self.headers,
+                    timeout=15,
+                )
+                response.raise_for_status()
+                answer = response.json()
+                if "activities" not in answer:
+                    call.bad_format("no activities list")
+                return answer.get("activities", [])
         except Exception as e:
             logger.error("Failed to fetch activities from Ghostfolio: %s", e)
             return []

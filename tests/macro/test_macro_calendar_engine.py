@@ -648,3 +648,15 @@ class TestDailyRunFillsActuals:
                 patch.object(macro_calendar_engine, "reconcile_past_events", side_effect=lambda: calls.append("reconcile")):
             update_macro_calendar()
         assert calls == ["fetch", "upsert", "passed", "actuals", "reconcile"]
+
+
+@pytest.mark.parametrize("content, status, format_changed", [
+    (_FEED_XML, "ok", False),
+    ("<weeklyevents></weeklyevents>", "failed", True),
+    ("<html><body>moved", "failed", True),
+])
+def test_the_feed_request_records_its_outcome(provider_calls, content, status, format_changed):
+    response = type("R", (), {"content": content.encode(), "raise_for_status": lambda self: None})()
+    with patch("macro.macro_calendar_engine.requests.get", return_value=response):
+        fetch_and_process_calendar()
+    assert [(c.source, c.status, c.dataset, c.format_changed) for c in provider_calls] == [("economic_calendar", status, None, format_changed)]
