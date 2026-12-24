@@ -21,7 +21,15 @@ function _dsEl(tag, text, className) {
 function _dsStateClass(state) {
     if (state === 'ok') return 'text-success';
     if (state === 'disabled') return 'text-muted';
+    if (state === 'API key refused') return 'text-danger';
     return 'text-warning';
+}
+
+function _dsPillClass(state) {
+    if (state === 'ok') return 'status-pill-ok';
+    if (state === 'disabled') return 'status-pill-off';
+    if (state === 'API key refused') return 'status-pill-severe';
+    return 'status-pill-elevated';
 }
 
 function _dsHasRows(row) {
@@ -78,7 +86,7 @@ function _dsRenderPanel(row) {
     const panel = _dsEl('div', null, 'ds-source');
     const head = _dsEl('div', null, 'ds-source-head');
     head.appendChild(_dsEl('h5', row.label));
-    head.appendChild(_dsEl('span', row.state, 'badge border ' + _dsStateClass(row.state)));
+    head.appendChild(_dsEl('span', row.state, 'status-pill ' + _dsPillClass(row.state)));
     head.appendChild(row.settings ? _dsEnabledSwitch(row) : _dsEl('span', 'Always on, with built-in request pacing', 'ds-source-note'));
     panel.appendChild(head);
 

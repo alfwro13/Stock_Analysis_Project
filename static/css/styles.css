@@ -1346,7 +1346,8 @@ table.table tr.insider-cluster-row > td { background-color: #2a2000; }
 .art-feed-finviz { border-color: #4ec957; color: #4ec957; }
 .reader-fulltext-note { font-size: 0.85em; color: #666; font-style: italic; }
 .settings-table-box { margin-bottom: 10px; }
-.settings-table-box > summary { cursor: pointer; color: #ccc; font-size: var(--font-size-body); font-weight: 600; margin-bottom: 8px; }
+.settings-table-box > summary { cursor: pointer; color: #fff; font-size: var(--font-size-h3); font-weight: 500; line-height: 1.2; margin-bottom: 8px; }
+.settings-table-box > summary.text-cyan { color: #00ffcc; }
 .settings-table-box .diag-table select, .settings-table-box .diag-table input { min-width: 150px; }
 .sent-positive { background: rgba(78,201,87,0.2);  color: #4ec957; }
 .sent-negative { background: rgba(255,77,77,0.2);  color: #ff6b6b; }
@@ -1704,6 +1705,8 @@ details[open] > .trap-accuracy-summary::before { transform: rotate(90deg); }
 .tm-signal-head-cyan  { color: #00ffcc; }
 .status-pill-severe   { background: rgba(255, 77, 77, .15); color: #ff4d4d; border: 1px solid #ff4d4d; }
 .status-pill-elevated { background: rgba(255, 170, 0, .1);  color: #ffaa00; border: 1px solid #ffaa00; }
+.status-pill-ok       { background: rgba(76, 175, 80, .15); color: #4caf50; border: 1px solid #4caf50; }
+.status-pill-off      { background: rgba(136, 136, 136, .15); color: #aaa; border: 1px solid #666; }
 
 .btn-name-edit { background: none; border: none; cursor: pointer; color: var(--bs-secondary); font-size: 0.7em; padding: 0 0.25rem; vertical-align: middle; opacity: 0.5; line-height: 1; }
 .btn-name-edit:hover { opacity: 1; color: var(--bs-primary); }

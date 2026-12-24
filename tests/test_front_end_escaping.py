@@ -938,6 +938,14 @@ assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('collectDataSources()
 const yahoo = render({source: 'yahoo', label: 'Yahoo Finance', state: 'ok', today: {}});
 assert.ok(yahoo.textContent.includes('Always on'));
 assert.equal(byId['ds-yahoo-enabled'], undefined);
+
+const pill = state => render({source: 'yahoo', label: 'Yahoo Finance', state, today: {}}).children[0].children[1].className;
+assert.equal(pill('ok'), 'status-pill status-pill-ok');
+assert.equal(pill('disabled'), 'status-pill status-pill-off');
+assert.equal(pill('API key refused'), 'status-pill status-pill-severe');
+assert.equal(pill('cooling down'), 'status-pill status-pill-elevated');
+assert.equal(pill('no API key'), 'status-pill status-pill-elevated');
+assert.equal(vm.runInContext("_dsStateClass('API key refused')", context), 'text-danger');
 assert.equal(vm.runInContext('collectDataSources()', context), null);
 """
 
