@@ -412,7 +412,7 @@
 
                     <details class="settings-table-box mt-10" id="gfetcher-publishers-box" data-no-dirty>
                         <summary>Publisher rules</summary>
-                        <p class="text-muted-desc"><strong>Allow</strong> downloads the article text, <strong>Paywall</strong> drops the article, <strong>Bot block</strong> keeps the headline only. Rules you set are kept as they are; the others are learned from downloads (two refusals and no success block a site, one success allows it again, a learned block is retried after 14 days). <strong>Use learned</strong> turns your rule back into a learned one.</p>
+                        <p class="text-muted-desc"><strong>Allow</strong> downloads the article text, <strong>Paywall</strong> drops the article, <strong>Bot block</strong> keeps the headline only. Rules you set are kept as they are; the others are learned from downloads (a site is blocked after two refusals and no success, or when at most 1 of its last 20 downloads gave text; a learned block is retried after 14 days, and a success then allows it again). <strong>Use learned</strong> turns your rule back into a learned one.</p>
                         <div class="flex-gap-15 mb-10">
                             <input type="text" id="gfetcher-rule-domain" class="form-control flex-1" placeholder="example.com" maxlength="253" autocomplete="off">
                             <select id="gfetcher-rule-policy" class="form-select flex-1">

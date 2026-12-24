@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from apscheduler.triggers.cron import CronTrigger
 
+from constants import JOB_HANG_MIN_SECONDS
 from scheduling import scheduler_engine
 from db import helpers as db_helpers
 from db.database import get_connection
@@ -182,6 +183,30 @@ class TestScheduleBehind:
         monkeypatch.setattr(scheduler_engine, "is_job_running", lambda job_id: job_id == "weekly")
         assert freshness.schedule_behind("weekly", last_week, lookback_days=35) is False
         assert freshness.schedule_behind("weekly", two_weeks_ago, lookback_days=35) is True
+
+    def test_a_run_that_probably_hangs_does_not_hide_the_missed_run(self, jobs, clock, monkeypatch):
+        jobs["weekly"] = _job(day_of_week="sat", hour=4, minute=0)
+        last_week = _utc(2026, 12, 12, 6).timestamp()
+        monkeypatch.setitem(scheduler_engine._running_job_runs, "weekly", 1)
+        monkeypatch.setitem(scheduler_engine._running_job_since, "weekly", _utc(2026, 12, 19, 4).timestamp())
+        average = {"weekly": {"avg_duration_sec": 3 * 3600}}
+        monkeypatch.setattr(scheduler_engine, "get_all_job_last_runs", lambda: average)
+        clock(_utc(2026, 12, 19, 12, 59))
+        assert freshness.schedule_behind("weekly", last_week) is False
+        clock(_utc(2026, 12, 19, 13, 1))
+        assert freshness.schedule_behind("weekly", last_week) is True
+        average["weekly"]["avg_duration_sec"] = 60
+        clock(_utc(2026, 12, 19, 9, 59))
+        assert freshness.schedule_behind("weekly", last_week) is False
+        clock(_utc(2026, 12, 19, 10, 1))
+        assert freshness.schedule_behind("weekly", last_week) is True
+
+    @pytest.mark.parametrize("runs", [{}, {"weekly": {"avg_duration_sec": None}}])
+    def test_a_run_with_no_average_duration_is_overdue_past_the_minimum(self, monkeypatch, runs):
+        monkeypatch.setitem(scheduler_engine._running_job_since, "weekly", 0.0)
+        monkeypatch.setattr(scheduler_engine, "get_all_job_last_runs", lambda: runs)
+        assert scheduler_engine.running_job_overdue("weekly", JOB_HANG_MIN_SECONDS) is False
+        assert scheduler_engine.running_job_overdue("weekly", JOB_HANG_MIN_SECONDS + 1) is True
 
     def test_a_due_time_with_no_earlier_one_in_the_lookback_is_not_behind(self, jobs, clock):
         jobs["monthly"] = _job(day=30, hour=8, minute=0)

@@ -916,6 +916,21 @@ def test_migrate_db_adds_the_news_articles_on_finviz_flag_off_for_old_rows():
 
 
 @pytest.mark.db
+@pytest.mark.restore_tables("gfetcher_publishers")
+def test_migrate_db_adds_an_empty_recent_window_to_old_publisher_rows():
+    conn = _conn()
+    try:
+        conn.execute("ALTER TABLE gfetcher_publishers DROP COLUMN recent")
+        conn.execute("INSERT INTO gfetcher_publishers (domain, policy, source, updated_at) VALUES ('zzmig.example', 'allow', 'auto', 'x')")
+        conn.commit()
+        db_schema.migrate_db(conn, conn.cursor())
+        db_schema.migrate_db(conn, conn.cursor())
+        assert conn.execute("SELECT recent FROM gfetcher_publishers WHERE domain = 'zzmig.example'").fetchone()["recent"] == ""
+    finally:
+        conn.close()
+
+
+@pytest.mark.db
 def test_a_fresh_news_articles_table_has_the_on_finviz_flag_off_by_default():
     conn = _conn()
     try:

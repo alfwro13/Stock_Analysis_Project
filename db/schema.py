@@ -1082,6 +1082,7 @@ def init_db() -> None:
                 unreachable_count INTEGER NOT NULL DEFAULT 0,
                 no_text_count     INTEGER NOT NULL DEFAULT 0,
                 error_count       INTEGER NOT NULL DEFAULT 0,
+                recent            TEXT NOT NULL DEFAULT '',
                 updated_at        TEXT NOT NULL
             )
         ''')
@@ -2659,6 +2660,14 @@ def migrate_db(conn, cursor) -> None:
                 cursor.execute(f"ALTER TABLE {table} ADD COLUMN name TEXT")
             except Exception as e:
                 logger.error("[MIGRATION ERROR] Failed on %s: %s", table, e)
+
+    cursor.execute("PRAGMA table_info(gfetcher_publishers)")
+    if 'recent' not in [info['name'] for info in cursor.fetchall()]:
+        try:
+            logger.info("[MIGRATION] Adding column: recent to gfetcher_publishers...")
+            cursor.execute("ALTER TABLE gfetcher_publishers ADD COLUMN recent TEXT NOT NULL DEFAULT ''")
+        except Exception as e:
+            logger.error("[MIGRATION ERROR] Failed on gfetcher_publishers: %s", e)
 
     cursor.execute("PRAGMA table_info(backup_history)")
     if 'sha256' not in [info['name'] for info in cursor.fetchall()]:
@@ -4385,6 +4394,20 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to remove trap history rows scored on an off-scale bar: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'stock_signals_impossible_values_cleared'")
+        if cursor.fetchone() is None:
+            # A 52-week low of 0 or less is no price; the cash flow rule is helpers.fundamentals_helpers.usable_ttm_fcf()'s. Rows no scan rewrites keep both.
+            lows = cursor.execute("UPDATE stock_signals SET fifty_two_week_low = NULL WHERE fifty_two_week_low <= 0").rowcount
+            flows = cursor.execute("UPDATE stock_signals SET free_cash_flow = NULL WHERE free_cash_flow > 0 AND free_cash_flow > operating_cash_flow").rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('stock_signals_impossible_values_cleared')")
+            conn.commit()
+            if lows or flows:
+                logger.info("[MIGRATION] Cleared %d 52-week low(s) of 0 or less and %d free cash flow(s) above the operating cash flow.", lows, flows)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to clear impossible stock_signals values: %s", e)
 
     try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'insider_yahoo_bought_sold_types'")
