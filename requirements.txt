@@ -8,7 +8,7 @@ slowapi>=0.1.10
 starlette-csrf>=3.0.0
 python-multipart
 uvicorn==0.58.0
-websockets==16.0
+websockets==17.4
 mcp>=2.4.0,<3
 yfinance==1.9.0
 finvizfinance==1.7.1
