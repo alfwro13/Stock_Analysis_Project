@@ -212,7 +212,7 @@ def load_publishers() -> dict:
 
 
 def save_publishers(rows: Iterable[dict]) -> None:
-    columns = ("domain", "policy", "source", "reason", *(f"{c}_count" for c in PUBLISHER_COUNT_COLUMNS), "updated_at")
+    columns = ("domain", "policy", "source", "reason", *(f"{c}_count" for c in PUBLISHER_COUNT_COLUMNS), "recent", "updated_at")
     updates = ", ".join(f"{c} = excluded.{c}" for c in columns if c != "domain")
     values = [tuple(r[c] for c in columns) for r in rows]
     if not values:
