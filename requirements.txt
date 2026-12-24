@@ -20,7 +20,7 @@ python-slugify==9.2.1
 requests==2.34.2
 urllib3>=2.8.1
 idna>=3.22
-apscheduler==3.11.3
+apscheduler==3.11.4
 exchange_calendars==4.13.4
 fake-useragent==2.2.0
 matplotlib==3.11.2
