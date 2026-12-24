@@ -55,7 +55,7 @@ The Data Sources card lists Yahoo Finance (always on), Finviz and LSE Data (Lond
 * the annual statements of UK and US Portfolio and Watchlist companies, while LSE Data is on;
 * Yahoo Finance's analyst ratings and quarterly EPS estimates for every Portfolio and Watchlist share.
 
-**Data Source Check** (after each Collector run by default, or Tue-Sat 00:15 local time when "Run after Data Source Collector" is unchecked or the Collector is not scheduled; with a Run Now button) compares the Finviz values and LSE Data UK closes with Yahoo's for every Portfolio and Watchlist ticker. Each comparison is kept for 90 days on the **Data Source Check Log** page, and one **Data Source Disagreement** notification per run lists differences seen on two runs in a row. It never switches a source off by itself.
+**Data Source Check** (after each Collector run by default, or Tue-Sat 00:15 local time when "Run after Data Source Collector" is unchecked or the Collector is not scheduled; only while Finviz or LSE Data is on, with a Run Now button) compares the Finviz values and LSE Data UK closes with Yahoo's for every Portfolio and Watchlist ticker. Each comparison is kept for 90 days on the **Data Source Check Log** page, and one **Data Source Disagreement** notification per run lists differences seen on two runs in a row. It never switches a source off by itself.
 
 **What the extra sources fill in** when Yahoo Finance has no value:
 
@@ -64,13 +64,14 @@ The Data Sources card lists Yahoo Finance (always on), Finviz and LSE Data (Lond
 | US fundamentals | Finviz: beta, ex-dividend date, analyst rating, short interest and a fund's expense ratio field by field; valuation and quality ratios only when Yahoo has no usable data for the ticker. Stock Detail marks each with a "Finviz" badge. |
 | UK ex-dividend date | LSE Data |
 | Sector, industry, country and summary of a share | LSE Data, then Finviz for US shares |
-| Next earnings date | The first upcoming date from Finviz (US), Yahoo Finance and LSE Data |
 | Live price of a US Portfolio or Watchlist ticker during the regular session | Finviz, at most every 5 minutes, only for tickers the Collector verified; badged until Yahoo answers again |
 | US options chain | Finviz, for the Options Sandbox (which also shows Delta, Gamma, Theta and Vega from Finviz for US listings), Earnings Volatility and the Bubble Radar IV Call Skew. UK options are Yahoo Finance only. |
 | Futures and currency tiles | Finviz, following their own trading hours; a futures price is converted onto the contract month Yahoo quotes |
 | Exchange rates | LSE Data, else the last saved rate for up to 7 days; the Watchlist's exchange rate panel names the source |
-| Daily bars of settled US sessions | The Finviz page the Collector already read, converted to Yahoo's adjusted prices, never for SPY |
+| Daily bars of settled US sessions for Portfolio and Watchlist tickers | The Finviz page the Collector already read, converted to Yahoo's adjusted prices, never for SPY |
 | UK daily bars | LSE Data, sometimes a day or more later. Yahoo's own bar replaces it as soon as it exists, and model training leaves filled bars out. |
+
+The next earnings date does not wait for Yahoo Finance to be blank: it is the first upcoming date from Finviz (US), Yahoo Finance and LSE Data.
 
 A failed Yahoo Finance fetch keeps the last price and shows it as stale. One **Stale Price Alert** notification per batch names the tickers whose price has not updated for over 30 minutes of their exchange's open session.
 
@@ -110,7 +111,7 @@ The active log is `app.log` in that folder; rotated files are named `app.log.YYY
 
 ## System Updates & Power
 
-* **Pull Latest from GitHub** restarts the service by itself after a pull that changed anything beyond documentation and tests, then reloads the page. It holds off, and says so, while a job, a backup restore or a dependency install is running. A manual `git pull` needs a manual restart.
+* **Pull Latest from GitHub** restarts the service by itself after a pull that changed anything beyond documentation and tests, then reloads the page. It holds off, and says so, while a job, a backup restore or a dependency install is running. A job that starts after the restart was accepted, for example during the dependency install, delays the restart until no job is running, for up to 6 hours. A manual `git pull` needs a manual restart.
 * **Restart pending** appears whenever the code on disk is newer than the code the running service started with; until the restart, pages that depend on the update may fail.
 * **Restart Service** installs out-of-date packages first and restarts only when that succeeds. A large upgrade such as PyTorch can take several minutes; the page shows the progress and a second click does not start a second install. If the installation fails or times out the service is not restarted, the warning stays, and the notification gives the exact command to run on the server.
 * **Dependency drift:** on every startup the app checks that the installed packages match the pins in `requirements.lock` and notifies you if they do not.
@@ -120,6 +121,7 @@ How the lock file and automated dependency pull requests work is in the [Depende
 
 ## System Diagnostics
 
+* **System Configuration Check** checks the scheduling and ML training setup daily and on every Settings page load; problems show in a banner at the top of Settings.
 * **Data Sources** repeats the health of each source.
 * **Fundamentals Freshness** shows how old the stored Yahoo fundamentals are for Portfolio, Watchlist and the index universe, which tickers need attention, and how the last refresh went. A warning fires when ten or more are overdue, expired or missing.
 * **Process Memory Telemetry** logs the dashboard's memory use every 15 minutes and around any slow or memory-hungry job. See [Process memory telemetry](system_architecture.md#process-memory-telemetry).
@@ -137,7 +139,7 @@ How the lock file and automated dependency pull requests work is in the [Depende
 * **Ticker Search** (**🔍 Search**, right end of the navbar) finds a ticker by symbol or by a word in the company name. Your own data comes first (Portfolio, Watchlist, market universe), then Yahoo Finance matches, tagged **Not tracked** when the dashboard does not follow them. An untracked ticker opens a sparse Stock Detail page where you can press Refresh and add it to your Watchlist.
 * **Notifications** filters by one or more event types at once and by Unread Only; the selection is remembered. The MCP button shows the MCP Remote Access, Write Access and Talk Message notifications.
 * **Refresh Values** (Stock Detail → Refresh) updates prices, fundamentals, signals, ML Confidence, Tail Risk, sentiment, live quote, news, analyst estimates, forensic scores and Reverse DCF in one go, and lists any step that failed or ran out of time.
-* **Repair Data** (same button) checks an incorrect daily price bar against fresh Yahoo data and accepts manually verified OHLCV when Yahoo remains wrong. Corrections survive later refreshes, and dependent indicators and risk figures are refreshed automatically.
+* **Repair Data** (same button) checks an incorrect daily price bar against fresh Yahoo data and accepts manually verified OHLCV when Yahoo remains wrong. Corrections survive later refreshes, and dependent indicators (and, for held or watched tickers, the portfolio risk figures) are refreshed automatically.
 * **Forensic Screener** scores holdings monthly (Piotroski F-Score, Altman Z-Score, Beneish M-Score); a newly added Watchlist ticker or a first purchase is scored right away. A company Yahoo Finance has no annual statements for is scored from LSE Data's while LSE Data is on, and the screener marks the source.
 * **Exchange rates:** pages use cached FX and historical data, show how fresh it is, and show a value as unavailable when the required rate is missing or too old. On Watchlist, click the FX timestamp beside Prices for pair details and Force Refresh progress. Cache age limits are under `PERFORMANCE` in `config.json`; see [Cached Navigation](system_architecture.md#cached-navigation).
 * **Columns, Views and Advanced Filter** on Portfolio and Watchlist are described in [Configurable Columns](configurable_columns.md).

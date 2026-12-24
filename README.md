@@ -56,7 +56,7 @@ An overview only: the links lead to the full documentation, and the in-app Gloss
 * **[Zero-LLM Market Sentiment Pulse](assets/nlp_sentiment_architecture.md)** — local FinBERT scoring of news headlines, with an optional **Finviz News Fetcher** and **[Google News Fetcher](assets/google_news_fetcher.md)**.
 * **Market Sentiment & Insider Tracking** — Fear & Greed, insider-buying alerts and **Analyst Action Alerts**.
 * **[Market Reports](assets/reports_page.md)** — seven cross-universe screeners, plus US-wide **Insider Activity** with cluster buys.
-* **Crash & Moonshot Alerts**, **[Intraday Dip Radar](assets/intraday_dip_radar.md)**, **[anomaly detection](assets/anomaly_detection.md)** and the **[AI Sector Contagion Monitor](assets/ai_contagion_monitor.md)** — intraday monitoring during market hours.
+* **Crash & Moonshot Alerts**, **[Dip Radar — Intraday Bottom Finder](assets/intraday_dip_radar.md)**, **[Isolation Forest Anomaly Detection](assets/anomaly_detection.md)** and the **[AI Sector Contagion Monitor](assets/ai_contagion_monitor.md)** — intraday monitoring during market hours.
 * **[Turbulence-Aware Macro Regimes](assets/market_regime.md)** and **ETF Price Predictor** — Normal/Volatile/Crash classification, and next-session ETF open estimates.
 * **Nextcloud Talk Integration** & **Unified Notification Settings** — route each job and alert to the log, the app or Nextcloud Talk.
 
@@ -67,7 +67,7 @@ An overview only: the links lead to the full documentation, and the in-app Gloss
 * **[Freetrade Broker Integration](assets/freetrade.md)** — flags which tickers Freetrade offers, with optional **Freetrade Data Enrichment**.
 * **Backup & Recovery** — scheduled archives to a local folder or [NFS share](assets/nfs_backup_setup.md), with checksum-verified restore.
 * **Crash-Proof Local Storage & Maintenance** — SQLite and Parquet storage with weekly pruning.
-* **[System Health Check Engine, Fundamentals Freshness and Process Memory Telemetry](assets/settings_guide.md#system-diagnostics)** — daily configuration checks, data age and memory use.
+* **[System Configuration Check, Fundamentals Freshness and Process Memory Telemetry](assets/settings_guide.md#system-diagnostics)** — daily configuration checks, data age and memory use.
 * **Mobile-Responsive UI** — every page works on a desktop and a phone; all front-end libraries are served locally, without a CDN.
 
 ## **🚀 Installation & Setup**
@@ -97,9 +97,9 @@ The [Settings Guide](assets/settings_guide.md) covers the other options, includi
 
 ### 3. Train the models (cold start)
 
-In **Settings → 🧠 Machine Learning & AI Engine**, click **"⚙️ Initialize AI Engine (Backfill & Train)"**. It downloads 2 years of daily data for about 250 Blue Chip stocks plus your portfolio and trains the model in the background; follow the progress in the Notifications tab. ML predictions appear once it has finished.
+First load the market universe: in **Settings → 🌍 Market Universe Pipeline → Index Constituents Scraper**, click **"⬇️ Run Scrape Now"** and wait for it to finish. Then, in **Settings → 🧠 Machine Learning & AI Engine**, click **"▶️ Run Backfill Now"**: it downloads 2 years of daily data for your tickers plus a random sample of up to 500 market-universe stocks. When the Notifications tab reports it finished, click **"▶️ Run Training Now"** in the same card. ML predictions appear after the next **Daily ML Inference** run (or its **"▶️ Run Inference Now"** button).
 
-After that the scheduled jobs keep everything up to date. Click **"↻ Update Analysis"** to run the data engine by hand, or any ticker for its detailed analysis.
+After that the scheduled jobs keep everything up to date. Click **"↻ Force Update Analysis Models"** (**Settings → Background Automation Schedulers**) to run the data engine by hand, or any ticker for its detailed analysis.
 
 ## **⚙️ Running as a Background Service (Linux)**
 
@@ -107,7 +107,7 @@ For permanent use, run the dashboard as a systemd service, ideally with a socket
 
 ## **🔄 Updating**
 
-**Settings → System Updates & Power → Pull Latest from GitHub** pulls the code and restarts the service. If packages have changed, **Restart Service** installs them first. See [System Updates & Power](assets/settings_guide.md#system-updates--power) for the details and the [Dependency Reference](assets/dependencies.md) for the lock file and automated dependency pull requests.
+**Settings → System Updates & Power → Pull Latest from GitHub** pulls the code and restarts the service when more than documentation and tests changed (a scikit-learn or XGBoost update is scheduled for a quiet time instead). If packages have changed, **Restart Service** installs them first. See [System Updates & Power](assets/settings_guide.md#system-updates--power) for the details and the [Dependency Reference](assets/dependencies.md) for the lock file and automated dependency pull requests.
 
 ## **🏠 Home Assistant & iFrame Integration**
 
