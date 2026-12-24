@@ -5,11 +5,10 @@ from typing import Optional
 from config import load_config
 from constants import INSIDER_ACTIVITY_MAX_DAYS, INSIDER_CLUSTER_DAYS, INSIDER_CLUSTER_MIN_INSIDERS
 from data_sources import finviz
+from data_sources.insider import BUY, trade_totals
 from db import data_source_stores as stores
 from db.helpers import get_portfolio_tickers, get_watchlist_only_tickers
 from utils import safe_http_url
-
-BUY = "Buy"
 
 
 def _cluster_sizes(buys: list[dict]) -> dict[int, int]:
@@ -80,3 +79,22 @@ def week_top_buys(days: int, limit: int) -> dict:
         "finviz_enabled": bool(load_config()["DATA_SOURCES"][finviz.SOURCE]["enabled"]),
         "data": [{"ticker": r["ticker"], "role": r["relationship"], "insider": r["insider"], "value": r["value"], "trade_date": r["trade_date"], "list_name": r["list_name"]} for r in buys[:limit]],
     }
+
+
+def buying_by_ticker(days: int) -> dict:
+    """{finviz_enabled, data}: one row per ticker insiders bought in the last `days` days, largest total value first."""
+    activity = insider_activity(days, txn_type=BUY)
+    by_ticker: dict[str, list[dict]] = {}
+    for row in activity["data"]:
+        by_ticker.setdefault(row["ticker"], []).append({**row, "txn_type": row["type"]})
+    rows = []
+    for ticker, trades in by_ticker.items():
+        totals = trade_totals(trades, BUY)
+        largest = max(trades, key=lambda t: t["value"] or 0)
+        rows.append({
+            "ticker": ticker, "buyers": totals["insiders"], "trades": totals["trades"], "value_usd": totals["value"],
+            "largest_role": largest["role"], "largest_price_usd": largest["price"], "newest_trade": max(t["trade_date"] for t in trades),
+            "cluster_insiders": max((t["cluster_insiders"] or 0 for t in trades)) or None,
+        })
+    rows.sort(key=lambda row: (row["value_usd"] or 0, row["newest_trade"]), reverse=True)
+    return {"finviz_enabled": activity["finviz_enabled"], "data": rows}

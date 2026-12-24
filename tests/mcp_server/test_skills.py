@@ -18,7 +18,8 @@ XRAY_FIELDS = {"currency_look_through"}
 SKILL_NAMES = {"dashboard-guide", "investing-principles", "what-to-buy", "sell-or-trim", "news-buy-ideas", "policy-review", "watch-for-a-bottom", "dash-menu"}
 DECISION_SKILLS = {"what-to-buy", "sell-or-trim", "news-buy-ideas", "policy-review", "watch-for-a-bottom"}
 DIP_RADAR_FIELDS = {"action", "days", "days_max", "dip_radar", "ended", "last_fired_at", "mcp_may_start", "mcp_monitors_max", "mcp_monitors_running", "started_by"}
-PART_ARGUMENTS = {"sections", "big_moves", "tickers"}
+PART_ARGUMENTS = {"sections", "big_moves", "tickers", "detail"}
+SNAPSHOT_PARTS = {"insider_90d", "analyst_90d", "eps"}
 DASH_MENU_FIELDS = {"menu", "picked", "closed"}
 HEAT_INDEX_FIELDS = {"top_risk_contributors"}
 MODERN_PROTOCOL = "2026-07-28"
@@ -60,7 +61,7 @@ class TestSkillFiles:
 
     @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda d: d.name)
     def test_every_cited_name_exists(self, skill_dir):
-        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS | DASH_MENU_FIELDS | HEAT_INDEX_FIELDS | XRAY_FIELDS | PART_ARGUMENTS
+        allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS | DASH_MENU_FIELDS | HEAT_INDEX_FIELDS | XRAY_FIELDS | PART_ARGUMENTS | SNAPSHOT_PARTS
         text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
         cited = set(re.findall(r"`([a-z_]+)`", text))
         assert cited - allowed == set()

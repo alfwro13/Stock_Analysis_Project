@@ -57,6 +57,8 @@ class TestYahooType:
         ("Stock Award(Grant) at price 0.00 per share.", "Stock Award(Grant)"),
         ("P - Purchase", "Buy"),
         ("Acquisition", "Buy"),
+        ("Bought at price 1.25 per share.", "Buy"),
+        ("Sold at price 1.25 per share.", "Sale"),
     ])
     def test_mapping(self, text, expected):
         assert insider.yahoo_type(text) == expected
@@ -143,3 +145,43 @@ class TestRecentTrades:
     def test_failed_yahoo_returns_none(self):
         with finviz_on(False), patch(YAHOO_FETCH, return_value=None):
             assert insider.recent_trades(US, "2000-01-01") is None
+
+
+class TestStoredTrades:
+    """The reader behind the MCP snapshot: the resolver's source choice, stored rows only."""
+
+    @pytest.fixture(autouse=True)
+    def _no_fetch(self):
+        with patch(YAHOO_FETCH, side_effect=AssertionError("stored_trades must not fetch")):
+            yield
+
+    def test_a_current_finviz_page_wins_over_stored_yahoo_rows(self):
+        seed_page(US)
+        seed_finviz(US)
+        stores.save_insider_trades(US, "yahoo", stamp(), insider.yahoo_rows(frame()))
+        with finviz_on():
+            source, trades = insider.stored_trades(US, TODAY)
+        assert source == "finviz" and [t["insider"] for t in trades] == ["Finviz Person"]
+
+    def test_a_us_ticker_without_a_page_falls_back_to_the_market_wide_rows(self):
+        seed_finviz(US)
+        with finviz_on():
+            assert insider.stored_trades(US, TODAY)[0] == "finviz"
+
+    def test_a_london_ticker_reads_the_stored_yahoo_rows(self):
+        stores.save_insider_trades(UK, "yahoo", stamp(), insider.yahoo_rows(frame("Bought at price 6.50 per share.")))
+        source, trades = insider.stored_trades(UK, TODAY)
+        assert source == "yahoo" and trades[0]["txn_type"] == "Buy"
+
+    def test_nothing_stored(self):
+        with finviz_on():
+            assert insider.stored_trades(US, TODAY) == (None, [])
+
+
+class TestTradeTotals:
+
+    def test_joint_filers_count_twice_as_insiders_and_once_in_value(self):
+        trade = {"trade_date": TODAY, "txn_type": "Buy", "shares": 10.0, "price": 5.0, "value": 50.0}
+        trades = [{**trade, "insider": "Fund"}, {**trade, "insider": "Director"}, {**trade, "insider": "CEO", "shares": 2.0, "value": 10.0}]
+        assert insider.trade_totals(trades, "Buy") == {"trades": 3, "insiders": 3, "value": 60.0}
+        assert insider.trade_totals(trades, "Sale") is None

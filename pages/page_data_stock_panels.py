@@ -8,7 +8,7 @@ from config import HISTORICAL_DIR, INTRADAY_DIR
 from db.database import get_connection
 from db.account_store import get_holding_price_limits_for_ticker
 from constants import DATA_SOURCE_UPCOMING_EARNINGS_MAX_AGE_DAYS, EPS_QUARTERS_SHOWN
-from data_sources import analyst, finviz, lsedata, provenance
+from data_sources import analyst, provenance
 from data_sources.earnings import TIMING_TEXT, eps_text
 from data_sources.types import Dataset
 from db import data_sources as store
@@ -112,11 +112,10 @@ def _stored_eps_points(ticker, source, reports):
 def _eps_chart(ticker, estimates):
     quarters = estimates["quarters"] if estimates else []
     if not any(q["eps_act"] is not None for q in quarters):
-        for source in (finviz.SOURCE, lsedata.SOURCE):
-            reports = earnings_history(ticker, EPS_QUARTERS_SHOWN, source)
-            if reports:
-                points = _stored_eps_points(ticker, source, reports)
-                return {"html": create_eps_estimates_chart(points, reports[0]["currency"]), "source": analyst.source_label(source)}
+        source, reports = analyst.other_source_reports(ticker, EPS_QUARTERS_SHOWN)
+        if reports:
+            points = _stored_eps_points(ticker, source, reports)
+            return {"html": create_eps_estimates_chart(points, reports[0]["currency"]), "source": analyst.source_label(source)}
     if not quarters:
         return {"html": None}
     points = _yahoo_eps_points(quarters, earnings_history(ticker, 2 * EPS_QUARTERS_SHOWN))

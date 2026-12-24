@@ -13,7 +13,8 @@ from db import data_sources as store
 
 YAHOO = "yahoo"
 BUY = "Buy"
-_YAHOO_BUY = re.compile(r"Buy|Purchase|Acquisition|P -|P-", re.IGNORECASE)
+SALE = "Sale"
+_YAHOO_BUY = re.compile(r"Buy|Bought|Purchase|Acquisition|P -|P-", re.IGNORECASE)
 _YAHOO_PRICE = re.compile(r"at price ([\d,]+(?:\.\d+)?) per share", re.IGNORECASE)
 _YAHOO_PRICE_TAIL = re.compile(r"\s+at price\b.*$", re.IGNORECASE)
 
@@ -37,8 +38,8 @@ def yahoo_type(text: str) -> str:
     """Yahoo's free-text action in finviz's words: Buy, Sale, Option Exercise, or the text without its price."""
     if _YAHOO_BUY.search(text):
         return BUY
-    if text.lower().startswith("sale"):
-        return "Sale"
+    if text.lower().startswith(("sale", "sold")):
+        return SALE
     if "exercise" in text.lower():
         return "Option Exercise"
     return _YAHOO_PRICE_TAIL.sub("", text) or text
@@ -84,3 +85,22 @@ def recent_trades(ticker: str, since_date: str) -> Optional[tuple[str, list[dict
             stores.save_insider_trades(ticker, YAHOO, store.utc_stamp(now), yahoo_rows(fetched.value))
             return YAHOO, stores.insider_trades(ticker, YAHOO, since_date)
     return None
+
+
+def stored_trades(ticker: str, since_date: str) -> tuple[Optional[str], list[dict]]:
+    """(source, its stored trades on or after since_date, newest first) without ever fetching: the source recent_trades() would read, else the trades finviz's market-wide lists stored; (None, []) when nothing is stored."""
+    current = [s for s in INSIDER_ORDER[market_of(ticker)] if s != finviz.SOURCE or finviz.stored_page_current(ticker)]
+    for source in dict.fromkeys((*current, finviz.SOURCE)):
+        trades = stores.insider_trades(ticker, source, since_date)
+        if trades or (source == finviz.SOURCE and source in current):
+            return (source if trades else None), trades[::-1]
+    return None, []
+
+
+def trade_totals(trades: list[dict], txn_type: str) -> Optional[dict]:
+    """{trades, insiders, value} of one type, None without any; joint filers report the same trade once each, so equal date, price and share count add their value once."""
+    chosen = [t for t in trades if t["txn_type"] == txn_type]
+    if not chosen:
+        return None
+    values = {(t["trade_date"], t["price"], t["shares"]): t["value"] for t in chosen if t["value"] is not None}
+    return {"trades": len(chosen), "insiders": len({t["insider"] for t in chosen}), "value": sum(values.values()) if values else None}

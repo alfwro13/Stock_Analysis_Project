@@ -39,12 +39,14 @@ The dashboard holds the operator's own accounts, Watchlist, signals and market d
 | What changed recently? | `get_changes` (1 to 30 days) |
 | What is coming up? | `get_calendar` (earnings, ex-dividends, macro releases and seasonal windows) |
 | Is this a good time of year to buy or sell? | `get_market_regime` (seasonal windows open now), then `get_calendar` with days 30 (windows opening soon); weigh them as the investing-principles skill says |
+| Are insiders buying, did analysts change their view, does it beat its estimates? | `get_ticker_snapshot` (`insider_90d`, `analyst_90d`, `eps`), then again with `detail` for the rows; across the US market, `get_market_report` with `insider_buying` |
+| Which sectors and industries lead or lag? | `get_market_report` with `sector_performance` (returns and valuation, US-listed companies) and `sector_trends` (breadth per exchange) |
 | Tell me about one ticker | `get_ticker_snapshot`; for a company name, `find_ticker` first. A ticker the dashboard does not track, or whose data is behind: `research_tickers`, then `get_ticker_snapshot` |
 | Research a company outside my lists, or an idea from the news | `find_ticker` (name to ticker), `research_tickers` (at most the per-call limit), then `get_ticker_snapshot` for each once its research is done |
 | Brief me on my Watchlist | `get_watchlist`; for rows whose data is behind (stale signals, no ML Confidence, old fundamentals), `research_tickers` on the few that matter, then `get_ticker_snapshot` |
 | My policy blocks most ideas: what should I change? | Load the policy-review skill and follow it |
 
-The market reports are `quality_compounders`, `garp_tenbaggers`, `quality_on_sale`, `sector_trends`, `relative_strength_leaders`, `mean_reversion`, `dividend_harvest`, `sector_relative_momentum` and `predicted_movers`. They cover the whole market universe, not only the Watchlist.
+The market reports are `quality_compounders`, `garp_tenbaggers`, `quality_on_sale`, `sector_trends`, `relative_strength_leaders`, `mean_reversion`, `dividend_harvest`, `sector_relative_momentum`, `predicted_movers`, `insider_buying` and `sector_performance`. They cover the whole market universe, not only the Watchlist (the last two US-listed companies only).
 
 The operator can also pick a ready-made prompt (Review my portfolio, Pre-trade check, What's coming up?, Deploy cash, Diversify account, What should I add to my watchlist?, Lower my Heat Index, Clean up targets, Protect profits, Explain this alert, What changed since last week?, Review my policy, Should I sell or trim?, Buy ideas from the news, Watch for a bottom, Follow up on Dip Radar), or one of the Stock Detail and Market Regime AI prompts. Answer a plain question with the same depth as its prompt.
 
