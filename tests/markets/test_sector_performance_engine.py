@@ -375,6 +375,31 @@ class TestAssemblePayload:
         neighbours(date(2026, 12, 15))
         assert engine.assemble_payload()["is_behind"] is True
 
+    @pytest.mark.parametrize("final, now, due, behind", [
+        (False, SETTLED + timedelta(minutes=80), SETTLED + timedelta(minutes=50), True),
+        (False, SETTLED + timedelta(minutes=70), CLOSE - timedelta(minutes=55), False),
+        (False, SETTLED + timedelta(minutes=29), SETTLED, False),
+        (False, SETTLED + timedelta(minutes=30), SETTLED, True),
+        (False, SETTLED + timedelta(minutes=30), None, True),
+        (False, CLOSE + timedelta(minutes=5), None, False),
+        (True, SETTLED + timedelta(hours=5), SETTLED + timedelta(minutes=50), False),
+    ], ids=["closing run overdue", "closing run not overdue yet", "within the grace", "grace just over", "no run scheduled", "not settled", "final"])
+    def test_a_finished_session_without_its_closing_figures_is_behind_once_the_run_is_overdue(self, monkeypatch, neighbours, final, now, due, behind):
+        seed("sector", "A", "2026-12-14", final=final, market_cap=1e9)
+        neighbours(TODAY)
+        monkeypatch.setattr(time_engine, "session_close_utc", lambda exchange, day: CLOSE)
+        monkeypatch.setattr(Clock, "now_value", now)
+        monkeypatch.setattr(engine, "datetime", Clock)
+        asked = []
+        monkeypatch.setattr(scheduler_engine, "last_due_run_epoch", lambda job_id, now=None: asked.append((job_id, now)) or (due and due.timestamp()))
+        assert engine.assemble_payload()["is_behind"] is behind
+        assert all(call == ("sector_performance_job", now - timedelta(minutes=30)) for call in asked)
+
+    def test_a_running_session_is_not_behind(self, neighbours):
+        seed("sector", "A", "2026-12-14", final=False, market_cap=1e9)
+        neighbours(date(2026, 12, 11))
+        assert engine.assemble_payload()["is_behind"] is False
+
     def test_a_provisional_latest_session_is_not_final(self, neighbours):
         seed("sector", "A", "2026-12-14", final=False, market_cap=1e9, perf_quarter=0.1, perf_month=0.1)
         neighbours(TODAY)

@@ -1098,6 +1098,14 @@ const noRaw = (text, label) => {
     await reopened.start();
     assert.equal(reopened.calls.react.length, 0);
     assert.equal(reopened.tables.length, 1, 'a fresh load starts in the saved view');
+
+    // The status line says when a finished session has no closing figures.
+    for (const [isFinal, isBehind, said] of [[true, false, 'at the close'], [true, true, 'not updated since'], [false, false, 'session in progress'], [false, true, 'closing figures missing']]) {
+        Object.assign(data, {is_final: isFinal, is_behind: isBehind});
+        const panel = boot({});
+        await panel.start();
+        assert.ok(panel.byId['sp-status'].textContent.includes(said), said);
+    }
     click('view', 'rotation');
     assert.equal(JSON.parse(storage.sector_performance_panel).view, 'rotation');
     const again = boot(storage);

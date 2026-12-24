@@ -235,7 +235,8 @@ def get_market_report(
         part_age = {"ages": False, "behind_reason": behind_reason}
     if sector_behind:
         behind = True
-        behind_reason = f"Older than expected: the newest {job_label('sector_performance_job')} figures are from {total['session_date']}, before the last completed US session."
+        fault = "before the last completed US session" if total["is_final"] else "and that session's closing figures were not stored"
+        behind_reason = f"Older than expected: the newest {job_label('sector_performance_job')} figures are from {total['session_date']}, {fault}."
         part_age = {"ages": False, "behind_reason": behind_reason}
     elif report == "sector_performance":
         behind, part_age = False, {"ages": False}

@@ -432,5 +432,13 @@ def test_an_old_sector_session_is_behind_and_names_the_job(mcp_client, sectors):
     assert answer["stale"] is True and "Sector & Industry Performance" in answer["freshness"]["reason"]
 
 
+def test_a_finished_session_without_closing_figures_is_behind_and_says_so(mcp_client, sectors):
+    sectors("sector", "Energy", 0.1)
+    seed.execute("UPDATE sector_performance SET is_final = 0")
+    with patch("markets.sector_performance_engine._is_behind", return_value=True):
+        answer = tool_data(call(mcp_client, "get_market_report", {"report": "sector_performance"}))
+    assert answer["stale"] is True and answer["freshness"]["reason"].endswith("closing figures were not stored.")
+
+
 def test_sector_performance_refuses_a_ticker_scope(mcp_client):
     assert "scope must be all" in error_text(call(mcp_client, "get_market_report", {"report": "sector_performance", "scope": "new"}))
