@@ -132,9 +132,9 @@ Additional context: if close is more than 7% below EMA, the deep extension is no
 
 `_get_ticker_list()` unions up to three sources:
 
-- **Proxy basket** — `NOTIFICATIONS.TRAP_MONITOR_ALERTS.PROXY_TICKERS` (default: `["QQQ", "SMH", "NVDA", "MSFT", "AAPL"]`). Configurable via Settings.
+- **Proxy basket** — `NOTIFICATIONS.TRAP_MONITOR_ALERTS.PROXY_TICKERS` (default: `["NVDA", "AMD", "MSFT", "META", "GOOGL", "AAPL", "AVGO", "MU", "AMZN"]`). Configurable via Settings.
 - **Portfolio** — `accounts.accounts_engine.get_combined_holdings()` (built-in Trading accounts + Ghostfolio when enabled), gated by `SCHEDULING.TRAP_MONITORS.MONITOR_PORTFOLIO` (default: `True`). Toggle via "Monitor Portfolio Tickers" checkbox in Settings.
-- **Watchlist** — `db.database.get_watchlist_tickers()`, gated by `SCHEDULING.TRAP_MONITORS.MONITOR_WATCHLIST` (default: `False`). Toggle via "Monitor Watchlist Tickers" checkbox in Settings.
+- **Watchlist** — `db.database.get_watchlist_tickers()`, gated by `SCHEDULING.TRAP_MONITORS.MONITOR_WATCHLIST` (default: `True`). Toggle via "Monitor Watchlist Tickers" checkbox in Settings.
 
 Each source is filtered through `utils.is_excluded_from_yahoo_fetch()` (synthetic tickers and the Settings-page Ignored Tickers list). History is read through `data_engine.load_or_fetch_daily_history()`: a ticker with no Parquet file at `data/historical/{ticker}.parquet` is fetched once and written through `daily_history_writer.prepare_daily_history()` and the atomic writer (so saved Repair Data corrections and the in-progress-bar trim apply), and is skipped if it cannot be fetched.
 
@@ -155,13 +155,13 @@ Last-run time is written to `scheduler_run_log` via `record_job_run('trap_monito
 ## 6. Alerting
 
 ### In-app notifications
-The scheduler job fires an in-app notification for any ticker whose phase is `ACTIVE_SELLOFF`, `BULL_TRAP_RISK`, `CAPITULATION_FORMING`, or `BEAR_TRAP_RISK`. Tickers at `ACCUMULATION`, `CAUTION`, or `NEUTRAL` are scanned but do not generate alerts.
+The scheduler job fires a notification for any ticker whose phase is `ACTIVE_SELLOFF`, `BULL_TRAP_RISK`, `CAPITULATION_FORMING`, or `BEAR_TRAP_RISK`. Tickers at `ACCUMULATION`, `CAUTION`, or `NEUTRAL` are scanned but do not generate alerts.
 
 ### Market-hours gating
 The scan runs on a fixed daily window in `USER_TIMEZONE` (Section 7) regardless of which exchange each scanned ticker belongs to, but each ticker's own alert is only fired while *that ticker's* exchange is open. Each candidate ticker's exchange is resolved via `time_engine.ticker_exchange(ticker, currency)` (currency looked up from `stock_signals`), then gated with `markets.market_session_helpers.is_quote_settled(exchange, include_premarket=(exchange == "NYSE"))`, which also waits out the exchange's quote delay after the open. A phase computed from a stale daily close (e.g. a US proxy ticker or portfolio holding scanned before the US session opens) is still saved to `trap_monitor_results` for display, but does not fire a notification until its own exchange opens — this prevents a flood of alerts about the prior US session the moment the scan's daily window starts in a UK morning.
 
 ### Nextcloud Talk
-Channel delivery is controlled by the **Notification Settings** panel in Settings (source key `trap_monitor_alert`); Nextcloud Talk is off by default for this source. The dispatch is centralised through `notifications.notification_engine.notify()`. Message format:
+Channel delivery is controlled by the **Notification Settings** panel in Settings (source key `trap_monitor_alert`); by default this source writes to the log file only (in-app and Nextcloud Talk are off). The dispatch is centralised through `notifications.notification_engine.notify()`. Message format:
 
 ```
 🎭 TRAP MONITOR: {TICKER} — {PHASE}
@@ -188,16 +188,16 @@ All keys live under `config.json` / `config.py:DEFAULT_CONFIG`.
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `ENABLED` | `false` | Master on/off switch for the scheduler job |
+| `ENABLED` | `true` | Master on/off switch for the scheduler job |
 | `BULL_TRAP` | `true` | Enable Bull Trap detector |
 | `BEAR_TRAP` | `true` | Enable Bear Trap detector |
 | `CAPITULATION` | `true` | Enable Capitulation detector |
 | `WYCKOFF` | `true` | Enable Wyckoff Accumulation detector |
 | `MONITOR_PORTFOLIO` | `true` | Include portfolio tickers in the scan universe |
-| `MONITOR_WATCHLIST` | `false` | Include watchlist tickers in the scan universe |
+| `MONITOR_WATCHLIST` | `true` | Include watchlist tickers in the scan universe |
 | `FREQUENCY` | `"mon-fri"` | APScheduler day-of-week expression |
 | `START_TIME` | `"08:00"` | Earliest hour to run (local timezone) |
-| `END_TIME` | `"21:00"` | Latest hour to run (local timezone) |
+| `END_TIME` | `"19:00"` | Latest hour to run (local timezone) |
 | `INTERVAL_MINUTES` | `30` | How often to scan within the window |
 
 ### Notifications (`NOTIFICATIONS.TRAP_MONITOR_ALERTS`)
@@ -211,7 +211,7 @@ All keys live under `config.json` / `config.py:DEFAULT_CONFIG`.
 | `BEAR_TRAP_VOLUME_RATIO` | `1.20` | Vol multiple above which a breakdown is higher-conviction |
 | `CAPITULATION_VOL_ZSCORE` | `3.0` | Minimum z-score to gate the capitulation detector |
 | `WYCKOFF_BB_SQUEEZE_PCT` | `2.0` | Maximum Bollinger width (%) to gate the Wyckoff detector |
-| `PROXY_TICKERS` | `["QQQ","SMH","NVDA","MSFT","AAPL"]` | Tickers always scanned regardless of portfolio |
+| `PROXY_TICKERS` | `["NVDA","AMD","MSFT","META","GOOGL","AAPL","AVGO","MU","AMZN"]` | Tickers always scanned regardless of portfolio |
 
 ---
 

@@ -1100,16 +1100,16 @@ def test_yahoo_ipv6(request: IPv6TestRequest):
 def ui_theme_css():
     ui = load_config().get("UI_PREFERENCES", {})
     props = " ".join([
-        f"--font-size-nav: {ui.get('FONT_SIZE_NAV', 12)}px;",
+        f"--font-size-nav: {ui.get('FONT_SIZE_NAV', 13)}px;",
         f"--font-size-table: {ui.get('FONT_SIZE_TABLE', 12)}px;",
         f"--font-size-dt-table: {ui.get('FONT_SIZE_DT_TABLE', 12)}px;",
         f"--font-size-form: {ui.get('FONT_SIZE_FORM', 12)}px;",
-        f"--font-size-btn: {ui.get('FONT_SIZE_BTN', 12)}px;",
-        f"--font-size-section: {ui.get('FONT_SIZE_SECTION', 13)}px;",
+        f"--font-size-btn: {ui.get('FONT_SIZE_BTN', 13)}px;",
+        f"--font-size-section: {ui.get('FONT_SIZE_SECTION', 14)}px;",
         f"--font-size-body: {ui.get('FONT_SIZE_BODY', 12)}px;",
-        f"--font-size-h1: {ui.get('FONT_SIZE_H1', 17)}px;",
+        f"--font-size-h1: {ui.get('FONT_SIZE_H1', 32)}px;",
         f"--font-size-h2: {ui.get('FONT_SIZE_H2', 14)}px;",
-        f"--font-size-h3: {ui.get('FONT_SIZE_H3', 12)}px;",
+        f"--font-size-h3: {ui.get('FONT_SIZE_H3', 16)}px;",
         f"--font-size-badge: {ui.get('FONT_SIZE_BADGE', 11)}px;",
         f"--font-size-secondary: {ui.get('FONT_SIZE_SECONDARY', 13)}px;",
         f"--font-size-metric: {ui.get('FONT_SIZE_METRIC', 22)}px;",

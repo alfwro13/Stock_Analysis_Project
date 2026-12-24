@@ -211,8 +211,8 @@
                                     <span class="status-pill status-disabled">DISABLED</span>
                                 {% endif %}
                             </td>
-                            <td>{{ (_macro_cfg.DATA_DAY | default('sat')) | upper }}</td>
-                            <td class="font-monospace">{{ _macro_cfg.TRAINING_TIME | default('06:00') }}</td>
+                            <td>{{ (_macro_cfg.DATA_DAY | default('sun')) | upper }}</td>
+                            <td class="font-monospace">{{ _macro_cfg.TRAINING_TIME | default('20:30') }}</td>
                             <td class="text-muted font-monospace" data-sched-key="macro_model_training_job">—</td>
                         </tr>
                         <tr>
@@ -625,7 +625,7 @@
 
         <details class="settings-card" id="data-sources-card" data-search-keywords="yahoo finance api usage, finviz, finviz insider activity, insider buying, lse data, london strategic edge, api key, rate limit, data source collector, data source check, disagreement, snapshots, analyst actions, insider trades, earnings">
             <summary>🔌 Data Sources</summary>
-            <p class="settings-desc">The sources the app fetches market data from. Yahoo Finance is always on; Finviz and LSE Data (London Strategic Edge) are off by default; Finviz feeds the Data Source Collector and fills fundamentals Yahoo leaves blank for US tickers, LSE Data fills a UK ticker's blank ex-dividend date, both fill a share's blank profile through the Fundamentals Data Profiler and LSE Data answers the Crash &amp; Moonshot dividend and split check when Yahoo does not, fills macro calendar actuals the official sources lack and stands in for a 10-year yield (UK 10Y Gilt tile, Systemic Macro Threat, Reverse DCF discount rate) when its usual source fails, LSE Data supplies the exchange rates that value holdings and Finviz the Markets page's futures and currency tiles when Yahoo does not, Finviz supplies the Options Sandbox Greeks and any US options chain Yahoo does not give, and the Data Source Check compares Finviz and LSE Data with Yahoo. Set the on/off switches and limits (0 = no limit unless the field's range says otherwise), store API keys, check each source's health, and review 8 days of usage.</p>
+            <p class="settings-desc">The sources the app fetches market data from. Yahoo Finance is always on; Finviz and LSE Data (London Strategic Edge) are on by default, and LSE Data makes no calls until its API key is saved; Finviz feeds the Data Source Collector and fills fundamentals Yahoo leaves blank for US tickers, LSE Data fills a UK ticker's blank ex-dividend date, both fill a share's blank profile through the Fundamentals Data Profiler and LSE Data answers the Crash &amp; Moonshot dividend and split check when Yahoo does not, fills macro calendar actuals the official sources lack and stands in for a 10-year yield (UK 10Y Gilt tile, Systemic Macro Threat, Reverse DCF discount rate) when its usual source fails, LSE Data supplies the exchange rates that value holdings and Finviz the Markets page's futures and currency tiles when Yahoo does not, Finviz supplies the Options Sandbox Greeks and any US options chain Yahoo does not give, and the Data Source Check compares Finviz and LSE Data with Yahoo. Set the on/off switches and limits (0 = no limit unless the field's range says otherwise), store API keys, check each source's health, and review 8 days of usage.</p>
 
             <div class="settings-panel border-left-cyan">
                 <h4 class="settings-panel-header text-cyan">Health &amp; Settings</h4>
@@ -709,11 +709,11 @@
                 </div>
                 <div class="checkbox-group mb-10">
                     <input type="checkbox" id="DATA_SOURCE_CHECK_AFTER_COLLECTOR" {% if dsk.AFTER_COLLECTOR is not defined or dsk.AFTER_COLLECTOR %}checked{% endif %}>
-                    <label for="DATA_SOURCE_CHECK_AFTER_COLLECTOR"><abbr title="Starts the check as soon as the Data Source Collector finishes. If the collector is not scheduled because Finviz and LSE Data are both off, the check runs at its own time.">Run after Data Source Collector</abbr></label>
+                    <label for="DATA_SOURCE_CHECK_AFTER_COLLECTOR"><abbr title="Starts the check as soon as the Data Source Collector finishes. If the collector is not scheduled, the check runs at its own time.">Run after Data Source Collector</abbr></label>
                 </div>
                 <div class="form-group mb-10{% if dsk.AFTER_COLLECTOR is not defined or dsk.AFTER_COLLECTOR %} d-none{% endif %}" id="DATA_SOURCE_CHECK_TIME_GROUP">
-                    <label for="DATA_SOURCE_CHECK_TIME">Time</label>
-                    <input type="time" id="DATA_SOURCE_CHECK_TIME" class="form-control" value="{{ dsk.TIME or '00:15' }}">
+                    <label for="DATA_SOURCE_CHECK_TIME"><abbr title="A time from noon onwards runs Monday to Friday; a time before noon runs Tuesday to Saturday, after the previous evening's data.">Time</abbr></label>
+                    <input type="time" id="DATA_SOURCE_CHECK_TIME" class="form-control" value="{{ dsk.TIME or '23:55' }}">
                 </div>
                 <button type="button" class="btn btn-primary mt-0" id="data-source-check-run">&#9654; Run Now</button>
                 <div id="data-source-check-msg" class="status-msg-sm d-none"></div>

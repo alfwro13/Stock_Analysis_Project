@@ -277,7 +277,7 @@ async function saveSettings(silent = false) {
         "FILE_LOGGING": {
             "ENABLED": document.getElementById('FILE_LOGGING_ENABLED').checked,
             "LEVEL": document.getElementById('FILE_LOGGING_LEVEL').value,
-            "DAYS_TO_KEEP": parseInt(document.getElementById('FILE_LOGGING_DAYS_TO_KEEP').value) || 30,
+            "DAYS_TO_KEEP": parseInt(document.getElementById('FILE_LOGGING_DAYS_TO_KEEP').value) || 10,
             "ARCHIVE": document.getElementById('FILE_LOGGING_ARCHIVE').checked,
             "LOG_DIR": document.getElementById('FILE_LOGGING_LOG_DIR').value.trim() || 'logs'
         },
@@ -300,16 +300,16 @@ async function saveSettings(silent = false) {
             "MARKET_PULSE_DESKTOP_COUNT": parseInt(document.getElementById('MARKET_PULSE_DESKTOP_COUNT').value) || 10,
             "MARKET_PULSE_MOBILE_COUNT": parseInt(document.getElementById('MARKET_PULSE_MOBILE_COUNT').value) || 8,
             "SETTINGS_AUTO_COLLAPSE": document.getElementById('SETTINGS_AUTO_COLLAPSE').checked,
-            "FONT_SIZE_NAV": parseInt(document.getElementById('FONT_SIZE_NAV').value) || 16,
+            "FONT_SIZE_NAV": parseInt(document.getElementById('FONT_SIZE_NAV').value) || 13,
             "FONT_SIZE_TABLE": parseInt(document.getElementById('FONT_SIZE_TABLE').value) || 12,
             "FONT_SIZE_DT_TABLE": parseInt(document.getElementById('FONT_SIZE_DT_TABLE').value) || 12,
             "FONT_SIZE_FORM": parseInt(document.getElementById('FONT_SIZE_FORM').value) || 12,
-            "FONT_SIZE_BTN": parseInt(document.getElementById('FONT_SIZE_BTN').value) || 14,
-            "FONT_SIZE_SECTION": parseInt(document.getElementById('FONT_SIZE_SECTION').value) || 20,
+            "FONT_SIZE_BTN": parseInt(document.getElementById('FONT_SIZE_BTN').value) || 13,
+            "FONT_SIZE_SECTION": parseInt(document.getElementById('FONT_SIZE_SECTION').value) || 14,
             "FONT_SIZE_BODY": parseInt(document.getElementById('FONT_SIZE_BODY').value) || 12,
-            "FONT_SIZE_H1": parseInt(document.getElementById('FONT_SIZE_H1').value) || 17,
+            "FONT_SIZE_H1": parseInt(document.getElementById('FONT_SIZE_H1').value) || 32,
             "FONT_SIZE_H2": parseInt(document.getElementById('FONT_SIZE_H2').value) || 14,
-            "FONT_SIZE_H3": parseInt(document.getElementById('FONT_SIZE_H3').value) || 12,
+            "FONT_SIZE_H3": parseInt(document.getElementById('FONT_SIZE_H3').value) || 16,
             "FONT_SIZE_BADGE": parseInt(document.getElementById('FONT_SIZE_BADGE').value) || 11,
             "FONT_SIZE_SECONDARY": parseInt(document.getElementById('FONT_SIZE_SECONDARY').value) || 13,
             "FONT_SIZE_METRIC": parseInt(document.getElementById('FONT_SIZE_METRIC').value) || 22,
@@ -346,7 +346,7 @@ async function saveSettings(silent = false) {
                 "FREQUENCY": document.getElementById('SENTIMENT_ENGINE_FREQ').value,
                 "START_TIME": document.getElementById('SENTIMENT_ENGINE_START').value,
                 "END_TIME": document.getElementById('SENTIMENT_ENGINE_END').value,
-                "INTERVAL_HOURS": parseInt(document.getElementById('SENTIMENT_ENGINE_INTERVAL').value) || 4,
+                "INTERVAL_HOURS": parseInt(document.getElementById('SENTIMENT_ENGINE_INTERVAL').value) || 5,
                 "MAX_NEWS_AGE_DAYS": parseInt(document.getElementById('SENTIMENT_ENGINE_MAX_NEWS_AGE').value) || 3
             },
             "NEWS_FEED": {
@@ -354,7 +354,7 @@ async function saveSettings(silent = false) {
                 "FREQUENCY": document.getElementById('NEWS_FEED_FREQ').value,
                 "START_TIME": document.getElementById('NEWS_FEED_START').value,
                 "END_TIME": document.getElementById('NEWS_FEED_END').value,
-                "INTERVAL_HOURS": parseInt(document.getElementById('NEWS_FEED_INTERVAL').value) || 4,
+                "INTERVAL_HOURS": parseInt(document.getElementById('NEWS_FEED_INTERVAL').value) || 1,
                 "MAX_PER_TICKER": parseInt(document.getElementById('NEWS_FEED_MAX_PER').value) || 5,
                 "MAX_AGE_DAYS": parseInt(document.getElementById('NEWS_FEED_MAX_AGE').value) || 7
             },
@@ -366,9 +366,9 @@ async function saveSettings(silent = false) {
                 "INTERVAL_MINUTES": parseInt(document.getElementById('GFETCHER_INTERVAL').value) || 30,
                 "SCOPES": [['portfolio', 'GFETCHER_SCOPE_PORTFOLIO'], ['watchlist', 'GFETCHER_SCOPE_WATCHLIST'], ['indexes', 'GFETCHER_SCOPE_INDEXES']]
                     .filter(([, id]) => document.getElementById(id).checked).map(([scope]) => scope),
-                "MAX_TICKERS_PER_RUN": parseInt(document.getElementById('GFETCHER_MAX_TICKERS').value) || 12,
+                "MAX_TICKERS_PER_RUN": parseInt(document.getElementById('GFETCHER_MAX_TICKERS').value) || 25,
                 "TICKERS_PER_CALL": parseInt(document.getElementById('GFETCHER_PER_CALL').value) || 10,
-                "MAX_REQUESTS_PER_DAY": parseInt(document.getElementById('GFETCHER_MAX_REQUESTS').value) || 300,
+                "MAX_REQUESTS_PER_DAY": parseInt(document.getElementById('GFETCHER_MAX_REQUESTS').value) || 2000,
                 "GOOGLE_DELAY_SECONDS": parseFloat(document.getElementById('GFETCHER_DELAY').value) || 3,
                 "FETCH_FULL_TEXT": document.getElementById('GFETCHER_FULL_TEXT').checked,
                 "MAX_PER_TICKER": parseInt(document.getElementById('GFETCHER_MAX_PER').value) || 10,
@@ -394,7 +394,7 @@ async function saveSettings(silent = false) {
                 "FREQUENCY": document.getElementById('MOONSHOT_ALERTS_FREQ').value,
                 "START_TIME": document.getElementById('MOONSHOT_ALERTS_START').value,
                 "END_TIME": document.getElementById('MOONSHOT_ALERTS_END').value,
-                "INTERVAL_MINUTES": parseInt(document.getElementById('MOONSHOT_ALERTS_MINUTES').value) || 10,
+                "INTERVAL_MINUTES": parseInt(document.getElementById('MOONSHOT_ALERTS_MINUTES').value) || 58,
                 "SPIKE_PERCENT": parseFloat(document.getElementById('MOONSHOT_SPIKE_PERCENT').value),
                 "SPIKE_DAYS": parseInt(document.getElementById('MOONSHOT_SPIKE_DAYS').value),
                 "SMA_LENGTH": parseInt(document.getElementById('MOONSHOT_SMA_LENGTH').value),
@@ -428,7 +428,7 @@ async function saveSettings(silent = false) {
                 "ENABLED": document.getElementById('PROFILER_ENGINE_ENABLED').checked,
                 "DAYS": profilerDays,
                 "TIME": document.getElementById('PROFILER_ENGINE_TIME').value,
-                "BATCH_SIZE": parseInt(document.getElementById('PROFILER_BATCH_SIZE').value) || 250
+                "BATCH_SIZE": parseInt(document.getElementById('PROFILER_BATCH_SIZE').value) || 500
             },
             "UNIVERSE_DEEP_SYNC": {
                 "ENABLED": document.getElementById('UNIVERSE_DEEP_SYNC_ENABLED').checked,
@@ -472,7 +472,7 @@ async function saveSettings(silent = false) {
                 "FREQUENCY": document.getElementById('AI_CONTAGION_FREQ').value,
                 "START_TIME": document.getElementById('AI_CONTAGION_START').value,
                 "END_TIME": document.getElementById('AI_CONTAGION_END').value,
-                "INTERVAL_MINUTES": parseInt(document.getElementById('AI_CONTAGION_INTERVAL').value) || 15
+                "INTERVAL_MINUTES": parseInt(document.getElementById('AI_CONTAGION_INTERVAL').value) || 20
             },
             "TRAP_MONITORS": {
                 "ENABLED": document.getElementById('TRAP_MONITOR_ENABLED').checked,
@@ -653,7 +653,7 @@ async function saveSettings(silent = false) {
                 "INCLUDE_DATABASE": document.getElementById('BACKUP_INCLUDE_DATABASE').checked,
                 "DAYS": backupDays,
                 "TIME": document.getElementById('BACKUP_TIME').value,
-                "RETENTION_COUNT": parseInt(document.getElementById('BACKUP_RETENTION_COUNT').value) || 7
+                "RETENTION_COUNT": parseInt(document.getElementById('BACKUP_RETENTION_COUNT').value) || 14
             }
         },
         "NOTIFICATIONS": {

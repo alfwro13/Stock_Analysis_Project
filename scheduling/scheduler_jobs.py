@@ -1125,7 +1125,7 @@ def _build_contagion_message(event: dict, config: dict) -> str:
 
 
 def run_ai_contagion_job():
-    """Intraday AI Sector Contagion scan — runs every 15 min during extended market hours."""
+    """Intraday AI Sector Contagion scan — runs every INTERVAL_MINUTES (default 20) during extended market hours."""
     from alerts.ai_contagion_engine import AIContagionEngine, record_scan_snapshot
     config = load_config()
     conn = None

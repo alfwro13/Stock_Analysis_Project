@@ -366,7 +366,7 @@ def test_market_ticker_registry_seed_data_present():
         )
         # New Markets-page tickers from the user's seed spec must also be present.
         new_tickers = {"GC=F", "SI=F", "HG=F", "CL=F", "^N225", "^HSI", "000001.SS", "^AXJO",
-                        "^STOXX50E", "^GDAXI", "^FCHI", "EURUSD=X", "^DJI", "^RUT", "^VIX"}
+                        "^STOXX50E", "^GDAXI", "^FCHI", "^KS200", "^IBEX", "EURUSD=X", "^DJI", "^RUT", "^VIX"}
         missing_new = new_tickers - tickers
         assert not missing_new, f"Seed is missing new Markets-page tickers: {missing_new}"
     finally:

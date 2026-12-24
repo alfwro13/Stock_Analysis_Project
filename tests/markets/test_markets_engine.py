@@ -46,11 +46,11 @@ class TestGetRegionExchanges:
     def test_us_region_maps_to_nyse_only(self):
         assert markets_engine.get_region_exchanges("US") == ["NYSE"]
 
-    def test_europe_region_includes_lse_xetra_euronext(self):
-        assert set(markets_engine.get_region_exchanges("Europe")) == {"LSE", "XETRA", "Euronext"}
+    def test_europe_region_includes_all_seeded_exchanges(self):
+        assert set(markets_engine.get_region_exchanges("Europe")) == {"LSE", "XETRA", "Euronext", "BME"}
 
-    def test_asia_region_includes_all_four_seeded_exchanges(self):
-        assert set(markets_engine.get_region_exchanges("Asia")) == {"ASX", "HKEX", "SSE", "TSE"}
+    def test_asia_region_includes_all_seeded_exchanges(self):
+        assert set(markets_engine.get_region_exchanges("Asia")) == {"ASX", "HKEX", "KRX", "SSE", "TSE"}
 
     def test_commodities_fx_has_no_exchange(self):
         assert markets_engine.get_region_exchanges("Commodities_FX") == []
@@ -342,25 +342,25 @@ class TestResolveBenchmarkForHoldings:
         assert markets_engine.resolve_benchmark_for_holdings(holdings) is None
 
     def test_recognised_exchange_with_no_registry_index_is_skipped(self):
-        # .KS (Korea/KRX) IS recognised by time_engine's suffix registry (data/exchange_hours.json)
-        # but the test DB's market_ticker_registry seed has no KRX index row — resolution must
+        # .TO (Canada/TSX) IS recognised by time_engine's suffix registry (data/exchange_hours.json)
+        # but the test DB's market_ticker_registry seed has no TSX index row — resolution must
         # skip it (not error, not default elsewhere) rather than falsely resolving something.
-        holdings = [{"symbol": "005930.KS", "name": "Samsung", "weight": 0.1}]
+        holdings = [{"symbol": "SHOP.TO", "name": "Shopify", "weight": 0.1}]
         assert markets_engine.resolve_benchmark_for_holdings(holdings) is None
 
     def test_new_exchange_auto_detected_once_a_registry_index_exists(self):
         """The operator's core requirement: adding a Settings -> Markets registry row for an
-        exchange time_engine already recognises (e.g. KRX) must make it usable here with zero
+        exchange time_engine already recognises (e.g. TSX) must make it usable here with zero
         code changes — no second hardcoded suffix map to update."""
-        holdings = [{"symbol": "005930.KS", "name": "Samsung", "weight": 0.1}]
-        fake_row = {"ticker": "^KS11", "display_name": "KOSPI", "exchange": "KRX"}
-        with patch("markets.markets_engine.get_ticker_registry_row_by_exchange", side_effect=lambda ex: fake_row if ex == "KRX" else None):
+        holdings = [{"symbol": "SHOP.TO", "name": "Shopify", "weight": 0.1}]
+        fake_row = {"ticker": "^GSPTSE", "display_name": "S&P/TSX Composite", "exchange": "TSX"}
+        with patch("markets.markets_engine.get_ticker_registry_row_by_exchange", side_effect=lambda ex: fake_row if ex == "TSX" else None):
             row = markets_engine.resolve_benchmark_for_holdings(holdings)
         assert row == fake_row
 
     def test_dominant_exchange_with_no_index_falls_back_to_next_best(self):
         holdings = [
-            {"symbol": "005930.KS", "name": "Samsung", "weight": 0.20},  # KRX recognised, no registry index
+            {"symbol": "SHOP.TO", "name": "Shopify", "weight": 0.20},  # TSX recognised, no registry index
             {"symbol": "7203.T", "name": "Toyota", "weight": 0.15},
             {"symbol": "9984.T", "name": "SoftBank", "weight": 0.10},
         ]
@@ -381,7 +381,7 @@ class TestResolveBenchmarkForHoldings:
 
     def test_dominant_exchange_by_weight_wins(self):
         holdings = [
-            {"symbol": "005930.KS", "name": "Samsung", "weight": 0.20},  # recognised but no registry index
+            {"symbol": "SHOP.TO", "name": "Shopify", "weight": 0.20},  # recognised but no registry index
             {"symbol": "7203.T", "name": "Toyota", "weight": 0.15},
             {"symbol": "9984.T", "name": "SoftBank", "weight": 0.10},
             {"symbol": "1299.HK", "name": "AIA", "weight": 0.05},

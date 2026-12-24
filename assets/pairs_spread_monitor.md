@@ -101,8 +101,7 @@ before dispatching via `notifications.notification_engine.notify("pairs_spread_a
   This engine uses the **default** gate model, not the presence-ledger gate reserved for
   static thresholds like Position Targets.
 - **Notification source:** `pairs_spread_alert` (job `pairs_spread_monitor_job`), routed
-  log/in-app by default — Nextcloud Talk is opt-in via Settings → Notification Settings, same
-  default as Trap Monitor/Bubble Radar/AI Contagion.
+  log/in-app by default — Nextcloud Talk is opt-in via Settings → Notification Settings.
 - **Universe scope never alerts.** `run_pairs_spread_universe_scan()` calls `engine.run_scan()`
   and saves results; it never touches the alert gate or `notify()`. The dedup/cooldown model
   assumes a recurring scan cadence (that's what "cooldown" and "re-arm" are measured against) —
@@ -117,9 +116,9 @@ the Universe scan has no schedule/config, it's triggered directly from the page:
 
 | Field | Config key | Default |
 |---|---|---|
-| Enabled | `SCHEDULING.PAIRS_SPREAD_MONITOR.ENABLED` | off |
+| Enabled | `SCHEDULING.PAIRS_SPREAD_MONITOR.ENABLED` | on |
 | Active Days | `SCHEDULING.PAIRS_SPREAD_MONITOR.DAYS` | Mon–Fri |
-| Scan Time (local tz) | `SCHEDULING.PAIRS_SPREAD_MONITOR.TIME` | `19:10` |
+| Scan Time (local tz) | `SCHEDULING.PAIRS_SPREAD_MONITOR.TIME` | `23:00` |
 | Correlation threshold | `SCHEDULING.PAIRS_SPREAD_MONITOR.CORRELATION_THRESHOLD` | `0.7` |
 | Z-score threshold | `SCHEDULING.PAIRS_SPREAD_MONITOR.ZSCORE_THRESHOLD` | `2.0` |
 | Alert cooldown (min) | `NOTIFICATIONS.PAIRS_SPREAD_MONITOR_ALERTS.COOLDOWN_MINUTES` | `120` |
@@ -130,9 +129,8 @@ The correlation/z-score thresholds are shared by both scopes (one engine config,
 Universe-specific thresholds) — keeping this simple was a deliberate choice over adding a
 second set of tunables for a scope that's used occasionally and on demand.
 
-The scheduled scan runs 10 minutes after `xray_risk_cache_job`'s default 19:00 slot purely to avoid
-resource contention on the shared parquet read path — there is no data dependency between the
-two jobs (Pairs Spread Monitor computes its own correlation matrix independently, since its
+The scheduled scan has no data dependency on `xray_risk_cache_job`, so the order of the two jobs
+does not matter (Pairs Spread Monitor computes its own correlation matrix independently, since its
 Portfolio + Watchlist universe includes Watchlist tickers that `xray_correlation_matrix` —
 holdings-only — does not cover, and its Universe scope isn't something `xray_engine` covers at
 all).

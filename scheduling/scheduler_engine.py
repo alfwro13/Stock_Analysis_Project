@@ -1034,14 +1034,16 @@ def reload_scheduler():
     if check_cfg.get("ENABLED", False) and not check_chained and data_source_check_unavailable() is None:
         try:
             run_h, run_m = map(int, check_cfg.get("TIME", "00:15").split(":"))
+            # The check follows a Mon-Fri evening Collector run, so a time after midnight belongs to the next calendar day.
+            check_days = "tue-sat" if run_h < 12 else "mon-fri"
             scheduler.add_job(
                 run_data_source_check_job,
-                CronTrigger(day_of_week="tue-sat", hour=run_h, minute=run_m, timezone=user_tz),
+                CronTrigger(day_of_week=check_days, hour=run_h, minute=run_m, timezone=user_tz),
                 id="data_source_check_job",
                 replace_existing=True,
                 misfire_grace_time=3600,
             )
-            logger.info("Data Source Check scheduled for tue-sat at %02d:%02d local.", run_h, run_m)
+            logger.info("Data Source Check scheduled for %s at %02d:%02d local.", check_days, run_h, run_m)
         except Exception as e:
             logger.error("Failed to schedule Data Source Check: %s", e)
 

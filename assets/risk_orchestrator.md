@@ -146,7 +146,7 @@ tables above.
 A once-daily digest notification — the app's first true digest-style notification, as opposed
 to every other `NOTIFICATION_SOURCES` entry which fires once per discrete event. Composed by
 `risk.risk_orchestrator_engine.build_daily_digest()`, dispatched by the `risk_orchestrator_digest_job`
-scheduler job (default Mon-Fri 19:25 local, ten minutes after `risk_orchestrator_job` itself) via
+scheduler job (default Mon-Fri 23:20 local, ten minutes after `risk_orchestrator_job` itself) via
 `notifications.notification_engine.notify("risk_orchestrator_digest", ...)` — never a direct
 `notifications.nextcloud_talk.send_text_message()` call, per AGENTS.md rule 9.
 

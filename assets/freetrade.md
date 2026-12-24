@@ -64,7 +64,7 @@ The sitemap carries a country, not an exchange code: US maps to the US exchange 
 
 ### **Scheduler Keys**
 
-`SCHEDULING.FREETRADE_SYNC` holds the schedule (`ENABLED`, `FREQUENCY`, `TIME`) plus `ENRICH_ENABLED` (bool, default `false`) and `BATCH_SIZE` (int, default 300) for Freetrade Data Enrichment. Settings saves the `sat,sun` frequency for Weekends Only.
+`SCHEDULING.FREETRADE_SYNC` holds the schedule (`ENABLED`, `FREQUENCY`, `TIME`) plus `ENRICH_ENABLED` (bool, default `true`) and `BATCH_SIZE` (int, default 300) for Freetrade Data Enrichment. Settings saves the `sat,sun` frequency for Weekends Only.
 
 ### **Strict Country Circuit Breaker Rule**
 
@@ -157,7 +157,7 @@ To completely purge legacy data corruption, re-index your broker catalog, and ru
 
 ## **🔎 7\. Freetrade Data Enrichment**
 
-Freetrade Data Enrichment is an optional step of the Freetrade Broker Integration, switched on with **Settings → Market Universe Pipeline → Freetrade Broker Integration → Enable Freetrade Data Enrichment** (`SCHEDULING.FREETRADE_SYNC.ENRICH_ENABLED`, default off). After each sync it fetches the public Freetrade page of each due instrument (`https://web.freetrade.io/universe/<CC>/<symbol>`) and reads name, subtitle, KIID link, ISIN and asset class (Equity, ETF or Fund, stored as `quote_type`) from the instrument record embedded in the page.
+Freetrade Data Enrichment is an optional step of the Freetrade Broker Integration, switched on with **Settings → Market Universe Pipeline → Freetrade Broker Integration → Enable Freetrade Data Enrichment** (`SCHEDULING.FREETRADE_SYNC.ENRICH_ENABLED`, default on). After each sync it fetches the public Freetrade page of each due instrument (`https://web.freetrade.io/universe/<CC>/<symbol>`) and reads name, subtitle, KIID link, ISIN and asset class (Equity, ETF or Fund, stored as `quote_type`) from the instrument record embedded in the page.
 
 * **Pace:** one instrument at a time, 20-40 seconds apart (`FREETRADE_ENRICH_PAUSE_SECONDS`), up to Batch Size (`SCHEDULING.FREETRADE_SYNC.BATCH_SIZE`, default 300) per run.  
 * **Background thread:** the run uses its own untracked thread, neither listed in Active Jobs nor counted as a running job, so it never holds back Restart or the git-pull auto-restart. A restart stops it and the next run carries on.  

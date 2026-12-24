@@ -42,20 +42,20 @@ The Google News Fetcher follows the same setting; in dual mode a refusal pauses 
 
 ## Data Sources
 
-The Data Sources card lists Yahoo Finance (always on), Finviz and LSE Data (London Strategic Edge); the last two are off by default. How the sources work together internally is in [Data Sources Layer](system_architecture.md#8-data-sources-layer-data_sources).
+The Data Sources card lists Yahoo Finance (always on), Finviz and LSE Data (London Strategic Edge); all are on by default, and LSE Data does nothing until an API key is saved. How the sources work together internally is in [Data Sources Layer](system_architecture.md#8-data-sources-layer-data_sources).
 
 **Health and limits.** Each source shows its health (ok, disabled, no API key, API key refused, or cooling down with the reason), the last success and the calls, ok, failed and rate-limited calls of the last 24 hours (for LSE Data also the vendor rows of the last 24 hours and of the current UTC day). It has an Enabled switch, limits (calls per minute, rows per day, concurrent downloads) and, where needed, an API key field with a test button. A **Data Source Health Warning** is sent once per problem of Finviz or LSE Data (a refusal that starts a cooldown, a refused API key, a changed Finviz page layout) and again only after the source has recovered.
 
 **Usage.** A table for the past 8 days shows daily requests, interface breakdown, and rate-limited and failed calls per source. For Yahoo Finance it also counts errors the `yfinance` library logs without raising an exception. Click a row to open the **Data Sources API Usage** page, which breaks the day into 15-minute intervals by the scheduled job running at the time, or "Manual / On-Demand" for calls triggered by browsing.
 
-**Data Source Collector** (Mon-Fri 23:45 local time by default, only while Finviz or LSE Data is on, with a Run Now button) stores:
+**Data Source Collector** (Mon-Fri 23:25 local time by default, only while Finviz or LSE Data is on, with a Run Now button) stores:
 
 * once per US trading day, a Finviz snapshot, analyst rating actions, insider trades and quarterly earnings surprises for every US Portfolio and Watchlist ticker, plus Finviz's market-wide insider trades for the Insider Activity page (kinds chosen in the Insider Activity panel of the same card);
 * earnings dates, timing, and EPS and revenue estimates against actuals, from Finviz's earnings calendar and LSE Data;
 * the annual statements of UK and US Portfolio and Watchlist companies, while LSE Data is on;
 * Yahoo Finance's analyst ratings and quarterly EPS estimates for every Portfolio and Watchlist share.
 
-**Data Source Check** (after each Collector run by default, or Tue-Sat 00:15 local time when "Run after Data Source Collector" is unchecked or the Collector is not scheduled; only while Finviz or LSE Data is on, with a Run Now button) compares the Finviz values and LSE Data UK closes with Yahoo's for every Portfolio and Watchlist ticker. Each comparison is kept for 90 days on the **Data Source Check Log** page, and one **Data Source Disagreement** notification per run lists differences seen on two runs in a row. It never switches a source off by itself.
+**Data Source Check** (after each Collector run by default, or at its own time, 23:55 local time Mon-Fri by default (a time before noon runs Tue-Sat instead), when "Run after Data Source Collector" is unchecked or the Collector is not scheduled; only while Finviz or LSE Data is on, with a Run Now button) compares the Finviz values and LSE Data UK closes with Yahoo's for every Portfolio and Watchlist ticker. Each comparison is kept for 90 days on the **Data Source Check Log** page, and one **Data Source Disagreement** notification per run lists differences seen on two runs in a row. It never switches a source off by itself.
 
 **What the extra sources fill in** when Yahoo Finance has no value:
 
@@ -95,14 +95,14 @@ If you are locked out entirely, see [Password Reset Procedures](system_recovery_
 
 ## File logging and the Log Viewer
 
-Enable `FILE_LOGGING` in Settings → Core System & Currencies to write the full application log to disk. Changes take effect without a restart.
+`FILE_LOGGING` (Settings → Core System & Currencies, on by default) writes the full application log to disk. Changes take effect without a restart.
 
 | Key | Meaning |
 |---|---|
-| `ENABLED` | Turns file logging on or off. |
+| `ENABLED` | Turns file logging on or off (default on). |
 | `LEVEL` | Minimum severity written to the file (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`); the console stays at INFO. |
-| `DAYS_TO_KEEP` | Daily rotated files to keep (default 30). |
-| `ARCHIVE` | Gzip-compresses rotated files. |
+| `DAYS_TO_KEEP` | Daily rotated files to keep (default 10). |
+| `ARCHIVE` | Gzip-compresses rotated files (default on). |
 | `LOG_DIR` | Log folder relative to the project root and inside it (default `logs/`); an absolute path or `..` is refused. |
 
 The active log is `app.log` in that folder; rotated files are named `app.log.YYYY-MM-DD` (`.gz` when archived). A line break inside a logged value is written as `\n`, so one record is always one line, and API keys or tokens in a logged URL are masked as `***`.

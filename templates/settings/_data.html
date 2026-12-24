@@ -109,7 +109,7 @@
 
                 {% set sync_indices = config.SCHEDULING.SYNC_INDICES if config.SCHEDULING.SYNC_INDICES else {} %}
                 {% set active_indices = sync_indices.INDICES if sync_indices.INDICES else ['SP500', 'FTSE100'] %}
-                {% set index_days = sync_indices.DAYS if sync_indices.DAYS else ['sat'] %}
+                {% set index_days = sync_indices.DAYS if sync_indices.DAYS else ['fri'] %}
 
                 <div class="settings-panel border-left-purple">
                     <h4 class="settings-panel-header text-purple">📈 Index Constituents Scraper</h4>
@@ -134,7 +134,7 @@
                     <div class="flex-gap-15 align-end">
                         <div class="form-group mb-0">
                             <label>Execution Time</label>
-                            <input type="time" id="SYNC_INDICES_TIME" class="form-control" value="{{ sync_indices.TIME | default('03:00') }}">
+                            <input type="time" id="SYNC_INDICES_TIME" class="form-control" value="{{ sync_indices.TIME | default('21:00') }}">
                         </div>
                         <button type="button" class="btn btn-primary mt-0" onclick="triggerIndexScrape()">⬇️ Run Scrape Now</button>
                     </div>
@@ -500,13 +500,13 @@
                         </div>
                         <div class="form-group flex-1">
                             <label>Weekly Data Fetch Time</label>
-                            <input type="time" id="MACRO_DATA_TIME" class="form-control" value="{{ macro_sched.DATA_TIME | default('05:00') }}">
+                            <input type="time" id="MACRO_DATA_TIME" class="form-control" value="{{ macro_sched.DATA_TIME | default('19:00') }}">
                         </div>
                     </div>
                     <div class="flex-gap-15 mb-15">
                         <div class="form-group flex-1">
-                            <label for="MACRO_TRAINING_TIME"><abbr title="Weekly retraining of the macro regime and event-impact models, on the same day as the data fetch.">Weekly Model Training Time</abbr></label>
-                            <input type="time" id="MACRO_TRAINING_TIME" class="form-control" value="{{ macro_sched.TRAINING_TIME | default('06:00') }}">
+                            <label for="MACRO_TRAINING_TIME"><abbr title="Weekly retraining of the macro regime and event-impact models, on the same day as the data fetch. Set it later than the data fetch, so the models train on the new data.">Weekly Model Training Time</abbr></label>
+                            <input type="time" id="MACRO_TRAINING_TIME" class="form-control" value="{{ macro_sched.TRAINING_TIME | default('20:30') }}">
                         </div>
                         <div class="form-group flex-1"></div>
                     </div>

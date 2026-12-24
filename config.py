@@ -78,6 +78,19 @@ DEPRECATED_SCHEDULE_KEYS: set = {"UNIVERSE_FUNDAMENTALS", "ALERT_REFEREE_TRAININ
 # Fields dropped from a still-valid scheduling key (a chained job has no schedule of its own).
 DEPRECATED_SCHEDULE_FIELDS: dict = {"SECTOR_RELATIVE_MOMENTUM": {"DAYS", "TIME"}}
 
+_LOG_ONLY_SOURCES = (
+    "ghostfolio_sync_job", "freetrade_sync_job", "index_scraper_job", "fundamentals_profiler_job", "universe_routine_job", "universe_deep_sync_job",
+    "overnight_quant_scan_job", "weekend_earnings_vol_scan_job", "ml_backfill_job", "ml_training_job", "ml_inference_job", "anomaly_training_job",
+    "xray_risk_cache_job", "sentiment_scan_job", "news_feed_job", "market_sentiment_job", "cb_nlp_alert_job", "earnings_alert_job",
+    "insider_alert_job", "macro_calendar_job", "macro_data_job", "intraday_orchestrator_job", "intraday_dip_scan_job", "intraday_dip_reset_lse_job",
+    "intraday_dip_reset_nyse_job", "ai_contagion_job", "ai_contagion_alert", "trap_monitor_job", "trap_monitor_alert",
+    "etf_predictor_actual_fill_job", "maintenance_job", "system_check_job", "network_fault", "trap_accuracy_fill_job", "bubble_radar_job",
+    "forensic_quarterly_fetch_job", "forensic_scores_job", "macro_auction_job_am", "macro_auction_job_pm", "etf_predictor",
+    "account_value_snapshot_job", "accounts_csv_import", "backup_job", "backup_status", "account_value_snapshot_status", "system_update_status",
+    "ha_refresh_now_status", "treasury_bill_maturity_sweep_job", "treasury_bill_maturity_status", "account_performance_refresh_job",
+    "risk_orchestrator_job", "risk_orchestrator_digest_job", "macro_model_training_job", "mcp_pairing_window_check_job", "memory_telemetry_job",
+)
+
 DEFAULT_CONFIG = {
     "SERVER_URL": "http://localhost",
     "YAHOO_IPV6_ADDRESS": "",
@@ -140,32 +153,88 @@ DEFAULT_CONFIG = {
         "LIVE_DETAILS": True,
         "REFRESH_RATE": 60,
         "FREETRADE_ONLY_MODE": True,
-        "MARKET_PULSE_DYNAMIC": False,
+        "MARKET_PULSE_DYNAMIC": True,
         "MARKET_PULSE_DESKTOP_COUNT": 10,
         "MARKET_PULSE_MOBILE_COUNT": 8,
-        "GLOSSARY_LEARN_UNLOCK_ALL": False,
+        "GLOSSARY_LEARN_UNLOCK_ALL": True,
         "GLOSSARY_LEARN_STUDY_ALL": False,
         "SETTINGS_AUTO_COLLAPSE": True,
-        "PORTFOLIO_HIDDEN_CORE_COLUMNS": [],
-        "PORTFOLIO_SHOWN_OPTIONAL_COLUMNS": [],
-        "WATCHLIST_HIDDEN_CORE_COLUMNS": [],
-        "WATCHLIST_SHOWN_OPTIONAL_COLUMNS": [],
-        "PORTFOLIO_VIEWS": [],
-        "WATCHLIST_VIEWS": [],
-        "FONT_SIZE_NAV": 12,
+        "PORTFOLIO_HIDDEN_CORE_COLUMNS": ["trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "exit_target", "rsi", "ml_conf", "var_95", "sentiment", "earnings"],
+        "PORTFOLIO_SHOWN_OPTIONAL_COLUMNS": ["target_price", "low_target", "high_target"],
+        "WATCHLIST_HIDDEN_CORE_COLUMNS": ["target", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "rsi", "ml_conf", "var_95", "sentiment", "low_target", "high_target", "setup_tags", "earnings"],
+        "WATCHLIST_SHOWN_OPTIONAL_COLUMNS": ["trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "dividend_yield", "beta", "sector", "market_cap", "quality_grade", "dcf_reading", "dcf_verdict"],
+        "PORTFOLIO_VIEWS": [
+            {
+                "name": "Fundamentals & Quality",
+                "columns": ["ticker", "company_name", "price", "change", "score", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "roe", "debt_to_equity", "dividend_yield", "free_cash_flow", "beta", "piotroski_f_score", "altman_z_score", "beneish_m_score", "quality_grade", "market_cap", "sector"]
+            },
+            {
+                "name": "Technical Signals",
+                "columns": ["ticker", "company_name", "price", "change", "rsi", "macd", "trend_50d", "trend_200d", "sma_200", "atr_pct", "entry_zone", "exit_target", "vp_poc", "kc_z_score", "ml_conf", "var_95", "mom_1m", "mom_3m", "rel_strength_5d", "score", "signal"]
+            },
+            {
+                "name": "Position Targets",
+                "columns": ["ticker", "company_name", "price", "change", "target_price", "low_target", "high_target", "stop_loss", "entry_zone", "exit_target", "shares", "position_value", "score", "signal", "setup_tags"]
+            },
+            {
+                "name": "Default View",
+                "columns": ["ticker", "company_name", "price", "change", "global_value", "global_pnl", "score", "setup_tags", "signal", "target_price", "low_target", "high_target"]
+            },
+            {
+                "name": "At Risk",
+                "columns": ["ticker", "company_name", "price", "change", "global_value", "global_pnl", "score", "setup_tags", "signal", "target_price", "low_target", "high_target"],
+                "filter": {
+                    "logic": "OR",
+                    "conditions": [
+                        {"key": "setup_tags", "operator": "contains", "value": "Head & Shoulders", "value2": ""}
+                    ]
+                }
+            }
+        ],
+        "WATCHLIST_VIEWS": [
+            {
+                "name": "Fundamentals & Quality",
+                "columns": ["ticker", "company_name", "price", "daily_change", "score", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "roe", "debt_to_equity", "dividend_yield", "free_cash_flow", "beta", "piotroski", "altman_z", "beneish_m", "quality_grade", "market_cap", "sector"]
+            },
+            {
+                "name": "Technical Signals",
+                "columns": ["ticker", "company_name", "price", "daily_change", "rsi", "macd", "trend_50d", "trend_200d", "sma_200", "atr_pct", "entry_zone", "vp_exit_zone", "vp_poc", "kc_z_score", "ml_conf", "var_95", "mom_1m", "mom_3m", "rel_strength_5d", "score", "signal"]
+            },
+            {
+                "name": "Market ETFs",
+                "columns": ["ticker", "company_name", "price", "daily_change", "score", "signal", "trailing_pe", "forward_pe", "price_to_book", "fifty_two_week_low", "fifty_two_week_high", "sector", "quality_grade"],
+                "filter": {"logic": "AND", "conditions": [
+                    {"key": "ticker", "operator": "contains", "value": "XL", "value2": ""}
+                ]}
+            },
+            {
+                "name": "Position Targets",
+                "columns": ["ticker", "company_name", "price", "daily_change", "target", "stop_loss", "entry_zone", "score", "low_target", "high_target", "signal", "vp_exit_zone", "position_value", "shares"],
+                "filter": {
+                    "logic": "OR",
+                    "conditions": [
+                        {"key": "low_target", "operator": "not_empty", "value": "", "value2": ""},
+                        {"key": "high_target", "operator": "not_empty", "value": "", "value2": ""}
+                    ]
+                }
+            }
+        ],
+        "FONT_SIZE_NAV": 13,
         "FONT_SIZE_TABLE": 12,
         "FONT_SIZE_DT_TABLE": 12,
         "FONT_SIZE_FORM": 12,
-        "FONT_SIZE_BTN": 12,
-        "FONT_SIZE_SECTION": 13,
+        "FONT_SIZE_BTN": 13,
+        "FONT_SIZE_SECTION": 14,
         "FONT_SIZE_BODY": 12,
-        "FONT_SIZE_H1": 17,
+        "FONT_SIZE_H1": 32,
         "FONT_SIZE_H2": 14,
-        "FONT_SIZE_H3": 12,
+        "FONT_SIZE_H3": 16,
         "FONT_SIZE_BADGE": 11,
         "FONT_SIZE_SECONDARY": 13,
         "FONT_SIZE_METRIC": 22,
-        "FONT_SIZE_HERO": 40
+        "FONT_SIZE_HERO": 40,
+        "WATCHLIST_COLUMN_ORDER": ["ticker", "company_name", "price", "daily_change", "target", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "rsi", "ml_conf", "var_95", "sentiment", "earnings", "score", "piotroski", "altman_z", "beneish_m", "low_target", "high_target", "setup_tags", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "profit_margin", "revenue_growth", "current_ratio", "operating_cash_flow", "dividend_yield", "ex_dividend_date", "beta", "short_interest", "institutional_ownership", "yield_correlation", "analyst_rating", "fifty_two_week_low", "fifty_two_week_high", "ma_50_day", "ma_200_day", "sector", "country", "quote_type", "industry", "index_membership", "market_cap", "macd", "macd_signal", "macd_hist", "sma_200", "atr_pct", "cvar_95", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "hist_vol_20", "week52_pct", "anomaly_score", "vp_poc", "vp_val", "vp_vah", "kc_z_score", "kc_entry_signal", "kc_exit_signal", "price_q10", "price_q90", "volume", "quality_grade", "pillar_confluence", "regime_weighted_score", "buy_recommendation", "sector_rel_mom_63", "sector_rel_rank_63", "sector_rel_mom_126", "sector_rel_rank_126", "ml_shortlist_member", "ml_shortlist_rank", "quant_shortlist_member", "quant_shortlist_rank", "vp_exit_zone", "xray_beta", "xray_annualized_vol", "earnings_edge_score", "earnings_implied_move", "position_value", "shares", "stop_price", "risk_amount", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_reading", "implied_revenue_cagr"],
+        "PORTFOLIO_COLUMN_ORDER": ["ticker", "company_name", "price", "change", "global_value", "global_pnl", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "exit_target", "rsi", "ml_conf", "var_95", "sentiment", "earnings", "score", "setup_tags", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "profit_margin", "revenue_growth", "current_ratio", "operating_cash_flow", "dividend_yield", "ex_dividend_date", "beta", "short_interest", "institutional_ownership", "yield_correlation", "analyst_rating", "fifty_two_week_low", "fifty_two_week_high", "ma_50_day", "ma_200_day", "sector", "country", "quote_type", "industry", "index_membership", "market_cap", "macd", "macd_signal", "macd_hist", "sma_200", "atr_pct", "cvar_95", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "hist_vol_20", "week52_pct", "anomaly_score", "vp_poc", "vp_val", "vp_vah", "kc_z_score", "kc_entry_signal", "kc_exit_signal", "price_q10", "price_q90", "volume", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr", "quality_grade", "heat_index", "pillar_confluence", "regime_weighted_score", "buy_recommendation", "sector_rel_mom_63", "sector_rel_rank_63", "sector_rel_mom_126", "sector_rel_rank_126", "ml_shortlist_member", "ml_shortlist_rank", "quant_shortlist_member", "quant_shortlist_rank", "target_price", "piotroski_f_score", "altman_z_score", "beneish_m_score", "low_target", "high_target", "xray_beta", "xray_annualized_vol", "earnings_edge_score", "earnings_implied_move", "position_value", "shares", "stop_price", "risk_amount"]
     },
     "POSITION_SIZING": {
         "ACCOUNT_VALUE": 500,
@@ -184,19 +253,19 @@ DEFAULT_CONFIG = {
         "SYNC_INDICES": {
             "ENABLED": True,
             "INDICES": ["SP500", "FTSE100"],
-            "DAYS": ["sat"],
-            "TIME": "03:00"
+            "DAYS": ["fri"],
+            "TIME": "21:00"
         },
         "PROFILER_ENGINE": {
-            "ENABLED": False,
-            "DAYS": ["sun"],
-            "TIME": "05:00",
-            "BATCH_SIZE": 250
+            "ENABLED": True,
+            "DAYS": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+            "TIME": "14:00",
+            "BATCH_SIZE": 500
         },
         "UNIVERSE_DEEP_SYNC": {
-            "ENABLED": False,
+            "ENABLED": True,
             "DAYS": ["sun"],
-            "TIME": "02:00"
+            "TIME": "23:00"
         },
         "GHOSTFOLIO_SYNC": {
             "ENABLED": False,
@@ -208,35 +277,35 @@ DEFAULT_CONFIG = {
             "ENABLED": True,
             "FREQUENCY": "mon-fri",
             "INTERVAL_HOURS": 0,
-            "TIME": "18:00"
+            "TIME": "21:20"
         },
         "SENTIMENT_ENGINE": {
             "ENABLED": True,
             "FREQUENCY": "mon-fri",
-            "START_TIME": "08:00",   # UTC — covers LSE open; set "" to derive from HOME_EXCHANGE
-            "END_TIME": "21:00",     # UTC — covers NYSE close
-            "INTERVAL_HOURS": 4,
+            "START_TIME": "08:00",  # USER_TIMEZONE — covers LSE open; set "" to derive from HOME_EXCHANGE
+            "END_TIME": "18:00",  # USER_TIMEZONE
+            "INTERVAL_HOURS": 5,
             "MAX_NEWS_AGE_DAYS": 3
         },
         "CRASH_ALERTS": {
             "ENABLED": True,
             "FREQUENCY": "mon-fri",
-            "START_TIME": "08:00",   # UTC — covers LSE open; set "" to derive from HOME_EXCHANGE
-            "END_TIME": "21:00",     # UTC — covers NYSE close
+            "START_TIME": "08:16",  # USER_TIMEZONE — covers LSE open; set "" to derive from HOME_EXCHANGE
+            "END_TIME": "21:00",  # USER_TIMEZONE — covers NYSE close
             "INTERVAL_MINUTES": 10,
             "FLASH_CRASH_THRESHOLD": 3.0
         },
         "MOONSHOT_ALERTS": {
             "ENABLED": True,
             "FREQUENCY": "mon-fri",
-            "START_TIME": "08:00",   # UTC — covers LSE open; set "" to derive from HOME_EXCHANGE
-            "END_TIME": "21:00",     # UTC — covers NYSE close
-            "INTERVAL_MINUTES": 10
+            "START_TIME": "08:20",  # USER_TIMEZONE — covers LSE open; set "" to derive from HOME_EXCHANGE
+            "END_TIME": "21:00",  # USER_TIMEZONE — covers NYSE close
+            "INTERVAL_MINUTES": 58
         },
         "MAINTENANCE": {
             "ENABLED": True,
             "DAY_OF_WEEK": "sun",
-            "TIME": "02:00",
+            "TIME": "07:00",
             "DAYS_TO_KEEP_FILES": 60
         },
         "ACCOUNT_VALUE_SNAPSHOT": {
@@ -244,10 +313,10 @@ DEFAULT_CONFIG = {
             "TIME": "01:30"
         },
         "FREETRADE_SYNC": {
-            "ENABLED": False,
+            "ENABLED": True,
             "FREQUENCY": "mon-fri",
-            "TIME": "04:00",
-            "ENRICH_ENABLED": False,
+            "TIME": "09:00",
+            "ENRICH_ENABLED": True,
             "BATCH_SIZE": 300
         },
         "MACRO_ENGINE": {
@@ -255,9 +324,9 @@ DEFAULT_CONFIG = {
             "INITIALIZED": False,
             "CALENDAR_TIME": "04:00",
             "CALENDAR_SUNDAY_TIME": "23:00",
-            "DATA_DAY": "sat",
-            "DATA_TIME": "05:00",
-            "TRAINING_TIME": "06:00",
+            "DATA_DAY": "sun",
+            "DATA_TIME": "19:00",
+            "TRAINING_TIME": "20:30",
             "ACTUALS_ENABLED": True,
             "ACTUALS_AM_TIME": "09:15",
             "ACTUALS_PM_TIME": "11:00"
@@ -271,8 +340,8 @@ DEFAULT_CONFIG = {
         },
         "ML_BACKFILL": {
             "ENABLED": True,
-            "DAYS": ["sat"],
-            "TIME": "02:00"
+            "DAYS": ["fri"],
+            "TIME": "23:50"
         },
         "ML_TRAINING": {
             "ENABLED": True,
@@ -282,7 +351,7 @@ DEFAULT_CONFIG = {
         "ML_INFERENCE": {
             "ENABLED": True,
             "DAYS": ["mon", "tue", "wed", "thu", "fri"],
-            "TIME": "01:30"
+            "TIME": "01:40"
         },
         "SYSTEM_CHECK": {
             "ENABLED": True,
@@ -290,67 +359,67 @@ DEFAULT_CONFIG = {
             "TIME": "06:00"
         },
         "AI_CONTAGION": {
-            "ENABLED": False,
+            "ENABLED": True,
             "FREQUENCY": "mon-fri",
-            "START_TIME": "09:00",
+            "START_TIME": "09:23",
             "END_TIME": "21:00",
-            "INTERVAL_MINUTES": 15
+            "INTERVAL_MINUTES": 20
         },
         "NEWS_FEED": {
-            "ENABLED": False,
-            "FREQUENCY": "mon-fri",
-            "INTERVAL_HOURS": 4,
-            "START_TIME": "08:00",
-            "END_TIME": "20:00",
+            "ENABLED": True,
+            "FREQUENCY": "*",
+            "INTERVAL_HOURS": 1,
+            "START_TIME": "06:00",
+            "END_TIME": "21:30",
             "MAX_PER_TICKER": 5,
             "MAX_AGE_DAYS": 7
         },
         "GFETCHER": {
-            "ENABLED": False,
+            "ENABLED": True,
             "FREQUENCY": "mon-fri",
-            "START_TIME": "07:00",
+            "START_TIME": "05:00",
             "END_TIME": "22:00",
             "INTERVAL_MINUTES": 30,
             "SCOPES": ["portfolio", "watchlist", "indexes"],
-            "MAX_TICKERS_PER_RUN": 12,
+            "MAX_TICKERS_PER_RUN": 25,
             "TICKERS_PER_CALL": 10,
-            "MAX_REQUESTS_PER_DAY": 300,
+            "MAX_REQUESTS_PER_DAY": 2000,
             "GOOGLE_DELAY_SECONDS": 3,
             "FETCH_FULL_TEXT": True,
             "MAX_PER_TICKER": 10,
             "MAX_AGE_DAYS": 7
         },
         "FINVIZ_NEWS": {
-            "ENABLED": False,
+            "ENABLED": True,
             "FREQUENCY": "mon-fri",
             "START_TIME": "07:00",
-            "END_TIME": "22:00",
+            "END_TIME": "21:00",
             "INTERVAL_HOURS": 1
         },
         "TRAP_MONITORS": {
-            "ENABLED": False,
+            "ENABLED": True,
             "BULL_TRAP": True,
             "BEAR_TRAP": True,
             "CAPITULATION": True,
             "WYCKOFF": True,
             "MONITOR_PORTFOLIO": True,
-            "MONITOR_WATCHLIST": False,
+            "MONITOR_WATCHLIST": True,
             "FREQUENCY": "mon-fri",
             "START_TIME": "08:00",
-            "END_TIME": "21:00",
+            "END_TIME": "19:00",
             "INTERVAL_MINUTES": 30
         },
         "BUBBLE_RADAR": {
-            "ENABLED": False,
+            "ENABLED": True,
             "DAYS": ["mon", "tue", "wed", "thu", "fri"],
-            "TIME": "19:30",
+            "TIME": "23:00",
             "WATCH_THRESHOLD": 70,
             "FLAG_THRESHOLD": 85
         },
         "RISK_ORCHESTRATOR": {
-            "ENABLED": False,
+            "ENABLED": True,
             "DAYS": ["mon", "tue", "wed", "thu", "fri"],
-            "TIME": "19:15",
+            "TIME": "23:10",
             "WEIGHTS": {"VAR": 0.4, "CORRELATION": 0.3, "DRAWDOWN": 0.3},
             "THRESHOLDS": {
                 "PHI_YELLOW": 40, "PHI_RED": 75,
@@ -360,13 +429,13 @@ DEFAULT_CONFIG = {
             }
         },
         "RISK_ORCHESTRATOR_DIGEST": {
-            "ENABLED": False,
+            "ENABLED": True,
             "DAYS": ["mon", "tue", "wed", "thu", "fri"],
-            "TIME": "19:25"
+            "TIME": "23:20"
         },
         "XRAY_RISK_CACHE": {
             "DAYS": ["mon", "tue", "wed", "thu", "fri"],
-            "TIME": "19:00"
+            "TIME": "23:05"
         },
         "SECTOR_RELATIVE_MOMENTUM": {
             "ENABLED": True
@@ -374,7 +443,7 @@ DEFAULT_CONFIG = {
         "STABLE_SHORTLIST": {
             "ENABLED": True,
             "DAYS": ["fri"],
-            "TIME": "19:30",
+            "TIME": "23:00",
             "TOPK": 10,
             "N_DROP": 2,
             "HOLD_THRESH": 2,
@@ -383,11 +452,11 @@ DEFAULT_CONFIG = {
             "MIN_QUANT_SCORE": 50
         },
         "PATTERN_DETECTION": {
-            "ENABLED": False,
+            "ENABLED": True,
             "MONITOR_PORTFOLIO": True,
-            "MONITOR_WATCHLIST": False,
+            "MONITOR_WATCHLIST": True,
             "DAYS": ["mon", "tue", "wed", "thu", "fri"],
-            "TIME": "22:20",
+            "TIME": "01:35",
             "HEAD_SHOULDERS": {
                 "REGULAR_ENABLED": True,
                 "INVERSE_ENABLED": True
@@ -429,7 +498,9 @@ DEFAULT_CONFIG = {
                 "PIN_BAR_ENABLED": True,
                 "BULLISH_ENABLED": True,
                 "BEARISH_ENABLED": True
-            }
+            },
+            "WEDGE": {"RISING_ENABLED": True, "FALLING_ENABLED": True},
+            "PENNANT": {"BULL_ENABLED": True, "BEAR_ENABLED": True}
         },
         "FORENSIC_QUARTERLY_FETCH": {
             "ENABLED": True,
@@ -452,15 +523,15 @@ DEFAULT_CONFIG = {
         },
         "DATA_SOURCE_COLLECTOR": {
             "ENABLED": True,
-            "TIME": "23:45"
+            "TIME": "23:25"
         },
         "DATA_SOURCE_CHECK": {
             "ENABLED": True,
-            "TIME": "00:15",
+            "TIME": "23:55",
             "AFTER_COLLECTOR": True
         },
         "BACKUP": {
-            "ENABLED": False,
+            "ENABLED": True,
             "LOCATION": "local",
             "LOCAL_PATH": "backups",
             "NFS_SERVER": "",
@@ -468,9 +539,20 @@ DEFAULT_CONFIG = {
             "INCLUDE_DATA": True,
             "INCLUDE_MODELS": True,
             "INCLUDE_DATABASE": True,
-            "DAYS": ["sun"],
-            "TIME": "03:30",
-            "RETENTION_COUNT": 7
+            "DAYS": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+            "TIME": "06:30",
+            "RETENTION_COUNT": 14
+        },
+        "QUANT_ENGINE": {"DAYS": ["mon", "tue", "wed", "thu", "fri"], "TIME": "01:00"},
+        "EARNINGS_ENGINE": {"DAYS": ["sat"], "TIME": "10:00"},
+        "UNIVERSE_ENGINE": {"ENABLED": True, "DAYS": ["sat"], "TIME": "00:10"},
+        "MACRO_AUCTIONS": {"ENABLED": True, "AM_TIME": "18:15", "PM_TIME": "20:30"},
+        "PAIRS_SPREAD_MONITOR": {
+            "ENABLED": True,
+            "DAYS": ["mon", "tue", "wed", "thu", "fri"],
+            "TIME": "23:00",
+            "CORRELATION_THRESHOLD": 0.7,
+            "ZSCORE_THRESHOLD": 2.0
         }
     },
     "REPORTS_DEFAULTS": {
@@ -480,28 +562,28 @@ DEFAULT_CONFIG = {
     },
     "NOTIFICATIONS": {
         "MARKET_SENTIMENT": {
-            "ENABLED": False,
+            "ENABLED": True,
             "TIME": "09:30",
             "FREQUENCY": "mon-fri"
         },
         "EARNINGS_ALERTS": {
-            "ENABLED": False,
-            "TIME": "08:00",
+            "ENABLED": True,
+            "TIME": "09:10",
             "DAYS_AHEAD": 7,
             "ALERT_TYPE": "daily"
         },
         "INSIDER_TRADING": {
-            "ENABLED_PORTFOLIO": False,
-            "ENABLED_WATCHLIST": False,
-            "TIME": "18:00",
+            "ENABLED_PORTFOLIO": True,
+            "ENABLED_WATCHLIST": True,
+            "TIME": "09:20",
             "FREQUENCY": "mon-fri",
             "MIN_VALUE": 50000,
             "DAYS_BACK": 7
         },
         "ANALYST_ACTIONS": {
-            "ENABLED_PORTFOLIO": False,
-            "ENABLED_WATCHLIST": False,
-            "TIME": "09:00",
+            "ENABLED_PORTFOLIO": True,
+            "ENABLED_WATCHLIST": True,
+            "TIME": "09:10",
             "FREQUENCY": "mon-fri",
             "DAYS_BACK": 7
         },
@@ -512,7 +594,8 @@ DEFAULT_CONFIG = {
             "SMA_GAP_PERCENT": 2.0,
             "COOLDOWN_MINUTES": 120,
             "RETRIGGER_PERCENT": 2.0,
-            "REARM_PERCENT": 3.0
+            "REARM_PERCENT": 3.0,
+            "FLASH_CRASH_THRESHOLD": 3.0
         },
         "MOONSHOT_ALERTS": {
             "SPIKE_PERCENT": 5.0,
@@ -530,23 +613,26 @@ DEFAULT_CONFIG = {
         },
         "ANOMALY_ALERTS": {
             "ENABLED": True,
-            "TIME": "18:30",
+            "TIME": "23:50",
             "THRESHOLD": 0.7,
             "COOLDOWN_MINUTES": 120,
             "RETRIGGER_PERCENT": 2.0,
             "REARM_PERCENT": 3.0
         },
         "RSS_FEED": {
-            "ENABLED": False
+            "ENABLED": True
         },
         "AI_CONTAGION": {
-            "ENABLED": False,
+            "ENABLED": True,
             "LEADER_THRESHOLD_PCT": 4.0,
-            "ETF_CONFIRMATION_THRESHOLD_PCT": 2.5,
+            "ETF_CONFIRMATION_THRESHOLD_PCT": 1.0,
             "VOLUME_SPIKE_MULTIPLIER": 1.8,
-            "BELLWETHER_TICKERS": ["NVDA", "AMD", "MSFT", "META", "GOOGL", "AAPL", "AVGO"],
+            "BELLWETHER_TICKERS": ["NVDA", "AMD", "MSFT", "META", "GOOGL", "AAPL", "AVGO", "MU"],
             "ETF_BASKET": ["SMH", "SOXX", "QQQ"],
-            "MAX_ALERTS_PER_DAY": 1
+            "MAX_ALERTS_PER_DAY": 1,
+            "COOLDOWN_MINUTES": 60,
+            "RETRIGGER_PERCENT": 1.5,
+            "REARM_PERCENT": 2.5
         },
         "TRAP_MONITOR_ALERTS": {
             "COOLDOWN_MINUTES": 120,
@@ -556,10 +642,10 @@ DEFAULT_CONFIG = {
             "BEAR_TRAP_VOLUME_RATIO": 1.20,
             "CAPITULATION_VOL_ZSCORE": 3.0,
             "WYCKOFF_BB_SQUEEZE_PCT": 2.0,
-            "PROXY_TICKERS": ["QQQ", "SMH", "NVDA", "MSFT", "AAPL"]
+            "PROXY_TICKERS": ["NVDA", "AMD", "MSFT", "META", "GOOGL", "AAPL", "AVGO", "MU", "AMZN"]
         },
         "RISK_ORCHESTRATOR_ALERTS": {
-            "ENABLED": False,
+            "ENABLED": True,
             "COOLDOWN_MINUTES": 120,
             "RETRIGGER_PERCENT": 5.0,
             "REARM_PERCENT": 10.0
@@ -625,13 +711,44 @@ DEFAULT_CONFIG = {
                 "WICK_MULTIPLIER": 2.0,
                 "OPPOSITE_WICK_MAX_PCT": 0.2,
                 "VOLUME_CONFIRM_MULTIPLIER": 1.5
+            },
+            "WEDGE": {"WINDOW_DAYS": 40, "MIN_SLOPE_PCT": 0.15, "MIN_CONVERGENCE_DIFF_PCT": 0.1},
+            "PENNANT": {
+                "SIGMA_MULTIPLIER": 1.5,
+                "FLAGPOLE_LOOKBACK_DAYS": 10,
+                "SIGMA_WINDOW_DAYS": 20,
+                "MIN_CONSOLIDATION_DAYS": 5,
+                "MAX_CONSOLIDATION_DAYS": 12,
+                "MIN_SLOPE_PCT": 0.15
             }
         },
         "MARKET_STRESS_ALERTS": {
             "COOLDOWN_MINUTES": 1440
-        }
+        },
+        "PAIRS_SPREAD_MONITOR_ALERTS": {"COOLDOWN_MINUTES": 120, "RETRIGGER_PERCENT": 15.0, "REARM_PERCENT": 50.0}
     },
-    "NOTIFICATION_ROUTING": {},
+    "NOTIFICATION_ROUTING": {
+        **{source: {"log_file": True, "in_app": False, "nextcloud_talk": False} for source in _LOG_ONLY_SOURCES},
+        "quant_analysis_job": {"log_file": False, "in_app": False, "nextcloud_talk": False},
+        "hmm_regime_alert": {"log_file": True, "in_app": True, "nextcloud_talk": True},
+        "market_stress_alert": {"log_file": True, "in_app": True, "nextcloud_talk": True},
+        "cb_nlp_alert": {"log_file": True, "in_app": False, "nextcloud_talk": True},
+        "earnings_alert": {"log_file": True, "in_app": False, "nextcloud_talk": True},
+        "insider_alert": {"log_file": True, "in_app": False, "nextcloud_talk": True},
+        "crash_alert": {"log_file": True, "in_app": True, "nextcloud_talk": False},
+        "anomaly_alert": {"log_file": True, "in_app": True, "nextcloud_talk": False},
+        "dip_radar_alert": {"log_file": True, "in_app": True, "nextcloud_talk": True},
+        "bubble_radar_alert": {"log_file": True, "in_app": True, "nextcloud_talk": True},
+        "forensic_alert": {"log_file": True, "in_app": True, "nextcloud_talk": False},
+        "treasury_auction_alert": {"log_file": True, "in_app": False, "nextcloud_talk": True},
+        "account_autotopup_status": {"log_file": True, "in_app": False, "nextcloud_talk": True},
+        "stale_price_alert": {"log_file": True, "in_app": False, "nextcloud_talk": True},
+        "yahoo_intraday_gap_alert": {"log_file": True, "in_app": False, "nextcloud_talk": True},
+        "yahoo_history_gap_alert": {"log_file": True, "in_app": False, "nextcloud_talk": True},
+        "risk_orchestrator_correlation_spike": {"log_file": True, "in_app": True, "nextcloud_talk": False},
+        "risk_orchestrator_digest": {"log_file": True, "in_app": True, "nextcloud_talk": False},
+        "risk_orchestrator_stop_breach": {"log_file": True, "in_app": True, "nextcloud_talk": False},
+    },
     "XRAY_TARGETS": {
         "market_development": {
             "Developed Markets": {"min": 80.0, "max": 95.0},
@@ -695,10 +812,10 @@ DEFAULT_CONFIG = {
         "Recovery":    {"equities": [55.0, 70.0], "bonds": [15.0, 30.0], "commodities": [5.0, 15.0],  "cash": [5.0, 15.0]}
     },
     "FILE_LOGGING": {
-        "ENABLED": False,
+        "ENABLED": True,
         "LEVEL": "INFO",
-        "DAYS_TO_KEEP": 30,
-        "ARCHIVE": False,
+        "DAYS_TO_KEEP": 10,
+        "ARCHIVE": True,
         "LOG_DIR": "logs"
     },
     "META_SCORING": {

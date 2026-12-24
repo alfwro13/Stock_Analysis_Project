@@ -63,6 +63,17 @@ def _config(check_enabled):
 
 
 class TestScheduling:
+    @pytest.mark.parametrize("time, days", [("23:55", "mon-fri"), ("12:00", "mon-fri"), ("11:59", "tue-sat"), ("00:15", "tue-sat")])
+    def test_a_time_after_midnight_runs_the_day_after_each_trading_day(self, time, days):
+        config = {"SCHEDULING": {"DATA_SOURCE_CHECK": {"ENABLED": True, "TIME": time}}}
+        try:
+            with patch("scheduling.scheduler_engine.load_config", return_value=config), patch("data_sources.check.unavailable", return_value=None):
+                scheduler_engine.reload_scheduler()
+                fields = {f.name: str(f) for f in scheduler_engine.scheduler.get_job("data_source_check_job").trigger.fields}
+            assert fields["day_of_week"] == days
+        finally:
+            scheduler_engine.reload_scheduler()
+
     @pytest.mark.parametrize("enabled, unavailable, registered", [(True, None, True), (True, "both off", False), (False, None, False)])
     def test_registered_only_while_enabled_and_a_source_is_on(self, enabled, unavailable, registered):
         try:
@@ -72,7 +83,7 @@ class TestScheduling:
             assert (job is not None) is registered
             if job:
                 fields = {f.name: str(f) for f in job.trigger.fields}
-                assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("tue-sat", "21", "55")
+                assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("mon-fri", "21", "55")
         finally:
             scheduler_engine.reload_scheduler()
 
@@ -88,9 +99,11 @@ class TestAfterCollector:
         import config as _config
         assert _config.DEFAULT_CONFIG["SCHEDULING"]["DATA_SOURCE_CHECK"]["AFTER_COLLECTOR"] is True
 
-    def test_the_own_time_default_is_after_midnight_and_the_check_runs_tue_to_sat(self):
+    def test_the_default_config_own_time(self):
         import config as _config
-        assert _config.DEFAULT_CONFIG["SCHEDULING"]["DATA_SOURCE_CHECK"]["TIME"] == "00:15"
+        assert _config.DEFAULT_CONFIG["SCHEDULING"]["DATA_SOURCE_CHECK"]["TIME"] == "23:55"
+
+    def test_without_a_time_the_check_runs_after_midnight_tue_to_sat(self):
         try:
             with patch("scheduling.scheduler_engine.load_config", return_value={"SCHEDULING": {"DATA_SOURCE_CHECK": {"ENABLED": True}}}), patch("data_sources.check.unavailable", return_value=None):
                 scheduler_engine.reload_scheduler()

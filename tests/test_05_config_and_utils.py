@@ -22,6 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from scheduling.scheduler_engine import reload_scheduler, scheduler
 from utils import format_currency, price_in_major_unit
 
 
@@ -1962,8 +1963,8 @@ class TestDataSourcesConfig:
         defaults = self._defaults()
         assert config.validate_data_sources(defaults) == defaults
         assert config.DEFAULT_CONFIG["DATA_SOURCES"] == defaults
-        assert defaults["lsedata"]["enabled"] is False
-        assert defaults["finviz"] == {"enabled": False, "calls_per_minute": 13}
+        assert defaults["lsedata"]["enabled"] is True
+        assert defaults["finviz"] == {"enabled": True, "calls_per_minute": 13}
 
     @pytest.mark.config
     def test_the_validator_returns_a_copy(self):
@@ -2152,3 +2153,103 @@ class TestLivePriceStreamConfig:
         path.write_text(json.dumps({"LIVE_PRICE_STREAM": stored}))
         _config._clear_config_cache()
         assert _config.load_config()["LIVE_PRICE_STREAM"] == used
+
+
+class TestDefaultConfig:
+    @pytest.mark.config
+    def test_macro_models_train_after_the_data_fetch_of_the_same_day(self):
+        import config
+        macro = config.DEFAULT_CONFIG["SCHEDULING"]["MACRO_ENGINE"]
+        assert macro["DATA_TIME"] < macro["TRAINING_TIME"]
+
+    @pytest.mark.config
+    def test_index_members_are_scraped_the_evening_before_the_weekend_universe_routine(self):
+        import config
+        scheduling = config.DEFAULT_CONFIG["SCHEDULING"]
+        assert (scheduling["SYNC_INDICES"]["DAYS"], scheduling["UNIVERSE_ENGINE"]["DAYS"]) == (["fri"], ["sat"])
+
+    @pytest.mark.config
+    def test_the_security_switches_are_off_and_deployment_values_empty(self):
+        import config
+        defaults = config.DEFAULT_CONFIG
+        for key in ("MCP_LAN_ENABLED", "MCP_WRITES_ENABLED", "MCP_DIP_RADAR_ENABLED", "MCP_TALK_ENABLED",
+                    "MCP_RESEARCH_ENABLED", "MCP_REMOTE_ENABLED", "GHOSTFOLIO_ENABLED", "YAHOO_USE_IPV6"):
+            assert defaults[key] is False, key
+        assert defaults["MCP_PUBLIC_HOST"] == ""
+        assert defaults["YAHOO_IPV6_ADDRESS"] == ""
+        backup = defaults["SCHEDULING"]["BACKUP"]
+        assert (backup["NFS_SERVER"], backup["NFS_PATH"], backup["LOCATION"]) == ("", "", "local")
+        assert defaults["SCHEDULING"]["MACRO_ENGINE"]["INITIALIZED"] is False
+
+    @pytest.mark.config
+    def test_the_defaults_pass_the_settings_validators(self):
+        import config
+        from api.routes_system import SchedulingConfig, NotificationsConfig, SettingsConfig
+        from notifications.notification_engine import validate_routing_map
+        defaults = config.DEFAULT_CONFIG
+        assert validate_routing_map(defaults["NOTIFICATION_ROUTING"])
+        assert config.validate_xray_targets(defaults["XRAY_TARGETS"])
+        assert config.validate_meta_scoring(defaults["META_SCORING"])
+        SettingsConfig.model_validate({key: defaults[key] for key in ("SCHEDULING", "NOTIFICATIONS", "NOTIFICATION_ROUTING", "UI_PREFERENCES")})
+        # SYSTEM_CHECK and MARKET_STRESS_ALERTS have no Settings panel, so the save models do not carry them.
+        assert set(defaults["SCHEDULING"]) - {"SYSTEM_CHECK"} <= set(SchedulingConfig.model_fields)
+        assert set(defaults["NOTIFICATIONS"]) - {"MARKET_STRESS_ALERTS"} <= set(NotificationsConfig.model_fields)
+
+    @pytest.mark.config
+    def test_every_default_routing_key_is_a_known_source_or_job(self):
+        import config
+        from notifications.notification_engine import NOTIFICATION_SOURCES
+        from scheduling.scheduler_manifest import JOB_GRAPH
+        unknown = set(config.DEFAULT_CONFIG["NOTIFICATION_ROUTING"]) - set(NOTIFICATION_SOURCES) - set(JOB_GRAPH)
+        assert not unknown
+
+    @pytest.mark.config
+    @pytest.mark.parametrize("page", ["portfolio", "watchlist"])
+    def test_every_default_column_key_is_registered(self, page):
+        import config
+        from helpers import table_columns_helpers as columns
+        core = columns.PORTFOLIO_CORE_COLUMNS if page == "portfolio" else columns.WATCHLIST_CORE_COLUMNS
+        core_keys = {c["key"] for c in core}
+        optional_keys = {c["key"] for c in columns.OPTIONAL_COLUMNS if page in c["pages"]}
+        every = core_keys | optional_keys
+        prefs, prefix = config.DEFAULT_CONFIG["UI_PREFERENCES"], page.upper()
+        assert set(prefs[f"{prefix}_COLUMN_ORDER"]) - every == set()
+        assert set(prefs[f"{prefix}_HIDDEN_CORE_COLUMNS"]) - core_keys == set()
+        assert set(prefs[f"{prefix}_SHOWN_OPTIONAL_COLUMNS"]) - optional_keys == set()
+        assert prefs[f"{prefix}_VIEWS"]
+        for view in prefs[f"{prefix}_VIEWS"]:
+            used = set(view["columns"]) | set(view.get("column_order") or [])
+            used |= {condition["key"] for condition in view.get("filter", {}).get("conditions", [])}
+            assert used - every == set(), view["name"]
+
+    @pytest.mark.config
+    def test_the_default_schedule_times_parse(self):
+        import config
+        from datetime import datetime
+        times = []
+
+        def walk(node, path):
+            for key, value in node.items():
+                if isinstance(value, dict):
+                    walk(value, f"{path}.{key}")
+                elif key == "TIME" or key.endswith("_TIME"):
+                    times.append((f"{path}.{key}", value))
+
+        walk(config.DEFAULT_CONFIG["SCHEDULING"], "SCHEDULING")
+        walk(config.DEFAULT_CONFIG["NOTIFICATIONS"], "NOTIFICATIONS")
+        assert times
+        for path, value in times:
+            assert len(value) == 5 and datetime.strptime(value, "%H:%M"), path
+
+    @pytest.mark.config
+    def test_the_scheduler_accepts_the_defaults(self, caplog):
+        import config
+        import copy
+        try:
+            with patch("scheduling.scheduler_engine.load_config", return_value=copy.deepcopy(config.DEFAULT_CONFIG)):
+                reload_scheduler()
+                scheduled = {job.id for job in scheduler.get_jobs()}
+        finally:
+            reload_scheduler()
+        assert not [r.getMessage() for r in caplog.records if r.name.startswith("scheduling") and r.levelname == "ERROR"]
+        assert {"overnight_quant_scan_job", "xray_risk_cache_job", "news_feed_job", "trap_monitor_job", "backup_job"} <= scheduled
