@@ -947,3 +947,21 @@ def test_split_mark_comes_from_the_newest_scanned_row():
     asked = ["ZZSPL_MARK", "ZZSPL_BACKFILL", "ZZSPL_CLEARED", "ZZSPL_OLD", "ZZSPL_NONE"]
     assert db_helpers.get_split_suspect_tickers(t for t in asked) == {"ZZSPL_MARK", "ZZSPL_BACKFILL"}
     assert db_helpers.get_split_suspect_tickers([]) == set()
+
+
+@pytest.mark.restore_tables("quant_signals")
+def test_average_value_traded_reads_the_recent_rows_and_leaves_out_tickers_without_a_value():
+    conn = None
+    try:
+        conn = _db.get_connection()
+        conn.executemany(
+            "INSERT INTO quant_signals (ticker, date, close_price, volume) VALUES (?, date('now', ?), ?, ?)",
+            [("ZZAVT_A", "-1 days", 10.0, 100), ("ZZAVT_A", "-2 days", 10.0, 300), ("ZZAVT_A", "-90 days", 10.0, 9000),
+             ("ZZAVT_OLD", "-90 days", 10.0, 100), ("ZZAVT_NULL", "-1 days", 10.0, None)])
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+    assert db_helpers.average_value_traded(["ZZAVT_A", "ZZAVT_OLD", "ZZAVT_NULL"]) == {"ZZAVT_A": 2000.0}
+    assert db_helpers.average_value_traded([]) == {}

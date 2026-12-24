@@ -736,13 +736,24 @@ class TestSettledBarsYahooLeavesOut:
         written = self._write(tmp_path, "KO", days, days.drop(days.index[2]))
         assert written["Close"].tolist() == [10.0, 11.0, 13.0]
 
-    @pytest.mark.parametrize("rebuilt, repaired, expected", [(13.1, True, 13.0), (13.1, False, 13.1), (16.0, True, 16.0)])
-    def test_the_stored_bar_replaces_only_a_repaired_one_close_to_it(self, tmp_path, rebuilt, repaired, expected):
+    @pytest.mark.parametrize("rebuilt, repaired, expected", [(13.1, True, 13.0), (13.1, False, 13.1), (16.0, True, 13.0)])
+    def test_the_stored_bar_replaces_only_a_repaired_one(self, tmp_path, rebuilt, repaired, expected):
         week = _bars([10.0, 11.0, 12.0, 13.0, 14.0], 1000)
         answer = _bars([10.0, 11.0, 12.0, rebuilt, 14.0], 1000)
         day = str(week.index[3].date())
         written = self._write(tmp_path, "KO", week.iloc[:4], answer, (day,) if repaired else ())
         assert written["Close"].iloc[3] == expected and len(written) == 5
+
+    def test_a_stored_bar_far_from_the_repaired_one_and_from_the_days_around_it_goes(self, tmp_path):
+        week = _bars([10.0, 11.0, 12.0, 13.0, 14.0], 1000)
+        stored = _bars([10.0, 11.0, 12.0, 20.0], 1000)
+        written = self._write(tmp_path, "KO", stored, week, (str(week.index[3].date()),))
+        assert written["Close"].tolist() == [10.0, 11.0, 12.0, 13.0, 14.0]
+
+    def test_a_far_repaired_newest_bar_is_stored_because_no_later_day_can_judge_it(self, tmp_path):
+        week = _bars([10.0, 11.0, 12.0, 13.0], 1000)
+        written = self._write(tmp_path, "KO", week, _bars([10.0, 11.0, 12.0, 16.0], 1000), (str(week.index[3].date()),))
+        assert written["Close"].iloc[-1] == 16.0
 
     def test_a_correction_that_marks_every_bar_before_a_date_is_stored(self, tmp_path):
         week = _bars([100.0, 100.0, 100.0, 100.0, 100.0], 1000)

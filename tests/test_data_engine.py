@@ -5,6 +5,7 @@ Covers the pure business logic in DataEngine that does not touch the network:
   - get_all_tickers: de-duplication, normalisation, ignored-ticker filtering
 """
 
+import sqlite3
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -1441,12 +1442,32 @@ def test_universe_history_keeps_the_stored_bar_of_a_session_yahoo_leaves_out_of_
         assert pd.read_parquet(tmp_path / f"{ticker}.parquet")["Close"].tolist() == [10.0, 11.0, 12.0, 13.0, 14.0]
 
 
-def test_universe_history_asks_again_for_a_limited_number_of_gapped_tickers(tmp_path):
+def test_universe_history_asks_again_for_the_most_traded_gapped_tickers_up_to_the_limit(tmp_path, caplog):
     gappy = _ohlcv([FULL_WEEK[0], FULL_WEEK[4]], [10.0, 14.0])
-    with patch("data_engine.UNIVERSE_HISTORY_MAX_GAP_REPAIRS", 2):
+    with patch("data_engine.UNIVERSE_HISTORY_MAX_GAP_REPAIRS", 2), \
+         patch("data_engine.average_value_traded", return_value={"AAA": 5.0, "CCC": 9.0, "DDD": 7.0}):
+        calls = _universe_download(tmp_path, ["AAA", "BBB", "CCC", "DDD"], lambda batch, repair: {t: gappy.copy() for t in batch})
+    assert calls[-1][:2] == (["CCC", "DDD"], True) and len(calls) == 2
+    assert all((tmp_path / f"{t}.parquet").exists() for t in ("AAA", "BBB", "CCC", "DDD"))
+    assert "2 more US assets lack sessions" in caplog.text
+
+
+def test_universe_history_counts_a_displaced_ticker_that_cannot_be_stored_once(tmp_path, caplog):
+    gappy = _ohlcv([FULL_WEEK[0], FULL_WEEK[4]], [10.0, 14.0])
+    with patch("data_engine.UNIVERSE_HISTORY_MAX_GAP_REPAIRS", 2), \
+         patch("data_engine.average_value_traded", return_value={"AAA": 5.0, "BBB": 9.0, "CCC": 1.0}), \
+         patch("data_engine.UNIVERSE_HISTORY_MIN_WRITTEN", 0.1), \
+         patch("data_engine.persist_daily_history", side_effect=lambda ticker, df, live: ticker != "CCC"):
         calls = _universe_download(tmp_path, ["AAA", "BBB", "CCC"], lambda batch, repair: {t: gappy.copy() for t in batch})
-    assert calls[-1][:2] == (["AAA", "BBB"], True) and len(calls) == 2
-    assert (tmp_path / "CCC.parquet").exists()
+    assert [c[:2] for c in calls] == [(["AAA", "BBB", "CCC"], False), (["CCC"], False), (["AAA", "BBB"], True)]
+    assert "1 more US assets lack sessions" in caplog.text
+
+
+def test_universe_history_is_downloaded_when_the_value_traded_cannot_be_read(tmp_path):
+    frame = _ohlcv(FULL_WEEK, [10.0, 11.0, 12.0, 13.0, 14.0])
+    with patch("data_engine.average_value_traded", side_effect=sqlite3.OperationalError("database is locked")):
+        _universe_download(tmp_path, ["AAA"], lambda batch, repair: {t: frame.copy() for t in batch})
+    assert (tmp_path / "AAA.parquet").exists()
 
 
 def test_universe_history_one_ticker_that_cannot_be_stored_does_not_stop_the_batch(tmp_path):
