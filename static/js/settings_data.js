@@ -713,5 +713,6 @@ document.addEventListener('DOMContentLoaded', () => {
     setInterval(fetchProfilerQueueStatus, 30000);
     fetchFreetradeEnrichmentStatus();
     setInterval(fetchFreetradeEnrichmentStatus, 30000);
-    fetchFreetradeEuListings();
+    const euBox = document.getElementById('ft-eu-box');
+    if (euBox) euBox.addEventListener('toggle', () => { if (euBox.open) fetchFreetradeEuListings(); });
 });

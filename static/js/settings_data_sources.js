@@ -29,7 +29,7 @@ function _dsHasRows(row) {
 }
 
 function _dsLimitInput(row, key) {
-    const wrap = _dsEl('div', null, 'form-group mb-10');
+    const wrap = _dsEl('div', null, 'form-group');
     const id = 'ds-' + row.source + '-' + key;
     const label = _dsEl('label');
     label.htmlFor = id;
@@ -52,42 +52,58 @@ function _dsLimitInput(row, key) {
     return wrap;
 }
 
+function _dsStat(label, value, className) {
+    const stat = _dsEl('div');
+    stat.appendChild(_dsEl('span', label, 'ds-stat-label'));
+    stat.appendChild(_dsEl('span', typeof value === 'number' ? value.toLocaleString() : value, 'ds-stat-value ' + (className || '')));
+    return stat;
+}
+
+function _dsEnabledSwitch(row) {
+    const wrap = _dsEl('div', null, 'checkbox-group');
+    const cb = _dsEl('input');
+    cb.type = 'checkbox';
+    cb.id = 'ds-' + row.source + '-enabled';
+    cb.checked = !!row.settings.enabled;
+    cb.dataset.dsSource = row.source;
+    cb.dataset.dsKey = 'enabled';
+    const label = _dsEl('label', 'Enabled');
+    label.htmlFor = cb.id;
+    wrap.appendChild(cb);
+    wrap.appendChild(label);
+    return wrap;
+}
+
 function _dsRenderPanel(row) {
-    const panel = _dsEl('div', null, 'mb-15');
-    const head = _dsEl('h5', row.label + ' ', 'settings-panel-header text-cyan');
-    head.appendChild(_dsEl('span', row.state, _dsStateClass(row.state)));
+    const panel = _dsEl('div', null, 'ds-source');
+    const head = _dsEl('div', null, 'ds-source-head');
+    head.appendChild(_dsEl('h5', row.label));
+    head.appendChild(_dsEl('span', row.state, 'badge border ' + _dsStateClass(row.state)));
+    head.appendChild(row.settings ? _dsEnabledSwitch(row) : _dsEl('span', 'Always on, with built-in request pacing', 'ds-source-note'));
     panel.appendChild(head);
-    if (!row.settings) {
-        panel.appendChild(_dsEl('p', 'Always on, with built-in request pacing.', 'settings-desc-sm mb-10'));
-    }
-    const lines = [];
-    if (row.state === 'cooling down') {
-        lines.push('Cooling down until ' + (row.cooldown_until || '--') + (row.cooldown_reason ? ' (' + row.cooldown_reason + ')' : ''));
-    }
-    lines.push('Last success: ' + (row.last_success || '--'));
-    if (row.key_refused_at) lines.push('API key refused at: ' + row.key_refused_at);
+
     const t = row.today || {};
-    let today = 'Today: ' + (t.calls || 0) + ' calls, ' + (t.ok || 0) + ' ok, ' + (t.failed || 0) + ' failed, ' + (t.rate_limited || 0) + ' rate-limited';
-    if (_dsHasRows(row)) today += ', ' + (t.rows || 0) + ' rows';
-    lines.push(today);
-    lines.forEach(text => panel.appendChild(_dsEl('p', text, 'settings-desc-sm mb-5')));
-    (row.warnings || []).forEach(kind => {
-        panel.appendChild(_dsEl('p', '⚠️ ' + (DS_WARNING_TEXT[kind] || kind), 'settings-desc-sm text-warning mb-5'));
-    });
+    const stats = _dsEl('div', null, 'ds-stats');
+    stats.appendChild(_dsStat('Last success', row.last_success || '--'));
+    stats.appendChild(_dsStat('Calls today', t.calls || 0));
+    stats.appendChild(_dsStat('OK', t.ok || 0));
+    stats.appendChild(_dsStat('Failed', t.failed || 0, t.failed ? 'text-danger' : ''));
+    stats.appendChild(_dsStat('Rate-limited', t.rate_limited || 0, t.rate_limited ? 'text-warning' : ''));
+    if (_dsHasRows(row)) stats.appendChild(_dsStat('Rows today', t.rows || 0));
+    panel.appendChild(stats);
+
+    const notices = [];
+    if (row.state === 'cooling down') {
+        notices.push('Cooling down until ' + (row.cooldown_until || '--') + (row.cooldown_reason ? ' (' + row.cooldown_reason + ')' : ''));
+    }
+    if (row.key_refused_at) notices.push('API key refused at: ' + row.key_refused_at);
+    (row.warnings || []).forEach(kind => notices.push('⚠️ ' + (DS_WARNING_TEXT[kind] || kind)));
+    notices.forEach(text => panel.appendChild(_dsEl('p', text, 'settings-desc-sm text-warning mb-10')));
+
     if (row.settings) {
-        const enabledWrap = _dsEl('div', null, 'checkbox-group');
-        const cb = _dsEl('input');
-        cb.type = 'checkbox';
-        cb.id = 'ds-' + row.source + '-enabled';
-        cb.checked = !!row.settings.enabled;
-        cb.dataset.dsSource = row.source;
-        cb.dataset.dsKey = 'enabled';
-        const lab = _dsEl('label', 'Enabled');
-        lab.htmlFor = cb.id;
-        enabledWrap.appendChild(cb);
-        enabledWrap.appendChild(lab);
-        panel.appendChild(enabledWrap);
-        Object.keys(row.settings).filter(k => k !== 'enabled').forEach(k => panel.appendChild(_dsLimitInput(row, k)));
+        const limits = _dsEl('div', null, 'settings-field-grid mb-0');
+        Object.keys(row.settings).filter(k => k !== 'enabled').forEach(k => limits.appendChild(_dsLimitInput(row, k)));
+        panel.appendChild(limits);
     }
     return panel;
 }
@@ -117,6 +133,7 @@ function loadDataSourceDisagreements() {
         .then(r => r.json())
         .then(data => {
             if (data.status !== 'success') throw new Error('status');
+            document.getElementById('diag-data-source-disagreements-count').textContent = ' (' + data.rows.length + ')';
             body.replaceChildren();
             if (!data.rows.length) {
                 const td = _dsEl('td', 'No open disagreements.');
@@ -131,6 +148,7 @@ function loadDataSourceDisagreements() {
             });
         })
         .catch(() => {
+            document.getElementById('diag-data-source-disagreements-count').textContent = '';
             body.replaceChildren();
             const td = _dsEl('td', 'Failed to load disagreements.', 'text-danger');
             td.colSpan = 9;
