@@ -1878,32 +1878,32 @@ CARDS = [
         "term_key": "monte-carlo-simulation",
         "section_id": "machine-learning",
         "term_title": "Monte Carlo Simulation",
-        "question": "Why does the Monte Carlo engine simulate asset returns together using their real correlations, rather than independently?",
-        "answer": "So that during a simulated equity crash, bonds behave as they historically have during equity crashes, not independently",
+        "question": "Why does the Monte Carlo engine simulate asset returns together, using measured correlations, rather than independently?",
+        "answer": "So that holdings which have tended to move together also tend to rise and fall together in the simulation",
         "distractors": [
-            "To guarantee every simulated path shows a positive return",
-            "To reduce the number of simulations needed from 1,000 to 10",
-            "Because correlated simulation runs faster than independent simulation",
+            "So that every simulated future is certain to end with more money than was there at the start",
+            "So that real market crashes appear in the simulation exactly as often as they happen in life",
+            "So that far fewer simulated futures are needed to work out the same five percentile levels",
         ],
-        "explanation": """<p>No one can predict whether your portfolio will be worth £800,000 or £1,200,000 in 20 years. But we can build a realistic model of the range of possible outcomes — that is what <strong>Monte Carlo simulation</strong> does.</p>
-<p>The process: instead of projecting one "expected" future, the model runs 1,000 separate simulated futures. In each simulation, annual returns for each asset are drawn randomly from a probability distribution defined by historical drift (expected return) and volatility (variability around that expected return). The key refinement is that assets are simulated <em>together</em> using their real pairwise correlations (Cholesky decomposition of the live correlation matrix from the X-ray engine) — so in the simulation, if equities crash, bonds behave as they historically have during equity crashes, not independently.</p>
-<p>After running all 1,000 simulations, you have 1,000 different "futures." Some are optimistic (strong returns throughout), some are pessimistic (crashes early, slow recovery), most are somewhere in between. By sorting these 1,000 outcomes, you can read off what the best 5%, best 25%, median, worst 25%, and worst 5% outcomes look like. This is the <strong>Percentile Fan</strong> chart.</p>
-<p>Monte Carlo is not a crystal ball — if the next 20 years have structural changes (persistently higher inflation, lower equity returns) not captured in recent history, the simulation will be systematically biased. The key insight is that even with realistic assumptions, the range of outcomes is enormous — which is the honest truth about long-horizon investing that point forecasts hide.</p>""",
+        "explanation": """<p>No one can predict whether your portfolio will be worth £800,000 or £1,200,000 in 20 years. But we can build a model of the range of possible outcomes — that is what <strong>Monte Carlo simulation</strong> does.</p>
+<p>Instead of projecting one "expected" future, the model runs 1,000 separate simulated futures. In each one, every holding gets a random return each year. Two things shape that return: the <em>drift</em>, which is a growth rate you assume and can change, and the <em>volatility</em> (how much the price swings), which is measured from about one year of daily prices. Holdings are simulated <em>together</em>, using the correlations measured between them over the same period, so holdings that have tended to move together also do so in the simulation. Cash in Treasury Bills has no volatility.</p>
+<p>After running all 1,000 simulations, you have 1,000 different "futures." Some are optimistic (strong returns throughout), some are pessimistic (crashes early, slow recovery), most are somewhere in between. By sorting these 1,000 outcomes, you can read off the level that only 5% of them beat, the level 25% beat, the middle one, and the levels that 25% and 5% fall below. This is the <strong>Percentile Fan</strong> chart.</p>
+<p>Monte Carlo is not a crystal ball. The returns follow a bell curve in log terms, so real crashes happen more often than simulated ones. A correlation measured over one year is an average, and does not describe how holdings behave in a crash. The results are only as good as your growth assumptions and the measured figures. Even so, the range of outcomes is very wide — which is the honest truth about long-term investing that a single forecast hides.</p>""",
     },
     {
         "term_key": "drift-assumption",
         "section_id": "machine-learning",
         "term_title": "Drift Assumption",
         "question": "What is the 'drift' in a Monte Carlo simulation?",
-        "answer": "The expected annual return before volatility is applied — the centre of gravity around which random outcomes scatter",
+        "answer": "The yearly growth rate you assume before the drag from volatility",
         "distractors": [
             "The maximum possible loss the simulation will allow",
             "The number of years simulated",
             "The correlation between two specific assets",
         ],
-        "explanation": """<p>In a Monte Carlo simulation, the <strong>drift</strong> (μ, the Greek letter "mu") is the expected annual return before volatility is applied — the "centre of gravity" around which random outcomes scatter. It must be chosen before running the simulation and has a significant effect on outcomes over long horizons.</p>
-<p>The defaults in this app reflect long-run historical averages: 7.0% for Global Equity ETFs, 6.5% for UK Equities, 3.5% for Bonds. These are <em>nominal</em> (before inflation) returns. Real (inflation-adjusted) returns are roughly 2% lower. Whether these historical averages will hold over the next 20–30 years is genuinely uncertain.</p>
-<p>A key lesson from Monte Carlo: <strong>small changes in drift create huge changes in outcomes over long horizons</strong>. At 7% annual drift, £100,000 grows to a median of ~£387,000 over 20 years. At 5% drift, the median is ~£265,000. That 2% difference compresses by a factor of almost 1.5× — which is why fund charges (which directly reduce your effective drift) matter so much over a lifetime.</p>""",
+        "explanation": """<p>In a Monte Carlo simulation, the <strong>drift</strong> (μ, the Greek letter "mu") is the yearly growth rate you assume before the drag from volatility. It is an assumption, not a measurement or a forecast, and it has a large effect on results over many years.</p>
+<p>The starting values are 7.0% for Global Equity ETFs, 6.5% for UK Equity and 3.5% for Bonds. Cash follows the current risk-free rate. You can change all four. A fund whose contents are unknown uses the Global Equity ETF figure. These rates are before inflation and costs. By contrast, volatility and correlation are measured from about one year of daily prices.</p>
+<p><strong>Small changes in drift create large changes in outcomes over long periods</strong>. Take £100,000 over 20 years at 15% volatility, before costs and inflation. At 7% drift the median is about £324,000. At 5% drift it is about £217,000. This is why fund charges, which lower your effective drift, matter so much. Half of the simulated outcomes are worse than the median. With the same drift, higher volatility gives a lower median.</p>""",
     },
     {
         "term_key": "percentile-fan",
@@ -1916,9 +1916,9 @@ CARDS = [
             "The portfolio is guaranteed to underperform its target",
             "All five percentile lines converge to the same value",
         ],
-        "explanation": """<p>The <strong>Percentile Fan</strong> chart shows all 1,000 simulated wealth paths collapsed into five summary lines: the 5th, 25th, 50th (median), 75th, and 95th percentile outcomes. The shaded bands between them represent the range of uncertainty.</p>
-<p>How to read it: at any given year on the x-axis, the vertical span of the fan is your uncertainty range. A narrow fan means your portfolio is relatively predictable (lower volatility, shorter horizon); a wide fan means outcomes are highly dispersed (higher volatility, longer horizon). The outer band (P5–P95) captures 90% of all simulated outcomes — the lines above and below represent the extreme 5% tails.</p>
-<p>Most people focus on the median line (P50), but the <em>shape</em> of the fan matters just as much. If the P5 line shows your portfolio declining in real terms even in the 20-year scenario, you have either too much volatility, too little expected return, or too aggressive a withdrawal rate for your timeline.</p>""",
+        "explanation": """<p>The <strong>Percentile Fan</strong> chart sums up all 1,000 simulated wealth paths as five levels for each year: the 5th, 25th, 50th (median), 75th, and 95th percentiles. The median is drawn as a line, and shaded bands show the range around it.</p>
+<p>How to read it: at any year on the x-axis, the height of the fan shows how uncertain the outcome is. A narrow fan means your portfolio is fairly predictable (lower volatility, shorter period). A wide fan means outcomes are widely spread (higher volatility, longer period). The outer band (P5–P95) holds 90% of all simulated outcomes. 1 in 20 outcomes is above it and 1 in 20 is below it.</p>
+<p>Most people look at the median (P50), but the <em>shape</em> of the fan matters just as much. The 5th percentile is not the worst case: 1 in 20 outcomes is worse. If it falls below what you put in after inflation, ask whether you could live with that. More savings, more time or a less volatile mix may help.</p>""",
     },
     {
         "term_key": "probability-of-success",
@@ -1931,9 +1931,10 @@ CARDS = [
             "73% of the portfolio is allocated to equities",
             "The simulation ran for exactly 73 years",
         ],
-        "explanation": """<p>If you set a target wealth level in the Monte Carlo Simulator (e.g., "I want at least £500,000 in 20 years"), the <strong>Probability of Success</strong> tells you what fraction of the 1,000 simulated futures ended above that target.</p>
-<p>A result of 0.73 means 730 out of 1,000 simulated futures reached or exceeded your target — a 73% success rate. Whether 73% is "good enough" is entirely personal. Some investors accept 60% (they're comfortable with the risk and have other income sources). Others want 90%+ before they feel secure. Increasing probability of success requires either a lower target, a longer timeline, more savings contributions, or a higher-return (but higher-risk) portfolio — there is no free lunch.</p>
-<p>One important nuance: this metric assumes you do nothing for the entire horizon (no rebalancing, no additional contributions, no withdrawals other than a set rate). In reality, active management of the portfolio — rebalancing, adding contributions during downturns — meaningfully improves real-world outcomes beyond what the simulation shows. The simulation is a conservative baseline.</p>""",
+        "explanation": """<p>If you set a target wealth in the Monte Carlo Simulator (e.g., "I want at least £500,000 in 20 years"), the <strong>Probability of Success</strong> is the share of the 1,000 simulated futures that ended at or above that target.</p>
+<p>A result of 0.73 means 730 out of 1,000 simulated futures reached or exceeded your target — a 73% success rate. Whether 73% is "good enough" is a personal choice. Some investors accept 60% (they are comfortable with the risk and have other income). Others want 90% or more. To raise it, you can lower the target, allow more time, save more, or change the mix of holdings. There is no free lunch.</p>
+<p>The target can be in today's money or a plain future amount. Today's money keeps its buying power, so it is harder to reach when inflation is above zero.</p>
+<p>Know what the model does. It resets the mix to today's weights every year. It adds your contributions once a year, and does not raise them with inflation. It does not include withdrawals, tax or fees, so the result is not a cautious estimate.</p>""",
     },
     {
         "term_key": "what-happens-at-earnings",

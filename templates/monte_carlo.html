@@ -17,7 +17,7 @@
 <a href="/tools" class="btn btn-outline-secondary btn-sm mb-3">&#8592; Back to Tools</a>
 
 <div id="mc-accounts-bar" class="d-none mb-4">
-    <p class="text-muted small mb-2">Select account to pre-fill Portfolio Value — click to choose, defaults to Total:</p>
+    <p class="text-muted small mb-2">Select an account to simulate its holdings and pre-fill Portfolio Value. The default is Total:</p>
     <div id="mc-accounts-tiles" class="d-flex flex-wrap gap-2"></div>
 </div>
 
@@ -29,13 +29,13 @@
                 <form id="mc-form">
                     <div class="mb-3">
                         <label for="mc-pv" class="form-label small">
-                            <abbr title="Current total portfolio value in GBP. Pre-filled from X-ray if available.">Portfolio Value (£)</abbr>
+                            <abbr title="Starting value in your base currency. Pre-filled from the selected account.">Portfolio Value ({{ base_currency }})</abbr>
                         </label>
                         <input type="number" class="form-control form-control-sm" id="mc-pv" min="0" step="1" value="0" required>
                     </div>
                     <div class="mb-3">
                         <label for="mc-contrib" class="form-label small">
-                            <abbr title="Additional monthly investment added at the end of each simulated year.">Monthly Contribution (£)</abbr>
+                            <abbr title="Additional monthly investment added at the end of each simulated year.">Monthly Contribution ({{ base_currency }})</abbr>
                         </label>
                         <input type="number" class="form-control form-control-sm" id="mc-contrib" min="0" step="50" value="0">
                     </div>
@@ -58,14 +58,20 @@
                     </div>
                     <div class="mb-3">
                         <label for="mc-target" class="form-label small">
-                            <abbr title="Target wealth in GBP. The simulator calculates the probability of reaching this by the end of the horizon.">Target Wealth (£)</abbr>
+                            <abbr title="Target wealth in your base currency. The simulator calculates the probability of reaching this by the end of the horizon.">Target Wealth ({{ base_currency }})</abbr>
                         </label>
                         <input type="number" class="form-control form-control-sm" id="mc-target" min="0" step="10000" value="0">
+                        <div class="form-check mt-1">
+                            <input class="form-check-input" type="checkbox" id="mc-target-real">
+                            <label class="form-check-label small" for="mc-target-real">
+                                <abbr title="Ticked: the target keeps its buying power, so it is compared with wealth after inflation. Unticked: it is a plain future amount.">Target is in today's money</abbr>
+                            </label>
+                        </div>
                     </div>
 
                     <hr class="border-secondary my-2">
                     <p class="text-muted small mb-2">
-                        <abbr title="Expected annual nominal return for each asset class. Adjust to reflect your market outlook.">Annual Drift Assumptions (%)</abbr>
+                        <abbr title="The yearly growth rate you assume for each asset class, before inflation and before the drag from volatility. It is an assumption, not a forecast.">Annual Drift Assumptions (%)</abbr>
                     </p>
                     <div class="mb-2">
                         <label for="mc-drift-global" class="form-label small">Global Equity ETF</label>
@@ -75,9 +81,15 @@
                         <label for="mc-drift-uk" class="form-label small">UK Equity</label>
                         <input type="number" class="form-control form-control-sm" id="mc-drift-uk" min="0" max="30" step="0.5">
                     </div>
-                    <div class="mb-3">
+                    <div class="mb-2">
                         <label for="mc-drift-bond" class="form-label small">Bond / Fixed Income</label>
                         <input type="number" class="form-control form-control-sm" id="mc-drift-bond" min="0" max="30" step="0.5">
+                    </div>
+                    <div class="mb-3">
+                        <label for="mc-drift-cash" class="form-label small">
+                            <abbr title="Used for Treasury Bills, which are simulated without volatility. Pre-filled from the current risk-free rate of your base currency.">Cash</abbr>
+                        </label>
+                        <input type="number" class="form-control form-control-sm" id="mc-drift-cash" max="30" step="any">
                     </div>
 
                     <hr class="border-secondary my-2">
@@ -99,22 +111,40 @@
         <div id="mc-placeholder" class="chart-wrapper mc-chart-wrapper d-flex align-items-center justify-content-center text-muted">
             Set your inputs and click <strong class="ms-1">Run Simulation</strong>.
         </div>
+        <div id="mc-warnings" class="alert alert-warning small d-none" role="alert"></div>
         <div id="mc-chart" class="chart-wrapper mc-chart-wrapper d-none"></div>
 
         <div id="mc-summary" class="d-none mt-3">
             <div class="d-flex flex-wrap gap-3">
                 <div class="xray-metric-card">
-                    <div class="xray-metric-label"><abbr title="Median (50th percentile) portfolio value at the end of the horizon.">Median Final Value</abbr></div>
+                    <div class="xray-metric-label"><abbr title="Half of the simulated outcomes end above this value and half below. Not adjusted for inflation.">Median Final Value</abbr></div>
                     <div class="xray-metric-value" id="mc-median-final">—</div>
                 </div>
                 <div class="xray-metric-card">
-                    <div class="xray-metric-label"><abbr title="Worst-case 5th percentile portfolio value at the end of the horizon.">5th Percentile (Worst Case)</abbr></div>
+                    <div class="xray-metric-label"><abbr title="1 in 20 simulated outcomes ends below this value, so it is not the worst case. Not adjusted for inflation.">5th Percentile</abbr></div>
                     <div class="xray-metric-value" id="mc-p5-final">—</div>
                 </div>
                 <div class="xray-metric-card">
                     <div class="xray-metric-label"><abbr title="Fraction of the 1,000 simulated paths that reach or exceed the target wealth by the end of the horizon.">Probability of Success</abbr></div>
                     <div class="xray-metric-value" id="mc-prob-success">—</div>
+                    <div class="text-muted small" id="mc-prob-basis"></div>
                 </div>
+            </div>
+        </div>
+
+        <div id="mc-assumptions" class="d-none mt-4">
+            <h6 class="mb-1">Assumptions Used per Holding</h6>
+            <p class="text-muted small mb-2">
+                Volatility of the simulated portfolio:
+                <strong id="mc-portfolio-vol">—</strong> a year, from the volatilities below and the measured correlations.
+            </p>
+            <div class="table-responsive">
+                <table class="table table-hover table-sm small w-100">
+                    <thead>
+                        <tr><th>Holding</th><th>Weight</th><th>Drift Class</th><th>Drift</th><th>Volatility</th><th>Note</th></tr>
+                    </thead>
+                    <tbody id="mc-assumptions-body"></tbody>
+                </table>
             </div>
         </div>
     </div>
@@ -134,7 +164,7 @@
                         <div class="sentiment-module module-default mb-0">
                             <div class="p-3">
                                 <h4 class="text-primary small fw-semibold">1. Set Your Portfolio Value</h4>
-                                <p class="mb-0 small text-muted lh-base">The <strong>Portfolio Value</strong> field is pre-filled from your latest X-ray snapshot. Override it with any starting lump-sum. Set a <strong>Monthly Contribution</strong> to model regular additional investments.</p>
+                                <p class="mb-0 small text-muted lh-base">The <strong>Portfolio Value</strong> field is pre-filled from the selected account, and the simulation uses that account's mix of holdings. Override the value with any starting lump-sum. Set a <strong>Monthly Contribution</strong> to model regular additional investments.</p>
                             </div>
                         </div>
                     </div>
@@ -142,7 +172,7 @@
                         <div class="sentiment-module module-default mb-0">
                             <div class="p-3">
                                 <h4 class="text-primary small fw-semibold">2. Choose Your Horizon &amp; Target</h4>
-                                <p class="mb-0 small text-muted lh-base">Select a <strong>10, 20, or 30-year</strong> projection window. Enter an optional <strong>Target Wealth</strong> to see the probability that any simulated path reaches or exceeds that value by the end of the horizon.</p>
+                                <p class="mb-0 small text-muted lh-base">Select a <strong>10, 20, or 30-year</strong> projection window. Enter an optional <strong>Target Wealth</strong> to see the share of simulated paths that end at or above it, and tick <strong>Target is in today's money</strong> to allow for inflation.</p>
                             </div>
                         </div>
                     </div>
@@ -150,7 +180,7 @@
                         <div class="sentiment-module module-default mb-0">
                             <div class="p-3">
                                 <h4 class="text-primary small fw-semibold">3. Adjust Drift &amp; Inflation</h4>
-                                <p class="mb-0 small text-muted lh-base">The <strong>Annual Drift</strong> inputs set your expected nominal return per asset class. The engine weights these by your portfolio's actual holdings. Raise or lower them to stress-test optimistic or pessimistic scenarios. Set <strong>Inflation</strong> to see real purchasing-power projections alongside nominal ones.</p>
+                                <p class="mb-0 small text-muted lh-base">The <strong>Annual Drift</strong> inputs set the growth rate you assume per asset class, before inflation. The table below the chart shows which class each holding uses; a fund whose contents are unknown uses Global Equity. Raise or lower them to stress-test optimistic or pessimistic scenarios. Set <strong>Inflation</strong> to see real purchasing-power projections alongside nominal ones.</p>
                             </div>
                         </div>
                     </div>
@@ -172,8 +202,9 @@
 {% block scripts %}
 <script>
 window.MC_DEFAULTS = {
-    drifts: { "Global Equity ETF": 7.0, "UK Equity": 6.5, "Bond/Fixed Income": 3.5 },
-    inflation: 2.5
+    drifts: {{ default_drifts | tojson }},
+    inflation: 2.5,
+    currency: {{ base_currency | tojson }}
 };
 </script>
 <script src="/static/js/monte_carlo.js?v={{ css_version }}"></script>

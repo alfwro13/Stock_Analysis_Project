@@ -3682,3 +3682,14 @@ def test_index_detail_hides_quant_score_when_no_row_is_scored(client):
     resp = client.get("/index/%5EZZIDXNOSCORE")
     assert resp.status_code == 200
     assert "Quant Score:" not in resp.text
+
+
+def test_monte_carlo_page_uses_the_base_currency(client, monkeypatch):
+    from config import load_config
+
+    config = {**load_config(), "BASE_CURRENCY": "USD"}
+    monkeypatch.setattr("pages.page_routes.load_config", lambda: config)
+    html = client.get("/monte-carlo").text
+    assert "Portfolio Value (USD)" in html
+    assert 'currency: "USD"' in html
+    assert '"Cash":' in html

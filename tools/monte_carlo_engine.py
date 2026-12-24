@@ -1,56 +1,119 @@
+# GUI name: "Monte Carlo Wealth Simulator". No scheduled job — on-demand only.
 import json
 import logging
 
 import numpy as np
 
+from accounts.accounts_engine import native_currencies
+from config import load_config
 from db.database import get_connection
-from risk.xray_engine import _psd_fix_corr
+from risk.xray_engine import BENCHMARK_SYMBOL, XRayScopeUnavailable, _psd_fix_corr, resolve_scope_holdings
+from universe.reverse_dcf_engine import risk_free_rate
+from utils import normalize_currency_bucket
 
 logger = logging.getLogger(__name__)
 
-ASSET_CLASS_DRIFTS = {
-    "Global Equity ETF": 0.07,
-    "UK Equity": 0.065,
-    "Bond/Fixed Income": 0.035,
-}
-DEFAULT_DRIFT = 0.06
+GLOBAL_EQUITY = "Global Equity ETF"
+UK_EQUITY = "UK Equity"
+BONDS = "Bond/Fixed Income"
+CASH = "Cash"
+# Continuous yearly growth in percent, before the drag from volatility. Cash is not here: it follows the risk-free rate.
+ASSET_CLASS_DRIFTS_PCT = {GLOBAL_EQUITY: 7.0, UK_EQUITY: 6.5, BONDS: 3.5}
+DRIFT_CLASSES = (*ASSET_CLASS_DRIFTS_PCT, CASH)
 DEFAULT_VOL = 0.20
 N_SIMS = 1000
 
 
-def _classify_asset_class(asset_class: str, currency: str) -> str:
+def default_drifts_pct() -> dict:
+    """Drift per class in percent; Cash is the base currency's risk-free rate as a continuous rate."""
+    rate, _ = risk_free_rate(load_config().get("BASE_CURRENCY", "GBP"))
+    return {**ASSET_CLASS_DRIFTS_PCT, CASH: round(float(np.log1p(rate)) * 100, 2)}
+
+
+def _classify_asset_class(asset_class: str, currency: str, asset_sub_class: str = "") -> tuple:
+    """(drift class, recognised): recognised is False when the data does not say what the holding contains, e.g. a built-in ETF."""
     ac = (asset_class or "").upper()
-    if "FIXED_INCOME" in ac or "BOND" in ac:
-        return "Bond/Fixed Income"
-    if "EQUITY" in ac and currency == "GBP":
-        return "UK Equity"
-    return "Global Equity ETF"
+    sub = (asset_sub_class or "").upper()
+    if ac == "CASH":
+        return CASH, True
+    if any(marker in value for value in (ac, sub) for marker in ("FIXED_INCOME", "BOND")):
+        return BONDS, True
+    if "EQUITY" not in ac:
+        return GLOBAL_EQUITY, False
+    # A fund's trading currency says nothing about where it invests.
+    if sub not in ("ETF", "MUTUALFUND") and normalize_currency_bucket(currency) == "GBP":
+        return UK_EQUITY, True
+    return GLOBAL_EQUITY, True
 
 
-def _load_corr_and_vols(benchmark: str = "SPY") -> tuple:
+def _load_corr_and_vols() -> tuple:
+    """({tickers, matrix, measured}, {ticker: annualised volatility}); `measured` is False for pairs stored as null, which `matrix` holds as 0."""
     conn = None
     try:
         conn = get_connection()
         row = conn.execute(
             "SELECT tickers_json, matrix_json FROM xray_correlation_matrix WHERE benchmark = ?",
-            (benchmark,),
+            (BENCHMARK_SYMBOL,),
         ).fetchone()
-        if not row:
-            return {}, {}
-        tickers = json.loads(row["tickers_json"])
-        matrix = np.array(_psd_fix_corr(json.loads(row["matrix_json"])))
         vol_rows = conn.execute(
-            "SELECT ticker, annualized_vol FROM xray_risk_cache WHERE benchmark = ?",
-            (benchmark,),
+            "SELECT ticker, annualized_vol FROM xray_risk_cache WHERE benchmark = ? AND annualized_vol IS NOT NULL",
+            (BENCHMARK_SYMBOL,),
         ).fetchall()
-        vol_map = {r["ticker"]: r["annualized_vol"] for r in vol_rows if r["annualized_vol"] is not None}
-        return {"tickers": tickers, "matrix": matrix}, vol_map
-    except Exception as e:
-        logger.error("failed to load correlation/vol data: %s", e)
-        return {}, {}
     finally:
         if conn:
             conn.close()
+    vol_map = {r["ticker"]: r["annualized_vol"] for r in vol_rows}
+    if not row:
+        return {}, vol_map
+    raw = json.loads(row["matrix_json"])
+    return {
+        "tickers": json.loads(row["tickers_json"]),
+        "matrix": np.array(_psd_fix_corr(raw)),
+        "measured": np.isfinite(np.array(raw, dtype=float)),
+    }, vol_map
+
+
+def _listed(items: list) -> str:
+    return ", ".join(items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
+
+
+def _scope_correlation(tickers: list, priced: list, corr_data: dict) -> tuple:
+    """(correlation matrix in `tickers` order, warnings); a pair of priced holdings without a measured correlation counts as unrelated and is named."""
+    corr = np.eye(len(tickers))
+    index = {t: i for i, t in enumerate(corr_data.get("tickers", []))}
+    unmeasured = []
+    for i, a in enumerate(tickers):
+        for j in range(i):
+            b = tickers[j]
+            if not (priced[i] and priced[j]):
+                continue
+            known = a in index and b in index
+            if known:
+                # A null pair keeps its projected value: zeroing it afterwards can break positive definiteness.
+                corr[i, j] = corr[j, i] = corr_data["matrix"][index[a], index[b]]
+            if not (known and corr_data["measured"][index[a], index[b]]):
+                unmeasured.append(f"{b}/{a}")
+    if not unmeasured:
+        return corr, []
+    return corr, [
+        f"No measured correlation for {_listed(unmeasured)}: treated as unrelated, "
+        "so the range of outcomes may be too narrow."
+    ]
+
+
+def _scope_holdings(account_id: str) -> tuple:
+    try:
+        holdings, _ = resolve_scope_holdings(account_id)
+        holdings = [h for h in holdings if h["weight"] > 0]
+        if not holdings:
+            raise XRayScopeUnavailable("no_holdings")
+    except XRayScopeUnavailable as e:
+        if account_id != "all" or e.code != "no_holdings":
+            raise
+        return [{"symbol": GLOBAL_EQUITY, "name": "No holdings found", "weight": 1.0, "asset_class": "EQUITY"}], [
+            "No holdings found: the simulation uses a single global equity investment."
+        ]
+    return holdings, []
 
 
 def run_simulation(
@@ -60,76 +123,45 @@ def run_simulation(
     target_wealth: float,
     drift_overrides: dict,
     inflation_pct: float,
+    account_id: str = "all",
+    target_in_todays_money: bool = False,
     n_sims: int = N_SIMS,
     seed: int | None = None,
 ) -> dict:
+    """Raises XRayScopeUnavailable like resolve_scope_holdings(), except that an empty "all" scope is simulated as global equity."""
     rng = np.random.default_rng(seed)
-    overrides = drift_overrides or {}
+    drifts_pct = {**default_drifts_pct(), **(drift_overrides or {})}
 
-    try:
-        from risk.xray_engine import assemble_xray_report
-        xray = assemble_xray_report("all")
-        holdings = [h for h in xray.get("holdings", []) if (h.get("weight") or 0) > 0]
-    except Exception as e:
-        logger.error("assemble_xray_report failed, using scalar fallback: %s", e)
-        holdings = []
+    holdings, warnings = _scope_holdings(account_id)
+    tickers = [h["symbol"] for h in holdings]
+    weights = np.array([h["weight"] for h in holdings], dtype=float)
+    weights /= weights.sum()
 
+    corr_data, vol_map = _load_corr_and_vols()
+    # A built-in holding carries the currency its trade was entered in, not the one it is quoted in.
+    quoted_in = native_currencies(tickers)
+    classes = [
+        _classify_asset_class(h.get("asset_class"), quoted_in.get(t) or h.get("currency"), h.get("asset_sub_class"))
+        for h, t in zip(holdings, tickers)
+    ]
+    is_cash = [cls == CASH for cls, _ in classes]
+    sigma = np.array([0.0 if cash else vol_map.get(t, DEFAULT_VOL) for t, cash in zip(tickers, is_cash)])
+    mu = np.array([drifts_pct[cls] for cls, _ in classes]) / 100.0
+
+    no_vol = [t for t, cash in zip(tickers, is_cash) if not cash and t not in vol_map]
+    if no_vol:
+        warnings.append(f"No measured volatility for {_listed(no_vol)}: {DEFAULT_VOL:.0%} a year is assumed.")
+    corr, corr_warnings = _scope_correlation(tickers, [not cash for cash in is_cash], corr_data)
+    warnings += corr_warnings
+
+    L = np.linalg.cholesky(corr + 1e-8 * np.eye(len(tickers)))
+    log_drift = mu - 0.5 * sigma ** 2
     annual_contribution = 12.0 * monthly_contribution
     W = np.zeros((n_sims, horizon_years + 1))
     W[:, 0] = portfolio_value
-
-    if not holdings:
-        key = "Global Equity ETF"
-        mu = overrides.get(key, ASSET_CLASS_DRIFTS[key] * 100) / 100.0
-        sigma = DEFAULT_VOL
-        for t in range(horizon_years):
-            Z = rng.standard_normal(n_sims)
-            W[:, t + 1] = W[:, t] * np.exp((mu - 0.5 * sigma ** 2) + sigma * Z) + annual_contribution
-    else:
-        tickers = [h["symbol"] for h in holdings]
-        weights = np.array([h["weight"] for h in holdings], dtype=float)
-        weights /= weights.sum()
-        N = len(tickers)
-
-        corr_data, vol_map = _load_corr_and_vols()
-        corr_tickers = corr_data.get("tickers", [])
-        corr_matrix = corr_data.get("matrix", None)
-        corr_idx = {t: i for i, t in enumerate(corr_tickers)}
-
-        sigma = np.array([vol_map.get(t, DEFAULT_VOL) for t in tickers])
-
-        mu = np.array([
-            overrides.get(
-                _classify_asset_class(h.get("asset_class", ""), h.get("currency", "")),
-                ASSET_CLASS_DRIFTS.get(
-                    _classify_asset_class(h.get("asset_class", ""), h.get("currency", "")),
-                    DEFAULT_DRIFT * 100,
-                ),
-            ) / 100.0
-            for h in holdings
-        ])
-
-        sub_C = np.eye(N)
-        if corr_matrix is not None:
-            for i, ti in enumerate(tickers):
-                for j, tj in enumerate(tickers):
-                    if ti in corr_idx and tj in corr_idx:
-                        sub_C[i, j] = corr_matrix[corr_idx[ti], corr_idx[tj]]
-
-        sub_C += 1e-8 * np.eye(N)
-        try:
-            L = np.linalg.cholesky(sub_C)
-        except np.linalg.LinAlgError:
-            logger.error("Cholesky failed, falling back to identity correlation")
-            L = np.eye(N)
-
-        log_drift = mu - 0.5 * sigma ** 2
-
-        for t in range(horizon_years):
-            Z = rng.standard_normal((n_sims, N)) @ L.T
-            log_r = log_drift + sigma * Z
-            port_r = np.exp(log_r) @ weights
-            W[:, t + 1] = W[:, t] * port_r + annual_contribution
+    for t in range(horizon_years):
+        Z = rng.standard_normal((n_sims, len(tickers))) @ L.T
+        W[:, t + 1] = W[:, t] * (np.exp(log_drift + sigma * Z) @ weights) + annual_contribution
 
     pct_keys = {"p5": 5, "p25": 25, "p50": 50, "p75": 75, "p95": 95}
     percentiles = {k: np.percentile(W, v, axis=0).tolist() for k, v in pct_keys.items()}
@@ -138,15 +170,37 @@ def run_simulation(
     W_real = W * inflation_deflator[np.newaxis, :]
     percentiles_real = {k: np.percentile(W_real, v, axis=0).tolist() for k, v in pct_keys.items()}
 
-    prob_success = float(np.mean(W[:, -1] >= target_wealth)) if target_wealth > 0 else None
+    final_wealth = (W_real if target_in_todays_money else W)[:, -1]
+    prob_success = float(np.mean(final_wealth >= target_wealth)) if target_wealth > 0 else None
+    weighted_vol = weights * sigma
 
     return {
         "status": "success",
         "percentiles": percentiles,
         "percentiles_real": percentiles_real,
         "probability_of_success": prob_success,
+        "target_in_todays_money": target_in_todays_money,
         "median_final": float(np.percentile(W[:, -1], 50)),
         "p5_final": float(np.percentile(W[:, -1], 5)),
         "horizon_years": horizon_years,
         "n_simulations": n_sims,
+        "portfolio_volatility": float(np.sqrt(weighted_vol @ corr @ weighted_vol)),
+        "warnings": warnings,
+        "assumptions": sorted(
+            (
+                {
+                    "symbol": h["symbol"],
+                    "name": h["name"],
+                    "weight": float(w),
+                    "drift_class": cls,
+                    "class_recognised": recognised,
+                    "drift_pct": float(m * 100),
+                    "volatility": float(v),
+                    "volatility_measured": cash or h["symbol"] in vol_map,
+                }
+                for h, w, (cls, recognised), m, v, cash in zip(holdings, weights, classes, mu, sigma, is_cash)
+            ),
+            key=lambda a: a["weight"],
+            reverse=True,
+        ),
     }

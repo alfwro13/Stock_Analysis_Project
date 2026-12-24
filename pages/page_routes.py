@@ -30,6 +30,7 @@ from visuals.ai import (
     create_ai_contagion_correlation_heatmap,
 )
 from tools.fx_drag_engine import portfolio_lifetime_fx_breakdown
+from tools.monte_carlo_engine import default_drifts_pct
 from constants import (
     CPU_RESERVED_CORES_MAX,
     DATA_SOURCE_API_KEY_ENV,
@@ -645,7 +646,11 @@ def monte_carlo_page(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="monte_carlo.html",
-        context={"unread_count": get_unread_count()},
+        context={
+            "unread_count": get_unread_count(),
+            "base_currency": load_config().get("BASE_CURRENCY", "GBP"),
+            "default_drifts": default_drifts_pct(),
+        },
     )
 
 

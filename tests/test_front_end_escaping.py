@@ -715,6 +715,74 @@ def test_account_tiles_escape_operator_entered_account_names(script_name):
     _s5_2_run_node(_S5_9_ACCOUNT_TILES_SCRIPT, _s5_2_js('utils.js'), _s5_2_js(script_name))
 
 
+_MONTE_CARLO_RUN_SCRIPT = _S5_2_DOM_PRELUDE + r"""
+const node = () => ({
+    children: [], innerHTML: '', textContent: '', className: '', dataset: {}, handlers: {},
+    classList: {add() {}, remove() {}, toggle() {}},
+    appendChild(child) { this.children.push(child); },
+    replaceChildren(...items) { this.children = items; },
+    addEventListener(type, fn) { this.handlers[type] = fn; },
+});
+const posts = [];
+let layout = null;
+const tiles = [];
+const context = {
+    window: {MC_DEFAULTS: {currency: 'EUR'}}, console, setTimeout,
+    Plotly: {newPlot(target, traces, plotLayout) { layout = plotLayout; }},
+    document: {
+        getElementById: el, querySelectorAll: () => tiles, addEventListener() {}, createElement: node,
+        querySelector: () => ({value: '1'}),
+    },
+    fetch: async (url, options) => {
+        if (!options) return {json: async () => ({
+            status: 'success', total: 3, accounts: [{id: 'acct:7', name: 'ISA', value: 2000}],
+        })};
+        posts.push(JSON.parse(options.body));
+        const path = [1, 2];
+        const fan = {p5: path, p25: path, p50: path, p75: path, p95: path};
+        return {json: async () => ({
+            status: 'success', percentiles: fan, percentiles_real: fan, horizon_years: 1, median_final: 2500, p5_final: 1,
+            probability_of_success: 0.5, target_in_todays_money: true, portfolio_volatility: 0.18, warnings: [payload],
+            assumptions: [{symbol: 'AAA', name: payload, weight: 1, drift_class: 'Cash', drift_pct: 4.4, volatility: 0,
+                           class_recognised: false, volatility_measured: true}],
+        })};
+    },
+};
+els['mc-accounts-tiles'] = {appendChild: tile => tiles.push(tile)};
+for (const id of ['mc-warnings', 'mc-assumptions-body']) els[id] = node();
+for (const id of ['mc-pv', 'mc-contrib', 'mc-target', 'mc-inflation', 'mc-drift-global', 'mc-drift-uk', 'mc-drift-bond', 'mc-drift-cash']) {
+    el(id).value = '5';
+}
+el('mc-target-real').checked = true;
+load(context, process.argv.slice(1));
+(async () => {
+    context.loadAccounts();
+    await settle();
+    context.runSimulation({preventDefault() {}});
+    await settle();
+    tiles[0].handlers.click();
+    context.runSimulation({preventDefault() {}});
+    await settle();
+    assert.deepEqual(posts.map(p => p.account_id), ['all', 'acct:7']);
+    assert.equal(posts[1].portfolio_value, 2000);
+    assert.equal(posts[0].target_in_todays_money, true);
+    assert.equal(posts[0].drift_overrides['Cash'], 5);
+    assert.equal(layout.yaxis.tickprefix, '€');
+    assert.ok(layout.annotations[0].text.includes("today's money"), layout.annotations[0].text);
+    assert.equal(els['mc-median-final'].textContent, '€2.5K');
+    const warning = els['mc-warnings'].children[0];
+    const cells = els['mc-assumptions-body'].children[0].children;
+    assert.equal(warning.textContent, payload);
+    assert.equal(cells[0].textContent, payload + ' (AAA)');
+    for (const item of [warning, ...cells]) assert.equal(item.innerHTML, '', 'server text was parsed as HTML');
+})().catch(error => {console.error(error); process.exitCode = 1;});
+"""
+
+
+def test_monte_carlo_run_sends_the_selected_account_and_renders_text_only():
+    _s5_2_run_node(_MONTE_CARLO_RUN_SCRIPT, _s5_2_js('utils.js'), _s5_2_js('monte_carlo.js'))
+
+
 _S5_9_MARKETS_SCRIPT = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
