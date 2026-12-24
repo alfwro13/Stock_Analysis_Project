@@ -76,7 +76,7 @@ LIST_SCOPE_UNITS = "all, new (neither held nor watched), watchlist (watched, not
 OMITTED_UNITS = "a key left out of a row is null: unknown or not computed"
 MARKET_CAP_UNITS = f"millions of {BASE_CURRENCY}; stored mainly for index, Portfolio, Watchlist and researched names"
 POLICY_FLOOR_UNITS = (
-    f"stocks only, funds pass. min_price_usd tests only stocks quoted in USD; min_market_cap_m is in millions of {BASE_CURRENCY}. excluded_by_ counts what each dropped; "
+    f"stocks only, funds pass. each min_price tests only stocks quoted in its currency (min_price_gbp in pounds, also for GBp quotes); min_market_cap_m is in millions of {BASE_CURRENCY}. excluded_by_ counts what each dropped; "
     "market_cap_not_checked: matches kept with an unknown market cap, check them before suggesting one"
 )
 IMPLIED_FCF_CAGR_UNITS = (

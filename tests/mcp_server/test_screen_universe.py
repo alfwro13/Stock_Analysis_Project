@@ -191,7 +191,7 @@ def test_default_limit(mcp_client):
 @pytest.mark.parametrize("arguments", [
     {"limit": 0}, {"limit": MCP_DISCOVERY_MAX_ROWS + 1}, {"min_rsi": 101}, {"max_trailing_pe": 0}, {"sector": ""},
     {"sector": "x" * 61}, {"min_quality_grade": "D"}, {"min_implied_fcf_cagr": 6}, {"max_expectation_gap": -6}, {"sort_by": "close_price"}, {"scope": "everything"},
-    {"min_price_usd": 0}, {"min_price_usd": -1}, {"min_price_usd": 10_001},
+    {"min_price_usd": 0}, {"min_price_usd": -1}, {"min_price_usd": 10_001}, {"min_price_gbp": 0}, {"min_price_eur": 10_001},
     {"min_market_cap_m": 0}, {"min_market_cap_m": -1}, {"min_market_cap_m": 10_000_001},
 ])
 def test_arguments_outside_the_schema_are_refused(mcp_client, arguments):
@@ -310,13 +310,26 @@ def test_the_market_cap_floor_compares_millions_of_the_base_currency(mcp_client,
     assert data["total_matches"] == int(kept)
 
 
-def test_the_price_floor_tests_only_stocks_quoted_in_usd(mcp_client):
-    for ticker, currency, price in ((seed.NEW_ODD, "GBp", 4.0), (seed.WATCHED, "GBP", 4.0), (seed.NEW_BUYABLE, "USD", 4.99), (seed.HELD, "USD", 5.0)):
+PRICED = ((seed.NEW_ODD, "GBp", 99.0), (seed.WATCHED, "GBP", 1.0), (seed.NEW_BUYABLE, "USD", 4.99), (seed.HELD, "EUR", 0.99))
+
+
+@pytest.mark.parametrize("arguments, dropped", [
+    ({"min_price_usd": 5}, {seed.NEW_BUYABLE}),
+    ({"min_price_usd": 4.99}, set()),
+    ({"min_price_gbp": 1}, {seed.NEW_ODD}),
+    ({"min_price_gbp": 0.99}, set()),
+    ({"min_price_gbp": 1.01}, {seed.NEW_ODD, seed.WATCHED}),
+    ({"min_price_eur": 1}, {seed.HELD}),
+    ({"min_price_usd": 5, "min_price_gbp": 1, "min_price_eur": 1}, {seed.NEW_BUYABLE, seed.NEW_ODD, seed.HELD}),
+])
+def test_a_price_floor_tests_only_stocks_quoted_in_its_currency(mcp_client, arguments, dropped):
+    for ticker, currency, price in PRICED:
         seed.update_signal(ticker, currency=currency)
         seed.execute("UPDATE quant_signals SET close_price = ? WHERE ticker = ? AND date = ?", (price, ticker, seed.today()))
-    data = _screen(mcp_client, min_price_usd=5)
-    assert {row["ticker"] for row in data["rows"]} == {seed.NEW_ODD, seed.WATCHED, seed.HELD}
-    assert data["excluded_by_min_price_usd"] == 1 and data["total_matches"] == 3
+    data = _screen(mcp_client, **arguments)
+    assert {ticker for ticker, _, _ in PRICED} - {row["ticker"] for row in data["rows"]} == dropped
+    assert sum(value for key, value in data.items() if key.startswith("excluded_by_min_price")) == len(dropped)
+    assert {key for key in data if key.startswith("excluded_by_min_price")} == {f"excluded_by_{name}" for name in arguments}
 
 
 def test_a_fund_passes_the_floors_uncounted(mcp_client):
@@ -332,7 +345,7 @@ def test_a_fund_passes_the_floors_uncounted(mcp_client):
     ({"min_market_cap_m": 1}, {"excluded_by_min_market_cap_m", "market_cap_not_checked"}),
 ])
 def test_a_floor_count_appears_only_with_its_floor(mcp_client, arguments, counts):
-    every = {"excluded_by_min_price_usd", "excluded_by_min_market_cap_m", "market_cap_not_checked"}
+    every = {"excluded_by_min_price_usd", "excluded_by_min_price_gbp", "excluded_by_min_price_eur", "excluded_by_min_market_cap_m", "market_cap_not_checked"}
     assert every & _screen(mcp_client, **arguments).keys() == counts
 
 

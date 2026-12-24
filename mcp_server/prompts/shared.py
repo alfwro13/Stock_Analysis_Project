@@ -62,7 +62,7 @@ RESEARCH_STEP_TEXT = (
 )
 
 POLICY_FLOORS_TEXT = (
-    "When the policy rules out low-priced US shares or small companies, pass its limits to find_candidates and screen_universe as min_price_usd and min_market_cap_m "
+    "When the policy rules out low-priced shares or small companies, pass its limits to find_candidates and screen_universe as min_price_usd, min_price_gbp (pounds), min_price_eur and min_market_cap_m "
     f"(millions of {BASE_CURRENCY}). A stock without market_cap_m was not checked: read its market_cap in get_ticker_snapshot before you suggest it, or say its size is unknown."
 )
 

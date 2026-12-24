@@ -16,7 +16,7 @@ from reports.reports_engine import (
 from utils import is_missing_sector
 from risk.xray_engine import XRayScopeUnavailable, assemble_xray_report, candidate_correlations
 
-from ..discovery import GRADE_RANK, OMITTED_WHEN_NULL, CompositeScore, GradeArg, LimitArg, MarketCapArg, UsPriceArg, cached_report_data, identity, market_cap_reader, policy_floors, rounded_discovery_row, scoped_rows
+from ..discovery import GRADE_RANK, OMITTED_WHEN_NULL, CompositeScore, GradeArg, LimitArg, MarketCapArg, PriceFloorArg, cached_report_data, identity, market_cap_reader, policy_floors, rounded_discovery_row, scoped_rows
 from ..envelope import COMPOSITE_SCORE_UNITS, DCF_VERDICT_UNITS, EXPECTATION_GAP_UNITS, IMPLIED_FCF_CAGR_UNITS, MARKET_CAP_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, OMITTED_UNITS, POLICY_FLOOR_UNITS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, date_epoch, dated_part, envelope, split_units, without_null_keys
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope
 from ..server import READ_ONLY, server
@@ -48,7 +48,7 @@ _UNITS = {
     "close_price": QUOTE_PRICE_UNITS,
     "composite_score": COMPOSITE_SCORE_UNITS, "ml_confidence_score": ML_CONFIDENCE_UNITS,
     "quality_grade": "A (high-quality compounder) to D (loss-making or over-leveraged); none for ETFs and funds. min_quality_grade B keeps A, B and ETFs; excluded_by_missing_value: stocks it left out for having no grade",
-    "min_price_usd, min_market_cap_m": POLICY_FLOOR_UNITS,
+    "min_price_usd, min_price_gbp, min_price_eur, min_market_cap_m": POLICY_FLOOR_UNITS,
     "market_cap_m": MARKET_CAP_UNITS,
     "next_earnings_date": NEXT_EARNINGS_UNITS,
     "implied_fcf_cagr": IMPLIED_FCF_CAGR_UNITS,
@@ -85,7 +85,9 @@ def find_candidates(
     min_composite_score: CompositeScore = MCP_CANDIDATE_DEFAULT_MIN_SCORE,
     asset_type: Optional[Literal["EQUITY", "ETF"]] = None,
     min_quality_grade: Optional[GradeArg] = None,
-    min_price_usd: Optional[UsPriceArg] = None,
+    min_price_usd: Optional[PriceFloorArg] = None,
+    min_price_gbp: Optional[PriceFloorArg] = None,
+    min_price_eur: Optional[PriceFloorArg] = None,
     min_market_cap_m: Optional[MarketCapArg] = None,
     limit: LimitArg = MCP_DISCOVERY_DEFAULT_ROWS,
 ) -> dict[str, Any]:
@@ -110,7 +112,7 @@ def find_candidates(
             row for row in candidates
             if row["quote_type"] == "ETF" or GRADE_RANK.get(row.get("quality_grade"), -1) >= GRADE_RANK[min_quality_grade]
         ]
-    candidates, floor_counts = policy_floors(candidates, market_cap_m, min_price_usd, min_market_cap_m)
+    candidates, floor_counts = policy_floors(candidates, market_cap_m, {"USD": min_price_usd, "GBP": min_price_gbp, "EUR": min_price_eur}, min_market_cap_m)
     candidates.sort(key=lambda r: (-r["composite_score"], -(r.get("ml_confidence_score") or 0), r["ticker"]))
     pool = candidates[:MCP_CANDIDATE_POOL_ROWS]
 

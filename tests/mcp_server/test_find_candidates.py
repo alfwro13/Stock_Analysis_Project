@@ -222,7 +222,7 @@ def test_a_scope_with_no_holdings_gets_the_curated_message(mcp_client):
 @pytest.mark.parametrize("arguments", [{"goal": "buy_more"}, {"goal": "lower_heat", "limit": MCP_DISCOVERY_MAX_ROWS + 1}, {"goal": "lower_heat", "limit": 0}, {"goal": "lower_heat", "min_composite_score": 101}, {"goal": "lower_heat", "min_composite_score": -101}, {"goal": "lower_heat", "asset_type": "FUND"}, {},
     {"goal": []}, {"goal": ["lower_heat", "buy_more"]}, {"goal": ["lower_heat"] * 4},
     {"goal": "lower_heat", "min_quality_grade": "D"},
-    {"goal": "lower_heat", "min_price_usd": 0}, {"goal": "lower_heat", "min_price_usd": -1}, {"goal": "lower_heat", "min_price_usd": 10_001},
+    {"goal": "lower_heat", "min_price_usd": 0}, {"goal": "lower_heat", "min_price_usd": -1}, {"goal": "lower_heat", "min_price_usd": 10_001}, {"goal": "lower_heat", "min_price_gbp": 0}, {"goal": "lower_heat", "min_price_eur": 10_001},
     {"goal": "lower_heat", "min_market_cap_m": 0}, {"goal": "lower_heat", "min_market_cap_m": -1}, {"goal": "lower_heat", "min_market_cap_m": 10_000_001},
 ])
 def test_arguments_outside_the_schema_are_refused(mcp_client, engine, arguments):
@@ -328,6 +328,17 @@ def test_a_fund_passes_every_floor_and_the_grade_filter(mcp_client, engine, mark
     assert (data["excluded_by_min_price_usd"], data["excluded_by_min_market_cap_m"], data["market_cap_not_checked"]) == (1, 0, 0)
 
 
+@pytest.mark.parametrize("argument, ticker", [("min_price_gbp", seed.NEW_LOW), ("min_price_eur", seed.NEW_BUYABLE)])
+def test_each_price_floor_reaches_its_own_currency(mcp_client, engine, argument, ticker):
+    for priced, currency, price in ((seed.NEW_LOW, "GBp", 50.0), (seed.NEW_BUYABLE, "EUR", 0.5)):
+        seed.update_signal(priced, currency=currency)
+        seed.execute("UPDATE quant_signals SET close_price = ? WHERE ticker = ? AND date = ?", (price, priced, seed.today()))
+    before = {row["ticker"] for row in _find(mcp_client)["rows"]}
+    data = _find(mcp_client, **{argument: 1})
+    assert before - {row["ticker"] for row in data["rows"]} == {ticker}
+    assert data[f"excluded_by_{argument}"] == 1
+
+
 def test_the_floors_apply_before_the_pool_is_cut(mcp_client, engine, monkeypatch):
     monkeypatch.setattr("mcp_server.tools.find_candidates.MCP_CANDIDATE_POOL_ROWS", 2)
     monkeypatch.setattr("mcp_server.discovery.get_rate_to_base", lambda currency, **kwargs: 1.0)
@@ -340,6 +351,6 @@ def test_the_floors_apply_before_the_pool_is_cut(mcp_client, engine, monkeypatch
 def test_no_floor_counts_without_a_floor_and_a_row_carries_its_market_cap(mcp_client, engine):
     seed.update_signal(seed.NEW_LOW, currency="GBP", market_cap=1_234_560_000)
     data = _find(mcp_client)
-    assert not {"excluded_by_min_price_usd", "excluded_by_min_market_cap_m", "market_cap_not_checked", "excluded_by_missing_value"} & data.keys()
+    assert not {"excluded_by_min_price_usd", "excluded_by_min_price_gbp", "excluded_by_min_price_eur", "excluded_by_min_market_cap_m", "market_cap_not_checked", "excluded_by_missing_value"} & data.keys()
     rows = {row["ticker"]: row for row in data["rows"]}
     assert rows[seed.NEW_LOW]["market_cap_m"] == 1234.6 and "market_cap_m" not in rows[seed.NEW_ETF]
