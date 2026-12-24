@@ -17,7 +17,7 @@ import time_engine
 from markets import markets_engine
 from utils import cached_fundamentals_extra, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
-from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores, max_todays_high_impact_volatility_warning, ml_fresh_since, save_intraday_volume_coverage
+from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores, get_latest_var, max_todays_high_impact_volatility_warning, ml_fresh_since, save_intraday_volume_coverage
 from constants import HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
 from db.account_store import clear_reached_holding_price_limit, get_all_holding_price_limits, get_accounts
@@ -157,7 +157,6 @@ class IntradayOrchestrator:
                 SELECT s.ticker, s.company_name, s.currency, s.atr_stop_loss, s.last_updated, s.beta,
                        s.quote_type, s.top_holdings, s.sector, ap.industry,
                        CASE WHEN q.ml_scored_at >= ? THEN q.ml_confidence_score END AS ml_confidence_score,
-                       q.var_95, q.cvar_95,
                        q.rsi_14, q.sma_50, q.hist_vol_20
                 FROM stock_signals s
                 LEFT JOIN asset_profiles ap ON ap.ticker = s.ticker
@@ -169,8 +168,10 @@ class IntradayOrchestrator:
 
             rows = cursor.fetchall()
             sentiment = get_latest_sentiment_scores(tickers)
+            tail_risk = get_latest_var(tickers)
             metadata = {}
             for row in rows:
+                var = tail_risk.get(row['ticker'], {})
                 metadata[row['ticker']] = {
                     'company_name': row['company_name'],
                     'currency': row['currency'],
@@ -182,8 +183,8 @@ class IntradayOrchestrator:
                     'peer_group': next((g for g in (row['industry'], row['sector']) if not is_missing_sector(g)), None),
                     'long_name': (cached_fundamentals_extra(row['ticker']) or {}).get('long_name') if row['quote_type'] == 'ETF' else None,
                     'ml_confidence_score': row['ml_confidence_score'],
-                    'var_95': row['var_95'],
-                    'cvar_95': row['cvar_95'],
+                    'var_95': var.get('var_95'),
+                    'cvar_95': var.get('cvar_95'),
                     'sentiment_score': sentiment.get(row['ticker']),
                     'rsi_14': row['rsi_14'],
                     'sma_50': row['sma_50'],

@@ -360,7 +360,7 @@ class TestScreenerReverseDcf:
 
 
 class TestScreenerVar:
-    """VaR is the latest non-null one up to SCREENER_VAR_MAX_AGE_DAYS old, not only the newest row's."""
+    """VaR is the latest non-null one up to VAR_MAX_AGE_DAYS old, not only the newest row's."""
 
     def _rows(self, var_by_day_age):
         today = datetime.now(timezone.utc).date()

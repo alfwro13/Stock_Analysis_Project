@@ -30,7 +30,7 @@ Both describe past returns and are not a limit on future losses.
 
 The pipeline's Tail Risk step reads the stored daily history and never fetches: a download per ticker across the universe would be slow and risk Yahoo Finance rate limits. A universe ticker with no stored history stays blank.
 
-The Market Screener shows, beside each ticker's newest signal row, the latest VaR and CVaR of a signal row at most 14 days old (`constants.SCREENER_VAR_MAX_AGE_DAYS`), and `N/A` when there is none. Portfolio, Watchlist and Stock Detail show the latest stored figures whatever their age; Stock Detail of a ticker with no `stock_signals` row reads only the newest signal row.
+The Market Screener, the index pages, the AI prompts, the Crash & Moonshot Alerts and Stock Detail of a ticker with no `stock_signals` row take the latest VaR and CVaR of a signal row at most 14 days old (`constants.VAR_MAX_AGE_DAYS`, `db.helpers.get_latest_var()`), and `N/A` when there is none. Portfolio, Watchlist and Stock Detail of every other ticker show the latest stored figures whatever their age.
 
 ---
 

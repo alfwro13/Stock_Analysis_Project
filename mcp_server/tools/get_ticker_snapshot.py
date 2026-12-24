@@ -133,7 +133,7 @@ def _risk_parts(row: dict, followed: bool, missing: list) -> tuple:
     stale_after = NIGHTLY_STALE_AFTER_SECONDS if followed else _WEEKLY_STALE_AFTER_SECONDS
     tail_risk = sentiment = None
     if row["tail_risk_date"] is None:
-        missing.append("No tail risk (VaR) has been computed for this ticker yet: tail_risk is null")
+        missing.append("No recent tail risk (VaR) is stored for this ticker: tail_risk is null")
     else:
         tail_risk = dated_part(date_epoch(row["tail_risk_date"]), rounded_fields({"var_95": row["var_95"], "cvar_95": row["cvar_95"]}, _PLACES), stale_after=stale_after)
     scored_at = row["sentiment_scored_at"]

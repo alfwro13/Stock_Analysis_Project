@@ -4,7 +4,7 @@ import time
 from typing import List, Dict, Any, Optional
 from db.database import get_connection
 import time_engine
-from db.helpers import apply_report_liquidity_floor, ml_fresh_since, report_quant_fresh_since, screener_var_fresh_since, sentiment_fresh_since
+from db.helpers import apply_report_liquidity_floor, ml_fresh_since, report_quant_fresh_since, var_fresh_since, sentiment_fresh_since
 from utils import upcoming_iso_date, utc_today_iso
 from helpers.fundamentals_helpers import (
     compute_quality_grade, get_earnings_days,
@@ -81,7 +81,7 @@ def report_data_stamp() -> tuple:
 
 
 def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
-    """The Market Screener dataset: the newest quant_signals row of every universe ticker scored within REPORT_QUANT_MAX_AGE_TRADING_DAYS (a sentiment-only row has no price and is left out), with its latest VaR up to SCREENER_VAR_MAX_AGE_DAYS old, fundamentals, quality grade and days to earnings."""
+    """The Market Screener dataset: the newest quant_signals row of every universe ticker scored within REPORT_QUANT_MAX_AGE_TRADING_DAYS (a sentiment-only row has no price and is left out), with its latest VaR up to VAR_MAX_AGE_DAYS old, fundamentals, quality grade and days to earnings."""
     conn = None
     try:
         conn = get_connection()
@@ -140,7 +140,7 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
         if freetrade_only:
             query += " AND m.is_freetrade = 1"
 
-        rows = conn.execute(query, (report_quant_fresh_since(), sentiment_fresh_since(), ml_fresh_since(), screener_var_fresh_since())).fetchall()
+        rows = conn.execute(query, (report_quant_fresh_since(), sentiment_fresh_since(), ml_fresh_since(), var_fresh_since())).fetchall()
         today_str = time_engine.now_local().strftime('%Y-%m-%d')
         data = []
         for row in rows:
