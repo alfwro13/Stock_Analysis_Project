@@ -634,11 +634,21 @@ class TestRunCentralBankNlpCheck:
             conn.close()
 
     def test_alerts_a_high_impact_central_bank_event_and_ignores_a_medium_one(self):
-        self._seed([("zz-cb-high", "FOMC Meeting Minutes", "High"), ("zz-cb-medium", "Fed Interest Rate Decision", "Medium")])
+        self._seed([("zz-cb-high", "FOMC Meeting Minutes", "High"), ("zz-cb-medium", "BOE Gov Bailey Speaks", "Medium")])
         with patch("scheduling.scheduler_jobs.run_central_bank_nlp_alert", return_value=True) as alert, \
                 patch("scheduling.scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_central_bank_nlp_check()
         assert [call.args[0] for call in alert.call_args_list] == ["FOMC Meeting Minutes"]
+
+    def test_alerts_each_rate_decision_once_under_the_names_the_calendar_stores(self):
+        self._seed([("zz-cb-fed", "Federal Funds Rate", "High"), ("zz-cb-boe", "Official Bank Rate", "High"),
+                    ("zz-cb-statement", "FOMC Statement", "High"), ("zz-cb-votes", "MPC Official Bank Rate Votes", "High")])
+        with patch("scheduling.scheduler_jobs.run_central_bank_nlp_alert", return_value=True) as alert, \
+                patch("scheduling.scheduler_jobs.log_sched_notification"):
+            scheduler_jobs.run_central_bank_nlp_check()
+            scheduler_jobs.run_central_bank_nlp_check()
+        assert sorted(call.args[0] for call in alert.call_args_list) == ["Federal Funds Rate", "Official Bank Rate"]
+        assert all(call.args[2].tzinfo is not None for call in alert.call_args_list)
 
 
 class TestFreetradeEnrichmentRunners:

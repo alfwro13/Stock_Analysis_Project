@@ -853,7 +853,7 @@ def reload_scheduler():
                 CronTrigger(day_of_week=cb_freq, hour=f"{cb_start_h}-{cb_end_h}", minute=f"8-59/{cb_interval}", timezone=user_tz),
                 id='cb_nlp_alert_job'
             )
-            logger.info("Central Bank NLP Alert polling scheduled %s %s-%s UTC every %dm", cb_freq, cb_start, cb_end, cb_interval)
+            logger.info("Central Bank NLP Alert polling scheduled %s %s-%s every %dm", cb_freq, cb_start, cb_end, cb_interval)
         except Exception as e:
             logger.error("Failed to schedule Central Bank NLP Alert: %s", e)
 

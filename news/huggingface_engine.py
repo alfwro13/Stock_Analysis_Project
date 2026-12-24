@@ -1,4 +1,5 @@
 import os
+import re
 import time
 import random
 import logging
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 _FINBERT_ANALYZER = None
 _MODEL_LOCK = threading.Lock()
+_CB_TOPIC_RE = re.compile(r"\b(?:rates?|inflation)\b", re.IGNORECASE)
 
 _scan_degraded_alerted = False
 
@@ -282,8 +284,8 @@ def update_all_sentiment(tickers: List[str]) -> None:
 
 
 # Triggered by run_central_bank_nlp_check() in scheduling/scheduler_jobs.py, which polls macro_calendar for same-day central bank events.
-def run_central_bank_nlp_alert(event_name: str, currency: str) -> bool:
-    """Classify FOMC/BoE tone as Hawkish/Dovish/Neutral and dispatch to Nextcloud Talk."""
+def run_central_bank_nlp_alert(event_name: str, currency: str, event_at: datetime) -> bool:
+    """Classify FOMC/BoE tone as Hawkish/Dovish/Neutral from the headlines published since event_at and dispatch to Nextcloud Talk; False while there are none yet."""
     logger.info("Intercepting Central Bank Event for NLP Analysis: %s", event_name)
     config = load_config()
 
@@ -303,7 +305,9 @@ def run_central_bank_nlp_alert(event_name: str, currency: str) -> bool:
         return False
 
     try:
-        news = yahoo_engine.get_news(ticker_proxy)
+        # The 4 h cache would hide, for the rest of the polling window, every headline written about the event.
+        fetched = yahoo_engine.get_news(ticker_proxy, force_refresh=True)
+        news = [item for item in fetched or [] if news_item_published_at(item) >= event_at.timestamp()]
         if not news:
             return False
 
@@ -314,7 +318,7 @@ def run_central_bank_nlp_alert(event_name: str, currency: str) -> bool:
             title, summary, _ = news_item_text(item)
 
             text_to_analyze = f"{title}. {summary}"
-            if "rate" not in text_to_analyze.lower() and "inflation" not in text_to_analyze.lower() and target_entity.lower() not in text_to_analyze.lower():
+            if not _CB_TOPIC_RE.search(text_to_analyze) and target_entity.lower() not in text_to_analyze.lower():
                 continue
 
             scores.append(_score_text(analyzer, text_to_analyze))

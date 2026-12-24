@@ -219,7 +219,7 @@ def market_sentiment_page(request: Request):
         cb_nlp_latest = None
         cb_row = cursor.execute(
             "SELECT message_text, timestamp FROM system_notifications "
-            "WHERE message_type = 'Macro NLP' ORDER BY timestamp DESC LIMIT 1"
+            "WHERE message_type = 'Macro NLP' AND message_text LIKE '%**Calculated Tone:**%' ORDER BY timestamp DESC LIMIT 1"
         ).fetchone()
         if cb_row:
             cb_nlp_latest = _parse_cb_nlp_message(cb_row["message_text"], cb_row["timestamp"])
