@@ -225,7 +225,7 @@ class LivePriceStream:
             if not self._listed(host.socket, company):
                 return "unlisted"
             if ticker in host.tickers.values():
-                return "live"
+                return "connecting" if host.socket.rejected(company.symbol) else "live"
             return "busy" if len(host.tickers) >= host.socket.max_symbols and all(t in self._viewed() for t in host.tickers.values()) else "connecting"
 
     def ticks_after(self, ticker: str, sequence: int) -> tuple[list, int]:
