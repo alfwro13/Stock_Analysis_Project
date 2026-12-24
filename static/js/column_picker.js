@@ -24,7 +24,7 @@ window.ColumnPicker = (function () {
         const dragMedia = window.matchMedia('(min-width: 769px) and (hover: hover) and (pointer: fine)');
         let applyingView = true;
         let saveQueue = Promise.resolve();
-        // opts.whenReady(keys, action, onFail) belongs to a page that loads hidden columns on first use.
+        // opts.whenReady(keys, action, onFail, isCurrent) belongs to a page that loads hidden columns on first use.
         const whenReady = opts.whenReady || function (keys, action) { action(); };
         const wanted = new Map();
 
@@ -100,9 +100,18 @@ window.ColumnPicker = (function () {
             if (!col || col.pinned) return;
             const request = {};
             wanted.set(key, request);
+            const isCurrent = function () { return wanted.get(key) === request; };
             whenReady(visible ? [key] : [], function () {
-                if (wanted.get(key) === request) applyUserPref(col, visible);
-            }, renderMenu);
+                if (isCurrent()) applyUserPref(col, visible);
+            }, function () {
+                if (isCurrent()) syncCheckbox(key);
+            }, isCurrent);
+        }
+
+        // A failed load unticks the box, so a later Retry has to tick it again.
+        function syncCheckbox(key) {
+            const box = menuEl && menuEl.querySelector('input[data-key="' + key + '"]');
+            if (box) box.checked = userWants(key);
         }
 
         function applyUserPref(col, visible) {
@@ -117,6 +126,7 @@ window.ColumnPicker = (function () {
                 prefs.hidden_core_columns = Array.from(set);
             }
             applyColumn(key);
+            syncCheckbox(key);
             savePrefs();
         }
 
@@ -269,12 +279,13 @@ window.ColumnPicker = (function () {
                     const request = lastRequested = {};
                     const filter = view.filter || {};
                     const filterKeys = (Array.isArray(filter) ? filter : filter.conditions || []).map(function (c) { return c.key; });
+                    const isCurrent = function () { return lastRequested === request; };
                     picker.whenReady((view.columns || []).concat(filterKeys), function () {
-                        if (lastRequested !== request) return;
+                        if (!isCurrent()) return;
                         picker.applyView(view.columns, view.column_order);
                         if (typeof opts.onApplyView === 'function') opts.onApplyView(view);
                         renderMenu();
-                    });
+                    }, undefined, isCurrent);
                 });
             });
             menuEl.querySelectorAll('.view-delete-btn').forEach(function (btn) {

@@ -29,6 +29,7 @@ window.DeferredColumns = (function () {
         let pending = 0;
 
         function showStatus() {
+            retries = retries.filter(function (retry) { return retry.isCurrent(); });
             statusEl.classList.toggle('d-none', !pending && !retries.length);
             retryBtn.classList.toggle('d-none', Boolean(pending) || !retries.length);
             messageEl.textContent = pending ? 'Loading column values…'
@@ -67,15 +68,20 @@ window.DeferredColumns = (function () {
             return Promise.all(keys.map(function (key) { return loading.get(key); }));
         }
 
-        // Runs `action` at once when every column in `keys` has its values, otherwise after they arrive; `onFail` runs instead when they cannot be loaded.
-        function whenReady(keys, action, onFail) {
+        // Runs `action` at once when every column in `keys` has its values, otherwise after they arrive; `onFail` runs instead when they cannot be loaded. A failure is dropped once `isCurrent` says the user has moved on.
+        function whenReady(keys, action, onFail, isCurrent) {
             const missing = Array.from(new Set(keys)).filter(function (key) { return waiting.has(key); });
-            if (!missing.length) { action(); return; }
+            if (!missing.length) { action(); showStatus(); return; }
             pending++;
             showStatus();
             load(missing).then(function () { return true; }, function () { return false; }).then(function (loaded) {
                 pending--;
-                if (!loaded) retries.push(function () { whenReady(keys, action, onFail); });
+                if (!loaded) {
+                    retries.push({
+                        isCurrent: isCurrent || function () { return true; },
+                        run: function () { whenReady(keys, action, onFail, isCurrent); }
+                    });
+                }
                 showStatus();
                 if (loaded) action();
                 else if (onFail) onFail();
@@ -85,7 +91,7 @@ window.DeferredColumns = (function () {
         retryBtn.addEventListener('click', function () {
             const again = retries;
             retries = [];
-            again.forEach(function (retry) { retry(); });
+            again.forEach(function (retry) { retry.run(); });
         });
 
         return { whenReady: whenReady };

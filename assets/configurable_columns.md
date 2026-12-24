@@ -145,8 +145,10 @@ condition needs them; they stay in the table until the page is reloaded.
 
 While values load, a status line shows above the table. A failed load shows a message with a
 **Retry** button, and the column or filter change that needed the values is not applied.
-`DeferredColumns.init(opts)` returns `whenReady(keys, action, onFail)`: it runs `action` at once
-when every key is loaded, otherwise after the values arrive, and `onFail` when they cannot be loaded.
+`DeferredColumns.init(opts)` returns `whenReady(keys, action, onFail, isCurrent)`: it runs `action`
+at once when every key is loaded, otherwise after the values arrive, and `onFail` when they cannot be
+loaded. `isCurrent` returns false once a later choice replaces the change, so its failure message and
+Retry are dropped.
 
 The route builds its cells with `pages.page_data_portfolio.watchlist_column_cells()`, which shares
 the row enrichment and cell builder of `build_watchlist_rows()`, so a fetched cell has the same

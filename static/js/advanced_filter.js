@@ -52,7 +52,7 @@ window.AdvancedFilter = (function () {
         var logic = 'AND';
         var draft = [];
         var draftLogic = 'AND';
-        // opts.whenReady(keys, action) belongs to a page that loads hidden columns on first use: a filter must not run on cells that are still empty.
+        // opts.whenReady(keys, action, onFail, isCurrent) belongs to a page that loads hidden columns on first use: a filter must not run on cells that are still empty.
         var whenReady = opts.whenReady || function (keys, action) { action(); };
         var lastRequested = null;
 
@@ -304,14 +304,15 @@ window.AdvancedFilter = (function () {
         function applyFilter(rawSpec, persist) {
             var spec = normalizeFilterSpec(rawSpec);
             var request = lastRequested = {};
+            var isCurrent = function () { return lastRequested === request; };
             whenReady(spec.conditions.map(function (c) { return c.key; }), function () {
-                if (lastRequested !== request) return;
+                if (!isCurrent()) return;
                 logic = spec.logic;
                 conditions = spec.conditions.slice();
                 table.draw();
                 refreshButton();
                 if (persist !== false) saveToStorage({ logic: logic, conditions: conditions });
-            });
+            }, undefined, isCurrent);
         }
 
         function getCurrentFilter() {
