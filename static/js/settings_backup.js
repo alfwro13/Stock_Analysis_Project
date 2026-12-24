@@ -29,7 +29,8 @@ async function refreshActiveJobs() {
         }
         const el = document.getElementById('active-jobs-display');
         if (!el) return;
-        if (!data.busy) {
+        const unlisted = (data.restart_blocked_by || []).filter(name => !(name in data.active_jobs));
+        if (!data.busy && !unlisted.length && !data.restore_in_progress) {
             el.innerHTML = '<span class="badge badge-success text-sm">No active processes — safe to restart</span>';
         } else {
             const now = Date.now();
@@ -37,39 +38,15 @@ async function refreshActiveJobs() {
             const items = Object.entries(data.active_jobs).map(([name, since]) => {
                 const running = formatDuration((now - new Date(since + 'Z').getTime()) / 1000, false);
                 const avg = averages[name] == null ? '' : ` · <abbr title="Mean duration of this job's last 20 successful runs.">avg</abbr> ${formatDuration(averages[name])}`;
-                return `<li>${name} <span class="text-muted">(running ${running}${avg})</span></li>`;
-            }).join('');
+                return `<li>${escapeHtml(name)} <span class="text-muted">(running ${running}${avg})</span></li>`;
+            }).concat(unlisted.map(name => `<li>${escapeHtml(name)} <span class="text-muted">(running; Terminate Jobs cannot clear it, Force Restart cuts it off)</span></li>`))
+                .concat(data.restore_in_progress ? ['<li>Backup restore <span class="text-muted">(restarts are refused until it finishes)</span></li>'] : []).join('');
             el.innerHTML = `<div class="alert alert-warning mb-0"><strong>⚙️ Active processes — avoid restarting:</strong><ul class="mt-1 mb-0">${items}</ul></div>`;
         }
     } catch (_) { }
 }
 refreshActiveJobs();
 setInterval(refreshActiveJobs, 30000);
-
-async function waitForDependencyInstall(statusId, startMessage) {
-    const started = Date.now();
-    setStatus(statusId, 'warning', startMessage);
-    while (true) {
-        await new Promise(resolve => setTimeout(resolve, 5000));
-        try {
-            const resp = await fetch('/api/system/active-jobs', { cache: 'no-store' });
-            const install = (await resp.json()).dependency_install || {};
-            if (install.state === 'failed') {
-                setStatus(statusId, 'error', `Dependency installation failed and the service was not restarted. Run this in a shell on the server, then restart the service: ${install.command}`);
-                return false;
-            }
-            if (install.state === 'postponed') {
-                setStatus(statusId, 'warning', 'Dependencies are installed, but the service was not restarted because a job started first. Restart it when the job has finished.');
-                return false;
-            }
-            if (install.state !== 'running' && install.state !== 'restarting') return true;
-        } catch (_) {
-            return true;
-        }
-        const mins = Math.floor((Date.now() - started) / 60000);
-        setStatus(statusId, 'warning', `Installing updated dependencies (${mins} min so far). The service restarts automatically when it finishes.`);
-    }
-}
 
 async function confirmRestartOutsideMcpRefresh() {
     try {
@@ -84,103 +61,91 @@ async function confirmRestartOutsideMcpRefresh() {
     }
 }
 
-async function waitForServiceRestart(btn, prefix) {
-    await new Promise(resolve => setTimeout(resolve, 3000));
+async function currentBootId() {
+    try {
+        return (await (await fetch('/api/system/active-jobs', { cache: 'no-store' })).json()).boot_id;
+    } catch (_) {
+        return null;
+    }
+}
+
+// Reloads the page once another process answers; returns false when the restart is off and the button can be used again.
+async function waitForServiceRestart(statusId, bootId, prefix) {
     const maxWait = 90000;
-    const pollInterval = 2000;
     const started = Date.now();
-    const poll = setInterval(async () => {
-        const elapsed = Math.round((Date.now() - started) / 1000);
-        setStatus('git-status-msg', 'success', `${prefix} (${elapsed}s)`);
+    let lastProgress = started;
+    let delay = 2000;
+    let wentDown = false;
+    while (Date.now() - lastProgress <= maxWait) {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        const now = Date.now();
+        const mins = Math.floor((now - started) / 60000);
+        let data = null;
         try {
-            const check = await fetch('/', { method: 'HEAD', cache: 'no-store' });
-            if (check.status < 500) { clearInterval(poll); window.location.reload(); }
+            const resp = await fetch('/api/system/active-jobs', { cache: 'no-store' });
+            if (resp.redirected) { window.location.reload(); return true; }
+            if (resp.ok) data = await resp.json();
         } catch (_) { }
-        if (Date.now() - started > maxWait) {
-            clearInterval(poll);
-            setStatus('git-status-msg', 'error', "Service is taking longer than expected. Please refresh manually.");
-            btn.disabled = false;
+        wentDown = wentDown || !data;
+        // With no boot id from before the request (null), only an outage shows that another process answers.
+        if (data && (bootId === null ? wentDown : data.boot_id !== bootId)) { window.location.reload(); return true; }
+        const install = (data && data.dependency_install) || {};
+        delay = install.state === 'running' || install.state === 'postponed' ? 5000 : 2000;
+        if (install.state === 'failed') {
+            setStatus(statusId, 'error', `Dependency installation failed and the service was not restarted. Run this in a shell on the server, then restart the service: ${install.command}`);
+            return false;
         }
-    }, pollInterval);
+        if (install.state === 'abandoned') {
+            setStatus(statusId, 'warning', 'The service was not restarted: the waiting restart was given up. Restart it when no job is running, or use Force Restart.');
+            return false;
+        }
+        if (install.state === 'running') {
+            lastProgress = now;
+            setStatus(statusId, 'warning', `Installing updated dependencies (${mins} min so far). The service restarts automatically when it finishes.`);
+        } else if (install.state === 'postponed') {
+            lastProgress = now;
+            const names = (data.restart_blocked_by || []).join(', ') || 'a job that has just finished';
+            setStatus(statusId, 'warning', data.restore_in_progress
+                ? `The restart waits for the backup restore to finish (${mins} min so far).`
+                : `The restart waits for ${names} (${mins} min so far). The service restarts when no job is running; Force Restart cuts the job off.`);
+        } else {
+            setStatus(statusId, 'success', `${prefix} (${Math.round((now - started) / 1000)}s)`);
+        }
+    }
+    setStatus(statusId, 'error', "Service is taking longer than expected. Please refresh manually.");
+    return false;
+}
+
+async function requestRestart(btn, statusId, url, sending) {
+    btn.disabled = true;
+    if (!(await confirmRestartOutsideMcpRefresh())) {
+        btn.disabled = false;
+        setStatus(statusId, 'info', 'Restart cancelled.');
+        return;
+    }
+    setStatus(statusId, 'warning', sending);
+    try {
+        const bootId = await currentBootId();
+        const response = await stepUpFetch(url, { method: 'POST' });
+        const result = await response.json();
+        if (response.ok) {
+            setStatus(statusId, result.installing ? 'warning' : 'success', result.message);
+            if (await waitForServiceRestart(statusId, bootId, 'Signal sent. Waiting for service to come back up...')) return;
+        } else {
+            setStatus(statusId, response.status === 409 ? 'warning' : 'error', result.message);
+        }
+    } catch (_) {
+        setStatus(statusId, 'error', "Network error.");
+    }
+    btn.disabled = false;
 }
 
 async function restartSystem() {
-    const btn = document.querySelector('button[onclick="restartSystem()"]');
-    btn.disabled = true;
-    if (!(await confirmRestartOutsideMcpRefresh())) {
-        btn.disabled = false;
-        setStatus('git-status-msg', 'info', 'Restart cancelled.');
-        return;
-    }
-    setStatus('git-status-msg', 'warning', "Sending restart signal...");
-    try {
-        const response = await stepUpFetch('/api/system/restart', { method: 'POST' });
-        const result = await response.json();
-        if (response.status === 409) {
-            setStatus('git-status-msg', 'warning', result.message);
-            btn.disabled = false;
-            return;
-        }
-        if (response.ok) {
-            if (result.installing && !(await waitForDependencyInstall('git-status-msg', result.message))) {
-                btn.disabled = false;
-                return;
-            }
-            setStatus('git-status-msg', 'success', "Signal sent. Waiting for service to come back up...");
-            waitForServiceRestart(btn, 'Waiting for service to come back up...');
-        } else {
-            setStatus('git-status-msg', 'error', result.message);
-            btn.disabled = false;
-        }
-    } catch (error) {
-        setStatus('git-status-msg', 'error', "Network Error.");
-        btn.disabled = false;
-    }
+    await requestRestart(document.querySelector('button[onclick="restartSystem()"]'), 'git-status-msg', '/api/system/restart', "Sending restart signal...");
 }
 
 async function forceRestart() {
-    const btn = document.querySelector('button[onclick="forceRestart()"]');
-    btn.disabled = true;
-    if (!(await confirmRestartOutsideMcpRefresh())) {
-        btn.disabled = false;
-        setStatus('manual-actions-status', 'info', 'Restart cancelled.');
-        return;
-    }
-    setStatus('manual-actions-status', 'warning', "Sending force restart signal...");
-    try {
-        const response = await stepUpFetch('/api/system/force-restart', { method: 'POST' });
-        const result = await response.json();
-        if (response.ok) {
-            if (result.installing && !(await waitForDependencyInstall('manual-actions-status', result.message))) {
-                btn.disabled = false;
-                return;
-            }
-            setStatus('manual-actions-status', 'success', "Signal sent. Waiting for service to come back up...");
-            await new Promise(resolve => setTimeout(resolve, 3000));
-            const maxWait = 60000;
-            const pollInterval = 2000;
-            const started = Date.now();
-            const poll = setInterval(async () => {
-                const elapsed = Math.round((Date.now() - started) / 1000);
-                setStatus('manual-actions-status', 'success', `Waiting for service to come back up... (${elapsed}s)`);
-                try {
-                    const check = await fetch('/', { method: 'HEAD', cache: 'no-store' });
-                    if (check.status < 500) { clearInterval(poll); window.location.reload(); }
-                } catch (_) { }
-                if (Date.now() - started > maxWait) {
-                    clearInterval(poll);
-                    setStatus('manual-actions-status', 'error', "Service is taking longer than expected. Please refresh manually.");
-                    btn.disabled = false;
-                }
-            }, pollInterval);
-        } else {
-            setStatus('manual-actions-status', 'error', result.message);
-            btn.disabled = false;
-        }
-    } catch (_) {
-        setStatus('manual-actions-status', 'error', "Network error.");
-        btn.disabled = false;
-    }
+    await requestRestart(document.querySelector('button[onclick="forceRestart()"]'), 'manual-actions-status', '/api/system/force-restart', "Sending force restart signal...");
 }
 
 async function showTerminateConfirm() {
@@ -190,13 +155,16 @@ async function showTerminateConfirm() {
         const resp = await fetch('/api/system/active-jobs', { cache: 'no-store' });
         const data = await resp.json();
         if (!data.busy) {
-            setStatus('manual-actions-status', 'warning', "No active jobs to terminate.");
+            const running = (data.restart_blocked_by || []).join(', ');
+            setStatus('manual-actions-status', 'warning', running
+                ? `Terminate Jobs cannot clear ${running}. Wait for it to finish, or use Force Restart to cut it off.`
+                : "No active jobs to terminate.");
             return;
         }
         const now = Date.now();
         list.innerHTML = Object.entries(data.active_jobs).map(([name, since]) => {
             const mins = Math.round((now - new Date(since + 'Z').getTime()) / 60000);
-            return `<li><strong>${name}</strong> <span class="text-muted">(running ${mins} min)</span></li>`;
+            return `<li><strong>${escapeHtml(name)}</strong> <span class="text-muted">(running ${mins} min)</span></li>`;
         }).join('');
     } catch (_) {
         list.innerHTML = '<li>Could not retrieve job list.</li>';
@@ -250,20 +218,14 @@ async function gitPull(applyNow = false) {
     }
     btn.innerText = "Pulling repository...";
     try {
+        const bootId = await currentBootId();
         const response = await stepUpFetch(applyNow ? '/api/system/git-pull?apply_now=true' : '/api/system/git-pull', { method: 'POST' });
         const result = await response.json();
         if (response.ok && result.restarting) {
-            if (result.installing && !(await waitForDependencyInstall('git-status-msg', result.message))) {
-                btn.disabled = false;
-                btn.innerText = "⬇️ Pull Latest from GitHub";
-                return;
-            }
             btn.innerText = "Restarting...";
-            setStatus('git-status-msg', 'success', result.message);
-            waitForServiceRestart(btn, 'Pulled. Waiting for the service to restart...');
-            return;
-        }
-        if (response.ok) {
+            setStatus('git-status-msg', result.installing ? 'warning' : 'success', result.message);
+            if (await waitForServiceRestart('git-status-msg', bootId, 'Pulled. Waiting for the service to restart...')) return;
+        } else if (response.ok) {
             setStatus('git-status-msg', 'success', result.message);
             refreshActiveJobs();
         } else {

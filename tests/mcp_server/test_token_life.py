@@ -269,16 +269,16 @@ class TestRestartButtons:
 
     @pytest.mark.parametrize("name,post", [("restartSystem", "/api/system/restart"), ("forceRestart", "/api/system/force-restart")])
     def test_both_restart_buttons_ask_before_posting(self, name, post):
-        body = self._function(name)
-        assert "confirmRestartOutsideMcpRefresh()" in body and post in body
-        assert body.index("confirmRestartOutsideMcpRefresh()") < body.index(post)
+        button = self._function(name)
+        assert "requestRestart(" in button and post in button
+        body = self._function("requestRestart")
+        assert body.index("confirmRestartOutsideMcpRefresh()") < body.index("stepUpFetch(url")
 
     def test_pull_asks_before_posting_and_waits_for_the_restart_it_triggered(self):
         body = self._function("gitPull")
         assert "confirmRestartOutsideMcpRefresh()" in body and "/api/system/git-pull" in body
         assert body.index("confirmRestartOutsideMcpRefresh()") < body.index("/api/system/git-pull")
         assert "result.restarting" in body and "waitForServiceRestart(" in body
-        assert body.index("result.installing") < body.index("waitForServiceRestart(")
 
     def test_the_warning_reads_the_restart_risk_route_and_never_blocks_on_a_failure(self):
         body = self._function("confirmRestartOutsideMcpRefresh")

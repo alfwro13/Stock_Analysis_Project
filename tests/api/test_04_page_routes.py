@@ -224,6 +224,102 @@ context.refreshActiveJobs().then(() => {
     assert result.returncode == 0, result.stderr
 
 
+_SETTINGS_RESTART_HARNESS = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const display = {innerHTML: ''};
+const statuses = [];
+let reloads = 0, clock = 0, answers = [];
+class FakeDate extends Date { static now() { return clock; } }
+const context = {
+    Date: FakeDate,
+    document: {getElementById: id => (id === 'active-jobs-display' ? display : null), addEventListener: () => {}},
+    window: {location: {reload: () => { reloads += 1; }}},
+    setInterval: () => {},
+    setTimeout: (fn, ms) => { clock += ms; setImmediate(fn); },
+    setStatus: (id, type, msg) => statuses.push(`${type}: ${msg}`),
+    fetch: async () => {
+        const next = answers.length > 1 ? answers.shift() : answers[0];
+        if (next === undefined) throw new Error('down');
+        return {ok: true, redirected: false, ...next.resp, json: async () => ({active_jobs: {}, ...next})};
+    },
+};
+vm.createContext(context);
+for (const file of process.argv.slice(1)) vm.runInContext(fs.readFileSync(file, 'utf8'), context);
+const wait = async list => { answers = list; statuses.length = 0; reloads = 0; return context.waitForServiceRestart('x', 'old', 'Waiting'); };
+const old = (state, extra) => ({boot_id: 'old', dependency_install: {state, command: 'pip'}, ...extra});
+"""
+
+
+def _run_settings_restart_js(body):
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is unavailable")
+    root = Path(__file__).resolve().parents[2] / "static/js"
+    script = _SETTINGS_RESTART_HARNESS + "(async () => {" + body + "})().catch(err => { console.error(err); process.exit(1); });"
+    result = subprocess.run([node, "-e", script, str(root / "utils.js"), str(root / "settings_backup.js")], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.pages
+def test_settings_restart_reloads_only_when_another_process_answers():
+    """The old process keeps answering until it exits, so an answer alone is no sign of a restart."""
+    _run_settings_restart_js("""
+        assert.equal(await wait([old('idle'), old('idle'), {boot_id: 'new'}]), true);
+        assert.equal(reloads, 1);
+        assert.equal(statuses.length, 2);
+
+        const waiting = old('postponed', {restart_blocked_by: ['Automated Backup']});
+        assert.equal(await wait([old('running'), ...Array(200).fill(waiting), {boot_id: 'new'}]), true);
+        assert.ok(statuses[1].includes('waits for Automated Backup'), statuses[1]);
+        assert.equal(reloads, 1);
+
+        assert.equal(await wait([{boot_id: 'old', resp: {redirected: true}}]), true);
+        assert.equal(reloads, 1);
+    """)
+
+
+@pytest.mark.pages
+def test_settings_restart_says_why_it_ended_without_a_restart():
+    _run_settings_restart_js("""
+        for (const [answer, text] of [[old('failed'), 'error: Dependency installation failed'], [old('abandoned'), 'warning: The service was not restarted'],
+                                      [old('idle'), 'error: Service is taking longer']]) {
+            assert.equal(await wait([answer]), false);
+            assert.ok(statuses.at(-1).startsWith(text), statuses.at(-1));
+            assert.equal(reloads, 0);
+        }
+    """)
+
+
+@pytest.mark.pages
+def test_settings_restart_without_a_boot_id_waits_for_an_outage_before_reloading():
+    _run_settings_restart_js("""
+        answers = [{boot_id: 'old'}, {boot_id: 'old'}, undefined, {boot_id: 'new'}];
+        assert.equal(await context.waitForServiceRestart('x', null, 'Waiting'), true);
+        assert.equal(reloads, 1);
+        assert.equal(statuses.length, 3);
+    """)
+
+
+@pytest.mark.pages
+def test_settings_active_jobs_never_say_safe_to_restart_while_a_tracked_job_runs():
+    _run_settings_restart_js("""
+        answers = [{busy: false, restart_blocked_by: ['Automated Backup']}];
+        await context.refreshActiveJobs();
+        assert.ok(display.innerHTML.includes('Automated Backup') && !display.innerHTML.includes('safe to restart'), display.innerHTML);
+        answers = [{busy: false, restart_blocked_by: [], restore_in_progress: true}];
+        await context.refreshActiveJobs();
+        assert.ok(display.innerHTML.includes('Backup restore') && !display.innerHTML.includes('safe to restart'), display.innerHTML);
+        answers = [{busy: false, restart_blocked_by: []}];
+        await context.refreshActiveJobs();
+        assert.ok(display.innerHTML.includes('safe to restart'), display.innerHTML);
+    """)
+
+
 @pytest.mark.pages
 def test_notifications_page_loads(client):
     """GET /notifications must load the notification center."""

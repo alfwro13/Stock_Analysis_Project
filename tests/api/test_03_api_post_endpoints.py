@@ -14,13 +14,17 @@ Endpoints that call external services (Ghostfolio, Nextcloud, yfinance)
 have those services mocked to avoid network dependency.
 """
 
+import itertools
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch, MagicMock, AsyncMock
 
 import pytest
 from starlette.background import BackgroundTasks as _StarletteBackgroundTasks
+
+from constants import RESTART_WAIT_MAX_SEC, RESTART_WAIT_POLL_SEC
 
 pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "alert_state", "asset_profiles", "freetrade_listings", "market_pulse_cache", "market_universe", "quant_scan_states", "stock_signals", "system_notifications", "xray_returns_cache", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
@@ -2131,6 +2135,13 @@ def test_active_jobs_reports_average_duration_per_running_job(client):
 
 
 @pytest.fixture
+def restart_wait_loop():
+    """The real wait, taken before restart_env replaces it."""
+    from api.routes_system import _restart_when_idle
+    return _restart_when_idle
+
+
+@pytest.fixture
 def restart_env(tmp_path, monkeypatch):
     import api.routes_system
 
@@ -2139,6 +2150,8 @@ def restart_env(tmp_path, monkeypatch):
     monkeypatch.setattr(api.routes_system, "check_requirements_drift", lambda: [])
     monkeypatch.setitem(api.routes_system._dependency_install, "state", "idle")
     monkeypatch.setitem(api.routes_system._dependency_install, "command", None)
+    # A real wait would outlive the test and signal the test process once os.kill is no longer patched.
+    monkeypatch.setattr(api.routes_system, "_restart_when_idle", api.routes_system._restart_wait_lock.release)
     yield api.routes_system
     from scheduling import scheduler_engine
     scheduler_engine._pending_restarts = 0
@@ -2266,6 +2279,101 @@ def test_execute_restart_is_postponed_when_a_job_started_meanwhile(restart_env, 
     assert restart_env._dependency_install["state"] == "postponed"
     assert running_backup in mock_notify.call_args.args[2]
     assert scheduler_engine._pending_restarts == 0
+
+
+class TestPostponedRestart:
+    @pytest.fixture
+    def wait(self, restart_wait_loop, restart_env):
+        """Runs the wait on this thread with a stubbed execute_restart; each entry of `blocked` is one look at the running jobs."""
+        def run(blocked, results=(True,), states=()):
+            clock, looks, states_left = [0.0], iter(blocked), list(states)
+            attempts = iter(results)
+
+            def sleep(seconds):
+                clock[0] += seconds
+                if states_left:
+                    restart_env._dependency_install["state"] = states_left.pop(0)
+
+            async def attempt():
+                return next(attempts)
+
+            restart_env._dependency_install["state"] = "postponed"
+            assert restart_env._restart_wait_lock.acquire(blocking=False)
+            with patch.object(restart_env, "time", SimpleNamespace(sleep=sleep, monotonic=lambda: clock[0])), \
+                    patch("scheduling.scheduler_engine.jobs_blocking_restart", side_effect=lambda: next(looks)), \
+                    patch("api.routes_system.execute_restart", side_effect=attempt) as restart, \
+                    patch("api.routes_system.notify") as notify:
+                restart_wait_loop()
+            assert not restart_env._restart_wait_lock.locked()
+            return restart, notify, clock[0]
+        return run
+
+    def test_restarts_at_the_first_look_with_no_job_running(self, wait):
+        restart, notify, waited = wait([["Automated Backup"], ["Automated Backup"], []])
+        restart.assert_called_once_with()
+        notify.assert_not_called()
+        assert waited == 3 * RESTART_WAIT_POLL_SEC
+
+    def test_keeps_waiting_when_the_retry_is_postponed_too(self, wait):
+        restart, _, _ = wait([[], ["Automated Backup"], []], results=(False, True))
+        assert restart.call_count == 2
+
+    def test_gives_up_after_the_limit_with_one_warning(self, wait, restart_env):
+        restart, notify, waited = wait(itertools.repeat(["Automated Backup"]))
+        restart.assert_not_called()
+        notify.assert_called_once()
+        assert waited == RESTART_WAIT_MAX_SEC
+        assert restart_env._dependency_install["state"] == "abandoned"
+
+    def test_the_limit_leaves_a_restart_under_way_alone(self, wait, restart_env):
+        restart, notify, _ = wait([], states=["running"])
+        restart.assert_not_called()
+        notify.assert_not_called()
+        assert restart_env._dependency_install["state"] == "running"
+
+    def test_an_error_while_retrying_ends_the_wait_with_a_warning(self, wait, restart_env):
+        restart, notify, _ = wait([[]], results=())
+        restart.assert_called_once_with()
+        notify.assert_called_once()
+        assert restart_env._dependency_install["state"] == "abandoned"
+
+    def test_stops_when_a_dependency_install_failed_meanwhile(self, wait):
+        restart, notify, _ = wait([], states=["failed"])
+        restart.assert_not_called()
+        notify.assert_not_called()
+
+    def test_leaves_a_restart_requested_meanwhile_alone(self, wait):
+        restart, _, waited = wait([[]], states=["running", "restarting", "postponed"])
+        restart.assert_called_once_with()
+        assert waited == 3 * RESTART_WAIT_POLL_SEC
+
+    def test_waits_for_a_backup_restore(self, wait):
+        from scheduling import scheduler_engine
+
+        with patch.object(scheduler_engine, "claim_restart", side_effect=[False, True]):
+            restart, _, waited = wait([[], []])
+        restart.assert_called_once_with()
+        assert waited == 2 * RESTART_WAIT_POLL_SEC
+
+    def test_a_second_postponement_neither_warns_again_nor_starts_a_second_wait(self, restart_env, running_backup):
+        assert restart_env._restart_wait_lock.acquire(blocking=False)
+        try:
+            _, notify, _ = _run_execute_restart(restart_env)
+        finally:
+            restart_env._restart_wait_lock.release()
+        notify.assert_not_called()
+
+
+def test_active_jobs_names_every_job_that_blocks_a_restart(client, restart_env, running_backup):
+    body = _json(client.get("/api/system/active-jobs"))
+    assert body["busy"] is False and body["active_jobs"] == {}
+    assert body["restart_blocked_by"] == [running_backup]
+    assert body["boot_id"] == restart_env._BOOT_ID
+
+
+def test_active_jobs_reports_a_running_backup_restore(client):
+    with patch("scheduling.scheduler_engine.restore_in_progress", return_value=True):
+        assert _json(client.get("/api/system/active-jobs"))["restore_in_progress"] is True
 
 
 def test_execute_restart_skips_pip_install_when_not_pending(restart_env):
