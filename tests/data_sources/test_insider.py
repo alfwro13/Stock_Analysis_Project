@@ -168,6 +168,12 @@ class TestStoredTrades:
         with finviz_on():
             assert insider.stored_trades(US, TODAY)[0] == "finviz"
 
+    def test_a_current_finviz_page_without_trades_hides_stored_yahoo_rows(self):
+        seed_page(US)
+        stores.save_insider_trades(US, "yahoo", stamp(), insider.yahoo_rows(frame()))
+        with finviz_on():
+            assert insider.stored_trades(US, "2000-01-01") == (None, [])
+
     def test_a_london_ticker_reads_the_stored_yahoo_rows(self):
         stores.save_insider_trades(UK, "yahoo", stamp(), insider.yahoo_rows(frame("Bought at price 6.50 per share.")))
         source, trades = insider.stored_trades(UK, TODAY)

@@ -7,6 +7,7 @@ from db import data_source_checks as ledger
 from db import data_sources as store
 from db.helpers import equity_alert_tickers, get_alert_signal_rows
 from notifications.notification_engine import notify
+from utils import format_currency
 
 logger = logging.getLogger(__name__)
 # GUI name: "Insider Trading Alerts". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
@@ -24,6 +25,7 @@ def _message(ticker: str, trade: dict, signal: dict) -> str:
     score = signal.get("composite_score")
     atr_stop = signal.get("atr_stop_loss")
     curr_price = signal.get("current_price")
+    currency = signal.get("currency")
     is_bullish_trend = score is not None and score >= 60
     is_buying_dip = curr_price is not None and atr_stop is not None and (atr_stop < curr_price <= atr_stop * 1.15)
 
@@ -33,7 +35,7 @@ def _message(ticker: str, trade: dict, signal: dict) -> str:
         if is_bullish_trend:
             alignment_banner += f"\n✅ **System Score:** {score}/100 (Strong Bullish Trend)"
         if is_buying_dip:
-            alignment_banner += f"\n📉 **Institutional Pullback:** Price (${curr_price:.2f}) is pulling back to, but securely holding, the ATR Support Floor (${atr_stop:.2f}). Insider is defending the trend!"
+            alignment_banner += f"\n📉 **Institutional Pullback:** Price ({format_currency(curr_price, currency)}) is pulling back to, but securely holding, the ATR Support Floor ({format_currency(atr_stop, currency)}). Insider is defending the trend!"
 
     price_line = f"\nPrice: ${trade['price']:,.2f}" if trade.get("price") is not None else ""
     filing_line = f"\nFiling: {trade['filing_url']}" if trade.get("filing_url") else ""

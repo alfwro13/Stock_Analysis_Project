@@ -94,7 +94,7 @@ def buying_by_ticker(days: int) -> dict:
         rows.append({
             "ticker": ticker, "buyers": totals["insiders"], "trades": totals["trades"], "value_usd": totals["value"],
             "largest_role": largest["role"], "largest_price_usd": largest["price"], "newest_trade": max(t["trade_date"] for t in trades),
-            "cluster_insiders": max((t["cluster_insiders"] or 0 for t in trades)) or None,
+            "cluster_insiders": max(t["cluster_insiders"] or 0 for t in trades) or None,
         })
     rows.sort(key=lambda row: (row["value_usd"] or 0, row["newest_trade"]), reverse=True)
     return {"finviz_enabled": activity["finviz_enabled"], "data": rows}

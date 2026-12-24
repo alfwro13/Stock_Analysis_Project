@@ -143,24 +143,21 @@ def refresh_estimates(ticker: str, **params) -> Optional[bool]:
     return True
 
 
-def page_estimates(ticker: str) -> tuple[Optional[dict], bool]:
-    """(the stored estimates, None when missing or older than FUNDAMENTALS_MAX_AGE_DAYS; whether a background fetch is running), queueing that fetch when they are missing or due."""
-    stored = stores.analyst_estimates(ticker)
-    age = datetime.now(timezone.utc) - parse_stored_utc(stored["fetched_at"]) if stored else None
-    refreshing = False
-    if age is None or age > timedelta(days=ANALYST_ESTIMATES_REFRESH_DAYS):
-        refreshing = request_cache_refresh("analyst_estimates:" + ticker, lambda: refresh_estimates(ticker)) is not None
-    if age is not None and age > timedelta(days=FUNDAMENTALS_MAX_AGE_DAYS):
-        stored = None
-    return stored, refreshing
-
-
 def current_estimates(ticker: str) -> Optional[dict]:
     """The stored rating counts and quarters, None when missing or older than FUNDAMENTALS_MAX_AGE_DAYS; never a fetch."""
     stored = stores.analyst_estimates(ticker)
     if stored is None or datetime.now(timezone.utc) - parse_stored_utc(stored["fetched_at"]) > timedelta(days=FUNDAMENTALS_MAX_AGE_DAYS):
         return None
     return stored
+
+
+def page_estimates(ticker: str) -> tuple[Optional[dict], bool]:
+    """(current_estimates(); whether a background fetch is running), queueing that fetch when they are missing or due."""
+    stored = current_estimates(ticker)
+    refreshing = False
+    if stored is None or datetime.now(timezone.utc) - parse_stored_utc(stored["fetched_at"]) > timedelta(days=ANALYST_ESTIMATES_REFRESH_DAYS):
+        refreshing = request_cache_refresh("analyst_estimates:" + ticker, lambda: refresh_estimates(ticker)) is not None
+    return stored, refreshing
 
 
 def other_source_reports(ticker: str, limit: int) -> tuple[Optional[str], list[dict]]:

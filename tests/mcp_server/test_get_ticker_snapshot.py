@@ -1237,6 +1237,13 @@ class TestEvents:
         assert "\n" not in part["rows"][0]["insider"] and part["rows"][0]["type"] == "Buy"
         assert table_counts() == counts
         yahoo.assert_not_called()
+        assert answer["as_of"].startswith(_day(5)) and answer["stale"] is False
+
+    def test_analyst_detail_cleans_the_action_and_rounds_targets(self, mcp_client, book):
+        stores.save_analyst_actions(HELD, "yahoo", _stamp(_utc()), [(_day(3), "Big Bank", "Up\ngrade", None, "Buy", 10.123456, None)])
+        assert _snapshot(mcp_client)["data"]["analyst_90d"]["up grade"] == 1
+        row = tool_data(call(mcp_client, "get_ticker_snapshot", {"ticker": HELD, "detail": ["analyst"]}))["data"]["analyst"]["rows"][0]
+        assert (row["action"], row["pt_from"]) == ("Up grade", 10.1235) and "pt_to" not in row
 
     def test_eps_detail_falls_back_to_another_sources_reports(self, mcp_client, book, monkeypatch):
         monkeypatch.setattr("db.data_source_stores.earnings_history", lambda ticker, limit, source=None: [{"report_date": "2026-10-20", "eps_est": 2.0, "eps_act": 2.2, "currency": "USD"}] if source == "lsedata" else [])
@@ -1249,11 +1256,12 @@ class TestEvents:
     def test_filled_fields_name_their_source_and_a_fund_its_fee(self, mcp_client, book):
         conn = get_connection()
         try:
-            conn.execute("UPDATE stock_signals SET expense_ratio = 0.0012 WHERE ticker = ?", (HELD,))
+            conn.execute("UPDATE stock_signals SET expense_ratio = 0.00065, sector = 'Energy' WHERE ticker = ?", (HELD,))
+            conn.execute("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES ('profile', ?, 'sector', 'lsedata', '2026-12-01 00:00:00')", (HELD,))
             conn.executemany("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES ('info', ?, ?, 'finviz', '2026-12-01 00:00:00')", [(HELD, "beta"), (HELD, "unserved_field")])
             conn.commit()
         finally:
             conn.close()
         data = _snapshot(mcp_client)["data"]
-        assert data["filled_from"] == {"finviz": ["beta"]}
-        assert data["valuation"]["expense_ratio"] == 0.0012
+        assert data["filled_from"] == {"lsedata": ["sector"], "finviz": ["beta"]}
+        assert data["valuation"]["expense_ratio"] == 0.00065

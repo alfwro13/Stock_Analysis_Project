@@ -393,9 +393,37 @@ def test_sector_performance_always_lists_every_sector_and_limits_the_industries(
     assert len(data["sectors"]) == 11 and data["sectors"][0]["name"] == "Sector 10"
     assert (data["total_matches"], data["truncated"], data["sort"]) == (3, True, "gainers")
     assert data["rows"] == [{"name": "Up", "sector": "Parent", "change_1d": 0.0123, "perf_month": 0.2, "pe": 21.46}]
-    assert data["stale"] is False if "stale" in data else True
+    assert tool_data(call(mcp_client, "get_market_report", {"report": "sector_performance"}))["stale"] is False
     for sort, first in (("losers", "Down"), ("movers", "Down")):
         assert _rows(mcp_client, report="sector_performance", sort=sort)[0]["name"] == first
+
+
+def test_sector_performance_with_nothing_stored_says_its_age_is_not_known(mcp_client, sectors):
+    answer = tool_data(call(mcp_client, "get_market_report", {"report": "sector_performance"}))
+    assert (answer["data"]["sectors"], answer["data"]["rows"], answer["stale"]) == ([], [], False)
+    assert answer["missing"] == ["The sector_performance report has no dated data, so its age is not known"]
+
+
+@pytest.mark.parametrize("sort", ["gainers", "losers", "movers"])
+def test_a_group_without_a_month_return_comes_last_and_leaves_the_figure_out(mcp_client, sectors, sort):
+    sectors("industry", "Unknown", None)
+    sectors("industry", "Down", -0.3)
+    rows = _rows(mcp_client, report="sector_performance", sort=sort)
+    assert [row["name"] for row in rows] == ["Down", "Unknown"] and "perf_month" not in rows[1]
+
+
+def test_an_industry_row_cleans_its_sector(mcp_client, sectors):
+    sectors("industry", "Up", 0.1)
+    seed.execute("UPDATE sector_performance SET sector = 'Par\nent'")
+    assert _rows(mcp_client, report="sector_performance")[0]["sector"] == "Par ent"
+
+
+@pytest.mark.parametrize("session, said", [(None, False), ("2026-01-05", True)])
+def test_an_unreachable_finviz_is_named_only_when_the_figures_are_old(mcp_client, sectors, monkeypatch, session, said):
+    monkeypatch.setattr("markets.sector_performance_engine.unavailable", lambda: "Finviz is switched off")
+    sectors("sector", "Energy", 0.1, **({"session": session} if session else {}))
+    missing = tool_data(call(mcp_client, "get_market_report", {"report": "sector_performance"}))["missing"]
+    assert any("Finviz is switched off" in line for line in missing) is said
 
 
 def test_an_old_sector_session_is_behind_and_names_the_job(mcp_client, sectors):
