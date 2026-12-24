@@ -40,6 +40,7 @@ _provision_default_credentials()
 DATA_DIR = BASE_DIR / "data"
 
 HISTORICAL_DIR = DATA_DIR / "historical"
+RECENT_BARS_DIR = DATA_DIR / "recent_bars"
 INTRADAY_DIR = DATA_DIR / "intraday"
 FUNDAMENTALS_DIR = DATA_DIR / "fundamentals"
 FORENSIC_DIR = DATA_DIR / "fundamentals" / "quarterly"
@@ -55,6 +56,7 @@ WATCHLIST_PATH = DATA_DIR / "watchlist.json"
 SECRETS_PATH = BASE_DIR / "config.json"
 
 HISTORICAL_DIR.mkdir(parents=True, exist_ok=True)
+RECENT_BARS_DIR.mkdir(parents=True, exist_ok=True)
 INTRADAY_DIR.mkdir(parents=True, exist_ok=True)
 FUNDAMENTALS_DIR.mkdir(parents=True, exist_ok=True)
 FORENSIC_DIR.mkdir(parents=True, exist_ok=True)

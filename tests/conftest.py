@@ -422,6 +422,15 @@ def _isolate_regime_caches(tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_recent_bars(tmp_path):
+    """Every daily-history write also stores the ticker's newest bars; tests reuse tickers with other prices, so each gets its own folder."""
+    folder = tmp_path.with_name(f"{tmp_path.name}-recent-bars")
+    with patch("data_sources.recent_bars.RECENT_BARS_DIR", folder), patch("ops.maintenance_engine.RECENT_BARS_DIR", folder), \
+         patch("universe.profile_engine.RECENT_BARS_DIR", folder):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _block_explicit_fx_refresh():
     from helpers.portfolio_service import refresh_fx_rates
     with patch("helpers.portfolio_service.refresh_fx_rates"):

@@ -2401,3 +2401,14 @@ def test_one_ticker_that_cannot_be_stored_does_not_stop_the_nightly_history_down
          patch("data_engine.persist_daily_history", side_effect=[ValueError("bad frame"), True]) as persist:
         DataEngine.__new__(DataEngine).bulk_download_historical(["AAA", "BBB"])
     assert [c.args[0] for c in persist.call_args_list] == ["AAA", "BBB"]
+
+
+def test_universe_history_judges_missing_sessions_without_mutual_funds_and_survives_a_failed_check(tmp_path):
+    frame = _ohlcv(FULL_WEEK, [10.0, 11.0, 12.0, 13.0, 14.0])
+    with patch("data_engine.get_mutual_fund_tickers", return_value={"FUND.L"}), \
+         patch("data_engine.SessionTally.add", side_effect=KeyError("Close")) as add, \
+         patch("data_engine.SessionTally.report", side_effect=RuntimeError("no database")) as report:
+        _universe_download(tmp_path, ["AAA", "FUND.L"], lambda batch, repair: {t: frame.copy() for t in batch})
+    assert [call.args[0] for call in add.call_args_list] == ["AAA"]
+    report.assert_called_once()
+    assert (tmp_path / "FUND.L.parquet").exists() and (tmp_path / "AAA.parquet").exists()

@@ -19,6 +19,7 @@ from db.database import (
 from db.helpers import average_value_traded
 from daily_history_writer import fetch_daily_history, history_exchange, persist_daily_history, prepare_daily_history, stored_days, write_daily_history
 from markets.gilt_engine import GiltDataService
+from data_sources.session_loss import SessionTally
 from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, yahoo_engine
 from markets.market_session_helpers import reported_session
 from universe import profile_engine
@@ -166,6 +167,8 @@ class DataEngine:
         unstorable: Set[str] = set()
         gapped: Dict[str, pd.DataFrame] = {}
         displaced: Set[str] = set()
+        session_tally = SessionTally()
+        mutual_funds = get_mutual_fund_tickers(tickers)
         try:
             value_traded = average_value_traded([t for t in tickers if '.' not in t])
         except Exception as e:
@@ -200,6 +203,11 @@ class DataEngine:
                                 if len(df) > len(first) or (len(df) == len(first) and len(lasting_price_jumps(df["Close"])) < len(lasting_price_jumps(first["Close"]))):
                                     gapped[ticker] = df
                                 continue
+                            if ticker not in mutual_funds:
+                                try:
+                                    session_tally.add(ticker, df)
+                                except Exception as e:
+                                    logger.error('Counting the missing sessions of %s failed: %s', ticker, e)
                             if not repair and (self._lacks_us_sessions(ticker, df) or self._jumps_up(ticker, df)):
                                 gapped[ticker] = df
                                 if len(gapped) <= UNIVERSE_HISTORY_MAX_GAP_REPAIRS:
@@ -239,6 +247,10 @@ class DataEngine:
             except Exception as e:
                 unstorable.add(ticker)
                 logger.error('Storing the universe history of %s failed: %s', ticker, e)
+        try:
+            session_tally.report()
+        except Exception as e:
+            logger.error('Checking the universe history for a session missing from a whole market failed: %s', e)
         pending = [t for t in tickers if t not in written]
         elapsed = time.monotonic() - started
         logger.info(
