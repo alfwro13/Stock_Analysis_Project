@@ -715,6 +715,8 @@ Respects `FREETRADE_ONLY_MODE` setting — if enabled, only Freetrade-eligible t
 
 `sentiment_score` is the most recent FinBERT score scored within `SCHEDULING.SENTIMENT_ENGINE.MAX_NEWS_AGE_DAYS` (default 3 days); `null` when the ticker has no score from that window.
 
+`var_95` and `cvar_95` come from the ticker's latest row with a VaR, at most `constants.SCREENER_VAR_MAX_AGE_DAYS` (14) days old; `null` when it has none. Universe-only tickers get a VaR once a week, from the Universe Deep Sync Pipeline, so their figure can be older than the row's `date`.
+
 `ml_confidence_score` is the latest row's score, `null` when it was scored more than `ML_FEATURE_MAX_AGE_TRADING_DAYS` trading days ago (`db.helpers.ml_fresh_since()`).
 
 `next_earnings_date` is the `stock_signals` date when it is today (UTC) or later, otherwise `null` (a stored past date is the last report), and `earnings_days` (days until that date) is `null` with it.

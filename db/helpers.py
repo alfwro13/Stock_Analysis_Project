@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Dict, Iterable, List, Optional
 
 from config import load_config
-from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
+from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, SCREENER_VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
 from time_engine import now_local, parse_stored_utc, trading_days_since
 from utils import ignored_tickers_set, is_valid_ticker, price_in_major_unit
@@ -79,6 +79,11 @@ def ml_fresh_cutoff_date(today: _Date) -> _Date:
 def report_quant_fresh_since() -> str:
     """ISO date: a ticker whose newest quant_signals row is older is left out of the screener and reports (Quant Scan stopped scoring it, e.g. under QUANT_SCAN_MIN_BARS bars)."""
     return trading_day_cutoff_date(datetime.now(timezone.utc).date(), REPORT_QUANT_MAX_AGE_TRADING_DAYS).isoformat()
+
+
+def screener_var_fresh_since() -> str:
+    """ISO date: the Market Screener shows no VaR from an older quant_signals row."""
+    return (datetime.now(timezone.utc).date() - timedelta(days=SCREENER_VAR_MAX_AGE_DAYS)).isoformat()
 
 
 def average_value_traded(tickers: List[str]) -> Dict[str, float]:
