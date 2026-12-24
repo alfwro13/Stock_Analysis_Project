@@ -109,6 +109,7 @@ SCHEDULED_UPDATE_HEAVY_JOB_MIN_SEC = 300  # jobs this long or longer must not ov
 SCHEDULED_UPDATE_HORIZON_DAYS = 7
 JOB_HANG_MIN_SECONDS = 6 * 3600     # a run in progress counts as hanging for MCP freshness only after this long
 JOB_HANG_DURATION_FACTOR = 3       # and after this many times the job's average duration
+MARKET_PULSE_FETCH_LIMIT_SECONDS = 180  # a Market Pulse fetch starts no further Yahoo batch or single-ticker retry after this long
 RESTART_WAIT_POLL_SEC = 60         # a restart postponed for a running job checks this often whether it can go ahead
 RESTART_WAIT_MAX_SEC = 6 * 3600    # and gives up after this long
 SCHEDULED_UPDATE_RETRY_SEC = 600  # wait before trying again when a job is still running at the planned time
