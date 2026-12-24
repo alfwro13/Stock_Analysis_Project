@@ -4372,6 +4372,21 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to clear bot-protection pages from news articles: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'trap_history_off_scale_bar_removed'")
+        if cursor.fetchone() is None:
+            # Both phases were scored on an 18 Dec close of twice the real price, which is out of the stored bars.
+            removed = cursor.execute(
+                "DELETE FROM trap_phase_history WHERE ticker = 'LCJP.L' AND scan_date IN ('2026-12-22', '2026-12-23') AND ema_distance < -5"
+            ).rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('trap_history_off_scale_bar_removed')")
+            conn.commit()
+            if removed:
+                logger.info("[MIGRATION] Removed %d Market Trap & Recovery Monitor history row(s) scored on an off-scale bar.", removed)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to remove trap history rows scored on an off-scale bar: %s", e)
+
+    try:
         from db.helpers import refresh_job_average_duration
         refresh_job_average_duration(cursor)
     except Exception as e:

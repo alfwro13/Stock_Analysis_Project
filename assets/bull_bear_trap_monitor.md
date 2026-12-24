@@ -158,7 +158,7 @@ Last-run time is written to `scheduler_run_log` via `record_job_run('trap_monito
 The scheduler job fires an in-app notification for any ticker whose phase is `ACTIVE_SELLOFF`, `BULL_TRAP_RISK`, `CAPITULATION_FORMING`, or `BEAR_TRAP_RISK`. Tickers at `ACCUMULATION`, `CAUTION`, or `NEUTRAL` are scanned but do not generate alerts.
 
 ### Market-hours gating
-The scan runs on a fixed daily window in `USER_TIMEZONE` (Section 7) regardless of which exchange each scanned ticker belongs to, but each ticker's own alert is only fired while *that ticker's* exchange is open. Each candidate ticker's exchange is resolved via `time_engine.ticker_exchange(ticker, currency)` (currency looked up from `stock_signals`), then gated with `time_engine.is_market_open(exchange, include_premarket=(exchange == "NYSE"))`. A phase computed from a stale daily close (e.g. a US proxy ticker or portfolio holding scanned before the US session opens) is still saved to `trap_monitor_results` for display, but does not fire a notification until its own exchange opens — this prevents a flood of alerts about the prior US session the moment the scan's daily window starts in a UK morning.
+The scan runs on a fixed daily window in `USER_TIMEZONE` (Section 7) regardless of which exchange each scanned ticker belongs to, but each ticker's own alert is only fired while *that ticker's* exchange is open. Each candidate ticker's exchange is resolved via `time_engine.ticker_exchange(ticker, currency)` (currency looked up from `stock_signals`), then gated with `markets.market_session_helpers.is_quote_settled(exchange, include_premarket=(exchange == "NYSE"))`, which also waits out the exchange's quote delay after the open. A phase computed from a stale daily close (e.g. a US proxy ticker or portfolio holding scanned before the US session opens) is still saved to `trap_monitor_results` for display, but does not fire a notification until its own exchange opens — this prevents a flood of alerts about the prior US session the moment the scan's daily window starts in a UK morning.
 
 ### Nextcloud Talk
 Channel delivery is controlled by the **Notification Settings** panel in Settings (source key `trap_monitor_alert`); Nextcloud Talk is off by default for this source. The dispatch is centralised through `notifications.notification_engine.notify()`. Message format:
@@ -174,7 +174,9 @@ Capitulation: {level} | Wyckoff: {level}
 ```
 
 ### Deduplication
-Uses the existing `alert_state` table with `engine = "TrapMonitor"`. Alert gating is handled by `IntradayOrchestrator._evaluate_alert_gate()` — the same dedup logic used by crash/moonshot alerts, resolved via its own `NOTIFICATIONS.TRAP_MONITOR_ALERTS` config block (see Section 7). A UTC calendar-day rollover does not re-fire an unchanged alert on its own — an alert only fires again once cooldown has elapsed and the condition has genuinely worsened, or the phase itself changes (a new fingerprint). Since Trap Monitor has no price to compare (its scoring is daily-bar-based, not a live quote), the magnitude check instead uses `ema_distance` — the same signed percentage shown in the alert text — and treats the move as a raw point delta (e.g. -4.5% → -8.0% is a 3.5-point deterioration) rather than a relative percentage change.
+Uses the existing `alert_state` table with `engine = "TrapMonitor"`. Alert gating is handled by `IntradayOrchestrator._evaluate_alert_gate()` — the same dedup logic used by crash/moonshot alerts, resolved via its own `NOTIFICATIONS.TRAP_MONITOR_ALERTS` config block (see Section 7). A UTC calendar-day rollover does not re-fire an unchanged alert on its own — an alert only fires again once cooldown has elapsed and the condition has genuinely worsened, the phase itself changes (a new fingerprint), or the alert has re-armed after a recovery. Since Trap Monitor has no price to compare (its scoring is daily-bar-based, not a live quote), the magnitude check instead uses `ema_distance` — the same signed percentage shown in the alert text — and treats the move as a raw point delta (e.g. -4.5% → -8.0% is a 3.5-point deterioration) rather than a relative percentage change.
+
+Each scan also checks the tickers outside the alert phases, under the same settled-quote rule (`IntradayOrchestrator.rearm_recovered_trap()`): a fired alert re-arms once `ema_distance` is at least `REARM_PERCENT` points above its value when the alert fired, so a later selloff alerts again. A smaller recovery leaves it fired; a ticker that then stays outside the alert phases for more than 7 days loses its `alert_state` row to pruning, so its next selloff alerts as new.
 
 ---
 
@@ -204,7 +206,7 @@ All keys live under `config.json` / `config.py:DEFAULT_CONFIG`.
 |-----|---------|-------------|
 | `COOLDOWN_MINUTES` | `120` | Minimum gap between repeated alerts for the same ticker |
 | `RETRIGGER_PERCENT` | `3.0` | `ema_distance` point-move that re-fires the alert once cooldown has elapsed |
-| `REARM_PERCENT` | `5.0` | `ema_distance` point-move (recovery) that fully resets the alert state |
+| `REARM_PERCENT` | `5.0` | `ema_distance` point-move (recovery) that re-arms the alert |
 | `BULL_TRAP_VOLUME_RATIO` | `0.75` | Vol ratio below which the Bull Trap is SEVERE |
 | `BEAR_TRAP_VOLUME_RATIO` | `1.20` | Vol multiple above which a breakdown is higher-conviction |
 | `CAPITULATION_VOL_ZSCORE` | `3.0` | Minimum z-score to gate the capitulation detector |

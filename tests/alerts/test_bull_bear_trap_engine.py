@@ -436,6 +436,32 @@ class TestRunTrapMonitorJobMarketGating:
 
         mock_notify.assert_called_once()
 
+    def test_a_selloff_after_a_recovery_alerts_again_and_a_wobble_does_not(self):
+        from scheduling import scheduler_jobs
+
+        conn = db.get_connection()
+        try:
+            conn.execute("DELETE FROM alert_state WHERE engine = 'TrapMonitor'")
+            conn.commit()
+        finally:
+            conn.close()
+
+        def scan(phase, ema_distance, settled=True):
+            row = {**self._row("AAPL", phase), "ema_distance": ema_distance}
+            with patch("alerts.bull_bear_trap_engine.TrapEngine.run_scan", return_value=[row]), \
+                 patch("scheduling.scheduler_jobs.is_quote_settled", return_value=settled), \
+                 patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
+                scheduler_jobs.run_trap_monitor_job()
+            return mock_notify.call_count
+
+        assert scan("ACTIVE_SELLOFF", -6.3) == 1
+        assert scan("NEUTRAL", -3.0) == 0
+        assert scan("ACTIVE_SELLOFF", -5.0) == 0
+        assert scan("NEUTRAL", 2.3, settled=False) == 0
+        assert scan("ACTIVE_SELLOFF", -5.0) == 0
+        assert scan("NEUTRAL", 2.3) == 0
+        assert scan("ACTIVE_SELLOFF", -5.0) == 1
+
 
 # ── _load_history() — auto-fetch ──────────────────────────────────────────────
 

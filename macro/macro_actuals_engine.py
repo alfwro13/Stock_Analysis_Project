@@ -40,6 +40,7 @@ ACTUAL_SOURCES = {
     ("USD", "Advance GDP q/q"): ("alfred", US_GDP_SERIES, "level", "Q-1"),
     ("USD", "Prelim GDP q/q"): ("alfred", US_GDP_SERIES, "level", "Q-1"),
     ("USD", "Final GDP q/q"): ("alfred", US_GDP_SERIES, "level", "Q-1"),
+    ("USD", "Unemployment Claims"): ("alfred", "ICSA", "level", "W-1"),
     ("USD", "Federal Funds Rate"): ("fred", FED_TARGET_SERIES, "level", "D+1"),
     ("GBP", "CPI y/y"): ("ons", "D7G7", "level", "M-1"),
     ("GBP", "GDP m/m"): ("ons", "ECYX", "level", "M-2"),
@@ -67,6 +68,7 @@ LSEDATA_EVENTS = {
     ("USD", "Advance GDP q/q"): "GDP Growth Rate QoQ",
     ("USD", "Prelim GDP q/q"): "GDP Growth Rate QoQ",
     ("USD", "Final GDP q/q"): "GDP Growth Rate QoQ",
+    ("USD", "Unemployment Claims"): "Initial Jobless Claims",
     ("USD", "Federal Funds Rate"): "Fed Interest Rate Decision",
     ("USD", "ADP Non-Farm Employment Change"): "ADP Employment Change",
     ("USD", "ISM Manufacturing PMI"): "ISM Manufacturing PMI",
@@ -162,10 +164,10 @@ def _series_as_of(data: Dict[str, object], series: str, release_day: date) -> di
 
 def _reference_period(event_dt: datetime, reference: str) -> pd.Period:
     freq, back = reference.split("-")
-    return pd.Period(event_dt.strftime("%Y-%m"), freq="M").asfreq(freq) - int(back)
+    return pd.Period(event_dt.strftime("%Y-%m-%d"), freq=freq) - int(back)
 
 def resolve_actual(spec: Tuple[str, str, str, str], event_dt: datetime, data: Dict[str, object]) -> Optional[float]:
-    """A release's result from its source: the month or quarter its reference names, or a policy rate on the decision day plus the offset; None until the source holds it."""
+    """A release's result from its source: the week, month or quarter its reference names, or a policy rate on the decision day plus the offset; None until the source holds it."""
     source, series, how, reference = spec
     release_day = utc_to_exchange_local(event_dt, "NYSE").date() if source == "alfred" else event_dt.date()
     values = _series_as_of(data, series, release_day)

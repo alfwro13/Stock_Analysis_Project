@@ -352,6 +352,22 @@ class IntradayOrchestrator:
             logger.error("Alert gate evaluation failed for %s/%s: %s", engine, ticker, e)
             return True  # fail safe: suppress rather than risk spamming
 
+    def rearm_recovered_trap(self, ticker: str, ema_distance: Optional[float], conn: sqlite3.Connection) -> bool:
+        """Re-arms a fired Trap Monitor alert once its ticker, out of the alert phases, has recovered REARM_PERCENT points: the gate only sees tickers still in one, so it never sees that recovery. Returns True when a row was re-armed."""
+        if ema_distance is None:
+            return False
+        try:
+            rearmed = conn.execute(
+                "UPDATE alert_state SET armed = 1, state_date = ? "
+                "WHERE engine = 'TrapMonitor' AND ticker = ? AND armed = 0 AND ? - last_price >= ?",
+                (datetime.now(timezone.utc).strftime("%Y-%m-%d"), ticker, ema_distance, self._dedup_settings("TrapMonitor")["rearm_percent"]),
+            ).rowcount
+            conn.commit()
+            return rearmed > 0
+        except Exception as e:
+            logger.error("Trap Monitor re-arm failed for %s: %s", ticker, e)
+            return False
+
     def _evaluate_daily_alert_gate(
         self, engine: str, key: str, conn: sqlite3.Connection, max_per_day: int = 1
     ) -> bool:
