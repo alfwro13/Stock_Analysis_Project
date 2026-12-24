@@ -19,6 +19,7 @@ from db import mcp_oauth as db_mcp_oauth
 from config import BASE_DIR, DATA_DIR, DB_PATH, load_config
 from db.database import DatabaseInUse, database_swap_gate, get_connection
 from notifications.notification_engine import notify
+from scheduling.scheduler_manifest import job_label
 
 logger = logging.getLogger(__name__)
 
@@ -246,7 +247,7 @@ def clean_interrupted_backup() -> None:
         finally:
             if backup_dir is not None:
                 _release_backup_dir(cfg)
-        msg = "Backup interrupted: the service stopped before it finished. Run it again from Settings → Backup & Recovery."
+        msg = f"{job_label('backup_job')} interrupted: the service stopped before it finished. Run it again from Settings → Backup & Recovery."
         logger.warning(msg)
         _record_backup_history(
             started_at=started, finished_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
@@ -277,7 +278,7 @@ def _run_backup(trigger_type: str) -> dict:
     ]
 
     if not components:
-        msg = "Backup skipped: no components selected (Data/Models/Database are all unchecked)."
+        msg = f"{job_label('backup_job')} skipped: no components selected (Data/Models/Database are all unchecked)."
         logger.warning(msg)
         notify("backup_status", "Warning", msg, level="warning")
         return {"status": "skipped", "message": msg}
@@ -285,7 +286,7 @@ def _run_backup(trigger_type: str) -> dict:
     try:
         backup_dir = _resolve_backup_dir(cfg)
     except Exception as e:
-        msg = f"Backup failed to resolve destination: {e}"
+        msg = f"{job_label('backup_job')} failed to resolve destination: {e}"
         logger.error("Backup failed to resolve destination: %s", e)
         _record_backup_history(
             started_at=started_at, finished_at=started_at, trigger_type=trigger_type,
@@ -328,7 +329,7 @@ def _run_backup(trigger_type: str) -> dict:
             )
 
         size_mb = size_bytes / (1024 * 1024)
-        msg = f"Backup completed: {filename} ({size_mb:.1f} MB) -> {destination}"
+        msg = f"{job_label('backup_job')} completed: {filename} ({size_mb:.1f} MB) -> {destination}"
         logger.info("Backup completed: %s (%.1f MB) -> %s", filename, size_mb, destination)
         notify("backup_status", "Success", msg, level="info")
         return {"status": "success", "filename": filename, "size_bytes": size_bytes}
@@ -339,7 +340,7 @@ def _run_backup(trigger_type: str) -> dict:
                 path.unlink(missing_ok=True)
             except OSError:
                 pass
-        msg = f"Backup failed: {e}"
+        msg = f"{job_label('backup_job')} failed: {e}"
         logger.error("Backup failed: %s", e)
         _record_backup_history(
             started_at=started_at, finished_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),

@@ -42,7 +42,7 @@ Multi-ticker Tail Risk (VaR) Scans (the Daily Quant Screener (Portfolio & Watchl
 1. Open the Dashboard and go to **⚙️ Settings**.
 2. Open the **🤖 Background Automation Schedulers** card.
 3. In the **📊 Daily Quant Screener (Portfolio & Watchlist)** panel, click **"▶️ Run Daily Scan Now"**.
-4. The risk scan is the last step, so the `Quant Scan (daily)` notifications arrive before the figures do.
+4. The risk scan is the last step, so the `Daily Quant Screener (Portfolio & Watchlist) (Quant Scan step)` completion notification arrives before the figures do. When the scan of the current UTC day is already complete, the button's quant scan step covers only the tickers without a recent signal row (such as those added since); the risk scan still runs for all of them.
 
 The job also runs on the days and at the **Execution Time** set in that panel (by default Monday to Friday at 01:00).
 
