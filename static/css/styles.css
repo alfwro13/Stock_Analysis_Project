@@ -814,13 +814,12 @@ table.dataTable tbody tr td { color: #ccc; }
 .divider-line { border-bottom: 1px solid #333; margin: 10px 0; }
 .text-muted-desc { font-size: var(--font-size-secondary); color: #888; margin-top: 0; margin-bottom: 15px; }
 .text-accent-18 { color: #00ffcc; font-weight: bold; font-size: var(--font-size-metric); }
-.table-sm-collapse { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: var(--font-size-secondary); }
-.table-header-muted { border-bottom: 1px solid #333; color: #aaa; }
-.text-left-pb5 { text-align: left; padding-bottom: 5px; }
-.text-right-pb5 { text-align: right; padding-bottom: 5px; }
-.border-bottom-muted { border-bottom: 1px solid #333; }
-.py-5 { padding: 5px 0; }
-.text-right-py5 { text-align: right; padding: 5px 0; }
+.fund-table { margin-bottom: 0; background-color: transparent; box-shadow: none; font-size: var(--font-size-secondary); }
+.fund-table th, .fund-table td { padding: 5px 10px 5px 0; }
+.fund-table th { background-color: transparent; color: #aaa; cursor: default; }
+.fund-table td { color: #e0e0e0; }
+.fund-table .fund-table-weight { padding-right: 0; text-align: right; white-space: nowrap; }
+.fund-table tr:last-child td { border-bottom: none; }
 .text-capitalize { text-transform: capitalize; }
 .section-accent-cyan { border-left-color: #00ffcc; }
 .section-accent-warning { border-left-color: #ffaa00; }
