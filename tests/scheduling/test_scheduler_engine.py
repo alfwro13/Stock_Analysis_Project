@@ -235,6 +235,7 @@ class TestSchedulerQuiesced:
         with _sched_module._active_jobs_lock:
             _sched_module._active_jobs.clear()
             _sched_module._running_job_runs.clear()
+            _sched_module._running_job_since.clear()
             _sched_module._restore_in_progress = False
             _sched_module._pending_restarts = 0
 
@@ -1461,6 +1462,7 @@ class TestManualRunGuard:
         thread, release, _ = self._hold("guard_manual", lambda jid, fn: run_manual_job(jid, fn))
         try:
             assert is_job_running("guard_manual")
+            assert "guard_manual" in _sched_module._running_job_since
             ran = []
             assert run_manual_job("guard_manual", lambda: ran.append(1)) is None
             assert ran == []
@@ -1468,6 +1470,7 @@ class TestManualRunGuard:
             release.set()
             thread.join(5)
         assert not is_job_running("guard_manual")
+        assert "guard_manual" not in _sched_module._running_job_since
         assert len(get_job_run_history("guard_manual")) == 1
 
     def test_manual_run_is_refused_while_a_scheduled_run_is_in_progress(self):
@@ -1482,12 +1485,15 @@ class TestManualRunGuard:
     def test_scheduled_run_is_not_blocked_by_a_manual_run(self):
         thread, release, _ = self._hold("guard_sched_2", lambda jid, fn: run_manual_job(jid, fn))
         try:
+            since = _sched_module._running_job_since["guard_sched_2"]
             assert _with_job_source("guard_sched_2", lambda: "ran")() == "ran"
             assert is_job_running("guard_sched_2")
+            assert _sched_module._running_job_since["guard_sched_2"] == since
         finally:
             release.set()
             thread.join(5)
         assert not is_job_running("guard_sched_2")
+        assert "guard_sched_2" not in _sched_module._running_job_since
 
     def test_guard_is_released_when_the_job_raises(self):
         def fail():
