@@ -8,10 +8,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 PARTIALS = sorted((ROOT / "templates" / "settings").glob("*.html"))
 
-# Script-filled tables that stay short, or were given their own filters. A table that can grow goes in a settings-table-box.
+# Script-filled tables that stay short. A table that can grow goes in a settings-table-box.
 SHORT_TABLES = {
     "fund-fresh-body", "diag-data-sources-body", "mcp-remote-requests-body", "mcp-remote-apps-body",
-    "mcp-keys-body", "mcp-changes-body",
+    "mcp-keys-body",
 }
 
 
@@ -49,7 +49,7 @@ def tables():
 
 def test_long_settings_tables_are_in_collapsed_boxes(tables):
     assert tables.outside - SHORT_TABLES == set(), "put a table that can grow inside <details class=\"settings-table-box\">"
-    assert {"ft-eu-tbody", "diag-data-source-disagreements-body", "mcp-remote-activity-body"} <= tables.inside
+    assert {"ft-eu-tbody", "diag-data-source-disagreements-body", "mcp-remote-activity-body", "mcp-changes-body"} <= tables.inside
     assert tables.open_boxes == []
 
 
