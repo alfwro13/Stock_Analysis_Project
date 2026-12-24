@@ -1,6 +1,7 @@
 import hashlib
 import io
 import sqlite3
+import subprocess
 import tarfile
 from unittest.mock import patch
 
@@ -512,6 +513,80 @@ class TestRetentionAndListing:
             flags = {b["filename"]: b["hash_recorded"] for b in backup_engine.list_backups()}
 
         assert flags == {"backup_20260102_000000.tar.gz": True, "backup_20260101_000000.tar.gz": False}
+
+
+class TestNfsMountUsers:
+    """A listing or the start-up cleanup during a backup must leave the share mounted; only the last user unmounts it."""
+
+    CFG = {"LOCATION": "nfs", "NFS_SERVER": "nas.example.com", "NFS_PATH": "/export/backups"}
+
+    @pytest.fixture
+    def mount(self, app_tree, monkeypatch):
+        state = {"mounted": False, "calls": [], "mount_fails": False, "umount_fails": False}
+
+        def fake_run(command, **kwargs):
+            action = "umount" if command[2].endswith("umount") else "mount"
+            state["calls"].append(action)
+            if action == "mount" and state["mount_fails"]:
+                return subprocess.CompletedProcess(command, 1, "", "no route to host")
+            if action == "umount" and state["umount_fails"]:
+                return subprocess.CompletedProcess(command, 1, "", "target is busy")
+            state["mounted"] = action == "mount"
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        monkeypatch.setattr(backup_engine, "_mount_users", 0)
+        monkeypatch.setattr(backup_engine.subprocess, "run", fake_run)
+        monkeypatch.setattr(backup_engine.os.path, "ismount", lambda path: state["mounted"])
+        monkeypatch.setattr(backup_engine, "load_config", lambda: _cfg(**self.CFG))
+        return state
+
+    def test_a_listing_during_a_backup_leaves_the_share_mounted(self, mount):
+        backup_engine._resolve_backup_dir(self.CFG)
+        assert backup_engine.list_backups() == []
+        assert mount["mounted"] and mount["calls"] == ["mount"]
+
+        backup_engine._release_backup_dir(self.CFG)
+        assert mount["calls"] == ["mount", "umount"]
+        assert backup_engine._mount_users == 0
+
+    def test_a_listing_does_not_wait_for_a_running_backup(self, mount):
+        with backup_engine._backup_lock:
+            assert backup_engine.list_backups() == []
+        assert mount["calls"] == ["mount", "umount"]
+
+    def test_a_failed_mount_takes_no_share(self, mount):
+        mount["mount_fails"] = True
+        with patch("ops.backup_engine.notify"):
+            assert backup_engine.restore_backup("backup_20260101_000000.tar.gz")["status"] == "error"
+        assert backup_engine.list_backups() == []
+        assert backup_engine._mount_users == 0
+
+    def test_a_restore_refused_by_its_settings_leaves_a_running_backup_mounted(self, mount, monkeypatch):
+        backup_engine._resolve_backup_dir(self.CFG)
+        monkeypatch.setattr(backup_engine, "load_config", lambda: _cfg(LOCATION="nfs", NFS_SERVER="", NFS_PATH=""))
+        with patch("ops.backup_engine.notify"):
+            assert backup_engine.restore_backup("backup_20260101_000000.tar.gz")["status"] == "error"
+        assert mount["mounted"] and backup_engine._mount_users == 1
+
+    @pytest.mark.parametrize("mount_fails, calls", [(True, ["mount"]), (False, ["mount", "umount"])])
+    def test_start_up_cleanup_releases_only_what_it_mounted(self, mount, app_tree, mount_fails, calls):
+        (app_tree / ".backup_manual_left").mkdir()
+        mount["mount_fails"] = mount_fails
+        with patch("ops.backup_engine.notify"), patch("ops.backup_engine._record_backup_history"):
+            backup_engine.clean_interrupted_backup()
+        assert mount["calls"] == calls
+        assert backup_engine._mount_users == 0
+
+    def test_a_failed_unmount_is_logged_and_frees_the_share(self, mount, caplog):
+        mount["umount_fails"] = True
+        assert backup_engine.list_backups() == []
+        assert "NFS unmount failed: target is busy" in caplog.text
+        assert backup_engine._mount_users == 0
+
+    def test_a_backup_unmounts_when_it_ends(self, mount):
+        with patch("ops.backup_engine.notify"):
+            assert backup_engine.run_backup("manual")["status"] == "success"
+        assert mount["calls"] == ["mount", "umount"]
 
 
 @pytest.mark.db
