@@ -3,12 +3,14 @@ import json
 import logging
 import os
 import re
+import secrets
 import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, List, Literal, Optional
@@ -32,7 +34,7 @@ from constants import (
     CPU_RESERVED_CORES_MAX,
     DATA_SOURCE_CHECK_FILTER_MAX_CHARS, DEPENDENCY_INSTALL_RESUME_RETRIES, DEPENDENCY_INSTALL_TIMEOUT_SECONDS, GFETCHER_MAX_DELAY_SECONDS, GFETCHER_MAX_PER_TICKER,
     GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_CALL, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS,
-    LIVE_PRICE_STREAM_MODES, TIMELINE_OVERRIDES_MAX_CHARS,
+    LIVE_PRICE_STREAM_MODES, RESTART_WAIT_MAX_SEC, RESTART_WAIT_POLL_SEC, TIMELINE_OVERRIDES_MAX_CHARS,
 )
 from db.database import get_connection, get_nextcloud_talk_today, get_ticker_registry, get_ticker_registry_row, upsert_ticker_registry_row, soft_delete_ticker_registry_row
 from accounts.ghostfolio_sync import purge_ghostfolio_files
@@ -593,6 +595,9 @@ _requirements_changed_pending = False
 _model_library_changes_pending: list[dict[str, str]] = []
 _dependency_install_lock = threading.Lock()
 _dependency_install: dict[str, Any] = {"state": "idle", "command": None}
+_restart_wait_lock = threading.Lock()
+# Lets the Settings page tell the restarted service from the old process, which keeps answering until it exits.
+_BOOT_ID = secrets.token_hex(8)
 
 
 def _git_head() -> str | None:
@@ -638,14 +643,59 @@ def _run_dependency_install(command: list[str]) -> str | None:
     return result.stderr[-2000:] or f"pip exited with status {result.returncode}."
 
 
-async def execute_restart(force: bool = False):
+def _start_restart_wait(running: list[str]) -> None:
+    """Hands a postponed restart to one background thread; does nothing while that thread is already waiting."""
+    if not _restart_wait_lock.acquire(blocking=False):
+        return
+    threading.Thread(target=_restart_when_idle, name="restart-wait", daemon=True).start()
+    names = ", ".join(running)
+    notify(
+        "system_update_status", "Warning",
+        f"The service has not restarted yet because {names} started first. It restarts when no job is running, for up to {RESTART_WAIT_MAX_SEC // 3600} hours. "
+        "Force Restart in Settings restarts it at once and cuts the job off.",
+        level="warning",
+    )
+
+
+def _abandon_restart(reason: str) -> None:
+    _dependency_install["state"] = "abandoned"
+    logger.warning("Postponed restart given up: %s.", reason)
+    notify("system_update_status", "Warning", f"The service was not restarted: {reason}. Restart it from Settings.", level="warning")
+
+
+def _restart_when_idle() -> None:
+    from scheduling.scheduler_engine import claim_restart, jobs_blocking_restart
+    deadline = time.monotonic() + RESTART_WAIT_MAX_SEC
+    try:
+        while time.monotonic() < deadline:
+            time.sleep(RESTART_WAIT_POLL_SEC)
+            state = _dependency_install["state"]
+            if state == "failed":
+                return
+            # Any other state means a restart requested meanwhile is under way.
+            if state != "postponed" or jobs_blocking_restart() or not claim_restart():
+                continue
+            if asyncio.run(execute_restart()):
+                return
+        # Any other state belongs to a restart requested meanwhile, which starts its own wait if it is postponed.
+        if _dependency_install["state"] == "postponed":
+            _abandon_restart(f"a job was running each time for {RESTART_WAIT_MAX_SEC // 3600} hours")
+    except Exception:
+        logger.exception("Postponed restart failed.")
+        _abandon_restart("trying it failed (see the server log)")
+    finally:
+        _restart_wait_lock.release()
+
+
+async def execute_restart(force: bool = False) -> bool:
+    """True once shutdown is signalled; a restart postponed for a running job is tried again by _restart_when_idle()."""
     from scheduling.scheduler_engine import jobs_blocking_restart, release_restart
     global _requirements_changed_pending
     killing = False
     try:
         if await asyncio.to_thread(_reinstall_needed):
             if not _dependency_install_lock.acquire(blocking=False):
-                return
+                return False
             try:
                 command = pip_install_command()
                 shell_command = shlex.join(command)
@@ -660,7 +710,7 @@ async def execute_restart(force: bool = False):
                         f"Run this in a shell on the server, then restart the service:\n{shell_command}\n\n{error}",
                         level="error",
                     )
-                    return
+                    return False
                 _requirements_changed_pending = False
                 _dependency_install["state"] = "restarting"
                 notify("system_update_status", "Success", "Dependencies were reinstalled before restart.")
@@ -672,10 +722,11 @@ async def execute_restart(force: bool = False):
         if running:
             _dependency_install["state"] = "postponed"
             logger.warning("Restart postponed: %s started before it.", ", ".join(running))
-            notify("system_update_status", "Warning", f"The service was not restarted because {', '.join(running)} started first. Restart it from Settings when the job has finished.", level="warning")
-            return
+            _start_restart_wait(running)
+            return False
         killing = True
         os.kill(os.getpid(), signal.SIGTERM)
+        return True
     finally:
         if not killing:
             release_restart()
@@ -1651,7 +1702,7 @@ def _scheduled_update_status() -> dict | None:
 
 @system_router.get("/system/active-jobs")
 def get_active_jobs_status():
-    from scheduling.scheduler_engine import get_active_job_average_durations, get_active_jobs
+    from scheduling.scheduler_engine import get_active_job_average_durations, get_active_jobs, jobs_blocking_restart, restore_in_progress
     jobs = get_active_jobs()
     current_head = _git_head()
     return JSONResponse(content={
@@ -1659,6 +1710,9 @@ def get_active_jobs_status():
         "active_jobs": jobs,
         "active_job_avg_sec": get_active_job_average_durations(),
         "busy": bool(jobs),
+        "restart_blocked_by": jobs_blocking_restart(),
+        "restore_in_progress": restore_in_progress(),
+        "boot_id": _BOOT_ID,
         "restart_pending": bool(_RUNNING_HEAD and current_head and _RUNNING_HEAD != current_head),
         "requirements_changed_pending": _reinstall_needed(),
         "dependency_install": dict(_dependency_install),

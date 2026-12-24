@@ -107,6 +107,8 @@ SCHEDULED_UPDATE_TRAINING_FALLBACK_SEC = 18000  # Global Model Training length a
 SCHEDULED_UPDATE_TRAINING_MARGIN = 1.2
 SCHEDULED_UPDATE_HEAVY_JOB_MIN_SEC = 300  # jobs this long or longer must not overlap the update; shorter ones run beside it
 SCHEDULED_UPDATE_HORIZON_DAYS = 7
+RESTART_WAIT_POLL_SEC = 60         # a restart postponed for a running job checks this often whether it can go ahead
+RESTART_WAIT_MAX_SEC = 6 * 3600    # and gives up after this long
 SCHEDULED_UPDATE_RETRY_SEC = 600  # wait before trying again when a job is still running at the planned time
 
 CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS = 30  # longest a request or job thread waits on an awaited cache refresh; an unbounded wait on a stuck Yahoo call exhausts the web worker pool (rule 10)
@@ -428,7 +430,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.312" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.313" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert
