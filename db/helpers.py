@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Dict, Iterable, List, Optional
 
 from config import load_config
-from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, SCREENER_VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
+from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
 from time_engine import now_local, parse_stored_utc, trading_days_since
 from utils import ignored_tickers_set, is_valid_ticker, price_in_major_unit
@@ -81,9 +81,29 @@ def report_quant_fresh_since() -> str:
     return trading_day_cutoff_date(datetime.now(timezone.utc).date(), REPORT_QUANT_MAX_AGE_TRADING_DAYS).isoformat()
 
 
-def screener_var_fresh_since() -> str:
-    """ISO date: the Market Screener shows no VaR from an older quant_signals row."""
-    return (datetime.now(timezone.utc).date() - timedelta(days=SCREENER_VAR_MAX_AGE_DAYS)).isoformat()
+def var_fresh_since() -> str:
+    """ISO date: a VaR from an older quant_signals row is not shown beside the newest row."""
+    return (datetime.now(timezone.utc).date() - timedelta(days=VAR_MAX_AGE_DAYS)).isoformat()
+
+
+def get_latest_var(tickers: list) -> dict:
+    """{ticker: {var_95, cvar_95, date}} from each ticker's newest `quant_signals` row with a VaR since var_fresh_since(): universe-only tickers get one weekly, so the newest row often has none."""
+    if not tickers:
+        return {}
+    conn = None
+    try:
+        conn = get_connection()
+        placeholders = ",".join("?" * len(tickers))
+        rows = conn.execute(
+            f"""SELECT ticker, var_95, cvar_95, date FROM quant_signals
+                WHERE ticker IN ({placeholders}) AND var_95 IS NOT NULL AND date >= ?
+                ORDER BY date""",
+            [*tickers, var_fresh_since()],
+        ).fetchall()
+        return {row["ticker"]: {"var_95": row["var_95"], "cvar_95": row["cvar_95"], "date": row["date"]} for row in rows}
+    finally:
+        if conn:
+            conn.close()
 
 
 def average_value_traded(tickers: List[str]) -> Dict[str, float]:

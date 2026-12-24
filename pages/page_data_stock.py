@@ -3,7 +3,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from db.database import get_connection
-from db.helpers import get_latest_quantile_bands, ml_fresh_since, report_liquid_tickers, report_quant_fresh_since, sentiment_fresh_since
+from db.helpers import get_latest_quantile_bands, get_latest_var, ml_fresh_since, report_liquid_tickers, report_quant_fresh_since, sentiment_fresh_since
 from time_engine import parse_stored_utc
 from utils import time_request_call
 from pages.page_helpers import compute_badge_tags, get_pattern_tags_by_ticker
@@ -20,13 +20,14 @@ def _above_sma(price, sma):
     return price > sma
 
 
-def _quant_only_stock(ticker, q_data):
+def _quant_only_stock(ticker, q_data, tail_risk=None):
     company_name = q_data.get("company_name") or ticker
     company_name = company_name.replace(" - Common Stock", "").replace(" Common Stock", "").strip()
 
     c_price = q_data.get("close_price")
     c_price = float(c_price) if c_price is not None else 0.0
     fresh_since = ml_fresh_since()
+    tail_risk = tail_risk or {}
     ml_fresh = (q_data.get("ml_scored_at") or "") >= fresh_since
 
     return {
@@ -56,9 +57,9 @@ def _quant_only_stock(ticker, q_data):
         "ma_200_day": q_data.get("sma_200"),
         "ml_confidence_score": q_data.get("ml_confidence_score") if ml_fresh else None,
         "ml_scored_at": q_data.get("ml_scored_at") if ml_fresh else None,
-        "var_95": q_data.get("var_95"),
-        "cvar_95": q_data.get("cvar_95"),
-        "tail_risk_date": q_data.get("date") if q_data.get("var_95") is not None else None,
+        "var_95": tail_risk.get("var_95"),
+        "cvar_95": tail_risk.get("cvar_95"),
+        "tail_risk_date": tail_risk.get("date"),
         "sentiment_score": q_data.get("fresh_sentiment_score"),
         "sentiment_scored_at": q_data.get("fresh_sentiment_scored_at"),
         "yield_correlation": None,
@@ -286,7 +287,7 @@ def load_stock_row(ticker):
                 WHERE q.ticker = ? ORDER BY q.date DESC LIMIT 1
             ''', (sentiment_fresh_since(), sentiment_fresh_since(), ticker))
             q_data = cursor.fetchone()
-            stock_data = _quant_only_stock(ticker, dict(q_data)) if q_data else _unknown_stock(ticker)
+            stock_data = _quant_only_stock(ticker, dict(q_data), get_latest_var([ticker]).get(ticker)) if q_data else _unknown_stock(ticker)
 
         cursor.execute('''
             SELECT drift_avg_pct_1d, drift_up_count_1d, drift_sample_size_1d,

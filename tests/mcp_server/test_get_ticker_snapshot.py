@@ -1136,7 +1136,7 @@ class TestTailRiskAndSentiment:
         _update_quant(HELD, "var_95 = NULL, cvar_95 = NULL")
         data = _snapshot(mcp_client)
         assert data["data"]["tail_risk"] is None
-        assert data["missing"] == ["No tail risk (VaR) has been computed for this ticker yet: tail_risk is null"]
+        assert data["missing"] == ["No recent tail risk (VaR) is stored for this ticker: tail_risk is null"]
 
     def test_a_ticker_outside_the_universe_has_neither_part_and_no_line(self, mcp_client, book, yahoo):
         yahoo.get_quote_snapshot.side_effect = None
