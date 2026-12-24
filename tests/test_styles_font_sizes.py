@@ -43,3 +43,9 @@ def test_font_keys_wired_through_settings_and_theme(client):
         assert f'"{key}": parseInt(document.getElementById(\'{key}\')' in SAVE_JS, f"{key} is not saved"
         assert f"{token}: {DEFAULT_CONFIG['UI_PREFERENCES'][key]}px;" in css, f"{token} missing from /api/ui-theme.css"
         assert f"{token}:" in root_block, f"{token} has no :root fallback in styles.css"
+
+
+def test_styles_do_not_redefine_bootstrap_spacing_classes():
+    """Bootstrap's .mt-5 / .py-5 are 3rem !important, so a pixel meaning for the same name never applies."""
+    clashes = re.findall(r"\.[mp][tbsexy]?-[1-5](?![\w-])", STYLES)
+    assert clashes == [], f"styles.css redefines Bootstrap spacing classes: {clashes}"

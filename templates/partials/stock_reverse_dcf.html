@@ -88,6 +88,13 @@
     <button class="fullscreen-btn" onclick="toggleFullscreen('reverse-dcf-wrapper')">&#9638; Fullscreen</button>
     {{ dcf.chart_html | safe }}
 </div>
+<div class="sentiment-footer mt-0 mb-4">
+    <span class="sentiment-footer-title">How to read this chart:</span>
+    <div class="sentiment-footer-text">
+        <p class="mb-2">Every marker is a yearly growth rate on the same scale: further right means faster growth. The <strong>circle</strong> (Market-implied growth) is the expectation: the free cash flow growth today's price needs every year for 10 years. The <strong>triangle</strong> (Long-term) and the <strong>square</strong> (Recent) are the reality, each shown only when it is available for this company: what the company has delivered, in free cash flow or, where that cannot be measured, revenue. The <strong>diamond</strong> is the slow growth the model assumes for ever after year 10, a reference point and not a record.</p>
+        <p class="mb-0">Compare the circle with the triangle and the square. A circle well to their <strong>right</strong> means the price needs the company to grow faster than it has, so there is little room for disappointment. A circle close to them or to their <strong>left</strong> means the price asks for about what the company has already shown, or less. Above 18% a year the verdict is demanding whatever the record, because few companies sustain that for ten years. If the triangle and the square are far apart, ask which one the next ten years are likelier to resemble. A circle left of zero means the price assumes cash flow will shrink. The chart shows what the price assumes; it is not a forecast.</p>
+    </div>
+</div>
 {% endif %}
 
 {% if dcf.sensitivity %}
@@ -110,6 +117,14 @@
             {% endfor %}
         </tbody>
     </table>
+    <div class="sentiment-footer">
+        <span class="sentiment-footer-title">How to read this table:</span>
+        <div class="sentiment-footer-text">
+            <p class="mb-2">The implied growth rests on two estimates nobody knows exactly: the discount rate (the yearly return shareholders require) and the terminal growth (how fast cash flow grows after year 10). The table recalculates it with each one a little lower and a little higher. The highlighted middle cell is the result used on this page.</p>
+            <p class="mb-2">Going <strong>down</strong>, a higher discount rate makes future cash worth less today, so the same price needs more growth. Going <strong>right</strong>, a higher terminal growth makes the years after year 10 worth more, so the price needs less growth in the first ten.</p>
+            <p class="mb-0">Compare the cells with the company's growth in What the Market Expects. If the lowest and highest cells lead you to the same conclusion, it is solid. If some cells look easy to achieve and others demanding, the verdict depends on the assumptions, so give it less weight. N/A means no growth rate between &minus;50% and +150% a year matches the price.</p>
+        </div>
+    </div>
 </div>
 
 <div class="data-card dcf-sandbox" id="dcf-sandbox"
@@ -129,6 +144,17 @@
         <span class="data-value" id="dcf-sandbox-result"></span>
     </div>
     <button type="button" class="btn btn-outline-secondary btn-sm" id="dcf-sandbox-reset">Reset to Default</button>
+    <div class="sentiment-footer">
+        <span class="sentiment-footer-title">How to use this sandbox:</span>
+        <div class="sentiment-footer-text">
+            <p class="mb-2">This is the same calculation as the Sensitivity table, with assumptions you choose. Move a slider and Implied 10Y FCF Growth shows the yearly growth today's price would need under them. The sliders start at this page's own assumptions, rounded to the nearest 0.25%, so the first result can differ slightly from the table.</p>
+            <ul class="mb-2">
+                <li><strong>Discount rate:</strong> set it to the yearly return you want from this share. The result is the growth the company must deliver for today's price to give you that return.</li>
+                <li><strong>Terminal growth:</strong> the growth assumed for ever after year 10. The model uses 2.5%. No company can outgrow the whole economy for ever, so treat higher values with caution: they make the price look easier to justify.</li>
+            </ul>
+            <p class="mb-0">Then ask whether the company can grow that fast for ten years, using its growth in What the Market Expects as the yardstick. A result close to or below that growth, and not above 18% a year, means the price is achievable under your assumptions; well above it means the price is counting on an improvement. Nothing you change here is saved or affects the verdict; Reset to Default restores the starting values.</p>
+        </div>
+    </div>
 </div>
 <script src="/static/js/reverse_dcf.js?v={{ css_version }}"></script>
 {% endif %}

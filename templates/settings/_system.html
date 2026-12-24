@@ -277,7 +277,7 @@
                             <input type="number" id="MAINTENANCE_DAYS_TO_KEEP_FILES" class="form-control" min="1" max="365" value="{{ config.SCHEDULING.MAINTENANCE.DAYS_TO_KEEP_FILES | default(60) }}">
                         </div>
                     </div>
-                    <div class="flex-gap-10 mt-5">
+                    <div class="flex-gap-10 mt-1">
                         <button type="button" id="maintenanceRunBtn" class="btn btn-primary flex-1" onclick="runMaintenanceNow()">▶ Run Now</button>
                         <button type="button" id="maintenanceDryRunBtn" class="btn btn-primary flex-1" onclick="runMaintenanceDryRun()">🔍 Dry Run</button>
                     </div>
@@ -413,7 +413,7 @@
                         <input type="text" id="SMTP_FROM" class="form-control" value="{{ smtp_from }}" placeholder="noreply@example.com">
                     </div>
                 </div>
-                <div class="flex-gap-15 mt-5">
+                <div class="flex-gap-15 mt-1">
                     <button type="button" class="btn btn-primary" onclick="sendTestEmail()">🧪 Send Test Email</button>
                 </div>
                 <div id="smtp-status-msg" class="mt-10"></div>
@@ -541,7 +541,7 @@
             <div class="settings-panel border-left-cyan">
                 <strong>📄 File Logging</strong>
                 <p class="settings-desc">Write all console log output to a rotating daily log file. Each day's file is kept for the configured number of days, then deleted automatically on the next rotation.</p>
-                <div class="flex-gap-20 mb-5">
+                <div class="flex-gap-20 mb-1">
                     <label class="checkbox-label">
                         <input type="checkbox" id="FILE_LOGGING_ENABLED" {% if config.FILE_LOGGING and config.FILE_LOGGING.ENABLED %}checked{% endif %}>
                         <abbr title="When enabled, a TimedRotatingFileHandler is attached to the root Python logger. All output that currently goes to the console is also written to the log file.">Enable file logging</abbr>
@@ -802,7 +802,7 @@
         </details>
 
         <div class="system-updates-panel">
-            <h3 class="text-orange mb-5 mt-0">🔄 System Updates &amp; Power</h3>
+            <h3 class="text-orange mb-1 mt-0">🔄 System Updates &amp; Power</h3>
             <p class="text-muted text-sm mt-0">Pull the latest code from the main GitHub repository, or manually restart the background service.</p>
 
             <div id="restart-pending-banner" class="box-warning d-none mb-15">🔁 <strong>Restart pending</strong> — an update has been applied but the service has not been restarted, so it is still running the previous code. Press <strong>Restart Service</strong> to load it; until then, pages that depend on the update may fail.</div>
@@ -833,7 +833,7 @@
             <div id="terminate-confirm-panel" class="d-none mt-15 terminate-confirm-panel">
                 <p class="terminate-confirm-warning">⚠️ Warning: terminated jobs will NOT resume automatically.</p>
                 <p class="settings-desc terminate-confirm-desc">The following jobs are currently running and will be forcibly cleared from the active-jobs registry. Any in-progress work (e.g. a partial data scan) will be abandoned mid-run.</p>
-                <ul id="terminate-job-list" class="mt-5 mb-10 terminate-job-list"></ul>
+                <ul id="terminate-job-list" class="mt-1 mb-10 terminate-job-list"></ul>
                 <div class="flex-gap-15">
                     <button type="button" class="btn btn-primary flex-1" onclick="confirmTerminate()">Confirm — Terminate All Listed Jobs</button>
                     <button type="button" class="btn btn-primary flex-1" onclick="cancelTerminate()">Cancel</button>

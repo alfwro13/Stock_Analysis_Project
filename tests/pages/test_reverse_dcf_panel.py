@@ -112,6 +112,8 @@ def test_stock_detail_renders_reverse_dcf_panel(client):
         assert "Recent trend" in resp.text and "2022\u20132025" in resp.text
         assert "Long-term view not available: it has not been calculated yet." in resp.text
         assert "reverse_dcf.js" in resp.text
+        for heading in ("How to read this chart:</span>", "How to read this table:", "How to use this sandbox:"):
+            assert heading in resp.text
     finally:
         conn = db.get_connection()
         try:
