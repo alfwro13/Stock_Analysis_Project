@@ -126,6 +126,29 @@ def test_a_refused_retry_blocks_the_domain_for_another_fourteen_days():
     assert PublisherPolicy(NOW + timedelta(days=29)).decide("https://new.example/c") == FETCH
 
 
+def test_a_retry_that_answers_in_another_language_waits_another_fourteen_days():
+    _recorded(["blocked"] * 2)
+    later = PublisherPolicy(NOW + timedelta(days=15))
+    before = dict(later.rows["new.example"])
+    later.record("https://uk.new.example/b", "non_english")
+    assert later.decide("https://new.example/c") == HEADLINE_ONLY
+    later.save()
+    after = PublisherPolicy(NOW + timedelta(days=28))
+    assert after.decide("https://new.example/c") == HEADLINE_ONLY
+    assert {k: v for k, v in after.rows["new.example"].items() if k != "updated_at"} == {k: v for k, v in before.items() if k != "updated_at"}
+    assert PublisherPolicy(NOW + timedelta(days=29)).decide("https://new.example/c") == FETCH
+
+
+def test_a_page_in_another_language_leaves_an_allowed_or_unknown_domain_alone():
+    _recorded(["full"])
+    policy = PublisherPolicy(NOW + timedelta(days=1))
+    before = dict(policy.rows["new.example"])
+    policy.record("https://new.example/b", "non_english")
+    policy.record("https://other.example/b", "non_english")
+    assert policy.rows["new.example"] == before
+    assert "other.example" not in policy.rows
+
+
 def test_clearing_a_rule_judges_the_downloads_recorded_under_it():
     _recorded(["full"])
     publishers.set_rule("new.example", "allow", NOW)
