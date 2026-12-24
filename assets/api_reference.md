@@ -2597,7 +2597,7 @@ An invalid `start`, an out-of-range `days` or malformed `overrides` returns `422
 * `ordering` lists the producer-before-consumer pairs between once-a-day and weekly jobs: `before` must run before `after`, `via` names the artifacts handed over, and `against_flow` is true where the producer's row sits below its consumer's row, which is expected for the main engine's feeders and where a dependency cycle is broken. A reschedule must keep every pair in time order so a job is never moved before a job it takes data from.
 * `runs` come from `scheduler_run_history` (last 20 runs per job). `jobs[].history_from` is the start of the oldest kept run when a job has the full 20 runs (earlier time has no history), otherwise `null`. Planned blocks in the past use the current schedule.
 * `dependencies[].overlap` is one of `ok` / `tight` / `violation` / `unknown`, decided by `scheduling.scheduler_monitor.classify_dependency_gap`, the same classifier the Workflow Monitor conflict check uses. `margin_min` is the safety margin (2 min). `backwards` follows the Workflow Monitor rule: the producer runs within 240 min after the consumer and last ran more than 240 min before it, except weekly-to-daily edges, data loops between equally frequent jobs and artifacts another enabled job wrote shortly before. `recent_overrun` is true when the producer's longest recent run would still be running when the consumer starts. `gap_min` and `producer_start` are `null` when no producer run falls in the 8 days before the consumer. `producer_next_start` is the producer's first run at or after `consumer_start` (`null` when none is planned in the window) and `producer_next_end` is its expected end (`null` when the run time is unknown); the page draws a `backwards` arrow from that run, down from the end of its block and then left into the job that runs too early.
-* `jobs[].frequency` is the schedule in plain words, from the job's trigger: `Every 15 min`, `Every 6 hours`, `Every 1 day`, `Daily at 22:00`, `Daily at 08:00, 13:00, 18:00`, `Weekdays (Mon–Fri) at 23:05`, `Weekly on Sunday at 03:00`, `Mon, Wed, Fri at 06:30`, `Monthly on day 1 at 04:00`, `Every 2 min, 07:00–21:59, weekdays (Mon–Fri)` or `Several times a day (<hour> h, minute <minute>), <days>`; `null` when the trigger cannot be read. `jobs[].next_run` is the scheduler's next run time and `jobs[].next_run_end` is that time plus `planned_duration_sec`; `next_run` is `null` when the job is not scheduled and `next_run_end` is `null` when `next_run` is `null` or the run time is unknown.
+* `jobs[].frequency` is the schedule in plain words, from the job's trigger: `Every 15 min`, `Every 6 hours`, `Every 1 day`, `Every 4 hours from 02:30` (six or more runs a day, evenly spaced around the clock), `Daily at 22:00`, `Daily at 08:00, 13:00, 18:00`, `Weekdays (Mon–Fri) at 23:05`, `Weekly on Sunday at 03:00`, `Mon, Wed, Fri at 06:30`, `Monthly on day 1 at 04:00`, `Every 2 min, 07:00–21:59, weekdays (Mon–Fri)` or `Several times a day (<hour> h, minute <minute>), <days>`; `null` when the trigger cannot be read. `jobs[].next_run` is the scheduler's next run time and `jobs[].next_run_end` is that time plus `planned_duration_sec`; `next_run` is `null` when the job is not scheduled and `next_run_end` is `null` when `next_run` is `null` or the run time is unknown.
 * `jobs[].reschedule` is `null` for jobs without a Settings schedule key; otherwise it names the `config.json` `SCHEDULING` key and the `TIME` field, `input_id` is the Settings time field, and `editable` is true only for single-time daily or weekly jobs that have such a field, excluding the Quantamental Analysis Engine. The page never saves a schedule.
 
 ---
@@ -4558,7 +4558,7 @@ HTML page. Renders the account detail view: value-over-time chart with 1M/1Y/YTD
 
 ### `GET /accounts/{id}/pension`
 
-HTML page. Dedicated Pension account detail view (used instead of the generic ledger page above for this account type): unit price chart (`visuals.ticker_charts.create_pension_unit_price_chart`, sourced from `account_price_history` — the scraped/imported fund unit value) and value-over-time chart (`visuals.ticker_charts.create_pension_value_chart`, sourced from `account_value_history` — plots `total_value` only, with the y-axis auto-ranging to the data, and has no range buttons — unlike the Trading account detail page's client-side chart, which also plots Cash/Net Contributions and supports 1M/1Y/YTD/MAX). A Pension's snapshot always stores `cash_value = 0` (`accounts.accounts_engine.snapshot_all_accounts`/`resnapshot_account`/`backfill_value_history`) — Pension has no real cash sub-ledger, so `cash_balance()`'s `initial_cash` baseline must not leak in, or `total_value` stops matching the "Pension Value" tile's `equity_value`. Summary tiles show Pension Value plus Performance % over 1 month / YTD / 1 year, computed from the unit price history via `accounts.accounts_engine.pension_performance` (`null`/`—` for any window not yet covered by price history), a 1y Fee tile from `accounts.accounts_engine.pension_annual_fee` (Admin Fees of the last 365 days in base currency; periods missing from the fee history are priced at the median fee fraction of units held over the last 12 recorded Admin Fees times the current Pension Value, at the median gap between recorded fees, and the tile is then marked "est."; shows the implied annual rate, and `—` with "Needs two recorded Admin Fees" below two recorded fees), Pay In / Admin Fee actions, the Account Price Scraper config, and an Activities table (Date, Type, Ticker — using the account's `pension_ticker_label` if set, else the internal `PENSION-{id}` ticker — Qty, Unit Price, Total, Running Total Units, Notes, Delete only — no Edit, since every row is system-generated and the generic Buy/Sell edit modal always submits `update_cash: true`, which would corrupt the cash-free ledger), sorted newest-first. The Admin Fee modal's live preview shows the removed units, fee cost, and the whole Pension account value after the fee (`remaining units × selected transaction-date unit price`) in the account currency. Redirects to `/accounts` for an unknown account id or a non-Pension account.
+HTML page. Dedicated Pension account detail view (used instead of the generic ledger page above for this account type): unit price chart (`visuals.ticker_charts.create_pension_unit_price_chart`, sourced from `account_price_history` — the scraped/imported fund unit value) and value-over-time chart (`visuals.ticker_charts.create_pension_value_chart`, sourced from `account_value_history` — plots `total_value` only, with the y-axis auto-ranging to the data, and has no range buttons — unlike the Trading account detail page's client-side chart, which also plots Cash/Net Contributions and supports 1M/1Y/YTD/MAX). A Pension's snapshot always stores `cash_value = 0` (`accounts.accounts_engine.snapshot_all_accounts`/`resnapshot_account`/`backfill_value_history`) — Pension has no real cash sub-ledger, so `cash_balance()`'s `initial_cash` baseline must not leak in, or `total_value` stops matching the "Pension Value" tile's `equity_value`. Summary tiles show Pension Value plus Performance % over 1 month / YTD / 1 year, computed from the unit price history via `accounts.accounts_engine.pension_performance` (`null`/`—` for any window not yet covered by price history), a 1y Fee tile from `accounts.accounts_engine.pension_annual_fee` (Admin Fees of the last 365 days in base currency; periods missing from the fee history are priced at the median fee fraction of units held over the last 12 recorded Admin Fees times the current Pension Value, at the median gap between recorded fees, and the tile is then marked "est."; shows the implied annual rate, and `—` with "Needs two recorded Admin Fees" below two recorded fees), Pay In / Admin Fee actions (the Pay In modal previews the units bought and the whole pension value after it, at the latest stored unit price and naming its date, and its Find Date button works out the date from the provider's total units through `GET /api/accounts/{id}/pension/contribution-date`), the Account Price Scraper config, and an Activities table (Date, Type, Ticker — using the account's `pension_ticker_label` if set, else the internal `PENSION-{id}` ticker — Qty, Unit Price, Total, Running Total Units, Notes, Delete only — no Edit, since every row is system-generated and the generic Buy/Sell edit modal always submits `update_cash: true`, which would corrupt the cash-free ledger), sorted newest-first. The Admin Fee modal's live preview shows the removed units, fee cost, and the whole Pension account value after the fee (`remaining units × selected transaction-date unit price`) in the account currency. Redirects to `/accounts` for an unknown account id or a non-Pension account.
 
 ### `GET /accounts/{id}/house`
 
@@ -4887,9 +4887,9 @@ Text cells (`Title`, `Account Currency`, `Ticker`, `ISIN`, `Instrument Currency`
 
 ### Account Price Scraper (House / Pension)
 
-A generic URL + CSS-selector price feed, replicating what Ghostfolio's "manual asset" scraper does — fetches a configured URL, extracts a number via a CSS selector (e.g. `#gf-price`), and records it in `account_price_history`. Typically pointed at a small static HTML file the operator's own external cron job writes (e.g. `<div id="gf-price">123.45</div>`); not limited to that — any URL/selector works. Configured per-account from the Accounts page (tile gear icon / detail page), not the Settings page. All six endpoints below 400 if the account is not `House`/`Pension` (the contribution/fee endpoints further require `Pension` specifically).
+A generic URL + CSS-selector price feed, replicating what Ghostfolio's "manual asset" scraper does — fetches a configured URL, extracts a number via a CSS selector (e.g. `#gf-price`), and records it in `account_price_history`. Typically pointed at a small static HTML file the operator's own external cron job writes (e.g. `<div id="gf-price">123.45</div>`); not limited to that — any URL/selector works. Configured per-account from the Accounts page (tile gear icon / detail page), not the Settings page. Every endpoint below returns 400 if the account is not `House`/`Pension` (the `/pension/` endpoints further require `Pension` specifically).
 
-**Outbound fetch rules.** The scraper is an authenticated outbound fetch, so every request (`scraper/test`, `scraper/run-now` and the daily job) is bound by these rules in `accounts.account_scraper_engine`:
+**Outbound fetch rules.** The scraper is an authenticated outbound fetch, so every request (`scraper/test`, `scraper/run-now` and the scheduled job) is bound by these rules in `accounts.account_scraper_engine`:
 - The URL must be `https://`. A saved `http://` URL is refused when it next runs.
 - The host name is resolved first. A target that resolves to a loopback, private, link-local, CGNAT or multicast address is refused unless its host name or IP is in the `SCRAPER_ALLOWED_HOSTS` Settings key (match is on the requested host, not the resolved address). A name with even one non-public answer is refused.
 - The connection is pinned to the vetted IP (certificate and SNI are still checked against the host name), so a DNS change between the check and the connect cannot redirect it. If an address is unreachable, the next vetted one is tried.
@@ -4903,8 +4903,10 @@ Saves the scraper configuration and (re)registers the account's dynamic schedule
 
 **Request body:**
 ```json
-{ "scraper_url": "https://homeassistant.local:8123/house_valuation.html", "scraper_selector": "#gf-price", "scraper_headers": {}, "scrape_time": "02:00", "scraper_enabled": true }
+{ "scraper_url": "https://homeassistant.local:8123/house_valuation.html", "scraper_selector": "#gf-price", "scraper_headers": {}, "scrape_time": "02:00", "scrape_interval_hours": null, "scraper_enabled": true }
 ```
+
+`scrape_time` (`HH:MM`, default `"02:00"`) is in `USER_TIMEZONE`. `scrape_interval_hours` is `1`, `2`, `3`, `4`, `6`, `8` or `12` to repeat the run every that many hours, spaced around the clock from `scrape_time`; omitting it or sending `null` sets once a day, and any other value is a 422. One price is kept per day, so a later run replaces that day's earlier price; a scheduled run that leaves the latest price point unchanged sends no notification and rebuilds nothing.
 
 `scraper_headers` is optional and write-only: omit it (or send `null`) to keep the stored headers, send an object to replace them, and send `{}` to clear them. The stored value is never returned (`GET /api/accounts` carries `scraper_headers_set` only).
 
@@ -4929,7 +4931,7 @@ Returns `{"status": "success", "price": 487000.0}`, or 422 with `{"status": "err
 
 Runs the account's **saved** scraper config immediately (`accounts.account_scraper_engine.run_scrape_for_account`) — fetches, extracts, and writes a real `account_price_history` row dated today (`source="scrape"`), then schedules a background `accounts.accounts_engine.resnapshot_account` so the value chart reflects it without waiting for the next nightly run. Used by the "Scrape Now" button — doubles as a config test and an ad-hoc backfill trigger. Rate limit: 20/minute.
 
-Returns `{"status": "success", "price": 487000.0}`, or 422 if the saved config is missing/the fetch fails.
+Returns `{"status": "success", "price": 487000.0}`, or 422 if the saved config is missing, the fetch fails or the price cannot be saved.
 
 ---
 
@@ -4953,17 +4955,35 @@ Returns `422` if `csv_text` is longer than 500,000 characters or has more than 1
 
 ### `GET /api/accounts/{id}/price-history/at-date?date=`
 
-Looks up the resolved unit price for `date` from `account_price_history` (`accounts.account_scraper_engine.price_as_of` — most recent row on or before `date`), with no side effects. Used by the Pay In and Admin Fee modals to auto-fill the Unit Price field whenever the date changes, so the operator sees a real number to accept or override rather than a blank "optional override" field. House/Pension-only; 400 otherwise. Rate limit: 60/minute.
+Looks up the resolved unit price for `date` from `account_price_history` (`db.database.get_price_as_of` — most recent row on or before `date`), with no side effects. Used by the Pay In modal for its latest-price value preview, and by the Pay In and Admin Fee modals to auto-fill the Unit Price field whenever the date changes, so the operator sees a real number to accept or override rather than a blank "optional override" field. House/Pension-only; 400 otherwise. Rate limit: 60/minute.
 
-**Response:** `{ "status": "success", "price": 1.6 }` (or `"price": null` if no price history exists on/before that date).
+**Response:** `{ "status": "success", "price": 1.6, "price_date": "2026-06-26" }`. `price_date` is the date of the row used; both fields are `null` if no price history exists on/before `date`.
 
 ---
 
 ### `GET /api/accounts/{id}/pension/units-as-of?date=`
 
-Returns the Pension account's synthetic-ticker units held as of `date` (`accounts.accounts_engine.pension_units_as_of` — the same ledger lookup `POST .../pension/fee` itself uses internally for `units_before`), with no side effects. Used by the Admin Fee modal to show "Units currently held" and compute the live units-removed/cost preview before saving. Pension-only; 400 otherwise. Rate limit: 60/minute.
+Returns the Pension account's synthetic-ticker units held as of `date` (`accounts.accounts_engine.pension_units_as_of` — the same ledger lookup `POST .../pension/fee` itself uses internally for `units_before`), with no side effects. Used by the Admin Fee modal to show "Units currently held" and compute the live units-removed/cost preview before saving, and by the Pay In modal (with today's date) for its new-total preview. Pension-only; 400 otherwise. Rate limit: 60/minute.
 
 **Response:** `{ "status": "success", "units": 1000.0 }`.
+
+---
+
+### `GET /api/accounts/{id}/pension/contribution-date?amount=&total_units=`
+
+Finds the date whose stored unit price turns `amount` into the units behind the provider's total (`accounts.accounts_engine.find_pension_contribution_date`), with no side effects. Used by the Pay In modal's "Find Date" button. Pension-only; 400 otherwise, 404 for an unknown account. Rate limit: 60/minute.
+
+* Both parameters must be finite and above zero. `total_units` is the provider's current figure, so it is compared with all units held today plus `amount / price`.
+* The prices tried are those dated after the latest recorded `Buy` (the opening balance included) up to today. Consecutive price rows with the same price form one candidate.
+* A candidate matches within 0.01 units. Matches are ordered by closeness to `expected_date` when there is one, otherwise by date. With no match, the 3 candidates nearest in units are returned.
+
+**Response:**
+```json
+{ "status": "success", "matched": true, "candidates": [{ "date": "2026-06-26", "last_date": "2026-06-28", "unit_price": 1.6, "units": 312.5, "total_units": 1312.5, "difference": 0.0 }], "implied_price": 1.6, "expected_date": "2026-06-27", "fee_due_date": null }
+```
+`date`/`last_date` are the first and last day of the candidate, `total_units` the units held today plus `units`, and `difference` that total minus `total_units` as supplied. `implied_price` is `amount` divided by the units the supplied total adds. `expected_date` is the last recorded Pay In (opening balance excluded) plus the median gap between the last 12 recorded dates, `null` with fewer than two. `fee_due_date` is the same estimate for Admin Fees, returned only once today is within the usual spread of those gaps before it or later, otherwise `null`.
+
+Returns 422 for a parameter that is not finite and above zero, a `total_units` not above the units already recorded, or no stored prices after the latest `Buy`.
 
 ---
 

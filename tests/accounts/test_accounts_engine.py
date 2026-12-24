@@ -2740,3 +2740,120 @@ def test_ledger_skips_the_profile_name_lookup_when_asked_for_valuation_only():
         accounts_engine._ledger_for_account(aid, as_of_date="2026-01-06", with_names=False)
         lookup.assert_not_called()
         assert accounts_engine._ledger_for_account(aid)[0]["ZZNONAME2"]["company_name"] == "X"
+
+
+def _pension_with_history(name: str, prices: dict, pay_ins=(), fees=(), opening=("2026-01-01", 10000.0)):
+    from db.database import add_price_history
+    aid = create_account(name, "GBP", account_type="Pension")
+    accounts_engine.record_pension_contribution(aid, opening[0], opening[1], unit_price=1.0)
+    for day in pay_ins:
+        accounts_engine.record_pension_contribution(aid, day, 1000.0, unit_price=1.0)
+    for day in fees:
+        accounts_engine.record_pension_fee(aid, day, units_removed=10.0, unit_price=1.0)
+    for day, price in prices.items():
+        add_price_history(aid, day, price, source="scrape")
+    return aid
+
+
+@pytest.fixture
+def pension_today():
+    from datetime import datetime as real_datetime
+
+    class _Clock(real_datetime):
+        current = "2026-06-28"
+
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime.fromisoformat(cls.current).replace(tzinfo=tz)
+
+    with patch.object(accounts_engine, "datetime", _Clock):
+        yield _Clock
+
+
+@pytest.mark.db
+def test_find_pension_contribution_date_matches_the_provider_total(pension_today):
+    aid = _pension_with_history("PayInExact", {
+        "2026-06-22": 1.25, "2026-06-23": 1.3, "2026-06-24": 1.35,
+    })
+    result = accounts_engine.find_pension_contribution_date(aid, 1000.0, round(10000 + 1000 / 1.3, 4))
+    assert result["matched"] is True
+    assert [c["date"] for c in result["candidates"]] == ["2026-06-23"]
+    assert result["candidates"][0]["unit_price"] == 1.3
+
+
+@pytest.mark.db
+def test_find_pension_contribution_date_counts_a_fee_taken_after_the_pay_in(pension_today):
+    """The provider's total already reflects a fee dated after the pay-in, so the base is today's units."""
+    aid = _pension_with_history("PayInLaterFee", {"2026-06-20": 1.5, "2026-06-24": 1.6}, fees=["2026-06-25"])
+    result = accounts_engine.find_pension_contribution_date(aid, 1000.0, round(9990 + 1000 / 1.5, 4))
+    assert result["matched"] is True
+    assert result["candidates"][0]["date"] == "2026-06-20"
+
+
+@pytest.mark.db
+def test_find_pension_contribution_date_joins_a_run_of_equal_prices(pension_today):
+    aid = _pension_with_history("PayInRun", {
+        "2026-06-19": 1.5, "2026-06-20": 1.5, "2026-06-21": 1.5, "2026-06-22": 1.6,
+    })
+    result = accounts_engine.find_pension_contribution_date(aid, 1000.0, round(10000 + 1000 / 1.5, 4))
+    assert [(c["date"], c["last_date"]) for c in result["candidates"]] == [("2026-06-19", "2026-06-21")]
+
+
+@pytest.mark.db
+def test_find_pension_contribution_date_ranks_repeats_by_the_recorded_pay_in_rhythm(pension_today):
+    """Pay-ins every 20 days, so the next is due 2026-06-20: no calendar day is assumed."""
+    aid = _pension_with_history(
+        "PayInRhythm",
+        {"2026-06-02": 1.5, "2026-06-10": 1.7, "2026-06-19": 1.5, "2026-06-22": 1.6},
+        pay_ins=["2026-04-21", "2026-05-11", "2026-05-31"],
+    )
+    result = accounts_engine.find_pension_contribution_date(aid, 1000.0, round(13000 + 1000 / 1.5, 4))
+    assert result["expected_date"] == "2026-06-20"
+    assert [c["date"] for c in result["candidates"]] == ["2026-06-19", "2026-06-02"]
+
+
+def test_next_expected_date_counts_same_day_records_once():
+    days = ["2026-01-05", "2026-01-05", "2026-02-05", "2026-02-05", "2026-03-05", "2026-03-05"]
+    assert accounts_engine._next_expected_date(days)[0].isoformat() == "2026-04-04"
+
+
+@pytest.mark.db
+def test_find_pension_contribution_date_offers_the_nearest_when_nothing_matches(pension_today):
+    aid = _pension_with_history("PayInNone", {
+        "2026-06-19": 1.5, "2026-06-20": 1.6, "2026-06-21": 1.7, "2026-06-22": 1.8,
+    })
+    result = accounts_engine.find_pension_contribution_date(aid, 1000.0, round(10000 + 1000 / 1.61, 4))
+    assert result["matched"] is False
+    assert [c["date"] for c in result["candidates"]] == ["2026-06-20", "2026-06-21", "2026-06-19"]
+    assert result["implied_price"] == pytest.approx(1.61, abs=1e-4)
+
+
+@pytest.mark.db
+def test_find_pension_contribution_date_flags_a_fee_due_by_the_recorded_rhythm(pension_today):
+    fees = ["2026-02-25", "2026-03-11", "2026-04-11", "2026-05-11", "2026-06-11"]
+    aid = _pension_with_history("PayInFeeDue", {"2026-06-20": 1.5}, fees=fees)
+    total = round(9950 + 1000 / 1.5, 4)
+    assert accounts_engine.find_pension_contribution_date(aid, 1000.0, total)["fee_due_date"] is None
+    pension_today.current = "2026-07-12"
+    assert accounts_engine.find_pension_contribution_date(aid, 1000.0, total)["fee_due_date"] == "2026-07-11"
+
+
+@pytest.mark.db
+def test_find_pension_contribution_date_rejects_a_total_already_held(pension_today):
+    aid = _pension_with_history("PayInAlreadyHeld", {"2026-06-20": 1.5})
+    assert "already recorded" in accounts_engine.find_pension_contribution_date(aid, 1000.0, 10000.0)["error"]
+
+
+@pytest.mark.db
+def test_account_scraper_job_repeat_with_same_price_is_silent():
+    from scheduling import scheduler_jobs
+    from db.database import update_account
+    aid = create_account("ScraperRepeatAcc", "GBP", account_type="Pension")
+    update_account(aid, scraper_url="https://example.test/x.html", scraper_selector="#p")
+    with patch.object(scheduler_jobs, "log_sched_notification") as notify, \
+            patch.object(scheduler_jobs, "resnapshot_account") as resnapshot:
+        for price in ("1.5", "1.5", "1.6"):
+            with patch("accounts.account_scraper_engine._fetch_body", return_value=f'<div id="p">{price}</div>'):
+                scheduler_jobs._run_account_scraper_job(aid)
+    assert notify.call_count == 2
+    assert resnapshot.call_count == 2

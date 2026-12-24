@@ -23,8 +23,18 @@
         </div>
         <div class="flex-gap-15">
             <div class="form-group">
-                <label for="scraper-time"><abbr title="The time of day (in your local timezone) the scraper runs automatically once a day.">Daily Run Time</abbr></label>
+                <label for="scraper-time"><abbr title="The time of day (in your local timezone) the scraper runs. With a repeat interval, runs are spaced from this time around the clock.">Run Time</abbr></label>
                 <input type="time" id="scraper-time" value="02:00">
+            </div>
+            <div class="form-group">
+                <label for="scraper-interval"><abbr title="How often the scraper runs. One price is kept per day, so a later run replaces that day's earlier price.">Repeat</abbr></label>
+                <select id="scraper-interval">
+                    <option value="">Once a day</option>
+                    <option value="1">Every hour</option>
+                    {% for hours in [2, 3, 4, 6, 8, 12] %}
+                    <option value="{{ hours }}">Every {{ hours }} hours</option>
+                    {% endfor %}
+                </select>
             </div>
             <div class="form-group d-flex align-items-end">
                 <div class="form-check">

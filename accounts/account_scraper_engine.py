@@ -102,7 +102,8 @@ def run_scrape_for_account(account_id: int) -> dict:
     if result["status"] != "success":
         return result
     today = datetime.now(timezone.utc).date().isoformat()
-    add_price_history(account_id, today, result["price"], source="scrape")
+    if not add_price_history(account_id, today, result["price"], source="scrape"):
+        return {"status": "error", "message": "The scraped price could not be saved."}
     return result
 
 

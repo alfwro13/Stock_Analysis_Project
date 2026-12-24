@@ -11,6 +11,7 @@ function openScraperModal(accountId, accountObj) {
     headersInput.value = '';
     headersInput.placeholder = acc && acc.scraper_headers_set ? 'Saved headers are kept — leave blank to keep, {} to clear' : '{}';
     document.getElementById('scraper-time').value = acc ? (acc.scrape_time || '02:00') : '02:00';
+    document.getElementById('scraper-interval').value = (acc && acc.scrape_interval_hours) || '';
     document.getElementById('scraper-enabled').checked = !!(acc && acc.scraper_enabled);
     document.getElementById('scraper-csv').value = '';
     document.getElementById('scraper-config-status').innerHTML = '';
@@ -77,6 +78,7 @@ async function saveScraperConfig() {
                 scraper_selector: selector,
                 scraper_headers: headers,
                 scrape_time: document.getElementById('scraper-time').value || '02:00',
+                scrape_interval_hours: Number(document.getElementById('scraper-interval').value) || null,
                 scraper_enabled: document.getElementById('scraper-enabled').checked,
             }),
         });

@@ -13,12 +13,18 @@
         </div>
         <div class="form-group">
             <label for="pension-contrib-amount">Amount Paid In ({{ account.currency }})</label>
-            <input type="number" id="pension-contrib-amount" step="0.01" oninput="_updatePensionContribPreview()">
+            <input type="number" id="pension-contrib-amount" step="0.01" oninput="_clearPensionDateSearch(); _updatePensionContribPreview()">
         </div>
         <div class="form-group">
             <label for="pension-contrib-price"><abbr title="Auto-resolved from price history for the date above — editable if you need to override it.">Unit Price</abbr></label>
             <input type="number" id="pension-contrib-price" step="0.0001" oninput="_updatePensionContribPreview()">
         </div>
+        <div class="form-group">
+            <label for="pension-contrib-total-units"><abbr title="Optional. The total units your provider shows after this Pay In; Find Date uses it with the amount to work out the date and unit price.">Total Units Shown by Provider</abbr></label>
+            <input type="number" id="pension-contrib-total-units" step="0.0001" oninput="_clearPensionDateSearch()">
+        </div>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="findPensionContribDate()">Find Date</button>
+        <div id="pension-contrib-search" class="status-msg-sm mb-2"></div>
         <div id="pension-contrib-preview" class="status-msg-sm text-accent-cyan mb-2"></div>
         <div id="pension-contrib-status" class="status-msg-sm"></div>
       </div>
