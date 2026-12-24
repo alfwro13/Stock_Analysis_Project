@@ -2177,6 +2177,29 @@ def test_tickers_needing_refresh_bootstraps_missing_ticker_even_when_market_clos
 
 
 @pytest.mark.db
+@pytest.mark.parametrize("state", ["closed", "open"])
+def test_tickers_needing_refresh_takes_a_fund_whose_history_is_newer_than_its_quote(monkeypatch, tmp_path, state):
+    import os
+    import time
+
+    # A fund's NAV lands in the stored history in the evening, after the last quote refresh of its exchange's session.
+    monkeypatch.setattr(accounts_engine.market_session_helpers, "get_exchange_session_state", lambda exchange: state)
+    monkeypatch.setattr(accounts_engine.market_session_helpers, "is_ticker_quote_settled", lambda *args: False)
+    monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
+    quoted_at = time.time() - 40000
+    tickers = ["0P0ZZNEWER.L", "0P0ZZOLDER.L", "0P0ZZNOFILE.L", "ZZSHARE.L"]
+    for ticker in tickers:
+        _seed_market_pulse(ticker, 100.0, quoted_at)
+    for ticker, offset in (("0P0ZZNEWER.L", 60), ("0P0ZZOLDER.L", -60), ("ZZSHARE.L", 60)):
+        path = tmp_path / f"{accounts_engine.safe_ticker_filename(ticker)}.parquet"
+        path.touch()
+        os.utime(path, (quoted_at + offset, quoted_at + offset))
+
+    assert accounts_engine.tickers_needing_refresh(tickers, 60) == ["0P0ZZNEWER.L"]
+    assert accounts_engine.tickers_needing_refresh(tickers, 60, extended_hours_only=True) == []
+
+
+@pytest.mark.db
 def test_tickers_needing_refresh_evaluates_settlement_once_per_exchange(monkeypatch):
     import time
 

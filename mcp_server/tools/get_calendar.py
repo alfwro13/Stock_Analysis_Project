@@ -7,7 +7,7 @@ from pydantic import Field
 from config import load_config
 from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MCP_CALENDAR_MAX_DAYS, MCP_CALENDAR_MAX_ROWS
 from db.helpers import get_ex_dividend_dates, get_next_earnings_dates, get_upcoming_macro_events, parse_utc_epoch
-from macro.macro_actuals_engine import has_actual_source
+from macro.macro_actuals_engine import actual_due_at, has_actual_source
 from scheduling.scheduler_engine import get_all_job_last_runs, job_label
 from time_engine import exchange_tz, get_user_tz, now_local, parse_stored_utc
 from utils import is_iso_date
@@ -115,7 +115,7 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
                 missing.append(line)
     now = datetime.now(timezone.utc)
     awaiting = [
-        (f"{e['event_name']} ({e['event_date'][:10]})", e["event_date"]) for e in result["events"]
+        (f"{e['event_name']} ({e['event_date'][:10]})", actual_due_at(e["currency"], e["event_name"], released).strftime(_STAMP)) for e in result["events"]
         if (released := parse_stored_utc(e["event_date"])) and released <= now
         and e["actual_val"] is None and e["actual_text"] is None and has_actual_source(e["currency"], e["event_name"])
     ]

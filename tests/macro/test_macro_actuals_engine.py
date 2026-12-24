@@ -26,7 +26,7 @@ from data_sources.gate import ProviderGate
 from data_sources.types import Dataset
 from db.database import get_connection
 from macro.macro_actuals_engine import (
-    ACTUAL_SOURCES, LSEDATA_COUNTRIES, LSEDATA_EVENTS, _load_actual_series, _series_as_of, fill_released_actuals, has_actual_source, resolve_actual,
+    ACTUAL_SOURCES, LSEDATA_COUNTRIES, LSEDATA_EVENTS, _load_actual_series, _series_as_of, actual_due_at, fill_released_actuals, has_actual_source, resolve_actual,
 )
 from macro.macro_calendar_engine import upsert_calendar_events
 from tests.data_sources.test_lsedata import KEY, LIMITS
@@ -284,6 +284,19 @@ class TestResolveActual:
     def test_the_bank_rate_is_the_value_on_the_decision_day(self):
         spec = _spec("GBP", "Official Bank Rate")
         assert resolve_actual(spec, _utc(2026, 11, 5, 12), {"IUDBEDR": {date(2026, 11, 4): 3.75, date(2026, 11, 5): 4.0}}) == 4.0
+
+    @pytest.mark.parametrize("released, due", [
+        (_utc(2026, 12, 17, 12), _utc(2026, 12, 18, 14)),
+        (_utc(2026, 7, 30, 11), _utc(2026, 7, 31, 13)),
+        (_utc(2026, 12, 18, 12), _utc(2026, 12, 21, 14)),
+        (_utc(2026, 12, 24, 12), _utc(2026, 12, 29, 14)),
+    ])
+    def test_the_bank_rate_is_due_on_the_next_london_working_day(self, released, due):
+        assert actual_due_at("GBP", "Official Bank Rate", released) == due
+
+    def test_any_other_actual_is_due_at_its_release(self):
+        for key in (("USD", "Federal Funds Rate"), ("GBP", "CPI y/y"), ("USD", "ISM Services PMI")):
+            assert actual_due_at(*key, _utc(2026, 12, 17, 12)) == _utc(2026, 12, 17, 12)
 
     def test_has_actual_source_names_the_sourced_events_only(self):
         for key in (("USD", "CPI y/y"), ("GBP", "CPI y/y"), ("USD", "PPI m/m"), ("USD", "Final GDP q/q"), ("GBP", "GDP m/m"), ("GBP", "Claimant Count Change")):

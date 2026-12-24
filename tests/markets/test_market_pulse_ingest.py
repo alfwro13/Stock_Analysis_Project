@@ -290,6 +290,24 @@ class TestFundPricedFromDailyNav:
         assert set(daily_dfs) == {MUTUAL_FUND, NORMAL_TICKER}
         mock_intraday.assert_called_once_with([NORMAL_TICKER], period="2d", interval="2m", prepost=True)
 
+    @pytest.mark.parametrize("stored_ends, expected", [(1, 291.04), (0, 285.97), (-1, 285.97)])
+    def test_fund_is_priced_from_its_stored_history_only_when_that_ends_later(self, stored_ends, expected):
+        """Yahoo's answer is cached for hours, so it can lack a NAV the nightly download has stored."""
+        answer = _flat_daily_df([279.28, 285.97])
+        stored = pd.Series([285.97, 291.04], index=answer.index + timedelta(days=stored_ends))
+        p1, p2 = _pulse_patches(MUTUAL_FUND, answer, pd.DataFrame())
+        with p1, p2, patch("markets.market_pulse_write.get_mutual_fund_tickers", return_value={MUTUAL_FUND}), \
+             patch("helpers.price_history_helpers.load_daily_close", return_value=stored):
+            _mw.fetch_and_save_pulse([MUTUAL_FUND])
+        assert _read_cache(MUTUAL_FUND)["price"] == pytest.approx(expected)
+
+    def test_a_fund_without_a_yahoo_answer_is_not_priced_from_its_stored_history(self):
+        with patch("markets.market_pulse_write.yahoo_engine.get_price_history", return_value={}), \
+             patch("markets.market_pulse_write.get_mutual_fund_tickers", return_value={MUTUAL_FUND}), \
+             patch("helpers.price_history_helpers.load_daily_close") as stored:
+            assert _mw._download_frames([MUTUAL_FUND])[0] == {}
+        stored.assert_not_called()
+
     def test_download_frames_empty_input(self):
         assert _mw._download_frames([]) == ({}, {}, set())
 

@@ -422,6 +422,20 @@ class TestMacroEvents:
         assert any(m.startswith("The actual is not stored yet") and f"Unemployment Rate ({_day(-1)})" in m for m in data["missing"])
         assert not any(m.startswith("The actual is not stored yet") for m in data["expected"])
 
+    @pytest.mark.parametrize("due, listed, other", [(_at(1), "expected", "missing"), (_at(-1, 15), "missing", "expected")])
+    def test_an_actual_its_source_publishes_later_is_a_fault_only_after_a_run_past_that_time(self, mcp_client, calendar, monkeypatch, due, listed, other):
+        conn = get_connection()
+        try:
+            _event(conn, "zz-bank", _at(-1), "Official Bank Rate", currency="GBP", forecast=4.0, previous=4.0)
+            conn.commit()
+        finally:
+            conn.close()
+        _filled(_at(-1, 16))
+        monkeypatch.setattr("mcp_server.tools.get_calendar.actual_due_at", lambda *_: datetime.strptime(due, _STAMP).replace(tzinfo=timezone.utc))
+        data = _calendar(mcp_client)
+        assert any(m.startswith("The actual is not stored yet") and "Official Bank Rate" in m for m in data[listed])
+        assert not any(m.startswith("The actual is not stored yet") for m in data[other])
+
     def test_released_events_are_split_by_the_last_fill_run(self, mcp_client, calendar):
         conn = get_connection()
         try:

@@ -3,6 +3,7 @@ import csv
 import io
 import json
 import logging
+import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -26,7 +27,7 @@ from db.database import get_connection
 from backtesting.fx_conversion_helpers import cached_fx_close, fx_level_on
 from helpers.portfolio_service import get_rate_to_base
 from helpers.read_failure_helpers import note_read_failure
-from utils import csv_safe_cell, has_cached_fundamentals, is_excluded_from_yahoo_fetch, listing_name, normalize_ticker, ignored_tickers_set, safe_ticker_filename
+from utils import contained_ticker_path, csv_safe_cell, has_cached_fundamentals, is_excluded_from_yahoo_fetch, listing_name, normalize_ticker, ignored_tickers_set, safe_ticker_filename
 from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
@@ -911,6 +912,16 @@ def held_tickers_lightweight() -> list:
     return [t for t in tickers if normalize_ticker(t) not in ignored]
 
 
+def _funds_with_newer_history(tickers: list, quoted_at: dict) -> list:
+    """Mutual funds whose stored daily history was written after their cached quote: a NAV published after the close reaches the history first, and no session of the fund's exchange brings the quote up to it."""
+    newer = []
+    for ticker in sorted(get_mutual_fund_tickers([t for t in tickers if t in quoted_at])):
+        path = contained_ticker_path(HISTORICAL_DIR, ticker, ".parquet")
+        if path and os.path.exists(path) and os.path.getmtime(path) > quoted_at[ticker]:
+            newer.append(ticker)
+    return newer
+
+
 def tickers_needing_refresh(tickers: list, refresh_rate: int, extended_hours_only: bool = False) -> list:
     """Held tickers whose market_pulse_cache row is older than refresh_rate seconds, while
     either of the two markets this app tracks (`GET /api/system/market-status`'s own scope —
@@ -920,7 +931,8 @@ def tickers_needing_refresh(tickers: list, refresh_rate: int, extended_hours_onl
     since the market shut, but that reasoning doesn't apply to a genuinely missing row (a restart
     or maintenance-prune gap, or a newly-bought ticker) — without this bootstrap exception a ticker
     with no row stays permanently unrecoverable for the rest of a closure, since normal polling
-    would never trigger a fetch to create the first row.
+    would never trigger a fetch to create the first row. A mutual fund whose stored history is
+    newer than its quote is due at any hour too (_funds_with_newer_history()).
 
     An already-cached (non-missing) ticker is additionally gated on
     market_session_helpers.is_ticker_quote_settled() — the shared per-ticker exchange resolution +
@@ -959,10 +971,11 @@ def tickers_needing_refresh(tickers: list, refresh_rate: int, extended_hours_onl
             conn.close()
 
     missing = [t for t in tickers if t not in cache_map]
+    newer_nav = [] if extended_hours_only else _funds_with_newer_history(tickers, cache_map)
     lse_state = market_session_helpers.get_exchange_session_state("LSE")
     nyse_state = market_session_helpers.get_exchange_session_state("NYSE")
     if lse_state == "closed" and nyse_state == "closed":
-        return [] if extended_hours_only else missing
+        return [] if extended_hours_only else missing + newer_nav
 
     now = time.time()
     registry_exchange_map = market_session_helpers.build_registry_exchange_map()
@@ -972,6 +985,9 @@ def tickers_needing_refresh(tickers: list, refresh_rate: int, extended_hours_onl
     extended_memo: dict = {}
     stale = []
     for t in tickers:
+        if t in newer_nav:
+            stale.append(t)
+            continue
         if t in cache_map and now - cache_map[t] <= refresh_rate:
             continue
         if extended_hours_only:
