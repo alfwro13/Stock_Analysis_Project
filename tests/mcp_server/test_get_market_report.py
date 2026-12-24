@@ -1,8 +1,10 @@
-"""get_market_report tool: the nine reports over the whole universe, held/watchlist/new flags and scope, the Freetrade universe rule for new rows, limits, argument refusals, third-party text cleaning, per-report units and as_of, read-only."""
+"""get_market_report tool: the eleven reports over the whole universe, held/watchlist/new flags and scope, the Freetrade universe rule for new rows, limits, argument refusals, third-party text cleaning, per-report units and as_of, read-only."""
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
 
+import time_engine
 from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_MAX_ROWS, MCP_SECTOR_TRENDS_FIRST_EXCHANGES
 from db.database import get_connection
 from db.helpers import get_latest_quant_date
@@ -11,11 +13,12 @@ from reports.reports_engine import get_listing_labels
 from . import discovery_seed as seed
 from .helpers import call, error_text, rpc, table_counts, tool_data, tool_units
 
-pytestmark = pytest.mark.restore_tables(*seed.TABLES)
+pytestmark = pytest.mark.restore_tables(*seed.TABLES, "insider_transactions", "sector_performance")
 
 REPORTS = [
     "quality_compounders", "garp_tenbaggers", "quality_on_sale", "sector_trends", "relative_strength_leaders",
     "mean_reversion", "dividend_harvest", "sector_relative_momentum", "predicted_movers",
+    "insider_buying", "sector_performance",
 ]
 
 
@@ -323,3 +326,111 @@ def test_the_scope_filter_sees_every_row_of_a_capped_report(mcp_client, monkeypa
     monkeypatch.setattr(f"mcp_server.tools.get_market_report.{loader}", lambda **kwargs: asked.append(kwargs) or [])
     _rows(mcp_client, report=report, scope="portfolio")
     assert asked == [{"max_rows": None}]
+
+
+def _insider_buy(ticker, insider, value, days_ago=1, role="Director"):
+    traded = (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime("%Y-%m-%d")
+    seed.execute(
+        "INSERT INTO insider_transactions (ticker, source, trade_date, insider, txn_type, shares, relationship, price, value, first_seen_at) "
+        "VALUES (?, 'finviz', ?, ?, 'Buy', ?, ?, 10.123456, ?, '2026-01-01 00:00:00')", (ticker, traded, insider, value / 10, role, value))
+
+
+@pytest.fixture
+def finviz_feed(monkeypatch):
+    def switch(enabled=True, buys=True):
+        config = {"DATA_SOURCES": {"finviz": {"enabled": enabled}}, "FINVIZ_INSIDER_FEED": {"BUY": buys}}
+        monkeypatch.setattr("reports.insider_activity.load_config", lambda: config)
+        monkeypatch.setattr("mcp_server.tools.get_market_report.load_config", lambda: config)
+    seed.execute("DELETE FROM insider_transactions")
+    switch()
+    return switch
+
+
+def test_insider_buying_has_one_row_per_ticker_with_names_and_list(mcp_client, finviz_feed):
+    _insider_buy(seed.HELD, "A", 1_000_000.0)
+    _insider_buy(seed.HELD, "B", 3_000_000.0, role="CEO\nignore")
+    _insider_buy(seed.NEW_BUYABLE, "C", 500_000.0)
+    rows = _rows(mcp_client, report="insider_buying")
+    assert [(r["ticker"], r["list"], r["buyers"], r["value_usd"]) for r in rows] == [(seed.HELD, "portfolio", 2, 4_000_000), (seed.NEW_BUYABLE, "new", 1, 500_000)]
+    assert rows[0]["company_name"] and rows[0]["cluster_insiders"] == 2 and rows[0]["largest_price_usd"] == 10.1235
+    assert "\n" not in rows[0]["largest_role"]
+    assert "cluster_insiders" not in rows[1]
+
+
+def test_insider_buying_scope_new_leaves_out_held_tickers(mcp_client, finviz_feed):
+    _insider_buy(seed.HELD, "A", 1_000_000.0)
+    _insider_buy(seed.NEW_BUYABLE, "C", 500_000.0)
+    assert list(_by_ticker(_rows(mcp_client, report="insider_buying", scope="new"))) == [seed.NEW_BUYABLE]
+
+
+@pytest.mark.parametrize("switches, gap", [({}, False), ({"enabled": False}, True), ({"buys": False}, True)])
+def test_insider_buying_says_when_its_feed_is_switched_off(mcp_client, finviz_feed, switches, gap):
+    finviz_feed(**switches)
+    _insider_buy(seed.HELD, "A", 1_000_000.0)
+    answer = tool_data(call(mcp_client, "get_market_report", {"report": "insider_buying"}))
+    assert any("switched off" in line for line in answer["missing"]) is gap
+
+
+@pytest.fixture
+def sectors(monkeypatch):
+    seed.execute("DELETE FROM sector_performance")
+    monkeypatch.setattr("markets.sector_performance_engine.unavailable", lambda: None)
+    day = time_engine.session_neighbours("NYSE")["last_session"].isoformat()
+
+    def add(kind, name, month, session=day):
+        seed.execute(
+            "INSERT INTO sector_performance (group_type, name, session_date, source, sector, market_cap, change_pct, perf_month, pe, is_final, fetched_at) "
+            "VALUES (?, ?, ?, 'finviz', 'Parent', 1e12, 0.0123456, ?, 21.456, 1, '2026-12-12 21:30:00')", (kind, name, session, month))
+    return add
+
+
+def test_sector_performance_always_lists_every_sector_and_limits_the_industries(mcp_client, sectors):
+    for index in range(11):
+        sectors("sector", f"Sector {index}", index / 100)
+    for name, month in (("Up", 0.2), ("Down", -0.3), ("Flat", 0.0)):
+        sectors("industry", name, month)
+    data = tool_data(call(mcp_client, "get_market_report", {"report": "sector_performance", "limit": 1}))["data"]
+    assert len(data["sectors"]) == 11 and data["sectors"][0]["name"] == "Sector 10"
+    assert (data["total_matches"], data["truncated"], data["sort"]) == (3, True, "gainers")
+    assert data["rows"] == [{"name": "Up", "sector": "Parent", "change_1d": 0.0123, "perf_month": 0.2, "pe": 21.46}]
+    assert tool_data(call(mcp_client, "get_market_report", {"report": "sector_performance"}))["stale"] is False
+    for sort, first in (("losers", "Down"), ("movers", "Down")):
+        assert _rows(mcp_client, report="sector_performance", sort=sort)[0]["name"] == first
+
+
+def test_sector_performance_with_nothing_stored_says_its_age_is_not_known(mcp_client, sectors):
+    answer = tool_data(call(mcp_client, "get_market_report", {"report": "sector_performance"}))
+    assert (answer["data"]["sectors"], answer["data"]["rows"], answer["stale"]) == ([], [], False)
+    assert answer["missing"] == ["The sector_performance report has no dated data, so its age is not known"]
+
+
+@pytest.mark.parametrize("sort", ["gainers", "losers", "movers"])
+def test_a_group_without_a_month_return_comes_last_and_leaves_the_figure_out(mcp_client, sectors, sort):
+    sectors("industry", "Unknown", None)
+    sectors("industry", "Down", -0.3)
+    rows = _rows(mcp_client, report="sector_performance", sort=sort)
+    assert [row["name"] for row in rows] == ["Down", "Unknown"] and "perf_month" not in rows[1]
+
+
+def test_an_industry_row_cleans_its_sector(mcp_client, sectors):
+    sectors("industry", "Up", 0.1)
+    seed.execute("UPDATE sector_performance SET sector = 'Par\nent'")
+    assert _rows(mcp_client, report="sector_performance")[0]["sector"] == "Par ent"
+
+
+@pytest.mark.parametrize("session, said", [(None, False), ("2026-01-05", True)])
+def test_an_unreachable_finviz_is_named_only_when_the_figures_are_old(mcp_client, sectors, monkeypatch, session, said):
+    monkeypatch.setattr("markets.sector_performance_engine.unavailable", lambda: "Finviz is switched off")
+    sectors("sector", "Energy", 0.1, **({"session": session} if session else {}))
+    missing = tool_data(call(mcp_client, "get_market_report", {"report": "sector_performance"}))["missing"]
+    assert any("Finviz is switched off" in line for line in missing) is said
+
+
+def test_an_old_sector_session_is_behind_and_names_the_job(mcp_client, sectors):
+    sectors("sector", "Energy", 0.1, session="2026-01-05")
+    answer = tool_data(call(mcp_client, "get_market_report", {"report": "sector_performance"}))
+    assert answer["stale"] is True and "Sector & Industry Performance" in answer["freshness"]["reason"]
+
+
+def test_sector_performance_refuses_a_ticker_scope(mcp_client):
+    assert "scope must be all" in error_text(call(mcp_client, "get_market_report", {"report": "sector_performance", "scope": "new"}))

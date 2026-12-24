@@ -54,7 +54,7 @@ def explain_alert(
         f"2. Call get_alerts({lookup}{'' if alert_id is not None else f', days={MCP_ALERTS_MAX_DAYS}'}) for the alert's type, time and full text"
         f"{'' if ticker is None else ', and the Trap Monitor phase'}.\n"
         f"{ticker_steps}"
-        f'4. Call get_ticker_snapshot(ticker="{snapshot}") for the price, trend, technicals, ML Confidence and position_targets behind the alert.\n'
+        f'4. Call get_ticker_snapshot(ticker="{snapshot}") for the price, trend, technicals, ML Confidence and position_targets behind the alert. For an Insider, AnalystAction or Earnings alert call it again with detail=["insider"], ["analyst"] or ["eps"] for the rows.\n'
         f'5. Call get_holdings(account="all", tickers=["{snapshot}"]) for my position in it (shares, market value, allocation_pct, gain; not_held means I hold none){market_wide} and get_market_regime() for the market backdrop.\n'
         f'6. Call get_news(ticker="{snapshot}") for events around the alert time.\n\n'
         "Then answer with these sections, in this order:\n"

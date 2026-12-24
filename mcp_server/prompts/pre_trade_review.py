@@ -40,7 +40,7 @@ def pre_trade_review(
         f"{GROUND_RULES}\n\n"
         "Do these steps in this order:\n"
         f"1. {policy_step()}\n"
-        f'2. Call get_ticker_snapshot(ticker="{ticker}") for price, trend, technicals, valuation, reverse DCF, forensic scores, ML confidence, Position Targets and next earnings. '
+        f'2. Call get_ticker_snapshot(ticker="{ticker}") for price, trend, technicals, valuation, reverse DCF, forensic scores, ML confidence, Position Targets, next earnings, insider trades, analyst changes and EPS surprises. '
         "If it says the ticker is unknown, tell me the dashboard does not track it and treat that evidence as missing.\n"
         f'3. Call get_holdings(account="{scope}", tickers=["{ticker}"]) for what I already hold of {ticker} (not_held means none).\n'
         f'4. Call get_xray(account="{scope}") for the total value of the holdings (portfolio_total_value) and the sector, currency, continent and concentration weights this trade would change.\n'

@@ -4410,6 +4410,22 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to clear impossible stock_signals values: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'insider_yahoo_bought_sold_types'")
+        if cursor.fetchone() is None:
+            renamed = 0
+            for stored, canonical in (("Bought", "Buy"), ("Sold", "Sale")):
+                renamed += cursor.execute(
+                    "UPDATE OR REPLACE insider_transactions SET txn_type = ? WHERE source = 'yahoo' AND txn_type = ?", (canonical, stored)
+                ).rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('insider_yahoo_bought_sold_types')")
+            conn.commit()
+            if renamed:
+                logger.info("[MIGRATION] Renamed the type of %d stored Yahoo insider trade(s) from Bought or Sold to Buy or Sale.", renamed)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to rename Yahoo insider trade types: %s", e)
+
+    try:
         from db.helpers import refresh_job_average_duration
         refresh_job_average_duration(cursor)
     except Exception as e:

@@ -1608,3 +1608,22 @@ def test_migrate_db_clears_unstamped_pulse_market_state_once():
         conn.execute("DELETE FROM market_pulse_cache WHERE ticker LIKE 'ZZPULSE%'")
         conn.commit()
         conn.close()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("insider_transactions", "data_migrations")
+def test_migrate_db_renames_yahoo_bought_and_sold_and_merges_a_trade_already_stored_as_buy():
+    conn = _conn()
+    try:
+        conn.execute("DELETE FROM data_migrations WHERE name = 'insider_yahoo_bought_sold_types'")
+        conn.execute("DELETE FROM insider_transactions")
+        conn.executemany(
+            "INSERT INTO insider_transactions (ticker, source, trade_date, insider, txn_type, shares, first_seen_at) VALUES ('ZZ.L', ?, '2026-12-01', ?, ?, 10, '2026-12-02 00:00:00')",
+            [("yahoo", "A", "Bought"), ("yahoo", "A", "Buy"), ("yahoo", "B", "Sold"), ("yahoo", "C", "Increase"), ("finviz", "D", "Bought")],
+        )
+        conn.commit()
+        db_schema.migrate_db(conn, conn.cursor())
+        rows = [tuple(r) for r in conn.execute("SELECT insider, txn_type FROM insider_transactions ORDER BY insider")]
+        assert rows == [("A", "Buy"), ("B", "Sale"), ("C", "Increase"), ("D", "Bought")]
+    finally:
+        conn.close()

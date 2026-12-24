@@ -6,12 +6,13 @@ from typing import Optional
 import pandas as pd
 
 from constants import ANALYST_ESTIMATES_REFRESH_DAYS, FUNDAMENTALS_MAX_AGE_DAYS
-from data_sources import finviz, router
+from data_sources import finviz, lsedata, router
 from data_sources.registry import ADAPTERS, ANALYST_ACTIONS_ORDER, market_of
 from data_sources.types import Dataset, Market
 from db import data_source_stores as stores
 from db import data_sources as store
 from helpers.cache_refresh_helpers import request_cache_refresh
+from helpers.fundamentals_helpers import earnings_surprise
 from time_engine import parse_stored_utc
 
 YAHOO = "yahoo"
@@ -80,6 +81,12 @@ def recent_actions(ticker: str, since_date: str) -> Optional[tuple[str, list[dic
     return source, stores.analyst_actions(ticker, source, since_date)
 
 
+def stored_actions(ticker: str, since_date: str) -> tuple[str, list[dict]]:
+    """recent_actions() from the stored rows only, never a fetch."""
+    source = preferred_source(ticker)
+    return source, stores.analyst_actions(ticker, source, since_date)
+
+
 def _raw(node) -> Optional[float]:
     value = node.get("raw") if isinstance(node, dict) else None
     return float(value) if isinstance(value, (int, float)) and math.isfinite(value) else None
@@ -136,16 +143,42 @@ def refresh_estimates(ticker: str, **params) -> Optional[bool]:
     return True
 
 
-def page_estimates(ticker: str) -> tuple[Optional[dict], bool]:
-    """(the stored estimates, None when missing or older than FUNDAMENTALS_MAX_AGE_DAYS; whether a background fetch is running), queueing that fetch when they are missing or due."""
+def current_estimates(ticker: str) -> Optional[dict]:
+    """The stored rating counts and quarters, None when missing or older than FUNDAMENTALS_MAX_AGE_DAYS; never a fetch."""
     stored = stores.analyst_estimates(ticker)
-    age = datetime.now(timezone.utc) - parse_stored_utc(stored["fetched_at"]) if stored else None
+    if stored is None or datetime.now(timezone.utc) - parse_stored_utc(stored["fetched_at"]) > timedelta(days=FUNDAMENTALS_MAX_AGE_DAYS):
+        return None
+    return stored
+
+
+def page_estimates(ticker: str) -> tuple[Optional[dict], bool]:
+    """(current_estimates(); whether a background fetch is running), queueing that fetch when they are missing or due."""
+    stored = current_estimates(ticker)
     refreshing = False
-    if age is None or age > timedelta(days=ANALYST_ESTIMATES_REFRESH_DAYS):
+    if stored is None or datetime.now(timezone.utc) - parse_stored_utc(stored["fetched_at"]) > timedelta(days=ANALYST_ESTIMATES_REFRESH_DAYS):
         refreshing = request_cache_refresh("analyst_estimates:" + ticker, lambda: refresh_estimates(ticker)) is not None
-    if age is not None and age > timedelta(days=FUNDAMENTALS_MAX_AGE_DAYS):
-        stored = None
     return stored, refreshing
+
+
+def other_source_reports(ticker: str, limit: int) -> tuple[Optional[str], list[dict]]:
+    """(source, its newest reported quarters, newest first) of the first source after Yahoo that has any; one source only, since each has its own EPS basis."""
+    for source in (finviz.SOURCE, lsedata.SOURCE):
+        reports = stores.earnings_history(ticker, limit, source)
+        if reports:
+            return source, reports
+    return None, []
+
+
+def reported_eps(ticker: str, estimates: Optional[dict], limit: int) -> tuple[Optional[str], list[dict]]:
+    """(source, [{quarter_end or report_date, eps_est, eps_act, surprise, currency}] newest first) in the source order of the Stock Detail EPS chart."""
+    quarters = [q for q in (estimates or {}).get("quarters", ()) if q["eps_act"] is not None]
+    if quarters:
+        source, rows = YAHOO, [("quarter_end", q["period_end"], q) for q in reversed(quarters[-limit:])]
+    else:
+        source, reports = other_source_reports(ticker, limit)
+        rows = [("report_date", r["report_date"], r) for r in reports]
+    return source, [{key: day, "eps_est": r["eps_est"], "eps_act": r["eps_act"], "surprise": earnings_surprise(r["eps_act"], r["eps_est"]), "currency": r["currency"]}
+                    for key, day, r in rows]
 
 
 def rating_text(action: dict) -> str:

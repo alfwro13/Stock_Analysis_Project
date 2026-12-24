@@ -38,6 +38,7 @@ These principles sit under the operator's own policy and above any single signal
 ## 6. A dip or a broken story
 
 - Before calling a fall a buying chance, separate a dip from a broken story: has quality, earnings, guidance or the reason for owning it changed? Use `get_changes` (`sections` only `big_moves`: the size of the move against the ticker's normal move), `get_news` and `get_ticker_snapshot`.
+- Weigh the snapshot's `insider_90d`, `analyst_90d` and `eps` as supporting evidence, never as the reason to trade. Several insiders buying with their own money after a fall is a good sign; sales are often tax or pay related and say little alone. Repeated EPS misses or a run of downgrades argue for a broken story. When one of them could change the verdict, call `get_ticker_snapshot` again with `detail` for its rows (who, when, at what price). Left out means nothing is stored, not that nothing happened.
 - Never average down only because the price is lower.
 
 ## 7. No news or hype chasing

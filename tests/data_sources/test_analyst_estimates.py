@@ -11,7 +11,7 @@ from data_sources.yahoo_engine import YahooEngine
 from db import data_source_stores as stores
 from db import data_sources as store
 
-pytestmark = pytest.mark.restore_tables("analyst_ratings", "eps_quarters")
+pytestmark = pytest.mark.restore_tables("analyst_ratings", "eps_quarters", "earnings_events")
 
 FETCH = "data_sources.yahoo_engine.yahoo_engine.get_analyst_estimates"
 TICKER = "ZZEST"
@@ -133,3 +133,47 @@ def test_the_page_fetches_missing_or_due_estimates_and_hides_old_ones(age_days, 
         stored, refreshing = analyst.page_estimates(TICKER)
     assert (stored is not None, refreshing) == (shown, queued)
     assert request.called is queued
+
+
+def _report(source, report_date, actual=1.1, estimate=1.0):
+    stores.save_earnings_events(TICKER, source, store.utc_stamp(datetime.now(timezone.utc)),
+                                [(report_date, None, None, None, estimate, actual, None, None, None, "USD")])
+
+
+@pytest.mark.parametrize("days_old,served", [(0, True), (ANALYST_ESTIMATES_REFRESH_DAYS + 1, True), (FUNDAMENTALS_MAX_AGE_DAYS + 1, False)])
+def test_current_estimates_serves_stored_rows_by_age_and_never_fetches(days_old, served):
+    seen = store.utc_stamp(datetime.now(timezone.utc) - timedelta(days=days_old))
+    stores.save_analyst_estimates(TICKER, seen, (1, 2, 3, 0, 0), [])
+    with patch.object(analyst, "request_cache_refresh", side_effect=AssertionError("must not fetch")):
+        assert (analyst.current_estimates(TICKER) is not None) is served
+
+
+def test_current_estimates_of_a_ticker_never_fetched():
+    assert analyst.current_estimates(TICKER) is None
+
+
+def test_other_source_reports_takes_one_source_finviz_first():
+    assert analyst.other_source_reports(TICKER, 4) == (None, [])
+    _report("lsedata", "2026-08-01")
+    assert analyst.other_source_reports(TICKER, 4)[0] == "lsedata"
+    _report("finviz", "2026-05-01")
+    source, reports = analyst.other_source_reports(TICKER, 4)
+    assert source == "finviz" and [r["report_date"] for r in reports] == ["2026-05-01"]
+
+
+def test_reported_eps_takes_yahoos_newest_reported_quarters():
+    _report("finviz", "2026-05-01")
+    quarters = [{"period_end": day, "eps_est": 1.0, "eps_act": actual, "currency": "USD"}
+                for day, actual in (("2026-03-31", 0.9), ("2026-06-30", 1.1), ("2026-09-30", 1.2), ("2026-12-31", None))]
+    source, rows = analyst.reported_eps(TICKER, {"quarters": quarters}, 2)
+    assert source == "yahoo" and [r["quarter_end"] for r in rows] == ["2026-09-30", "2026-06-30"]
+    assert rows[1]["surprise"] == pytest.approx(0.1)
+
+
+def test_reported_eps_falls_back_when_yahoo_has_only_estimates():
+    estimates = {"quarters": [{"period_end": "2026-12-31", "eps_est": 1.0, "eps_act": None, "currency": "USD"}]}
+    assert analyst.reported_eps(TICKER, estimates, 4) == (None, [])
+    _report("lsedata", "2026-08-01", actual=0.8)
+    source, rows = analyst.reported_eps(TICKER, None, 4)
+    assert source == "lsedata"
+    assert rows == [{"report_date": "2026-08-01", "eps_est": 1.0, "eps_act": 0.8, "surprise": pytest.approx(-0.2), "currency": "USD"}]

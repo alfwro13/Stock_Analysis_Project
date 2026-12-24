@@ -8,7 +8,8 @@ import pytest
 
 from data_sources.types import Fetched
 from db import mcp_write_log as log
-from constants import MCP_NEXT_EARNINGS_GRACE_DAYS
+from db import data_source_stores as stores
+from constants import MCP_NEXT_EARNINGS_GRACE_DAYS, MCP_SNAPSHOT_DETAIL_ROWS
 from db.helpers import sentiment_max_age_days
 from mcp_server import caller, research
 from mcp_server.envelope import iso_utc
@@ -21,7 +22,7 @@ from db.account_store import add_watchlist_item, get_watchlist_account, upsert_h
 
 from .helpers import ACCOUNT_TABLES, EXPECTED_TOOLS, call, error_text, table_counts, tool_data
 
-pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance", "scheduler_run_history", "news_articles", "trap_monitor_results")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance", "scheduler_run_history", "news_articles", "trap_monitor_results", "insider_transactions", "analyst_actions", "analyst_ratings", "eps_quarters")
 
 HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN = "ZZSNAPH", "ZZSNAPW", "ZZSNAPQ", "ZZSNAPN", "ZZSNAPT"
 _TICKERS = (HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN)
@@ -1188,3 +1189,79 @@ class TestResearchPart:
         })
         body = _snapshot(mcp_client, "ZZSNAPR")["data"]
         assert body["coverage"] == "none" and body["research"]["status"] == "failed" and body["research"]["reason"] == "nothing_refreshed"
+
+
+def _insider(ticker, insider_name, txn="Buy", shares=100.0, value=1000.0, days_ago=5, source="yahoo"):
+    stores.save_insider_trades(ticker, source, _stamp(_utc()), [(_day(days_ago), insider_name, txn, shares, "Director", 10.0, value, None, None, None)])
+
+
+class TestEvents:
+    @pytest.fixture(autouse=True)
+    def _yahoo_sources(self, monkeypatch):
+        monkeypatch.setattr("data_sources.finviz.stored_page_current", lambda ticker: False)
+
+    def test_the_parts_are_left_out_and_not_missing_when_nothing_is_stored(self, mcp_client, book):
+        answer = _snapshot(mcp_client)
+        assert not {"insider_90d", "analyst_90d", "eps", "filled_from"} & set(answer["data"])
+        assert "expense_ratio" not in answer["data"]["valuation"]
+        assert not any("insider" in line.lower() for line in answer["missing"])
+
+    def test_summary_of_all_three(self, mcp_client, book):
+        _insider(HELD, "A", days_ago=5)
+        _insider(HELD, "B", days_ago=5)
+        _insider(HELD, "C", "Sale", value=70.4, days_ago=9)
+        _insider(HELD, "D", "Option Exercise", days_ago=20)
+        _insider(HELD, "Old", days_ago=120)
+        stores.save_analyst_actions(HELD, "yahoo", _stamp(_utc()), [(_day(3), "Big Bank", "Downgrade", "Buy", "Hold", None, None), (_day(200), "Old", "Upgrade", None, "Buy", None, None)])
+        stores.save_analyst_estimates(HELD, _stamp(_utc()), (1, 2, 3, 0, 0), [("2026-06-30", "Q2 26", 1.0, 0.9, "GBP", None, None), ("2026-09-30", "Q3 26", 1.0, 1.05, "GBP", None, None), ("2026-12-31", "Q4 26", 1.2, None, "GBP", None, None)])
+        data = _snapshot(mcp_client)["data"]
+        assert data["insider_90d"] == {
+            "buys": {"trades": 2, "insiders": 2, "value": 1000}, "sales": {"trades": 1, "insiders": 1, "value": 70}, "other": 1, "newest": _day(5), "source": "yahoo"}
+        assert data["analyst_90d"] == {"downgrade": 1, "newest": _day(3), "source": "yahoo", "ratings": {"strong_buy": 1, "buy": 2, "hold": 3, "sell": 0, "strong_sell": 0}}
+        assert data["eps"] == {"surprises": [0.05, -0.1], "newest": "2026-09-30", "source": "yahoo"}
+
+    def test_old_events_do_not_make_the_answer_behind(self, mcp_client, book):
+        before = _snapshot(mcp_client)
+        _insider(HELD, "A", days_ago=80)
+        after = _snapshot(mcp_client)
+        assert (after["stale"], after["freshness"]["status"]) == (before["stale"], before["freshness"]["status"])
+
+    def test_detail_returns_only_the_asked_rows_and_their_units(self, mcp_client, book, yahoo):
+        for index in range(MCP_SNAPSHOT_DETAIL_ROWS + 1):
+            _insider(HELD, f"Person\n{index:02d}", shares=float(index + 1))
+        counts = table_counts()
+        answer = tool_data(call(mcp_client, "get_ticker_snapshot", {"ticker": HELD, "detail": ["insider"]}))
+        assert set(answer["data"]) == {"ticker", "insider"} and set(answer["units"]) == {"insider"}
+        part = answer["data"]["insider"]
+        assert (part["total"], part["truncated"], len(part["rows"])) == (MCP_SNAPSHOT_DETAIL_ROWS + 1, True, MCP_SNAPSHOT_DETAIL_ROWS)
+        assert "\n" not in part["rows"][0]["insider"] and part["rows"][0]["type"] == "Buy"
+        assert table_counts() == counts
+        yahoo.assert_not_called()
+        assert answer["as_of"].startswith(_day(5)) and answer["stale"] is False
+
+    def test_analyst_detail_cleans_the_action_and_rounds_targets(self, mcp_client, book):
+        stores.save_analyst_actions(HELD, "yahoo", _stamp(_utc()), [(_day(3), "Big Bank", "Up\ngrade", None, "Buy", 10.123456, None)])
+        assert _snapshot(mcp_client)["data"]["analyst_90d"]["up grade"] == 1
+        row = tool_data(call(mcp_client, "get_ticker_snapshot", {"ticker": HELD, "detail": ["analyst"]}))["data"]["analyst"]["rows"][0]
+        assert (row["action"], row["pt_from"]) == ("Up grade", 10.1235) and "pt_to" not in row
+
+    def test_eps_detail_falls_back_to_another_sources_reports(self, mcp_client, book, monkeypatch):
+        monkeypatch.setattr("db.data_source_stores.earnings_history", lambda ticker, limit, source=None: [{"report_date": "2026-10-20", "eps_est": 2.0, "eps_act": 2.2, "currency": "USD"}] if source == "lsedata" else [])
+        part = tool_data(call(mcp_client, "get_ticker_snapshot", {"ticker": HELD, "detail": ["eps"]}))["data"]["eps"]
+        assert part["source"] == "lsedata" and part["rows"] == [{"report_date": "2026-10-20", "eps_est": 2.0, "eps_act": 2.2, "surprise": 0.1, "currency": "USD"}]
+
+    def test_an_unknown_detail_is_refused(self, mcp_client, book):
+        assert call(mcp_client, "get_ticker_snapshot", {"ticker": HELD, "detail": ["options"]}).json()["result"]["isError"] is True
+
+    def test_filled_fields_name_their_source_and_a_fund_its_fee(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET expense_ratio = 0.00065, sector = 'Energy' WHERE ticker = ?", (HELD,))
+            conn.execute("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES ('profile', ?, 'sector', 'lsedata', '2026-12-01 00:00:00')", (HELD,))
+            conn.executemany("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES ('info', ?, ?, 'finviz', '2026-12-01 00:00:00')", [(HELD, "beta"), (HELD, "unserved_field")])
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)["data"]
+        assert data["filled_from"] == {"lsedata": ["sector"], "finviz": ["beta"]}
+        assert data["valuation"]["expense_ratio"] == 0.00065

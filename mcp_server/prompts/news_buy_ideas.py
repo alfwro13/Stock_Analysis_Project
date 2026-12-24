@@ -21,7 +21,7 @@ def news_buy_ideas() -> str:
         "5. I asked for new buys, so ideas outside my Portfolio and Watchlist come first: take at least one from the market-wide stories through find_ticker(query=<company>) and research_tickers(tickers=[...]) before judging my Watchlist names. "
         "If no kept story names a company outside them, say so in the verdict and under \"Data I wanted but did not get\", rather than answering from my Watchlist alone.\n"
         f"6. Call research_tickers(tickers=[...]) with the ideas whose data is missing or behind, {RESEARCH_STEP_TEXT}\n"
-        "7. Call get_ticker_snapshot(ticker=<ticker>) for each idea: valuation and Reverse DCF, fundamentals, ML Confidence, signals, trend, 52-week position "
+        "7. Call get_ticker_snapshot(ticker=<ticker>) for each idea: valuation and Reverse DCF, fundamentals, ML Confidence, signals, trend, insider trades, analyst changes, EPS surprises, 52-week position "
         "and the move since the story. Ask whether the price already moved on the news and whether the numbers support the story's claim.\n"
         "8. Call get_market_regime() and get_heat_index(); they set the size and pace, not whether to answer.\n"
         "9. For each idea the data supports, ask me for the amount if I have not said, propose an account and amount within the caps and call "

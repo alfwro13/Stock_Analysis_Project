@@ -177,3 +177,11 @@ class TestTexts:
     def test_source_label(self):
         assert analyst.source_label("yahoo") == "Yahoo Finance"
         assert analyst.source_label("finviz")
+
+
+class TestStoredActions:
+    def test_reads_the_stored_rows_without_fetching(self):
+        seed("ZZSTORED.L", "yahoo")
+        with patch.object(analyst, "refresh_yahoo", side_effect=AssertionError("stored_actions must not fetch")):
+            source, actions = analyst.stored_actions("ZZSTORED.L", TODAY)
+        assert source == "yahoo" and [a["firm"] for a in actions] == ["Big Bank"]

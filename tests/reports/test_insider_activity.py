@@ -170,3 +170,15 @@ class TestRoutes:
         markets = client.get("/markets").text
         assert 'id="insider-buying"' in markets and "insider_buying.js" in markets
         assert 'href="/insider-activity"' in markets
+
+
+class TestBuyingByTicker:
+    def test_one_row_per_ticker_largest_total_first_with_its_biggest_buy(self):
+        add("AAA", 3, "Doe Jane", value=100_000.0, role="CFO")
+        add("AAA", 1, "Roe Richard", value=300_000.0, role="CEO")
+        add("BBB", 2, "Poe Pat", value=250_000.0)
+        add("BBB", 2, "Poe Pat", txn="Sale", value=9_000_000.0)
+        data = report.buying_by_ticker(7)["data"]
+        assert [(r["ticker"], r["buyers"], r["trades"], r["value_usd"]) for r in data] == [("AAA", 2, 2, 400_000.0), ("BBB", 1, 1, 250_000.0)]
+        assert (data[0]["largest_role"], data[0]["newest_trade"], data[0]["cluster_insiders"]) == ("CEO", day(1), 2)
+        assert data[1]["cluster_insiders"] is None
