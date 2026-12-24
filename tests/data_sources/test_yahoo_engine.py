@@ -2343,3 +2343,54 @@ def test_only_yfinances_bool_inversion_warning_is_ignored_once_the_engine_is_loa
     result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120, cwd=Path(__file__).resolve().parents[2])
     assert result.returncode == 0, result.stderr[-2000:]
     assert "shown: ['base.py']" in result.stdout
+
+
+class TestRepairedMark:
+    """Runs yfinance's own _fix_zeroes, so a yfinance release that changes or renames it fails here."""
+
+    @staticmethod
+    def _repair(frame, interval="1d", hourly=None):
+        def rebuild(self, df, interval, prepost, tag=-1):
+            df = df.copy()
+            tagged = (df[["Open", "High", "Low", "Close", "Volume"]] == tag)
+            for column in tagged:
+                df.loc[tagged[column], column] = hourly[column]
+            df["Repaired?"] = frame.get("Repaired?", False) | tagged.any(axis=1)
+            return df
+
+        history = yahoo_engine_module.PriceHistory(None, "ZZA.L", "Europe/London")
+        with patch.object(yahoo_engine_module.PriceHistory, "_reconstruct_intervals_batch", rebuild):
+            return history._fix_zeroes(frame.copy(), interval, "Europe/London", False)
+
+    @staticmethod
+    def _frame(**third_bar):
+        index = pd.date_range("2026-12-07", periods=5, freq="B", tz="Europe/London")
+        frame = pd.DataFrame({"Open": 100.0, "High": 102.0, "Low": 99.0, "Close": 101.0, "Volume": 500.0}, index=index)
+        for column, value in third_bar.items():
+            frame.loc[index[2], column] = value
+        return frame
+
+    HOURLY = {"Open": 100.0, "High": 103.0, "Low": 98.0, "Close": 103.0, "Volume": 400.0}
+
+    def test_a_bar_with_only_its_high_widened_is_not_marked(self):
+        result = self._repair(self._frame(Close=103.0), hourly=self.HOURLY)
+        assert result["High"].iloc[2] == 103.0
+        assert not result["Repaired?"].any()
+
+    @pytest.mark.parametrize("bar", [
+        {"Open": np.nan, "High": np.nan, "Low": np.nan, "Close": np.nan, "Volume": 0.0},
+        {"Open": 0.0, "High": 0.0, "Low": 0.0, "Close": 0.0, "Volume": 0.0},
+        {"Close": 140.0},
+    ])
+    def test_a_missing_or_changed_close_is_marked(self, bar):
+        result = self._repair(self._frame(**bar), hourly=self.HOURLY)
+        assert result["Close"].iloc[2] == 103.0
+        assert result["Repaired?"].tolist() == [False, False, True, False, False]
+
+    def test_an_earlier_mark_stays(self):
+        frame = self._frame(Close=103.0)
+        frame["Repaired?"] = [True, False, True, False, False]
+        assert self._repair(frame, hourly=self.HOURLY)["Repaired?"].tolist() == [True, False, True, False, False]
+
+    def test_other_intervals_keep_the_mark_of_yfinance(self):
+        assert self._repair(self._frame(Close=103.0), interval="1wk", hourly=self.HOURLY)["Repaired?"].iloc[2]

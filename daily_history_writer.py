@@ -498,7 +498,7 @@ def persist_fallback_bars(ticker: str, source: str, bars: pd.DataFrame, dividend
 
 
 def write_daily_history(df: pd.DataFrame, path, repaired_days: Sequence[str] = ()) -> pd.DataFrame:
-    """Stores one Yahoo answer: marks the fallback fills it replaces and keeps the ones it still lacks. repaired_days are the days yfinance's repair changed. Returns the frame written."""
+    """Stores one Yahoo answer: marks the fallback fills it replaces and keeps the ones it still lacks. repaired_days are the days yfinance's repair marked (REPAIRED_DAYS_ATTR). Returns the frame written."""
     ticker = os.path.basename(path)[:-len(".parquet")]
     with _history_write_lock:
         fills = _open_fills(ticker)

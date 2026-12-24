@@ -97,7 +97,7 @@ and what should I test?" without grepping the whole codebase first.
 
 | Package | Used for | What could break |
 |---|---|---|
-| `yfinance` | Underlying Yahoo Finance client, wrapped by `data_sources/yahoo_engine.py` (the only sanctioned caller per AGENTS.md rule 12) | Yahoo response schema changes (`.info` keys, history columns) — the most failure-prone dependency in this list since it tracks an undocumented external API |
+| `yfinance` | Underlying Yahoo Finance client, wrapped by `data_sources/yahoo_engine.py` (the only sanctioned caller per AGENTS.md rule 12) | Yahoo response schema changes (`.info` keys, history columns) — the most failure-prone dependency in this list since it tracks an undocumented external API. The private `PriceHistory._fix_zeroes` and `cache._TzCacheManager`, which the wrapper overrides (`TestRepairedMark` in `tests/data_sources/test_yahoo_engine.py` runs the first one for real) |
 | `finvizfinance` | Parses finviz quote pages and statements; imported only by `data_sources/finviz.py`, which gives it the app's own paced session with the library's retries off | finviz changes its HTML or URLs without notice, which shows as parse-drift failures; anonymous scraping at low volume, so a block pauses the source; the adapter sets `finvizfinance.util.MAX_RETRIES` and the private `util._session_var` and rewrites the library's old page paths, so a version bump re-checks those names and the URLs it builds |
 | `pandas` | DataFrame layer for nearly every engine | dtype inference changes, deprecated indexing APIs |
 | `pyarrow` | Parquet read/write for `data/historical/*.parquet` and `data/intraday/*.parquet` | Parquet format compatibility with existing on-disk files |

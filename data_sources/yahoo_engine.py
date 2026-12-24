@@ -16,7 +16,9 @@ from urllib.parse import quote
 import yfinance as yf
 from yfinance import cache as yf_cache
 from yfinance.data import YfData
+from yfinance.scrapers.history import PriceHistory
 from curl_cffi import requests as cffi_requests
+import numpy as np
 import pandas as pd
 
 from data_sources.types import Dataset
@@ -55,6 +57,22 @@ class _InMemoryTzCache:
 
 
 yf_cache._TzCacheManager._tz_cache = _InMemoryTzCache()
+
+_yf_fix_zeroes = PriceHistory._fix_zeroes
+
+
+def _fix_zeroes_marking_new_closes(self, df, interval, tz_exchange, prepost):
+    """yfinance marks a daily bar repaired even when it only widens High or Low to a Close outside them, frequent on LSE lines; a bar that keeps Yahoo's Close keeps the mark it came with."""
+    close = df["Close"].copy()
+    marked = df["Repaired?"].copy() if "Repaired?" in df.columns else pd.Series(False, index=df.index)
+    result = _yf_fix_zeroes(self, df, interval, tz_exchange, prepost)
+    if interval == "1d" and "Repaired?" in result.columns:
+        own = np.isclose(result["Close"], close.reindex(result.index), rtol=1e-6, atol=0)
+        result["Repaired?"] = np.where(own, marked.reindex(result.index, fill_value=False), result["Repaired?"]).astype(bool)
+    return result
+
+
+PriceHistory._fix_zeroes = _fix_zeroes_marking_new_closes
 
 
 class _RateLimitAwareLock:
@@ -144,7 +162,7 @@ _TTLS: dict[str, int] = {
 }
 
 
-REPAIRED_DAYS_ATTR = "repaired_days"  # frame.attrs key: the YYYY-MM-DD days yfinance's repair changed or rebuilt, only on repair=True frames
+REPAIRED_DAYS_ATTR = "repaired_days"  # frame.attrs key: the YYYY-MM-DD days yfinance's repair marked (see _fix_zeroes_marking_new_closes()), only on repair=True frames
 _INTRADAY_GAP_ALERT_MINUTES = 30  # how long a ticker must be empty before it's "persistent", not a blip
 _HISTORY_GAP_ALERT_MINUTES = 1800  # 30h — daily bars only refresh ~once/night, so this is "missed a nightly run", not a blip
 
