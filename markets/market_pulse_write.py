@@ -16,6 +16,7 @@ from constants import (
     LIVE_STREAM_AUCTION_SECONDS,
     LIVE_STREAM_DEFAULT_QUOTE_DELAY_MINUTES,
     LIVE_STREAM_PRICE_TOLERANCE,
+    MARKET_PULSE_FETCH_LIMIT_SECONDS,
 )
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import upsert_fx_quote
@@ -59,6 +60,9 @@ _FALLBACK_EXCHANGE = "NYSE"  # every listing a background source quotes is a US 
 # Non-blocking lock prevents duplicate concurrent fetches without a check-then-set race.
 _FETCH_LOCK = threading.Lock()
 _PENDING_LOCK = threading.Lock()
+_shutting_down = threading.Event()
+# Monotonic time at which the running fetch stops asking Yahoo for more; set only by the holder of _FETCH_LOCK.
+_fetch_ends_at = math.inf
 _pending_tickers: set = set()
 # Monotonic time of each ticker's last fetch that brought no bars at all: its row stays stale, so every poll would ask Yahoo again during an outage.
 _failed_at: dict = {}
@@ -422,6 +426,8 @@ def _download_frames(tickers: List[str]) -> tuple[dict, dict, set]:
         answer = daily_dfs.get(fund)
         if answer is not None and not answer.dropna(subset=["Close"]).empty:
             daily_dfs[fund] = _with_stored_nav(fund, answer.dropna(subset=["Close"]))
+    if _shutting_down.is_set():
+        return {}, {}, set()
     intraday_targets = [t for t in tickers if t not in mutual_funds]
     live_dfs = yahoo_engine.get_intraday(intraday_targets, period="2d", interval="2m", prepost=True) if intraday_targets else {}
     return daily_dfs, live_dfs, set(mutual_funds)
@@ -450,7 +456,7 @@ def _frames_for_ticker(ticker: str, daily_dfs: dict, live_dfs: dict, index_ticke
     if not t_live.empty:
         t_live = t_live.dropna(subset=['Close'])
 
-    if t_daily.empty and ticker not in index_tickers:
+    if t_daily.empty and ticker not in index_tickers and not _fetch_time_is_up():
         fb = yahoo_engine.get_single_ticker_history(ticker, period="5d")
         if fb is not None and not fb.empty:
             fb = fb.dropna(subset=['Close'])
@@ -687,21 +693,37 @@ def _run_fallback_round() -> bool:
     return True
 
 
+def end_fetches() -> None:
+    """Lets the running fetch end after its current Yahoo call and starts no other; the web server waits for it on shutdown."""
+    _shutting_down.set()
+
+
+def _fetch_time_is_up() -> bool:
+    return _shutting_down.is_set() or time.monotonic() >= _fetch_ends_at
+
+
 def fetch_and_save_pulse(tickers_to_fetch: List[str], wait_seconds: Optional[float] = None) -> bool:
-    """Fetches live ticks from Yahoo Finance and saves to DB; UK10YG is sourced exclusively from FT.com. While another fetch runs, the tickers are queued for that fetch to take after its own batch instead of being dropped (one poll fires a held and a Markets refresh at once). With wait_seconds a caller that needs the quotes waits up to that long for the running fetch, which has taken its tickers by the time it lets go; True when the tickers were fetched, False when they were only queued. A ticker asked for again after the running fetch already took it counts as fetched (its quote is seconds old) and is not fetched twice. A caller that waits also asks Yahoo again for a ticker held back after a failed fetch."""
+    """Fetches live ticks from Yahoo Finance and saves to DB; UK10YG is sourced exclusively from FT.com. While another fetch runs, the tickers are queued for that fetch to take after its own batch instead of being dropped (one poll fires a held and a Markets refresh at once). With wait_seconds a caller that needs the quotes waits up to that long for the running fetch, which has taken its tickers by the time it lets go; True when the tickers were fetched, False when they were only queued. A ticker asked for again after the running fetch already took it counts as fetched (its quote is seconds old) and is not fetched twice. A caller that waits also asks Yahoo again for a ticker held back after a failed fetch. After MARKET_PULSE_FETCH_LIMIT_SECONDS the fetch starts no further batch and the tickers queued meanwhile wait for the next call; the caller's own tickers are in the first batch, so it gets True. On shutdown the fetch asks for no further ticker and returns False."""
+    global _fetch_ends_at
     with _PENDING_LOCK:
         if wait_seconds is not None:
             for ticker in tickers_to_fetch:
                 _failed_at.pop(ticker, None)
         _pending_tickers.update(tickers_to_fetch)
+    ends_at = None
     while True:
         acquired = _FETCH_LOCK.acquire(blocking=False) or (wait_seconds is not None and _FETCH_LOCK.acquire(timeout=wait_seconds))
         if not acquired:
+            # A second pass for late arrivals: this call's own tickers are already fetched.
+            if ends_at is not None:
+                return True
             logger.info("[MARKET PULSE] A fetch is running; %d ticker(s) queued for it", len(tickers_to_fetch))
             return False
         try:
             fetched: set = set()
-            while True:
+            ends_at = ends_at or time.monotonic() + MARKET_PULSE_FETCH_LIMIT_SECONDS
+            _fetch_ends_at = ends_at
+            while not _fetch_time_is_up():
                 with _PENDING_LOCK:
                     batch = sorted(_pending_tickers - fetched)
                     _pending_tickers.clear()
@@ -710,9 +732,15 @@ def fetch_and_save_pulse(tickers_to_fetch: List[str], wait_seconds: Optional[flo
                 _fetch_batch(batch)
                 fetched.update(batch)
         finally:
+            _fetch_ends_at = math.inf
             _FETCH_LOCK.release()
+        if _shutting_down.is_set():
+            return False
         with _PENDING_LOCK:
             if not _pending_tickers:
+                return True
+            if time.monotonic() >= ends_at:
+                logger.info("[MARKET PULSE] Fetch hit its time limit; %d ticker(s) wait for the next one", len(_pending_tickers))
                 return True
 
 
@@ -734,14 +762,20 @@ def _fetch_batch(tickers_to_fetch: List[str]) -> None:
         registry_exchange_map = build_registry_exchange_map()
         daily_dfs, live_dfs, mutual_funds = _download_frames(tickers_to_fetch)
 
+        if _shutting_down.is_set():
+            return
         conn = get_connection()
         cursor = conn.cursor()
         current_time: float = time.time()
         existing_last_updated = _load_cache_ages(cursor, tickers_to_fetch)
 
         for ticker in tickers_to_fetch:
+            if _shutting_down.is_set():
+                return
             try:
                 t_daily, t_live = _frames_for_ticker(ticker, daily_dfs, live_dfs, index_tickers)
+                if _shutting_down.is_set():
+                    return
 
                 if t_daily.empty:
                     # No daily data at all — transient outage or genuinely invalid ticker.
@@ -766,6 +800,8 @@ def _fetch_batch(tickers_to_fetch: List[str]) -> None:
             finally:
                 conn.commit()
 
+        if _shutting_down.is_set():
+            return
         if handle_gilt:
             _save_gilt_pulse(cursor, index_tickers, current_time)
 
@@ -777,8 +813,10 @@ def _fetch_batch(tickers_to_fetch: List[str]) -> None:
     finally:
         if conn:
             conn.close()
-        _hold_back([t for t in tickers_to_fetch if t not in with_bars])
-        try:
-            _request_fallback_quotes([t for t in tickers_to_fetch if t not in answered])
-        except Exception as e:
-            logger.error("[MARKET PULSE] Background source quotes could not be queued: %s", e)
+        # On shutdown not every ticker was asked, and a fallback round would run on a thread the exit waits for.
+        if not _shutting_down.is_set():
+            _hold_back([t for t in tickers_to_fetch if t not in with_bars])
+            try:
+                _request_fallback_quotes([t for t in tickers_to_fetch if t not in answered])
+            except Exception as e:
+                logger.error("[MARKET PULSE] Background source quotes could not be queued: %s", e)

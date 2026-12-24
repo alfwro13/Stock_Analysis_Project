@@ -30,8 +30,9 @@ def _wait_for(condition, seconds=10):
 
 
 @pytest.fixture
-def web_server():
+def web_server(monkeypatch):
     """main.WebServer on a loopback port with the real /mcp endpoint, without the dashboard's own lifespan (scheduler, Yahoo)."""
+    monkeypatch.setattr(main.market_pulse_write, "_shutting_down", threading.Event())
     sock = socket.socket()
     sock.bind((_HOST, 0))
     app = Starlette(routes=[Route("/mcp", mcp_server.endpoint)], lifespan=lambda app: mcp_server.run([_HOST]))
@@ -71,6 +72,7 @@ class TestListenStreams:
             rest = response.read().decode()
             thread.join(10)
             assert not thread.is_alive() and time.monotonic() - started < 5
+            assert main.market_pulse_write._shutting_down.is_set()
         finally:
             connection.close()
         final = json.loads([line for line in rest.splitlines() if line.startswith("data:")][-1].removeprefix("data:"))

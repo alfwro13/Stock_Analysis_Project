@@ -2036,6 +2036,129 @@ class TestFetchAndSavePulseQueue:
         assert batches == [["QA"], ["QLATE"]]
         assert _mw._pending_tickers == set()
 
+    def _slow_batches(self, monkeypatch, seconds, queue):
+        """Batches that each take `seconds` on a fake clock; `queue` holds the tickers other pages ask for during each one."""
+        clock, batches, queue = [0.0], [], iter(queue)
+
+        def fetch(tickers):
+            batches.append(list(tickers))
+            clock[0] += seconds
+            _mw._pending_tickers.update(next(queue, ()))
+
+        monkeypatch.setattr(_mw.time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(_mw, "_fetch_batch", fetch)
+        return batches
+
+    def test_a_fetch_past_its_time_limit_leaves_the_queue_to_the_next_one(self, monkeypatch):
+        batches = self._slow_batches(monkeypatch, _mw.MARKET_PULSE_FETCH_LIMIT_SECONDS / 2, [["QB"], ["QC"], []])
+        assert _mw.fetch_and_save_pulse(["QA"]) is True
+        assert batches == [["QA"], ["QB"]]
+        assert _mw._pending_tickers == {"QC"} and not _mw._FETCH_LOCK.locked()
+        assert _mw.fetch_and_save_pulse(["QD"]) is True
+        assert batches[2:] == [["QC", "QD"]] and _mw._pending_tickers == set()
+
+    def test_a_caller_whose_tickers_were_fetched_gets_true_when_they_are_asked_again_past_the_limit(self, monkeypatch):
+        self._slow_batches(monkeypatch, _mw.MARKET_PULSE_FETCH_LIMIT_SECONDS, [["QA"]])
+        assert _mw.fetch_and_save_pulse(["QA"]) is True
+
+    def test_a_ticker_arriving_as_the_lock_is_released_gets_no_new_time_limit(self, monkeypatch):
+        batches = self._slow_batches(monkeypatch, _mw.MARKET_PULSE_FETCH_LIMIT_SECONDS - 1, [])
+        real = _mw._FETCH_LOCK
+
+        class Lock:
+            acquire = staticmethod(real.acquire)
+            locked = staticmethod(real.locked)
+
+            def release(self):
+                if len(batches) < 4:
+                    _mw._pending_tickers.add(f"QLATE{len(batches)}")
+                real.release()
+
+        monkeypatch.setattr(_mw, "_FETCH_LOCK", Lock())
+        assert _mw.fetch_and_save_pulse(["QA"]) is True
+        assert batches == [["QA"], ["QLATE1"]]
+
+    def test_a_caller_is_told_when_shutdown_cuts_the_batch_holding_its_tickers(self, monkeypatch):
+        monkeypatch.setattr(_mw, "_shutting_down", threading.Event())
+        monkeypatch.setattr(_mw, "_fetch_batch", lambda tickers: _mw.end_fetches())
+        assert _mw.fetch_and_save_pulse(["QA"], wait_seconds=1) is False
+
+    def test_shutdown_during_a_batch_asks_for_no_further_ticker(self, monkeypatch):
+        monkeypatch.setattr(_mw, "_shutting_down", threading.Event())
+        bars = pd.DataFrame({"Close": [1.0, 2.0]}, index=pd.date_range("2024-01-01", periods=2))
+        tickers = ["QA", "QB", "QC"]
+        monkeypatch.setattr(_mw, "_download_frames", lambda wanted: ({t: bars for t in tickers}, {}, set()))
+        with patch.object(_mw, "_derive_quote", side_effect=lambda *a: _mw.end_fetches()) as quote, \
+             patch.object(_mw, "_save_gilt_pulse") as gilt, patch.object(_mw, "_alert_stale_tickers") as alert, \
+             patch.object(_mw, "_request_fallback_quotes") as fallback:
+            _mw._fetch_batch(tickers + ["UK10YG"])
+        assert quote.call_count == 1
+        gilt.assert_not_called()
+        alert.assert_not_called()
+        fallback.assert_not_called()
+
+    def test_shutdown_during_the_single_ticker_retry_asks_for_no_quote(self, monkeypatch):
+        monkeypatch.setattr(_mw, "_shutting_down", threading.Event())
+        monkeypatch.setattr(_mw, "_download_frames", lambda wanted: ({}, {}, set()))
+        bars = pd.DataFrame({"Close": [1.0, 2.0]}, index=pd.date_range("2024-01-01", periods=2))
+
+        def single(*args, **kwargs):
+            _mw.end_fetches()
+            return bars
+
+        with patch.object(_mw.yahoo_engine, "get_single_ticker_history", side_effect=single), \
+             patch.object(_mw, "_derive_quote") as quote:
+            _mw._fetch_batch(["QA"])
+        quote.assert_not_called()
+
+    def test_a_waiting_caller_keeps_true_when_the_lock_is_lost_to_another_fetch_afterwards(self, monkeypatch):
+        real = _mw._FETCH_LOCK
+        taken = []
+
+        class Lock:
+            locked = staticmethod(real.locked)
+
+            def acquire(self, *args, **kwargs):
+                return False if taken else real.acquire(*args, **kwargs)
+
+            def release(self):
+                _mw._pending_tickers.add("QLATE")
+                taken.append(True)
+                real.release()
+
+        monkeypatch.setattr(_mw, "_FETCH_LOCK", Lock())
+        monkeypatch.setattr(_mw, "_fetch_batch", lambda tickers: None)
+        assert _mw.fetch_and_save_pulse(["QA"], wait_seconds=0.01) is True
+
+    def test_no_batch_starts_during_shutdown_and_the_caller_is_told(self, monkeypatch):
+        batches = self._slow_batches(monkeypatch, 1, [["QB"]])
+        monkeypatch.setattr(_mw, "_shutting_down", threading.Event())
+        _mw.end_fetches()
+        assert _mw.fetch_and_save_pulse(["QA"], wait_seconds=1) is False
+        assert batches == [] and not _mw._FETCH_LOCK.locked()
+
+    @pytest.mark.parametrize("ends_at,asked", [(float("inf"), 1), (0.0, 0)])
+    def test_the_single_ticker_retry_is_skipped_past_the_limit(self, monkeypatch, ends_at, asked):
+        monkeypatch.setattr(_mw, "_fetch_ends_at", ends_at)
+        with patch.object(_mw.yahoo_engine, "get_single_ticker_history", return_value=None) as single:
+            _mw._frames_for_ticker("QA", {}, {}, {})
+        assert single.call_count == asked
+
+    def test_shutdown_after_the_daily_download_stores_nothing(self, monkeypatch):
+        monkeypatch.setattr(_mw, "_shutting_down", threading.Event())
+
+        def daily(tickers, **_):
+            _mw.end_fetches()
+            return {}
+
+        with patch.object(_mw.yahoo_engine, "get_price_history", side_effect=daily), \
+             patch.object(_mw.yahoo_engine, "get_intraday") as intraday, patch.object(_mw, "get_connection") as connection, \
+             patch.object(_mw, "_request_fallback_quotes") as fallback:
+            _mw._fetch_batch(["QA"])
+        intraday.assert_not_called()
+        connection.assert_not_called()
+        fallback.assert_not_called()
+
     def test_a_ticker_queued_between_the_last_drain_and_the_release_is_not_lost(self):
         batches = []
         real = _mw._FETCH_LOCK
