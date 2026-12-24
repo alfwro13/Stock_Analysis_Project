@@ -4,6 +4,8 @@ import asyncio
 import json
 import logging
 import re
+import time
+from collections import deque
 from datetime import datetime, timezone
 from typing import Callable, NamedTuple, Optional
 
@@ -27,6 +29,7 @@ DEFAULT_MAX_SYMBOLS = 16
 # The login reply lists every symbol the key may stream, about 0.6 MB.
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 LOGIN_TIMEOUT_SECONDS = 20
+REJECTED_RETRY_SECONDS = 60
 KEY_REFUSALS = frozenset({"INVALID_KEY", "MISSING_KEY"})
 FATAL_CODES = KEY_REFUSALS | {"QUOTA_EXCEEDED", "TOO_MANY_CONNECTIONS"}
 _NAME_NOTE = re.compile(r"\s*\([^()]*(?:derived|modeled)[^()]*\)")
@@ -80,8 +83,15 @@ class StreamSocket:
         self.max_symbols = DEFAULT_MAX_SYMBOLS
         self.subscribed: list[str] = []
         self.ready = False
+        # Subscribe requests without an answer yet, oldest first: an error names no symbol, but the answers come in the order of the requests.
+        self._unanswered: deque[str] = deque()
+        self._retry_at: dict[str, float] = {}
         self._wanted = wanted
         self._on_tick = on_tick
+
+    def rejected(self, symbol: str) -> bool:
+        """True while a symbol the vendor refused waits to be asked for again."""
+        return time.monotonic() < self._retry_at.get(symbol, 0.0)
 
     async def run(self) -> None:
         """Streams until `wanted` answers None. Raises StreamRefused on a refusal, OSError or WebSocketException when the connection fails."""
@@ -116,9 +126,11 @@ class StreamSocket:
         for symbol in [s for s in self.subscribed if s not in symbols]:
             await ws.send(json.dumps({"action": "unsubscribe", "symbol": symbol}))
             self.subscribed.remove(symbol)
-        for symbol in [s for s in symbols if s not in self.subscribed]:
+        for symbol in [s for s in symbols if s not in self.subscribed and not self.rejected(s)]:
             await ws.send(json.dumps({"action": "subscribe", "symbol": symbol}))
             self.subscribed.append(symbol)
+            self._unanswered.append(symbol)
+            self._retry_at.pop(symbol, None)
 
     async def _read(self, ws, seconds: float) -> None:
         loop = asyncio.get_running_loop()
@@ -136,12 +148,26 @@ class StreamSocket:
             tick = _parse_tick(message)
             if tick is not None and tick.symbol in self.subscribed:
                 self._on_tick(tick)
+        elif kind == "subscribed":
+            symbol = str(message.get("symbol", "")).upper()
+            if symbol in self._unanswered:
+                self._unanswered.remove(symbol)
+            # A confirmation for a symbol counted as refused means the error belonged to something else; the vendor streams it.
+            if self._retry_at.pop(symbol, None) is not None and symbol not in self.subscribed:
+                self.subscribed.append(symbol)
         elif kind == "error":
             code = str(message.get("code") or "UNKNOWN")
             code = code if re.fullmatch(r"[A-Z0-9_]{1,40}", code) else "UNREADABLE"
             if code in FATAL_CODES:
                 raise StreamRefused(code)
-            logger.info("LSE Data stream (%s) answered %s", self.host, code)
+            symbol = self._unanswered.popleft() if self._unanswered else None
+            if symbol is None:
+                logger.info("LSE Data stream (%s) answered %s", self.host, code)
+                return
+            self._retry_at[symbol] = time.monotonic() + REJECTED_RETRY_SECONDS
+            if symbol in self.subscribed:
+                self.subscribed.remove(symbol)
+            logger.info("LSE Data stream (%s) answered %s for %s; asking again in %ds", self.host, code, symbol, REJECTED_RETRY_SECONDS)
 
 
 CONNECTION_ERRORS = (OSError, WebSocketException, asyncio.TimeoutError, ValueError)

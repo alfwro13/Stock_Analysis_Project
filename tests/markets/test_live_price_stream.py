@@ -449,6 +449,62 @@ class TestConnections:
         asyncio.run(socket._subscribe_to(fake, ["CC", "AA"]))
         assert [(m["action"], m["symbol"]) for m in fake.sent] == [("unsubscribe", "BB"), ("subscribe", "CC")]
 
+    def test_a_rejected_symbol_is_dropped_and_asked_for_again_after_a_pause(self, monkeypatch, caplog):
+        clock = [1000.0]
+        monkeypatch.setattr(lsedata_stream.time, "monotonic", lambda: clock[0])
+        fake = FakeSocket({})
+        socket = lsedata_stream.StreamSocket("us", lambda _: None, lambda _: None)
+        with caplog.at_level("INFO", logger=lsedata_stream.logger.name):
+            asyncio.run(socket._subscribe_to(fake, ["AA", "BB", "CC"]))
+            socket._handle({"type": "subscribed", "symbol": "AA", "count": 1, "max": 16})
+            socket._handle({"type": "error", "code": "LIMIT_REACHED", "message": "Max 16 symbols on this key."})
+            socket._handle({"type": "subscribed", "symbol": "CC", "count": 2, "max": 16})
+        assert socket.subscribed == ["AA", "CC"] and "LIMIT_REACHED for BB" in caplog.text
+        assert socket.rejected("BB") and not socket.rejected("AA")
+
+        clock[0] += lsedata_stream.REJECTED_RETRY_SECONDS - 1
+        asyncio.run(socket._subscribe_to(fake, ["AA", "BB", "CC"]))
+        assert fake.symbols("subscribe") == ["AA", "BB", "CC"]
+        clock[0] += 1
+        asyncio.run(socket._subscribe_to(fake, ["AA", "BB", "CC"]))
+        assert fake.symbols("subscribe") == ["AA", "BB", "CC", "BB"]
+        assert not socket.rejected("BB") and fake.symbols("unsubscribe") == []
+
+    def test_an_error_with_every_request_answered_drops_nothing(self):
+        socket = lsedata_stream.StreamSocket("us", lambda _: None, lambda _: None)
+        asyncio.run(socket._subscribe_to(FakeSocket({}), ["AA"]))
+        socket._handle({"type": "subscribed", "symbol": "AA", "count": 1, "max": 16})
+        socket._handle({"type": "error", "code": "SOMETHING"})
+        assert socket.subscribed == ["AA"] and not socket.rejected("AA")
+
+    def test_a_confirmation_takes_back_a_wrongly_blamed_symbol(self):
+        fake = FakeSocket({})
+        socket = lsedata_stream.StreamSocket("us", lambda _: None, lambda _: None)
+        asyncio.run(socket._subscribe_to(fake, ["AA"]))
+        socket._handle({"type": "error", "code": "SOMETHING"})
+        socket._handle({"type": "subscribed", "symbol": "AA", "count": 1, "max": 16})
+        assert socket.subscribed == ["AA"] and not socket.rejected("AA")
+        asyncio.run(socket._subscribe_to(fake, []))
+        assert fake.symbols("unsubscribe") == ["AA"]
+
+    def test_a_late_confirmation_of_an_unsubscribed_symbol_does_not_restore_it(self):
+        fake = FakeSocket({})
+        socket = lsedata_stream.StreamSocket("us", lambda _: None, lambda _: None)
+        asyncio.run(socket._subscribe_to(fake, ["AA"]))
+        asyncio.run(socket._subscribe_to(fake, []))
+        socket._handle({"type": "subscribed", "symbol": "AA", "count": 1, "max": 16})
+        assert socket.subscribed == []
+
+    def test_a_rejected_ticker_is_not_shown_as_live(self, stream):
+        _companies(stream, "AA")
+        host = stream._hosts["us"]
+        host.socket = lsedata_stream.StreamSocket("us", lambda _: None, lambda _: None)
+        host.socket.ready, host.socket.listed, host.tickers = True, {"AA": "AA Company"}, {"AA": "AA"}
+        assert stream.view_state("AA") == "live"
+        asyncio.run(host.socket._subscribe_to(FakeSocket({}), ["AA"]))
+        host.socket._handle({"type": "error", "code": "LIMIT_REACHED"})
+        assert stream.view_state("AA") == "connecting"
+
     def test_nothing_connects_when_nothing_is_due(self, stream, monkeypatch):
         monkeypatch.setattr(lps.asyncio, "sleep", self._no_sleep)
         assert self._run(stream, FakeSocket({}), monkeypatch) == []

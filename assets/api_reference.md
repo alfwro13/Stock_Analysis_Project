@@ -827,7 +827,7 @@ The Server-Sent Events feed of a Stock Detail live view, fed by the Live Price S
 |---|---|
 | `start` | `{ "bars": [[epoch, open, high, low, close], ...], "ticks": [[epoch, price, session], ...], "utc_offset": 3600, "bar_seconds": 300 }`: today's 5-minute bars, the ticks held in memory, and the display timezone's offset from UTC in seconds |
 | `ticks` | `{ "ticks": [[epoch, price, session], ...] }`: at most one tick per second; a second already sent comes again when its price changes. `session` is `"pre"`, `"regular"` or `"post"` |
-| `unavailable` | `{ "reason": "..." }`: a fixed sentence, after which the stream ends. Causes: LSE Data is off, the ticker is not streamed, the market is closed, the vendor is refusing the connection, every slot is in use, too many views are open, or the connection did not open within 25 seconds |
+| `unavailable` | `{ "reason": "..." }`: a fixed sentence, after which the stream ends. Causes: LSE Data is off, the ticker is not streamed, the market is closed, the vendor is refusing the connection, every slot is in use, too many views are open, or the ticker's stream did not open within 25 seconds (a refused connection or subscription) |
 
 A ticker no connection covers gets the `unavailable` event, not an error status. At most 20 views are open at once. A `: keep-alive` comment is sent after 15 seconds without ticks. The stream ends after 5 minutes and the browser reconnects, which brings the newest 5-minute bars. US pre-market and after-hours ticks are sent here and are never stored.
 
