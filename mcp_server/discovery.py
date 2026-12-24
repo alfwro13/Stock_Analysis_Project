@@ -10,7 +10,7 @@ from helpers.portfolio_service import get_rate_to_base
 from reports.reports_engine import report_data_stamp
 from scheduling.scheduler_engine import JOB_GRAPH, get_all_job_last_runs
 from time_engine import home_exchange_local_date
-from utils import clean_display_text, normalize_currency_bucket
+from utils import clean_display_text, normalize_currency_bucket, price_in_major_unit
 
 from .envelope import FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, rounded_fields
 
@@ -20,7 +20,7 @@ Score = Annotated[float, Field(ge=0, le=100)]
 TextArg = Annotated[str, Field(min_length=1, max_length=MCP_DISCOVERY_TEXT_MAX_CHARS)]
 CompositeScore = Annotated[float, Field(ge=-COMPOSITE_SCORE_MAX, le=COMPOSITE_SCORE_MAX)]
 GradeArg = Literal["A", "B", "C"]
-UsPriceArg = Annotated[float, Field(gt=0, le=10_000, allow_inf_nan=False)]
+PriceFloorArg = Annotated[float, Field(gt=0, le=10_000, allow_inf_nan=False)]
 MarketCapArg = Annotated[float, Field(gt=0, le=10_000_000, allow_inf_nan=False)]
 GRADE_RANK = {"A": 3, "B": 2, "C": 1, "D": 0}
 
@@ -113,18 +113,18 @@ def market_cap_reader() -> Callable[[dict], Optional[float]]:
     return market_cap_m
 
 
-def policy_floors(rows: list[dict], market_cap_m: Callable[[dict], Optional[float]], min_price_usd: Optional[float], min_market_cap_m: Optional[float]) -> tuple[list[dict], dict]:
-    """The rows that pass the given floors, and the counts to show for each floor that was given."""
-    counts = {}
-    if min_price_usd is not None:
-        counts["excluded_by_min_price_usd"] = 0
+def policy_floors(rows: list[dict], market_cap_m: Callable[[dict], Optional[float]], min_prices: dict[str, Optional[float]], min_market_cap_m: Optional[float]) -> tuple[list[dict], dict]:
+    """The rows that pass the given floors, and the counts to show for each floor that was given. min_prices: currency to lowest price in its major unit; a currency without one is not tested."""
+    prices = {currency: floor for currency, floor in min_prices.items() if floor is not None}
+    counts = {f"excluded_by_min_price_{currency.lower()}": 0 for currency in prices}
     if min_market_cap_m is not None:
         counts.update(excluded_by_min_market_cap_m=0, market_cap_not_checked=0)
     kept = []
     for row in rows:
         if row.get("quote_type") == "EQUITY":
-            if min_price_usd is not None and row["currency"] == "USD" and row["close_price"] < min_price_usd:
-                counts["excluded_by_min_price_usd"] += 1
+            currency = normalize_currency_bucket(row["currency"])
+            if currency in prices and price_in_major_unit(row["close_price"], row["currency"]) < prices[currency]:
+                counts[f"excluded_by_min_price_{currency.lower()}"] += 1
                 continue
             if min_market_cap_m is not None:
                 cap = market_cap_m(row)

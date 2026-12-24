@@ -64,7 +64,7 @@ class TestSkillFiles:
     def test_every_cited_name_exists(self, mcp_client, skill_dir):
         tools = rpc(mcp_client, "tools/list").json()["result"]["tools"]
         arguments = {name for tool in tools for name in tool["inputSchema"].get("properties", {})}
-        result_fields = set(OMITTED_WHEN_NULL) | set(policy_floors([], market_cap_reader(), 1, 1)[1])
+        result_fields = set(OMITTED_WHEN_NULL) | set(policy_floors([], market_cap_reader(), {"USD": 1, "GBP": 1, "EUR": 1}, 1)[1])
         allowed = EXPECTED_TOOLS | set(typing.get_args(GoalArg)) | set(typing.get_args(ReportArg)) | ENVELOPE_TERMS | DIP_RADAR_FIELDS | DASH_MENU_FIELDS | HEAT_INDEX_FIELDS | XRAY_FIELDS | PART_ARGUMENTS | SNAPSHOT_PARTS | arguments | result_fields
         text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
         cited = set(re.findall(r"`([a-z_]+)`", text))
