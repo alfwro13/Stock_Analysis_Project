@@ -17,9 +17,12 @@ HEADLINE_ONLY = "headline_only"
 DROP = "drop"
 
 AUTO_BLOCK_MIN = 2
+RECENT_WINDOW = 20
+RECENT_MIN_SUCCESSES = 2
 RETRY_BLOCKED_AFTER = timedelta(days=14)
 BLOCK_LIKE = ("blocked", "paywall", "unreachable")
 SUCCESS = ("full", "short")
+_GOT_TEXT, _REFUSED, _PAYWALLED = "1", "0", "p"
 
 SEED = {
     "barrons.com": (BLOCK_PAYWALL, "HTTP 401 paywall/login"),
@@ -50,7 +53,7 @@ SEED = {
 
 
 def _blank(domain: str, policy: str, source: str, reason: Optional[str], now: datetime) -> dict:
-    row = {"domain": domain, "policy": policy, "source": source, "reason": reason, "updated_at": store.stamp(now)}
+    row = {"domain": domain, "policy": policy, "source": source, "reason": reason, "recent": "", "updated_at": store.stamp(now)}
     row.update({f"{c}_count": 0 for c in store.PUBLISHER_COUNT_COLUMNS})
     return row
 
@@ -58,10 +61,25 @@ def _blank(domain: str, policy: str, source: str, reason: Optional[str], now: da
 def _learned_policy(row: dict) -> tuple[str, Optional[str]]:
     successes = sum(row[f"{c}_count"] for c in SUCCESS)
     blocks = sum(row[f"{c}_count"] for c in BLOCK_LIKE)
-    if successes or blocks < AUTO_BLOCK_MIN:
+    recent = row["recent"]
+    if successes == 0 and blocks >= AUTO_BLOCK_MIN:
+        reason = f"learned: {blocks} refused fetches and no success"
+        paywalled = row["paywall_count"]
+    elif len(recent) == RECENT_WINDOW and recent.count(_GOT_TEXT) < RECENT_MIN_SUCCESSES:
+        reason = f"learned: {recent.count(_GOT_TEXT)} of the last {RECENT_WINDOW} fetches gave text"
+        blocks, paywalled = RECENT_WINDOW - recent.count(_GOT_TEXT), recent.count(_PAYWALLED)
+    else:
         return ALLOW, None
-    paywall = row["paywall_count"] >= row["blocked_count"] + row["unreachable_count"]
-    return (BLOCK_PAYWALL if paywall else BLOCK_BOTS), f"learned: {blocks} refused fetches and no success"
+    return (BLOCK_PAYWALL if paywalled * 2 >= blocks else BLOCK_BOTS), reason
+
+
+def _add_recent(row: dict, status: str) -> None:
+    if status in SUCCESS and row["source"] == AUTO and row["policy"] != ALLOW:
+        # The retry of a learned block worked: judge the publisher afresh, not by the refusals that blocked it.
+        row["recent"] = _GOT_TEXT
+    elif status in SUCCESS or status in BLOCK_LIKE:
+        code = _GOT_TEXT if status in SUCCESS else _PAYWALLED if status == "paywall" else _REFUSED
+        row["recent"] = (row["recent"] + code)[-RECENT_WINDOW:]
 
 
 class PublisherPolicy:
@@ -101,6 +119,7 @@ class PublisherPolicy:
         row = self.rows.get(host) or self._match(host) or _blank(host, ALLOW, AUTO, None, self.now)
         self.rows[row["domain"]] = row
         row[f"{status}_count"] += 1
+        _add_recent(row, status)
         if row["source"] == AUTO:
             row["policy"], row["reason"] = _learned_policy(row)
         row["updated_at"] = store.stamp(self.now)
@@ -137,7 +156,7 @@ def set_rule(domain: str, rule: str, now: datetime) -> dict:
 
 
 def clear_rule(domain: str, now: datetime) -> Optional[dict]:
-    """Drop the manual rule for `domain`: it goes back to what its own counts teach (allow until two refusals and no success); None when the domain has no row."""
+    """Drop the manual rule for `domain`: it goes back to what its own counts teach (see _learned_policy); None when the domain has no row."""
     policy = PublisherPolicy(now)
     row = policy.rows.get(domain)
     if row is None:

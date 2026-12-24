@@ -1082,6 +1082,7 @@ def init_db() -> None:
                 unreachable_count INTEGER NOT NULL DEFAULT 0,
                 no_text_count     INTEGER NOT NULL DEFAULT 0,
                 error_count       INTEGER NOT NULL DEFAULT 0,
+                recent            TEXT NOT NULL DEFAULT '',
                 updated_at        TEXT NOT NULL
             )
         ''')
@@ -2659,6 +2660,14 @@ def migrate_db(conn, cursor) -> None:
                 cursor.execute(f"ALTER TABLE {table} ADD COLUMN name TEXT")
             except Exception as e:
                 logger.error("[MIGRATION ERROR] Failed on %s: %s", table, e)
+
+    cursor.execute("PRAGMA table_info(gfetcher_publishers)")
+    if 'recent' not in [info['name'] for info in cursor.fetchall()]:
+        try:
+            logger.info("[MIGRATION] Adding column: recent to gfetcher_publishers...")
+            cursor.execute("ALTER TABLE gfetcher_publishers ADD COLUMN recent TEXT NOT NULL DEFAULT ''")
+        except Exception as e:
+            logger.error("[MIGRATION ERROR] Failed on gfetcher_publishers: %s", e)
 
     cursor.execute("PRAGMA table_info(backup_history)")
     if 'sha256' not in [info['name'] for info in cursor.fetchall()]:

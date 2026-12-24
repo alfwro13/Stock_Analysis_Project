@@ -3818,7 +3818,7 @@ Queues the symbol probe (`gfetcher_probe_source`): one request per index in scop
 
 ### `GET /api/gfetcher/publishers`
 
-`{"status": "success", "publishers": [{"domain": "barrons.com", "policy": "block_paywall", "source": "manual", "reason": "HTTP 401 paywall/login", "full_count": 0, "short_count": 0, "blocked_count": 0, "paywall_count": 2, "unreachable_count": 0, "no_text_count": 0, "error_count": 0, "updated_at": "2026-11-26 09:41:10"}]}`, sorted by domain, the seeded rules included. Session cookie required.
+`{"status": "success", "publishers": [{"domain": "barrons.com", "policy": "block_paywall", "source": "manual", "reason": "HTTP 401 paywall/login", "full_count": 0, "short_count": 0, "blocked_count": 0, "paywall_count": 2, "unreachable_count": 0, "no_text_count": 0, "error_count": 0, "recent": "pp", "updated_at": "2026-11-26 09:41:10"}]}` (`recent`: the last 20 judged downloads, oldest first, `1` gave text, `p` paywall, `0` refused otherwise), sorted by domain, the seeded rules included. Session cookie required.
 
 ### `POST /api/gfetcher/publishers`
 
@@ -3826,7 +3826,7 @@ Body `{"domain": "example.com", "policy": "allow" | "block_paywall" | "block_bot
 
 ### `DELETE /api/gfetcher/publishers/{domain}`
 
-Turns the domain's rule back into a learned (`auto`) one, with the policy its own download counts give. `404` when the domain has no row, `422` for a malformed domain. Session cookie and CSRF token; 30 requests per minute.
+Turns the domain's rule back into a learned (`auto`) one, with the policy its own download counts and `recent` record give. `404` when the domain has no row, `422` for a malformed domain. Session cookie and CSRF token; 30 requests per minute.
 
 ---
 

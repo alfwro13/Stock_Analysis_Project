@@ -413,7 +413,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 
 #### `gfetcher_publishers`
 * **Purpose:** The fetcher's per-domain publisher policy: download the article text, keep the headline only, or drop the article.
-* **Key Columns:** `domain` (PK, without `www.`; also covers subdomains), `policy` (`allow`, `block_paywall` — article dropped, `block_bots` — headline kept without text), `source` (`manual` for the seeded rules, which never change policy; `auto` for learned ones), `reason`, one count per download outcome (`full_count`, `short_count`, `blocked_count`, `paywall_count`, `unreachable_count`, `no_text_count`, `error_count`), `updated_at` (UTC; an `auto` block older than 14 days is retried once).
+* **Key Columns:** `domain` (PK, without `www.`; also covers subdomains), `policy` (`allow`, `block_paywall` — article dropped, `block_bots` — headline kept without text), `source` (`manual` for the seeded rules, which never change policy; `auto` for learned ones), `reason`, one count per download outcome (`full_count`, `short_count`, `blocked_count`, `paywall_count`, `unreachable_count`, `no_text_count`, `error_count`), `recent` (the last 20 judged downloads, oldest first: `1` gave text, `p` paywall, `0` refused otherwise; empty until the first one, restarted as `1` when the retry of a learned block gives text), `updated_at` (UTC; an `auto` block older than 14 days is retried once).
 
 #### `gfetcher_ticker_state`
 * **Purpose:** Per-ticker fetch queue state: who is due, and the layout-change signal.

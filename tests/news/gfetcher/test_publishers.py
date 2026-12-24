@@ -81,6 +81,59 @@ def test_a_learned_block_is_retried_after_fourteen_days():
     assert later.decide("https://new.example/c") == HEADLINE_ONLY
 
 
+def _recorded(statuses):
+    policy = PublisherPolicy(NOW)
+    for status in statuses:
+        policy.record("https://new.example/a", status)
+    policy.save()
+    return PublisherPolicy(NOW)
+
+
+@pytest.mark.parametrize("statuses,decision", [
+    (["full"] * 7 + ["blocked"] * 18, FETCH),
+    (["full"] * 7 + ["blocked"] * 19, HEADLINE_ONLY),
+    (["full"] * 7 + ["unreachable"] * 10 + ["short"] + ["blocked"] * 9, HEADLINE_ONLY),
+    (["full"] * 7 + ["blocked"] * 10 + ["short", "full"] + ["blocked"] * 8, FETCH),
+    (["full"] + ["paywall"] * 20, DROP),
+    (["paywall"] * 30 + ["full"] * 2 + ["blocked"] * 20, HEADLINE_ONLY),
+    (["blocked"] * 30 + ["full"] * 2 + ["paywall"] * 20, DROP),
+    (["full"] + ["blocked", "no_text", "error"] * 18, FETCH),
+])
+def test_a_domain_with_old_successes_is_judged_by_its_last_twenty_downloads(statuses, decision):
+    assert _recorded(statuses).decide("https://new.example/b") == decision
+
+
+def test_a_successful_retry_allows_the_domain_again_until_twenty_new_results():
+    _recorded(["full"] + ["blocked"] * 20)
+    later = PublisherPolicy(NOW + timedelta(days=15))
+    later.record("https://new.example/b", "full")
+    assert later.rows["new.example"]["recent"] == "1"
+    for _ in range(18):
+        later.record("https://new.example/c", "blocked")
+    assert later.decide("https://new.example/d") == FETCH
+    later.record("https://new.example/d", "blocked")
+    assert later.decide("https://new.example/e") == HEADLINE_ONLY
+
+
+def test_a_refused_retry_blocks_the_domain_for_another_fourteen_days():
+    _recorded(["full"] + ["blocked"] * 20)
+    later = PublisherPolicy(NOW + timedelta(days=15))
+    assert later.decide("https://new.example/b") == FETCH
+    later.record("https://new.example/b", "blocked")
+    assert later.decide("https://new.example/c") == HEADLINE_ONLY
+    later.save()
+    assert PublisherPolicy(NOW + timedelta(days=28)).decide("https://new.example/c") == HEADLINE_ONLY
+    assert PublisherPolicy(NOW + timedelta(days=29)).decide("https://new.example/c") == FETCH
+
+
+def test_clearing_a_rule_judges_the_downloads_recorded_under_it():
+    _recorded(["full"])
+    publishers.set_rule("new.example", "allow", NOW)
+    assert _recorded(["blocked"] * 20).decide("https://new.example/b") == FETCH
+    row = publishers.clear_rule("new.example", NOW)
+    assert (row["policy"], row["source"]) == ("block_bots", "auto")
+
+
 def test_statuses_that_say_nothing_about_the_publisher_are_not_counted():
     policy = PublisherPolicy(NOW)
     policy.record("https://new.example/a", "non_english")
