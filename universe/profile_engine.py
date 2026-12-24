@@ -7,7 +7,7 @@ import random
 import threading
 from pathlib import Path
 from datetime import datetime, timezone
-from config import load_config, HISTORICAL_DIR, FUNDAMENTALS_DIR
+from config import load_config, HISTORICAL_DIR, FUNDAMENTALS_DIR, RECENT_BARS_DIR
 from constants import DATA_SOURCE_PROFILE_FILL_BATCH, UNIVERSE_HISTORY_EMPTY_NIGHTS_TO_BLACKLIST
 from db.database import get_connection, get_all_account_tickers, get_registry_spot_future_tickers
 from data_sources import provenance
@@ -86,12 +86,12 @@ def protected_tickers() -> set:
 
 
 def _delete_ticker_files(ticker: str, protected: set) -> int:
-    """Removes the ticker's daily-history parquet and fundamentals dump, which QuantEngine.run_all() would otherwise re-analyse into a fresh stock_signals row every night."""
+    """Removes the ticker's daily-history parquet, its recent-bar copy and its fundamentals dump, which QuantEngine.run_all() would otherwise re-analyse into a fresh stock_signals row every night."""
     safe = safe_ticker_filename(ticker)
     if not safe or normalize_ticker(ticker) in protected:
         return 0
     removed = 0
-    for path in (HISTORICAL_DIR / f"{safe}.parquet", FUNDAMENTALS_DIR / f"{safe}.json"):
+    for path in (HISTORICAL_DIR / f"{safe}.parquet", RECENT_BARS_DIR / f"{safe}.parquet", FUNDAMENTALS_DIR / f"{safe}.json"):
         try:
             if path.exists():
                 path.unlink()

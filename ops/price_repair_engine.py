@@ -138,6 +138,13 @@ def apply_saved_repairs(ticker, df):
     return df.sort_index()
 
 
+def repaired_dates(ticker) -> set:
+    """YYYY-MM-DD days the operator corrected or removed in Repair Data."""
+    corrections = _saved_repairs().get(ticker, {})
+    days = [day for day in corrections if day != "_removed_dates"] + corrections.get("_removed_dates", [])
+    return {pd.Timestamp(day).date().isoformat() for day in days}
+
+
 def _write_repairs(repairs):
     fd, temporary = tempfile.mkstemp(prefix=".price-repairs-", suffix=".json", dir=REPAIRS_PATH.parent)
     try:

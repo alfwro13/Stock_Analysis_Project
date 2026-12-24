@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 logger = logging.getLogger(__name__)
 from config import (
     HISTORICAL_DIR,
+    RECENT_BARS_DIR,
     INTRADAY_DIR, FUNDAMENTALS_DIR, load_config
 )
 from db.database import (
@@ -276,7 +277,7 @@ class MaintenanceEngine:
             return
 
         cutoff_time = time.time() - (self.days_to_keep_files * 86400)
-        directories = [HISTORICAL_DIR, INTRADAY_DIR, FUNDAMENTALS_DIR]
+        directories = [HISTORICAL_DIR, RECENT_BARS_DIR, INTRADAY_DIR, FUNDAMENTALS_DIR]
 
         for directory in directories:
             if not os.path.exists(directory):
@@ -365,7 +366,7 @@ class MaintenanceEngine:
         """Same scan as garbage_collect_files() but deletes nothing; returns what would/would-not be removed."""
         active_tickers = self._get_active_tickers()
         cutoff_time = time.time() - (self.days_to_keep_files * 86400)
-        directories = [HISTORICAL_DIR, INTRADAY_DIR, FUNDAMENTALS_DIR]
+        directories = [HISTORICAL_DIR, RECENT_BARS_DIR, INTRADAY_DIR, FUNDAMENTALS_DIR]
 
         would_delete = []
         would_keep_active = []
