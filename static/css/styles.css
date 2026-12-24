@@ -1765,6 +1765,8 @@ table.DTCR_clonedTable.dataTable {
     border-radius: 4px;
 }
 
+.watchlist-chart-slot { min-height: 380px; }
+
 div.DTCR_pointer {
     width: 2px;
     background-color: var(--bs-primary);

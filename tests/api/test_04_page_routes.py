@@ -11,6 +11,8 @@ handle the "no data yet" state gracefully — a common source of crashes after
 a refactor.
 """
 
+import json
+import re
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1785,6 +1787,27 @@ def test_watchlist_page_colours_altman_z_poor_only_below_distress_cutoff(client)
             conn.close()
 
 
+def _watchlist_config(shown, **overrides):
+    """The saved config with `shown` as the Watchlist's visible optional columns; config.json is never written."""
+    from config import load_config
+
+    config = load_config()
+    return {**config, "UI_PREFERENCES": {**config.get("UI_PREFERENCES", {}), "WATCHLIST_SHOWN_OPTIONAL_COLUMNS": list(shown)}, **overrides}
+
+
+def _watchlist_table(body):
+    """(header count, {ticker: row html}, {ticker: <td> count}) of the Watchlist table."""
+    table = body[body.index('id="dataTable"'):].split('</table>')[0]
+    headers = len(re.findall(r"<th[\s>]", table.split('</thead>')[0]))
+    rows = {re.search(r'data-ticker="([^"]*)"', row).group(1): row
+            for row in table.split('<tbody')[1].split('</tr>') if 'data-ticker="' in row}
+    return headers, rows, {ticker: len(re.findall(r"<td[\s>]", row)) for ticker, row in rows.items()}
+
+
+def _deferred_list(body):
+    return json.loads(re.search(r"window\.WATCHLIST_DEFERRED_COLUMNS = (.*?);\n", body).group(1))
+
+
 @pytest.mark.pages
 def test_watchlist_page_renders_new_optional_columns_for_seeded_ticker(client):
     """New optional Watchlist columns (Fundamentals + Watchlist's Exit Target parity gap) render
@@ -1807,16 +1830,38 @@ def test_watchlist_page_renders_new_optional_columns_for_seeded_ticker(client):
     wl = get_watchlist_account()
     add_watchlist_item(wl["id"], "ZZOPTCOL", currency="GBp", quote_type="EQUITY")
 
-    try:
-        resp = client.get("/watchlist")
+    def get(url, shown=()):
+        with patch("pages.page_routes_portfolio.load_config", return_value=_watchlist_config(shown)):
+            resp = client.get(url)
         assert resp.status_code == 200
-        body = resp.text
-        assert 'data-col-key="trailing_pe"' in body
-        assert 'data-col-key="roe"' in body
-        assert 'data-col-key="vp_exit_zone"' in body
-        row_html = body[body.index('data-ticker="ZZOPTCOL"'):].split('</tr>')[0]
-        assert '18.50' in row_html
-        assert '20.00%' in row_html
+        headers, rows, cell_counts = _watchlist_table(resp.text)
+        assert set(cell_counts.values()) == {headers}
+        return resp.text, rows
+
+    try:
+        body, rows = get("/watchlist")
+        for key in ("trailing_pe", "roe", "vp_exit_zone"):
+            assert f'<th data-col-key="{key}">' in body
+            assert f'data-col-key="{key}"' not in rows["ZZOPTCOL"]
+            assert key in _deferred_list(body)
+        assert '<td class="num-cell" data-sort=""></td>' in rows["ZZOPTCOL"]
+        assert '18.50' not in rows["ZZOPTCOL"] and '20.00%' not in rows["ZZOPTCOL"]
+        assert 'data-col-key="position_value"' in rows["ZZOPTCOL"] and "position_value" not in _deferred_list(body)
+        assert not re.search(r'<script[^>]*src="[^"]*plotly', body)
+
+        fetched = client.get("/api/watchlist/columns?keys=trailing_pe,roe").json()
+        assert fetched["status"] == "success" and set(fetched["rows"]) == set(rows)
+        cells = {c["key"]: c["display"] for c in fetched["rows"]["ZZOPTCOL"]}
+        assert cells == {"trailing_pe": "18.50", "roe": "20.00%"}
+
+        body, rows = get("/watchlist", shown=["trailing_pe"])
+        assert "trailing_pe" not in _deferred_list(body) and "roe" in _deferred_list(body)
+        assert 'data-col-key="trailing_pe"' in rows["ZZOPTCOL"] and '18.50' in rows["ZZOPTCOL"]
+        assert '20.00%' not in rows["ZZOPTCOL"]
+
+        body, rows = get("/watchlist?embed=true")
+        assert _deferred_list(body) == []
+        assert '18.50' in rows["ZZOPTCOL"] and '20.00%' in rows["ZZOPTCOL"]
     finally:
         conn = _db.get_connection()
         try:
@@ -1864,12 +1909,13 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
     wl = get_watchlist_account()
     add_watchlist_item(wl["id"], "ZZXRAYVOL", currency="USD", quote_type="EQUITY")
 
-    from config import load_config
-    config = {**load_config(), "GHOSTFOLIO_ENABLED": ghostfolio}
+    keys = ("xray_beta", "xray_annualized_vol", "xray_dividend_yield", "earnings_edge_score", "earnings_implied_move")
+    config = _watchlist_config(keys, GHOSTFOLIO_ENABLED=ghostfolio)
     try:
         with patch("pages.page_data_signal_rows.earnings_vol_cutoff", return_value="2026-07-19"), \
                 patch("pages.page_data_signal_rows.load_config", return_value=config), \
-                patch("helpers.table_columns_helpers.load_config", return_value=config):
+                patch("helpers.table_columns_helpers.load_config", return_value=config), \
+                patch("pages.page_routes_portfolio.load_config", return_value=config):
             resp = client.get("/watchlist")
         assert resp.status_code == 200
         body = resp.text
@@ -1893,6 +1939,14 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
             conn.commit()
         finally:
             conn.close()
+
+
+@pytest.mark.pages
+@pytest.mark.parametrize("keys", ["no_such_column", "position_value", "trailing_pe,no_such_column"])
+def test_watchlist_columns_rejects_unknown_and_client_keys(client, keys):
+    resp = client.get(f"/api/watchlist/columns?keys={keys}")
+    assert resp.status_code == 400
+    assert resp.json() == {"status": "error", "message": "Unknown column."}
 
 
 @pytest.mark.pages

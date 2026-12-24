@@ -52,6 +52,9 @@ window.AdvancedFilter = (function () {
         var logic = 'AND';
         var draft = [];
         var draftLogic = 'AND';
+        // opts.whenReady(keys, action) belongs to a page that loads hidden columns on first use: a filter must not run on cells that are still empty.
+        var whenReady = opts.whenReady || function (keys, action) { action(); };
+        var lastRequested = null;
 
         function normalizeFilterSpec(raw) {
             if (Array.isArray(raw)) return { logic: 'AND', conditions: raw };
@@ -300,11 +303,15 @@ window.AdvancedFilter = (function () {
 
         function applyFilter(rawSpec, persist) {
             var spec = normalizeFilterSpec(rawSpec);
-            logic = spec.logic;
-            conditions = spec.conditions.slice();
-            table.draw();
-            refreshButton();
-            if (persist !== false) saveToStorage({ logic: logic, conditions: conditions });
+            var request = lastRequested = {};
+            whenReady(spec.conditions.map(function (c) { return c.key; }), function () {
+                if (lastRequested !== request) return;
+                logic = spec.logic;
+                conditions = spec.conditions.slice();
+                table.draw();
+                refreshButton();
+                if (persist !== false) saveToStorage({ logic: logic, conditions: conditions });
+            });
         }
 
         function getCurrentFilter() {
@@ -338,6 +345,7 @@ window.AdvancedFilter = (function () {
             if (bsModal) bsModal.show();
         });
 
+        refreshButton();
         applyFilter(loadFromStorage(), false);
 
         return { getCurrentFilter: getCurrentFilter, applyFilter: applyFilter };

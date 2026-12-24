@@ -115,11 +115,25 @@ function _wcRenderScoreRsiScatter() {
 }
 
 function renderWatchlistCharts() {
+    if (!window.Plotly) return;
     _wcRenderSectorDonut();
     _wcRenderScoreRsiScatter();
 }
 
+// Plotly takes longer to start than the whole table, so it is fetched only once the page is usable.
+function _wcLoadPlotly() {
+    var script = document.createElement('script');
+    script.src = window.PLOTLY_SRC;
+    script.onload = renderWatchlistCharts;
+    script.onerror = function () {
+        document.getElementById('sector-donut-chart').textContent = 'The charts could not be loaded. Reload the page to try again.';
+    };
+    document.body.appendChild(script);
+}
+
 $(document).ready(function () {
-    renderWatchlistCharts();
+    if (!document.getElementById('sector-donut-chart')) return;
     $('#dataTable').on('draw.dt', renderWatchlistCharts);
+    if (document.readyState === 'complete') setTimeout(_wcLoadPlotly, 0);
+    else window.addEventListener('load', function () { setTimeout(_wcLoadPlotly, 0); });
 });

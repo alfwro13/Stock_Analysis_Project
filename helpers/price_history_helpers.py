@@ -52,24 +52,47 @@ def _today_session_priced(exchange: str, today: date) -> bool:
     return exchange_had_session(exchange, today) and datetime.now(timezone.utc) >= session_close_utc(exchange, today)
 
 
-def _live_session_anchor(ticker: str, tail: Optional[pd.Series], sessions: int) -> Optional[float]:
+class _BatchCalendar:
+    """Exchange-calendar answers shared by the tickers of one batch: they are the same for every ticker of an exchange and cost far more than the lookup they serve. Never kept beyond the batch, since they change with the clock."""
+
+    def __init__(self):
+        self.settled_closes: dict = {}
+        self._answers: dict = {}
+
+    def _answer(self, key, read):
+        if key not in self._answers:
+            self._answers[key] = read()
+        return self._answers[key]
+
+    def today(self, exchange: str) -> date:
+        return self._answer(("today", exchange), lambda: exchange_local_date(exchange))
+
+    def today_priced(self, exchange: str) -> bool:
+        return self._answer(("priced", exchange), lambda: _today_session_priced(exchange, self.today(exchange)))
+
+    def sessions_since(self, day: date, exchange: str) -> int:
+        return self._answer(("since", exchange, day), lambda: trading_days_since(day, self.today(exchange), (exchange,)))
+
+
+def _live_session_anchor(ticker: str, tail: Optional[pd.Series], sessions: int, batch: Optional[_BatchCalendar] = None) -> Optional[float]:
     """Close `sessions` sessions before today's session, for a price from today's session (open, or closed but not yet stored) when the stored bars (`tail`, ending before today's date) cover every session since that close; None otherwise, so a stale or gappy history never yields a move over another window."""
     if tail is None or len(tail) < sessions or is_synthetic_ticker(ticker) or reported_session(ticker) is not None:
         return None
+    batch = batch or _BatchCalendar()
     exchange = history_exchange(ticker)
-    today = exchange_local_date(exchange)
-    if tail.index[-1].date() >= today or not _today_session_priced(exchange, today):
+    if tail.index[-1].date() >= batch.today(exchange) or not batch.today_priced(exchange):
         return None
-    if trading_days_since(tail.index[-sessions].date(), today, (exchange,)) != sessions:
+    if batch.sessions_since(tail.index[-sessions].date(), exchange) != sessions:
         return None
     return float(tail.iloc[-sessions])
 
 
-def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = False) -> Dict[str, Optional[float]]:
+def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = False, batch: Optional[_BatchCalendar] = None) -> Dict[str, Optional[float]]:
+    batch = batch or _BatchCalendar()
     anchors: Dict[str, Optional[float]] = {key: None for key in PERIOD_KEYS}
     if is_synthetic_ticker(ticker):
         return anchors
-    revision = daily_history_cache_revision(ticker, refresh_stale=cache_only)
+    revision = daily_history_cache_revision(ticker, refresh_stale=cache_only, settled_closes=batch.settled_closes)
     with _anchor_cache_lock:
         for key in list(_anchor_cache):
             if _anchor_cache[key][0] != today:
@@ -78,7 +101,7 @@ def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = Fa
         if revision is not None and cached is not None and cached[:2] == (today, revision):
             _anchor_cache[ticker] = cached
             count_request_event("anchor_hit")
-            return _with_live_week_anchor(ticker, dict(cached[2]), cached[3])
+            return _with_live_week_anchor(ticker, dict(cached[2]), cached[3], batch)
     count_request_event("anchor_miss")
     # cache_only: the revision call above already queued the refresh for a missing or stale file.
     df = load_or_fetch_daily_history(ticker, read_only=True, columns=["Close"]) if cache_only else load_or_fetch_daily_history(ticker, columns=["Close"])
@@ -102,12 +125,12 @@ def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = Fa
             _anchor_cache.move_to_end(ticker)
             while len(_anchor_cache) > _ANCHOR_CACHE_LIMIT:
                 _anchor_cache.popitem(last=False)
-    return _with_live_week_anchor(ticker, anchors, tail)
+    return _with_live_week_anchor(ticker, anchors, tail, batch)
 
 
-def _with_live_week_anchor(ticker: str, anchors: Dict[str, Optional[float]], tail: Optional[pd.Series]) -> Dict[str, Optional[float]]:
+def _with_live_week_anchor(ticker: str, anchors: Dict[str, Optional[float]], tail: Optional[pd.Series], batch: _BatchCalendar) -> Dict[str, Optional[float]]:
     """From today's open until its bar is stored, the 5-session anchor is the close 5 bars back (the 6th bar back would make the live price a 6-session move); applied after the cache so an open or close never needs a cache refill."""
-    live = _live_session_anchor(ticker, tail, MCP_WEEK_CHANGE_SESSIONS)
+    live = _live_session_anchor(ticker, tail, MCP_WEEK_CHANGE_SESSIONS, batch)
     if live is not None:
         anchors["5d"] = live
     return anchors
@@ -116,10 +139,11 @@ def _with_live_week_anchor(ticker: str, anchors: Dict[str, Optional[float]], tai
 def get_period_anchor_closes(tickers: list, *, cache_only: bool = False) -> Dict[str, Dict[str, Optional[float]]]:
     """Batch-once-then-enrich (mirrors accounts_engine.current_price_map); returns each period's reference CLOSE (not a %) so callers can combine it with the live price at render/recompute time."""
     today = datetime.now(timezone.utc).date()
+    batch = _BatchCalendar()
     result: Dict[str, Dict[str, Optional[float]]] = {}
     for ticker in tickers:
         try:
-            result[ticker] = _anchor_closes_for_ticker(ticker, today, cache_only=cache_only)
+            result[ticker] = _anchor_closes_for_ticker(ticker, today, cache_only=cache_only, batch=batch)
         except Exception as e:
             logger.error("Failed to compute period anchor closes for %s: %s", ticker, e)
             result[ticker] = {key: None for key in PERIOD_KEYS}

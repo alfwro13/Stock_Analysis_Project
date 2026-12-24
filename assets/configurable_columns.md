@@ -35,8 +35,12 @@ Single source of truth for every column on both pages:
 - `all_columns_for_page(page)` — core + optional, in exact DataTables column-index
   order. Passed to the template as `window.PORTFOLIO_COLUMNS`/`WATCHLIST_COLUMNS` so
   `column_picker.js` never hand-counts indices.
-- `build_optional_column_cells(row_dict, page)` — per-row `{key, sort, display}`
-  for every optional column, computed server-side by `_format_value()` from a `fmt`
+- `deferred_column_keys(page, column_prefs)` — the optional columns the saved preferences
+  hide, minus the Position Sizing ones (see "Deferred columns (Watchlist)").
+- `build_optional_column_cells(row_dict, page, columns=None, deferred=frozenset())` — per-row
+  cells `{key, sort, display, client, css, na_reason, note}` for the page's optional columns
+  (or `columns`); a key in `deferred` gets only `{key, deferred}`. Values are
+  computed server-side by `_format_value()` from a `fmt`
   type (`pct_from_fraction`, `pct_raw`, `ratio2`, `price`, `price_raw`,
   `currency_usd`, `volume`, `date`, `text`, `bool01`, `int`, `client`). `price`/
   `price_raw` reuse `pages.page_helpers._fmt_price()` (GBp-aware, mirrors the inline
@@ -126,6 +130,28 @@ batched read of each list's latest snapshot, merged into each row dict by `pages
 latest snapshot even when it was not selected; a ticker the snapshot did not track (or no snapshot
 yet) shows `N/A`. See `assets/stable_shortlist.md`.
 
+## Deferred columns (Watchlist)
+
+`/watchlist` sends the optional columns that the saved preferences hide as empty cells, which
+leaves the browser far less HTML to parse. `static/js/deferred_columns.js` fetches their values
+from `GET /api/watchlist/columns` the first time the Columns picker, a View or an Advanced Filter
+condition needs them; they stay in the table until the page is reloaded.
+
+- Hidden core columns are always sent with their values.
+- Position Sizing columns are never deferred: the browser computes them from the row.
+- Embedded pages (`?embed=true`) carry every column, because the embed token cannot reach `/api`.
+- Portfolio sends all its columns.
+- The search box matches only columns whose values are loaded.
+
+While values load, a status line shows above the table. A failed load shows a message with a
+**Retry** button, and the column or filter change that needed the values is not applied.
+`DeferredColumns.init(opts)` returns `whenReady(keys, action, onFail)`: it runs `action` at once
+when every key is loaded, otherwise after the values arrive, and `onFail` when they cannot be loaded.
+
+The route builds its cells with `pages.page_data_portfolio.watchlist_column_cells()`, which shares
+the row enrichment and cell builder of `build_watchlist_rows()`, so a fetched cell has the same
+content and formatting rules as a cell rendered with the page, with values as of the fetch.
+
 ## Views — `DEFAULT_PORTFOLIO_VIEWS` / `DEFAULT_WATCHLIST_VIEWS` + `resolve_views()`
 
 A view is `{"name": str, "columns": [key, ...], "column_order": [key, ...]}`. `columns` lists the keys
@@ -173,6 +199,9 @@ concept. This is why leaving the Columns picker open after applying a view shows
 now-current (view-derived) checkbox state, and why manually tweaking a checkbox
 after applying a view doesn't need any special "detach from view" handling.
 
+On Watchlist, a View is applied only once its columns and the columns its filter uses are loaded;
+when several are clicked while values load, the last one clicked is applied.
+
 ### No Watchlist target filter
 
 Watchlist has no "Has Target Set" row-filter dropdown. Piotroski/Altman/Beneish/Low
@@ -194,6 +223,10 @@ as unneeded complexity for this app's use cases. A worked example needing OR: "L
 is not empty OR High Target is not empty" lists every ticker with any
 Position Target set — impossible to express under AND alone, since a single ticker rarely
 has both a low and a high target set simultaneously.
+
+On Watchlist a filter is applied only once the columns its conditions use are loaded. Until then the
+filter already in force stays active; for a filter restored on page load that means the table is
+unfiltered. A later filter request replaces one that is still loading.
 
 **Column metadata drives the operator set.** Every column (`PORTFOLIO_CORE_COLUMNS` /
 `WATCHLIST_CORE_COLUMNS` / `OPTIONAL_COLUMNS`, all from `helpers/table_columns_helpers.py`)
@@ -293,7 +326,10 @@ filter) cannot be restored.
 Shared module (same pattern as `chart_fullscreen.js` for charts), two entry points:
 
 - `ColumnPicker.init(opts)` — wires the Columns dropdown menu (grouped by
-  `category`), returns `{isVisible, applyView, getCurrentVisibleKeys, getColumnOrder, getDefaultOrder}`.
+  `category`), returns `{isVisible, whenReady, applyView, getCurrentVisibleKeys, getColumnOrder, getDefaultOrder}`.
+  The optional `opts.whenReady` (also accepted by `AdvancedFilter.init()`) delays showing a column
+  until its values are loaded; without it the change applies at once. The returned `whenReady` is
+  what `initViewsMenu` uses.
   `ColumnPicker.resolveVisible(key, allColumns, prefs)` is also exported standalone
   (a pure function, no DOM/table needed) so pages can compute the initial
   `columnDefs` `visible` array *before* `.DataTable()` is even constructed,

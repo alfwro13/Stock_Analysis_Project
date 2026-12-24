@@ -214,6 +214,11 @@ def watchlist_page(request: Request, embed: bool = False, embed_token: str = "")
 
     cached_pulse = get_all_cached_pulse()
 
+    config_data = load_config()
+    column_prefs = table_columns_helpers.resolve_column_prefs(config_data, "watchlist")
+    # The embed token opens only the embeddable pages, so an embedded page cannot fetch columns later.
+    deferred_columns = set() if embed else table_columns_helpers.deferred_column_keys("watchlist", column_prefs)
+
     watchlist_data = build_watchlist_rows(
         db_rows,
         watchlist_tickers,
@@ -222,17 +227,16 @@ def watchlist_page(request: Request, embed: bool = False, embed_token: str = "")
         cached_pulse=cached_pulse,
         anchor_closes=anchor_closes,
         change_period=change_period,
+        deferred_columns=deferred_columns,
     )
     present_tags, present_pattern_tags = watchlist_present_tags(watchlist_data)
 
-    config_data = load_config()
     freetrade_only = config_data.get("UI_PREFERENCES", {}).get("FREETRADE_ONLY_MODE", False)
     with measure_request_stage("fx_context"):
         position_sizing_context = _build_position_sizing_context(config_data, db_rows)
     fx_currencies = sorted({row["currency"] for row in db_rows if row["currency"]})
     position_sizing_context["fx_status"] = get_fx_cache_status(fx_currencies, include_fresh=True)
     optional_columns = table_columns_helpers.columns_for_page("watchlist")
-    column_prefs = table_columns_helpers.resolve_column_prefs(config_data, "watchlist")
     views = table_columns_helpers.resolve_views(config_data, "watchlist")
 
     return time_request_call("template", templates.TemplateResponse,
@@ -257,6 +261,7 @@ def watchlist_page(request: Request, embed: bool = False, embed_token: str = "")
             "all_columns": table_columns_helpers.all_columns_for_page("watchlist"),
             "views": views,
             "column_prefs": column_prefs,
+            "deferred_columns": sorted(deferred_columns),
             "change_period": change_period,
             "risk_paused": get_all_scope_heat_tier() == "RED",
             "altman_z_distress": ALTMAN_Z_DISTRESS,

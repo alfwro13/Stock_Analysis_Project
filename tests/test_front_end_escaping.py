@@ -1167,3 +1167,86 @@ def test_seasonal_pages_escape_server_text():
         _SEASONAL_SCRIPT, _s5_2_js('utils.js'), _s5_2_js('seasonal_detail.js'),
         _s5_2_js('seasonal_radar.js'), _s5_2_js('seasonal_calendar.js'),
     )
+
+
+_DEFERRED_COLUMNS_SCRIPT = r"""
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+process.exitCode = 1;
+const mk = (hidden) => {
+    const classes = new Set(hidden ? ['d-none'] : []);
+    const node = {attributes: {}, children: [], textContent: '', className: '', title: '', listeners: {},
+        classList: {toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }, contains: name => classes.has(name)},
+        setAttribute(name, value) { node.attributes[name] = String(value); },
+        replaceChildren(...kids) { node.children = kids; },
+        addEventListener(type, fn) { node.listeners[type] = fn; },
+        set innerHTML(value) { throw new Error('innerHTML used: ' + value); },
+        insertAdjacentHTML() { throw new Error('insertAdjacentHTML used'); }};
+    return node;
+};
+const els = {status: mk(true), message: mk(), retry: mk(true)};
+const fetches = [];
+const context = {window: {}, document: {getElementById: id => els[id], createElement: () => mk()}, encodeURIComponent,
+    fetch: url => new Promise((resolve, reject) => fetches.push({url, resolve, reject}))};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), context);
+
+const cells = {'a:name': mk(), 'b:name': mk(), 'c:name': mk()};
+const row = {dataset: {ticker: 'T'}};
+const invalidated = [];
+const table = {
+    rows: () => ({every(fn) { fn.call({node: () => row}, 0); }}),
+    cell: (rowIdx, selector) => ({node: () => cells[selector]}),
+    cells: (rows, selector) => ({invalidate(source) { invalidated.push([selector, source]); }}),
+};
+const columns = context.window.DeferredColumns.init(
+    {table, keys: ['a', 'b', 'c'], url: '/cols', statusId: 'status', messageId: 'message', retryId: 'retry'});
+const html = '<img src=x onerror=alert(1)>';
+const answer = values => ({ok: true, json: async () => ({rows: {T: values}})});
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const shown = el => !el.classList.contains('d-none');
+
+(async () => {
+    let runs = 0, failures = 0;
+    columns.whenReady(['a', 'b'], () => runs++, () => failures++);
+    await flush();
+    assert.equal(runs, 0);
+    assert.deepStrictEqual(fetches.map(f => f.url), ['/cols?keys=a%2Cb']);
+    fetches[0].resolve(answer([{key: 'a', display: html, sort: 1, css: 'x'}, {key: 'b', display: 'v', sort: null, note: html}]));
+    await flush();
+    assert.equal(runs, 1);
+    assert.equal(cells['a:name'].textContent, html);
+    assert.equal(cells['a:name'].className, 'num-cell x');
+    assert.equal(cells['a:name'].attributes['data-sort'], '1');
+    assert.equal(cells['b:name'].attributes['data-sort'], '');
+    const abbr = cells['b:name'].children[0];
+    assert.equal(abbr.title, html);
+    assert.equal(abbr.textContent, 'v');
+    assert.equal(invalidated.length, 2);
+    assert.equal(shown(els.status), false);
+    columns.whenReady(['a'], () => runs++);
+    assert.equal(runs, 2);
+    assert.equal(fetches.length, 1);
+
+    columns.whenReady(['c'], () => runs++, () => failures++);
+    fetches[1].reject(new Error('offline'));
+    await flush();
+    assert.equal(runs, 2);
+    assert.equal(failures, 1);
+    assert.equal(shown(els.status), true);
+    assert.equal(shown(els.retry), true);
+
+    els.retry.listeners.click();
+    assert.equal(shown(els.retry), false);
+    fetches[2].resolve(answer([{key: 'c', display: 'ok', sort: 3}]));
+    await flush();
+    assert.equal(runs, 3);
+    assert.equal(failures, 1);
+    assert.equal(cells['c:name'].textContent, 'ok');
+    assert.equal(shown(els.status), false);
+    process.exitCode = 0;
+})().catch(error => { console.error(error); });
+"""
+
+
+def test_deferred_columns_waits_for_the_values_writes_them_as_text_and_retries():
+    _s5_2_run_node(_DEFERRED_COLUMNS_SCRIPT, _s5_2_js('deferred_columns.js'))

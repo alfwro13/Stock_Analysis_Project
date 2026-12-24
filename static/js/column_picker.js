@@ -24,6 +24,9 @@ window.ColumnPicker = (function () {
         const dragMedia = window.matchMedia('(min-width: 769px) and (hover: hover) and (pointer: fine)');
         let applyingView = true;
         let saveQueue = Promise.resolve();
+        // opts.whenReady(keys, action, onFail) belongs to a page that loads hidden columns on first use.
+        const whenReady = opts.whenReady || function (keys, action) { action(); };
+        const wanted = new Map();
 
         function getColumnOrder() {
             return table.colReorder.order().map(function (idx) { return allColumns[idx].key; });
@@ -95,6 +98,15 @@ window.ColumnPicker = (function () {
         function setUserPref(key, visible) {
             const col = allColumns.find(function (c) { return c.key === key; });
             if (!col || col.pinned) return;
+            const request = {};
+            wanted.set(key, request);
+            whenReady(visible ? [key] : [], function () {
+                if (wanted.get(key) === request) applyUserPref(col, visible);
+            }, renderMenu);
+        }
+
+        function applyUserPref(col, visible) {
+            const key = col.key;
             if (col.type === 'optional') {
                 const set = new Set(prefs.shown_optional_columns);
                 if (visible) { set.add(key); } else { set.delete(key); }
@@ -140,6 +152,7 @@ window.ColumnPicker = (function () {
 
         function applyView(columnKeys, columnOrder) {
             applyingView = true;
+            wanted.clear();
             applyOrder(columnOrder);
             const keySet = new Set(columnKeys);
             const hiddenCore = [];
@@ -173,6 +186,7 @@ window.ColumnPicker = (function () {
 
         return {
             isVisible: userWants,
+            whenReady: whenReady,
             applyView: applyView,
             getCurrentVisibleKeys: getCurrentVisibleKeys,
             getColumnOrder: getColumnOrder,
@@ -204,6 +218,7 @@ window.ColumnPicker = (function () {
         const scope = opts.scope;
         const menuEl = document.getElementById(opts.menuId);
         let views = (opts.views || []).slice();
+        let lastRequested = null;
         let saveQueue = Promise.resolve();
 
         function saveViews() {
@@ -251,9 +266,15 @@ window.ColumnPicker = (function () {
                 el.addEventListener('click', function () {
                     const view = views[parseInt(el.dataset.idx, 10)];
                     if (!view) return;
-                    picker.applyView(view.columns, view.column_order);
-                    if (typeof opts.onApplyView === 'function') opts.onApplyView(view);
-                    renderMenu();
+                    const request = lastRequested = {};
+                    const filter = view.filter || {};
+                    const filterKeys = (Array.isArray(filter) ? filter : filter.conditions || []).map(function (c) { return c.key; });
+                    picker.whenReady((view.columns || []).concat(filterKeys), function () {
+                        if (lastRequested !== request) return;
+                        picker.applyView(view.columns, view.column_order);
+                        if (typeof opts.onApplyView === 'function') opts.onApplyView(view);
+                        renderMenu();
+                    });
                 });
             });
             menuEl.querySelectorAll('.view-delete-btn').forEach(function (btn) {

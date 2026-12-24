@@ -265,8 +265,14 @@ def all_columns_for_page(page: str) -> list:
     return tagged_core + tagged_optional
 
 
-def build_optional_column_cells(row_dict: dict, page: str, columns: Optional[list] = None) -> list:
-    """Returns [{key, sort, display}, ...] in columns_for_page(page) order (or `columns`, which spares a config read per row).
+def deferred_column_keys(page: str, column_prefs: dict) -> set:
+    """Optional columns the saved preferences hide, which a page may send as empty cells and fill on first use. Position Sizing columns are never deferred: the browser computes them from the row."""
+    shown = set(column_prefs["shown_optional_columns"])
+    return {c["key"] for c in columns_for_page(page) if c["key"] not in shown and c["fmt"] != "client"}
+
+
+def build_optional_column_cells(row_dict: dict, page: str, columns: Optional[list] = None, deferred: frozenset = frozenset()) -> list:
+    """Returns [{key, sort, display}, ...] in columns_for_page(page) order (or `columns`, which spares a config read per row); a key in `deferred` gets only {key, deferred}.
     Client-rendered (Position Sizing) entries get an empty placeholder — those
     cells are filled in by renderPositionSizing() after the page loads."""
     from universe.reverse_dcf_engine import VERDICT_CLASSES
@@ -277,6 +283,9 @@ def build_optional_column_cells(row_dict: dict, page: str, columns: Optional[lis
     cells = []
     for col in (columns if columns is not None else columns_for_page(page)):
         key = col["key"]
+        if key in deferred:
+            cells.append({"key": key, "deferred": True})
+            continue
         raw = row_dict.get(key)
         sort, display = _format_value(raw, col["fmt"], currency)
         cells.append({
