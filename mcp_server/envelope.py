@@ -74,7 +74,7 @@ SEASONAL_FIGURES_UNITS = (
 VOLUME_SURGE_UNITS = "1 when the latest volume is over 1.5x its 20-day average, else 0"
 LIST_SCOPE_UNITS = "all, new (neither held nor watched), watchlist (watched, not held) or portfolio (held); each row carries list (held wins over watched). New rows follow the Settings Freetrade switch"
 OMITTED_UNITS = "a key left out of a row is null: unknown or not computed"
-MARKET_CAP_UNITS = f"millions of {BASE_CURRENCY}; stored mainly for index, Portfolio, Watchlist and researched names"
+MARKET_CAP_UNITS = f"millions of {BASE_CURRENCY}"
 POLICY_FLOOR_UNITS = (
     f"stocks only, funds pass. each min_price tests only stocks quoted in its currency (min_price_gbp in pounds, also for GBp quotes); min_market_cap_m is in millions of {BASE_CURRENCY}. excluded_by_ counts what each dropped; "
     "market_cap_not_checked: matches kept with an unknown market cap, check them before suggesting one"

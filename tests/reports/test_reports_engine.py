@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from unittest.mock import patch, MagicMock
 
-from constants import REPORT_QUANT_MAX_AGE_TRADING_DAYS
+from constants import FUNDAMENTALS_MAX_AGE_DAYS, REPORT_QUANT_MAX_AGE_TRADING_DAYS
 from db import database
 from db.helpers import trading_day_cutoff_date
 from reports.reports_engine import (
@@ -357,6 +357,31 @@ class TestScreenerReverseDcf:
         a, b = rows["TSTDCF_A"], rows["TSTDCF_B"]
         assert (a["implied_fcf_cagr"], a["expectation_gap"], a["dcf_verdict"], a["implied_revenue_cagr"]) == (0.07, 0.03, "Stretched", 0.05)
         assert all(b[k] is None for k in ("implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr", "dcf_na_reason"))
+
+
+class TestScreenerMarketCap:
+    """The nightly market_universe cap comes before stock_signals', each with its own currency, until it is too old."""
+
+    @pytest.mark.parametrize("cap,cap_currency,age_days,signal_cap,expected", [
+        (62e9, "USD", 0, 46e9, (62e9, "USD")),
+        (62e9, "USD", FUNDAMENTALS_MAX_AGE_DAYS - 1, None, (62e9, "USD")),
+        (62e9, "USD", FUNDAMENTALS_MAX_AGE_DAYS + 1, 46e9, (46e9, "GBP")),
+        (62e9, "USD", FUNDAMENTALS_MAX_AGE_DAYS + 1, None, (None, None)),
+        (None, None, None, 46e9, (46e9, "GBP")),
+    ])
+    def test_source_and_currency(self, cap, cap_currency, age_days, signal_cap, expected):
+        stamp = None if age_days is None else (datetime.now(timezone.utc) - timedelta(days=age_days)).strftime("%Y-%m-%d %H:%M:%S")
+        conn = database.get_connection()
+        try:
+            _seed_universe(conn, "TSTCAP.L")
+            _seed_quant_signal(conn, "TSTCAP.L")
+            conn.execute("UPDATE market_universe SET market_cap = ?, market_cap_currency = ?, market_cap_at = ? WHERE ticker = 'TSTCAP.L'", (cap, cap_currency, stamp))
+            conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, quote_type, currency, market_cap) VALUES ('TSTCAP.L', 'EQUITY', 'GBp', ?)", (signal_cap,))
+            conn.commit()
+        finally:
+            conn.close()
+        row = next(r for r in get_screener_rows(False) if r["ticker"] == "TSTCAP.L")
+        assert (row["market_cap"], row["market_cap_currency"]) == expected
 
 
 class TestScreenerVar:

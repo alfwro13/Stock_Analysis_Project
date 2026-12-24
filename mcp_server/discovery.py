@@ -99,13 +99,13 @@ def rounded_discovery_row(row: dict) -> dict:
 
 
 def market_cap_reader() -> Callable[[dict], Optional[float]]:
-    """A reader of a row's market cap in millions of BASE_CURRENCY (None when unknown or without a cached FX rate) that looks each currency's rate up once. The stored figure is in the major unit even for a pence quote."""
+    """A reader of a row's market cap in millions of BASE_CURRENCY (None when unknown or without a cached FX rate) that looks each currency's rate up once. market_cap_currency can differ from the currency the stock is quoted in here."""
     rates: dict = {}
 
     def market_cap_m(row: dict) -> Optional[float]:
         if row.get("market_cap") is None:
             return None
-        currency = normalize_currency_bucket(row["currency"])
+        currency = row["market_cap_currency"]
         if currency not in rates:
             rates[currency] = get_rate_to_base(currency, cache_only=True)
         return None if rates[currency] is None else round(row["market_cap"] * rates[currency] / 1e6, 1)

@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 import yfinance as yf
 from yfinance import cache as yf_cache
+from yfinance.data import YfData
 from curl_cffi import requests as cffi_requests
 import pandas as pd
 
@@ -150,6 +151,7 @@ _HISTORY_GAP_ALERT_MINUTES = 1800  # 30h — daily bars only refresh ~once/night
 
 _NEWS_RSS_URL = "https://feeds.finance.yahoo.com/rss/2.0/headline?s={ticker}&region=US&lang=en-US"
 _NEWS_SEARCH_COUNT = 10
+_QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
 _ESTIMATE_MODULES = ["recommendationTrend", "earningsTrend", "earningsHistory"]
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
@@ -622,6 +624,15 @@ class YahooEngine:
         except Exception as e:
             return self._quote_snapshot_from_chart_meta(ticker, key, type(e).__name__)
         return None
+
+    def fetch_market_caps(self, tickers: list[str]) -> dict[str, tuple[float, str]]:
+        """{ticker: (market cap, currency)} for one batch of stocks, both as Yahoo's quote answer gives them (the cap in the major unit even for a pence quote); a stock without a cap is absent. Raises on a failed call, never cached."""
+        def fetch(session):
+            params = {"symbols": ",".join(tickers), "formatted": "false", "fields": "marketCap,currency,quoteType"}
+            return YfData(session=session).get_raw_json(_QUOTE_URL, params=params)["quoteResponse"]["result"]
+
+        quotes = _yahoo_call(f"Market Caps: {len(tickers)} tickers", fetch, dataset=Dataset.QUOTE_SNAPSHOT.value)
+        return {q["symbol"]: (q["marketCap"], q["currency"]) for q in quotes if q.get("quoteType") == "EQUITY" and q.get("marketCap") and q.get("currency")}
 
     def _quote_snapshot_from_chart_meta(self, ticker: str, key: str, info_error: str) -> Optional[dict]:
         """Price-only snapshot from chart metadata for symbols whose .info fails (yfinance's own trailing-PEG request 404s on indices); the session state and pre/post ticks are unknown, so they stay None."""
