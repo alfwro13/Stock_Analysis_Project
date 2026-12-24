@@ -403,11 +403,25 @@ def _quote_is_plausible(ticker: str, quote: _Quote, t_daily: Optional[pd.DataFra
     return True
 
 
+def _with_stored_nav(ticker: str, answer: pd.DataFrame) -> pd.DataFrame:
+    """The fund's stored history when it ends on a later day than Yahoo's answer, which can be hours old (get_price_history() caches it) and miss a NAV the nightly download has stored."""
+    from helpers.price_history_helpers import load_daily_close  # imports data_engine, which imports the market modules
+
+    stored = load_daily_close(ticker, read_only=True, tail=5)
+    if stored is None or stored.empty or stored.index[-1].date() <= answer.index[-1].date():
+        return answer
+    return stored.to_frame("Close")
+
+
 def _download_frames(tickers: List[str]) -> tuple[dict, dict, set]:
     if not tickers:
         return {}, {}, set()
     daily_dfs = yahoo_engine.get_price_history(tickers, period="5d", interval="1d")
     mutual_funds = get_mutual_fund_tickers(tickers)
+    for fund in mutual_funds:
+        answer = daily_dfs.get(fund)
+        if answer is not None and not answer.dropna(subset=["Close"]).empty:
+            daily_dfs[fund] = _with_stored_nav(fund, answer.dropna(subset=["Close"]))
     intraday_targets = [t for t in tickers if t not in mutual_funds]
     live_dfs = yahoo_engine.get_intraday(intraday_targets, period="2d", interval="2m", prepost=True) if intraday_targets else {}
     return daily_dfs, live_dfs, set(mutual_funds)

@@ -193,6 +193,7 @@ MACRO_ACTUALS_LOOKBACK_DAYS = 2                # get_calendar lists macro events
 MACRO_ACTUALS_BACKFILL_DAYS = 365              # the daily Macro Calendar run fills every released event of this many days back that still has no actual; the FRED (with vintages), ONS and Bank of England series cover the span
 MACRO_ACTUALS_FIRST_PRINT_DAYS = 7              # a UK release or US GDP estimate older than this takes LSE Data's first print before ONS or FRED, whose figure may be revised by then
 MACRO_ACTUALS_LSEDATA_SETTLE_MINUTES = 30       # LSE Data's actual of a release counts this long after the release: until its final row arrives an earlier row can hold an outdated figure
+MACRO_ACTUALS_BOE_PUBLISHED_BY = "14:00"        # London time on the next LSE session by which the Bank of England's daily series holds the rate of a decision day; until then its actual is due, not missing
 MACRO_SPY_GAP_LOOKBACK_DAYS = 59               # the daily Macro Calendar run measures the post-release SPY move of every passed event of this many days back that has none; Yahoo serves 5-minute bars for 60 days
 MCP_WATCHLIST_DEFAULT_ROWS  = 25               # tickers get_watchlist returns when `limit` is left out (a row is about 1.3k characters, and a client cuts a reply off near 100k)
 MCP_WATCHLIST_MAX_ROWS      = 50               # `limit` of get_watchlist; a larger value is refused, not clamped

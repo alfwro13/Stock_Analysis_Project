@@ -3,12 +3,12 @@ import os
 import pandas as pd
 from typing import Dict, Optional, List, Tuple
 from datetime import date, datetime, timedelta, timezone
-from constants import MACRO_ACTUALS_BACKFILL_DAYS, MACRO_ACTUALS_FIRST_PRINT_DAYS, MACRO_ACTUALS_LSEDATA_SETTLE_MINUTES
+from constants import MACRO_ACTUALS_BACKFILL_DAYS, MACRO_ACTUALS_BOE_PUBLISHED_BY, MACRO_ACTUALS_FIRST_PRINT_DAYS, MACRO_ACTUALS_LSEDATA_SETTLE_MINUTES
 from data_sources import lsedata, provenance
 from data_sources.types import Dataset, Fetched
 from db.database import get_connection, write_or_defer
 from macro.macro_data_engine import fetch_boe_data, fetch_fred_api, fetch_fred_vintages, fetch_ons_observations, get_retry_session
-from time_engine import parse_stored_utc, utc_to_exchange_local
+from time_engine import exchange_had_session, localize_naive_to_utc, parse_stored_utc, utc_to_exchange_local
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +86,16 @@ LSEDATA_EVENTS = {
 def has_actual_source(currency: str, event_name: str) -> bool:
     key = (currency, event_name)
     return key in ACTUAL_SOURCES or (key in LSEDATA_EVENTS and lsedata.configured())
+
+def actual_due_at(currency: str, event_name: str, released: datetime) -> datetime:
+    """When the source can first hold a released event's actual: the release itself, except the Bank of England's daily series, which gains a decision day on the next London working day."""
+    spec = ACTUAL_SOURCES.get((currency, event_name))
+    if spec is None or spec[0] != "boe":
+        return released
+    day = utc_to_exchange_local(released, "LSE").date() + timedelta(days=1)
+    while not exchange_had_session("LSE", day):
+        day += timedelta(days=1)
+    return localize_naive_to_utc(datetime.combine(day, datetime.strptime(MACRO_ACTUALS_BOE_PUBLISHED_BY, "%H:%M").time()), "LSE")
 
 def _daily_values(frame: pd.DataFrame, column: str) -> Dict[date, float]:
     if frame.empty or column not in frame.columns:
