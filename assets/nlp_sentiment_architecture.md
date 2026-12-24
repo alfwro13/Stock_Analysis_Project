@@ -28,7 +28,7 @@ Every Plotly chart on `/market-sentiment` (the five built in `news/sentiment_eng
 | `fetch_and_score_news()` | `(ticker, analyzer, max_age_days, repeated=frozenset()) → HeadlineScore` | Fetch + score the ticker's Yahoo headlines together with the stored Finviz headlines that name it and that Yahoo does not carry, none older than `max_age_days`, the newest `NLP_NEWS_FETCH_LIMIT`; returns `HeadlineScore(score, yahoo)` where `score` is `None` when neither has a headline and `yahoo` is `scored`, `empty` or `failed` (Yahoo's own outcome); `SentimentUnavailableError` when Yahoo's call failed and Finviz has no headline, or every scoring failed |
 | `score_google_news()` | `(ticker, analyzer, max_age_days, repeated=frozenset()) → Optional[float]` | Score the ticker's stored Google News Fetcher articles that name it and are no older than `max_age_days`; `None` when there are none, `SentimentUnavailableError` when every scoring failed |
 | `update_all_sentiment()` | `(tickers: List[str]) → None` | Batch score all portfolio/watchlist tickers + macro set |
-| `run_central_bank_nlp_alert()` | `(event_name, currency) → bool` | Central bank tone detection + Nextcloud dispatch |
+| `run_central_bank_nlp_alert()` | `(event_name, currency, event_at) → bool` | Central bank tone detection + Nextcloud dispatch |
 
 ### 2.2 FinBERT Model Singleton
 
@@ -166,7 +166,9 @@ Labels are coarser (`positive` / `negative` / `neutral`) using ±0.15 as the thr
 
 ### 3.3 Central Bank NLP Alert (`run_central_bank_nlp_alert`)
 
-Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro_calendar` every 30 minutes on weekdays 12:00–21:00 UTC for same-day High-impact events (FOMC, BoE). It reads Yahoo headlines only.
+Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro_calendar` every 30 minutes on weekdays in the hours 12 to 21 (`USER_TIMEZONE`, Settings) for same-day High-impact events under the names the calendar feed gives them: `Federal Funds Rate`, `Official Bank Rate`, `FOMC Meeting Minutes` and `BOE Gov Bailey Speaks`. The FOMC Statement and the MPC vote split come out at the same moment as the rate, so they send no alert of their own. It reads Yahoo headlines only.
+
+**Time filter:** Only headlines published at or after the event are scored, fetched past the 4-hour news cache. While there are none the event stays undispatched and the next poll tries again, until the polling window or the UTC day ends.
 
 **Ticker proxy per currency:**
 
@@ -175,7 +177,7 @@ Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro
 | `USD` | `^TNX` (10Y Treasury) | Fed statements move Treasuries first |
 | `GBP` | `^FTSE` | BoE decisions propagate through UK equities |
 
-**Keyword filter:** Only headlines containing `"rate"`, `"inflation"`, or the central bank name are scored. Entertainment / off-topic news is discarded.
+**Keyword filter:** Only headlines containing `rate`, `rates` or `inflation` as a whole word, or the central bank name, are scored. Entertainment / off-topic news is discarded.
 
 **Tone classification:**
 

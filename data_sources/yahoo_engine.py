@@ -706,10 +706,10 @@ class YahooEngine:
             logger.error("get_options_chain failed for %s %s", ticker, expiry, exc_info=True)
         return None
 
-    def get_news(self, ticker: str) -> Optional[list]:
-        """Latest headlines, cached 4 h. None means the fetch failed; [] is Yahoo's answer that there are none."""
+    def get_news(self, ticker: str, force_refresh: bool = False) -> Optional[list]:
+        """Latest headlines, cached 4 h (force_refresh skips the cached copy). None means the fetch failed; [] is Yahoo's answer that there are none."""
         key = f"news:{ticker}"
-        cached = self._get(key)
+        cached = None if force_refresh else self._get(key)
         if cached is not None:
             return cached
         try:

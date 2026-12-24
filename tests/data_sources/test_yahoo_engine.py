@@ -1141,6 +1141,18 @@ class TestGetNews:
         assert self.eng.get_news("VWRL.L") == []
         assert session.get.call_count == 1
 
+    @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
+    def test_force_refresh_skips_the_cached_headlines_and_replaces_them(self, mock_ctx):
+        session = _rss_session(text=_RSS_EMPTY)
+        _boundary(mock_ctx, session)
+        assert self.eng.get_news("^TNX") == []
+
+        fresh = _rss_session()
+        _boundary(mock_ctx, fresh)
+        assert len(self.eng.get_news("^TNX", force_refresh=True)) == 2
+        assert len(self.eng.get_news("^TNX")) == 2
+        assert fresh.get.call_count == 1
+
     @patch("data_sources.yahoo_engine.yf.Search")
     @patch("data_sources.yahoo_engine.yahoo_connection_boundary")
     def test_rss_error_status_falls_back_to_search_filtered_by_related_tickers(self, mock_ctx, mock_search):

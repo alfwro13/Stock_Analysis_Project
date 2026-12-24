@@ -683,8 +683,11 @@ class TestScoreGoogleNews:
 
 # ─── TestRunCentralBankNlpAlert ──────────────────────────────────────────────
 
-def _cb_news(title: str, summary: str) -> dict:
-    return {"content": {"title": title, "summary": summary}}
+_CB_EVENT_AT = datetime(2026, 12, 9, 19, 0, tzinfo=timezone.utc)
+
+
+def _cb_news(title: str, summary: str, published: str = "2026-12-09T19:05:00Z") -> dict:
+    return {"content": {"title": title, "summary": summary, "pubDate": published}}
 
 
 class TestRunCentralBankNlpAlert:
@@ -706,7 +709,7 @@ class TestRunCentralBankNlpAlert:
     def test_returns_false_for_unsupported_currency(self):
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
              patch("news.huggingface_engine.load_config", return_value={}):
-            result = run_central_bank_nlp_alert("ECB Meeting", "EUR")
+            result = run_central_bank_nlp_alert("ECB Meeting", "EUR", _CB_EVENT_AT)
         assert result is False
 
     def test_returns_false_when_no_news(self):
@@ -714,13 +717,13 @@ class TestRunCentralBankNlpAlert:
              patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = []
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD")
+            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
         assert result is False
 
     def test_returns_false_when_analyzer_unavailable(self):
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=None), \
              patch("news.huggingface_engine.load_config", return_value={}):
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD")
+            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
         assert result is False
 
     def test_filters_out_irrelevant_headlines(self):
@@ -729,7 +732,7 @@ class TestRunCentralBankNlpAlert:
              patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = irrelevant
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD")
+            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
         assert result is False
 
     def test_accepts_headline_containing_rate(self):
@@ -743,8 +746,26 @@ class TestRunCentralBankNlpAlert:
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD")
+            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
         assert result is True
+
+    @pytest.mark.parametrize("news, scored", [
+        ([_cb_news("Fed expected to hold rates", "preview", "2026-12-09T18:59:59Z")], []),
+        ([_cb_news("Fed rate preview", "undated", "")], []),
+        ([_cb_news("Corporate earnings accelerate", "Miners lead")], []),
+        ([_cb_news("Interest-rate path", "x")], ["Interest-rate path. x"]),
+        ([_cb_news("Fed expected to hold rates", "preview", "2026-12-08T10:00:00Z"), _cb_news("Fed cuts rates", "decision")], ["Fed cuts rates. decision"]),
+    ])
+    def test_scores_only_headlines_published_since_the_event(self, news, scored):
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
+             patch("news.huggingface_engine._score_text", return_value=0.0) as score, \
+             patch("news.huggingface_engine.notify") as notify, \
+             patch("news.huggingface_engine.load_config", return_value={}):
+            mock_yf.get_news.return_value = news
+            assert run_central_bank_nlp_alert("Federal Funds Rate", "USD", _CB_EVENT_AT) is bool(scored)
+        assert [call.args[1] for call in score.call_args_list] == scored
+        assert notify.call_count == len(scored)
 
     def test_classifies_hawkish_below_negative_threshold(self):
         hawkish_score = -(NLP_CB_TONE_THRESHOLD + 0.1)
@@ -760,7 +781,7 @@ class TestRunCentralBankNlpAlert:
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD")
+            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
         assert result is True
         assert "HAWKISH" in dispatched[0]
 
@@ -778,7 +799,7 @@ class TestRunCentralBankNlpAlert:
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD")
+            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
         assert result is True
         assert "DOVISH" in dispatched[0]
 
@@ -796,7 +817,7 @@ class TestRunCentralBankNlpAlert:
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD")
+            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
         assert result is True
         assert "NEUTRAL" in dispatched[0]
 
@@ -814,7 +835,7 @@ class TestRunCentralBankNlpAlert:
              patch("notifications.notification_engine.load_config", return_value={}), \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
-            result = run_central_bank_nlp_alert("BoE Decision", "GBP")
+            result = run_central_bank_nlp_alert("BoE Decision", "GBP", _CB_EVENT_AT)
 
         assert result is True
         # Nextcloud channel attempted (cb_nlp_alert default routing has Nextcloud on).
@@ -838,8 +859,8 @@ class TestRunCentralBankNlpAlert:
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
-            run_central_bank_nlp_alert("FOMC Decision", "USD")
-        mock_yf.get_news.assert_called_once_with("^TNX")
+            run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
+        mock_yf.get_news.assert_called_once_with("^TNX", force_refresh=True)
 
     def test_gbp_uses_ftse_proxy(self):
         news = [_cb_news("Bank of England rate hold", "BoE inflation target")]
@@ -852,5 +873,5 @@ class TestRunCentralBankNlpAlert:
              patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
              patch("news.huggingface_engine.load_config", return_value={}):
             mock_yf.get_news.return_value = news
-            run_central_bank_nlp_alert("BoE Decision", "GBP")
-        mock_yf.get_news.assert_called_once_with("^FTSE")
+            run_central_bank_nlp_alert("BoE Decision", "GBP", _CB_EVENT_AT)
+        mock_yf.get_news.assert_called_once_with("^FTSE", force_refresh=True)

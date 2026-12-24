@@ -509,6 +509,24 @@ def test_market_sentiment_missing_calendar_values_render_blank_not_none(client, 
 
 
 @pytest.mark.pages
+def test_market_sentiment_shows_the_latest_central_bank_tone_after_its_dispatch_status_row(client, seeded_macro_regime):
+    from db import database as _db
+    conn = _db.get_connection()
+    try:
+        conn.executemany(
+            "INSERT INTO system_notifications (timestamp, message_type, message_text) VALUES (?, 'Macro NLP', ?)",
+            [("2099-01-01 19:08:00", "**Event:** ZZ Rate Decision (USD)\n**Calculated Tone:** NEUTRAL"),
+             ("2099-01-01 19:08:01", "Central Bank NLP Alert dispatched for: ZZ Rate Decision")],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    resp = client.get("/market-sentiment")
+    assert resp.status_code == 200
+    assert "Latest Central Bank NLP — ZZ Rate Decision" in resp.text
+
+
+@pytest.mark.pages
 def test_market_sentiment_without_gdp_data_omits_the_line_and_charts(client, seeded_macro_regime):
     resp = client.get("/market-sentiment")
     assert resp.status_code == 200

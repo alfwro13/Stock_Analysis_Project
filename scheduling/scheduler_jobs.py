@@ -952,8 +952,8 @@ def run_macro_actuals_fill():
 def run_central_bank_nlp_check():
     """Polls for today's passed central bank events and dispatches FinBERT NLP alerts."""
     CB_EVENTS = {
-        'Fed Interest Rate Decision', 'FOMC Meeting Minutes',
-        'BoE Official Bank Rate', 'BOE Gov Bailey Speaks'
+        'Federal Funds Rate', 'FOMC Meeting Minutes',
+        'Official Bank Rate', 'BOE Gov Bailey Speaks'
     }
     placeholders = ','.join('?' * len(CB_EVENTS))
     try:
@@ -962,7 +962,7 @@ def run_central_bank_nlp_check():
         try:
             conn = get_connection()
             rows = conn.cursor().execute(
-                f"""SELECT event_id, event_name, currency FROM macro_calendar
+                f"""SELECT event_id, event_name, currency, event_date FROM macro_calendar
                     WHERE DATE(event_date) = DATE('now')
                     AND event_date <= datetime('now')
                     AND alert_dispatched = 0
@@ -974,8 +974,8 @@ def run_central_bank_nlp_check():
             if conn:
                 conn.close()
 
-        for event_id, event_name, currency in rows:
-            success = run_central_bank_nlp_alert(event_name, currency)
+        for event_id, event_name, currency, event_date in rows:
+            success = run_central_bank_nlp_alert(event_name, currency, time_engine.parse_stored_utc(event_date))
             if success:
                 conn2 = None
                 try:
