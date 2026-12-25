@@ -4551,7 +4551,7 @@ Returns the candidate-ticker checklist for an account scope: every held ticker (
 
 ### `POST /api/portfolio-optimizer/run`
 
-Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns suggested Min-Variance, Max-Sharpe and Equal Weight weights plus an efficient-frontier curve. Two allocation modes: `unconstrained` (the API default; closed-form, weights may be negative) and `long_only` (`scipy.optimize.minimize(method="SLSQP")` with `0 ≤ w ≤ max_weight` and `Σw = 1 − cash_reserve`; the page selects this mode by default). Pure computation via `backtesting.portfolio_optimizer_engine.optimize_portfolio()` — no `cvxpy` dependency, no DB writes, no scheduled job. Each ticker's daily returns are converted to `BASE_CURRENCY` by compounding them with the dated FX move (`{currency}{BASE}=X` daily close on or before each date, at most 3 days old; never a live or 1.0 fallback). A ticker whose quote currency is unknown or whose FX history is not cached yet is left out with a named `data_warnings` entry (the missing rate history is fetched in the background; try again shortly). Held tickers use `xray_returns_cache`; any candidate never held (e.g. a Watchlist-only ticker) falls back to a direct parquet read (`risk.xray_engine.fetch_close_returns_from_parquet`).
+Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns suggested Min-Variance and Equal Weight weights plus an efficient-frontier curve. Two allocation modes: `unconstrained` (the API default; closed-form, weights may be negative) and `long_only` (`scipy.optimize.minimize(method="SLSQP")` with `0 ≤ w ≤ max_weight` and `Σw = 1 − cash_reserve`; the page selects this mode by default). Pure computation via `backtesting.portfolio_optimizer_engine.optimize_portfolio()` — no `cvxpy` dependency, no DB writes, no scheduled job. Each ticker's daily returns are converted to `BASE_CURRENCY` by compounding them with the dated FX move (`{currency}{BASE}=X` daily close on or before each date, at most 3 days old; never a live or 1.0 fallback). A ticker whose quote currency is unknown or whose FX history is not cached yet is left out with a named `data_warnings` entry (the missing rate history is fetched in the background; try again shortly). Tickers refreshed by the latest X-ray precompute use `xray_returns_cache`; any other candidate (e.g. a Watchlist-only or since-sold ticker) is read from its stored price history (`risk.xray_engine.fetch_close_returns_from_parquet`).
 
 **Auth:** Required (session cookie).
 
@@ -4572,7 +4572,7 @@ Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns s
 | `max_weight` | float in (0, 1] | `1.0` | **Weight Cap** per ticker (decimal). Used only in `long_only`; out-of-range returns 422 |
 | `min_history_days` | int in [0, 252] | `0` | **Min Days of History**: candidates with fewer days of cached history (same count as `history_days` from `GET .../candidates`) are removed before solving and named in `data_warnings` (`"Removed X (12 days) — below the 30-day Min Days of History."`). `0` disables the filter; the page sends 30 by default |
 | `cash_reserve` | float in [0, 1) | `0.0` | **Cash Reserve** held back as cash (decimal). Used only in `long_only`; out-of-range returns 422 |
-| `strategy` | string \| null | `null` | A Strategy Backtester strategy id (`GET /api/strategy-backtester/meta`). Adds that strategy's long-only target mix and buy/sell amounts through `backtesting.strategy_backtest_strategies.snapshot_target()`, the same decision rule the backtest replays; an unknown id returns 422. Weight Cap and Cash Reserve apply only to the two optimizer strategies, as in the Backtester |
+| `strategy` | string \| null | `null` | A Strategy Backtester strategy id (`GET /api/strategy-backtester/meta`). Adds that strategy's long-only target mix and buy/sell amounts through `backtesting.strategy_backtest_strategies.snapshot_target()`, the same decision rule the backtest replays; an unknown id returns 422, and so does `max_sharpe` (a strategy whose `in_optimizer` is `false`, available only in the Strategy Backtester). Weight Cap and Cash Reserve affect only the Rolling Steadiest Mix (`min_variance`), and only in `long_only` |
 
 **Response (sufficient data):**
 
@@ -4585,18 +4585,22 @@ Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns s
   "cash_reserve": null,
   "weights": [
     {"symbol": "VWRL.L", "name": "Vanguard FTSE All-World UCITS ETF", "current_weight": 0.62,
-     "suggested_weight_mv": 0.41, "suggested_weight_ms": 0.55, "suggested_weight_ew": 0.3333,
+     "suggested_weight_mv": 0.41, "suggested_weight_ew": 0.3333,
+     "suggested_weight_strategy": null, "trade_value": null,
+     "is_new_addition": false, "is_short": false},
+    {"symbol": "IGLT.L", "name": "iShares Core UK Gilts UCITS ETF", "current_weight": 0.38,
+     "suggested_weight_mv": 0.62, "suggested_weight_ew": 0.3333,
      "suggested_weight_strategy": null, "trade_value": null,
      "is_new_addition": false, "is_short": false},
     {"symbol": "AAPL", "name": "Apple Inc.", "current_weight": 0.0,
-     "suggested_weight_mv": -0.03, "suggested_weight_ms": 0.12, "suggested_weight_ew": 0.3333,
+     "suggested_weight_mv": -0.03, "suggested_weight_ew": 0.3333,
+     "suggested_weight_strategy": null, "trade_value": null,
      "is_new_addition": true, "is_short": true}
   ],
   "risk_free_rate": 0.045,
   "efficient_frontier": {
-    "points": [{"return": 0.041, "volatility": 0.089}, "..."],
+    "points": [{"return": 0.052, "volatility": 0.081}, "..."],
     "min_variance": {"return": 0.052, "volatility": 0.081},
-    "max_sharpe": {"return": 0.071, "volatility": 0.095},
     "equal_weight": {"return": 0.058, "volatility": 0.092},
     "current": {"return": 0.048, "volatility": 0.104}
   },
@@ -4608,11 +4612,13 @@ Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns s
 }
 ```
 
-`growth` holds one series per mix (`current`, `mv`, `ms`, `ew` and, with a strategy, `strategy`) as the value of 100 invested at the start, compounding each day's return of the mix's constant weights over `estimation_window`; weight not invested earns `risk_free_rate`, and `current` is normalised over the ticked tickers. It is in-sample for the optimized mixes. `null` when no weights are returned.
+`growth` holds one series per mix (`current`, `mv`, `ew` and, with a strategy, `strategy`) as the value of 100 invested at the start, compounding each day's return of the mix's constant weights over `estimation_window`; weight not invested earns `risk_free_rate`, `current` uses the rescaled current weights and is absent when none of the compared tickers is held. It is in-sample for the Steadiest Mix. `null` when no weights are returned.
 
-`strategy` is `null` unless a `strategy` was requested; otherwise `{id, label, available, reason}`. When `available`, every row carries `suggested_weight_strategy` (the strategy's target, always long-only) and `trade_value` = `(target × base − current_weight × scope value)` in `base_currency`, where `base` is the scope value of the ticked holdings (the whole scope when everything held is ticked). When the strategy has no valid mix for the selection, `available` is `false`, `reason` says why, a `data_warnings` entry is added and the per-row fields are `null`. Trade amounts exclude trading costs, stamp duty and whole-share rounding.
+`current_weight` is each compared ticker's share of the scope rescaled once so that the compared tickers add up to 100% (all `0.0` when none is held). That one vector is used for `weights[].current_weight`, `efficient_frontier.current`, the `current` growth line and `trade_value`. When the compared tickers are not about 100% of the portfolio (more than 1 percentage point away) and at least one of them is held, a `data_warnings` entry gives their share.
 
-`efficient_frontier.current` is the requesting account's actual current allocation (using each ticker's real `current_weight`, not a suggested one) plotted on the same return/volatility axes — `null` if none of the resolved candidate tickers are currently held (e.g. every included ticker is a not-yet-held Watchlist addition). If the checked candidate set excludes some of the account's real holdings, a `data_warnings` entry says so, since `current` then only reflects the included tickers, not the whole account.
+`strategy` is `null` unless a `strategy` was requested; otherwise `{id, label, available, reason}`. When `available`, every row carries `suggested_weight_strategy` (the strategy's target, always long-only) and `trade_value` = `(target − current_weight) × value of the compared holdings` in `base_currency` (the whole scope value when none of them is held). When the strategy has no valid mix for the selection, `available` is `false`, `reason` says why, a `data_warnings` entry is added and the per-row fields are `null`. Trade amounts exclude trading costs, stamp duty and whole-share rounding.
+
+`efficient_frontier` is present on every response that returns weights. `efficient_frontier.current` is the current allocation (the rescaled `current_weight` values) on the same return/volatility axes; it is `null` if none of the compared tickers is held (e.g. every included ticker is a not-yet-held Watchlist addition).
 
 **Response (fewer than 2 tickers, fewer than 30 overlapping cached days, or an infeasible Weight Cap):**
 
@@ -4628,9 +4634,9 @@ If the selected tickers share fewer than 30 overlapping trading days, the ticker
 
 **Response (scope has no holdings):** `{"status": "error", "message": "No holdings found for this scope..."}`.
 
-In `unconstrained` mode `suggested_weight_mv`/`suggested_weight_ms` are closed-form results (`w ∝ Σ⁻¹·1` and `w ∝ Σ⁻¹·(μ−rf)` respectively, each normalized to sum to 1) — no shorting/position-cap constraints, so a weight can be negative (`is_short: true`); it is never clipped. `max_weight`/`cash_reserve` are echoed as `null` and ignored, and these weights are identical to the pre-Long-Only responses.
+In `unconstrained` mode `suggested_weight_mv` is the closed-form result `w ∝ Σ⁻¹·1`, normalized to sum to 1, with no shorting/position-cap constraints, so a weight can be negative (`is_short: true`); it is never clipped. `max_weight`/`cash_reserve` are echoed as `null` and ignored. The frontier `points` use two-fund separation: the Min-Variance weights plus a multiple of the zero-sum shift `Σ⁻¹·(μ − r_mv·1)`, where `r_mv` is the Min-Variance return. There are 25 target returns from `r_mv` up to the best single ticker's return (if short positions already lift `r_mv` to or above that, up to `r_mv` plus the spread of ticker returns), or a single point when all returns are equal. The curve does not depend on the risk-free rate.
 
-In `long_only` mode Min-Variance minimises `wᵀΣw` and Max-Sharpe minimises `−(wᵀμ + c·rf − rf)/√(wᵀΣw)` (c = `cash_reserve`; cash is assumed to earn `risk_free_rate`), both with SLSQP under `0 ≤ w ≤ max_weight`, `Σw = 1 − c`. Each solution is checked for solver success, finite values and constraint residuals; a failed check is reported as unavailable, never clipped or renormalised. `suggested_weight_ms` is `null` for every row (and `efficient_frontier.max_sharpe` is `null`) when no allowed mix earns more than the risk-free rate or the optimum has zero volatility — a `data_warnings` entry explains which. The frontier `points` are minimum-variance solves at up to 25 target returns between the Min-Variance mix and the highest return the bounds allow (the two-fund blend is used only in `unconstrained` mode); in `long_only` their `return` values include the cash contribution `c·rf`. A near-singular covariance matrix adds a warning. `is_short` is always `false`.
+In `long_only` mode Min-Variance minimises `wᵀΣw` with SLSQP under `0 ≤ w ≤ max_weight`, `Σw = 1 − c` (c = `cash_reserve`; cash is assumed to earn `risk_free_rate`). The solution is checked for solver success, finite values and constraint residuals; a failed check is reported as unavailable, never clipped or renormalised. The frontier `points` are minimum-variance solves at up to 25 target returns between the Min-Variance mix and the highest return the bounds allow, and their `return` values include the cash contribution `c·rf`. A near-singular covariance matrix adds a warning. `is_short` is always `false`.
 
 `suggested_weight_ew` is the Equal Weight Mix, `(1 − c)/N` per ticker (`1/N` in `unconstrained`), plotted as `efficient_frontier.equal_weight`. `estimation_window` gives the first/last date and count of the overlapping daily returns used. `risk_free_rate` is read from `config.json`'s `RISK_FREE_RATE` key, the same value X-ray/Tearsheet use for their own Sharpe/Sortino/Omega calculations.
 
@@ -6314,7 +6320,7 @@ HTML page (Tools menu).
 
 ### `GET /api/strategy-backtester/meta`
 
-Rate limit 30/minute. Returns the page's static options: `strategies` (`id`, `label`, `description`, `steps` — the ordered explanation templates with `{n}`, `{each_pct}`, `{period}`, `{lookback}`, `{band_pp}`, `{max_weight_pct}` and `{cash_reserve_pct}` placeholders the pages fill from their live settings, `schedule`, `needs_current_weights`), `cadences`, `defaults` (cadence, lookback, initial capital, cost preset, cash rate, band, Weight Cap, Cash Reserve, history), `cost_presets` (`none` / `low` / `typical`, each with `commission_bps`, `spread_bps`, `slippage_bps`), `default_benchmarks` (`GBP` -> `SWDA.L`, `USD` -> `SPY`), `base_currency` (config `BASE_CURRENCY`, the target of a converted run) and `limits` (`max_tickers` 40, `min_tickers` 2, `max_saved_runs` 20, `min_test_sessions` 30, `extended_period` `5y`).
+Rate limit 30/minute. Returns the page's static options: `strategies` (`id`, `label`, `description`, `steps` — the ordered explanation templates with `{n}`, `{each_pct}`, `{period}`, `{lookback}`, `{band_pp}`, `{max_weight_pct}` and `{cash_reserve_pct}` placeholders the pages fill from their live settings, `schedule`, `needs_current_weights`, `in_optimizer` — `false` only for `max_sharpe`, which the Portfolio Optimizer does not offer), `cadences`, `defaults` (cadence, lookback, initial capital, cost preset, cash rate, band, Weight Cap, Cash Reserve, history), `cost_presets` (`none` / `low` / `typical`, each with `commission_bps`, `spread_bps`, `slippage_bps`), `default_benchmarks` (`GBP` -> `SWDA.L`, `USD` -> `SPY`), `base_currency` (config `BASE_CURRENCY`, the target of a converted run) and `limits` (`max_tickers` 40, `min_tickers` 2, `max_saved_runs` 20, `min_test_sessions` 30, `extended_period` `5y`).
 
 ### `GET /api/strategy-backtester/accounts`
 

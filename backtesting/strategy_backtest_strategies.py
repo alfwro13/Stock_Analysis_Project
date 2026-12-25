@@ -34,6 +34,7 @@ class Strategy:
     decide: Callable[[DecisionContext], Decision]
     warmup: Callable[[dict], int] = lambda config: 0
     needs_current_weights: bool = False
+    in_optimizer: bool = True
 
 
 def _equal(n: int) -> np.ndarray:
@@ -194,10 +195,10 @@ STRATEGIES: Dict[str, Strategy] = {s.id: s for s in (
             "Nothing after that day is used.",
             "Solve for the long-only mix with the best return for its bumpiness (highest Sharpe ratio, using the risk-free rate), "
             "with no ticker above {max_weight_pct}% and {cash_reserve_pct}% kept in cash. "
-            "This is the same solver as the Portfolio Optimizer's Best Reward-for-Risk Mix.",
+            "Past returns are a weak guide to future ones, so judge it by its result here, on days the solver had not seen.",
             _NEXT_CLOSE + " If no allowed mix works, the holdings are kept and the decision is logged. " + _ROLLING_START,
         ),
-        SCHEDULE_CADENCE, _rolling_max_sharpe, warmup=_lookback,
+        SCHEDULE_CADENCE, _rolling_max_sharpe, warmup=_lookback, in_optimizer=False,
     ),
 )}
 
